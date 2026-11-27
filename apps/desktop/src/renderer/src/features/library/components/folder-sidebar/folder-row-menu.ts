@@ -23,6 +23,8 @@ import {
   exportFolderEaglePackage,
   exportFolderFiles,
   exportFolderPackage,
+  exportFolderSharePage,
+  shareFolder,
 } from "@/features/library/components/folder-context-menu";
 import type { FolderTool } from "@/features/library/components/folder-tools";
 import { copyFolderLink } from "@/features/library/lib/copy-links";
@@ -169,6 +171,9 @@ export function buildFolderRowMenuItems(input: FolderRowMenuInput) {
     onExportCsv: () => void exportFolderCsv(input.exportIds),
     onExportEaglePackage: () => void exportFolderEaglePackage(input.exportIds),
     onExportPackage: () => void exportFolderPackage(input.exportIds),
+    onExportSharePage: () =>
+      void exportFolderSharePage(folder.id, input.exportIds),
+    onCreateShareLink: () => void shareFolder(folder, input.exportIds),
     onCopyToLibrary: () => void copyFolderToLibrary(input.exportIds),
     onCreateCanvas: () =>
       void createCanvasFromFolderSaves(folder.name, input.exportIds),

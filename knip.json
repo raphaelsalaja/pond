@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignoreBinaries": ["iconutil", "cl", "lipo", "ffmpeg", "ffprobe", "mkfifo"],
+  "ignoreBinaries": ["iconutil", "cl", "lipo", "mkfifo", "ffmpeg"],
   "workspaces": {
     "apps/desktop": {
       "entry": [
@@ -38,14 +38,9 @@
       ],
       "project": ["src/**/*.{ts,tsx}", "scripts/*.mjs", "tests/**/*.ts"]
     },
-    "packages/video": {
-      "entry": [
-        "src/index.ts",
-        "cli/*.{mjs,cjs}",
-        "stage/main.tsx",
-        "videos/*/index.tsx"
-      ],
-      "project": ["**/*.{ts,tsx,mjs,cjs}"],
+    "packages/share-page": {
+      "entry": ["src/main.tsx"],
+      "project": ["**/*.{ts,tsx}"],
       "ignoreDependencies": ["@pond/theme"]
     },
     "packages/icons": {

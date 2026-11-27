@@ -16,6 +16,7 @@ import {
   IconFolderSend,
   IconFolderTree,
   IconFolderXmark,
+  IconGlobe,
   IconGridPlus,
   IconLayers,
   IconLink2,
@@ -32,7 +33,12 @@ import {
   createCanvasFromFolder,
 } from "@/features/canvas";
 import { descendantFolderIds } from "@/features/library/components/folder-sidebar/tree";
-import { exportSelectionCsv, exportSelectionFiles } from "@/features/saves";
+import {
+  exportSelectionCsv,
+  exportSelectionFiles,
+  exportSelectionSharePage,
+} from "@/features/saves";
+import { shareSaves } from "@/features/share-links";
 import { SpecContextMenu } from "@/shared/components/spec-context-menu";
 import { shortcutGlyphs } from "@/shared/lib/shortcuts";
 import { emitFeedback } from "@/shared/lib/sounds";
@@ -60,6 +66,8 @@ export interface FolderMenuActions {
   onExportCsv: () => void;
   onExportEaglePackage: () => void;
   onExportPackage: () => void;
+  onExportSharePage: () => void;
+  onCreateShareLink: () => void;
   onCopyToLibrary: () => void;
   onCreateCanvas: () => void;
   canvasItems: Array<MenuItemSpec>;
@@ -195,6 +203,18 @@ export function buildFolderMenuItems(
           keywords: "package",
           onClick: a.onExportPackage,
         },
+        {
+          label: "Export Share Page",
+          icon: <IconGlobe />,
+          keywords: "share page web html site browser",
+          onClick: a.onExportSharePage,
+        },
+        {
+          label: "Create Share Link",
+          icon: <IconLink2 />,
+          keywords: "share link public publish url",
+          onClick: a.onCreateShareLink,
+        },
       ],
     },
     {
@@ -298,6 +318,29 @@ export async function exportFolderFiles(
     });
     if (!result.ok) notify({ id: "folder-export", title: result.message });
   });
+}
+
+/** The page takes the Folder's name; `folderIds` also holds its subfolders when the Folder shows them. */
+export async function exportFolderSharePage(
+  folderId: string,
+  folderIds: Array<string>,
+): Promise<void> {
+  await withFolderSaves(folderIds, async (ids) => {
+    await exportSelectionSharePage(ids, { folderId });
+  });
+}
+
+/** Publishes the Folder as a Share Link, or republishes the one it already has. */
+export async function shareFolder(
+  folder: { id: string; name: string },
+  folderIds: Array<string>,
+): Promise<void> {
+  await withFolderSaves(folderIds, (ids) =>
+    shareSaves(ids, {
+      folderId: folder.id,
+      subject: `the folder ${folder.name}`,
+    }),
+  );
 }
 
 export async function exportFolderCsv(folderIds: Array<string>): Promise<void> {
