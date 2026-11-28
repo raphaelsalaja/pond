@@ -11,7 +11,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalise, SavePatchSchema } from "@/features/saves/lib/reconcile";
 import { pool } from "@/features/saves/state/pool";
 import type { Save } from "@/features/saves/types";
@@ -365,6 +365,19 @@ describe("text viewer", () => {
     expect(host.textContent).not.toContain(NOTE_BODY_PLACEHOLDER);
     expect(host.querySelector('[contenteditable="true"]')).toBeNull();
     expect(host.querySelector('[aria-label="Move Block"]')).toBeNull();
+  });
+
+  it("keeps a broken diagram's error inside the note", async () => {
+    const save = noteSave({
+      description: "```mermaid\nflowchart TD\n  A -->\n```",
+    });
+    pool.upsert(save);
+    await act(async () => root.render(<TextViewer save={save} />));
+    await vi.waitFor(
+      () => expect(host.textContent).toContain("Could not render diagram."),
+      { timeout: 10_000 },
+    );
+    expect(document.body.textContent).not.toContain("Syntax error");
   });
 
   it("removes the slash query when inserting a collapsible", async () => {
