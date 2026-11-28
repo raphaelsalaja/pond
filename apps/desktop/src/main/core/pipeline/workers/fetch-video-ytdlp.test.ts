@@ -7,6 +7,7 @@ import { storedAsRawJson } from "@pond/schema/raw-schema";
 import type { DownloadRequest } from "@shared/downloader-contracts";
 import { describe, expect, it } from "vitest";
 import type { persistSave as persistSaveImpl } from "../../persist-save";
+import type { downloadCapturedVideos as downloadCapturedVideosImpl } from "../../refresh/captured-video";
 import type {
   DownloadedVideoItem,
   downloadVideo as downloadVideoImpl,
@@ -54,13 +55,21 @@ async function producedFile(name: string): Promise<string> {
 
 type VideoDownload = Awaited<ReturnType<typeof downloadVideoImpl>>;
 type CaptionsDownload = Awaited<ReturnType<typeof downloadCaptionsImpl>>;
+type CapturedDownload = Awaited<ReturnType<typeof downloadCapturedVideosImpl>>;
 
 function setup(
   autoDownload: boolean,
   save: VideoDownloadSave = videoSave,
-  results: { video?: VideoDownload; captions?: CaptionsDownload } = {},
+  results: {
+    video?: VideoDownload;
+    captured?: CapturedDownload;
+    captions?: CaptionsDownload;
+  } = {},
 ) {
   const videoDownloads: Array<Parameters<typeof downloadVideoImpl>[0]> = [];
+  const capturedDownloads: Array<
+    Parameters<typeof downloadCapturedVideosImpl>[0]
+  > = [];
   const captionDownloads: Array<Parameters<typeof downloadCaptionsImpl>[0]> =
     [];
   const persisted: Array<Parameters<typeof persistSaveImpl>> = [];
@@ -75,7 +84,13 @@ function setup(
       args: Parameters<typeof downloadVideoImpl>[0],
     ): Promise<VideoDownload> => {
       videoDownloads.push(args);
-      return results.video ?? null;
+      return results.video ?? { ok: false, reason: "failed" };
+    },
+    downloadCapturedVideos: async (
+      args: Parameters<typeof downloadCapturedVideosImpl>[0],
+    ): Promise<CapturedDownload> => {
+      capturedDownloads.push(args);
+      return results.captured ?? { ok: false, reason: "none" };
     },
     downloadCaptions: async (
       args: Parameters<typeof downloadCaptionsImpl>[0],
@@ -100,6 +115,7 @@ function setup(
   return {
     runtime,
     videoDownloads,
+    capturedDownloads,
     captionDownloads,
     persisted,
     prefsSources,
@@ -215,6 +231,7 @@ describe("fetch_video_ytdlp requested downloads", () => {
     await writeFile(posterPath, poster);
     const { runtime, persisted } = setup(false, saved, {
       video: {
+        ok: true,
         items: [
           {
             path,
@@ -274,6 +291,7 @@ describe("fetch_video_ytdlp requested downloads", () => {
     await writeFile(secondPoster, secondGifBytes);
     const { runtime, videoDownloads, persisted } = setup(false, instagramSave, {
       video: {
+        ok: true,
         items: [
           downloadedVideoItem(firstVideo, firstPoster, 1080),
           downloadedVideoItem(secondVideo, secondPoster, 1080),
@@ -312,6 +330,7 @@ describe("fetch_video_ytdlp requested downloads", () => {
     const cleanup = cleanupRecorder();
     const { runtime, persisted } = setup(false, linkSave, {
       video: {
+        ok: true,
         items: [
           {
             path,
@@ -358,6 +377,7 @@ describe("fetch_video_ytdlp requested downloads", () => {
     const path = await producedFile("yt1.mp4");
     const { runtime, persisted } = setup(false, saved, {
       video: {
+        ok: true,
         items: [
           {
             path,
@@ -406,6 +426,7 @@ describe("fetch_video_ytdlp requested downloads", () => {
     );
     const { runtime, persisted } = setup(false, saved, {
       video: {
+        ok: true,
         items: [
           {
             path,
@@ -507,5 +528,222 @@ describe("fetch_video_ytdlp requested downloads", () => {
         runtime,
       ),
     ).rejects.toThrow(TerminalError);
+  });
+});
+
+const threadsSave: VideoDownloadSave = {
+  source: "threads",
+  url: "https://www.threads.com/@maker/post/DgSkLGaHdd3",
+  accountId: null,
+  author: null,
+  mediaType: "video",
+  files: [{ kind: "poster", path: "poster.jpg", sha256: "p", size: 4 }],
+  rawJson: storedAsRawJson({
+    capture: {
+      media: [
+        {
+          type: "video",
+          url: "https://scontent.cdninstagram.com/o1/v/t2/clip.mp4?oh=sig",
+          posterUrl: "https://scontent.cdninstagram.com/v/poster.jpg",
+        },
+      ],
+    },
+  }),
+};
+
+async function capturedVideo(): Promise<CapturedDownload> {
+  const path = await producedFile("video-0.mp4");
+  return {
+    ok: true,
+    items: [
+      {
+        path,
+        mimeType: "video/mp4",
+        size: 5,
+        infoJson: null,
+        posterPath: null,
+        posterMimeType: null,
+        subtitles: [],
+      },
+    ],
+    cleanup: cleanupRecorder().cleanup,
+  };
+}
+
+describe("fetch_video_ytdlp captured video links", () => {
+  it("downloads a Threads video from its Capture without asking yt-dlp", async () => {
+    const { runtime, videoDownloads, capturedDownloads, persisted } = setup(
+      false,
+      threadsSave,
+      { captured: await capturedVideo() },
+    );
+
+    await runFetchVideoYtdlp("t1", { requested: true }, undefined, runtime);
+
+    expect(videoDownloads).toEqual([]);
+    expect(capturedDownloads).toEqual([
+      expect.objectContaining({ rawJson: threadsSave.rawJson }),
+    ]);
+    const [saveId, patch, opts] = persisted[0] ?? [];
+    expect(saveId).toBe("t1");
+    expect(patch?.mediaType).toBe("video");
+    expect(opts?.replaceFilesWithKind).toEqual(["video", "poster"]);
+    expect(opts?.newFiles).toContainEqual(
+      expect.objectContaining({ kind: "video", filename: "video-1.mp4" }),
+    );
+  });
+
+  it("downloads a Threads video set up in the Download dialog from its Capture", async () => {
+    const { runtime, videoDownloads, persisted } = setup(false, threadsSave, {
+      captured: await capturedVideo(),
+    });
+
+    await runFetchVideoYtdlp(
+      "t1",
+      { download: request({ container: "mp4" }) },
+      undefined,
+      runtime,
+    );
+
+    expect(videoDownloads).toEqual([]);
+    expect(persisted[0]?.[2]?.newFiles).toContainEqual(
+      expect.objectContaining({ kind: "video" }),
+    );
+  });
+
+  it("stops retrying when the captured link has expired", async () => {
+    const { runtime, videoDownloads } = setup(false, threadsSave, {
+      captured: { ok: false, reason: "permanent" },
+    });
+
+    await expect(
+      runFetchVideoYtdlp("t1", { requested: true }, undefined, runtime),
+    ).rejects.toThrow(TerminalError);
+    expect(videoDownloads).toEqual([]);
+  });
+
+  it("retries when the captured link is briefly unreachable", async () => {
+    const { runtime } = setup(false, threadsSave, {
+      captured: { ok: false, reason: "transient" },
+    });
+
+    await expect(
+      runFetchVideoYtdlp("t1", { requested: true }, undefined, runtime),
+    ).rejects.toThrow(TransientError);
+  });
+
+  it("fails a Threads audio download at once, since yt-dlp can't read Threads", async () => {
+    const { runtime, videoDownloads, capturedDownloads } = setup(
+      false,
+      threadsSave,
+    );
+
+    await expect(
+      runFetchVideoYtdlp(
+        "t1",
+        { download: request({ mode: "audio" }) },
+        undefined,
+        runtime,
+      ),
+    ).rejects.toThrow(TerminalError);
+    expect(videoDownloads).toEqual([]);
+    expect(capturedDownloads).toEqual([]);
+  });
+
+  it("asks yt-dlp for a Threads post's upstream link when the Capture has no video file", async () => {
+    const linked: VideoDownloadSave = {
+      ...threadsSave,
+      rawJson: storedAsRawJson({
+        capture: {
+          upstream: {
+            url: "https://www.youtube.com/watch?v=up1",
+            host: "www.youtube.com",
+          },
+          media: [
+            { type: "video", url: "https://www.youtube.com/watch?v=up1" },
+          ],
+        },
+      }),
+    };
+    const { runtime, videoDownloads } = setup(false, linked, {
+      captured: { ok: false, reason: "none" },
+    });
+
+    await expect(
+      runFetchVideoYtdlp("t1", { requested: true }, undefined, runtime),
+    ).rejects.toThrow(TransientError);
+    expect(videoDownloads).toEqual([
+      expect.objectContaining({ url: "https://www.youtube.com/watch?v=up1" }),
+    ]);
+  });
+});
+
+describe("fetch_video_ytdlp unsupported links", () => {
+  const webSave: VideoDownloadSave = {
+    ...videoSave,
+    source: "web",
+    url: "https://example.com/post",
+    rawJson: storedAsRawJson({
+      capture: {
+        media: [{ type: "video", url: "https://cdn.example.com/clip.mp4" }],
+      },
+    }),
+  };
+
+  it("falls back to the captured video when yt-dlp can't read the link", async () => {
+    const { runtime, videoDownloads, capturedDownloads, persisted } = setup(
+      false,
+      webSave,
+      {
+        video: { ok: false, reason: "unsupported" },
+        captured: await capturedVideo(),
+      },
+    );
+
+    await runFetchVideoYtdlp("w1", { requested: true }, undefined, runtime);
+
+    expect(videoDownloads).toHaveLength(1);
+    expect(capturedDownloads).toHaveLength(1);
+    expect(persisted[0]?.[2]?.newFiles).toContainEqual(
+      expect.objectContaining({ kind: "video" }),
+    );
+  });
+
+  it("fails without retrying when yt-dlp can't read the link and the Capture has no video file", async () => {
+    const { runtime } = setup(false, webSave, {
+      video: { ok: false, reason: "unsupported" },
+      captured: { ok: false, reason: "permanent" },
+    });
+
+    await expect(
+      runFetchVideoYtdlp("w1", { requested: true }, undefined, runtime),
+    ).rejects.toThrow(TerminalError);
+  });
+
+  it("leaves the captured video alone when yt-dlp fails for another reason", async () => {
+    const { runtime, capturedDownloads } = setup(false, webSave, {
+      video: { ok: false, reason: "failed" },
+    });
+
+    await expect(
+      runFetchVideoYtdlp("w1", { requested: true }, undefined, runtime),
+    ).rejects.toThrow(TransientError);
+    expect(capturedDownloads).toEqual([]);
+  });
+
+  it("fails a section download of an unsupported link without fetching the whole file", async () => {
+    const { runtime, capturedDownloads } = setup(false, webSave, {
+      video: { ok: false, reason: "unsupported" },
+    });
+
+    await expect(
+      runFetchVideoYtdlp(
+        "w1",
+        { download: request({ range: { start: 1, end: 3 } }) },
+        undefined,
+        runtime,
+      ),
+    ).rejects.toThrow(TerminalError);
+    expect(capturedDownloads).toEqual([]);
   });
 });

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  isUnsupportedUrl,
   keepsPartialDownload,
   pickProducedFiles,
   readCompletedFiles,
@@ -122,5 +123,22 @@ describe("keepsPartialDownload", () => {
   it("never keeps files after a timeout or abort", () => {
     expect(keepsPartialDownload(124, 1, 1)).toBe(false);
     expect(keepsPartialDownload(125, 1, 1)).toBe(false);
+  });
+});
+
+describe("isUnsupportedUrl", () => {
+  it("recognizes yt-dlp having no extractor for a link", () => {
+    expect(
+      isUnsupportedUrl(
+        "ERROR: Unsupported URL: https://www.threads.com/@maker/post/DgSkLGaHdd3",
+      ),
+    ).toBe(true);
+  });
+
+  it("leaves other failures to the retry policy", () => {
+    expect(isUnsupportedUrl("ERROR: HTTP Error 503: Service Unavailable")).toBe(
+      false,
+    );
+    expect(isUnsupportedUrl("ERROR: Unable to download webpage")).toBe(false);
   });
 });

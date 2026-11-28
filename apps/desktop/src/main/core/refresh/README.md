@@ -18,6 +18,10 @@ URL-first ingest pipeline.
   `ListEntry { sourceId, url, ... }`; the sync layer just enqueues each
   `url` into the URL-first pipeline.
 - `yt-dlp.ts` covers video downloads only, gated by user prefs.
+- `captured-video.ts` downloads the video files a harvest put in the
+  Capture. Threads videos come only from here, because yt-dlp has no
+  Threads extractor. Other Sources use it when yt-dlp reports a link as
+  unsupported.
 
 > **Adding a new source?** Read
 > [`harvest/CAPTURE-STANDARD.md`](harvest/CAPTURE-STANDARD.md) first.
