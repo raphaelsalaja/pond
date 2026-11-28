@@ -110,15 +110,21 @@ export function subscriptionCheck(
   };
 }
 
-/** Collection walks stop at known saves, so a save moved into a collection later only turns up on a daily read to the end. */
+/**
+ * Collection walks stop at known saves, so a save moved into a collection
+ * later only turns up on a daily read to the end. Filing every collection
+ * also reads them all once before it has filed the saves in no collection,
+ * which Libraries synced before that filing existed are missing.
+ */
 export function collectionCheckDue(
   plan: Pick<ListHarvestPlan, "collections" | "fileEveryCollection">,
-  sync: Pick<SourceSyncPrefs, "lastCollectionCheckAt">,
+  sync: Pick<SourceSyncPrefs, "lastCollectionCheckAt" | "uncollectedFiledAt">,
   full: boolean,
   now = Date.now(),
 ): boolean {
   if (plan.collections === null && !plan.fileEveryCollection) return false;
   if (full) return true;
+  if (plan.fileEveryCollection && !sync.uncollectedFiledAt) return true;
   const last = sync.lastCollectionCheckAt
     ? Date.parse(sync.lastCollectionCheckAt)
     : Number.NaN;

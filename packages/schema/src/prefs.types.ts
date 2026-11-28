@@ -124,6 +124,8 @@ export interface SourceSyncPrefs {
   collectionFolders?: Record<string, string>;
   /** Last time every collection was read to its end, which is the only way to find old saves moved into one. */
   lastCollectionCheckAt?: string | null;
+  /** Set by the first read of every collection to its end since saves in no collection began filing into the Source's Folder; until then, the next run reads them all. */
+  uncollectedFiledAt?: string | null;
   /** Last time the feeds of publications you subscribe to were read; posts published after it are new. */
   lastSubscriptionCheckAt?: string | null;
   /** Set once synced posts have their links written back from a full read; posts synced before then lost them. */

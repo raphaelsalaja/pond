@@ -22,7 +22,11 @@ import type {
 } from "../refresh/harvest/twitter";
 import { getAccount, partitionForAccount } from "./accounts";
 import { fileIntoFolders } from "./collection-folders";
-import { NO_COLLECTION_PASS, walkEveryCollection } from "./every-collection";
+import {
+  NO_COLLECTION_PASS,
+  uncollectedFiling,
+  walkEveryCollection,
+} from "./every-collection";
 import { mergeEntryListKinds, stampListKind, unionById } from "./harvest-union";
 import { collectionCheckDue, listHarvestPlan } from "./import-scope";
 import {
@@ -191,6 +195,7 @@ export async function syncTwitter(
                   sourceId: e.tweetId,
                   collectionIds: e.collectionIds,
                 })),
+                reachedEnd: walked.reachedEnd,
               }
             : walked;
         },
@@ -237,8 +242,17 @@ export async function syncTwitter(
     })),
     ...collectionPass.entries,
   ];
+  const uncollected = uncollectedFiling(collectionPass, {
+    readToEnd: checkCollections,
+    fresh: fresh.map((e) => ({ sourceId: e.tweetId, listKinds: e.listKinds })),
+  });
   if (total === 0) {
-    await fileIntoFolders(account, filing, collectionPass.collections);
+    await fileIntoFolders(
+      account,
+      filing,
+      collectionPass.collections,
+      uncollected,
+    );
     const lastSyncedAt = await persistWatermark(accountId, {
       full: baseline.full,
       newestId: null,
@@ -291,7 +305,12 @@ export async function syncTwitter(
     ev.outcome = "aborted";
     return;
   }
-  await fileIntoFolders(account, filing, collectionPass.collections);
+  await fileIntoFolders(
+    account,
+    filing,
+    collectionPass.collections,
+    uncollected,
+  );
 
   const lastSyncedAt = await persistWatermark(accountId, {
     full: baseline.full,

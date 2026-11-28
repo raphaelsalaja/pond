@@ -144,7 +144,10 @@ export async function persistWatermark(
   if (opts.resumeCursor !== undefined) patch.resumeCursor = opts.resumeCursor;
   if (opts.newestId) patch.highWaterMark = opts.newestId;
   if (opts.full) patch.lastFullSyncAt = lastSyncedAt;
-  if (opts.collectionsChecked) patch.lastCollectionCheckAt = lastSyncedAt;
+  if (opts.collectionsChecked) {
+    patch.lastCollectionCheckAt = lastSyncedAt;
+    patch.uncollectedFiledAt = lastSyncedAt;
+  }
   await patchAccountSync(accountId, patch);
   return lastSyncedAt;
 }
