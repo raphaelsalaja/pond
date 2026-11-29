@@ -1,7 +1,8 @@
-import { Button, Empty } from "@pond/ui";
+import { Button, Empty, Progress } from "@pond/ui";
 import { useSelector } from "@tanstack/react-store";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
+import { cancelLibrarySwitch } from "@/features/library/lib/library-location";
 import {
   dismissLibrarySwitch,
   librarySwitchStore,
@@ -55,6 +56,24 @@ export function LibrarySwitchCover() {
           <Empty.Description id="library-switch-detail">
             {state.error}
           </Empty.Description>
+        ) : state.phase === "downloading" ? (
+          <>
+            <Empty.Description id="library-switch-detail">
+              Waiting for iCloud Drive to download this library.
+            </Empty.Description>
+            <Progress.Root
+              className={styles.meter}
+              value={state.downloaded}
+              max={state.total}
+            >
+              <Progress.Track>
+                <Progress.Indicator />
+              </Progress.Track>
+              <Progress.Label className={styles.label}>
+                {`${state.downloaded.toLocaleString()} of ${state.total.toLocaleString()} files`}
+              </Progress.Label>
+            </Progress.Root>
+          </>
         ) : state.waiting === "transfer" ? (
           <Empty.Description id="library-switch-detail">
             Finishing an import or export in this library first.
@@ -68,6 +87,15 @@ export function LibrarySwitchCover() {
               onClick={dismissLibrarySwitch}
             >
               Back to Library
+            </Button>
+          </Empty.Action>
+        ) : state.phase === "downloading" ? (
+          <Empty.Action>
+            <Button
+              variant="secondary"
+              onClick={() => void cancelLibrarySwitch()}
+            >
+              Cancel
             </Button>
           </Empty.Action>
         ) : null}

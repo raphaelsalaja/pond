@@ -314,6 +314,7 @@ export interface QueryInputs
   "library.recent.remove": PathInput;
   "library.mergeFrom": { source?: string };
   "library.switchTo": PathInput;
+  "library.switchCancel": EmptyInput;
   "library.move": { path?: string };
   "library.backupTo": { path?: string };
   "downloads.history": {
@@ -488,6 +489,7 @@ export interface QueryResults
   "library.recent.removeIcon": OkResult;
   "library.recent.reveal": LibraryLocationResult;
   "library.recent.remove": OkResult;
+  "library.switchCancel": OkResult;
   "library.mergeFrom": CancellableResult<{
     path?: string;
     imported?: number;

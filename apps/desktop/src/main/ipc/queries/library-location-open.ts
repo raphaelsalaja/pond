@@ -30,6 +30,8 @@ import { recentLibrariesFile } from "./library-location-paths";
 import {
   announceLibraryOpening,
   announceLibrarySwitch,
+  cancelLibrarySwitch,
+  downloadSwitchTarget,
   librarySwitchTarget,
   reopenLibrary,
   resumeLibraryWork,
@@ -175,6 +177,11 @@ export const libraryLocationOpenQueries = {
     return { ok: true as const };
   }),
 
+  async "library.switchCancel"() {
+    cancelLibrarySwitch();
+    return { ok: true as const };
+  },
+
   "library.recent.remove": query(PathParams, (params) => {
     removeRecentLibrary(recentLibrariesFile(), params.path);
     return { ok: true as const };
@@ -289,6 +296,10 @@ export const libraryLocationOpenQueries = {
       }
 
       const library = await librarySwitchTarget(dest);
+      announceLibraryOpening(library);
+      if (!(await downloadSwitchTarget(dest, library))) {
+        return { ok: false as const, reason: "cancelled" as const };
+      }
       announceLibraryOpening(library);
       let result: Awaited<ReturnType<typeof relocateLibrary>>;
       try {

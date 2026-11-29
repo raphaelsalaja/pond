@@ -29,6 +29,14 @@
   height: var(--empty-media-size);
 }
 
+.meter {
+  width: min(280px, 100%);
+}
+
+.label {
+  font-variant-numeric: tabular-nums;
+}
+
 .icon {
   display: block;
   width: 100%;

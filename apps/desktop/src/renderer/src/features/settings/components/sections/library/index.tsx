@@ -39,7 +39,9 @@ export function LibrarySettings() {
   const openRecent = useMutation({
     mutationFn: async (path: string) => {
       const result = await window.pond.query("library.switchTo", { path });
-      if (!result.ok) throw new Error(result.error ?? "Couldn't open library.");
+      if (!result.ok && result.reason !== "cancelled") {
+        throw new Error(result.error ?? "Couldn't open library.");
+      }
     },
   });
 

@@ -145,6 +145,7 @@ export const queryOperationAccess = {
   "library.rescan": "review",
   "library.restoreBackup": "review",
   "library.switchTo": "hidden",
+  "library.switchCancel": "hidden",
   "library.verifyIntegrity": "read",
   "libraryHealth.cancel": "hidden",
   "libraryHealth.check": "hidden",

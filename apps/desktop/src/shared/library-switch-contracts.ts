@@ -9,4 +9,11 @@ export type LibrarySwitchEvent =
       library: LibrarySwitchTarget;
       waiting: "transfer" | null;
     }
+  /** iCloud Drive is still downloading the files the index is built from. */
+  | {
+      phase: "downloading";
+      library: LibrarySwitchTarget;
+      downloaded: number;
+      total: number;
+    }
   | { phase: "failed"; library: LibrarySwitchTarget; error: string };

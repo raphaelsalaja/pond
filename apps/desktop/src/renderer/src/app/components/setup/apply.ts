@@ -176,6 +176,7 @@ export async function openExistingLibrary(): Promise<string | null> {
       path: picked.path,
     });
     if (result.ok) return "";
+    if (result.reason === "cancelled") return null;
     return (
       result.error ?? "Couldn't open that Library. Choose a .pond Library."
     );
