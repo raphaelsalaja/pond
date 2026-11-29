@@ -1,59 +1,147 @@
-/*
- * The words take a fixed left column; the window column is wider than what is left of the page,
- * so the window runs off the right edge. Off-white down to the window's fade, then white.
- */
+/* The words, then the window under them. */
 .hero {
-  display: grid;
-  grid-template-columns: 360px minmax(0, 1fr);
-  gap: 72px;
-  align-items: center;
-  min-height: min(900px, 100dvh);
-  padding: 96px 0 0 max(var(--page-inset), calc((100vw - 1320px) / 2));
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
   overflow: hidden;
-  background: linear-gradient(
-    to bottom,
-    var(--ds-background-secondary) 80%,
-    var(--ds-background-primary)
-  );
+}
 
-  @media (max-width: 960px) {
-    grid-template-columns: minmax(0, 1fr);
-    /* Leaves room for the update pill above the window. */
-    gap: 72px;
-    min-height: 0;
-    /* Clears the 64px nav bar above it. */
-    padding: 104px 0 0 var(--page-inset);
+/* The words, centred, with room above them. */
+.band {
+  display: flex;
+  justify-content: center;
+  padding: 160px var(--gutter) 64px;
+
+  @media (max-width: 760px) {
+    padding: 112px var(--gutter) 48px;
   }
 }
 
+/* The windows, right under the words: they fade in early, then come into focus as the buttons
+   land, as Interfere's product picture does. */
+.shot {
+  padding-inline: var(--gutter);
+  animation: fade-in 1000ms calc(var(--splash-land) + 200ms) ease both;
+}
+
+/* Centred, as Firecrawl sets theirs: the version pill, the title, the line, the downloads. */
 .intro {
+  position: relative;
   display: flex;
   flex-direction: column;
+  align-items: center;
+  text-align: center;
 
-  /* Stacked, the hero has no right padding of its own, so the words keep the page inset. */
-  @media (max-width: 960px) {
-    padding-right: var(--page-inset);
+  /*
+   * Once the splash lands, everything rises out of a blur, one after another, as Interfere's hero
+   * does: the pill, each word of the title 40ms apart, the line, then the buttons. The title
+   * itself doesn't move; its words do.
+   */
+  & > * {
+    animation: rise 800ms calc(var(--splash-land) + 320ms) ease both;
+  }
+
+  & > .title {
+    animation: none;
+  }
+
+  & > .line {
+    animation-delay: calc(var(--splash-land) + 760ms);
+  }
+
+  & > .downloads {
+    animation-delay: calc(var(--splash-land) + 920ms);
+  }
+}
+
+/* One word of the title, rising in its turn: the first at 400ms, then every 40ms. */
+.word {
+  display: inline-block;
+  animation: rise 800ms calc(var(--splash-land) + 400ms + var(--word) * 40ms)
+    ease both;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    filter: blur(10px);
+    translate: 0 20%;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes blur-in {
+  from {
+    opacity: 0;
+    filter: blur(10px);
   }
 }
 
 .title {
   margin: 0;
-  font-size: clamp(28px, 2.1vw, 30px);
-  font-weight: var(--ds-weight-semibold);
-  line-height: 1.1;
+  font-size: var(--type-hero);
+  font-weight: var(--ds-weight-strong);
+  line-height: 1.02;
+  letter-spacing: var(--track-hero);
+  text-wrap: balance;
+}
+
+/* The title's second line, quieter than the first. */
+.soft {
+  color: var(--ds-foreground-tertiary);
 }
 
 .line {
-  max-width: 340px;
-  margin: var(--ds-space-lg) 0 0;
-  font-size: var(--ds-text-heading);
-  line-height: var(--ds-leading-title);
+  max-width: 560px;
+  margin: 24px auto 0;
+  font-size: var(--type-section-line);
+  line-height: 1.55;
   color: var(--ds-foreground-secondary);
-  text-wrap: pretty;
+  letter-spacing: var(--track-text);
+  text-wrap: balance;
 }
 
 .downloads {
+  display: flex;
+  justify-content: center;
   margin-top: var(--ds-space-xl);
+}
+
+/*
+ * The windows, one per page, stacked in one grid cell and receding into depth as Time Machine
+ * shows them: each place back lifts the window and shrinks it from its top, so the tops of the
+ * two behind show over the front one. Room above the front window holds them. The whole stack
+ * fades out toward the bottom under a white gradient.
+ */
+.stack {
+  position: relative;
+  display: grid;
+  /* The room above holds the window rising from third place too, not only the two that rest
+     behind. The negative margin keeps the gap to the buttons where it was. */
+  padding-top: 10%;
+  margin-top: -4%;
+  animation: blur-in 800ms calc(var(--splash-land) + 800ms) ease both;
+
+  /* The fade toward the bottom, painted over the windows in the page's own white. A mask on the
+     stack would repaint every window each frame they move; a gradient on top costs nothing. */
+  &::after {
+    position: absolute;
+    inset: 45% 0 0;
+    z-index: 20;
+    pointer-events: none;
+    content: "";
+    background: linear-gradient(
+      to bottom,
+      transparent,
+      var(--ds-background-primary)
+    );
+  }
 }
 
 /*
@@ -63,63 +151,213 @@
  */
 .window {
   position: relative;
-  align-self: end;
-  width: 1280px;
+  z-index: calc(10 - var(--depth));
+  /* Its own block context, so the capture's negative top margin can't collapse through it. */
+  display: flow-root;
+  grid-area: 1 / 1;
+  width: 100%;
   /* Without it the image's height becomes the slot's minimum and the ratio is ignored. */
   min-height: 0;
   aspect-ratio: 1280 / 700;
+  /* The capture's own shadow sits outside the window; clip to the window's rounded top so only
+     the window shows. */
+  overflow: clip;
+  border-radius: 1.172% 1.172% 0 0 / 2.143% 2.143% 0 0;
+  transform-origin: 50% 0;
+  scale: calc(1 - var(--depth) * 0.06);
+  translate: 0 calc(var(--depth) * -5.5%);
+  transition:
+    translate 900ms cubic-bezier(0.32, 0.72, 0, 1),
+    scale 900ms cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 900ms cubic-bezier(0.32, 0.72, 0, 1);
+  /* Each window on its own layer, so moving one never repaints the others. */
+  will-change: translate, scale, opacity;
 
-  @media (max-width: 960px) {
-    width: 720px;
+  /* The two windows behind dim a step each, so depth reads without a shadow. */
+  &::before {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+    content: "";
+    background: #fff;
+    opacity: calc(var(--depth) * 0.22);
+    transition: opacity 900ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  /* Past the second window back is out of sight. */
+  &[data-depth="3"],
+  &[data-depth="4"] {
+    opacity: 0;
+  }
+
+  /* The window leaving keeps coming toward you, as Time Machine's front window does: larger and
+     lower, fading as it passes. Everything behind it moves forward a place, so the whole stack
+     only ever travels one way. */
+  &[data-depth="-1"] {
+    opacity: 0;
+    scale: 1.08;
+    translate: 0 9%;
+  }
+
+  /* The window that left goes to the back in one jump, unseen. */
+  &[data-snap],
+  &[data-snap]::before {
+    transition: none;
+  }
+
+  /*
+   * A 0.5px hairline around the window's top and sides, over the capture's own edge. The slot is
+   * the window's width, so the line sits on it; it fades out with the stack.
+   */
+  &::after {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    pointer-events: none;
+    content: "";
+    border: 0.5px solid rgb(0 0 0 / 16%);
+    border-bottom: 0;
+    /* The window's own corner, 15 of its 1280 by 700 points, measured from the capture. */
+    border-radius: 1.172% 1.172% 0 0 / 2.143% 2.143% 0 0;
   }
 }
 
-/* The slot's bottom sits at 79% of the image's height, so the fade ends there. */
-.capture {
-  display: block;
+/* The capture inside its window, pulled up and left by its shadow room. */
+.stage {
+  position: relative;
   width: 111.25%;
-  max-width: none;
-  height: auto;
   margin: -4.375% 0 0 -5.625%;
-  user-select: none;
-  mask-image: linear-gradient(to bottom, #000 64%, transparent 79%);
 }
 
-/* The latest release as plain text above the window, starting at its left edge. */
-.update {
+.capture {
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  user-select: none;
+}
+
+/* Ask, drawn over the capture in the image's own pixels. */
+.ask {
   position: absolute;
-  bottom: calc(100% + var(--ds-space-xl));
-  left: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  /* Its own layer, so the typing never repaints the window's picture under it. */
+  will-change: transform;
+}
+
+/* A sidebar count, in the capture's own size and grey, right-aligned. */
+.count {
+  font-family: var(--font-text);
+  font-size: 25px;
+  font-variant-numeric: tabular-nums;
+  dominant-baseline: central;
+  text-anchor: end;
+  fill: #5c5c5c;
+}
+
+.crumb {
+  font-size: 25px;
+  dominant-baseline: central;
+  opacity: 0;
+  fill: #1f1f1f;
+  transition: opacity 300ms var(--ds-easing-standard);
+
+  .ask[data-phase="found"] & {
+    opacity: 1;
+  }
+}
+
+.slash {
+  fill: #9a9a9a;
+}
+
+/* Covers the field's "Search..." placeholder while the query types. */
+.field {
+  fill: #fff;
+}
+
+.query {
+  font-size: 25px;
+  dominant-baseline: central;
+  fill: #1f1f1f;
+}
+
+.caret {
+  fill: #0090ff;
+  animation: blink 1s steps(1) infinite;
+
+  .ask[data-phase="found"] & {
+    opacity: 0;
+    animation: none;
+  }
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* What's new, as a pill above the title: the version in its own chip, a word, an arrow. */
+.update {
   display: inline-flex;
-  gap: var(--ds-space-md);
+  gap: 10px;
   align-items: center;
   max-width: min(720px, calc(100vw - 2 * var(--page-inset)));
-  height: var(--ds-size-md);
+  height: 32px;
+  padding: 0 12px 0 4px;
+  margin-bottom: 28px;
   font-size: var(--ds-text-body);
-  color: var(--ds-foreground-tertiary);
+  color: var(--ds-foreground-secondary);
   white-space: nowrap;
   text-decoration: none;
-  border-radius: var(--ds-radius-sm);
-  transition: color var(--ds-duration-fast) var(--ds-easing-standard);
+  background: rgb(0 0 0 / 4%);
+  border-radius: 10px;
+  transition:
+    background-color var(--ds-duration-fast) var(--ds-easing-standard),
+    color var(--ds-duration-fast) var(--ds-easing-standard),
+    scale var(--ds-duration-fast) var(--ds-easing-standard);
 
   &:hover {
-    color: var(--ds-foreground-secondary);
+    color: var(--ds-foreground-primary);
+    background: rgb(0 0 0 / 7%);
+  }
+
+  &:active {
+    scale: 0.98;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--ds-foreground-primary);
+    outline-offset: 2px;
   }
 
   & > svg {
     flex-shrink: 0;
+    color: var(--ds-foreground-tertiary);
+    transition: translate var(--ds-duration-fast) var(--ds-easing-standard);
+  }
+
+  &:hover > svg {
+    translate: 2px 0;
   }
 }
 
 .version {
+  display: inline-flex;
   flex-shrink: 0;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
   font-weight: var(--ds-weight-semibold);
   color: var(--ds-foreground-primary);
-}
-
-.headline {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  background: #fff;
+  border-radius: 7px;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 10%),
+    0 1px 2px rgb(0 0 0 / 6%);
 }

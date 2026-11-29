@@ -1,0 +1,9 @@
+.section {
+  display: flex;
+  flex-direction: column;
+  /* The same space under the heading as above it, so it sits midway between the rules. */
+  gap: var(--space-rule);
+  width: 100%;
+  padding-inline: var(--gutter);
+  overflow-x: clip;
+}

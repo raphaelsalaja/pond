@@ -1,0 +1,230 @@
+/*
+ * The pieces the cells' small UI is drawn with: a lifted white card, rows with hairlines, round
+ * checks, status pills, thumbnails, chat bubbles, and a shimmer for work in progress. Anything
+ * that changes with the loop does it through data attributes, so the beats stay in CSS.
+ */
+.card {
+  width: min(100%, 360px);
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ds-foreground-primary);
+  text-align: left;
+  background: var(--ds-background-primary);
+  border-radius: 12px;
+  box-shadow:
+    0 8px 12px -4px rgb(16 12 12 / 8%),
+    0 0 2px rgb(16 12 12 / 10%),
+    0 1px 2px rgb(16 12 12 / 10%);
+}
+
+.row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 12px 8px 14px;
+
+  & + & {
+    box-shadow: 0 -1px 0 rgb(0 0 0 / 6%);
+  }
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lines {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+
+  & > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.sub {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ds-foreground-tertiary);
+}
+
+/* A round check: a hairline ring until it's done, then filled with the accent. */
+.check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  color: transparent;
+  border-radius: 9999px;
+  box-shadow: 0 0 0 1.5px rgb(0 0 0 / 14%) inset;
+  transition:
+    background-color 300ms var(--ds-easing-standard),
+    box-shadow 300ms var(--ds-easing-standard),
+    color 300ms var(--ds-easing-standard);
+
+  & svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  &[data-done] {
+    color: #fff;
+    background: var(--ds-accent);
+    box-shadow: none;
+  }
+}
+
+/* A status: grey while waiting, shimmering while working, the accent tint once done. */
+.pill {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--ds-foreground-tertiary);
+  white-space: nowrap;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 6%) inset;
+  transition:
+    background-color 300ms var(--ds-easing-standard),
+    color 300ms var(--ds-easing-standard);
+
+  &[data-tone="done"] {
+    color: var(--ds-accent);
+    background: var(--ds-accent-tint);
+    box-shadow: none;
+  }
+
+  &[data-tone="failed"] {
+    color: #e5484d;
+    background: rgb(229 72 77 / 10%);
+    box-shadow: none;
+  }
+
+  &[data-tone="key"] {
+    font-family: var(--ds-font-mono);
+    color: var(--ds-foreground-secondary);
+  }
+
+  &[data-tone="pressed"] {
+    font-family: var(--ds-font-mono);
+    color: var(--ds-foreground-primary);
+    background: rgb(0 0 0 / 6%);
+  }
+}
+
+/* A square slot for a thumbnail; the image inside keeps its own shape, scaled to fit. */
+.thumbSlot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Sized against the slot, which has a set size, so the image fits inside it whatever its shape. */
+.thumb {
+  flex: none;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 4px;
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 12%);
+}
+
+/* Text with a highlight passing through it, while something works. */
+.shimmer {
+  color: transparent;
+  background: linear-gradient(
+      90deg,
+      var(--ds-foreground-tertiary) 0%,
+      var(--ds-foreground-tertiary) 35%,
+      var(--ds-foreground-primary) 50%,
+      var(--ds-foreground-tertiary) 65%,
+      var(--ds-foreground-tertiary) 100%
+    )
+    0 0 / 200% 100%;
+  background-clip: text;
+  animation: shimmer 1s linear infinite;
+
+  [data-still] & {
+    animation: none;
+  }
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+
+  to {
+    background-position: -100% 0;
+  }
+}
+
+/* Things that come and go with the loop: in from a small blur below, out upward. */
+.swap {
+  transition:
+    opacity 300ms var(--ds-easing-standard),
+    filter 300ms var(--ds-easing-standard),
+    translate 300ms var(--ds-easing-standard);
+
+  &[data-state="before"] {
+    opacity: 0;
+    filter: blur(4px);
+    translate: 0 6px;
+  }
+
+  &[data-state="after"] {
+    opacity: 0;
+    filter: blur(4px);
+    translate: 0 -6px;
+  }
+}
+
+/* Cells sharing one grid slot, so one can replace another in place. */
+.stack {
+  display: grid;
+
+  & > * {
+    grid-area: 1 / 1;
+  }
+}
+
+.bubble {
+  width: fit-content;
+  max-width: 260px;
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 19px;
+  text-align: left;
+  background: var(--ds-background-primary);
+  border-radius: 14px;
+  box-shadow:
+    0 4px 10px -4px rgb(16 12 12 / 8%),
+    0 0 2px rgb(16 12 12 / 12%);
+
+  &[data-mine] {
+    margin-left: auto;
+    border-bottom-right-radius: 4px;
+  }
+
+  &[data-theirs] {
+    background: #f4f4f4;
+    border-bottom-left-radius: 4px;
+    box-shadow: none;
+  }
+}

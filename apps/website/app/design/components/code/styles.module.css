@@ -1,8 +1,0 @@
-.code {
-  padding: var(--ds-space-2xs) var(--ds-space-xs);
-  font-family: var(--ds-font-mono);
-  font-size: 0.9em;
-  color: var(--ds-foreground-primary);
-  background: var(--ds-surface-secondary);
-  border-radius: var(--ds-radius-xs);
-}

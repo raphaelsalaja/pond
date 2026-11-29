@@ -1,0 +1,206 @@
+/* The section is the card, flush with the rules above and below. */
+.section {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding-inline: var(--gutter);
+
+  /* The page gives every section space either side of its rules; this one fills it. */
+  && {
+    padding-block: 0;
+  }
+}
+
+/* Out to the rails, on the page's own white. */
+.card {
+  display: flex;
+  flex-direction: column;
+  margin-inline: calc(var(--frame-pad) * -1);
+  overflow: hidden;
+  color: var(--ds-foreground-primary);
+}
+
+/* The words on the left, the field of merges on the right. */
+.top {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 32px;
+  min-height: 440px;
+  padding: 72px 0 72px 64px;
+
+  @media (max-width: 860px) {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+    padding: 64px 20px 56px;
+  }
+}
+
+.intro {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.title {
+  margin: 0;
+  font-size: 48px;
+  font-weight: var(--ds-weight-strong);
+  line-height: 1.05;
+  letter-spacing: var(--track-hero);
+
+  @media (max-width: 640px) {
+    font-size: 36px;
+  }
+}
+
+.line {
+  max-width: 420px;
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ds-foreground-secondary);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* The view onto the field of merges, fading out well before its edges. */
+.field {
+  position: relative;
+  overflow: hidden;
+  mask-image: radial-gradient(
+    ellipse 50% 60% at 50% 50%,
+    #000 30%,
+    transparent 95%
+  );
+
+  @media (max-width: 860px) {
+    display: none;
+  }
+}
+
+/* The field itself, its top-left corner at the view's centre and moved so the lit card sits
+   there. It glides from card to card. */
+.world {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  transition: transform 1.6s cubic-bezier(0.4, 0, 0.2, 1);
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+/* A row of cards; each row starts at its own offset, set inline. */
+.row {
+  display: flex;
+  gap: 16px;
+}
+
+.merge {
+  display: flex;
+  flex: none;
+  gap: 12px;
+  align-items: center;
+  height: 60px;
+  padding: 0 16px 0 12px;
+  font-size: 14px;
+  color: var(--ds-foreground-tertiary);
+  background: var(--ds-background-secondary);
+  border-radius: 14px;
+  transition:
+    color 400ms var(--ds-easing-standard),
+    background-color 400ms var(--ds-easing-standard),
+    box-shadow 400ms var(--ds-easing-standard);
+
+  /* A card lights once the view has nearly arrived on it, and goes dark at once when it leaves. */
+  &[data-lit] {
+    color: var(--ds-foreground-primary);
+    background: var(--ds-background-primary);
+    box-shadow:
+      0 0 0 0.5px rgb(0 0 0 / 10%),
+      0 8px 24px rgb(0 0 0 / 8%);
+    transition-delay: 1100ms;
+  }
+}
+
+.avatar {
+  flex: none;
+  border-radius: 50%;
+  opacity: 0.55;
+  transition: opacity 400ms var(--ds-easing-standard);
+
+  .merge[data-lit] & {
+    opacity: 1;
+    transition-delay: 1100ms;
+  }
+}
+
+.what {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.when {
+  flex: none;
+  font-size: 13px;
+  opacity: 0.7;
+}
+
+/* The figures, as AccessGrid closes its section: a dashed line out to the rails, then four
+   columns, each a number over what it counts. */
+.figures {
+  padding: 40px 32px 48px;
+  border-top: 1px dashed var(--rule);
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 32px 16px;
+  margin: 0;
+
+  @media (max-width: 860px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Label first in the markup, so it reads "Stars on GitHub, 462"; the number shows on top. */
+.stat {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 12px;
+  align-items: center;
+  text-align: center;
+}
+
+.label {
+  font-size: 15px;
+  color: var(--ds-foreground-tertiary);
+}
+
+.value {
+  margin: 0;
+  font-size: 30px;
+  font-weight: var(--ds-weight-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  letter-spacing: var(--track-section);
+
+  @media (max-width: 640px) {
+    font-size: 26px;
+  }
+}

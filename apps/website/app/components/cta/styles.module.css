@@ -5,12 +5,16 @@
   justify-content: center;
   height: 40px;
   padding: 0 20px;
+  font-family: inherit;
   font-size: 14px;
   font-weight: var(--ds-weight-medium);
   line-height: 1;
   white-space: nowrap;
   text-decoration: none;
-  border-radius: var(--ds-radius-full);
+  cursor: pointer;
+  border: 0;
+  /* Rounded, not pills: a small square-cornered button, as Interfere sets theirs. */
+  border-radius: 10px;
   transition:
     background-color var(--ds-duration-fast) var(--ds-easing-standard),
     opacity var(--ds-duration-fast) var(--ds-easing-standard);
@@ -21,8 +25,9 @@
 
   &[data-size="sm"] {
     height: 32px;
-    padding: 0 14px;
+    padding: 0 12px;
     font-size: 13px;
+    border-radius: 8px;
   }
 
   &[data-block] {
@@ -57,5 +62,31 @@
   &:hover {
     color: var(--ds-foreground-primary);
     background: var(--ds-surface-secondary);
+  }
+}
+
+/* The button's shortcut, as Interfere shows theirs: a small key after the label, filled faintly
+   with a half-pixel edge, its letter in a quieter grey. On the dark button, the same in white. */
+.key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  margin-right: -4px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: var(--ds-weight-medium);
+  line-height: 1;
+  color: var(--ds-foreground-secondary);
+  text-transform: uppercase;
+  background: var(--ds-background-secondary);
+  border-radius: 4px;
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 14%) inset;
+
+  .root[data-variant="solid"] & {
+    color: rgb(255 255 255 / 72%);
+    background: rgb(255 255 255 / 14%);
+    box-shadow: 0 0 0 0.5px rgb(255 255 255 / 22%) inset;
   }
 }

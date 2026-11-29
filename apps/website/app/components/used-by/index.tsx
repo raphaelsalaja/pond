@@ -1,4 +1,6 @@
 import Image from "next/image";
+import { LINKS } from "../../content/home";
+import { Cta } from "../cta";
 import styles from "./styles.module.css";
 
 /**
@@ -24,37 +26,39 @@ const COMPANIES = [
   { name: "GitHub", file: "github", width: 416, height: 95, size: 24 },
 ];
 
-function Marks({ hidden = false }: { hidden?: boolean }) {
-  return (
-    <ul className={styles.track} aria-hidden={hidden || undefined}>
-      {COMPANIES.map((company) => (
-        <li key={company.file} className={styles.item}>
-          <Image
-            className={styles.mark}
-            src={`/companies/${company.file}.svg`}
-            alt={hidden ? "" : company.name}
-            width={Math.round((company.width / company.height) * company.size)}
-            height={company.size}
-            unoptimized
-          />
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** A label beside a row of company wordmarks that scrolls on its own, under the hero. */
+/**
+ * Under the hero, as AccessGrid shows its integrations: a short line and a button on the left,
+ * then the company wordmarks in a grid of cells, four across and two down, ruled off from rail
+ * to rail.
+ */
 export function UsedBy() {
   return (
-    <section className={styles.root} aria-labelledby="used-by-title">
+    <section className={`${styles.root} ruled`} aria-labelledby="used-by-title">
       <div className={styles.inner}>
-        <h2 id="used-by-title" className={styles.label}>
-          Used by people at
-        </h2>
-        <div className={styles.marquee}>
-          <Marks />
-          <Marks hidden />
+        <div className={styles.side}>
+          <h2 id="used-by-title" className={styles.label}>
+            <strong>Trusted by people</strong> at these companies.
+          </h2>
+          <Cta href={LINKS.repo} variant="tertiary" size="sm">
+            Star on GitHub
+          </Cta>
         </div>
+        <ul className={styles.grid}>
+          {COMPANIES.map((company) => (
+            <li key={company.file} className={styles.cell}>
+              <Image
+                className={styles.mark}
+                src={`/companies/${company.file}.svg`}
+                alt={company.name}
+                width={Math.round(
+                  (company.width / company.height) * company.size,
+                )}
+                height={company.size}
+                unoptimized
+              />
+            </li>
+          ))}
+        </ul>
       </div>
     </section>
   );

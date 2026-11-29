@@ -1,88 +1,104 @@
+/*
+ * Trusted By: the label in a column on the left, then the wordmarks in a grid of cells. The row
+ * reaches out past the content to the rails, so its lines meet them.
+ */
 .root {
-  padding: 48px max(var(--page-inset), calc((100vw - 1320px) / 2));
-  border-bottom: var(--ds-border-width) solid var(--ds-border-subtle);
+  padding-inline: var(--gutter);
 }
 
-/* The label and the row side by side, stacked on phones. */
 .inner {
-  display: flex;
-  gap: 32px;
-  align-items: center;
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  margin-inline: calc(var(--frame-pad) * -1);
 
-  @media (max-width: 640px) {
+  @media (max-width: 860px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The line at the top of the column and the button at its foot. */
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 32px var(--frame-pad);
+
+  @media (max-width: 860px) {
+    flex-direction: row;
+    align-items: center;
+    padding-block: 24px;
+  }
+
+  @media (max-width: 480px) {
     flex-direction: column;
-    gap: var(--ds-space-xl);
+    align-items: flex-start;
   }
 }
 
 .label {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  height: var(--ds-size-md);
-  padding: 0 var(--ds-space-lg);
   margin: 0;
-  font-size: var(--ds-text-body);
+  font-size: 15px;
   font-weight: var(--ds-weight-medium);
+  line-height: 24px;
   color: var(--ds-foreground-tertiary);
-  white-space: nowrap;
-  border: var(--ds-border-width) solid var(--ds-border-subtle);
-  border-radius: var(--ds-radius-md);
-}
 
-/*
- * Two copies of the row slide left by one copy's width and repeat, so the loop never shows a
- * seam. Both ends fade out over 80px.
- */
-.marquee {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  width: 100%;
-  min-width: 0;
-  height: 60px;
-  overflow: hidden;
-  mask-image: linear-gradient(
-    to right,
-    transparent,
-    #000 80px,
-    #000 calc(100% - 80px),
-    transparent
-  );
-
-  &:hover > .track {
-    animation-play-state: paused;
+  & strong {
+    font-weight: inherit;
+    color: var(--ds-foreground-primary);
   }
 }
 
-.track {
-  display: flex;
-  flex-shrink: 0;
-  gap: 80px;
-  align-items: center;
-  padding: 0 80px 0 0;
+/* Four across on a computer, two on a phone; solid lines between columns, dashed between rows. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 0;
   margin: 0;
   list-style: none;
-  animation: scroll 40s linear infinite;
+  border-left: 1px solid var(--rule);
 
-  @media (prefers-reduced-motion: reduce) {
-    animation: none;
+  @media (max-width: 860px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-top: 1px solid var(--rule);
+    border-left: 0;
   }
 }
 
-@keyframes scroll {
-  to {
-    translate: -100% 0;
-  }
-}
-
-.item {
+.cell {
   display: flex;
-  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  height: 112px;
+
+  @media (min-width: 861px) {
+    &:not(:nth-child(4n)) {
+      border-right: 1px solid var(--rule);
+    }
+
+    &:nth-child(n + 5) {
+      border-top: 1px dashed var(--rule);
+    }
+  }
+
+  @media (max-width: 860px) {
+    height: 88px;
+
+    &:nth-child(odd) {
+      border-right: 1px solid var(--rule);
+    }
+
+    &:nth-child(n + 3) {
+      border-top: 1px dashed var(--rule);
+    }
+  }
 }
 
 /* One near-black for every mark, so no single brand colour pulls the eye. */
 .mark {
   display: block;
+  max-width: 70%;
+  height: auto;
   opacity: 0.85;
 }

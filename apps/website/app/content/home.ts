@@ -3,252 +3,113 @@
 const REPO = "https://github.com/raphaelsalaja/pond";
 const WIKI = `${REPO}/wiki`;
 
+/** The site is the homepage and two policies; everything else lives on GitHub. */
 export const LINKS = {
   repo: REPO,
   releases: `${REPO}/releases`,
-  changelog: `${REPO}/tree/main/changelog`,
-  wiki: WIKI,
+  docs: WIKI,
   mcp: `${WIKI}/Model-Context-Protocol`,
-  cli: `${REPO}/tree/main/packages/cli`,
-  developers: "/developers",
+  api: `${WIKI}/Local-API`,
+  cli: `${WIKI}/Command-Line`,
   coffee: "https://buymeacoffee.com/raphaelsalaja",
-  sponsors: "https://github.com/sponsors/raphaelsalaja",
   twitter: "https://x.com/raphaelsalaja",
   raycast: `${REPO}/tree/main/apps/raycast`,
 };
 
 export const HERO = {
-  /** One sentence per line, at every width. */
-  title: ["Everything you save,", "all in one place."],
-  line: "Bring in your likes and bookmarks from X, Instagram, Pinterest, and more. Finding them again has never been so simple.",
+  /** Two whole phrases of about the same length, one per line, so neither line hangs. */
+  title: ["Save from anywhere.", "Find it in seconds."],
+  line: "Everything you ever need, in one Library on your computer.",
+  /** Typed into the screenshot's search field; it matches the four looks from November in view. */
+  ask: "outfits I saved this month",
+  results: "Search results (4)",
 };
 
-export interface Section {
-  title: string;
-  line: string;
-}
-
-export const SAVE: Section = {
-  title: "Save from everywhere.",
-  line: "Pond syncs through your own browser session, so new likes and saves land on their own.",
-};
-
-export type FeatureIcon =
-  | "app"
-  | "extension"
-  | "sources"
-  | "history"
-  | "watch"
-  | "share"
-  | "files"
-  | "originals";
-
-export interface Feature {
-  icon: FeatureIcon;
-  title: string;
+/** A feature cell: its name, and one sentence under it. */
+export interface Tile {
+  label: string;
   body: string;
-  action?: "download" | "extension";
 }
 
-export const FEATURES: Array<Feature> = [
-  {
-    icon: "app",
-    title: "Desktop app",
-    body: "A native app for macOS, Windows, and Linux.",
-    action: "download",
+/** What Pond does, four cells under one heading, each with a small piece of the app. */
+export const FEATURES = {
+  heading: {
+    lead: "A Library that keeps up.",
   },
-  {
-    icon: "extension",
-    title: "Save from your browser",
-    body: "Save the page you’re on in one click.",
-    action: "extension",
+  processing: {
+    label: "Reads every Save",
+    body: "Pond captions images, reads the text inside them, and transcribes video, all on your computer, so a search finds what’s in a Save, not just its title.",
   },
-  {
-    icon: "sources",
-    title: "Sync your likes and saves",
-    body: "Connect an account once and Pond keeps importing.",
+  inbox: {
+    label: "Sort with one key",
+    body: "New Saves land in the Inbox. Keep, trash, or file each one with a single key, or snooze it until you have time, without reaching for the mouse.",
   },
-  {
-    icon: "history",
-    title: "Bring your history",
-    body: "Import an X archive, an Instagram export, or a YouTube Takeout.",
+  downloads: {
+    label: "Watch everything arrive",
+    body: "See every Save and file as it comes in, with its progress beside it. Anything that fails stays in the list, ready to retry or cancel when you’re back.",
   },
-  {
-    icon: "watch",
-    title: "Watch a board or a playlist",
-    body: "Follow a Pinterest board or a YouTube playlist as it grows.",
+  canvases: {
+    label: "Lay it all out",
+    body: "Arrange Saves from any Folder on a free board, draw connectors between them, and add notes, text, and shapes. One Save can sit on many Canvases.",
   },
-  {
-    icon: "share",
-    title: "Save from anywhere",
-    body: "The Share menu, Shortcuts, Raycast, and a local API.",
-  },
-  {
-    icon: "files",
-    title: "Import your files",
-    body: "Drop in images, videos, and PDFs, or bring an Eagle library.",
-  },
-  {
-    icon: "originals",
-    title: "Keep the originals",
-    body: "Pond downloads every image and video at full size, not just the link.",
-  },
-];
+} satisfies { heading: { lead: string } } & Record<
+  "processing" | "inbox" | "downloads" | "canvases",
+  Tile
+>;
 
-export type ShowcaseImage =
-  | "color"
-  | "text"
-  | "routines"
-  | "review"
-  | "duplicates"
-  | "snooze";
-
-export interface Showcase {
-  image: ShowcaseImage;
+/** The Sources section: what Pond connects to, beside the pile of Sites. */
+export interface SourcesSection {
   title: string;
   body: string;
 }
 
-export const FIND: Section & { cards: Array<Showcase> } = {
-  title: "Find anything you saved.",
-  line: "Search by the colors in a picture, the words in a screenshot, or what someone said in a video. It all runs on your computer.",
-  cards: [
-    {
-      image: "color",
-      title: "Search by color",
-      body: "Pond pulls a palette from every image, so you can ask for the orange one.",
-    },
-    {
-      image: "text",
-      title: "Find the words in a screenshot",
-      body: "Pond reads the text in your images, so a word finds the screenshot it’s in.",
-    },
-  ],
+export const SOURCES: SourcesSection = {
+  title: "Connect anything.",
+  body: "X, Instagram, Pinterest, or any web page. Sign in once, and Pond keeps bringing in everything you like and save.",
 };
 
-export const ASK: Section & { cards: Array<Showcase> } = {
-  title: "Ask your Library.",
-  line: "Fish are chat characters that answer from your Saves, using Apple Intelligence, your own key, or a local model.",
-  cards: [
-    {
-      image: "routines",
-      title: "Routines",
-      body: "A fish can look over new Saves on a schedule and suggest tags, folders, and notes.",
-    },
-    {
-      image: "review",
-      title: "You approve every change",
-      body: "Nothing in your Library changes until you say so.",
-    },
-  ],
-};
-
-export const KEEP: Section & { cards: Array<Showcase> } = {
-  title: "Yours, on your disk.",
-  line: "Your Library is a folder on your computer. No Pond account, no Pond cloud, and nothing to export when you leave.",
-  cards: [
-    {
-      image: "duplicates",
-      title: "Merge duplicates",
-      body: "Pond pairs Saves that hold the same thing, even resized, and merges them when you say so.",
-    },
-    {
-      image: "snooze",
-      title: "Snooze what can wait",
-      body: "Hide a Save from the Inbox until tomorrow, next week, or a date you pick.",
-    },
-  ],
-};
-
-export type ToolIcon = "mcp" | "cli" | "api";
-
-export const BUILD: Section & {
-  tools: Array<{
-    icon: ToolIcon;
-    name: string;
-    body: string;
-    action: string;
-    href: string;
-  }>;
-} = {
-  title: "Connect your Library to Claude, ChatGPT, or your own scripts.",
-  line: "Everything runs inside Pond on your computer. Nothing goes through a Pond server.",
-  tools: [
-    {
-      icon: "mcp",
-      name: "MCP",
-      body: "Let your agent search and open your Saves.",
-      action: "Connect",
-      href: LINKS.mcp,
-    },
-    {
-      icon: "cli",
-      name: "CLI",
-      body: "Search and save from the terminal.",
-      action: "Read Me",
-      href: LINKS.cli,
-    },
-    {
-      icon: "api",
-      name: "API",
-      body: "Build your own tools on a local HTTP API.",
-      action: "Docs",
-      href: LINKS.developers,
-    },
-  ],
-};
-
-export const FREE = {
-  title: "Free and open source.",
-  line: "Pond is made by one person and MIT licensed. There’s nothing to upgrade.",
-  plan: {
-    name: "Pond",
-    price: "Free",
-    body: "Everything Pond does, on every platform, for as long as you use it.",
-    includes: [
-      "Desktop app and browser extension",
-      "21 Sources and any web page",
-      "Search by color, text, and speech",
-      "Fish with your own model",
-      "Local API, CLI, and MCP",
-      "Your Library in a folder you own",
-    ],
+/** AI in Pond: Fish inside it, and your own tools reaching in, in four cells under one heading. */
+export const AI = {
+  heading: {
+    lead: "AI that works for your Library.",
   },
-  support: {
-    name: "Support Pond",
-    body: "Support pays for the Apple Developer membership, Windows code signing, and time to keep Sources working as sites change.",
-    includes: [
-      "Once or monthly on Buy Me a Coffee",
-      "Monthly on GitHub Sponsors",
-      "Or star the repository",
-    ],
+  fish: {
+    label: "Fish do the busywork",
+    body: "Give a fish one job, like tagging new Saves or filing them into Folders. It runs when new Saves arrive or on a schedule, and asks before it changes anything.",
+  },
+  chat: {
+    label: "Ask in plain words",
+    body: "Describe what you’re looking for the way you’d say it out loud, and a fish answers from your own Saves, with the ones it found right in the reply.",
+  },
+  mcp: {
+    label: "Bring your own agent",
+    body: "Claude, ChatGPT, and Cursor can search your Library and open your Saves over MCP, so the agent you already use knows everything you’ve kept.",
+  },
+  cli: {
+    label: "Script your Library",
+    body: "Search and change your Saves from a terminal with the CLI, or from your own code through the local API, with everything running on your computer.",
+  },
+} satisfies { heading: { lead: string } } & Record<
+  "fish" | "chat" | "mcp" | "cli",
+  Tile
+>;
+
+/** The last word before the footer: the hero's promise again, with the downloads. */
+/** The card after AI: Pond is free, and the people who use it build it. */
+export const COMMUNITY = {
+  title: ["Join the people", "building Pond."],
+  line: "Other save apps bill you every month. Pond is free for good, and every change ships in the open. Star it, report a bug, or buy a coffee to keep it going.",
+  coffee: "Buy Me a Coffee",
+  star: "Star on GitHub",
+  stats: {
+    stars: "Stars on GitHub",
+    contributors: "Contributors",
+    releases: "Releases shipped",
+    price: { label: "Price, forever", value: "$0" },
   },
 };
 
-export const FAQ: Array<{ question: string; answer: string }> = [
-  {
-    question: "Is there a Pond account or a Pond cloud?",
-    answer:
-      "No. Your Library is a folder on your computer, with your files in it. Pond has no servers that hold your Saves, and you can open the folder yourself.",
-  },
-  {
-    question: "How does Pond get my saves from X or Instagram?",
-    answer:
-      "Sources run through your own browser session on your own computer. Pond never sends your passwords or cookies anywhere. It paces every request, backs off when a site asks it to, and stops a Source if the site shows a challenge.",
-  },
-  {
-    question: "Which sites can Pond save from?",
-    answer:
-      "X, Instagram, Pinterest, TikTok, YouTube, Reddit, Threads, Bluesky, Tumblr, LinkedIn, Are.na, Cosmos, Savee, Dribbble, Behance, Unsplash, Vimeo, GitHub, Substack, Marked, and mymind, plus any web page through the extension.",
-  },
-  {
-    question: "What happens if a post I saved gets deleted?",
-    answer:
-      "Your copy stays. Pond downloads the images, videos, and text of every Save into your Library, so it doesn’t depend on the post still being online.",
-  },
-  {
-    question: "Do I need an AI subscription to use Fish?",
-    answer:
-      "No. Fish can use Apple Intelligence, a key from the provider you already pay for, or a local model through Ollama or LM Studio.",
-  },
-];
+export const CLOSING = {
+  title: "Never lose a save again.",
+  line: "Free and open source.",
+};
