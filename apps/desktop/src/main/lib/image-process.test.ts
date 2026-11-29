@@ -1,5 +1,26 @@
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { DEFAULT_IMAGE_DOWNLOAD } from "@pond/schema/db";
+import sharp from "sharp";
 import { expect, it } from "vitest";
-import { probeImageDims } from "./image-process";
+import { probeImageDims, processImage } from "./image-process";
+
+const {
+  splitPosts: _split,
+  splitMinMedia: _min,
+  ...defaultPrefs
+} = DEFAULT_IMAGE_DOWNLOAD;
+
+/** The 40x80 quadrant fixture with irot 3, so it displays as 80x40. */
+async function rotatedHeic(): Promise<Buffer> {
+  const bytes = await readFile(
+    fileURLToPath(
+      new URL("../../../test/fixtures/quadrant.heic", import.meta.url),
+    ),
+  );
+  bytes[bytes.indexOf(Buffer.from("irot")) + 4] = 3;
+  return bytes;
+}
 
 const PAYLOAD_BYTES = 64;
 
@@ -57,3 +78,43 @@ it("still rejects bytes that are not an image", async () => {
     probeImageDims(Buffer.from("<!doctype html><html>")),
   ).rejects.toThrow();
 });
+
+it("keeps a HEIC original when the format stays original", async () => {
+  const bytes = await rotatedHeic();
+
+  expect(
+    await processImage(bytes, "media-1.heic", "image/heic", defaultPrefs),
+  ).toBeNull();
+  expect(
+    await processImage(bytes, "media-1.heic", "image/heic", {
+      ...defaultPrefs,
+      maxLongEdge: null,
+      preserveMetadata: true,
+    }),
+  ).toBeNull();
+});
+
+it.skipIf(process.platform !== "darwin")(
+  "converts a HEIC upright without enlarging it",
+  async () => {
+    const result = await processImage(
+      await rotatedHeic(),
+      "media-1.heic",
+      "image/heic",
+      { ...defaultPrefs, format: "webp" },
+    );
+
+    expect(result).toMatchObject({
+      filename: "media-1.webp",
+      mimeType: "image/webp",
+      width: 80,
+      height: 40,
+    });
+    const metadata = await sharp(result?.bytes).metadata();
+    expect([metadata.format, metadata.width, metadata.height]).toEqual([
+      "webp",
+      80,
+      40,
+    ]);
+  },
+);
