@@ -131,7 +131,7 @@ describe("resolveCardThumbnail", () => {
       const target = await resolveCardThumbnail({
         saveId: "card-save",
         sourcePath: source,
-        width: 128,
+        width: 64,
         version: "fixture-v1",
       });
 
@@ -141,17 +141,17 @@ describe("resolveCardThumbnail", () => {
         .raw()
         .toBuffer({ resolveWithObject: true });
       expect({ width: info.width, height: info.height }).toEqual({
-        width: 128,
-        height: 64,
+        width: 64,
+        height: 32,
       });
       const pixel = (x: number, y: number) => {
         const offset = (y * info.width + x) * info.channels;
         return [data[offset], data[offset + 1], data[offset + 2]];
       };
       expect(nearChannel(pixel(16, 8), [0, 0, 255])).toBe(true);
-      expect(nearChannel(pixel(112, 8), [255, 0, 0])).toBe(true);
-      expect(nearChannel(pixel(16, 56), [255, 255, 0])).toBe(true);
-      expect(nearChannel(pixel(112, 56), [0, 255, 0])).toBe(true);
+      expect(nearChannel(pixel(48, 8), [255, 0, 0])).toBe(true);
+      expect(nearChannel(pixel(16, 24), [255, 255, 0])).toBe(true);
+      expect(nearChannel(pixel(48, 24), [0, 255, 0])).toBe(true);
     },
   );
 });

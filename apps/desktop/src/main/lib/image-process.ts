@@ -3,7 +3,7 @@ import type { ImageDownloadSettings, ImageFormat } from "@pond/schema/db";
 import log from "electron-log/main.js";
 import sharp from "sharp";
 import type { Sharp } from "sharp";
-import { decodeHeicOnMacIfNeeded } from "./heic";
+import { decodeHeicOnMacIfNeeded, isHeicInput } from "./heic";
 
 type ImageEncodeSettings = Omit<
   ImageDownloadSettings,
@@ -45,6 +45,8 @@ export async function processImage(
     prefs.format === "original" &&
     !prefs.preserveMetadata;
   if (nothingToDo) return null;
+  /* Sharp can't encode HEIC, so keeping the format means keeping the original bytes. Re-encoding would store a PNG under the .heic name. */
+  if (prefs.format === "original" && isHeicInput(bytes)) return null;
 
   try {
     const decoded = await decodeHeicOnMacIfNeeded(

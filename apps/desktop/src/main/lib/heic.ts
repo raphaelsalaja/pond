@@ -46,7 +46,8 @@ export async function decodeHeicOnMac(
       : source;
     if (Buffer.isBuffer(source)) await writeFile(sourcePath, source);
     const operationsPromise = readHeicDisplayOperations(source);
-    const resize = width && width > 0 ? ["-Z", String(width)] : [];
+    const longEdge = await downscaleEdge(source, width);
+    const resize = longEdge ? ["-Z", String(longEdge)] : [];
     await execFileAsync(
       "/usr/bin/sips",
       ["-s", "format", "png", ...resize, sourcePath, "--out", output],
@@ -69,6 +70,19 @@ export async function decodeHeicOnMacIfNeeded(
 ): Promise<Buffer | null> {
   if (process.platform !== "darwin" || !isHeicInput(source)) return null;
   return decodeHeicOnMac(source, width);
+}
+
+/** `sips -Z` enlarges images smaller than the requested edge, so ask it only to shrink. */
+async function downscaleEdge(
+  source: string | Buffer,
+  width: number | undefined,
+): Promise<number | null> {
+  if (!width || width <= 0) return null;
+  const metadata = await sharp(source)
+    .metadata()
+    .catch(() => null);
+  const longEdge = Math.max(metadata?.width ?? 0, metadata?.height ?? 0);
+  return longEdge > 0 && longEdge <= width ? null : width;
 }
 
 /** Reads the primary item's irot and imir operations; malformed metadata means no correction. */
@@ -106,7 +120,8 @@ async function applyDisplayOperations(
   return bytes;
 }
 
-function isHeicInput(source: string | Buffer): boolean {
+/** HEIC by extension for a path, by `ftyp` brand for bytes. */
+export function isHeicInput(source: string | Buffer): boolean {
   if (!Buffer.isBuffer(source)) return /\.(heic|heif)$/i.test(source);
   if (source.byteLength < 12 || source.toString("ascii", 4, 8) !== "ftyp") {
     return false;
