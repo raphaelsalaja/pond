@@ -1,5 +1,8 @@
 import { DEFAULT_LIBRARY_NAME } from "@shared/constants";
-import { librarySwitchFailed } from "@/features/library/state/library-switch";
+import {
+  dismissLibrarySwitch,
+  librarySwitchFailed,
+} from "@/features/library/state/library-switch";
 import { notify } from "@/shared/lib/toast";
 
 function reportFailure(
@@ -62,6 +65,8 @@ export async function openLibrary(): Promise<void> {
 export async function switchLibrary(path: string): Promise<void> {
   try {
     const result = await window.pond.query("library.switchTo", { path });
+    /** A switch cancelled while iCloud Drive downloads leaves the open Library in place. */
+    if (!result.ok && result.reason === "cancelled") dismissLibrarySwitch();
     reportFailure(
       result,
       "open-library",
@@ -75,6 +80,12 @@ export async function switchLibrary(path: string): Promise<void> {
       error instanceof Error ? error : new Error("Try again."),
     );
   }
+}
+
+/** Stops a switch that is waiting on iCloud Drive and keeps the open Library. */
+export async function cancelLibrarySwitch(): Promise<void> {
+  dismissLibrarySwitch();
+  await window.pond.query("library.switchCancel", {});
 }
 
 export async function moveLibrary(): Promise<void> {

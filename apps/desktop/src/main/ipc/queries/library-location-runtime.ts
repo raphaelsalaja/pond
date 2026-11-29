@@ -12,6 +12,7 @@ import { captures } from "../../core/captures";
 import { closeCombineImagesWindow } from "../../core/combine-images-window";
 import { resumeMutations, suspendMutations } from "../../core/executor";
 import { closeFileRingOverlay } from "../../core/file-ring-overlay";
+import { downloadLibraryIndexFiles } from "../../core/library-cloud-files";
 import { libraryHealthService } from "../../core/library-health";
 import { readLibraryIdentity } from "../../core/library-identity";
 import {
@@ -116,6 +117,45 @@ export function announceLibraryOpening(library: LibrarySwitchTarget): void {
     library,
     waiting: libraryTransfersRunning() ? "transfer" : null,
   });
+}
+
+let cloudDownload: AbortController | null = null;
+
+/**
+ * Waits for iCloud Drive to download the files a Library's index is built from, showing progress on the switch cover.
+ * @returns false when the switch was cancelled.
+ */
+export async function downloadSwitchTarget(
+  root: string,
+  library: LibrarySwitchTarget,
+): Promise<boolean> {
+  cloudDownload?.abort();
+  const controller = new AbortController();
+  cloudDownload = controller;
+  try {
+    const result = await downloadLibraryIndexFiles({
+      root,
+      platform: process.platform,
+      signal: controller.signal,
+      onProgress: ({ downloaded, total }) => {
+        if (controller.signal.aborted) return;
+        announceLibrarySwitch({
+          phase: "downloading",
+          library,
+          downloaded,
+          total,
+        });
+      },
+    });
+    return result.status !== "cancelled";
+  } finally {
+    if (cloudDownload === controller) cloudDownload = null;
+  }
+}
+
+/** Stops a switch still waiting on iCloud Drive; the open Library stays open. */
+export function cancelLibrarySwitch(): void {
+  cloudDownload?.abort();
 }
 
 async function settle(done: () => boolean): Promise<void> {
