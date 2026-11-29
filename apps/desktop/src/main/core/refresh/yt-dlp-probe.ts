@@ -11,6 +11,7 @@ import { partitionForIngest } from "../sync/accounts";
 import { binariesAvailable } from "./binaries";
 import { writeNetscapeCookies } from "./cookies";
 import { cookieAttempts } from "./yt-dlp-format";
+import { isUnsupportedUrl } from "./yt-dlp-output";
 import {
   frameSourceOf,
   toDownloadProbe,
@@ -80,7 +81,7 @@ function classifyProbeFailure(
       message: "The site took too long to answer. Try again.",
     };
   }
-  if (/unsupported url/i.test(stderr)) {
+  if (isUnsupportedUrl(stderr)) {
     return {
       reason: "unsupported",
       message: "Pond can't download from this site.",

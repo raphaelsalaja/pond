@@ -191,8 +191,9 @@ export function createDownloadExports(runtime: DownloadExportRuntime) {
           expectedCount: 1,
           request,
         });
-        const first = download?.items[0];
-        if (!download || !first) return { ok: false, message: FAILED };
+        if (!download.ok) return { ok: false, message: FAILED };
+        const first = download.items[0];
+        if (!first) return { ok: false, message: FAILED };
         let converted: Awaited<ReturnType<typeof transcodeItems>> | null = null;
         try {
           converted = await runtime.transcodeItems({ items: [first], request });

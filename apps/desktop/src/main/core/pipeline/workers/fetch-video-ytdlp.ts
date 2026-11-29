@@ -24,13 +24,22 @@ import {
   cuesToTranscript,
   parseCaptions,
 } from "../../refresh/captions-transcript";
+import { downloadCapturedVideos } from "../../refresh/captured-video";
+import type { CapturedVideoMiss } from "../../refresh/captured-video";
 import type { transcodeItems } from "../../refresh/download-transcode";
 import { downloadVideo } from "../../refresh/yt-dlp";
-import type { DownloadedVideoItem } from "../../refresh/yt-dlp";
+import type {
+  DownloadedVideoItem,
+  DownloadedVideos,
+} from "../../refresh/yt-dlp";
 import type { downloadCaptions } from "../../refresh/yt-dlp-captions";
 import { isAutoVideoBlockedByStorageGuard } from "../../storage-watcher";
 import { TerminalError, TransientError } from "../extractors/errors";
-import { expectedVideoDownloads, resolveYtDlpTarget } from "../specs";
+import {
+  downloadsCapturedVideo,
+  expectedVideoDownloads,
+  resolveYtDlpTarget,
+} from "../specs";
 import { saveAuthorFrom, withYtdlpAuthor } from "../ytdlp-author";
 import { readSave } from "./apply";
 import type { WriteFileArgs } from "./apply";
@@ -50,6 +59,7 @@ interface FetchVideoRuntime {
   readSave: (saveId: string) => Promise<VideoDownloadSave | null>;
   getVideoDownloadPrefs: typeof getVideoDownloadPrefs;
   downloadVideo: typeof downloadVideo;
+  downloadCapturedVideos: typeof downloadCapturedVideos;
   downloadCaptions: typeof downloadCaptions;
   isAutoVideoBlockedByStorageGuard: typeof isAutoVideoBlockedByStorageGuard;
   persistSave: typeof persistSave;
@@ -60,6 +70,7 @@ const defaultRuntime: FetchVideoRuntime = {
   readSave,
   getVideoDownloadPrefs,
   downloadVideo,
+  downloadCapturedVideos,
   /** Only Download dialog requests caption or convert, so these load on first use. */
   downloadCaptions: async (args) =>
     (await import("../../refresh/yt-dlp-captions")).downloadCaptions(args),
@@ -105,7 +116,7 @@ export async function runFetchVideoYtdlp(
   }
 
   const target = resolveYtDlpTarget(save);
-  if (!target) return;
+  if (!target && !downloadsCapturedVideo(save.source)) return;
 
   const captureMedia = readCaptureMedia(save.rawJson);
   if (!captureMedia?.some((m) => m.type === "video")) {
@@ -133,21 +144,13 @@ export async function runFetchVideoYtdlp(
     expected,
     allowPlaylist,
   });
-  const request: Parameters<typeof downloadVideo>[0] = {
-    url: target,
-    source: save.source,
-    accountId: save.accountId,
-    allowPlaylist,
-    expectedCount: expected,
-  };
-  if (ctx?.signal) request.signal = ctx.signal;
-  if (ctx?.reportActivity) request.reportActivity = ctx.reportActivity;
-  const dl = await runtime.downloadVideo(request);
-  if (!dl || dl.items.length === 0) {
-    throw new TransientError(
-      `fetch-video-ytdlp: no video produced for ${saveId}`,
-    );
-  }
+  const dl = await fetchVideos(
+    saveId,
+    save,
+    { target, allowPlaylist, expected },
+    ctx,
+    runtime,
+  );
 
   try {
     ctx?.signal?.throwIfAborted();
@@ -210,6 +213,102 @@ export async function runFetchVideoYtdlp(
   }
 }
 
+interface VideoTarget {
+  /** The link yt-dlp reads; null when only the Capture's own video links can work. */
+  target: string | null;
+  allowPlaylist: boolean;
+  expected: number;
+  request?: DownloadRequest;
+}
+
+/**
+ * yt-dlp downloads most Sources. Where it has no extractor, the video links
+ * the harvest captured are the only way in, and a link yt-dlp reports as
+ * unsupported fails for good instead of burning retries.
+ */
+async function fetchVideos(
+  saveId: string,
+  save: VideoDownloadSave,
+  video: VideoTarget,
+  ctx: TransferOptions | undefined,
+  runtime: FetchVideoRuntime,
+): Promise<DownloadedVideos> {
+  /** A captured file is the whole video as posted, so a section or audio-only download still needs yt-dlp. */
+  const capturedFits =
+    !video.request ||
+    (video.request.mode === "video" && video.request.range === null);
+  const fetchCaptured = () => {
+    const args: Parameters<typeof downloadCapturedVideos>[0] = {
+      rawJson: save.rawJson,
+    };
+    if (ctx?.signal) args.signal = ctx.signal;
+    if (ctx?.reportActivity) args.reportActivity = ctx.reportActivity;
+    return runtime.downloadCapturedVideos(args);
+  };
+
+  const capturedFirst = downloadsCapturedVideo(save.source);
+  if (capturedFirst && capturedFits) {
+    const captured = await fetchCaptured();
+    if (captured.ok) return captured;
+    if (captured.reason !== "none" || !video.target) {
+      throw capturedMissError(saveId, captured.reason);
+    }
+  }
+  if (!video.target) throw unsupportedError(saveId);
+
+  const args: Parameters<typeof downloadVideo>[0] = {
+    url: video.target,
+    source: save.source,
+    accountId: save.accountId,
+    allowPlaylist: video.allowPlaylist,
+    expectedCount: video.expected,
+  };
+  if (video.request) args.request = video.request;
+  if (ctx?.signal) args.signal = ctx.signal;
+  if (ctx?.reportActivity) args.reportActivity = ctx.reportActivity;
+  const dl = await runtime.downloadVideo(args);
+  if (dl.ok) return dl;
+  if (dl.reason === "failed") {
+    throw new TransientError(
+      `fetch-video-ytdlp: no video produced for ${saveId}`,
+    );
+  }
+  if (!capturedFirst && capturedFits) {
+    const captured = await fetchCaptured();
+    if (captured.ok) return captured;
+    if (captured.reason === "transient") {
+      throw capturedMissError(saveId, captured.reason);
+    }
+  }
+  throw unsupportedError(saveId);
+}
+
+function unsupportedError(saveId: string): TerminalError {
+  return new TerminalError(
+    `fetch-video-ytdlp: yt-dlp can't download this link for ${saveId}`,
+  );
+}
+
+function capturedMissError(
+  saveId: string,
+  reason: CapturedVideoMiss,
+): TransientError | TerminalError {
+  if (reason === "transient") {
+    return new TransientError(
+      `fetch-video-ytdlp: captured video not reachable yet for ${saveId}`,
+    );
+  }
+  if (reason === "none") {
+    return new TerminalError(
+      `fetch-video-ytdlp: no video link in the capture for ${saveId}`,
+    );
+  }
+  /** Signed CDN links expire, so a fresh harvest is the way back. */
+  return new TerminalError(
+    `fetch-video-ytdlp: captured video link expired or unavailable for ${saveId}`,
+  );
+}
+
 const CAPTIONS_TRANSCRIPT_MODEL = "captions";
 
 async function runRequestedDownload(
@@ -219,11 +318,15 @@ async function runRequestedDownload(
   ctx: TransferOptions | undefined,
   runtime: FetchVideoRuntime,
 ): Promise<void> {
-  const target = resolveYtDlpTarget(save) ?? save.url;
-  if (!target) {
-    throw new TerminalError(`fetch-video-ytdlp: no link to download ${saveId}`);
-  }
+  const target = downloadsCapturedVideo(save.source)
+    ? resolveYtDlpTarget(save)
+    : (resolveYtDlpTarget(save) ?? save.url);
   if (request.mode === "transcript") {
+    if (!target) {
+      throw new TerminalError(
+        `fetch-video-ytdlp: no link to download ${saveId}`,
+      );
+    }
     await runCaptionsDownload(saveId, save, target, request, ctx, runtime);
     return;
   }
@@ -241,22 +344,13 @@ async function runRequestedDownload(
     fps: request.fps,
     compression: request.compression,
   });
-  const args: Parameters<typeof downloadVideo>[0] = {
-    url: target,
-    source: save.source,
-    accountId: save.accountId,
-    allowPlaylist,
-    expectedCount: expected,
-    request,
-  };
-  if (ctx?.signal) args.signal = ctx.signal;
-  if (ctx?.reportActivity) args.reportActivity = ctx.reportActivity;
-  const dl = await runtime.downloadVideo(args);
-  if (!dl || dl.items.length === 0) {
-    throw new TransientError(
-      `fetch-video-ytdlp: nothing produced for ${saveId}`,
-    );
-  }
+  const dl = await fetchVideos(
+    saveId,
+    save,
+    { target, allowPlaylist, expected, request },
+    ctx,
+    runtime,
+  );
 
   let converted: Awaited<ReturnType<typeof transcodeItems>> | null = null;
   try {

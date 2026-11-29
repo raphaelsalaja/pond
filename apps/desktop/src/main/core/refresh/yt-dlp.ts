@@ -14,6 +14,7 @@ import { binariesAvailable } from "./binaries";
 import { writeNetscapeCookies } from "./cookies";
 import { cookieAttempts, downloadArgv } from "./yt-dlp-format";
 import {
+  isUnsupportedUrl,
   keepsPartialDownload,
   pickProducedFiles,
   pickProducedPoster,
@@ -48,10 +49,18 @@ export interface DownloadedVideoItem {
   subtitles: Array<SubtitleFile>;
 }
 
-interface DownloadedVideos {
+export interface DownloadedVideos {
+  ok: true;
   items: Array<DownloadedVideoItem>;
   cleanup: () => Promise<void>;
 }
+
+/** `unsupported` means yt-dlp can't read this link at all; `failed` covers everything a retry might fix. */
+export type DownloadVideoResult =
+  | DownloadedVideos
+  | { ok: false; reason: "unsupported" | "failed" };
+
+const FAILED = { ok: false, reason: "failed" } as const;
 
 const HARD_TIMEOUT_MS = 90_000;
 const MAX_PLAYLIST_TIMEOUT_FACTOR = 4;
@@ -61,16 +70,16 @@ const VIDEO_WATCHDOG_MS = TASK_WATCHDOG_MS.fetch_video_ytdlp;
 
 export async function downloadVideo(
   args: DownloadVideoArgs,
-): Promise<DownloadedVideos | null> {
+): Promise<DownloadVideoResult> {
   await ensureYtDlp();
   const { ytdlp, ffmpeg } = binariesAvailable();
   if (!ytdlp) {
     log.debug("[pond yt-dlp] binary unavailable, skipping", args.url);
-    return null;
+    return FAILED;
   }
   if (args.signal?.aborted) {
     log.info("[pond yt-dlp] aborted before start", args.url);
-    return null;
+    return FAILED;
   }
 
   let cookies: Awaited<ReturnType<typeof writeNetscapeCookies>> | null = null;
@@ -115,6 +124,8 @@ export async function downloadVideo(
       mediaDir: string;
       completed: ReadonlySet<string> | undefined;
     } | null = null;
+    /** Cookies can't add an extractor, so every attempt saying so settles it. */
+    let unsupported = true;
     for (const withCookies of cookieAttempts(args.source, cookies.count)) {
       if (attemptDir) await rm(attemptDir, { recursive: true, force: true });
       attemptDir = await mkdtemp(join(tmpdir(), "pond-ytdlp-out-"));
@@ -161,6 +172,7 @@ export async function downloadVideo(
         args.url,
         stderr.slice(-400),
       );
+      if (!isUnsupportedUrl(stderr)) unsupported = false;
       if (keepsPartialDownload(code, completed.size, args.expectedCount ?? 1)) {
         log.info(
           "[pond yt-dlp] keeping finished files despite a failed entry",
@@ -174,7 +186,9 @@ export async function downloadVideo(
     }
     if (!outcome) {
       await cleanup();
-      return null;
+      return unsupported && !args.signal?.aborted
+        ? { ok: false, reason: "unsupported" }
+        : FAILED;
     }
     const { mediaDir } = outcome;
 
@@ -183,7 +197,7 @@ export async function downloadVideo(
     if (produced.length === 0) {
       log.warn("[pond yt-dlp] no output file produced", args.url);
       await cleanup();
-      return null;
+      return FAILED;
     }
 
     const wantPoster =
@@ -214,12 +228,12 @@ export async function downloadVideo(
     }
     if (items.length === 0) {
       await cleanup();
-      return null;
+      return FAILED;
     }
-    return { items, cleanup };
+    return { ok: true, items, cleanup };
   } catch (error) {
     log.warn("[pond yt-dlp] unexpected error", args.url, error);
     await cleanup();
-    return null;
+    return FAILED;
   }
 }

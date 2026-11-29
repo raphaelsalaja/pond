@@ -54,6 +54,11 @@ export async function readCompletedFiles(
   );
 }
 
+/** yt-dlp has no extractor for the link, and its generic one found no media in the page, so no retry changes the answer. */
+export function isUnsupportedUrl(stderr: string): boolean {
+  return /unsupported url/i.test(stderr);
+}
+
 /** yt-dlp exits 1 when any entry fails, including link cards an X post lists after its own videos. */
 export function keepsPartialDownload(
   code: number,

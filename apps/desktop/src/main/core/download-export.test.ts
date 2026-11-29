@@ -42,8 +42,9 @@ async function setup({
   const runtime: DownloadExportRuntime = {
     downloadVideo: async () =>
       downloadFails
-        ? null
+        ? { ok: false, reason: "failed" }
         : {
+            ok: true,
             items: [
               {
                 path: media,

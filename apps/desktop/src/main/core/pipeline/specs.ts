@@ -222,12 +222,21 @@ export const CAPTURE_EXPECTATIONS = {
   local: { required: [], recommended: [] },
 } satisfies Record<Source, CaptureExpectation>;
 
+/** yt-dlp has no extractor for these Sources, so their videos come from the links the harvest put in the Capture. */
+const CAPTURED_VIDEO_SOURCES: ReadonlySet<Source> = new Set(["threads"]);
+
+export function downloadsCapturedVideo(source: Source | null): boolean {
+  return source !== null && CAPTURED_VIDEO_SOURCES.has(source);
+}
+
 export function resolveYtDlpTarget(
   save: Pick<Save, "rawJson" | "source" | "url">,
 ): string | null {
   const upstreamUrl = save.rawJson?.capture?.upstream?.url;
   if (upstreamUrl) return upstreamUrl;
-  if (save.source === "pinterest") return null;
+  if (save.source === "pinterest" || downloadsCapturedVideo(save.source)) {
+    return null;
+  }
   return save.url;
 }
 
