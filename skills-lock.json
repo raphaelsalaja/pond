@@ -372,6 +372,20 @@
       "skillPath": "skills/overlays/SKILL.md",
       "computedHash": "72b4b3af712989fb82697664b3db54881e6828aec369076d82087872fd784dec"
     },
+    "package-my-work": {
+      "source": "raphaelsalaja/skills",
+      "commit": "80c0b852733da6a1b992ee0da72f2784c5797eee",
+      "sourceType": "github",
+      "skillPath": "skills/package-my-work/SKILL.md",
+      "computedHash": "bcc202e430472b5f431bbb1129811698f9d37030b66b6de3222a4f5c4630b71f"
+    },
+    "product-shot": {
+      "source": "raphaelsalaja/skills",
+      "commit": "80c0b852733da6a1b992ee0da72f2784c5797eee",
+      "sourceType": "github",
+      "skillPath": "skills/product-shot/SKILL.md",
+      "computedHash": "b41ca468951390e296f930e9ecd7e1e5357077e06089a4d6bf9bae0d6eca0927"
+    },
     "prose": {
       "source": "raphaelsalaja/skills",
       "commit": "aa9f452b1de4c8fb22168a73c8024787200d94d7",
