@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { POLICY_UPDATED } from "@/lib/policies";
 import { Policy } from "../components/policy";
 
 const GITHUB_ISSUES = "https://github.com/raphaelsalaja/pond/issues";
@@ -6,6 +7,7 @@ const ADD_A_SOURCE =
   "https://github.com/raphaelsalaja/pond/blob/main/.github/CONTRIBUTING.md#add-a-source";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/responsible-use" },
   title: "Responsible Use · Pond",
   description:
     "Pond keeps what you already saved. It isn't a scraper and it isn't a way around a platform's rules.",
@@ -22,7 +24,7 @@ export default function ResponsibleUse() {
           people&apos;s content, and it isn&apos;t a way around a
           platform&apos;s rules.
         </p>
-        <Policy.Updated>November 23, 2026</Policy.Updated>
+        <Policy.Updated date={POLICY_UPDATED.responsibleUse} />
       </Policy.Header>
 
       <Policy.Section>

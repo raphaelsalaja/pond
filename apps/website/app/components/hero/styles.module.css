@@ -18,11 +18,12 @@
   }
 }
 
-/* The windows, right under the words: they fade in early, then come into focus as the buttons
-   land, as Interfere's product picture does. */
+/* The windows, right under the words: they fade and come into focus as the splash lands, as
+   Interfere's product picture does. They start with the splash, not after the words, because
+   they are the page's largest paint. */
 .shot {
   padding-inline: var(--gutter);
-  animation: fade-in 1000ms calc(var(--splash-land) + 200ms) ease both;
+  animation: fade-in 1000ms var(--splash-land) ease both;
 }
 
 /* Centred, as Firecrawl sets theirs: the version pill, the title, the line, the downloads. */
@@ -126,7 +127,7 @@
      behind. The negative margin keeps the gap to the buttons where it was. */
   padding-top: 10%;
   margin-top: -4%;
-  animation: blur-in 800ms calc(var(--splash-land) + 800ms) ease both;
+  animation: blur-in 800ms var(--splash-land) ease both;
 
   /* The fade toward the bottom, painted over the windows in the page's own white. A mask on the
      stack would repaint every window each frame they move; a gradient on top costs nothing. */

@@ -80,7 +80,8 @@
 
   /* The splash: the mark fades in, holds, then flies onto the nav's glyph and the page shows. */
   --splash-delay: 200ms;
-  --splash-hold: 1.4s;
+  /* Short, because the hero stays hidden until it lands and search engines time how long that takes. */
+  --splash-hold: 0.6s;
   --splash-fly: 0.7s;
   --splash-land: calc(
     var(--splash-delay) + var(--splash-hold) + var(--splash-fly)

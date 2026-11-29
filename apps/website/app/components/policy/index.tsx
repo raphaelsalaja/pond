@@ -31,10 +31,18 @@ function Title(props: PartProps<"h1">) {
   return <h1 className={styles.title} {...props} />;
 }
 
-function Updated({ children, ...props }: PartProps<"p">) {
+/** Read in UTC so the server and every visitor show the same day. */
+const UPDATED_FORMAT = new Intl.DateTimeFormat("en-US", {
+  dateStyle: "long",
+  timeZone: "UTC",
+});
+
+/** The day a policy last changed, from an ISO date such as `2026-11-27`. */
+function Updated({ date, ...props }: PartProps<"p"> & { date: string }) {
   return (
     <p className={styles.muted} {...props}>
-      Updated {children}
+      Updated{" "}
+      <time dateTime={date}>{UPDATED_FORMAT.format(new Date(date))}</time>
     </p>
   );
 }

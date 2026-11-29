@@ -1,5 +1,7 @@
+import type { Metadata } from "next";
 import { getLatestRelease } from "@/lib/release";
 import { getMerges, getRepoStats } from "@/lib/repo";
+import { scriptJson, softwareApplication } from "@/lib/structured-data";
 import { Ai } from "./components/ai";
 import { Closing } from "./components/closing";
 import { Community } from "./components/community";
@@ -12,6 +14,10 @@ import { Sources } from "./components/sources";
 import { Splash } from "./components/splash";
 import { UsedBy } from "./components/used-by";
 import styles from "./styles.module.css";
+
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+};
 
 /** An empty band between two sections, ruled at the top, as Firecrawl spaces theirs. */
 function Gap() {
@@ -26,6 +32,13 @@ export default async function Page() {
   ]);
   return (
     <>
+      <script
+        type="application/ld+json"
+        // oxlint-disable-next-line react/no-danger -- JSON-LD from our own data, `<` escaped
+        dangerouslySetInnerHTML={{
+          __html: scriptJson(softwareApplication(release)),
+        }}
+      />
       <Splash />
       <Sounds />
       <SiteNav release={release} />

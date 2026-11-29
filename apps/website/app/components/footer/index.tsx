@@ -42,7 +42,7 @@ export function Footer() {
         <nav className={styles.columns} aria-label="Pond links">
           {COLUMNS.map((column) => (
             <div key={column.title} className={styles.column}>
-              <h2 className={styles.heading}>{column.title}</h2>
+              <h3 className={styles.heading}>{column.title}</h3>
               <ul className={styles.links}>
                 {column.links.map((link) => (
                   <li key={link.label}>

@@ -26,6 +26,17 @@ const config: NextConfig = {
   experimental: {
     useTypeScriptCli: true,
   },
+  /** Pages the redesign removed, sent where their readers now go so links and rankings carry over. */
+  async redirects() {
+    return [
+      {
+        source: "/developers",
+        destination: "https://github.com/raphaelsalaja/pond/wiki/Local-API",
+        permanent: true,
+      },
+      { source: "/design/:path*", destination: "/", permanent: true },
+    ];
+  },
   async rewrites() {
     if (!favicon) return [];
     return {
