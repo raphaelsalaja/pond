@@ -62,7 +62,7 @@
     "smoke:source-drift": "node ./scripts/smoke-source-drift.mjs",
     "smoke:offline-release": "node ./scripts/smoke-offline-release.mjs",
     "generate:harvest": "node scripts/generate-harvest-validation.mjs",
-    "generate": "pnpm generate:harvest",
+    "generate": "pnpm generate:harvest && tsr generate",
     "generate:check": "pnpm generate:harvest --check"
   },
   "dependencies": {
