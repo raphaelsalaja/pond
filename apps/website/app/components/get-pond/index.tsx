@@ -135,18 +135,21 @@ function GetPond({
 /**
  * The site's two actions, the same everywhere: GitHub and Download, which opens the
  * chooser, each with its key. The keys press the first pair on the page, the nav's. Where the page
- * closes, and in the hero, Download comes first, and the hero names the link View Source.
+ * closes, and in the hero, Download comes first. The hero drops GitHub and offers Buy Me a Coffee
+ * after Download instead.
  */
 export function GetActions({
   release,
   downloadFirst = false,
-  sourceLabel = "GitHub",
+  source = true,
+  coffee = false,
 }: {
   release: Release | null;
   downloadFirst?: boolean;
-  sourceLabel?: string;
+  source?: boolean;
+  coffee?: boolean;
 }) {
-  const source = (
+  const github = source && (
     <Cta
       key="source"
       href={LINKS.repo}
@@ -154,13 +157,18 @@ export function GetActions({
       size="sm"
       shortcut="g"
     >
-      {sourceLabel}
+      GitHub
     </Cta>
   );
   const download = <GetPond key="download" release={release} shortcut="d" />;
   return (
     <div className={styles.actions}>
-      {downloadFirst ? [download, source] : [source, download]}
+      {downloadFirst ? [download, github] : [github, download]}
+      {coffee && (
+        <Cta href={LINKS.coffee} variant="outline" size="sm" shortcut="c">
+          Buy Me a Coffee
+        </Cta>
+      )}
     </div>
   );
 }

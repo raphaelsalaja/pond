@@ -36,11 +36,7 @@ export function Hero({ release }: { release: Release | null }) {
           </h1>
           <p className={styles.line}>{copy.line}</p>
           <div className={styles.downloads}>
-            <GetActions
-              release={release}
-              downloadFirst
-              sourceLabel="View Source"
-            />
+            <GetActions release={release} downloadFirst source={false} coffee />
           </div>
         </div>
       </div>
