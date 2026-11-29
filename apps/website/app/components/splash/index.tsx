@@ -9,7 +9,12 @@ const ONCE_A_WEEK = `(function(){var s=document.currentScript.previousElementSib
 export function Splash() {
   return (
     <>
-      <div className={styles.splash} aria-hidden suppressHydrationWarning>
+      <div
+        className={styles.splash}
+        data-splash
+        aria-hidden
+        suppressHydrationWarning
+      >
         <div className={styles.mark}>
           <Logo className={styles.logo} size={48} aria-hidden />
         </div>

@@ -1,0 +1,24 @@
+/* Global `main` is one screen tall for single-screen pages; the homepage scrolls. */
+.page {
+  display: flex;
+  flex-direction: column;
+  height: auto;
+  overflow-x: clip;
+}
+
+/* Each section sits between two rules, the same distance from each. */
+.sections {
+  display: flex;
+  flex-direction: column;
+
+  & > section {
+    padding-block: var(--space-rule);
+  }
+}
+
+/* The empty band between two sections: the rule above it is its own, the rule below is the next
+   section's. */
+.gap {
+  flex: none;
+  height: var(--space-rule);
+}

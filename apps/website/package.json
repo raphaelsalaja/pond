@@ -29,11 +29,14 @@
     "@pond/theme": "workspace:*",
     "@pond/ui": "workspace:*",
     "@web-kits/audio": "^0.2.0",
+    "matter-js": "^0.20.0",
     "next": "^16.3.5",
     "react": "catalog:",
-    "react-dom": "catalog:"
+    "react-dom": "catalog:",
+    "torph": "0.1.4"
   },
   "devDependencies": {
+    "@types/matter-js": "^0.20.2",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",

@@ -1,0 +1,319 @@
+/* What only the AI cells draw: your fish, the chat, the agent's tool call, a terminal. */
+
+/* A few fish in a quiet card, as a list: each one, its name, and what it did last. */
+.school {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min(100%, 320px);
+  padding: 12px;
+  text-align: left;
+  background: var(--ds-background-primary);
+  border-radius: 16px;
+  box-shadow:
+    0 8px 12px -4px rgb(16 12 12 / 8%),
+    0 0 2px rgb(16 12 12 / 10%),
+    0 1px 2px rgb(16 12 12 / 10%);
+}
+
+.fish {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 8px;
+  cursor: default;
+  border-radius: 10px;
+  transition: background-color 150ms var(--ds-easing-standard);
+
+  &:hover {
+    background: var(--ds-background-secondary);
+  }
+}
+
+.fishName {
+  font-size: 14px;
+  font-weight: var(--ds-weight-medium);
+  line-height: 20px;
+}
+
+.fishStatus {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ds-foreground-secondary);
+}
+
+/* A chat with no window around it, as Finta draws theirs: bubbles on the page. */
+.chat {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(100%, 340px);
+  text-align: left;
+}
+
+.mine {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-end;
+}
+
+.theirs {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.typing {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  align-self: end;
+  height: 34px;
+
+  & span {
+    width: 6px;
+    height: 6px;
+    background: var(--ds-foreground-tertiary);
+    border-radius: 9999px;
+    animation: dot 1s ease-in-out infinite;
+
+    &:nth-child(2) {
+      animation-delay: 150ms;
+    }
+
+    &:nth-child(3) {
+      animation-delay: 300ms;
+    }
+  }
+
+  [data-still] & span {
+    animation: none;
+  }
+}
+
+@keyframes dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.4;
+    translate: 0 0;
+  }
+
+  30% {
+    opacity: 1;
+    translate: 0 -2px;
+  }
+}
+
+.answer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.saveCard {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 220px;
+  padding: 8px;
+  font-size: 13px;
+  line-height: 18px;
+  background: var(--ds-background-primary);
+  border-radius: 10px;
+  box-shadow:
+    0 4px 10px -4px rgb(16 12 12 / 8%),
+    0 0 2px rgb(16 12 12 / 12%);
+}
+
+/* Your agent's turn: the ask, the tool it called, and what came back. */
+.agent {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+}
+
+.call {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.claude {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: #d97757;
+}
+
+.tool {
+  flex: 1;
+  font-family: var(--ds-font-mono);
+  font-size: 12px;
+  color: var(--ds-foreground-secondary);
+}
+
+/* The Saves that came back, one height, each as wide as its own image. */
+.results {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.result {
+  flex: none;
+  width: auto;
+  height: 68px;
+  border-radius: 6px;
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 12%);
+}
+
+/*
+ * A terminal in the site's light: a white window with the cards' shadow, a quiet title bar, the
+ * command typing out in mono, then the Saves it found, one row at a time.
+ */
+.terminal {
+  --type: 900ms;
+
+  width: min(100%, 360px);
+  overflow: hidden;
+  text-align: left;
+  background: var(--ds-background-primary);
+  border-radius: 12px;
+  box-shadow:
+    0 8px 12px -4px rgb(16 12 12 / 8%),
+    0 0 2px rgb(16 12 12 / 10%),
+    0 1px 2px rgb(16 12 12 / 10%);
+}
+
+.titleBar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  background: var(--ds-background-secondary);
+  box-shadow: 0 1px 0 rgb(0 0 0 / 6%);
+}
+
+.lights {
+  position: absolute;
+  left: 12px;
+  display: flex;
+  gap: 6px;
+
+  & span {
+    width: 9px;
+    height: 9px;
+    background: rgb(0 0 0 / 10%);
+    border-radius: 9999px;
+  }
+}
+
+.windowTitle {
+  font-size: 11px;
+  font-weight: var(--ds-weight-medium);
+  color: var(--ds-foreground-tertiary);
+}
+
+.code {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px 16px;
+  font-family: var(--ds-font-mono);
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--ds-foreground-primary);
+  white-space: pre;
+}
+
+.line {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.prompt {
+  color: var(--ds-accent);
+}
+
+/* Mono letters are one ch wide, so the command types out by growing a character at a time. */
+.command {
+  width: 0;
+  overflow: hidden;
+  white-space: pre;
+
+  [data-step="1"] & {
+    animation: typing var(--type) steps(var(--n)) forwards;
+  }
+
+  [data-step="2"] & {
+    width: calc(var(--n) * 1ch);
+  }
+}
+
+@keyframes typing {
+  to {
+    width: calc(var(--n) * 1ch);
+  }
+}
+
+.cursor {
+  width: 6px;
+  height: 14px;
+  margin-left: -6px;
+  background: var(--ds-foreground-primary);
+  opacity: 0.6;
+  animation: blink 1s steps(1) infinite;
+
+  [data-step="1"] & {
+    animation: none;
+  }
+
+  [data-step="2"] & {
+    display: none;
+  }
+
+  [data-still] & {
+    animation: none;
+  }
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.table {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  column-gap: 16px;
+}
+
+/* Each row prints just after the one above it. */
+.tableRow {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  color: var(--ds-foreground-secondary);
+  opacity: 0;
+
+  &[data-head] {
+    color: var(--ds-foreground-tertiary);
+  }
+
+  [data-step="2"] & {
+    opacity: 1;
+    transition: opacity 120ms linear;
+    transition-delay: calc(var(--i) * 90ms);
+  }
+
+  [data-still] & {
+    transition: none;
+  }
+}

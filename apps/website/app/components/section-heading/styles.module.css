@@ -1,0 +1,26 @@
+/* The heading, centred. */
+.heading {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  align-items: center;
+  text-align: center;
+}
+
+/* The label: the section's name, small and quiet, over the claim. */
+.label {
+  font-size: 14px;
+  font-weight: var(--ds-weight-medium);
+  line-height: 20px;
+  color: var(--ds-foreground-tertiary);
+}
+
+.lead {
+  max-width: 720px;
+  margin: 0;
+  font-size: var(--type-section);
+  font-weight: var(--ds-weight-strong);
+  line-height: 1.1;
+  letter-spacing: var(--track-section);
+  text-wrap: balance;
+}

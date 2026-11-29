@@ -1,0 +1,122 @@
+/*
+ * Sources: the heading beside a pile of app icons you can move, then four points.
+ */
+.section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  padding-inline: var(--gutter);
+  overflow-x: clip;
+}
+
+/* The top row, rail to rail, split down the middle: the heading on the left, the pile filling
+   the right half, so a tile can be thrown anywhere in it. */
+.top {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-self: stretch;
+  /* Out to the rails, and from this section's rule down to the next one. */
+  margin: calc(var(--space-rule) * -1) calc(var(--frame-pad) * -1);
+
+  @media (max-width: 860px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  padding: 64px var(--frame-pad);
+  text-align: center;
+  border-right: 1px solid var(--rule);
+
+  @media (max-width: 860px) {
+    border-right: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+}
+
+.title {
+  margin: 0;
+  font-size: var(--type-section);
+  font-weight: var(--ds-weight-strong);
+  line-height: 1.1;
+  letter-spacing: var(--track-section);
+  text-wrap: balance;
+}
+
+.line {
+  max-width: 440px;
+  margin: 0;
+  font-size: var(--type-section-line);
+  line-height: 1.5;
+  color: var(--ds-foreground-tertiary);
+  text-wrap: balance;
+}
+
+/* The Sites by name, for screen readers; the pile itself is decoration. */
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+/* The pile: the right half of the row, the tiles heaped toward its foot. */
+.pile {
+  position: relative;
+  height: 480px;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  list-style: none;
+
+  @media (max-width: 860px) {
+    height: 400px;
+  }
+}
+
+/* An icon in the pile, placed each frame by the physics. Before the first frame it waits above
+   the box, so nothing flashes in its corner. Held, it lifts a little. */
+.tile {
+  position: absolute;
+  top: 0;
+  left: 0;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  transform: translate3d(0, -160px, 0);
+  will-change: transform;
+
+  & > * {
+    transition: scale 150ms var(--ds-easing-standard);
+  }
+
+  &[data-held] {
+    z-index: 1;
+    cursor: grabbing;
+  }
+
+  &[data-held] > * {
+    scale: 1.06;
+  }
+}
+
+/* A card with a hairline edge, no shadow, and without the brand tile's inner rim. */
+.icon {
+  display: block;
+  overflow: hidden;
+  pointer-events: none;
+  border-radius: 16px;
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 10%);
+}
+
+.pile .icon::after {
+  box-shadow: none;
+}

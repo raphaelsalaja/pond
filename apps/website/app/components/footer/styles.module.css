@@ -1,0 +1,79 @@
+/* The footer opens with the page's rule across the full width. */
+.footer {
+  padding: 56px var(--gutter) 96px;
+}
+
+.inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 3fr);
+  gap: 40px;
+
+  @media (max-width: 860px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* In from the content edge by --frame-pad, so the mark lines up with the closing section's words. */
+.brand {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-start;
+  padding-left: var(--frame-pad);
+}
+
+.mark {
+  display: block;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 32px 24px;
+
+  @media (max-width: 640px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.heading {
+  margin: 0;
+  font-size: 14px;
+  font-weight: var(--ds-weight-regular);
+  line-height: 20px;
+  color: var(--ds-foreground-tertiary);
+}
+
+.links {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.link {
+  font-size: var(--type-body);
+  font-weight: var(--ds-weight-medium);
+  line-height: 22px;
+  color: var(--ds-foreground-primary);
+  text-decoration: none;
+  transition: color var(--ds-duration-fast) var(--ds-easing-standard);
+
+  &:hover {
+    color: var(--ds-foreground-tertiary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--ds-foreground-primary);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+}

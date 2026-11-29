@@ -3,6 +3,10 @@
 Pond's promotional site. A Next.js app that reuses `@pond/ui` tokens and
 `@pond/icons` brand glyphs.
 
+The site is the homepage plus the Privacy and Responsible Use pages, which the desktop app and
+browser extension link to. The docs live on the GitHub wiki and the release notes on GitHub
+Releases.
+
 ## Scripts
 
 | Script           | What it does                         |

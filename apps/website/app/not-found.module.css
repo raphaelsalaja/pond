@@ -1,0 +1,22 @@
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  & a {
+    display: inline-flex;
+    align-items: center;
+    height: 32px;
+    padding: 0 14px;
+    font-size: 14px;
+    color: var(--ds-foreground-primary);
+    text-decoration: none;
+    background: rgb(0 0 0 / 4%);
+    border-radius: 9999px;
+    transition: background-color 150ms var(--ds-easing-standard);
+
+    &:hover {
+      background: rgb(0 0 0 / 7%);
+    }
+  }
+}

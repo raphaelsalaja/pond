@@ -1,28 +1,104 @@
-/* `main` is one screen tall on the homepage; policy pages scroll. */
-.page {
-  gap: 32px;
-  max-width: calc(560px + 2 * var(--page-inset));
-  height: auto;
-  min-height: 100dvh;
-  padding: 40px var(--page-inset) 80px;
-}
-
-.home {
-  display: flex;
-  align-self: flex-start;
-  color: var(--ds-foreground-primary);
-}
-
+/*
+ * A long-form page on the grid, as AccessGrid sets its docs: the header across the full width
+ * from rail to rail with a dashed rule under it, then the text on the left and the page's
+ * sections down the right, split by a dashed line. One column on a phone.
+ */
 .article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  row-gap: 40px;
+  margin-inline: calc(var(--frame-pad) * -1);
+  font-size: var(--type-body);
+  line-height: 1.6;
+  color: var(--ds-foreground-secondary);
+
+  & > section {
+    grid-column: 1;
+    max-width: 640px;
+    padding-inline: var(--frame-pad);
+  }
+
+  & > section:last-of-type {
+    padding-bottom: 32px;
+  }
+
+  @media (max-width: 860px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.header {
   display: flex;
   flex-direction: column;
-  gap: 32px;
+  grid-column: 1 / -1;
+  gap: 12px;
+  padding: 24px var(--frame-pad) 56px;
+  border-bottom: 1px dashed var(--rule);
+
+  & > * {
+    max-width: 640px;
+    margin: 0;
+    text-wrap: pretty;
+  }
+
+  & > p:not(.muted) {
+    font-size: var(--type-section-line);
+    line-height: 1.55;
+    color: var(--ds-foreground-tertiary);
+  }
+}
+
+/* The sections down the side, held in view while the page scrolls. */
+.contents {
+  grid-row: 2 / span 40;
+  grid-column: 2;
+  margin-top: -40px;
+  border-left: 1px dashed var(--rule);
+
+  @media (max-width: 860px) {
+    display: none;
+  }
+}
+
+.contentsInner {
+  position: sticky;
+  top: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 40px var(--frame-pad);
+}
+
+.contentsTitle {
+  font-size: 13px;
+  font-weight: var(--ds-weight-medium);
+  color: var(--ds-foreground-tertiary);
+}
+
+.contentsList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.contentsLink {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ds-foreground-secondary);
+  text-decoration: none;
+
+  &:hover {
+    color: var(--ds-foreground-primary);
+  }
 }
 
 .section {
   display: flex;
   flex-direction: column;
-  gap: var(--ds-space-lg);
+  gap: 12px;
 
   & > * {
     margin: 0;
@@ -30,27 +106,42 @@
   }
 }
 
-.title,
-.heading {
-  font-size: inherit;
+.title {
+  font-size: 40px;
   font-weight: var(--ds-weight-strong);
+  line-height: 1.1;
+  color: var(--ds-foreground-primary);
+  letter-spacing: var(--track-hero);
+  text-wrap: balance;
+}
+
+.heading {
+  font-size: 18px;
+  font-weight: var(--ds-weight-strong);
+  line-height: 1.3;
+  color: var(--ds-foreground-primary);
+  scroll-margin-top: 96px;
 }
 
 .muted {
+  font-size: 13px;
   color: var(--ds-foreground-tertiary);
 }
 
 .list {
   display: flex;
   flex-direction: column;
-  gap: var(--ds-space-xs);
-  padding-inline-start: var(--ds-space-2xl);
-  list-style: disc;
+  gap: 6px;
+  padding-inline-start: 20px;
+
+  & > li {
+    list-style: disc;
+  }
 }
 
 .link {
-  color: inherit;
+  color: var(--ds-foreground-primary);
   text-decoration: underline;
-  text-decoration-color: var(--ds-foreground-tertiary);
+  text-decoration-color: var(--ds-border-strong);
   text-underline-offset: 3px;
 }

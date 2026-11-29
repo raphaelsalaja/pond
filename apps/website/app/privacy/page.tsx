@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import { POLICY_UPDATED } from "@/lib/policies";
 import { Policy } from "../components/policy";
 
 const GITHUB_ISSUES = "https://github.com/raphaelsalaja/pond/issues";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/privacy" },
   title: "Privacy · Pond",
   description:
     "Pond keeps your library on your computer. No accounts, no Pond servers, no analytics.",
@@ -19,7 +21,7 @@ export default function Privacy() {
           no Pond servers, and no analytics in the app, the browser extension,
           or this website.
         </p>
-        <Policy.Updated>November 27, 2026</Policy.Updated>
+        <Policy.Updated date={POLICY_UPDATED.privacy} />
       </Policy.Header>
 
       <Policy.Section>

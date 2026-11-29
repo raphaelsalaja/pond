@@ -35,7 +35,7 @@
   place-items: center;
   container-type: size;
   pointer-events: none;
-  background: var(--ds-background-tertiary);
+  background: var(--ds-background-primary);
   animation: dismiss 500ms var(--splash-land) linear forwards;
 
   &[data-splash-seen] {
@@ -43,7 +43,7 @@
   }
 }
 
-/* Lands on the intro logo: 24px glyph at the page inset, 40px from the top. */
+/* Lands on the nav wordmark's glyph: 22px at the gutter, centred in the 60px nav. */
 .mark {
   width: 48px;
   height: 48px;
@@ -64,8 +64,8 @@
 
 @keyframes land {
   to {
-    scale: 0.5;
-    translate: calc(var(--page-inset) + 12px - 50cqw) calc(52px - 50cqh);
+    scale: calc(22 / 48);
+    translate: calc(var(--gutter) + 11px - 50cqw) calc(30px - 50cqh);
   }
 }
 

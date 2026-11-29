@@ -1,0 +1,278 @@
+/* Above the site's fixed nav, so the nav dims with the rest of the page. */
+.backdrop {
+  z-index: 20;
+}
+
+/* The chooser: two cards side by side, one under the other on a phone. */
+.popup {
+  --width: 600px;
+
+  z-index: 21;
+}
+
+/* Room between the title and the cards, and a title a step larger than the kit's. */
+.header {
+  padding-bottom: 16px;
+}
+
+.title {
+  font-size: 18px;
+  line-height: 24px;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 0 16px 16px;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+
+  @media (max-width: 560px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* A card: a picture on a soft fill, then its name. */
+.card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: inherit;
+  text-decoration: none;
+  background: var(--ds-background-secondary);
+  border-radius: 14px;
+  transition: background-color 150ms var(--ds-easing-standard);
+
+  &:hover {
+    background: color-mix(in oklab, var(--ds-background-secondary), #000 3%);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--ds-accent);
+    outline-offset: 2px;
+  }
+}
+
+/* The picture, fading into the card at its foot rather than cut off. */
+.art {
+  position: relative;
+  display: block;
+  height: 168px;
+  overflow: hidden;
+  mask-image:
+    linear-gradient(to bottom, #000 55%, transparent),
+    linear-gradient(to right, #000 60%, transparent);
+  mask-composite: intersect;
+
+  /* The browser runs off the left edge instead, so it fades that way. */
+  &[data-fade="left"] {
+    mask-image:
+      linear-gradient(to bottom, #000 55%, transparent),
+      linear-gradient(to left, #000 60%, transparent);
+  }
+}
+
+/* Two small windows drawn in the page's own shapes, each running off one side of its card. */
+.desktop,
+.browser {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  background: var(--ds-background-primary);
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 8%),
+    0 8px 16px -8px rgb(0 0 0 / 16%);
+}
+
+/* The app: a sidebar of Folders and a grid of Saves, one selected. */
+.desktop {
+  top: 20px;
+  bottom: -12px;
+  left: 20px;
+  width: 400px;
+}
+
+/* A browser with Pond's button in the toolbar, and what pressing it says. */
+.browser {
+  inset: 20px 20px -12px -120px;
+}
+
+.search {
+  width: 96px;
+  height: 18px;
+  margin-left: auto;
+  background: var(--ds-background-secondary);
+  border-radius: 6px;
+}
+
+.app {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.sidebar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  width: 104px;
+  padding: 8px 6px;
+  border-right: 1px solid rgb(0 0 0 / 6%);
+}
+
+.item {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 5px;
+
+  & span {
+    height: 5px;
+    background: rgb(0 0 0 / 12%);
+    border-radius: 9999px;
+  }
+
+  & span:first-child {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+  }
+
+  &[data-on] {
+    background: var(--ds-background-secondary);
+  }
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(6, 44px);
+  gap: 8px;
+  align-content: start;
+  padding: 10px;
+}
+
+.thumb {
+  height: 44px;
+  border-radius: 5px;
+
+  &[data-tone="1"] {
+    background: rgb(0 0 0 / 5%);
+  }
+
+  &[data-tone="2"] {
+    background: rgb(0 0 0 / 9%);
+  }
+
+  &[data-tone="3"] {
+    background: rgb(0 0 0 / 14%);
+  }
+
+  &[data-on] {
+    box-shadow:
+      0 0 0 1.5px var(--ds-background-primary),
+      0 0 0 3px var(--ds-accent);
+  }
+}
+
+.bar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  height: 36px;
+  padding: 0 10px;
+  border-bottom: 1px solid rgb(0 0 0 / 6%);
+}
+
+.lights {
+  display: flex;
+  gap: 5px;
+
+  & span {
+    width: 8px;
+    height: 8px;
+    background: rgb(0 0 0 / 12%);
+    border-radius: 9999px;
+  }
+}
+
+.address {
+  flex: 1;
+  height: 18px;
+  background: var(--ds-background-secondary);
+  border-radius: 6px;
+}
+
+.pond {
+  display: grid;
+  place-items: center;
+  padding: 3px;
+  border-radius: 7px;
+  box-shadow: 0 0 0 2px var(--ds-accent);
+}
+
+.toast {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  align-self: flex-end;
+  padding: 8px 12px 8px 8px;
+  margin: 12px 10px 0 0;
+  font-size: 12px;
+  font-weight: var(--ds-weight-medium);
+  background: var(--ds-background-primary);
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 8%),
+    0 6px 12px -6px rgb(0 0 0 / 18%);
+}
+
+.words {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+}
+
+.name {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 15px;
+  font-weight: var(--ds-weight-medium);
+}
+
+/* What the card gets you, in a small tinted tag. */
+.others {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ds-foreground-tertiary);
+  text-align: center;
+}
+
+.link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgb(0 0 0 / 20%);
+  text-underline-offset: 3px;
+
+  &:hover {
+    color: var(--ds-foreground-primary);
+  }
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}

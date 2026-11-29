@@ -9,6 +9,23 @@
   font-display: swap;
 }
 
+/* The app's mono, for the terminal and tool calls in the feature art. */
+@font-face {
+  font-family: jetbrains-mono;
+  font-style: normal;
+  font-weight: 400;
+  src: url("/fonts/jetbrains-mono-400.woff2") format("woff2");
+  font-display: swap;
+}
+
+@font-face {
+  font-family: jetbrains-mono;
+  font-style: normal;
+  font-weight: 500;
+  src: url("/fonts/jetbrains-mono-500.woff2") format("woff2");
+  font-display: swap;
+}
+
 /* Same metrics as Allo; covers the symbols, Greek and Cyrillic Allo lacks. */
 @font-face {
   font-family: inter-variable;
@@ -19,26 +36,73 @@
 }
 
 :root {
-  --page-inset: 36px;
+  --page-inset: 56px;
+
+  /* One content width for every section, the nav and the hero; the gutter centres it. */
+  --content: 1136px;
+  --gutter: max(var(--page-inset), calc((100vw - var(--content)) / 2));
+
+  /* The grid's rails sit --frame-pad outside the content, so nothing touches them. */
+  --frame-pad: 32px;
+  --rail: calc(var(--gutter) - var(--frame-pad));
+
+  /* Two faces, one job each: Allo for headings, Inter for reading and controls. */
+  --font-display:
+    allo-variable, inter-variable, ui-sans-serif, system-ui, -apple-system,
+    "SF Pro Display", "Segoe UI", sans-serif;
+  --font-text:
+    inter-variable, ui-sans-serif, system-ui, -apple-system, "SF Pro Text",
+    "Segoe UI", sans-serif;
+
+  /* The theme names IBM Plex Mono, which the site doesn't ship; use the app's mono instead. */
+  --ds-font-mono:
+    jetbrains-mono, ui-monospace, "SF Mono", menlo, consolas, monospace;
+
+  /* The type scale: a hero, one section size, a card title, and body text. Headings are
+     large and tightly set; text is a size up from UI chrome, with room between lines. */
+  --type-hero: 60px;
+  --track-hero: -0.035em;
+  --type-section: 36px;
+  --track-section: -0.025em;
+  --type-section-line: 17px;
+  --type-card: 17px;
+  --type-body: 15px;
+  /* Inter reads a touch loose at reading sizes; leads and section lines close it up. */
+  --track-text: -0.011em;
+
+  /* Rhythm: between sections, and from a section's heading to its body. */
+  --space-section: 128px;
+
+  /* The page's grid: the rails and rules, and the space either side of a rule. */
+  --rule: rgb(0 0 0 / 7%);
+  --space-rule: 88px;
+  --space-heading: 48px;
+
+  /* The splash: the mark fades in, holds, then flies onto the nav's glyph and the page shows. */
   --splash-delay: 200ms;
-  --splash-hold: 1.4s;
+  /* Short, because the hero stays hidden until it lands and search engines time how long that takes. */
+  --splash-hold: 0.6s;
   --splash-fly: 0.7s;
   --splash-land: calc(
     var(--splash-delay) + var(--splash-hold) + var(--splash-fly)
   );
 }
 
+/* Seen this week, or not on the homepage: nothing waits for it. */
+:root:not(:has([data-splash])),
 :root:has([data-splash-seen]) {
   --splash-land: 0s;
 }
 
-/* The page uses one text size; hierarchy comes from weight and color. */
+/* Text is set in Inter; headings switch to Allo below. */
 html {
-  font-family:
-    allo-variable, inter-variable, ui-sans-serif, system-ui, -apple-system,
-    "SF Pro Text", "Segoe UI", sans-serif;
-  font-size: 14px;
-  line-height: 22px;
+  font-family: var(--font-text);
+  font-size: 15px;
+  /* Allo's roundness axis, kept low for sharper letters than the desktop app's 25. */
+  font-variation-settings: "ROND" 0;
+  font-feature-settings: "calt", "ccmp", "locl", "kern", "ss01", "ss03";
+  font-variant-numeric: normal;
+  line-height: 24px;
   color: var(--ds-foreground-primary);
   color-scheme: light;
   background: var(--ds-background-primary);
@@ -46,6 +110,22 @@ html {
 
 body {
   overflow-x: clip;
+}
+
+/* The UI reset turns on tabular figures on every element, which spaces numbers in sentences
+   unevenly. Here figures are proportional from the root down, and inherited, so tables,
+   prices and counts that ask for tabular-nums pass it on to what they hold. */
+*,
+*::before,
+*::after {
+  font-feature-settings: inherit;
+  font-variant-numeric: inherit;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
 }
 
 main {
@@ -60,7 +140,14 @@ main {
 
 @media (max-width: 640px) {
   :root {
-    --page-inset: 20px;
+    --page-inset: 32px;
+    --frame-pad: 16px;
+    --type-hero: 34px;
+    --type-section: 28px;
+    --type-section-line: 16px;
+    --space-section: 96px;
+    --space-rule: 64px;
+    --space-heading: 32px;
   }
 }
 
@@ -75,5 +162,86 @@ main {
     transition-duration: 0.01ms;
     animation-duration: 0.01ms;
     animation-iteration-count: 1;
+  }
+}
+
+/* Hidden until a keyboard reaches it: the first stop on every page, straight past the nav. */
+.skip-link {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 100;
+  padding: 8px 14px;
+  font-size: 14px;
+  font-weight: var(--ds-weight-medium);
+  color: var(--ds-background-primary);
+  text-decoration: none;
+  background: var(--ds-foreground-primary);
+  border-radius: 9999px;
+  translate: 0 -200%;
+
+  &:focus-visible {
+    translate: 0;
+  }
+}
+
+#content {
+  scroll-margin-top: 80px;
+}
+
+/* Inter's stylistic sets would reach code through inheritance; mono keeps its own glyphs. */
+code,
+kbd,
+samp,
+pre {
+  font-feature-settings: normal;
+}
+
+/*
+ * The page on a grid, as Firecrawl and Profound draw theirs: two rails run the length of the
+ * page just outside the content's edges, under everything on it.
+ */
+.framed {
+  position: relative;
+  isolation: isolate;
+
+  &::before {
+    position: absolute;
+    inset: 0 var(--rail);
+    z-index: -1;
+    pointer-events: none;
+    content: "";
+    border-inline: 1px solid var(--rule);
+  }
+}
+
+/*
+ * A rule across the page's full width at the top of a section, with a small square where it
+ * crosses each rail. The squares centre on the rails.
+ */
+.ruled {
+  position: relative;
+  border-top: 1px solid var(--rule);
+
+  &::before,
+  &::after {
+    position: absolute;
+    top: -4px;
+    z-index: 1;
+    box-sizing: border-box;
+    width: 7px;
+    height: 7px;
+    pointer-events: none;
+    content: "";
+    background: var(--ds-background-primary);
+    border: 1px solid rgb(0 0 0 / 14%);
+  }
+
+  &::before {
+    left: calc(var(--rail) - 3px);
+  }
+
+  &::after {
+    right: calc(var(--rail) - 3px);
   }
 }

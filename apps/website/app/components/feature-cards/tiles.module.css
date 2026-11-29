@@ -1,0 +1,729 @@
+/* What only the feature cells draw: Processing's photo, the Inbox list, the downloads table, and
+   the Canvas board. */
+
+/*
+ * Processing, reading the image: the photo at its own shape, a scan line sweeping down it, and
+ * a pin for each thing read, which lands as the line reaches it. Under the photo, its name and
+ * tags. The beats are data-step on the root: 0 plain, 1 scanning, 2 read.
+ */
+.reading {
+  --scan: 2s;
+
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(100%, 320px);
+}
+
+.photo {
+  position: relative;
+  border-radius: 10px;
+  box-shadow:
+    0 8px 16px -6px rgb(16 12 12 / 18%),
+    0 0 0 0.5px rgb(0 0 0 / 12%);
+}
+
+.photoImage {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: inherit;
+}
+
+/* A soft band of light with a bright edge, moving from the top of the photo to the bottom. */
+.scan {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 40px;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    color-mix(in oklab, #fff 30%, transparent)
+  );
+  border-bottom: 1.5px solid rgb(255 255 255 / 90%);
+  opacity: 0;
+  translate: 0 -40px;
+
+  .reading[data-step="1"] & {
+    animation: scan var(--scan) cubic-bezier(0.45, 0, 0.55, 1) forwards;
+  }
+}
+
+@keyframes scan {
+  0% {
+    top: 0;
+    opacity: 1;
+  }
+
+  92% {
+    opacity: 1;
+  }
+
+  100% {
+    top: 100%;
+    opacity: 0;
+  }
+}
+
+/* A pin: a dot at the spot and its label beside it, toward the middle of the photo. */
+.mark {
+  position: absolute;
+  top: var(--y);
+  left: var(--x);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  opacity: 0;
+  transform-origin: 3px 50%;
+  scale: 0.9;
+  translate: -3px -50%;
+
+  &[data-flip] {
+    flex-direction: row-reverse;
+    transform-origin: calc(100% - 3px) 50%;
+    translate: calc(-100% + 3px) -50%;
+  }
+
+  .reading[data-step="1"] & {
+    animation: pin 320ms cubic-bezier(0.23, 1, 0.32, 1) forwards;
+    animation-delay: calc(var(--at) * var(--scan));
+  }
+
+  .reading[data-step="2"] & {
+    opacity: 1;
+    scale: 1;
+  }
+
+  .reading[data-step="0"] & {
+    transition: opacity 300ms var(--ds-easing-standard);
+  }
+}
+
+@keyframes pin {
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+.markDot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  background: #fff;
+  border-radius: 9999px;
+  box-shadow:
+    0 0 0 3px rgb(255 255 255 / 30%),
+    0 1px 2px rgb(0 0 0 / 40%);
+}
+
+/* A small smoked-glass tag, so the photo shows through and the words stay white. */
+.markLabel {
+  padding: 2px 6px;
+  font-size: 11px;
+  font-weight: var(--ds-weight-medium);
+  line-height: 16px;
+  color: #fff;
+  white-space: nowrap;
+  /* A solid dark fill rather than a backdrop blur, which costs a repaint whenever what's behind moves. */
+  background: rgb(0 0 0 / 58%);
+  border-radius: 6px;
+  box-shadow: 0 0 0 0.5px rgb(255 255 255 / 16%) inset;
+}
+
+.readOut {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.readHead {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 22px;
+}
+
+.readTitle {
+  font-size: 14px;
+  font-weight: var(--ds-weight-medium);
+  white-space: nowrap;
+  transition: color 300ms var(--ds-easing-standard);
+
+  /* While the scan runs, the name stands aside for a quieter "Reading image…". */
+  [data-reading] > & {
+    color: var(--ds-foreground-tertiary);
+  }
+}
+
+.chips {
+  display: flex;
+  gap: 4px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--ds-foreground-secondary);
+  background: rgb(0 0 0 / 4%);
+  border-radius: 9999px;
+}
+
+/* The Inbox: a stack of Saves, with the key being pressed shown underneath. */
+.inbox {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  align-items: center;
+  width: min(100%, 360px);
+}
+
+/*
+ * The stack, as Linear stacks theirs: the front card full size, each card behind it 16px
+ * higher, 5% smaller and fainter. A handled card leaves the way its action goes.
+ */
+.stack {
+  position: relative;
+  display: grid;
+  width: 100%;
+  padding-bottom: 24px;
+}
+
+.save {
+  --ease: cubic-bezier(0.65, 0, 0.35, 1);
+
+  display: flex;
+  grid-area: 1 / 1;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  height: 80px;
+  padding: 16px 18px;
+  transform-origin: 50% 100%;
+  transition:
+    transform 700ms var(--ease),
+    opacity 700ms var(--ease),
+    filter 700ms var(--ease);
+
+  &[data-depth="0"] {
+    transform: none;
+  }
+
+  &[data-depth="1"] {
+    opacity: 0.7;
+    transform: translateY(12px) scale(0.95);
+  }
+
+  &[data-depth="2"] {
+    opacity: 0.4;
+    transform: translateY(24px) scale(0.9);
+  }
+
+  &[data-depth="3"] {
+    opacity: 0;
+    transform: translateY(36px) scale(0.85);
+  }
+
+  /* Leaving: a short move its action's way, gone before it reaches the cell's edge. */
+  &[data-depth="gone"] {
+    opacity: 0;
+    filter: blur(2px);
+    transition:
+      transform 600ms var(--ease),
+      opacity 320ms var(--ease),
+      filter 320ms var(--ease);
+  }
+
+  &[data-depth="gone"][data-exit="right"] {
+    transform: translateX(22%) rotate(4deg);
+  }
+
+  &[data-depth="gone"][data-exit="left"] {
+    transform: translateX(-22%) rotate(-4deg);
+  }
+
+  &[data-depth="gone"][data-exit="down"] {
+    transform: translateY(40%) rotate(-2deg) scale(0.96);
+  }
+
+  &[data-depth="gone"][data-exit="up"] {
+    transform: translateY(-40%) scale(0.96);
+  }
+
+  [data-reset] & {
+    transition: none;
+  }
+}
+
+/* What a card shows; behind the front it fades, so the cards back there read as clean edges. */
+.saveFace {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  transition: opacity 400ms var(--ease);
+
+  .save:not([data-depth="0"], [data-depth="gone"]) & {
+    opacity: 0;
+  }
+}
+
+/* The Save's image, with its Source as a badge on the bottom-right corner, as an app's icon
+   carries its sender. */
+.saveIcon {
+  position: relative;
+  flex: none;
+}
+
+.saveSource {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  display: grid;
+  border-radius: 6px;
+  box-shadow: 0 0 0 2px var(--ds-background-primary);
+}
+
+.saveWords {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.saveCaption {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  color: var(--ds-foreground-tertiary);
+  white-space: nowrap;
+}
+
+.saveTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 15px;
+  font-weight: var(--ds-weight-medium);
+  white-space: nowrap;
+}
+
+.saveAge {
+  flex: none;
+  align-self: flex-start;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--ds-foreground-tertiary);
+}
+
+/* The Inbox's four keys under the stack, as keycaps; the one in use presses down and lights. */
+.keys {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--ds-foreground-tertiary);
+}
+
+.key {
+  --tone: var(--ds-foreground-primary);
+
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  transition: color 200ms var(--ds-easing-standard);
+
+  &[data-active] {
+    color: var(--ds-foreground-primary);
+  }
+
+  &[data-tone="keep"] {
+    --tone: #30a46c;
+  }
+
+  &[data-tone="trash"] {
+    --tone: #e5484d;
+  }
+
+  &[data-tone="file"] {
+    --tone: var(--ds-accent);
+  }
+
+  &[data-tone="snooze"] {
+    --tone: #e38b00;
+  }
+}
+
+/* A key, drawn as the design system's Kbd: a 20px square, a hairline edge, a subtle fill, and
+   the letter in medium sans capitals. */
+.keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  font-family: var(--font-text);
+  font-size: 12px;
+  font-weight: var(--ds-weight-medium);
+  line-height: 1;
+  color: var(--ds-foreground-secondary);
+  text-transform: uppercase;
+  background: var(--ds-background-secondary);
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 16%);
+  transition:
+    background-color 200ms var(--ds-easing-standard),
+    box-shadow 200ms var(--ds-easing-standard),
+    color 200ms var(--ds-easing-standard),
+    scale 120ms var(--ds-easing-standard);
+
+  /* In use, each key takes its action's colour: keep green, trash red, file blue, snooze amber. */
+  .key[data-active] & {
+    color: var(--tone);
+    background: color-mix(
+      in oklab,
+      var(--tone) 12%,
+      var(--ds-background-primary)
+    );
+    box-shadow: inset 0 0 0 0.5px
+      color-mix(in oklab, var(--tone) 45%, transparent);
+  }
+
+  &[data-pressed] {
+    scale: 0.9;
+  }
+}
+
+/*
+ * Downloads, cropped close: the panel starts inside the cell, runs past its right edge and
+ * bottom, and fades out there, so it reads as a piece of the page seen up close.
+ */
+.closeup {
+  position: absolute;
+  /* Out to the cell's edges and a little above, so the card's shadow is never cut. */
+  inset: -16px -40px 0;
+  mask-image: linear-gradient(to bottom, #000 70%, transparent);
+
+  @media (max-width: 760px) {
+    inset: -16px calc(-1 * var(--page-inset)) 0;
+  }
+}
+
+/* The app's downloads table: one line per Save, in columns, with 8px rows and hairlines. */
+/* Centred under the cell's name, as the other cards sit. */
+.table {
+  position: absolute;
+  top: 52px;
+  right: 0;
+  left: 0;
+  width: min(100%, 400px);
+  padding: 6px;
+  margin-inline: auto;
+}
+
+/*
+ * A row in the queue opening, open, or closing. A new row opens its height first, then its
+ * words fade up into it; a finished one fades and lifts out first, then the gap closes, so the
+ * rows below glide up rather than jump.
+ */
+.queued {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.32, 0.72, 0, 1);
+
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 380ms var(--ease-out);
+
+  &[data-fold="in"],
+  &[data-fold="out"] {
+    grid-template-rows: 0fr;
+  }
+
+  &[data-fold="out"] {
+    transition: grid-template-rows 340ms var(--ease-in-out) 200ms;
+  }
+
+  & + & .tableRow {
+    box-shadow: 0 -1px 0 rgb(0 0 0 / 5%);
+  }
+
+  .tableRow {
+    transition:
+      opacity 320ms var(--ease-out) 120ms,
+      filter 320ms var(--ease-out) 120ms,
+      translate 320ms var(--ease-out) 120ms;
+  }
+
+  &[data-fold="in"] .tableRow {
+    opacity: 0;
+    filter: blur(4px);
+    translate: 0 6px;
+  }
+
+  &[data-fold="out"] .tableRow {
+    opacity: 0;
+    filter: blur(4px);
+    translate: 0 -6px;
+    transition-delay: 0s;
+    transition-duration: 200ms;
+  }
+}
+
+.queueFold {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.tableRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  height: 44px;
+  padding: 0 10px;
+  border-radius: 8px;
+
+  & > span:first-child {
+    padding-right: 16px;
+  }
+}
+
+.name {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+}
+
+/*
+ * A Save's image as it downloads: a faint grey ghost of it, with the real image over it, cut
+ * off below how much has come in. Each keeps the image's own shape inside a 28px slot.
+ */
+.reveal {
+  display: grid;
+  flex: none;
+  grid-template: 100% / 100%;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+
+  & > * {
+    grid-area: 1 / 1;
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    max-height: 100%;
+    border-radius: 3px;
+  }
+}
+
+.ghost {
+  opacity: 0.25;
+  filter: grayscale(1);
+}
+
+.filled {
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 12%);
+  clip-path: inset(0 0 calc(100% - var(--shown)) 0);
+  transition: clip-path 320ms linear;
+
+  .tableRow[data-status="failed"] &,
+  .tableRow[data-status="retrying"] & {
+    filter: grayscale(0.6);
+  }
+}
+
+.title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: var(--ds-weight-medium);
+  white-space: nowrap;
+}
+
+/* At the row's right end: the number, then its ring, so the rings line up in one column. */
+.progress {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.ring {
+  display: block;
+  flex: none;
+  color: var(--ds-accent);
+
+  .tableRow[data-status="failed"] & {
+    color: #e5484d;
+  }
+
+  .tableRow[data-status="complete"] & {
+    color: #30a46c;
+  }
+}
+
+/* While a failed download waits to retry, its ring turns, as the app's spinner does. */
+.ring[data-turning] {
+  color: var(--ds-foreground-tertiary);
+  animation: turn 1s linear infinite;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes turn {
+  to {
+    rotate: 360deg;
+  }
+}
+
+.track {
+  stroke: rgb(0 0 0 / 10%);
+}
+
+.value {
+  stroke: currentcolor;
+  transition: stroke-dasharray 320ms linear;
+}
+
+.metric {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ds-foreground-secondary);
+  white-space: nowrap;
+
+  .tableRow[data-status="failed"] & {
+    color: #e5484d;
+  }
+}
+
+/* A small board: dotted paper with Saves set on it at slight angles. */
+.board {
+  position: relative;
+  height: 210px;
+  /* Unclipped, so the Save being dragged in can hang over the edge as it arrives. */
+  overflow: visible;
+  background-color: #fafafa;
+  background-image: radial-gradient(rgb(0 0 0 / 12%) 1px, transparent 1px);
+  background-size: 14px 14px;
+}
+
+.wire {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+
+  & path {
+    fill: none;
+    stroke: var(--ds-accent);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    transition: stroke-dashoffset 900ms var(--ds-easing-standard);
+
+    &[data-drawn] {
+      stroke-dashoffset: 0;
+    }
+  }
+}
+
+/* A Save on the board; the one being dragged is lifted, turned and shadowed until it drops. */
+.placed {
+  position: absolute;
+  height: auto;
+  border-radius: 6px;
+  box-shadow:
+    0 6px 14px -6px rgb(16 12 12 / 20%),
+    0 0 0 0.5px rgb(0 0 0 / 12%);
+  transition:
+    left 900ms cubic-bezier(0.65, 0, 0.35, 1),
+    top 900ms cubic-bezier(0.65, 0, 0.35, 1),
+    rotate 500ms var(--ds-easing-standard),
+    scale 300ms var(--ds-easing-standard),
+    box-shadow 300ms var(--ds-easing-standard);
+
+  &[data-lifted] {
+    box-shadow:
+      0 18px 30px -10px rgb(16 12 12 / 35%),
+      0 0 0 0.5px rgb(0 0 0 / 12%);
+    scale: 1.05;
+  }
+
+  [data-reset] & {
+    transition: none;
+  }
+}
+
+/* The pointer, gliding between beats; it dips a touch while pressed. */
+.cursor {
+  position: absolute;
+  z-index: 2;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 25%));
+  transition:
+    left 900ms cubic-bezier(0.65, 0, 0.35, 1),
+    top 900ms cubic-bezier(0.65, 0, 0.35, 1),
+    scale 150ms var(--ds-easing-standard);
+
+  &[data-pressed] {
+    scale: 0.9;
+  }
+
+  [data-reset] & {
+    transition: none;
+  }
+}
+
+/* A sticky note that drops in, then types its words a letter at a time. */
+.note {
+  position: absolute;
+  bottom: 14px;
+  left: 30px;
+  max-width: 128px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 16px;
+  background: #fff1a8;
+  border-radius: 4px;
+  box-shadow: 0 6px 12px -6px rgb(16 12 12 / 25%);
+  opacity: 0;
+  rotate: -2deg;
+  scale: 0.9;
+  transition:
+    opacity 250ms var(--ds-easing-standard),
+    scale 250ms var(--ds-easing-standard);
+
+  &[data-shown] {
+    opacity: 1;
+    scale: 1;
+  }
+
+  [data-reset] & {
+    transition: none;
+  }
+}
+
+.letter {
+  opacity: 0;
+
+  .note[data-shown] & {
+    animation: type 1ms linear forwards;
+    animation-delay: calc(250ms + var(--i) * 45ms);
+  }
+}
+
+@keyframes type {
+  to {
+    opacity: 1;
+  }
+}

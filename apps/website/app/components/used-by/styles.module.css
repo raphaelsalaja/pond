@@ -1,0 +1,104 @@
+/*
+ * Trusted By: the label in a column on the left, then the wordmarks in a grid of cells. The row
+ * reaches out past the content to the rails, so its lines meet them.
+ */
+.root {
+  padding-inline: var(--gutter);
+}
+
+.inner {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  margin-inline: calc(var(--frame-pad) * -1);
+
+  @media (max-width: 860px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The line at the top of the column and the button at its foot. */
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 32px var(--frame-pad);
+
+  @media (max-width: 860px) {
+    flex-direction: row;
+    align-items: center;
+    padding-block: 24px;
+  }
+
+  @media (max-width: 480px) {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+.label {
+  margin: 0;
+  font-size: 15px;
+  font-weight: var(--ds-weight-medium);
+  line-height: 24px;
+  color: var(--ds-foreground-tertiary);
+
+  & strong {
+    font-weight: inherit;
+    color: var(--ds-foreground-primary);
+  }
+}
+
+/* Four across on a computer, two on a phone; solid lines between columns, dashed between rows. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  border-left: 1px solid var(--rule);
+
+  @media (max-width: 860px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-top: 1px solid var(--rule);
+    border-left: 0;
+  }
+}
+
+.cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 112px;
+
+  @media (min-width: 861px) {
+    &:not(:nth-child(4n)) {
+      border-right: 1px solid var(--rule);
+    }
+
+    &:nth-child(n + 5) {
+      border-top: 1px dashed var(--rule);
+    }
+  }
+
+  @media (max-width: 860px) {
+    height: 88px;
+
+    &:nth-child(odd) {
+      border-right: 1px solid var(--rule);
+    }
+
+    &:nth-child(n + 3) {
+      border-top: 1px dashed var(--rule);
+    }
+  }
+}
+
+/* One near-black for every mark, so no single brand colour pulls the eye. */
+.mark {
+  display: block;
+  max-width: 70%;
+  height: auto;
+  opacity: 0.85;
+}

@@ -1,0 +1,107 @@
+/*
+ * Feature cells on the page's grid, as Profound lays theirs out: two across, reaching out to the
+ * rails, with solid lines between the cells and a rule along the top. The grid runs down to the
+ * next section's rule, so its lines meet the page's lines everywhere. Each cell is the same
+ * height, so the rows line up: the UI floats in the top of the cell, and the name and its
+ * sentence sit flush left underneath.
+ */
+.grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 0;
+  margin: 0 calc(var(--frame-pad) * -1) calc(var(--space-rule) * -1);
+  list-style: none;
+  border-top: 1px solid var(--rule);
+
+  /* A small square where the top rule meets each rail. */
+  &::before,
+  &::after {
+    position: absolute;
+    top: -4px;
+    z-index: 1;
+    box-sizing: border-box;
+    width: 7px;
+    height: 7px;
+    pointer-events: none;
+    content: "";
+    background: var(--ds-background-primary);
+    border: 1px solid rgb(0 0 0 / 14%);
+  }
+
+  &::before {
+    left: -4px;
+  }
+
+  &::after {
+    right: -4px;
+  }
+
+  @media (max-width: 760px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 24px 40px 40px;
+
+  /* The line between the columns, and the line between the rows. */
+  &:nth-child(odd) {
+    border-right: 1px solid var(--rule);
+  }
+
+  &:nth-child(n + 3) {
+    border-top: 1px solid var(--rule);
+  }
+
+  @media (max-width: 760px) {
+    padding: 32px var(--frame-pad) 40px;
+
+    &:nth-child(odd) {
+      border-right: 0;
+    }
+
+    &:nth-child(n + 2) {
+      border-top: 1px solid var(--rule);
+    }
+  }
+}
+
+/* Where the UI floats: one height in every cell, so the names under it line up across a row. */
+.art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 272px;
+
+  @media (max-width: 760px) {
+    height: auto;
+    min-height: 200px;
+  }
+}
+
+/* The name and its sentence, flush left, as Linear sets theirs: the name in full colour, the
+ * sentence quieter under it. */
+.label {
+  align-self: stretch;
+  margin: 24px 0 0;
+  font-family: var(--font-text);
+  font-size: 16px;
+  font-weight: var(--ds-weight-medium);
+  line-height: 24px;
+  color: var(--ds-foreground-primary);
+}
+
+.body {
+  align-self: stretch;
+  max-width: 440px;
+  margin: 4px 0 0;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--ds-foreground-secondary);
+  text-wrap: pretty;
+}
