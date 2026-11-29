@@ -25,7 +25,11 @@ import { harvestSubstackSubscriptions } from "../refresh/harvest/substack/api";
 import { resolveAccountHandle } from "./account-key";
 import { getAccountSync, partitionForAccount } from "./accounts";
 import { fileIntoFolders } from "./collection-folders";
-import { NO_COLLECTION_PASS, walkEveryCollection } from "./every-collection";
+import {
+  NO_COLLECTION_PASS,
+  uncollectedFiling,
+  walkEveryCollection,
+} from "./every-collection";
 import {
   defaultListKind,
   mergeEntryListKinds,
@@ -359,8 +363,17 @@ export async function syncListSource(
     fresh: fresh.length,
     recovery: 0,
   };
+  const uncollected = uncollectedFiling(collectionPass, {
+    readToEnd: checkCollections,
+    fresh,
+  });
   if (fresh.length === 0) {
-    await fileIntoFolders(account, filing, collectionPass.collections);
+    await fileIntoFolders(
+      account,
+      filing,
+      collectionPass.collections,
+      uncollected,
+    );
     const lastSyncedAt = await persistWatermark(accountId, {
       full: baseline.full && harvest.reachedEnd,
       newestId: null,
@@ -416,7 +429,12 @@ export async function syncListSource(
     ev.outcome = "aborted";
     return;
   }
-  await fileIntoFolders(account, filing, collectionPass.collections);
+  await fileIntoFolders(
+    account,
+    filing,
+    collectionPass.collections,
+    uncollected,
+  );
 
   const lastSyncedAt = await persistWatermark(accountId, {
     full: baseline.full && harvest.reachedEnd,

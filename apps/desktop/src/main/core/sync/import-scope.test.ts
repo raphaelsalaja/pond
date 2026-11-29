@@ -277,9 +277,10 @@ describe("collectionCheckDue", () => {
   const now = Date.parse("2026-10-18T12:00:00Z");
   const picked = { collections: [BOARD], fileEveryCollection: false };
   const every = { collections: null, fileEveryCollection: true };
-  const hoursAgo = (hours: number) => ({
-    lastCollectionCheckAt: new Date(now - hours * 3_600_000).toISOString(),
-  });
+  const hoursAgo = (hours: number) => {
+    const at = new Date(now - hours * 3_600_000).toISOString();
+    return { lastCollectionCheckAt: at, uncollectedFiledAt: at };
+  };
 
   it("never reads to the end without collection walks", () => {
     expect(
@@ -301,6 +302,14 @@ describe("collectionCheckDue", () => {
     expect(collectionCheckDue(picked, hoursAgo(6), false, now)).toBe(false);
     expect(collectionCheckDue(every, hoursAgo(23), false, now)).toBe(false);
     expect(collectionCheckDue(every, hoursAgo(24), false, now)).toBe(true);
+  });
+
+  it("reads every collection once before filing saves in no collection", () => {
+    const checkedBefore = {
+      lastCollectionCheckAt: hoursAgo(1).lastCollectionCheckAt,
+    };
+    expect(collectionCheckDue(every, checkedBefore, false, now)).toBe(true);
+    expect(collectionCheckDue(picked, checkedBefore, false, now)).toBe(false);
   });
 });
 

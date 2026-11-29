@@ -1,7 +1,19 @@
+import {
+  folders as folderRows,
+  saveFolders,
+  saves as saveRows,
+} from "@pond/schema/db";
 import type { Folder, SourceSyncPrefs } from "@pond/schema/db";
 import { sourceLabel } from "@pond/schema/sources";
-import { describe, expect, it, vi } from "vitest";
-import { fileCollectionSaves } from "./collection-folders";
+import Database from "better-sqlite3";
+import { drizzle } from "drizzle-orm/better-sqlite3";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { eventTables, libraryTables } from "../../database/tables";
+import { initializePondSchema } from "../../db";
+import {
+  fileCollectionSaves,
+  selectFolderlessSaves,
+} from "./collection-folders";
 import type { CollectionFolderStore } from "./collection-folders";
 
 function folder(id: string, name: string, parentId: string | null): Folder {
@@ -15,7 +27,11 @@ function folder(id: string, name: string, parentId: string | null): Folder {
   };
 }
 
-function fakeStore(initial: Array<Folder>, saves: Record<string, string>) {
+function fakeStore(
+  initial: Array<Folder>,
+  saves: Record<string, string>,
+  posts: Record<string, string> = {},
+) {
   const folders = [...initial];
   const memberships = new Map<string, Array<string>>();
   let next = 0;
@@ -34,6 +50,12 @@ function fakeStore(initial: Array<Folder>, saves: Record<string, string>) {
         }),
       ),
     folderIds: async () => memberships,
+    folderlessSaves: async () =>
+      Object.entries(saves).flatMap(([sourceId, saveId]) =>
+        memberships.get(saveId)?.length
+          ? []
+          : [{ saveId, sourceId, postSourceId: posts[saveId] ?? sourceId }],
+      ),
     assign: async (
       assignments: Array<{ saveId: string; folderIds: Array<string> }>,
     ) => {
@@ -203,5 +225,174 @@ describe("fileCollectionSaves", () => {
       ),
     ).resolves.toBe(0);
     expect(store.assign).not.toHaveBeenCalled();
+  });
+});
+
+const every = () => twitter({ importScope: { addToFolders: true } });
+
+describe("fileCollectionSaves with saves in no collection", () => {
+  it("files every save in no collection or Folder into the Source's Folder", async () => {
+    const { store, folders, memberships } = fakeStore(
+      [folder("mine", "Inspiration", null)],
+      { t1: "s1", t2: "s2", t3: "s3", slide: "s4" },
+      { s4: "t1" },
+    );
+    memberships.set("s3", ["mine"]);
+
+    await expect(
+      fileCollectionSaves(
+        every(),
+        [{ sourceId: "t1", collectionIds: ["c1"] }],
+        store,
+        [DESIGN, TYPE],
+        { kind: "library" },
+      ),
+    ).resolves.toBe(2);
+
+    const root = folders.find(
+      (f) => f.parentId === null && f.name === sourceLabel("twitter"),
+    );
+    const design = folders.find((f) => f.name === "Design");
+    expect(design?.parentId).toBe(root?.id);
+    expect(memberships.get("s1")).toEqual([design?.id]);
+    expect(memberships.get("s2")).toEqual([root?.id]);
+    expect(memberships.get("s3")).toEqual(["mine"]);
+    expect(memberships.get("s4")).toBeUndefined();
+  });
+
+  it("files only the named saves that are in no Folder", async () => {
+    const { store, memberships } = fakeStore(
+      [
+        folder("root", sourceLabel("twitter"), null),
+        folder("d", "Design", "root"),
+      ],
+      { t1: "s1", t2: "s2", t3: "s3", old: "s4" },
+    );
+    memberships.set("s3", ["elsewhere"]);
+
+    await expect(
+      fileCollectionSaves(
+        every(),
+        [{ sourceId: "t1", collectionIds: ["c1"] }],
+        store,
+        [DESIGN],
+        { kind: "saves", sourceIds: ["t1", "t2", "t3", "gone"] },
+      ),
+    ).resolves.toBe(2);
+
+    expect(memberships.get("s1")).toEqual(["d"]);
+    expect(memberships.get("s2")).toEqual(["root"]);
+    expect(memberships.get("s3")).toEqual(["elsewhere"]);
+    expect(memberships.get("s4")).toBeUndefined();
+  });
+
+  it("keeps using the Source's Folder after you rename it", async () => {
+    const { store, folders, memberships } = fakeStore(
+      [folder("root", "X Bookmarks", null), folder("d", "Design", "root")],
+      { t1: "s1" },
+    );
+
+    await fileCollectionSaves(
+      twitter({
+        importScope: { addToFolders: true },
+        collectionFolders: { c1: "d" },
+      }),
+      [],
+      store,
+      [DESIGN],
+      { kind: "library" },
+    );
+
+    expect(store.createFolder).not.toHaveBeenCalled();
+    expect(folders).toHaveLength(2);
+    expect(memberships.get("s1")).toEqual(["root"]);
+  });
+
+  it("leaves saves in no collection alone when only picked collections file", async () => {
+    const { store, memberships } = fakeStore([], { t1: "s1", t2: "s2" });
+
+    await expect(
+      fileCollectionSaves(
+        twitter(),
+        [{ sourceId: "t1", collectionIds: ["c1"] }],
+        store,
+        [],
+        { kind: "library" },
+      ),
+    ).resolves.toBe(1);
+    expect(memberships.get("s2")).toBeUndefined();
+  });
+});
+
+function nativeSqliteAvailable(): boolean {
+  try {
+    const probe = new Database(":memory:");
+    probe.close();
+    return true;
+  } catch (error) {
+    if (process.versions.electron) throw error;
+    return false;
+  }
+}
+
+const databases: Array<Database.Database> = [];
+
+afterEach(() => {
+  for (const db of databases.splice(0)) db.close();
+});
+
+const tweetRow = (
+  id: string,
+  values: Partial<typeof saveRows.$inferInsert> = {},
+) => ({
+  id,
+  source: "twitter" as const,
+  sourceId: id,
+  url: `https://x.com/i/status/${id}`,
+  accountId: "twitter:1",
+  listKinds: ["saved" as const],
+  status: "complete" as const,
+  ...values,
+});
+
+describe.skipIf(!nativeSqliteAvailable())("selectFolderlessSaves", () => {
+  it("finds the Account's live saves in no Folder and leaves out likes", () => {
+    const sqlite = new Database(":memory:");
+    databases.push(sqlite);
+    initializePondSchema(sqlite, () => false);
+    const db = Object.assign(
+      drizzle(sqlite, { schema: { ...libraryTables, ...eventTables } }),
+      { $raw: sqlite },
+    );
+    db.insert(saveRows)
+      .values([
+        tweetRow("bookmark"),
+        tweetRow("unlisted", { listKinds: [], accountId: null }),
+        tweetRow("both", { listKinds: ["liked", "saved"] }),
+        tweetRow("slide"),
+        tweetRow("liked", { listKinds: ["liked"] }),
+        tweetRow("filed"),
+        tweetRow("trashed", { deletedAt: new Date(1) }),
+        tweetRow("filtered", { status: "skipped" }),
+        tweetRow("other-account", { accountId: "twitter:2" }),
+        tweetRow("instagram", { source: "instagram" }),
+      ])
+      .run();
+    sqlite
+      .prepare("UPDATE saves SET raw_slim = ? WHERE id = 'slide'")
+      .run(JSON.stringify({ split: { sourceId: "post", media: [0] } }));
+    db.insert(folderRows).values({ id: "mine", name: "Mine" }).run();
+    db.insert(saveFolders).values({ saveId: "filed", folderId: "mine" }).run();
+
+    const found = selectFolderlessSaves(db, {
+      id: "twitter:1",
+      source: "twitter",
+    });
+    expect(found.toSorted((a, b) => a.saveId.localeCompare(b.saveId))).toEqual([
+      { saveId: "bookmark", sourceId: "bookmark", postSourceId: "bookmark" },
+      { saveId: "both", sourceId: "both", postSourceId: "both" },
+      { saveId: "slide", sourceId: "slide", postSourceId: "post" },
+      { saveId: "unlisted", sourceId: "unlisted", postSourceId: "unlisted" },
+    ]);
   });
 });

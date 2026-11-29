@@ -140,6 +140,20 @@ the lists as usual, then `walkEveryCollection` lists and walks each collection
 only to tag entries. Those walks never add saves to the import, because filing
 only touches saves already in the Library. A failed pass becomes a gap note.
 
+When every collection files, a save in no collection goes in the `<Source>`
+Folder itself, so that Folder holds the whole saved list the way X's All
+Bookmarks does, with each collection's Folder inside it. Only a save in no
+Folder moves in, so a save you filed elsewhere stays put, and a save you only
+liked never does. A save is in no collection only when no walk could have
+missed it (`uncollectedFiling` in `every-collection.ts`): after a read of every
+collection to its end, that is each such save of the Account in the Library;
+after walks that stopped at saves Pond already had, only the run's new saves,
+which sit above where each walk stopped. A walk that failed or ran out of time
+files none. The `<Source>` Folder is the one holding the collection Folders, so
+renaming it keeps it in use. Libraries synced before this filing read every
+collection once on their next run (`SourceSyncPrefs.uncollectedFiledAt`), which
+files the saves they're missing.
+
 Collection walks early-stop like any other walk, so an old save moved into a
 collection sits below saves Pond already has and never turns up. Once a day
 (`collectionCheckDue`), a run reads every collection walk to its end instead:
