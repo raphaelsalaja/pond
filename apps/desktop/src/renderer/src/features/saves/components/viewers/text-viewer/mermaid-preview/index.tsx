@@ -1,6 +1,6 @@
 import { $isCodeNode, CodeNode } from "@lexical/code";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
-import { $getRoot, $isElementNode } from "lexical";
+import { $getRoot, $isElementNode, setDOMUnmanaged } from "lexical";
 import type { LexicalNode } from "lexical";
 import { useEffect } from "react";
 import styles from "./styles.module.css";
@@ -39,6 +39,10 @@ export function MermaidPreview() {
           host = document.createElement("div");
           host.className = styles.diagram ?? "";
           host.dataset.scrollFade = "horizontal";
+          host.contentEditable = "false";
+          // Lexical's mutation observer evicts DOM it doesn't own from the
+          // editor root unless it's marked unmanaged.
+          setDOMUnmanaged(host);
           block.insertAdjacentElement("afterend", host);
           hosts.set(item.key, host);
         }
@@ -63,11 +67,20 @@ async function renderDiagram(host: HTMLElement, source: string): Promise<void> {
   host.dataset.source = source;
   try {
     const mermaid = (await import("mermaid")).default;
-    mermaid.initialize({ startOnLoad: false, theme: "neutral" });
+    // Without suppressErrorRendering, Mermaid draws its "Syntax error"
+    // diagram into a div on document.body and never removes it, so each
+    // edit of a broken diagram stacks another one under the app (#808).
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: "neutral",
+      suppressErrorRendering: true,
+    });
     diagram += 1;
     const { svg } = await mermaid.render(`note-diagram-${diagram}`, source);
+    if (host.dataset.source !== source) return;
     host.innerHTML = svg;
   } catch {
+    if (host.dataset.source !== source) return;
     host.textContent = "Could not render diagram.";
   }
 }
