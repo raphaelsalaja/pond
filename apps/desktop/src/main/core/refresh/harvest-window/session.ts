@@ -218,7 +218,8 @@ function probeUrlForSource(source: Source): string {
   if (source === "dribbble") return "https://dribbble.com/";
   if (source === "unsplash") return "https://unsplash.com/";
   if (source === "marked") return "https://marked.dev/explore";
-  if (source === "linkedin") return "https://www.linkedin.com/feed/";
+  /** The probe only calls Voyager, so it loads a static page rather than running the feed's tracking scripts on a session it just borrowed. */
+  if (source === "linkedin") return "https://www.linkedin.com/robots.txt";
   return homeUrlForSource(source);
 }
 

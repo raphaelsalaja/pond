@@ -15,7 +15,14 @@ export const LEGACY_PARTITION = "persist:pond-scrapers";
 
 /** Each connected account owns an isolated Electron session partition so two accounts on the same platform never clobber each other's cookies. */
 export function partitionForAccount(accountId: string): string {
-  return `persist:pond-acct-${accountId}`;
+  return `${ACCOUNT_PARTITION_PREFIX}${accountId}`;
+}
+
+const ACCOUNT_PARTITION_PREFIX = "persist:pond-acct-";
+
+export function accountIdForPartition(partition: string): string | null {
+  if (!partition.startsWith(ACCOUNT_PARTITION_PREFIX)) return null;
+  return partition.slice(ACCOUNT_PARTITION_PREFIX.length) || null;
 }
 
 export async function listAccounts(): Promise<Array<ConnectedAccount>> {
@@ -89,7 +96,12 @@ export async function patchAccount(
   patch: Partial<
     Pick<
       ConnectedAccount,
-      "handle" | "label" | "identityKey" | "avatarUrl" | "avatarCheckedAt"
+      | "handle"
+      | "label"
+      | "identityKey"
+      | "avatarUrl"
+      | "avatarCheckedAt"
+      | "browser"
     >
   >,
 ): Promise<ConnectedAccount | null> {

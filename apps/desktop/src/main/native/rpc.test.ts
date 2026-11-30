@@ -242,7 +242,7 @@ describe("dispatchNative", () => {
         p,
       ),
     ).resolves.toEqual({ ok: true, data: rejected });
-    expect(sessionImport).toHaveBeenCalledWith("arena", []);
+    expect(sessionImport).toHaveBeenCalledWith("arena", [], undefined);
   });
 
   it("forwards a rotated session to the refresh port", async () => {
@@ -256,7 +256,47 @@ describe("dispatchNative", () => {
         p,
       ),
     ).resolves.toEqual({ ok: true, data: { tracked: true, refreshed: true } });
-    expect(sessionRefresh).toHaveBeenCalledWith("youtube", []);
+    expect(sessionRefresh).toHaveBeenCalledWith("youtube", [], undefined);
+  });
+
+  it("forwards the browser agent a session came from", async () => {
+    const p = ports({
+      sessionImport: async () => ({ ok: true, imported: 1, connected: true }),
+    });
+    const sessionImport = vi.spyOn(p, "sessionImport");
+    const browser = {
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
+      brands: [
+        { brand: "Chromium", version: "142" },
+        { brand: "Google Chrome", version: "142" },
+        { brand: "Not_A Brand", version: "99" },
+      ],
+      platform: "macOS",
+      mobile: false,
+    };
+    await dispatchNative(
+      { type: "session.import", source: "linkedin", cookies: [], browser },
+      p,
+    );
+    expect(sessionImport).toHaveBeenCalledWith("linkedin", [], browser);
+  });
+
+  it("imports the session without an agent it can't read", async () => {
+    const p = ports({
+      sessionImport: async () => ({ ok: true, imported: 1, connected: true }),
+    });
+    const sessionImport = vi.spyOn(p, "sessionImport");
+    await dispatchNative(
+      {
+        type: "session.import",
+        source: "linkedin",
+        cookies: [],
+        browser: { userAgent: "x", brands: [{ brand: 'a"b', version: "1" }] },
+      },
+      p,
+    );
+    expect(sessionImport).toHaveBeenCalledWith("linkedin", [], undefined);
   });
 });
 

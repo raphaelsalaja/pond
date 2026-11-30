@@ -1,10 +1,11 @@
 import type { NativeRequest, NativeResponse } from "@pond/schema/native";
 import {
+  browserAgentSchema,
   ROTATING_SESSIONS,
   sessionImportResponseSchema,
   sessionRefreshResponseSchema,
 } from "@pond/schema/session";
-import type { ExtensionCookie } from "@pond/schema/session";
+import type { BrowserAgent, ExtensionCookie } from "@pond/schema/session";
 import { SOURCES } from "@pond/schema/source-ids";
 import type { Source } from "@pond/schema/source-ids";
 import { z } from "zod";
@@ -69,7 +70,25 @@ export type SessionApi = {
   }) => Promise<Array<chrome.cookies.Cookie>>;
   onCookieChanged: (listener: CookieListener) => void;
   nativeCall: (request: NativeRequest) => Promise<NativeResponse>;
+  /** The browser's user agent, which Pond presents with the session. */
+  browserAgent?: () => BrowserAgent | undefined;
 };
+
+declare global {
+  /** Chromium's User-Agent Client Hints, which TypeScript's DOM library doesn't declare yet. */
+  interface Navigator {
+    readonly userAgentData?: Omit<BrowserAgent, "userAgent">;
+  }
+}
+
+const userAgentDataSchema = browserAgentSchema.omit({ userAgent: true });
+
+/** Firefox and Safari have no `userAgentData`, so they send no agent and Pond keeps its own. */
+function currentBrowserAgent(): BrowserAgent | undefined {
+  const data = userAgentDataSchema.safeParse(navigator.userAgentData);
+  if (!data.success) return undefined;
+  return { userAgent: navigator.userAgent, ...data.data };
+}
 
 const browserSessionApi: SessionApi = {
   getCookies: (details) => browser.cookies.getAll(details),
@@ -77,6 +96,7 @@ const browserSessionApi: SessionApi = {
     browser.cookies.onChanged?.addListener(listener);
   },
   nativeCall,
+  browserAgent: currentBrowserAgent,
 };
 
 function cookieFromBrowser(c: chrome.cookies.Cookie): ExtensionCookie {
@@ -161,6 +181,7 @@ async function pushSession(
     type: "session.import",
     source,
     cookies: raw.map(cookieFromBrowser),
+    browser: api.browserAgent?.(),
   });
   if (!result.ok) {
     return { ok: false, reason: "network", detail: result.error };
@@ -214,6 +235,7 @@ async function refreshSession(source: Source, api: SessionApi): Promise<void> {
     type: "session.refresh",
     source,
     cookies: cookies.slice(0, 500).map(cookieFromBrowser),
+    browser: api.browserAgent?.(),
   });
   const missed = state.missed.filter((s) => s !== source);
   const next: FollowState = { ...state, missed };

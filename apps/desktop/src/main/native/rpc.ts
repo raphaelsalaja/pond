@@ -5,6 +5,7 @@ import type { JsonValue } from "@pond/schema/json";
 import { nativeRequestSchema } from "@pond/schema/native";
 import type { NativeResponse } from "@pond/schema/native";
 import type {
+  BrowserAgent,
   ExtensionCookie,
   SessionImportResponse,
   SessionRefreshResponse,
@@ -61,10 +62,12 @@ export interface NativePorts {
   sessionImport: (
     source: Source,
     cookies: Array<ExtensionCookie>,
+    browser?: BrowserAgent,
   ) => Promise<SessionImportResponse>;
   sessionRefresh?: (
     source: Source,
     cookies: Array<ExtensionCookie>,
+    browser?: BrowserAgent,
   ) => Promise<SessionRefreshResponse>;
   importSharedFiles?: (paths: Array<string>) => Promise<{ ids: Array<string> }>;
   appVersion: () => string;
@@ -133,14 +136,22 @@ export async function dispatchNative(
         return { ok: true, data: await ports.enqueue(req.url, opts) };
       }
       case "session.import": {
-        const data = await ports.sessionImport(req.source, req.cookies);
+        const data = await ports.sessionImport(
+          req.source,
+          req.cookies,
+          req.browser,
+        );
         return { ok: true, data };
       }
       case "session.refresh": {
         if (!ports.sessionRefresh) {
           return { ok: false, error: "session_refresh_unavailable" };
         }
-        const data = await ports.sessionRefresh(req.source, req.cookies);
+        const data = await ports.sessionRefresh(
+          req.source,
+          req.cookies,
+          req.browser,
+        );
         return { ok: true, data };
       }
       case "files.import": {
