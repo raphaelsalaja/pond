@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   harvestShouldAdoptSave,
   harvestShouldIgnoreSave,
-  harvestShouldReseedFailedSave,
+  harvestShouldReseedSave,
   harvestShouldRestoreSave,
 } from "./harvest-policy";
 
@@ -87,30 +87,69 @@ describe("harvestShouldRestoreSave", () => {
   });
 });
 
-describe("harvestShouldReseedFailedSave", () => {
-  it("reseeds a live failed save only when a seed is present", () => {
+describe("harvestShouldReseedSave", () => {
+  const now = Date.parse("2026-11-29T12:00:00Z");
+  const staleCapture = {
+    capture: { title: "post" },
+    extractedAt: "2026-11-27T12:00:00Z",
+  };
+  const freshCapture = {
+    capture: { title: "post" },
+    extractedAt: "2026-11-29T11:00:00Z",
+  };
+
+  it("reseeds a live failed save", () => {
     expect(
-      harvestShouldReseedFailedSave(
-        { status: "failed", deletedAt: null },
-        true,
+      harvestShouldReseedSave(
+        { status: "failed", deletedAt: null, rawJson: freshCapture },
+        { retrying: false, now },
       ),
     ).toBe(true);
+  });
+
+  it("reseeds a save still retrying a failed task when its capture is missing or stale", () => {
+    for (const rawJson of [null, staleCapture]) {
+      expect(
+        harvestShouldReseedSave(
+          { status: "ingesting", deletedAt: null, rawJson },
+          { retrying: true, now },
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it("leaves a retrying save that already holds a fresh capture to its own retries", () => {
     expect(
-      harvestShouldReseedFailedSave(
-        { status: "failed", deletedAt: null },
-        false,
+      harvestShouldReseedSave(
+        { status: "ingesting", deletedAt: null, rawJson: freshCapture },
+        { retrying: true, now },
+      ),
+    ).toBe(false);
+  });
+
+  it("leaves healthy, complete, skipped and trashed saves alone", () => {
+    expect(
+      harvestShouldReseedSave(
+        { status: "ingesting", deletedAt: null, rawJson: null },
+        { retrying: false, now },
       ),
     ).toBe(false);
     expect(
-      harvestShouldReseedFailedSave(
-        { status: "skipped", deletedAt: null },
-        true,
+      harvestShouldReseedSave(
+        { status: "complete", deletedAt: null, rawJson: null },
+        { retrying: true, now },
       ),
     ).toBe(false);
     expect(
-      harvestShouldReseedFailedSave(
-        { status: "failed", deletedAt: new Date(1) },
-        true,
+      harvestShouldReseedSave(
+        { status: "skipped", deletedAt: null, rawJson: null },
+        { retrying: true, now },
+      ),
+    ).toBe(false);
+    expect(
+      harvestShouldReseedSave(
+        { status: "failed", deletedAt: new Date(1), rawJson: null },
+        { retrying: true, now },
       ),
     ).toBe(false);
   });

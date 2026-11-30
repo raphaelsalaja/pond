@@ -1,6 +1,7 @@
-import { saves } from "@pond/schema/db";
+import { deletedSourceIds, saves } from "@pond/schema/db";
 import type { ConnectedAccount, SaveStatus, Source } from "@pond/schema/db";
-import { and, eq, isNotNull, isNull, or } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import type { Db } from "../db";
 
 /**
  * These purges remove a row so a later fetch can import it again.
@@ -38,16 +39,48 @@ export function remembersDeletedSource(
   return true;
 }
 
+interface DeletedSourceKey {
+  source: Source;
+  sourceId: string;
+  incomplete: boolean;
+}
+
+/**
+ * A Save still ingesting or failed when it was deleted held no finished Capture, so deleting it most often
+ * clears a broken row rather than rejects the post. Its tombstone still bars a bare re-import; only a sync
+ * that holds a Seed for the post may bring it back.
+ */
+function deletedBeforeIngestFinished(status: SaveStatus | null | undefined) {
+  return status === "ingesting" || status === "failed";
+}
+
 /** The save's own Source ID, plus the post id a split slide still answers to. */
 export function deletedSourceKeys(
-  save: Pick<DeletedSourceSave, "source" | "sourceId" | "rawJson">,
-): Array<{ source: Source; sourceId: string }> {
-  const keys = [{ source: save.source, sourceId: save.sourceId }];
+  save: Pick<DeletedSourceSave, "source" | "sourceId" | "status" | "rawJson">,
+): Array<DeletedSourceKey> {
+  const incomplete = deletedBeforeIngestFinished(save.status);
+  const keys = [{ source: save.source, sourceId: save.sourceId, incomplete }];
   const postId = save.rawJson?.split?.sourceId;
   if (postId && postId !== save.sourceId) {
-    keys.push({ source: save.source, sourceId: postId });
+    keys.push({ source: save.source, sourceId: postId, incomplete });
   }
   return keys;
+}
+
+/** Deleting a finished Save makes its tombstone complete for good; a later deletion never turns it back. */
+export function rememberDeletedSource(
+  db: Db,
+  save: Pick<DeletedSourceSave, "source" | "sourceId" | "status" | "rawJson">,
+): void {
+  db.insert(deletedSourceIds)
+    .values(deletedSourceKeys(save))
+    .onConflictDoUpdate({
+      target: [deletedSourceIds.source, deletedSourceIds.sourceId],
+      set: {
+        incomplete: sql`${deletedSourceIds.incomplete} AND excluded.incomplete`,
+      },
+    })
+    .run();
 }
 
 /**
