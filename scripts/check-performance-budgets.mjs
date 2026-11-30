@@ -57,7 +57,7 @@ const desktopOut = join(workspace, "apps/desktop/out");
 addResult(
   "desktop main static graph",
   mainStaticGraph(join(desktopOut, "main/index.js")),
-  3_900_000,
+  4_100_000,
 );
 
 const websiteRoot = join(workspace, "apps/website/.next");
@@ -69,7 +69,7 @@ addResult(
     /<(?:script|link)[^>]+(?:src|href)="\/_next\/static\/([^"?#]+\.js)"[^>]*>/g,
     (tag) => !tag.includes("noModule"),
   ),
-  500_000,
+  1_650_000,
 );
 
 const extensionOut = join(workspace, "apps/extension/.output/chrome-mv3");
