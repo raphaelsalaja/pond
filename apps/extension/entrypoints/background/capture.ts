@@ -1,4 +1,9 @@
-import type { CaptureMetadata, CaptureWebDraft } from "@pond/schema/capture";
+import { CaptureSeedSchema } from "@pond/schema/capture";
+import type {
+  CaptureMetadata,
+  CaptureSeed,
+  CaptureWebDraft,
+} from "@pond/schema/capture";
 import type { ExtensionCookie } from "@pond/schema/session";
 import { hostToSource, sourceLabel } from "@pond/schema/source-ids";
 import { allowsSiteCapture } from "@/utils/hook-capture";
@@ -224,9 +229,24 @@ function siteTitle(url: string, trigger: string | undefined): string {
   return `${label} ${SITE_ACTIONS.has(action) ? action : "save"}`;
 }
 
+/** The page wrote the Seed, so only one for this site's own Source rides along; any other makes a bare save. */
+export function seedForSite(
+  url: string,
+  seed: PondCapturePayload["seed"],
+): CaptureSeed | undefined {
+  if (seed === undefined) return undefined;
+  const parsed = CaptureSeedSchema.safeParse(seed);
+  if (!parsed.success || parsed.data.source !== hostToSource(url)) {
+    return undefined;
+  }
+  return parsed.data;
+}
+
+type UrlItem = Extract<CaptureWebDraft["items"][number], { kind: "url" }>;
+
 /** Saves an item a site hook saw you save, like, or bookmark. */
 export async function saveFromSite(
-  { url, trigger, collectionIds }: PondCapturePayload,
+  { url, trigger, collectionIds, seed }: PondCapturePayload,
   tabId: number | undefined,
 ): Promise<CaptureOutcome> {
   await syncSettings(true);
@@ -234,12 +254,12 @@ export async function saveFromSite(
     /** The page hook ignores this result, so a like that is turned off stays quiet. */
     return { status: "sending", id: crypto.randomUUID() };
   }
+  const item: UrlItem = { kind: "url", url };
+  if (collectionIds?.length) item.collectionIds = collectionIds;
+  const parsed = seedForSite(url, seed);
+  if (parsed) item.seed = parsed;
   return submitCapture({
-    items: [
-      collectionIds?.length
-        ? { kind: "url", url, collectionIds }
-        : { kind: "url", url },
-    ],
+    items: [item],
     title: siteTitle(url, trigger),
     trigger,
     announceTab: tabId,

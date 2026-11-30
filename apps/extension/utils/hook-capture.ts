@@ -26,6 +26,7 @@ export function acceptHookCapture(
   if (collectionIds?.length) {
     accepted.collectionIds = collectionIds.slice(0, MAX_COLLECTIONS);
   }
+  if (payload.seed !== undefined) accepted.seed = payload.seed;
   return accepted;
 }
 

@@ -47,6 +47,8 @@ export async function bridge(source: ExternalSource): Promise<void> {
           return text ? [text] : [];
         });
       }
+      const seed = at(message, "payload", "seed");
+      if (isRecord(seed)) payload.seed = seed;
       const accepted = acceptHookCapture(source, payload, settings);
       if (!accepted || !allow(Date.now())) {
         return;

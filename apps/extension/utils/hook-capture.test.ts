@@ -33,6 +33,17 @@ describe("acceptHookCapture", () => {
     });
   });
 
+  it("keeps the Seed a site hook attached", () => {
+    const seed = { source: "twitter", observedAt: 1, post: { rest_id: "1" } };
+    expect(
+      acceptHookCapture(
+        "twitter",
+        { url: POST, trigger: "twitter:like", seed },
+        settings(),
+      ),
+    ).toEqual({ url: POST, trigger: "twitter:like", seed });
+  });
+
   it("passes a save from the site's own hook", () => {
     expect(
       acceptHookCapture(

@@ -12,6 +12,8 @@ export interface PondCapturePayload {
   trigger?: string;
   /** Collections on the site the item was just added to. */
   collectionIds?: Array<string>;
+  /** The post as the site's API returned it to the page, for a Seed. Page hooks stay schema-free, so the background parses it. */
+  seed?: JsonValue;
 }
 
 export interface PondLogEntry {
