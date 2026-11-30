@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import type Database from "better-sqlite3";
 import log from "electron-log/main.js";
 import { recoverBatchJournal } from "../core/batch-journal";
+import { syncDeletedSources } from "../core/deleted-sources-bundle";
 import { backfillFontActivationIndex } from "../core/font-activation";
 import { hydrateOrganizationBundle } from "../core/organization-bundle";
 import { backfillVecBatch } from "../core/vec-index";
@@ -70,6 +71,7 @@ async function openPondDb(): Promise<Db> {
     );
     sqlite.exec("DELETE FROM mutation_commits");
     hydrateOrganizationBundle(opened, paths.libraryRoot);
+    syncDeletedSources(opened, paths.libraryRoot);
   } catch (error) {
     sqlite.close();
     throw error;

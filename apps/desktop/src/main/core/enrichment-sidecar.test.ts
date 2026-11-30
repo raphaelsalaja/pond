@@ -1,8 +1,13 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Save } from "@pond/schema/db";
 import { afterEach, describe, expect, it } from "vitest";
-import { readEnrichmentSidecar } from "./enrichment-sidecar";
+import {
+  readEnrichmentSidecar,
+  writeEnrichmentSidecar,
+} from "./enrichment-sidecar";
+import { carousel } from "./split-save.fixtures";
 
 const roots: Array<string> = [];
 
@@ -35,4 +40,33 @@ describe("enrichment sidecar", () => {
       sensitiveModel: "model@revision",
     });
   });
+
+  it("does not recreate the folder of a Save purged while enrichment ran", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pond-enrichment-test-"));
+    roots.push(root);
+    const save = enrichedSave("purged");
+
+    await writeEnrichmentSidecar(save, root);
+
+    await expect(access(join(root, "items", "purged.info"))).rejects.toThrow();
+  });
+
+  it("writes the sidecar next to the Save's record", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pond-enrichment-test-"));
+    roots.push(root);
+    const dir = join(root, "items", "live.info");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "info.json"), "{}");
+
+    await writeEnrichmentSidecar(enrichedSave("live"), root);
+
+    expect(await readEnrichmentSidecar("live", root)).toMatchObject({
+      caption: "A heron",
+      captionModel: "model@revision",
+    });
+  });
 });
+
+function enrichedSave(id: string): Save {
+  return carousel({ id, caption: "A heron", captionModel: "model@revision" });
+}
