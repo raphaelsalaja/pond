@@ -18,8 +18,8 @@ export const LINKS = {
 
 export const HERO = {
   /** Two whole phrases of about the same length, one per line, so neither line hangs. */
-  title: ["Save from anywhere.", "Find it in seconds."],
-  line: "Your bookmarks, likes, and pins from X, Instagram, and Pinterest, in one Library on your computer.",
+  title: ["Your new home for", "everything you collect."],
+  line: "Collect images, videos, and files from anywhere. Everything you love, kept in sync in one Library.",
   /** Typed into the screenshot's search field; it matches the four looks from November in view. */
   ask: "outfits I saved this month",
   results: "Search results (4)",

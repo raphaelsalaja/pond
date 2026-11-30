@@ -93,11 +93,6 @@
   text-wrap: balance;
 }
 
-/* The title's second line, quieter than the first. */
-.soft {
-  color: var(--ds-foreground-tertiary);
-}
-
 .line {
   max-width: 560px;
   margin: 24px auto 0;

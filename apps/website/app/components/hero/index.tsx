@@ -7,8 +7,8 @@ import { Words } from "./words";
 import styles from "./styles.module.css";
 
 /**
- * The latest version, the title, line and downloads, centred as MindCloud sets theirs: the
- * title's second line quieter than the first. The app's windows sit right under them, stacked.
+ * The latest version, the title, line and downloads, centred as MindCloud sets theirs, the
+ * title in one colour over its two lines. The app's windows sit right under them, stacked.
  */
 export function Hero({ release }: { release: Release | null }) {
   const copy = HERO;
@@ -30,9 +30,7 @@ export function Hero({ release }: { release: Release | null }) {
           <h1 className={styles.title}>
             <Words text={first} />
             <br />
-            <span className={styles.soft}>
-              <Words text={second} from={first.split(" ").length} />
-            </span>
+            <Words text={second} from={first.split(" ").length} />
           </h1>
           <p className={styles.line}>{copy.line}</p>
           <div className={styles.downloads}>

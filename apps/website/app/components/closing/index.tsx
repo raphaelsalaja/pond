@@ -5,7 +5,7 @@ import styles from "./styles.module.css";
 
 /**
  * The last word before the footer, as MindCloud closes theirs, without the card: the
- * promise and its quieter second line on the left with Download and GitHub under them, and on the
+ * promise and its second line on the left with Download and GitHub under them, and on the
  * right Pond's mark as a Hairline figure: a slab whose well of Saves rises
  * under the pointer.
  */
@@ -20,7 +20,7 @@ export function Closing({ release }: { release: Release | null }) {
           <h2 className={styles.title} id="closing-title">
             {CLOSING.title}
             <br />
-            <span className={styles.soft}>{CLOSING.line}</span>
+            {CLOSING.line}
           </h2>
           <GetActions release={release} downloadFirst />
         </div>
