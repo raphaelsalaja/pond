@@ -45,7 +45,7 @@ const CACHES: ReadonlyArray<Cache> = [
     bucket: "webCache",
     title: "Web Cache",
     description:
-      "Pages and media kept by sign-in windows and the archive viewer. Accounts stay signed in.",
+      "Pages and media kept by sign-in windows and the archive viewer.",
     clears:
       "This removes the pages, scripts, and media Pond kept while syncing Accounts and opening archived web pages. Your Accounts stay signed in, and your Saves stay as they are.",
     rebuilds: "Sites load from the network the next time Pond visits them.",
