@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { expect, it } from "vitest";
 import {
   downloadLibraryIndexFiles,
@@ -29,10 +29,12 @@ function fakeCloudDrive(entries: Record<string, FakeFile>) {
   const stall = Promise.withResolvers<void>();
   const access: LibraryFileAccess = {
     async listDirectory(path) {
+      /* Paths arrive in the platform's own form, as `join` builds them: backslashes on Windows. */
+      const dir = join(path);
       const children = new Map<string, boolean>();
       for (const file of files.keys()) {
-        if (!file.startsWith(`${path}/`)) continue;
-        const [name, ...rest] = file.slice(path.length + 1).split("/");
+        if (!file.startsWith(`${dir}${sep}`)) continue;
+        const [name, ...rest] = file.slice(dir.length + 1).split(sep);
         if (name) children.set(name, rest.length === 0);
       }
       if (children.size === 0) throw new Error(`ENOENT: ${path}`);
@@ -43,12 +45,12 @@ function fakeCloudDrive(entries: Record<string, FakeFile>) {
       }));
     },
     async size(path) {
-      const file = files.get(path);
+      const file = files.get(join(path));
       if (!file) throw new Error(`ENOENT: ${path}`);
       return { size: file.size, blocks: file.local ? 8 : 0 };
     },
     async read(path) {
-      const file = files.get(path);
+      const file = files.get(join(path));
       if (!file) throw new Error(`ENOENT: ${path}`);
       reads.push(path);
       if (file.stalled) {
