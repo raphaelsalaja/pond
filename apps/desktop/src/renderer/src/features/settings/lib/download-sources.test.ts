@@ -1,12 +1,16 @@
+import { DOWNLOAD_SOURCE_IDS, EXTERNAL_SOURCE_IDS } from "@pond/schema/sources";
+import type { ExternalSource } from "@pond/schema/sources";
 import { describe, expect, it } from "vitest";
 import {
   hasSourceOverrides,
   imageDownloadValues,
   missingVideosDescription,
   queuedVideosTitle,
+  sourceDownloadControls,
   sourceSectionId,
   videoDownloadValues,
 } from "./download-sources";
+import type { DownloadControls } from "./download-sources";
 import {
   DEFAULT_IMAGE_DOWNLOAD,
   DEFAULT_VIDEO_DOWNLOAD,
@@ -106,5 +110,72 @@ describe("missing video copy", () => {
     expect(queuedVideosTitle(0)).toBe("No videos to download");
     expect(queuedVideosTitle(1)).toBe("Downloading 1 video");
     expect(queuedVideosTitle(5)).toBe("Downloading 5 videos");
+  });
+});
+
+type Control = keyof DownloadControls;
+
+/**
+ * Every Source page shows exactly these settings. Change a row only after
+ * checking how ingest reads that setting for the Source.
+ */
+const SOURCE_CONTROLS: Record<ExternalSource, ReadonlyArray<Control>> = {
+  twitter: ["images", "split", "videos", "ytDlp"],
+  instagram: ["images", "split", "videos", "ytDlp"],
+  pinterest: ["images", "videos"],
+  arena: ["images", "videos", "ytDlp", "chapters", "subtitles", "sponsorblock"],
+  cosmos: [
+    "images",
+    "videos",
+    "ytDlp",
+    "chapters",
+    "subtitles",
+    "sponsorblock",
+  ],
+  tiktok: ["videos", "ytDlp", "subtitles"],
+  youtube: ["videos", "ytDlp", "chapters", "subtitles", "sponsorblock"],
+  reddit: ["images", "split", "videos", "ytDlp"],
+  threads: ["images", "split", "videos"],
+  github: ["images"],
+  substack: ["images"],
+  tumblr: ["images", "split", "videos"],
+  savee: ["images", "videos"],
+  behance: ["images", "split"],
+  vimeo: ["videos", "ytDlp", "chapters", "subtitles"],
+  dribbble: ["images", "split", "videos"],
+  unsplash: ["images"],
+  bluesky: ["images", "split", "videos", "ytDlp"],
+  marked: ["images", "split", "videos"],
+  linkedin: ["images", "split"],
+  mymind: [],
+};
+
+const CONTROLS: ReadonlyArray<Control> = [
+  "images",
+  "split",
+  "videos",
+  "ytDlp",
+  "chapters",
+  "subtitles",
+  "sponsorblock",
+];
+
+function shownControls(source: ExternalSource): Array<Control> {
+  const controls = sourceDownloadControls(source);
+  return CONTROLS.filter((control) => controls[control]);
+}
+
+describe("source download controls", () => {
+  it.each(EXTERNAL_SOURCE_IDS)(
+    "shows %s only what reaches its saves",
+    (source) => {
+      expect(shownControls(source)).toEqual(SOURCE_CONTROLS[source]);
+    },
+  );
+
+  it("gives every source a page except mymind, which no save keeps", () => {
+    expect(
+      EXTERNAL_SOURCE_IDS.filter((s) => !DOWNLOAD_SOURCE_IDS.includes(s)),
+    ).toEqual(["mymind"]);
   });
 });

@@ -4,15 +4,28 @@ import type { SectionConfig } from "@/features/settings/components/engine";
 import { useSourceCustomBinding } from "@/features/settings/components/sections/downloads";
 import { imageDownloadGroups } from "@/features/settings/lib/config-images";
 import { videoDownloadGroups } from "@/features/settings/lib/config-videos";
+import { sourceDownloadControls } from "@/features/settings/lib/download-sources";
 import { group } from "@/features/settings/lib/engine-types";
+
+function downloadKinds(images: boolean, videos: boolean): string {
+  if (images && videos) return "Image and video";
+  return videos ? "Video" : "Image";
+}
 
 export function sourceDownloadsSection(source: ExternalSource): SectionConfig {
   const label = sourceLabel(source);
+  const { images, videos } = sourceDownloadControls(source);
   const useCustom = () => useSourceCustomBinding(source);
   return {
     title: label,
-    description: `Image and video downloads for saves from ${label}.`,
-    keywords: ["downloads", "harvesting", "images", "videos", label],
+    description: `${downloadKinds(images, videos)} downloads for saves from ${label}.`,
+    keywords: [
+      "downloads",
+      "harvesting",
+      ...(images ? ["images"] : []),
+      ...(videos ? ["videos"] : []),
+      label,
+    ],
     groups: [
       group.with(useCustom, {
         items: [

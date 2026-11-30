@@ -2,6 +2,10 @@ import type { ExternalSource } from "@pond/schema/sources";
 import type { SectionConfig } from "@/features/settings/components/engine";
 import { useImageDownloadBinding } from "@/features/settings/components/sections/downloads";
 import { SplitExistingSaves } from "@/features/settings/components/sections/split-existing";
+import {
+  ALL_DOWNLOAD_CONTROLS,
+  sourceDownloadControls,
+} from "@/features/settings/lib/download-sources";
 import { group } from "@/features/settings/lib/engine-types";
 import type {
   GroupConfig,
@@ -23,9 +27,13 @@ export function imageDownloadGroups(
   const useBinding = () => useImageDownloadBinding(source);
   /** Source pages mix image and video groups, so their titles name the kind. */
   const title = (name: string) => (source ? `Image ${name}` : name);
+  const controls = source
+    ? sourceDownloadControls(source)
+    : ALL_DOWNLOAD_CONTROLS;
   return [
     group.with(useBinding, {
       title: title("Format"),
+      visible: () => controls.images,
       items: [
         {
           control: "select",
@@ -59,6 +67,7 @@ export function imageDownloadGroups(
     }),
     group.with(useBinding, {
       title: title("Encoding"),
+      visible: () => controls.images,
       items: [
         {
           control: "select",
@@ -104,6 +113,7 @@ export function imageDownloadGroups(
     }),
     group.with(useBinding, {
       title: "Carousels",
+      visible: () => controls.split,
       items: [
         {
           control: "switch",

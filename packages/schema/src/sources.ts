@@ -7,6 +7,7 @@ export { hostToSource, sourceLabel } from "./source-ids";
 export {
   DEFAULT_RATE_PROFILE,
   descriptorFor,
+  DOWNLOAD_SOURCE_IDS,
   EXTERNAL_SOURCE_IDS,
   type ExternalSource,
   GITHUB_REPO_PATTERN,
@@ -16,6 +17,7 @@ export {
 export type {
   RateProfile,
   SourceDescriptor,
+  SourceDownloads,
   SourceSyncConfig,
   SourceSyncOverride,
   SyncStrategy,

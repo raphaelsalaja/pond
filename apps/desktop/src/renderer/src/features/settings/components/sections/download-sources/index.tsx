@@ -1,4 +1,4 @@
-import { EXTERNAL_SOURCE_IDS, sourceLabel } from "@pond/schema/sources";
+import { DOWNLOAD_SOURCE_IDS, sourceLabel } from "@pond/schema/sources";
 import type { ExternalSource } from "@pond/schema/sources";
 import { Button, Settings } from "@pond/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -19,7 +19,7 @@ export function DownloadSources() {
   const { data } = useDownloadSettings();
   return (
     <Settings.List>
-      {EXTERNAL_SOURCE_IDS.map((source) => {
+      {DOWNLOAD_SOURCE_IDS.map((source) => {
         const label = sourceLabel(source);
         return (
           <Settings.Item key={source}>

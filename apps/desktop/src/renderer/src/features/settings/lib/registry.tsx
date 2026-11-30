@@ -29,7 +29,7 @@ import {
   SETTINGS_SECTIONS,
 } from "@pond/schema";
 import type { SettingsGroup, SettingsSection } from "@pond/schema";
-import { EXTERNAL_SOURCE_IDS } from "@pond/schema/sources";
+import { DOWNLOAD_SOURCE_IDS } from "@pond/schema/sources";
 import type { ExternalSource } from "@pond/schema/sources";
 import type { ReactNode } from "react";
 import type { SectionConfig } from "@/features/settings/components/engine";
@@ -63,7 +63,7 @@ const ICONS = new Map<string, IconComponent>([
 ]);
 
 const SOURCE_SECTIONS = new Map(
-  EXTERNAL_SOURCE_IDS.map((source): [string, ExternalSource] => [
+  DOWNLOAD_SOURCE_IDS.map((source): [string, ExternalSource] => [
     sourceSectionId(source),
     source,
   ]),

@@ -1,5 +1,5 @@
 import { sourceLabel } from "./source-ids";
-import { EXTERNAL_SOURCE_IDS } from "./sources/registry";
+import { DOWNLOAD_SOURCE_IDS } from "./sources/registry";
 
 export type SettingsGroup = "general" | "library" | "harvesting" | "ai";
 
@@ -85,7 +85,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     group: "ai",
   },
   { id: "mcp", path: "mcp", label: "Model Context Protocol", group: "ai" },
-  ...EXTERNAL_SOURCE_IDS.map((source): SettingsSection => ({
+  ...DOWNLOAD_SOURCE_IDS.map((source): SettingsSection => ({
     id: `sources-${source}`,
     path: `sources-${source}`,
     label: sourceLabel(source),
