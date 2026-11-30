@@ -436,7 +436,8 @@ function extractEntryTweet(entry: TimelineEntry): RichTweet | null {
   return resolveTweet(itemContent.tweet_results?.result);
 }
 
-function resolveTweet(raw: NestedNode): RichTweet | null {
+/** Reads one `tweet_results.result` node, as a timeline or post page returns it. */
+export function resolveTweet(raw: NestedNode): RichTweet | null {
   if (raw === undefined || raw === null) return null;
   const node = TweetNodeSchema.parse(raw);
   if (node.__typename === "Tweet") return richTweetFromNode(node);

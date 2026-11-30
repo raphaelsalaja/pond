@@ -15,12 +15,14 @@ import { getDb } from "../db";
 import { libraryRoot } from "../paths";
 import { captureAsset } from "./capture-asset";
 import { applyAfterSave, createCaptureQueue } from "./capture-queue";
+import { seedFromRelay } from "./capture/relay-seed";
 import { executeBatch } from "./executor";
 import { emitFeedback } from "./feedback";
 import { folderIdsForSave } from "./folder-memberships";
 import { runLibraryTransfer } from "./library-transfers";
 import { createManualSave } from "./manual-import";
 import { enqueue } from "./pipeline/enqueue";
+import type { EnqueueOptions } from "./pipeline/enqueue-input";
 import { fileCapturedCollections } from "./sync/captured-collections";
 import { normalizeTagList, prepareTagRegistryUpdates } from "./tags";
 import { recordBatchForUndo } from "./undo";
@@ -83,12 +85,15 @@ export const captures = createCaptureQueue({
       id = result.id;
       duplicate = result.duplicate;
     } else if (item.kind === "url") {
-      const result = await enqueue(item.url, {
+      const options: EnqueueOptions = {
         trigger: trigger ?? "capture",
         cookies: captureCookies.get(
           identity.slice(0, identity.lastIndexOf(":")),
         ),
-      });
+      };
+      const seed = item.seed ? seedFromRelay(item.url, item.seed) : null;
+      if (seed) options.seed = seed;
+      const result = await enqueue(item.url, options);
       id = result.id;
       duplicate = !result.created && !result.restored;
     } else {

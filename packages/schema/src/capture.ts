@@ -10,6 +10,26 @@ export const CaptureMetadataSchema = z.object({
   tags: z.array(z.string().min(1).max(200)).max(200).default([]),
   folderIds: z.array(z.string().min(1)).max(200).default([]),
 });
+/** A relay Seed stays well under the Native host's 8 MB frame, even beside other items. */
+export const MAX_CAPTURE_SEED_CHARS = 256_000;
+
+/**
+ * A Seed a relay builds from the post the site's own API already returned to the page.
+ * `post` is that API's object for the post, which Pond parses with the same reader Sync uses,
+ * and `observedAt` is when the page received it, so freshness counts from then.
+ */
+export const CaptureSeedSchema = z
+  .object({
+    source: z.enum(["twitter", "threads"]),
+    observedAt: z.number().int().positive(),
+    post: z.json(),
+  })
+  .refine(
+    (seed) => JSON.stringify(seed.post).length <= MAX_CAPTURE_SEED_CHARS,
+    "The Seed is too large.",
+  );
+export type CaptureSeed = z.infer<typeof CaptureSeedSchema>;
+
 export const CaptureWebItemSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("asset"),
@@ -22,6 +42,8 @@ export const CaptureWebItemSchema = z.discriminatedUnion("kind", [
     title: z.string().max(1000).optional(),
     /** Source collections a site hook saw the item added to, filed into their Folders when the Account files collections. */
     collectionIds: z.array(z.string().min(1).max(100)).max(100).optional(),
+    /** What the page already showed of the post, so harvest can skip a fresh scrape. A Seed Pond can't read is dropped and the Save lands bare. */
+    seed: CaptureSeedSchema.optional().catch(undefined),
   }),
   z.object({
     kind: z.literal("image"),

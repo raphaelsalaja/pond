@@ -3,6 +3,7 @@ import {
   canonicalCaptureUrl,
   capture,
   captureToCollections,
+  captureWithSeed,
 } from "./intercept";
 import type { PondMessage } from "./types";
 
@@ -91,6 +92,48 @@ describe("captureToCollections", () => {
     expect(sent.map((payload) => payload.collectionIds)).toEqual([
       ["7"],
       ["9"],
+    ]);
+  });
+});
+
+describe("captureWithSeed", () => {
+  it("sends the Seed with the save, and a bare save when there is none", () => {
+    const sent: Array<PondMessage> = [];
+    const send = (message: PondMessage) => {
+      sent.push(message);
+    };
+    const seed = { source: "twitter", observedAt: 1, post: { rest_id: "7" } };
+    captureWithSeed(
+      "https://x.com/i/web/status/7",
+      "twitter:like",
+      seed,
+      1000,
+      send,
+    );
+    captureWithSeed(
+      "https://x.com/i/web/status/8",
+      "twitter:like",
+      undefined,
+      1000,
+      send,
+    );
+
+    expect(sent).toEqual([
+      {
+        kind: "capture",
+        payload: {
+          url: "https://x.com/i/web/status/7",
+          trigger: "twitter:like",
+          seed,
+        },
+      },
+      {
+        kind: "capture",
+        payload: {
+          url: "https://x.com/i/web/status/8",
+          trigger: "twitter:like",
+        },
+      },
     ]);
   });
 });

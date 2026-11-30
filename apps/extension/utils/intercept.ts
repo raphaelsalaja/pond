@@ -6,6 +6,7 @@
 import { safeParse } from "zod/v4/core";
 import type { PondCapturePayload, PondMessage } from "@/utils/types";
 import { TextValue } from "./json";
+import type { JsonValue } from "./json";
 
 const POND_EVENT = "pond:capture";
 
@@ -39,6 +40,17 @@ export function capture(
   send: (message: PondMessage) => void = emit,
 ): void {
   submitCapture({ url, trigger }, now, send);
+}
+
+/** A save the page already received the post for, so Pond can seed the Save instead of harvesting it first. */
+export function captureWithSeed(
+  url: string,
+  trigger: string,
+  seed: JsonValue | undefined,
+  now: number = Date.now(),
+  send: (message: PondMessage) => void = emit,
+): void {
+  submitCapture(seed ? { url, trigger, seed } : { url, trigger }, now, send);
 }
 
 /** A save into a site's collections. Adding the same item to other collections later is a capture of its own. */

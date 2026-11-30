@@ -170,6 +170,18 @@ Retry batches can contain failed Saves and Saves that are still ingesting.
 A failed Save stays failed until a worker claims its next task. The orphan
 sweep preserves tasks in active and paused retry batches.
 
+A site hook can attach a Seed to the `url` item it sends through `capture.accept`.
+The Twitter and Threads hooks keep the posts the site's own GraphQL responses
+returned to the page, and send the one you liked or saved as `seed`: its Source,
+the post object as the API returned it, and when the page received it. Page
+hooks stay schema-free, so the background parses `CaptureSeedSchema` and drops a
+Seed for another Source. Main's `core/capture/relay-seed` reads the post with the
+same parser Sync uses, keeps it only when it is the saved post and has content,
+and dates `extractedAt` from when the page received it, so harvest's 24-hour
+freshness window counts from then. A Seed that fails any check is dropped and the
+Save enqueues bare, as builds without Seeds always did; older Pond builds ignore
+the field.
+
 The extension refreshes existing GitHub, Twitter, and YouTube Account sessions
 when it starts and when the browser changes their session cookies. Main matches
 the session to an existing Account before it copies cookies. A matching session

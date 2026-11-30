@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+import { seedForSite } from "./capture";
+
+const POST = "https://x.com/i/web/status/7";
+const seed = { source: "twitter", observedAt: 1000, post: { rest_id: "7" } };
+
+describe("seedForSite", () => {
+  it("passes a Seed for the site's own Source", () => {
+    expect(seedForSite(POST, seed)).toEqual(seed);
+  });
+
+  it("drops a Seed for another Source, so the save goes out bare", () => {
+    expect(seedForSite(POST, { ...seed, source: "threads" })).toBeUndefined();
+  });
+
+  it("drops a Seed the page malformed", () => {
+    expect(seedForSite(POST, { source: "twitter", post: {} })).toBeUndefined();
+    expect(seedForSite(POST, "seed")).toBeUndefined();
+    expect(seedForSite(POST, undefined)).toBeUndefined();
+  });
+
+  it("drops a Seed too large for the Native host", () => {
+    expect(
+      seedForSite(POST, { ...seed, post: { text: "x".repeat(300_000) } }),
+    ).toBeUndefined();
+  });
+});
