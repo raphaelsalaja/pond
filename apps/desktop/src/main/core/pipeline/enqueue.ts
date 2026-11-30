@@ -25,6 +25,7 @@ import {
   openEnqueuePersistence,
   persistMergedListKinds,
 } from "./enqueue-persistence";
+import type { EnqueuePersistence } from "./enqueue-persistence";
 import {
   promoteInteractiveSaveTasks,
   rependArchiveForCookies,
@@ -141,6 +142,16 @@ export async function findSaveForUrl(rawUrl: string): Promise<string | null> {
   return current && !harvestShouldIgnoreSave(current) ? current.id : null;
 }
 
+/** Another computer sharing the Library may have saved this post already; its item folder is on disk before this index sees it. */
+async function existingSaveOnDisk(
+  persistence: EnqueuePersistence,
+  source: Source,
+  sourceId: string,
+): Promise<Save | undefined> {
+  if ((await persistence.indexUnseenLibraryItems()) === 0) return undefined;
+  return persistence.loadExistingSave(source, sourceId);
+}
+
 async function enqueueOne(
   rawUrl: string,
   opts: EnqueueOptions = {},
@@ -159,7 +170,9 @@ async function enqueueOne(
   }
 
   const persistence = await openEnqueuePersistence();
-  const current = await persistence.loadExistingSave(source, sourceId);
+  const current =
+    (await persistence.loadExistingSave(source, sourceId)) ??
+    (await existingSaveOnDisk(persistence, source, sourceId));
   const incomingKinds = mergeListKinds(
     opts.listKinds,
     listKindsFromTrigger(opts.trigger),
@@ -304,7 +317,15 @@ async function enqueueMany(
   result.failed = normalized.failed;
   if (candidates.length === 0) return result;
 
-  const existingKeys = await persistence.loadExistingCandidateKeys(candidates);
+  let existingKeys = await persistence.loadExistingCandidateKeys(candidates);
+  if (
+    candidates.some(
+      (candidate) => !existingKeys.has(enqueueCandidateKey(candidate)),
+    ) &&
+    (await persistence.indexUnseenLibraryItems()) > 0
+  ) {
+    existingKeys = await persistence.loadExistingCandidateKeys(candidates);
+  }
 
   const fresh: Array<EnqueueCandidate> = [];
   const existing: Array<EnqueueCandidate> = [];

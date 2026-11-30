@@ -11,9 +11,19 @@ const NotificationIdSchema = z.string().trim().min(1).max(200);
 export const NotificationKindSchema = z.enum(["attention", "activity"]);
 export type NotificationKind = z.infer<typeof NotificationKindSchema>;
 
+/** A Notification about Duplicates opens their review on at most this many Saves. */
+export const NOTIFICATION_TARGET_SAVES_MAX = 200;
+
 export const NotificationTargetSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("save"), saveId: z.string().min(1).max(500) }),
   z.object({ type: z.literal("settings"), section: z.string().min(1).max(64) }),
+  z.object({
+    type: z.literal("duplicates"),
+    saveIds: z
+      .array(z.string().min(1).max(500))
+      .min(1)
+      .max(NOTIFICATION_TARGET_SAVES_MAX),
+  }),
 ]);
 export type NotificationTarget = z.infer<typeof NotificationTargetSchema>;
 

@@ -4,13 +4,14 @@ import {
   IconCopy,
   IconEnvelope,
   IconInbox,
+  IconMerge,
   IconSliders,
   IconTrash,
 } from "@pond/icons";
 import type { MenuItemSpec } from "@pond/ui";
 import type { InboxNotification } from "@shared/notification-contracts";
 import { createElement } from "react";
-import { openSave } from "@/features/saves/navigation";
+import { openSave, reviewDuplicates } from "@/features/saves/navigation";
 import { openSettings } from "@/shared/lib/open-settings";
 import { snoozeOptions } from "@/shared/lib/snooze";
 import { notify } from "@/shared/lib/toast";
@@ -65,6 +66,12 @@ function openItem(notification: InboxNotification): MenuItemSpec | null {
         label: "Open Settings",
         icon: createElement(IconSliders),
         onClick: () => openSettings(target.section),
+      };
+    case "duplicates":
+      return {
+        label: "Review Duplicates",
+        icon: createElement(IconMerge),
+        onClick: () => reviewDuplicates(target.saveIds),
       };
     default:
       return null;

@@ -8,18 +8,30 @@ import {
   tasks,
 } from "@pond/schema/db";
 import type { SyncAction } from "@pond/schema/db";
+import { NOTIFICATION_TARGET_SAVES_MAX } from "@shared/notification-contracts";
 import { isAuxiliaryKind } from "@shared/save-file-names";
-import { eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, like } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { getDb } from "../db";
 import type { Db } from "../db";
+import {
+  canonicalSourceId,
+  DUPLICATE_SOURCE_ID_PATTERN,
+  duplicateSourceId,
+  isDuplicateSourceId,
+} from "../lib/duplicate-source-id";
 import {
   forgetIndexedInfo,
   hashInfoText,
   indexedInfoHash,
   rememberIndexedInfo,
 } from "../lib/info-ledger";
-import { readSaveMetadata, scanLibrary, statSaveRecord } from "../lib/library";
+import {
+  listSaveFolderIds,
+  readSaveMetadata,
+  scanLibrary,
+  statSaveRecord,
+} from "../lib/library";
 import type { SaveRecordStat } from "../lib/library";
 import { INFO_FILE, inboxFromInfo } from "../lib/library-format";
 import { withRawSlim } from "../lib/raw-slim";
@@ -48,6 +60,7 @@ export async function reconcileLibrary(): Promise<{
       root: libraryRoot(),
       mutate: withMutationScope,
       changed: broadcastSyncAction,
+      duplicates: notifyDuplicateCopies,
     }),
   );
 }
@@ -94,9 +107,11 @@ async function reconcileChangedRecords(root: string): Promise<void> {
       mutate: withMutationScope,
       changed: broadcastSyncAction,
     };
+    const copies = { found: false };
     for await (const entry of scanLibrary(root)) {
-      await reconcileSaveRecord(runtime, entry);
+      await reconcileSaveRecord(runtime, entry, copies);
     }
+    await settleDuplicateCopies(runtime, copies.found);
   });
 }
 
@@ -137,6 +152,14 @@ export interface LibraryScanRuntime {
   root: string;
   mutate<T>(operation: () => Promise<T>): Promise<T>;
   changed(action: SyncAction): void;
+  /** Called after a scan with every live pair of Saves of one post, and whether this scan found a new one. */
+  duplicates?(report: DuplicateCopies): Promise<void>;
+}
+
+export interface DuplicateCopies {
+  /** Each pair holds the Save that keeps the post's Source ID first, then the copy. */
+  pairs: Array<[string, string]>;
+  found: boolean;
 }
 
 export async function reconcileLibraryIndex(
@@ -148,18 +171,69 @@ export async function reconcileLibraryIndex(
 }> {
   let updated = 0;
   let total = 0;
+  const copies = { found: false };
 
   for await (const entry of scanLibrary(runtime.root)) {
     total++;
-    if (await reconcileSaveRecord(runtime, entry)) updated++;
+    if (await reconcileSaveRecord(runtime, entry, copies)) updated++;
   }
 
   const retired = await markRowsWithMissingOriginals(runtime);
   updated += retired.updated;
+  await settleDuplicateCopies(runtime, copies.found);
   log.info(
     `[pond scan] updated=${updated} total=${total} missing=${retired.missingFiles.length}`,
   );
   return { updated, total, missingFiles: retired.missingFiles };
+}
+
+/**
+ * Indexes item folders the index has never seen, such as Saves another computer wrote to a shared
+ * Library, so a Save of the same post isn't created a second time. Returns how many it indexed.
+ */
+export async function indexUnseenLibraryItems(
+  runtime: LibraryScanRuntime,
+): Promise<number> {
+  let ids: Array<string>;
+  try {
+    ids = await listSaveFolderIds(join(runtime.root, "items"));
+  } catch {
+    return 0;
+  }
+  const known = new Set([
+    ...runtime.db
+      .select({ id: saves.id })
+      .from(saves)
+      .all()
+      .map((row) => row.id),
+    ...runtime.db
+      .select({ id: libraryScan.itemId })
+      .from(libraryScan)
+      .all()
+      .map((row) => row.id),
+  ]);
+  const unseen = ids.filter((id) => !known.has(id));
+  if (unseen.length === 0) return 0;
+  let updated = 0;
+  const copies = { found: false };
+  for (const id of unseen) {
+    const entry = await statSaveRecord(runtime.root, id);
+    if (!entry) continue;
+    if (await reconcileSaveRecord(runtime, entry, copies)) updated++;
+  }
+  await settleDuplicateCopies(runtime, copies.found);
+  if (updated > 0) log.info(`[pond scan] indexed unseen items=${updated}`);
+  return updated;
+}
+
+export async function indexUnseenItemsInLibrary(): Promise<number> {
+  return indexUnseenLibraryItems({
+    db: await getDb(),
+    root: libraryRoot(),
+    mutate: withMutationScope,
+    changed: broadcastSyncAction,
+    duplicates: notifyDuplicateCopies,
+  });
 }
 
 /** Reconciles only the named Saves, for records that changed on disk while Pond runs. */
@@ -168,10 +242,11 @@ async function reconcileSavesIndex(
   ids: Iterable<string>,
 ): Promise<number> {
   let updated = 0;
+  const copies = { found: false };
   for (const id of ids) {
     const entry = await statSaveRecord(runtime.root, id);
     if (entry) {
-      if (await reconcileSaveRecord(runtime, entry)) updated++;
+      if (await reconcileSaveRecord(runtime, entry, copies)) updated++;
       continue;
     }
     forgetIndexedInfo(infoPath(runtime.root, id));
@@ -183,6 +258,7 @@ async function reconcileSavesIndex(
       updated++;
     }
   }
+  await settleDuplicateCopies(runtime, copies.found);
   return updated;
 }
 
@@ -246,6 +322,7 @@ function sameRecord(
 async function reconcileSaveRecord(
   runtime: LibraryScanRuntime,
   entry: SaveRecordStat,
+  copies: { found: boolean },
 ): Promise<boolean> {
   const { db, root } = runtime;
   const { id } = entry;
@@ -340,6 +417,39 @@ async function reconcileSaveRecord(
             ? new Date(metadata.pond.publishedAt)
             : null,
       };
+      const wasInsert = !prior;
+      /** Both computers pick the same holder for the post's Source ID, so they show the same Save for it. */
+      const holder = wasInsert
+        ? db
+            .select({ id: saves.id, savedAt: saves.savedAt })
+            .from(saves)
+            .where(
+              and(
+                eq(saves.source, metadata.source),
+                eq(saves.sourceId, metadata.sourceId),
+              ),
+            )
+            .get()
+        : undefined;
+      let displaced: string | null = null;
+      if (holder) {
+        copies.found = true;
+        const held = {
+          id: holder.id,
+          savedAt:
+            (await savedAtOnDisk(root, holder.id)) ?? holder.savedAt.getTime(),
+        };
+        if (savedFirst({ id, savedAt: metadata.importedAt }, held)) {
+          displaced = holder.id;
+        } else {
+          insertValues.sourceId = duplicateSourceId(metadata.sourceId, id);
+        }
+        log.info("[pond scan] found a Duplicate of an indexed Save", {
+          id,
+          holder: holder.id,
+          keeps: displaced ? id : holder.id,
+        });
+      }
       const updateSet = {
         ...enrichment,
         ...metadata.pond.userData,
@@ -395,6 +505,25 @@ async function reconcileSaveRecord(
 
       const actions = db.transaction((tx) => {
         const out: Array<SyncAction> = [];
+        if (displaced && metadata.sourceId) {
+          const patch = {
+            sourceId: duplicateSourceId(metadata.sourceId, displaced),
+          };
+          tx.update(saves).set(patch).where(eq(saves.id, displaced)).run();
+          const moved = tx
+            .insert(syncActions)
+            .values({
+              modelName: "save",
+              modelId: displaced,
+              action: "U",
+              data: patch,
+              actor: "system",
+              actorReason: SCAN_REASON,
+            })
+            .returning()
+            .all()[0];
+          if (moved) out.push(moved);
+        }
         if (rowChanged) {
           tx.insert(saves)
             .values(withRawSlim(insertValues))
@@ -405,8 +534,8 @@ async function reconcileSaveRecord(
             .values({
               modelName: "save",
               modelId: id,
-              action: prior ? "U" : "I",
-              data: prior ? scanned : insertValues,
+              action: wasInsert ? "I" : "U",
+              data: wasInsert ? insertValues : scanned,
               actor: "system",
               actorReason: SCAN_REASON,
             })
@@ -452,6 +581,108 @@ async function reconcileSaveRecord(
 }
 
 /** Indexed saves whose directories left with a moved library are not visited by the disk walk. */
+
+/** The copy saved first keeps the post's Source ID; the ID breaks a tie the same way on every computer. */
+function savedFirst(
+  a: { id: string; savedAt: number },
+  b: { id: string; savedAt: number },
+): boolean {
+  if (a.savedAt !== b.savedAt) return a.savedAt < b.savedAt;
+  return a.id < b.id;
+}
+
+async function savedAtOnDisk(root: string, id: string): Promise<number | null> {
+  const read = await readSaveMetadata(id, root);
+  return read.status === "ok" ? read.metadata.importedAt : null;
+}
+
+/**
+ * A Duplicate whose holder left the index takes the post's Source ID back, and every live pair is
+ * reported so the Inbox can ask for a review.
+ */
+async function settleDuplicateCopies(
+  runtime: LibraryScanRuntime,
+  found: boolean,
+): Promise<void> {
+  const { db } = runtime;
+  const indexed = db
+    .select({
+      id: saves.id,
+      source: saves.source,
+      sourceId: saves.sourceId,
+      deletedAt: saves.deletedAt,
+    })
+    .from(saves)
+    .where(like(saves.sourceId, DUPLICATE_SOURCE_ID_PATTERN))
+    .all()
+    .filter((row) => isDuplicateSourceId(row.sourceId));
+  const pairs: Array<[string, string]> = [];
+  for (const row of indexed) {
+    const sourceId = canonicalSourceId(row.sourceId);
+    const holder = db
+      .select({ id: saves.id, deletedAt: saves.deletedAt })
+      .from(saves)
+      .where(and(eq(saves.source, row.source), eq(saves.sourceId, sourceId)))
+      .get();
+    if (!holder) {
+      await runtime.mutate(async () => {
+        const patch = { sourceId };
+        const action = db.transaction((tx) => {
+          tx.update(saves).set(patch).where(eq(saves.id, row.id)).run();
+          return tx
+            .insert(syncActions)
+            .values({
+              modelName: "save",
+              modelId: row.id,
+              action: "U",
+              data: patch,
+              actor: "system",
+              actorReason: SCAN_REASON,
+            })
+            .returning()
+            .all()[0];
+        });
+        if (action) runtime.changed(action);
+      });
+      continue;
+    }
+    if (row.deletedAt === null && holder.deletedAt === null) {
+      pairs.push([holder.id, row.id]);
+    }
+  }
+  await runtime.duplicates?.({ pairs, found });
+}
+
+const DUPLICATE_COPIES_NOTIFICATION = "library-scan:duplicate-copies";
+
+/** Posts one Notification when a scan finds a new pair, and clears it once no pair is left. */
+async function notifyDuplicateCopies(report: DuplicateCopies): Promise<void> {
+  const { notificationLog } = await import("./notifications");
+  if (report.pairs.length === 0) {
+    await notificationLog.resolve([DUPLICATE_COPIES_NOTIFICATION]);
+    return;
+  }
+  if (!report.found) return;
+  const count = report.pairs.length;
+  await notificationLog.post({
+    id: DUPLICATE_COPIES_NOTIFICATION,
+    kind: "attention",
+    priority: true,
+    title:
+      count === 1
+        ? "A post was saved twice"
+        : `${count} posts were saved twice`,
+    body: "Another computer that shares this Library saved them before this one saw its copy. Review the Duplicates to merge each pair into one Save.",
+    target: {
+      type: "duplicates",
+      saveIds: [...new Set(report.pairs.flat())].slice(
+        0,
+        NOTIFICATION_TARGET_SAVES_MAX,
+      ),
+    },
+  });
+}
+
 async function markRowsWithMissingOriginals(
   runtime: LibraryScanRuntime,
 ): Promise<{ updated: number; missingFiles: Array<MissingOriginal> }> {

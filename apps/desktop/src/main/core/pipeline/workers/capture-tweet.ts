@@ -9,6 +9,7 @@ import type {
 import { QUOTE_DEPTH_CAP } from "@pond/schema/raw";
 import { rendersPostCard } from "@shared/save-file-names";
 import log from "electron-log/main.js";
+import { canonicalSourceId } from "../../../lib/duplicate-source-id";
 import { persistSave } from "../../persist-save";
 import {
   screenshotThreadsDual,
@@ -253,7 +254,7 @@ async function runCaptureTweetWithPorts<SaveRow extends CaptureTweetSave>(
 
   const mainArgs: CaptureVariantsArgs = {
     url: save.url,
-    sourceId: save.sourceId,
+    sourceId: canonicalSourceId(save.sourceId),
     source: save.source,
     lightKind: TWEET_SCREENSHOT_LIGHT_KIND,
     darkKind: TWEET_SCREENSHOT_DARK_KIND,
