@@ -152,7 +152,8 @@ export function imageDownloadGroups(
 
 export const imagesSection: SectionConfig = {
   title: "Images",
-  description: "Resize, format, encoding, and carousels for saved images.",
+  description:
+    "Resize, format, encoding, and carousels for saved images. Shared by every computer that opens this Library.",
   keywords: [
     "downloads",
     "resolution",

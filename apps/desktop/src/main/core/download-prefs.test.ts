@@ -7,8 +7,11 @@ import {
   imageSourceOverrides,
   normalizeImage,
   normalizeVideo,
+  parseLibraryDownloads,
+  readDownloadConfig,
   resolveImage,
   resolveVideo,
+  storeDownloadConfig,
   videoSourceOverrides,
 } from "./download-prefs";
 
@@ -98,5 +101,38 @@ describe("image source overrides", () => {
     expect(resolveImage(global, overrides, "instagram").splitMinMedia).toBe(10);
     expect(resolveImage(global, overrides, "twitter").splitMinMedia).toBe(3);
     expect(resolveImage(global, overrides, "local").splitMinMedia).toBe(3);
+  });
+});
+
+describe("Library download settings", () => {
+  it("reads back what it stores", () => {
+    const config = parseLibraryDownloads({
+      video: { autoDownload: true, maxHeight: 720, sources: { youtube: {} } },
+      image: { format: "webp", sources: { twitter: { quality: 60 } } },
+    });
+
+    expect(
+      readDownloadConfig(structuredClone(storeDownloadConfig(config))),
+    ).toEqual(config);
+    expect(config.videoSources).toEqual({ youtube: {} });
+    expect(config.imageSources).toEqual({ twitter: { quality: 60 } });
+  });
+
+  it("falls back per kind when one is unreadable", () => {
+    const config = parseLibraryDownloads({
+      video: "broken",
+      image: { format: "png" },
+    });
+
+    expect(config.videoDownload).toEqual(DEFAULT_VIDEO_DOWNLOAD);
+    expect(config.imageDownload.format).toBe("png");
+  });
+
+  it("uses defaults for a value that isn't an object", () => {
+    const config = parseLibraryDownloads(null);
+
+    expect(config.videoDownload).toEqual(DEFAULT_VIDEO_DOWNLOAD);
+    expect(config.imageDownload).toEqual(DEFAULT_IMAGE_DOWNLOAD);
+    expect(config.videoSources).toEqual({});
   });
 });
