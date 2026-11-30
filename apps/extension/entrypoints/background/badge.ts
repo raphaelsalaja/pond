@@ -12,7 +12,7 @@ const BADGES = {
 >;
 const BADGE_TEXT = "#ffffff";
 const FLASH_MS = 2000;
-const SAVED_TITLE = "Already in Pond";
+const SAVED_TITLE = "Already saved";
 
 /** Tabs whose page is already a Save, so a flash ends on the check instead of a blank badge. */
 const savedTabs = new Set<number>();
