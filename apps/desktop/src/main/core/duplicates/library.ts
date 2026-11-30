@@ -2,6 +2,7 @@ import { SOURCES } from "@pond/schema/db";
 import type Database from "better-sqlite3";
 import { z } from "zod";
 import { normalizedEmbeddingVector } from "../../../shared/embeddings";
+import { canonicalSourceId } from "../../lib/duplicate-source-id";
 import { parseJsonVector } from "../vec-index";
 import { mediaForFile } from "./asset-index";
 import type { AssetMedia, LibraryAsset, LibrarySave } from "./types";
@@ -76,7 +77,7 @@ export function loadLibrarySaves(
     saves.set(row.id, {
       id: row.id,
       source: row.source,
-      sourceId: row.source_id,
+      sourceId: canonicalSourceId(row.source_id),
       url: row.url,
       captureUrl: row.capture_url,
       splitSourceId: row.split_source_id,

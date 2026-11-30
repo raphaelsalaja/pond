@@ -14,6 +14,7 @@ import { legacyImportOrigin, toImportOrigin } from "@pond/schema/import-origin";
 import { StoredRawJsonSchema, storedAsRawJson } from "@pond/schema/raw-schema";
 import { ulid } from "ulid";
 import { z } from "zod";
+import { canonicalSourceId } from "../lib/duplicate-source-id";
 import { writeBundleJson } from "../lib/library-config";
 import { INFO_SCHEMA, StoredInfoDocSchema } from "../lib/library-format";
 import type { InfoDoc } from "../lib/library-format";
@@ -256,7 +257,9 @@ export function copyPackageToLibrary(packagePath: string, libraryPath: string) {
             schema: INFO_SCHEMA,
             id,
             source: save.source ?? "local",
-            sourceId: save.sourceId || `pondpack:${save.id}`,
+            sourceId: save.sourceId
+              ? canonicalSourceId(save.sourceId)
+              : `pondpack:${save.id}`,
             url: save.url,
             title: save.title,
             description: save.description ?? null,

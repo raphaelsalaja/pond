@@ -16,6 +16,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 import { wrapSqlite } from "../database/client";
 import { initializePondSchema } from "../db";
+import { duplicateSourceId } from "../lib/duplicate-source-id";
 import { isForeignInfo } from "../lib/info-ledger";
 import { writeBundleJson } from "../lib/library-config";
 import {
@@ -23,9 +24,16 @@ import {
   personFieldsIn,
   StoredInfoDocSchema,
 } from "../lib/library-format";
+import { loadLibrarySaves } from "./duplicates/library";
+import { sourceMatches } from "./duplicates/matchers/source";
 import { writeFolderMemberships } from "./folder-transaction";
 import { createMutationQueue } from "./mutation-queue";
-import { applyLibraryChanges, reconcileLibraryIndex } from "./scan";
+import {
+  applyLibraryChanges,
+  indexUnseenLibraryItems,
+  reconcileLibraryIndex,
+} from "./scan";
+import type { DuplicateCopies } from "./scan";
 
 function nativeAvailable() {
   try {
@@ -407,5 +415,168 @@ describe.skipIf(!nativeAvailable())("portable index reconciliation", () => {
       deletedAt: "2021-01-01T00:00:00.000Z",
       notes: "Edited on the other Mac",
     });
+  });
+});
+
+/** One post saved by two computers that share a Library, before either indexed the other's copy. */
+async function sharedLibrary() {
+  const root = await mkdtemp(join(tmpdir(), "pond-scan-shared-"));
+  roots.push(root);
+  async function writeCopy(id: string, savedAt: string, tags: Array<string>) {
+    const directory = join(root, "items", `${id}.info`);
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, "photo.jpg"), "data");
+    await writeFile(
+      join(directory, "info.json"),
+      JSON.stringify({
+        schema: 3,
+        id,
+        source: "twitter",
+        sourceId: "1900",
+        url: "https://x.com/pond/status/1900",
+        title: "A post",
+        tags,
+        folderIds: [],
+        files: [{ kind: "image", path: "photo.jpg", sha256: id, size: 4 }],
+        savedAt,
+        createdAt: savedAt,
+      }),
+    );
+  }
+  function computer() {
+    const raw = new Database(":memory:");
+    opened.push(raw);
+    initializePondSchema(raw, () => false);
+    const db = wrapSqlite(raw);
+    const reports: Array<DuplicateCopies> = [];
+    const runtime = {
+      root,
+      db,
+      mutate: createMutationQueue().run,
+      changed() {},
+      async duplicates(report: DuplicateCopies) {
+        reports.push(report);
+      },
+    };
+    const keys = () =>
+      Object.fromEntries(
+        db
+          .select({ id: saves.id, sourceId: saves.sourceId })
+          .from(saves)
+          .all()
+          .map((row) => [row.id, row.sourceId]),
+      );
+    return {
+      raw,
+      db,
+      reports,
+      keys,
+      scan: () => reconcileLibraryIndex(runtime),
+      indexUnseen: () => indexUnseenLibraryItems(runtime),
+    };
+  }
+  return { root, writeCopy, computer };
+}
+
+describe.skipIf(!nativeAvailable())("one post saved on two computers", () => {
+  it("indexes the later copy as a Duplicate instead of failing on every scan", async () => {
+    const library = await sharedLibrary();
+    await library.writeCopy("first", "2026-11-01T00:00:00Z", ["Design"]);
+    const mac = library.computer();
+    await mac.scan();
+    await library.writeCopy("second", "2026-11-02T00:00:00Z", ["Type"]);
+
+    expect(await mac.scan()).toMatchObject({ updated: 1, total: 2 });
+    expect(mac.keys()).toEqual({
+      first: "1900",
+      second: duplicateSourceId("1900", "second"),
+    });
+    expect(mac.reports.at(-1)).toEqual({
+      pairs: [["first", "second"]],
+      found: true,
+    });
+
+    expect(await mac.scan()).toMatchObject({ updated: 0, total: 2 });
+    expect(mac.reports.at(-1)).toEqual({
+      pairs: [["first", "second"]],
+      found: false,
+    });
+  });
+
+  it("keeps the post's Source ID on the copy saved first, whichever copy a computer indexed first", async () => {
+    const library = await sharedLibrary();
+    await library.writeCopy("from-a", "2026-11-01T00:00:00Z", []);
+    const a = library.computer();
+    await a.scan();
+    await library.writeCopy("from-b", "2026-11-02T00:00:00Z", []);
+    const b = library.computer();
+    await b.indexUnseen();
+    await a.scan();
+
+    expect(b.keys()).toEqual(a.keys());
+    expect(a.keys()).toEqual({
+      "from-a": "1900",
+      "from-b": duplicateSourceId("1900", "from-b"),
+    });
+  });
+
+  it("moves the Source ID to the copy saved first when it arrives after the later one", async () => {
+    const library = await sharedLibrary();
+    await library.writeCopy("from-b", "2026-11-02T00:00:00Z", []);
+    const b = library.computer();
+    await b.scan();
+    await library.writeCopy("from-a", "2026-11-01T00:00:00Z", []);
+
+    await b.scan();
+
+    expect(b.keys()).toEqual({
+      "from-a": "1900",
+      "from-b": duplicateSourceId("1900", "from-b"),
+    });
+    expect(b.reports.at(-1)?.pairs).toEqual([["from-a", "from-b"]]);
+  });
+
+  it("pairs both copies as an exact Duplicate", async () => {
+    const library = await sharedLibrary();
+    await library.writeCopy("first", "2026-11-01T00:00:00Z", []);
+    await library.writeCopy("second", "2026-11-02T00:00:00Z", []);
+    const mac = library.computer();
+    await mac.scan();
+
+    const found = sourceMatches(loadLibrarySaves(mac.raw, null), () => null);
+
+    expect(found).toEqual([
+      {
+        ids: ["first", "second"],
+        save: { matcher: "source", source: "twitter", sourceId: "1900" },
+      },
+    ]);
+  });
+
+  it("gives the Source ID back to the remaining copy once the other leaves the index", async () => {
+    const library = await sharedLibrary();
+    await library.writeCopy("first", "2026-11-01T00:00:00Z", []);
+    await library.writeCopy("second", "2026-11-02T00:00:00Z", []);
+    const mac = library.computer();
+    await mac.scan();
+    mac.raw.exec("delete from saves where id = 'first'");
+    await rm(join(library.root, "items", "first.info"), { recursive: true });
+
+    await mac.scan();
+
+    expect(mac.keys()).toEqual({ second: "1900" });
+    expect(mac.reports.at(-1)).toEqual({ pairs: [], found: false });
+  });
+
+  it("indexes only item folders the index has never seen", async () => {
+    const library = await sharedLibrary();
+    await library.writeCopy("first", "2026-11-01T00:00:00Z", []);
+    const mac = library.computer();
+    await mac.scan();
+    await library.writeCopy("second", "2026-11-02T00:00:00Z", []);
+
+    expect(await mac.indexUnseen()).toBe(1);
+    expect(await mac.indexUnseen()).toBe(0);
+    expect(mac.db.select().from(libraryScan).all()).toHaveLength(2);
   });
 });

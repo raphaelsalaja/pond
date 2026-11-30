@@ -46,6 +46,19 @@ describe("Notification menu", () => {
     ).toEqual(["Mark Unread", "Snooze", "Copy Message", "Delete"]);
   });
 
+  it("opens Duplicates for review from a Notification about them", () => {
+    expect(
+      labels(
+        buildNotificationMenuItems(
+          notification({
+            target: { type: "duplicates", saveIds: ["first", "second"] },
+          }),
+          () => {},
+        ),
+      )[0],
+    ).toBe("Review Duplicates");
+  });
+
   it("copies the title and body", () => {
     bridge.use({
       query: {

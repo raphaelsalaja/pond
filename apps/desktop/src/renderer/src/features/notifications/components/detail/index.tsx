@@ -6,7 +6,7 @@ import type {
 } from "@shared/notification-contracts";
 import { useEffect, useRef } from "react";
 import type { KeyboardEvent } from "react";
-import { openSave } from "@/features/saves/navigation";
+import { openSave, reviewDuplicates } from "@/features/saves/navigation";
 import { SpecMenu } from "@/shared/components/spec-context-menu";
 import { openSettings } from "@/shared/lib/open-settings";
 import { formatSnoozeTime } from "@/shared/lib/snooze";
@@ -36,6 +36,16 @@ function PrimaryAction({ target }: { target: NotificationTarget | undefined }) {
           onClick={() => openSettings(target.section)}
         >
           Open Settings
+        </Button>
+      );
+    case "duplicates":
+      return (
+        <Button
+          size="sm"
+          variant="primary"
+          onClick={() => reviewDuplicates(target.saveIds)}
+        >
+          Review Duplicates
         </Button>
       );
     default:

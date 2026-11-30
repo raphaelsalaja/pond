@@ -11,9 +11,14 @@ import { domainFromUrl } from "@pond/schema/domain";
 import { NOT_IN_INBOX } from "@pond/schema/inbox";
 import type { InboxFields } from "@pond/schema/inbox";
 import { listKindsEqual, mergeListKinds } from "@pond/schema/list-kinds";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, like } from "drizzle-orm";
+import log from "electron-log/main.js";
 import { ulid } from "ulid";
 import { getDb } from "../../db";
+import {
+  canonicalSourceId,
+  DUPLICATE_SOURCE_ID_PATTERN,
+} from "../../lib/duplicate-source-id";
 import { persistSave } from "../persist-save";
 import { enqueueCandidateKey } from "./enqueue-input";
 import type { EnqueueCandidate, EnqueueOptions } from "./enqueue-input";
@@ -28,6 +33,8 @@ export interface EnqueueBundle {
 
 export interface EnqueuePersistence {
   loadExistingSave(source: Source, sourceId: string): Promise<Save | undefined>;
+  /** Indexes Saves another computer wrote to the Library on disk; returns how many it found. */
+  indexUnseenLibraryItems(): Promise<number>;
   loadExistingCandidateKeys(
     candidates: ReadonlyArray<EnqueueCandidate>,
   ): Promise<Set<string>>;
@@ -37,6 +44,9 @@ export interface EnqueuePersistence {
     groupSize: number,
   ): Promise<Array<SyncAction>>;
 }
+
+/** A Save the index holds apart because another Save keeps its post's Source ID; see `duplicateSourceId`. */
+const indexedAsDuplicate = like(saves.sourceId, DUPLICATE_SOURCE_ID_PATTERN);
 
 function chunk<T>(rows: Array<T>, size: number): Array<Array<T>> {
   const groups: Array<Array<T>> = [];
@@ -54,7 +64,26 @@ export async function openEnqueuePersistence(): Promise<EnqueuePersistence> {
         .select()
         .from(saves)
         .where(and(eq(saves.source, source), eq(saves.sourceId, sourceId)));
-      return existing[0];
+      const held = existing[0];
+      if (held && held.deletedAt === null) return held;
+      /** Merge Duplicates may have kept the copy and trashed the Save that holds the Source ID. */
+      const copies = db
+        .select()
+        .from(saves)
+        .where(and(eq(saves.source, source), indexedAsDuplicate))
+        .all()
+        .filter((row) => canonicalSourceId(row.sourceId) === sourceId);
+      return copies.find((row) => row.deletedAt === null) ?? held ?? copies[0];
+    },
+    async indexUnseenLibraryItems() {
+      try {
+        const { indexUnseenItemsInLibrary } = await import("../scan");
+        return await indexUnseenItemsInLibrary();
+      } catch (error) {
+        /** A Library that is changing can't be read now; the next scan still finds a second copy. */
+        log.warn("[pond pipeline:enqueue] could not index unseen items", error);
+        return 0;
+      }
     },
     async loadExistingCandidateKeys(candidates) {
       const bySource = new Map<Source, Array<EnqueueCandidate>>();
@@ -80,6 +109,19 @@ export async function openEnqueuePersistence(): Promise<EnqueuePersistence> {
               enqueueCandidateKey({ source, sourceId: row.sourceId }),
             );
           }
+        }
+        const duplicates = db
+          .select({ sourceId: saves.sourceId })
+          .from(saves)
+          .where(and(eq(saves.source, source), indexedAsDuplicate))
+          .all();
+        for (const row of duplicates) {
+          existingKeys.add(
+            enqueueCandidateKey({
+              source,
+              sourceId: canonicalSourceId(row.sourceId),
+            }),
+          );
         }
       }
       return existingKeys;

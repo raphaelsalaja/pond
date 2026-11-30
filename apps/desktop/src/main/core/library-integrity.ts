@@ -22,6 +22,7 @@ import type {
   LibraryRepairKind,
 } from "../../shared/library-repair-contracts";
 import { getDb } from "../db";
+import { canonicalSourceId } from "../lib/duplicate-source-id";
 import { libraryRoot, saveDirIn } from "../paths";
 import {
   renderThumbnail,
@@ -590,7 +591,7 @@ function metadataMatches(row: IntegritySave, info: RepairInfo): boolean {
   return (
     info.id === row.id &&
     info.source === row.source &&
-    info.sourceId === row.sourceId &&
+    info.sourceId === canonicalSourceId(row.sourceId) &&
     info.url === row.url &&
     JSON.stringify(info.files) ===
       JSON.stringify(

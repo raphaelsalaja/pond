@@ -2,6 +2,7 @@ import type { NewSave, Save } from "@pond/schema/db";
 import { InboxStateSchema } from "@pond/schema/inbox";
 import type { InboxFields, InboxState } from "@pond/schema/inbox";
 import { z } from "zod";
+import { canonicalSourceId } from "./duplicate-source-id";
 
 export const INFO_FILE = "info.json";
 export const SOURCE_FILE = "source.json";
@@ -187,7 +188,7 @@ export function infoDocFromSave(
     schema: INFO_SCHEMA,
     id: save.id,
     source: save.source,
-    sourceId: save.sourceId,
+    sourceId: canonicalSourceId(save.sourceId),
     ...(save.importedFrom && { importedFrom: save.importedFrom }),
     url: save.url,
     title: save.title ?? null,

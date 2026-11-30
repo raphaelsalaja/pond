@@ -5,6 +5,7 @@ import { basename, extname, join, relative, resolve, sep } from "node:path";
 import type { Folder, Save } from "@pond/schema/db";
 import { isAuxiliaryKind } from "@shared/save-file-names";
 import { z } from "zod";
+import { canonicalSourceId } from "../lib/duplicate-source-id";
 import { readBundleJson } from "../lib/library-config";
 import { infoInbox } from "../lib/library-format";
 import type { PackageOrganization } from "./package-organization";
@@ -345,7 +346,10 @@ export async function exportFiles(input: {
             tags: save.tags,
             notes: save.notes,
             source: save.source,
-            sourceId: save.sourceId,
+            sourceId:
+              save.sourceId === undefined
+                ? undefined
+                : canonicalSourceId(save.sourceId),
             importedFrom: save.importedFrom ?? undefined,
             width: save.width,
             height: save.height,

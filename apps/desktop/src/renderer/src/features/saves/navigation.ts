@@ -7,6 +7,7 @@ export {
   stepSave,
   useOpenSaveId,
 } from "./lib/save-nav";
+export { reviewDuplicates } from "./lib/library-links";
 export { resultNavigation, useResultTotal } from "./state/result-navigation";
 export {
   primarySelection,
