@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   AuthRequiredError,
   CaptureIncompleteError,
+  EmptyHarvestError,
   RateLimitedError,
   TerminalError,
   TransientError,
@@ -137,7 +138,7 @@ it("terminal-fails only when the signed-in pin page also reports PinNotFound", a
         partition: "persist:test",
         anonymousGet: htmlGet(notFoundHtml),
         signedGet: htmlGet(notFoundHtml),
-        harvest: harvestOf({ ok: false, reason: "harvest_failed" }),
+        harvest: harvestOf({ ok: false, reason: "empty" }),
       },
     ),
   ).rejects.toThrow(new TerminalError("pinterest item no longer exists"));
@@ -180,9 +181,34 @@ it("retries an empty scrape instead of calling the page deleted", async () => {
         url: "https://www.youtube.com/watch?v=abc",
         source: "youtube",
       },
-      { harvest: harvestOf({ ok: false, reason: "harvest_failed" }) },
+      { harvest: harvestOf({ ok: false, reason: "empty" }) },
     ),
-  ).rejects.toThrow(new TransientError("scrape returned no data"));
+  ).rejects.toThrow(new EmptyHarvestError("scrape returned no data"));
+});
+
+it("keeps a broken page read a source failure", async () => {
+  const failure = captureFromSource(
+    { url: "https://x.com/anyuser/status/1", source: "twitter", sourceId: "1" },
+    { harvest: harvestOf({ ok: false, reason: "harvest_failed" }) },
+  );
+
+  await expect(failure).rejects.toThrow(
+    new TransientError("scrape returned no data"),
+  );
+  await expect(failure).rejects.not.toBeInstanceOf(EmptyHarvestError);
+});
+
+it("cools the source down when its page is rate limited", async () => {
+  await expect(
+    captureFromSource(
+      {
+        url: "https://x.com/anyuser/status/1",
+        source: "twitter",
+        sourceId: "1",
+      },
+      { harvest: harvestOf({ ok: false, reason: "rate_limited" }) },
+    ),
+  ).rejects.toBeInstanceOf(RateLimitedError);
 });
 
 it("terminal-fails a harvest the source page reports as missing", async () => {

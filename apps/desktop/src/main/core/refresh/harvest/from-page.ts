@@ -21,8 +21,16 @@ export const HARVEST_NOT_FOUND = {
   __pondHarvestFailure: "not_found",
 } as const;
 
+/** The page or its API answered 429, so the Source needs a cooldown rather than another try. */
+export const HARVEST_RATE_LIMITED = {
+  __pondHarvestFailure: "rate_limited",
+} as const;
+
 export const HarvestFailureSchema = z.object({
-  __pondHarvestFailure: z.literal(HARVEST_NOT_FOUND.__pondHarvestFailure),
+  __pondHarvestFailure: z.enum([
+    HARVEST_NOT_FOUND.__pondHarvestFailure,
+    HARVEST_RATE_LIMITED.__pondHarvestFailure,
+  ]),
 });
 
 const scrapedText = z.string().optional().catch(undefined);

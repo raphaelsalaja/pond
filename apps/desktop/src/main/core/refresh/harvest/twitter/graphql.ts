@@ -313,11 +313,25 @@ const BookmarksResponseSchema = z
           .object({ result: NestedNodeSchema })
           .optional()
           .catch(undefined),
+        tweetResult: z
+          .object({ result: NestedNodeSchema })
+          .optional()
+          .catch(undefined),
       })
       .optional()
       .catch(undefined),
   })
   .catch({});
+
+/**
+ * The `data` keys of the post page responses this parser reads: x-web's
+ * TweetResultByRestId, the older client's TweetResultByRestId, and TweetDetail.
+ */
+export const POST_RESPONSE_KEYS = [
+  "tweet_result_by_rest_id",
+  "tweetResult",
+  "threaded_conversation_with_injections_v2",
+] as const;
 
 export interface BookmarksCapture {
   url: string;
@@ -395,7 +409,9 @@ export function parseBookmarksResponses(
       );
     }
     const data = BookmarksResponseSchema.parse(json).data;
-    const single = resolveTweet(data?.tweet_result_by_rest_id?.result);
+    const single = resolveTweet(
+      data?.tweet_result_by_rest_id?.result ?? data?.tweetResult?.result,
+    );
     if (single) out.set(single.tweetId, single);
     const user = data?.user?.result;
     const instructions =

@@ -11,8 +11,8 @@ import { listAccountsForSource, patchAccountSync } from "../sync/accounts";
 import { emit } from "../sync/sync-status";
 import {
   AuthRequiredError,
-  CaptureIncompleteError,
   RateLimitedError,
+  SaveTransientError,
   TransientError,
 } from "./extractors/errors";
 import {
@@ -111,12 +111,13 @@ export interface FailureResult {
 }
 
 /**
- * A capture that only missed a secondary field says nothing about source
- * health. Counting it as a transient failure lets a handful of reply saves
- * trip the breaker and park every other save for the same source.
+ * A failure only one Save has, such as a missed secondary field or a post
+ * page with nothing readable on it, says nothing about source health.
+ * Counting it lets a handful of such saves trip the breaker and park every
+ * other save for the same source.
  */
 export function countsTowardSourceBreaker(cause: unknown): boolean {
-  if (cause instanceof CaptureIncompleteError) return false;
+  if (cause instanceof SaveTransientError) return false;
   return (
     cause instanceof TransientError || cause instanceof WorkerWatchdogError
   );

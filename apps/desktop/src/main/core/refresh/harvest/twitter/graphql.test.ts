@@ -184,6 +184,22 @@ describe("parseBookmarksResponses", () => {
     });
   });
 
+  it("reads the older client's TweetResultByRestId response", () => {
+    const tweet = tweetEntry("444", "ana", "from the older client").content
+      .itemContent.tweet_results.result;
+    const rich = parseBookmarksResponses([
+      {
+        url: "https://x.com/i/api/graphql/abc/TweetResultByRestId",
+        body: JSON.stringify({ data: { tweetResult: { result: tweet } } }),
+      },
+    ]);
+
+    expect(rich.get("444")).toMatchObject({
+      fullText: "from the older client",
+      author: { handle: "ana" },
+    });
+  });
+
   describe("x-web responses", () => {
     function xwebTweet(
       id: string,

@@ -37,10 +37,16 @@ export class GeoRestrictedError extends ExtractorError {
 export class TransientError extends ExtractorError {}
 
 /**
- * The capture did what it could; only a secondary field is still missing.
- * Retrying is worthwhile, but the source is healthy, so it must not count
- * toward the source circuit breaker.
+ * Retrying is worthwhile, but the failure belongs to this Save and says
+ * nothing about its Source's health, so it must not count toward the
+ * source circuit breaker.
  */
-export class CaptureIncompleteError extends TransientError {}
+export class SaveTransientError extends TransientError {}
+
+/** The capture did what it could; only a secondary field is still missing. */
+export class CaptureIncompleteError extends SaveTransientError {}
+
+/** The page loaded and answered, but Pond found nothing on it that it could read. */
+export class EmptyHarvestError extends SaveTransientError {}
 
 export class TerminalError extends ExtractorError {}

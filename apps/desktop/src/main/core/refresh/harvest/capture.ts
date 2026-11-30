@@ -179,15 +179,17 @@ async function capturePinterestPin(
   if (result.ok && result.capture && hasMedia(result.capture)) {
     return result.capture;
   }
+  const readNothing =
+    result.reason === "empty" || result.reason === "harvest_failed";
   if (
     signedIn &&
     signed?.ok === false &&
     signed.reason === "not_found" &&
-    result.reason === "harvest_failed"
+    readNothing
   ) {
     throw new TerminalError("pinterest item no longer exists");
   }
-  if (result.reason === "harvest_failed" || result.reason === undefined) {
+  if (readNothing || result.reason === undefined) {
     throw new TransientError("pinterest harvest returned no data");
   }
   throw harvestFailure(args.source, result.reason);
