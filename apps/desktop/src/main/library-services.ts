@@ -7,6 +7,7 @@ let generation = 0;
 let stopDisplacementWatch: (() => void) | null = null;
 let stopMediaWarmer: (() => void) | null = null;
 let stopFingerprintWorker: (() => void) | null = null;
+let stopLibraryWatch: (() => void) | null = null;
 let fingerprintKickRegistered = false;
 
 export function watchLibraryFolder(): void {
@@ -61,6 +62,13 @@ export async function startLibraryBackgroundWork(): Promise<void> {
         log.warn(`[pond] ${label} failed`, cause),
       );
     };
+
+  /** Starts before the full scan, so a record that changes while it walks is read again. */
+  await import("./core/scan").then((module) => {
+    if (!live()) return;
+    stopLibraryWatch?.();
+    stopLibraryWatch = module.watchLibraryChanges(libraryRoot());
+  });
 
   void scanModule
     .reconcileLibrary()
@@ -131,4 +139,6 @@ export function stopLibraryBackgroundWork(): void {
   stopFingerprintWorker?.();
   stopDisplacementWatch?.();
   stopDisplacementWatch = null;
+  stopLibraryWatch?.();
+  stopLibraryWatch = null;
 }

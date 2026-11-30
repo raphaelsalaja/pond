@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { folders, saveFolders, saves } from "@pond/schema/db";
 import { eq, inArray } from "drizzle-orm";
 import type { Db } from "../db";
+import { recordInfoWrite } from "../lib/info-ledger";
 import { StoredInfoDocSchema } from "../lib/library-format";
 import { saveDir } from "../paths";
 
@@ -24,7 +25,9 @@ export async function writeFolderMemberships(
   }
   const info = StoredInfoDocSchema.parse(JSON.parse(raw));
   info.folderIds = [...new Set(folderIds)];
-  await writeFile(path, JSON.stringify(info, null, 2));
+  const text = JSON.stringify(info, null, 2);
+  await writeFile(path, text);
+  recordInfoWrite(path, raw, text);
 }
 
 export function replaceFolderMemberships(

@@ -1,6 +1,6 @@
 import type { NewSave, Save } from "@pond/schema/db";
 import { writeSaveInfo } from "../lib/library";
-import { patchTouchesInfo } from "../lib/library-format";
+import { patchTouchesInfo, personFieldsIn } from "../lib/library-format";
 import {
   patchTouchesEnrichment,
   writeEnrichmentSidecar,
@@ -50,7 +50,7 @@ function persistStaged(
       (opts.newFiles?.length ?? 0) > 0 ||
       opts.replaceFilesWithKind !== undefined;
     if (opts.writeInfo || filesChanged || patchTouchesInfo(patch)) {
-      await writeSaveInfo(updated);
+      await writeSaveInfo(updated, personFieldsIn(patch));
     }
     if (patchTouchesEnrichment(patch)) {
       await writeEnrichmentSidecar(updated);

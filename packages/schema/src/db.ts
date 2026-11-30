@@ -623,9 +623,13 @@ export const transactionsLog = sqliteTable(
   }),
 );
 
+/** What reconcile last read for a Save's `info.json`. Sync tools such as iCloud Drive keep the sender's mtime, so `ctime`, size and the content hash decide whether the file changed. A null hash means the record has to be read again. */
 export const libraryScan = sqliteTable("library_scan", {
   itemId: text("item_id").primaryKey(),
   mtimeMs: integer("mtime_ms").notNull(),
+  ctimeMs: integer("ctime_ms"),
+  size: integer("size"),
+  sha256: text("sha256"),
   scannedAt: integer("scanned_at", { mode: "timestamp_ms" })
     .notNull()
     .default(sql`(unixepoch() * 1000)`),

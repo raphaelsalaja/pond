@@ -22,12 +22,14 @@ import log from "electron-log/main.js";
 import { userError } from "../../shared/user-error";
 import { writeLibraryMedia } from "../core/storage/library-media-storage";
 import { resolvePaths, saveDir, saveDirIn, saveFile } from "../paths";
+import { isForeignInfo, recordInfoWrite } from "./info-ledger";
 import type { SaveUserData } from "./library-format";
 import {
   applyPatchToInfo,
   INFO_FILE,
   infoDocFromSave,
   infoFilesFromSave,
+  mergeIntoNewerInfo,
   SOURCE_FILE,
   StoredInfoDocSchema,
 } from "./library-format";
@@ -35,6 +37,7 @@ import type {
   InfoDoc,
   InfoFile,
   InfoInbox,
+  PersonField,
   StoredInfoDoc,
 } from "./library-format";
 import { libraryWriteBlock } from "./library-placement";
@@ -97,10 +100,13 @@ async function writeInfoFiles(
   id: string,
   info: InfoDoc,
   rawSource: RawJson | null | undefined,
+  before: string | null,
 ): Promise<void> {
   const dir = await createSaveDirectory(id);
   const infoPath = join(dir, INFO_FILE);
-  await writeFile(infoPath, JSON.stringify(info, null, 2));
+  const text = JSON.stringify(info, null, 2);
+  await writeFile(infoPath, text);
+  recordInfoWrite(infoPath, before, text);
   const sourcePath = join(dir, SOURCE_FILE);
   if (rawSource === null || rawSource === undefined) {
     await unlink(sourcePath).catch(() => {});
@@ -126,7 +132,25 @@ export function mergeWrittenFiles(
   return [...entries.values()];
 }
 
-export async function writeSaveInfo(save: Save): Promise<void> {
+/**
+ * Writes a Save's record from its index row. When the file changed since the index
+ * last read it, the file keeps its Folders and the fields people edit, except those in
+ * `changed`, so a Mac that hasn't caught up never writes older values over newer ones.
+ */
+export async function writeSaveInfo(
+  save: Save,
+  changed: ReadonlySet<PersonField> = new Set(),
+): Promise<void> {
+  const current = await readInfoForEdit(save.id);
+  if (current && isForeignInfo(saveFile(save.id, INFO_FILE), current.text)) {
+    await writeInfoFiles(
+      save.id,
+      mergeIntoNewerInfo(current.info, save, changed),
+      save.rawJson,
+      current.text,
+    );
+    return;
+  }
   const manifest = infoFilesFromSave(save.files ?? []);
   const { folderIdsForSave } = await import("../core/folder-memberships");
   const folderIds = await folderIdsForSave(save.id);
@@ -134,6 +158,7 @@ export async function writeSaveInfo(save: Save): Promise<void> {
     save.id,
     infoDocFromSave(save, manifest, folderIds),
     save.rawJson,
+    current?.text ?? null,
   );
 }
 
@@ -159,6 +184,7 @@ export async function writeSaveFiles(
     id,
     infoDocFromSave(save, manifest, folderIds),
     save.rawJson,
+    await readFile(join(dir, INFO_FILE), "utf8").catch(() => null),
   );
   return { written: decoded };
 }
@@ -183,14 +209,14 @@ export async function patchSaveFiles(
 
   const rawSource =
     patch.rawJson !== undefined ? patch.rawJson : current.rawSource;
-  await writeInfoFiles(id, next, rawSource);
+  await writeInfoFiles(id, next, rawSource, current.text);
   return true;
 }
 
 export type SaveMetadataRead =
   | { status: "missing" }
   | { status: "corrupt"; error: string }
-  | { status: "ok"; metadata: SaveMetadata };
+  | { status: "ok"; metadata: SaveMetadata; text: string };
 
 export async function readSaveMetadata(
   id: string,
@@ -201,12 +227,12 @@ export async function readSaveMetadata(
     : saveFile(id, INFO_FILE);
   if (!existsSync(infoPath)) return { status: "missing" };
   try {
-    const info = StoredInfoDocSchema.parse(
-      JSON.parse(await readFile(infoPath, "utf8")),
-    );
+    const text = await readFile(infoPath, "utf8");
+    const info = StoredInfoDocSchema.parse(JSON.parse(text));
     return {
       status: "ok",
       metadata: metadataFromInfo(id, info, await readSourceDoc(id, root)),
+      text,
     };
   } catch (error) {
     log.warn("[pond library] corrupt item metadata", id, error);
@@ -232,16 +258,17 @@ async function readSourceDoc(
   return storedAsRawJson(StoredRawJsonSchema.parse(decoded));
 }
 
-async function readInfoForEdit(
-  id: string,
-): Promise<{ info: StoredInfoDoc; rawSource: RawJson | null } | null> {
+async function readInfoForEdit(id: string): Promise<{
+  info: StoredInfoDoc;
+  text: string;
+  rawSource: RawJson | null;
+} | null> {
   const infoPath = saveFile(id, INFO_FILE);
   if (!existsSync(infoPath)) return null;
   try {
-    const info = StoredInfoDocSchema.parse(
-      JSON.parse(await readFile(infoPath, "utf8")),
-    );
-    return { info, rawSource: await readSourceDoc(id) };
+    const text = await readFile(infoPath, "utf8");
+    const info = StoredInfoDocSchema.parse(JSON.parse(text));
+    return { info, text, rawSource: await readSourceDoc(id) };
   } catch (error) {
     log.warn("[pond library] corrupt info.json", id, error);
     return null;
@@ -328,10 +355,56 @@ export async function listSaveFolderIds(
   return ids;
 }
 
-export async function* scanLibrary(root?: string): AsyncGenerator<{
+/** How a Save's record looked to `stat`. `record` is false when only its directory is left. */
+export interface SaveRecordStat {
   id: string;
+  record: boolean;
   mtimeMs: number;
-}> {
+  ctimeMs: number;
+  size: number;
+}
+
+export async function statSaveRecord(
+  root: string,
+  id: string,
+): Promise<SaveRecordStat | null> {
+  const dir = saveDirIn(root, id);
+  try {
+    const info = await stat(join(dir, INFO_FILE));
+    return {
+      id,
+      record: true,
+      mtimeMs: info.mtimeMs,
+      ctimeMs: info.ctimeMs,
+      size: info.size,
+    };
+  } catch (error) {
+    if (!isMissing(error)) {
+      log.warn("[pond library] scan stat failed", id, error);
+      return null;
+    }
+  }
+  /** An item that lost its record still reconciles, so a row can't stay "complete" after its files are gone. */
+  try {
+    const directory = await stat(dir);
+    return {
+      id,
+      record: false,
+      mtimeMs: directory.mtimeMs,
+      ctimeMs: directory.ctimeMs,
+      size: 0,
+    };
+  } catch (error) {
+    if (!isMissing(error)) {
+      log.warn("[pond library] scan stat failed", id, error);
+    }
+    return null;
+  }
+}
+
+export async function* scanLibrary(
+  root?: string,
+): AsyncGenerator<SaveRecordStat> {
   const savesDir = root ? join(root, "items") : resolvePaths().savesDir;
   let ids: Array<string>;
   try {
@@ -339,24 +412,10 @@ export async function* scanLibrary(root?: string): AsyncGenerator<{
   } catch {
     return;
   }
+  const libraryDir = root ?? resolvePaths().libraryRoot;
   for (const id of ids) {
-    const dir = join(savesDir, `${id}.info`);
-    try {
-      const info = await stat(join(dir, INFO_FILE));
-      yield { id, mtimeMs: info.mtimeMs };
-    } catch (error) {
-      if (!isMissing(error)) {
-        log.warn("[pond library] scan stat failed", id, error);
-        continue;
-      }
-      /** An item that lost its record still reconciles, so a row can't stay "complete" after its files are gone. */
-      try {
-        const directory = await stat(dir);
-        yield { id, mtimeMs: directory.mtimeMs };
-      } catch (error) {
-        log.warn("[pond library] scan stat failed", id, error);
-      }
-    }
+    const entry = await statSaveRecord(libraryDir, id);
+    if (entry) yield entry;
   }
 }
 

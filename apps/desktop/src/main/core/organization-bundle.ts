@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import type { Db } from "../db";
@@ -48,7 +49,44 @@ export function writeOrganizationBundle(db: Db, root: string): void {
       .prepare("select * from saved_views order by sort_order,id")
       .all(),
   });
-  writeBundleJson(join(root, "organization.json"), data);
+  const file = join(root, "organization.json");
+  writeBundleJson(file, data);
+  rememberOrganizationText(file);
+}
+
+/** The hash of the `organization.json` text the index reflects, by path, so Pond's own writes don't reload it. */
+const indexedOrganization = new Map<string, string>();
+
+function organizationHash(file: string): string | null {
+  try {
+    return createHash("sha256").update(readFileSync(file)).digest("hex");
+  } catch {
+    return null;
+  }
+}
+
+function rememberOrganizationText(file: string): void {
+  const hash = organizationHash(file);
+  if (hash === null) indexedOrganization.delete(file);
+  else indexedOrganization.set(file, hash);
+}
+
+/**
+ * Applies an `organization.json` that changed since Pond last wrote or read it, such
+ * as one synced from another Mac. Returns false when nothing new was applied; a file
+ * that is still arriving and doesn't parse yet is left for the next change.
+ */
+export function reloadOrganizationBundle(db: Db, root: string): boolean {
+  const file = join(root, "organization.json");
+  const hash = organizationHash(file);
+  if (hash === null || indexedOrganization.get(file) === hash) return false;
+  const envelope = readBundleJson(file);
+  if (!envelope) return false;
+  const parsed = OrganizationBundleSchema.safeParse(envelope.data);
+  if (!parsed.success) return false;
+  applyOrganizationBundle(db, parsed.data);
+  indexedOrganization.set(file, hash);
+  return true;
 }
 
 export function hydrateOrganizationBundle(db: Db, root: string): void {
@@ -63,7 +101,14 @@ export function hydrateOrganizationBundle(db: Db, root: string): void {
       "Library organization could not be read. Restore a verified backup.",
     );
   }
-  const data = OrganizationBundleSchema.parse(envelope.data);
+  applyOrganizationBundle(db, OrganizationBundleSchema.parse(envelope.data));
+  rememberOrganizationText(file);
+}
+
+function applyOrganizationBundle(
+  db: Db,
+  data: z.infer<typeof OrganizationBundleSchema>,
+): void {
   db.$raw.transaction(() => {
     const folder = db.$raw.prepare(
       "insert into folders (id,parent_id,name,color,sort_order,created_at) values (@id,@parent_id,@name,@color,@sort_order,@created_at) on conflict(id) do update set parent_id=excluded.parent_id,name=excluded.name,color=excluded.color,sort_order=excluded.sort_order",
