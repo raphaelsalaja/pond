@@ -1,0 +1,132 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  createChangeBatcher,
+  libraryChangeAt,
+  startLibraryWatch,
+} from "./library-watch";
+import type { LibraryChanges } from "./library-watch";
+
+describe("libraryChangeAt", () => {
+  it("maps a Save's record and directory to its id", () => {
+    expect(libraryChangeAt("items/abc.info/info.json")).toEqual({
+      kind: "save",
+      id: "abc",
+    });
+    expect(libraryChangeAt(String.raw`items\abc.info`)).toEqual({
+      kind: "save",
+      id: "abc",
+    });
+    expect(libraryChangeAt("organization.json")).toEqual({
+      kind: "organization",
+    });
+  });
+
+  it("ignores files Pond writes beside a record and other Library files", () => {
+    expect(libraryChangeAt("items/abc.info/photo_thumbnail.png")).toBeNull();
+    expect(libraryChangeAt("items/._abc.info")).toBeNull();
+    expect(libraryChangeAt("items")).toBeNull();
+    expect(libraryChangeAt("tags.json")).toBeNull();
+    expect(libraryChangeAt(".organization.json.tmp")).toBeNull();
+  });
+});
+
+describe("createChangeBatcher", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("applies a burst of changes once the Library is quiet", async () => {
+    vi.useFakeTimers();
+    const batches: Array<LibraryChanges> = [];
+    const batcher = createChangeBatcher({
+      quietMs: 100,
+      maxWaitMs: 1000,
+      apply: async (changes) => {
+        batches.push(changes);
+      },
+    });
+    batcher.add({ kind: "save", id: "a" });
+    await vi.advanceTimersByTimeAsync(50);
+    batcher.add({ kind: "save", id: "b" });
+    batcher.add({ kind: "save", id: "a" });
+    batcher.add({ kind: "organization" });
+    await vi.advanceTimersByTimeAsync(99);
+    expect(batches).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(batches).toEqual([
+      { saves: new Set(["a", "b"]), organization: true },
+    ]);
+  });
+
+  it("applies steady change by the deadline and never overlaps batches", async () => {
+    vi.useFakeTimers();
+    const batches: Array<LibraryChanges> = [];
+    const releases: Array<() => void> = [];
+    const batcher = createChangeBatcher({
+      quietMs: 100,
+      maxWaitMs: 300,
+      apply: async (changes) => {
+        batches.push(changes);
+        await new Promise<void>((resolve) => {
+          releases.push(resolve);
+        });
+      },
+    });
+    for (let step = 0; step < 4; step += 1) {
+      batcher.add({ kind: "save", id: `s${step}` });
+      await vi.advanceTimersByTimeAsync(80);
+    }
+    expect(batches).toHaveLength(1);
+    batcher.add({ kind: "save", id: "late" });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(batches).toHaveLength(1);
+    releases[0]?.();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(batches[1]).toEqual({
+      saves: new Set(["late"]),
+      organization: false,
+    });
+    batcher.stop();
+  });
+});
+
+describe("startLibraryWatch", () => {
+  const roots: Array<string> = [];
+  afterEach(async () => {
+    await Promise.all(
+      roots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
+    );
+  });
+
+  it.skipIf(process.platform !== "darwin" && process.platform !== "win32")(
+    "reports a record that changes under the Library",
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), "pond-watch-"));
+      roots.push(root);
+      await mkdir(join(root, "items", "abc.info"), { recursive: true });
+      const seen = new Set<string>();
+      const stop = startLibraryWatch({
+        root,
+        platform: process.platform,
+        apply: async (changes) => {
+          for (const id of changes.saves) seen.add(id);
+        },
+        poll: async () => {},
+      });
+      try {
+        await sleep(200);
+        await writeFile(join(root, "items", "abc.info", "info.json"), "{}");
+        await vi.waitFor(() => expect(seen.has("abc")).toBe(true), {
+          timeout: 4000,
+          interval: 100,
+        });
+      } finally {
+        stop();
+      }
+    },
+  );
+});

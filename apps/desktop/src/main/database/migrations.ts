@@ -302,6 +302,9 @@ export function migratePond(sqlite: Database.Database): void {
 				CREATE TABLE IF NOT EXISTS library_scan (
 					item_id TEXT PRIMARY KEY,
 					mtime_ms INTEGER NOT NULL,
+					ctime_ms INTEGER,
+					size INTEGER,
+					sha256 TEXT,
 					scanned_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
 				);
 
@@ -353,6 +356,7 @@ export function migratePond(sqlite: Database.Database): void {
 
   ensureImportedFrom(sqlite);
   ensureDeletedSourceIncomplete(sqlite);
+  ensureLibraryScanFingerprint(sqlite);
   ensureFavorite(sqlite);
   ensureInboxColumns(sqlite);
   ensureLiveSaveIndexes(sqlite);
@@ -391,6 +395,27 @@ function ensureDeletedSourceIncomplete(sqlite: Database.Database): void {
   sqlite.exec(
     "ALTER TABLE deleted_source_ids ADD COLUMN incomplete INTEGER NOT NULL DEFAULT 0",
   );
+}
+
+/** Older stamps have no hash, so the next scan reads every record once and fills it in. */
+function ensureLibraryScanFingerprint(sqlite: Database.Database): void {
+  const columns = new Set(
+    sqlite
+      .prepare("PRAGMA table_info(library_scan)")
+      .all()
+      .map((row) => ColumnRowSchema.parse(row).name),
+  );
+  sqlite.transaction(() => {
+    if (!columns.has("ctime_ms")) {
+      sqlite.exec("ALTER TABLE library_scan ADD COLUMN ctime_ms INTEGER");
+    }
+    if (!columns.has("size")) {
+      sqlite.exec("ALTER TABLE library_scan ADD COLUMN size INTEGER");
+    }
+    if (!columns.has("sha256")) {
+      sqlite.exec("ALTER TABLE library_scan ADD COLUMN sha256 TEXT");
+    }
+  })();
 }
 
 function ensureFavorite(sqlite: Database.Database): void {

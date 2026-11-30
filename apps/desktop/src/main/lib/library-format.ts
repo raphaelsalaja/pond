@@ -364,3 +364,44 @@ export function applyPatchToInfo(
   }
   return next;
 }
+
+/** Fields people edit. Another Mac can change them while this index still holds older values. */
+const PERSON_FIELDS = [
+  "title",
+  "notes",
+  "tags",
+  "deletedAt",
+  "inboxState",
+  "inboxUntil",
+  "rating",
+  "favorite",
+  "rotate",
+  "flipX",
+  "flipY",
+  "crop",
+] as const satisfies ReadonlyArray<keyof Save>;
+
+export type PersonField = (typeof PERSON_FIELDS)[number];
+
+/**
+ * Rewrites a record that changed on disk since the index last read it, such as one
+ * synced from another Mac. The index row supplies everything Pond derives, while the
+ * file keeps its Folders and the fields people edit, unless the caller changed them.
+ */
+export function mergeIntoNewerInfo(
+  disk: StoredInfoDoc,
+  save: Save,
+  changed: ReadonlySet<PersonField>,
+): InfoDoc {
+  const patch: Partial<Save> = { ...save };
+  for (const key of PERSON_FIELDS) {
+    if (!changed.has(key)) {
+      Reflect.deleteProperty(patch, key);
+    }
+  }
+  return applyPatchToInfo(disk, patch);
+}
+
+export function personFieldsIn(patch: Partial<NewSave>): Set<PersonField> {
+  return new Set(PERSON_FIELDS.filter((key) => patch[key] !== undefined));
+}

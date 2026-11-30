@@ -168,6 +168,8 @@ export function onSyncAction(action: SyncAction): void {
   }
   if (action.modelName !== "save_folder" || action.action !== "U") return;
   if (isRuleChange(action)) return;
+  /** Filing read from disk was made on another Mac, which ran its own Rules. */
+  if (action.actorReason === "library-scan") return;
   const next = FoldersSchema.safeParse(action.data);
   if (!next.success) return;
   const previous = FoldersSchema.safeParse(action.prevData);
