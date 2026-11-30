@@ -15,8 +15,9 @@ import type { OverlayToast } from "@/utils/overlay-messaging";
 import { rememberTargets } from "@/utils/recent-targets";
 import { getSettings } from "@/utils/settings";
 import type { PondCapturePayload } from "@/utils/types";
+import { flashBadge } from "./badge";
 import { libraryTargets } from "./library";
-import { announce, flashBadge, showOverlay } from "./overlay";
+import { announce, showOverlay } from "./overlay";
 import { cookiesForUrl } from "./session";
 import { syncSettings } from "./settings";
 
@@ -61,6 +62,19 @@ async function pollUntilSettled(id: string): Promise<CaptureOutcome | null> {
   return null;
 }
 
+const savedListeners = new Set<(tabId: number) => void>();
+
+/** Runs after a save from a tab lands, so the tab can show its page is now in the Library. */
+export function onTabSaved(listener: (tabId: number) => void): void {
+  savedListeners.add(listener);
+}
+
+function settle(tab: number | undefined, outcome: CaptureOutcome) {
+  if (tab === undefined) return;
+  if (outcome.status !== "saved" && outcome.status !== "duplicate") return;
+  for (const listener of savedListeners) listener(tab);
+}
+
 export async function submitCapture(
   request: CaptureRequest,
 ): Promise<CaptureOutcome> {
@@ -89,11 +103,14 @@ export async function submitCapture(
     void rememberTargets(folderIds, tags);
   }
   if (tab !== undefined) void announce(tab, toastFor(title, outcome));
-  if (!isSettled(outcome)) {
+  if (isSettled(outcome)) {
+    settle(tab, outcome);
+  } else {
     void pollUntilSettled(id).then(async (polled) => {
       /** Pond accepted the save, so without a final state it is queued, not lost. */
       const settled: CaptureOutcome = polled ?? { status: "saved", id };
       if (tab !== undefined) await announce(tab, toastFor(title, settled));
+      settle(tab, settled);
     });
   }
   return outcome;

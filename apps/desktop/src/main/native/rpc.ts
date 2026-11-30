@@ -3,7 +3,7 @@ import type { CaptureReceipt, CaptureWebDraft } from "@pond/schema/capture";
 import type { Source } from "@pond/schema/db";
 import type { JsonValue } from "@pond/schema/json";
 import { nativeRequestSchema } from "@pond/schema/native";
-import type { NativeResponse } from "@pond/schema/native";
+import type { NativeResponse, SaveLookup } from "@pond/schema/native";
 import type {
   BrowserAgent,
   ExtensionCookie,
@@ -53,6 +53,7 @@ export interface NativePorts {
   ) => Promise<CaptureReceipt>;
   captureStatus?: (id: string) => Promise<CaptureReceipt>;
   enqueue: (url: string, opts: EnqueueOpts) => Promise<EnqueueResult>;
+  saveLookup?: (url: string) => Promise<SaveLookup>;
   libraryInfo: () => Promise<LibraryInfo>;
   foldersList?: () => Promise<Array<NativeFolder>>;
   tagsList?: () => Promise<Array<NativeTag>>;
@@ -122,6 +123,10 @@ export async function dispatchNative(
       case "fish.list":
         if (!ports.fishList) return { ok: false, error: "fish_unavailable" };
         return { ok: true, data: await ports.fishList() };
+      case "saves.lookup":
+        if (!ports.saveLookup)
+          return { ok: false, error: "lookup_unavailable" };
+        return { ok: true, data: await ports.saveLookup(req.url) };
       case "extension.settings":
         if (!ports.extensionSettings) {
           return { ok: false, error: "settings_unavailable" };

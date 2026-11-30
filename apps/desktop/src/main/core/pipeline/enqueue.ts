@@ -13,6 +13,7 @@ import {
   enqueueCandidateKey,
   normalizeEnqueueItems,
   normalizeUrl,
+  saveIdentityForUrl,
 } from "./enqueue-input";
 import type {
   EnqueueCandidate,
@@ -126,6 +127,18 @@ export async function enqueue(
 ): Promise<EnqueueOneResult | EnqueueManyResult> {
   if (isItemList(input)) return enqueueMany(input, opts);
   return enqueueOne(input, opts);
+}
+
+/** The Save enqueue would answer "Already in Pond" with, or null. Trashed and skipped Saves don't count. */
+export async function findSaveForUrl(rawUrl: string): Promise<string | null> {
+  const identity = saveIdentityForUrl(rawUrl);
+  if (!identity) return null;
+  const persistence = await openEnqueuePersistence();
+  const current = await persistence.loadExistingSave(
+    identity.source,
+    identity.sourceId,
+  );
+  return current && !harvestShouldIgnoreSave(current) ? current.id : null;
 }
 
 async function enqueueOne(

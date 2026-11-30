@@ -53,6 +53,11 @@ export const nativeRequestSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("folders.list") }),
   z.object({ type: z.literal("tags.list") }),
   z.object({ type: z.literal("fish.list") }),
+  /** Whether a URL is already a Save, matched the way enqueue matches it. */
+  z.object({
+    type: z.literal("saves.lookup"),
+    url: z.string().min(1).max(8192),
+  }),
   z.object({ type: z.literal("extension.settings") }),
   z.object({ type: z.literal("session.pending") }),
   enqueueRequestSchema.extend({ type: z.literal("enqueue") }),
@@ -65,6 +70,11 @@ export const nativeRequestSchema = z.discriminatedUnion("type", [
 ]);
 
 export type NativeRequest = z.infer<typeof nativeRequestSchema>;
+
+/** `id` is the live Save the URL matches, or null when it isn't in the Library. */
+export const saveLookupSchema = z.object({ id: z.string().nullable() });
+
+export type SaveLookup = z.infer<typeof saveLookupSchema>;
 
 export const nativeSuccessSchema = z.object({
   ok: z.literal(true),

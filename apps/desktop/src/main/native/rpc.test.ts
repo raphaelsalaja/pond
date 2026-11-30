@@ -163,6 +163,37 @@ describe("dispatchNative", () => {
     ).resolves.toEqual({ ok: false, error: "fish_unavailable" });
   });
 
+  it("answers saves.lookup from the injected port", async () => {
+    const asked: Array<string> = [];
+    await expect(
+      dispatchNative(
+        { type: "saves.lookup", url: "https://example.com/a" },
+        ports({
+          saveLookup: async (url) => {
+            asked.push(url);
+            return { id: "save-1" };
+          },
+        }),
+      ),
+    ).resolves.toEqual({ ok: true, data: { id: "save-1" } });
+    expect(asked).toEqual(["https://example.com/a"]);
+  });
+
+  it("reports saves.lookup as unavailable without a port", async () => {
+    await expect(
+      dispatchNative(
+        { type: "saves.lookup", url: "https://example.com/a" },
+        ports(),
+      ),
+    ).resolves.toEqual({ ok: false, error: "lookup_unavailable" });
+  });
+
+  it("rejects saves.lookup without a url", async () => {
+    await expect(
+      dispatchNative({ type: "saves.lookup", url: "" }, ports()),
+    ).resolves.toEqual({ ok: false, error: "invalid" });
+  });
+
   it("passes the chosen fish along with a capture", async () => {
     const p = ports({ capture: async () => receipt });
     const capture = vi.spyOn(p, "capture");

@@ -1,6 +1,6 @@
 import type { Source } from "@pond/schema/db";
 import type { BrowserAgent, ExtensionCookie } from "@pond/schema/session";
-import { enqueue } from "../core/pipeline/enqueue";
+import { enqueue, findSaveForUrl } from "../core/pipeline/enqueue";
 import type { EnqueueOptions } from "../core/pipeline/enqueue";
 import {
   importSessionCookies,
@@ -10,7 +10,7 @@ import { getPendingSessionSource } from "../pending-session";
 import { libraryInfo } from "./library";
 
 export type { EnqueueOptions };
-export { enqueue, libraryInfo };
+export { enqueue, findSaveForUrl, libraryInfo };
 
 export function sessionPending(): { source: Source } | null {
   const source = getPendingSessionSource();
