@@ -7,6 +7,8 @@ import type { ReportDownloadActivity } from "@shared/download-activity";
 import log from "electron-log/main.js";
 import {
   AuthRequiredError,
+  EmptyHarvestError,
+  RateLimitedError,
   TerminalError,
   TransientError,
 } from "../../pipeline/extractors/errors";
@@ -54,7 +56,9 @@ export interface HarvestResult {
     | "harvest_failed"
     | "auth_required"
     | "timeout"
-    | "not_found";
+    | "not_found"
+    | "rate_limited"
+    | "empty";
 }
 
 export type PageReadResult =
@@ -113,8 +117,13 @@ export async function readHarvestPage(
       });
       return { ok: false, reason: "timeout", sourceId };
     }
-    if (HarvestFailureSchema.safeParse(raw).success) {
-      return { ok: false, reason: "not_found", sourceId };
+    const failure = HarvestFailureSchema.safeParse(raw);
+    if (failure.success) {
+      return {
+        ok: false,
+        reason: failure.data.__pondHarvestFailure,
+        sourceId,
+      };
     }
     return { ok: true, raw, sourceId };
   } catch (error) {
@@ -166,7 +175,7 @@ export async function harvestUrl(args: HarvestArgs): Promise<HarvestResult> {
       });
       return { ok: false, reason: "auth_required", sourceId };
     }
-    return { ok: false, reason: "harvest_failed", sourceId };
+    return { ok: false, reason: "empty", sourceId };
   }
   return { ok: true, capture, sourceId };
 }
@@ -174,7 +183,7 @@ export async function harvestUrl(args: HarvestArgs): Promise<HarvestResult> {
 export function harvestFailure(
   source: Source,
   reason: HarvestResult["reason"],
-): AuthRequiredError | TerminalError | TransientError {
+): AuthRequiredError | RateLimitedError | TerminalError | TransientError {
   switch (reason) {
     case "auth_required":
       return new AuthRequiredError(
@@ -187,7 +196,15 @@ export function harvestFailure(
       return new TransientError("scrape timeout");
     case "not_found":
       return new TerminalError("page not found or no longer exists");
-    /** An empty scrape means Pond found nothing it could read, not that the page is gone, so it retries like the Pinterest path. */
+    case "rate_limited":
+      return new RateLimitedError(
+        undefined,
+        `${sourceLabel(source)} is rate limiting Pond`,
+      );
+    /** The page answered but held nothing Pond could read, which is this Save's problem, not the Source's, so it retries without tripping the breaker. */
+    case "empty":
+      return new EmptyHarvestError("scrape returned no data");
+    /** The read itself broke, which may be the Source, so it still counts toward the breaker. */
     default:
       return new TransientError("scrape returned no data");
   }

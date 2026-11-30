@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CaptureIncompleteError,
+  EmptyHarvestError,
   RateLimitedError,
   TransientError,
   UnsupportedError,
@@ -13,6 +14,14 @@ describe("countsTowardSourceBreaker", () => {
     expect(
       countsTowardSourceBreaker(
         new CaptureIncompleteError("capture_tweet: reply parent still pending"),
+      ),
+    ).toBe(false);
+  });
+
+  it("ignores a post page that loaded with nothing readable on it", () => {
+    expect(
+      countsTowardSourceBreaker(
+        new EmptyHarvestError("scrape returned no data"),
       ),
     ).toBe(false);
   });
