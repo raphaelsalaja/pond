@@ -1,4 +1,5 @@
 import type { SaveStatus } from "@pond/schema/db";
+import { isFreshHarvest } from "./harvest-freshness";
 
 export function harvestShouldIgnoreSave(save: {
   status: SaveStatus;
@@ -28,12 +29,25 @@ export function harvestShouldAdoptSave(
   return !connectedAccountIds.has(save.accountId);
 }
 
-export function harvestShouldReseedFailedSave(
+/**
+ * A Seed restarts ingest for a Save that ingest gave up on, or one still retrying after a failed task,
+ * so the next attempt reads the Seed's Capture instead of repeating the harvest that failed.
+ * A retrying Save that already holds a fresh Capture keeps its own retries, so a Save that fails for
+ * another reason still settles instead of being restarted by every sync.
+ */
+export function harvestShouldReseedSave(
   save: {
     status: SaveStatus;
     deletedAt: Date | null;
+    rawJson: Parameters<typeof isFreshHarvest>[0];
   },
-  hasSeed: boolean,
+  input: { retrying: boolean; now?: number },
 ): boolean {
-  return hasSeed && save.status === "failed" && !harvestShouldIgnoreSave(save);
+  if (harvestShouldIgnoreSave(save)) return false;
+  if (save.status === "failed") return true;
+  return (
+    save.status === "ingesting" &&
+    input.retrying &&
+    !isFreshHarvest(save.rawJson, input.now)
+  );
 }

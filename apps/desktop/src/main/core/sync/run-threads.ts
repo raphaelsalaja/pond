@@ -1,7 +1,5 @@
-import { saves } from "@pond/schema/db";
 import type { ConnectedAccount, Source } from "@pond/schema/db";
 import type { SyncRunEvent } from "@pond/schema/events";
-import { and, eq } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { accountImportScope } from "../../../shared/import-scope";
 import { getDb } from "../../db";
@@ -18,6 +16,11 @@ import {
   patchAccountSync,
   persistWatermark,
 } from "./sync-baseline";
+import {
+  forgetRevivedDeletions,
+  loadSyncRecovery,
+  pickRecovery,
+} from "./sync-recovery";
 import { emit, listGapNote } from "./sync-status";
 import { harvestThreadsLists, threadsListKinds } from "./threads-lists";
 import { buildThreadsSavedSeed } from "./threads-seed";
@@ -45,13 +48,9 @@ export async function syncThreads(
   const baseline = await loadSyncBaseline(account, forceFull);
   const knownIds = baseline.knownIds;
   await patchAccountSync(accountId, { knownCount: baseline.total });
-  const failedRows = await db
-    .select({ sourceId: saves.sourceId })
-    .from(saves)
-    .where(and(eq(saves.source, source), eq(saves.status, "failed")));
-  const failedSourceIds = new Set<string>(failedRows.map((r) => r.sourceId));
+  const healing = loadSyncRecovery(db, source);
   log.info(
-    `[pond sync:threads] starting for @${account.handle ?? accountId}; ${baseline.total} posts already in library (${failedSourceIds.size} failed, ${baseline.full ? "full" : `incremental ${knownIds.size}-id window`})`,
+    `[pond sync:threads] starting for @${account.handle ?? accountId}; ${baseline.total} posts already in library (${healing.healable.size} to heal, ${healing.revivable.size} deleted before ingest finished, ${baseline.full ? "full" : `incremental ${knownIds.size}-id window`})`,
   );
   emit({
     accountId,
@@ -148,9 +147,14 @@ export async function syncThreads(
   for (const id of relisted) knownIds.delete(id);
 
   const allFresh = entries.filter((e) => !knownIds.has(e.postId));
-  const recovery = entries.filter((e) => failedSourceIds.has(e.postId));
   const fresh =
     maxItems && maxItems > 0 ? allFresh.slice(0, maxItems) : allFresh;
+  const recovery = pickRecovery(
+    entries,
+    healing,
+    { sourceId: (e) => e.postId, seed: buildThreadsSavedSeed },
+    new Set(allFresh.map((e) => e.postId)),
+  );
   if (maxItems && allFresh.length > fresh.length) {
     log.info(
       `[pond sync:threads] test cap active. Enqueueing ${fresh.length} of ${allFresh.length} fresh posts`,
@@ -210,6 +214,7 @@ export async function syncThreads(
   );
   const succeeded = bulk.created + bulk.existing;
   ev.enqueue = { succeeded, failed: bulk.failed };
+  forgetRevivedDeletions(db, source);
   if (signal.aborted) {
     ev.outcome = "aborted";
     return;
@@ -226,7 +231,7 @@ export async function syncThreads(
     state: "done",
     message: [
       recovery.length > 0
-        ? `Queued ${fresh.length} new + recovered ${recovery.length} failed.`
+        ? `Queued ${fresh.length} new + recovered ${recovery.length}.`
         : `Queued ${succeeded} post${succeeded === 1 ? "" : "s"} for ingest.`,
       ...gaps,
     ].join(" "),

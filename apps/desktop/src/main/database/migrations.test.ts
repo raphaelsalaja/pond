@@ -157,7 +157,7 @@ describe.skipIf(!nativeSqliteAvailable())("pond database migrations", () => {
         .prepare("pragma table_info(deleted_source_ids)")
         .all()
         .map((row) => z.object({ name: z.string() }).parse(row).name);
-      expect(columns).toEqual(["source", "source_id"]);
+      expect(columns).toEqual(["source", "source_id", "incomplete"]);
       const insert = db.prepare(
         "INSERT OR IGNORE INTO deleted_source_ids (source, source_id) VALUES (?, ?)",
       );
@@ -172,6 +172,29 @@ describe.skipIf(!nativeSqliteAvailable())("pond database migrations", () => {
       expect(
         db.prepare("SELECT source_id FROM deleted_source_ids").all(),
       ).toEqual([{ source_id: "100" }]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("keeps tombstones from before the incomplete flag complete", () => {
+    const db = new Database(":memory:");
+    try {
+      db.exec(`
+        CREATE TABLE deleted_source_ids (
+          source TEXT NOT NULL,
+          source_id TEXT NOT NULL,
+          PRIMARY KEY (source, source_id)
+        );
+        INSERT INTO deleted_source_ids (source, source_id) VALUES ('twitter', '100');
+      `);
+      migratePond(db);
+      migratePond(db);
+      expect(
+        db
+          .prepare("SELECT source_id, incomplete FROM deleted_source_ids")
+          .all(),
+      ).toEqual([{ source_id: "100", incomplete: 0 }]);
     } finally {
       db.close();
     }

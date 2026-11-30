@@ -16,7 +16,7 @@ syncAccount(accountId)
   → loadSyncBaseline(account, forceFull)  # full set OR bounded recent window
   → harvestSourceList / harvestTwitterBookmarks  # paced by the governor, early-stops on known ids
   → dedupe vs knownIds → fresh / recovery
-  → enqueue(fresh)                        # one chunked, transactional insert path
+  → enqueue(fresh + recovery)             # one chunked, transactional insert path
   → persistWatermark(accountId)           # only AFTER a successful enqueue
 ```
 
@@ -51,6 +51,25 @@ downloaded again. Fetch Older Saves (`forceFull`) leaves them out of the known
 set, and that explicit walk can import them again. A purge that releases an import-filtered Save, rolls
 back a split, or rolls back an Eagle import does not record the id, because
 those deletes exist so a later fetch can import the source again.
+
+### Healing Saves from a Seed
+
+X and Threads list walks read each post's full Capture, so their syncs carry a
+Seed. `loadSyncRecovery` (`sync-recovery.ts`) finds the posts such a sync can
+heal, and every one it sees in the list with a Seed is queued as recovery:
+
+- Saves whose ingest failed, and Saves still `ingesting` with a task that
+  already failed and waits to retry (`healable-saves.ts`). Enqueue replaces
+  their Capture with the Seed and resets their tasks, so the next attempt skips
+  the harvest that kept failing. A retrying Save that already holds a fresh
+  Capture keeps its own retries, so a Save failing for another reason still
+  settles.
+- Posts deleted while their Save was still ingesting or failed. Their
+  `deleted_source_ids` row has `incomplete` set: the Save never showed its
+  content, so deleting it most likely cleared a broken row. The tombstone still
+  bars bare imports, Watches, and Sources without Seeds. Only a sync holding a
+  Seed brings the post back, and the tombstone is dropped once its Save exists
+  again. Deleting a finished Save makes the tombstone complete for good.
 
 **Full re-sync escape hatch:** pass `forceFull: true` (exposed over IPC via
 `syncRunNow` / `syncRunAll`) to ignore the watermark and walk the whole remote

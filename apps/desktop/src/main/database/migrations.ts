@@ -109,6 +109,7 @@ export function migratePond(sqlite: Database.Database): void {
 				CREATE TABLE IF NOT EXISTS deleted_source_ids (
 					source TEXT NOT NULL,
 					source_id TEXT NOT NULL,
+					incomplete INTEGER NOT NULL DEFAULT 0,
 					PRIMARY KEY (source, source_id)
 				);
 
@@ -351,6 +352,7 @@ export function migratePond(sqlite: Database.Database): void {
 			`);
 
   ensureImportedFrom(sqlite);
+  ensureDeletedSourceIncomplete(sqlite);
   ensureFavorite(sqlite);
   ensureInboxColumns(sqlite);
   ensureLiveSaveIndexes(sqlite);
@@ -377,6 +379,18 @@ function savesColumns(sqlite: Database.Database): Array<string> {
     .prepare("PRAGMA table_info(saves)")
     .all()
     .map((row) => ColumnRowSchema.parse(row).name);
+}
+
+/** Tombstones written before the flag existed stay complete, so they keep barring every fetch. */
+function ensureDeletedSourceIncomplete(sqlite: Database.Database): void {
+  const columns = sqlite
+    .prepare("PRAGMA table_info(deleted_source_ids)")
+    .all()
+    .map((row) => ColumnRowSchema.parse(row).name);
+  if (columns.includes("incomplete")) return;
+  sqlite.exec(
+    "ALTER TABLE deleted_source_ids ADD COLUMN incomplete INTEGER NOT NULL DEFAULT 0",
+  );
 }
 
 function ensureFavorite(sqlite: Database.Database): void {

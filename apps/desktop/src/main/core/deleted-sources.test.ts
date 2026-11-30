@@ -79,12 +79,36 @@ describe("deletedSourceKeys", () => {
       deletedSourceKeys({
         source: "instagram",
         sourceId: "post-2 3f9a1c",
+        status: "complete",
         rawJson: { split: { sourceId: "post-2" } },
       }),
     ).toEqual([
-      { source: "instagram", sourceId: "post-2 3f9a1c" },
-      { source: "instagram", sourceId: "post-2" },
+      { source: "instagram", sourceId: "post-2 3f9a1c", incomplete: false },
+      { source: "instagram", sourceId: "post-2", incomplete: false },
     ]);
+  });
+
+  it("marks a Save deleted before its ingest finished", () => {
+    for (const status of ["ingesting", "failed"] as const) {
+      expect(
+        deletedSourceKeys({
+          source: "twitter",
+          sourceId: "100",
+          status,
+          rawJson: null,
+        }),
+      ).toEqual([{ source: "twitter", sourceId: "100", incomplete: true }]);
+    }
+    for (const status of ["complete", "skipped"] as const) {
+      expect(
+        deletedSourceKeys({
+          source: "twitter",
+          sourceId: "100",
+          status,
+          rawJson: null,
+        })[0]?.incomplete,
+      ).toBe(false);
+    }
   });
 });
 

@@ -1,6 +1,7 @@
 import type { Save, Source } from "@pond/schema/db";
 import { mergeListKinds } from "@pond/schema/list-kinds";
 import log from "electron-log/main.js";
+import { getDb } from "../../db";
 import { broadcastSyncAction } from "../executor";
 import { newSaveInboxForTrigger } from "../inbox";
 import { persistSave } from "../persist-save";
@@ -33,9 +34,10 @@ import { UnsupportedError } from "./extractors/errors";
 import {
   harvestShouldAdoptSave,
   harvestShouldIgnoreSave,
-  harvestShouldReseedFailedSave,
+  harvestShouldReseedSave,
   harvestShouldRestoreSave,
 } from "./harvest-policy";
+import { isHealableSave } from "./healable-saves";
 import { listKindsFromTrigger } from "./list-kinds";
 import { stashPageCookies } from "./page-cookies";
 import { isInteractiveTrigger } from "./priority";
@@ -182,7 +184,12 @@ async function enqueueOne(
     if (isInteractiveTrigger(opts.trigger) && current.status === "ingesting") {
       await promoteInteractiveSaveTasks(current.id);
     }
-    if (opts.seed && harvestShouldReseedFailedSave(current, true)) {
+    const retrying =
+      opts.seed !== undefined &&
+      current.status === "ingesting" &&
+      isHealableSave(await getDb(), current.id);
+    if (opts.seed && harvestShouldReseedSave(current, { retrying })) {
+      const wasStatus = current.status;
       await resetTasksForSave(
         current.id,
         opts.trigger ?? "enqueue:reseed-failed",
@@ -194,11 +201,10 @@ async function enqueueOne(
         rawJson: narrowToSplit(opts.seed.rawJson, current.rawJson?.split),
       });
       stashWebCookiesThenKick(current.id, source, opts.cookies);
-      log.info("[pond pipeline:enqueue] reseeded failed save", {
-        id: current.id,
-        source,
-        trigger: opts.trigger,
-      });
+      log.info(
+        `[pond pipeline:enqueue] reseeded ${wasStatus === "failed" ? "failed" : "retrying"} save`,
+        { id: current.id, source, trigger: opts.trigger },
+      );
       return { ...existing, reseeded: true };
     }
     if (opts.force) {

@@ -142,12 +142,16 @@ export interface ImageCrop {
 /**
  * Source ids removed on purpose.
  * Automatic fetching treats these as already known; Fetch Older Saves does not.
+ * `incomplete` marks a Save that never finished ingest, so a sync holding a Seed for it may import it again.
  */
 export const deletedSourceIds = sqliteTable(
   "deleted_source_ids",
   {
     source: text("source").$type<Source>().notNull(),
     sourceId: text("source_id").notNull(),
+    incomplete: integer("incomplete", { mode: "boolean" })
+      .notNull()
+      .default(false),
   },
   (t) => ({
     pk: unique("deleted_source_ids_pk").on(t.source, t.sourceId),
