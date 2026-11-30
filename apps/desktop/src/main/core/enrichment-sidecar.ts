@@ -1,5 +1,5 @@
 import { access } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { saves as savesTable } from "@pond/schema/db";
 import type { NewSave, Save } from "@pond/schema/db";
 import { eq, isNotNull, or, sql } from "drizzle-orm";
@@ -10,7 +10,8 @@ import {
   readBundleJsonAsync,
   writeBundleJsonAsync,
 } from "../lib/library-config";
-import { saveFile } from "../paths";
+import { INFO_FILE } from "../lib/library-format";
+import { saveDirIn, saveFile } from "../paths";
 
 const SIDECAR_FILE = "enrichment.json";
 
@@ -40,11 +41,16 @@ export function patchTouchesEnrichment(patch: Partial<NewSave>): boolean {
   return ENRICHMENT_KEYS.some((key) => patch[key] !== undefined);
 }
 
-function sidecarPath(id: string): string {
-  return saveFile(id, SIDECAR_FILE);
+function sidecarPath(id: string, root?: string): string {
+  return root
+    ? join(saveDirIn(root, id), SIDECAR_FILE)
+    : saveFile(id, SIDECAR_FILE);
 }
 
-export async function writeEnrichmentSidecar(save: Save): Promise<void> {
+export async function writeEnrichmentSidecar(
+  save: Save,
+  root?: string,
+): Promise<void> {
   const data: EnrichmentFields = {};
   if (save.phash) {
     data.phash = save.phash;
@@ -93,9 +99,11 @@ export async function writeEnrichmentSidecar(save: Save): Promise<void> {
   }
   if (save.dominantColors?.length) data.dominantColors = save.dominantColors;
 
-  const file = sidecarPath(save.id);
+  const file = sidecarPath(save.id, root);
   try {
-    if (Object.keys(data).length === 0 && !(await sidecarExists(file))) return;
+    /** A folder without its record was purged, possibly on another computer. Writing here would recreate it. */
+    if (!(await fileExists(join(dirname(file), INFO_FILE)))) return;
+    if (Object.keys(data).length === 0 && !(await fileExists(file))) return;
     await writeBundleJsonAsync(file, data);
   } catch (error) {
     log.warn("[pond enrichment] sidecar write failed", save.id, error);
@@ -135,9 +143,7 @@ export async function readEnrichmentSidecar(
   id: string,
   root?: string,
 ): Promise<EnrichmentFields | null> {
-  const file = root
-    ? join(root, "items", `${id}.info`, SIDECAR_FILE)
-    : sidecarPath(id);
+  const file = sidecarPath(id, root);
   const read = await readBundleJsonAsync(file);
   const parsed = EnrichmentSidecarSchema.safeParse(read?.data);
   if (!parsed.success) return null;
@@ -211,7 +217,7 @@ export async function backfillEnrichmentSidecars(): Promise<void> {
 
   let written = 0;
   for (const { id } of enriched) {
-    if (await sidecarExists(sidecarPath(id))) continue;
+    if (await fileExists(sidecarPath(id))) continue;
     const rows = await db
       .select()
       .from(savesTable)
@@ -224,7 +230,7 @@ export async function backfillEnrichmentSidecars(): Promise<void> {
   log.info(`[pond enrichment] backfilled ${written} sidecars`);
 }
 
-async function sidecarExists(file: string): Promise<boolean> {
+async function fileExists(file: string): Promise<boolean> {
   try {
     await access(file);
     return true;

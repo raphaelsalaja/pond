@@ -1,5 +1,8 @@
+import { existsSync } from "node:fs";
+import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  deletedSourceIds,
   folders,
   libraryScan,
   saveFolders,
@@ -10,8 +13,9 @@ import {
 import type { SyncAction } from "@pond/schema/db";
 import { NOTIFICATION_TARGET_SAVES_MAX } from "@shared/notification-contracts";
 import { isAuxiliaryKind } from "@shared/save-file-names";
-import { and, eq, inArray, isNull, like } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, like, or } from "drizzle-orm";
 import log from "electron-log/main.js";
+import { z } from "zod";
 import { getDb } from "../db";
 import type { Db } from "../db";
 import {
@@ -35,7 +39,8 @@ import {
 import type { SaveRecordStat } from "../lib/library";
 import { INFO_FILE, inboxFromInfo } from "../lib/library-format";
 import { withRawSlim } from "../lib/raw-slim";
-import { libraryRoot, saveDirIn } from "../paths";
+import { libraryRoot, saveDirIn, trashSaveDirIn } from "../paths";
+import { syncDeletedSources } from "./deleted-sources-bundle";
 import { readEnrichmentSidecar } from "./enrichment-sidecar";
 import { broadcastSyncAction, withMutationScope } from "./executor";
 import { runLibraryTransfer } from "./library-transfers";
@@ -54,15 +59,18 @@ export async function reconcileLibrary(): Promise<{
   total: number;
   missingFiles: Array<MissingOriginal>;
 }> {
-  return runLibraryTransfer(async () =>
-    reconcileLibraryIndex({
-      db: await getDb(),
-      root: libraryRoot(),
+  return runLibraryTransfer(async () => {
+    const db = await getDb();
+    const root = libraryRoot();
+    syncDeletedSources(db, root);
+    return reconcileLibraryIndex({
+      db,
+      root,
       mutate: withMutationScope,
       changed: broadcastSyncAction,
       duplicates: notifyDuplicateCopies,
-    }),
-  );
+    });
+  });
 }
 
 /** Rules skip Folder changes with this reason: the Mac that filed a Save already ran its Rules. */
@@ -178,6 +186,7 @@ export async function reconcileLibraryIndex(
     if (await reconcileSaveRecord(runtime, entry, copies)) updated++;
   }
 
+  updated += await dropSavesWithoutRecords(runtime);
   const retired = await markRowsWithMissingOriginals(runtime);
   updated += retired.updated;
   await settleDuplicateCopies(runtime, copies.found);
@@ -578,6 +587,84 @@ async function reconcileSaveRecord(
       return false;
     }
   });
+}
+
+/** Files left in a folder whose Save was purged elsewhere, such as an enrichment written after the purge. */
+const LEFTOVER_FILES = new Set(["enrichment.json", ".DS_Store"]);
+
+/**
+ * A purge on another computer removes the Save's folder, and the index here would keep listing it.
+ * A trashed or tombstoned row whose folder is gone is that purge. A live row stays and is marked failed,
+ * so it recovers if its folder comes back. Only rows the scan saw on disk qualify, so a queued Save whose folder doesn't exist yet stays.
+ */
+async function dropSavesWithoutRecords(
+  runtime: LibraryScanRuntime,
+): Promise<number> {
+  const { db, root } = runtime;
+  /** An unreachable Library says nothing about which Saves were purged. */
+  if (!existsSync(join(root, "items"))) return 0;
+  const rows = db
+    .select({ id: saves.id })
+    .from(saves)
+    .innerJoin(libraryScan, eq(libraryScan.itemId, saves.id))
+    .leftJoin(
+      deletedSourceIds,
+      and(
+        eq(deletedSourceIds.source, saves.source),
+        eq(deletedSourceIds.sourceId, saves.sourceId),
+      ),
+    )
+    .where(or(isNotNull(saves.deletedAt), isNotNull(deletedSourceIds.sourceId)))
+    .all();
+  let dropped = 0;
+  for (const { id } of rows) {
+    if (!(await recordGone(root, id))) continue;
+    await runtime.mutate(async () => {
+      if (!(await recordGone(root, id))) return;
+      const action = db.transaction((tx) => {
+        tx.delete(saves).where(eq(saves.id, id)).run();
+        tx.delete(libraryScan).where(eq(libraryScan.itemId, id)).run();
+        return tx
+          .insert(syncActions)
+          .values({
+            modelName: "save",
+            modelId: id,
+            action: "D",
+            data: null,
+            actor: "system",
+            actorReason: "library-scan",
+          })
+          .returning()
+          .all()[0];
+      });
+      await Promise.all(
+        [saveDirIn(root, id), trashSaveDirIn(root, id)].map((directory) =>
+          rm(directory, { recursive: true, force: true }),
+        ),
+      );
+      if (action) runtime.changed(action);
+      dropped++;
+    });
+  }
+  if (dropped > 0) log.info(`[pond scan] dropped ${dropped} purged saves`);
+  return dropped;
+}
+
+const MissingSchema = z.object({ code: z.enum(["ENOENT", "ENOTDIR"]) });
+
+/** True when neither folder for the Save holds anything but leftovers. */
+async function recordGone(root: string, id: string): Promise<boolean> {
+  for (const directory of [saveDirIn(root, id), trashSaveDirIn(root, id)]) {
+    let entries: Array<string>;
+    try {
+      entries = await readdir(directory);
+    } catch (error) {
+      if (MissingSchema.safeParse(error).success) continue;
+      return false;
+    }
+    if (entries.some((name) => !LEFTOVER_FILES.has(name))) return false;
+  }
+  return true;
 }
 
 /** Indexed saves whose directories left with a moved library are not visited by the disk walk. */

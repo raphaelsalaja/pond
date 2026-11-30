@@ -34,6 +34,7 @@ import {
   rememberDeletedSource,
   remembersDeletedSource,
 } from "./deleted-sources";
+import { syncDeletedSources } from "./deleted-sources-bundle";
 import {
   replaceFolderMemberships,
   writeFolderMemberships,
@@ -257,6 +258,7 @@ async function executeSerializedBatch(
   });
 
   if (withBatch.some((tx) => isTagModel(tx.model))) scheduleTagsDump();
+  if (withBatch.some(removesSave)) syncDeletedSources(db, root);
 
   writesSinceTrim += actions.length;
   if (writesSinceTrim >= 500) {
@@ -283,6 +285,10 @@ async function executeSerializedBatch(
   const ingestChange = trashIngestChange(withBatch);
   if (ingestChange && onTrashIngest) await onTrashIngest(ingestChange);
   return actions;
+}
+
+function removesSave(tx: Transaction): boolean {
+  return tx.model === "save" && (tx.kind === "delete" || tx.kind === "purge");
 }
 
 async function applyToDisk(tx: Transaction): Promise<void> {

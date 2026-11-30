@@ -2,6 +2,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  readdir,
   rm,
   stat,
   utimes,
@@ -9,7 +10,13 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { libraryScan, saveFolders, saves, tasks } from "@pond/schema/db";
+import {
+  deletedSourceIds,
+  libraryScan,
+  saveFolders,
+  saves,
+  tasks,
+} from "@pond/schema/db";
 import type { SyncAction } from "@pond/schema/db";
 import Database from "better-sqlite3";
 import { eq } from "drizzle-orm";
@@ -61,6 +68,7 @@ async function fixture() {
   const db = wrapSqlite(raw);
   const mutate = createMutationQueue().run;
   const actions: Array<SyncAction> = [];
+  const changes = actions;
   const runtime = {
     root,
     db,
@@ -125,6 +133,7 @@ async function fixture() {
     scan,
     changed,
     actions,
+    changes,
   };
 }
 
@@ -415,6 +424,75 @@ describe.skipIf(!nativeAvailable())("portable index reconciliation", () => {
       deletedAt: "2021-01-01T00:00:00.000Z",
       notes: "Edited on the other Mac",
     });
+  });
+
+  it("drops a trashed Save that another computer emptied from Trash", async () => {
+    const f = await fixture();
+    await writeFile(
+      f.path,
+      JSON.stringify({ ...f.metadata, deletedAt: "2021-01-01T00:00:00Z" }),
+    );
+    await f.scan();
+    expect(f.db.select().from(saves).get()?.deletedAt).not.toBeNull();
+    await rm(f.directory, { recursive: true });
+    f.changes.length = 0;
+
+    expect((await f.scan()).missingFiles).toEqual([]);
+    expect(f.db.select().from(saves).all()).toEqual([]);
+    expect(f.db.select().from(saveFolders).all()).toEqual([]);
+    expect(f.db.select().from(libraryScan).all()).toEqual([]);
+    expect(f.changes).toMatchObject([
+      { modelName: "save", modelId: "image", action: "D" },
+    ]);
+  });
+
+  it("drops a purged Save whose folder holds only a late enrichment, and removes the folder", async () => {
+    const f = await fixture();
+    await f.scan();
+    f.db
+      .insert(deletedSourceIds)
+      .values({ source: "local", sourceId: "image" })
+      .run();
+    await rm(f.directory, { recursive: true });
+    await mkdir(f.directory);
+    await writeFile(join(f.directory, "enrichment.json"), "{}");
+
+    await f.scan();
+    expect(f.db.select().from(saves).all()).toEqual([]);
+    expect(await readdir(join(f.root, "items"))).toEqual([]);
+  });
+
+  it("keeps a trashed Save whose record is gone but whose originals remain", async () => {
+    const f = await fixture();
+    await writeFile(
+      f.path,
+      JSON.stringify({ ...f.metadata, deletedAt: "2021-01-01T00:00:00Z" }),
+    );
+    await f.scan();
+    await rm(f.path);
+
+    await f.scan();
+    expect(f.db.select().from(saves).get()?.id).toBe("image");
+  });
+
+  it("keeps a trashed Save the scan has never seen on disk", async () => {
+    const f = await fixture();
+    f.db
+      .insert(saves)
+      .values({
+        id: "queued",
+        source: "web",
+        sourceId: "queued",
+        url: "https://example.com",
+        status: "ingesting",
+        deletedAt: new Date(),
+      })
+      .run();
+
+    await f.scan();
+    expect(f.db.select({ id: saves.id }).from(saves).all()).toEqual(
+      expect.arrayContaining([{ id: "queued" }, { id: "image" }]),
+    );
   });
 });
 
