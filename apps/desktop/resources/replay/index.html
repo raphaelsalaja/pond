@@ -59,6 +59,8 @@
         /* wabac caches indexed collections by id; a fresh id per archive version keeps re-archived saves from replaying the stale index. */
         if (coll) el.setAttribute("coll", coll);
         el.setAttribute("embed", "replayonly");
+        /* The archive already lives in the Library, so wabac reads it from there instead of copying its payloads into IndexedDB. */
+        el.setAttribute("nocache", "");
         document.body.appendChild(el);
       })();
     </script>

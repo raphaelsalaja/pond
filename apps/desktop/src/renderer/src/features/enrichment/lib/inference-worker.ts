@@ -1,6 +1,11 @@
 /// <reference lib="webworker" />
 import { RawImage } from "@huggingface/transformers";
 import {
+  EMBEDDING_MODEL,
+  IMAGE_MODEL,
+  TRANSCRIPTION_MODEL,
+} from "@shared/on-device-models";
+import {
   coreClipAesthetic,
   coreClipImage,
   coreEmbedAudio,
@@ -18,6 +23,11 @@ import type {
   InferenceResult,
   SerializedImage,
 } from "./inference-protocol";
+import { pruneModelCaches, TRANSFORMERS_CACHE } from "./model-cache";
+import {
+  SENSITIVE_CONTENT_MODEL_CACHE,
+  SENSITIVE_CONTENT_MODEL_URL,
+} from "./sensitive-content-contract";
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -85,6 +95,19 @@ async function handle(
       };
   }
 }
+
+/** A model update leaves the previous revision's files behind; they never load again. */
+void pruneModelCaches({
+  storage: self.caches,
+  names: [TRANSFORMERS_CACHE, SENSITIVE_CONTENT_MODEL_CACHE],
+  current: {
+    models: [EMBEDDING_MODEL, IMAGE_MODEL, TRANSCRIPTION_MODEL],
+    files: [SENSITIVE_CONTENT_MODEL_URL],
+  },
+}).catch((cause: unknown) => {
+  // oxlint-disable-next-line no-console -- runs in the inference Web Worker, which has no electron-log bridge
+  console.warn("[inference] model cache cleanup failed", cause);
+});
 
 let execution = Promise.resolve();
 self.onmessage = (event: MessageEvent<InferenceRequest>) => {

@@ -5,6 +5,8 @@ const SENSITIVE_CONTENT_MODEL_REVISION =
   "6626debca038a8f7aa1729b1eaee3bd4eb929ad6" as const;
 export const SENSITIVE_CONTENT_MODEL_SHA256 =
   "adf6ed161bbccb7a1b5d189760658043a11932b8f17b7bc399209778c7e96aa2" as const;
+/** Cache Storage name for the verified model bytes. */
+export const SENSITIVE_CONTENT_MODEL_CACHE = "pond-models-v1";
 export const SENSITIVE_CONTENT_MODEL_URL = `https://huggingface.co/${MODEL_REPO}/resolve/${SENSITIVE_CONTENT_MODEL_REVISION}/${MODEL_FILE}`;
 export const SENSITIVE_CONTENT_MODEL_VERSION = `${MODEL_REPO}@${SENSITIVE_CONTENT_MODEL_REVISION}:q4f16:preprocess-2:sampling-1:max-1`;
 

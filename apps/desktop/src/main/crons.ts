@@ -1,3 +1,5 @@
+import { dirname } from "node:path";
+import { saves } from "@pond/schema/db";
 import { net } from "electron";
 import log from "electron-log/main.js";
 import { isSyncScheduleDue } from "../shared/sync-schedule";
@@ -9,7 +11,15 @@ import { maybeUpdateYtDlp, recoverYtDlp } from "./core/refresh/yt-dlp-updater";
 import { stopExpiredShareLinksNow } from "./core/share-links";
 import { isSyncBlockedByStorageGuard } from "./core/storage-watcher";
 import { syncAllSources } from "./core/sync";
+import { sweepThumbnailCache } from "./core/thumbnail-cache";
+import {
+  electronWebCacheSessions,
+  trimWebCache,
+  WEB_CACHE_TRIM_BYTES,
+} from "./core/web-cache";
+import { getDb } from "./db";
 import { schedule } from "./lib/scheduler";
+import { appDataRoot, libraryId, thumbnailCacheRoot } from "./paths";
 
 export function registerTrashCron() {
   schedule({
@@ -37,6 +47,47 @@ export function registerShareLinkExpiryCron() {
     every: 10 * 60 * 1000,
     initialDelay: 60_000,
     fn: stopExpiredShareLinksNow,
+  });
+}
+
+/** Electron has no size cap for a session's cache, so a store that grows past the limit is cleared instead. */
+async function trimWebCacheNow(): Promise<void> {
+  const trimmed = await trimWebCache({
+    userData: appDataRoot(),
+    sessions: electronWebCacheSessions,
+    thresholdBytes: WEB_CACHE_TRIM_BYTES,
+  });
+  if (trimmed.cleared > 0) log.info("[pond web-cache] trimmed", trimmed);
+}
+
+async function sweepThumbnailsNow(): Promise<void> {
+  const open = libraryId();
+  const root = dirname(thumbnailCacheRoot());
+  const db = await getDb();
+  const rows = await db.select({ id: saves.id }).from(saves);
+  /** Save ids from one Library would mark every thumbnail of another as orphaned. */
+  if (libraryId() !== open) return;
+  const swept = await sweepThumbnailCache({
+    root,
+    libraryId: open,
+    liveSaveIds: new Set(rows.map((row) => row.id)),
+  });
+  if (swept.removed > 0) log.info("[pond thumbnails] swept", swept);
+}
+
+export function registerCacheMaintenanceCron() {
+  schedule({
+    name: "cache-maintenance",
+    every: 24 * 60 * 60 * 1000,
+    initialDelay: 5 * 60_000,
+    fn: async () => {
+      await trimWebCacheNow().catch((cause: unknown) =>
+        log.warn("[pond web-cache] trim failed", cause),
+      );
+      await sweepThumbnailsNow().catch((cause: unknown) =>
+        log.warn("[pond thumbnails] sweep failed", cause),
+      );
+    },
   });
 }
 

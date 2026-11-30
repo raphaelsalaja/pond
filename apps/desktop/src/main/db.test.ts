@@ -1,5 +1,9 @@
+import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
+import { reclaimFreePages } from "./database/vacuum";
 import { initializePondSchema } from "./db";
 
 function nativeSqliteAvailable(): boolean {
@@ -77,3 +81,54 @@ describe.skipIf(!nativeSqliteAvailable())(
     });
   },
 );
+
+function withIndex(run: (db: Database.Database, file: string) => void) {
+  const dir = mkdtempSync(join(tmpdir(), "pond-vacuum-"));
+  const file = join(dir, "index.db");
+  const db = new Database(file);
+  try {
+    db.pragma("journal_mode = WAL");
+    db.exec("CREATE TABLE rows (id INTEGER PRIMARY KEY, body TEXT)");
+    const insert = db.prepare("INSERT INTO rows (body) VALUES (?)");
+    db.transaction(() => {
+      for (let i = 0; i < 400; i += 1) insert.run("x".repeat(2000));
+    })();
+    db.pragma("wal_checkpoint(TRUNCATE)");
+    run(db, file);
+  } finally {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe.skipIf(!nativeSqliteAvailable())("Pond index compaction", () => {
+  const thresholds = { minFreeBytes: 64 * 1024, minFreeRatio: 0.25 };
+
+  it("compacts an index that is mostly free pages and keeps its rows", () => {
+    withIndex((db, file) => {
+      db.exec("DELETE FROM rows WHERE id > 40");
+      db.pragma("wal_checkpoint(TRUNCATE)");
+      const before = statSync(file).size;
+
+      expect(reclaimFreePages(db, thresholds)).toBeGreaterThan(0);
+
+      expect(statSync(file).size).toBeLessThan(before / 2);
+      expect(db.prepare("SELECT count(*) AS n FROM rows").get()).toEqual({
+        n: 40,
+      });
+      expect(db.pragma("temp_store", { simple: true })).toBe(0);
+    });
+  });
+
+  it("leaves an index with few free pages alone", () => {
+    withIndex((db, file) => {
+      db.exec("DELETE FROM rows WHERE id > 380");
+      db.pragma("wal_checkpoint(TRUNCATE)");
+      const before = statSync(file).size;
+
+      expect(reclaimFreePages(db, thresholds)).toBe(0);
+
+      expect(statSync(file).size).toBe(before);
+    });
+  });
+});

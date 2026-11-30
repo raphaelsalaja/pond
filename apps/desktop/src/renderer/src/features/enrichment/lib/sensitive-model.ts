@@ -2,15 +2,12 @@ import type { RawImage } from "@huggingface/transformers";
 import { env, InferenceSession, Tensor } from "onnxruntime-web/webgpu";
 import { configuredWasmThreads, pickDevice } from "./inference-device";
 import {
+  SENSITIVE_CONTENT_MODEL_CACHE,
   SENSITIVE_CONTENT_MODEL_SHA256,
   SENSITIVE_CONTENT_MODEL_URL,
   sensitiveProbabilitiesFromLogits,
 } from "./sensitive-content-contract";
 
-const MODEL_CACHE = "pond-models-v1";
-const RETIRED_MODEL_URLS = [
-  "https://huggingface.co/Marqo/nsfw-image-detection-384/resolve/b2d8f0c3abe6e05062288460ecf58e42ea690e84/onnx/model.onnx",
-];
 const INPUT_SIZE = 224;
 const INFERENCE_BATCH_SIZE = 4;
 
@@ -35,21 +32,17 @@ async function verifyModel(bytes: ArrayBuffer): Promise<ArrayBuffer> {
 }
 
 async function fetchModel(): Promise<ArrayBuffer> {
+  /** The verified bytes go to Cache Storage, so the HTTP cache keeps no second copy. */
   const request = new Request(SENSITIVE_CONTENT_MODEL_URL, {
-    cache: "force-cache",
+    cache: "no-store",
   });
   let cache: Cache | null = null;
   try {
-    cache = (await globalThis.caches?.open(MODEL_CACHE)) ?? null;
+    cache =
+      (await globalThis.caches?.open(SENSITIVE_CONTENT_MODEL_CACHE)) ?? null;
   } catch (error) {
     // oxlint-disable-next-line no-console -- runs in the inference Web Worker, which has no electron-log bridge
     console.warn("[sensitive-content] model cache unavailable", error);
-  }
-  for (const url of RETIRED_MODEL_URLS) {
-    cache?.delete(url).catch((cause: unknown) => {
-      // oxlint-disable-next-line no-console -- runs in the inference Web Worker, which has no electron-log bridge
-      console.warn("[sensitive-content] retired model cleanup failed", cause);
-    });
   }
   const cached = await cache?.match(request);
   if (cached) {

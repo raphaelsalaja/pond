@@ -31,12 +31,15 @@ import {
 } from "@shared/on-device-models";
 import { z } from "zod";
 import { pickDevice } from "@/features/enrichment/lib/inference-device";
+import { fetchModelFile } from "@/features/enrichment/lib/model-cache";
 import { unitCosine } from "@/shared/lib/vector";
 import { createEmbeddingProfileCache } from "./embedding-profile";
 import type {
   EmbeddingProfile,
   LoadedEmbeddingProfile,
 } from "./embedding-profile";
+
+env.fetch = fetchModelFile;
 
 export type FlorenceTask = "<CAPTION>" | "<DETAILED_CAPTION>" | "<OCR>";
 

@@ -25,6 +25,7 @@ import {
   readLibraryMediaRange,
   writeLibraryMedia,
 } from "./storage/library-media-storage";
+import { hasCachedThumbnail, thumbnailSaveDirName } from "./thumbnail-cache";
 
 const WEBP_QUALITY = 78;
 const MAX_CONCURRENT = 4;
@@ -52,10 +53,10 @@ export async function getOrCreateThumbnail(
   const { saveId, sourcePath, width } = req;
   const version = await resolveVersion(sourcePath, req.version);
   if (!version) return null;
-  const dir = join(thumbnailCacheRoot(), sanitizeSegment(saveId));
+  const dir = join(thumbnailCacheRoot(), thumbnailSaveDirName(saveId));
   const out = thumbnailOutput(dir, sourcePath, version, width);
 
-  if (existsSync(out)) return { path: out };
+  if (hasCachedThumbnail(out)) return { path: out };
 
   const existing = inflight.get(out);
   if (existing) {
@@ -89,9 +90,9 @@ function lookupExactCachedThumbnail(req: {
   version: string | null;
 }): { path: string } | null {
   if (!req.version) return null;
-  const dir = join(thumbnailCacheRoot(), sanitizeSegment(req.saveId));
+  const dir = join(thumbnailCacheRoot(), thumbnailSaveDirName(req.saveId));
   const out = thumbnailOutput(dir, req.sourcePath, req.version, req.width);
-  return existsSync(out) ? { path: out } : null;
+  return hasCachedThumbnail(out) ? { path: out } : null;
 }
 
 /** A versionless URL can outlive its file, so only a versioned thumbnail is immutable. */
@@ -346,8 +347,4 @@ async function readFileHeader(sourcePath: string): Promise<Buffer> {
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
-}
-
-function sanitizeSegment(value: string): string {
-  return value.replaceAll(/[^a-zA-Z0-9_-]/g, "_");
 }

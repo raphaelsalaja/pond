@@ -3,11 +3,18 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { formatBytes } from "@/shared/lib/format";
 import { notify } from "@/shared/lib/toast";
-import { refreshStorage, useStorageSnapshot } from "./lib/queries";
+import {
+  refreshStorage,
+  useStorageSnapshot,
+  useWebCacheSize,
+} from "./lib/queries";
 
 interface Cache {
-  query: "reset.clearVideoCache" | "reset.clearThumbnails";
-  bucket: "videoCache" | "thumbs";
+  query:
+    | "reset.clearVideoCache"
+    | "reset.clearThumbnails"
+    | "reset.clearWebCache";
+  bucket: "videoCache" | "thumbs" | "webCache";
   title: string;
   description: string;
   clears: string;
@@ -32,6 +39,16 @@ const CACHES: ReadonlyArray<Cache> = [
     clears:
       "This removes the preview images Pond shows in the grid. Your Saves and their files stay as they are.",
     rebuilds: "Pond makes them again as you browse the Library.",
+  },
+  {
+    query: "reset.clearWebCache",
+    bucket: "webCache",
+    title: "Web Cache",
+    description:
+      "Pages and media kept by sign-in windows and the archive viewer.",
+    clears:
+      "This removes the pages, scripts, and media Pond kept while syncing Accounts and opening archived web pages. Your Accounts stay signed in, and your Saves stay as they are.",
+    rebuilds: "Sites load from the network the next time Pond visits them.",
   },
 ];
 
@@ -62,11 +79,15 @@ function confirmClear(
 
 export function StorageCaches() {
   const snapshot = useStorageSnapshot();
+  const webCache = useWebCacheSize();
   const client = useQueryClient();
   return (
     <Settings.List>
       {CACHES.map((cache) => {
-        const size = snapshot.data?.breakdown[cache.bucket];
+        const size =
+          cache.bucket === "webCache"
+            ? webCache.data?.bytes
+            : snapshot.data?.breakdown[cache.bucket];
         return (
           <Settings.Item key={cache.query}>
             <Settings.ItemDetails>
