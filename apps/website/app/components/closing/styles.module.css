@@ -41,11 +41,6 @@
   }
 }
 
-/* The title's second line, quieter. */
-.soft {
-  color: var(--ds-foreground-tertiary);
-}
-
 /* The figure's half of the card, on the card's white. */
 .art {
   position: relative;
