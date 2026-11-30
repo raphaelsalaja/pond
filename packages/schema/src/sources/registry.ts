@@ -29,6 +29,12 @@ export const SOURCE_DESCRIPTORS = [
   {
     id: "twitter",
     label: "Twitter",
+    /** GraphQL harvests link the best mp4; scrape fallbacks need yt-dlp. */
+    downloads: {
+      images: true,
+      multiple: true,
+      video: { path: "direct-or-yt-dlp", extras: [] },
+    },
     hosts: ["x.com", "twitter.com"],
     urlPatterns: [
       /^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/[^/]+\/status\/(\d+)/i,
@@ -42,6 +48,12 @@ export const SOURCE_DESCRIPTORS = [
   {
     id: "instagram",
     label: "Instagram",
+    /** API harvests link CDN files; the rest need yt-dlp. */
+    downloads: {
+      images: true,
+      multiple: true,
+      video: { path: "direct-or-yt-dlp", extras: [] },
+    },
     hosts: ["instagram.com"],
     urlPatterns: [
       /^https?:\/\/(?:www\.)?instagram\.com\/(?:p|reels?|tv)\/([A-Za-z0-9_-]+)/i,
@@ -60,6 +72,8 @@ export const SOURCE_DESCRIPTORS = [
   {
     id: "pinterest",
     label: "Pinterest",
+    /** Pins link their mp4, and yt-dlp never runs for Pinterest. */
+    downloads: { images: true, multiple: false, video: { path: "direct" } },
     hosts: ["pinterest.com", "pin.it"],
     urlPatterns: [
       /^https?:\/\/(?:[a-z]+\.)?pinterest\.[a-z.]+\/pin\/(\d+)/i,
@@ -70,6 +84,15 @@ export const SOURCE_DESCRIPTORS = [
   {
     id: "arena",
     label: "Are.na",
+    /** Embedded videos download from the upstream link, which can be YouTube. */
+    downloads: {
+      images: true,
+      multiple: false,
+      video: {
+        path: "direct-or-yt-dlp",
+        extras: ["chapters", "subtitles", "sponsorblock"],
+      },
+    },
     hosts: ["are.na"],
     urlPatterns: [
       /^https?:\/\/(?:www\.)?are\.na\/block\/(\d+)/i,
@@ -80,6 +103,15 @@ export const SOURCE_DESCRIPTORS = [
   {
     id: "cosmos",
     label: "Cosmos",
+    /** Embedded videos download from the upstream link, which can be YouTube. */
+    downloads: {
+      images: true,
+      multiple: false,
+      video: {
+        path: "direct-or-yt-dlp",
+        extras: ["chapters", "subtitles", "sponsorblock"],
+      },
+    },
     hosts: ["cosmos.so"],
     urlPatterns: [
       /^https?:\/\/(?:www\.)?cosmos\.so\/e\/([A-Za-z0-9_-]+)/i,
@@ -90,6 +122,12 @@ export const SOURCE_DESCRIPTORS = [
   {
     id: "tiktok",
     label: "TikTok",
+    /** The cover arrives as a poster, not an image. */
+    downloads: {
+      images: false,
+      multiple: false,
+      video: { path: "yt-dlp", extras: ["subtitles"] },
+    },
     hosts: ["tiktok.com"],
     urlPatterns: [
       /^https?:\/\/(?:[a-z]+\.)?tiktok\.com\/[^/]+\/video\/(\d+)/i,
@@ -101,6 +139,15 @@ export const SOURCE_DESCRIPTORS = [
   {
     id: "youtube",
     label: "YouTube",
+    /** The thumbnail arrives as a poster, not an image. SponsorBlock only covers YouTube. */
+    downloads: {
+      images: false,
+      multiple: false,
+      video: {
+        path: "yt-dlp",
+        extras: ["chapters", "subtitles", "sponsorblock"],
+      },
+    },
     hosts: ["youtube.com", "youtu.be"],
     urlPatterns: [
       /^https?:\/\/(?:www\.|m\.)?youtube\.com\/watch\?[^#]*v=([A-Za-z0-9_-]+)/i,
@@ -112,6 +159,12 @@ export const SOURCE_DESCRIPTORS = [
   {
     id: "reddit",
     label: "Reddit",
+    /** Hosted videos link a fallback mp4; embeds and HLS-only posts need yt-dlp. */
+    downloads: {
+      images: true,
+      multiple: true,
+      video: { path: "direct-or-yt-dlp", extras: [] },
+    },
     hosts: ["reddit.com", "redd.it"],
     urlPatterns: [
       /^https?:\/\/(?:[a-z]+\.)?reddit\.com\/r\/[^/]+\/comments\/([a-z0-9]+)/i,
@@ -123,6 +176,8 @@ export const SOURCE_DESCRIPTORS = [
   {
     id: "threads",
     label: "Threads",
+    /** yt-dlp has no Threads extractor, so videos come from the captured links. */
+    downloads: { images: true, multiple: true, video: { path: "direct" } },
     hosts: ["threads.net", "threads.com"],
     urlPatterns: [
       /^https?:\/\/(?:www\.)?threads\.(?:net|com)\/@[^/]+\/post\/([A-Za-z0-9_-]+)/i,
@@ -133,6 +188,7 @@ export const SOURCE_DESCRIPTORS = [
   {
     id: "github",
     label: "GitHub",
+    downloads: { images: true, multiple: false },
     hosts: ["github.com"],
     urlPatterns: [GITHUB_REPO_PATTERN],
     /** Unauthenticated API calls share 60 an hour per IP, so stars sync slower than the default. */
@@ -144,6 +200,7 @@ export const SOURCE_DESCRIPTORS = [
   {
     id: "substack",
     label: "Substack",
+    downloads: { images: true, multiple: false },
     hosts: ["substack.com"],
     /** A post on its publication's subdomain keys by that address; reader links only carry the numeric id. */
     urlPatterns: [
@@ -155,6 +212,7 @@ export const SOURCE_DESCRIPTORS = [
   {
     id: "tumblr",
     label: "Tumblr",
+    downloads: { images: true, multiple: true, video: { path: "direct" } },
     hosts: ["tumblr.com"],
     /** Post ids are global, so the blog in the path only matters when fetching the post. */
     urlPatterns: [
@@ -166,6 +224,7 @@ export const SOURCE_DESCRIPTORS = [
   {
     id: "savee",
     label: "Savee",
+    downloads: { images: true, multiple: false, video: { path: "direct" } },
     hosts: ["savee.com", "savee.it"],
     urlPatterns: [
       /^https?:\/\/(?:www\.)?savee\.(?:com|it)\/i\/([A-Za-z0-9_-]+)\/?(?:[?#]|$)/i,
@@ -176,6 +235,8 @@ export const SOURCE_DESCRIPTORS = [
   {
     id: "behance",
     label: "Behance",
+    /** The harvest reads project images only. */
+    downloads: { images: true, multiple: true },
     hosts: ["behance.net", "be.net"],
     urlPatterns: [/^https?:\/\/(?:www\.)?(?:behance|be)\.net\/gallery\/(\d+)/i],
     /** gallery-dl paces Behance at two to four seconds a request; match its caution. */
@@ -184,6 +245,12 @@ export const SOURCE_DESCRIPTORS = [
   {
     id: "vimeo",
     label: "Vimeo",
+    /** The thumbnail arrives as a poster, not an image. */
+    downloads: {
+      images: false,
+      multiple: false,
+      video: { path: "yt-dlp", extras: ["chapters", "subtitles"] },
+    },
     hosts: ["vimeo.com"],
     /** A vanity URL like `vimeo.com/staff/player` carries no id and stays a web save. */
     urlPatterns: [
@@ -194,6 +261,7 @@ export const SOURCE_DESCRIPTORS = [
   {
     id: "dribbble",
     label: "Dribbble",
+    downloads: { images: true, multiple: true, video: { path: "direct" } },
     hosts: ["dribbble.com", "drbl.in"],
     /** `drbl.in` short links carry no shot id until they redirect, so they match the host but not a pattern. */
     urlPatterns: [
@@ -204,6 +272,7 @@ export const SOURCE_DESCRIPTORS = [
   {
     id: "unsplash",
     label: "Unsplash",
+    downloads: { images: true, multiple: false },
     hosts: ["unsplash.com"],
     /** The id is the last 11 characters of the slug, and may itself contain `-` or `_`. */
     urlPatterns: [
@@ -214,6 +283,12 @@ export const SOURCE_DESCRIPTORS = [
   {
     id: "bluesky",
     label: "Bluesky",
+    /** Videos are HLS playlists, so yt-dlp downloads them from the post link. */
+    downloads: {
+      images: true,
+      multiple: true,
+      video: { path: "yt-dlp", extras: [] },
+    },
     hosts: ["bsky.app"],
     /** Keys by the post's rkey: a handle URL carries no DID, and TIDs embed a microsecond clock. */
     urlPatterns: [
@@ -225,6 +300,7 @@ export const SOURCE_DESCRIPTORS = [
   {
     id: "marked",
     label: "Marked",
+    downloads: { images: true, multiple: true, video: { path: "direct" } },
     hosts: ["marked.dev"],
     urlPatterns: [
       /^https?:\/\/(?:www\.)?marked\.dev\/ref\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?=[/?#]|$)/i,
@@ -235,6 +311,8 @@ export const SOURCE_DESCRIPTORS = [
   {
     id: "linkedin",
     label: "LinkedIn",
+    /** Videos and documents keep only their cover image. */
+    downloads: { images: true, multiple: true },
     hosts: ["linkedin.com"],
     /** Keys by the numeric id, which reads the same in a feed URN and in a `/posts/` slug. */
     urlPatterns: [
@@ -255,6 +333,8 @@ export const SOURCE_DESCRIPTORS = [
   {
     id: "mymind",
     label: "mymind",
+    /** Imports become Saves of their original Source or local Saves, so no Save keeps mymind. */
+    downloads: { images: false, multiple: false },
     hosts: ["mymind.com"],
     /** Imported cards keep their original content source. */
     urlPatterns: [],
@@ -268,6 +348,16 @@ export type ExternalSource = (typeof SOURCE_DESCRIPTORS)[number]["id"];
 
 export const EXTERNAL_SOURCE_IDS: ReadonlyArray<ExternalSource> =
   SOURCE_DESCRIPTORS.map((d) => d.id);
+
+function keepsDownloads({ downloads }: SourceDescriptor): boolean {
+  return (
+    downloads.images || downloads.multiple || downloads.video !== undefined
+  );
+}
+
+/** Sources whose Saves hold files a download setting governs, so each has a download settings page. */
+export const DOWNLOAD_SOURCE_IDS: ReadonlyArray<ExternalSource> =
+  SOURCE_DESCRIPTORS.flatMap((d) => (keepsDownloads(d) ? [d.id] : []));
 
 const BY_ID = new Map<string, SourceDescriptor>(
   SOURCE_DESCRIPTORS.map((d) => [d.id, d]),

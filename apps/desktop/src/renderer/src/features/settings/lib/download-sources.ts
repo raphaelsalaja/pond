@@ -1,4 +1,5 @@
-import type { ExternalSource } from "@pond/schema/sources";
+import { descriptorFor } from "@pond/schema/sources";
+import type { ExternalSource, SourceDownloads } from "@pond/schema/sources";
 import type {
   DownloadSettings,
   ImageDownloadPrefs,
@@ -12,6 +13,52 @@ type SourceLock = {
 
 export type VideoDownloadValues = VideoDownloadPrefs & SourceLock;
 export type ImageDownloadValues = ImageDownloadPrefs & SourceLock;
+
+/** Which download settings can reach a Source's Saves in automatic ingest. */
+export interface DownloadControls {
+  /** Resolution, format, and encoding. */
+  images: boolean;
+  /** Split Into Saves and Split Posts With. */
+  split: boolean;
+  /** Download Videos Automatically and Download Missing Videos. */
+  videos: boolean;
+  /** Quality, codecs, container, and file details, which only yt-dlp reads. */
+  ytDlp: boolean;
+  chapters: boolean;
+  subtitles: boolean;
+  sponsorblock: boolean;
+}
+
+/** The global Images and Videos pages cover every Source. */
+export const ALL_DOWNLOAD_CONTROLS: DownloadControls = {
+  images: true,
+  split: true,
+  videos: true,
+  ytDlp: true,
+  chapters: true,
+  subtitles: true,
+  sponsorblock: true,
+};
+
+function downloadControlsFor(downloads: SourceDownloads): DownloadControls {
+  const { video } = downloads;
+  const extras = video && video.path !== "direct" ? video.extras : [];
+  return {
+    images: downloads.images,
+    split: downloads.multiple,
+    videos: video !== undefined,
+    ytDlp: video !== undefined && video.path !== "direct",
+    chapters: extras.includes("chapters"),
+    subtitles: extras.includes("subtitles"),
+    sponsorblock: extras.includes("sponsorblock"),
+  };
+}
+
+export function sourceDownloadControls(
+  source: ExternalSource,
+): DownloadControls {
+  return downloadControlsFor(descriptorFor(source).downloads);
+}
 
 export function sourceSectionId(source: ExternalSource): string {
   return `sources-${source}`;

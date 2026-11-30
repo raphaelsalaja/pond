@@ -1,4 +1,4 @@
-import { EXTERNAL_SOURCE_IDS } from "@pond/schema/sources";
+import { DOWNLOAD_SOURCE_IDS } from "@pond/schema/sources";
 import type { SectionConfig } from "@/features/settings/components/engine";
 import { appearanceSection } from "@/features/settings/lib/config-appearance";
 import { backupsSection } from "@/features/settings/lib/config-backups";
@@ -191,7 +191,7 @@ export const SECTION_CONFIGS = new Map<string, SectionConfig>([
       component: McpSection,
     },
   ],
-  ...EXTERNAL_SOURCE_IDS.map((source): [string, SectionConfig] => [
+  ...DOWNLOAD_SOURCE_IDS.map((source): [string, SectionConfig] => [
     sourceSectionId(source),
     sourceDownloadsSection(source),
   ]),

@@ -2,6 +2,10 @@ import type { ExternalSource } from "@pond/schema/sources";
 import type { SectionConfig } from "@/features/settings/components/engine";
 import { MissingVideos } from "@/features/settings/components/sections/download-sources";
 import { useVideoDownloadBinding } from "@/features/settings/components/sections/downloads";
+import {
+  ALL_DOWNLOAD_CONTROLS,
+  sourceDownloadControls,
+} from "@/features/settings/lib/download-sources";
 import { group } from "@/features/settings/lib/engine-types";
 import type {
   GroupConfig,
@@ -17,9 +21,13 @@ export function videoDownloadGroups(
   const useBinding = () => useVideoDownloadBinding(source);
   /** Source pages mix image and video groups, so their titles name the kind. */
   const title = (name: string) => (source ? `Video ${name}` : name);
+  const controls = source
+    ? sourceDownloadControls(source)
+    : ALL_DOWNLOAD_CONTROLS;
   return [
     group.with(useBinding, {
       title: title("Downloads"),
+      visible: () => controls.videos,
       items: [
         {
           control: "switch",
@@ -32,10 +40,12 @@ export function videoDownloadGroups(
     }),
     {
       title: "Existing Saves",
+      visible: () => controls.videos,
       render: () => <MissingVideos source={source} />,
     },
     group.with(useBinding, {
       title: title("Quality"),
+      visible: () => controls.ytDlp,
       items: [
         {
           control: "select",
@@ -93,6 +103,7 @@ export function videoDownloadGroups(
     }),
     group.with(useBinding, {
       title: title("Formats"),
+      visible: () => controls.ytDlp,
       items: [
         {
           control: "select",
@@ -139,6 +150,7 @@ export function videoDownloadGroups(
     }),
     group.with(useBinding, {
       title: title("Subtitles"),
+      visible: () => controls.subtitles,
       items: [
         {
           control: "select",
@@ -178,6 +190,7 @@ export function videoDownloadGroups(
     }),
     group.with(useBinding, {
       title: title("File Details"),
+      visible: () => controls.ytDlp,
       items: [
         {
           control: "switch",
@@ -199,11 +212,13 @@ export function videoDownloadGroups(
           disabled: followsGlobal,
           title: "Embed Chapters",
           description: "Include chapters when the source has them.",
+          visible: () => controls.chapters,
         },
       ],
     }),
     group.with(useBinding, {
       title: title("Sponsor Block"),
+      visible: () => controls.sponsorblock,
       items: [
         {
           control: "switch",

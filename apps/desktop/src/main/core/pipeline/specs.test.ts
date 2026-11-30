@@ -1,8 +1,14 @@
 import type { RawJson } from "@pond/schema/raw";
 import { storedAsRawJson } from "@pond/schema/raw-schema";
 import type { StoredRawJsonInput } from "@pond/schema/raw-schema";
+import { descriptorFor, EXTERNAL_SOURCE_IDS } from "@pond/schema/sources";
 import { describe, expect, it } from "vitest";
-import { countCaptureVideos, expectedVideoDownloads, planOps } from "./specs";
+import {
+  countCaptureVideos,
+  expectedVideoDownloads,
+  planOps,
+  resolveYtDlpTarget,
+} from "./specs";
 
 /** Older stored rows hold partial captures; tolerating them is the promise under test. */
 function storedRawJson(value: StoredRawJsonInput): RawJson {
@@ -71,5 +77,25 @@ describe("expectedVideoDownloads", () => {
         rawJson: storedRawJson({}),
       }),
     ).toBe(0);
+  });
+});
+
+describe("source download capabilities", () => {
+  /** Quality, codec, and extras settings only reach videos through yt-dlp. */
+  it("offers yt-dlp settings only where ingest can run yt-dlp", () => {
+    const unreachable = EXTERNAL_SOURCE_IDS.filter(
+      (source) =>
+        !planOps(source).includes("fetch_video_ytdlp") ||
+        resolveYtDlpTarget({
+          source,
+          url: "https://example.com/post",
+          rawJson: null,
+        }) === null,
+    );
+    expect(unreachable).toEqual(["pinterest", "threads", "github"]);
+    for (const source of unreachable) {
+      const { video } = descriptorFor(source).downloads;
+      expect(video === undefined || video.path === "direct").toBe(true);
+    }
   });
 });

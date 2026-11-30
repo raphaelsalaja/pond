@@ -8,7 +8,7 @@ import {
   IconSliders,
 } from "@pond/icons";
 import type { Source } from "@pond/schema/db";
-import { sourceLabel } from "@pond/schema/sources";
+import { DOWNLOAD_SOURCE_IDS, sourceLabel } from "@pond/schema/sources";
 import {
   watchHandleLabel,
   watchKindLabel,
@@ -871,6 +871,7 @@ function GeneralPage({
   properties: Array<SourceInspectorProperty>;
 }) {
   const picture = source !== "local" && source !== "web";
+  const downloads = DOWNLOAD_SOURCE_IDS.some((id) => id === source);
   return (
     <>
       {picture || onNicknameSave ? (
@@ -918,7 +919,7 @@ function GeneralPage({
           />
         </Settings.Section>
       ) : null}
-      {picture ? (
+      {downloads ? (
         <Settings.Section>
           <Settings.SectionTitle>Downloads</Settings.SectionTitle>
           <Settings.List>

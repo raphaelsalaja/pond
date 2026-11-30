@@ -182,12 +182,36 @@ per external source:
   // Optional — only if the source can sync a saved list. Omit for
   // capture-only sources (defaults to no list sync).
   sync: { strategy: "scroll" }, // "cursor" | "scroll" | "full" | "none"
+  // What its Saves hold, so its download settings page shows only what applies.
+  downloads: {
+    images: false,             // Captures carry images (posters don't count)
+    multiple: false,           // one post can hold several images or videos
+    video: { path: "yt-dlp", extras: ["chapters", "subtitles"] },
+  },
 }
 ```
 
 Adding an entry automatically widens the `Source` union (`@pond/schema/db`) and
 re-derives `sourceLabel` / `isSource` / `hostToSource` (`@pond/schema/sources`).
 The descriptor is the **only** place these cross-runtime facts are defined.
+
+#### Download settings
+
+`downloads` decides which settings the source's page under Settings, Sources
+shows. Set it from what the harvest stores and how ingest downloads it:
+
+- `video.path` is `"direct"` when the Capture links the video file and the blob
+  fetch downloads it, `"yt-dlp"` when yt-dlp downloads from the Save's link, and
+  `"direct-or-yt-dlp"` when both happen. Quality, codec, container, and file
+  detail settings only reach yt-dlp downloads.
+- `video.extras` lists the yt-dlp extras the platform serves: `"chapters"`,
+  `"subtitles"`, and `"sponsorblock"` (YouTube only).
+- Omit `video` when Saves never hold a video. A source with no images, no
+  multi-media posts, and no video gets no settings page.
+
+Update `SOURCE_CONTROLS` in
+`apps/desktop/src/renderer/src/features/settings/lib/download-sources.test.ts`
+to match.
 
 #### Sync + rate limiting (account safety)
 
