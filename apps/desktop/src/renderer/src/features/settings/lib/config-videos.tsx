@@ -234,7 +234,8 @@ export function videoDownloadGroups(
 
 export const videosSection: SectionConfig = {
   title: "Videos",
-  description: "Quality, codecs, and extras for saved videos.",
+  description:
+    "Quality, codecs, and extras for saved videos. Shared by every computer that opens this Library.",
   keywords: [
     "downloads",
     "resolution",

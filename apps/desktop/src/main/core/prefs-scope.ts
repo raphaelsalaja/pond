@@ -6,10 +6,12 @@ import type {
   PrefsPatchDeep,
   StoredPrefsEnvelope,
 } from "@pond/schema/db";
+import type { JsonValue } from "@pond/schema/json";
 import { z } from "zod";
 import { readBundleJson, writeBundleJson } from "../lib/library-config";
 import { UNBOUND_LIBRARY_ID } from "../lib/library-id";
 import { libraryId, resolvePaths } from "../paths";
+import type { StoredDownloads } from "./download-prefs";
 
 const POND_PREF_KEYS = [
   "folderRules",
@@ -223,18 +225,63 @@ export function withoutFolderPrefs(
   };
 }
 
-export function readBundlePondPrefs(): DeepPartial<PondPrefs> | null {
+/** The Library's download settings sit beside its preferences in `settings.json`. */
+const DOWNLOADS_KEY = "downloads";
+
+const BundleSettingsSchema = z.record(z.string(), z.json());
+
+type BundleSettings = z.infer<typeof BundleSettingsSchema>;
+
+function readBundleSettings(): BundleSettings | null {
   const paths = resolvePaths();
   if (!existsSync(paths.settingsFile)) {
     return null;
   }
   const read = readBundleJson(paths.settingsFile, paths.backupDir);
-  const slice = StoredSliceSchema.safeParse(read?.data);
+  const parsed = BundleSettingsSchema.safeParse(read?.data);
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * Returns null until the Library has preferences of its own, so they are seeded
+ * even when an earlier step wrote only its download settings.
+ */
+export function readBundlePondPrefs(): DeepPartial<PondPrefs> | null {
+  const settings = readBundleSettings();
+  if (!settings) return null;
+  const { [DOWNLOADS_KEY]: downloads, ...prefs } = settings;
+  if (downloads !== undefined && Object.keys(prefs).length === 0) return null;
+  const slice = StoredSliceSchema.safeParse(prefs);
   return slice.success ? storedSlice(slice.data) : null;
 }
 
 export function writeBundlePondPrefs(slice: DeepPartial<PondPrefs>): void {
-  writeBundleJson(resolvePaths().settingsFile, slice);
+  const downloads = readBundleSettings()?.[DOWNLOADS_KEY];
+  writeBundleJson(
+    resolvePaths().settingsFile,
+    downloads === undefined ? slice : { ...slice, [DOWNLOADS_KEY]: downloads },
+  );
+}
+
+export type BundleDownloads =
+  | { state: "missing" }
+  | { state: "unseeded" }
+  | { state: "stored"; downloads: JsonValue };
+
+export function readBundleDownloads(): BundleDownloads {
+  const settings = readBundleSettings();
+  if (!settings) return { state: "missing" };
+  const downloads = settings[DOWNLOADS_KEY];
+  return downloads === undefined
+    ? { state: "unseeded" }
+    : { state: "stored", downloads };
+}
+
+export function writeBundleDownloads(downloads: StoredDownloads): void {
+  writeBundleJson(resolvePaths().settingsFile, {
+    ...readBundleSettings(),
+    [DOWNLOADS_KEY]: downloads,
+  });
 }
 
 export interface SplitPrefsPatch {

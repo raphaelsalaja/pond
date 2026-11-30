@@ -1,3 +1,7 @@
+import {
+  DEFAULT_IMAGE_DOWNLOAD,
+  DEFAULT_VIDEO_DOWNLOAD,
+} from "@pond/schema/db";
 import type {
   ImageDownloadSettings,
   Source,
@@ -6,6 +10,7 @@ import type {
   StoredVideoDownload,
   VideoDownloadSettings,
 } from "@pond/schema/db";
+import type { JsonValue } from "@pond/schema/json";
 import { EXTERNAL_SOURCE_IDS } from "@pond/schema/sources";
 import type { ExternalSource } from "@pond/schema/sources";
 import { z } from "zod";
@@ -134,7 +139,7 @@ const StoredSourcesSchema = z
 const EXTERNAL_SOURCES: ReadonlySet<string> = new Set(EXTERNAL_SOURCE_IDS);
 
 function sourceOverrides<T>(
-  stored: { sources?: SourceOverrides<T> } | null | undefined,
+  stored: z.input<typeof StoredSourcesSchema> | null | undefined,
   schema: z.ZodType<Partial<T>>,
 ): SourceOverrides<T> {
   const sources = StoredSourcesSchema.parse(stored).sources;
@@ -156,13 +161,13 @@ function sourceOverrides<T>(
 }
 
 export function videoSourceOverrides(
-  stored: StoredVideoDownload | null | undefined,
+  stored: z.input<typeof StoredSourcesSchema> | null | undefined,
 ): SourceOverrides<VideoDownloadSettings> {
   return sourceOverrides(stored, StoredVideoSettingsSchema.catch({}));
 }
 
 export function imageSourceOverrides(
-  stored: StoredImageDownload | null | undefined,
+  stored: z.input<typeof StoredSourcesSchema> | null | undefined,
 ): SourceOverrides<ImageDownloadSettings> {
   return sourceOverrides(stored, StoredImageSettingsSchema.catch({}));
 }
@@ -191,4 +196,70 @@ export function resolveImage(
 ): ImageDownloadSettings {
   const override = isExternal(source) ? overrides[source] : undefined;
   return override ? normalizeImage({ ...global, ...override }) : global;
+}
+
+export interface DownloadConfig {
+  videoDownload: VideoDownloadSettings;
+  imageDownload: ImageDownloadSettings;
+  videoSources: SourceOverrides<VideoDownloadSettings>;
+  imageSources: SourceOverrides<ImageDownloadSettings>;
+}
+
+/** The serialized form, shared by `global.db` and the Library's `settings.json`. */
+export interface StoredDownloads {
+  video: StoredVideoDownload;
+  image: StoredImageDownload;
+}
+
+const StoredSourcesFieldSchema = z
+  .record(z.string(), z.unknown())
+  .optional()
+  .catch(undefined);
+
+/** Each kind falls back on its own, so one unreadable kind never resets the other. */
+const LibraryDownloadsSchema = z.object({
+  video: StoredVideoSettingsSchema.extend({ sources: StoredSourcesFieldSchema })
+    .nullish()
+    .catch(undefined),
+  image: StoredImageSettingsSchema.extend({ sources: StoredSourcesFieldSchema })
+    .nullish()
+    .catch(undefined),
+});
+
+type DownloadsInput = z.input<typeof LibraryDownloadsSchema>;
+
+export function readDownloadConfig(stored: DownloadsInput): DownloadConfig {
+  return toDownloadConfig(stored);
+}
+
+/** Reads the `downloads` value of a Library's `settings.json`. */
+export function parseLibraryDownloads(value: JsonValue): DownloadConfig {
+  return toDownloadConfig(value);
+}
+
+function toDownloadConfig(value: DownloadsInput | JsonValue): DownloadConfig {
+  const parsed = LibraryDownloadsSchema.catch({}).parse(value);
+  return {
+    videoDownload: normalizeVideo(parsed.video ?? DEFAULT_VIDEO_DOWNLOAD),
+    imageDownload: normalizeImage(parsed.image ?? DEFAULT_IMAGE_DOWNLOAD),
+    videoSources: videoSourceOverrides(parsed.video),
+    imageSources: imageSourceOverrides(parsed.image),
+  };
+}
+
+export function storeDownloadConfig(config: DownloadConfig): StoredDownloads {
+  return {
+    video: { ...config.videoDownload, sources: config.videoSources },
+    image: { ...config.imageDownload, sources: config.imageSources },
+  };
+}
+
+export function sameDownloadConfig(
+  a: DownloadConfig,
+  b: DownloadConfig,
+): boolean {
+  return (
+    JSON.stringify(storeDownloadConfig(a)) ===
+    JSON.stringify(storeDownloadConfig(b))
+  );
 }

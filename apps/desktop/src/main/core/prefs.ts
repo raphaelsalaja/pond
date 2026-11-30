@@ -1,15 +1,9 @@
 import type { DeepPartial } from "@pond/schema/db";
-import {
-  DEFAULT_IMAGE_DOWNLOAD,
-  DEFAULT_PREFS,
-  DEFAULT_VIDEO_DOWNLOAD,
-  settings as settingsTable,
-} from "@pond/schema/db";
+import { DEFAULT_PREFS, settings as settingsTable } from "@pond/schema/db";
 import type {
   ImageDownloadSettings,
   Prefs,
   Source,
-  SourceOverrides,
   VideoDownloadSettings,
 } from "@pond/schema/db";
 import type { ExternalSource } from "@pond/schema/sources";
@@ -18,13 +12,16 @@ import log from "electron-log/main.js";
 import { getGlobalDb } from "../db";
 import { createMemoCache } from "../lib/memo-cache";
 import {
-  imageSourceOverrides,
   normalizeImage,
   normalizeVideo,
+  parseLibraryDownloads,
+  readDownloadConfig,
   resolveImage,
   resolveVideo,
-  videoSourceOverrides,
+  sameDownloadConfig,
+  storeDownloadConfig,
 } from "./download-prefs";
+import type { DownloadConfig } from "./download-prefs";
 import { prepareGlobalShortcuts } from "./global-shortcuts";
 import {
   currentLibraryId,
@@ -33,20 +30,18 @@ import {
   mergePondSlice,
   mergePrefs,
   normalizeStoredPrefs,
+  readBundleDownloads,
   readBundlePondPrefs,
   splitPrefsPatch,
   withoutFolderPrefs,
+  writeBundleDownloads,
   writeBundlePondPrefs,
 } from "./prefs-scope";
 import type { PondPrefs, StoredPrefs, StoredPrefsInput } from "./prefs-scope";
 
-interface SettingsCache {
+interface SettingsCache extends DownloadConfig {
   libraryId: string;
   prefs: Prefs;
-  videoDownload: VideoDownloadSettings;
-  imageDownload: ImageDownloadSettings;
-  videoSources: SourceOverrides<VideoDownloadSettings>;
-  imageSources: SourceOverrides<ImageDownloadSettings>;
 }
 
 const settingsCache = createMemoCache<SettingsCache>(fetchSettings);
@@ -80,14 +75,71 @@ async function fetchSettings(): Promise<SettingsCache> {
     await persistStoredPrefs(stored);
   }
   const pond = await resolvePondSlice(stored, libraryId);
+  const device = readDownloadConfig({
+    video: row?.videoDownload,
+    image: row?.imageDownload,
+  });
   return {
     libraryId,
     prefs: mergePrefs(stored.app, pond),
-    videoDownload: normalizeVideo(row?.videoDownload ?? DEFAULT_VIDEO_DOWNLOAD),
-    imageDownload: normalizeImage(row?.imageDownload ?? DEFAULT_IMAGE_DOWNLOAD),
-    videoSources: videoSourceOverrides(row?.videoDownload),
-    imageSources: imageSourceOverrides(row?.imageDownload),
+    ...(await resolveLibraryDownloads(device, libraryId)),
   };
+}
+
+/**
+ * Download settings belong to the Library, so every computer that opens it
+ * fetches the same way. `global.db` keeps this computer's copy of the last ones
+ * it used: they seed a Library that has none yet (one made before downloads
+ * moved, or written by an older Pond) and stand in while no Library is open or
+ * its `settings.json` can't be read.
+ */
+async function resolveLibraryDownloads(
+  device: DownloadConfig,
+  libraryId: string,
+): Promise<DownloadConfig> {
+  if (isUnboundLibraryId(libraryId)) return device;
+
+  let bundle: ReturnType<typeof readBundleDownloads>;
+  try {
+    bundle = readBundleDownloads();
+  } catch (error) {
+    log.debug("[pond prefs] Library download settings unavailable", {
+      error: error instanceof Error ? error.message : "unknown error",
+    });
+    return device;
+  }
+  if (bundle.state === "missing") return device;
+  if (bundle.state === "unseeded") {
+    try {
+      writeBundleDownloads(storeDownloadConfig(device));
+    } catch (error) {
+      log.warn("[pond prefs] seeding Library download settings failed", error);
+    }
+    return device;
+  }
+
+  const library = parseLibraryDownloads(bundle.downloads);
+  if (!sameDownloadConfig(library, device)) {
+    try {
+      await persistDeviceDownloads(library);
+    } catch (error) {
+      log.warn("[pond prefs] copying Library download settings failed", error);
+    }
+  }
+  return library;
+}
+
+async function persistDeviceDownloads(config: DownloadConfig): Promise<void> {
+  const { video: videoDownload, image: imageDownload } =
+    storeDownloadConfig(config);
+  const db = await getGlobalDb();
+  db.insert(settingsTable)
+    .values({ id: "singleton", videoDownload, imageDownload })
+    .onConflictDoUpdate({
+      target: settingsTable.id,
+      set: { videoDownload, imageDownload, updatedAt: new Date() },
+    })
+    .run();
 }
 
 async function resolvePondSlice(
@@ -136,10 +188,7 @@ async function loadSettings(): Promise<SettingsCache> {
     return {
       libraryId: currentLibraryId(),
       prefs: DEFAULT_PREFS,
-      videoDownload: DEFAULT_VIDEO_DOWNLOAD,
-      imageDownload: DEFAULT_IMAGE_DOWNLOAD,
-      videoSources: {},
-      imageSources: {},
+      ...readDownloadConfig({}),
     };
   }
 }
@@ -184,11 +233,6 @@ export async function getImageDownloadPrefs(
   return resolveImage(s.imageDownload, s.imageSources, source);
 }
 
-type DownloadConfig = Pick<
-  SettingsCache,
-  "videoDownload" | "imageDownload" | "videoSources" | "imageSources"
->;
-
 export async function getDownloadConfig(): Promise<DownloadConfig> {
   const { videoDownload, imageDownload, videoSources, imageSources } =
     await loadSettings();
@@ -199,7 +243,7 @@ let prefsQueue = Promise.resolve();
 
 type PondPrune = (slice: DeepPartial<PondPrefs>) => DeepPartial<PondPrefs>;
 
-function enqueuePrefs(operation: () => Promise<Prefs>): Promise<Prefs> {
+function enqueuePrefs<T>(operation: () => Promise<T>): Promise<T> {
   const result = prefsQueue.then(operation);
   prefsQueue = result.then(
     () => {},
@@ -288,76 +332,90 @@ async function readRawStoredPrefs(): Promise<StoredPrefsInput> {
   return rows[0]?.prefs;
 }
 
+/**
+ * Reads the Library's download settings again before a change, so a change made
+ * on another computer since this one loaded them isn't written over.
+ */
+async function currentDownloads(): Promise<DownloadConfig> {
+  const current = await loadSettings();
+  if (isUnboundLibraryId(current.libraryId)) return current;
+  const bundle = readBundleDownloads();
+  return bundle.state === "stored"
+    ? parseLibraryDownloads(bundle.downloads)
+    : current;
+}
+
 async function writeDownloads(next: DownloadConfig): Promise<void> {
-  const videoDownload = { ...next.videoDownload, sources: next.videoSources };
-  const imageDownload = { ...next.imageDownload, sources: next.imageSources };
-  const db = await getGlobalDb();
-  db.insert(settingsTable)
-    .values({ id: "singleton", videoDownload, imageDownload })
-    .onConflictDoUpdate({
-      target: settingsTable.id,
-      set: { videoDownload, imageDownload, updatedAt: new Date() },
-    })
-    .run();
+  const stored = storeDownloadConfig(next);
+  if (!isUnboundLibraryId(currentLibraryId())) {
+    writeBundleDownloads(stored);
+  }
+  await persistDeviceDownloads(next);
   const cached = settingsCache.peek();
   if (cached) {
-    settingsCache.set({
-      ...cached,
-      videoDownload: next.videoDownload,
-      imageDownload: next.imageDownload,
-      videoSources: videoSourceOverrides(videoDownload),
-      imageSources: imageSourceOverrides(imageDownload),
-    });
+    settingsCache.set({ ...cached, ...readDownloadConfig(stored) });
   }
 }
 
-export async function setVideoDownloadPrefs(
+export function setVideoDownloadPrefs(
   patch: Partial<VideoDownloadSettings>,
   source?: ExternalSource,
 ): Promise<void> {
-  const current = await loadSettings();
-  if (source) {
-    const videoSources = {
-      ...current.videoSources,
-      [source]: { ...current.videoSources[source], ...patch },
-    };
-    await writeDownloads({ ...current, videoSources });
-    return;
-  }
-  const videoDownload = normalizeVideo({ ...current.videoDownload, ...patch });
-  await writeDownloads({ ...current, videoDownload });
+  return enqueuePrefs(async () => {
+    const current = await currentDownloads();
+    if (source) {
+      const videoSources = {
+        ...current.videoSources,
+        [source]: { ...current.videoSources[source], ...patch },
+      };
+      await writeDownloads({ ...current, videoSources });
+      return;
+    }
+    const videoDownload = normalizeVideo({
+      ...current.videoDownload,
+      ...patch,
+    });
+    await writeDownloads({ ...current, videoDownload });
+  });
 }
 
-export async function setImageDownloadPrefs(
+export function setImageDownloadPrefs(
   patch: Partial<ImageDownloadSettings>,
   source?: ExternalSource,
 ): Promise<void> {
-  const current = await loadSettings();
-  if (source) {
-    const imageSources = {
-      ...current.imageSources,
-      [source]: { ...current.imageSources[source], ...patch },
-    };
-    await writeDownloads({ ...current, imageSources });
-    return;
-  }
-  const imageDownload = normalizeImage({ ...current.imageDownload, ...patch });
-  await writeDownloads({ ...current, imageDownload });
+  return enqueuePrefs(async () => {
+    const current = await currentDownloads();
+    if (source) {
+      const imageSources = {
+        ...current.imageSources,
+        [source]: { ...current.imageSources[source], ...patch },
+      };
+      await writeDownloads({ ...current, imageSources });
+      return;
+    }
+    const imageDownload = normalizeImage({
+      ...current.imageDownload,
+      ...patch,
+    });
+    await writeDownloads({ ...current, imageDownload });
+  });
 }
 
-export async function setSourceDownloadsCustom(
+export function setSourceDownloadsCustom(
   source: ExternalSource,
   custom: boolean,
 ): Promise<void> {
-  const current = await loadSettings();
-  const videoSources = { ...current.videoSources };
-  const imageSources = { ...current.imageSources };
-  if (custom) {
-    videoSources[source] ??= {};
-    imageSources[source] ??= {};
-  } else {
-    delete videoSources[source];
-    delete imageSources[source];
-  }
-  await writeDownloads({ ...current, videoSources, imageSources });
+  return enqueuePrefs(async () => {
+    const current = await currentDownloads();
+    const videoSources = { ...current.videoSources };
+    const imageSources = { ...current.imageSources };
+    if (custom) {
+      videoSources[source] ??= {};
+      imageSources[source] ??= {};
+    } else {
+      delete videoSources[source];
+      delete imageSources[source];
+    }
+    await writeDownloads({ ...current, videoSources, imageSources });
+  });
 }
