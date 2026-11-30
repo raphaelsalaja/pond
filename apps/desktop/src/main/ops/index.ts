@@ -1,5 +1,5 @@
 import type { Source } from "@pond/schema/db";
-import type { ExtensionCookie } from "@pond/schema/session";
+import type { BrowserAgent, ExtensionCookie } from "@pond/schema/session";
 import { enqueue } from "../core/pipeline/enqueue";
 import type { EnqueueOptions } from "../core/pipeline/enqueue";
 import {
@@ -17,13 +17,18 @@ export function sessionPending(): { source: Source } | null {
   return source ? { source } : null;
 }
 
-export function sessionImport(source: Source, cookies: Array<ExtensionCookie>) {
-  return importSessionCookies(source, cookies);
+export function sessionImport(
+  source: Source,
+  cookies: Array<ExtensionCookie>,
+  browser?: BrowserAgent,
+) {
+  return importSessionCookies(source, cookies, browser);
 }
 
 export function sessionRefresh(
   source: Source,
   cookies: Array<ExtensionCookie>,
+  browser?: BrowserAgent,
 ) {
-  return refreshSessionCookies(source, cookies);
+  return refreshSessionCookies(source, cookies, browser);
 }

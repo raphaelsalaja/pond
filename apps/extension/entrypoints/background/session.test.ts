@@ -1,3 +1,4 @@
+import type { NativeRequest } from "@pond/schema/native";
 import type { Source } from "@pond/schema/source-ids";
 import { afterEach, expect, it, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
@@ -117,4 +118,49 @@ it("keeps a newly connected Source tracked during a pending refresh", async () =
   expect(await fakeBrowser.storage.session.get("sessionFollow")).toEqual({
     sessionFollow: { missed: [], untracked: [] },
   });
+});
+
+it("sends the browser's agent with a connecting session", async () => {
+  vi.useFakeTimers();
+  const browserAgent = {
+    userAgent:
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
+    brands: [
+      { brand: "Chromium", version: "142" },
+      { brand: "Google Chrome", version: "142" },
+    ],
+    platform: "macOS",
+    mobile: false,
+  };
+  const imports: Array<NativeRequest> = [];
+  const api: SessionApi = {
+    getCookies: async () => [],
+    onCookieChanged: () => {},
+    browserAgent: () => browserAgent,
+    nativeCall: async (request) => {
+      if (request.type === "session.pending") {
+        return { ok: true, data: { source: "linkedin" } };
+      }
+      if (request.type === "session.import") {
+        imports.push(request);
+        return {
+          ok: true,
+          data: { ok: true, imported: 1, connected: true },
+        };
+      }
+      throw new Error("Unexpected native request");
+    },
+  };
+
+  startSessionConnect(() => {}, api);
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(imports).toEqual([
+    {
+      type: "session.import",
+      source: "linkedin",
+      cookies: [],
+      browser: browserAgent,
+    },
+  ]);
 });

@@ -1,5 +1,6 @@
 import type { Source } from "./db";
 import type { ListKind } from "./list-kinds";
+import type { BrowserAgent } from "./session";
 import type { ExternalSource } from "./sources/registry";
 import type { WatchKind } from "./watches";
 
@@ -164,6 +165,8 @@ export interface ConnectedAccount {
   label: string | null;
   avatarUrl?: string | null;
   avatarCheckedAt?: string | null;
+  /** The browser the session came from; Pond's windows present it so the Source sees one browser, not two. */
+  browser?: BrowserAgent;
   addedAt: string;
   sync: SourceSyncPrefs;
 }

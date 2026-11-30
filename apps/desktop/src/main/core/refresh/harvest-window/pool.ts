@@ -4,7 +4,8 @@ import type { ReportDownloadActivity } from "@shared/download-activity";
 import { BrowserWindow, session } from "electron";
 import { resolvePreload } from "../../../lib/resolve-preload";
 import { acquire, sourcePausedUntil } from "../../pipeline/rate-governor";
-import { browserUserAgent, PARTITION } from "./constants";
+import { loadBrowserAgent, presentBrowserAgent } from "./browser-agent";
+import { PARTITION } from "./constants";
 
 export const GLOBAL_POOL_CAP = 3;
 
@@ -109,7 +110,7 @@ function holdSessionRotation(persistent: Electron.Session): void {
 
 function createHiddenWindow(partition: string): BrowserWindow {
   const persistent = session.fromPartition(partition);
-  persistent.setUserAgent(browserUserAgent());
+  presentBrowserAgent(persistent, partition);
   holdSessionRotation(persistent);
 
   const win = new BrowserWindow({
@@ -232,6 +233,7 @@ export async function leaseWindow(
   opts: LeaseOptions = {},
 ): Promise<Lease> {
   const partition = opts.partition ?? PARTITION;
+  await loadBrowserAgent(partition);
   if (opts.reportActivity && sourcePausedUntil(source) > 0) {
     opts.reportActivity({ phase: "waiting" });
   }

@@ -5,8 +5,10 @@ import type {
   SourceSyncPrefs,
 } from "@pond/schema/db";
 import type {
+  BrowserAgent,
   ExtensionCookie,
   SessionImportResponse,
+  SessionRefreshResponse,
 } from "@pond/schema/session";
 import { session } from "electron";
 import log from "electron-log/main.js";
@@ -23,6 +25,11 @@ import {
   readPartitionCookie,
   writePartitionCookies,
 } from "./refresh/harvest-window";
+import { rememberBrowserAgent } from "./refresh/harvest-window/browser-agent";
+import {
+  updatedBrowserAgent,
+  usableBrowserAgent,
+} from "./refresh/harvest-window/client-hints";
 import { resumeSessionDownloads } from "./session-downloads";
 import { identityKeyFromCookies } from "./session-identity";
 import { createSessionRefresh } from "./session-refresh";
@@ -31,6 +38,7 @@ import {
   createAccount,
   findAccountByHandle,
   findAccountByIdentityKey,
+  listAccounts,
   listAccountsForSource,
   normalizeHandle,
   partitionForAccount,
@@ -43,6 +51,7 @@ interface AccountIdentityPatch {
   handle?: string;
   avatarUrl?: string | null;
   avatarCheckedAt?: string;
+  browser?: BrowserAgent;
 }
 
 function failedSessionImport(
@@ -57,7 +66,10 @@ function failedSessionImport(
 export async function importSessionCookies(
   source: Source,
   cookies: Array<ExtensionCookie>,
+  browser?: BrowserAgent,
 ): Promise<SessionImportResponse> {
+  const agent = usableBrowserAgent(browser) ?? undefined;
+  await followBrowserUpdate(agent);
   const domain = primaryDomainForSource(source);
   if (!domain) return failedSessionImport(source, "no_cookie_domain");
 
@@ -80,7 +92,12 @@ export async function importSessionCookies(
   }
 
   const identityKey = identityKeyFromCookies(source, filtered);
-  const resolution = await resolveTargetAccount(source, filtered, identityKey);
+  const resolution = await resolveTargetAccount(
+    source,
+    filtered,
+    identityKey,
+    agent,
+  );
 
   if (source === "reddit" && !resolution.probedHandle) {
     log.info(
@@ -99,6 +116,7 @@ export async function importSessionCookies(
     return failedSessionImport(source, "session_not_authenticated");
   }
   const account = resolution.account;
+  if (agent) rememberBrowserAgent(partitionForAccount(account.id), agent);
 
   const { written, skipped } = await writePartitionCookies({
     cookies: filtered,
@@ -110,6 +128,9 @@ export async function importSessionCookies(
   );
 
   const patch: AccountIdentityPatch = {};
+  if (agent && account.browser?.userAgent !== agent.userAgent) {
+    patch.browser = agent;
+  }
   if (identityKey && account.identityKey !== identityKey) {
     patch.identityKey = identityKey;
   }
@@ -176,7 +197,7 @@ export async function importSessionCookies(
   };
 }
 
-export const refreshSessionCookies = createSessionRefresh({
+const refreshSession = createSessionRefresh({
   listAccounts: listAccountsForSource,
   heldCookie: (account, name) =>
     readPartitionCookie(account.source, partitionForAccount(account.id), name),
@@ -216,6 +237,30 @@ export const refreshSessionCookies = createSessionRefresh({
   },
 });
 
+export async function refreshSessionCookies(
+  source: Source,
+  cookies: Array<ExtensionCookie>,
+  browser?: BrowserAgent,
+): Promise<SessionRefreshResponse> {
+  await followBrowserUpdate(usableBrowserAgent(browser) ?? undefined);
+  return refreshSession(source, cookies);
+}
+
+/** Your browser updates its version without signing in again, so every Account it connected takes the new agent before Pond's windows use it. */
+async function followBrowserUpdate(
+  agent: BrowserAgent | undefined,
+): Promise<void> {
+  if (!agent) return;
+  for (const account of await listAccounts()) {
+    const next = updatedBrowserAgent(account.browser, agent);
+    if (!next) continue;
+    rememberBrowserAgent(partitionForAccount(account.id), next);
+    await patchAccount(account.id, { browser: next }).catch((cause: unknown) =>
+      log.warn("[pond session-import] browser agent patch failed", cause),
+    );
+  }
+}
+
 interface AccountResolution {
   account: ConnectedAccount;
   kind: "identity_match" | "handle_match" | "reauth" | "created" | "ambiguous";
@@ -226,6 +271,7 @@ async function resolveTargetAccount(
   source: Source,
   cookies: Array<ExtensionCookie>,
   identityKey: string | null,
+  agent: BrowserAgent | undefined,
 ): Promise<AccountResolution> {
   if (identityKey) {
     const matched = await findAccountByIdentityKey(source, identityKey);
@@ -238,7 +284,7 @@ async function resolveTargetAccount(
 
   let probedHandle: string | null = null;
   if (extractorFor(source)?.probeExpression) {
-    probedHandle = await probeStagedHandle(source, cookies);
+    probedHandle = await probeStagedHandle(source, cookies, agent);
   }
   if (probedHandle) {
     const matched = await findAccountByHandle(source, probedHandle);
@@ -292,8 +338,11 @@ function awaitingImportChoice(): SourceSyncPrefs {
 async function probeStagedHandle(
   source: Source,
   cookies: Array<ExtensionCookie>,
+  agent?: BrowserAgent,
 ): Promise<string | null> {
   const staging = `pond-staging-${source}`;
+  /** The probe is the first request Pond makes with a new session, so it already presents your browser. */
+  rememberBrowserAgent(staging, agent);
   try {
     await session.fromPartition(staging).clearStorageData();
     await writePartitionCookies({ cookies, partition: staging });
