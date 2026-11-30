@@ -10,6 +10,7 @@ Open Pond once so it can register the native host. On macOS this writes a manife
 
 ## Use
 
+- A check on the Pond icon means the page in this tab is already in your library. The extension asks Pond when you switch tabs, open a page, or save, and shows nothing while Pond is closed.
 - Click the Pond icon to open the panel: **Save Page**, **Save Images**, **Capture Region**, **Capture Visible Area**, or **Capture Full Page**.
 - After each capture, a window on the page lets you set the name, rating, description, tags, and folders before it saves. Turn off **Ask Where to Save** in settings to save straight away.
 - **Save Images** lists every image on the page with size, format, and domain filters. Pick folders and tags for the whole batch in its sidebar.
@@ -33,7 +34,7 @@ Pond is free, open source, and made by one person. If the extension saves you ti
 
 | Path                                | What it holds                                                                     |
 | ----------------------------------- | --------------------------------------------------------------------------------- |
-| `entrypoints/background/`           | Service worker: captures, screenshots, menus, session connect                     |
+| `entrypoints/background/`           | Service worker: captures, screenshots, menus, session connect, saved state        |
 | `entrypoints/hooks.content.ts`      | Isolated-world bridge that validates and relays site saves                        |
 | `entrypoints/hooks-main.content.ts` | Main-world hooks that watch each site's save and like requests                    |
 | `entrypoints/gestures.content.ts`   | Listens for Alt-right-click and asks the background to save the image or link     |

@@ -1,10 +1,16 @@
 import { z } from "zod";
 import { onMessage } from "@/utils/messaging";
 import { ensureSettings, getSettings, watchSettings } from "@/utils/settings";
-import { saveFromSite } from "./capture";
+import {
+  clearBadge,
+  flashBadge,
+  forgetBadgeTab,
+  showSavedBadge,
+} from "./badge";
+import { onTabSaved, saveFromSite } from "./capture";
 import { probeLibrary } from "./library";
 import { createMenus, handleCommand, handleMenuClick } from "./menus";
-import { clearBadge, flashBadge } from "./overlay";
+import { startSavedState } from "./saved-state";
 import { startSessionConnect, startSessionFollow } from "./session";
 import { syncSettings } from "./settings";
 import { applyToolbarAction, createToolbarApply } from "./toolbar";
@@ -88,4 +94,9 @@ export default defineBackground(() => {
 
   startSessionConnect(() => flashBadge(undefined, "saved"));
   startSessionFollow();
+  startSavedState({
+    paint: showSavedBadge,
+    forgetTab: forgetBadgeTab,
+    onTabSaved,
+  });
 });

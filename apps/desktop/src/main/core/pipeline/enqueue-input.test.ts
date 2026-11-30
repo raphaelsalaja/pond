@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { normalizeEnqueueItems, normalizeUrl } from "./enqueue-input";
+import {
+  normalizeEnqueueItems,
+  normalizeUrl,
+  saveIdentityForUrl,
+} from "./enqueue-input";
 
 describe("normalizeUrl", () => {
   it("removes fragments and tracking parameters without changing content parameters", () => {
@@ -80,5 +84,27 @@ describe("normalizeEnqueueItems", () => {
         listKinds: ["saved"],
       },
     ]);
+  });
+});
+
+describe("saveIdentityForUrl", () => {
+  it("gives tracking and fragment variants of a page one identity", () => {
+    const plain = saveIdentityForUrl("https://example.com/post?id=42");
+    expect(plain).not.toBeNull();
+    expect(
+      saveIdentityForUrl(
+        "https://example.com/post?id=42&utm_source=feed#comments",
+      ),
+    ).toEqual(plain);
+  });
+
+  it("matches every spelling of a GitHub repo", () => {
+    expect(saveIdentityForUrl("https://github.com/Vercel/Next.js")).toEqual(
+      saveIdentityForUrl("https://github.com/vercel/next.js/"),
+    );
+  });
+
+  it("has no identity for a URL no Source takes", () => {
+    expect(saveIdentityForUrl("not a url")).toBeNull();
   });
 });

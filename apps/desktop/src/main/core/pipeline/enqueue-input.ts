@@ -67,6 +67,17 @@ export function normalizeUrl(rawUrl: string): string {
   }
 }
 
+/** The Source identity enqueue matches existing Saves on, or null when no Source takes the URL. */
+export function saveIdentityForUrl(
+  rawUrl: string,
+): Pick<EnqueueCandidate, "url" | "source" | "sourceId"> | null {
+  const url = normalizeUrl(rawUrl);
+  const { source } = classifyUrlToSource(url);
+  if (!source) return null;
+  const sourceId = sourceIdFromUrl(source, url);
+  return sourceId ? { url, source, sourceId } : null;
+}
+
 export function enqueueCandidateKey(
   candidate: Pick<EnqueueCandidate, "source" | "sourceId">,
 ): string {
@@ -82,17 +93,12 @@ export function normalizeEnqueueItems(
   let failed = 0;
 
   for (const item of items) {
-    const url = normalizeUrl(item.url);
-    const { source } = classifyUrlToSource(url);
-    if (!source) {
+    const identity = saveIdentityForUrl(item.url);
+    if (!identity) {
       failed += 1;
       continue;
     }
-    const sourceId = sourceIdFromUrl(source, url);
-    if (!sourceId) {
-      failed += 1;
-      continue;
-    }
+    const { url, source, sourceId } = identity;
     const listKinds = mergeListKinds(
       item.listKinds,
       listKindsFromTrigger(trigger),

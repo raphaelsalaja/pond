@@ -8,6 +8,7 @@ import {
 import { createFishHandoff } from "../fish-handoff";
 import {
   enqueue,
+  findSaveForUrl,
   libraryInfo,
   sessionImport,
   sessionPending,
@@ -39,6 +40,7 @@ export function liveNativePorts(): NativePorts {
     },
     captureStatus: (id) => captures.status(id),
     enqueue: (url, opts) => enqueue(url, opts),
+    saveLookup: async (url) => ({ id: await findSaveForUrl(url) }),
     libraryInfo,
     foldersList: async () => {
       const { listFolders } = await import("../core/folders");
