@@ -316,6 +316,7 @@ export interface SystemQueryResults {
   "reset.preferences": OkResult;
   "reset.clearVideoCache": OkResult<{ removed: number; freedBytes: number }>;
   "reset.clearThumbnails": OkResult<{ removed: number; freedBytes: number }>;
+  "reset.clearWebCache": OkResult<{ removed: number; freedBytes: number }>;
   "reset.factory": OkResult;
   "storage.largestSaves": LargestSavesResult;
   "storage.largestFiles": LargestFilesResult;
@@ -337,6 +338,7 @@ export interface SystemQueryResults {
     libraryRoot: string;
     computedAt: string;
   };
+  "storage.webCache": { bytes: number };
   "storage.applyGuardPrefs": OkResult;
   "storage.guardState": {
     state: "ok" | "warn" | "exceeded";

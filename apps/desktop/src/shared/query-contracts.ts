@@ -380,8 +380,10 @@ export interface QueryInputs
   "reset.preferences": EmptyInput;
   "reset.clearVideoCache": EmptyInput;
   "reset.clearThumbnails": EmptyInput;
+  "reset.clearWebCache": EmptyInput;
   "reset.factory": EmptyInput;
   "storage.snapshot": EmptyInput;
+  "storage.webCache": EmptyInput;
   "storage.largestSaves": {
     limit: number;
     search?: string;

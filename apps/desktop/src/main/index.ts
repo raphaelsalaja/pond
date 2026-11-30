@@ -50,6 +50,7 @@ import type { SyncStatusUpdate } from "./core/sync";
 import { startLaunchSync } from "./core/sync/launch";
 import { flushTagsDump, hydrateTagsFromBundle } from "./core/tags-bundle";
 import {
+  registerCacheMaintenanceCron,
   registerInboxSnoozeCron,
   registerShareLinkExpiryCron,
   registerSyncCron,
@@ -514,6 +515,7 @@ async function postLaunchInit(): Promise<void> {
   registerShareLinkExpiryCron();
   registerYtDlpUpdateCron();
   registerSyncCron();
+  registerCacheMaintenanceCron();
   await startStorageWatcher().catch((cause: unknown) =>
     log.warn("[pond] storage watcher failed to start", cause),
   );

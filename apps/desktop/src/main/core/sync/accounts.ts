@@ -144,9 +144,11 @@ export async function removeAccount(accountId: string): Promise<void> {
   });
   if (account?.source === "mymind") await removeMymindCredential(accountId);
   try {
-    await session
-      .fromPartition(partitionForAccount(accountId))
-      .clearStorageData();
+    const partition = session.fromPartition(partitionForAccount(accountId));
+    /** Site data and the HTTP cache are cleared separately; a removed Account keeps neither. */
+    await partition.clearStorageData();
+    await partition.clearCache();
+    await partition.clearCodeCaches({});
   } catch (error) {
     log.warn("[pond accounts] partition wipe failed", accountId, error);
   }
