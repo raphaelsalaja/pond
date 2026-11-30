@@ -9,6 +9,7 @@
     "noEmit": true
   },
   "include": [
+    "image-modules.d.ts",
     "next-env.d.ts",
     "next.config.ts",
     "app/**/*.ts",

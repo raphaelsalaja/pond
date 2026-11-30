@@ -176,5 +176,16 @@ export default defineConfig({
         ],
       },
     },
+    {
+      files: [
+        "apps/website/app/components/feature-cards/art/saves/index.ts",
+        "apps/website/app/components/hero/stack.tsx",
+        "apps/website/app/content/scenes.ts",
+      ],
+      rules: {
+        /** Oxlint's type-aware pass can't resolve Next's static image ambient types on CI. */
+        "typescript/no-unsafe-assignment": "off",
+      },
+    },
   ],
 });

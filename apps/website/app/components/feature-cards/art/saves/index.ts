@@ -23,7 +23,6 @@ import inspirationForInsectPhotograp from "./inspiration-for-insect-photograp.jp
 import jamesTurrell from "./james-turrell.jpg";
 import kiladalenCabin from "./kiladalen-cabin.jpg";
 import leatherLoungeChair from "./leather-lounge-chair.jpg";
-/** The demo Library's Saves, with their real titles, Sources, Folders, tags, dates, and images. */
 import lemaireAw25Look28 from "./lemaire-aw25-look-28.jpg";
 import lightStudy from "./light-study.jpg";
 import longBlackCoat from "./long-black-coat.jpg";
@@ -84,7 +83,7 @@ export interface DemoSave {
   image: StaticImageData;
 }
 
-/** Newest first, as the Library lists them. */
+/** The demo Library's Saves, newest first, with their real titles, Sources, Folders, tags, dates, and images. */
 export const SAVES: Array<DemoSave> = [
   {
     id: "lemaire-aw25-look-28",
