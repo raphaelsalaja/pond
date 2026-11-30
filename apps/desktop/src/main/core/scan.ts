@@ -1,5 +1,4 @@
 import { join } from "node:path";
-import { NOTIFICATION_TARGET_SAVES_MAX } from "@shared/notification-contracts";
 import {
   folders,
   libraryScan,
@@ -9,6 +8,7 @@ import {
   tasks,
 } from "@pond/schema/db";
 import type { SyncAction } from "@pond/schema/db";
+import { NOTIFICATION_TARGET_SAVES_MAX } from "@shared/notification-contracts";
 import { isAuxiliaryKind } from "@shared/save-file-names";
 import { and, eq, inArray, isNull, like } from "drizzle-orm";
 import log from "electron-log/main.js";
@@ -242,10 +242,11 @@ async function reconcileSavesIndex(
   ids: Iterable<string>,
 ): Promise<number> {
   let updated = 0;
+  const copies = { found: false };
   for (const id of ids) {
     const entry = await statSaveRecord(runtime.root, id);
     if (entry) {
-      if (await reconcileSaveRecord(runtime, entry)) updated++;
+      if (await reconcileSaveRecord(runtime, entry, copies)) updated++;
       continue;
     }
     forgetIndexedInfo(infoPath(runtime.root, id));
@@ -257,6 +258,7 @@ async function reconcileSavesIndex(
       updated++;
     }
   }
+  await settleDuplicateCopies(runtime, copies.found);
   return updated;
 }
 
