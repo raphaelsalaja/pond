@@ -181,7 +181,9 @@ sweep preserves tasks in active and paused retry batches.
 A site hook can attach a Seed to the `url` item it sends through `capture.accept`.
 The Twitter and Threads hooks keep the posts the site's own GraphQL responses
 returned to the page, and send the one you liked or saved as `seed`: its Source,
-the post object as the API returned it, and when the page received it. Page
+the post object as the API returned it, and when the page received it. When a
+Threads post only reached the page server-rendered, the hook finds it in the
+page's JSON scripts and dates it from when the page loaded. Page
 hooks stay schema-free, so the background parses `CaptureSeedSchema` and drops a
 Seed for another Source. Main's `core/capture/relay-seed` reads the post with the
 same parser Sync uses, keeps it only when it is the saved post and has content,
