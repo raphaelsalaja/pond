@@ -9,6 +9,12 @@ import { session } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
 import { browserUserAgent } from "../../harvest-window/constants";
+import {
+  carouselMediaFromPin,
+  PinterestCarouselDataSchema,
+  PinterestPinVideosSchema,
+  videoListUrls,
+} from "./carousel";
 
 const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 " +
@@ -77,15 +83,9 @@ const RelayPinSchema = z
       .record(z.string(), z.object({ url: OptionalText }).catch({}))
       .optional()
       .catch(undefined),
-    videos: z
-      .object({
-        video_list: z
-          .record(z.string(), z.object({ url: OptionalText }).catch({}))
-          .optional()
-          .catch(undefined),
-      })
-      .optional()
-      .catch(undefined),
+    videos: PinterestPinVideosSchema,
+    carouselData: PinterestCarouselDataSchema,
+    carousel_data: PinterestCarouselDataSchema,
     storyPinData: JsonValueSchema.optional().catch(undefined),
     aggregatedPinData: z
       .object({
@@ -186,7 +186,7 @@ export async function fetchPinterestCapture({
       status: res.status,
     };
   }
-  const page = parsePinPage(await res.text());
+  const page = parsePinPage(await res.text(), sourceId);
   if (page.kind !== "pin") return { ok: false, reason: page.kind };
   return { ok: true, capture: buildCapture(sourceId, url, page.pin) };
 }
@@ -197,8 +197,8 @@ type PinPage =
   | { kind: "no_pin" };
 
 /** Logged-out HTML reports `PinNotFound` for secret, group, idea, and video pins that still exist. */
-export function parsePinPage(html: string): PinPage {
-  const candidates: Array<JsonObject> = [];
+export function parsePinPage(html: string, sourceId?: string): PinPage {
+  const relayPins: Array<JsonObject> = [];
   let notFound = false;
   const callOpen = "__PWS_RELAY_REGISTER_COMPLETED_REQUEST__(";
   let cursor = 0;
@@ -216,7 +216,7 @@ export function parsePinPage(html: string): PinPage {
         const envelope = RelayEnvelopeSchema.parse(JSON.parse(jsonStr));
         const query = envelope.data?.v3GetPinQueryv2;
         if (query?.data) {
-          candidates.push(query.data);
+          relayPins.push(query.data);
         }
         if (query?.__typename === "PinNotFound") {
           notFound = true;
@@ -227,10 +227,44 @@ export function parsePinPage(html: string): PinPage {
     }
     cursor = callEnd + 1;
   }
-  if (candidates.length > 0) {
-    return { kind: "pin", pin: RelayPinSchema.parse(mergePins(candidates)) };
+  const pins = [...relayPins, ...initialPropsPins(html, sourceId)];
+  if (pins.length > 0) {
+    return { kind: "pin", pin: RelayPinSchema.parse(mergePins(pins)) };
   }
   return { kind: notFound ? "not_found" : "no_pin" };
+}
+
+function initialPropsPins(html: string, sourceId?: string): Array<JsonObject> {
+  const pins: Array<JsonObject> = [];
+  const scriptPattern = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  for (const match of html.matchAll(scriptPattern)) {
+    const attributes = match[1] ?? "";
+    if (!/id\s*=\s*["']__PWS_INITIAL_PROPS__["']/.test(attributes)) continue;
+    try {
+      const root = JsonObjectSchema.safeParse(JSON.parse(match[2] ?? ""));
+      if (!root.success) continue;
+      const state = JsonObjectSchema.safeParse(root.data.initialReduxState);
+      if (!state.success) continue;
+      const pinMap = JsonObjectSchema.safeParse(state.data.pins);
+      if (!pinMap.success) continue;
+      for (const [key, value] of Object.entries(pinMap.data)) {
+        const pin = JsonObjectSchema.safeParse(value);
+        if (!pin.success) continue;
+        const id = z.string().safeParse(pin.data.id);
+        if (
+          sourceId &&
+          key !== sourceId &&
+          (!id.success || id.data !== sourceId)
+        ) {
+          continue;
+        }
+        pins.push(pin.data);
+      }
+    } catch {
+      /** A hydration script whose payload isn't JSON carries no pin. */
+    }
+  }
+  return pins;
 }
 
 function mergePins(pins: Array<JsonObject>): JsonObject {
@@ -409,6 +443,8 @@ function buildCapture(sourceId: string, url: string, pin: RelayPin): Capture {
 
 /** Video, story, idea, and product pins often omit `images_orig`. */
 function mediaFromPin(pin: RelayPin): Array<CaptureMedia> {
+  const carousel = carouselMediaFromPin(pin);
+  if (carousel.length > 0) return carousel;
   const still = pickStr([
     pin.images_orig?.url,
     pin.images?.orig?.url,
@@ -422,7 +458,7 @@ function mediaFromPin(pin: RelayPin): Array<CaptureMedia> {
     ),
   ]);
   const video = pickStr([
-    ...videoListUrls(pin.videos?.video_list),
+    ...videoListUrls(pin.videos?.video_list ?? pin.videos?.videoList),
     ...httpUrls(pin.storyPinData).filter((url) => /\.mp4(?:$|\?)/i.test(url)),
   ]);
   const url = video ?? still;
@@ -436,19 +472,6 @@ function mediaFromPin(pin: RelayPin): Array<CaptureMedia> {
   if (!video && dims?.width !== undefined) entry.width = dims.width;
   if (!video && dims?.height !== undefined) entry.height = dims.height;
   return [entry];
-}
-
-function videoListUrls(
-  list: Record<string, { url?: string }> | undefined,
-): Array<string> {
-  if (!list) {
-    return [];
-  }
-  const preferred = pickStr(
-    ["V_720P", "V_EXP7", "V_HLSV3_MOBILE"].map((key) => list[key]?.url),
-  );
-  if (preferred) return [preferred];
-  return Object.values(list).flatMap((item) => (item.url ? [item.url] : []));
 }
 
 function httpUrls(value: JsonValue | undefined): Array<string> {

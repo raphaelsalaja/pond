@@ -1,6 +1,8 @@
 /// <reference lib="dom" />
 
 import type { MediaType } from "@pond/schema/db";
+import type { JsonObject, JsonValue } from "@pond/schema/json";
+import type { BrowserValidators } from "../lib/browser-validation";
 
 export interface PinterestMedia {
   url: string;
@@ -24,16 +26,60 @@ export interface PinterestPinPage {
   mediaUrl?: string;
   mediaUrls?: Array<PinterestMedia>;
   mediaType?: MediaType;
+  /** Browser expressions cannot import the shared carousel parser, so the hydrated carousel is parsed in the main process. */
+  carousel?: JsonValue;
   meta?: PinterestPinMeta;
 }
 
-export function inPagePinterestNormalize() {
+export function inPagePinterestNormalize(validators: BrowserValidators) {
   function extractPinId(href: string): string | null {
     try {
       const u = new URL(href, location.origin);
       return u.pathname.match(/\/pin\/(\d+)/)?.[1] ?? null;
     } catch {
       return null;
+    }
+  }
+
+  function isRecord(value: JsonValue | undefined): value is JsonObject {
+    return validators.object.safeParse(value).success;
+  }
+
+  function isUnknownRecord(value: unknown): value is JsonObject {
+    return validators.object.safeParse(value).success;
+  }
+
+  function text(value: JsonValue | undefined): string | undefined {
+    const parsed = validators.text.safeParse(value);
+    return parsed.success ? parsed.data : undefined;
+  }
+
+  function findHydratedPin(pins: JsonObject, pinId: string): JsonObject | null {
+    const direct = pins[pinId];
+    if (isRecord(direct)) return direct;
+    for (const value of Object.values(pins)) {
+      if (isRecord(value) && text(value.id) === pinId) return value;
+    }
+    return null;
+  }
+
+  function extractCarousel(): JsonValue | undefined {
+    const pinId = extractPinId(location.pathname);
+    const json = document.getElementById?.(
+      "__PWS_INITIAL_PROPS__",
+    )?.textContent;
+    if (!pinId || !json) return undefined;
+    try {
+      const parsed: unknown = JSON.parse(json);
+      if (!isUnknownRecord(parsed)) return undefined;
+      if (!isRecord(parsed.initialReduxState)) return undefined;
+      if (!isRecord(parsed.initialReduxState.pins)) return undefined;
+      const pin = findHydratedPin(parsed.initialReduxState.pins, pinId);
+      if (!pin) return undefined;
+      const carousel = pin.carousel_data ?? pin.carouselData;
+      return isRecord(carousel) ? carousel : undefined;
+    } catch {
+      return undefined;
     }
   }
 
@@ -119,6 +165,9 @@ export function inPagePinterestNormalize() {
       const ogBoard = getMeta(['meta[name="pinterestapp:pinboard"]']);
       if (ogBoard) meta.boardName = ogBoard;
     }
+
+    const carousel = extractCarousel();
+    if (carousel) out.carousel = carousel;
 
     const mainImg = document.querySelector<HTMLImageElement>(
       '[data-test-id="pin-closeup-image"] img, [data-test-id="pinImg"], img[src*="pinimg.com"]',

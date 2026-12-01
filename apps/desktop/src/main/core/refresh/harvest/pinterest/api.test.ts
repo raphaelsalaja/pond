@@ -176,3 +176,154 @@ it("reads stills from story pin pages", async () => {
     "https://i.pinimg.com/originals/story.jpg",
   );
 });
+
+function relayCarouselSlot(hash: string, link: string) {
+  return {
+    link,
+    images_236x: {
+      url: `https://i.pinimg.com/236x/${hash}.jpg`,
+      width: 236,
+      height: 314,
+    },
+    images_736x: {
+      url: `https://i.pinimg.com/736x/${hash}.jpg`,
+      width: 736,
+      height: 981,
+    },
+  };
+}
+
+it("reads every relay carousel slide in slot order", async () => {
+  const first = "0d/d9/3a/0dd93a1d4268d71d98812aa041dfb8de";
+  const second = "7b/fc/7a/7bfc7abe28152c214760167c63e141b6";
+  const third = "be/2e/a4/be2ea4d3390868c73beadbbf5473a107";
+  const result = await fetchPinterestCapture({
+    sourceId: "123",
+    get: async () =>
+      new Response(
+        relayPage({
+          data: {
+            v3GetPinQueryv2: {
+              __typename: "PinResponse",
+              data: {
+                title: "Carousel",
+                link: "https://example.com/pin",
+                images_orig: {
+                  url: `https://i.pinimg.com/originals/${third}.jpg`,
+                },
+                carouselData: {
+                  index: 2,
+                  carouselSlots: [
+                    relayCarouselSlot(first, "https://example.com/one"),
+                    relayCarouselSlot(second, "https://example.com/two"),
+                    relayCarouselSlot(third, "https://example.com/three"),
+                  ],
+                },
+              },
+            },
+          },
+        }),
+      ),
+  });
+  expect(result.ok && result.capture.media).toEqual([
+    { url: `https://i.pinimg.com/originals/${first}.jpg`, type: "image" },
+    { url: `https://i.pinimg.com/originals/${second}.jpg`, type: "image" },
+    { url: `https://i.pinimg.com/originals/${third}.jpg`, type: "image" },
+  ]);
+  expect(result.ok && result.capture.extras?.externalLink).toBe(
+    "https://example.com/pin",
+  );
+});
+
+it("keeps mixed resource carousel slots in order without using slot links", async () => {
+  const imageHash = "aa/bb/cc/aabbccddeeff00112233445566778899";
+  const posterHash = "dd/ee/ff/ddeeff00112233445566778899aabbcc";
+  const pin = {
+    carousel_data: {
+      cover_index: 1,
+      carousel_slots: [
+        {
+          link: "https://example.com/slot-one",
+          images: {
+            "236x": {
+              url: `https://i.pinimg.com/236x/${imageHash}.jpg`,
+              width: 236,
+              height: 314,
+            },
+            "736x": {
+              url: `https://i.pinimg.com/736x/${imageHash}.jpg`,
+              width: 736,
+              height: 981,
+            },
+          },
+        },
+        {
+          link: "https://example.com/slot-two",
+          images: {
+            "736x": {
+              url: `https://i.pinimg.com/736x/${posterHash}.jpg`,
+              width: 736,
+              height: 981,
+            },
+          },
+          videos: {
+            video_list: {
+              V_720P: { url: "https://v1.pinimg.com/videos/clip.mp4" },
+            },
+          },
+        },
+      ],
+    },
+  };
+  const html = `${relayPage({
+    data: {
+      v3GetPinQueryv2: {
+        __typename: "PinResponse",
+        data: { title: "Mixed carousel", link: "https://example.com/pin" },
+      },
+    },
+  })}<script id="__PWS_INITIAL_PROPS__" type="application/json">${JSON.stringify({ initialReduxState: { pins: { "123": pin } } })}</script>`;
+  const result = await fetchPinterestCapture({
+    sourceId: "123",
+    get: async () => new Response(html),
+  });
+  expect(result.ok && result.capture.media).toEqual([
+    { url: `https://i.pinimg.com/originals/${imageHash}.jpg`, type: "image" },
+    {
+      url: "https://v1.pinimg.com/videos/clip.mp4",
+      type: "video",
+      posterUrl: `https://i.pinimg.com/originals/${posterHash}.jpg`,
+    },
+  ]);
+  expect(result.ok && result.capture.extras?.externalLink).toBe(
+    "https://example.com/pin",
+  );
+});
+
+it("falls back to the pin media when carousel slots are unusable", async () => {
+  const result = await fetchPinterestCapture({
+    sourceId: "123",
+    get: async () =>
+      new Response(
+        relayPage({
+          data: {
+            v3GetPinQueryv2: {
+              __typename: "PinResponse",
+              data: {
+                title: "Malformed carousel",
+                images_orig: {
+                  url: "https://i.pinimg.com/originals/cover.jpg",
+                },
+                carouselData: {
+                  carouselSlots: [{ images_orig: null }, { images: null }],
+                },
+              },
+            },
+          },
+        }),
+      ),
+  });
+  expect(result.ok && result.capture.media).toEqual([
+    { url: "https://i.pinimg.com/originals/cover.jpg", type: "image" },
+  ]);
+});
