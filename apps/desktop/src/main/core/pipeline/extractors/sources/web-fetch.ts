@@ -1,3 +1,5 @@
+import mime from "mime-types";
+import { fileNameOf } from "../../../../lib/download-transfer";
 import { browserUserAgent } from "../../../refresh/web-page-renderer";
 import { RateLimitedError, TerminalError, TransientError } from "../errors";
 import { convertTextDocument } from "./text-document";
@@ -15,11 +17,22 @@ const MAX_BODY_BYTES = 10 * 1024 * 1024;
  */
 const HEADERS_OVERFLOW = "UND_ERR_HEADERS_OVERFLOW";
 
-export interface FetchHtmlSuccess {
-  html: string;
-  /** The URL served a text document; `html` is its converted rendering. */
-  document?: TextDocument;
-}
+export type FetchHtmlSuccess =
+  | {
+      kind: "page";
+      html: string;
+      /** The URL served a text document; `html` is its converted rendering. */
+      document?: TextDocument;
+      filename?: never;
+      mimeType?: never;
+    }
+  | {
+      kind: "file";
+      filename: string;
+      mimeType: string | null;
+      html?: never;
+      document?: never;
+    };
 
 /**
  * Fetches a page as HTML without a browser. Resolves null on 403: bot walls
@@ -67,12 +80,21 @@ export async function fetchHtml(
   }
   assertPageStatus(res.status, "web fetch");
 
-  const contentType = res.headers.get("content-type") ?? "";
-  const format = textDocumentFormat(contentType, url);
-  if (!format && contentType && !/text\/html|xml|xhtml/i.test(contentType)) {
-    throw new TerminalError(`web fetch non-html content-type: ${contentType}`);
+  const contentType =
+    res.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (isDirectFile(contentType, url)) {
+    await res.body?.cancel().catch(() => {});
+    return {
+      kind: "file",
+      filename: fileNameOf(res.url || url, res.headers),
+      mimeType:
+        contentType === "text/plain" && hasDirectFileExtension(url)
+          ? null
+          : contentType || null,
+    };
   }
 
+  const format = textDocumentFormat(contentType, url);
   const length = Number(res.headers.get("content-length") ?? 0);
   if (length > MAX_BODY_BYTES) {
     throw new TerminalError(`web fetch body too large: ${length} bytes`);
@@ -81,9 +103,40 @@ export async function fetchHtml(
   if (!text.trim()) throw new TerminalError("web fetch returned empty body");
   if (format) {
     const document = convertTextDocument(text, format, url);
-    return { html: wrapDocument(document), document };
+    return { kind: "page", html: wrapDocument(document), document };
   }
-  return { html: text };
+  return { kind: "page", html: text };
+}
+
+/** Feeds stay on the page path, as they did before direct files existed. */
+function isPageContentType(contentType: string): boolean {
+  return (
+    contentType === "text/html" ||
+    contentType === "application/xhtml+xml" ||
+    contentType === "application/xml" ||
+    contentType === "text/xml" ||
+    contentType === "application/rss+xml" ||
+    contentType === "application/atom+xml"
+  );
+}
+
+function hasDirectFileExtension(url: string): boolean {
+  try {
+    const type = mime.lookup(new URL(url).pathname);
+    if (!type) return false;
+    const normalized = type.split(";")[0]?.trim().toLowerCase() ?? "";
+    if (isPageContentType(normalized)) return false;
+    return !normalized.startsWith("text/");
+  } catch {
+    return false;
+  }
+}
+
+function isDirectFile(contentType: string, url: string): boolean {
+  if (isPageContentType(contentType)) return false;
+  if (!contentType) return hasDirectFileExtension(url);
+  if (contentType === "text/plain" && hasDirectFileExtension(url)) return true;
+  return !textDocumentFormat(contentType, url);
 }
 
 /** Markdown served as plain text still parses as markdown when the URL names it. */

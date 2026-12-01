@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { fetchMediaBatch, isReadableImage } from "./blob";
+import { fetchMediaBatch, isReadableImage, typedDirectFile } from "./blob";
 import type { MediaFetcher } from "./download-transfer";
 
 const png = () =>
@@ -56,6 +56,29 @@ const challenge = () =>
     headers: { "x-vercel-mitigated": "challenge" },
   });
 
+it("keeps a direct file's captured filename", async () => {
+  const url = "https://files.example.com/download?id=field-guide";
+  const [entry] = await fetchMediaBatch(
+    [
+      {
+        url,
+        directFile: true,
+        filename: "field guide.pdf",
+        mimeType: "application/pdf",
+      },
+    ],
+    {
+      fetcher: async () =>
+        new Response(new Uint8Array([0x25, 0x50, 0x44, 0x46]), {
+          headers: { "content-type": "application/pdf" },
+        }),
+    },
+  );
+
+  expect(entry?.file?.filename).toBe("field guide.pdf");
+  expect(entry?.file?.mimeType).toBe("application/pdf");
+});
+
 describe("bot challenges", () => {
   const url = "https://site.example/_next/image?url=%2Fa.png&w=3840";
 
@@ -69,7 +92,7 @@ describe("bot challenges", () => {
       });
     };
 
-    const [entry] = await fetchMediaBatch([url], {
+    const [entry] = await fetchMediaBatch([{ url }], {
       fetcher: async () => challenge(),
       challengeFetcher,
     });
@@ -80,7 +103,7 @@ describe("bot challenges", () => {
   });
 
   it("reports a challenge the harvest session cannot pass", async () => {
-    const [entry] = await fetchMediaBatch([url], {
+    const [entry] = await fetchMediaBatch([{ url }], {
       fetcher: async () =>
         new Response("", {
           status: 403,
@@ -99,7 +122,7 @@ describe("bot challenges", () => {
       return challenge();
     };
 
-    const [entry] = await fetchMediaBatch([url], {
+    const [entry] = await fetchMediaBatch([{ url }], {
       fetcher: async () => new Response("", { status: 429 }),
       challengeFetcher,
     });
@@ -107,4 +130,67 @@ describe("bot challenges", () => {
     expect(sessionUrls).toEqual([]);
     expect(entry).toMatchObject({ file: null, miss: "transient" });
   });
+});
+
+describe("typedDirectFile", () => {
+  const pdf = Buffer.from("%PDF-1.7\n");
+
+  it("names an untyped download from its first bytes", () => {
+    expect(
+      typedDirectFile("download", "application/octet-stream", pdf),
+    ).toEqual({ filename: "download.pdf", mimeType: "application/pdf" });
+    expect(typedDirectFile("file.bin", null, pdf)).toEqual({
+      filename: "file.pdf",
+      mimeType: "application/pdf",
+    });
+  });
+
+  it("recognises images, video, and archives", async () => {
+    expect(typedDirectFile("a", null, await png()).mimeType).toBe("image/png");
+    expect(
+      typedDirectFile(
+        "b",
+        "binary/octet-stream",
+        Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
+      ).filename,
+    ).toBe("b.jpg");
+    expect(
+      typedDirectFile("c", null, Buffer.from("\0\0\0\u0018ftypisom", "latin1"))
+        .mimeType,
+    ).toBe("video/mp4");
+    expect(
+      typedDirectFile("d", null, Buffer.from("PK\u0003\u0004", "latin1"))
+        .filename,
+    ).toBe("d.zip");
+  });
+
+  it("trusts a name or header that already says what the file is", () => {
+    expect(
+      typedDirectFile("report.zip", "application/octet-stream", pdf),
+    ).toEqual({ filename: "report.zip", mimeType: "application/octet-stream" });
+    expect(typedDirectFile("report", "application/pdf", pdf)).toEqual({
+      filename: "report",
+      mimeType: "application/pdf",
+    });
+  });
+
+  it("leaves unknown bytes alone", () => {
+    expect(
+      typedDirectFile("data", "application/octet-stream", Buffer.from("hello")),
+    ).toEqual({ filename: "data", mimeType: "application/octet-stream" });
+  });
+});
+
+it("names an untyped direct file from its bytes during the batch", async () => {
+  const [entry] = await fetchMediaBatch(
+    [{ url: "https://bucket.example/objects/8f3a", directFile: true }],
+    {
+      fetcher: async () =>
+        new Response(new Uint8Array(Buffer.from("%PDF-1.7\n")), {
+          headers: { "content-type": "binary/octet-stream" },
+        }),
+    },
+  );
+  expect(entry?.file?.filename).toBe("8f3a.pdf");
+  expect(entry?.file?.mimeType).toBe("application/pdf");
 });

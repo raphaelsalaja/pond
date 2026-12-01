@@ -1,14 +1,16 @@
 import { createHash, webcrypto } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, rename, rm, stat } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
 import { saves, syncActions } from "@pond/schema/db";
 import type { NewSave, Save, SaveFile } from "@pond/schema/db";
 import { eq } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { ulid } from "ulid";
+import { isAuxiliaryKind } from "../../../../shared/save-file-names";
 import { userError } from "../../../../shared/user-error";
 import { getDb } from "../../../db";
+import { isReservedSaveFileName } from "../../../lib/library-format";
 import { libraryWriteBlock } from "../../../lib/library-placement";
 import { withRawSlim } from "../../../lib/raw-slim";
 import { libraryRoot, saveDir } from "../../../paths";
@@ -159,9 +161,16 @@ export async function applySavePatch(
       const existingForNames = replaceKinds
         ? (current.files ?? []).filter((file) => !replaceKinds.has(file.kind))
         : (current.files ?? []);
+      const untracked = await untrackedNames(dir, current.files ?? []);
       for (const file of staged) {
-        const target = uniqueFilename(file.filename, existingForNames, written);
-        await rename(file.stagingPath, join(dir, target));
+        const target = uniqueFilename(
+          file.filename,
+          file.kind,
+          existingForNames,
+          written,
+          untracked,
+        );
+        await rename(file.stagingPath, insideSaveDir(dir, target));
         const entry: SaveFile = {
           kind: file.kind,
           path: target,
@@ -285,20 +294,58 @@ function pickPrev(current: Save, patch: Partial<NewSave>): Partial<Save> {
   );
 }
 
-function uniqueFilename(
+/** Lowercase names on disk that no SaveFile records: Pond's own files, such as `info.json`, and anything else a rename must not replace. */
+export async function untrackedNames(
+  dir: string,
+  files: ReadonlyArray<SaveFile>,
+): Promise<ReadonlySet<string>> {
+  const tracked = new Set(files.map((file) => file.path.toLowerCase()));
+  const names = await readdir(dir).catch(() => []);
+  return new Set(
+    names
+      .map((name) => name.toLowerCase())
+      .filter((name) => !tracked.has(name)),
+  );
+}
+
+/** A filename can come from a server, so the rename target is checked against the Save folder itself. */
+export function insideSaveDir(dir: string, name: string): string {
+  const root = resolve(dir);
+  const target = resolve(root, name);
+  if (!target.startsWith(root + sep)) {
+    throw new Error(`Save file name escapes its folder: ${name}`);
+  }
+  return target;
+}
+
+/**
+ * Names compare in lowercase because macOS and Windows folders ignore case. A Save's own
+ * files also stay clear of names Pond writes beside them; auxiliary files keep their fixed names.
+ */
+export function uniqueFilename(
   desired: string,
+  kind: SaveFile["kind"],
   existing: ReadonlyArray<SaveFile>,
   pending: ReadonlyArray<SaveFile>,
+  untracked: ReadonlySet<string> = new Set(),
 ): string {
   const taken = new Set<string>();
-  for (const f of existing) taken.add(f.path);
-  for (const f of pending) taken.add(f.path);
-  if (!taken.has(desired)) return desired;
+  for (const f of existing) taken.add(f.path.toLowerCase());
+  for (const f of pending) taken.add(f.path.toLowerCase());
+  const guarded = !isAuxiliaryKind(kind);
+  const free = (name: string) => {
+    const lower = name.toLowerCase();
+    if (taken.has(lower)) return false;
+    if (!guarded) return true;
+    return !isReservedSaveFileName(name) && !untracked.has(lower);
+  };
+  if (free(desired)) return desired;
   const ext = extname(desired);
-  const base = desired.slice(0, desired.length - ext.length);
+  const stem = desired.slice(0, desired.length - ext.length);
+  const base = guarded ? stem.replace(/^\.+/, "") || "file" : stem;
   for (let i = 1; i < 100; i++) {
     const candidate = `${base}-${i}${ext}`;
-    if (!taken.has(candidate)) return candidate;
+    if (free(candidate)) return candidate;
   }
   return `${base}-${Date.now()}${ext}`;
 }

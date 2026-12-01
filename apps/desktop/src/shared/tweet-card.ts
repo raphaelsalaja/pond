@@ -122,7 +122,7 @@ function mapMedia(
   }
   const out: Array<TweetCardMedia> = [];
   for (const m of media) {
-    if (m.type === "link") continue;
+    if (m.type !== "image" && m.type !== "video") continue;
     if (isAvatarUrl(m.url)) continue;
     const poster =
       m.posterUrl !== undefined && isRenderableImageUrl(m.posterUrl)

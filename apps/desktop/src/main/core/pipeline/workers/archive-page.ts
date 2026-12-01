@@ -169,6 +169,20 @@ export async function runArchivePage(
     return;
   }
 
+  const capture = save.rawJson?.capture;
+  /** A direct file is already stored by the blob fetch; the browser would only download its bytes again. */
+  if (
+    capture?.media.some(
+      (media) => media.type === "file" && media.url === capture.url,
+    )
+  ) {
+    log.debug("[pond pipeline:archive-page] direct file save, skipping", {
+      saveId,
+    });
+    dropPageCookies(saveId);
+    return;
+  }
+
   if (scope !== "site" && !(await runtime.autoArchive())) {
     log.debug("[pond pipeline:archive-page] automatic archive off, skipping", {
       saveId,

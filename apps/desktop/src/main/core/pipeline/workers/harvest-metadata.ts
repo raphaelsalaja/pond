@@ -1,8 +1,9 @@
 import { tasks } from "@pond/schema/db";
-import type { NewSave, Source } from "@pond/schema/db";
+import type { MediaType, NewSave, Source } from "@pond/schema/db";
 import { domainFromUrl } from "@pond/schema/domain";
 import { majorityMediaType } from "@pond/schema/media-type";
 import { walkCaptureMedia } from "@pond/schema/raw";
+import { classifyLibraryFile } from "@shared/file-format";
 import { arenaLinkUrl, isWebPageSave } from "@shared/web-page-save";
 import log from "electron-log/main.js";
 import { ulid } from "ulid";
@@ -167,6 +168,15 @@ function carryExhaustionMarker(
   };
 }
 
+export function directFileMediaType(capture: Capture): MediaType | null {
+  const file = capture.media.find(
+    (media) => media.type === "file" && media.url === capture.url,
+  );
+  if (!file) return null;
+  return classifyLibraryFile(file.filename ?? file.url, file.mimeType)
+    .mediaType;
+}
+
 function buildSavePatch(
   capture: Capture,
   rawJson: RawJson,
@@ -175,11 +185,13 @@ function buildSavePatch(
 ): Partial<NewSave> {
   const media = walkCaptureMedia(capture);
   const mediaUrl = capture.media[0]?.url ?? media[0]?.url ?? null;
-  const mediaType = isWebPageSave({ source, url: pageUrl })
-    ? "link"
-    : majorityMediaType(
-        capture.media.map((m) => (m.type === "video" ? "video" : "image")),
-      );
+  const mediaType =
+    directFileMediaType(capture) ??
+    (isWebPageSave({ source, url: pageUrl })
+      ? "link"
+      : majorityMediaType(
+          capture.media.map((m) => (m.type === "video" ? "video" : "image")),
+        ));
 
   const patch: Partial<NewSave> = {
     rawJson,

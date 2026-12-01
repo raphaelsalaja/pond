@@ -58,7 +58,7 @@ function extractFrom(
   files: Record<string, ServedFile> = {},
 ) {
   const extractor = new WebPageExtractor({
-    fetchHtml: async () => ({ html }),
+    fetchHtml: async () => ({ kind: "page", html }),
     renderHtml: renderRecorder().renderHtml,
     fetchFavicon: servedFiles(files),
   });
@@ -249,7 +249,7 @@ it("keeps the og:image when the JSON-LD describes an article", async () => {
 it("does not acquire a browser when the direct fetch succeeds", async () => {
   const { renders, renderHtml } = renderRecorder();
   const extractor = new WebPageExtractor({
-    fetchHtml: async () => ({ html: fetchedHtml }),
+    fetchHtml: async () => ({ kind: "page", html: fetchedHtml }),
     renderHtml,
     fetchFavicon: servedFiles(),
   });
@@ -257,6 +257,38 @@ it("does not acquire a browser when the direct fetch succeeds", async () => {
   await expect(
     extractor.extract({ url: new URL("https://example.com/article") }),
   ).resolves.toMatchObject({ title: "Fetched page" });
+  expect(renders).toEqual([]);
+});
+
+it("captures a direct file as downloadable media without rendering", async () => {
+  const { renders, renderHtml } = renderRecorder();
+  const extractor = new WebPageExtractor({
+    fetchHtml: async () => ({
+      kind: "file",
+      filename: "field-guide.pdf",
+      mimeType: "application/pdf",
+    }),
+    renderHtml,
+    fetchFavicon: servedFiles(),
+  });
+
+  const capture = await extractor.extract({
+    url: new URL("https://example.com/files/field-guide"),
+  });
+
+  expect(capture).toMatchObject({
+    id: "https://example.com/files/field-guide",
+    url: "https://example.com/files/field-guide",
+    title: "field-guide",
+  });
+  expect(capture.media).toEqual([
+    {
+      url: "https://example.com/files/field-guide",
+      type: "file",
+      filename: "field-guide.pdf",
+      mimeType: "application/pdf",
+    },
+  ]);
   expect(renders).toEqual([]);
 });
 
@@ -287,6 +319,7 @@ it("titles a search results page with its query instead of the engine's favicon"
 it("captures a converted text document as the save's article", async () => {
   const extractor = new WebPageExtractor({
     fetchHtml: async () => ({
+      kind: "page",
       html: "<html><head><title>Design Principles</title></head><body><h1>Design Principles</h1><p>Body.</p></body></html>",
       document: {
         format: "markdown",

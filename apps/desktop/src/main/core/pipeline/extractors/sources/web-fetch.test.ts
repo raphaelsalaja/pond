@@ -58,7 +58,97 @@ describe("fetchHtml", () => {
   it("returns the page markup when the request succeeds", async () => {
     await expect(
       fetchHtml("https://example.com/", async () => htmlResponse("<html/>")),
-    ).resolves.toEqual({ html: "<html/>" });
+    ).resolves.toEqual({ kind: "page", html: "<html/>" });
+  });
+
+  it("reports a PDF as a direct file instead of rejecting it", async () => {
+    await expect(
+      fetchHtml(
+        "https://example.com/download/report",
+        async () =>
+          new Response("%PDF-1.7", {
+            status: 200,
+            headers: { "content-type": "application/pdf" },
+          }),
+      ),
+    ).resolves.toEqual({
+      kind: "file",
+      filename: "report.pdf",
+      mimeType: "application/pdf",
+    });
+  });
+
+  it("keeps RSS and Atom feeds on the page path", async () => {
+    for (const type of ["application/rss+xml", "application/atom+xml"]) {
+      await expect(
+        fetchHtml(
+          "https://example.com/feed",
+          async () =>
+            new Response("<rss><channel><title>Feed</title></channel></rss>", {
+              status: 200,
+              headers: { "content-type": type },
+            }),
+        ),
+      ).resolves.toMatchObject({ kind: "page" });
+    }
+  });
+
+  it("reports an SVG image as a direct file", async () => {
+    await expect(
+      fetchHtml(
+        "https://example.com/assets/logo",
+        async () =>
+          new Response("<svg/>", {
+            status: 200,
+            headers: { "content-type": "image/svg+xml" },
+          }),
+      ),
+    ).resolves.toEqual({
+      kind: "file",
+      filename: "logo.svg",
+      mimeType: "image/svg+xml",
+    });
+  });
+
+  it("uses the URL extension when a direct file arrives as octet-stream", async () => {
+    await expect(
+      fetchHtml(
+        "https://example.com/files/report.pdf?download=1",
+        async () =>
+          new Response("%PDF-1.7", {
+            status: 200,
+            headers: { "content-type": "application/octet-stream" },
+          }),
+      ),
+    ).resolves.toEqual({
+      kind: "file",
+      filename: "report.pdf",
+      mimeType: "application/octet-stream",
+    });
+  });
+
+  it("uses a known file extension when the server omits the content type", async () => {
+    await expect(
+      fetchHtml(
+        "https://example.com/files/report.pdf",
+        async () => new Response("%PDF-1.7", { status: 200 }),
+      ),
+    ).resolves.toEqual({
+      kind: "file",
+      filename: "report.pdf",
+      mimeType: null,
+    });
+  });
+
+  it("keeps HTML content on the page path even when the URL names a file", async () => {
+    await expect(
+      fetchHtml("https://example.com/report.pdf", async () =>
+        htmlResponse("<html><body>download</body></html>"),
+      ),
+    ).resolves.toEqual({
+      kind: "page",
+      html: "<html><body>download</body></html>",
+    });
   });
 
   it("reports no html on a bot wall so the caller can render the page", async () => {
@@ -174,7 +264,7 @@ describe("fetchHtml", () => {
     );
   });
 
-  it("rejects content that is not a page", async () => {
+  it("reports JSON as a direct file", async () => {
     await expect(
       fetchHtml(
         "https://example.com/api",
@@ -184,6 +274,10 @@ describe("fetchHtml", () => {
             headers: { "content-type": "application/json" },
           }),
       ),
-    ).rejects.toThrow("non-html content-type");
+    ).resolves.toEqual({
+      kind: "file",
+      filename: "api.json",
+      mimeType: "application/json",
+    });
   });
 });
