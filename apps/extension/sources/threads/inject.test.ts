@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { JsonRecord } from "@/utils/json";
 import { createPostCache } from "@/utils/post-cache";
-import { rememberThreadsPosts } from "./inject";
+import { rememberThreadsPosts, seedFromPagePayloads } from "./inject";
 
 const post = {
   code: "ParentCode01",
@@ -45,5 +46,74 @@ describe("rememberThreadsPosts", () => {
     );
 
     expect(posts.seedFor("RateLimited")).toBeUndefined();
+  });
+});
+
+/** The shape of a Threads first-screen payload: a `data-sjs` script holding Relay's prefetched results. */
+function pagePayload(data: JsonRecord): string {
+  return JSON.stringify({
+    require: [
+      [
+        "ScheduledServerJS",
+        "handle",
+        null,
+        [
+          {
+            __bbox: {
+              require: [
+                [
+                  "RelayPrefetchedStreamCache",
+                  "next",
+                  [],
+                  ["key", { __bbox: { result: { data } } }],
+                ],
+              ],
+            },
+          },
+        ],
+      ],
+    ],
+  });
+}
+
+describe("seedFromPagePayloads", () => {
+  it("finds a post the page received server-rendered", () => {
+    const payloads = [
+      JSON.stringify({
+        require: [["Bootloader", "markComponentsAsImmediate"]],
+      }),
+      pagePayload({
+        feed: { edges: [{ node: { thread_items: [{ post }] } }] },
+      }),
+    ];
+
+    expect(seedFromPagePayloads(payloads, "ParentCode01", 500)).toEqual({
+      source: "threads",
+      observedAt: 500,
+      post,
+    });
+  });
+
+  it("finds nothing for a post the page never received", () => {
+    const payloads = [pagePayload({ post })];
+
+    expect(seedFromPagePayloads(payloads, "OtherCode99", 500)).toBeUndefined();
+    expect(seedFromPagePayloads(payloads, null, 500)).toBeUndefined();
+  });
+
+  it("leaves carousel items on the post they belong to", () => {
+    expect(
+      seedFromPagePayloads([pagePayload({ post })], "Slide01", 500),
+    ).toBeUndefined();
+  });
+
+  it("skips payloads that aren't JSON", () => {
+    expect(
+      seedFromPagePayloads(
+        ['{"text_post_app_info": ParentCode01'],
+        "ParentCode01",
+        500,
+      ),
+    ).toBeUndefined();
   });
 });
