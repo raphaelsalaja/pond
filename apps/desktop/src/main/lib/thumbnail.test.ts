@@ -99,8 +99,9 @@ describe("thumbnail scheduler", () => {
     expect(peakBackground).toBe(2);
   });
 
-  it("runs visible cards after foreground work, newest first, ahead of background", async () => {
-    const scheduler = createThumbnailScheduler(1);
+  it("runs visible cards after foreground work, newest burst first, ahead of background", async () => {
+    let clock = 0;
+    const scheduler = createThumbnailScheduler(1, 2, () => clock);
     const release = Promise.withResolvers<void>();
     const order: Array<string> = [];
     const record = (label: string) => async () => {
@@ -112,9 +113,12 @@ describe("thumbnail scheduler", () => {
     const queued = [
       scheduler.run("background", record("background")),
       scheduler.run("visible", record("scrolled-past")),
+    ];
+    clock = 500;
+    queued.push(
       scheduler.run("visible", record("on-screen")),
       scheduler.run("foreground", record("opened")),
-    ];
+    );
 
     release.resolve();
     await Promise.all([first, ...queued]);
@@ -125,6 +129,28 @@ describe("thumbnail scheduler", () => {
       "scrolled-past",
       "background",
     ]);
+  });
+
+  it("runs visible cards from one render in the order they mounted", async () => {
+    let clock = 0;
+    const scheduler = createThumbnailScheduler(1, 2, () => clock);
+    const release = Promise.withResolvers<void>();
+    const order: Array<string> = [];
+    const record = (label: string) => async () => {
+      order.push(label);
+    };
+    const first = scheduler.run("foreground", async () => {
+      await release.promise;
+    });
+    const queued = ["first row", "second row", "third row"].map((label) => {
+      clock += 10;
+      return scheduler.run("visible", record(label));
+    });
+
+    release.resolve();
+    await Promise.all([first, ...queued]);
+
+    expect(order).toEqual(["first row", "second row", "third row"]);
   });
 
   it("gives visible cards every slot the background limit holds back", async () => {

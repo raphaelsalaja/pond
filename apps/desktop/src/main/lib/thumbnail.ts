@@ -54,26 +54,55 @@ export function clampThumbWidth(raw: number): number | null {
   return Math.min(Math.max(w, MIN_WIDTH), MAX_WIDTH);
 }
 
+/** Visible requests this close together came from one render, so they share a burst. */
+const VISIBLE_BURST_MS = 100;
+
+interface VisibleBurst {
+  startedAt: number;
+  tasks: Array<() => void>;
+}
+
 export function createThumbnailScheduler(
   maxConcurrent: number,
   maxBackground = 2,
+  now: () => number = Date.now,
 ) {
   let active = 0;
   let backgroundActive = 0;
   const foreground: Array<() => void> = [];
-  const visible: Array<() => void> = [];
+  const visible: Array<VisibleBurst> = [];
   const background: Array<() => void> = [];
-  const queues = { foreground, visible, background } satisfies Record<
-    ThumbnailPriority,
-    Array<() => void>
-  >;
+
+  function enqueue(priority: ThumbnailPriority, start: () => void): void {
+    if (priority === "foreground") foreground.push(start);
+    else if (priority === "background") background.push(start);
+    else {
+      const at = now();
+      const latest = visible.at(-1);
+      if (latest && at - latest.startedAt < VISIBLE_BURST_MS) {
+        latest.tasks.push(start);
+      } else {
+        visible.push({ startedAt: at, tasks: [start] });
+      }
+    }
+  }
+
+  /**
+   * The newest burst runs first, because while the grid scrolls its cards are the ones still on screen.
+   * Inside a burst requests run in arrival order, so a page that mounts at once fills top to bottom.
+   */
+  function nextVisible(): (() => void) | undefined {
+    const latest = visible.at(-1);
+    const task = latest?.tasks.shift();
+    if (latest && latest.tasks.length === 0) visible.pop();
+    return task;
+  }
 
   function drain(): void {
     while (active < maxConcurrent) {
-      /** Visible work runs newest first: while the grid scrolls, the latest requests are the cards still on screen. */
       const next =
         foreground.shift() ??
-        visible.pop() ??
+        nextVisible() ??
         (backgroundActive < maxBackground ? background.shift() : undefined);
       if (!next) return;
       next();
@@ -90,7 +119,7 @@ export function createThumbnailScheduler(
         if (priority === "background") backgroundActive += 1;
         resolve();
       };
-      queues[priority].push(start);
+      enqueue(priority, start);
       drain();
     });
     try {
