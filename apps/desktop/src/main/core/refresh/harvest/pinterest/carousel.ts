@@ -61,29 +61,30 @@ export function carouselMediaFromValue(value: JsonValue): Array<CaptureMedia> {
 
 export function carouselMediaFromPin(pin: CarouselPin): Array<CaptureMedia> {
   const slots =
-    pin.carouselData?.carouselSlots ??
-    pin.carouselData?.carousel_slots ??
-    pin.carousel_data?.carousel_slots ??
-    pin.carousel_data?.carouselSlots ??
-    [];
+    [
+      pin.carouselData?.carouselSlots,
+      pin.carouselData?.carousel_slots,
+      pin.carousel_data?.carousel_slots,
+      pin.carousel_data?.carouselSlots,
+    ].find((list) => list !== undefined && list.length > 0) ?? [];
   const media: Array<CaptureMedia> = [];
   for (const slot of slots) {
     const imageUrl = bestSlotImage(slot);
-    const poster = imageUrl ? originalPinImageUrl(imageUrl) : undefined;
     const video = pickStr(
       videoListUrls(slot.videos?.video_list ?? slot.videos?.videoList),
     );
     if (video) {
       const entry: CaptureMedia = { url: video, type: "video" };
-      if (poster) entry.posterUrl = poster;
+      if (imageUrl) entry.posterUrl = imageUrl;
       media.push(entry);
     } else if (imageUrl) {
-      media.push({ url: originalPinImageUrl(imageUrl), type: "image" });
+      media.push({ url: imageUrl, type: "image" });
     }
   }
   return media;
 }
 
+/** Uses a slide's own original when Pinterest sends one, else its largest sized variant as served: sized variants are always JPEG while originals keep the upload's format, so an `originals/` path can't be derived from a sized URL. */
 function bestSlotImage(slot: CarouselSlot): string | undefined {
   const images = slot.images ?? {};
   const candidates = [
@@ -108,14 +109,6 @@ function bestSlotImage(slot: CarouselSlot): string | undefined {
     if (candidate?.url) return candidate.url;
   }
   return undefined;
-}
-
-/** Pinterest serves a slide's original at the same pinimg hash path with its size segment replaced by `originals`. */
-function originalPinImageUrl(url: string): string {
-  return url.replace(
-    /^(https?:\/\/i\.pinimg\.com\/)(?!originals\/)[^/]+\//,
-    "$1originals/",
-  );
 }
 
 export function videoListUrls(

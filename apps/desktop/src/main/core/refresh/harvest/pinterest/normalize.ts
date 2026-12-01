@@ -41,11 +41,7 @@ export function inPagePinterestNormalize(validators: BrowserValidators) {
     }
   }
 
-  function isRecord(value: JsonValue | undefined): value is JsonObject {
-    return validators.object.safeParse(value).success;
-  }
-
-  function isUnknownRecord(value: unknown): value is JsonObject {
+  function isRecord(value: unknown): value is JsonObject {
     return validators.object.safeParse(value).success;
   }
 
@@ -71,7 +67,7 @@ export function inPagePinterestNormalize(validators: BrowserValidators) {
     if (!pinId || !json) return undefined;
     try {
       const parsed: unknown = JSON.parse(json);
-      if (!isUnknownRecord(parsed)) return undefined;
+      if (!isRecord(parsed)) return undefined;
       if (!isRecord(parsed.initialReduxState)) return undefined;
       if (!isRecord(parsed.initialReduxState.pins)) return undefined;
       const pin = findHydratedPin(parsed.initialReduxState.pins, pinId);

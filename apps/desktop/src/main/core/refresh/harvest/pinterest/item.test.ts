@@ -69,9 +69,9 @@ it("reads carousel slides from the pin resource embedded in page hydration", asy
   const second = "7b/fc/7a/7bfc7abe28152c214760167c63e141b6";
   const third = "be/2e/a4/be2ea4d3390868c73beadbbf5473a107";
   expect(capture?.media).toEqual([
-    { url: `https://i.pinimg.com/originals/${first}.jpg`, type: "image" },
-    { url: `https://i.pinimg.com/originals/${second}.jpg`, type: "image" },
-    { url: `https://i.pinimg.com/originals/${third}.jpg`, type: "image" },
+    { url: `https://i.pinimg.com/736x/${first}.jpg`, type: "image" },
+    { url: `https://i.pinimg.com/736x/${second}.jpg`, type: "image" },
+    { url: `https://i.pinimg.com/736x/${third}.jpg`, type: "image" },
   ]);
 });
 
@@ -129,11 +129,56 @@ it("keeps mixed hydrated carousel slots in order", async () => {
     sourceId: "123",
   });
   expect(capture?.media).toEqual([
-    { url: `https://i.pinimg.com/originals/${imageHash}.jpg`, type: "image" },
+    { url: `https://i.pinimg.com/736x/${imageHash}.jpg`, type: "image" },
     {
       url: "https://v1.pinimg.com/videos/clip.mp4",
       type: "video",
-      posterUrl: `https://i.pinimg.com/originals/${posterHash}.jpg`,
+      posterUrl: `https://i.pinimg.com/736x/${posterHash}.jpg`,
     },
+  ]);
+});
+
+function pageContext(html: string) {
+  return new JSDOM(html, {
+    url: PIN_URL,
+    runScripts: "outside-only",
+  }).getInternalVMContext();
+}
+
+it("keeps the pin image when the page has no carousel", async () => {
+  const image = "https://i.pinimg.com/736x/single.jpg";
+  const raw = await runInContext(
+    buildExpression("123"),
+    pageContext(`<!doctype html><html><head>
+<meta property="og:title" content="Record player"></head><body>
+<div data-test-id="pin-closeup-image"><img src="${image}"></div>
+<script id="__PWS_INITIAL_PROPS__" type="application/json">${JSON.stringify({ initialReduxState: { pins: { "123": { id: "123", title: "Record player" } } } })}</script>
+</body></html>`),
+  );
+  const capture = adapt(raw, {
+    source: "pinterest",
+    url: PIN_URL,
+    sourceId: "123",
+  });
+  expect(capture?.media).toEqual([{ url: image, type: "image" }]);
+});
+
+it("keeps the pin video and its poster when the page has no carousel", async () => {
+  const poster = "https://i.pinimg.com/736x/poster.jpg";
+  const clip = "https://v1.pinimg.com/videos/clip.mp4";
+  const raw = await runInContext(
+    buildExpression("123"),
+    pageContext(`<!doctype html><html><head></head><body>
+<div data-test-id="pin-closeup-image"><img src="${poster}"></div>
+<video src="${clip}" poster="${poster}"></video>
+</body></html>`),
+  );
+  const capture = adapt(raw, {
+    source: "pinterest",
+    url: PIN_URL,
+    sourceId: "123",
+  });
+  expect(capture?.media).toEqual([
+    { url: clip, type: "video", posterUrl: poster },
   ]);
 });

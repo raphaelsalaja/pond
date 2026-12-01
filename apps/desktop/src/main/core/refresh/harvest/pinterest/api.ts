@@ -197,7 +197,7 @@ type PinPage =
   | { kind: "no_pin" };
 
 /** Logged-out HTML reports `PinNotFound` for secret, group, idea, and video pins that still exist. */
-export function parsePinPage(html: string, sourceId?: string): PinPage {
+export function parsePinPage(html: string, sourceId: string): PinPage {
   const relayPins: Array<JsonObject> = [];
   let notFound = false;
   const callOpen = "__PWS_RELAY_REGISTER_COMPLETED_REQUEST__(";
@@ -227,14 +227,15 @@ export function parsePinPage(html: string, sourceId?: string): PinPage {
     }
     cursor = callEnd + 1;
   }
-  const pins = [...relayPins, ...initialPropsPins(html, sourceId)];
-  if (pins.length > 0) {
+  if (relayPins.length > 0) {
+    const pins = [...relayPins, ...hydratedCarousels(html, sourceId)];
     return { kind: "pin", pin: RelayPinSchema.parse(mergePins(pins)) };
   }
   return { kind: notFound ? "not_found" : "no_pin" };
 }
 
-function initialPropsPins(html: string, sourceId?: string): Array<JsonObject> {
+/** Only the carousel comes from page hydration, so every other field keeps Relay's value. */
+function hydratedCarousels(html: string, sourceId: string): Array<JsonObject> {
   const pins: Array<JsonObject> = [];
   const scriptPattern = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
   for (const match of html.matchAll(scriptPattern)) {
@@ -251,14 +252,13 @@ function initialPropsPins(html: string, sourceId?: string): Array<JsonObject> {
         const pin = JsonObjectSchema.safeParse(value);
         if (!pin.success) continue;
         const id = z.string().safeParse(pin.data.id);
-        if (
-          sourceId &&
-          key !== sourceId &&
-          (!id.success || id.data !== sourceId)
-        ) {
+        if (key !== sourceId && (!id.success || id.data !== sourceId)) {
           continue;
         }
-        pins.push(pin.data);
+        const carousel = pin.data.carousel_data ?? pin.data.carouselData;
+        if (carousel !== undefined && carousel !== null) {
+          pins.push({ carousel_data: carousel });
+        }
       }
     } catch {
       /** A hydration script whose payload isn't JSON carries no pin. */

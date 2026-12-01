@@ -33,6 +33,7 @@ it("reads the pin from the relay payload", () => {
         },
       },
     }),
+    "123",
   );
   expect(page.kind).toBe("pin");
   expect(page.kind === "pin" && page.pin.title).toBe("Record player");
@@ -41,19 +42,20 @@ it("reads the pin from the relay payload", () => {
 it("reports a pin Pinterest has removed", () => {
   const page = parsePinPage(
     relayPage({ data: { v3GetPinQueryv2: { __typename: "PinNotFound" } } }),
+    "123",
   );
   expect(page).toEqual({ kind: "not_found" });
 });
 
 it("reports a page without pin data", () => {
-  expect(parsePinPage("<html><title>Pinterest</title></html>")).toEqual({
+  expect(parsePinPage("<html><title>Pinterest</title></html>", "123")).toEqual({
     kind: "no_pin",
   });
 });
 
 it("keeps pin data when a sibling relay call also reports PinNotFound", () => {
   const html = `${relayPage({ data: { v3GetPinQueryv2: { __typename: "PinNotFound" } } })}${relayPage(pinPayload("Record player", "https://i.pinimg.com/a.jpg"))}`;
-  const page = parsePinPage(html);
+  const page = parsePinPage(html, "123");
   expect(page.kind).toBe("pin");
   expect(page.kind === "pin" && page.pin.title).toBe("Record player");
 });
@@ -226,9 +228,9 @@ it("reads every relay carousel slide in slot order", async () => {
       ),
   });
   expect(result.ok && result.capture.media).toEqual([
-    { url: `https://i.pinimg.com/originals/${first}.jpg`, type: "image" },
-    { url: `https://i.pinimg.com/originals/${second}.jpg`, type: "image" },
-    { url: `https://i.pinimg.com/originals/${third}.jpg`, type: "image" },
+    { url: `https://i.pinimg.com/736x/${first}.jpg`, type: "image" },
+    { url: `https://i.pinimg.com/736x/${second}.jpg`, type: "image" },
+    { url: `https://i.pinimg.com/736x/${third}.jpg`, type: "image" },
   ]);
   expect(result.ok && result.capture.extras?.externalLink).toBe(
     "https://example.com/pin",
@@ -288,11 +290,11 @@ it("keeps mixed resource carousel slots in order without using slot links", asyn
     get: async () => new Response(html),
   });
   expect(result.ok && result.capture.media).toEqual([
-    { url: `https://i.pinimg.com/originals/${imageHash}.jpg`, type: "image" },
+    { url: `https://i.pinimg.com/736x/${imageHash}.jpg`, type: "image" },
     {
       url: "https://v1.pinimg.com/videos/clip.mp4",
       type: "video",
-      posterUrl: `https://i.pinimg.com/originals/${posterHash}.jpg`,
+      posterUrl: `https://i.pinimg.com/736x/${posterHash}.jpg`,
     },
   ]);
   expect(result.ok && result.capture.extras?.externalLink).toBe(
@@ -326,4 +328,170 @@ it("falls back to the pin media when carousel slots are unusable", async () => {
   expect(result.ok && result.capture.media).toEqual([
     { url: "https://i.pinimg.com/originals/cover.jpg", type: "image" },
   ]);
+});
+
+it("keeps a slide's own original, whatever its format, over sized JPEG variants", async () => {
+  const hash = "12/34/56/123456789abcdef0123456789abcdef0";
+  const result = await fetchPinterestCapture({
+    sourceId: "123",
+    get: async () =>
+      new Response(
+        relayPage({
+          data: {
+            v3GetPinQueryv2: {
+              __typename: "PinResponse",
+              data: {
+                title: "PNG carousel",
+                carouselData: {
+                  carouselSlots: [
+                    {
+                      images_736x: {
+                        url: `https://i.pinimg.com/736x/${hash}.jpg`,
+                      },
+                      images_orig: {
+                        url: `https://i.pinimg.com/originals/${hash}.png`,
+                      },
+                    },
+                    {
+                      images: {
+                        "736x": {
+                          url: `https://i.pinimg.com/736x/${hash}.jpg`,
+                        },
+                        orig: {
+                          url: `https://i.pinimg.com/originals/${hash}.gif`,
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        }),
+      ),
+  });
+  expect(result.ok && result.capture.media).toEqual([
+    { url: `https://i.pinimg.com/originals/${hash}.png`, type: "image" },
+    { url: `https://i.pinimg.com/originals/${hash}.gif`, type: "image" },
+  ]);
+});
+
+it("reads the hydrated carousel when the relay slot list is empty", async () => {
+  const hash = "ab/cd/ef/abcdef0123456789abcdef0123456789";
+  const html = `${relayPage({
+    data: {
+      v3GetPinQueryv2: {
+        __typename: "PinResponse",
+        data: { title: "Carousel", carouselData: { carouselSlots: [] } },
+      },
+    },
+  })}<script id="__PWS_INITIAL_PROPS__" type="application/json">${JSON.stringify(
+    {
+      initialReduxState: {
+        pins: {
+          "123": {
+            carousel_data: {
+              carousel_slots: [
+                {
+                  images: {
+                    "736x": { url: `https://i.pinimg.com/736x/${hash}.jpg` },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      },
+    },
+  )}</script>`;
+  const result = await fetchPinterestCapture({
+    sourceId: "123",
+    get: async () => new Response(html),
+  });
+  expect(result.ok && result.capture.media).toEqual([
+    { url: `https://i.pinimg.com/736x/${hash}.jpg`, type: "image" },
+  ]);
+});
+
+it("takes only the carousel from page hydration, never another pin's media", async () => {
+  const html = `${relayPage({
+    data: {
+      v3GetPinQueryv2: {
+        __typename: "PinResponse",
+        data: {
+          title: "Record player",
+          link: "https://example.com/pin",
+          images_orig: { url: "https://i.pinimg.com/originals/record.jpg" },
+        },
+      },
+    },
+  })}<script id="__PWS_INITIAL_PROPS__" type="application/json">${JSON.stringify(
+    {
+      initialReduxState: {
+        pins: {
+          "123": {
+            id: "123",
+            title: "Hydrated title",
+            images: {
+              orig: { url: "https://i.pinimg.com/originals/hydrated.jpg" },
+              "736x": { url: "https://i.pinimg.com/736x/hydrated.jpg" },
+              "474x": { url: "https://i.pinimg.com/474x/hydrated.jpg" },
+            },
+            videos: {
+              video_list: {
+                V_720P: { url: "https://v1.pinimg.com/videos/x.mp4" },
+              },
+            },
+          },
+          "456": {
+            id: "456",
+            carousel_data: {
+              carousel_slots: [
+                {
+                  images: {
+                    "736x": { url: "https://i.pinimg.com/736x/related.jpg" },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      },
+    },
+  )}</script>`;
+  const result = await fetchPinterestCapture({
+    sourceId: "123",
+    get: async () => new Response(html),
+  });
+  expect(result.ok && result.capture.title).toBe("Record player");
+  expect(result.ok && result.capture.media).toEqual([
+    { url: "https://i.pinimg.com/originals/record.jpg", type: "image" },
+  ]);
+});
+
+it("reports PinNotFound even when page hydration carries a carousel", async () => {
+  const html = `${relayPage({ data: { v3GetPinQueryv2: { __typename: "PinNotFound" } } })}<script id="__PWS_INITIAL_PROPS__" type="application/json">${JSON.stringify(
+    {
+      initialReduxState: {
+        pins: {
+          "123": {
+            carousel_data: {
+              carousel_slots: [
+                {
+                  images: {
+                    "736x": { url: "https://i.pinimg.com/736x/a.jpg" },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      },
+    },
+  )}</script>`;
+  const result = await fetchPinterestCapture({
+    sourceId: "123",
+    get: async () => new Response(html),
+  });
+  expect(result).toEqual({ ok: false, reason: "not_found" });
 });
