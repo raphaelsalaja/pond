@@ -10,8 +10,11 @@ const CUSTOM_PREVIEW =
   "https://repository-images.githubusercontent.com/70107786/4602445c";
 const GENERATED_PREVIEW = "https://opengraph.githubassets.com/1/vercel/next.js";
 
+const SYNTHESIZED_CARD =
+  /^https:\/\/opengraph\.githubassets\.com\/[0-9a-f]{64}\/vercel\/next\.js$/;
+
 function repoPage(
-  opts: { images?: Array<string>; repoMeta?: boolean } = {},
+  opts: { images?: Array<string>; repoMeta?: boolean; stats?: string } = {},
 ): string {
   const images = opts.images ?? [CUSTOM_PREVIEW];
   const imageTags = images
@@ -21,11 +24,15 @@ function repoPage(
     opts.repoMeta === false
       ? ""
       : '<meta name="octolytics-dimension-repository_nwo" content="vercel/next.js">';
+  const stats = opts.stats
+    ? `<script type="application/json" data-target="react-app.embeddedData">${opts.stats}</script>`
+    : "";
   return `<!doctype html><html><head>
 <meta property="og:title" content="GitHub - vercel/next.js: The React Framework">
 ${imageTags}
 ${repoMeta}
 </head><body>
+${stats}
 <div class="sidebarSection"><h2><span>About</span></h2>
 <p class="description">The React Framework</p>
 <div class="websiteRow"><a href="https://nextjs.org" target="_blank">nextjs.org</a></div>
@@ -96,9 +103,48 @@ describe("parseRepoPage", () => {
       repoPage({ images: [GENERATED_PREVIEW, CUSTOM_PREVIEW] }),
     );
     expect(both?.media).toEqual([{ url: CUSTOM_PREVIEW, type: "image" }]);
+  });
 
+  it("synthesizes the generated card when the page omits og:image", () => {
     const none = capture(repoPage({ images: [] }));
-    expect(none?.media).toEqual([]);
+    expect(none?.media).toHaveLength(1);
+    expect(none?.media[0]?.type).toBe("image");
+    expect(none?.media[0]?.url).toMatch(SYNTHESIZED_CARD);
+  });
+
+  it("seeds the synthesized card segment deterministically from repo stats", () => {
+    const stats = '{"stargazerCount":1000,"watcherCount":17,"forksCount":50}';
+    const first = capture(repoPage({ images: [], stats }))?.media[0]?.url;
+    const second = capture(repoPage({ images: [], stats }))?.media[0]?.url;
+    expect(first).toBeDefined();
+    expect(first).toBe(second);
+
+    const grown = capture(
+      repoPage({
+        images: [],
+        stats: '{"stargazerCount":1001,"watcherCount":17,"forksCount":50}',
+      }),
+    )?.media[0]?.url;
+    expect(grown).not.toBe(first);
+
+    const stateless = capture(repoPage({ images: [] }))?.media[0]?.url;
+    expect(stateless).toMatch(SYNTHESIZED_CARD);
+    expect(stateless).not.toBe(first);
+  });
+
+  it("keeps the repository's canonical casing in the synthesized card", () => {
+    const html = `<!doctype html><html><head>
+<meta name="octolytics-dimension-repository_nwo" content="MonitorControl/MonitorControl">
+</head><body></body></html>`;
+    const page = parseRepoPage(html, REPO_URL);
+    expect(page?.mediaUrls).toEqual([
+      {
+        url: expect.stringMatching(
+          /^https:\/\/opengraph\.githubassets\.com\/[0-9a-f]{64}\/MonitorControl\/MonitorControl$/,
+        ),
+        type: "image",
+      },
+    ]);
   });
 
   it("returns nothing for a page without the repo meta", () => {

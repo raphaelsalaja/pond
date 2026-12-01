@@ -2,6 +2,7 @@ import type { JsonObject } from "@pond/schema/json";
 import { load } from "cheerio";
 import type { Cheerio, CheerioAPI } from "cheerio";
 import type { AnyNode, Element } from "domhandler";
+import { generatedOpenGraphUrl } from "./open-graph";
 
 /** Long enough for search and Fish to read a README, short enough to keep the save row small. */
 const TEXT_LIMIT = 12_000;
@@ -94,7 +95,7 @@ export function parseRepoPage(
   const page: JsonObject = {
     title: name,
     author: owner,
-    mediaUrls: openGraphImages($),
+    mediaUrls: repositoryImages($, name),
     meta: {
       authorName: owner,
       authorUrl: `https://github.com/${owner}`,
@@ -124,6 +125,37 @@ function openGraphImages($: CheerioAPI): Array<JsonObject> {
     .map((element) => $(element).attr("content")?.trim() ?? "")
     .filter((url) => url.length > 0)
     .map((url) => ({ url, type: "image" }));
+}
+
+/**
+ * GitHub omits og:image for some clients, but every repository has a generated
+ * card whose URL the identity alone constructs; the meta tag stays preferred
+ * because it alone reveals custom social previews.
+ */
+function repositoryImages($: CheerioAPI, name: string): Array<JsonObject> {
+  const images = openGraphImages($);
+  if (images.length > 0) return images;
+  return [
+    { url: generatedOpenGraphUrl(name, repoStatsSeed($)), type: "image" },
+  ];
+}
+
+/**
+ * Exact star and fork counts ride in the page's embedded JSON payloads and the
+ * generated card draws both; a variant without readable counts degrades the
+ * cache-busting seed to one constant segment per repository.
+ */
+function repoStatsSeed($: CheerioAPI): string {
+  const counts: Array<string> = [];
+  const scripts = $('script[type="application/json"]').toArray();
+  for (const key of ["stargazerCount", "forksCount"] as const) {
+    const pattern = new RegExp(`"${key}":(\\d+)`);
+    const hit = scripts
+      .map((script) => pattern.exec($(script).text())?.[1])
+      .find((value) => value !== undefined);
+    if (hit) counts.push(`${key}=${hit}`);
+  }
+  return counts.join(":");
 }
 
 /**

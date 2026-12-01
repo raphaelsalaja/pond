@@ -105,9 +105,14 @@ describe("GitHub repo page", () => {
       repoPage({ images: [GENERATED_PREVIEW, CUSTOM_PREVIEW] }),
     );
     expect(both?.media).toEqual([{ url: CUSTOM_PREVIEW, type: "image" }]);
+  });
 
+  it("synthesizes the generated card when the page omits og:image", async () => {
     const none = await harvest(repoPage({ images: [] }));
-    expect(none?.media).toEqual([]);
+    expect(none?.media).toHaveLength(1);
+    expect(none?.media[0]?.url).toMatch(
+      /^https:\/\/opengraph\.githubassets\.com\/[0-9a-f]{64}\/vercel\/next\.js$/,
+    );
   });
 
   it("returns nothing for a page without the repo meta", async () => {

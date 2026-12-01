@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 const GENERATED_HOST = "opengraph.githubassets.com";
 
 /**
@@ -10,6 +12,19 @@ export function isGithubGeneratedOpenGraph(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * The hash segment of a generated card URL is a pure cache key: any value
+ * serves the repository's current card. Folding state the card displays into
+ * the segment busts the CDN cache when that state changes, where a constant
+ * would pin the first card the CDN ever generated.
+ */
+export function generatedOpenGraphUrl(name: string, stateSeed: string): string {
+  const segment = createHash("sha256")
+    .update(`${name}:${stateSeed}`)
+    .digest("hex");
+  return `https://${GENERATED_HOST}/${segment}/${name}`;
 }
 
 /** A custom og:image when the repository set one, otherwise GitHub's generated card. */
