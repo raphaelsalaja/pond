@@ -18,12 +18,14 @@ export type { PickerSelectionState } from "./item";
 function Positioner({
   className,
   sideOffset = 8,
+  positionMethod = "fixed",
   ...props
 }: React.ComponentProps<typeof Popover.Positioner>) {
   return (
     <Popover.Positioner
       {...props}
       sideOffset={sideOffset}
+      positionMethod={positionMethod}
       className={cn(styles.positioner, className)}
     />
   );

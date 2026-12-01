@@ -71,6 +71,7 @@ function Positioner({
   sideOffset = 4,
   align = "start",
   alignItemWithTrigger = false,
+  positionMethod = "fixed",
   ...props
 }: Base.Positioner.Props) {
   return (
@@ -78,6 +79,8 @@ function Positioner({
       sideOffset={sideOffset}
       align={align}
       alignItemWithTrigger={alignItemWithTrigger}
+      // Fixed keeps a long list from adding scroll area to the document, which shifted the whole app up (#839).
+      positionMethod={positionMethod}
       data-type="select"
       className={cn(styles.positioner, className)}
       {...props}

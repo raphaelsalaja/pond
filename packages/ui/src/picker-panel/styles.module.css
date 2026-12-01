@@ -9,6 +9,8 @@
   --popup-padding-block: 0px;
 
   max-width: var(--available-width);
+  /* Caps the panel so its collection scrolls instead of running past the window (#839). */
+  max-height: var(--available-height, calc(100dvh - 16px));
   overflow: hidden;
 }
 
