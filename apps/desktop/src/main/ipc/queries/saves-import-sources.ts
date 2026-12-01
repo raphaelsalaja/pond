@@ -259,7 +259,9 @@ export const savesImportSourceQueries = {
     return importMymindExport(path);
   },
 
-  async "saves.importZotero"(): Promise<QueryResult<"saves.importZotero">> {
+  async "saves.pickZoteroLibrary"(): Promise<
+    QueryResult<"saves.pickZoteroLibrary">
+  > {
     const win = BrowserWindow.getFocusedWindow();
     const options: Electron.OpenDialogOptions = {
       properties: ["openDirectory"],
@@ -271,8 +273,14 @@ export const savesImportSourceQueries = {
       : await dialog.showOpenDialog(options);
     const path = picked.filePaths[0];
     if (picked.canceled || !path) return { ok: false, reason: "cancelled" };
-    return importZoteroLibrary(path);
+    return { ok: true, path };
   },
+
+  "saves.importZotero": query(
+    z.object({ path: StringParam }),
+    (params): Promise<QueryResult<"saves.importZotero">> =>
+      importZoteroLibrary(params.path.trim()),
+  ),
 
   async "saves.importDataExport"(): Promise<
     QueryResult<"saves.importDataExport">

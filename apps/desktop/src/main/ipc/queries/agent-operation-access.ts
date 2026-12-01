@@ -281,6 +281,7 @@ export const queryOperationAccess = {
   "saves.quickLook": "review",
   "saves.patchDerived": "hidden",
   "saves.pickEagleLibrary": "read",
+  "saves.pickZoteroLibrary": "read",
   "saves.pickImportPaths": "read",
   "saves.publicImageUrl": "read",
   "saves.query": "read",

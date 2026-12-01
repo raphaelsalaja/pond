@@ -45,6 +45,8 @@ export const savesImportQueries = {
   "saves.quickAdd": savesImportSourceQueries["saves.quickAdd"],
   "saves.importBookmarks": savesImportSourceQueries["saves.importBookmarks"],
   "saves.importMymind": savesImportSourceQueries["saves.importMymind"],
+  "saves.pickZoteroLibrary":
+    savesImportSourceQueries["saves.pickZoteroLibrary"],
   "saves.importZotero": savesImportSourceQueries["saves.importZotero"],
   "saves.importDataExport": savesImportSourceQueries["saves.importDataExport"],
   "saves.extractPageAssets":

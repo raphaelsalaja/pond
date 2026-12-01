@@ -236,14 +236,29 @@ export function createNewActions({
   }
 
   async function importZotero(): Promise<void> {
-    const result = await window.pond.query("saves.importZotero", {});
+    const picked = await window.pond.query("saves.pickZoteroLibrary", {});
+    if (!picked.ok) return;
+    const notificationId = notify({
+      id: "new-import",
+      title: "Importing Zotero library",
+      progress: { label: "Zotero library import progress" },
+      timeout: 0,
+    });
+    const result = await window.pond.query("saves.importZotero", {
+      path: picked.path,
+    });
     if (!result.ok) {
-      if (result.reason === "cancelled") return;
-      throw new Error(result.error);
+      updateNotification({
+        id: notificationId,
+        title: "Couldn't import the Zotero library",
+        description: result.error,
+        timeout: 5000,
+      });
+      return;
     }
     await refreshFolders();
-    notify({
-      id: "new-import",
+    updateNotification({
+      id: notificationId,
       title: result.imported
         ? `Imported ${formatPlural(result.imported, SAVES)} from Zotero`
         : "Nothing new to import",

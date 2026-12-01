@@ -7,7 +7,7 @@ import Database from "better-sqlite3";
 import { app } from "electron";
 import { z } from "zod";
 import { htmlToText } from "../lib/html-text";
-import { isSamePath } from "../lib/path-identity";
+import { isPathInside, isSamePath } from "../lib/path-identity";
 import {
   assignSaveFolders,
   folderIdsForSave,
@@ -54,7 +54,8 @@ interface ZoteroItem {
   creators: Array<string>;
   tags: Array<string>;
   folderIds: Array<string>;
-  notes: Array<string>;
+  /** Zotero's own title for each note, from its first line. */
+  notes: Array<{ text: string; title: string | null }>;
   attachments: Array<ZoteroAttachment>;
 }
 
@@ -146,8 +147,12 @@ function saveInput(item: ZoteroItem, dataDir: string, baseDir: string | null) {
     WebUrl.parse(fields.url) ??
     (doi ? `https://doi.org/${doi}` : null) ??
     linkedUrl;
-  const note = item.notes.map(htmlToText).filter(Boolean).join("\n\n");
-  const title = fields.title?.trim() || null;
+  const note = item.notes
+    .map((entry) => htmlToText(entry.text))
+    .filter(Boolean)
+    .join("\n\n");
+  /** A note without a titled parent goes by the note's title, as it does in Zotero. */
+  const title = fields.title?.trim() || item.notes[0]?.title?.trim() || null;
   if (!title && !url && !note && filePaths.length === 0) {
     return { input: null, missing };
   }
@@ -184,19 +189,23 @@ function attachmentPath(
     attachment.linkMode === LINK_MODE.importedUrl
   ) {
     if (!path.startsWith(STORAGE_PREFIX)) return null;
-    return join(
-      dataDir,
-      "storage",
-      attachment.key,
+    return below(
+      join(dataDir, "storage", attachment.key),
       path.slice(STORAGE_PREFIX.length),
     );
   }
   if (attachment.linkMode !== LINK_MODE.linkedFile) return null;
   if (path.startsWith(BASE_PREFIX)) {
-    return baseDir ? join(baseDir, path.slice(BASE_PREFIX.length)) : null;
+    return baseDir ? below(baseDir, path.slice(BASE_PREFIX.length)) : null;
   }
   /** A path written on another platform, such as `C:\…` read on macOS, isn't absolute here and counts as missing. */
   return isAbsolute(path) ? path : null;
+}
+
+/** A relative Zotero path inside `root`, or null when it climbs out with `..`. */
+function below(root: string, relative: string): string | null {
+  const path = join(root, relative);
+  return isPathInside(root, path) ? path : null;
 }
 
 /**
@@ -309,7 +318,11 @@ const CreatorRow = z.object({
 });
 const TagRow = z.object({ id, name: text });
 const MembershipRow = z.object({ id, collectionId: text });
-const NoteRow = z.object({ ownerId: id, note: optionalText });
+const NoteRow = z.object({
+  ownerId: id,
+  note: optionalText,
+  title: optionalText,
+});
 const AttachmentRow = z.object({
   ownerId: id,
   key: text,
@@ -360,7 +373,8 @@ function queryZoteroLibrary(db: Database.Database) {
        AND p.collectionID NOT IN (SELECT collectionID FROM deletedCollections)
      LEFT JOIN groups g ON g.libraryID = c.libraryID
      WHERE l.type != 'feed'
-       AND c.collectionID NOT IN (SELECT collectionID FROM deletedCollections)`,
+       AND c.collectionID NOT IN (SELECT collectionID FROM deletedCollections)
+     ORDER BY c.collectionID`,
   );
 
   const items = new Map<number, ZoteroItem & { libraryId: number }>();
@@ -452,14 +466,16 @@ function queryZoteroLibrary(db: Database.Database) {
     NoteRow,
     `SELECT CASE WHEN a.itemID IS NULL THEN COALESCE(n.parentItemID, n.itemID)
                  ELSE COALESCE(a.parentItemID, a.itemID) END AS ownerId,
-            n.note
+            n.note, n.title
      FROM itemNotes n
      JOIN items i ON i.itemID = n.itemID
      LEFT JOIN itemAttachments a ON a.itemID = n.itemID
      WHERE ${live}
      ORDER BY i.dateAdded, i.itemID`,
   )) {
-    if (row.note) items.get(row.ownerId)?.notes.push(row.note);
+    if (row.note) {
+      items.get(row.ownerId)?.notes.push({ text: row.note, title: row.title });
+    }
   }
 
   for (const { ownerId, ...attachment } of rows(
@@ -491,5 +507,13 @@ function queryZoteroLibrary(db: Database.Database) {
   const groupFolders = [...groups.values()].filter((group) =>
     used.has(group.id),
   );
-  return { folders: [...groupFolders, ...folders], items: [...items.values()] };
+  /** Pond merges same-named Folders under one parent, so a repeated Zotero collection name gets a number. */
+  const seen = new Map<string, number>();
+  const numbered = [...groupFolders, ...folders].map((folder) => {
+    const key = `${folder.parentId}/${folder.name.toLowerCase()}`;
+    const count = (seen.get(key) ?? 0) + 1;
+    seen.set(key, count);
+    return count > 1 ? { ...folder, name: `${folder.name} ${count}` } : folder;
+  });
+  return { folders: numbered, items: [...items.values()] };
 }

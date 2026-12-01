@@ -113,7 +113,8 @@ export interface SavesImportQueryInputs {
   "saves.discardStagedClipboard": { paths: Array<string> };
   "saves.importBookmarks": EmptyInput;
   "saves.importMymind": EmptyInput;
-  "saves.importZotero": EmptyInput;
+  "saves.pickZoteroLibrary": EmptyInput;
+  "saves.importZotero": { path: string };
   "saves.importDataExport": EmptyInput;
   "saves.extractPageAssets": { url: string };
   "saves.quickAdd": {
@@ -188,7 +189,8 @@ export interface SavesImportQueryResults {
   "saves.discardStagedClipboard": { ok: true };
   "saves.importBookmarks": CancellableResult<SavesImportCounts>;
   "saves.importMymind": CancellableResult<SavesImportCounts>;
-  "saves.importZotero": CancellableResult<ZoteroImportCounts>;
+  "saves.pickZoteroLibrary": ReasonResult<"cancelled", { path: string }>;
+  "saves.importZotero": OkResult<ZoteroImportCounts>;
   "saves.importDataExport": CancellableResult<DataExportImportCounts>;
   "saves.extractPageAssets": SavesImportResult;
   "saves.quickAdd": OkResult<{ id: string; created?: boolean }>;
