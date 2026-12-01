@@ -2,7 +2,6 @@ import type { Capture } from "@pond/schema/raw";
 import { session } from "electron";
 import log from "electron-log/main.js";
 import {
-  CaptureIncompleteError,
   RateLimitedError,
   TerminalError,
   TransientError,
@@ -120,8 +119,6 @@ export type GithubPageReader = (
 
 interface GithubCaptureArgs extends HarvestArgs {
   sourceId: string;
-  /** The harvest task's last try keeps a medialess Capture rather than failing the Save. */
-  finalAttempt?: boolean;
 }
 
 interface GithubCaptureDeps {
@@ -151,7 +148,7 @@ export async function captureGithubRepo(
     get,
   });
 
-  if (result.ok) return withMedia(result.capture, args);
+  if (result.ok) return result.capture;
   if (result.reason === "not_found") {
     throw new TerminalError("github repository is gone or private");
   }
@@ -175,17 +172,7 @@ export async function captureGithubRepo(
     ? captureFromHtml(parsed.data.html, parsed.data.url || args.url, args)
     : null;
   if (!capture) throw harvestFailure("github", "harvest_failed");
-  return withMedia(capture, args);
-}
-
-/**
- * Every repository serves at least GitHub's generated card, so a valid page
- * with zero media is a partial read: retry it, and on the last attempt keep the
- * README and About text so the Save still completes with a text cover.
- */
-function withMedia(capture: Capture, args: GithubCaptureArgs): Capture {
-  if (capture.media.length > 0 || args.finalAttempt) return capture;
-  throw new CaptureIncompleteError("github repo capture read no media");
+  return capture;
 }
 
 /** Retry-After is either delta-seconds or an HTTP date. */

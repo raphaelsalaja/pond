@@ -72,10 +72,6 @@ export async function runHarvestMetadata(
             reportActivity: ctx.reportActivity,
             isSignedIn: isPartitionSignedIn,
             signal: ctx.signal,
-            finalAttempt:
-              ctx.attempt !== undefined &&
-              ctx.maxAttempts !== undefined &&
-              ctx.attempt >= ctx.maxAttempts,
           });
   const { capture: extracted, files } = splitArticle(
     withYtdlpAuthor(harvested, save.rawJson?.ytdlp),

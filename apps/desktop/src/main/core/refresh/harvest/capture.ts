@@ -21,8 +21,6 @@ interface CaptureArgs {
   reportActivity?: ReportDownloadActivity;
   isSignedIn?: (source: Source, partition: string) => Promise<boolean>;
   signal?: AbortSignal;
-  /** The harvest task's last try, when a partial Capture beats none. */
-  finalAttempt?: boolean;
 }
 
 interface CaptureDeps {

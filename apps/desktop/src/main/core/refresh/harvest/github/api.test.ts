@@ -56,10 +56,15 @@ describe("fetchGithubRepoCapture", () => {
     expect(found?.description).toContain("The React Framework");
   });
 
-  it("reports a valid page with zero media as a capture the caller must retry", async () => {
+  it("synthesizes the generated card when a valid page omits og:image", async () => {
     const result = await capture({ get: respond(200, ZERO_MEDIA_PAGE) });
     expect(result.ok).toBe(true);
-    expect(result.ok ? result.capture.media : null).toEqual([]);
+    const media = result.ok ? result.capture.media : [];
+    expect(media).toHaveLength(1);
+    expect(media[0]?.type).toBe("image");
+    expect(media[0]?.url).toMatch(
+      /^https:\/\/opengraph\.githubassets\.com\/[0-9a-f]{64}\/vercel\/next\.js$/,
+    );
   });
 
   it("maps 404 to not_found", async () => {
