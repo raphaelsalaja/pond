@@ -1,0 +1,397 @@
+import type { Folder } from "@pond/schema/db";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
+import { descendantFolderIds } from "../tree";
+import { FOLDER_ROW_SLOT } from "./use-virtual-window";
+import type { RowWindow } from "./use-virtual-window";
+
+const SNAPSHOT_MAX_AGE_MS = 500;
+const WINDOW_RELEASE_GRACE_MS = 100;
+const MOVE_ANIMATION_ID = "pond-folder-row-move";
+const ENTER_ANIMATION_ID = "pond-folder-row-enter";
+const EXIT_ANIMATION_ID = "pond-folder-row-exit";
+
+interface VisibleFolderRow {
+  folder: Folder;
+  depth: number;
+}
+
+interface RowGeometry {
+  top: number;
+}
+
+interface GhostGeometry {
+  opacity: number;
+  top: number;
+}
+
+interface ExitClone {
+  id: string;
+  node: HTMLElement;
+  opacity: number;
+  top: number;
+}
+
+interface PendingToggle {
+  capturedAt: number;
+  exitClones: Array<ExitClone>;
+  expanding: boolean;
+  folderId: string;
+  ghosts: Map<string, GhostGeometry>;
+  parentTop: number;
+  rows: Map<string, RowGeometry>;
+}
+
+interface MotionTiming {
+  duration: number;
+  easing: string;
+}
+
+interface UseFolderRowMotionInput {
+  collapsed: ReadonlySet<string>;
+  folderRows: ReadonlyArray<Folder>;
+  rootRef: RefObject<HTMLDivElement | null>;
+  rowWindow: RowWindow;
+  rows: ReadonlyArray<VisibleFolderRow>;
+}
+
+function motionTiming(): MotionTiming | null {
+  const style = getComputedStyle(document.documentElement);
+  const duration = Number.parseFloat(
+    style.getPropertyValue("--ds-duration-snap"),
+  );
+  const easing = style.getPropertyValue("--ds-easing-standard").trim();
+  if (!Number.isFinite(duration) || duration <= 0 || easing.length === 0) {
+    return null;
+  }
+  return { duration, easing };
+}
+
+function reducedMotion(): boolean {
+  if (document.documentElement.dataset.reduceMotion === "true") return true;
+  return (
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
+  );
+}
+
+function rowElements(root: HTMLElement): Map<string, HTMLElement> {
+  const elements = new Map<string, HTMLElement>();
+  for (const element of root.querySelectorAll<HTMLElement>(
+    "[data-folder-sortable]",
+  )) {
+    const id = element.dataset.folderSortable;
+    if (id) elements.set(id, element);
+  }
+  return elements;
+}
+
+function visibleBranchIds(
+  rows: ReadonlyArray<VisibleFolderRow>,
+  folderId: string,
+): Set<string> {
+  const parentIndex = rows.findIndex((row) => row.folder.id === folderId);
+  if (parentIndex < 0) return new Set();
+  const parentDepth = rows[parentIndex]?.depth ?? 0;
+  const ids = new Set<string>();
+  for (let index = parentIndex + 1; index < rows.length; index++) {
+    const row = rows[index];
+    if (!row || row.depth <= parentDepth) break;
+    ids.add(row.folder.id);
+  }
+  return ids;
+}
+
+function visibleDescendantCount(
+  id: string,
+  folderRows: ReadonlyArray<Folder>,
+  collapsed: ReadonlySet<string>,
+): number {
+  const children = new Map<string | null, Array<string>>();
+  for (const folder of folderRows) {
+    const list = children.get(folder.parentId) ?? [];
+    list.push(folder.id);
+    children.set(folder.parentId, list);
+  }
+  let count = 0;
+  const seen = new Set([id]);
+  const visit = (parentId: string) => {
+    for (const childId of children.get(parentId) ?? []) {
+      if (seen.has(childId)) continue;
+      seen.add(childId);
+      count++;
+      if (!collapsed.has(childId)) visit(childId);
+    }
+  };
+  visit(id);
+  return count;
+}
+
+function settle(animation: Animation): void {
+  animation.onfinish = () => animation.cancel();
+}
+
+function cancelRowAnimations(element: HTMLElement): void {
+  for (const animation of element.getAnimations()) {
+    if (animation.id.startsWith("pond-folder-row-")) animation.cancel();
+  }
+}
+
+function animateMove(
+  element: HTMLElement,
+  delta: number,
+  timing: MotionTiming,
+): void {
+  if (Math.abs(delta) < 0.5) return;
+  const animation = element.animate(
+    [{ translate: `0px ${delta}px` }, { translate: "0px 0px" }],
+    {
+      composite: "add",
+      duration: timing.duration,
+      easing: timing.easing,
+    },
+  );
+  animation.id = MOVE_ANIMATION_ID;
+  settle(animation);
+}
+
+function animateEnter(
+  element: HTMLElement,
+  delta: number,
+  opacity: number,
+  timing: MotionTiming,
+  reduce: boolean,
+): void {
+  if (!reduce) animateMove(element, delta, timing);
+  const animation = element.animate([{ opacity }, { opacity: 1 }], {
+    duration: timing.duration,
+    easing: timing.easing,
+  });
+  animation.id = ENTER_ANIMATION_ID;
+  settle(animation);
+}
+
+function animateExit(
+  clone: ExitClone,
+  targetDelta: number,
+  timing: MotionTiming,
+  reduce: boolean,
+): void {
+  const animation = clone.node.animate(
+    [
+      { opacity: clone.opacity, translate: "0px 0px" },
+      {
+        opacity: 0,
+        translate: reduce ? "0px 0px" : `0px ${targetDelta}px`,
+      },
+    ],
+    {
+      duration: timing.duration,
+      easing: timing.easing,
+    },
+  );
+  animation.id = EXIT_ANIMATION_ID;
+  animation.onfinish = () => {
+    clone.node.remove();
+    animation.cancel();
+  };
+}
+
+function prepareExitClone(
+  source: HTMLElement,
+  id: string,
+  panel: HTMLElement,
+): ExitClone {
+  const rect = source.getBoundingClientRect();
+  const panelRect = panel.getBoundingClientRect();
+  const opacity = Number.parseFloat(getComputedStyle(source).opacity) || 0;
+  /** SAFETY: Cloning an element returns a copy of that same element type. */
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- cloneNode preserves the source element type.
+  const clone = source.cloneNode(true) as HTMLElement;
+  clone.dataset.folderExitClone = id;
+  clone.removeAttribute("data-folder-sortable");
+  clone.setAttribute("aria-hidden", "true");
+  clone.setAttribute("inert", "");
+  clone.style.position = "absolute";
+  clone.style.top = `${rect.top - panelRect.top}px`;
+  clone.style.right = "0";
+  clone.style.left = "0";
+  clone.style.margin = "0";
+  clone.style.transform = "";
+  clone.style.transition = "none";
+  clone.style.opacity = String(opacity);
+  for (const node of clone.querySelectorAll<HTMLElement>(
+    "[data-tree-id], [id], button, input, a",
+  )) {
+    node.removeAttribute("data-tree-id");
+    node.removeAttribute("id");
+    node.tabIndex = -1;
+  }
+  return { id, node: clone, opacity, top: rect.top };
+}
+
+function removeExitClones(clones: Array<ExitClone>): void {
+  for (const clone of clones) clone.node.remove();
+}
+
+/**
+ * Captures fixed-height row geometry before disclosure state changes, then FLIPs only rows the virtual window mounts.
+ * @remarks Expansion briefly extends that window by the revealed row count; collapse clones are inert visual snapshots, so rows leave the tree and focus immediately.
+ */
+export function useFolderRowMotion({
+  collapsed,
+  folderRows,
+  rootRef,
+  rowWindow,
+  rows,
+}: UseFolderRowMotionInput) {
+  const exitLayerRef = useRef<HTMLDivElement>(null);
+  const pendingRef = useRef<PendingToggle | null>(null);
+  const latest = useRef({ collapsed, folderRows, rows });
+  const [motionWindow, setMotionWindow] = useState<RowWindow | null>(null);
+  const releaseWindowTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(releaseWindowTimer.current), []);
+
+  function captureToggle(id: string): void {
+    const panel = rootRef.current;
+    const layer = exitLayerRef.current;
+    if (!panel || !layer) return;
+    const current = latest.current;
+    const parentIndex = current.rows.findIndex((row) => row.folder.id === id);
+    if (parentIndex < 0) return;
+    const elements = rowElements(panel);
+    const parentElement = elements.get(id);
+    if (!parentElement) return;
+
+    const expanding = current.collapsed.has(id);
+    const revealedRows = expanding
+      ? visibleDescendantCount(id, current.folderRows, current.collapsed)
+      : 0;
+    const parentTop = parentElement.getBoundingClientRect().top;
+    const parentDepth = current.rows[parentIndex]?.depth ?? 0;
+    const geometries = new Map<string, RowGeometry>();
+    for (const [index, row] of current.rows.entries()) {
+      const element = elements.get(row.folder.id);
+      geometries.set(row.folder.id, {
+        top:
+          element?.getBoundingClientRect().top ??
+          parentTop + (index - parentIndex) * FOLDER_ROW_SLOT,
+      });
+    }
+
+    const subtree = new Set(descendantFolderIds(id, [...current.folderRows]));
+    const ghosts = new Map<string, GhostGeometry>();
+    if (expanding) {
+      for (const clone of layer.querySelectorAll<HTMLElement>(
+        "[data-folder-exit-clone]",
+      )) {
+        const cloneId = clone.dataset.folderExitClone;
+        if (!cloneId || !subtree.has(cloneId)) continue;
+        ghosts.set(cloneId, {
+          opacity: Number.parseFloat(getComputedStyle(clone).opacity) || 0,
+          top: clone.getBoundingClientRect().top,
+        });
+        clone.remove();
+      }
+    }
+
+    const exitClones: Array<ExitClone> = [];
+    if (!expanding) {
+      for (let index = parentIndex + 1; index < current.rows.length; index++) {
+        const row = current.rows[index];
+        if (!row || row.depth <= parentDepth) break;
+        const source = elements.get(row.folder.id);
+        if (!source) continue;
+        const clone = prepareExitClone(source, row.folder.id, panel);
+        layer.append(clone.node);
+        exitClones.push(clone);
+      }
+    }
+
+    if (revealedRows > 0) {
+      window.clearTimeout(releaseWindowTimer.current);
+      const currentWindow = motionWindow
+        ? {
+            first: Math.min(rowWindow.first, motionWindow.first),
+            last: Math.max(rowWindow.last, motionWindow.last),
+          }
+        : rowWindow;
+      setMotionWindow({
+        first: currentWindow.first,
+        last: currentWindow.last + revealedRows,
+      });
+      releaseWindowTimer.current = window.setTimeout(
+        () => setMotionWindow(null),
+        (motionTiming()?.duration ?? 0) + WINDOW_RELEASE_GRACE_MS,
+      );
+    }
+
+    for (const element of elements.values()) cancelRowAnimations(element);
+    pendingRef.current = {
+      capturedAt: performance.now(),
+      exitClones,
+      expanding,
+      folderId: id,
+      ghosts,
+      parentTop,
+      rows: geometries,
+    };
+  }
+
+  useLayoutEffect(() => {
+    latest.current = { collapsed, folderRows, rows };
+    const pending = pendingRef.current;
+    if (!pending) return;
+    pendingRef.current = null;
+    const panel = rootRef.current;
+    const timing = motionTiming();
+    if (
+      !panel ||
+      !timing ||
+      performance.now() - pending.capturedAt > SNAPSHOT_MAX_AGE_MS
+    ) {
+      removeExitClones(pending.exitClones);
+      return;
+    }
+
+    const reduce = reducedMotion();
+    const elements = rowElements(panel);
+    const entering = pending.expanding
+      ? visibleBranchIds(rows, pending.folderId)
+      : new Set<string>();
+    for (const row of rows) {
+      const element = elements.get(row.folder.id);
+      if (!element) continue;
+      const after = element.getBoundingClientRect().top;
+      const before = pending.rows.get(row.folder.id);
+      if (before) {
+        if (!reduce) animateMove(element, before.top - after, timing);
+        continue;
+      }
+      if (!entering.has(row.folder.id)) continue;
+      const ghost = pending.ghosts.get(row.folder.id);
+      animateEnter(
+        element,
+        (ghost?.top ?? pending.parentTop) - after,
+        ghost?.opacity ?? 0,
+        timing,
+        reduce,
+      );
+    }
+
+    const parentAfter =
+      elements.get(pending.folderId)?.getBoundingClientRect().top ??
+      pending.parentTop;
+    for (const clone of pending.exitClones) {
+      animateExit(clone, parentAfter - clone.top, timing, reduce);
+    }
+  });
+
+  const motionRowWindow = motionWindow
+    ? {
+        first: Math.min(rowWindow.first, motionWindow.first),
+        last: Math.max(rowWindow.last, motionWindow.last),
+      }
+    : rowWindow;
+
+  return { captureToggle, exitLayerRef, rowWindow: motionRowWindow };
+}

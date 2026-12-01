@@ -1,3 +1,4 @@
+import "@pond/theme/motion.css";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cdp, userEvent } from "vitest/browser";
@@ -8,6 +9,7 @@ import { getViewState } from "@/features/library/state/view-store";
 import { bridge } from "@/shared/test/pond-bridge";
 import { wireSave } from "@/shared/test/wire-save";
 import { createFolderSidebarHarness, folder } from "../test-harness";
+import { FOLDER_ROW_SLOT } from "./use-virtual-window";
 
 async function movePointerAway() {
   await cdp().send("Input.dispatchMouseEvent", {
@@ -89,11 +91,61 @@ function sortedLabels(root: ParentNode, rowLabel: (node: Element) => string) {
   });
 }
 
+function sortableRow(button: HTMLElement): HTMLElement {
+  const row = button.closest<HTMLElement>("[data-folder-sortable]");
+  if (!row) throw new Error("Missing sortable folder row");
+  return row;
+}
+
+function liveSortableRow(id: string): HTMLElement | null {
+  return (
+    [...document.querySelectorAll<HTMLElement>("[data-folder-sortable]")].find(
+      (row) => row.dataset.folderSortable === id,
+    ) ?? null
+  );
+}
+
+function folderAnimation(element: HTMLElement, id: string): Animation {
+  const animation = element
+    .getAnimations()
+    .find((candidate) => candidate.id === id);
+  if (!animation) throw new Error(`Missing folder animation: ${id}`);
+  return animation;
+}
+
+function advanceFolderMotion(time: number): void {
+  for (const animation of document.getAnimations()) {
+    if (animation.id.startsWith("pond-folder-row-")) {
+      animation.currentTime = time;
+    }
+  }
+}
+
+function exitClone(id: string): HTMLElement | null {
+  return document.querySelector<HTMLElement>(
+    `[data-folder-exit-clone="${id}"]`,
+  );
+}
+
+async function settleSidebarLayout(harness: {
+  button: (label: string) => HTMLElement;
+}): Promise<void> {
+  await vi.waitFor(() => {
+    harness.button("New Smart Folder");
+  });
+  await new Promise<void>((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  });
+}
+
 describe("folder sidebar tree", () => {
   const harness = createFolderSidebarHarness();
 
   beforeEach(() => harness.setup());
-  afterEach(() => harness.cleanup());
+  afterEach(() => {
+    document.documentElement.removeAttribute("data-reduce-motion");
+    return harness.cleanup();
+  });
 
   it("starts inline naming from the shared folder state", async () => {
     harness.set({ folders: [folder("Untitled")] });
@@ -555,6 +607,289 @@ describe("folder sidebar tree", () => {
     expect(() => harness.button("Receipts")).toThrow(
       "Missing sidebar button: Receipts",
     );
+  });
+
+  it("glides rows aside while child rows emerge on expansion", async () => {
+    harness.set({
+      folders: [
+        folder("Travel"),
+        folder("Tickets", "Travel"),
+        folder("Receipts", "Travel"),
+        folder("Zulu"),
+      ],
+    });
+    localStorage.setItem("pond:collapsed-folders", JSON.stringify(["Travel"]));
+    await folders.refresh();
+    await harness.mount();
+    await settleSidebarLayout(harness);
+    const parent = sortableRow(harness.button("Travel"));
+    const zulu = sortableRow(harness.button("Zulu"));
+    const parentBefore = parent.getBoundingClientRect().top;
+    const zuluBefore = zulu.getBoundingClientRect().top;
+
+    await act(async () => harness.iconButton("Expand Travel").click());
+
+    const zuluAfter = sortableRow(harness.button("Zulu"));
+    expect(
+      Math.abs(zuluAfter.getBoundingClientRect().top - zuluBefore),
+    ).toBeLessThan(1);
+    folderAnimation(zuluAfter, "pond-folder-row-move");
+    const tickets = sortableRow(harness.button("Tickets"));
+    expect(
+      Math.abs(tickets.getBoundingClientRect().top - parentBefore),
+    ).toBeLessThan(1);
+    folderAnimation(tickets, "pond-folder-row-enter");
+
+    await vi.waitFor(() => {
+      expect(
+        Math.abs(
+          sortableRow(harness.button("Zulu")).getBoundingClientRect().top -
+            (zuluBefore + 2 * FOLDER_ROW_SLOT),
+        ),
+      ).toBeLessThan(1);
+    });
+  });
+
+  it("keeps visible rows moving when a large expansion crosses the virtual window", async () => {
+    harness.set({
+      folders: [
+        folder("Travel"),
+        ...Array.from({ length: 12 }, (_, index) =>
+          folder(`Ticket ${index}`, "Travel"),
+        ),
+        ...Array.from({ length: 64 }, (_, index) => folder(`Below ${index}`)),
+      ],
+    });
+    localStorage.setItem("pond:collapsed-folders", JSON.stringify(["Travel"]));
+    await folders.refresh();
+    harness.host.style.display = "flex";
+    harness.host.style.height = "560px";
+    harness.host.style.overflow = "hidden";
+    await harness.mount();
+    await settleSidebarLayout(harness);
+    const tree = document.querySelector<HTMLElement>(
+      '[role="tree"][aria-label="Folders"]',
+    );
+    const scroller = tree?.closest<HTMLElement>("[data-scroll-fade]");
+    if (!tree || !scroller) throw new Error("Missing virtualized folder tree");
+    expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight);
+    const scrollerRect = scroller.getBoundingClientRect();
+    const parentTop = sortableRow(
+      harness.button("Travel"),
+    ).getBoundingClientRect().top;
+    const mountedRows = [
+      ...tree.querySelectorAll<HTMLElement>("[data-folder-sortable]"),
+    ];
+    expect(mountedRows.length).toBeLessThan(65);
+    const visibleBelow = mountedRows.filter((row) => {
+      const rect = row.getBoundingClientRect();
+      return (
+        rect.top > parentTop &&
+        rect.bottom > scrollerRect.top &&
+        rect.top < scrollerRect.bottom
+      );
+    });
+    expect(visibleBelow.length).toBeGreaterThan(1);
+
+    await act(async () => harness.iconButton("Expand Travel").click());
+
+    for (const row of visibleBelow) {
+      const id = row.dataset.folderSortable;
+      if (!id) throw new Error("Missing folder row id");
+      const live = liveSortableRow(id);
+      if (!live)
+        throw new Error(`Folder row unmounted during expansion: ${id}`);
+      folderAnimation(live, "pond-folder-row-move");
+    }
+  });
+
+  it("animates nested descendants as one branch", async () => {
+    harness.set({
+      folders: [
+        folder("Travel"),
+        folder("Europe", "Travel"),
+        folder("Notes", "Europe"),
+        folder("Zulu"),
+      ],
+    });
+    localStorage.setItem("pond:collapsed-folders", JSON.stringify(["Travel"]));
+    await folders.refresh();
+    await harness.mount();
+    await settleSidebarLayout(harness);
+
+    await act(async () => harness.iconButton("Expand Travel").click());
+
+    folderAnimation(
+      sortableRow(harness.button("Europe")),
+      "pond-folder-row-enter",
+    );
+    folderAnimation(
+      sortableRow(harness.button("Notes")),
+      "pond-folder-row-enter",
+    );
+    folderAnimation(
+      sortableRow(harness.button("Zulu")),
+      "pond-folder-row-move",
+    );
+  });
+
+  it("collapses child rows through inert snapshots while rows below glide up", async () => {
+    harness.set({
+      folders: [
+        folder("Travel"),
+        folder("Tickets", "Travel"),
+        folder("Receipts", "Travel"),
+        folder("Zulu"),
+      ],
+    });
+    await folders.refresh();
+    await harness.mount();
+    await settleSidebarLayout(harness);
+    const zulu = sortableRow(harness.button("Zulu"));
+    const ticketsBefore = sortableRow(
+      harness.button("Tickets"),
+    ).getBoundingClientRect().top;
+    const zuluBefore = zulu.getBoundingClientRect().top;
+
+    await act(async () => harness.iconButton("Collapse Travel").click());
+
+    expect(() => harness.button("Tickets")).toThrow(
+      "Missing sidebar button: Tickets",
+    );
+    const zuluAfter = sortableRow(harness.button("Zulu"));
+    expect(
+      Math.abs(zuluAfter.getBoundingClientRect().top - zuluBefore),
+    ).toBeLessThan(1);
+    folderAnimation(zuluAfter, "pond-folder-row-move");
+    const clone = exitClone("Tickets");
+    if (!clone) throw new Error("Missing Tickets exit snapshot");
+    expect(clone.getAttribute("aria-hidden")).toBe("true");
+    expect(clone.hasAttribute("inert")).toBe(true);
+    expect(
+      Math.abs(clone.getBoundingClientRect().top - ticketsBefore),
+    ).toBeLessThan(1);
+    folderAnimation(clone, "pond-folder-row-exit");
+
+    await vi.waitFor(() => {
+      expect(exitClone("Tickets")).toBeNull();
+      expect(
+        Math.abs(
+          sortableRow(harness.button("Zulu")).getBoundingClientRect().top -
+            (zuluBefore - 2 * FOLDER_ROW_SLOT),
+        ),
+      ).toBeLessThan(1);
+    });
+  });
+
+  it("redirects expansion and collapse when toggled mid-animation", async () => {
+    harness.set({
+      folders: [
+        folder("Travel"),
+        folder("Tickets", "Travel"),
+        folder("Receipts", "Travel"),
+        folder("Zulu"),
+      ],
+    });
+    localStorage.setItem("pond:collapsed-folders", JSON.stringify(["Travel"]));
+    await folders.refresh();
+    await harness.mount();
+    await settleSidebarLayout(harness);
+    const zulu = sortableRow(harness.button("Zulu"));
+    const zuluBefore = zulu.getBoundingClientRect().top;
+
+    await act(async () => harness.iconButton("Expand Travel").click());
+    advanceFolderMotion(60);
+    await act(async () => harness.iconButton("Collapse Travel").click());
+    advanceFolderMotion(60);
+    await act(async () => harness.iconButton("Expand Travel").click());
+
+    expect(exitClone("Tickets")).toBeNull();
+    expect(harness.button("Tickets")).toBeDefined();
+    await vi.waitFor(() => {
+      expect(
+        document.querySelectorAll("[data-folder-exit-clone]"),
+      ).toHaveLength(0);
+      expect(
+        Math.abs(
+          sortableRow(harness.button("Zulu")).getBoundingClientRect().top -
+            (zuluBefore + 2 * FOLDER_ROW_SLOT),
+        ),
+      ).toBeLessThan(1);
+    });
+  });
+
+  it("uses opacity without positional movement when reduced motion is set", async () => {
+    harness.set({
+      folders: [
+        folder("Travel"),
+        folder("Tickets", "Travel"),
+        folder("Receipts", "Travel"),
+        folder("Zulu"),
+      ],
+    });
+    localStorage.setItem("pond:collapsed-folders", JSON.stringify(["Travel"]));
+    await folders.refresh();
+    await harness.mount();
+    await settleSidebarLayout(harness);
+    document.documentElement.dataset.reduceMotion = "true";
+    const zulu = sortableRow(harness.button("Zulu"));
+    const zuluBefore = zulu.getBoundingClientRect().top;
+
+    await act(async () => harness.iconButton("Expand Travel").click());
+
+    const zuluAfter = sortableRow(harness.button("Zulu"));
+    expect(
+      Math.abs(
+        zuluAfter.getBoundingClientRect().top -
+          (zuluBefore + 2 * FOLDER_ROW_SLOT),
+      ),
+    ).toBeLessThan(1);
+    expect(
+      zuluAfter
+        .getAnimations()
+        .some((animation) => animation.id === "pond-folder-row-move"),
+    ).toBe(false);
+    const tickets = sortableRow(harness.button("Tickets"));
+    folderAnimation(tickets, "pond-folder-row-enter");
+  });
+
+  it("keeps keyboard-driven expansion instant", async () => {
+    harness.set({
+      folders: [
+        folder("Travel"),
+        folder("Tickets", "Travel"),
+        folder("Receipts", "Travel"),
+        folder("Zulu"),
+      ],
+    });
+    localStorage.setItem("pond:collapsed-folders", JSON.stringify(["Travel"]));
+    await folders.refresh();
+    await harness.mount();
+    await settleSidebarLayout(harness);
+    const row = harness.button("Travel");
+    const zuluBefore = sortableRow(
+      harness.button("Zulu"),
+    ).getBoundingClientRect().top;
+    row.focus();
+
+    await act(async () => {
+      row.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+      );
+    });
+
+    expect(harness.button("Tickets")).toBeDefined();
+    expect(
+      Math.abs(
+        sortableRow(harness.button("Zulu")).getBoundingClientRect().top -
+          (zuluBefore + 2 * FOLDER_ROW_SLOT),
+      ),
+    ).toBeLessThan(1);
+    expect(
+      document
+        .getAnimations()
+        .some((animation) => animation.id.startsWith("pond-folder-row-")),
+    ).toBe(false);
   });
 
   it("reveals the disclosure on row hover and focus without a second tab stop", async () => {

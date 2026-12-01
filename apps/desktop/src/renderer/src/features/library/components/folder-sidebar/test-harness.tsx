@@ -293,16 +293,17 @@ export function createFolderSidebarHarness() {
     button(label: string): HTMLButtonElement {
       const match = [...getHost().querySelectorAll("button")].find(
         (node) =>
-          node.getAttribute("aria-label") === label ||
-          (node.textContent?.replace(/[\d,]+$/, "").trim() ?? "") === label,
+          !node.closest("[data-folder-exit-clone]") &&
+          (node.getAttribute("aria-label") === label ||
+            (node.textContent?.replace(/[\d,]+$/, "").trim() ?? "") === label),
       );
       if (!match) throw new Error(`Missing sidebar button: ${label}`);
       return match;
     },
     iconButton(label: string): HTMLElement {
-      const match = getHost().querySelector<HTMLElement>(
-        `[aria-label="${label}"]`,
-      );
+      const match = [
+        ...getHost().querySelectorAll<HTMLElement>(`[aria-label="${label}"]`),
+      ].find((node) => !node.closest("[data-folder-exit-clone]"));
       if (!match) {
         throw new Error(`Missing icon button: ${label}`);
       }
