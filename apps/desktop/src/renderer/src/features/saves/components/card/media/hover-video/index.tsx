@@ -245,14 +245,13 @@ export function HoverVideo({
     saveId,
   ]);
 
-  const showHash =
-    !hoverOnly &&
-    Boolean(blurhash) &&
-    (effectivePosterUrl ? !posterLoaded : !videoReady);
+  const hashCovered = effectivePosterUrl ? posterLoaded : videoReady;
 
   return (
     <>
-      {showHash && blurhash ? <BlurHash hash={blurhash} /> : null}
+      {!hoverOnly && blurhash ? (
+        <BlurHash hash={blurhash} covered={hashCovered} />
+      ) : null}
       {effectivePosterUrl ? (
         <img
           ref={posterRef}

@@ -8,3 +8,9 @@
   pointer-events: none;
   border-radius: var(--card-radius, var(--ds-radius-xs));
 }
+
+/* Hidden only once the image above it has finished fading in, which also clears it from behind transparent pixels. */
+.hash[data-covered] {
+  opacity: 0;
+  transition: opacity 0s linear var(--ds-duration-snap);
+}

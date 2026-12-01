@@ -204,7 +204,8 @@ it("keeps a post screenshot cover out of the viewer placeholder for the post's m
   }
   await loaded(image);
 
-  expect(cardThumbnailFor(cover.url)).toBe(image.src);
+  /** Cards report ready only once the image has decoded, a little after `load`. */
+  await expect.poll(() => cardThumbnailFor(cover.url)).toBe(image.src);
   expect(cardThumbnailFor(media.url)).toBeNull();
 });
 

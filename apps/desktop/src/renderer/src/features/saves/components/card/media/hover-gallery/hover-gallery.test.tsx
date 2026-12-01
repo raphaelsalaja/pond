@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 describe("HoverGallery preview scheduling", () => {
-  it("requests the resting slide eagerly and keeps hover-only slides lazy", () => {
+  it("requests the resting slide eagerly and keeps hover-only slides lazy", async () => {
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
@@ -92,11 +92,11 @@ describe("HoverGallery preview scheduling", () => {
         naturalHeight: { configurable: true, value: 600 },
       });
     }
-    act(() => {
+    await act(async () => {
       images[1]?.dispatchEvent(new Event("load"));
     });
     expect(onReady).not.toHaveBeenCalled();
-    act(() => {
+    await act(async () => {
       images[0]?.dispatchEvent(new Event("load"));
     });
     expect(onReady).toHaveBeenCalledTimes(1);

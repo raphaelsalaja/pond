@@ -23,18 +23,20 @@ function Probe({
   onReady,
   onBroken,
   readState,
+  decode,
 }: {
   src: string;
   onReady: () => void;
   onBroken: () => void;
   readState: () => ImageDecodeState;
+  decode?: () => Promise<void>;
 }) {
   const {
     ref: imageRef,
     loaded,
     onLoad,
     onError,
-  } = useImageReady(src, onReady, onBroken, readState);
+  } = useImageReady(src, onReady, onBroken, readState, decode);
   return (
     <img
       ref={imageRef}
@@ -58,6 +60,7 @@ async function render(
   readState: () => ImageDecodeState,
   onReady: () => void,
   onBroken = vi.fn(),
+  decode?: () => Promise<void>,
 ): Promise<void> {
   await act(async () =>
     root.render(
@@ -66,6 +69,7 @@ async function render(
         onReady={onReady}
         onBroken={onBroken}
         readState={readState}
+        decode={decode}
       />,
     ),
   );
@@ -124,5 +128,28 @@ describe("useImageReady", () => {
     await act(async () => image().dispatchEvent(new Event("error")));
 
     expect(onBroken).toHaveBeenCalledOnce();
+  });
+
+  it("stays unloaded after the load event until the image has decoded", async () => {
+    const onReady = vi.fn();
+    const decoding = Promise.withResolvers<void>();
+    const decode = () => decoding.promise;
+
+    await render(
+      "pond://save/card.png",
+      decodedOnLoad,
+      onReady,
+      vi.fn(),
+      decode,
+    );
+    await act(async () => image().dispatchEvent(new Event("load")));
+
+    expect(image().dataset.loaded).toBe("false");
+    expect(onReady).not.toHaveBeenCalled();
+
+    await act(async () => decoding.resolve());
+
+    expect(image().dataset.loaded).toBe("true");
+    expect(onReady).toHaveBeenCalledOnce();
   });
 });
