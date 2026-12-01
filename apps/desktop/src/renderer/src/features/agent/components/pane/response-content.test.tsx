@@ -489,14 +489,22 @@ async function renderReply(content: string, messages?: Array<string>) {
   ].map((bubble) => bubble.textContent);
 }
 
-it("shows 'send me 3 separate messages' as exactly three bubbles in order", async () => {
+function replyParagraphs() {
+  return [...host.querySelectorAll('[data-slot="message-bubble"] p')].map(
+    (paragraph) => paragraph.textContent,
+  );
+}
+
+it("shows a reply sent as several messages as one block, a paragraph each, in order", async () => {
   const messages = ["Hey!", "Here's the second.", "And the third."];
-  expect(await renderReply(messages.join("\n\n"), messages)).toEqual(messages);
+  expect(await renderReply(messages.join("\n\n"), messages)).toHaveLength(1);
+  expect(replyParagraphs()).toEqual(messages);
   expect(
     await renderReply(
       "Hey!\n[[next]]\nHere's the second.\n[[next]]\nAnd the third.",
     ),
-  ).toEqual(messages);
+  ).toHaveLength(1);
+  expect(replyParagraphs()).toEqual(messages);
 });
 
 it("keeps a numbered single reply in one bubble", async () => {
