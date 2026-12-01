@@ -28,7 +28,8 @@ interface FetchMediaOptions extends TransferOptions {
   challengeFetcher?: MediaFetcher;
 }
 
-type BlobMiss = "transient" | "permanent" | "challenged";
+/** `too_large` is permanent too; it is kept apart so the failure can say why. */
+type BlobMiss = "transient" | "permanent" | "challenged" | "too_large";
 
 function classifyHttpStatus(status: number): BlobMiss {
   if (status === 408 || status === 425 || status === 429) return "transient";
@@ -110,7 +111,7 @@ async function downloadMedia(
     if (options.signal?.aborted) throw error;
     log.warn("[pond blob] fetch failed", mediaUrl, error);
     return {
-      miss: error instanceof DownloadSizeError ? "permanent" : "transient",
+      miss: error instanceof DownloadSizeError ? "too_large" : "transient",
     };
   }
 }
@@ -150,18 +151,100 @@ async function fetchMediaToTxFile(
 
   const ext = extensionFor(mime, mediaUrl);
   const kind = kindFor(mime);
-  const filename = media.directFile
-    ? libraryFilename(
-        media.filename ?? fileNameOf(res.url || mediaUrl, res.headers),
-      )
-    : nameFor(kind, ext, index);
+  if (media.directFile) {
+    const named = libraryFilename(
+      media.filename ?? fileNameOf(res.url || mediaUrl, res.headers),
+    );
+    const typed = typedDirectFile(named, mime, buf);
+    return {
+      file: {
+        filename: typed.filename,
+        bytes: buf,
+        mimeType: typed.mimeType ?? undefined,
+      },
+    };
+  }
 
   return {
     file: {
-      filename,
+      filename: nameFor(kind, ext, index),
       bytes: buf,
       mimeType: mime ?? undefined,
     },
+  };
+}
+
+const GENERIC_MIMES = new Set([
+  "application/octet-stream",
+  "binary/octet-stream",
+  "application/binary",
+  "application/x-download",
+  "application/force-download",
+]);
+
+/** Signatures for the files a link most often serves without a usable name or type. */
+function sniffFileType(
+  bytes: Buffer,
+): { mimeType: string; extension: string } | null {
+  const ascii = (start: number, end: number) =>
+    bytes.subarray(start, end).toString("latin1");
+  if (ascii(0, 5) === "%PDF-") {
+    return { mimeType: "application/pdf", extension: "pdf" };
+  }
+  if (bytes.subarray(0, 8).equals(PNG_SIGNATURE)) {
+    return { mimeType: "image/png", extension: "png" };
+  }
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return { mimeType: "image/jpeg", extension: "jpg" };
+  }
+  if (ascii(0, 4) === "GIF8") {
+    return { mimeType: "image/gif", extension: "gif" };
+  }
+  if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") {
+    return { mimeType: "image/webp", extension: "webp" };
+  }
+  if (ascii(4, 8) === "ftyp") {
+    const brand = ascii(8, 12);
+    if (brand === "qt  ") {
+      return { mimeType: "video/quicktime", extension: "mov" };
+    }
+    if (/^(?:heic|heix|mif1|msf1)$/.test(brand)) {
+      return { mimeType: "image/heic", extension: "heic" };
+    }
+    return { mimeType: "video/mp4", extension: "mp4" };
+  }
+  if (ascii(0, 4) === "PK\u0003\u0004") {
+    return { mimeType: "application/zip", extension: "zip" };
+  }
+  return null;
+}
+
+/**
+ * Object stores often serve a file as `octet-stream` from a URL with no extension.
+ * When neither the name nor the header says what the file is, its first bytes do.
+ */
+export interface TypedDirectFile {
+  filename: string;
+  mimeType: string | null;
+}
+
+export function typedDirectFile(
+  filename: string,
+  mimeType: string | null,
+  bytes: Buffer,
+): TypedDirectFile {
+  const lower = mimeType?.toLowerCase() ?? null;
+  const generic = lower === null || GENERIC_MIMES.has(lower);
+  if (!generic) return { filename, mimeType };
+  const untyped =
+    !/\.[a-z0-9]{1,8}$/i.test(filename) || /\.bin$/i.test(filename);
+  if (!untyped) return { filename, mimeType };
+  const sniffed = sniffFileType(bytes);
+  if (!sniffed) return { filename, mimeType };
+  const stem = filename.replace(/\.bin$/i, "");
+  return {
+    filename: `${stem}.${sniffed.extension}`,
+    mimeType: sniffed.mimeType,
   };
 }
 

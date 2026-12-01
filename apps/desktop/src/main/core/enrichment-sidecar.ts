@@ -10,10 +10,8 @@ import {
   readBundleJsonAsync,
   writeBundleJsonAsync,
 } from "../lib/library-config";
-import { INFO_FILE } from "../lib/library-format";
+import { ENRICHMENT_FILE, INFO_FILE } from "../lib/library-format";
 import { saveDirIn, saveFile } from "../paths";
-
-const SIDECAR_FILE = "enrichment.json";
 
 const ENRICHMENT_KEYS = [
   "phash",
@@ -43,8 +41,8 @@ export function patchTouchesEnrichment(patch: Partial<NewSave>): boolean {
 
 function sidecarPath(id: string, root?: string): string {
   return root
-    ? join(saveDirIn(root, id), SIDECAR_FILE)
-    : saveFile(id, SIDECAR_FILE);
+    ? join(saveDirIn(root, id), ENRICHMENT_FILE)
+    : saveFile(id, ENRICHMENT_FILE);
 }
 
 export async function writeEnrichmentSidecar(

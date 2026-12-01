@@ -7,6 +7,7 @@ import type { OkResult } from "@shared/query-contracts-shared";
 import type Database from "better-sqlite3";
 import { z } from "zod";
 import { readBundleJson, writeBundleJson } from "../lib/library-config";
+import { FONT_ACTIVATION_FILE } from "../lib/library-format";
 import { saveDir } from "../paths";
 
 const execFileAsync = promisify(execFile);
@@ -168,7 +169,7 @@ export function pondFontsDir(
 }
 
 function sidecarPath(id: string): string {
-  return join(saveDir(id), "font-activation.json");
+  return join(saveDir(id), FONT_ACTIVATION_FILE);
 }
 
 const FontActivationSchema = z.object({ path: z.string() });

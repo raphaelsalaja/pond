@@ -79,6 +79,9 @@ async function fetchMissingMedia(
     includeVideo: autoDownload,
   });
   const urls = media.map((entry) => entry.url);
+  const directFileUrls = new Set(
+    media.flatMap((entry) => (entry.directFile ? [entry.url] : [])),
+  );
   if (urls.length === 0) {
     log.debug("[pond pipeline:fetch-blobs] no media urls, skipping", saveId);
     return;
@@ -155,9 +158,7 @@ async function fetchMissingMedia(
   const newFiles = await Promise.all(
     fetched.map(async (entry) => {
       const tx = entry.file;
-      const kind: SaveFile["kind"] = storageKindForFormat(
-        classifyLibraryFile(tx.filename, tx.mimeType),
-      );
+      const kind = fetchedFileKind(tx, directFileUrls.has(entry.url));
       let bytes: Buffer = Buffer.from(tx.bytes);
       let filename = tx.filename;
       let mimeType = tx.mimeType;
@@ -355,6 +356,14 @@ export function requireFetchedMedia(
       `fetch-blobs: ${challenged}/${requestedCount} media blocked by bot protection`,
     );
   }
+  const tooLarge = results.filter(
+    (result) => result.miss === "too_large",
+  ).length;
+  if (tooLarge > 0) {
+    throw new TerminalError(
+      `fetch-blobs: ${tooLarge}/${requestedCount} media over the download size limit`,
+    );
+  }
   throw new TerminalError(
     `fetch-blobs: ${requestedCount}/${requestedCount} media permanently unavailable`,
   );
@@ -472,6 +481,19 @@ function hasDirectVideoExtension(url: string): boolean {
   }
 }
 
+/** Harvested post media are named `image-N` or `video-N`; only a direct file carries its own name and type. */
+export function fetchedFileKind(
+  file: { filename: string; mimeType?: string | null },
+  directFile: boolean,
+): SaveFile["kind"] {
+  if (directFile) {
+    return storageKindForFormat(
+      classifyLibraryFile(file.filename, file.mimeType),
+    );
+  }
+  return file.filename.startsWith("video") ? VIDEO_KIND : IMAGE_KIND;
+}
+
 const DIRECT_FILE_KINDS = new Set([
   "audio",
   "document",
@@ -480,7 +502,7 @@ const DIRECT_FILE_KINDS = new Set([
   "text_file",
 ]);
 
-function missingMediaUrls(
+export function missingMediaUrls(
   urls: Array<string>,
   files: ReadonlyArray<SaveFile>,
 ): Array<string> {
@@ -491,11 +513,14 @@ function missingMediaUrls(
     (f) =>
       isOriginalImageKind(f.kind) ||
       f.kind === VIDEO_KIND ||
-      DIRECT_FILE_KINDS.has(f.kind) ||
       inferKindFromFilename(f.path) === VIDEO_KIND,
   );
+  /* A direct file always records its URL, so it only counts by that URL: a document added by hand must not stand in for a missing image. */
   const mapped = new Set(
-    mediaFiles.flatMap((f) =>
+    [
+      ...mediaFiles,
+      ...files.filter((f) => DIRECT_FILE_KINDS.has(f.kind)),
+    ].flatMap((f) =>
       f.sourceUrl !== null &&
       f.sourceUrl !== undefined &&
       f.sourceUrl.length > 0

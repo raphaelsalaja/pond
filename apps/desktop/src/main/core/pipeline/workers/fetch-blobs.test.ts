@@ -4,6 +4,8 @@ import { TerminalError, TransientError } from "../extractors/errors";
 import {
   collectMediaUrls,
   exhaustedMediaUrls,
+  fetchedFileKind,
+  missingMediaUrls,
   requireFetchedMedia,
   settleMediaFetches,
   unfetchedMediaUrls,
@@ -212,4 +214,59 @@ it("records every unfetched url for the final generated-card fallback", () => {
       },
     ]),
   ).toEqual([generated]);
+});
+
+it("names the failure when a download is over the size limit", () => {
+  expect(() =>
+    requireFetchedMedia(
+      [{ url: "https://files.example/big.pdf", file: null, miss: "too_large" }],
+      1,
+    ),
+  ).toThrow("1/1 media over the download size limit");
+});
+
+it("stores a direct file by its own type", () => {
+  expect(fetchedFileKind({ filename: "report.pdf" }, true)).toBe("document");
+  expect(
+    fetchedFileKind({ filename: "export", mimeType: "application/pdf" }, true),
+  ).toBe("document");
+  expect(fetchedFileKind({ filename: "song.mp3" }, true)).toBe("audio");
+  expect(fetchedFileKind({ filename: "photo.jpg" }, true)).toBe("image");
+  expect(fetchedFileKind({ filename: "archive.zip" }, true)).toBe("file");
+});
+
+it("keeps harvested post media as images or videos whatever their extension", () => {
+  expect(fetchedFileKind({ filename: "image-1.bin" }, false)).toBe("image");
+  expect(
+    fetchedFileKind({ filename: "image-2.php", mimeType: "image/jpeg" }, false),
+  ).toBe("image");
+  expect(fetchedFileKind({ filename: "video-1.mp4" }, false)).toBe("video");
+});
+
+it("finds a stored direct file by its URL", () => {
+  const url = "https://files.example/report.pdf";
+  expect(
+    missingMediaUrls(
+      [url],
+      [
+        {
+          kind: "document",
+          path: "report.pdf",
+          sha256: "0",
+          size: 1,
+          sourceUrl: url,
+        },
+      ],
+    ),
+  ).toEqual([]);
+});
+
+it("does not let a document added by hand stand in for a missing image", () => {
+  const urls = ["https://cdn.example/a.jpg", "https://cdn.example/b.jpg"];
+  expect(
+    missingMediaUrls(urls, [
+      { kind: "image", path: "image-1.jpg", sha256: "0", size: 1 },
+      { kind: "document", path: "notes.pdf", sha256: "1", size: 1 },
+    ]),
+  ).toEqual(urls);
 });

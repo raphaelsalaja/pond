@@ -78,6 +78,21 @@ describe("fetchHtml", () => {
     });
   });
 
+  it("keeps RSS and Atom feeds on the page path", async () => {
+    for (const type of ["application/rss+xml", "application/atom+xml"]) {
+      await expect(
+        fetchHtml(
+          "https://example.com/feed",
+          async () =>
+            new Response("<rss><channel><title>Feed</title></channel></rss>", {
+              status: 200,
+              headers: { "content-type": type },
+            }),
+        ),
+      ).resolves.toMatchObject({ kind: "page" });
+    }
+  });
+
   it("reports an SVG image as a direct file", async () => {
     await expect(
       fetchHtml(

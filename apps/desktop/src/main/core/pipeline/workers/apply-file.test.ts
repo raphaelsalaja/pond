@@ -1,9 +1,15 @@
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { mergeSaveFiles, persistWriteFile } from "./apply";
+import {
+  insideSaveDir,
+  mergeSaveFiles,
+  persistWriteFile,
+  uniqueFilename,
+  untrackedNames,
+} from "./apply";
 
 const temporaryDirectories: Array<string> = [];
 
@@ -108,5 +114,106 @@ describe("mergeSaveFiles", () => {
     expect(
       mergeSaveFiles([original, thumbnail], [next], "custom_thumbnail"),
     ).toEqual([original, next]);
+  });
+});
+
+function savedFile(path: string) {
+  return { kind: "image", path, sha256: "0", size: 1 };
+}
+
+describe("uniqueFilename", () => {
+  it("keeps a direct file off the names Pond writes into a Save folder", () => {
+    expect(uniqueFilename("info.json", "text_file", [], [])).toBe(
+      "info-1.json",
+    );
+    expect(uniqueFilename("Source.JSON", "text_file", [], [])).toBe(
+      "Source-1.JSON",
+    );
+    expect(uniqueFilename("enrichment.json", "file", [], [])).toBe(
+      "enrichment-1.json",
+    );
+    expect(uniqueFilename("article.html", "text_file", [], [])).toBe(
+      "article-1.html",
+    );
+  });
+
+  it("never lets a Save's own file pose as its Thumbnail", () => {
+    expect(uniqueFilename("cover_thumbnail.png", "image", [], [])).toBe(
+      "cover_thumbnail-1.png",
+    );
+    expect(uniqueFilename("thumbnail.png", "image", [], [])).toBe(
+      "thumbnail-1.png",
+    );
+  });
+
+  it("lets auxiliary files keep the fixed names Pond gives them", () => {
+    expect(uniqueFilename("thumbnail.png", "thumbnail", [], [])).toBe(
+      "thumbnail.png",
+    );
+    expect(uniqueFilename("article.html", "article", [], [])).toBe(
+      "article.html",
+    );
+  });
+
+  it("treats names that differ only in case as the same file", () => {
+    expect(
+      uniqueFilename("Report.PDF", "document", [savedFile("report.pdf")], []),
+    ).toBe("Report-1.PDF");
+  });
+
+  it("steps around a file on disk that no SaveFile records", () => {
+    expect(
+      uniqueFilename(
+        "page.warc",
+        "file",
+        [],
+        [],
+        new Set(["page.warc", "page-1.warc"]),
+      ),
+    ).toBe("page-2.warc");
+  });
+
+  it("keeps the name of a file it replaces", () => {
+    expect(uniqueFilename("image-1.jpg", "image", [], [])).toBe("image-1.jpg");
+  });
+});
+
+describe("untrackedNames", () => {
+  it("lists files on disk that no SaveFile records, in lowercase", async () => {
+    const directory = await temporaryDirectory();
+    await writeFile(join(directory, "info.json"), "{}");
+    await writeFile(join(directory, "Image-1.jpg"), "x");
+    const names = await untrackedNames(directory, [
+      { kind: "image", path: "image-1.jpg", sha256: "0", size: 1 },
+    ]);
+    expect([...names]).toEqual(["info.json"]);
+  });
+
+  it("reads a folder that does not exist yet as empty", async () => {
+    const directory = await temporaryDirectory();
+    expect((await untrackedNames(join(directory, "missing"), [])).size).toBe(0);
+  });
+});
+
+describe("insideSaveDir", () => {
+  it("resolves a name inside the Save folder", () => {
+    expect(insideSaveDir("/library/saves/a", "report.pdf")).toBe(
+      resolve("/library/saves/a", "report.pdf"),
+    );
+    expect(insideSaveDir("/library/saves/a", "assets/report.pdf")).toBe(
+      resolve("/library/saves/a", "assets/report.pdf"),
+    );
+  });
+
+  it("refuses a name that leaves the Save folder", () => {
+    expect(() => insideSaveDir("/library/saves/a", "../b/info.json")).toThrow(
+      "escapes its folder",
+    );
+    expect(() => insideSaveDir("/library/saves/a", "/etc/hosts")).toThrow(
+      "escapes its folder",
+    );
+    expect(() => insideSaveDir("/library/saves/a", "..")).toThrow(
+      "escapes its folder",
+    );
   });
 });

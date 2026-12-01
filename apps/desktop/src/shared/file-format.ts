@@ -1,4 +1,4 @@
-import type { MediaType } from "@pond/schema/db";
+import type { MediaType, SaveFile } from "@pond/schema/db";
 import { eagleFormatGroup } from "./eagle-formats";
 
 export type LibraryPreviewKind =
@@ -224,7 +224,9 @@ function format(
   return { extension, mediaType, mimeType, previewKind };
 }
 
-export function storageKindForFormat(format: LibraryFileFormat): string {
+export function storageKindForFormat(
+  format: LibraryFileFormat,
+): SaveFile["kind"] {
   switch (format.mediaType) {
     case "image":
       return format.previewKind === "generic" ? "file" : "image";
@@ -380,7 +382,14 @@ export function libraryFilename(path: string, fallback = "file.bin"): string {
     .replace(/[. ]+$/, "")
     .trim();
   if (!cleaned) return fallback;
-  return avoidWindowsReservedName(cleaned).slice(0, 180);
+  return shortenKeepingExtension(avoidWindowsReservedName(cleaned), 180);
+}
+
+/** A long name loses the end of its stem, never its extension, so it still opens as the same type. */
+function shortenKeepingExtension(name: string, max: number): string {
+  if (name.length <= max) return name;
+  const extension = /\.[a-z0-9]{1,12}$/i.exec(name)?.[0] ?? "";
+  return `${name.slice(0, max - extension.length).trimEnd()}${extension}`;
 }
 
 export function typeLabelForPath(path: string): string | null {

@@ -108,12 +108,15 @@ export async function fetchHtml(
   return { kind: "page", html: text };
 }
 
+/** Feeds stay on the page path, as they did before direct files existed. */
 function isPageContentType(contentType: string): boolean {
   return (
     contentType === "text/html" ||
     contentType === "application/xhtml+xml" ||
     contentType === "application/xml" ||
-    contentType === "text/xml"
+    contentType === "text/xml" ||
+    contentType === "application/rss+xml" ||
+    contentType === "application/atom+xml"
   );
 }
 
