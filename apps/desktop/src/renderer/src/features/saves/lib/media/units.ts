@@ -397,6 +397,7 @@ export function deriveTypeLabel(
   file: SaveFile | null,
   save: Save,
 ): string | null {
+  if (save.rawJson?.capture?.extras?.profile) return "Profile";
   if (save.source === "web") {
     return webTypeKey(save) === "product" ? "Product" : "Web";
   }

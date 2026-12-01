@@ -105,6 +105,54 @@ it("carries the exhaustion marker through a medialess re-harvest of the same con
   expect(merged.extras?.mediaFetchExhausted).toEqual(exhausted);
 });
 
+it("fills a sparse profile re-harvest from the richer stored capture", () => {
+  const stored: Capture = {
+    id: "https://x.com/vercel",
+    source: "twitter",
+    url: "https://x.com/vercel",
+    title: "Vercel",
+    description: "Develop. Preview. Ship.",
+    media: [{ url: "https://cdn.example/vercel.jpg", type: "image" }],
+    author: {
+      name: "Vercel",
+      handle: "vercel",
+      avatarUrl: "https://cdn.example/vercel.jpg",
+      profileUrl: "https://x.com/vercel",
+      verified: true,
+    },
+    extras: {
+      publisher: "X",
+      profile: { followers: 345_000, following: 120, posts: 12_000 },
+    },
+  };
+  const degraded: Capture = {
+    id: "https://x.com/vercel",
+    source: "twitter",
+    url: "https://x.com/vercel",
+    media: [],
+    author: { handle: "vercel" },
+    extras: { publisher: "X", profile: {} },
+  };
+
+  const merged = preserveReharvestMedia(degraded, stored);
+
+  expect(merged).toMatchObject({
+    title: "Vercel",
+    description: "Develop. Preview. Ship.",
+    /** Identity media never survives a profile merge: the rendered card is the Save's visual. */
+    media: [],
+    author: {
+      name: "Vercel",
+      handle: "vercel",
+      avatarUrl: "https://cdn.example/vercel.jpg",
+      verified: true,
+    },
+    extras: {
+      profile: { followers: 345_000, following: 120, posts: 12_000 },
+    },
+  });
+});
+
 it("drops the exhaustion marker when the re-harvest finds media again", () => {
   const stored: Capture = {
     id: "1234567890",

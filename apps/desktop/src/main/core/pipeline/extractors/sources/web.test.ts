@@ -316,6 +316,36 @@ it("titles a search results page with its query instead of the engine's favicon"
   expect(capture.description).toBeUndefined();
 });
 
+it("turns a public profile page into an identity capture instead of a generic web cover", async () => {
+  const capture = await extractFrom(
+    "https://www.instagram.com/nasa/",
+    `<html><head>
+      <meta property="og:type" content="profile">
+      <meta property="og:title" content="NASA (@nasa) • Instagram photos and videos">
+      <meta property="og:description" content="81M Followers, 72 Following, 4,599 Posts - See Instagram photos and videos from NASA (@nasa)">
+      <meta property="og:image" content="https://cdn.example/nasa.jpg">
+      <meta property="og:site_name" content="Instagram">
+    </head></html>`,
+  );
+
+  expect(capture).toMatchObject({
+    source: "web",
+    title: "NASA",
+    media: [],
+    author: {
+      name: "NASA",
+      handle: "nasa",
+      avatarUrl: "https://cdn.example/nasa.jpg",
+      profileUrl: "https://www.instagram.com/nasa/",
+    },
+    extras: {
+      publisher: "Instagram",
+      profile: { followers: 81_000_000, following: 72, posts: 4599 },
+    },
+  });
+  expect(capture.description).toBeUndefined();
+});
+
 it("captures a converted text document as the save's article", async () => {
   const extractor = new WebPageExtractor({
     fetchHtml: async () => ({

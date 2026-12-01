@@ -1,4 +1,5 @@
 import { SOURCES } from "@pond/schema/db";
+import type { Source } from "@pond/schema/db";
 import {
   DEFAULT_RATE_PROFILE,
   EXTERNAL_SOURCE_IDS,
@@ -7,6 +8,20 @@ import {
 import { describe, expect, it } from "vitest";
 import { EXTRACTOR_LIST, extractorFor, resolveExtractor } from ".";
 import { sourceIdFromUrl } from "../url";
+
+const PROFILE_ROUTES: Array<[string, Source, string]> = [
+  ["https://www.instagram.com/nasa/", "instagram", "profile:nasa"],
+  ["https://x.com/vercel", "twitter", "profile:vercel"],
+  ["https://www.threads.net/@zuck", "threads", "profile:zuck"],
+  ["https://www.youtube.com/@YouTube", "youtube", "profile:youtube"],
+  ["https://www.pinterest.com/pinterest/", "pinterest", "profile:pinterest"],
+  ["https://www.are.na/uma-roy", "arena", "profile:uma-roy"],
+  ["https://github.com/raphaelsalaja", "github", "profile:raphaelsalaja"],
+  ["https://www.tumblr.com/staff", "tumblr", "profile:staff"],
+  ["https://cosmos.so/raphaelsalaja", "cosmos", "profile:raphaelsalaja"],
+  ["https://dribbble.com/ramotion", "dribbble", "profile:ramotion"],
+  ["https://bsky.app/profile/vercel.com", "bluesky", "profile:vercel.com"],
+];
 
 describe("extractor registry", () => {
   it("has exactly one extractor per capture source", () => {
@@ -31,6 +46,14 @@ describe("extractor registry", () => {
     const ids = EXTRACTOR_LIST.map((e) => e.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
+
+  it.each(PROFILE_ROUTES)(
+    "routes profile %s to %s",
+    (url, source, sourceId) => {
+      expect(resolveExtractor(url).source).toBe(source);
+      expect(sourceIdFromUrl(source, url)).toBe(sourceId);
+    },
+  );
 });
 
 describe("sync config totality", () => {

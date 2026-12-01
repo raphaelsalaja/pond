@@ -24,6 +24,29 @@ describe("planOps", () => {
     expect(planOps("twitter")).toEqual(ops);
     expect(planOps("bluesky")).toEqual(ops);
   });
+
+  it("fetches the avatar before rendering a card so the render reads it from disk", () => {
+    for (const plan of [
+      planOps("web", "https://example.com/page"),
+      planOps("github", "https://github.com/raphaelsalaja"),
+      planOps("twitter", "https://x.com/vercel"),
+    ]) {
+      expect(plan.indexOf("fetch_avatar")).toBeGreaterThanOrEqual(0);
+      expect(plan.indexOf("fetch_avatar")).toBeLessThan(
+        plan.indexOf("render_text_cover"),
+      );
+    }
+  });
+
+  it("renders identity cards instead of post cards for profile URLs", () => {
+    const ops = planOps("twitter", "https://x.com/vercel");
+    expect(ops).not.toContain("capture_tweet");
+    expect(ops).toContain("render_text_cover");
+    expect(ops).not.toContain("archive_page");
+    expect(planOps("bluesky", "https://bsky.app/profile/vercel.com")).toEqual(
+      ops,
+    );
+  });
 });
 
 describe("expectedVideoDownloads", () => {

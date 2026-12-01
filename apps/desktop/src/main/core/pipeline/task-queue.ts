@@ -94,22 +94,22 @@ export async function claimDueTasks(
                   AND CASE peers.op
                     WHEN 'harvest_metadata' THEN 0
                     WHEN 'capture_tweet' THEN 1
-                    WHEN 'render_text_cover' THEN 2
-                    WHEN 'fetch_blobs' THEN 3
-                    WHEN 'archive_page' THEN 4
-                    WHEN 'fetch_video_ytdlp' THEN 5
-                    WHEN 'ensure_poster' THEN 6
-                    WHEN 'fetch_avatar' THEN 7
+                    WHEN 'fetch_avatar' THEN 2
+                    WHEN 'render_text_cover' THEN 3
+                    WHEN 'fetch_blobs' THEN 4
+                    WHEN 'archive_page' THEN 5
+                    WHEN 'fetch_video_ytdlp' THEN 6
+                    WHEN 'ensure_poster' THEN 7
                     WHEN 'finalize' THEN 8
                   END < CASE tasks.op
                     WHEN 'harvest_metadata' THEN 0
                     WHEN 'capture_tweet' THEN 1
-                    WHEN 'render_text_cover' THEN 2
-                    WHEN 'fetch_blobs' THEN 3
-                    WHEN 'archive_page' THEN 4
-                    WHEN 'fetch_video_ytdlp' THEN 5
-                    WHEN 'ensure_poster' THEN 6
-                    WHEN 'fetch_avatar' THEN 7
+                    WHEN 'fetch_avatar' THEN 2
+                    WHEN 'render_text_cover' THEN 3
+                    WHEN 'fetch_blobs' THEN 4
+                    WHEN 'archive_page' THEN 5
+                    WHEN 'fetch_video_ytdlp' THEN 6
+                    WHEN 'ensure_poster' THEN 7
                     WHEN 'finalize' THEN 8
                   END
               )
@@ -620,7 +620,7 @@ export async function sweepOrphanTasks(): Promise<void> {
 export async function sweepTasklessIngestingSaves(): Promise<void> {
   const db = await getDb();
   const stuck = db
-    .select({ id: saves.id, source: saves.source })
+    .select({ id: saves.id, source: saves.source, url: saves.url })
     .from(saves)
     .where(
       and(
@@ -638,8 +638,8 @@ export async function sweepTasklessIngestingSaves(): Promise<void> {
   if (stuck.length === 0) return;
 
   const now = new Date();
-  for (const { id, source } of stuck) {
-    const ops = planOps(source);
+  for (const { id, source, url } of stuck) {
+    const ops = planOps(source, url);
     if (ops.length === 0) {
       await persistSave(
         id,

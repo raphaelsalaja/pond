@@ -134,8 +134,50 @@ export function preserveReharvestMedia(
   capture: Capture,
   stored: Capture | undefined,
 ): Capture {
-  const merged = mergeRepositoryMedia(capture, stored);
+  const profile = preserveProfileIdentity(capture, stored);
+  const merged = mergeRepositoryMedia(profile, stored);
   return carryExhaustionMarker(merged, stored);
+}
+
+/** A sparse unauthenticated profile re-read fills gaps from the extension seed instead of replacing it. */
+function preserveProfileIdentity(
+  capture: Capture,
+  stored: Capture | undefined,
+): Capture {
+  if (!capture.extras?.profile || !stored) return capture;
+  const author = capture.author ?? stored.author;
+  const sparseIdentity =
+    !capture.author?.name &&
+    !capture.author?.avatarUrl &&
+    capture.media.length === 0;
+  return {
+    ...capture,
+    title: sparseIdentity
+      ? (stored.title ?? capture.title)
+      : (capture.title ?? stored.title),
+    description: capture.description ?? stored.description,
+    author: author
+      ? {
+          name: capture.author?.name ?? stored.author?.name,
+          handle: capture.author?.handle ?? stored.author?.handle,
+          avatarUrl: capture.author?.avatarUrl ?? stored.author?.avatarUrl,
+          profileUrl: capture.author?.profileUrl ?? stored.author?.profileUrl,
+          verified: capture.author?.verified ?? stored.author?.verified,
+        }
+      : undefined,
+    /** A seeded or re-read profile never keeps media: original media would replace the rendered identity card as the thumbnail. */
+    media: [],
+    extras: {
+      ...capture.extras,
+      profile: {
+        followers:
+          capture.extras.profile.followers ?? stored.extras?.profile?.followers,
+        following:
+          capture.extras.profile.following ?? stored.extras?.profile?.following,
+        posts: capture.extras.profile.posts ?? stored.extras?.profile?.posts,
+      },
+    },
+  };
 }
 
 function mergeRepositoryMedia(
@@ -143,6 +185,7 @@ function mergeRepositoryMedia(
   stored: Capture | undefined,
 ): Capture {
   if (capture.source !== "github") return capture;
+  if (capture.extras?.profile) return capture;
   if (!stored || stored.id !== capture.id) return capture;
   if (walkCaptureMedia(capture).length > 0) return capture;
   const media = walkCaptureMedia(stored).map((entry) => ({ ...entry }));

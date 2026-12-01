@@ -20,6 +20,74 @@ export const GITHUB_REPO_PATTERN = new RegExp(
   "i",
 );
 
+const END = "/?(?:[?#].*)?$";
+const INSTAGRAM_RESERVED =
+  "about|accounts|developer|direct|emails|explore|legal|p|privacy|reels?|settings|stories|terms|tv";
+const INSTAGRAM_PROFILE_PATTERN = new RegExp(
+  `^https?://(?:www\\.)?instagram\\.com/(?!(?:${INSTAGRAM_RESERVED})(?:/|$))(?<profile>[A-Za-z0-9._]{1,30})${END}`,
+  "i",
+);
+const TWITTER_RESERVED =
+  "compose|explore|home|i|login|logout|messages|notifications|search|settings|signup";
+const TWITTER_PROFILE_PATTERN = new RegExp(
+  `^https?://(?:www\\.)?(?:x|twitter)\\.com/(?!(?:${TWITTER_RESERVED})(?:/|$))(?<profile>[A-Za-z0-9_]{1,15})${END}`,
+  "i",
+);
+const THREADS_PROFILE_PATTERN = new RegExp(
+  `^https?://(?:www\\.)?threads\\.(?:net|com)/@(?<profile>[A-Za-z0-9._]{1,30})${END}`,
+  "i",
+);
+const YOUTUBE_PROFILE_PATTERN = new RegExp(
+  `^https?://(?:www\\.|m\\.)?youtube\\.com/@(?<profile>[A-Za-z0-9._-]{2,100})${END}`,
+  "i",
+);
+const PINTEREST_RESERVED =
+  "billboard|business|careers|create|explore|help|ideas|pin|search|settings|today";
+const PINTEREST_PROFILE_PATTERN = new RegExp(
+  `^https?://(?:[a-z]+\\.)?pinterest\\.[a-z.]+/(?!(?:${PINTEREST_RESERVED})(?:/|$))(?<profile>[A-Za-z0-9_]{1,30})${END}`,
+  "i",
+);
+const ARENA_RESERVED =
+  "about|api|blog|channel|channels|explore|faq|glossary|help|login|premium|privacy|register|search|settings|sign-up|terms";
+const ARENA_PROFILE_PATTERN = new RegExp(
+  `^https?://(?:www\\.)?are\\.na/(?!(?:${ARENA_RESERVED})(?:/|$))(?<profile>[a-z0-9-]{2,50})${END}`,
+  "i",
+);
+const GITHUB_PROFILE_PATTERN = new RegExp(
+  `^https?://(?:www\\.)?github\\.com/(?!(?:${GITHUB_RESERVED})(?:/|$))(?<profile>[A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))${END}`,
+  "i",
+);
+const TUMBLR_RESERVED =
+  "about|blog|dashboard|explore|help|login|logout|messages|notifications|register|search|settings|support|tagged";
+const TUMBLR_PROFILE_PATTERN = new RegExp(
+  `^https?://(?:www\\.)?tumblr\\.com/(?!(?:${TUMBLR_RESERVED})(?:/|$))(?<profile>[a-z0-9-]{2,32})${END}`,
+  "i",
+);
+const TUMBLR_BLOG_VIEW_PROFILE_PATTERN = new RegExp(
+  `^https?://(?:www\\.)?tumblr\\.com/blog/view/(?<profile>[a-z0-9-]{2,32})${END}`,
+  "i",
+);
+const TUMBLR_SUBDOMAIN_PROFILE_PATTERN = new RegExp(
+  `^https?://(?!www\\.)(?<profile>[a-z0-9-]{2,32})\\.tumblr\\.com${END}`,
+  "i",
+);
+const DRIBBBLE_RESERVED =
+  "about|careers|contact|designers|explore|help|jobs|pro|search|shots|signin|signup|stories|tags|teams";
+const DRIBBBLE_PROFILE_PATTERN = new RegExp(
+  `^https?://(?:www\\.)?dribbble\\.com/(?!(?:${DRIBBBLE_RESERVED})(?:/|$))(?<profile>[A-Za-z0-9_-]{1,40})${END}`,
+  "i",
+);
+const BLUESKY_PROFILE_PATTERN = new RegExp(
+  `^https?://(?:www\\.)?bsky\\.app/profile/(?<profile>[a-z0-9][a-z0-9.-]{1,253})${END}`,
+  "i",
+);
+const COSMOS_RESERVED =
+  "about|activity|clusters|discover|e|explore|feed|following|followers|help|home|legal|library|likes|login|notifications|onboarding|pricing|privacy|search|settings|sign-in|signin|signup|support|terms";
+const COSMOS_PROFILE_PATTERN = new RegExp(
+  `^https?://(?:www\\.)?cosmos\\.so/(?!(?:${COSMOS_RESERVED})(?:/|$))(?<profile>[A-Za-z0-9_-]{2,40})${END}`,
+  "i",
+);
+
 const NO_SYNC: SourceSyncConfig = {
   strategy: "none",
   rate: DEFAULT_RATE_PROFILE,
@@ -37,6 +105,7 @@ export const SOURCE_DESCRIPTORS = [
     },
     hosts: ["x.com", "twitter.com"],
     urlPatterns: [
+      TWITTER_PROFILE_PATTERN,
       /^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/[^/]+\/status\/(\d+)/i,
       /^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/i\/web\/status\/(\d+)/i,
     ],
@@ -56,6 +125,7 @@ export const SOURCE_DESCRIPTORS = [
     },
     hosts: ["instagram.com"],
     urlPatterns: [
+      INSTAGRAM_PROFILE_PATTERN,
       /^https?:\/\/(?:www\.)?instagram\.com\/(?:p|reels?|tv)\/([A-Za-z0-9_-]+)/i,
     ],
     /** Saved-feed API is cursor-paginated; IG rate-limits aggressively, so pace it slower. */
@@ -76,6 +146,7 @@ export const SOURCE_DESCRIPTORS = [
     downloads: { images: true, multiple: false, video: { path: "direct" } },
     hosts: ["pinterest.com", "pin.it"],
     urlPatterns: [
+      PINTEREST_PROFILE_PATTERN,
       /^https?:\/\/(?:[a-z]+\.)?pinterest\.[a-z.]+\/pin\/(\d+)/i,
       /^https?:\/\/pin\.it\/([A-Za-z0-9]+)/i,
     ],
@@ -95,6 +166,7 @@ export const SOURCE_DESCRIPTORS = [
     },
     hosts: ["are.na"],
     urlPatterns: [
+      ARENA_PROFILE_PATTERN,
       /^https?:\/\/(?:www\.)?are\.na\/block\/(\d+)/i,
       /^https?:\/\/(?:www\.)?are\.na\/[^/]+\/[^/]+-(\d+)/i,
     ],
@@ -114,6 +186,7 @@ export const SOURCE_DESCRIPTORS = [
     },
     hosts: ["cosmos.so"],
     urlPatterns: [
+      COSMOS_PROFILE_PATTERN,
       /^https?:\/\/(?:www\.)?cosmos\.so\/e\/([A-Za-z0-9_-]+)/i,
       /^https?:\/\/(?:www\.)?cosmos\.so\/(.+?)\/?$/i,
     ],
@@ -150,6 +223,7 @@ export const SOURCE_DESCRIPTORS = [
     },
     hosts: ["youtube.com", "youtu.be"],
     urlPatterns: [
+      YOUTUBE_PROFILE_PATTERN,
       /^https?:\/\/(?:www\.|m\.)?youtube\.com\/watch\?[^#]*v=([A-Za-z0-9_-]+)/i,
       /^https?:\/\/(?:www\.|m\.)?youtube\.com\/shorts\/([A-Za-z0-9_-]+)/i,
       /^https?:\/\/youtu\.be\/([A-Za-z0-9_-]+)/i,
@@ -180,6 +254,7 @@ export const SOURCE_DESCRIPTORS = [
     downloads: { images: true, multiple: true, video: { path: "direct" } },
     hosts: ["threads.net", "threads.com"],
     urlPatterns: [
+      THREADS_PROFILE_PATTERN,
       /^https?:\/\/(?:www\.)?threads\.(?:net|com)\/@[^/]+\/post\/([A-Za-z0-9_-]+)/i,
       /^https?:\/\/(?:www\.)?threads\.(?:net|com)\/t\/([A-Za-z0-9_-]+)/i,
     ],
@@ -190,7 +265,7 @@ export const SOURCE_DESCRIPTORS = [
     label: "GitHub",
     downloads: { images: true, multiple: false },
     hosts: ["github.com"],
-    urlPatterns: [GITHUB_REPO_PATTERN],
+    urlPatterns: [GITHUB_PROFILE_PATTERN, GITHUB_REPO_PATTERN],
     /** Unauthenticated API calls share 60 an hour per IP, so stars sync slower than the default. */
     sync: {
       strategy: "cursor",
@@ -216,6 +291,9 @@ export const SOURCE_DESCRIPTORS = [
     hosts: ["tumblr.com"],
     /** Post ids are global, so the blog in the path only matters when fetching the post. */
     urlPatterns: [
+      TUMBLR_BLOG_VIEW_PROFILE_PATTERN,
+      TUMBLR_PROFILE_PATTERN,
+      TUMBLR_SUBDOMAIN_PROFILE_PATTERN,
       /^https?:\/\/(?:www\.)?tumblr\.com\/(?:blog\/view\/)?[a-z0-9-]+\/(\d{6,20})(?:[/?#]|$)/i,
       /^https?:\/\/(?!www\.)[a-z0-9-]+\.tumblr\.com\/(?:post|image)\/(\d{6,20})(?:[/?#]|$)/i,
     ],
@@ -265,6 +343,7 @@ export const SOURCE_DESCRIPTORS = [
     hosts: ["dribbble.com", "drbl.in"],
     /** `drbl.in` short links carry no shot id until they redirect, so they match the host but not a pattern. */
     urlPatterns: [
+      DRIBBBLE_PROFILE_PATTERN,
       /^https?:\/\/(?:www\.)?dribbble\.com\/shots\/(\d+)(?=[-/?#]|$)/i,
     ],
     sync: { strategy: "cursor" },
@@ -292,6 +371,7 @@ export const SOURCE_DESCRIPTORS = [
     hosts: ["bsky.app"],
     /** Keys by the post's rkey: a handle URL carries no DID, and TIDs embed a microsecond clock. */
     urlPatterns: [
+      BLUESKY_PROFILE_PATTERN,
       /^https?:\/\/(?:www\.)?bsky\.app\/profile\/[^/?#]+\/post\/([2-7a-z]{13})(?=[/?#]|$)/i,
     ],
     connect: "handle",

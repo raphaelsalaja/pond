@@ -23,6 +23,7 @@ describe("createPendingTasks", () => {
 
     expect(rows.map((row) => row.op)).toEqual([
       "harvest_metadata",
+      "fetch_avatar",
       "render_text_cover",
       "fetch_blobs",
       "archive_page",
@@ -34,6 +35,7 @@ describe("createPendingTasks", () => {
       "task-2",
       "task-3",
       "task-4",
+      "task-5",
     ]);
     expect(
       rows.every((row) => isInteractiveTask({ payload: row.payload ?? null })),
@@ -129,9 +131,11 @@ function archiveTasks(statuses: ReadonlyArray<TaskStatus>) {
 
 describe.skipIf(!nativeSqliteAvailable())("rependArchiveTasks", () => {
   it("retries failed prerequisites and clears stale task state", () => {
+    /** Every non-harvest task must hit a reset condition: dead/blocked status, or the archive/finalize op. */
     const { db, read } = archiveTasks([
       "done",
       "blocked",
+      "dead",
       "dead",
       "done",
       "done",
@@ -146,7 +150,7 @@ describe.skipIf(!nativeSqliteAvailable())("rependArchiveTasks", () => {
       before.find((task) => task.op === "harvest_metadata"),
     );
     const restarted = after.filter((task) => task.op !== "harvest_metadata");
-    expect(restarted).toHaveLength(4);
+    expect(restarted).toHaveLength(5);
     for (const task of restarted) {
       expect(task).toMatchObject({
         status: "pending",
@@ -175,6 +179,7 @@ describe.skipIf(!nativeSqliteAvailable())("rependArchiveTasks", () => {
       "cancelled",
       "cancelled",
       "cancelled",
+      "cancelled",
     ]);
     const before = read();
 
@@ -200,6 +205,7 @@ describe.skipIf(!nativeSqliteAvailable())("rependArchiveTasks", () => {
       "done",
       "dead",
       "running",
+      "done",
       "done",
     ]);
     const before = read();

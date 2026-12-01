@@ -5,7 +5,7 @@ export const TextCardDataSchema = z.object({ text: z.string() });
 
 export type TextCardData = z.infer<typeof TextCardDataSchema>;
 
-export const RENDER_TEXT_COVER_VERSION = 2;
+export const RENDER_TEXT_COVER_VERSION = 3;
 
 export function textBodyFromFields(
   description: string | null | undefined,

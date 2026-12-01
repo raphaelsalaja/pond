@@ -18,13 +18,20 @@ const save: TextCoverSave = {
 };
 
 type SearchCard = Parameters<RenderTextCoverRuntime["renderSearchCard"]>[0];
+type ProfileCard = Parameters<RenderTextCoverRuntime["renderProfileCard"]>[0];
 
 function setup({
   stored = save,
   cardMisses = false,
-}: { stored?: TextCoverSave; cardMisses?: boolean } = {}) {
+  inlineAvatarMisses = false,
+}: {
+  stored?: TextCoverSave;
+  cardMisses?: boolean;
+  inlineAvatarMisses?: boolean;
+} = {}) {
   const searchCards: Array<[SearchCard, "light" | "dark"]> = [];
-  const calls = { cards: 0, persists: 0, searchCards };
+  const profileCards: Array<[ProfileCard, "light" | "dark"]> = [];
+  const calls = { cards: 0, persists: 0, searchCards, profileCards };
   const runtime: RenderTextCoverRuntime = {
     readSave: async () => stored,
     persistSave: async () => {
@@ -41,6 +48,12 @@ function setup({
       calls.searchCards.push([search, scheme]);
       return { bytes: Buffer.from("png"), width: 550, height: 288 };
     },
+    renderProfileCard: async (profile, scheme) => {
+      calls.profileCards.push([profile, scheme]);
+      return { bytes: Buffer.from("png"), width: 550, height: 288 };
+    },
+    inlineAvatar: async () =>
+      inlineAvatarMisses ? null : "data:image/jpeg;base64,inlined",
   };
   return { runtime, calls };
 }
@@ -115,6 +128,95 @@ describe("runRenderTextCover", () => {
     expect(calls.searchCards).toContainEqual([
       expect.objectContaining({ engine: "Google Search", query: "malaga" }),
       "dark",
+    ]);
+  });
+
+  it("draws a profile card even when the avatar is already stored as visual media", async () => {
+    const url = "https://x.com/vercel";
+    const { runtime, calls } = setup({
+      stored: {
+        ...save,
+        source: "twitter",
+        sourceId: "profile:vercel",
+        url,
+        title: "Vercel",
+        description: null,
+        mediaType: "image",
+        files: [{ kind: "image", path: "avatar.jpg", sha256: "", size: 1 }],
+        rawJson: {
+          capture: {
+            id: url,
+            source: "twitter",
+            url,
+            media: [{ url: "https://cdn.example/vercel.jpg", type: "image" }],
+            author: {
+              name: "Vercel",
+              handle: "vercel",
+              avatarUrl: "https://cdn.example/vercel.jpg",
+              verified: true,
+            },
+            extras: {
+              publisher: "X",
+              profile: { followers: 345_000, posts: 12_000 },
+            },
+          },
+          extractorId: "twitter",
+          extractedAt: "2026-11-22T00:00:00.000Z",
+        },
+      },
+    });
+
+    await expect(runRenderTextCover("save-1", {}, runtime)).resolves.toBe(2);
+    expect(calls.cards).toBe(0);
+    expect(calls.profileCards).toContainEqual([
+      expect.objectContaining({
+        platform: "X",
+        name: "Vercel",
+        handle: "vercel",
+        followers: 345_000,
+        avatarUrl: "data:image/jpeg;base64,inlined",
+      }),
+      "light",
+    ]);
+    expect(calls.profileCards).toContainEqual([
+      expect.objectContaining({ platform: "X" }),
+      "dark",
+    ]);
+  });
+
+  it("drops the avatar to the monogram when the image cannot be inlined", async () => {
+    const url = "https://x.com/vercel";
+    const { runtime, calls } = setup({
+      inlineAvatarMisses: true,
+      stored: {
+        ...save,
+        source: "twitter",
+        sourceId: "profile:vercel",
+        url,
+        title: "Vercel",
+        rawJson: {
+          capture: {
+            id: url,
+            source: "twitter",
+            url,
+            media: [],
+            author: {
+              name: "Vercel",
+              handle: "vercel",
+              avatarUrl: "https://cdn.example/vercel.jpg",
+            },
+            extras: { publisher: "X", profile: { followers: 100 } },
+          },
+          extractorId: "twitter",
+          extractedAt: "2026-11-22T00:00:00.000Z",
+        },
+      },
+    });
+
+    await expect(runRenderTextCover("save-1", {}, runtime)).resolves.toBe(2);
+    expect(calls.profileCards).toContainEqual([
+      expect.objectContaining({ avatarUrl: undefined }),
+      "light",
     ]);
   });
 

@@ -11,6 +11,7 @@ import { z } from "zod";
 import { renderPageHtml } from "../../../refresh/web-page-renderer";
 import { RateLimitedError, TerminalError, TransientError } from "../errors";
 import type { Capture, ExtractInput, Extractor } from "../types";
+import { parseProfileHtml } from "./profile-page";
 import { searchPageQuery } from "./search-page";
 import { faviconRules } from "./web-favicon";
 import type { FaviconRequest } from "./web-favicon";
@@ -22,6 +23,7 @@ type WebExtras = {
   faviconUrl?: string;
   product?: boolean;
   search?: { engine: string; query: string };
+  profile?: { followers?: number; following?: number; posts?: number };
   textDocument?: boolean;
 };
 
@@ -229,30 +231,59 @@ export class WebPageExtractor implements Extractor {
     const canonical = pickString(meta.url) ?? input.url.href;
 
     const search = searchPageQuery(input.url);
+    const profile = search
+      ? null
+      : parseProfileHtml({ url: input.url.href, html });
     const faviconUrl = pickString(meta.logo);
-    const coverUrl = search
-      ? undefined
-      : (pickString(meta.image) ?? faviconUrl);
+    /** Search and profile pages render a generated card as their visual; original media would replace it as the thumbnail. */
+    const coverUrl =
+      search || profile ? undefined : (pickString(meta.image) ?? faviconUrl);
     const media: Array<CaptureMedia> = coverUrl
       ? [{ url: coverUrl, type: "image" }]
       : [];
 
-    const authorName = pickString(meta.author);
-    const author = authorName ? { name: authorName } : undefined;
+    const authorName = profile?.name ?? pickString(meta.author);
+    const author = profile
+      ? {
+          name: profile.name,
+          handle: profile.handle,
+          avatarUrl: profile.avatarUrl,
+          profileUrl: canonical,
+          verified: profile.verified,
+        }
+      : authorName
+        ? { name: authorName }
+        : undefined;
 
-    const publishedAt = pickString(meta.date);
-    const publisher = search?.engine ?? pickString(meta.publisher);
+    const publishedAt = profile ? undefined : pickString(meta.date);
+    const publisher =
+      profile?.platform ?? search?.engine ?? pickString(meta.publisher);
 
     const extras: WebExtras = {};
     if (publisher) extras.publisher = publisher;
     if (faviconUrl) extras.faviconUrl = faviconUrl;
     if (meta.product === PRODUCT_FLAG) extras.product = true;
     if (search) extras.search = search;
+    if (profile) {
+      extras.profile = {
+        followers: profile.followers,
+        following: profile.following,
+        posts: profile.posts,
+      };
+    }
     if (fetched?.document) extras.textDocument = true;
 
-    const title = search?.query ?? pickString(meta.title);
-    /** A results page's description is boilerplate, and one would open the Save as text instead of the page. */
-    const description = search ? undefined : pickString(meta.description);
+    const title =
+      search?.query ??
+      profile?.name ??
+      profile?.handle ??
+      pickString(meta.title);
+    /** Results and profile pages put platform boilerplate in descriptions; profiles keep only bio-like text. */
+    const description = search
+      ? undefined
+      : profile
+        ? profile.description
+        : pickString(meta.description);
     const capture: Capture = {
       id: canonical,
       source: "web",

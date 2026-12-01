@@ -45,6 +45,24 @@ export function connectsByHandle(source: Source): boolean {
   return descriptorFor(source).connect === "handle";
 }
 
+export function profileHandleFromUrl(
+  source: Source,
+  rawUrl: string,
+): string | null {
+  if (source === "local" || source === "web") return null;
+  let href: string;
+  try {
+    href = new URL(rawUrl).href;
+  } catch {
+    return null;
+  }
+  for (const rx of descriptorFor(source).urlPatterns) {
+    const handle = rx.exec(href)?.groups?.profile;
+    if (handle) return handle.replace(/^@/, "").toLowerCase();
+  }
+  return null;
+}
+
 export function sourceIdFromUrl(source: Source, rawUrl: string): string | null {
   if (source === "local") return null;
   let href: string;
@@ -54,9 +72,11 @@ export function sourceIdFromUrl(source: Source, rawUrl: string): string | null {
     return null;
   }
   if (source === "web") return href;
+  const profile = profileHandleFromUrl(source, href);
+  if (profile) return `profile:${profile}`;
   for (const rx of descriptorFor(source).urlPatterns) {
     const match = rx.exec(href);
-    if (match?.[1]) return match[1];
+    if (match?.[1] && !match.groups?.profile) return match[1];
   }
   return null;
 }

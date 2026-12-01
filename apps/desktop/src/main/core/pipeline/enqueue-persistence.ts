@@ -213,6 +213,7 @@ export function createEnqueueBundle(
       opts.trigger,
       ulid,
       opts.generationId,
+      candidate.url,
     ),
     action: {
       modelName: "save",

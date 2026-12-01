@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Capture, PostCardArtifactRenderer } from "@pond/schema/raw";
+import type { ProfileCardData } from "@shared/profile-card";
 import type { SearchCardData } from "@shared/search-card";
 import { buildTextCardData } from "@shared/text-card";
 import type { TextCardData } from "@shared/text-card";
@@ -35,8 +36,8 @@ export interface RenderedPostCard extends RenderedCard {
   renderer: PostCardRenderer;
 }
 
-type CaptureKind = "tweet" | "text" | "search" | "threads";
-type CardData = TweetCardData | TextCardData | SearchCardData;
+type CaptureKind = "tweet" | "text" | "search" | "profile" | "threads";
+type CardData = TweetCardData | TextCardData | SearchCardData | ProfileCardData;
 
 const CARD_WIDTH = 550;
 const INITIAL_HEIGHT = 1400;
@@ -444,6 +445,13 @@ export function renderSearchCardPng(
   scheme: "light" | "dark",
 ): Promise<RenderedCard | null> {
   return enqueueRender("search", data, scheme, 0);
+}
+
+export function renderProfileCardPng(
+  data: ProfileCardData,
+  scheme: "light" | "dark",
+): Promise<RenderedCard | null> {
+  return enqueueRender("profile", data, scheme, 0);
 }
 
 export function disposeRenderCardWindow(): void {

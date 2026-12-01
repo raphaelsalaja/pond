@@ -112,7 +112,10 @@ export function buildSaveCardModel(
     ? oriented.width / oriented.height
     : orientAspectRatio(aspect, save.rotate);
   const typeLabel = display.type ? deriveTypeLabel(primary, save) : null;
-  const showSource = display.source && save.source !== "local";
+  /** The identity card already brands its platform, so the corner chip would duplicate it and cover the stats row. */
+  const isProfileCard = Boolean(save.rawJson?.capture?.extras?.profile);
+  const showSource =
+    display.source && save.source !== "local" && !isProfileCard;
   const sourceLabel = showSource ? getSourceLabel(save.source) : null;
   const fileCount = display.fileCount ? mediaUnits.length : 0;
 

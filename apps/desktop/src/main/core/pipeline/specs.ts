@@ -2,6 +2,7 @@ import { OPS } from "@pond/schema/db";
 import type { Op, Save, Source } from "@pond/schema/db";
 import { walkCaptureMedia } from "@pond/schema/raw";
 import type { RawJson } from "@pond/schema/raw";
+import { profileHandleFromUrl } from "@pond/schema/sources";
 import { rendersPostCard } from "@shared/save-file-names";
 
 const UNIVERSAL_SPEC: ReadonlyArray<Op> = OPS;
@@ -23,13 +24,14 @@ export function maxAttemptsFor(op: Op): number {
   return MAX_ATTEMPTS[op];
 }
 
-export function planOps(source: Source): ReadonlyArray<Op> {
+export function planOps(source: Source, url?: string): ReadonlyArray<Op> {
   if (source === "local") {
     return [];
   }
   if (source === "web") {
     return [
       "harvest_metadata",
+      "fetch_avatar",
       "render_text_cover",
       "fetch_blobs",
       "archive_page",
@@ -45,8 +47,11 @@ export function planOps(source: Source): ReadonlyArray<Op> {
     );
   }
   if (rendersPostCard(source)) {
+    const profile = url ? profileHandleFromUrl(source, url) !== null : false;
     return UNIVERSAL_SPEC.filter(
-      (op) => op !== "archive_page" && op !== "render_text_cover",
+      (op) =>
+        op !== "archive_page" &&
+        (profile ? op !== "capture_tweet" : op !== "render_text_cover"),
     );
   }
   return UNIVERSAL_SPEC.filter(

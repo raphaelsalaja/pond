@@ -1,6 +1,6 @@
 import type { Source } from "@pond/schema/db";
 import type { Capture } from "@pond/schema/raw";
-import { sourceIdFromUrl } from "@pond/schema/sources";
+import { profileHandleFromUrl, sourceIdFromUrl } from "@pond/schema/sources";
 import type { ReportDownloadActivity } from "@shared/download-activity";
 import {
   TerminalError,
@@ -12,6 +12,7 @@ import type { HarvestArgs, HarvestResult } from "../harvest-window/harvest";
 import type { GithubGet, GithubPageReader } from "./github/api";
 import { fetchPinterestCapture, pinterestSessionGet } from "./pinterest/api";
 import type { PinterestCaptureResult, PinterestGet } from "./pinterest/api";
+import type { captureProfilePage } from "./profile-capture";
 
 interface CaptureArgs {
   url: string;
@@ -33,6 +34,7 @@ interface CaptureDeps {
   signedGet?: PinterestGet;
   githubGet?: GithubGet;
   readGithubPage?: GithubPageReader;
+  captureProfile?: typeof captureProfilePage;
   partition?: string;
 }
 
@@ -43,6 +45,29 @@ export async function captureFromSource(
   if (args.source === "web" || args.source === "local") {
     throw new TerminalError(
       `${args.source} does not harvest via captureFromSource`,
+    );
+  }
+
+  if (profileHandleFromUrl(args.source, args.url)) {
+    /** Cheerio stays out of startup until a profile actually needs HTML parsing. */
+    const profileModule = deps.captureProfile
+      ? null
+      : await import("./profile-capture");
+    const captureProfile =
+      deps.captureProfile ?? profileModule?.captureProfilePage;
+    const requireProfile =
+      profileModule?.requireProfileCapture ??
+      ((capture: Capture | null) => {
+        if (!capture)
+          throw new TerminalError("profile harvest returned no data");
+        return capture;
+      });
+    if (!captureProfile) throw new TerminalError("profile capture unavailable");
+    return requireProfile(
+      await captureProfile(
+        { url: args.url, source: args.source, signal: args.signal },
+        {},
+      ),
     );
   }
 
