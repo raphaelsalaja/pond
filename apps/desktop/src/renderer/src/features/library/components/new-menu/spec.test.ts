@@ -45,6 +45,7 @@ describe("new menu spec", () => {
       "Import from Clipboard",
       "Import Bookmarks",
       "Import mymind",
+      "Import Zotero",
       "Import Data Export",
       "Import Page Assets",
       "Import Eagle Package",

@@ -36,6 +36,7 @@ const SaveResultSchema = z.object({
 const LIST_FORMAT = new Intl.ListFormat("en", { type: "conjunction" });
 const SAVES = { one: "Save", other: "Saves" };
 const ITEMS = { one: "item", other: "items" };
+const FILES = { one: "file", other: "files" };
 
 function parseImportLinks(text: string): Array<string> {
   const urls = asUrlList(text);
@@ -230,6 +231,46 @@ export function createNewActions({
         ? `Imported ${formatPlural(result.imported, SAVES)} from mymind`
         : "Nothing new to import",
       description: result.skipped > 0 ? `${result.skipped} skipped` : undefined,
+      timeout: 5000,
+    });
+  }
+
+  async function importZotero(): Promise<void> {
+    const picked = await window.pond.query("saves.pickZoteroLibrary", {});
+    if (!picked.ok) return;
+    const notificationId = notify({
+      id: "new-import",
+      title: "Importing Zotero library",
+      progress: { label: "Zotero library import progress" },
+      timeout: 0,
+    });
+    const result = await window.pond.query("saves.importZotero", {
+      path: picked.path,
+    });
+    if (!result.ok) {
+      updateNotification({
+        id: notificationId,
+        title: "Couldn't import the Zotero library",
+        description: result.error,
+        timeout: 5000,
+      });
+      return;
+    }
+    await refreshFolders();
+    updateNotification({
+      id: notificationId,
+      title: result.imported
+        ? `Imported ${formatPlural(result.imported, SAVES)} from Zotero`
+        : "Nothing new to import",
+      description:
+        [
+          result.skipped > 0 && `${result.skipped} skipped`,
+          result.failed > 0 && `${result.failed} failed`,
+          result.missingFiles > 0 &&
+            `${formatPlural(result.missingFiles, FILES)} not found`,
+        ]
+          .filter(Boolean)
+          .join(" · ") || undefined,
       timeout: 5000,
     });
   }
@@ -573,6 +614,7 @@ export function createNewActions({
     importClipboard,
     importBookmarks,
     importMymind,
+    importZotero,
     importDataExport,
     importPageAssets,
     importEagle,
@@ -602,6 +644,7 @@ export const {
   importClipboard,
   importBookmarks,
   importMymind,
+  importZotero,
   importDataExport,
   importPageAssets,
   importEagle,

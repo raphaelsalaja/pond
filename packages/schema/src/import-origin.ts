@@ -1,6 +1,7 @@
 export const IMPORT_ORIGINS = [
   "eagle",
   "mymind",
+  "zotero",
   "bookmarks",
   "data-export",
   "pond-package",
@@ -13,6 +14,7 @@ export type ImportOrigin = (typeof IMPORT_ORIGINS)[number];
 export const IMPORT_ORIGIN_LABELS = {
   eagle: "Eagle",
   mymind: "mymind",
+  zotero: "Zotero",
   bookmarks: "Bookmarks",
   "data-export": "Data Export",
   "pond-package": "Pond Package",

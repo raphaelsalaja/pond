@@ -14,6 +14,7 @@ import {
   importEaglePackage,
   importLegacyLibrary,
   importMymind,
+  importZotero,
   importPaths,
   importPondPackage,
   runNewAction,
@@ -64,6 +65,7 @@ const FEATURED: ReadonlyArray<FeaturedSource> = [
 
 const MORE: ReadonlyArray<ImportSource> = [
   { id: "data-export", title: "Data Export", run: importDataExport },
+  { id: "zotero", title: "Zotero", run: importZotero },
   { id: "folders", title: "Folders", run: () => importPaths("folders") },
   { id: "eagle-package", title: "Eagle Package", run: importEaglePackage },
   { id: "pond-package", title: "Pond Package", run: importPondPackage },

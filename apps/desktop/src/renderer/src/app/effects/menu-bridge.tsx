@@ -16,6 +16,7 @@ import {
   importEagle,
   importFilePaths,
   importMymind,
+  importZotero,
   importPageAssets,
   importPaths,
   importPondPackage,
@@ -327,6 +328,10 @@ export function MenuBridge() {
 
         case "library.import-mymind":
           void runNewAction(importMymind);
+          return;
+
+        case "library.import-zotero":
+          void runNewAction(importZotero);
           return;
 
         case "library.import-data-export":

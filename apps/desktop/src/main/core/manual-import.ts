@@ -48,6 +48,10 @@ export interface ManualSaveInput {
   title?: string | null;
   url?: string | null;
   note?: string | null;
+  /** Byline from an external library, such as a paper's authors in Zotero. */
+  author?: string | null;
+  /** Summary from an external library, such as an abstract; a text Save shows it above its body. */
+  description?: string | null;
   tags?: Array<string>;
   filePaths?: Array<string>;
   memoryFiles?: Array<ManualSaveMemoryFile>;
@@ -283,7 +287,12 @@ async function importManualSave(
     importedFrom: input.importedFrom ?? null,
     url: input.url?.trim() || `pond:local/${id}`,
     title,
-    description: isTextSave ? textBody : null,
+    author: input.author?.trim() || null,
+    description: isTextSave
+      ? keepNote(
+          [input.description?.trim(), textBody].filter(Boolean).join("\n\n"),
+        )
+      : input.description?.trim() || null,
     notes: isTextSave ? null : note,
     mediaType,
     siteName: null,

@@ -258,6 +258,32 @@ export const savesImportSourceQueries = {
     return importMymindExport(path);
   },
 
+  async "saves.pickZoteroLibrary"(): Promise<
+    QueryResult<"saves.pickZoteroLibrary">
+  > {
+    const win = BrowserWindow.getFocusedWindow();
+    const options: Electron.OpenDialogOptions = {
+      properties: ["openDirectory"],
+      message: "Choose your Zotero data directory",
+      defaultPath: join(app.getPath("home"), "Zotero"),
+    };
+    const picked = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options);
+    const path = picked.filePaths[0];
+    if (picked.canceled || !path) return { ok: false, reason: "cancelled" };
+    return { ok: true, path };
+  },
+
+  "saves.importZotero": query(
+    z.object({ path: StringParam }),
+    async (params): Promise<QueryResult<"saves.importZotero">> => {
+      /** Loaded on use: its HTML parser would add megabytes to main's startup graph. */
+      const { importZoteroLibrary } = await import("../../core/zotero-import");
+      return importZoteroLibrary(params.path.trim());
+    },
+  ),
+
   async "saves.importDataExport"(): Promise<
     QueryResult<"saves.importDataExport">
   > {

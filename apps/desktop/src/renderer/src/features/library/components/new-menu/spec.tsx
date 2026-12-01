@@ -61,6 +61,7 @@ import {
   importEaglePackage,
   importLegacyLibrary,
   importMymind,
+  importZotero,
   importPageAssets,
   importPaths,
   importPondPackage,
@@ -227,6 +228,13 @@ export function buildNewMenuItems(
           icon: <IconFolderImport />,
           keywords: "mymind cards csv export migrate",
           onClick: () => void runNewAction(importMymind),
+        },
+        {
+          id: "zotero",
+          label: "Import Zotero",
+          icon: <IconFolderImport />,
+          keywords: "zotero papers research pdf citations references library",
+          onClick: () => void runNewAction(importZotero),
         },
         {
           id: "data-export",

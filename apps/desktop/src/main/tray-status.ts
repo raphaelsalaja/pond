@@ -166,6 +166,7 @@ export function buildTrayTemplate(
         { type: "separator" },
         run("Import Bookmarks", "library.import-bookmarks"),
         run("Import mymind", "library.import-mymind"),
+        run("Import Zotero", "library.import-zotero"),
         run("Import Data Export", "library.import-data-export"),
         run("Import Page Assets", "library.import-page-assets"),
         { type: "separator" },
