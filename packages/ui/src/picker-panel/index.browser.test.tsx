@@ -142,3 +142,50 @@ describe("PickerPanel keyboard", () => {
     await expectHighlighted("Design");
   });
 });
+
+describe("PickerPanel popup", () => {
+  const MANY = Array.from({ length: 60 }, (_, index) => `Folder ${index + 1}`);
+
+  it("fits a long, wide panel inside the window and scrolls the collection", async () => {
+    const screen = await render(
+      <div style={{ paddingTop: 400, paddingLeft: 40 }}>
+        <PickerPanel.Root defaultOpen>
+          <PickerPanel.Trigger>Folder</PickerPanel.Trigger>
+          <PickerPanel.Portal>
+            <PickerPanel.Positioner side="top">
+              <PickerPanel.Popup aria-label="Choose Folder">
+                <PickerPanel.Surface style={{ width: 480 }}>
+                  <PickerPanel.Collection aria-label="Folders">
+                    {MANY.map((name) => (
+                      <PickerPanel.Item key={name} selected="unchecked">
+                        <PickerPanel.ItemLabel>{name}</PickerPanel.ItemLabel>
+                      </PickerPanel.Item>
+                    ))}
+                  </PickerPanel.Collection>
+                </PickerPanel.Surface>
+              </PickerPanel.Popup>
+            </PickerPanel.Positioner>
+          </PickerPanel.Portal>
+        </PickerPanel.Root>
+      </div>,
+    );
+    const popup = screen.getByRole("dialog", { name: "Choose Folder" });
+    await expect.element(popup).toBeVisible();
+    await new Promise((resolve) => {
+      requestAnimationFrame(resolve);
+    });
+
+    const frame = popup.element().getBoundingClientRect();
+    const collection = screen
+      .getByRole("listbox", { name: "Folders" })
+      .element();
+    expect(frame.top).toBeGreaterThanOrEqual(0);
+    expect(frame.bottom).toBeLessThanOrEqual(window.innerHeight);
+    expect(collection.scrollHeight).toBeGreaterThan(collection.clientHeight);
+    // The panel's content stays inside the rounded frame (#839).
+    expect(collection.getBoundingClientRect().right).toBeLessThanOrEqual(
+      frame.right,
+    );
+    expect(frame.width).toBeGreaterThanOrEqual(480);
+  });
+});

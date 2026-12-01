@@ -1,5 +1,5 @@
 import type { Folder } from "@pond/schema/db";
-import { Popover } from "@pond/ui";
+import { PickerPanel } from "@pond/ui";
 import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
 import { recentFolderIds } from "@/features/library/lib/recent-folders";
@@ -60,11 +60,11 @@ export function ReviewFolderPicker({
   }
 
   return (
-    <Popover.Root open={open} onOpenChange={onOpenChange}>
-      <Popover.Trigger render={trigger} />
-      <Popover.Portal>
-        <Popover.Positioner side="top" sideOffset={8}>
-          <Popover.Popup aria-label="Choose Folder">
+    <PickerPanel.Root open={open} onOpenChange={onOpenChange}>
+      <PickerPanel.Trigger render={trigger} />
+      <PickerPanel.Portal>
+        <PickerPanel.Positioner side="top">
+          <PickerPanel.Popup aria-label="Choose Folder">
             <FolderMenu
               folders={items}
               selectionSize={1}
@@ -77,9 +77,9 @@ export function ReviewFolderPicker({
                 file({ id: created.id, name: name.trim() });
               }}
             />
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
+          </PickerPanel.Popup>
+        </PickerPanel.Positioner>
+      </PickerPanel.Portal>
+    </PickerPanel.Root>
   );
 }
