@@ -12,6 +12,7 @@ import type {
   ReviewOutcome,
   ReviewQueue,
 } from "@/features/library/lib/review-queue";
+import { pool } from "@/features/saves/pool";
 
 export type InboxScope = "review" | "snoozed";
 
@@ -29,6 +30,23 @@ const QUEUE_LIMIT = 500;
 const store = new Store<InboxReviewState | null>(null);
 const picker = new Store<InboxPicker>({ selected: null });
 let request = 0;
+/** The last queue each scope fetched, so reopening the Inbox paints its deck at once instead of waiting on the query. */
+const warm = new Map<InboxScope, ReadonlyArray<string>>();
+
+/** Saves of the queue still waiting in this scope, in queue order. */
+export function queuedIds(
+  ids: ReadonlyArray<string>,
+  scope: InboxScope,
+): Array<string> {
+  return ids.filter((id) => {
+    const save = pool.get(id);
+    return save !== undefined && !save.deletedAt && save.inboxState === scope;
+  });
+}
+
+function sameIds(a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
+}
 
 function update(next: (queue: ReviewQueue) => ReviewQueue): void {
   store.setState((state) =>
@@ -36,17 +54,32 @@ function update(next: (queue: ReviewQueue) => ReviewQueue): void {
   );
 }
 
-/** The queue is fixed when the Inbox opens, so Saves leaving it mid-review never reshuffle it. */
+/**
+ * The queue is fixed when the Inbox opens, so Saves leaving it mid-review never reshuffle it.
+ * @remarks A reopened Inbox starts from the scope's last queue, minus Saves that have left it, and the fresh query
+ * replaces that queue only while it is still untouched.
+ */
 export const inboxReview = {
   async start(scope: InboxScope): Promise<void> {
     const ticket = ++request;
+    const cached = queuedIds(warm.get(scope) ?? [], scope);
+    const seeded = cached.length > 0 ? startQueue(cached) : null;
+    if (seeded) store.setState(() => ({ scope, queue: seeded }));
     const page = await window.pond.query("saves.queryPage", {
       query: EMPTY_QUERY,
       scope: { inbox: scope },
       limit: QUEUE_LIMIT,
     });
     if (ticket !== request) return;
-    store.setState(() => ({ scope, queue: startQueue(page.ids) }));
+    warm.set(scope, page.ids);
+    const fresh = startQueue(page.ids);
+    store.setState((state) => {
+      if (!seeded) return { scope, queue: fresh };
+      if (state?.queue !== seeded || sameIds(seeded.ids, fresh.ids)) {
+        return state;
+      }
+      return { scope, queue: fresh };
+    });
   },
   exit(): void {
     request += 1;
