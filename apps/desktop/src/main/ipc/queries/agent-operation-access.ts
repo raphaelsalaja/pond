@@ -254,6 +254,7 @@ export const queryOperationAccess = {
   "saves.getMany": "read",
   "saves.importBookmarks": "review",
   "saves.importMymind": "review",
+  "saves.importZotero": "review",
   "saves.importDataExport": "review",
   "saves.importClipboard": "review",
   "saves.stageClipboard": "hidden",

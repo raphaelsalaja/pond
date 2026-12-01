@@ -95,6 +95,10 @@ export function buildFileSection(context: AppMenuContext): AppMenuItem {
             click: sendMenuAction("library.import-mymind"),
           },
           {
+            label: "Import Zotero",
+            click: sendMenuAction("library.import-zotero"),
+          },
+          {
             label: "Import Data Export",
             click: sendMenuAction("library.import-data-export"),
           },

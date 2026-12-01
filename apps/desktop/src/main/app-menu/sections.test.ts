@@ -330,6 +330,7 @@ describe("app menu sections", () => {
         { type: "separator" },
         { label: "Import Bookmarks" },
         { label: "Import mymind" },
+        { label: "Import Zotero" },
         { label: "Import Data Export" },
         { label: "Import Page Assets" },
         { type: "separator" },

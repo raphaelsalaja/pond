@@ -182,6 +182,7 @@ export type MenuActionId =
   | "library.import-clipboard"
   | "library.import-bookmarks"
   | "library.import-mymind"
+  | "library.import-zotero"
   | "library.import-data-export"
   | "library.import-page-assets"
   | "library.import-eagle"

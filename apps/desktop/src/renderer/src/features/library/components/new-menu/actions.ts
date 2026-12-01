@@ -234,6 +234,27 @@ export function createNewActions({
     });
   }
 
+  async function importZotero(): Promise<void> {
+    const result = await window.pond.query("saves.importZotero", {});
+    if (!result.ok) {
+      if (result.reason === "cancelled") return;
+      throw new Error(result.error);
+    }
+    await refreshFolders();
+    const notImported = [
+      result.skipped > 0 ? `${result.skipped} skipped` : null,
+      result.failed > 0 ? `${result.failed} failed` : null,
+    ].filter(Boolean);
+    notify({
+      id: "new-import",
+      title: result.imported
+        ? `Imported ${formatPlural(result.imported, SAVES)} from Zotero`
+        : "Nothing new to import",
+      description: notImported.length ? notImported.join(", ") : undefined,
+      timeout: 5000,
+    });
+  }
+
   async function importDataExport(): Promise<void> {
     const result = await window.pond.query("saves.importDataExport", {});
     if (!result.ok) {
@@ -573,6 +594,7 @@ export function createNewActions({
     importClipboard,
     importBookmarks,
     importMymind,
+    importZotero,
     importDataExport,
     importPageAssets,
     importEagle,
@@ -602,6 +624,7 @@ export const {
   importClipboard,
   importBookmarks,
   importMymind,
+  importZotero,
   importDataExport,
   importPageAssets,
   importEagle,

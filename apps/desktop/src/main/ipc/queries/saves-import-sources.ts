@@ -22,6 +22,7 @@ import { UnsupportedError } from "../../core/pipeline/extractors/errors";
 import { setPrefs } from "../../core/prefs";
 import { restoreSave } from "../../core/restore-save";
 import { setSaveTags } from "../../core/tags";
+import { importZoteroLibrary } from "../../core/zotero-import";
 import { query, StringParam } from "./params";
 import type { QueryHandlerMap } from "./params";
 import {
@@ -256,6 +257,21 @@ export const savesImportSourceQueries = {
     const path = picked.filePaths[0];
     if (picked.canceled || !path) return { ok: false, reason: "cancelled" };
     return importMymindExport(path);
+  },
+
+  async "saves.importZotero"(): Promise<QueryResult<"saves.importZotero">> {
+    const win = BrowserWindow.getFocusedWindow();
+    const options: Electron.OpenDialogOptions = {
+      properties: ["openDirectory"],
+      message: "Choose your Zotero data directory",
+      defaultPath: join(app.getPath("home"), "Zotero"),
+    };
+    const picked = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options);
+    const path = picked.filePaths[0];
+    if (picked.canceled || !path) return { ok: false, reason: "cancelled" };
+    return importZoteroLibrary(path);
   },
 
   async "saves.importDataExport"(): Promise<
