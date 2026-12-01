@@ -46,3 +46,19 @@ export function useShellLayout(): ShellLayout {
     rightOpen: detailsOpen && details !== null,
   };
 }
+
+/**
+ * The layout to paint: a route that changes which columns exist resolves in the
+ * urgent render, so the incoming page's first frame has its own geometry. Only
+ * column toggles within one route keep the deferred value.
+ */
+export function paintedShellLayout(
+  live: ShellLayout,
+  deferred: ShellLayout,
+): ShellLayout {
+  const routeChanged =
+    live.details !== deferred.details ||
+    live.railOnly !== deferred.railOnly ||
+    live.sidebarHidden !== deferred.sidebarHidden;
+  return routeChanged ? live : deferred;
+}
