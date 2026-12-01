@@ -1,5 +1,6 @@
 import { extname } from "node:path";
 import type { TxSaveFile } from "@pond/schema/tx";
+import { libraryFilename } from "@shared/file-format";
 import {
   assignHarvestedFilenames,
   harvestedFilename,
@@ -7,7 +8,12 @@ import {
 import log from "electron-log/main.js";
 import pLimit from "p-limit";
 import sharp from "sharp";
-import { DownloadSizeError, fetchDownload } from "./download-transfer";
+import {
+  DownloadSizeError,
+  fetchDownload,
+  fileNameOf,
+  MAX_FILE_BYTES,
+} from "./download-transfer";
 import type { MediaFetcher, TransferOptions } from "./download-transfer";
 
 const MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024;
@@ -22,7 +28,8 @@ interface FetchMediaOptions extends TransferOptions {
   challengeFetcher?: MediaFetcher;
 }
 
-type BlobMiss = "transient" | "permanent" | "challenged";
+/** `too_large` is permanent too; it is kept apart so the failure can say why. */
+type BlobMiss = "transient" | "permanent" | "challenged" | "too_large";
 
 function classifyHttpStatus(status: number): BlobMiss {
   if (status === 408 || status === 425 || status === 429) return "transient";
@@ -46,10 +53,18 @@ function classifyMiss(response: Response): BlobMiss {
 
 type MediaFetchOutcome = { file: TxSaveFile } | { miss: BlobMiss };
 
+export interface MediaBatchRequest {
+  url: string;
+  directFile?: boolean;
+  filename?: string;
+  mimeType?: string | null;
+}
+
 interface MediaBatchEntry {
   url: string;
   file: TxSaveFile | null;
   miss?: BlobMiss;
+  directFile?: boolean;
 }
 
 function extensionFor(mimeType: string | null, url: string): string {
@@ -82,57 +97,154 @@ async function downloadMedia(
   options: Omit<FetchMediaOptions, "challengeFetcher"> & {
     fetcher?: MediaFetcher;
   },
+  maxBytes = MAX_DOWNLOAD_BYTES,
 ): Promise<Awaited<ReturnType<typeof fetchDownload>> | { miss: BlobMiss }> {
   try {
     return await fetchDownload({
       url: mediaUrl,
       fileIndex: index + 1,
       fileCount: options.fileCount ?? 1,
-      maxBytes: MAX_DOWNLOAD_BYTES,
+      maxBytes,
       ...options,
     });
   } catch (error) {
     if (options.signal?.aborted) throw error;
     log.warn("[pond blob] fetch failed", mediaUrl, error);
     return {
-      miss: error instanceof DownloadSizeError ? "permanent" : "transient",
+      miss: error instanceof DownloadSizeError ? "too_large" : "transient",
     };
   }
 }
 
 async function fetchMediaToTxFile(
-  mediaUrl: string,
+  media: MediaBatchRequest,
   index = 0,
   options: FetchMediaOptions = {},
 ): Promise<MediaFetchOutcome> {
+  const mediaUrl = media.url;
+  const maxBytes = media.directFile ? MAX_FILE_BYTES : MAX_DOWNLOAD_BYTES;
   const { challengeFetcher, ...transfer } = options;
-  let result = await downloadMedia(mediaUrl, index, transfer);
+  let result = await downloadMedia(mediaUrl, index, transfer, maxBytes);
   if ("miss" in result) return result;
   if (!result.bytes && challengeFetcher && isBotChallenge(result.response)) {
     log.info("[pond blob] bot challenge, retrying in the harvest session", {
       url: mediaUrl,
       status: result.response.status,
     });
-    result = await downloadMedia(mediaUrl, index, {
-      ...transfer,
-      fetcher: challengeFetcher,
-    });
+    result = await downloadMedia(
+      mediaUrl,
+      index,
+      {
+        ...transfer,
+        fetcher: challengeFetcher,
+      },
+      maxBytes,
+    );
     if ("miss" in result) return result;
   }
   const { response: res, bytes: buf } = result;
   if (!buf) return { miss: classifyMiss(res) };
-  const mime = res.headers.get("content-type")?.split(";")[0]?.trim() ?? null;
+  const responseMime =
+    res.headers.get("content-type")?.split(";")[0]?.trim() ?? null;
+  const capturedMime = media.mimeType?.split(";")[0]?.trim() || null;
+  const mime = responseMime ?? capturedMime;
 
   const ext = extensionFor(mime, mediaUrl);
   const kind = kindFor(mime);
-  const filename = nameFor(kind, ext, index);
+  if (media.directFile) {
+    const named = libraryFilename(
+      media.filename ?? fileNameOf(res.url || mediaUrl, res.headers),
+    );
+    const typed = typedDirectFile(named, mime, buf);
+    return {
+      file: {
+        filename: typed.filename,
+        bytes: buf,
+        mimeType: typed.mimeType ?? undefined,
+      },
+    };
+  }
 
   return {
     file: {
-      filename,
+      filename: nameFor(kind, ext, index),
       bytes: buf,
       mimeType: mime ?? undefined,
     },
+  };
+}
+
+const GENERIC_MIMES = new Set([
+  "application/octet-stream",
+  "binary/octet-stream",
+  "application/binary",
+  "application/x-download",
+  "application/force-download",
+]);
+
+/** Signatures for the files a link most often serves without a usable name or type. */
+function sniffFileType(
+  bytes: Buffer,
+): { mimeType: string; extension: string } | null {
+  const ascii = (start: number, end: number) =>
+    bytes.subarray(start, end).toString("latin1");
+  if (ascii(0, 5) === "%PDF-") {
+    return { mimeType: "application/pdf", extension: "pdf" };
+  }
+  if (bytes.subarray(0, 8).equals(PNG_SIGNATURE)) {
+    return { mimeType: "image/png", extension: "png" };
+  }
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return { mimeType: "image/jpeg", extension: "jpg" };
+  }
+  if (ascii(0, 4) === "GIF8") {
+    return { mimeType: "image/gif", extension: "gif" };
+  }
+  if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") {
+    return { mimeType: "image/webp", extension: "webp" };
+  }
+  if (ascii(4, 8) === "ftyp") {
+    const brand = ascii(8, 12);
+    if (brand === "qt  ") {
+      return { mimeType: "video/quicktime", extension: "mov" };
+    }
+    if (/^(?:heic|heix|mif1|msf1)$/.test(brand)) {
+      return { mimeType: "image/heic", extension: "heic" };
+    }
+    return { mimeType: "video/mp4", extension: "mp4" };
+  }
+  if (ascii(0, 4) === "PK\u0003\u0004") {
+    return { mimeType: "application/zip", extension: "zip" };
+  }
+  return null;
+}
+
+/**
+ * Object stores often serve a file as `octet-stream` from a URL with no extension.
+ * When neither the name nor the header says what the file is, its first bytes do.
+ */
+export interface TypedDirectFile {
+  filename: string;
+  mimeType: string | null;
+}
+
+export function typedDirectFile(
+  filename: string,
+  mimeType: string | null,
+  bytes: Buffer,
+): TypedDirectFile {
+  const lower = mimeType?.toLowerCase() ?? null;
+  const generic = lower === null || GENERIC_MIMES.has(lower);
+  if (!generic) return { filename, mimeType };
+  const untyped =
+    !/\.[a-z0-9]{1,8}$/i.test(filename) || /\.bin$/i.test(filename);
+  if (!untyped) return { filename, mimeType };
+  const sniffed = sniffFileType(bytes);
+  if (!sniffed) return { filename, mimeType };
+  const stem = filename.replace(/\.bin$/i, "");
+  return {
+    filename: `${stem}.${sniffed.extension}`,
+    mimeType: sniffed.mimeType,
   };
 }
 
@@ -264,44 +376,60 @@ export function fetchSourceIconToTxFile(
 }
 
 export async function fetchMediaBatch(
-  urls: Array<string>,
+  inputs: Array<MediaBatchRequest>,
   options: FetchMediaOptions = {},
 ): Promise<Array<MediaBatchEntry>> {
-  const unique: Array<string> = [];
+  const unique: Array<MediaBatchRequest> = [];
   const seen = new Set<string>();
-  for (const u of urls) {
-    if (!u || seen.has(u)) continue;
-    seen.add(u);
-    unique.push(u);
+  for (const request of inputs) {
+    if (!request.url || seen.has(request.url)) continue;
+    seen.add(request.url);
+    unique.push(request);
   }
   if (unique.length === 0) return [];
 
   const limit = pLimit(6);
   const results: Array<MediaBatchEntry> = await Promise.all(
-    unique.map((u, i) =>
+    unique.map((request, i) =>
       limit(async (): Promise<MediaBatchEntry> => {
         try {
-          const outcome = await fetchMediaToTxFile(u, i, {
+          const outcome = await fetchMediaToTxFile(request, i, {
             ...options,
             fileCount: unique.length,
           });
           return "file" in outcome
-            ? { url: u, file: outcome.file }
-            : { url: u, file: null, miss: outcome.miss };
+            ? {
+                url: request.url,
+                file: outcome.file,
+                directFile: request.directFile,
+              }
+            : {
+                url: request.url,
+                file: null,
+                miss: outcome.miss,
+                directFile: request.directFile,
+              };
         } catch (error) {
           if (options.signal?.aborted) {
             throw error;
           }
-          log.warn("[pond blob] batch fetch failed", u, error);
-          return { url: u, file: null, miss: "transient" };
+          log.warn("[pond blob] batch fetch failed", request.url, error);
+          return {
+            url: request.url,
+            file: null,
+            miss: "transient",
+            directFile: request.directFile,
+          };
         }
       }),
     ),
   );
 
-  const named = assignHarvestedFilenames(results.map((entry) => entry.file));
+  const named = assignHarvestedFilenames(
+    results.map((entry) => (entry.directFile ? null : entry.file)),
+  );
   return results.map((entry, index) => {
-    const file = named[index] ?? null;
+    const file = entry.directFile ? entry.file : (named[index] ?? null);
     return file ? { ...entry, file } : entry;
   });
 }

@@ -217,6 +217,9 @@ export class WebPageExtractor implements Extractor {
 
   async extract(input: ExtractInput): Promise<Capture> {
     const fetched = await this.dependencies.fetchHtml(input.url.href);
+    if (fetched?.kind === "file") {
+      return directFileCapture(input.url.href, fetched);
+    }
     const html =
       fetched?.html ??
       (await this.dependencies.renderHtml(input.url.href, input.signal));
@@ -270,6 +273,30 @@ export class WebPageExtractor implements Extractor {
     }
     return capture;
   }
+}
+
+function directFileCapture(
+  url: string,
+  file: Extract<FetchHtmlSuccess, { kind: "file" }>,
+): Capture {
+  const media: CaptureMedia = {
+    url,
+    type: "file",
+    filename: file.filename,
+  };
+  if (file.mimeType) media.mimeType = file.mimeType;
+  const extensionIndex = file.filename.lastIndexOf(".");
+  const title = (
+    extensionIndex > 0 ? file.filename.slice(0, extensionIndex) : file.filename
+  ).trim();
+  const capture: Capture = {
+    id: url,
+    source: "web",
+    url,
+    media: [media],
+  };
+  if (title) capture.title = title;
+  return capture;
 }
 
 async function renderHtml(url: string, signal?: AbortSignal): Promise<string> {

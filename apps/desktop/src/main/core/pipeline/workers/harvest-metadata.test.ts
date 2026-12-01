@@ -1,6 +1,9 @@
 import type { Capture } from "@pond/schema/raw";
 import { expect, it } from "vitest";
-import { preserveReharvestMedia } from "./harvest-metadata";
+import {
+  directFileMediaType,
+  preserveReharvestMedia,
+} from "./harvest-metadata";
 
 function repoCapture(media: Array<{ url: string; type: "image" }>): Capture {
   return {
@@ -16,6 +19,24 @@ const ogCard = {
   url: "https://opengraph.githubassets.com/1/os6/x-minimal",
   type: "image" as const,
 };
+
+it("classifies a direct file by its filename before its octet-stream type", () => {
+  const capture: Capture = {
+    id: "https://example.com/download",
+    source: "web",
+    url: "https://example.com/download",
+    media: [
+      {
+        url: "https://example.com/download",
+        type: "file",
+        filename: "field-guide.pdf",
+        mimeType: "application/octet-stream",
+      },
+    ],
+  };
+
+  expect(directFileMediaType(capture)).toBe("document");
+});
 
 it("keeps the previous capture's media when a github re-harvest comes back medialess", () => {
   const stored = repoCapture([ogCard]);

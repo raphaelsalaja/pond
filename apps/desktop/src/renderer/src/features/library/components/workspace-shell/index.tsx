@@ -12,8 +12,14 @@ import {
   useDetailsWidth,
   useSidebarWidth,
 } from "@/features/library/state/library-chrome";
-import { useShellLayout } from "@/features/library/state/shell-layout";
-import type { ShellDetails } from "@/features/library/state/shell-layout";
+import {
+  paintedShellLayout,
+  useShellLayout,
+} from "@/features/library/state/shell-layout";
+import type {
+  ShellDetails,
+  ShellLayout,
+} from "@/features/library/state/shell-layout";
 import { ShortcutKeys } from "@/shared/components/shortcut-keys";
 import styles from "./styles.module.css";
 
@@ -44,12 +50,16 @@ type RootProps = ComponentPropsWithoutRef<"div">;
 
 function Root({ className, style, ...props }: RootProps) {
   const layout = useShellLayout();
-  /** Commits with the grid's deferred repack, so the slide starts after that render instead of stalling on it. */
-  const details = useDeferredValue(layout.details);
-  const railOnly = useDeferredValue(layout.railOnly);
-  const sidebarHidden = useDeferredValue(layout.sidebarHidden);
-  const leftOpen = useDeferredValue(layout.leftOpen);
-  const rightOpen = useDeferredValue(layout.rightOpen);
+  /** A column toggle commits with the grid's deferred repack, so the slide starts after that render instead of stalling on it. */
+  const deferred: ShellLayout = {
+    details: useDeferredValue(layout.details),
+    railOnly: useDeferredValue(layout.railOnly),
+    sidebarHidden: useDeferredValue(layout.sidebarHidden),
+    leftOpen: useDeferredValue(layout.leftOpen),
+    rightOpen: useDeferredValue(layout.rightOpen),
+  };
+  const { details, railOnly, sidebarHidden, leftOpen, rightOpen } =
+    paintedShellLayout(layout, deferred);
   const sidebarWidth = useSidebarWidth();
   const detailsWidth = useDetailsWidth();
   const instant = useInstantOnChange(details, railOnly, sidebarHidden);

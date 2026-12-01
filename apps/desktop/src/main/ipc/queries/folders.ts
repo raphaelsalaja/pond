@@ -238,6 +238,13 @@ export const foldersQueries = {
       return await setSaveFolders(params.saveId, params.folderIds);
     },
   ),
+  "folders.fileFromInbox": query(
+    z.object({ saveIds: StringListParam, folderIds: StringListParam }),
+    async (params) => {
+      const { fileSavesFromInbox } = await import("../../core/folders");
+      return await fileSavesFromInbox(params);
+    },
+  ),
   "folders.addSaves": query(
     z.object({ folderId: StringParam, saveIds: StringListParam }),
     async (params) => {

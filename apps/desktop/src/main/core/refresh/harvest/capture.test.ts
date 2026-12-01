@@ -3,7 +3,6 @@ import type { Capture } from "@pond/schema/raw";
 import { describe, expect, it } from "vitest";
 import {
   AuthRequiredError,
-  CaptureIncompleteError,
   EmptyHarvestError,
   RateLimitedError,
   TerminalError,
@@ -291,21 +290,15 @@ describe("github repo capture", () => {
     expect(capture.id).toBe("vercel/next.js");
   });
 
-  it("treats a valid repo page with zero media as incomplete, not finished", async () => {
-    await expect(
-      captureFromSource(
-        githubBase,
-        githubDeps(githubGet(200, githubPage([])), browserFailed),
-      ),
-    ).rejects.toBeInstanceOf(CaptureIncompleteError);
-  });
-
-  it("keeps the medialess capture on the final attempt so the Save still completes", async () => {
+  it("synthesizes the generated card when a valid repo page omits og:image", async () => {
     const capture = await captureFromSource(
-      { ...githubBase, finalAttempt: true },
+      githubBase,
       githubDeps(githubGet(200, githubPage([])), browserFailed),
     );
-    expect(capture.media).toEqual([]);
+    expect(capture.media).toHaveLength(1);
+    expect(capture.media[0]?.url).toMatch(
+      /^https:\/\/opengraph\.githubassets\.com\/[0-9a-f]{64}\/vercel\/next\.js$/,
+    );
     expect(capture.description).toContain("The React Framework");
   });
 
@@ -368,21 +361,15 @@ describe("github repo capture", () => {
     expect(capture.media[0]?.url).toBe(GITHUB_CARD);
   });
 
-  it("treats a zero-media browser fallback as incomplete too", async () => {
-    await expect(
-      captureFromSource(
-        githubBase,
-        githubDeps(githubGet(403), browserPage(githubPage([]))),
-      ),
-    ).rejects.toBeInstanceOf(CaptureIncompleteError);
-  });
-
-  it("keeps a zero-media browser fallback on the final attempt", async () => {
+  it("synthesizes the generated card on the browser fallback too", async () => {
     const capture = await captureFromSource(
-      { ...githubBase, finalAttempt: true },
+      githubBase,
       githubDeps(githubGet(403), browserPage(githubPage([]))),
     );
-    expect(capture.media).toEqual([]);
+    expect(capture.media).toHaveLength(1);
+    expect(capture.media[0]?.url).toMatch(
+      /^https:\/\/opengraph\.githubassets\.com\/[0-9a-f]{64}\/vercel\/next\.js$/,
+    );
     expect(capture.title).toBe("vercel/next.js");
   });
 

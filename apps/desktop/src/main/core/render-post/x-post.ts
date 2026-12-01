@@ -52,7 +52,9 @@ function hostOf(url: string): string | undefined {
 function mapMedia(media: ReadonlyArray<CaptureMedia>): Array<XMedia> {
   const out: Array<XMedia> = [];
   for (const m of media) {
-    if (m.type === "link" || isAvatarUrl(m.url)) continue;
+    if ((m.type !== "image" && m.type !== "video") || isAvatarUrl(m.url)) {
+      continue;
+    }
     const item: XMedia = {
       kind: m.type === "video" ? "video" : "image",
       width: m.width ?? 0,

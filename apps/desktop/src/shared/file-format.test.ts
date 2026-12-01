@@ -141,6 +141,12 @@ describe("classifyLibraryFile", () => {
 });
 
 describe("libraryFilename", () => {
+  it("shortens a long name without losing its extension", () => {
+    const name = libraryFilename(`${"a".repeat(240)}.pdf`);
+    expect(name).toHaveLength(180);
+    expect(name.endsWith(".pdf")).toBe(true);
+  });
+
   it("preserves a useful original filename", () => {
     expect(libraryFilename("/Inbox/My typeface.woff2")).toBe(
       "My typeface.woff2",

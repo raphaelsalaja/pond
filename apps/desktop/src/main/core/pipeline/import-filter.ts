@@ -88,7 +88,9 @@ export function capturedTraits(
   return {
     listKinds: save.listKinds,
     mediaType: majorityMediaType(
-      capture.media.flatMap((m) => (m.type === "link" ? [] : [m.type])),
+      capture.media.flatMap((m) =>
+        m.type === "image" || m.type === "video" ? [m.type] : [],
+      ),
     ),
     publishedAt: Number.isFinite(published)
       ? new Date(published)

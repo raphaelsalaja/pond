@@ -47,6 +47,7 @@ import { folderCollisionDetection, staticFolderSorting } from "./folder-dnd";
 import { QuickAccess } from "./quick-access";
 import { quickAccessRows } from "./quick-access/order";
 import { FolderRootDrop } from "./root-drop";
+import { useFolderRowMotion } from "./use-folder-row-motion";
 import { useFolderTreeActions } from "./use-folder-tree-actions";
 import { useFolderTreeDrag } from "./use-folder-tree-drag";
 import { FOLDER_ROW_SLOT, useVirtualWindow } from "./use-virtual-window";
@@ -241,12 +242,24 @@ export function FolderTree({ destination, folderRows }: FolderTreeProps) {
       ),
     [organization.cursor, activeFolderId],
   );
-  const rowWindow = useVirtualWindow(
+  const virtualWindow = useVirtualWindow(
     treeRoot,
     totalRows,
     virtualFocusIds,
     indexOfRow,
   );
+  const { captureToggle, exitLayerRef, rowWindow } = useFolderRowMotion({
+    collapsed: tree.collapsed,
+    folderRows,
+    rootRef: treeRoot,
+    rowWindow: virtualWindow,
+    rows: tree.nested,
+  });
+
+  function toggleFolder(id: string, instant = false): void {
+    if (!instant) captureToggle(id);
+    tree.toggleFolder(id);
+  }
 
   return (
     <>
@@ -352,7 +365,7 @@ export function FolderTree({ destination, folderRows }: FolderTreeProps) {
                             tree.parentIds.has(folder.id)
                               ? !tree.collapsed.has(folder.id)
                               : undefined,
-                            () => tree.toggleFolder(folder.id),
+                            () => toggleFolder(folder.id, true),
                           )}
                           selectionItems={
                             organization.selected.includes(folder.id) &&
@@ -405,7 +418,7 @@ export function FolderTree({ destination, folderRows }: FolderTreeProps) {
                           onOpenTool={setFolderTool}
                           onStartEditing={(id) => folders.startEditing(id)}
                           onToggleAll={toggleAllFolders}
-                          onToggleFolder={() => tree.toggleFolder(folder.id)}
+                          onToggleFolder={() => toggleFolder(folder.id)}
                           doubleClickBehavior={sidebar.doubleClickBehavior}
                           onToggleSameLevel={(expanded) =>
                             tree.toggleSameLevel(folder.parentId, expanded)
@@ -414,6 +427,11 @@ export function FolderTree({ destination, folderRows }: FolderTreeProps) {
                       );
                     })}
                 </div>
+                <div
+                  ref={exitLayerRef}
+                  aria-hidden
+                  className={styles.exitLayer}
+                />
               </Sidebar.CollapsibleGroupContent>
             </SortableContext>
             {foldersOpen && folderRows.length === 0 ? (

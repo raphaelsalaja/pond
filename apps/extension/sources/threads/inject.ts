@@ -9,7 +9,7 @@ import {
   parseJsonRecord,
   parseJsonValue,
 } from "@/utils/json";
-import type { JsonRecord } from "@/utils/json";
+import type { JsonRecord, JsonValue } from "@/utils/json";
 import { createPostCache, walkRecords } from "@/utils/post-cache";
 import type { PostCache } from "@/utils/post-cache";
 
@@ -343,6 +343,45 @@ export function rememberThreadsPosts(
   );
 }
 
+/** Server-rendered payloads are large; only parse the ones that hold a post. */
+const POST_PAYLOAD_MARK = '"text_post_app_info"';
+
+/**
+ * The Seed for a post that reached the page server-rendered rather than through
+ * GraphQL, such as the first screen of a feed or a post page opened directly.
+ * `payloads` are the texts of the page's JSON scripts, and `observedAt` is when
+ * the page loaded, so freshness counts from when the server sent them.
+ */
+export function seedFromPagePayloads(
+  payloads: Iterable<string>,
+  code: string | null,
+  observedAt: number,
+): JsonValue | undefined {
+  if (!code) return undefined;
+  for (const text of payloads) {
+    if (!text.includes(POST_PAYLOAD_MARK) || !text.includes(code)) continue;
+    const json = parseJsonValue(text);
+    if (json === null) continue;
+    let found: JsonRecord | undefined;
+    walkRecords(
+      json,
+      (node) => {
+        if (!found && postCodeOf(node) === code) found = node;
+      },
+      NOT_POSTS,
+    );
+    if (found) return { source: "threads", observedAt, post: found };
+  }
+  return undefined;
+}
+
+function pagePayloads(): Iterable<string> {
+  return Array.from(
+    document.querySelectorAll('script[type="application/json"]'),
+    (script) => script.textContent ?? "",
+  );
+}
+
 function codeFromPostUrl(url: string): string | null {
   try {
     return POST_HREF_RE.exec(new URL(url).pathname)?.[1] ?? null;
@@ -357,7 +396,15 @@ export function inject(): void {
 
   const posts = createPostCache("threads");
   const capture = (url: string, trigger: string) => {
-    captureWithSeed(url, trigger, posts.seedFor(codeFromPostUrl(url)));
+    const code = codeFromPostUrl(url);
+    const seed =
+      posts.seedFor(code) ??
+      seedFromPagePayloads(
+        pagePayloads(),
+        code,
+        Math.round(performance.timeOrigin),
+      );
+    captureWithSeed(url, trigger, seed);
   };
 
   /** Save is a portaled menu item; keep the permalink from the last click that was still inside the post. */

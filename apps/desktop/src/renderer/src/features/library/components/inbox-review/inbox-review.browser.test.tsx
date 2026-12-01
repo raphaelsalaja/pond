@@ -1,5 +1,6 @@
 import "@/app/effects/save-library-bridge";
 import { PrefsSchema } from "@pond/schema";
+import { isHTMLElement } from "@pond/ui/dom";
 import type { BulkEdit } from "@shared/bulk-contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
@@ -131,9 +132,17 @@ beforeEach(async () => {
           sortOrder: 0,
           createdAt: new Date(0),
         },
+        {
+          id: "folder-2",
+          parentId: null,
+          name: "Reading",
+          color: null,
+          sortOrder: 1,
+          createdAt: new Date(0),
+        },
       ],
       "folders.memberships": () => [],
-      "folders.addSaves": () => ({ ok: true, undoId: "step-1" }),
+      "folders.fileFromInbox": () => ({ ok: true, undoId: "step-1" }),
       "tags.list": () => [],
       "settings.getPrefs": () => PrefsSchema.parse({}),
       "notifications.list": () => [],
@@ -217,18 +226,61 @@ it("trashes with the left arrow", async () => {
   expect(progress()).toBe("2 / 2");
 });
 
-it("files into a folder without marking the Save processed", async () => {
+it("files into a recent folder and marks the Save processed in one step", async () => {
   await mount();
   await act(async () => press("1"));
-  expect(window.pond.query).toHaveBeenCalledWith("folders.addSaves", {
-    folderId: "folder",
+  expect(window.pond.query).toHaveBeenCalledWith("folders.fileFromInbox", {
     saveIds: ["a"],
+    folderIds: ["folder"],
   });
+  expect(pool.get("a")?.inboxState).toBe("processed");
   expect(bulkEdits).toHaveLength(0);
   expect(progress()).toBe("2 / 2");
 
   await act(async () => press("z"));
   expect(progress()).toBe("1 / 2");
+});
+
+it("files into several folders chosen from the Folder picker", async () => {
+  await mount();
+  await act(async () => press("ArrowUp"));
+  const picker = document.querySelector('[aria-label="Choose Folders"]');
+  if (!picker) {
+    throw new Error("Missing folder picker");
+  }
+  const button = (label: string) => {
+    const found = [...picker.querySelectorAll("button")].find(
+      (candidate) => candidate.textContent === label,
+    );
+    if (!found) {
+      throw new Error(`Missing ${label} button`);
+    }
+    return found;
+  };
+  const row = (name: string) => {
+    const found = picker.querySelector(`[aria-label="${name}"]`);
+    if (!isHTMLElement(found)) {
+      throw new Error(`Missing ${name} row`);
+    }
+    return found;
+  };
+
+  await act(async () => button("Select Multiple").click());
+  await act(async () => row("Inspiration").click());
+  await act(async () => row("Reading").click());
+  expect(progress()).toBe("1 / 2");
+  await act(async () => button("Add to 2 Folders").click());
+
+  expect(window.pond.query).toHaveBeenCalledWith("folders.fileFromInbox", {
+    saveIds: ["a"],
+    folderIds: ["folder", "folder-2"],
+  });
+  expect(pool.get("a")?.inboxState).toBe("processed");
+  await expect
+    .poll(() => document.querySelector('[aria-label="Choose Folders"]'))
+    .toBeNull();
+  expect(progress()).toBe("2 / 2");
+  expect(topCard()?.textContent).toContain("Second");
 });
 
 it("rewinds to the Save whose change the toast undid", async () => {
