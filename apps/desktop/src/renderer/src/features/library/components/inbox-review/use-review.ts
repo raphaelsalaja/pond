@@ -13,7 +13,7 @@ import type {
 } from "@/features/library/lib/review-queue";
 import { inboxReview } from "@/features/library/state/inbox-review";
 import {
-  assignSavesToFolder,
+  fileFromInbox,
   markProcessed,
   selectOnlySave,
   trashWithUndo,
@@ -99,12 +99,13 @@ export function useReview(
         advance("skip", fling);
       }
     },
-    file: (folder: FolderChoice) => {
-      if (!id) {
+    /** Filing settles the Save like Keep, so it doesn't come back on the next pass. */
+    file: (folders: ReadonlyArray<FolderChoice>) => {
+      if (!id || folders.length === 0) {
         return;
       }
       setChoosing(false);
-      void assignSavesToFolder([id], folder, rewindTo(id));
+      void fileFromInbox([id], folders, rewindTo(id));
       advance("collection", STILL);
     },
     back: () => {
@@ -156,7 +157,7 @@ export function useReview(
       actions.preview();
     } else if (key.kind === "folder") {
       const folder = slots[key.slot];
-      if (folder) actions.file(folder);
+      if (folder) actions.file([folder]);
     }
   }
 

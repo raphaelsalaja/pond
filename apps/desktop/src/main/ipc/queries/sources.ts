@@ -11,7 +11,8 @@ import { lastNativeContactAt } from "../../native/rpc";
 import { query, StringParam } from "./params";
 import type { QueryHandlerMap } from "./params";
 
-const RECENT_LIMIT = 12;
+/** Extra candidates let the renderer skip fileless early-ingest saves without starving the strip. */
+const RECENT_LIMIT = 32;
 
 const TargetSchema = z.object({
   kind: z.enum(["account", "watch"]),
