@@ -1,6 +1,7 @@
 import { cssVars } from "@pond/ui";
 import log from "electron-log/renderer";
 import { useEffect, useMemo } from "react";
+import { BlurHashImage } from "@/features/saves";
 import {
   layoutAspectFor,
   pickCardUnit,
@@ -51,15 +52,7 @@ function Thumb({ id }: { id: string }) {
       style={cssVars({ "--ratio": String(ratio) })}
       aria-hidden
     >
-      {src ? (
-        <img
-          src={src}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          draggable={false}
-        />
-      ) : null}
+      {src ? <BlurHashImage src={src} hash={save?.blurhash} /> : null}
     </span>
   );
 }

@@ -1,7 +1,7 @@
 import { IconFile, IconImage, IconLink2 } from "@pond/icons";
 import { useMemo, useState } from "react";
 import type { CSSProperties } from "react";
-import { BlurHash } from "@/features/saves";
+import { BlurHash, BlurHashImage } from "@/features/saves";
 import {
   aspectFor,
   clampRatio,
@@ -66,22 +66,16 @@ export function SaveThumb({ save, size = 32 }: { save: Save; size?: number }) {
             <BlurHash hash={save.blurhash} />
           ) : null
         ) : showImage ? (
-          <img
+          <BlurHashImage
             src={src}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            draggable={false}
-            onLoad={(event) =>
+            hash={save.blurhash}
+            onReady={(image) =>
               setMeasured({
                 src,
-                aspect: clampRatio(
-                  event.currentTarget.naturalWidth,
-                  event.currentTarget.naturalHeight,
-                ),
+                aspect: clampRatio(image.naturalWidth, image.naturalHeight),
               })
             }
-            onError={() => setBroken(src)}
+            onBroken={() => setBroken(src)}
           />
         ) : (
           <SaveIcon save={save} />
