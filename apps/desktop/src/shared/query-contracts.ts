@@ -249,6 +249,7 @@ export interface QueryInputs
   "folders.delete": { id: string; trashContainedSaves?: boolean };
   "folders.setSaveFolders": { saveId: string; folderIds: Array<string> };
   "folders.addSaves": { folderId: string; saveIds: Array<string> };
+  "folders.fileFromInbox": { saveIds: Array<string>; folderIds: Array<string> };
   "tags.create": NameInput;
   "tags.rename": RenameInput;
   "tags.merge": RenameInput;
@@ -558,6 +559,7 @@ export interface QueryResults
   "folders.memberships": Array<{ saveId: string; folderId: string }>;
   "folders.setSaveFolders": OkResult<UndoableChange>;
   "folders.addSaves": OkResult<UndoableChange>;
+  "folders.fileFromInbox": OkResult<UndoableChange>;
   "tags.create": OkResult;
   "agent.saveKey": OkResult;
   "settings.getPrefs": Prefs;

@@ -1,5 +1,7 @@
+import { applyInboxChange } from "@pond/schema/inbox";
 import { saveLibraryBridge } from "@/features/saves/lib/library-bridge";
 import type { SaveFolderReference } from "@/features/saves/lib/library-bridge";
+import { pool } from "@/features/saves/state/pool";
 import { errorCopy } from "@/shared/lib/error-copy";
 import { formatPlural } from "@/shared/lib/format";
 import { notify } from "@/shared/lib/toast";
@@ -109,6 +111,54 @@ export async function assignSavesToFolder(
     );
     return true;
   } catch (error) {
+    notify({
+      id: "add-saves-to-folder",
+      title: `Couldn't add ${ids.length === 1 ? "Save" : "Saves"} to folder`,
+      description: errorCopy(error, "Try again."),
+    });
+    return false;
+  }
+}
+
+/** Files Saves under review into folders and marks them processed, with one Undo for both. */
+export async function fileFromInbox(
+  ids: ReadonlyArray<string>,
+  folders: ReadonlyArray<SaveFolderReference>,
+  onUndo?: () => void,
+): Promise<boolean> {
+  if (ids.length === 0 || folders.length === 0) return false;
+  const before = ids.flatMap((id) => {
+    const save = pool.get(id);
+    return save ? [save] : [];
+  });
+  pool.bulkUpsert(
+    before.flatMap((save) => {
+      const next = applyInboxChange(
+        { kind: "inbox", state: "processed" },
+        {
+          inboxState: save.inboxState ?? null,
+          inboxUntil: save.inboxUntil ?? null,
+        },
+      );
+      return next ? [{ ...save, ...next }] : [];
+    }),
+  );
+  const folderIds = folders.map((folder) => folder.id);
+  try {
+    const result = await window.pond.query("folders.fileFromInbox", {
+      saveIds: [...ids],
+      folderIds,
+    });
+    saveLibraryBridge.rememberFolderDestinations(folderIds);
+    await saveLibraryBridge.refreshFolders();
+    notifyFolderMembershipChange(
+      { kind: "add", saveCount: ids.length, folders },
+      result.ok ? result.undoId : null,
+      onUndo,
+    );
+    return true;
+  } catch (error) {
+    pool.bulkUpsert(before.filter((save) => pool.get(save.id) !== save));
     notify({
       id: "add-saves-to-folder",
       title: `Couldn't add ${ids.length === 1 ? "Save" : "Saves"} to folder`,
