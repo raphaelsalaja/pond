@@ -119,6 +119,30 @@ describe("archive_page automatic archive", () => {
     expect(calls.persists).toBe(0);
   });
 
+  it("skips the browser crawl for a direct file", async () => {
+    const { save, runtime, calls } = setup(true);
+    save.rawJson = storedAsRawJson({
+      capture: {
+        id: save.url,
+        source: "web",
+        url: save.url,
+        media: [
+          {
+            url: save.url,
+            type: "file",
+            filename: "field-guide.pdf",
+            mimeType: "application/pdf",
+          },
+        ],
+      },
+    });
+
+    await runArchivePage("save-1", {}, ctx, runtime);
+
+    expect(calls.crawls).toEqual([]);
+    expect(calls.persists).toBe(0);
+  });
+
   it("finishes the save without an archive when the page sits behind a login wall", async () => {
     const { save, runtime, calls } = setup(true, undefined, {
       pages: [],

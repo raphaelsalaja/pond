@@ -12,12 +12,13 @@ const CaptureAuthorSchema = z.object({
 
 const CaptureMediaSchema = z.object({
   url: z.string(),
-  type: z.enum(["image", "video", "link"]),
+  type: z.enum(["image", "video", "link", "file"]),
   width: z.number().optional(),
   height: z.number().optional(),
   durationSec: z.number().optional(),
   posterUrl: z.string().optional(),
   mimeType: z.string().optional(),
+  filename: z.string().optional(),
 });
 
 const CaptureMetricsSchema = z.object({

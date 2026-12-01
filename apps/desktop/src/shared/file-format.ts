@@ -224,6 +224,25 @@ function format(
   return { extension, mediaType, mimeType, previewKind };
 }
 
+export function storageKindForFormat(format: LibraryFileFormat): string {
+  switch (format.mediaType) {
+    case "image":
+      return format.previewKind === "generic" ? "file" : "image";
+    case "video":
+      return "video";
+    case "audio":
+      return "audio";
+    case "document":
+      return "document";
+    case "font":
+      return "font";
+    case "text":
+      return "text_file";
+    default:
+      return "file";
+  }
+}
+
 export function classifyLibraryFile(
   path: string,
   suppliedMimeType?: string | null,

@@ -56,6 +56,29 @@ const challenge = () =>
     headers: { "x-vercel-mitigated": "challenge" },
   });
 
+it("keeps a direct file's captured filename", async () => {
+  const url = "https://files.example.com/download?id=field-guide";
+  const [entry] = await fetchMediaBatch(
+    [
+      {
+        url,
+        directFile: true,
+        filename: "field guide.pdf",
+        mimeType: "application/pdf",
+      },
+    ],
+    {
+      fetcher: async () =>
+        new Response(new Uint8Array([0x25, 0x50, 0x44, 0x46]), {
+          headers: { "content-type": "application/pdf" },
+        }),
+    },
+  );
+
+  expect(entry?.file?.filename).toBe("field guide.pdf");
+  expect(entry?.file?.mimeType).toBe("application/pdf");
+});
+
 describe("bot challenges", () => {
   const url = "https://site.example/_next/image?url=%2Fa.png&w=3840";
 
@@ -69,7 +92,7 @@ describe("bot challenges", () => {
       });
     };
 
-    const [entry] = await fetchMediaBatch([url], {
+    const [entry] = await fetchMediaBatch([{ url }], {
       fetcher: async () => challenge(),
       challengeFetcher,
     });
@@ -80,7 +103,7 @@ describe("bot challenges", () => {
   });
 
   it("reports a challenge the harvest session cannot pass", async () => {
-    const [entry] = await fetchMediaBatch([url], {
+    const [entry] = await fetchMediaBatch([{ url }], {
       fetcher: async () =>
         new Response("", {
           status: 403,
@@ -99,7 +122,7 @@ describe("bot challenges", () => {
       return challenge();
     };
 
-    const [entry] = await fetchMediaBatch([url], {
+    const [entry] = await fetchMediaBatch([{ url }], {
       fetcher: async () => new Response("", { status: 429 }),
       challengeFetcher,
     });

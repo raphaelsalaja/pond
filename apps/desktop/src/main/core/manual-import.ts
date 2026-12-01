@@ -13,6 +13,7 @@ import type { InboxChannel } from "@pond/schema/inbox";
 import {
   classifyLibraryFileFromHeader,
   libraryFilename,
+  storageKindForFormat,
 } from "@shared/file-format";
 import type { LibraryFileFormat } from "@shared/file-format";
 import { isAuxiliaryKind, THUMBNAIL_KIND } from "@shared/save-file-names";
@@ -160,23 +161,7 @@ export function classifyManualSave(input: {
 export function storageKindForImport(
   format: LibraryFileFormat,
 ): SaveFile["kind"] {
-  switch (format.mediaType) {
-    case "image":
-      if (format.previewKind === "generic") return "file";
-      return "image";
-    case "video":
-      return "video";
-    case "audio":
-      return "audio";
-    case "document":
-      return "document";
-    case "font":
-      return "font";
-    case "text":
-      return "text_file";
-    default:
-      return "file";
-  }
+  return storageKindForFormat(format);
 }
 
 /** A note keeps its own spacing, such as an indented first line; one that is only whitespace counts as no note. */

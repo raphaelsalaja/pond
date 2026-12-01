@@ -81,12 +81,13 @@ export interface CaptureAuthor {
 
 export interface CaptureMedia {
   url: string;
-  type: "image" | "video" | "link";
+  type: "image" | "video" | "link" | "file";
   width?: number;
   height?: number;
   durationSec?: number;
   posterUrl?: string;
   mimeType?: string;
+  filename?: string;
 }
 
 export interface CaptureMetrics {

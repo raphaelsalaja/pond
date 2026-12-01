@@ -2,6 +2,7 @@ import { extname } from "node:path";
 import type { Save, SaveFile } from "@pond/schema/db";
 import { walkCaptureMedia } from "@pond/schema/raw";
 import type { RawJson } from "@pond/schema/raw";
+import { classifyLibraryFile, storageKindForFormat } from "@shared/file-format";
 import {
   IMAGE_KIND,
   inferKindFromFilename,
@@ -74,7 +75,10 @@ async function fetchMissingMedia(
   ctx: FetchBlobsContext,
 ): Promise<void> {
   const { autoDownload } = await getVideoDownloadPrefs(save.source);
-  const urls = collectMediaUrls(save.rawJson, { includeVideo: autoDownload });
+  const media = collectMediaRequests(save.rawJson, {
+    includeVideo: autoDownload,
+  });
+  const urls = media.map((entry) => entry.url);
   if (urls.length === 0) {
     log.debug("[pond pipeline:fetch-blobs] no media urls, skipping", saveId);
     return;
@@ -96,11 +100,15 @@ async function fetchMissingMedia(
     ? imagePrefs.maxFileSizeMb * 1024 * 1024
     : null;
 
-  const results = await fetchMediaBatch(missing, {
-    imageMaxBytes,
-    challengeFetcher: harvestSessionFetcher(save),
-    ...ctx,
-  });
+  const missingSet = new Set(missing);
+  const results = await fetchMediaBatch(
+    media.filter((entry) => missingSet.has(entry.url)),
+    {
+      imageMaxBytes,
+      challengeFetcher: harvestSessionFetcher(save),
+      ...ctx,
+    },
+  );
   let settlement: MediaFetchSettlement;
   try {
     settlement = settleMediaFetches(results, {
@@ -147,14 +155,14 @@ async function fetchMissingMedia(
   const newFiles = await Promise.all(
     fetched.map(async (entry) => {
       const tx = entry.file;
-      const kind: SaveFile["kind"] = tx.filename.startsWith("video")
-        ? VIDEO_KIND
-        : IMAGE_KIND;
+      const kind: SaveFile["kind"] = storageKindForFormat(
+        classifyLibraryFile(tx.filename, tx.mimeType),
+      );
       let bytes: Buffer = Buffer.from(tx.bytes);
       let filename = tx.filename;
       let mimeType = tx.mimeType;
       let dims: { width: number; height: number } | null = null;
-      if (kind !== "video") {
+      if (kind === IMAGE_KIND) {
         const processed =
           ctx.leaseToken && ctx.cancellationFence !== undefined
             ? QueueWorkerImageResultSchema.nullable().parse(
@@ -409,26 +417,46 @@ function fetchedFiles(
   );
 }
 
-export function collectMediaUrls(
+interface CollectedMediaRequest {
+  url: string;
+  directFile?: boolean;
+  filename?: string;
+  mimeType?: string;
+}
+
+function collectMediaRequests(
   rawJson: RawJson | null,
   opts: { includeVideo: boolean },
-): Array<string> {
-  const out: Array<string> = [];
+): Array<CollectedMediaRequest> {
+  const out: Array<CollectedMediaRequest> = [];
   const seen = new Set<string>();
-  for (const m of walkCaptureMedia(rawJson?.capture)) {
+  for (const media of walkCaptureMedia(rawJson?.capture)) {
     if (
-      m.type === "video" &&
-      (!opts.includeVideo || !hasDirectVideoExtension(m.url))
+      media.type === "video" &&
+      (!opts.includeVideo || !hasDirectVideoExtension(media.url))
     ) {
       continue;
     }
     /* A harvest can store the author's avatar as tweet media; it is not part of the post, and a failed avatar fetch must not fail the save. */
-    if (isAvatarUrl(m.url)) continue;
-    if (seen.has(m.url)) continue;
-    seen.add(m.url);
-    out.push(m.url);
+    if (isAvatarUrl(media.url)) continue;
+    if (seen.has(media.url)) continue;
+    seen.add(media.url);
+    const request: CollectedMediaRequest = { url: media.url };
+    if (media.type === "file") {
+      request.directFile = true;
+      if (media.filename) request.filename = media.filename;
+      if (media.mimeType) request.mimeType = media.mimeType;
+    }
+    out.push(request);
   }
   return out;
+}
+
+export function collectMediaUrls(
+  rawJson: RawJson | null,
+  opts: { includeVideo: boolean },
+): Array<string> {
+  return collectMediaRequests(rawJson, opts).map((media) => media.url);
 }
 
 const DIRECT_VIDEO_EXTENSIONS = new Set([".mp4", ".webm", ".mov", ".m4v"]);
@@ -444,6 +472,14 @@ function hasDirectVideoExtension(url: string): boolean {
   }
 }
 
+const DIRECT_FILE_KINDS = new Set([
+  "audio",
+  "document",
+  "file",
+  "font",
+  "text_file",
+]);
+
 function missingMediaUrls(
   urls: Array<string>,
   files: ReadonlyArray<SaveFile>,
@@ -455,6 +491,7 @@ function missingMediaUrls(
     (f) =>
       isOriginalImageKind(f.kind) ||
       f.kind === VIDEO_KIND ||
+      DIRECT_FILE_KINDS.has(f.kind) ||
       inferKindFromFilename(f.path) === VIDEO_KIND,
   );
   const mapped = new Set(
