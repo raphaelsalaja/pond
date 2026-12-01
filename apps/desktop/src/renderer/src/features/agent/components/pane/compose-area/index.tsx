@@ -179,7 +179,6 @@ export function ComposeArea({
             !state.attachments.length &&
             !state.files.length
           }
-          attached={state.files.length > 0}
           data-dragging={dropping || undefined}
           onSend={() => send()}
           onStop={() => assistant.stop()}

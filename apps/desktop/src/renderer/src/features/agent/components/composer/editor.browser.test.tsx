@@ -219,6 +219,18 @@ it("opens the Save search from the Add Saves handle", async () => {
   expect(output()).toContain("@");
 });
 
+it("shows found Saves without the no-results message", async () => {
+  const handle = createRef<ComposerEditorHandle>();
+  await act(async () => root.render(<Harness handle={handle} />));
+  await act(async () => handle.current?.mention());
+  await vi.waitFor(() => {
+    expect(document.querySelector('[role="option"]')?.textContent).toContain(
+      "Suspiria",
+    );
+  });
+  expect(document.body.textContent).not.toContain("No Saves found");
+});
+
 it("does not leak typing keys to page hotkeys", async () => {
   await mount();
   let leaked = false;

@@ -2,8 +2,7 @@ import { IconArrowUp } from "@pond/icons";
 import { Button, Tooltip } from "@pond/ui";
 import { clsx as cn } from "clsx";
 import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
-import type { Transition } from "motion/react";
-import { forwardRef, useEffect, useRef, useState } from "react";
+import { forwardRef } from "react";
 import type {
   ComponentProps,
   ComponentPropsWithoutRef,
@@ -12,18 +11,14 @@ import type {
 import styles from "./styles.module.css";
 
 const GLYPH_EASE = { duration: 0.3, ease: [0.22, 1, 0.36, 1] } as const;
-const LAYOUT_EASE: Transition = { type: "spring", duration: 0.3, bounce: 0 };
 
-/** Taller than one 20px line plus the editor's 6px padding above and below, so only a second line expands the composer. */
-const ONE_LINE_MAX_HEIGHT = 40;
-
-interface RootProps extends ComponentPropsWithoutRef<typeof motion.form> {
+interface RootProps extends ComponentPropsWithoutRef<"form"> {
   onSend?: () => void;
 }
 
 function Root({ className, onSend, onSubmit, ...props }: RootProps) {
   return (
-    <motion.form
+    <form
       className={cn(styles.root, className)}
       onSubmit={(event) => {
         event.preventDefault();
@@ -59,30 +54,13 @@ function Send({ children, ...props }: ActionProps) {
       type="submit"
       icon
       variant="primary"
-      size="md"
+      size="sm"
       rounding="full"
       {...props}
     >
       {children}
     </Button>
   );
-}
-
-/** Measures the field so a second line, not a resize, is what expands the composer. */
-function useGrown(empty: boolean) {
-  const field = useRef<HTMLDivElement>(null);
-  const [grown, setGrown] = useState(false);
-  if (empty && grown) setGrown(false);
-  useEffect(() => {
-    const node = field.current;
-    if (!node) return;
-    const observer = new ResizeObserver(() => {
-      if (node.offsetHeight > ONE_LINE_MAX_HEIGHT) setGrown(true);
-    });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-  return { field, grown };
 }
 
 export function ComposerView({
@@ -94,7 +72,6 @@ export function ComposerView({
   editor,
   running,
   empty = false,
-  attached = false,
   onSend,
   onStop,
   ...props
@@ -105,39 +82,16 @@ export function ComposerView({
   placeholder?: string;
   inputProps?: ComponentProps<typeof Input>;
   running?: boolean;
-  /** Nothing typed or attached: Send is disabled and the composer returns to one line. */
+  /** Nothing typed or attached: Send is disabled. */
   empty?: boolean;
-  /** Files sit above the field, so the composer stays expanded while any are attached. */
-  attached?: boolean;
   onStop?: () => void;
 }) {
   const reduced = useReducedMotionConfig();
-  const { field, grown } = useGrown(empty);
-  const expanded = grown || attached;
-  const layout = reduced ? false : "position";
   return (
     <Tooltip.Provider>
-      <Root
-        {...props}
-        data-expanded={expanded || undefined}
-        layout={!reduced}
-        layoutDependency={expanded}
-        transition={LAYOUT_EASE}
-        onSend={running || empty ? undefined : onSend}
-      >
-        <motion.div
-          className={styles.extra}
-          layout={layout}
-          layoutDependency={expanded}
-        >
-          {children}
-        </motion.div>
-        <motion.div
-          ref={field}
-          className={styles.field}
-          layout={layout}
-          layoutDependency={expanded}
-        >
+      <Root {...props} onSend={running || empty ? undefined : onSend}>
+        <div className={styles.extra}>{children}</div>
+        <div className={styles.field}>
           {editor ?? (
             <Input
               aria-label="Message"
@@ -145,21 +99,9 @@ export function ComposerView({
               {...inputProps}
             />
           )}
-        </motion.div>
-        {leading ? (
-          <motion.div
-            className={styles.leading}
-            layout={layout}
-            layoutDependency={expanded}
-          >
-            {leading}
-          </motion.div>
-        ) : null}
-        <motion.div
-          className={styles.trailing}
-          layout={layout}
-          layoutDependency={expanded}
-        >
+        </div>
+        {leading ? <div className={styles.leading}>{leading}</div> : null}
+        <div className={styles.trailing}>
           {toolbar}
           <Tooltip label={running ? "Stop response" : "Send message"}>
             <Send
@@ -211,7 +153,7 @@ export function ComposerView({
               </AnimatePresence>
             </Send>
           </Tooltip>
-        </motion.div>
+        </div>
       </Root>
     </Tooltip.Provider>
   );

@@ -47,7 +47,7 @@ export function AddMenu({
         <Menu.Trigger
           icon
           size="sm"
-          variant="secondary"
+          variant="tertiary"
           rounding="full"
           aria-label="Add"
           aria-busy={busy || undefined}

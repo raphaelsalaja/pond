@@ -19,7 +19,7 @@ export const docs: ComponentDocs = {
   name: "Message",
   tier: "composite",
   summary:
-    "One turn in a Fish conversation. Its replies sit in a quiet gray bubble about a reading column wide, and yours in a pill in the fish's color.",
+    "One turn in a Fish conversation. Its replies read as plain text across the column, and yours sit in a quiet gray pill.",
   parts: [
     {
       name: "Message.Root",
@@ -34,8 +34,7 @@ export const docs: ComponentDocs = {
     { name: "Message.Body", description: "The column that holds the content." },
     {
       name: "Message.Bubble",
-      description:
-        "One block of text. Set `--message-accent` and `--message-accent-foreground` on an ancestor to color your bubbles.",
+      description: "One block of text: plain in a reply, a gray pill in yours.",
     },
     {
       name: "Message.Leading",

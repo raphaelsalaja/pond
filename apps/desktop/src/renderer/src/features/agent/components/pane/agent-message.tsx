@@ -157,17 +157,15 @@ export function AgentMessage({
       {message.role === "assistant" &&
       inferredLookupResult(text, sources) ? null : responseText ? (
         message.role === "assistant" ? (
-          bubbles.map((bubble, index) => (
-            // oxlint-disable-next-line react/no-array-index-key -- messages only ever append, so position is their identity
-            <Message.Bubble key={index}>
-              <AssistantResponse
-                content={bubble}
-                streaming={animatedResponse}
-                sources={sources}
-                onOpenSave={openSave}
-              />
-            </Message.Bubble>
-          ))
+          // A reply the model sent as several messages reads as one, its parts as paragraphs.
+          <Message.Bubble>
+            <AssistantResponse
+              content={bubbles.join("\n\n")}
+              streaming={animatedResponse}
+              sources={sources}
+              onOpenSave={openSave}
+            />
+          </Message.Bubble>
         ) : (
           <Message.Bubble>
             <AssistantResponse

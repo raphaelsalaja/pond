@@ -31,7 +31,7 @@ export function fishColorCss(color: FishColor): string {
   return `var(--ds-${color})`;
 }
 
-/** Spread on a container to retint its accent controls, focus rings and your bubbles in the fish's color. */
+/** Spread on a container to retint its accent controls and focus rings in the fish's color. */
 export function fishAccent(color: FishColor) {
   return {
     "data-accent": color,
@@ -40,8 +40,6 @@ export function fishAccent(color: FishColor) {
       "--accent-hue-tint": `var(--ds-${color}-tint)`,
       "--accent-hue-border": `var(--ds-${color}-border)`,
       "--accent-hue-contrast": `var(--ds-${color}-contrast)`,
-      "--message-accent": "var(--ds-accent)",
-      "--message-accent-foreground": "var(--ds-accent-contrast)",
     }),
   };
 }

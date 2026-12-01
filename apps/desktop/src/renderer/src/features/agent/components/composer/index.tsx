@@ -227,13 +227,16 @@ export function ComposerEditor({
         >
           <TokenInput.Popup anchor={anchor}>
             <TokenInput.Status />
+            {/* A function child renders on every state, so it returns nothing once Saves are listed. */}
             <TokenInput.Empty>
               {(state) =>
-                state.loading
-                  ? "Searching your library"
-                  : attachments.length >= MAX_SAVES
-                    ? "You can attach up to 24 Saves."
-                    : (result.error ?? "No Saves found. Try another search.")
+                !state.empty
+                  ? null
+                  : state.loading
+                    ? "Searching your library"
+                    : attachments.length >= MAX_SAVES
+                      ? "You can attach up to 24 Saves."
+                      : (result.error ?? "No Saves found. Try another search.")
               }
             </TokenInput.Empty>
             <TokenInput.List aria-label="Saves">
