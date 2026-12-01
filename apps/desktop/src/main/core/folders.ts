@@ -3,8 +3,9 @@ import {
   saveFolders as saveFoldersTable,
   saves,
 } from "@pond/schema/db";
-import type { Folder, NewFolder } from "@pond/schema/db";
+import type { Folder, NewFolder, Save } from "@pond/schema/db";
 import { FolderColorSchema } from "@pond/schema/folder-presentation";
+import { applyInboxChange } from "@pond/schema/inbox";
 import type { Transaction } from "@pond/schema/tx";
 import type {
   BatchRenameInput,
@@ -402,6 +403,93 @@ export async function restoreSaveIntoFolders(
     await runtime.execute([restore, ...assign]);
     runtime.recordUndo([restore, ...assign.filter((tx) => tx.model !== "tag")]);
     return { ok: true };
+  });
+}
+
+export interface FileFromInboxRuntime {
+  run<T>(operation: () => Promise<T>): Promise<T>;
+  folderIdsForSave(saveId: string): Promise<Array<string>>;
+  inboxRows(
+    saveIds: Array<string>,
+  ): Promise<
+    Array<Pick<Save, "id" | "inboxState" | "inboxUntil" | "deletedAt">>
+  >;
+  planAssignments(
+    assignments: Array<{ saveId: string; folderIds: Array<string> }>,
+  ): Promise<Array<Transaction>>;
+  execute: typeof executeBatch;
+  recordUndo(transactions: Array<Transaction>): string | null;
+}
+
+const defaultFileFromInboxRuntime: FileFromInboxRuntime = {
+  run: withMutationScope,
+  folderIdsForSave,
+  inboxRows: async (saveIds) =>
+    (await getDb())
+      .select({
+        id: saves.id,
+        inboxState: saves.inboxState,
+        inboxUntil: saves.inboxUntil,
+        deletedAt: saves.deletedAt,
+      })
+      .from(saves)
+      .where(inArray(saves.id, saveIds))
+      .all(),
+  planAssignments: (assignments) => folderAssignmentTransactions(assignments),
+  execute: executeBatch,
+  recordUndo: recordBatchForUndo,
+};
+
+/** Files Saves under review into folders and marks them processed, as one Undo step. */
+export async function fileSavesFromInbox(
+  input: { saveIds: Array<string>; folderIds: Array<string> },
+  runtime: FileFromInboxRuntime = defaultFileFromInboxRuntime,
+): Promise<OkSuccess<UndoableChange>> {
+  return runtime.run(async () => {
+    const saveIds = [...new Set(input.saveIds)];
+    const assignments = await Promise.all(
+      saveIds.map(async (saveId) => ({
+        saveId,
+        folderIds: [
+          ...new Set([
+            ...(await runtime.folderIdsForSave(saveId)),
+            ...input.folderIds,
+          ]),
+        ],
+      })),
+    );
+    const assign = await runtime.planAssignments(assignments);
+    const meta = { actor: "user", actorReason: "inbox:file" } as const;
+    const process = (await runtime.inboxRows(saveIds)).flatMap(
+      (row): Array<Transaction> => {
+        const next = applyInboxChange(
+          { kind: "inbox", state: "processed" },
+          row,
+        );
+        return next
+          ? [
+              {
+                kind: "update",
+                model: "save",
+                id: row.id,
+                before: {
+                  inboxState: row.inboxState,
+                  inboxUntil: row.inboxUntil,
+                },
+                patch: next,
+                meta,
+              },
+            ]
+          : [];
+      },
+    );
+    const transactions = [...assign, ...process];
+    if (!transactions.length) return { ok: true, undoId: null };
+    await runtime.execute(transactions);
+    const undoId = runtime.recordUndo(
+      transactions.filter((tx) => tx.model !== "tag"),
+    );
+    return { ok: true, undoId };
   });
 }
 

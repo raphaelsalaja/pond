@@ -101,6 +101,7 @@ export const queryOperationAccess = {
   "folders.createWithSaves": "review",
   "folders.delete": "review",
   "folders.downloading": "read",
+  "folders.fileFromInbox": "review",
   "folders.list": "read",
   "folders.memberships": "read",
   "folders.metadata.get": "read",

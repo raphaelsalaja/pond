@@ -5,6 +5,7 @@ import type { ReactElement } from "react";
 import { recentFolderIds } from "@/features/library/lib/recent-folders";
 import { REVIEW_FOLDER_SLOTS } from "@/features/library/lib/review-queue";
 import {
+  folders,
   useFolderMemberships,
   useFolders,
 } from "@/features/library/state/folders";
@@ -16,24 +17,25 @@ export type FolderChoice = Pick<Folder, "id" | "name">;
 
 /** Recent folders are read once per Review, so the number keys never move while you file. */
 export function useReviewFolders(): Array<Folder> {
-  const folders = useFolders();
+  const rows = useFolders();
   const [recent] = useState(recentFolderIds);
   return useMemo(() => {
     const rank = new Map(recent.map((id, index) => [id, index]));
     const order = (folder: Folder) => rank.get(folder.id) ?? recent.length;
-    const sorted = [...folders].sort((a, b) => order(a) - order(b));
+    const sorted = [...rows].sort((a, b) => order(a) - order(b));
     return sorted.slice(0, REVIEW_FOLDER_SLOTS);
-  }, [folders, recent]);
+  }, [rows, recent]);
 }
 
 interface ReviewFolderPickerProps {
   saveId: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onFile: (folder: FolderChoice) => void;
+  onFile: (folders: ReadonlyArray<FolderChoice>) => void;
   trigger: ReactElement;
 }
 
+/** A click files into one folder; Select Multiple stages several and files them together, like Add to Multiple Folders. */
 export function ReviewFolderPicker({
   saveId,
   open,
@@ -41,11 +43,12 @@ export function ReviewFolderPicker({
   onFile,
   trigger,
 }: ReviewFolderPickerProps) {
-  const folders = useFolders();
+  const rows = useFolders();
   const memberships = useFolderMemberships();
   const [folderViews] = usePrefs("folderViews");
+  const [staged, setStaged] = useState<ReadonlySet<string> | null>(null);
   const current = saveId ? (memberships[saveId] ?? []) : [];
-  const items: Array<FolderMenuItem> = folders.map((folder) => ({
+  const items: Array<FolderMenuItem> = rows.map((folder) => ({
     id: folder.id,
     name: folder.name,
     parentId: folder.parentId,
@@ -54,28 +57,74 @@ export function ReviewFolderPicker({
     count: current.includes(folder.id) ? 1 : 0,
   }));
 
-  function file(folder: FolderChoice) {
-    onOpenChange(false);
-    onFile(folder);
+  function changeOpen(next: boolean) {
+    if (!next) setStaged(null);
+    onOpenChange(next);
+  }
+
+  function file(choices: ReadonlyArray<FolderChoice>) {
+    changeOpen(false);
+    onFile(choices);
+  }
+
+  function toggleStaged(folder: FolderMenuItem) {
+    setStaged((value) => {
+      const next = new Set(value);
+      if (next.has(folder.id)) next.delete(folder.id);
+      else next.add(folder.id);
+      return next;
+    });
+  }
+
+  function applyStaged() {
+    if (!staged?.size) return;
+    const names = new Map(rows.map((folder) => [folder.id, folder.name]));
+    file([...staged].map((id) => ({ id, name: names.get(id) ?? "Folder" })));
   }
 
   return (
-    <Popover.Root open={open} onOpenChange={onOpenChange}>
+    <Popover.Root
+      open={open}
+      onOpenChange={(next, details) => {
+        if (!next && staged && details.reason === "escape-key") {
+          details.cancel();
+          setStaged(null);
+          return;
+        }
+        changeOpen(next);
+      }}
+    >
       <Popover.Trigger render={trigger} />
       <Popover.Portal>
         <Popover.Positioner side="top" sideOffset={8}>
-          <Popover.Popup aria-label="Choose Folder">
+          <Popover.Popup aria-label="Choose Folders">
             <FolderMenu
               folders={items}
               selectionSize={1}
-              selection="single"
-              onToggle={(item) => file(item)}
+              selection={staged ? "multiple" : "single"}
+              onToggle={(item) => file([item])}
               onCreate={async (name) => {
                 const created = await window.pond.query("folders.create", {
                   name: name.trim(),
                 });
-                file({ id: created.id, name: name.trim() });
+                if (!staged) {
+                  file([{ id: created.id, name: created.name }]);
+                  return;
+                }
+                await folders.refresh();
+                setStaged((value) => new Set(value).add(created.id));
               }}
+              onStartBatch={() => setStaged(new Set())}
+              batch={
+                staged
+                  ? {
+                      staged,
+                      onToggle: toggleStaged,
+                      onApply: applyStaged,
+                      onCancel: () => setStaged(null),
+                    }
+                  : undefined
+              }
             />
           </Popover.Popup>
         </Popover.Positioner>

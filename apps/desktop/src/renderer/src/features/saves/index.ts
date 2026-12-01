@@ -32,6 +32,7 @@ export {
   assignSavesToFolder,
   changeSaveFolders,
   createFolderWithSaves,
+  fileFromInbox,
   notifyFolderMembershipChange,
   notifyUndoableFolderChange,
 } from "./lib/folder-actions";
