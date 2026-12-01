@@ -79,9 +79,13 @@
   composes: heading from "../shared/styles/popup/styles.module.css";
 }
 
+/* Stays rendered as a live region, so it pads only while it has something to say. */
 .empty {
-  padding: var(--ds-space-md) var(--ds-space-lg);
   color: var(--ds-foreground-tertiary);
+
+  &:not(:empty) {
+    padding: var(--ds-space-md) var(--ds-space-lg);
+  }
 }
 
 .status {
