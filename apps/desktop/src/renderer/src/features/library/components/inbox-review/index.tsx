@@ -1,7 +1,7 @@
 import { IconClock } from "@pond/icons";
 import { Button, Empty, EmptyPreview, Loader } from "@pond/ui";
 import log from "electron-log/renderer";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { ReviewDeck } from "@/features/library/components/inbox-review/deck";
 import { ReviewFinished } from "@/features/library/components/inbox-review/finished";
 import { useReviewSource } from "@/features/library/components/inbox-review/use-review-source";
@@ -42,7 +42,8 @@ export function InboxReview() {
   const openId = useOpenSaveId();
   const scopedQueue = scope && loaded === scope ? queue : null;
 
-  useEffect(() => {
+  /** A layout effect, so a warm queue lands before the first paint rather than after a spinner frame. */
+  useLayoutEffect(() => {
     if (scope) void inboxReview.start(scope);
     else inboxReview.exit();
   }, [scope]);

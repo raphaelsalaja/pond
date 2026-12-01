@@ -1,20 +1,9 @@
 import { useEffect } from "react";
 import type { ReviewQueue } from "@/features/library/lib/review-queue";
-import { inboxReview } from "@/features/library/state/inbox-review";
+import { inboxReview, queuedIds } from "@/features/library/state/inbox-review";
 import type { InboxScope } from "@/features/library/state/inbox-review";
 import { resultNavigation } from "@/features/saves/navigation";
-import { onPoolDirty, pool } from "@/features/saves/pool";
-
-/** Saves of the queue still waiting in this scope, in queue order. */
-function queuedIds(
-  ids: ReadonlyArray<string>,
-  scope: InboxScope,
-): Array<string> {
-  return ids.filter((id) => {
-    const save = pool.get(id);
-    return save !== undefined && !save.deletedAt && save.inboxState === scope;
-  });
-}
+import { onPoolDirty } from "@/features/saves/pool";
 
 /**
  * Makes the review queue the Save viewer's previous and next while Inbox review is on screen, and lands the deck
