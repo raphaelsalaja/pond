@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { htmlToText } from "../../../../lib/html-text";
 import { captureFromPost, feedItems, postEntry } from "./normalize";
 
 const PUB = { id: 7, name: "Lenny's Newsletter", subdomain: "Lenny" };
@@ -150,5 +151,15 @@ describe("feedItems", () => {
         mediaUrl: "https://substackcdn.com/a.jpg?w=1&h=2",
       },
     ]);
+  });
+});
+
+describe("htmlToText", () => {
+  it("drops figures and keeps list items", () => {
+    expect(
+      htmlToText(
+        "<h2>Steps</h2><figure><img src=x></figure><ul><li>One</li><li>Two</li></ul>",
+      ),
+    ).toBe("Steps\n\n- One\n\n- Two");
   });
 });

@@ -1,6 +1,6 @@
 import type { Capture, CaptureArticle, CaptureAuthor } from "@pond/schema/raw";
 import { z } from "zod";
-import { decodeEntities, htmlToText } from "../../../../lib/html-text";
+import { htmlToText } from "../../../../lib/html-text";
 import type { ListEntry } from "../list-types";
 
 /** Long enough to read and search a post, short enough to keep the save row small. */
@@ -263,4 +263,29 @@ function tagText(block: string, tag: string): string | undefined {
   if (!match?.[1]) return undefined;
   const raw = match[1].replace(/^<!\[CDATA\[([\s\S]*)\]\]>$/, "$1").trim();
   return raw ? decodeEntities(raw) : undefined;
+}
+
+const NAMED_ENTITIES = new Map([
+  ["amp", "&"],
+  ["lt", "<"],
+  ["gt", ">"],
+  ["quot", '"'],
+  ["apos", "'"],
+  ["nbsp", " "],
+]);
+
+function decodeEntities(text: string): string {
+  return text.replaceAll(
+    /&(#x[0-9a-f]+|#\d+|[a-z]+);/gi,
+    (whole, code: string) => {
+      if (code[0] === "#") {
+        const point =
+          code[1] === "x" || code[1] === "X"
+            ? Number.parseInt(code.slice(2), 16)
+            : Number.parseInt(code.slice(1), 10);
+        return Number.isFinite(point) ? String.fromCodePoint(point) : whole;
+      }
+      return NAMED_ENTITIES.get(code.toLowerCase()) ?? whole;
+    },
+  );
 }

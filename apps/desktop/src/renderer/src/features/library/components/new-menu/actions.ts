@@ -36,6 +36,7 @@ const SaveResultSchema = z.object({
 const LIST_FORMAT = new Intl.ListFormat("en", { type: "conjunction" });
 const SAVES = { one: "Save", other: "Saves" };
 const ITEMS = { one: "item", other: "items" };
+const FILES = { one: "file", other: "files" };
 
 function parseImportLinks(text: string): Array<string> {
   const urls = asUrlList(text);
@@ -241,16 +242,20 @@ export function createNewActions({
       throw new Error(result.error);
     }
     await refreshFolders();
-    const notImported = [
-      result.skipped > 0 ? `${result.skipped} skipped` : null,
-      result.failed > 0 ? `${result.failed} failed` : null,
-    ].filter(Boolean);
     notify({
       id: "new-import",
       title: result.imported
         ? `Imported ${formatPlural(result.imported, SAVES)} from Zotero`
         : "Nothing new to import",
-      description: notImported.length ? notImported.join(", ") : undefined,
+      description:
+        [
+          result.skipped > 0 && `${result.skipped} skipped`,
+          result.failed > 0 && `${result.failed} failed`,
+          result.missingFiles > 0 &&
+            `${formatPlural(result.missingFiles, FILES)} not found`,
+        ]
+          .filter(Boolean)
+          .join(" · ") || undefined,
       timeout: 5000,
     });
   }

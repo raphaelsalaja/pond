@@ -45,6 +45,12 @@ export type DuplicateImportChoice = "use-existing" | "keep-both";
 /** A per-file review decision; `use-existing` never pulls a Save out of Trash, so restoring has its own choice. */
 export type DuplicateImportDecision = DuplicateImportChoice | "restore";
 
+/** Zotero items Pond couldn't save, and attachment files it couldn't find or read. */
+export interface ZoteroImportCounts extends SavesImportCounts {
+  failed: number;
+  missingFiles: number;
+}
+
 export interface DataExportImportCounts extends SavesImportCounts {
   platforms: Array<string>;
   /** Sources in the export with no connected Account; their Saves capture once you connect one. */
@@ -182,9 +188,7 @@ export interface SavesImportQueryResults {
   "saves.discardStagedClipboard": { ok: true };
   "saves.importBookmarks": CancellableResult<SavesImportCounts>;
   "saves.importMymind": CancellableResult<SavesImportCounts>;
-  "saves.importZotero": CancellableResult<
-    SavesImportCounts & { failed: number }
-  >;
+  "saves.importZotero": CancellableResult<ZoteroImportCounts>;
   "saves.importDataExport": CancellableResult<DataExportImportCounts>;
   "saves.extractPageAssets": SavesImportResult;
   "saves.quickAdd": OkResult<{ id: string; created?: boolean }>;
