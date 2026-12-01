@@ -1,6 +1,5 @@
 import type { Capture, CaptureArticle, CaptureAuthor } from "@pond/schema/raw";
 import { z } from "zod";
-import { htmlToText } from "../../../../lib/html-text";
 import type { ListEntry } from "../list-types";
 
 /** Long enough to read and search a post, short enough to keep the save row small. */
@@ -288,4 +287,19 @@ function decodeEntities(text: string): string {
       return NAMED_ENTITIES.get(code.toLowerCase()) ?? whole;
     },
   );
+}
+
+/** Post HTML as readable paragraphs; Substack bodies are flat blocks, so tags map straight to line breaks. */
+export function htmlToText(html: string): string {
+  return decodeEntities(
+    html
+      .replaceAll(/<(script|style|figure|svg)[\s\S]*?<\/\1>/gi, "")
+      .replaceAll(/<br\s*\/?>/gi, "\n")
+      .replaceAll(/<li[^>]*>/gi, "\n- ")
+      .replaceAll(/<\/(p|h[1-6]|blockquote|li|ul|ol|pre|div)>/gi, "\n\n")
+      .replaceAll(/<[^>]+>/g, ""),
+  )
+    .replaceAll(/[ \t]+\n/g, "\n")
+    .replaceAll(/\n{3,}/g, "\n\n")
+    .trim();
 }

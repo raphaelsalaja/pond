@@ -22,7 +22,6 @@ import { UnsupportedError } from "../../core/pipeline/extractors/errors";
 import { setPrefs } from "../../core/prefs";
 import { restoreSave } from "../../core/restore-save";
 import { setSaveTags } from "../../core/tags";
-import { importZoteroLibrary } from "../../core/zotero-import";
 import { query, StringParam } from "./params";
 import type { QueryHandlerMap } from "./params";
 import {
@@ -278,8 +277,11 @@ export const savesImportSourceQueries = {
 
   "saves.importZotero": query(
     z.object({ path: StringParam }),
-    (params): Promise<QueryResult<"saves.importZotero">> =>
-      importZoteroLibrary(params.path.trim()),
+    async (params): Promise<QueryResult<"saves.importZotero">> => {
+      /** Loaded on use: its HTML parser would add megabytes to main's startup graph. */
+      const { importZoteroLibrary } = await import("../../core/zotero-import");
+      return importZoteroLibrary(params.path.trim());
+    },
   ),
 
   async "saves.importDataExport"(): Promise<

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { htmlToText } from "../../../../lib/html-text";
-import { captureFromPost, feedItems, postEntry } from "./normalize";
+import { captureFromPost, feedItems, htmlToText, postEntry } from "./normalize";
 
 const PUB = { id: 7, name: "Lenny's Newsletter", subdomain: "Lenny" };
 const POST = {
