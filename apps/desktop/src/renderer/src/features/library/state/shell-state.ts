@@ -17,6 +17,7 @@ interface PaneWidths {
 }
 
 interface GridMeasurement {
+  measured: boolean;
   occupiedWidth: number;
   width: number;
 }
@@ -39,9 +40,15 @@ export function predictGridWidth(
   );
 }
 
-function fallbackWidth(): number {
+const RAIL_WIDTH = 64;
+
+/** Before the first measurement, leave room for the panes the shell already shows. */
+function fallbackWidth(occupiedWidth: number): number {
   if (!globalThis.window) return 0;
-  return Math.max(0, window.innerWidth - 64);
+  return Math.max(
+    0,
+    window.innerWidth - RAIL_WIDTH - occupiedWidth - GRID_PADDING,
+  );
 }
 
 function measuredOccupiedPaneWidth(viewport: HTMLElement): number {
@@ -58,7 +65,7 @@ function measuredOccupiedPaneWidth(viewport: HTMLElement): number {
   return width;
 }
 
-function useGridWidth(): number {
+function useGridWidth() {
   const { leftOpen, rightOpen } = useShellLayout();
   const sidebarWidth = useSidebarWidth();
   const detailsWidth = useDetailsWidth();
@@ -69,8 +76,9 @@ function useGridWidth(): number {
     detailsWidth,
   });
   const [measurement, setMeasurement] = useState<GridMeasurement>(() => ({
+    measured: false,
     occupiedWidth,
-    width: fallbackWidth(),
+    width: fallbackWidth(occupiedWidth),
   }));
 
   useLayoutEffect(() => {
@@ -85,23 +93,34 @@ function useGridWidth(): number {
         const next = Math.max(0, viewport.clientWidth - GRID_PADDING);
         const nextOccupiedWidth = measuredOccupiedPaneWidth(viewport);
         setMeasurement((current) =>
-          current.width === next && current.occupiedWidth === nextOccupiedWidth
+          current.measured &&
+          current.width === next &&
+          current.occupiedWidth === nextOccupiedWidth
             ? current
-            : { occupiedWidth: nextOccupiedWidth, width: next },
+            : { measured: true, occupiedWidth: nextOccupiedWidth, width: next },
         );
       },
       { continuous: true },
     );
   }, []);
 
-  return predictGridWidth(
-    measurement.width,
-    measurement.occupiedWidth,
-    occupiedWidth,
-  );
+  return {
+    measured: measurement.measured,
+    width: predictGridWidth(
+      measurement.width,
+      measurement.occupiedWidth,
+      occupiedWidth,
+    ),
+  };
 }
 
-/** Keep width-driven card packing out of the urgent column-toggle render. */
+/**
+ * Keep width-driven card packing out of the urgent column-toggle render. The
+ * first measurement after mount lands before paint, so it is never deferred.
+ */
 export function useDeferredGridWidth(): number {
-  return useDeferredValue(useGridWidth());
+  const { measured, width } = useGridWidth();
+  const deferredWidth = useDeferredValue(width);
+  const deferredMeasured = useDeferredValue(measured);
+  return measured && !deferredMeasured ? width : deferredWidth;
 }
