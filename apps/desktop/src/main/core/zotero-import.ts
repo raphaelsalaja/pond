@@ -1,14 +1,18 @@
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, join } from "node:path";
 import type { OkResult } from "@shared/query-contracts-shared";
 import type { ZoteroImportCounts } from "@shared/saves-import-contracts";
 import Database from "better-sqlite3";
 import { app } from "electron";
 import { z } from "zod";
 import { htmlToText } from "../lib/html-text";
-import { folderIdsForSave, importFolderTree, setSaveFolders } from "./folders";
+import { isSamePath } from "../lib/path-identity";
+import {
+  assignSaveFolders,
+  folderIdsForSave,
+  importFolderTree,
+} from "./folders";
 import { createManualSave } from "./manual-import";
 import type { ManualSaveInput } from "./manual-import";
 
@@ -29,17 +33,19 @@ const BASE_PREFIX = "attachments:";
 /** Saved web page snapshots duplicate the item's URL, which the Save already keeps. */
 const SNAPSHOT_TYPES = new Set(["text/html", "application/xhtml+xml"]);
 
+/** An http(s) link, or null for anything else. */
+const WebUrl = z
+  .string()
+  .trim()
+  .pipe(z.url({ protocol: /^https?$/ }))
+  .nullable()
+  .catch(null);
+
 /** The Zotero settings Pond reads from a profile's `prefs.js`. */
 const PREF =
   /^user_pref\("extensions\.zotero\.(dataDir|baseAttachmentPath)", ("(?:[^"\\]|\\.)*")\);$/gm;
 
 type ZoteroAttachment = Omit<z.output<typeof AttachmentRow>, "ownerId">;
-
-interface ZoteroFolder {
-  id: string;
-  name: string;
-  parentId: string | null;
-}
 
 interface ZoteroItem {
   sourceId: string;
@@ -52,11 +58,6 @@ interface ZoteroItem {
   attachments: Array<ZoteroAttachment>;
 }
 
-interface ZoteroLibrary {
-  folders: Array<ZoteroFolder>;
-  items: Array<ZoteroItem>;
-}
-
 export async function importZoteroLibrary(
   dataDir: string,
 ): Promise<OkResult<ZoteroImportCounts>> {
@@ -67,10 +68,8 @@ export async function importZoteroLibrary(
         "That folder isn't a Zotero data directory. In Zotero, open Settings → Advanced → Files and Folders and choose the folder shown under Data Directory Location.",
     };
   }
-  let library: ZoteroLibrary;
-  try {
-    library = readZoteroLibrary(dataDir);
-  } catch {
+  const library = readZoteroLibrary(dataDir);
+  if (!library) {
     return {
       ok: false,
       error:
@@ -97,20 +96,20 @@ export async function importZoteroLibrary(
       continue;
     }
     missingFiles += result.failedFiles?.length ?? 0;
+    if (result.skipped) skipped += 1;
+    else imported += 1;
     const folders = item.folderIds.flatMap((id) => folderIds.get(id) ?? []);
-    if (!result.skipped) {
-      imported += 1;
-      if (folders.length > 0) await setSaveFolders(result.id, folders);
-      continue;
-    }
-    skipped += 1;
     /** A run stopped between saving and filing leaves the Save in no Folder; a Save filed since keeps its Folders. */
     if (
       folders.length > 0 &&
-      !result.trashed &&
-      (await folderIdsForSave(result.id)).length === 0
+      (!result.skipped ||
+        (!result.trashed && (await folderIdsForSave(result.id)).length === 0))
     ) {
-      await setSaveFolders(result.id, folders);
+      /** An import doesn't add an undo step per Save. */
+      await assignSaveFolders(
+        [{ saveId: result.id, folderIds: folders }],
+        false,
+      );
     }
   }
   return { ok: true, imported, skipped, failed, missingFiles };
@@ -123,7 +122,7 @@ function saveInput(item: ZoteroItem, dataDir: string, baseDir: string | null) {
   let linkedUrl: string | null = null;
   for (const attachment of item.attachments) {
     if (attachment.linkMode === LINK_MODE.linkedUrl) {
-      linkedUrl ??= webUrl(attachment.url);
+      linkedUrl ??= WebUrl.parse(attachment.url);
       continue;
     }
     if (
@@ -144,7 +143,9 @@ function saveInput(item: ZoteroItem, dataDir: string, baseDir: string | null) {
     "",
   );
   const url =
-    webUrl(fields.url) ?? (doi ? `https://doi.org/${doi}` : null) ?? linkedUrl;
+    WebUrl.parse(fields.url) ??
+    (doi ? `https://doi.org/${doi}` : null) ??
+    linkedUrl;
   const note = item.notes.map(htmlToText).filter(Boolean).join("\n\n");
   const title = fields.title?.trim() || null;
   if (!title && !url && !note && filePaths.length === 0) {
@@ -198,13 +199,6 @@ function attachmentPath(
   return isAbsolute(path) ? path : null;
 }
 
-function webUrl(value: string | null | undefined): string | null {
-  const url = value?.trim();
-  if (!url || !URL.canParse(url)) return null;
-  const { protocol } = new URL(url);
-  return protocol === "http:" || protocol === "https:" ? url : null;
-}
-
 /**
  * Zotero stores a parsed date as `YYYY-MM-DD <as typed>`, with `00` for an unknown month or day.
  * @remarks An unknown month or day falls back to the first; an impossible date, such as February 30, gives none.
@@ -234,14 +228,19 @@ async function baseAttachmentDir(dataDir: string): Promise<string | null> {
     const prefs = await readFile(join(root, profile, "prefs.js"), "utf8").catch(
       () => "",
     );
-    const values = new Map<string, string>(
-      [...prefs.matchAll(PREF)].map((match) => [
-        match[1] ?? "",
-        JSON.parse(match[2] ?? '""'),
-      ]),
+    const values = new Map(
+      [...prefs.matchAll(PREF)].flatMap(([, name = "", raw = ""]) => {
+        /** A JavaScript escape that JSON doesn't share, such as `\x41`, drops that one setting. */
+        try {
+          return [[name, String(JSON.parse(raw))] as const];
+        } catch {
+          return [];
+        }
+      }),
     );
-    const profileDataDir = values.get("dataDir") ?? join(homedir(), "Zotero");
-    if (resolve(profileDataDir) === resolve(dataDir)) {
+    const profileDataDir =
+      values.get("dataDir") ?? join(app.getPath("home"), "Zotero");
+    if (isSamePath(profileDataDir, dataDir)) {
       return values.get("baseAttachmentPath") ?? null;
     }
   }
@@ -255,23 +254,27 @@ function zoteroProfilesDir(): string {
     case "win32":
       return join(app.getPath("appData"), "Zotero", "Zotero", "Profiles");
     default:
-      return join(homedir(), ".zotero", "zotero");
+      return join(app.getPath("home"), ".zotero", "zotero");
   }
 }
 
 /**
  * Zotero keeps `zotero.sqlite` in WAL mode while it runs.
- * @remarks One read transaction sees a single snapshot, even when Zotero checkpoints its WAL mid-read.
+ * @remarks One read transaction sees a single snapshot, even when Zotero checkpoints its WAL mid-read. Null when the database can't be read.
  */
-function readZoteroLibrary(dataDir: string): ZoteroLibrary {
-  const db = new Database(join(dataDir, "zotero.sqlite"), {
-    readonly: true,
-    fileMustExist: true,
-  });
+function readZoteroLibrary(dataDir: string) {
   try {
-    return db.transaction(() => queryZoteroLibrary(db))();
-  } finally {
-    db.close();
+    const db = new Database(join(dataDir, "zotero.sqlite"), {
+      readonly: true,
+      fileMustExist: true,
+    });
+    try {
+      return db.transaction(() => queryZoteroLibrary(db))();
+    } finally {
+      db.close();
+    }
+  } catch {
+    return null;
   }
 }
 
@@ -281,10 +284,9 @@ const optionalText = z.string().nullable();
 
 const GroupRow = z.object({ id, libraryId: id, name: text });
 const CollectionRow = z.object({
-  id,
-  libraryId: id,
+  id: text,
   name: text,
-  parentId: id.nullable(),
+  parentId: optionalText,
 });
 const ItemRow = z.object({
   id,
@@ -298,12 +300,7 @@ const ItemRow = z.object({
   }),
   parentId: id.nullable(),
 });
-/** `itemDataValues.value` has no declared type, so numbers such as page counts arrive as numbers. */
-const FieldRow = z.object({
-  id,
-  name: text,
-  value: z.union([text, z.number()]).transform(String),
-});
+const FieldRow = z.object({ id, name: text, value: text });
 const CreatorRow = z.object({
   id,
   firstName: optionalText,
@@ -311,7 +308,7 @@ const CreatorRow = z.object({
   fieldMode: id.nullable(),
 });
 const TagRow = z.object({ id, name: text });
-const MembershipRow = z.object({ id, collectionId: id });
+const MembershipRow = z.object({ id, collectionId: text });
 const NoteRow = z.object({ ownerId: id, note: optionalText });
 const AttachmentRow = z.object({
   ownerId: id,
@@ -334,7 +331,7 @@ function rows<T extends z.ZodType>(
  * Everything in Zotero's own and group libraries that isn't in its Trash; feeds are left out.
  * @remarks A group's local `libraryID` differs between computers, so Saves and Folders key groups by their `groupID`.
  */
-function queryZoteroLibrary(db: Database.Database): ZoteroLibrary {
+function queryZoteroLibrary(db: Database.Database) {
   const live = `
     i.itemID NOT IN (SELECT itemID FROM deletedItems)
     AND i.libraryID IN (SELECT libraryID FROM libraries WHERE type != 'feed')`;
@@ -350,34 +347,21 @@ function queryZoteroLibrary(db: Database.Database): ZoteroLibrary {
       { id: `group:${group.id}`, name: group.name, parentId: null },
     ]),
   );
-  const usedGroups = new Set<number>();
-  const groupFolder = (libraryId: number): string | null => {
-    const group = groups.get(libraryId);
-    if (!group) return null;
-    usedGroups.add(libraryId);
-    return group.id;
-  };
 
-  const collections = rows(
+  /** A collection under a trashed parent moves to the top of its library. */
+  const folders = rows(
     db,
     CollectionRow,
-    `SELECT c.collectionID AS id, c.libraryID AS libraryId, c.collectionName AS name,
-            c.parentCollectionID AS parentId
+    `SELECT CAST(c.collectionID AS TEXT) AS id, c.collectionName AS name,
+            COALESCE(CAST(p.collectionID AS TEXT), 'group:' || g.groupID) AS parentId
      FROM collections c
      JOIN libraries l ON l.libraryID = c.libraryID
+     LEFT JOIN collections p ON p.collectionID = c.parentCollectionID
+       AND p.collectionID NOT IN (SELECT collectionID FROM deletedCollections)
+     LEFT JOIN groups g ON g.libraryID = c.libraryID
      WHERE l.type != 'feed'
        AND c.collectionID NOT IN (SELECT collectionID FROM deletedCollections)`,
   );
-  const collectionIds = new Set(collections.map((collection) => collection.id));
-  const folders: Array<ZoteroFolder> = collections.map((collection) => ({
-    id: String(collection.id),
-    name: collection.name,
-    /** A collection under a trashed parent moves to the top of its library. */
-    parentId:
-      collection.parentId !== null && collectionIds.has(collection.parentId)
-        ? String(collection.parentId)
-        : groupFolder(collection.libraryId),
-  }));
 
   const items = new Map<number, ZoteroItem & { libraryId: number }>();
   const itemRows = rows(
@@ -413,7 +397,8 @@ function queryZoteroLibrary(db: Database.Database): ZoteroLibrary {
   for (const row of rows(
     db,
     FieldRow,
-    `SELECT d.itemID AS id, COALESCE(base.fieldName, f.fieldName) AS name, v.value
+    `SELECT d.itemID AS id, COALESCE(base.fieldName, f.fieldName) AS name,
+            CAST(v.value AS TEXT) AS value
      FROM itemData d
      JOIN fieldsCombined f ON f.fieldID = d.fieldID
      JOIN itemDataValues v ON v.valueID = d.valueID
@@ -421,7 +406,8 @@ function queryZoteroLibrary(db: Database.Database): ZoteroLibrary {
      LEFT JOIN baseFieldMappingsCombined m
        ON m.itemTypeID = i.itemTypeID AND m.fieldID = d.fieldID
      LEFT JOIN fieldsCombined base ON base.fieldID = m.baseFieldID
-     WHERE ${live}`,
+     WHERE ${live}
+       AND COALESCE(base.fieldName, f.fieldName) IN ('title', 'url', 'DOI', 'abstractNote', 'date')`,
   )) {
     const item = items.get(row.id);
     if (item) item.fields[row.name] = row.value;
@@ -454,11 +440,10 @@ function queryZoteroLibrary(db: Database.Database): ZoteroLibrary {
   for (const row of rows(
     db,
     MembershipRow,
-    `SELECT itemID AS id, collectionID AS collectionId FROM collectionItems`,
+    `SELECT itemID AS id, CAST(collectionID AS TEXT) AS collectionId FROM collectionItems
+     WHERE collectionID NOT IN (SELECT collectionID FROM deletedCollections)`,
   )) {
-    if (collectionIds.has(row.collectionId)) {
-      items.get(row.id)?.folderIds.push(String(row.collectionId));
-    }
+    items.get(row.id)?.folderIds.push(row.collectionId);
   }
 
   /** A note on a file belongs to the file's parent item, or to the file itself when it stands alone. */
@@ -495,14 +480,16 @@ function queryZoteroLibrary(db: Database.Database): ZoteroLibrary {
 
   /** A group item outside any collection files under its group's Folder. */
   for (const item of items.values()) {
-    if (item.folderIds.length > 0) continue;
-    const folder = groupFolder(item.libraryId);
-    if (folder) item.folderIds.push(folder);
+    const group = groups.get(item.libraryId);
+    if (item.folderIds.length === 0 && group) item.folderIds.push(group.id);
   }
 
-  const groupFolders = [...usedGroups].flatMap((libraryId) => {
-    const group = groups.get(libraryId);
-    return group ? [group] : [];
-  });
+  const used = new Set([
+    ...folders.map((folder) => folder.parentId),
+    ...[...items.values()].flatMap((item) => item.folderIds),
+  ]);
+  const groupFolders = [...groups.values()].filter((group) =>
+    used.has(group.id),
+  );
   return { folders: [...groupFolders, ...folders], items: [...items.values()] };
 }
