@@ -57,7 +57,12 @@ function useInspectorSaveIds(): Array<string> {
 export function SaveDetails() {
   const currentIds = useInspectorSaveIds();
   /** The inspector renders after the selection paints, and a held arrow key skips the saves it passes. */
-  const saveIds = useDeferredValue(currentIds);
+  const deferredIds = useDeferredValue(currentIds);
+  /** Deferring only helps between two selections; a first selection never waits behind "Nothing Selected". */
+  const saveIds =
+    deferredIds.length === 0 && currentIds.length > 0
+      ? currentIds
+      : deferredIds;
   const saveId = saveIds[0];
   const memberships = useFolderMemberships();
   const folders = useFolders();

@@ -1,8 +1,9 @@
 import "@/app/effects/save-library-bridge";
 import "@/features/saves/components/detail/pane";
 import { PrefsSchema } from "@pond/schema";
+import { isHTMLElement } from "@pond/ui/dom";
 import { RouterProvider } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useLayoutEffect } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -11,15 +12,41 @@ import { openLibraryAt } from "@/app/test/library-router";
 import { folders } from "@/features/library/state/folders";
 import { normalise } from "@/features/saves/lib/reconcile";
 import { pool } from "@/features/saves/state/pool";
-import { primarySelection, selection } from "@/features/saves/state/selection";
+import {
+  primarySelection,
+  selection,
+  useSelectedIds,
+} from "@/features/saves/state/selection";
 import { bridge } from "@/shared/test/pond-bridge";
 import { inspectorSaveIds, SaveDetails } from "./";
+
+const commits: Array<string> = [];
+
+/** Suspense keeps the content it replaced in the DOM, hidden, until the new content resolves. */
+function visibleText(): string {
+  const copy = document.body.cloneNode(true);
+  if (!isHTMLElement(copy)) return "";
+  for (const hidden of copy.querySelectorAll<HTMLElement>("[style]")) {
+    if (hidden.style.display === "none") hidden.remove();
+  }
+  return copy.textContent ?? "";
+}
+
+/** Records the details panel in each commit where a Save is selected, before the browser paints it. */
+function SelectionCommits() {
+  const selected = useSelectedIds();
+  useLayoutEffect(() => {
+    if (selected.length > 0) commits.push(visibleText());
+  }, [selected]);
+  return null;
+}
 
 function Shell({ children }: { children: ReactNode }) {
   return (
     <>
       {children}
       <SaveDetails />
+      <SelectionCommits />
     </>
   );
 }
@@ -101,6 +128,7 @@ describe("SaveDetails", () => {
     });
     if (!save) throw new Error("Invalid save fixture");
     pool.upsert(save);
+    commits.length = 0;
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
@@ -126,6 +154,20 @@ describe("SaveDetails", () => {
     await vi.waitFor(() =>
       expect(host.textContent).toContain("Nothing Selected"),
     );
+  });
+
+  it("never paints Nothing Selected once a first Save is selected", async () => {
+    await mount("/");
+    await vi.waitFor(() =>
+      expect(host.textContent).toContain("Nothing Selected"),
+    );
+    await act(async () => {
+      selection.set(["demo"]);
+      primarySelection.set("demo");
+    });
+    await vi.waitFor(() => expect(host.textContent).toContain("One"));
+    expect(commits.length).toBeGreaterThan(0);
+    for (const text of commits) expect(text).not.toContain("Nothing Selected");
   });
 
   it("inspects the library selection without opening the save", async () => {

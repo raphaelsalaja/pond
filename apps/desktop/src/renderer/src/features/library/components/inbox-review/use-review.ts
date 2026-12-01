@@ -1,5 +1,5 @@
 import { isHTMLElement, isHTMLTag } from "@pond/ui/dom";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { useReviewFolders } from "@/features/library/components/inbox-review/collections";
 import type { FolderChoice } from "@/features/library/components/inbox-review/collections";
@@ -53,7 +53,8 @@ export function useReview(
     ref.current?.focus({ preventScroll: true });
   }, []);
 
-  useEffect(() => {
+  /** Selects before paint, so the details panel never shows the deck's card with nothing selected. */
+  useLayoutEffect(() => {
     if (id) selectOnlySave(id);
   }, [id]);
 

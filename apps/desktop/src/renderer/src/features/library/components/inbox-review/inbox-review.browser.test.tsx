@@ -4,7 +4,7 @@ import { isHTMLElement } from "@pond/ui/dom";
 import type { BulkEdit } from "@shared/bulk-contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useLayoutEffect } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -14,8 +14,12 @@ import {
   currentLocation,
 } from "@/app/test/library-router";
 import type { LibraryTestRouter } from "@/app/test/library-router";
+import { currentReviewId } from "@/features/library/lib/review-queue";
 import { folders } from "@/features/library/state/folders";
-import { inboxReview } from "@/features/library/state/inbox-review";
+import {
+  inboxReview,
+  useInboxReview,
+} from "@/features/library/state/inbox-review";
 import { normalise, SavePatchSchema } from "@/features/saves/lib/reconcile";
 import {
   closeSave,
@@ -24,6 +28,7 @@ import {
   stepSave,
 } from "@/features/saves/navigation";
 import { pool } from "@/features/saves/state/pool";
+import { selection } from "@/features/saves/state/selection";
 import { ToastHost } from "@/shared/components/toast-host";
 import { bridge } from "@/shared/test/pond-bridge";
 import { InboxReview } from ".";
@@ -100,6 +105,22 @@ async function mount(node: ReactNode = <InboxReview />) {
   await act(async () => {});
 }
 
+/** Before each paint of a review card, the Save it shows and the library selection. */
+const reviewCommits: Array<{
+  reviewed: string | null;
+  selected: ReadonlyArray<string>;
+}> = [];
+
+function ReviewCommits() {
+  const queue = useInboxReview();
+  const reviewed = queue ? currentReviewId(queue) : null;
+  useLayoutEffect(() => {
+    if (topCard())
+      reviewCommits.push({ reviewed, selected: selection.snapshot() });
+  }, [reviewed]);
+  return null;
+}
+
 function press(key: string) {
   stage()?.dispatchEvent(
     new KeyboardEvent("keydown", { key, code: keyCode(key), bubbles: true }),
@@ -112,6 +133,8 @@ beforeEach(async () => {
   root = createRoot(host);
   bulkEdits.length = 0;
   pageQueries = 0;
+  reviewCommits.length = 0;
+  selection.clear();
   bridge.use({
     machinePace: async () => ({ thermal: "nominal", onBattery: false }),
     undo: async () => ({
@@ -202,6 +225,20 @@ it("loads the Inbox into a full page with the next Save under the top card", asy
   await act(async () => press("ArrowDown"));
   expect(progress()).toBe("2 / 2");
   expect(topCard()?.textContent).toContain("Second");
+});
+
+it("selects the reviewed Save in the same commit that shows its card", async () => {
+  await mount(
+    <>
+      <InboxReview />
+      <ReviewCommits />
+    </>,
+  );
+  await act(async () => press("ArrowDown"));
+  expect(reviewCommits).toEqual([
+    { reviewed: "a", selected: ["a"] },
+    { reviewed: "b", selected: ["b"] },
+  ]);
 });
 
 it("keeps with the right arrow and skips with the down arrow", async () => {
