@@ -39,6 +39,8 @@ interface PendingToggle {
   folderId: string;
   ghosts: Map<string, GhostGeometry>;
   parentTop: number;
+  pushDelta: number;
+  pushedClones: Array<ExitClone>;
   rows: Map<string, RowGeometry>;
 }
 
@@ -235,7 +237,7 @@ function removeExitClones(clones: Array<ExitClone>): void {
 
 /**
  * Captures fixed-height row geometry before disclosure state changes, then FLIPs only rows the virtual window mounts.
- * @remarks Expansion briefly extends that window by the revealed row count; collapse clones are inert visual snapshots, so rows leave the tree and focus immediately.
+ * @remarks Expansion briefly extends that window by the revealed row count, capped at the window's own size; collapse clones are inert visual snapshots, so rows leave the tree and focus immediately.
  */
 export function useFolderRowMotion({
   collapsed,
@@ -246,8 +248,21 @@ export function useFolderRowMotion({
 }: UseFolderRowMotionInput) {
   const exitLayerRef = useRef<HTMLDivElement>(null);
   const pendingRef = useRef<PendingToggle | null>(null);
-  const latest = useRef({ collapsed, folderRows, rows });
   const [motionWindow, setMotionWindow] = useState<RowWindow | null>(null);
+  const motionRowWindow = motionWindow
+    ? {
+        first: Math.min(rowWindow.first, motionWindow.first),
+        last: Math.max(rowWindow.last, motionWindow.last),
+      }
+    : rowWindow;
+  /** Memoized rows keep an early `captureToggle`, so it reads the windows from here rather than from its closure. */
+  const latest = useRef({
+    collapsed,
+    folderRows,
+    mountedWindow: motionRowWindow,
+    rows,
+    virtualWindow: rowWindow,
+  });
   const releaseWindowTimer = useRef(0);
   useEffect(() => () => window.clearTimeout(releaseWindowTimer.current), []);
 
@@ -268,11 +283,20 @@ export function useFolderRowMotion({
       : 0;
     const parentTop = parentElement.getBoundingClientRect().top;
     const parentDepth = current.rows[parentIndex]?.depth ?? 0;
+    const pushedTops = new Map<string, number>();
+    for (const clone of layer.querySelectorAll<HTMLElement>(
+      "[data-folder-pushed]",
+    )) {
+      const cloneId = clone.dataset.folderExitClone;
+      if (cloneId) pushedTops.set(cloneId, clone.getBoundingClientRect().top);
+      clone.remove();
+    }
     const geometries = new Map<string, RowGeometry>();
     for (const [index, row] of current.rows.entries()) {
       const element = elements.get(row.folder.id);
       geometries.set(row.folder.id, {
         top:
+          pushedTops.get(row.folder.id) ??
           element?.getBoundingClientRect().top ??
           parentTop + (index - parentIndex) * FOLDER_ROW_SLOT,
       });
@@ -307,18 +331,34 @@ export function useFolderRowMotion({
       }
     }
 
+    let pushRows = 0;
+    const pushedClones: Array<ExitClone> = [];
     if (revealedRows > 0) {
       window.clearTimeout(releaseWindowTimer.current);
-      const currentWindow = motionWindow
-        ? {
-            first: Math.min(rowWindow.first, motionWindow.first),
-            last: Math.max(rowWindow.last, motionWindow.last),
-          }
-        : rowWindow;
-      setMotionWindow({
-        first: currentWindow.first,
-        last: currentWindow.last + revealedRows,
-      });
+      const currentWindow = current.mountedWindow;
+      // Growing by every revealed row would mount a whole large branch at once, so the window grows by at most its own size; mounted rows pushed past it slide out as inert snapshots.
+      pushRows = Math.min(
+        revealedRows,
+        current.virtualWindow.last - current.virtualWindow.first,
+      );
+      const last = currentWindow.last + pushRows;
+      setMotionWindow({ first: currentWindow.first, last });
+      if (pushRows < revealedRows && !reducedMotion()) {
+        for (
+          let index = parentIndex + 1;
+          index < current.rows.length;
+          index++
+        ) {
+          const row = current.rows[index];
+          if (!row || index + revealedRows < last) continue;
+          const source = elements.get(row.folder.id);
+          if (!source) continue;
+          const clone = prepareExitClone(source, row.folder.id, panel);
+          clone.node.dataset.folderPushed = "";
+          layer.append(clone.node);
+          pushedClones.push(clone);
+        }
+      }
       releaseWindowTimer.current = window.setTimeout(
         () => setMotionWindow(null),
         (motionTiming()?.duration ?? 0) + WINDOW_RELEASE_GRACE_MS,
@@ -333,12 +373,20 @@ export function useFolderRowMotion({
       folderId: id,
       ghosts,
       parentTop,
+      pushDelta: pushRows * FOLDER_ROW_SLOT,
+      pushedClones,
       rows: geometries,
     };
   }
 
   useLayoutEffect(() => {
-    latest.current = { collapsed, folderRows, rows };
+    latest.current = {
+      collapsed,
+      folderRows,
+      mountedWindow: motionRowWindow,
+      rows,
+      virtualWindow: rowWindow,
+    };
     const pending = pendingRef.current;
     if (!pending) return;
     pendingRef.current = null;
@@ -350,6 +398,7 @@ export function useFolderRowMotion({
       performance.now() - pending.capturedAt > SNAPSHOT_MAX_AGE_MS
     ) {
       removeExitClones(pending.exitClones);
+      removeExitClones(pending.pushedClones);
       return;
     }
 
@@ -384,14 +433,10 @@ export function useFolderRowMotion({
     for (const clone of pending.exitClones) {
       animateExit(clone, parentAfter - clone.top, timing, reduce);
     }
+    for (const clone of pending.pushedClones) {
+      animateExit(clone, pending.pushDelta, timing, reduce);
+    }
   });
-
-  const motionRowWindow = motionWindow
-    ? {
-        first: Math.min(rowWindow.first, motionWindow.first),
-        last: Math.max(rowWindow.last, motionWindow.last),
-      }
-    : rowWindow;
 
   return { captureToggle, exitLayerRef, rowWindow: motionRowWindow };
 }

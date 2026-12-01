@@ -703,6 +703,58 @@ describe("folder sidebar tree", () => {
     }
   });
 
+  it("keeps the mounted rows bounded when a large branch expands", async () => {
+    harness.set({
+      folders: [
+        folder("Archive"),
+        ...Array.from({ length: 400 }, (_, index) =>
+          folder(`Record ${index}`, "Archive"),
+        ),
+        ...Array.from({ length: 40 }, (_, index) => folder(`After ${index}`)),
+      ],
+    });
+    localStorage.setItem("pond:collapsed-folders", JSON.stringify(["Archive"]));
+    await folders.refresh();
+    harness.host.style.display = "flex";
+    harness.host.style.height = "560px";
+    harness.host.style.overflow = "hidden";
+    await harness.mount();
+    await settleSidebarLayout(harness);
+    const tree = document.querySelector<HTMLElement>(
+      '[role="tree"][aria-label="Folders"]',
+    );
+    if (!tree) throw new Error("Missing folder tree");
+    const mountedBefore = tree.querySelectorAll<HTMLElement>(
+      "[data-folder-sortable]",
+    );
+    const below = [...mountedBefore].flatMap((row) => {
+      const id = row.dataset.folderSortable;
+      return id?.startsWith("After") ? [id] : [];
+    });
+    expect(below.length).toBeGreaterThan(1);
+
+    await act(async () => harness.iconButton("Expand Archive").click());
+
+    expect(
+      tree.querySelectorAll("[data-folder-sortable]").length,
+    ).toBeLessThanOrEqual(mountedBefore.length * 2);
+    for (const id of below) {
+      if (liveSortableRow(id)) continue;
+      const clone = exitClone(id);
+      if (!clone) throw new Error(`Row teleported out of view: ${id}`);
+      expect(clone.hasAttribute("inert")).toBe(true);
+      folderAnimation(clone, "pond-folder-row-exit");
+    }
+    expect(document.querySelectorAll("[data-folder-pushed]").length).toBe(
+      below.length,
+    );
+
+    advanceFolderMotion(1000);
+    await vi.waitFor(() => {
+      expect(document.querySelectorAll("[data-folder-pushed]")).toHaveLength(0);
+    });
+  });
+
   it("animates nested descendants as one branch", async () => {
     harness.set({
       folders: [
