@@ -95,7 +95,11 @@ export function parseRepoPage(
   const page: JsonObject = {
     title: name,
     author: owner,
-    mediaUrls: repositoryImages($, name),
+    mediaUrls: repositoryImages(
+      $,
+      name,
+      meta("octolytics-dimension-repository_public") !== "false",
+    ),
     meta: {
       authorName: owner,
       authorUrl: `https://github.com/${owner}`,
@@ -130,11 +134,17 @@ function openGraphImages($: CheerioAPI): Array<JsonObject> {
 /**
  * GitHub omits og:image for some clients, but every repository has a generated
  * card whose URL the identity alone constructs; the meta tag stays preferred
- * because it alone reveals custom social previews.
+ * because it alone reveals custom social previews. The card host cannot see a
+ * private repository and answers its URL with a generic GitHub placeholder, so
+ * a private page keeps no media and the Save falls back to its text cover.
  */
-function repositoryImages($: CheerioAPI, name: string): Array<JsonObject> {
+function repositoryImages(
+  $: CheerioAPI,
+  name: string,
+  isPublic: boolean,
+): Array<JsonObject> {
   const images = openGraphImages($);
-  if (images.length > 0) return images;
+  if (images.length > 0 || !isPublic) return images;
   return [
     { url: generatedOpenGraphUrl(name, repoStatsSeed($)), type: "image" },
   ];

@@ -147,6 +147,25 @@ describe("parseRepoPage", () => {
     ]);
   });
 
+  it("keeps no media for a private repository that omits og:image", () => {
+    const html = `<!doctype html><html><head>
+<meta name="octolytics-dimension-repository_nwo" content="acme/internal">
+<meta name="octolytics-dimension-repository_public" content="false">
+</head><body></body></html>`;
+    expect(parseRepoPage(html, REPO_URL)?.mediaUrls).toEqual([]);
+  });
+
+  it("keeps a private repository's served og:image", () => {
+    const html = `<!doctype html><html><head>
+<meta name="octolytics-dimension-repository_nwo" content="acme/internal">
+<meta name="octolytics-dimension-repository_public" content="false">
+<meta property="og:image" content="${CUSTOM_PREVIEW}">
+</head><body></body></html>`;
+    expect(parseRepoPage(html, REPO_URL)?.mediaUrls).toEqual([
+      { url: CUSTOM_PREVIEW, type: "image" },
+    ]);
+  });
+
   it("returns nothing for a page without the repo meta", () => {
     expect(parseRepoPage(repoPage({ repoMeta: false }), REPO_URL)).toBeNull();
     expect(capture(repoPage({ repoMeta: false }))).toBeNull();
