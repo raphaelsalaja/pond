@@ -113,8 +113,8 @@ function GallerySlide({
 
   return (
     <>
-      {primary && save.blurhash && !loaded ? (
-        <BlurHash hash={save.blurhash} />
+      {primary && save.blurhash ? (
+        <BlurHash hash={save.blurhash} covered={loaded} />
       ) : null}
       <img
         ref={imageRef}

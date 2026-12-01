@@ -13,6 +13,7 @@
   height: 100%;
   object-fit: cover;
   opacity: 0;
+  transition: opacity var(--ds-duration-snap) var(--ds-easing-standard);
 
   &[data-fit="fit"] {
     object-fit: contain;

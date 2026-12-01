@@ -96,7 +96,9 @@ export function CardImage({
 
   return (
     <>
-      {save.blurhash && !loaded ? <BlurHash hash={save.blurhash} /> : null}
+      {save.blurhash ? (
+        <BlurHash hash={save.blurhash} covered={loaded} />
+      ) : null}
       <img
         ref={imageRef}
         src={src}

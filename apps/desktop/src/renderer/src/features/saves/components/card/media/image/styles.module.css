@@ -8,6 +8,7 @@
   object-fit: contain;
   border-radius: var(--card-radius, var(--ds-radius-xs));
   opacity: 0;
+  transition: opacity var(--ds-duration-snap) var(--ds-easing-standard);
 
   &[data-fit="fill"] {
     width: 100%;

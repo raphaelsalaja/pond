@@ -26,7 +26,17 @@ function decodeHash(hash: string): ImageData | null {
   return image;
 }
 
-export function BlurHash({ hash }: { hash: string }) {
+/**
+ * `covered` keeps the placeholder mounted under its decoded image until the image has faded in,
+ * so no frame between the two shows an empty card.
+ */
+export function BlurHash({
+  hash,
+  covered = false,
+}: {
+  hash: string;
+  covered?: boolean;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useLayoutEffect(() => {
@@ -43,6 +53,7 @@ export function BlurHash({ hash }: { hash: string }) {
       width={SIZE}
       height={SIZE}
       className={styles.hash}
+      data-covered={covered ? "" : undefined}
       aria-hidden
     />
   );
