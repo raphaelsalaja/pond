@@ -98,7 +98,9 @@ describe.skipIf(process.platform === "win32")("process groups", () => {
     const closed = once(child, "close");
     killProcessTree(child, "SIGKILL");
     await closed;
-    expect(isAlive(grandchild)).toBe(false);
+    // A killed grandchild stays a zombie until init reaps it, and a zombie
+    // still answers signal 0, so give the reap a moment.
+    await expect.poll(() => isAlive(grandchild), { timeout: 2000 }).toBe(false);
   });
 });
 
