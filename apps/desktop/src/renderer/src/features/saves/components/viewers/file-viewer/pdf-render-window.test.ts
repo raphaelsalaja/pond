@@ -1,25 +1,55 @@
 import { describe, expect, it } from "vitest";
 import {
-  addPdfRenderWindow,
   clampPdfZoom,
   pdfPageWidth,
+  pdfRenderWindow,
+  setPdfPageNear,
   stepPdfZoom,
 } from "./pdf-render-window";
 
-describe("addPdfRenderWindow", () => {
-  it("schedules only the visible page and its neighbors", () => {
-    expect([...addPdfRenderWindow(new Set(), 5, 20)]).toEqual([4, 5, 6]);
+describe("pdfRenderWindow", () => {
+  it("draws the current page and its neighbors", () => {
+    expect([...pdfRenderWindow(new Set(), 5, 20)]).toEqual([4, 5, 6]);
   });
 
-  it("bounds the render window at the document edges", () => {
-    expect([...addPdfRenderWindow(new Set(), 1, 2)]).toEqual([1, 2]);
-    expect([...addPdfRenderWindow(new Set(), 2, 2)]).toEqual([1, 2]);
+  it("bounds the window at the document edges", () => {
+    expect([...pdfRenderWindow(new Set(), 1, 2)]).toEqual([1, 2]);
+    expect([...pdfRenderWindow(new Set(), 2, 2)]).toEqual([1, 2]);
   });
 
-  it("retains pages that already rendered while scrolling", () => {
-    expect([...addPdfRenderWindow(new Set([1, 2]), 4, 10)]).toEqual([
-      1, 2, 3, 4, 5,
-    ]);
+  it("keeps every page near the viewport drawn", () => {
+    expect(
+      [...pdfRenderWindow(new Set([3, 4, 5, 6]), 4, 10)].sort((a, b) => a - b),
+    ).toEqual([3, 4, 5, 6]);
+  });
+
+  it("drops pages left behind instead of keeping every visited page", () => {
+    let near: ReadonlySet<number> = new Set();
+    for (let page = 1; page <= 200; page += 1) {
+      near = setPdfPageNear(near, page, true);
+      near = setPdfPageNear(near, page - 2, false);
+    }
+    const drawn = pdfRenderWindow(near, 200, 200);
+    expect([...drawn].sort((a, b) => a - b)).toEqual([199, 200]);
+  });
+
+  it("ignores pages outside the document", () => {
+    expect([...pdfRenderWindow(new Set([0, 12]), 1, 10)]).toEqual([1, 2]);
+  });
+});
+
+describe("setPdfPageNear", () => {
+  it("returns the same set when nothing changes", () => {
+    const near = new Set([2]);
+    expect(setPdfPageNear(near, 2, true)).toBe(near);
+    expect(setPdfPageNear(near, 3, false)).toBe(near);
+  });
+
+  it("adds and removes pages without mutating the input", () => {
+    const near = new Set([2]);
+    expect([...setPdfPageNear(near, 3, true)]).toEqual([2, 3]);
+    expect([...setPdfPageNear(near, 2, false)]).toEqual([]);
+    expect([...near]).toEqual([2]);
   });
 });
 

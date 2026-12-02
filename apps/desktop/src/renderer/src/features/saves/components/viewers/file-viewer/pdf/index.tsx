@@ -2,13 +2,9 @@ import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FileBar } from "../file-bar";
-import {
-  addPdfRenderWindow,
-  pdfPageWidth,
-  stepPdfZoom,
-} from "../pdf-render-window";
+import { pdfPageWidth, stepPdfZoom } from "../pdf-render-window";
 import type { ViewerProps } from "../types";
-import { PdfPage } from "./page";
+import { PdfPages } from "./page";
 import { PdfThumbnail } from "./thumbnail";
 import { PdfToolbar } from "./toolbar";
 import type { PdfFitMode } from "./toolbar";
@@ -28,7 +24,6 @@ export function PdfViewer(props: ViewerProps & { url: string }) {
     document: PDFDocumentProxy;
   } | null>(null);
   const document = opened?.url === props.url ? opened.document : null;
-  const [pagesToRender, setPagesToRender] = useState<Set<number>>(new Set());
   const [viewport, setViewport] = useState({ width: 800, height: 600 });
   const [pageAspectRatio, setPageAspectRatio] = useState(8.5 / 11);
   const [fitMode, setFitMode] = useState<PdfFitMode>("width");
@@ -52,7 +47,7 @@ export function PdfViewer(props: ViewerProps & { url: string }) {
         const next = await task.promise;
         if (active) {
           setOpened({ url, document: next });
-          setPagesToRender(addPdfRenderWindow(new Set(), 1, next.numPages));
+          setCurrentPage(1);
           const firstPage = await next.getPage(1);
           if (active) {
             const firstViewport = firstPage.getViewport({ scale: 1 });
@@ -70,16 +65,6 @@ export function PdfViewer(props: ViewerProps & { url: string }) {
       void task?.destroy();
     };
   }, [props.url]);
-
-  const schedulePage = useCallback(
-    (pageNumber: number) => {
-      if (!document) return;
-      setPagesToRender((current) =>
-        addPdfRenderWindow(current, pageNumber, document.numPages),
-      );
-    },
-    [document],
-  );
 
   useEffect(() => {
     const root = bodyRef.current;
@@ -116,9 +101,6 @@ export function PdfViewer(props: ViewerProps & { url: string }) {
       if (!document) return;
       const page = Math.min(document.numPages, Math.max(1, pageNumber));
       setCurrentPage(page);
-      setPagesToRender((current) =>
-        addPdfRenderWindow(current, page, document.numPages),
-      );
       const target = scrollRef.current?.querySelector<HTMLElement>(
         `[data-pdf-page="${page}"]`,
       );
@@ -197,23 +179,17 @@ export function PdfViewer(props: ViewerProps & { url: string }) {
               This PDF could not be rendered. You can still open or export it.
             </div>
           ) : null}
-          {document
-            ? Array.from(
-                { length: document.numPages },
-                (_, pageIndex) => pageIndex + 1,
-              ).map((pageNumber) => (
-                <PdfPage
-                  key={pageNumber}
-                  document={document}
-                  pageNumber={pageNumber}
-                  width={width}
-                  rotation={rotation}
-                  render={pagesToRender.has(pageNumber)}
-                  scrollRoot={scrollRoot}
-                  onNear={schedulePage}
-                />
-              ))
-            : null}
+          {document ? (
+            <PdfPages
+              key={props.url}
+              document={document}
+              width={width}
+              rotation={rotation}
+              fallbackAspectRatio={pageAspectRatio}
+              currentPage={currentPage}
+              scrollRoot={scrollRoot}
+            />
+          ) : null}
         </div>
       </div>
       <FileBar {...props} label="PDF">
