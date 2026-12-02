@@ -56,6 +56,53 @@ describe("persistWriteFile", () => {
     expect((await stat(sourcePath)).size).toBe(contents.byteLength);
   });
 
+  it("keeps the SHA-256 a download took while streaming instead of reading the file again", async () => {
+    const directory = await temporaryDirectory();
+    const sourcePath = join(directory, "download-0");
+    const targetPath = join(directory, "saved.bin");
+    const contents = Buffer.from("streamed to disk");
+    await writeFile(sourcePath, contents);
+    const streamed = "a".repeat(64);
+
+    const result = await persistWriteFile(
+      {
+        kind: "video",
+        filename: "video-1.mp4",
+        sourcePath,
+        size: contents.byteLength,
+        sha256: streamed,
+      },
+      targetPath,
+    );
+
+    expect(result).toEqual({ size: contents.byteLength, sha256: streamed });
+    expect(await readFile(targetPath)).toEqual(contents);
+  });
+
+  it("hashes the file again when it no longer has the size the download recorded", async () => {
+    const directory = await temporaryDirectory();
+    const sourcePath = join(directory, "download-0");
+    const targetPath = join(directory, "saved.bin");
+    const contents = Buffer.from("rewritten after download");
+    await writeFile(sourcePath, contents);
+
+    const result = await persistWriteFile(
+      {
+        kind: "video",
+        filename: "video-1.mp4",
+        sourcePath,
+        size: 3,
+        sha256: "a".repeat(64),
+      },
+      targetPath,
+    );
+
+    expect(result).toEqual({
+      size: contents.byteLength,
+      sha256: createHash("sha256").update(contents).digest("hex"),
+    });
+  });
+
   it("keeps byte-backed callers compatible", async () => {
     const directory = await temporaryDirectory();
     const targetPath = join(directory, "saved.bin");

@@ -13,7 +13,9 @@ import {
 
 const previewFile = {
   filename: "media-1.png",
-  bytes: new Uint8Array([1]),
+  path: "/tmp/pond-fetch-blobs/download-0",
+  size: 1,
+  sha256: "4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a",
 };
 
 it("retries a GitHub star's generated card, then uses the text cover", () => {

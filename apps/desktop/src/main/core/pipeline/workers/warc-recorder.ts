@@ -135,7 +135,8 @@ export class WarcRecorder {
       await withTimeout(
         dbg.sendCommand("Network.enable", {
           maxTotalBufferSize: 200_000_000,
-          maxResourceBufferSize: 60_000_000,
+          /** A larger body is dropped from the WARC anyway, so Chromium need not keep it. */
+          maxResourceBufferSize: MAX_BODY_BYTES,
         }),
         CDP_TIMEOUT_MS,
       );
@@ -250,8 +251,8 @@ export class WarcRecorder {
           ),
         );
         const body = res.base64Encoded
-          ? new Uint8Array(Buffer.from(res.body, "base64"))
-          : new Uint8Array(Buffer.from(res.body, "utf8"));
+          ? Buffer.from(res.body, "base64")
+          : Buffer.from(res.body, "utf8");
         const headers: Record<string, string> = {};
         for (const h of p.responseHeaders ?? []) {
           headers[h.name] = headers[h.name]
@@ -300,8 +301,8 @@ export class WarcRecorder {
         ),
       );
       body = res.base64Encoded
-        ? new Uint8Array(Buffer.from(res.body, "base64"))
-        : new Uint8Array(Buffer.from(res.body, "utf8"));
+        ? Buffer.from(res.body, "base64")
+        : Buffer.from(res.body, "utf8");
       bodyRetrieved = true;
     } catch {
       /** Evicted bodies stay unretrieved; `expectsBody` decides whether to record the empty response. */

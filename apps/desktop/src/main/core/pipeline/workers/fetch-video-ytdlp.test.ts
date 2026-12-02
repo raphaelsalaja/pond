@@ -249,10 +249,14 @@ describe("fetch_video_ytdlp requested downloads", () => {
 
     await runFetchVideoYtdlp("yt1", { requested: true }, undefined, runtime);
 
-    const [, patch] = persisted[0] ?? [];
+    const [, patch, opts] = persisted[0] ?? [];
     expect(patch?.fileSize).toBe(
       subtitleSize + video.byteLength + poster.byteLength,
     );
+    /** The video reaches the Library by path, so a long download is never read into memory. */
+    const written = opts?.newFiles?.find((file) => file.kind === "video");
+    expect(written).toMatchObject({ sourcePath: path, size: video.byteLength });
+    expect(written?.bytes).toBeUndefined();
   });
 
   it("stores Instagram platform covers beside their matching carousel videos", async () => {

@@ -1,4 +1,5 @@
-import { extname } from "node:path";
+import { open } from "node:fs/promises";
+import { extname, join } from "node:path";
 import type { TxSaveFile } from "@pond/schema/tx";
 import { libraryFilename } from "@shared/file-format";
 import {
@@ -14,7 +15,11 @@ import {
   fileNameOf,
   MAX_FILE_BYTES,
 } from "./download-transfer";
-import type { MediaFetcher, TransferOptions } from "./download-transfer";
+import type {
+  DownloadedFile,
+  MediaFetcher,
+  TransferOptions,
+} from "./download-transfer";
 
 const MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024;
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
@@ -53,6 +58,19 @@ function classifyMiss(response: Response): BlobMiss {
 
 type MediaFetchOutcome = { file: TxSaveFile } | { miss: BlobMiss };
 
+/** A batch download that is already on disk, hashed while it streamed. */
+export interface StagedMediaFile extends DownloadedFile {
+  filename: string;
+  mimeType?: string;
+}
+
+type StagedFetchOutcome = { file: StagedMediaFile } | { miss: BlobMiss };
+
+interface MediaBatchOptions extends FetchMediaOptions {
+  /** Where downloads are written. The caller owns the folder and removes it. */
+  stagingDir: string;
+}
+
 export interface MediaBatchRequest {
   url: string;
   directFile?: boolean;
@@ -62,7 +80,7 @@ export interface MediaBatchRequest {
 
 interface MediaBatchEntry {
   url: string;
-  file: TxSaveFile | null;
+  file: StagedMediaFile | null;
   miss?: BlobMiss;
   directFile?: boolean;
 }
@@ -96,6 +114,7 @@ async function downloadMedia(
   index: number,
   options: Omit<FetchMediaOptions, "challengeFetcher"> & {
     fetcher?: MediaFetcher;
+    destination: string;
   },
   maxBytes = MAX_DOWNLOAD_BYTES,
 ): Promise<Awaited<ReturnType<typeof fetchDownload>> | { miss: BlobMiss }> {
@@ -116,17 +135,23 @@ async function downloadMedia(
   }
 }
 
-async function fetchMediaToTxFile(
+async function fetchMediaToStagedFile(
   media: MediaBatchRequest,
-  index = 0,
-  options: FetchMediaOptions = {},
-): Promise<MediaFetchOutcome> {
+  index: number,
+  options: MediaBatchOptions,
+): Promise<StagedFetchOutcome> {
   const mediaUrl = media.url;
   const maxBytes = media.directFile ? MAX_FILE_BYTES : MAX_DOWNLOAD_BYTES;
-  const { challengeFetcher, ...transfer } = options;
-  let result = await downloadMedia(mediaUrl, index, transfer, maxBytes);
+  const { challengeFetcher, stagingDir, ...transfer } = options;
+  const destination = join(stagingDir, `download-${index}`);
+  let result = await downloadMedia(
+    mediaUrl,
+    index,
+    { ...transfer, destination },
+    maxBytes,
+  );
   if ("miss" in result) return result;
-  if (!result.bytes && challengeFetcher && isBotChallenge(result.response)) {
+  if (!result.file && challengeFetcher && isBotChallenge(result.response)) {
     log.info("[pond blob] bot challenge, retrying in the harvest session", {
       url: mediaUrl,
       status: result.response.status,
@@ -134,16 +159,13 @@ async function fetchMediaToTxFile(
     result = await downloadMedia(
       mediaUrl,
       index,
-      {
-        ...transfer,
-        fetcher: challengeFetcher,
-      },
+      { ...transfer, destination, fetcher: challengeFetcher },
       maxBytes,
     );
     if ("miss" in result) return result;
   }
-  const { response: res, bytes: buf } = result;
-  if (!buf) return { miss: classifyMiss(res) };
+  const { response: res, file: downloaded } = result;
+  if (!downloaded) return { miss: classifyMiss(res) };
   const responseMime =
     res.headers.get("content-type")?.split(";")[0]?.trim() ?? null;
   const capturedMime = media.mimeType?.split(";")[0]?.trim() || null;
@@ -155,23 +177,36 @@ async function fetchMediaToTxFile(
     const named = libraryFilename(
       media.filename ?? fileNameOf(res.url || mediaUrl, res.headers),
     );
-    const typed = typedDirectFile(named, mime, buf);
-    return {
-      file: {
-        filename: typed.filename,
-        bytes: buf,
-        mimeType: typed.mimeType ?? undefined,
-      },
-    };
+    const typed = typedDirectFile(
+      named,
+      mime,
+      await readFileHead(downloaded.path),
+    );
+    const file: StagedMediaFile = { ...downloaded, filename: typed.filename };
+    if (typed.mimeType) file.mimeType = typed.mimeType;
+    return { file };
   }
 
-  return {
-    file: {
-      filename: nameFor(kind, ext, index),
-      bytes: buf,
-      mimeType: mime ?? undefined,
-    },
+  const file: StagedMediaFile = {
+    ...downloaded,
+    filename: nameFor(kind, ext, index),
   };
+  if (mime) file.mimeType = mime;
+  return { file };
+}
+
+/** Enough leading bytes for every signature `sniffFileType` checks. */
+const SNIFF_BYTES = 16;
+
+async function readFileHead(path: string): Promise<Buffer> {
+  const handle = await open(path, "r");
+  try {
+    const head = Buffer.alloc(SNIFF_BYTES);
+    const { bytesRead } = await handle.read(head, 0, SNIFF_BYTES, 0);
+    return head.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
+  }
 }
 
 const GENERIC_MIMES = new Set([
@@ -375,9 +410,13 @@ export function fetchSourceIconToTxFile(
   return fetchSmallImageToTxFile(iconUrl, "source-icon");
 }
 
+/**
+ * Downloads a batch into `options.stagingDir`. Each entry holds a path, never the bytes,
+ * so a batch of large files costs disk space rather than memory while it waits for the rest.
+ */
 export async function fetchMediaBatch(
   inputs: Array<MediaBatchRequest>,
-  options: FetchMediaOptions = {},
+  options: MediaBatchOptions,
 ): Promise<Array<MediaBatchEntry>> {
   const unique: Array<MediaBatchRequest> = [];
   const seen = new Set<string>();
@@ -393,7 +432,7 @@ export async function fetchMediaBatch(
     unique.map((request, i) =>
       limit(async (): Promise<MediaBatchEntry> => {
         try {
-          const outcome = await fetchMediaToTxFile(request, i, {
+          const outcome = await fetchMediaToStagedFile(request, i, {
             ...options,
             fileCount: unique.length,
           });
