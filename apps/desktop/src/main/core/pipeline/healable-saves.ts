@@ -12,6 +12,7 @@ import {
   or,
 } from "drizzle-orm";
 import type { Db } from "../../db";
+import { isTerminalTaskError } from "./retry-policy";
 
 /**
  * A task that already failed and waits for its next attempt, or gave up before settlement marked the Save.
@@ -67,4 +68,33 @@ export function loadHealableSourceIds(db: Db, source: Source): Set<string> {
     .where(and(eq(saves.source, source), healable(db)))
     .all();
   return new Set(rows.map((row) => row.sourceId));
+}
+
+/** How a Save's ingest last failed: whether any task died on a terminal error, and when the latest failure was. */
+export interface SaveFailure {
+  terminal: boolean;
+  failedAt: Date | null;
+}
+
+export function loadSaveFailure(db: Db, saveId: string): SaveFailure {
+  const rows = db
+    .select({
+      status: tasks.status,
+      lastError: tasks.lastError,
+      failedAt: tasks.failedAt,
+      updatedAt: tasks.updatedAt,
+    })
+    .from(tasks)
+    .where(and(eq(tasks.saveId, saveId), isNotNull(tasks.lastError)))
+    .all();
+  let terminal = false;
+  let failedAt: Date | null = null;
+  for (const row of rows) {
+    if (row.status === "dead" && isTerminalTaskError(row.lastError)) {
+      terminal = true;
+    }
+    const at = row.failedAt ?? row.updatedAt;
+    if (at && (!failedAt || at > failedAt)) failedAt = at;
+  }
+  return { terminal, failedAt };
 }

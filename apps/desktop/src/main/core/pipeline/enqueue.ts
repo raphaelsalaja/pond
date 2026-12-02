@@ -34,12 +34,13 @@ import {
 import { classifyUrlToSource } from "./extractors";
 import { UnsupportedError } from "./extractors/errors";
 import {
+  harvestSeedRepeatsFailure,
   harvestShouldAdoptSave,
   harvestShouldIgnoreSave,
   harvestShouldReseedSave,
   harvestShouldRestoreSave,
 } from "./harvest-policy";
-import { isHealableSave } from "./healable-saves";
+import { isHealableSave, loadSaveFailure } from "./healable-saves";
 import { listKindsFromTrigger } from "./list-kinds";
 import { stashPageCookies } from "./page-cookies";
 import { isInteractiveTrigger } from "./priority";
@@ -215,23 +216,40 @@ async function enqueueOne(
       current.status === "ingesting" &&
       isHealableSave(await getDb(), current.id);
     if (opts.seed && harvestShouldReseedSave(current, { retrying })) {
-      const wasStatus = current.status;
-      await resetTasksForSave(
-        current.id,
-        opts.trigger ?? "enqueue:reseed-failed",
-        opts.generationId,
-      );
       const { narrowToSplit } = await import("../split-save-plan");
-      await applySeedToExistingSave(current.id, {
+      const seed = {
         ...opts.seed,
         rawJson: narrowToSplit(opts.seed.rawJson, current.rawJson?.split),
-      });
-      stashWebCookiesThenKick(current.id, source, opts.cookies);
-      log.info(
-        `[pond pipeline:enqueue] reseeded ${wasStatus === "failed" ? "failed" : "retrying"} save`,
-        { id: current.id, source, trigger: opts.trigger },
-      );
-      return { ...existing, reseeded: true };
+      };
+      const repeats =
+        !opts.force &&
+        harvestSeedRepeatsFailure(
+          current,
+          seed,
+          loadSaveFailure(await getDb(), current.id),
+        );
+      if (repeats) {
+        log.info("[pond pipeline:enqueue] seed repeats a failed ingest", {
+          id: current.id,
+          source,
+          trigger: opts.trigger,
+          status: current.status,
+        });
+      } else {
+        const wasStatus = current.status;
+        await resetTasksForSave(
+          current.id,
+          opts.trigger ?? "enqueue:reseed-failed",
+          opts.generationId,
+        );
+        await applySeedToExistingSave(current.id, seed);
+        stashWebCookiesThenKick(current.id, source, opts.cookies);
+        log.info(
+          `[pond pipeline:enqueue] reseeded ${wasStatus === "failed" ? "failed" : "retrying"} save`,
+          { id: current.id, source, trigger: opts.trigger },
+        );
+        return { ...existing, reseeded: true };
+      }
     }
     if (opts.force) {
       await resetTasksForSave(

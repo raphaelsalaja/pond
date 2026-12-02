@@ -110,3 +110,18 @@ export function classifyError(
     deferredReason: null,
   };
 }
+
+/** Errors `classifyError` kills a task for on the first attempt: retrying the same work can't fix them. */
+const TERMINAL_ERROR_NAMES: ReadonlySet<string> = new Set([
+  "ExtractorError",
+  "GeoRestrictedError",
+  "TerminalError",
+  "UnsupportedError",
+]);
+
+/** Whether a task's stored `lastError` (`Name: message`) is a terminal failure. */
+export function isTerminalTaskError(lastError: string | null): boolean {
+  if (!lastError) return false;
+  const name = lastError.split(":", 1)[0]?.trim() ?? "";
+  return TERMINAL_ERROR_NAMES.has(name);
+}

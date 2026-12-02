@@ -1,4 +1,6 @@
 import type { SaveStatus } from "@pond/schema/db";
+import { walkCaptureMedia } from "@pond/schema/raw";
+import type { Capture } from "@pond/schema/raw";
 import { isFreshHarvest } from "./harvest-freshness";
 
 export function harvestShouldIgnoreSave(save: {
@@ -49,5 +51,44 @@ export function harvestShouldReseedSave(
     save.status === "ingesting" &&
     input.retrying &&
     !isFreshHarvest(save.rawJson, input.now)
+  );
+}
+
+/** How long a Seed that brings nothing new waits after a non-terminal failure before it may restart ingest. */
+export const RESEED_FAILURE_BACKOFF_MS = 24 * 60 * 60 * 1000;
+
+function mediaSet(capture: Capture | null | undefined): Set<string> {
+  return new Set(walkCaptureMedia(capture).map((media) => media.url));
+}
+
+function sameMediaSet(
+  current: Capture | null | undefined,
+  incoming: Capture | null | undefined,
+): boolean {
+  if (!current || !incoming) return false;
+  const a = mediaSet(current);
+  const b = mediaSet(incoming);
+  if (a.size !== b.size) return false;
+  for (const url of a) if (!b.has(url)) return false;
+  return true;
+}
+
+/**
+ * A Seed whose media matches the Capture the Save already holds would only repeat the ingest that
+ * failed, so routine syncs leave the Save alone: for good after a terminal failure (a file over the
+ * size limit, an unsupported post), and for a day after any other failure. A Seed with different
+ * media, a Save with no Capture, or an explicit retry still restarts ingest.
+ */
+export function harvestSeedRepeatsFailure(
+  save: { rawJson: { capture?: Capture | null } | null },
+  seed: { rawJson: { capture?: Capture | null } },
+  failure: { terminal: boolean; failedAt: Date | null },
+  now = Date.now(),
+): boolean {
+  if (!sameMediaSet(save.rawJson?.capture, seed.rawJson.capture)) return false;
+  if (failure.terminal) return true;
+  return (
+    failure.failedAt !== null &&
+    now - failure.failedAt.getTime() < RESEED_FAILURE_BACKOFF_MS
   );
 }
