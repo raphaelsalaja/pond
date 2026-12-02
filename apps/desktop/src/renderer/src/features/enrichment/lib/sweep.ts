@@ -5,7 +5,6 @@ import {
   enrichmentSuspended,
 } from "@shared/machine-pace";
 import log from "electron-log/renderer";
-import pLimit from "p-limit";
 import { enrichmentMonitor } from "@/features/enrichment/state/enrichment-monitor";
 import {
   ensureSaves,
@@ -20,6 +19,8 @@ import {
   subscribeMachinePace,
 } from "@/shared/lib/machine-pace";
 import { getPrefsSnapshot, subscribePrefsSnapshot } from "@/shared/state/prefs";
+import type { BacklogItem } from "./backlog";
+import { createBacklogDrain, EnrichmentBacklog } from "./backlog";
 import { releaseIdleInferenceWorker } from "./inference-client";
 import { ENRICHERS, ENRICHERS_BY_ID } from "./registry";
 import type { Enricher } from "./types";
@@ -60,9 +61,8 @@ export function subscribeMediaUnderstandingRefresh(dependencies: {
 const enrichmentPreferenceAccess =
   createEnrichmentPreferenceAccess(getPrefsSnapshot);
 
-/** Models are CPU/GPU heavy and share the UI renderer; one-at-a-time keeps the sweep from starving interactive work. */
-const limit = pLimit(1);
-const inflight = new Set<string>();
+/** Pending pairs as key strings only. Models are CPU/GPU heavy and share the UI renderer, so the drain runs one pair at a time and resolves rows a page at a time. */
+const backlog = new EnrichmentBacklog(ENRICHERS.map((enricher) => enricher.id));
 const failed = new Set<string>();
 const failureRecords = new Map<
   string,
@@ -135,7 +135,7 @@ function recordRun(enricher: Enricher, ms: number): void {
   if (stats.done % 10 === 0) {
     const avg = Math.round(stats.totalMs / stats.done);
     log.info(
-      `[enrichment] progress done=${stats.done} inflight=${inflight.size} avg=${avg}ms ` +
+      `[enrichment] progress done=${stats.done} backlog=${backlog.size} avg=${avg}ms ` +
         `last=${enricher.id} (${Math.round(ms)}ms)`,
     );
   }
@@ -143,8 +143,8 @@ function recordRun(enricher: Enricher, ms: number): void {
 
 function publishActivity(): void {
   enrichmentMonitor.set({
-    inflight: inflight.size,
-    activeKeys: new Set(inflight),
+    inflight: backlog.size,
+    activeKeys: backlog.keys(),
     failedKeys: new Set(failed),
     failures: [...failureRecords.values()],
   });
@@ -248,63 +248,78 @@ async function persist(enricher: Enricher, save: Save): Promise<void> {
   }
 }
 
-function schedule(enricher: Enricher, save: Save): void {
-  if (suspended() || missingDuringSweep.has(save.id)) return;
-  const key = keyFor(enricher, save);
-  if (inflight.has(key) || failed.has(key)) return;
-  inflight.add(key);
-  publishActivity();
-  void limit(async () => {
-    await whenIdle();
-    if (!pool.get(save.id)) await ensureSaves([save.id]).catch(() => undefined);
-    const current = pool.get(save.id);
-    const prefs = getPrefsSnapshot();
-    if (
-      suspended() ||
-      missingDuringSweep.has(save.id) ||
-      !current ||
-      !enricher.enabled(prefs) ||
-      !enrichmentPreferenceAccess.eligible(enricher, current, prefs) ||
-      !dependenciesSatisfied(enricher, current, prefs)
-    ) {
-      inflight.delete(key);
-      publishActivity();
-      return;
-    }
-    const startedAt = performance.now();
-    let elapsed: number;
-    try {
-      await persist(enricher, current);
-    } catch (error) {
-      if (error instanceof Error && isMissingMediaFailure(error)) {
-        missingDuringSweep.add(save.id);
-        const existing = enrichmentMonitor.snapshot().missingOriginals;
-        if (!existing.some((item) => item.id === save.id)) {
-          enrichmentMonitor.set({
-            missingOriginals: [
-              ...existing,
-              { id: save.id, title: current.title ?? null },
-            ],
-          });
-        }
-      } else {
-        rememberFailure(
-          key,
-          current,
-          enricher.id,
-          error instanceof Error && error.message
-            ? error.message
-            : "Couldn't finish",
-        );
+async function loadPage(saveIds: ReadonlyArray<string>): Promise<void> {
+  const evicted = saveIds.filter((id) => !pool.get(id));
+  if (evicted.length === 0) return;
+  await ensureSaves(evicted).catch((cause: unknown) => {
+    log.warn("[enrichment] page load failed", cause);
+  });
+}
+
+/** Resolves the row at run time, so nothing heavier than a key waits in the backlog and media is decoded only inside this run. */
+async function runItem(item: BacklogItem): Promise<boolean> {
+  const enricher = ENRICHERS_BY_ID.get(item.enricherId);
+  if (!enricher) return false;
+  await whenIdle();
+  const current = pool.get(item.saveId);
+  const prefs = getPrefsSnapshot();
+  if (
+    suspended() ||
+    missingDuringSweep.has(item.saveId) ||
+    failed.has(item.key) ||
+    !current ||
+    !enricher.enabled(prefs) ||
+    !enrichmentPreferenceAccess.eligible(enricher, current, prefs) ||
+    !dependenciesSatisfied(enricher, current, prefs)
+  ) {
+    return false;
+  }
+  const startedAt = performance.now();
+  let elapsed: number;
+  try {
+    await persist(enricher, current);
+  } catch (error) {
+    if (error instanceof Error && isMissingMediaFailure(error)) {
+      missingDuringSweep.add(item.saveId);
+      const existing = enrichmentMonitor.snapshot().missingOriginals;
+      if (!existing.some((entry) => entry.id === item.saveId)) {
+        enrichmentMonitor.set({
+          missingOriginals: [
+            ...existing,
+            { id: item.saveId, title: current.title ?? null },
+          ],
+        });
       }
-      log.warn(`[enrichment] ${enricher.id} failed for ${save.id}`, error);
-    } finally {
-      elapsed = performance.now() - startedAt;
-      recordRun(enricher, elapsed);
-      inflight.delete(key);
-      publishActivity();
+    } else {
+      rememberFailure(
+        item.key,
+        current,
+        enricher.id,
+        error instanceof Error && error.message
+          ? error.message
+          : "Couldn't finish",
+      );
     }
-    await cooldown(elapsed);
+    log.warn(`[enrichment] ${enricher.id} failed for ${item.saveId}`, error);
+  } finally {
+    elapsed = performance.now() - startedAt;
+    recordRun(enricher, elapsed);
+  }
+  await cooldown(elapsed);
+  return true;
+}
+
+const drain = createBacklogDrain(backlog, {
+  suspended,
+  load: loadPage,
+  run: runItem,
+  recycle: releaseIdleInferenceWorker,
+  changed: publishActivity,
+});
+
+function startDrain(): void {
+  drain().catch((cause: unknown) => {
+    log.warn("[enrichment] drain stopped", cause);
   });
 }
 
@@ -327,27 +342,41 @@ async function scan(ids?: ReadonlyArray<string>): Promise<void> {
       log.warn("[enrichment] missing-file check failed", error);
     }
   }
-  const saves = [...pool.snapshot()]
-    .filter((s) => !scope || scope.has(s.id))
+  const candidates: Array<Save> = [];
+  if (scope) {
+    for (const id of scope) {
+      const save = pool.get(id);
+      if (save) candidates.push(save);
+    }
+  } else {
+    for (const save of pool.snapshot()) candidates.push(save);
+  }
+  const saves = candidates
     .filter((s) => saveNeedsEnrichment(s, missingIds))
     .sort((a, b) => b.savedAt - a.savedAt);
-  const backlog: Array<string> = [];
+  if (scope) backlog.forget(scope);
+  else backlog.clear();
+  const pending: Array<string> = [];
   for (const enricher of ENRICHERS) {
     if (!enricher.enabled(prefs)) continue;
     let eligible = 0;
     for (const save of saves) {
       if (!enrichmentPreferenceAccess.eligible(enricher, save, prefs)) continue;
       eligible += 1;
+      if (missingDuringSweep.has(save.id)) continue;
+      if (failed.has(keyFor(enricher, save))) continue;
       if (!dependenciesSatisfied(enricher, save, prefs)) continue;
-      schedule(enricher, save);
+      backlog.add(enricher.id, save.id);
     }
-    if (eligible > 0) backlog.push(`${enricher.id}=${eligible}`);
+    if (eligible > 0) pending.push(`${enricher.id}=${eligible}`);
   }
-  if (backlog.length > 0) {
+  publishActivity();
+  if (pending.length > 0) {
     log.info(
-      `[enrichment] scan backlog ${backlog.join(" ")} (inflight=${inflight.size})`,
+      `[enrichment] scan backlog ${pending.join(" ")} (queued=${backlog.size})`,
     );
   }
+  startDrain();
   if (!scope) lastFullScanGeneration = mutationGeneration;
 }
 
@@ -423,7 +452,11 @@ export function startEnrichmentSweep(): () => void {
   let wasSuspended = suspended();
   const detachPace = subscribeMachinePace(() => {
     const next = suspended();
-    if (next) releaseIdleInferenceWorker();
+    if (next) {
+      backlog.clear();
+      publishActivity();
+      void releaseIdleInferenceWorker();
+    }
     if (wasSuspended && !next) scheduleScan();
     wasSuspended = next;
   });

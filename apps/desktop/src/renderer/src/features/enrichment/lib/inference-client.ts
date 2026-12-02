@@ -124,36 +124,47 @@ const pending = new Map<number, Pending>();
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let releaseWhenIdle = false;
 
-export function releaseIdleInferenceWorker(): void {
+const DISPOSE_TIMEOUT_MS = 5000;
+
+/** Ends the worker once nothing is in flight, so its models and WASM memory are returned to the system. Resolves when it has ended, or at once when work is in flight (it then ends on the next idle). */
+export function releaseIdleInferenceWorker(): Promise<void> {
   releaseWhenIdle = true;
-  if (pending.size > 0) return;
+  if (pending.size > 0) return Promise.resolve();
   if (idleTimer) clearTimeout(idleTimer);
   idleTimer = null;
   releaseWhenIdle = false;
   const current = worker;
-  if (!current) return;
-  const id = nextId++;
-  const finish = (): void => {
-    if (pending.size === 0 && worker === current) {
-      current.terminate();
-      worker = null;
-      releaseWhenIdle = false;
+  if (!current) return Promise.resolve();
+  return new Promise((resolve) => {
+    const id = nextId++;
+    const finish = (): void => {
+      clearTimeout(timeout);
+      if (pending.size === 0 && worker === current) {
+        current.terminate();
+        worker = null;
+        releaseWhenIdle = false;
+      }
+      resolve();
+    };
+    /** A worker wedged in dispose still has to end, or the sweep would wait on it forever. */
+    const timeout = setTimeout(() => {
+      if (pending.delete(id)) finish();
+    }, DISPOSE_TIMEOUT_MS);
+    pending.set(id, { resolve: finish, reject: finish });
+    try {
+      current.postMessage({ id, op: "dispose" } satisfies InferenceRequest);
+    } catch {
+      pending.delete(id);
+      finish();
     }
-  };
-  pending.set(id, { resolve: finish, reject: finish });
-  try {
-    current.postMessage({ id, op: "dispose" } satisfies InferenceRequest);
-  } catch {
-    pending.delete(id);
-    finish();
-  }
+  });
 }
 
 function scheduleIdleRelease(): void {
   if (pending.size > 0 || !worker) return;
   if (idleTimer) clearTimeout(idleTimer);
   idleTimer = setTimeout(
-    releaseIdleInferenceWorker,
+    () => void releaseIdleInferenceWorker(),
     releaseWhenIdle ? 0 : 15_000,
   );
 }
