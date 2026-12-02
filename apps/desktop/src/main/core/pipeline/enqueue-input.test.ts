@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  legacyProfileIdentities,
   normalizeEnqueueItems,
   normalizeUrl,
   saveIdentityForUrl,
@@ -30,6 +31,15 @@ describe("normalizeUrl", () => {
   it("leaves deeper GitHub links alone", () => {
     expect(normalizeUrl("https://github.com/vercel/next.js/issues/1")).toBe(
       "https://github.com/vercel/next.js/issues/1",
+    );
+  });
+
+  it("keeps distinct GitHub search queries on their own URLs", () => {
+    expect(normalizeUrl("https://github.com/search?q=react")).toBe(
+      "https://github.com/search?q=react",
+    );
+    expect(saveIdentityForUrl("https://github.com/search?q=react")).not.toEqual(
+      saveIdentityForUrl("https://github.com/search?q=vue"),
     );
   });
 
@@ -83,6 +93,31 @@ describe("normalizeEnqueueItems", () => {
         source: "web",
         listKinds: ["saved"],
       },
+    ]);
+  });
+});
+
+describe("legacyProfileIdentities", () => {
+  it("finds the web key every routed profile held before upgrade", () => {
+    expect(
+      legacyProfileIdentities({
+        url: "https://github.com/vercel",
+        source: "github",
+        sourceId: "profile:vercel",
+      }),
+    ).toEqual([{ source: "web", sourceId: "https://github.com/vercel" }]);
+  });
+
+  it("also finds the unprefixed Cosmos key", () => {
+    expect(
+      legacyProfileIdentities({
+        url: "https://cosmos.so/raphaelsalaja",
+        source: "cosmos",
+        sourceId: "profile:raphaelsalaja",
+      }),
+    ).toEqual([
+      { source: "web", sourceId: "https://cosmos.so/raphaelsalaja" },
+      { source: "cosmos", sourceId: "raphaelsalaja" },
     ]);
   });
 });

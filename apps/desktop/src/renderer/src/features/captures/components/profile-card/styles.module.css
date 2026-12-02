@@ -1,0 +1,131 @@
+.card {
+  /* The card renders in its own scheme, so paper and ink stay fixed instead of following the app theme. */
+  --card-paper: white;
+  --card-ink: #111;
+  --card-muted: #6b6b6b;
+  --card-fill: #f1f1f1;
+  --card-accent: #1877f2;
+
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  /* Grid tiles shrink the card to under half its width, so the type is sized for the tile, not the card. */
+  padding: calc(var(--ds-space-2xl) + var(--ds-space-xs));
+  overflow: hidden;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--card-paper);
+
+  &[data-scheme="dark"] {
+    --card-paper: black;
+    --card-ink: #eee;
+    --card-muted: #9a9a9a;
+    --card-fill: #242424;
+  }
+}
+
+.icon {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  border-radius: var(--ds-radius-md);
+}
+
+.platform {
+  display: flex;
+  gap: var(--ds-space-md);
+  align-items: center;
+  font-size: 24px;
+  font-weight: var(--ds-weight-medium);
+  line-height: 1.2;
+  color: var(--card-muted);
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  gap: var(--ds-space-2xl);
+  align-items: center;
+  min-height: 0;
+}
+
+.avatar,
+.monogram {
+  flex: 0 0 auto;
+  width: 176px;
+  height: 176px;
+  border-radius: 50%;
+}
+
+.avatar {
+  object-fit: cover;
+  background: var(--card-fill);
+}
+
+.monogram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 68px;
+  font-weight: var(--ds-weight-bold);
+  color: var(--card-muted);
+  background: var(--card-fill);
+}
+
+.identity {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--ds-space-xs);
+  min-width: 0;
+}
+
+.name-row {
+  display: flex;
+  gap: var(--ds-space-md);
+  align-items: center;
+  min-width: 0;
+}
+
+.name {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 44px;
+  font-weight: var(--ds-weight-bold);
+  line-height: 1.05;
+  color: var(--card-ink);
+  white-space: nowrap;
+}
+
+.verified {
+  flex: 0 0 auto;
+  color: var(--card-accent);
+}
+
+.handle {
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 26px;
+  font-weight: var(--ds-weight-medium);
+  line-height: 1.2;
+  color: var(--card-muted);
+  white-space: nowrap;
+}
+
+.stats {
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 22px;
+  font-weight: var(--ds-weight-regular);
+  line-height: 1.2;
+  color: var(--card-muted);
+  white-space: nowrap;
+}

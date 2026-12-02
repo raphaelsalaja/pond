@@ -61,6 +61,49 @@ const base = {
   sourceId: "123",
 };
 
+it("routes exact profile URLs to the profile capture instead of post harvest", async () => {
+  const profile: Capture = {
+    id: "https://cosmos.so/raphaelsalaja",
+    source: "cosmos",
+    url: "https://cosmos.so/raphaelsalaja",
+    media: [],
+    extras: { profile: {} },
+  };
+  const profileCalls: Array<{
+    url: string;
+    source: string;
+    signal?: AbortSignal;
+  }> = [];
+  let harvestCalls = 0;
+  const capture = await captureFromSource(
+    {
+      url: "https://cosmos.so/raphaelsalaja",
+      source: "cosmos",
+      sourceId: "profile:raphaelsalaja",
+    },
+    {
+      captureProfile: async (input) => {
+        profileCalls.push(input);
+        return profile;
+      },
+      harvest: async () => {
+        harvestCalls += 1;
+        return { ok: false as const, reason: "empty" as const };
+      },
+    },
+  );
+
+  expect(capture).toBe(profile);
+  expect(profileCalls).toEqual([
+    {
+      url: "https://cosmos.so/raphaelsalaja",
+      source: "cosmos",
+      signal: undefined,
+    },
+  ]);
+  expect(harvestCalls).toBe(0);
+});
+
 it("returns the anonymous pin when the logged-out page has media", async () => {
   const capture = await captureFromSource(base, {
     partition: "persist:test",

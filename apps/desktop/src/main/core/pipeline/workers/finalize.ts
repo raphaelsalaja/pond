@@ -162,8 +162,20 @@ const FIELD_PRESENT = {
   "capture.upstream.url": (s) => hasText(s.rawJson?.capture?.upstream?.url),
 } satisfies Record<CaptureField, (save: Save) => boolean>;
 
+/** A profile Save carries identity instead of post fields, so post expectations like publishedAt would re-harvest forever. */
+const PROFILE_EXPECTATION = {
+  required: ["author"],
+  recommended: [
+    "capture.author.name",
+    "capture.author.handle",
+    "capture.author.avatarUrl",
+  ],
+} as const;
+
 function computeCaptureReport(save: Save): CaptureReport {
-  const expectation = CAPTURE_EXPECTATIONS[save.source];
+  const expectation = save.rawJson?.capture?.extras?.profile
+    ? PROFILE_EXPECTATION
+    : CAPTURE_EXPECTATIONS[save.source];
 
   const required = partition(expectation.required, save);
   const recommended = partition(expectation.recommended, save);

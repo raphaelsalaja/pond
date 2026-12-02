@@ -22,10 +22,11 @@ export function createPendingTasks(
   now: Date,
   trigger: string | undefined,
   createId: () => string = ulid,
-  generationId?: string | null,
+  generationId: string | null | undefined,
+  url: string,
 ): Array<NewTask> {
   const interactive = isInteractiveTrigger(trigger);
-  return planOps(source).map((op) => {
+  return planOps(source, url).map((op) => {
     const row: NewTask = {
       id: createId(),
       saveId,

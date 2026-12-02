@@ -24,8 +24,11 @@ export function slimRawJson(raw: RawJson | null | undefined): RawJson | null {
   if (cap.duration !== undefined) {
     capture.duration = cap.duration;
   }
-  if (cap.extras?.product) {
-    capture.extras = { product: true };
+  if (cap.extras?.product || cap.extras?.profile) {
+    capture.extras = {};
+    if (cap.extras.product) capture.extras.product = true;
+    /** The Library card labels and covers a profile Save by this marker. */
+    if (cap.extras.profile) capture.extras.profile = cap.extras.profile;
   }
 
   const slim: RawJson = {

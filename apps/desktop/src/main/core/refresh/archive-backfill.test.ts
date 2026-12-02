@@ -68,12 +68,18 @@ function setup() {
     .run();
   db.insert(tasks)
     .values(
-      createPendingTasks(saveId, "web", new Date(1), undefined).map(
-        (task): NewTask => ({
-          ...task,
-          status: task.op === "fetch_blobs" ? "dead" : "done",
-        }),
-      ),
+      createPendingTasks(
+        saveId,
+        "web",
+        new Date(1),
+        undefined,
+        undefined,
+        null,
+        "https://example.com/",
+      ).map((task): NewTask => ({
+        ...task,
+        status: task.op === "fetch_blobs" ? "dead" : "done",
+      })),
     )
     .run();
   return { db, runtime, saveId };
@@ -175,9 +181,15 @@ describe.skipIf(!nativeSqliteAvailable())("archive task recovery", () => {
       .run();
     db.insert(tasks)
       .values(
-        createPendingTasks(laterSaveId, "web", new Date(1), undefined).map(
-          (task): NewTask => ({ ...task, status: "done" }),
-        ),
+        createPendingTasks(
+          laterSaveId,
+          "web",
+          new Date(1),
+          undefined,
+          undefined,
+          null,
+          "https://example.com/later",
+        ).map((task): NewTask => ({ ...task, status: "done" })),
       )
       .run();
     const persist = runtime.persistSave;
@@ -204,7 +216,17 @@ describe.skipIf(!nativeSqliteAvailable())("archive task recovery", () => {
       .from(tasks)
       .where(eq(tasks.saveId, cancelledSaveId))
       .all();
-    expect(cancelledTasks).toHaveLength(5);
+    expect(cancelledTasks).toHaveLength(
+      createPendingTasks(
+        cancelledSaveId,
+        "web",
+        new Date(1),
+        undefined,
+        undefined,
+        null,
+        "https://example.com/cancelled",
+      ).length,
+    );
     expect(cancelledTasks.every((task) => task.status === "cancelled")).toBe(
       true,
     );

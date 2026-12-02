@@ -68,6 +68,28 @@ describe("buildSaveCardModel", () => {
     expect(model.overlay.fileCount).toBe(2);
   });
 
+  it("hides the source chip on a profile save whose card already brands the platform", () => {
+    const profile = save({
+      id: "profile",
+      rawJson: {
+        capture: {
+          id: "https://x.com/vercel",
+          source: "twitter",
+          url: "https://x.com/vercel",
+          media: [],
+          extras: { profile: { followers: 100 } },
+        },
+        extractorId: "twitter",
+        extractedAt: "2026-11-22T00:00:00.000Z",
+      },
+    });
+
+    const model = buildSaveCardModel(profile, {}, display, 1.5);
+
+    expect(model.overlay.source).toBeNull();
+    expect(model.overlay.type?.label).toBe("Profile");
+  });
+
   it("puts the selected item info on the line under the title", () => {
     const savedAt = Date.UTC(2025, 8, 26, 11, 57);
     const createdAt = Date.UTC(2024, 0, 2, 8, 0);

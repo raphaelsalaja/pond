@@ -1,4 +1,6 @@
 import { POND_PROTOCOL, RENDER_CARD_PAYLOAD_HOST } from "@shared/constants";
+import { ProfileCardDataSchema } from "@shared/profile-card";
+import type { ProfileCardData } from "@shared/profile-card";
 import { SearchCardDataSchema } from "@shared/search-card";
 import type { SearchCardData } from "@shared/search-card";
 import { TextCardDataSchema } from "@shared/text-card";
@@ -7,6 +9,7 @@ import { TweetCardDataSchema } from "@shared/tweet-card";
 import type { TweetCardData } from "@shared/tweet-card";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { ProfileCard } from "./features/captures/components/profile-card";
 import { SearchCard } from "./features/captures/components/search-card";
 import { TextCard } from "./features/captures/components/text-card";
 import { ThreadsCard } from "./features/captures/components/threads/card";
@@ -25,7 +28,10 @@ document.documentElement.dataset.card = CARD_TOKEN;
 delete document.documentElement.dataset.ready;
 const kindParam = params.get("kind");
 const KIND =
-  kindParam === "text" || kindParam === "search" || kindParam === "threads"
+  kindParam === "text" ||
+  kindParam === "search" ||
+  kindParam === "profile" ||
+  kindParam === "threads"
     ? kindParam
     : "tweet";
 const SCHEME: "light" | "dark" =
@@ -38,7 +44,8 @@ document.documentElement.style.background = SCHEME === "dark" ? "#000" : "#fff";
 type CapturePayload =
   | { kind: "post"; data: TweetCardData }
   | { kind: "text"; data: TextCardData }
-  | { kind: "search"; data: SearchCardData };
+  | { kind: "search"; data: SearchCardData }
+  | { kind: "profile"; data: ProfileCardData };
 
 async function fetchPayload(): Promise<CapturePayload> {
   if (!CARD_TOKEN) throw new Error("capture payload token missing");
@@ -52,6 +59,9 @@ async function fetchPayload(): Promise<CapturePayload> {
   } else if (KIND === "search") {
     const parsed = SearchCardDataSchema.safeParse(json);
     if (parsed.success) return { kind: "search", data: parsed.data };
+  } else if (KIND === "profile") {
+    const parsed = ProfileCardDataSchema.safeParse(json);
+    if (parsed.success) return { kind: "profile", data: parsed.data };
   } else {
     const parsed = TweetCardDataSchema.safeParse(json);
     if (parsed.success) return { kind: "post", data: parsed.data };
@@ -129,6 +139,8 @@ function CaptureCard() {
         <TextCard data={payload.data} scheme={SCHEME} />
       ) : payload?.kind === "search" ? (
         <SearchCard data={payload.data} scheme={SCHEME} />
+      ) : payload?.kind === "profile" ? (
+        <ProfileCard data={payload.data} scheme={SCHEME} />
       ) : payload?.kind === "post" && KIND === "threads" ? (
         <ThreadsCard data={payload.data} scheme={SCHEME} />
       ) : payload?.kind === "post" ? (

@@ -300,12 +300,13 @@ function pickThumbnailFile(
   theme: ResolvedTheme | undefined,
 ): SaveFile | null {
   const files = save.files ?? [];
+  const profile = save.rawJson?.capture?.extras?.profile !== undefined;
   const hasOriginal = files.some(
     (file) => !isAuxiliaryFile(file) || isPostRenderKind(file.kind),
   );
   const usable = (file: SaveFile) =>
     isThumbnailKind(file.kind) &&
-    (!hasOriginal || !isTextCardThumbnailPath(file.path));
+    (profile || !hasOriginal || !isTextCardThumbnailPath(file.path));
   const resolved = theme ?? resolveCurrentTheme();
   const preferred = resolved === "dark" ? THUMBNAIL_DARK_KIND : THUMBNAIL_KIND;
   const other = resolved === "dark" ? THUMBNAIL_KIND : THUMBNAIL_DARK_KIND;
@@ -321,6 +322,7 @@ function pickTweetScreenshot(
   theme: ResolvedTheme | undefined,
 ): SaveFile | null {
   if (!rendersPostCard(save.source)) return null;
+  if (save.rawJson?.capture?.extras?.profile) return null;
   const files = save.files ?? [];
   const resolved = theme ?? resolveCurrentTheme();
   const preferredKind =
@@ -397,6 +399,7 @@ export function deriveTypeLabel(
   file: SaveFile | null,
   save: Save,
 ): string | null {
+  if (save.rawJson?.capture?.extras?.profile) return "Profile";
   if (save.source === "web") {
     return webTypeKey(save) === "product" ? "Product" : "Web";
   }

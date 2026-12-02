@@ -138,6 +138,7 @@ export async function findSaveForUrl(rawUrl: string): Promise<string | null> {
   const current = await persistence.loadExistingSave(
     identity.source,
     identity.sourceId,
+    identity.url,
   );
   return current && !harvestShouldIgnoreSave(current) ? current.id : null;
 }
@@ -147,9 +148,10 @@ async function existingSaveOnDisk(
   persistence: EnqueuePersistence,
   source: Source,
   sourceId: string,
+  url: string,
 ): Promise<Save | undefined> {
   if ((await persistence.indexUnseenLibraryItems()) === 0) return undefined;
-  return persistence.loadExistingSave(source, sourceId);
+  return persistence.loadExistingSave(source, sourceId, url);
 }
 
 async function enqueueOne(
@@ -171,8 +173,8 @@ async function enqueueOne(
 
   const persistence = await openEnqueuePersistence();
   const current =
-    (await persistence.loadExistingSave(source, sourceId)) ??
-    (await existingSaveOnDisk(persistence, source, sourceId));
+    (await persistence.loadExistingSave(source, sourceId, normalizedUrl)) ??
+    (await existingSaveOnDisk(persistence, source, sourceId, normalizedUrl));
   const incomingKinds = mergeListKinds(
     opts.listKinds,
     listKindsFromTrigger(opts.trigger),

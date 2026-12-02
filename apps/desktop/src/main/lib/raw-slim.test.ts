@@ -28,6 +28,18 @@ describe("slimRawJson", () => {
     expect(slim?.capture.extras).toEqual({ product: true });
   });
 
+  it("keeps the profile marker so the renderer can label identity cards", () => {
+    const slim = slimRawJson(
+      rawWith({
+        publisher: "GitHub",
+        profile: { followers: 653, following: 127 },
+      }),
+    );
+    expect(slim?.capture.extras).toEqual({
+      profile: { followers: 653, following: 127 },
+    });
+  });
+
   it("drops extras for pages that are not products", () => {
     const slim = slimRawJson(rawWith({ publisher: "Blog" }));
     expect(slim?.capture.extras).toBeUndefined();

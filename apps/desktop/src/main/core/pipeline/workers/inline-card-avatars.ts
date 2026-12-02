@@ -39,6 +39,23 @@ export async function inlineCaptureAvatars(
   return inlined;
 }
 
+/** An avatar data URL for card rendering, preferring the copy on disk so re-renders work after remote URLs expire. */
+export async function inlineAvatarForCard(
+  save: { id: string; files: ReadonlyArray<SaveFile> | null },
+  url: string,
+): Promise<string | null> {
+  if (url.startsWith("data:")) return url;
+  const file = (save.files ?? []).find((f) => f.kind === "avatar");
+  if (file) {
+    const read = await readSaveFileBytes(save, file);
+    if (read)
+      return `data:${read.mime};base64,${read.bytes.toString("base64")}`;
+  }
+  const fetched = await fetchCardImage(url);
+  if (!fetched) return null;
+  return bytesToCardDataUrl(fetched.bytes, fetched.mime);
+}
+
 async function inlineAuthorAvatar(
   capture: Capture,
   save: Save,
@@ -234,7 +251,7 @@ async function readDiskAvatar(save: Save): Promise<string | null> {
 }
 
 async function readSaveFileBytes(
-  save: Save,
+  save: { id: string },
   file: SaveFile,
 ): Promise<{ bytes: Buffer; mime: string } | null> {
   const path = saveFile(save.id, file.path);

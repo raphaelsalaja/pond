@@ -28,6 +28,15 @@ it("takes the query as the title of a search results page", () => {
   ).toBe(false);
 });
 
+it("takes the identity title of a profile page", () => {
+  expect(
+    keepsCurrentTitle("NASA (@nasa) • Instagram photos and videos", {
+      title: "NASA",
+      extras: { profile: {} },
+    }),
+  ).toBe(false);
+});
+
 it("takes the harvested title when the Save has none", () => {
   expect(keepsCurrentTitle(null, { title: "Google Search" })).toBe(false);
   expect(keepsCurrentTitle("  ", { title: "Google Search" })).toBe(false);

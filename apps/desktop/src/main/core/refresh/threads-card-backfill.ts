@@ -164,6 +164,7 @@ export async function startThreadsCardBackfill(
       ) {
         continue;
       }
+      if (row.rawJson?.capture?.extras?.profile) continue;
       const stale = isCaptureTweetStale(row.rawJson);
       const repair = needsPostCardStructuredRepair(row.rawJson, row.files);
       if (!stale && !repair) continue;

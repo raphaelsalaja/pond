@@ -19,10 +19,13 @@ describe("createPendingTasks", () => {
       now,
       "toolbar",
       () => `task-${nextId++}`,
+      null,
+      "https://example.com/article",
     );
 
     expect(rows.map((row) => row.op)).toEqual([
       "harvest_metadata",
+      "fetch_avatar",
       "render_text_cover",
       "fetch_blobs",
       "archive_page",
@@ -34,6 +37,7 @@ describe("createPendingTasks", () => {
       "task-2",
       "task-3",
       "task-4",
+      "task-5",
     ]);
     expect(
       rows.every((row) => isInteractiveTask({ payload: row.payload ?? null })),
@@ -47,6 +51,9 @@ describe("createPendingTasks", () => {
       "twitter",
       new Date(1),
       "sync:twitter",
+      undefined,
+      null,
+      "https://x.com/alice/status/1",
     );
 
     expect(
@@ -55,7 +62,15 @@ describe("createPendingTasks", () => {
       ),
     ).toBe(true);
     expect(
-      createPendingTasks("local-id", "local", new Date(1), "toolbar"),
+      createPendingTasks(
+        "local-id",
+        "local",
+        new Date(1),
+        "toolbar",
+        undefined,
+        null,
+        "",
+      ),
     ).toEqual([]);
   });
 });
@@ -100,24 +115,30 @@ function archiveTasks(statuses: ReadonlyArray<TaskStatus>) {
     .run();
   db.insert(tasks)
     .values(
-      createPendingTasks("web-save", "web", at, undefined).map(
-        (task, index) => ({
-          ...task,
-          status: statuses[index] ?? "done",
-          attempts: 3,
-          generationId: "old-generation",
-          cancellationFence: 2,
-          deferredReason: "retry_backoff" as const,
-          leaseOwner: "old-worker",
-          leaseToken: "old-lease",
-          leaseExpiresAt: at,
-          heartbeatAt: at,
-          startedAt: at,
-          failedAt: at,
-          completedAt: at,
-          lastError: "Previous attempt failed",
-        }),
-      ),
+      createPendingTasks(
+        "web-save",
+        "web",
+        at,
+        undefined,
+        undefined,
+        null,
+        "https://example.com/",
+      ).map((task, index) => ({
+        ...task,
+        status: statuses[index] ?? "done",
+        attempts: 3,
+        generationId: "old-generation",
+        cancellationFence: 2,
+        deferredReason: "retry_backoff" as const,
+        leaseOwner: "old-worker",
+        leaseToken: "old-lease",
+        leaseExpiresAt: at,
+        heartbeatAt: at,
+        startedAt: at,
+        failedAt: at,
+        completedAt: at,
+        lastError: "Previous attempt failed",
+      })),
     )
     .run();
   return {
@@ -129,9 +150,11 @@ function archiveTasks(statuses: ReadonlyArray<TaskStatus>) {
 
 describe.skipIf(!nativeSqliteAvailable())("rependArchiveTasks", () => {
   it("retries failed prerequisites and clears stale task state", () => {
+    /** Every non-harvest task must hit a reset condition: dead/blocked status, or the archive/finalize op. */
     const { db, read } = archiveTasks([
       "done",
       "blocked",
+      "dead",
       "dead",
       "done",
       "done",
@@ -146,7 +169,7 @@ describe.skipIf(!nativeSqliteAvailable())("rependArchiveTasks", () => {
       before.find((task) => task.op === "harvest_metadata"),
     );
     const restarted = after.filter((task) => task.op !== "harvest_metadata");
-    expect(restarted).toHaveLength(4);
+    expect(restarted).toHaveLength(5);
     for (const task of restarted) {
       expect(task).toMatchObject({
         status: "pending",
@@ -175,6 +198,7 @@ describe.skipIf(!nativeSqliteAvailable())("rependArchiveTasks", () => {
       "cancelled",
       "cancelled",
       "cancelled",
+      "cancelled",
     ]);
     const before = read();
 
@@ -200,6 +224,7 @@ describe.skipIf(!nativeSqliteAvailable())("rependArchiveTasks", () => {
       "done",
       "dead",
       "running",
+      "done",
       "done",
     ]);
     const before = read();

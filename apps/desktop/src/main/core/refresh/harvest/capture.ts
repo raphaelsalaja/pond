@@ -1,6 +1,6 @@
 import type { Source } from "@pond/schema/db";
 import type { Capture } from "@pond/schema/raw";
-import { sourceIdFromUrl } from "@pond/schema/sources";
+import { profileHandleFromUrl, sourceIdFromUrl } from "@pond/schema/sources";
 import type { ReportDownloadActivity } from "@shared/download-activity";
 import {
   TerminalError,
@@ -12,6 +12,7 @@ import type { HarvestArgs, HarvestResult } from "../harvest-window/harvest";
 import type { GithubGet, GithubPageReader } from "./github/api";
 import { fetchPinterestCapture, pinterestSessionGet } from "./pinterest/api";
 import type { PinterestCaptureResult, PinterestGet } from "./pinterest/api";
+import type { captureProfilePage } from "./profile-capture";
 
 interface CaptureArgs {
   url: string;
@@ -33,6 +34,7 @@ interface CaptureDeps {
   signedGet?: PinterestGet;
   githubGet?: GithubGet;
   readGithubPage?: GithubPageReader;
+  captureProfile?: typeof captureProfilePage;
   partition?: string;
 }
 
@@ -44,6 +46,21 @@ export async function captureFromSource(
     throw new TerminalError(
       `${args.source} does not harvest via captureFromSource`,
     );
+  }
+
+  if (profileHandleFromUrl(args.source, args.url)) {
+    /** Cheerio stays out of startup until a profile actually needs HTML parsing. */
+    const captureProfile =
+      deps.captureProfile ??
+      (await import("./profile-capture")).captureProfilePage;
+    const capture = await captureProfile({
+      url: args.url,
+      source: args.source,
+      signal: args.signal,
+    });
+    /** A strict profile URL must never fall through into a source's post harvester. */
+    if (!capture) throw new TerminalError("profile harvest returned no data");
+    return capture;
   }
 
   const harvest = deps.harvest ?? harvestUrl;

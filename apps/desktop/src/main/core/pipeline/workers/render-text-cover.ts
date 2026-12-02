@@ -1,5 +1,6 @@
 import type { SaveFile, Source } from "@pond/schema/db";
 import type { Capture, RawJson } from "@pond/schema/raw";
+import { profileCardFromSave } from "@shared/profile-card";
 import {
   isAuxiliaryKind,
   isOriginalImageKind,
@@ -17,9 +18,14 @@ import {
 } from "@shared/text-card";
 import log from "electron-log/main.js";
 import { persistSave } from "../../persist-save";
-import { renderSearchCardPng, renderTextCardPng } from "../../render-card";
+import {
+  renderProfileCardPng,
+  renderSearchCardPng,
+  renderTextCardPng,
+} from "../../render-card";
 import type { RenderedCard } from "../../render-card";
 import { readSave } from "./apply";
+import { inlineAvatarForCard } from "./inline-card-avatars";
 
 /** The fields a text cover needs; the full save row satisfies it. */
 export interface TextCoverSave {
@@ -39,6 +45,8 @@ export interface RenderTextCoverRuntime {
   persistSave: typeof persistSave;
   renderCard: typeof renderTextCardPng;
   renderSearchCard: typeof renderSearchCardPng;
+  renderProfileCard: typeof renderProfileCardPng;
+  inlineAvatar: typeof inlineAvatarForCard;
 }
 
 const defaultRuntime: RenderTextCoverRuntime = {
@@ -46,16 +54,21 @@ const defaultRuntime: RenderTextCoverRuntime = {
   persistSave,
   renderCard: renderTextCardPng,
   renderSearchCard: renderSearchCardPng,
+  renderProfileCard: renderProfileCardPng,
+  inlineAvatar: inlineAvatarForCard,
 };
 
 function needsTextCover(save: TextCoverSave, imageFallback = false): boolean {
   const search = searchCardFromSave(save) !== null;
+  const profile = profileCardFromSave(save) !== null;
+  const generated = search || profile;
   const hasProse =
-    search || Boolean(save.description?.trim()) || save.mediaType === "text";
+    generated || Boolean(save.description?.trim()) || save.mediaType === "text";
   if (!hasProse) return false;
-  if (!search && !textBodyFromFields(save.description, save.title)) {
+  if (!generated && !textBodyFromFields(save.description, save.title)) {
     return false;
   }
+  if (profile) return true;
   const files = save.files ?? [];
   /*
    * An image save waits for its file. The generated GitHub card can miss
@@ -159,7 +172,8 @@ async function renderTextCover(
 ): Promise<number> {
   const save = await runtime.readSave(saveId);
   if (!save) return 0;
-  if (rendersPostCard(save.source)) return 0;
+  const profile = profileCardFromSave(save);
+  if (rendersPostCard(save.source) && !profile) return 0;
   if (!needsTextCover(save, opts.imageFallback === true)) return 0;
 
   if (
@@ -180,10 +194,21 @@ async function renderTextCover(
 
   const search = searchCardFromSave(save);
   const body = textBodyFromFields(save.description, save.title);
+  /** Remote avatar URLs expire and the hidden window may render offline, so the card carries the image inline; when inlining fails the monogram stands in rather than a broken image baked into the PNG. */
+  const inlinedProfile =
+    profile?.avatarUrl && runtime.inlineAvatar
+      ? {
+          ...profile,
+          avatarUrl:
+            (await runtime.inlineAvatar(save, profile.avatarUrl)) ?? undefined,
+        }
+      : profile;
   const render = (scheme: "light" | "dark") =>
-    search
-      ? runtime.renderSearchCard(search, scheme)
-      : runtime.renderCard(body, scheme);
+    inlinedProfile
+      ? runtime.renderProfileCard(inlinedProfile, scheme)
+      : search
+        ? runtime.renderSearchCard(search, scheme)
+        : runtime.renderCard(body, scheme);
   const light = await render("light");
   if (!light) return 0;
   const dark = await render("dark");
