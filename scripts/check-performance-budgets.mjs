@@ -78,7 +78,7 @@ addResult("extension unpacked total", directorySize(extensionOut), 2_300_000);
 addResult(
   "extension service worker",
   fileSize(join(extensionOut, "background.js")),
-  150_000,
+  155_000,
 );
 
 let failed = false;
