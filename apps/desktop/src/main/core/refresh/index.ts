@@ -118,7 +118,7 @@ export async function refreshSave(
           eq(tasks.saveId, saveId),
           ne(tasks.op, "harvest_metadata"),
           or(
-            inArray(tasks.op, ["fetch_blobs", "ensure_poster"]),
+            inArray(tasks.op, ["fetch_blobs", "ensure_poster", "fetch_avatar"]),
             ne(tasks.status, "done"),
           ),
         ),
@@ -128,6 +128,11 @@ export async function refreshSave(
      * A finished card can still be the previous save's picture. Render this
      * save's card again from the capture already stored with it.
      */
+    const cardOp =
+      current.sourceId.startsWith("profile:") ||
+      current.rawJson?.capture?.extras?.profile
+        ? "render_text_cover"
+        : "capture_tweet";
     db.update(tasks)
       .set({
         payload: withInteractivePriority({ force: true }),
@@ -138,7 +143,7 @@ export async function refreshSave(
         nextRunAt: now,
         updatedAt: now,
       })
-      .where(and(eq(tasks.saveId, saveId), eq(tasks.op, "capture_tweet")))
+      .where(and(eq(tasks.saveId, saveId), eq(tasks.op, cardOp)))
       .run();
 
     /** Tasks live only in the local index, so Saves read back from the library folder have no task rows. */
@@ -157,6 +162,7 @@ export async function refreshSave(
       "user:refresh",
       undefined,
       generationId,
+      current.url,
     )
       .filter((row) => !existingOps.has(row.op))
       .map((row) =>

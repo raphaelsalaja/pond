@@ -35,7 +35,7 @@ function render(data: ProfileCardData): HTMLElement {
 
 const full: ProfileCardData = {
   platform: "GitHub",
-  iconUrl: "https://www.google.com/s2/favicons?domain=github.com&sz=128",
+  source: "github",
   name: "Raphael Salaja",
   handle: "raphaelsalaja",
   avatarUrl: "data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=",
@@ -104,7 +104,7 @@ it("compresses all three audience counts onto a single line", () => {
 
 it("sizes the verified badge against the display name", () => {
   const card = render(full);
-  const badge = card.querySelector("svg");
+  const badge = card.querySelector('svg[class*="verified"]');
   if (!badge) throw new Error("badge missing");
   const box = badge.getBoundingClientRect();
   expect(box.width).toBeGreaterThanOrEqual(20);
@@ -127,16 +127,15 @@ it("shows the source brand tile next to the platform label", () => {
   const card = render(full);
   const platform = card.firstElementChild;
   if (!platform) throw new Error("platform row missing");
-  const icon = platform.querySelector("img");
+  const icon = platform.querySelector("svg");
   if (!icon) throw new Error("platform icon missing");
-  expect(icon.getAttribute("src")).toBe(full.iconUrl);
   expect(platform.textContent).toContain("GitHub");
 });
 
 it("lets the label stand alone when the profile has no platform icon", () => {
-  const card = render({ ...full, iconUrl: undefined });
+  const card = render({ ...full, source: undefined });
   const platform = card.firstElementChild;
   if (!platform) throw new Error("platform row missing");
-  expect(platform.querySelector("img")).toBeNull();
+  expect(platform.querySelector("svg")).toBeNull();
   expect(platform.textContent).toContain("GitHub");
 });

@@ -1,5 +1,7 @@
 import { IconBadgeCheck } from "@pond/icons";
 import type { ProfileCardData } from "@shared/profile-card";
+import { createElement } from "react";
+import { getSourceIcon } from "@/features/sources";
 import styles from "./styles.module.css";
 
 function compactCount(value: number): string {
@@ -51,12 +53,18 @@ export function ProfileCard({
   const counts = stats(data);
   const displayName =
     data.name ?? (data.handle ? `@${data.handle}` : data.platform);
+  const platformIcon = data.source ? getSourceIcon(data.source) : null;
   return (
     <div className={styles.card} data-scheme={scheme}>
       <div className={styles.platform}>
-        {data.iconUrl ? (
-          <img className={styles.icon} src={data.iconUrl} alt="" />
-        ) : null}
+        {platformIcon
+          ? createElement(platformIcon, {
+              className: styles.icon,
+              width: 28,
+              height: 28,
+              "aria-hidden": true,
+            })
+          : null}
         <span>{data.platform}</span>
       </div>
       <div className={styles.body}>

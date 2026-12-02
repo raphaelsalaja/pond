@@ -290,6 +290,18 @@ describe.skipIf(!nativeSqliteAvailable())(
       expect(row?.rawJson).toEqual(postRaw());
     });
 
+    it("leaves profile captures to their identity thumbnails", async () => {
+      const { db, runtime, captureCalls } = setup();
+      const raw = screenshotRaw();
+      if (!raw.capture) throw new Error("capture missing");
+      raw.capture.extras = { profile: {} };
+      insertPostSave(db, "profile", raw, POST_CARD_FILES);
+
+      await startThreadsCardBackfill(runtime);
+
+      expect(captureCalls).toEqual([]);
+    });
+
     it("force-renders an unprovenanced Save whose card files are implausibly small", async () => {
       const { db, runtime, captureCalls } = setup();
       insertPostSave(db, "wordmark", postRaw(), WORDMARK_CARD_FILES);

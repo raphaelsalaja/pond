@@ -11,6 +11,7 @@ export {
   EXTERNAL_SOURCE_IDS,
   type ExternalSource,
   GITHUB_REPO_PATTERN,
+  INSTAGRAM_POST_PATTERN,
   SOURCE_DESCRIPTORS,
   syncConfigFor,
 } from "./sources/registry";

@@ -190,7 +190,8 @@ async function runCaptureTweetWithPorts<SaveRow extends CaptureTweetSave>(
   const save = await ports.readSave(saveId);
   if (!save || opts?.signal?.aborted) return idle;
   if (!rendersPostCard(save.source)) return idle;
-  if (!save.sourceId) return idle;
+  if (!save.sourceId || save.sourceId.startsWith("profile:")) return idle;
+  if (save.rawJson?.capture?.extras?.profile) return idle;
 
   if (
     !opts?.force &&

@@ -85,9 +85,11 @@ export const WORKERS = {
       force: TaskPayloadSchema.parse(payload).force === true,
     });
   },
-  render_text_cover: async (saveId) => {
+  render_text_cover: async (saveId, payload) => {
     const { runRenderTextCover } = await import("./workers/render-text-cover");
-    await runRenderTextCover(saveId);
+    await runRenderTextCover(saveId, {
+      force: TaskPayloadSchema.parse(payload).force === true,
+    });
   },
   fetch_blobs: async (saveId, _payload, ctx) => {
     const { runFetchBlobs } = await import("./workers/fetch-blobs");

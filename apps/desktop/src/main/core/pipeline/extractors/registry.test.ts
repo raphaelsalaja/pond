@@ -54,6 +54,25 @@ describe("extractor registry", () => {
       expect(sourceIdFromUrl(source, url)).toBe(sourceId);
     },
   );
+
+  it("keeps reserved source paths with query strings out of profile routing", () => {
+    for (const url of [
+      "https://github.com/search?q=react",
+      "https://x.com/search?q=pond",
+      "https://www.instagram.com/explore?igsh=abc",
+    ]) {
+      expect(resolveExtractor(url).source).toBe("web");
+    }
+    expect(
+      sourceIdFromUrl("github", "https://github.com/search?q=react"),
+    ).toBeNull();
+    expect(
+      sourceIdFromUrl(
+        "github",
+        "https://github.com/raphaelsalaja?tab=repositories",
+      ),
+    ).toBe("profile:raphaelsalaja");
+  });
 });
 
 describe("sync config totality", () => {

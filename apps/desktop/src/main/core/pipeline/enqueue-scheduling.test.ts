@@ -19,6 +19,8 @@ describe("createPendingTasks", () => {
       now,
       "toolbar",
       () => `task-${nextId++}`,
+      null,
+      "https://example.com/article",
     );
 
     expect(rows.map((row) => row.op)).toEqual([
@@ -49,6 +51,9 @@ describe("createPendingTasks", () => {
       "twitter",
       new Date(1),
       "sync:twitter",
+      undefined,
+      null,
+      "https://x.com/alice/status/1",
     );
 
     expect(
@@ -57,7 +62,15 @@ describe("createPendingTasks", () => {
       ),
     ).toBe(true);
     expect(
-      createPendingTasks("local-id", "local", new Date(1), "toolbar"),
+      createPendingTasks(
+        "local-id",
+        "local",
+        new Date(1),
+        "toolbar",
+        undefined,
+        null,
+        "",
+      ),
     ).toEqual([]);
   });
 });
@@ -102,24 +115,30 @@ function archiveTasks(statuses: ReadonlyArray<TaskStatus>) {
     .run();
   db.insert(tasks)
     .values(
-      createPendingTasks("web-save", "web", at, undefined).map(
-        (task, index) => ({
-          ...task,
-          status: statuses[index] ?? "done",
-          attempts: 3,
-          generationId: "old-generation",
-          cancellationFence: 2,
-          deferredReason: "retry_backoff" as const,
-          leaseOwner: "old-worker",
-          leaseToken: "old-lease",
-          leaseExpiresAt: at,
-          heartbeatAt: at,
-          startedAt: at,
-          failedAt: at,
-          completedAt: at,
-          lastError: "Previous attempt failed",
-        }),
-      ),
+      createPendingTasks(
+        "web-save",
+        "web",
+        at,
+        undefined,
+        undefined,
+        null,
+        "https://example.com/",
+      ).map((task, index) => ({
+        ...task,
+        status: statuses[index] ?? "done",
+        attempts: 3,
+        generationId: "old-generation",
+        cancellationFence: 2,
+        deferredReason: "retry_backoff" as const,
+        leaseOwner: "old-worker",
+        leaseToken: "old-lease",
+        leaseExpiresAt: at,
+        heartbeatAt: at,
+        startedAt: at,
+        failedAt: at,
+        completedAt: at,
+        lastError: "Previous attempt failed",
+      })),
     )
     .run();
   return {

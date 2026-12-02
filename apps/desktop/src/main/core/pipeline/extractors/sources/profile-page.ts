@@ -186,7 +186,7 @@ function jsonLdIdentity(html: string, pageUrl: URL): JsonLdIdentity | null {
         continue;
       }
       const follows = followCounts(entity.interactionStatistic).concat(
-        followCounts(node.interactionStatistic),
+        entity === node ? [] : followCounts(node.interactionStatistic),
       );
       return {
         name: entity.name?.trim(),
@@ -194,7 +194,6 @@ function jsonLdIdentity(html: string, pageUrl: URL): JsonLdIdentity | null {
         description: entity.description?.trim(),
         avatarUrl: imageUrl(entity.image, pageUrl),
         followers: follows[0],
-        following: follows[1],
       };
     }
   }

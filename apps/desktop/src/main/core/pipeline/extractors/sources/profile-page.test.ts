@@ -121,6 +121,26 @@ describe("parseProfileHtml", () => {
     });
   });
 
+  it("does not repeat one ProfilePage follow count as a following count", () => {
+    const profile = parseProfileHtml({
+      url: "https://profiles.example.com/mira",
+      html: html({
+        title: "Mira Solis",
+        jsonLd: {
+          "@type": "ProfilePage",
+          name: "Mira Solis",
+          interactionStatistic: {
+            interactionType: { "@type": "FollowAction" },
+            userInteractionCount: 120,
+          },
+        },
+      }),
+    });
+
+    expect(profile).toMatchObject({ followers: 120 });
+    expect(profile?.following).toBeUndefined();
+  });
+
   it("uses Tumblr's public avatar endpoint because profile og images are empty", () => {
     const profile = parseProfileHtml({
       url: "https://www.tumblr.com/staff",

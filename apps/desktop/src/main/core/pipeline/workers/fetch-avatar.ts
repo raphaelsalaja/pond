@@ -11,16 +11,24 @@ export async function runFetchAvatar(saveId: string): Promise<void> {
   if (!save) return;
 
   const files = save.files ?? [];
-  if (files.some((f) => f.kind === "avatar")) {
+  const avatarUrl = pickAvatarUrl(save.rawJson);
+  if (!avatarUrl) return;
+  const stored = files.find((f) => f.kind === "avatar");
+  if (stored?.sourceUrl === avatarUrl) {
     log.debug(
       "[pond pipeline:fetch-avatar] avatar already on disk, skipping",
       saveId,
     );
     return;
   }
-
-  const avatarUrl = pickAvatarUrl(save.rawJson);
-  if (!avatarUrl) return;
+  if (stored?.sourceUrl) {
+    log.info(
+      "[pond pipeline:fetch-avatar] avatar URL changed, replacing",
+      saveId,
+    );
+  } else if (stored) {
+    return;
+  }
 
   const outcome = await fetchAvatarToTxFile(avatarUrl);
   if (!("file" in outcome)) {
@@ -43,6 +51,7 @@ export async function runFetchAvatar(saveId: string): Promise<void> {
     {},
     {
       actorReason: "pipeline:fetch-avatar",
+      replaceFilesWithKind: stored ? "avatar" : undefined,
       newFiles: [avatarFile],
     },
   );

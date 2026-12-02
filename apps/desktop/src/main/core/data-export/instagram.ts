@@ -1,8 +1,8 @@
-import { descriptorFor } from "@pond/schema/sources";
+import { INSTAGRAM_POST_PATTERN } from "@pond/schema/sources";
 import type { ExportEntry, ExportParser } from "./types";
 import { exportDate, exportText, parseJsonText, walkJson } from "./walk";
 
-const POST_PATTERNS = descriptorFor("instagram").urlPatterns;
+const POST_PATTERNS = [INSTAGRAM_POST_PATTERN];
 
 export const instagramParser: ExportParser = {
   id: "instagram",

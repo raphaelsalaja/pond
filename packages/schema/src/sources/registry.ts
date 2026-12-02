@@ -24,13 +24,16 @@ const END = "/?(?:[?#].*)?$";
 const INSTAGRAM_RESERVED =
   "about|accounts|developer|direct|emails|explore|legal|p|privacy|reels?|settings|stories|terms|tv";
 const INSTAGRAM_PROFILE_PATTERN = new RegExp(
-  `^https?://(?:www\\.)?instagram\\.com/(?!(?:${INSTAGRAM_RESERVED})(?:/|$))(?<profile>[A-Za-z0-9._]{1,30})${END}`,
+  `^https?://(?:www\\.)?instagram\\.com/(?!(?:${INSTAGRAM_RESERVED})(?:[/?#]|$))(?<profile>[A-Za-z0-9._]{1,30})${END}`,
   "i",
 );
+export const INSTAGRAM_POST_PATTERN =
+  /^https?:\/\/(?:www\.)?instagram\.com\/(?:p|reels?|tv)\/([A-Za-z0-9_-]+)/i;
+
 const TWITTER_RESERVED =
   "compose|explore|home|i|login|logout|messages|notifications|search|settings|signup";
 const TWITTER_PROFILE_PATTERN = new RegExp(
-  `^https?://(?:www\\.)?(?:x|twitter)\\.com/(?!(?:${TWITTER_RESERVED})(?:/|$))(?<profile>[A-Za-z0-9_]{1,15})${END}`,
+  `^https?://(?:www\\.)?(?:x|twitter)\\.com/(?!(?:${TWITTER_RESERVED})(?:[/?#]|$))(?<profile>[A-Za-z0-9_]{1,15})${END}`,
   "i",
 );
 const THREADS_PROFILE_PATTERN = new RegExp(
@@ -44,23 +47,23 @@ const YOUTUBE_PROFILE_PATTERN = new RegExp(
 const PINTEREST_RESERVED =
   "billboard|business|careers|create|explore|help|ideas|pin|search|settings|today";
 const PINTEREST_PROFILE_PATTERN = new RegExp(
-  `^https?://(?:[a-z]+\\.)?pinterest\\.[a-z.]+/(?!(?:${PINTEREST_RESERVED})(?:/|$))(?<profile>[A-Za-z0-9_]{1,30})${END}`,
+  `^https?://(?:[a-z]+\\.)?pinterest\\.[a-z.]+/(?!(?:${PINTEREST_RESERVED})(?:[/?#]|$))(?<profile>[A-Za-z0-9_]{1,30})${END}`,
   "i",
 );
 const ARENA_RESERVED =
   "about|api|blog|channel|channels|explore|faq|glossary|help|login|premium|privacy|register|search|settings|sign-up|terms";
 const ARENA_PROFILE_PATTERN = new RegExp(
-  `^https?://(?:www\\.)?are\\.na/(?!(?:${ARENA_RESERVED})(?:/|$))(?<profile>[a-z0-9-]{2,50})${END}`,
+  `^https?://(?:www\\.)?are\\.na/(?!(?:${ARENA_RESERVED})(?:[/?#]|$))(?<profile>[a-z0-9-]{2,50})${END}`,
   "i",
 );
 const GITHUB_PROFILE_PATTERN = new RegExp(
-  `^https?://(?:www\\.)?github\\.com/(?!(?:${GITHUB_RESERVED})(?:/|$))(?<profile>[A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))${END}`,
+  `^https?://(?:www\\.)?github\\.com/(?!(?:${GITHUB_RESERVED})(?:[/?#]|$))(?<profile>[A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))${END}`,
   "i",
 );
 const TUMBLR_RESERVED =
   "about|blog|dashboard|explore|help|login|logout|messages|notifications|register|search|settings|support|tagged";
 const TUMBLR_PROFILE_PATTERN = new RegExp(
-  `^https?://(?:www\\.)?tumblr\\.com/(?!(?:${TUMBLR_RESERVED})(?:/|$))(?<profile>[a-z0-9-]{2,32})${END}`,
+  `^https?://(?:www\\.)?tumblr\\.com/(?!(?:${TUMBLR_RESERVED})(?:[/?#]|$))(?<profile>[a-z0-9-]{2,32})${END}`,
   "i",
 );
 const TUMBLR_BLOG_VIEW_PROFILE_PATTERN = new RegExp(
@@ -74,7 +77,7 @@ const TUMBLR_SUBDOMAIN_PROFILE_PATTERN = new RegExp(
 const DRIBBBLE_RESERVED =
   "about|careers|contact|designers|explore|help|jobs|pro|search|shots|signin|signup|stories|tags|teams";
 const DRIBBBLE_PROFILE_PATTERN = new RegExp(
-  `^https?://(?:www\\.)?dribbble\\.com/(?!(?:${DRIBBBLE_RESERVED})(?:/|$))(?<profile>[A-Za-z0-9_-]{1,40})${END}`,
+  `^https?://(?:www\\.)?dribbble\\.com/(?!(?:${DRIBBBLE_RESERVED})(?:[/?#]|$))(?<profile>[A-Za-z0-9_-]{1,40})${END}`,
   "i",
 );
 const BLUESKY_PROFILE_PATTERN = new RegExp(
@@ -84,7 +87,7 @@ const BLUESKY_PROFILE_PATTERN = new RegExp(
 const COSMOS_RESERVED =
   "about|activity|clusters|discover|e|explore|feed|following|followers|help|home|legal|library|likes|login|notifications|onboarding|pricing|privacy|search|settings|sign-in|signin|signup|support|terms";
 const COSMOS_PROFILE_PATTERN = new RegExp(
-  `^https?://(?:www\\.)?cosmos\\.so/(?!(?:${COSMOS_RESERVED})(?:/|$))(?<profile>[A-Za-z0-9_-]{2,40})${END}`,
+  `^https?://(?:www\\.)?cosmos\\.so/(?!(?:${COSMOS_RESERVED})(?:[/?#]|$))(?<profile>[A-Za-z0-9_-]{2,40})${END}`,
   "i",
 );
 
@@ -124,10 +127,7 @@ export const SOURCE_DESCRIPTORS = [
       video: { path: "direct-or-yt-dlp", extras: [] },
     },
     hosts: ["instagram.com"],
-    urlPatterns: [
-      INSTAGRAM_PROFILE_PATTERN,
-      /^https?:\/\/(?:www\.)?instagram\.com\/(?:p|reels?|tv)\/([A-Za-z0-9_-]+)/i,
-    ],
+    urlPatterns: [INSTAGRAM_PROFILE_PATTERN, INSTAGRAM_POST_PATTERN],
     /** Saved-feed API is cursor-paginated; IG rate-limits aggressively, so pace it slower. */
     sync: {
       strategy: "cursor",

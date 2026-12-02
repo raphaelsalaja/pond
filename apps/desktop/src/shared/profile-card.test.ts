@@ -31,8 +31,7 @@ describe("profileCardFromSave", () => {
       }),
     ).toEqual({
       platform: "Instagram",
-      iconUrl:
-        "https://www.google.com/s2/favicons?domain=www.instagram.com&sz=128",
+      source: "instagram",
       name: "NASA",
       handle: "nasa",
       avatarUrl: "https://cdn.example/nasa.jpg",

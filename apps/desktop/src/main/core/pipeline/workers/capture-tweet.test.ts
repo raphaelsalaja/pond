@@ -221,6 +221,25 @@ describe("runCaptureTweet for Bluesky", () => {
   });
 });
 
+describe("runCaptureTweet for profiles", () => {
+  it("never renders a post card for a profile capture", async () => {
+    const raw = postRaw();
+    if (!raw.capture) throw new Error("capture missing");
+    raw.capture.extras = { profile: {} };
+    const harness = makePorts(save(raw), {
+      light: { ok: true, png: rendered },
+      dark: { ok: true, png: rendered },
+    });
+
+    await expect(
+      harness.runCaptureTweet("save-1", { force: true }),
+    ).resolves.toMatchObject({ captured: 0 });
+    expect(harness.renders.tweet).toBe(0);
+    expect(harness.tweetShots).toEqual([]);
+    expect(harness.persisted).toEqual([]);
+  });
+});
+
 describe("post card renderer provenance", () => {
   it("records the React renderer without conflating it with xeet", async () => {
     const harness = makePorts(

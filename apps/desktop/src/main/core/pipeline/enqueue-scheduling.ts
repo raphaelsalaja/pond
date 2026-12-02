@@ -22,8 +22,8 @@ export function createPendingTasks(
   now: Date,
   trigger: string | undefined,
   createId: () => string = ulid,
-  generationId?: string | null,
-  url?: string,
+  generationId: string | null | undefined,
+  url: string,
 ): Array<NewTask> {
   const interactive = isInteractiveTrigger(trigger);
   return planOps(source, url).map((op) => {

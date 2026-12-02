@@ -496,6 +496,33 @@ describe("pickHoverVideoUnit", () => {
     expect(hoverUnit(save, { theme: "light" })).toBeNull();
   });
 
+  it("keeps an identity thumbnail ahead of stale post-card artifacts", () => {
+    const save = makeSave({
+      id: "profile-card",
+      source: "twitter",
+      mediaType: "text",
+      rawJson: {
+        extractorId: "test",
+        extractedAt: "2026-11-16T00:00:00.000Z",
+        capture: {
+          id: "https://x.com/alice",
+          source: "twitter",
+          url: "https://x.com/alice",
+          media: [],
+          extras: { profile: {} },
+        },
+      },
+      files: [
+        file("thumbnail", "text-cover.png", "image/png"),
+        file("tweet_screenshot_light", "tweet-light.png", "image/png"),
+      ],
+    });
+
+    expect(
+      pickCardUnit(save, { theme: "light", tweetCover: "screenshot" })?.key,
+    ).toBe("text-cover.png");
+  });
+
   it("plays the video on hover when a post screenshot is the card still", () => {
     const save = makeSave({
       id: "tweet-shot",

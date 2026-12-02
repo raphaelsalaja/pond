@@ -4,7 +4,7 @@ import { z } from "zod";
 
 export const ProfileCardDataSchema = z.object({
   platform: z.string(),
-  iconUrl: z.string().optional(),
+  source: z.string().optional(),
   name: z.string().optional(),
   handle: z.string().optional(),
   avatarUrl: z.string().optional(),
@@ -38,7 +38,7 @@ const StoredProfileSchema = z.object({
   }),
 });
 
-/** The public identity a profile Save was captured with, plus the audience counts and platform favicon its card displays. */
+/** The public identity a profile Save was captured with, plus the audience counts and source key its card displays. */
 export function profileCardFromSave(save: {
   url: string;
   rawJson: RawJson | null | undefined;
@@ -52,6 +52,7 @@ export function profileCardFromSave(save: {
   const source = isSource(capture.source) ? capture.source : "web";
   const card: ProfileCardData = {
     platform: capture.extras.publisher ?? sourceLabel(source),
+    source,
     name,
     handle,
     avatarUrl: capture.author?.avatarUrl,
@@ -60,13 +61,5 @@ export function profileCardFromSave(save: {
     following: capture.extras.profile.following,
     posts: capture.extras.profile.posts,
   };
-  try {
-    const host = new URL(save.url).hostname;
-    if (host) {
-      card.iconUrl = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=128`;
-    }
-  } catch {
-    /** A Save URL that doesn't parse keeps the card without a platform icon. */
-  }
   return card;
 }

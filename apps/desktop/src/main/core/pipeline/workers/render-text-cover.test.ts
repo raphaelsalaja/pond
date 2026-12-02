@@ -1,3 +1,4 @@
+import { RENDER_TEXT_COVER_VERSION } from "@shared/text-card";
 import { describe, expect, it } from "vitest";
 import { runRenderTextCover } from "./render-text-cover";
 import type {
@@ -218,6 +219,39 @@ describe("runRenderTextCover", () => {
       expect.objectContaining({ avatarUrl: undefined }),
       "light",
     ]);
+  });
+
+  it("re-renders a current cover when refresh forces it", async () => {
+    const stored: TextCoverSave = {
+      ...save,
+      files: [
+        { kind: "thumbnail", path: "thumbnail.png", sha256: "", size: 1 },
+        {
+          kind: "thumbnail_dark",
+          path: "thumbnail-dark.png",
+          sha256: "",
+          size: 1,
+        },
+      ],
+      rawJson: {
+        capture: {
+          id: save.url,
+          source: "web",
+          url: save.url,
+          media: [],
+        },
+        extractorId: "web",
+        extractedAt: "2026-11-22T00:00:00.000Z",
+        renderTextCoverVersion: RENDER_TEXT_COVER_VERSION,
+      },
+    };
+    const { runtime, calls } = setup({ stored });
+
+    await expect(runRenderTextCover("save-1", {}, runtime)).resolves.toBe(0);
+    await expect(
+      runRenderTextCover("save-1", { force: true }, runtime),
+    ).resolves.toBe(2);
+    expect(calls.cards).toBe(2);
   });
 
   it("keeps the save when the card cannot be captured", async () => {
