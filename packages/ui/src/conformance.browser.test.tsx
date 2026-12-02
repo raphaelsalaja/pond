@@ -27,6 +27,8 @@ async function renderExample(
   theme: (typeof THEMES)[number],
 ) {
   document.documentElement.dataset.theme = theme;
+  /* The desktop app pairs each theme with its color-scheme, which `light-dark()` reads. */
+  document.documentElement.style.colorScheme = theme;
   const screen = await render(
     <div
       data-testid="example"
