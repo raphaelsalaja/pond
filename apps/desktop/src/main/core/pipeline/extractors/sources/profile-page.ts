@@ -344,11 +344,18 @@ export function parseProfileHtml(input: {
       ? ogImage
       : undefined);
 
+  /** A login wall titles the page with the bare platform name, which is never the profile's name unless the handle is too. */
+  const name =
+    title.name?.toLowerCase() === platform.toLowerCase() &&
+    title.handle?.toLowerCase() !== platform.toLowerCase()
+      ? undefined
+      : title.name;
+
   return {
     source,
     platform,
     handle: title.handle,
-    name: title.name,
+    name,
     description,
     avatarUrl,
     followers: ld?.followers ?? stats.followers,

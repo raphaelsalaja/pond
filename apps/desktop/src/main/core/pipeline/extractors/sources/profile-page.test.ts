@@ -51,7 +51,33 @@ describe("profileMatchForUrl", () => {
       handle: "uma-roy",
     });
 
+    expect(profileMatchForUrl("https://twitter.com/vercel")).toEqual({
+      source: "twitter",
+      handle: "vercel",
+    });
+    expect(profileMatchForUrl("https://www.threads.com/@zuck")).toEqual({
+      source: "threads",
+      handle: "zuck",
+    });
+    expect(profileMatchForUrl("https://staff.tumblr.com/")).toEqual({
+      source: "tumblr",
+      handle: "staff",
+    });
+    expect(
+      profileMatchForUrl("https://www.tumblr.com/blog/view/staff"),
+    ).toEqual({ source: "tumblr", handle: "staff" });
+
     expect(profileMatchForUrl("https://instagram.com/p/abc123")).toBeNull();
+    expect(profileMatchForUrl("https://x.com/tos")).toBeNull();
+    expect(
+      profileMatchForUrl("https://staff.tumblr.com/post/123456789"),
+    ).toBeNull();
+    expect(profileMatchForUrl("https://dribbble.com/shots")).toBeNull();
+    expect(
+      profileMatchForUrl(
+        "https://bsky.app/profile/vercel.com/post/3kabc234def56",
+      ),
+    ).toBeNull();
     expect(profileMatchForUrl("https://x.com/home")).toBeNull();
     expect(profileMatchForUrl("https://x.com/vercel/status/123456")).toBeNull();
     expect(profileMatchForUrl("https://github.com/settings")).toBeNull();
@@ -176,6 +202,113 @@ describe("parseProfileHtml", () => {
       description: "Designer and photographer.",
       avatarUrl: "https://cdn.example/mira.jpg",
     });
+  });
+
+  it.each([
+    {
+      url: "https://x.com/vercel",
+      title: "Vercel (@vercel) / X",
+      image: "https://cdn.example/vercel.jpg",
+      expected: {
+        source: "twitter",
+        platform: "Twitter",
+        name: "Vercel",
+        handle: "vercel",
+        avatarUrl: "https://cdn.example/vercel.jpg",
+      },
+    },
+    {
+      url: "https://www.youtube.com/@mkbhd",
+      title: "Marques Brownlee",
+      image: "https://cdn.example/mkbhd.jpg",
+      expected: {
+        source: "youtube",
+        name: "Marques Brownlee",
+        handle: "mkbhd",
+        avatarUrl: "https://cdn.example/mkbhd.jpg",
+      },
+    },
+    {
+      url: "https://www.are.na/uma-roy",
+      title: "Uma Roy | Are.na",
+      image: "https://cdn.example/uma.jpg",
+      expected: {
+        source: "arena",
+        name: "Uma Roy",
+        handle: "uma-roy",
+        avatarUrl: "https://cdn.example/uma.jpg",
+      },
+    },
+    {
+      url: "https://cosmos.so/raphaelsalaja",
+      title: "Raphael Salaja (@raphaelsalaja) | Cosmos",
+      image: "https://cdn.example/raphael.jpg",
+      expected: {
+        source: "cosmos",
+        name: "Raphael Salaja",
+        handle: "raphaelsalaja",
+        avatarUrl: "https://cdn.example/raphael.jpg",
+      },
+    },
+  ])(
+    "parses $expected.source og identity",
+    ({ url, title, image, expected }) => {
+      expect(
+        parseProfileHtml({
+          url,
+          html: html({ title, type: "profile", image }),
+        }),
+      ).toMatchObject(expected);
+    },
+  );
+
+  it("parses Threads counts and keeps only the bio as the description", () => {
+    const profile = parseProfileHtml({
+      url: "https://www.threads.net/@zuck",
+      html: html({
+        title: "Mark Zuckerberg (@zuck) • Threads, Say more",
+        description:
+          "4.1M Followers • 512 Threads • Building the future. See the latest conversations with @zuck.",
+        image: "https://cdn.example/zuck.jpg",
+      }),
+    });
+
+    expect(profile).toMatchObject({
+      source: "threads",
+      name: "Mark Zuckerberg",
+      handle: "zuck",
+      description: "Building the future.",
+      avatarUrl: "https://cdn.example/zuck.jpg",
+      followers: 4_100_000,
+      posts: 512,
+    });
+  });
+
+  it("does not take a Dribbble shot preview in og:image for the avatar", () => {
+    const profile = parseProfileHtml({
+      url: "https://dribbble.com/ramotion",
+      html: html({
+        title: "Ramotion | Dribbble",
+        image: "https://cdn.example/shot.png",
+      }),
+    });
+
+    expect(profile).toMatchObject({
+      source: "dribbble",
+      name: "Ramotion",
+      handle: "ramotion",
+    });
+    expect(profile?.avatarUrl).toBeUndefined();
+  });
+
+  it("never names a profile after its platform from a login-wall title", () => {
+    const profile = parseProfileHtml({
+      url: "https://www.instagram.com/nasa/",
+      html: html({ title: "Instagram" }),
+    });
+
+    expect(profile).toMatchObject({ source: "instagram", handle: "nasa" });
+    expect(profile?.name).toBeUndefined();
   });
 
   it("rejects ordinary pages without profile metadata", () => {

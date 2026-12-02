@@ -50,25 +50,17 @@ export async function captureFromSource(
 
   if (profileHandleFromUrl(args.source, args.url)) {
     /** Cheerio stays out of startup until a profile actually needs HTML parsing. */
-    const profileModule = deps.captureProfile
-      ? null
-      : await import("./profile-capture");
     const captureProfile =
-      deps.captureProfile ?? profileModule?.captureProfilePage;
-    const requireProfile =
-      profileModule?.requireProfileCapture ??
-      ((capture: Capture | null) => {
-        if (!capture)
-          throw new TerminalError("profile harvest returned no data");
-        return capture;
-      });
-    if (!captureProfile) throw new TerminalError("profile capture unavailable");
-    return requireProfile(
-      await captureProfile(
-        { url: args.url, source: args.source, signal: args.signal },
-        {},
-      ),
-    );
+      deps.captureProfile ??
+      (await import("./profile-capture")).captureProfilePage;
+    const capture = await captureProfile({
+      url: args.url,
+      source: args.source,
+      signal: args.signal,
+    });
+    /** A strict profile URL must never fall through into a source's post harvester. */
+    if (!capture) throw new TerminalError("profile harvest returned no data");
+    return capture;
   }
 
   const harvest = deps.harvest ?? harvestUrl;

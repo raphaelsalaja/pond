@@ -2,7 +2,6 @@ import type { Source } from "@pond/schema/db";
 import type { Capture } from "@pond/schema/raw";
 import { sourceLabel } from "@pond/schema/sources";
 import { z } from "zod";
-import { TerminalError } from "../../pipeline/extractors/errors";
 import {
   parseProfileHtml,
   profileMatchForUrl,
@@ -191,10 +190,4 @@ export async function captureProfilePage(
     verified: apiProfile?.verified ?? parsed?.verified,
   };
   return buildCapture(input.url, input.source, merged);
-}
-
-/** A strict profile URL must never fall through into a source's post harvester. */
-export function requireProfileCapture(capture: Capture | null): Capture {
-  if (!capture) throw new TerminalError("profile harvest returned no data");
-  return capture;
 }

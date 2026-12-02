@@ -31,7 +31,7 @@ export const INSTAGRAM_POST_PATTERN =
   /^https?:\/\/(?:www\.)?instagram\.com\/(?:p|reels?|tv)\/([A-Za-z0-9_-]+)/i;
 
 const TWITTER_RESERVED =
-  "compose|explore|home|i|login|logout|messages|notifications|search|settings|signup";
+  "about|compose|download|explore|home|i|jobs|login|logout|messages|notifications|privacy|search|settings|signup|tos";
 const TWITTER_PROFILE_PATTERN = new RegExp(
   `^https?://(?:www\\.)?(?:x|twitter)\\.com/(?!(?:${TWITTER_RESERVED})(?:[/?#]|$))(?<profile>[A-Za-z0-9_]{1,15})${END}`,
   "i",

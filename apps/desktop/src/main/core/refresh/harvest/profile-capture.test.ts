@@ -83,6 +83,54 @@ describe("captureProfilePage", () => {
     });
   });
 
+  it("reads Bluesky identity, counts, and verification from the public API", async () => {
+    const requested: Array<string> = [];
+    const request = async (url: string) => {
+      requested.push(url);
+      return new Response(
+        JSON.stringify({
+          handle: "vercel.com",
+          displayName: "Vercel",
+          description: "Build and deploy.",
+          avatar: "https://avatars.example/vercel.jpg",
+          followersCount: 9000,
+          followsCount: 12,
+          postsCount: 340,
+          verification: { verifiedStatus: "valid" },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+    const capture = await captureProfilePage(
+      { url: "https://bsky.app/profile/vercel.com", source: "bluesky" },
+      {
+        fetchHtml: async () => null,
+        renderPageHtml: async () => ({ ok: false, reason: "empty" }),
+        request,
+      },
+    );
+
+    expect(requested).toEqual([
+      "https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=vercel.com",
+    ]);
+    expect(capture).toMatchObject({
+      source: "bluesky",
+      title: "Vercel",
+      description: "Build and deploy.",
+      author: {
+        name: "Vercel",
+        handle: "vercel.com",
+        avatarUrl: "https://avatars.example/vercel.jpg",
+        verified: true,
+      },
+      media: [],
+      extras: {
+        publisher: "Bluesky",
+        profile: { followers: 9000, following: 12, posts: 340 },
+      },
+    });
+  });
+
   it("does not treat post URLs or unmatched source URLs as profiles", async () => {
     await expect(
       captureProfilePage(
