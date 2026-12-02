@@ -1,0 +1,16 @@
+/* Doubled class to outrank the input's size padding, which has the same specificity. */
+.root.root {
+  --input-padding-inline: var(--ds-space-xs);
+}
+
+.field {
+  text-align: right;
+
+  &:hover:not(:disabled) {
+    box-shadow: var(--input-edge-hover);
+  }
+
+  &:focus-visible {
+    box-shadow: var(--input-edge-focus);
+  }
+}
