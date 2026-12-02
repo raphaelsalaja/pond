@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import type { LibraryCardView } from "@/features/saves/components/card/types";
+import { createLruCache } from "@/features/saves/lib/lru-cache";
 import styles from "./styles.module.css";
 
-const epubCache = new Map<
+/** Covers for the cards a scroll is likely to come back to, not every EPUB ever shown. */
+const epubCache = createLruCache<
   string,
   Promise<{ bytes: Uint8Array; mimeType: string } | null>
->();
+>(48);
 
 function loadEpubCover(url: string) {
   const existing = epubCache.get(url);

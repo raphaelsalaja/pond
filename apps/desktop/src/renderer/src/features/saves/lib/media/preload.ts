@@ -12,7 +12,25 @@ export const PRELOAD_SETTLE_MS = 80;
 
 /** Holding the element keeps Chromium's decoded bitmap alive until the viewer asks for it. */
 const HELD_LIMIT = 3;
+/**
+ * About 96 MB of decoded RGBA across every held image. A larger original is
+ * still fetched ahead, but its bitmap is released and decoded when shown.
+ */
+export const HELD_PIXEL_BUDGET = 24_000_000;
 const held = new Map<string, HTMLImageElement>();
+const decodedPixels = new WeakMap<HTMLImageElement, number>();
+
+function releaseOverBudget(): void {
+  let total = 0;
+  for (const image of held.values()) total += decodedPixels.get(image) ?? 0;
+  for (const [key, image] of held) {
+    if (total <= HELD_PIXEL_BUDGET) break;
+    const pixels = decodedPixels.get(image) ?? 0;
+    if (pixels === 0) continue;
+    held.delete(key);
+    total -= pixels;
+  }
+}
 
 export function preloadableImageUrl(
   item: ViewerItem | undefined,
@@ -58,9 +76,16 @@ export function preloadImage(url: string): void {
   image.decoding = "async";
   image.src = url;
   held.set(url, image);
-  image.decode().catch(() => {
-    if (held.get(url) === image) held.delete(url);
-  });
+  image.decode().then(
+    () => {
+      if (held.get(url) !== image) return;
+      decodedPixels.set(image, image.naturalWidth * image.naturalHeight);
+      releaseOverBudget();
+    },
+    () => {
+      if (held.get(url) === image) held.delete(url);
+    },
+  );
   for (const [key, stale] of held) {
     if (held.size <= HELD_LIMIT) break;
     held.delete(key);
