@@ -89,4 +89,9 @@
     background: rgb(255 255 255 / 14%);
     box-shadow: 0 0 0 0.5px rgb(255 255 255 / 22%) inset;
   }
+
+  /* No keyboard to press it with on a touch screen. */
+  @media (hover: none) and (pointer: coarse) {
+    display: none;
+  }
 }
