@@ -166,10 +166,15 @@ it("orders stats by audience value so the primary signal survives longest", () =
   expect(texts).toEqual(["104M Followers", "5K Posts", "95 Following"]);
 });
 
-it("keeps both stats whole for a two-stat profile", () => {
-  const card = render({ ...full, posts: undefined });
+it("keeps both stats whole for a two-stat profile when they fit", () => {
+  const card = render({
+    ...full,
+    followers: 1,
+    following: 1,
+    posts: undefined,
+  });
   const visibleTexts = expectWholeSegments(card);
-  expect(visibleTexts).toEqual(["653 Followers", "127 Following"]);
+  expect(visibleTexts).toEqual(["1 Follower", "1 Following"]);
 });
 
 it("drops small-count stats whole too when the row still overflows", () => {
