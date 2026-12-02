@@ -1,5 +1,9 @@
 import type { ListKind, MediaType } from "@pond/schema/db";
-import { descriptorFor, hostToSource } from "@pond/schema/sources";
+import {
+  descriptorFor,
+  hostToSource,
+  profileHandleFromUrl,
+} from "@pond/schema/sources";
 import { z } from "zod";
 
 export interface ListingMedia {
@@ -360,6 +364,7 @@ function supportedEmbedUrl(raw: string | undefined): string | null {
   const source = hostToSource(raw);
   if (
     isEmbedVideoSource(source) &&
+    !profileHandleFromUrl(source, raw) &&
     descriptorFor(source).urlPatterns.some((pattern) => pattern.test(raw))
   ) {
     return raw;

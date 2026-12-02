@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 
 import type { JsonValue } from "@pond/schema/json";
-import { sourceIdFromUrl } from "@pond/schema/sources";
+import { profileHandleFromUrl, sourceIdFromUrl } from "@pond/schema/sources";
 import { captureFromPageDom } from "../from-page";
 import type { HarvestAdaptCtx } from "../from-page";
 import { buildItemExpression } from "../lib/expression";
@@ -10,6 +10,7 @@ import type { YoutubeWatchPage } from "./normalize";
 
 /** The scraper only reads the watch UI; saved forms recognized by sourceIdFromUrl can render a different page, so navigate to the canonical watch URL. */
 export function urlForHarvest(url: string): string {
+  if (profileHandleFromUrl("youtube", url)) return url;
   const videoId = sourceIdFromUrl("youtube", url);
   if (!videoId) return url;
   const out = new URL("https://www.youtube.com/watch");

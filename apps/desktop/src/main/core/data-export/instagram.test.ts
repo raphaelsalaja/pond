@@ -57,7 +57,7 @@ describe("instagramParser", () => {
     expect(instagramParser.matches("saved_posts.csv")).toBe(false);
   });
 
-  it("reads post and reel links with dates, skipping profiles", () => {
+  it("reads post, reel, and profile links with dates", () => {
     expect(instagramParser.parse("saved/saved_posts.json", SAVED)).toEqual([
       {
         url: "https://www.instagram.com/p/C1aBcDeFgHi/",
@@ -68,6 +68,11 @@ describe("instagramParser", () => {
         url: "https://www.instagram.com/reel/C2xYz/",
         listKind: "saved",
         savedAt: new Date(1_700_000_100 * 1000),
+      },
+      {
+        url: "https://www.instagram.com/someone/",
+        listKind: "saved",
+        savedAt: new Date(1 * 1000),
       },
     ]);
     expect(instagramParser.parse("likes/liked_posts.json", LIKED)).toEqual([

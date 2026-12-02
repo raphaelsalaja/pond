@@ -204,7 +204,9 @@ describe.skipIf(!nativeSqliteAvailable())("archive task recovery", () => {
       .from(tasks)
       .where(eq(tasks.saveId, cancelledSaveId))
       .all();
-    expect(cancelledTasks).toHaveLength(5);
+    expect(cancelledTasks).toHaveLength(
+      createPendingTasks(cancelledSaveId, "web", new Date(1), undefined).length,
+    );
     expect(cancelledTasks.every((task) => task.status === "cancelled")).toBe(
       true,
     );
