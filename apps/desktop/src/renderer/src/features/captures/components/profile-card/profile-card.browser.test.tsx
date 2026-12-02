@@ -89,17 +89,138 @@ it("truncates a long display name instead of overflowing the card", () => {
   expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
 });
 
-it("compresses all three audience counts onto a single line", () => {
+it("keeps the stats row on a single line when all three counts are present", () => {
   const card = render({ ...full, followers: 12_300_000, posts: 999_999 });
-  const stats = [...card.querySelectorAll("p")].find((p) =>
-    p.textContent?.includes("Followers"),
-  );
-  if (!stats) throw new Error("stats missing");
-  const lineHeight = Number.parseFloat(getComputedStyle(stats).lineHeight);
-  expect(stats.getBoundingClientRect().height).toBeLessThanOrEqual(
+  const row = statsRow(card);
+  const lineHeight = Number.parseFloat(getComputedStyle(row).lineHeight);
+  expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(
     lineHeight * 1.5,
   );
-  expect(stats.textContent).toContain("·");
+  expect(visibleSegments(row).length).toBeGreaterThanOrEqual(2);
+});
+
+function statsRow(card: HTMLElement): HTMLElement {
+  const row = [...card.querySelectorAll("p")].find((p) =>
+    p.className.includes("stats"),
+  );
+  if (!row || !isHTMLElement(row)) throw new Error("stats row missing");
+  return row;
+}
+
+function segments(row: HTMLElement): Array<HTMLElement> {
+  return [...row.querySelectorAll("span")].filter(isHTMLElement);
+}
+
+function visibleSegments(row: HTMLElement): Array<HTMLElement> {
+  const rowBox = row.getBoundingClientRect();
+  return segments(row).filter(
+    (segment) => segment.getBoundingClientRect().top < rowBox.bottom - 1,
+  );
+}
+
+function expectWholeSegments(card: HTMLElement): Array<string> {
+  const row = statsRow(card);
+  const all = segments(row);
+  const visible = visibleSegments(row);
+  expect(all.length).toBeGreaterThan(0);
+  expect(visible.length).toBeGreaterThan(0);
+  for (const segment of visible) {
+    expect(segment.scrollWidth).toBeLessThanOrEqual(segment.clientWidth + 1);
+    expect(segment.getBoundingClientRect().right).toBeLessThanOrEqual(
+      row.getBoundingClientRect().right + 1,
+    );
+  }
+  const visibleTexts = visible.map((segment) => segment.textContent ?? "");
+  expect(visibleTexts).toEqual(
+    all.slice(0, visible.length).map((segment) => segment.textContent ?? ""),
+  );
+  expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
+  const lineHeight = Number.parseFloat(getComputedStyle(row).lineHeight);
+  expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(
+    lineHeight * 1.5,
+  );
+  return visibleTexts;
+}
+
+const instagram: ProfileCardData = {
+  platform: "Instagram",
+  source: "instagram",
+  name: "NASA",
+  handle: "nasa",
+  verified: true,
+  followers: 104_000_000,
+  following: 95,
+  posts: 5037,
+};
+
+it("drops trailing stats whole instead of clipping mid-item at worst-case counts", () => {
+  const card = render(instagram);
+  const visibleTexts = expectWholeSegments(card);
+  expect(visibleTexts[0]).toContain("Followers");
+  expect(visibleTexts.length).toBeLessThan(3);
+});
+
+it("orders stats by audience value so the primary signal survives longest", () => {
+  const card = render(instagram);
+  const texts = segments(statsRow(card)).map((segment) => segment.textContent);
+  expect(texts).toEqual(["104M Followers", "5K Posts", "95 Following"]);
+});
+
+it("keeps both stats whole for a two-stat profile", () => {
+  const card = render({ ...full, posts: undefined });
+  const visibleTexts = expectWholeSegments(card);
+  expect(visibleTexts).toEqual(["653 Followers", "127 Following"]);
+});
+
+it("drops small-count stats whole too when the row still overflows", () => {
+  const card = render({
+    ...instagram,
+    followers: 82,
+    following: 310,
+    posts: 45,
+  });
+  const visibleTexts = expectWholeSegments(card);
+  expect(visibleTexts).toEqual(["82 Followers", "45 Posts"]);
+});
+
+it("renders a single-stat profile without clipping", () => {
+  const card = render({ ...full, following: undefined, posts: undefined });
+  const visibleTexts = expectWholeSegments(card);
+  expect(visibleTexts).toEqual(["653 Followers"]);
+});
+
+it("keeps singular labels whole for single-count stats", () => {
+  const card = render({
+    ...instagram,
+    followers: 1,
+    following: 1,
+    posts: 1,
+  });
+  const visibleTexts = expectWholeSegments(card);
+  expect(visibleTexts[0]).toBe("1 Follower");
+});
+
+it("never clips a stat even for the largest compact counts", () => {
+  const card = render({
+    ...instagram,
+    followers: 999_000_000,
+    following: 999_999,
+    posts: 999_999,
+  });
+  expectWholeSegments(card);
+});
+
+it("ellipsizes a long handle as one continuous string", () => {
+  const card = render({
+    ...full,
+    handle: "averylonghandlethatcannotpossiblyfitinthecardwidth",
+  });
+  expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth + 1);
+  const handle = [...card.querySelectorAll("p")].find((p) =>
+    p.textContent?.startsWith("@"),
+  );
+  if (!handle) throw new Error("handle missing");
+  expect(handle.scrollWidth).toBeGreaterThan(handle.clientWidth);
 });
 
 it("sizes the verified badge against the display name", () => {
