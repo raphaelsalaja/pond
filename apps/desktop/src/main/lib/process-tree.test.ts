@@ -1,11 +1,22 @@
+import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { EventEmitter } from "node:events";
-import { describe, expect, it } from "vitest";
+import { EventEmitter, once } from "node:events";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
   killProcessTree,
   killTrackedProcessTrees,
+  ownProcessGroup,
   trackChildProcess,
 } from "./process-tree";
+
+function isAlive(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function fakeChild(pid: number | undefined) {
   const signals: Array<NodeJS.Signals | number | undefined> = [];
@@ -31,14 +42,28 @@ describe("killProcessTree", () => {
     expect(signals).toEqual([]);
   });
 
-  it("signals the child directly on other platforms", () => {
+  it("signals the child's process group on other platforms", () => {
     const { child, signals } = fakeChild(4321);
     const calls: Array<Array<string>> = [];
+    const groups: Array<[number, NodeJS.Signals]> = [];
     killProcessTree(child, "SIGTERM", {
       platform: "linux",
       spawnTaskkill: (args) => calls.push(args),
+      killGroup: (pgid, signal) => groups.push([pgid, signal]),
     });
     expect(calls).toEqual([]);
+    expect(groups).toEqual([[4321, "SIGTERM"]]);
+    expect(signals).toEqual([]);
+  });
+
+  it("signals the child directly when it has no group of its own", () => {
+    const { child, signals } = fakeChild(4321);
+    killProcessTree(child, "SIGTERM", {
+      platform: "darwin",
+      killGroup: () => {
+        throw Object.assign(new Error("kill ESRCH"), { code: "ESRCH" });
+      },
+    });
     expect(signals).toEqual(["SIGTERM"]);
   });
 
@@ -52,6 +77,28 @@ describe("killProcessTree", () => {
         },
       }),
     ).not.toThrow();
+  });
+});
+
+describe.skipIf(process.platform === "win32")("process groups", () => {
+  /** The grandchild inherits stdout, so the pipe closes only once it has died too. */
+  let child: ChildProcess;
+  let grandchild = 0;
+  beforeAll(async () => {
+    child = spawn("sh", ["-c", "sleep 30 & echo $!; wait"], {
+      detached: ownProcessGroup(),
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const [chunk] = await once(child.stdout ?? new EventEmitter(), "data");
+    grandchild = Number(String(chunk).trim());
+  });
+
+  it("ends a grandchild of a child spawned in its own group", async () => {
+    expect(isAlive(grandchild)).toBe(true);
+    const closed = once(child, "close");
+    killProcessTree(child, "SIGKILL");
+    await closed;
+    expect(isAlive(grandchild)).toBe(false);
   });
 });
 

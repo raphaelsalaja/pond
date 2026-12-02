@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CaptureDraft } from "@pond/schema/capture";
@@ -7,6 +7,7 @@ import {
   applyAfterSave,
   CAPTURE_METADATA_WARNING,
   createCaptureQueue,
+  FINISHED_CAPTURE_RETENTION_MS,
 } from "./capture-queue";
 import type { CaptureQueuePorts } from "./capture-queue";
 
@@ -124,6 +125,37 @@ describe("durable capture queue", () => {
       saveIds: ["capture-1:0", "capture-1:1"],
       warning: "Saved without folders.",
     });
+  });
+  it("deletes finished jobs once their receipts have been kept long enough", async () => {
+    let fail = false;
+    const { root, ports, queue } = await fixture(async (_item, _meta, id) => {
+      if (fail) throw new Error("offline");
+      return { id };
+    });
+    await queue.accept(draft("done"));
+    await queue.idle();
+    fail = true;
+    await queue.accept(draft("broken"));
+    await queue.idle();
+    const files = async () =>
+      (await readdir(join(root, ".capture-queue"))).filter((name) =>
+        name.endsWith(".json"),
+      );
+
+    await queue.recover(Date.now());
+    expect((await files()).sort()).toEqual(["broken.json", "done.json"]);
+    expect((await queue.status("done")).state).toBe("complete");
+
+    const pending = createCaptureQueue({
+      ...ports,
+      process: () => new Promise(() => {}),
+    });
+    await pending.accept(draft("waiting"));
+
+    await queue.pruneFinished(
+      Date.now() + FINISHED_CAPTURE_RETENTION_MS + 1000,
+    );
+    expect(await files()).toEqual(["waiting.json"]);
   });
   it("rejects invalid capture IDs", async () => {
     const { queue } = await fixture(async () => ({ id: "id" }));

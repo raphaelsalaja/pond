@@ -165,6 +165,24 @@ it("does not change slide count or file indices when an item fails", async () =>
   expect(slides[0]?.getAttribute("data-active")).toBe("true");
 });
 
+it("mounts only the originals next to the active slide", async () => {
+  const save = imageSave(
+    "long-post",
+    ["one", "two", "three", "four", "five"].map((name) => image(`${name}.jpg`)),
+  );
+  pool.upsert(save);
+  resultNavigation.setSource({ ids: [save.id], total: 1 });
+
+  await act(async () => root.render(<MediaViewer save={save} />));
+
+  const slides = [...host.querySelectorAll("[data-blossom-slide]")];
+  expect(slides).toHaveLength(5);
+  /** A slide that isn't mounted holds only its empty shell. */
+  expect(slides.map((slide) => slide.querySelectorAll("*").length > 1)).toEqual(
+    [true, true, false, false, false],
+  );
+});
+
 it("keeps a failed video in place as a file fallback", async () => {
   compatiblePreview = false;
   const save = imageSave("video-failure", [

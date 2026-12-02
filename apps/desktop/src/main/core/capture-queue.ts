@@ -1,5 +1,12 @@
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { CaptureDraftSchema, CaptureItemSchema } from "@pond/schema/capture";
 import type {
@@ -63,6 +70,13 @@ export interface CaptureQueuePorts {
   onComplete?: (receipt: CaptureReceipt) => void | Promise<void>;
   transfer<T>(operation: () => Promise<T>): Promise<T>;
 }
+
+/**
+ * How long a finished job's file stays after its last change. Receipts answer
+ * status polls and repeated accepts of the same draft until then; recovery
+ * deletes them afterwards, with any payload a failed job still holds.
+ */
+export const FINISHED_CAPTURE_RETENTION_MS = 24 * 60 * 60 * 1000;
 
 const directory = (root: string) => join(root, ".capture-queue");
 const path = (root: string, id: string) => join(directory(root), `${id}.json`);
@@ -282,7 +296,8 @@ export function createCaptureQueue(ports: CaptureQueuePorts) {
         }),
       );
     },
-    async recover(): Promise<void> {
+    async recover(now = Date.now()): Promise<void> {
+      await this.pruneFinished(now);
       for (const job of await this.list()) {
         if (job.state === "accepted" || job.state === "processing") {
           if (existsSync(`${path(ports.root(), job.id)}.cancel`)) {
@@ -290,6 +305,26 @@ export function createCaptureQueue(ports: CaptureQueuePorts) {
           } else {
             await this.resume(job.id);
           }
+        }
+      }
+    },
+    async pruneFinished(now = Date.now()): Promise<void> {
+      const root = ports.root();
+      const dir = directory(root);
+      const entries = await readdir(dir).catch((): Array<string> => []);
+      for (const entry of entries.filter((name) => name.endsWith(".json"))) {
+        const id = entry.slice(0, -5);
+        const target = path(root, id);
+        if (active.has(target)) continue;
+        try {
+          const { mtimeMs } = await stat(target);
+          if (now - mtimeMs < FINISHED_CAPTURE_RETENTION_MS) continue;
+          const job = await read(root, id);
+          if (job.state === "accepted" || job.state === "processing") continue;
+          await rm(`${target}.cancel`, { force: true });
+          await rm(target, { force: true });
+        } catch (error) {
+          log.warn("[pond capture] could not prune job", id, error);
         }
       }
     },

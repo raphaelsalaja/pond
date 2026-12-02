@@ -9,6 +9,7 @@ import {
   extractSampledFrames,
   sampleFrameTimestamps,
 } from "./ffmpeg-frame";
+import { createFrameFailureMemo } from "./frame-failure-memo";
 
 function run(bin: string, args: Array<string>): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -49,6 +50,7 @@ describe("video frame sampling", () => {
     let root = "";
     let video = "";
     let audio = "";
+    let shortVideo = "";
 
     beforeAll(async () => {
       const ffmpeg = binariesAvailable().ffmpeg;
@@ -58,6 +60,7 @@ describe("video frame sampling", () => {
       root = await mkdtemp(join(tmpdir(), "pond-frame-fixture-"));
       video = join(root, "neutral.mp4");
       audio = join(root, "audio-only.m4a");
+      shortVideo = join(root, "short-video-long-audio.mp4");
       await run(ffmpeg, [
         "-hide_banner",
         "-loglevel",
@@ -79,6 +82,23 @@ describe("video frame sampling", () => {
         "-i",
         "sine=frequency=440:duration=2",
         audio,
+      ]);
+      /** The container reports the audio's six seconds; the video track ends after one. */
+      await run(ffmpeg, [
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=red:s=320x240:d=1",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=440:duration=6",
+        "-pix_fmt",
+        "yuv420p",
+        shortVideo,
       ]);
     });
 
@@ -112,6 +132,29 @@ describe("video frame sampling", () => {
       await expect(
         extractSampledFrames(join(root, "missing.mp4"), 3),
       ).resolves.toBe(null);
+    });
+
+    it("returns the frames ffmpeg emitted when it emits fewer than asked", async () => {
+      const extracted = await extractSampledFrames(shortVideo, 32, "embedding");
+      expect(extracted).not.toBe(null);
+      const count = extracted?.frames.length ?? 0;
+      expect(count).toBeGreaterThan(0);
+      expect(count).toBeLessThan(6);
+      expect(extracted?.timestamps).toHaveLength(count);
+      await extracted?.cleanup();
+    });
+
+    it("stops sampling a file ffmpeg rejected", async () => {
+      const failures = createFrameFailureMemo(join(root, "failures.json"));
+      await expect(
+        extractSampledFrames(audio, 3, "spread", failures),
+      ).resolves.toBe(null);
+      expect(await failures.isKnownFailure(audio)).toBe(true);
+      expect(await failures.isKnownFailure(video)).toBe(false);
+      await extractSampledFrames(video, 3, "spread", failures).then((frames) =>
+        frames?.cleanup(),
+      );
+      expect(await failures.isKnownFailure(video)).toBe(false);
     });
   });
 });
