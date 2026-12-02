@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3";
 
 /** Rows kept per actor group: changes made by a fish, and every other change. */
-export const SYNC_ACTIONS_RING = 5000;
+const SYNC_ACTIONS_RING = 5000;
 
 /**
  * Keeps the newest `ring` sync actions made by a fish and, separately, the
