@@ -87,9 +87,16 @@
   }
 }
 
-/* Brand on the left, actions on the right. The middle column stays empty so the actions keep the end edge. */
-.root {
+/* Brand on the left, actions on the right. The middle column stays empty so the actions keep the end edge.
+   Scoped under the dock so it outranks the kit's even three columns, which squeezed the actions
+   into a third of a phone's width and stacked them. */
+.dock .root {
   grid-template-columns: auto auto 1fr;
   gap: 0;
   min-height: 60px;
+}
+
+/* The actions stay on one line, however narrow the nav. */
+.dock .root > :last-child > * {
+  flex-wrap: nowrap;
 }
