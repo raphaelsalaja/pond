@@ -239,13 +239,17 @@ export const savesExportQueries = {
   ),
 
   "saves.exportSharePage": query(
-    IdListParams.extend({ folderId: StringParam }),
+    IdListParams.extend({ folderId: StringParam, savedViewId: StringParam }),
     async (params): Promise<QueryResult<"saves.exportSharePage">> => {
       const ids = params.ids.filter(Boolean);
       if (ids.length === 0) {
         return { ok: false, error: "Choose Saves to export." };
       }
-      const target = { ids, folderId: params.folderId || undefined };
+      const target = {
+        ids,
+        folderId: params.folderId || undefined,
+        savedViewId: params.savedViewId || undefined,
+      };
       try {
         const viewer = await loadSharePageViewer();
         const { title } = await resolveSharePageTarget(target);
@@ -269,6 +273,7 @@ export const savesExportQueries = {
             destination,
             ids,
             folderId: target.folderId,
+            savedViewId: target.savedViewId,
           },
           () =>
             exportSharePage({

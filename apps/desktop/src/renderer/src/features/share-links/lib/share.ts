@@ -15,14 +15,20 @@ export async function copyShareLink(url: string): Promise<boolean> {
   return result.ok;
 }
 
+/** The Folder or Smart Folder a Share Link is named after and kept for, if any. */
+interface ShareLinkOwner {
+  folderId?: string;
+  savedViewId?: string;
+}
+
 /**
- * Publishes the Saves, or the Folder they came from, as a Share Link. A target that already
- * has one is republished at the same address. Asks first: the page becomes public to anyone
- * with its link.
+ * Publishes the Saves, or the Folder or Smart Folder they came from, as a Share Link. A target
+ * that already has one is republished at the same address. Asks first: the page becomes public
+ * to anyone with its link.
  */
 export async function shareSaves(
   ids: ReadonlyArray<string>,
-  options: { folderId?: string; subject: string },
+  options: ShareLinkOwner & { subject: string },
 ): Promise<void> {
   if (ids.length === 0) return;
   const { host } = await window.pond.query("shareHost.get", {});
@@ -43,19 +49,22 @@ export async function shareSaves(
     description: `Anyone with the link can open ${options.subject} and keep copies. Notes and tags stay private. Pond uploads the page to your Share Host.`,
     confirmLabel: "Create Link",
     onConfirm: () => {
-      void publish(ids, options.folderId);
+      void publish(ids, {
+        folderId: options.folderId,
+        savedViewId: options.savedViewId,
+      });
     },
   });
 }
 
 async function publish(
   ids: ReadonlyArray<string>,
-  folderId?: string,
+  owner: ShareLinkOwner,
 ): Promise<void> {
   const job = statusFeed.start("Publishing Share Link");
   const result = await window.pond.query("shareLinks.publish", {
     ids: [...ids],
-    folderId,
+    ...owner,
   });
   if (!result.ok) {
     if ("reason" in result) {

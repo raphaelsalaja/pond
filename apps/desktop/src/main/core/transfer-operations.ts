@@ -65,7 +65,11 @@ async function executeRequest(request: TransferRequest) {
       return exportPondPackage(request.ids ?? [], request.destination);
     case "export_share_page":
       return exportSharePage({
-        target: { ids: request.ids ?? [], folderId: request.folderId },
+        target: {
+          ids: request.ids ?? [],
+          folderId: request.folderId,
+          savedViewId: request.savedViewId,
+        },
         destination: request.destination,
         libraryRoot: libraryRoot(),
         viewer: await loadSharePageViewer(),

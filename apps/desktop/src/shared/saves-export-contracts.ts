@@ -24,6 +24,8 @@ export interface SavesExportQueryInputs {
   "saves.exportSharePage": SavesIdsInput & {
     /** The page is this Folder: it takes the Folder's name. `ids` are its Saves in order. */
     folderId?: string;
+    /** The page is this Smart Folder: it takes the Smart Folder's name. `ids` are its matching Saves. */
+    savedViewId?: string;
   };
 }
 
