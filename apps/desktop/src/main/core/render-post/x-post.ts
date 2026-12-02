@@ -1,6 +1,10 @@
 import type { XLink, XMedia, XPost } from "@pond/render";
 import type { Capture, CaptureMedia } from "@pond/schema/raw";
-import { isAvatarUrl, stripTwitterShortUrls } from "@shared/tweet-card";
+import {
+  clampPostText,
+  isAvatarUrl,
+  stripTwitterShortUrls,
+} from "@shared/tweet-card";
 
 const isDataUrl = (url: string | undefined): url is string =>
   url?.startsWith("data:image/") === true;
@@ -35,9 +39,11 @@ const URL_RE = /https?:\/\/[^\s…]+/g;
 
 /** Page captures keep X's shortened link text ("example.com/a-long-pa…"); xeet shortens it again. */
 function visibleText(text: string | undefined): string {
-  return stripTwitterShortUrls(text ?? "").replaceAll(
-    /(https?:\/\/[^\s…]+)…/g,
-    "$1",
+  return clampPostText(
+    stripTwitterShortUrls(text ?? "").replaceAll(
+      /(https?:\/\/[^\s…]+)…/g,
+      "$1",
+    ),
   );
 }
 
