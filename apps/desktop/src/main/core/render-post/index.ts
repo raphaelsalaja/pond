@@ -1,13 +1,16 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { createPostRenderer } from "@pond/render";
-import type { PostRenderer, RenderedPost, XPost } from "@pond/render";
+import type { RenderedPost, XPost } from "@pond/render";
 import type { Capture } from "@pond/schema/raw";
 import type { TweetCardData } from "@shared/tweet-card";
-import { app } from "electron";
+import { app, utilityProcess } from "electron";
 import log from "electron-log/main.js";
 import sharp from "sharp";
+import { resolveMainOut } from "../../lib/resolve-preload";
 import { captureToBlueskyPost } from "./bluesky-post";
+import { PostRenderResponseSchema } from "./contract";
+import { createPostRenderHost } from "./host-core";
+import type { PostRenderHost, PostRenderProcess } from "./host-core";
 import { cardDataToThreadsPost } from "./threads-post";
 import { captureToXPost } from "./x-post";
 
@@ -16,10 +19,7 @@ const POST_WIDTH = 550;
 /** threads.com's post column, so media sizes and the carousel's cut-off tile match the site. */
 const THREADS_WIDTH = 640;
 const DPR = 2;
-const IDLE_DISPOSE_MS = 60_000;
 
-let renderer: Promise<PostRenderer | null> | null = null;
-let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let reportedMissing = false;
 
 function resourcesDir(): string | null {
@@ -43,39 +43,56 @@ function resourcesDir(): string | null {
 }
 
 /** Arial, Apple Color Emoji and Hiragino are read from macOS; Pond may not ship them. */
-function getRenderer(): Promise<PostRenderer | null> {
-  if (process.platform !== "darwin") return Promise.resolve(null);
-  /** Without a build there is nothing to cache, so one built later is picked up without a restart. */
-  const dir = renderer ? null : resourcesDir();
-  if (!renderer && !dir) return Promise.resolve(null);
-  renderer ??= (async () => {
-    if (!dir) return null;
-    try {
-      return await createPostRenderer({
-        wasmPath: join(dir, "pond-render.wasm"),
-        fontsDir: join(dir, "fonts"),
-        cacheDir: join(app.getPath("userData"), "render-cache"),
+function spawnWorker(dir: string): PostRenderProcess {
+  if (!app.isReady()) {
+    throw new Error("The post render worker requires Electron to be ready.");
+  }
+  const child = utilityProcess.fork(
+    resolveMainOut("post-render-worker.js"),
+    [
+      join(dir, "pond-render.wasm"),
+      join(dir, "fonts"),
+      join(app.getPath("userData"), "render-cache"),
+    ],
+    { serviceName: "Pond Post Renderer", stdio: ["ignore", "ignore", "pipe"] },
+  );
+  child.stderr?.on("data", (chunk: Buffer) => {
+    log.warn("[pond render-post] worker stderr", String(chunk).trim());
+  });
+  return {
+    onMessage: (listener) => {
+      child.on("message", (message) => {
+        const response = PostRenderResponseSchema.safeParse(message);
+        if (response.success) listener(response.data);
       });
-    } catch (error) {
-      log.warn("[pond render-post] renderer unavailable", error);
-      return null;
-    }
-  })();
-  return renderer;
+    },
+    onExit: (listener) => {
+      child.on("exit", listener);
+    },
+    postMessage: (request) => child.postMessage(request),
+    kill: () => child.kill(),
+  };
 }
 
-function scheduleIdleDispose(): void {
-  if (idleTimer) clearTimeout(idleTimer);
-  idleTimer = setTimeout(disposePostRenderer, IDLE_DISPOSE_MS);
-  idleTimer.unref?.();
+let host: PostRenderHost | null = null;
+
+/** Without a build there is nothing to start, so one built later is picked up without a restart. */
+function getHost(): PostRenderHost | null {
+  if (process.platform !== "darwin") return null;
+  if (host) return host;
+  const dir = resourcesDir();
+  if (!dir) return null;
+  host = createPostRenderHost({
+    spawn: () => spawnWorker(dir),
+    warn: (message, detail) =>
+      log.warn(`[pond render-post] ${message}`, detail ?? ""),
+  });
+  return host;
 }
 
-function disposePostRenderer(): void {
-  if (idleTimer) clearTimeout(idleTimer);
-  idleTimer = null;
-  const current = renderer;
-  renderer = null;
-  void current?.then((r) => r?.dispose());
+/** Kills the render worker so quitting never waits on a post render. */
+export function disposePostRenderHost(): void {
+  host?.dispose();
 }
 
 async function sizeOf(
@@ -121,23 +138,6 @@ async function fillImageSizes(post: XPost): Promise<void> {
   }
 }
 
-async function withRenderer(
-  label: string,
-  draw: (engine: PostRenderer) => Promise<RenderedPost>,
-): Promise<RenderedPost | null> {
-  if (idleTimer) clearTimeout(idleTimer);
-  const engine = await getRenderer();
-  if (!engine) return null;
-  try {
-    return await draw(engine);
-  } catch (error) {
-    log.warn(`[pond render-post] ${label} render failed`, error);
-    return null;
-  } finally {
-    scheduleIdleDispose();
-  }
-}
-
 /** Draws an X save the way x.com's post page does, or null to fall back to the React card. */
 export async function renderXPostPng(
   capture: Capture | null | undefined,
@@ -147,14 +147,18 @@ export async function renderXPostPng(
   if (!capture) return null;
   const post = captureToXPost(capture, fallbackAuthor);
   if (!post) return null;
-  return withRenderer(`X ${capture.id}`, async (engine) => {
-    await fillImageSizes(post);
-    return engine.render("twitter", post, {
+  const renderHost = getHost();
+  if (!renderHost) return null;
+  await fillImageSizes(post);
+  return renderHost.render({
+    source: "twitter",
+    post,
+    options: {
       surface: "web-detail",
       theme: scheme,
       width: POST_WIDTH,
       dpr: DPR,
-    });
+    },
   });
 }
 
@@ -165,12 +169,12 @@ export async function renderThreadsPostPng(
 ): Promise<RenderedPost | null> {
   const post = cardDataToThreadsPost(data);
   if (!post) return null;
-  return withRenderer("Threads", (engine) =>
-    engine.render("threads", post, {
-      theme: scheme,
-      width: THREADS_WIDTH,
-      dpr: DPR,
-    }),
+  return (
+    getHost()?.render({
+      source: "threads",
+      post,
+      options: { theme: scheme, width: THREADS_WIDTH, dpr: DPR },
+    }) ?? null
   );
 }
 
@@ -182,11 +186,11 @@ export async function renderBlueskyPostPng(
 ): Promise<RenderedPost | null> {
   if (!capture) return null;
   const post = captureToBlueskyPost(capture, fallbackAuthor);
-  return withRenderer(`Bluesky ${capture.id}`, (engine) =>
-    engine.render("bluesky", post, {
-      theme: scheme,
-      width: POST_WIDTH,
-      dpr: DPR,
-    }),
+  return (
+    getHost()?.render({
+      source: "bluesky",
+      post,
+      options: { theme: scheme, width: POST_WIDTH, dpr: DPR },
+    }) ?? null
   );
 }

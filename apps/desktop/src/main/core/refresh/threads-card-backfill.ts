@@ -24,6 +24,11 @@ const PAGE_SIZE = 200;
 const MAX_INFLIGHT = 1;
 /** Bump when structured renderer support changes enough to reopen repairs that already failed. */
 const POST_CARD_REPAIR_VERSION = 1;
+/**
+ * Each Save renders a light and a dark card, so a large Library would otherwise
+ * render for many minutes after every launch. The rest waits for later launches.
+ */
+const RENDERS_PER_LAUNCH = 100;
 
 const REPLY_RECAPTURE_OPS = ["capture_tweet", "finalize"] as const;
 
@@ -44,6 +49,8 @@ interface ReplyRecaptureRuntime {
 interface PostCardBackfillRuntime extends ReplyRecaptureRuntime {
   runCaptureTweet: typeof runCaptureTweet;
   now: () => Date;
+  /** Saves re-rendered per launch; defaults to `RENDERS_PER_LAUNCH`. */
+  renderBudget?: number;
 }
 
 const defaultRuntime: PostCardBackfillRuntime = {
@@ -132,8 +139,10 @@ export async function startThreadsCardBackfill(
   const limit = pLimit(MAX_INFLIGHT);
   const jobs: Array<Promise<void>> = [];
   const liveReplies: Array<BackfillRow> = [];
+  const budget = runtime.renderBudget ?? RENDERS_PER_LAUNCH;
+  let deferred = false;
 
-  for (;;) {
+  scan: for (;;) {
     const page = db
       .select({
         id: saves.id,
@@ -168,6 +177,10 @@ export async function startThreadsCardBackfill(
       const stale = isCaptureTweetStale(row.rawJson);
       const repair = needsPostCardStructuredRepair(row.rawJson, row.files);
       if (!stale && !repair) continue;
+      if (jobs.length >= budget) {
+        deferred = true;
+        break scan;
+      }
       jobs.push(
         limit(async () => {
           try {
@@ -215,10 +228,11 @@ export async function startThreadsCardBackfill(
 
   await Promise.all(jobs);
   const requeued = await requeueReplyCaptures(liveReplies, runtime);
-  if (recaptured > 0 || requeued > 0) {
+  if (recaptured > 0 || requeued > 0 || deferred) {
     log.info("[pond post-card-backfill] recaptured", {
       recaptured,
       requeued,
+      deferred,
     });
   }
   return { ok: true, recaptured, requeued };

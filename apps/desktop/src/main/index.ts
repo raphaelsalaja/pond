@@ -41,6 +41,7 @@ import {
   restoreInterruptedScreenshotThemes,
 } from "./core/refresh/harvest-window";
 import { disposeRenderCardWindow } from "./core/render-card";
+import { disposePostRenderHost } from "./core/render-post";
 import {
   startStorageWatcher,
   stopStorageWatcher,
@@ -701,6 +702,7 @@ async function shutdownForQuit(): Promise<void> {
     log.warn("[pond] render-card window dispose failed", error);
   }
   disposeQueueWorkerHost();
+  disposePostRenderHost();
   killTrackedProcessTrees();
   closePreviewWindows();
   closeCombineImagesWindow();
