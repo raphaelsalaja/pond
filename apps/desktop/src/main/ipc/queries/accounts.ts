@@ -182,7 +182,7 @@ export function createImportOptionsQuery(
       if (needsHandle && !handle) {
         return {
           ok: false as const,
-          error: `Pond couldn't find your ${label} username. Reconnect the Account and try again.`,
+          error: `Pond couldn't read your ${label} username. Try again in a moment.`,
         };
       }
       const result = await dependencies.listSourceCollections(account.source, {
