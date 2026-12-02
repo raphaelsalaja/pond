@@ -12,9 +12,8 @@ import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
 
-/** Packages for the host arch only, because native modules rebuild against the build host's toolchain. */
+/** Packages for the host arch only, because native modules rebuild against the build host's toolchain. The release workflow uploads the result. */
 const appRoot = resolve(import.meta.dirname, "..");
-const publish = process.argv.includes("--publish");
 const arch =
   process.arch === "arm64" ? "arm64" : process.arch === "x64" ? "x64" : null;
 if (!arch) {
@@ -26,22 +25,14 @@ if (!arch) {
 
 await fetchFfprobe(arch);
 
-console.log(
-  `[pond] packaging Linux ${arch} (publish: ${publish ? "always" : "never"})`,
-);
+console.log(`[pond] packaging Linux ${arch}`);
 /** On Linux `${arch}` expands to x86_64/amd64, but electron-updater matches `process.arch` in file URLs. */
 const artifactName =
   "--config.linux.artifactName=" +
   `\${productName}-\${version}-${arch}.\${ext}`;
 const result = spawnSync(
   "electron-builder",
-  [
-    "--linux",
-    `--${arch}`,
-    artifactName,
-    "--publish",
-    publish ? "always" : "never",
-  ],
+  ["--linux", `--${arch}`, artifactName, "--publish", "never"],
   { cwd: appRoot, stdio: "inherit" },
 );
 process.exit(result.status ?? 1);

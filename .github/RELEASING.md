@@ -35,16 +35,18 @@ git push origin v1.0.1
 
 Pushing a tag matching `v*` triggers [`.github/workflows/release.yml`](workflows/release.yml), which runs these jobs:
 
-1. `draft`: verifies the version in every file listed above, stops if any Apple signing secret is missing, and creates a draft release for the tag unless one exists
-2. `macos`, `windows`, `linux`, and `linux-arm64`, in parallel, each uploading into the draft:
-   - `macos` runs lint, typecheck, tests, build, and the desktop smoke test, then signs and notarizes the app and uploads the DMGs, zips, and `latest-mac.yml`. It also builds the store zips for the browser extension and uploads them.
-   - `windows` builds the workspace, runs the desktop smoke test, and runs `pnpm dist:win:publish`, which uploads the installer, its blockmap, and `latest.yml`.
-   - `linux` (x64 runner) and `linux-arm64` (arm64 runner) build the workspace, run the desktop smoke test, and run `pnpm dist:linux:publish`, which uploads that architecture's AppImage, deb, and update manifest. Native modules rebuild for the build host, so each architecture packages on its own runner.
-3. `publish`: checks that every artifact listed below is attached, then publishes the release, which makes it visible to the updater
+1. `draft`: verifies the version in every file listed above, stops if any Apple signing secret is missing, and creates a draft release for the tag, or reuses the one draft an earlier attempt made. It passes the draft's release id to the jobs below.
+2. `macos`, `windows`, `linux`, and `linux-arm64`, in parallel. Each packages with `--publish never`, then uploads its files into the draft by release id with [`scripts/upload-release-assets.mjs`](../scripts/upload-release-assets.mjs). The script refuses a release that is already published and replaces a file of the same name, so a rerun is safe.
+   - `macos` runs lint, typecheck, tests, build, and the desktop smoke test, then signs and notarizes the app and uploads the DMGs, zips, their blockmaps, and `latest-mac.yml`. It also builds the store zips for the browser extension and uploads them.
+   - `windows` builds the workspace, runs the desktop smoke test, packages and signs the installer, and uploads it with its blockmap and `latest.yml`.
+   - `linux` (x64 runner) and `linux-arm64` (arm64 runner) build the workspace, run the desktop smoke test, run `pnpm dist:linux`, and upload that architecture's AppImage, deb, and update manifest. Native modules rebuild for the build host, so each architecture packages on its own runner.
+3. `publish`: fails if the tag has any release other than the draft, checks that every artifact listed below is attached, then publishes the draft, which makes it visible to the updater
 4. `stores`: submits the extension zips to the Chrome Web Store and Firefox Add-ons for review. Each store is skipped with a warning until its secrets are set (see [Extension stores](#extension-stores))
 5. `homebrew`: updates [`Casks/pond.rb`](../Casks/pond.rb) with the release version and DMG checksums, through a pull request that merges itself once CI passes
 
-Nothing is public until `publish` runs, so a failed platform build never ships a partial release. To write release notes before it goes live, edit the draft while the workflow runs.
+Nothing is public until `publish` runs, so a failed platform build never ships a partial release. No platform job creates or publishes a release: GitHub's release list can take many minutes to show a new draft, and electron-builder, which finds its release through that list, once published a half-built release from each job when it couldn't see the draft. The jobs upload by id instead, and `publish.releaseType` in [`electron-builder.yml`](../apps/desktop/electron-builder.yml) is `draft`, so even a stray electron-builder publish stays private. To write release notes before it goes live, edit the draft while the workflow runs.
+
+If `publish` reports more than one release for the tag, move any asset the draft lacks into it, delete the other releases, and rerun `publish`. If it reports that the release list doesn't show the tag yet, rerun it a few minutes later.
 
 Release tag format must be `vX.Y.Z` (e.g. `v1.0.1`). Notarization usually adds 10 to 15 minutes to the packaging step.
 
