@@ -161,6 +161,42 @@ describe("Library integrity repair previews", () => {
     expect(issue).toEqual(fixture.expected);
   });
 
+  it.each([
+    { name: "a video", kind: "video", size: undefined },
+    { name: "an oversized image", kind: "image", size: 65 * 1024 * 1024 },
+  ])("never reads $name to compare its thumbnail", async (fixture) => {
+    const root = await fixtureRoot();
+    const directory = join(root, "items", "save-1.info");
+    const original = await gradient(64, false);
+    const thumbnail = await gradient(32, true);
+    await Promise.all([
+      writeFile(join(directory, "clip.mp4"), original),
+      writeFile(join(directory, "clip.mp4_thumbnail.png"), thumbnail),
+    ]);
+    const compared: Array<string> = [];
+    const source = file(fixture.kind, "clip.mp4", original);
+    if (fixture.size) source.size = fixture.size;
+    const row = fixtureSave([
+      source,
+      file("thumbnail", "clip.mp4_thumbnail.png", thumbnail),
+    ]);
+
+    const issue = await inspectSaveIntegrity({
+      kind: "thumbnails",
+      row,
+      runtime: {
+        ...runtime(root),
+        thumbnailMatchesSource: async (_thumbnail, source) => {
+          compared.push(source);
+          return false;
+        },
+      },
+    });
+
+    expect(compared).toEqual([]);
+    expect(issue).toBeNull();
+  });
+
   it("keeps the lossy thumbnail its own renderer produced from a noise-heavy source", async () => {
     const root = await fixtureRoot();
     const directory = join(root, "items", "save-1.info");

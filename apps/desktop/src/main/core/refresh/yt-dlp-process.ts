@@ -1,5 +1,9 @@
 import { spawn } from "node:child_process";
-import { killProcessTree, trackChildProcess } from "../../lib/process-tree";
+import {
+  killProcessTree,
+  ownProcessGroup,
+  trackChildProcess,
+} from "../../lib/process-tree";
 
 export interface ProcOutcome {
   code: number;
@@ -26,6 +30,7 @@ export function runWithTimeout(
     const child = spawn(bin, argv, {
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
+      detached: ownProcessGroup(),
     });
     trackChildProcess(child);
     let stderr = "";

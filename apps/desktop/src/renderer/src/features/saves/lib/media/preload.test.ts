@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Save, SaveFile } from "@/features/saves/types";
 import {
   cancelPreload,
+  HELD_PIXEL_BUDGET,
   heldImageUrls,
   preloadImage,
   saveImageUrls,
@@ -77,19 +78,47 @@ describe("saveImageUrls", () => {
 
 describe("preloadImage", () => {
   const rejects = new Map<string, () => void>();
+  const resolves = new Map<string, (edge: number) => void>();
   const fail = (src: string) => rejects.get(src)?.();
+  const decodeSquare = (src: string, edge: number) => resolves.get(src)?.(edge);
 
   /** jsdom never decodes, so pending decodes model originals still loading. */
   beforeEach(() => {
     rejects.clear();
+    resolves.clear();
     Object.defineProperty(HTMLImageElement.prototype, "decode", {
       configurable: true,
       value(this: HTMLImageElement) {
-        return new Promise<void>((_, reject) => {
+        return new Promise<void>((resolve, reject) => {
           rejects.set(this.src, () => reject(new Error("decode failed")));
+          resolves.set(this.src, (edge) => {
+            Object.defineProperty(this, "naturalWidth", { value: edge });
+            Object.defineProperty(this, "naturalHeight", { value: edge });
+            resolve();
+          });
         });
       },
     });
+  });
+
+  it("keeps decoded bitmaps within the pixel budget", async () => {
+    const edge = Math.ceil(Math.sqrt(HELD_PIXEL_BUDGET * 0.6));
+    preloadImage("pond://p/first");
+    preloadImage("pond://p/second");
+    preloadImage("pond://p/huge");
+    decodeSquare("pond://p/first", edge);
+    decodeSquare("pond://p/second", edge);
+    decodeSquare("pond://p/huge", edge * 2);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(heldImageUrls()).toEqual([]);
+
+    preloadImage("pond://p/small");
+    decodeSquare("pond://p/small", 100);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(heldImageUrls()).toEqual(["pond://p/small"]);
   });
 
   afterEach(() => {

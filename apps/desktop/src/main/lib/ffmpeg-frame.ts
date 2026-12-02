@@ -4,10 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import log from "electron-log/main.js";
 import { binariesAvailable } from "../core/refresh/binaries";
+import type { FrameFailureMemo } from "./frame-failure-memo";
 import { killProcessTree } from "./process-tree";
 
 const HARD_TIMEOUT_MS = 10_000;
 const SAMPLE_TIMEOUT_MS = 30_000;
+const TIMEOUT_CODE = 124;
+
+/** ffmpeg rejected the file itself, as opposed to timing out or failing to start. */
+function isTerminalExit(code: number) {
+  return code > 0 && code !== TIMEOUT_CODE;
+}
 
 export interface ExtractedFrame {
   path: string;
@@ -70,20 +77,30 @@ export async function extractFrameAt(
   );
 }
 
+/**
+ * Samples frames from a video. Returns only the frames ffmpeg emitted, with
+ * their timestamps; a short or damaged video yields fewer than requested.
+ * A file that yields no frames for a reason other than a timeout is recorded
+ * in `failures` and skipped on later calls.
+ */
 export async function extractSampledFrames(
   videoPath: string,
   maxFrames = 12,
   strategy: "spread" | "embedding" = "spread",
+  failures?: FrameFailureMemo,
 ): Promise<ExtractedFrames | null> {
   const { ffmpeg } = binariesAvailable();
   if (!ffmpeg) {
     log.debug("[pond ffmpeg-frame] binary unavailable, skipping", videoPath);
     return null;
   }
-  const durationSec = await probeDuration(ffmpeg, videoPath);
-  if (durationSec === null) {
+  if (await failures?.isKnownFailure(videoPath)) return null;
+  const probe = await probeDuration(ffmpeg, videoPath);
+  if (probe.durationSec === null) {
+    if (probe.terminal) await failures?.recordFailure(videoPath);
     return null;
   }
+  const durationSec = probe.durationSec;
   const timestamps =
     strategy === "embedding"
       ? embeddingFrameTimestamps(durationSec, maxFrames)
@@ -164,22 +181,33 @@ export async function extractSampledFrames(
         videoPath,
         stderr.slice(-400),
       );
+      if (isTerminalExit(code)) await failures?.recordFailure(videoPath);
       await cleanup();
       return null;
     }
-    const frames = await Promise.all(
-      paths.map(async (path) => {
-        const { size } = await stat(path);
-        return { path, mimeType: "image/jpeg", size };
+    const emitted = await Promise.all(
+      paths.map(async (path, index) => {
+        const size = await stat(path).then(
+          (info) => info.size,
+          () => 0,
+        );
+        return { path, size, timestamp: timestamps[index] ?? 0 };
       }),
     );
-    if (frames.some((frame) => frame.size === 0)) {
+    const kept = emitted.filter((frame) => frame.size > 0);
+    if (kept.length === 0) {
+      log.warn("[pond ffmpeg-frame] sampling emitted no frames", videoPath);
+      await failures?.recordFailure(videoPath);
       await cleanup();
       return null;
     }
     return {
-      frames,
-      timestamps,
+      frames: kept.map(({ path, size }) => ({
+        path,
+        mimeType: "image/jpeg",
+        size,
+      })),
+      timestamps: kept.map((frame) => frame.timestamp),
       durationSec: sampledDurationSec,
       cleanup,
     };
@@ -287,7 +315,7 @@ async function extractJpeg(
 
 export async function probeMediaDuration(path: string): Promise<number | null> {
   const { ffmpeg } = binariesAvailable();
-  return ffmpeg ? probeDuration(ffmpeg, path) : null;
+  return ffmpeg ? (await probeDuration(ffmpeg, path)).durationSec : null;
 }
 
 const GRAY_TIMEOUT_MS = 120_000;
@@ -414,19 +442,25 @@ function runCapturingStdout(
 async function probeDuration(
   ffmpeg: string,
   videoPath: string,
-): Promise<number | null> {
-  const { stderr } = await runWithTimeout(
+): Promise<{ durationSec: number | null; terminal: boolean }> {
+  const { code, stderr } = await runWithTimeout(
     ffmpeg,
     ["-hide_banner", "-i", videoPath, "-t", "0", "-f", "null", "-"],
     HARD_TIMEOUT_MS,
   );
+  /** A file ffmpeg reads to the end or rejects, yet reports no duration for, never will. */
+  const terminal = code === 0 || isTerminalExit(code);
   const match = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(stderr);
-  if (!match) return null;
+  if (!match) return { durationSec: null, terminal };
   const hours = Number(match[1]);
   const minutes = Number(match[2]);
   const seconds = Number(match[3]);
   const durationSec = hours * 3600 + minutes * 60 + seconds;
-  return Number.isFinite(durationSec) && durationSec > 0 ? durationSec : null;
+  return {
+    durationSec:
+      Number.isFinite(durationSec) && durationSec > 0 ? durationSec : null,
+    terminal,
+  };
 }
 
 interface ProcOutcome {
@@ -455,7 +489,10 @@ function runWithTimeout(
       } catch {
         /** The process may already have exited. */
       }
-      resolve({ code: 124, stderr: `${stderr}\n[pond ffmpeg-frame] timeout` });
+      resolve({
+        code: TIMEOUT_CODE,
+        stderr: `${stderr}\n[pond ffmpeg-frame] timeout`,
+      });
     }, timeoutMs);
 
     child.stderr?.on("data", (chunk: Buffer) => {

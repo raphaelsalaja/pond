@@ -42,6 +42,7 @@ import {
 import { createMutationQueue } from "./mutation-queue";
 import { writeOrganizationBundle } from "./organization-bundle";
 import { copyLibraryMediaFile } from "./storage/library-media-storage";
+import { trimSyncActions } from "./sync-actions-ring";
 import { isTagModel, scheduleTagsDump } from "./tags-bundle";
 import { setUserTitleLock } from "./user-metadata";
 
@@ -86,7 +87,6 @@ function resolveActor(meta: TxMeta | undefined) {
   };
 }
 
-const SYNC_ACTIONS_RING = 5000;
 /**
  * Queued Saves exist in SQLite before workers materialize their info directory.
  * @remarks Workers write the info file from the full row and skip locked titles, so these fields survive the harvest.
@@ -264,13 +264,7 @@ async function executeSerializedBatch(
   if (writesSinceTrim >= 500) {
     writesSinceTrim = 0;
     try {
-      raw
-        .prepare(
-          `DELETE FROM sync_actions WHERE actor != 'agent' AND id <= (
-             SELECT id FROM sync_actions WHERE actor != 'agent' ORDER BY id DESC LIMIT 1 OFFSET ?
-           )`,
-        )
-        .run(SYNC_ACTIONS_RING);
+      trimSyncActions(raw);
     } catch (error) {
       log.warn("[pond executor] sync_actions trim failed", error);
     }

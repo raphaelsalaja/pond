@@ -106,7 +106,7 @@ export function Slide({
         ) : (
           <PosterSlide slide={slide} saveId={save.id} />
         )
-      ) : (
+      ) : inView ? (
         <ImageSlide
           slide={slide}
           active={active}
@@ -117,6 +117,9 @@ export function Slide({
           provider={provider.status === "generated" ? "generated" : "direct"}
           onError={onProviderError}
         />
+      ) : (
+        /** Decoding only nearby originals keeps a long post from holding every image in memory. */
+        <div className={styles["media-shell"]} />
       )}
     </div>
   );

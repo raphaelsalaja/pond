@@ -2,6 +2,7 @@ import log from "electron-log/renderer";
 import { bulkUpsertSaves, deleteSave, pool } from "@/features/saves/state/pool";
 import type { Save } from "@/features/saves/types";
 import { reloadSaves } from "./ensure-saves";
+import { onFrameOrTimeout } from "./frame-or-timeout";
 import { applyAction, normalise } from "./reconcile";
 import type { SyncActionEvent } from "./reconcile";
 
@@ -9,6 +10,9 @@ const pending = new Map<string, Save>();
 const pendingDeletes = new Set<string>();
 const pendingTaskRefresh = new Set<string>();
 let flushScheduled = false;
+
+/** A hidden or occluded window draws no frames, so a timer flushes when no frame comes. */
+const FLUSH_FALLBACK_MS = 250;
 
 function scheduleFlush(): void {
   if (flushScheduled) return;
@@ -30,7 +34,7 @@ function scheduleFlush(): void {
     }
   };
   if ("requestAnimationFrame" in globalThis) {
-    requestAnimationFrame(run);
+    onFrameOrTimeout(run, FLUSH_FALLBACK_MS);
   } else {
     queueMicrotask(run);
   }

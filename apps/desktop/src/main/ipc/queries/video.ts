@@ -1,4 +1,5 @@
 import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { saves } from "@pond/schema/db";
 import { eq } from "drizzle-orm";
 import { ClipboardItem, clipboard, dialog, nativeImage } from "electron";
@@ -10,7 +11,9 @@ import { persistSaveThumbnail } from "../../core/save-thumbnail";
 import { ensureVideoPreviewProxy } from "../../core/video-preview-proxy";
 import { getDb } from "../../db";
 import { extractFrameAt, extractSampledFrames } from "../../lib/ffmpeg-frame";
-import { saveFile } from "../../paths";
+import { createFrameFailureMemo } from "../../lib/frame-failure-memo";
+import type { FrameFailureMemo } from "../../lib/frame-failure-memo";
+import { resolvePaths, saveFile } from "../../paths";
 import { resolvePondSavePath } from "../helpers";
 import { toWireSave } from "../wire";
 import { NumberParam, query, StringParam } from "./params";
@@ -29,6 +32,14 @@ async function frameImage(
   } finally {
     await frame.cleanup();
   }
+}
+
+let frameFailures: FrameFailureMemo | null = null;
+function sampledFrameFailures(): FrameFailureMemo {
+  frameFailures ??= createFrameFailureMemo(
+    join(resolvePaths().cache, "video-frame-failures.json"),
+  );
+  return frameFailures;
 }
 
 const FrameParams = z.object({ src: StringParam, timeSec: NumberParam });
@@ -62,6 +73,7 @@ export const videoQueries = {
         resolved.path,
         params.maxFrames,
         params.strategy,
+        sampledFrameFailures(),
       );
       if (!sampled) return FRAME_UNAVAILABLE;
       try {

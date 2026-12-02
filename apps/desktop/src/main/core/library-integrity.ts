@@ -6,6 +6,7 @@ import type { Save } from "@pond/schema/db";
 import {
   isAuxiliaryKind,
   isOriginalImageKind,
+  POSTER_KIND,
   isTextCardThumbnailPath,
   isThumbnailKind,
   thumbnailFilename,
@@ -374,11 +375,21 @@ async function inspectThumbnail(
 
 function isVisualMedia(file: SaveFile): boolean {
   return (
-    file.kind === "poster" ||
+    file.kind === POSTER_KIND ||
     file.kind === "video" ||
     isOriginalImageKind(file.kind) ||
     file.mimeType?.startsWith("image/") === true ||
     file.mimeType?.startsWith("video/") === true
+  );
+}
+
+/** Comparison reads the whole source into memory, so it is limited to stills of a bounded size. */
+const MAX_COMPARED_SOURCE_BYTES = 64 * 1024 * 1024;
+
+function isComparableStill(file: SaveFile): boolean {
+  return (
+    (file.kind === POSTER_KIND || isOriginalImageKind(file.kind)) &&
+    file.size <= MAX_COMPARED_SOURCE_BYTES
   );
 }
 
@@ -396,6 +407,7 @@ async function thumbnailsMismatch(
       if (isVisualMedia(source)) return true;
       continue;
     }
+    if (!isComparableStill(source)) continue;
     const matches = await runtime.thumbnailMatchesSource?.(
       safePayloadPath(directory, thumbnail.path),
       sourcePath,
