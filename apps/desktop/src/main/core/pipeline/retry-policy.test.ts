@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { RateLimitedError, TransientError } from "./extractors/errors";
-import { classifyError } from "./retry-policy";
+import {
+  RateLimitedError,
+  TerminalError,
+  TransientError,
+  UnsupportedError,
+} from "./extractors/errors";
+import { classifyError, isTerminalTaskError } from "./retry-policy";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -51,4 +56,24 @@ it("bounds retry backoff and moves exhausted work to dead", () => {
     recordAttempt: true,
     deferredReason: null,
   });
+});
+
+function stored(cause: Error): string {
+  return classifyError(cause, { attempts: 0, maxAttempts: 5 }).lastError;
+}
+
+it("reads terminal failures back from a task's stored error", () => {
+  expect(
+    isTerminalTaskError(
+      stored(
+        new TerminalError(
+          "fetch-blobs: 1/1 media over the download size limit",
+        ),
+      ),
+    ),
+  ).toBe(true);
+  expect(isTerminalTaskError(stored(new UnsupportedError("nope")))).toBe(true);
+  expect(isTerminalTaskError(stored(new TransientError("later")))).toBe(false);
+  expect(isTerminalTaskError(stored(new Error("socket hang up")))).toBe(false);
+  expect(isTerminalTaskError(null)).toBe(false);
 });
