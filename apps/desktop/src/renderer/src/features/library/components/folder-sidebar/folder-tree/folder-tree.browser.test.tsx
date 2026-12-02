@@ -30,6 +30,25 @@ function clearFocus() {
   }
 }
 
+async function tabTo(element: HTMLElement) {
+  const focusable = [
+    ...document.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ),
+  ].filter(
+    (candidate) =>
+      !candidate.closest("[inert]") && candidate.getClientRects().length > 0,
+  );
+  const index = focusable.indexOf(element);
+  const previous = index > 0 ? focusable[index - 1] : undefined;
+  if (!previous) {
+    throw new Error("Missing keyboard focus predecessor");
+  }
+  await act(async () => previous.focus());
+  await act(async () => userEvent.tab());
+  expect(document.activeElement).toBe(element);
+}
+
 function pointer(type: string, clientY: number) {
   const event = new MouseEvent(type, {
     bubbles: true,
@@ -944,7 +963,7 @@ describe("folder sidebar tree", () => {
     ).toBe(false);
   });
 
-  it("reveals the disclosure on row hover and focus without a second tab stop", async () => {
+  it("reveals the disclosure on row hover and keyboard focus without a second tab stop", async () => {
     harness.set({ folders: [folder("Travel"), folder("Tickets", "Travel")] });
     await folders.refresh();
     await harness.mount();
@@ -990,12 +1009,52 @@ describe("folder sidebar tree", () => {
     );
     await movePointerAway();
 
-    row.focus();
+    await tabTo(row);
     await vi.waitFor(() => {
       expect(getComputedStyle(toggle).opacity).toBe("1");
       expect(getComputedStyle(artwork).opacity).toBe("0");
     });
     expect(document.activeElement).toBe(row);
+
+    await act(async () => userEvent.keyboard("{ArrowDown}"));
+    expect(document.activeElement).toBe(leafRow);
+    await vi.waitFor(() => {
+      expect(getComputedStyle(toggle).opacity).toBe("0");
+      expect(getComputedStyle(artwork).opacity).toBe("1");
+    });
+
+    await act(async () => userEvent.keyboard("{ArrowUp}"));
+    expect(document.activeElement).toBe(row);
+    await vi.waitFor(() => {
+      expect(getComputedStyle(toggle).opacity).toBe("1");
+      expect(getComputedStyle(artwork).opacity).toBe("0");
+    });
+    row.blur();
+  });
+
+  it("hides the disclosure after a mouse toggle once the pointer leaves", async () => {
+    harness.set({ folders: [folder("Travel"), folder("Tickets", "Travel")] });
+    await folders.refresh();
+    await harness.mount();
+    clearFocus();
+    await movePointerAway();
+    const row = harness.button("Travel");
+    const toggle = harness.iconButton("Collapse Travel");
+    const icon = row.querySelector("svg");
+    if (!icon?.parentElement) {
+      throw new Error("Missing folder artwork");
+    }
+    const artwork = icon.parentElement;
+
+    await act(async () => userEvent.click(toggle));
+
+    expect(harness.iconButton("Expand Travel")).toBe(toggle);
+    expect(document.activeElement).toBe(row);
+    await movePointerAway();
+    await vi.waitFor(() => {
+      expect(getComputedStyle(toggle).opacity).toBe("0");
+      expect(getComputedStyle(artwork).opacity).toBe("1");
+    });
     row.blur();
   });
 

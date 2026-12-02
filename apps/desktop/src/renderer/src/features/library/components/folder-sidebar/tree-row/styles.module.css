@@ -74,13 +74,13 @@
 }
 
 .trigger:hover .disclosure,
-.trigger:focus-within .disclosure {
+.trigger:has(:focus-visible) .disclosure {
   opacity: 1;
   scale: 1;
 }
 
 .trigger[data-has-children]:hover .artwork,
-.trigger[data-has-children]:focus-within .artwork {
+.trigger[data-has-children]:has(:focus-visible) .artwork {
   opacity: 0;
 }
 
