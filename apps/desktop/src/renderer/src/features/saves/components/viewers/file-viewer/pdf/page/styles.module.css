@@ -7,11 +7,15 @@
   margin: 0 auto var(--ds-space-2xl);
 }
 
-.page canvas {
-  display: block;
-  max-width: 100%;
-  height: auto;
+.sheet {
+  width: 100%;
   box-shadow: var(--ds-shadow-border);
+}
+
+.sheet canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .page figcaption {

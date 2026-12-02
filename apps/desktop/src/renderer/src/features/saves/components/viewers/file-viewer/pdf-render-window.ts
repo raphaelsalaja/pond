@@ -1,13 +1,34 @@
-export function addPdfRenderWindow(
-  current: ReadonlySet<number>,
-  pageNumber: number,
+/**
+ * Pages to keep drawn: the pages near the viewport plus the current page and
+ * its neighbors. Everything else is released, so memory stays flat however
+ * far you scroll.
+ */
+export function pdfRenderWindow(
+  nearPages: ReadonlySet<number>,
+  currentPage: number,
   pageCount: number,
   overscan = 1,
 ): Set<number> {
+  const pages = new Set<number>();
+  for (const page of nearPages) {
+    if (page >= 1 && page <= pageCount) pages.add(page);
+  }
+  const start = Math.max(1, currentPage - overscan);
+  const end = Math.min(pageCount, currentPage + overscan);
+  for (let page = start; page <= end; page += 1) pages.add(page);
+  return pages;
+}
+
+/** Records a page entering or leaving the band around the viewport. */
+export function setPdfPageNear(
+  current: ReadonlySet<number>,
+  pageNumber: number,
+  near: boolean,
+): ReadonlySet<number> {
+  if (current.has(pageNumber) === near) return current;
   const next = new Set(current);
-  const start = Math.max(1, pageNumber - overscan);
-  const end = Math.min(pageCount, pageNumber + overscan);
-  for (let page = start; page <= end; page += 1) next.add(page);
+  if (near) next.add(pageNumber);
+  else next.delete(pageNumber);
   return next;
 }
 
