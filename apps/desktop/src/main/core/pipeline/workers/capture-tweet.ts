@@ -8,6 +8,7 @@ import type {
 } from "@pond/schema/raw";
 import { QUOTE_DEPTH_CAP } from "@pond/schema/raw";
 import { rendersPostCard } from "@shared/save-file-names";
+import { isPostTextClamped } from "@shared/tweet-card";
 import log from "electron-log/main.js";
 import { canonicalSourceId } from "../../../lib/duplicate-source-id";
 import { persistSave } from "../../persist-save";
@@ -57,6 +58,8 @@ const CAPTURE_TWEET_VERSION = 13;
 const REPLY_CAPTURE_TWEET_VERSION = 14;
 /** 16: Threads cards follow threads.com's post page and shrink to their content. */
 const THREADS_CAPTURE_TWEET_VERSION = 16;
+/** 17: long posts are cut behind an ellipsis instead of drawn as one tall strip. */
+const LONG_POST_CAPTURE_TWEET_VERSION = 17;
 
 export interface CaptureTweetResult {
   captured: number;
@@ -113,12 +116,18 @@ function readCaptureTweetVersion(rawJson: RawJson | null): number {
 }
 
 function targetCaptureTweetVersion(rawJson: RawJson | null): number {
-  if (rawJson?.capture?.source === "threads") {
+  const capture = rawJson?.capture;
+  /** Only Saves whose card changes re-render, not the whole Library. */
+  if (
+    isPostTextClamped(capture?.description) ||
+    isPostTextClamped(capture?.quoted?.description)
+  ) {
+    return LONG_POST_CAPTURE_TWEET_VERSION;
+  }
+  if (capture?.source === "threads") {
     return THREADS_CAPTURE_TWEET_VERSION;
   }
-  return rawJson?.capture?.replyTo
-    ? REPLY_CAPTURE_TWEET_VERSION
-    : CAPTURE_TWEET_VERSION;
+  return capture?.replyTo ? REPLY_CAPTURE_TWEET_VERSION : CAPTURE_TWEET_VERSION;
 }
 
 export function isCaptureTweetStale(rawJson: RawJson | null): boolean {

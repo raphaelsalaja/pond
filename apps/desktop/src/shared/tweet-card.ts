@@ -75,10 +75,50 @@ export function stripTwitterShortUrls(text: string): string {
     .trim();
 }
 
+/** Above Threads' 500-character limit, so only X long-form posts are cut. */
+const POST_TEXT_MAX_CHARS = 500;
+const POST_TEXT_MAX_LINES = 20;
+/** How far back a cut may move to land on a space instead of splitting a word. */
+const WORD_BACKTRACK = 80;
+
+/**
+ * Cuts a long post the way X's timeline does behind "Show more", so the card
+ * stays a readable shape. The Capture keeps the full text.
+ */
+export function clampPostText(text: string): string {
+  const lines = text.split("\n");
+  let kept =
+    lines.length > POST_TEXT_MAX_LINES
+      ? lines.slice(0, POST_TEXT_MAX_LINES).join("\n")
+      : text;
+  const graphemes = Array.from(
+    new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(kept),
+    (s) => s.segment,
+  );
+  if (graphemes.length > POST_TEXT_MAX_CHARS) {
+    let end = POST_TEXT_MAX_CHARS;
+    for (let i = end; i > POST_TEXT_MAX_CHARS - WORD_BACKTRACK; i -= 1) {
+      if (/\s/.test(graphemes[i] ?? "")) {
+        end = i;
+        break;
+      }
+    }
+    kept = graphemes.slice(0, end).join("");
+  }
+  if (kept === text) return text;
+  return `${kept.trimEnd()}\u2026`;
+}
+
+export function isPostTextClamped(text: string | undefined): boolean {
+  if (!text) return false;
+  const visible = stripTwitterShortUrls(text);
+  return clampPostText(visible) !== visible;
+}
+
 function visibleTweetText(text: string | undefined): string | undefined {
   if (!text) return undefined;
   const next = stripTwitterShortUrls(text);
-  return next.length > 0 ? next : undefined;
+  return next.length > 0 ? clampPostText(next) : undefined;
 }
 
 function handleFromUrl(url: string): string | undefined {

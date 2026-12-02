@@ -473,6 +473,34 @@ describe("isCaptureTweetStale", () => {
   });
 });
 
+describe("isCaptureTweetStale for long posts", () => {
+  it("renders a long post again so its card is cut, but leaves short posts", () => {
+    const { replyTo: _, ...post } = replyRaw().capture;
+    const long = { ...post, description: "word ".repeat(400) };
+    expect(
+      isCaptureTweetStale({
+        ...replyRaw(),
+        capture: long,
+        captureTweetVersion: 16,
+      }),
+    ).toBe(true);
+    expect(
+      isCaptureTweetStale({
+        ...replyRaw(),
+        capture: long,
+        captureTweetVersion: 17,
+      }),
+    ).toBe(false);
+    expect(
+      isCaptureTweetStale({
+        ...replyRaw(),
+        capture: { ...post, description: "short" },
+        captureTweetVersion: 13,
+      }),
+    ).toBe(false);
+  });
+});
+
 describe("runCaptureTweet live screenshot validation", () => {
   it("does not persist either variant when scheme validation fails", async () => {
     const raw = replyRaw();
