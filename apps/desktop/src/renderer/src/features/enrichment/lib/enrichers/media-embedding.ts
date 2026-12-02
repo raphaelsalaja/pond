@@ -134,12 +134,14 @@ async function sampleVideo(
   ) {
     return null;
   }
-  const decoded = await Promise.all(
-    result.frames.map(async (frame) => ({
+  /** One frame at a time, so encoded blobs and their decoded copies don't pile up together. */
+  const decoded: Array<VideoEmbeddingFrame> = [];
+  for (const frame of result.frames) {
+    decoded.push({
       image: await rawImage(frame.bytes, frame.mimeType),
       timestamp: frame.timestamp,
-    })),
-  );
+    });
+  }
   return {
     frames: decoded,
     duration: Math.min(result.duration, options.maxDurationSeconds),
@@ -155,6 +157,21 @@ const defaultDependencies: MediaEmbeddingDependencies = {
   embedVideoFrames: mediaVideoEmbedding,
   persist: setMediaEmbedding,
 };
+
+/** Kept apart from the audio step so the decoded frames can be collected before audio decoding allocates its own buffers. */
+async function embedVideoFrames(
+  dependencies: MediaEmbeddingDependencies,
+  url: string,
+): Promise<Float32Array | null> {
+  const sampled = await dependencies.sampleVideo(
+    url,
+    MEDIA_EMBEDDING_VIDEO_OPTIONS,
+  );
+  if (!sampled) return null;
+  return normalize(
+    await dependencies.embedVideoFrames(sampled.frames, sampled.duration),
+  );
+}
 
 export function createMediaEmbeddingEnricher(
   dependencies: MediaEmbeddingDependencies,
@@ -189,14 +206,8 @@ export function createMediaEmbeddingEnricher(
         );
         vector = await dependencies.embedAudio(audio);
       } else {
-        const sampled = await dependencies.sampleVideo(
-          url,
-          MEDIA_EMBEDDING_VIDEO_OPTIONS,
-        );
-        if (!sampled) return null;
-        const frameVector = normalize(
-          await dependencies.embedVideoFrames(sampled.frames, sampled.duration),
-        );
+        const frameVector = await embedVideoFrames(dependencies, url);
+        if (!frameVector) return null;
         let audio: Float32Array | null = null;
         try {
           audio = await dependencies.decodeAudio(
