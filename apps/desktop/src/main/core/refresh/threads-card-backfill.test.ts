@@ -323,6 +323,20 @@ describe.skipIf(!nativeSqliteAvailable())(
       expect(captureCalls).toHaveLength(1);
     });
 
+    it("renders at most its budget per launch and picks up the rest next launch", async () => {
+      const { db, runtime, captureCalls } = setup();
+      for (const id of ["a", "b", "c"]) {
+        insertPostSave(db, id, screenshotRaw(), POST_CARD_FILES);
+      }
+      const limited = { ...runtime, renderBudget: 2 };
+
+      await startThreadsCardBackfill(limited);
+      expect(captureCalls.map((call) => call.id)).toEqual(["a", "b"]);
+
+      await startThreadsCardBackfill(limited);
+      expect(captureCalls.map((call) => call.id)).toEqual(["a", "b", "c"]);
+    });
+
     it("records the repair attempt when the render throws", async () => {
       const { db, runtime, captureCalls } = setup();
       insertPostSave(db, "shot", screenshotRaw(), POST_CARD_FILES);

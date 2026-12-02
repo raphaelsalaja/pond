@@ -207,7 +207,14 @@ The main process remains the sole database settlement authority. A small
 probing, and poster extraction jobs. Each request and response carries its task
 lease token and cancellation fence. Worker timeout, exit, or malformed output
 fails the attempt in main, where the normal retry policy applies. A worker
-with no job for thirty seconds exits, and the next job starts a new one. Browser
+with no job for thirty seconds exits, and the next job starts a new one. The
+wasm post renderer (`main/core/render-post`) runs in its own utility process,
+one render at a time with a short queue and a twenty-second timeout. Main
+replaces that process after forty renders, after any failed render, and after
+thirty idle seconds, because wasm memory is only returned when its process
+ends. Three crashes or timeouts in a row, or a renderer that cannot load, turn
+native post rendering off until the next launch and cards use the fallback
+renderer. Quitting kills the process without waiting for it. Browser
 session harvesting, page archives, tweet capture, text-card rendering, Library
 file writes, and every task-state transition remain main-owned. Opening another
 Library pauses claims and aborts running tasks with `LibrarySwitchInterrupt`;
