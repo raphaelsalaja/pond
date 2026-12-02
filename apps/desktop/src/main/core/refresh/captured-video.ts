@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { walkCaptureMedia } from "@pond/schema/raw";
@@ -58,7 +58,13 @@ export async function downloadCapturedVideos(
     for (let index = 0; index < urls.length; index++) {
       const url = urls[index];
       if (!url) continue;
-      const fetched = await fetchVideo(url, index, urls.length, args);
+      const fetched = await fetchVideo(
+        url,
+        index,
+        urls.length,
+        join(dir, `download-${index}`),
+        args,
+      );
       if ("miss" in fetched) {
         log.info("[pond captured-video] no video", {
           url,
@@ -71,11 +77,11 @@ export async function downloadCapturedVideos(
         dir,
         `video-${index}${extensionFor(fetched.mimeType, url)}`,
       );
-      await writeFile(path, fetched.bytes);
+      await rename(fetched.path, path);
       items.push({
         path,
         mimeType: fetched.mimeType,
-        size: fetched.bytes.byteLength,
+        size: fetched.size,
         infoJson: null,
         posterPath: null,
         posterMimeType: null,
@@ -93,15 +99,17 @@ async function fetchVideo(
   url: string,
   index: number,
   count: number,
+  destination: string,
   args: DownloadCapturedVideosArgs,
 ): Promise<
-  | { bytes: Buffer; mimeType: string }
+  | { path: string; size: number; mimeType: string }
   | { miss: Exclude<CapturedVideoMiss, "none"> }
 > {
   let result: Awaited<ReturnType<typeof fetchDownload>>;
   try {
     result = await fetchDownload({
       url,
+      destination,
       fileIndex: index + 1,
       fileCount: count,
       maxBytes: MAX_VIDEO_BYTES,
@@ -116,8 +124,8 @@ async function fetchVideo(
       miss: error instanceof DownloadSizeError ? "permanent" : "transient",
     };
   }
-  const { response, bytes } = result;
-  if (!bytes) return { miss: missForStatus(response.status) };
+  const { response, file } = result;
+  if (!file) return { miss: missForStatus(response.status) };
   const mimeType = response.headers
     .get("content-type")
     ?.split(";")[0]
@@ -125,7 +133,7 @@ async function fetchVideo(
     .toLowerCase();
   /** A harvest that only saw a `blob:` player stores the poster under the video entry. */
   if (!mimeType?.startsWith("video/")) return { miss: "permanent" };
-  return { bytes, mimeType };
+  return { path: file.path, size: file.size, mimeType };
 }
 
 /** Signed CDN links answer 403 once they expire, which no retry fixes. */

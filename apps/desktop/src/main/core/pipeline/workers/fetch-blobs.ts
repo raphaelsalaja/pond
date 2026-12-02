@@ -1,4 +1,6 @@
-import { extname } from "node:path";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Save, SaveFile } from "@pond/schema/db";
 import { walkCaptureMedia } from "@pond/schema/raw";
 import type { RawJson } from "@pond/schema/raw";
@@ -12,7 +14,10 @@ import {
 import { isAvatarUrl } from "@shared/tweet-card";
 import { session } from "electron";
 import log from "electron-log/main.js";
+import pLimit from "p-limit";
 import { fetchMediaBatch } from "../../../lib/blob";
+import type { StagedMediaFile } from "../../../lib/blob";
+import { bufferView } from "../../../lib/byte-view";
 import type {
   MediaFetcher,
   TransferOptions,
@@ -62,17 +67,31 @@ export async function runFetchBlobs(
           );
         })
       : undefined;
+  const stagingDir = await mkdtemp(join(tmpdir(), "pond-fetch-blobs-"));
   try {
-    await fetchMissingMedia(saveId, save, ctx);
+    await fetchMissingMedia(saveId, save, { ...ctx, stagingDir });
   } finally {
+    await rm(stagingDir, { recursive: true, force: true }).catch(
+      (cause: unknown) => {
+        log.warn("[pond pipeline:fetch-blobs] staging cleanup failed", cause);
+      },
+    );
     await icon;
   }
 }
 
+/**
+ * Downloads stream to disk, so only image processing holds a file's bytes. Every
+ * fetch_blobs task shares this limit, so memory stays at a few images however many
+ * Saves are downloading at once or however many files a post holds.
+ */
+const IMAGE_PROCESSING_CONCURRENCY = 2;
+const imageProcessing = pLimit(IMAGE_PROCESSING_CONCURRENCY);
+
 async function fetchMissingMedia(
   saveId: string,
   save: Save,
-  ctx: FetchBlobsContext,
+  ctx: FetchBlobsContext & { stagingDir: string },
 ): Promise<void> {
   const { autoDownload } = await getVideoDownloadPrefs(save.source);
   const media = collectMediaRequests(save.rawJson, {
@@ -156,71 +175,15 @@ async function fetchMissingMedia(
   ctx.signal?.throwIfAborted();
   ctx.reportActivity?.({ phase: "processing" });
   const newFiles = await Promise.all(
-    fetched.map(async (entry) => {
-      const tx = entry.file;
-      const kind = fetchedFileKind(tx, directFileUrls.has(entry.url));
-      let bytes: Buffer = Buffer.from(tx.bytes);
-      let filename = tx.filename;
-      let mimeType = tx.mimeType;
-      let dims: { width: number; height: number } | null = null;
-      if (kind === IMAGE_KIND) {
-        const processed =
-          ctx.leaseToken && ctx.cancellationFence !== undefined
-            ? QueueWorkerImageResultSchema.nullable().parse(
-                await runQueueWorkerJob(
-                  {
-                    operation: "process_image",
-                    bytes: Uint8Array.from(bytes),
-                    filename,
-                    mimeType: mimeType ?? undefined,
-                    prefs: imagePrefs,
-                    leaseToken: ctx.leaseToken,
-                    cancellationFence: ctx.cancellationFence,
-                  },
-                  { signal: ctx.signal },
-                ),
-              )
-            : await processImage(
-                bytes,
-                filename,
-                mimeType ?? undefined,
-                imagePrefs,
-              );
-        if (processed) {
-          bytes = Buffer.from(processed.bytes);
-          filename = processed.filename;
-          mimeType = processed.mimeType;
-          if (processed.width && processed.height) {
-            dims = { width: processed.width, height: processed.height };
-          }
-        }
-        dims ??=
-          ctx.leaseToken && ctx.cancellationFence !== undefined
-            ? QueueWorkerImageDimsSchema.nullable().parse(
-                await runQueueWorkerJob(
-                  {
-                    operation: "probe_image",
-                    bytes: Uint8Array.from(bytes),
-                    leaseToken: ctx.leaseToken,
-                    cancellationFence: ctx.cancellationFence,
-                  },
-                  { signal: ctx.signal },
-                ),
-              )
-            : await probeImageDims(bytes);
+    fetched.map((entry) => {
+      const kind = fetchedFileKind(entry.file, directFileUrls.has(entry.url));
+      if (kind !== IMAGE_KIND) {
+        return Promise.resolve(stagedWrite(entry.file, kind, entry.url));
       }
-      const write: WriteFileArgs = {
-        kind,
-        filename,
-        bytes,
-        sourceUrl: entry.url,
-      };
-      if (mimeType) write.mimeType = mimeType;
-      if (dims) {
-        write.width = dims.width;
-        write.height = dims.height;
-      }
-      return write;
+      return imageProcessing(async () => {
+        ctx.signal?.throwIfAborted();
+        return prepareImage(entry.file, entry.url, imagePrefs, ctx);
+      });
     }),
   );
 
@@ -272,6 +235,87 @@ async function fetchMissingMedia(
     );
   }
   await recordExhaustedMedia(saveId, exhaustedMediaUrls(results));
+}
+
+function stagedWrite(
+  file: StagedMediaFile,
+  kind: SaveFile["kind"],
+  sourceUrl: string,
+): WriteFileArgs {
+  const write: WriteFileArgs = {
+    kind,
+    filename: file.filename,
+    sourcePath: file.path,
+    size: file.size,
+    sha256: file.sha256,
+    sourceUrl,
+  };
+  if (file.mimeType) write.mimeType = file.mimeType;
+  return write;
+}
+
+/**
+ * Reads one downloaded image, applies the download settings, and writes any re-encoded
+ * result next to it, so the bytes are released as soon as this image is done.
+ */
+async function prepareImage(
+  file: StagedMediaFile,
+  sourceUrl: string,
+  prefs: Awaited<ReturnType<typeof getImageDownloadPrefs>>,
+  ctx: FetchBlobsContext,
+): Promise<WriteFileArgs> {
+  const lease =
+    ctx.leaseToken && ctx.cancellationFence !== undefined
+      ? { leaseToken: ctx.leaseToken, cancellationFence: ctx.cancellationFence }
+      : null;
+  const original = await readFile(file.path);
+  const processed = lease
+    ? QueueWorkerImageResultSchema.nullable().parse(
+        await runQueueWorkerJob(
+          {
+            operation: "process_image",
+            bytes: original,
+            filename: file.filename,
+            mimeType: file.mimeType,
+            prefs,
+            ...lease,
+          },
+          { signal: ctx.signal },
+        ),
+      )
+    : await processImage(original, file.filename, file.mimeType, prefs);
+  const stored = processed ? bufferView(processed.bytes) : original;
+  const dims =
+    processed?.width && processed.height
+      ? { width: processed.width, height: processed.height }
+      : lease
+        ? QueueWorkerImageDimsSchema.nullable().parse(
+            await runQueueWorkerJob(
+              { operation: "probe_image", bytes: stored, ...lease },
+              { signal: ctx.signal },
+            ),
+          )
+        : await probeImageDims(stored);
+  let write: WriteFileArgs;
+  if (processed) {
+    const path = `${file.path}-processed`;
+    await writeFile(path, stored);
+    write = {
+      kind: IMAGE_KIND,
+      filename: processed.filename,
+      sourcePath: path,
+      size: stored.byteLength,
+      mimeType: processed.mimeType,
+      sourceUrl,
+    };
+  } else {
+    write = stagedWrite(file, IMAGE_KIND, sourceUrl);
+  }
+  if (dims) {
+    write.width = dims.width;
+    write.height = dims.height;
+  }
+  return write;
 }
 
 /** A retry re-fetches every missing url, so only a settled task can call a miss final. */
@@ -534,5 +578,3 @@ export function missingMediaUrls(
   if (mediaFiles.length >= urls.length) return [];
   return urls;
 }
-
-void extname;

@@ -1,15 +1,48 @@
+import { createHash } from "node:crypto";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { DownloadActivityUpdate } from "@shared/download-activity";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DownloadSizeError, fetchDownload } from "./download-transfer";
 
-describe("observed download transfers", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
+/** Captured before any test fakes timers, so `advance` can wait for real file writes. */
+const realSetTimeout = globalThis.setTimeout;
 
+/**
+ * Downloads write each chunk to disk, which fake timers can't wait for. Stepping the clock
+ * and pausing for real I/O between steps keeps the idle timer from firing mid-write.
+ */
+async function advance(ms: number): Promise<void> {
+  let left = ms;
+  while (left > 0) {
+    const step = Math.min(1000, left);
+    await vi.advanceTimersByTimeAsync(step);
+    left -= step;
+    await new Promise((resolve) => {
+      realSetTimeout(resolve, 5);
+    });
+  }
+}
+
+let dir: string;
+let destination: string;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "pond-download-transfer-"));
+  destination = join(dir, "download");
+});
+
+afterEach(async () => {
+  vi.useRealTimers();
+  await rm(dir, { recursive: true, force: true });
+});
+
+describe("observed download transfers", () => {
   it("keeps receiving a slow response while bytes arrive", async () => {
     vi.useFakeTimers();
     const download = fetchDownload({
+      destination,
       url: "https://media.example/image",
       fileIndex: 1,
       fileCount: 1,
@@ -18,9 +51,11 @@ describe("observed download transfers", () => {
         timedResponse(options?.signal, { chunks: 3, close: true }),
     });
 
-    await vi.advanceTimersByTimeAsync(60_000);
+    await advance(60_000);
 
-    expect((await download).bytes).toEqual(Buffer.from([1, 1, 1]));
+    const { file } = await download;
+    expect(file?.size).toBe(3);
+    expect(await readFile(destination)).toEqual(Buffer.from([1, 1, 1]));
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -28,6 +63,7 @@ describe("observed download transfers", () => {
     vi.useFakeTimers();
     const updates: Array<DownloadActivityUpdate> = [];
     const download = fetchDownload({
+      destination,
       url: "https://media.example/image",
       fileIndex: 1,
       fileCount: 1,
@@ -40,9 +76,9 @@ describe("observed download transfers", () => {
       name: "TimeoutError",
     });
 
-    await vi.advanceTimersByTimeAsync(49_999);
+    await advance(49_999);
     expect(updates.at(-1)?.transfer?.state).toBe("receiving");
-    await vi.advanceTimersByTimeAsync(1);
+    await advance(1);
 
     await rejected;
     expect(updates.at(-1)?.transfer?.state).toBe("failed");
@@ -53,6 +89,7 @@ describe("observed download transfers", () => {
     vi.useFakeTimers();
     const controller = new AbortController();
     const download = fetchDownload({
+      destination,
       url: "https://media.example/image",
       fileIndex: 1,
       fileCount: 1,
@@ -65,7 +102,7 @@ describe("observed download transfers", () => {
       name: "AbortError",
     });
 
-    await vi.advanceTimersByTimeAsync(20_000);
+    await advance(20_000);
     controller.abort();
 
     await rejected;
@@ -75,6 +112,7 @@ describe("observed download transfers", () => {
   it("reports actual response and bytes without exposing URL credentials or query tokens", async () => {
     const updates: Array<DownloadActivityUpdate> = [];
     const result = await fetchDownload({
+      destination,
       url: "https://user:password@media.example/video.mp4?token=secret#fragment",
       fileIndex: 2,
       fileCount: 3,
@@ -87,7 +125,14 @@ describe("observed download transfers", () => {
         });
       },
     });
-    expect(result.bytes).toEqual(Buffer.from([1, 2, 3]));
+    expect(result.file).toEqual({
+      path: destination,
+      size: 3,
+      sha256: createHash("sha256")
+        .update(Buffer.from([1, 2, 3]))
+        .digest("hex"),
+    });
+    expect(await readFile(destination)).toEqual(Buffer.from([1, 2, 3]));
     expect(updates[0]?.phase).toBe("requesting");
     expect(updates.at(-1)?.transfer).toMatchObject({
       state: "completed",
@@ -113,6 +158,7 @@ describe("observed download transfers", () => {
     const updates: Array<DownloadActivityUpdate> = [];
     await expect(
       fetchDownload({
+        destination,
         url: "https://media.example/image",
         fileIndex: 1,
         fileCount: 1,
@@ -134,12 +180,14 @@ describe("observed download transfers", () => {
       }),
     ).rejects.toBeInstanceOf(DownloadSizeError);
     expect(cancelled).toBe(true);
+    expect(await readdir(dir)).toEqual([]);
     expect(updates.at(-1)?.transfer?.state).toBe("failed");
   });
 
   it("does not present compressed content length as a decoded byte total", async () => {
     const updates: Array<DownloadActivityUpdate> = [];
     await fetchDownload({
+      destination,
       url: "https://media.example/image",
       fileIndex: 1,
       fileCount: 1,
@@ -159,6 +207,7 @@ describe("observed download transfers", () => {
     let cancelled = false;
     await expect(
       fetchDownload({
+        destination,
         url: "https://media.example/image",
         fileIndex: 1,
         fileCount: 1,
@@ -185,6 +234,7 @@ describe("observed download transfers", () => {
     let cancelled = false;
     const updates: Array<DownloadActivityUpdate> = [];
     const result = await fetchDownload({
+      destination,
       url: "https://media.example/image",
       fileIndex: 1,
       fileCount: 1,
@@ -200,7 +250,8 @@ describe("observed download transfers", () => {
           { status: 429 },
         ),
     });
-    expect(result.bytes).toBeNull();
+    expect(result.file).toBeNull();
+    expect(await readdir(dir)).toEqual([]);
     expect(cancelled).toBe(true);
     expect(updates.at(-1)?.transfer).toMatchObject({
       state: "failed",
@@ -213,6 +264,7 @@ describe("observed download transfers", () => {
     let requested = false;
     await expect(
       fetchDownload({
+        destination,
         url: "https://media.example/image",
         fileIndex: 1,
         fileCount: 1,
@@ -231,6 +283,7 @@ describe("observed download transfers", () => {
     const updates: Array<DownloadActivityUpdate> = [];
     await expect(
       fetchDownload({
+        destination,
         url: "https://media.example/image",
         fileIndex: 1,
         fileCount: 1,
@@ -247,6 +300,44 @@ describe("observed download transfers", () => {
       }),
     ).rejects.toThrow("connection lost");
     expect(updates.at(-1)?.transfer?.state).toBe("failed");
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it("streams a large body to disk without holding it in memory", async () => {
+    const chunkBytes = 1024 * 1024;
+    const chunks = 384;
+    const baseline = process.memoryUsage().arrayBuffers;
+    let peak = 0;
+    let sent = 0;
+    const result = await fetchDownload({
+      destination,
+      url: "https://media.example/video.mp4",
+      fileIndex: 1,
+      fileCount: 1,
+      maxBytes: chunkBytes * chunks,
+      fetcher: async () =>
+        new Response(
+          new ReadableStream({
+            pull(controller) {
+              peak = Math.max(
+                peak,
+                process.memoryUsage().arrayBuffers - baseline,
+              );
+              if (sent === chunks) {
+                controller.close();
+                return;
+              }
+              sent++;
+              controller.enqueue(new Uint8Array(chunkBytes).fill(sent % 256));
+            },
+          }),
+          { headers: { "content-type": "video/mp4" } },
+        ),
+    });
+
+    expect(result.file?.size).toBe(chunkBytes * chunks);
+    /** Buffering would keep all 384 MB live; streaming leaves only chunks awaiting collection. */
+    expect(peak).toBeLessThan(160 * 1024 * 1024);
   });
 });
 

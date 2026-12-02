@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { open, rm } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
 import type {
   DownloadTransfer,
   ReportDownloadActivity,
@@ -13,7 +16,7 @@ export type MediaFetcher = (
   init: RequestInit,
 ) => Promise<Response>;
 
-/** Files are held in memory on their way to a save or folder. */
+/** The largest single file a download accepts. */
 export const MAX_FILE_BYTES = 256 * 1024 * 1024;
 
 const EXTENSIONS = new Map(
@@ -86,16 +89,37 @@ export class DownloadSizeError extends Error {
   }
 }
 
+async function writeAll(handle: FileHandle, chunk: Uint8Array): Promise<void> {
+  let offset = 0;
+  while (offset < chunk.byteLength) {
+    const { bytesWritten } = await handle.write(chunk, offset);
+    offset += bytesWritten;
+  }
+}
+
+/** A response body written to disk, with the SHA-256 taken from the same bytes as they arrived. */
+export interface DownloadedFile {
+  path: string;
+  size: number;
+  sha256: string;
+}
+
+/**
+ * Streams the response body into `destination` instead of holding it in memory, so a
+ * download's footprint is one chunk however large the file is. Nothing is left at
+ * `destination` when the request fails, is cancelled, or crosses the size cap.
+ */
 export async function fetchDownload(
   args: TransferOptions & {
     url: string;
+    destination: string;
     fileIndex: number;
     fileCount: number;
     maxBytes: number;
     imageMaxBytes?: number | null;
     fetcher?: MediaFetcher;
   },
-): Promise<{ response: Response; bytes: Buffer | null }> {
+): Promise<{ response: Response; file: DownloadedFile | null }> {
   const startedAt = Date.now();
   const idleController = new AbortController();
   const signal = AbortSignal.any([
@@ -128,6 +152,7 @@ export async function fetchDownload(
   }
   report("requesting");
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let handle: FileHandle | undefined;
   try {
     signal.throwIfAborted();
     resetIdleTimer();
@@ -150,7 +175,7 @@ export async function fetchDownload(
       await response.body?.cancel();
       transfer.state = "failed";
       report("processing");
-      return { response, bytes: null };
+      return { response, file: null };
     }
     const maxBytes =
       mime?.startsWith("image/") && args.imageMaxBytes && args.imageMaxBytes > 0
@@ -169,7 +194,8 @@ export async function fetchDownload(
         throw new DownloadSizeError();
       }
     }
-    const chunks: Array<Uint8Array> = [];
+    const hash = createHash("sha256");
+    handle = await open(args.destination, "w");
     let received = 0;
     let speedSampleAt = Date.now();
     let speedSampleBytes = 0;
@@ -186,7 +212,8 @@ export async function fetchDownload(
         transfer.request.firstByteMs ??= now - startedAt;
         received += value.byteLength;
         if (received > maxBytes) throw new DownloadSizeError();
-        chunks.push(value);
+        hash.update(value);
+        await writeAll(handle, value);
         transfer.state = "receiving";
         transfer.receivedBytes = received;
         const elapsed = now - speedSampleAt;
@@ -205,14 +232,29 @@ export async function fetchDownload(
       }
     }
     signal.throwIfAborted();
+    const written = handle;
+    handle = undefined;
+    await written.close();
     transfer.state = "completed";
     transfer.receivedBytes = received;
     transfer.bytesPerSecond = undefined;
     transfer.etaSeconds = undefined;
     report("processing");
-    return { response, bytes: Buffer.concat(chunks, received) };
+    return {
+      response,
+      file: {
+        path: args.destination,
+        size: received,
+        sha256: hash.digest("hex"),
+      },
+    };
   } catch (error) {
     if (reader) await reader.cancel().catch(() => {});
+    if (handle) {
+      await handle.close().catch(() => {});
+      handle = undefined;
+      await rm(args.destination, { force: true }).catch(() => {});
+    }
     transfer.state = "failed";
     transfer.bytesPerSecond = undefined;
     transfer.etaSeconds = undefined;

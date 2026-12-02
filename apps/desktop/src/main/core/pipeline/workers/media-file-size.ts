@@ -15,7 +15,7 @@ export function fileSizeAfterMediaWrite(
     0,
   );
   const added = newFiles.reduce(
-    (total, file) => total + (file.bytes?.byteLength ?? 0),
+    (total, file) => total + (file.bytes?.byteLength ?? file.size ?? 0),
     0,
   );
   return retained + added;

@@ -15,8 +15,9 @@ const preview: SaveFile = {
 
 type Crawl = {
   pages: Array<{ url: string; title: string }>;
-  warcBytes: Buffer;
+  warc: { path: string; size: number } | null;
   authWalled: boolean;
+  cleanup: () => Promise<void>;
 };
 
 function setup(
@@ -37,7 +38,10 @@ function setup(
     rawJson: null as Save["rawJson"],
   };
   const crawls: Array<[URL, ArchiveScope]> = [];
-  const calls = { autoArchive: 0, crawls, persists: 0 };
+  const calls = { autoArchive: 0, crawls, persists: 0, cleanups: 0 };
+  const cleanup = async () => {
+    calls.cleanups += 1;
+  };
   const runtime = {
     readSave: async () => save,
     autoArchive: async () => {
@@ -49,8 +53,9 @@ function setup(
       return (
         crawl ?? {
           pages: [{ url: save.url, title: save.title }],
-          warcBytes: Buffer.from("warc"),
+          warc: { path: "/tmp/pond-archive/archive.warc", size: 4 },
           authWalled: false,
+          cleanup,
         }
       );
     },
@@ -62,7 +67,7 @@ function setup(
           kind: file.kind,
           path: file.filename,
           sha256: "archived",
-          size: file.bytes?.byteLength ?? 0,
+          size: file.bytes?.byteLength ?? file.size ?? 0,
         })),
       ];
     },
@@ -93,6 +98,7 @@ describe("archive_page automatic archive", () => {
     expect(calls.autoArchive).toBeGreaterThan(0);
     expect(calls.crawls).toHaveLength(1);
     expect(calls.persists).toBe(1);
+    expect(calls.cleanups).toBe(1);
     expect(hasWarcArchive(save.files)).toBe(true);
     expect(save.files.map((file) => file.path)).toContain("preview.jpg");
     expect(save).toMatchObject({
@@ -100,6 +106,27 @@ describe("archive_page automatic archive", () => {
       description: "A short page",
       mediaUrl: "https://example.com/preview.jpg",
     });
+  });
+
+  it("hands the WARC to persistence by path and removes the crawl's temp files after", async () => {
+    const { runtime, calls } = setup(true);
+    const written: Array<WriteFileArgs> = [];
+    const persist = runtime.persistArchive;
+    runtime.persistArchive = async (saveId, files) => {
+      expect(calls.cleanups).toBe(0);
+      written.push(...files);
+      await persist(saveId, files);
+    };
+
+    await runArchivePage("save-1", {}, ctx, runtime);
+
+    const warc = written.find((file) => file.kind === "archive");
+    expect(warc).toMatchObject({
+      sourcePath: "/tmp/pond-archive/archive.warc",
+      size: 4,
+    });
+    expect(warc?.bytes).toBeUndefined();
+    expect(calls.cleanups).toBe(1);
   });
 
   it("skips the browser crawl for a converted text document", async () => {
@@ -146,8 +173,9 @@ describe("archive_page automatic archive", () => {
   it("finishes the save without an archive when the page sits behind a login wall", async () => {
     const { save, runtime, calls } = setup(true, undefined, {
       pages: [],
-      warcBytes: Buffer.alloc(0),
+      warc: null,
       authWalled: true,
+      cleanup: async () => {},
     });
 
     await runArchivePage("save-1", {}, ctx, runtime);
@@ -160,8 +188,9 @@ describe("archive_page automatic archive", () => {
   it("retries when a crawl captures no page and no login wall explains it", async () => {
     const { runtime, calls } = setup(true, undefined, {
       pages: [],
-      warcBytes: Buffer.alloc(0),
+      warc: null,
       authWalled: false,
+      cleanup: async () => {},
     });
 
     await expect(runArchivePage("save-1", {}, ctx, runtime)).rejects.toThrow(

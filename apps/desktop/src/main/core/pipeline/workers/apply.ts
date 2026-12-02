@@ -31,10 +31,15 @@ interface WriteFileMetadata {
   custom?: boolean;
 }
 
+/**
+ * `sourcePath` copies a file already on disk, so large media is never held in memory.
+ * The caller keeps that file until the write settles. `size` is the file's length when
+ * the caller knows it; `sha256`, taken while a download streamed, spares a second read.
+ */
 export type WriteFileArgs = WriteFileMetadata &
   (
-    | { bytes: Buffer; sourcePath?: never }
-    | { bytes?: never; sourcePath: string }
+    | { bytes: Buffer; sourcePath?: never; size?: never; sha256?: never }
+    | { bytes?: never; sourcePath: string; size?: number; sha256?: string }
   );
 
 interface StagedFile extends WriteFileMetadata {
@@ -270,6 +275,10 @@ export async function persistWriteFile(
   const { size } = await stat(file.sourcePath);
   if (size === 0) {
     return null;
+  }
+  if (file.sha256 && file.size === size) {
+    await copyLibraryMediaFile(file.sourcePath, targetPath);
+    return { sha256: file.sha256, size };
   }
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(file.sourcePath)) {

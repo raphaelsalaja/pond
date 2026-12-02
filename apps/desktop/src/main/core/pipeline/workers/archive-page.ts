@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -225,7 +225,24 @@ export async function runArchivePage(
     cookies,
     reportActivity: ctx.reportActivity,
   });
-  if (result.pages.length === 0 || result.warcBytes.byteLength === 0) {
+  try {
+    await persistCrawl(saveId, rootUrl, scope, result, runtime);
+  } finally {
+    await result.cleanup().catch((cause: unknown) => {
+      log.warn("[pond pipeline:archive-page] temp cleanup failed", cause);
+    });
+  }
+}
+
+async function persistCrawl(
+  saveId: string,
+  rootUrl: URL,
+  scope: ArchiveScope,
+  result: CrawlResult,
+  runtime: ArchivePageRuntime,
+): Promise<void> {
+  const warc = result.warc;
+  if (result.pages.length === 0 || !warc || warc.size === 0) {
     /**
      * A login wall is not a transient failure: retrying cannot get past it
      * without credentials. Finish the Save with the metadata and media it
@@ -253,7 +270,7 @@ export async function runArchivePage(
   log.info("[pond pipeline:archive-page] persisting archive", {
     saveId,
     pages: result.pages.length,
-    bytes: result.warcBytes.byteLength,
+    bytes: warc.size,
   });
   const newFiles: Array<WriteFileArgs> = [
     {
@@ -265,7 +282,8 @@ export async function runArchivePage(
     {
       kind: ARCHIVE_KIND,
       filename: ARCHIVE_WARC_FILENAME,
-      bytes: result.warcBytes,
+      sourcePath: warc.path,
+      size: warc.size,
       mimeType: "application/warc",
       sourceUrl: rootUrl.href,
     },
@@ -275,14 +293,17 @@ export async function runArchivePage(
   log.info("[pond pipeline:archive-page] archived site", {
     saveId,
     pages: result.pages.length,
-    bytes: result.warcBytes.byteLength,
+    bytes: warc.size,
   });
   dropPageCookies(saveId);
 }
 
 interface CrawlResult {
   pages: Array<ArchiveManifestPage>;
-  warcBytes: Buffer;
+  /** The WARC the recorder streamed to disk; null when the crawl recorded nothing. */
+  warc: { path: string; size: number } | null;
+  /** Removes the crawl's temp folder, WARC included, once it is persisted. */
+  cleanup: () => Promise<void>;
   /** The root page redirected to a login screen, so no page can be archived. */
   authWalled: boolean;
 }
@@ -446,19 +467,14 @@ async function crawlSite(
     });
   }
 
-  let warcBytes = Buffer.alloc(0);
-  try {
-    warcBytes = await readFile(warcPath);
-  } catch {
-    /** A crawl that recorded nothing leaves no WARC; the empty buffer stands in. */
-  } finally {
-    void rm(tmpDir, { recursive: true, force: true }).catch(
-      (cause: unknown) => {
-        log.warn("[pond pipeline:archive-page] temp cleanup failed", cause);
-      },
-    );
-  }
-  return { pages, warcBytes, authWalled };
+  const cleanup = () => rm(tmpDir, { recursive: true, force: true });
+  /** The WARC goes to the Library by path: an archive can run to hundreds of MB. */
+  const warc = await stat(warcPath).then(
+    ({ size }) => ({ path: warcPath, size }),
+    /** A crawl that recorded nothing leaves no WARC. */
+    () => null,
+  );
+  return { pages, warc, authWalled, cleanup };
 }
 
 async function preloadImages(wc: WebContents): Promise<void> {

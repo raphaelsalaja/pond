@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { bufferView } from "../../lib/byte-view";
 import { extractFirstFrame } from "../../lib/ffmpeg-frame";
 import { probeImageDims, processImage } from "../../lib/image-process";
 import type {
@@ -22,7 +23,7 @@ export async function executeQueueWorkerRequest(
     switch (request.operation) {
       case "process_image": {
         const result = await processImage(
-          Buffer.from(request.bytes),
+          bufferView(request.bytes),
           request.filename,
           request.mimeType,
           request.prefs,
@@ -31,12 +32,12 @@ export async function executeQueueWorkerRequest(
           ...identity,
           ok: true,
           result: result
-            ? { ...result, bytes: new Uint8Array(result.bytes) }
+            ? { ...result, bytes: bufferView(result.bytes) }
             : null,
         };
       }
       case "probe_image": {
-        const result = await probeImageDims(Buffer.from(request.bytes));
+        const result = await probeImageDims(bufferView(request.bytes));
         return { ...identity, ok: true, result };
       }
       case "build_poster": {
@@ -56,7 +57,7 @@ export async function executeQueueWorkerRequest(
             result: {
               kind: "poster",
               filename: request.filename,
-              bytes: new Uint8Array(bytes),
+              bytes,
               mimeType: frame.mimeType,
               ...dims,
             },
