@@ -109,7 +109,10 @@ publish:
   provider: github
   owner: raphaelsalaja
   repo: pond
-  releaseType: release
+  # The release workflow uploads to its own draft by id and packages with
+  # --publish never. Should a build publish anyway, it stays a draft that
+  # the publish job's single-release check catches.
+  releaseType: draft
 
 mac:
   category: public.app-category.productivity

@@ -12,10 +12,14 @@ concurrency:
 
 jobs:
   # Validates the tag and credentials once, then creates the draft release that
-  # the platform jobs upload into in parallel. Nothing is public until the
-  # publish job runs, so a failed platform build never ships a partial release.
+  # the platform jobs upload into in parallel, by id. Nothing is public until
+  # the publish job runs, so a failed platform build never ships a partial
+  # release, and no platform job can create or publish a release of its own.
   draft:
     runs-on: ubuntu-latest
+
+    outputs:
+      release-id: ${{ steps.release.outputs.id }}
 
     permissions:
       contents: write
@@ -124,15 +128,37 @@ jobs:
             while read -r login; do printf -- '- @%s\n' "$login"; done <<<"$LOGINS"
           } >> "$RUNNER_TEMP/release-notes.md"
 
+      # A rerun reuses the draft an earlier attempt made. The release list can
+      # lag a new draft by many minutes, so the build jobs upload by the id
+      # written here instead of looking the release up again.
       - name: Create draft release
+        id: release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
-              --title "Pond ${GITHUB_REF_NAME#v}" \
-              --notes-file "$RUNNER_TEMP/release-notes.md"
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "$GITHUB_REF_NAME is already published"
+            exit 1
           fi
+          IDS="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | .id")"
+          COUNT="$(grep -c . <<<"$IDS" || true)"
+          if [ "$COUNT" -gt 1 ]; then
+            echo "Found $COUNT releases for $GITHUB_REF_NAME ($(tr '\n' ' ' <<<"$IDS")). Delete all but one draft, then rerun."
+            exit 1
+          fi
+          if [ "$COUNT" -eq 1 ]; then
+            ID="$IDS"
+          else
+            ID="$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
+              -f tag_name="$GITHUB_REF_NAME" \
+              -f name="Pond ${GITHUB_REF_NAME#v}" \
+              -F draft=true \
+              -F body=@"$RUNNER_TEMP/release-notes.md" \
+              --jq .id)"
+          fi
+          echo "Draft release $ID"
+          echo "id=$ID" >> "$GITHUB_OUTPUT"
 
   macos:
     needs: draft
@@ -193,35 +219,38 @@ jobs:
       - name: Desktop end-to-end smoke
         run: pnpm --filter @pond/desktop smoke:desktop
 
-      - name: Package macOS app and upload to release
+      - name: Package macOS app
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: pnpm --filter @pond/desktop dist:mac:publish
+        run: pnpm --filter @pond/desktop dist:mac --publish never
 
       - name: Build extension store zips
         run: pnpm --filter @pond/extension zip:store
 
-      - name: Upload extension zips to release
+      - name: Upload macOS app and extension zips to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          OUT=apps/extension/.output
-          ZIPS=()
-          for kind in chrome firefox sources; do
-            ZIP="$OUT/pond-extension-${VERSION}-${kind}.zip"
-            if [ ! -f "$ZIP" ]; then
-              echo "Missing $ZIP"
-              exit 1
-            fi
-            ZIPS+=("$ZIP")
-          done
-          gh release upload "$GITHUB_REF_NAME" "${ZIPS[@]}" --clobber
+          DIST="apps/desktop/dist"
+          OUT="apps/extension/.output"
+          node scripts/upload-release-assets.mjs "${{ needs.draft.outputs.release-id }}" \
+            "$DIST/Pond-${VERSION}-arm64.dmg" \
+            "$DIST/Pond-${VERSION}-arm64.dmg.blockmap" \
+            "$DIST/Pond-${VERSION}-x64.dmg" \
+            "$DIST/Pond-${VERSION}-x64.dmg.blockmap" \
+            "$DIST/Pond-${VERSION}-arm64.zip" \
+            "$DIST/Pond-${VERSION}-arm64.zip.blockmap" \
+            "$DIST/Pond-${VERSION}-x64.zip" \
+            "$DIST/Pond-${VERSION}-x64.zip.blockmap" \
+            "$DIST/latest-mac.yml" \
+            "$OUT/pond-extension-${VERSION}-chrome.zip" \
+            "$OUT/pond-extension-${VERSION}-firefox.zip" \
+            "$OUT/pond-extension-${VERSION}-sources.zip"
 
   windows:
     needs: draft
@@ -271,11 +300,10 @@ jobs:
       # AZURE_SIGNING_PUBLISHER variables. A PFX certificate in WIN_CSC_LINK
       # and WIN_CSC_KEY_PASSWORD also works. Without either, the installer
       # ships unsigned with a warning.
-      - name: Package Windows app and upload to release
+      - name: Package Windows app
         id: package
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
@@ -314,7 +342,7 @@ jobs:
           echo "signed=$SIGNED" >> "$GITHUB_OUTPUT"
           # `pnpm exec` skips cmd.exe, which would re-split a publisher name with spaces.
           pnpm --filter @pond/desktop exec node ./scripts/build-native-host.mjs
-          pnpm --filter @pond/desktop exec electron-builder --win --x64 --config.npmRebuild=false --publish always "${ARGS[@]}"
+          pnpm --filter @pond/desktop exec electron-builder --win --x64 --config.npmRebuild=false --publish never "${ARGS[@]}"
 
       - name: Verify Windows signatures
         if: steps.package.outputs.signed == 'true'
@@ -328,6 +356,18 @@ jobs:
             exit 1
           }
           Write-Output "Verified $($files.Count) signed files"
+
+      - name: Upload Windows app to release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          DIST="apps/desktop/dist"
+          node scripts/upload-release-assets.mjs "${{ needs.draft.outputs.release-id }}" \
+            "$DIST/Pond-${VERSION}-x64.exe" \
+            "$DIST/Pond-${VERSION}-x64.exe.blockmap" \
+            "$DIST/latest.yml"
 
   linux:
     needs: draft
@@ -374,10 +414,19 @@ jobs:
           sudo chmod 4755 "$SANDBOX"
           xvfb-run -a pnpm --filter @pond/desktop smoke:desktop
 
-      - name: Package Linux app and upload to release
+      - name: Package Linux app
+        run: pnpm --filter @pond/desktop dist:linux
+
+      - name: Upload Linux app to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm --filter @pond/desktop dist:linux:publish
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          DIST="apps/desktop/dist"
+          node scripts/upload-release-assets.mjs "${{ needs.draft.outputs.release-id }}" \
+            "$DIST/Pond-${VERSION}-x64.AppImage" \
+            "$DIST/Pond-${VERSION}-x64.deb" \
+            "$DIST/latest-linux.yml"
 
   # Builds the arm64 packages on an arm64 runner: the native dependencies
   # rebuild for the build host, so this cannot be cross-built from `linux`.
@@ -426,26 +475,67 @@ jobs:
           sudo chmod 4755 "$SANDBOX"
           xvfb-run -a pnpm --filter @pond/desktop smoke:desktop
 
-      - name: Package Linux app and upload to release
+      - name: Package Linux app
+        run: pnpm --filter @pond/desktop dist:linux
+
+      - name: Upload Linux app to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm --filter @pond/desktop dist:linux:publish
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          DIST="apps/desktop/dist"
+          node scripts/upload-release-assets.mjs "${{ needs.draft.outputs.release-id }}" \
+            "$DIST/Pond-${VERSION}-arm64.AppImage" \
+            "$DIST/Pond-${VERSION}-arm64.deb" \
+            "$DIST/latest-linux-arm64.yml"
 
   publish:
-    needs: [linux, linux-arm64, macos, windows]
+    needs: [draft, linux, linux-arm64, macos, windows]
     runs-on: ubuntu-latest
 
     permissions:
       contents: write
 
+    env:
+      RELEASE_ID: ${{ needs.draft.outputs.release-id }}
+
     steps:
+      # Exactly one release may exist for the tag, and it must be the draft the
+      # draft job made. The release list can lag a new draft, so wait for it to
+      # appear before counting.
+      - name: Require a single release for the tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "::error::$GITHUB_REF_NAME already has a published release. Re-draft or delete it, keep only draft $RELEASE_ID, then rerun publish."
+            exit 1
+          fi
+          for attempt in $(seq 1 30); do
+            IDS="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | .id")"
+            COUNT="$(grep -c . <<<"$IDS" || true)"
+            if [ "$COUNT" -gt 0 ]; then
+              break
+            fi
+            echo "The release list doesn't show $GITHUB_REF_NAME yet; waiting ($attempt/30)"
+            sleep 30
+          done
+          if [ "$COUNT" -eq 0 ]; then
+            echo "::error::The release list still doesn't show $GITHUB_REF_NAME after 15 minutes. Rerun publish later."
+            exit 1
+          fi
+          if [ "$COUNT" -gt 1 ] || [ "$IDS" != "$RELEASE_ID" ]; then
+            echo "::error::Found $COUNT releases for $GITHUB_REF_NAME ($(tr '\n' ' ' <<<"$IDS")). Only draft $RELEASE_ID may exist: move any missing assets into it, delete the others, then rerun publish."
+            exit 1
+          fi
+
       - name: Verify release assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          ASSETS="$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')"
+          ASSETS="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?per_page=100" --jq '.[].name')"
           missing=0
           for name in \
             "Pond-${VERSION}-arm64.dmg" \
@@ -475,8 +565,9 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-        run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+        run: |
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+            -F draft=false -f make_latest=true >/dev/null
 
   # Scans the published Windows release with VirusTotal and reports detections
   # in the job summary. It never blocks a release: submit a false positive to
