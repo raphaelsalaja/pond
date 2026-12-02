@@ -276,13 +276,14 @@ export async function exportSelectionFiles(
 /** Writes a Share Page of the Saves, or of a Folder when `folderId` names the one they came from. */
 export async function exportSelectionSharePage(
   ids: ReadonlyArray<string>,
-  options: { folderId?: string } = {},
+  options: { folderId?: string; savedViewId?: string } = {},
 ): Promise<SelectionActionResult> {
   if (ids.length === 0) return { ok: false, message: "Nothing selected" };
   const job = statusFeed.start("Exporting Share Page");
   const result = await window.pond.query("saves.exportSharePage", {
     ids: [...ids],
     folderId: options.folderId,
+    savedViewId: options.savedViewId,
   });
   if (!result.ok) {
     if ("reason" in result && result.reason === "cancelled") {

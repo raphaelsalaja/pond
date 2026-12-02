@@ -15,6 +15,7 @@ import {
 export interface ShareLinkTarget {
   ids: ReadonlyArray<string>;
   folderId?: string;
+  savedViewId?: string;
 }
 
 /** Everything publishing touches outside this module, so tests can run it against a fake bucket. */
@@ -74,10 +75,16 @@ export function newShareLinkId(): string {
   return out;
 }
 
-/** A Folder's link is the Folder's; a selection's is the same Saves in the same order. */
+/**
+ * A Folder's or Smart Folder's link is that Folder's, whatever Saves it holds now; a selection's
+ * is the same Saves in the same order.
+ */
 export function sameTarget(link: ShareLink, target: ShareLinkTarget): boolean {
   if (target.folderId || link.target.folderId) {
     return target.folderId === link.target.folderId;
+  }
+  if (target.savedViewId || link.target.savedViewId) {
+    return target.savedViewId === link.target.savedViewId;
   }
   return (
     link.target.ids.length === target.ids.length &&
@@ -118,7 +125,11 @@ export async function publishShareLink(
     id,
     kind,
     title,
-    target: { ids: [...target.ids], folderId: target.folderId },
+    target: {
+      ids: [...target.ids],
+      folderId: target.folderId,
+      savedViewId: target.savedViewId,
+    },
     url,
     status: "uploading",
     createdAt: existing?.createdAt ?? now,

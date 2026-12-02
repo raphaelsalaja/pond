@@ -3,8 +3,6 @@ import {
   IconDuplicate,
   IconExport,
   IconFaceSmile,
-  IconFileExport,
-  IconFileZip,
   IconFolderSearch,
   IconGrid,
   IconGridPlus,
@@ -16,7 +14,6 @@ import {
   IconQuickAccess,
   IconRefresh,
   IconRename,
-  IconTable,
   IconTrash,
   IconViewPlusSign,
   IconWindow,
@@ -27,6 +24,10 @@ import type { MenuItemSpec } from "@pond/ui";
 import { filterToolbar } from "@/features/library/components/filter-menu/toolbar-state";
 import { copySavedViewLink } from "@/features/library/lib/copy-links";
 import {
+  exportMenuItems,
+  savedViewExportActions,
+} from "@/features/library/lib/export-menu";
+import {
   combineQueries,
   groupMoveChoices,
   inheritedQueryFor,
@@ -34,7 +35,6 @@ import {
 import { openOrganizationRenameDialog } from "@/features/library/state/organization-rename-dialog";
 import { saveSavedViewPresentation } from "@/features/library/state/saved-view-presentation";
 import { savedViews } from "@/features/library/state/saved-views";
-import { exportSelectionCsv, exportSelectionFiles } from "@/features/saves";
 import { errorCopy } from "@/shared/lib/error-copy";
 import { FOLDER_MENU_ICONS, FOLDER_SWATCHES } from "@/shared/lib/folder-icons";
 import { notify } from "@/shared/lib/toast";
@@ -228,35 +228,14 @@ export function entryItems({
       type: "submenu",
       label: "Export",
       icon: <IconExport />,
-      items: [
-        {
-          label: "Export Files",
-          icon: <IconFileExport />,
-          onClick: () =>
-            void runAction(async () => {
-              const ids = await saveIdsForView(view, views);
-              await exportSelectionFiles(ids);
-            }),
-        },
-        {
-          label: "Export Files as ZIP",
-          icon: <IconFileZip />,
-          onClick: () =>
-            void runAction(async () => {
-              const ids = await saveIdsForView(view, views);
-              await exportSelectionFiles(ids, { zip: true });
-            }),
-        },
-        {
-          label: "Export to CSV",
-          icon: <IconTable />,
-          onClick: () =>
-            void runAction(async () => {
-              const ids = await saveIdsForView(view, views);
-              await exportSelectionCsv(ids);
-            }),
-        },
-      ],
+      items: exportMenuItems(
+        savedViewExportActions({
+          id: view.id,
+          subject: `the ${ENTRY_TYPES[view.kind].label} ${view.name}`,
+          emptyTitle: `This ${ENTRY_TYPES[view.kind].label} has no Saves.`,
+          saveIds: () => saveIdsForView(view, views),
+        }),
+      ),
     },
     {
       type: "checkbox",

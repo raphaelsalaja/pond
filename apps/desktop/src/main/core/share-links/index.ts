@@ -102,6 +102,7 @@ export async function publishShareLinkJob(
     source: linkId,
     ids: [...(record?.target.ids ?? target.ids)],
     folderId: record?.target.folderId ?? target.folderId,
+    savedViewId: record?.target.savedViewId ?? target.savedViewId,
   };
   try {
     const result = await runTransferJob(request, () =>
@@ -129,7 +130,11 @@ export async function retryShareLinkTransfer(request: TransferRequest) {
   const id = request.source;
   if (!id) throw new Error("This upload has no Share Link to retry.");
   const result = await publishShareLink(liveDeps(config, libraryRoot()), {
-    target: { ids: request.ids ?? [], folderId: request.folderId },
+    target: {
+      ids: request.ids ?? [],
+      folderId: request.folderId,
+      savedViewId: request.savedViewId,
+    },
     id,
   });
   await notificationLog.resolve([notificationId(id)]);

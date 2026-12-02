@@ -88,14 +88,26 @@ export const shareLinkQueries = {
   },
 
   "shareLinks.publish": query(
-    z.object({ ids: StringListParam, folderId: z.string().optional() }),
-    ({ ids, folderId }): Promise<QueryResult<"shareLinks.publish">> => {
+    z.object({
+      ids: StringListParam,
+      folderId: z.string().optional(),
+      savedViewId: z.string().optional(),
+    }),
+    ({
+      ids,
+      folderId,
+      savedViewId,
+    }): Promise<QueryResult<"shareLinks.publish">> => {
       const saves = ids.filter(Boolean);
       if (saves.length === 0) {
         return Promise.resolve({ ok: false, error: "Choose Saves to share." });
       }
       return publishResult(() =>
-        publishShareLinkJob({ ids: saves, folderId: folderId || undefined }),
+        publishShareLinkJob({
+          ids: saves,
+          folderId: folderId || undefined,
+          savedViewId: savedViewId || undefined,
+        }),
       );
     },
   ),

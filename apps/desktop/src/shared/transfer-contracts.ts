@@ -19,6 +19,8 @@ export const TransferRequestSchema = z.object({
   ids: z.array(z.string()).optional(),
   /** A Share Page made from a Folder takes the Folder's name. */
   folderId: z.string().optional(),
+  /** A Share Page made from a Smart Folder takes the Smart Folder's name. */
+  savedViewId: z.string().optional(),
 });
 export type TransferRequest = z.infer<typeof TransferRequestSchema>;
 export const TransferJobSchema = z.object({

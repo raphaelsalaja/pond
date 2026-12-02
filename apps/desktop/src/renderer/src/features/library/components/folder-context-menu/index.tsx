@@ -1,12 +1,9 @@
 import {
-  IconArchive,
-  IconArchiveExport,
   IconBulletList,
   IconCanvas,
   IconDuplicate,
   IconFaceSmile,
   IconFileExport,
-  IconFileZip,
   IconFolder,
   IconFolderBolt,
   IconFolderDots,
@@ -16,12 +13,10 @@ import {
   IconFolderSend,
   IconFolderTree,
   IconFolderXmark,
-  IconGlobe,
   IconGridPlus,
   IconLayers,
   IconLink2,
   IconRename,
-  IconTableDownload,
 } from "@pond/icons";
 import { EMPTY_QUERY } from "@pond/schema/filters/types";
 import { Dialog } from "@pond/ui";
@@ -34,6 +29,12 @@ import {
 } from "@/features/canvas";
 import { descendantFolderIds } from "@/features/library/components/folder-sidebar/tree";
 import {
+  exportMenuItems,
+  exportSavesEaglePackage,
+  exportSavesPackage,
+} from "@/features/library/lib/export-menu";
+import type { ExportMenuActions } from "@/features/library/lib/export-menu";
+import {
   exportSelectionCsv,
   exportSelectionFiles,
   exportSelectionSharePage,
@@ -44,7 +45,7 @@ import { shortcutGlyphs } from "@/shared/lib/shortcuts";
 import { emitFeedback } from "@/shared/lib/sounds";
 import { notify } from "@/shared/lib/toast";
 
-export interface FolderMenuActions {
+export interface FolderMenuActions extends ExportMenuActions {
   hasChildren: boolean;
   sameLevelHasChildren: boolean;
   includeSubfolders: boolean;
@@ -61,13 +62,6 @@ export interface FolderMenuActions {
   onToggleAll: () => void;
   onDuplicate: () => void;
   onSaveAsTemplate: () => void;
-  onExportFiles: () => void;
-  onExportFilesZip: () => void;
-  onExportCsv: () => void;
-  onExportEaglePackage: () => void;
-  onExportPackage: () => void;
-  onExportSharePage: () => void;
-  onCreateShareLink: () => void;
   onCopyToLibrary: () => void;
   onCreateCanvas: () => void;
   canvasItems: Array<MenuItemSpec>;
@@ -172,50 +166,7 @@ export function buildFolderMenuItems(
       type: "submenu",
       label: "Export",
       icon: <IconFileExport />,
-      items: [
-        {
-          label: "Export Files",
-          icon: <IconFileExport />,
-          keywords: "files",
-          onClick: a.onExportFiles,
-        },
-        {
-          label: "Export Files as ZIP",
-          icon: <IconFileZip />,
-          keywords: "files zip archive compress",
-          onClick: a.onExportFilesZip,
-        },
-        {
-          label: "Export to CSV",
-          icon: <IconTableDownload />,
-          keywords: "csv",
-          onClick: a.onExportCsv,
-        },
-        {
-          label: "Export Eagle Package",
-          icon: <IconArchive />,
-          keywords: "eagle package",
-          onClick: a.onExportEaglePackage,
-        },
-        {
-          label: "Export Pond Package",
-          icon: <IconArchiveExport />,
-          keywords: "package",
-          onClick: a.onExportPackage,
-        },
-        {
-          label: "Export Share Page",
-          icon: <IconGlobe />,
-          keywords: "share page web html site browser",
-          onClick: a.onExportSharePage,
-        },
-        {
-          label: "Create Share Link",
-          icon: <IconLink2 />,
-          keywords: "share link public publish url",
-          onClick: a.onCreateShareLink,
-        },
-      ],
+      items: exportMenuItems(a),
     },
     {
       label: "Add to Other Library",
@@ -353,33 +304,13 @@ export async function exportFolderCsv(folderIds: Array<string>): Promise<void> {
 export async function exportFolderPackage(
   folderIds: Array<string>,
 ): Promise<void> {
-  await withFolderSaves(folderIds, async (ids) => {
-    const result = await window.pond.query("saves.exportPackage", { ids });
-    if (!result.ok && result.reason !== "cancelled") {
-      notify({
-        id: "folder-export",
-        title: result.error || "Couldn't export package.",
-      });
-    } else if (result.ok) {
-      notify({ id: "folder-export", title: "Pond package exported" });
-    }
-  });
+  await withFolderSaves(folderIds, exportSavesPackage);
 }
 
 export async function exportFolderEaglePackage(
   folderIds: Array<string>,
 ): Promise<void> {
-  await withFolderSaves(folderIds, async (ids) => {
-    const result = await window.pond.query("saves.exportEaglePackage", { ids });
-    if (!result.ok && result.reason !== "cancelled") {
-      notify({
-        id: "folder-export",
-        title: result.error || "Couldn't export Eagle package.",
-      });
-    } else if (result.ok) {
-      notify({ id: "folder-export", title: "Eagle package exported" });
-    }
-  });
+  await withFolderSaves(folderIds, exportSavesEaglePackage);
 }
 
 export async function createCanvasFromFolderSaves(

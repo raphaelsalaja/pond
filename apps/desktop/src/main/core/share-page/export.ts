@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { folders, saves } from "@pond/schema/db";
+import { folders, savedViews, saves } from "@pond/schema/db";
 import type { SharePageKind } from "@pond/schema/share-page";
 import { eq, inArray } from "drizzle-orm";
 import { getDb } from "../../db";
@@ -29,6 +29,8 @@ export interface SharePageTarget {
   ids: ReadonlyArray<string>;
   /** Set when the page is a Folder: it takes the Folder's name. */
   folderId?: string;
+  /** Set when the page is a Smart Folder: it takes the Smart Folder's name. */
+  savedViewId?: string;
 }
 
 interface ResolvedTarget {
@@ -63,6 +65,13 @@ export async function resolveSharePageTarget(
       .from(folders)
       .where(eq(folders.id, target.folderId));
     return { kind: "folder", title: folder?.name ?? "Folder", rows };
+  }
+  if (target.savedViewId) {
+    const [view] = await db
+      .select({ name: savedViews.name })
+      .from(savedViews)
+      .where(eq(savedViews.id, target.savedViewId));
+    return { kind: "folder", title: view?.name ?? "Smart Folder", rows };
   }
   const only = rows.length === 1 ? rows[0] : undefined;
   if (only) {

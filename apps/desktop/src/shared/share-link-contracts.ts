@@ -9,10 +9,11 @@ export const ShareLinkSchema = z.object({
   id: ShareLinkIdSchema,
   kind: z.enum(SHARE_PAGE_KINDS),
   title: z.string(),
-  /** What the link shows: these Saves in this order, named after the Folder when there is one. */
+  /** What the link shows: these Saves in this order, named after the Folder or Smart Folder when there is one. */
   target: z.object({
     ids: z.array(z.string()).max(20_000),
     folderId: z.string().optional(),
+    savedViewId: z.string().optional(),
   }),
   url: z.string(),
   /** `uploading` while a job runs; `failed` keeps the link listed so it can be retried or stopped. */
@@ -63,7 +64,11 @@ export interface ShareLinkQueryInputs {
   "shareHost.save": ShareHostInput;
   "shareHost.remove": EmptyInput;
   "shareLinks.list": EmptyInput;
-  "shareLinks.publish": { ids: Array<string>; folderId?: string };
+  "shareLinks.publish": {
+    ids: Array<string>;
+    folderId?: string;
+    savedViewId?: string;
+  };
   "shareLinks.update": { id: string };
   "shareLinks.stop": { id: string };
 }

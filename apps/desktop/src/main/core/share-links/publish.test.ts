@@ -64,10 +64,11 @@ function setup(overrides: Partial<ShareLinkDeps> = {}) {
     libraryRoot,
     host,
     stage: fakeStage,
-    describe: async (target) => ({
-      kind: target.folderId ? "folder" : "selection",
-      title: target.folderId ? "References" : `${target.ids.length} Saves`,
-    }),
+    describe: async (target) => {
+      if (target.folderId) return { kind: "folder", title: "References" };
+      if (target.savedViewId) return { kind: "folder", title: "Moodboard" };
+      return { kind: "selection", title: `${target.ids.length} Saves` };
+    },
     now: () => clock,
     ...overrides,
   };
@@ -119,6 +120,45 @@ describe("publishShareLink", () => {
       `${first.link.id}/index.html`,
       `${first.link.id}/media/s1-0.webp`,
     ]);
+  });
+
+  it("republishes a Smart Folder at the same address after its matches change", async () => {
+    const { deps } = setup();
+    const first = await publishShareLink(deps, {
+      target: { ids: ["a", "b"], savedViewId: "v1" },
+    });
+    expect(first.link).toMatchObject({
+      kind: "folder",
+      title: "Moodboard",
+      target: { ids: ["a", "b"], savedViewId: "v1" },
+    });
+    const second = await publishShareLink(deps, {
+      target: { ids: ["c", "a", "d"], savedViewId: "v1" },
+    });
+    expect(second.updated).toBe(true);
+    expect(second.link.id).toBe(first.link.id);
+    expect(second.link.target.ids).toEqual(["c", "a", "d"]);
+    expect(await readShareLinks(libraryRoot)).toHaveLength(1);
+  });
+
+  it("keeps a Smart Folder's link apart from a Folder or selection with the same Saves", async () => {
+    const { deps } = setup();
+    const smart = await publishShareLink(deps, {
+      target: { ids: ["a", "b"], savedViewId: "v1" },
+    });
+    const folder = await publishShareLink(deps, {
+      target: { ids: ["a", "b"], folderId: "v1" },
+    });
+    const selection = await publishShareLink(deps, {
+      target: { ids: ["a", "b"] },
+    });
+    const other = await publishShareLink(deps, {
+      target: { ids: ["a", "b"], savedViewId: "v2" },
+    });
+    expect(
+      new Set([smart, folder, selection, other].map(({ link }) => link.id))
+        .size,
+    ).toBe(4);
   });
 
   it("removes a new link's partial upload when it fails", async () => {
