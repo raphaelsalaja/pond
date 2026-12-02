@@ -308,8 +308,7 @@ describe("accounts.importOptions", () => {
 
     await expect(operation({ accountId: "tiktok:123" })).resolves.toEqual({
       ok: false,
-      error:
-        "Pond couldn't find your TikTok username. Reconnect the Account and try again.",
+      error: "Pond couldn't read your TikTok username. Try again in a moment.",
     });
     expect(listSourceCollections).not.toHaveBeenCalled();
   });

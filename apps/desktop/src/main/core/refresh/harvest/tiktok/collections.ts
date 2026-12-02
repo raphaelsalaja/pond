@@ -15,37 +15,200 @@ export function tiktokCollectionUrl(
 export function buildTiktokCollectionsExpression(): string {
   return `(async () => {
     try { return await (${inPageTiktokCollections.toString()})(); }
-    catch (e) { return { ok: false, reason: 'unknown' }; }
+    catch (e) {
+      return { ok: false, reason: 'unknown', detail: 'threw ' + String(e && e.message || e).slice(0, 200) };
+    }
   })()`;
 }
 
-/** Reads the collection cards under Favorites on your profile. */
+interface HydrationUser {
+  user?: { secUid?: string };
+  userInfo?: { user?: { secUid?: string } };
+}
+
+/** The part of `__UNIVERSAL_DATA_FOR_REHYDRATION__` that names the profile. */
+interface TiktokHydrationBlob {
+  __DEFAULT_SCOPE__?: {
+    "webapp.user-detail"?: HydrationUser;
+    "webapp.app-context"?: HydrationUser;
+  };
+}
+
+/** What `/api/user/collection_list/` answers. */
+interface CollectionListReply {
+  statusCode?: number;
+  status_code?: number;
+  collectionList?: Array<{
+    collectionId?: string | number;
+    name?: string;
+    total?: number;
+  }>;
+  hasMore?: boolean;
+  cursor?: string | number;
+}
+
+/**
+ * Lists your collections on your own profile. It asks the web app's
+ * collection list endpoint first, which the page signs for us, and falls
+ * back to reading the cards under Favorites › Collections.
+ */
 async function inPageTiktokCollections(): Promise<CollectionsReply> {
   if (location.pathname.startsWith("/login")) {
     return { ok: false, reason: "auth_required" };
   }
+  type Collection = { id: string; name: string; count: number | null };
   const wait = (ms: number) =>
     new Promise((r) => {
       setTimeout(r, ms);
     });
-  const find = async (
-    selector: string,
+
+  const looksLikeChallenge = (): boolean =>
+    Boolean(
+      document.querySelector(
+        '#captcha-container, #captcha_container, .captcha_verify_container, [class*="captcha-verify"], [id*="verify-bar"]',
+      ),
+    );
+
+  const isHydration = (value: unknown): value is TiktokHydrationBlob =>
+    Object(value) === value;
+  const isListReply = (value: unknown): value is CollectionListReply =>
+    Object(value) === value;
+
+  /** Reads the hydration blob TikTok renders into every profile page. */
+  const readSecUid = (): string | null => {
+    const script = document.querySelector(
+      "#__UNIVERSAL_DATA_FOR_REHYDRATION__",
+    );
+    if (!script?.textContent) return null;
+    try {
+      const parsed: unknown = JSON.parse(script.textContent);
+      const scope = isHydration(parsed) ? parsed.__DEFAULT_SCOPE__ : undefined;
+      const secUid =
+        scope?.["webapp.user-detail"]?.userInfo?.user?.secUid ??
+        scope?.["webapp.app-context"]?.user?.secUid ??
+        scope?.["webapp.app-context"]?.userInfo?.user?.secUid;
+      return secUid && /^[\w-]{8,}$/.test(secUid) ? secUid : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const readFromApi = async (): Promise<
+    { ok: true; collections: Array<Collection> } | { ok: false; detail: string }
+  > => {
+    const secUid = readSecUid();
+    if (!secUid) return { ok: false, detail: "api no secUid" };
+    const collections: Array<Collection> = [];
+    const seen = new Set<string>();
+    let cursor = "0";
+    for (let page = 0; page < 50; page++) {
+      const params = new URLSearchParams({
+        aid: "1988",
+        app_name: "tiktok_web",
+        device_platform: "web_pc",
+        count: "30",
+        cursor,
+        secUid,
+      });
+      let body: CollectionListReply;
+      try {
+        const res = await fetch(`/api/user/collection_list/?${params}`, {
+          credentials: "include",
+        });
+        const text = await res.text();
+        if (!res.ok) {
+          return { ok: false, detail: `api ${res.status}` };
+        }
+        if (!text.trim()) return { ok: false, detail: "api empty body" };
+        const parsed: unknown = JSON.parse(text);
+        if (!isListReply(parsed)) return { ok: false, detail: "api not json" };
+        body = parsed;
+      } catch (error) {
+        return {
+          ok: false,
+          detail: `api threw ${String(error).slice(0, 120)}`,
+        };
+      }
+      const status = body.statusCode ?? body.status_code ?? 0;
+      if (status !== 0) return { ok: false, detail: `api status ${status}` };
+      for (const item of body.collectionList ?? []) {
+        const id = String(item.collectionId ?? "");
+        if (!/^\d+$/.test(id) || seen.has(id)) continue;
+        seen.add(id);
+        collections.push({
+          id,
+          name: String(item.name ?? "").trim(),
+          /** The reply check drops a count that isn't a number. */
+          count: item.total ?? null,
+        });
+      }
+      const next = String(body.cursor ?? "");
+      if (!body.hasMore || !next || next === cursor) break;
+      cursor = next;
+    }
+    return { ok: true, collections };
+  };
+
+  /** Mirrors the list scraper: TikTok serves both tab names, and the text is the last resort. */
+  const findTab = (
+    selectors: string,
+    labels: Array<string>,
+  ): HTMLElement | null => {
+    const direct = document.querySelector<HTMLElement>(selectors);
+    if (direct) return direct;
+    const tabs = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        'button[role="tab"], a[role="tab"], [role="tab"]',
+      ),
+    );
+    return (
+      tabs.find((el) =>
+        labels.includes((el.textContent ?? "").trim().toLowerCase()),
+      ) ?? null
+    );
+  };
+  const waitForTab = async (
+    selectors: string,
+    labels: Array<string>,
     timeoutMs: number,
   ): Promise<HTMLElement | null> => {
     const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      const found = document.querySelector<HTMLElement>(selector);
-      if (found) return found;
+    for (;;) {
+      const tab = findTab(selectors, labels);
+      if (tab || Date.now() >= deadline) return tab;
       await wait(250);
     }
-    return null;
   };
 
-  const favorites = await find('[data-e2e="favorites-tab"]', 10_000);
-  if (!favorites) return { ok: false, reason: "unknown" };
+  const api = await readFromApi();
+  if (api.ok) return { ok: true, collections: api.collections };
+  if (looksLikeChallenge()) {
+    return { ok: false, reason: "checkpoint", detail: api.detail };
+  }
+
+  const favorites = await waitForTab(
+    '[data-e2e="favorites-tab"], [data-e2e="favorite-tab"]',
+    ["favorites", "favourites"],
+    15_000,
+  );
+  if (!favorites) {
+    if (looksLikeChallenge()) {
+      return { ok: false, reason: "checkpoint", detail: api.detail };
+    }
+    return {
+      ok: false,
+      reason: "unknown",
+      detail: `${api.detail}; no favorites tab on ${location.pathname}`,
+    };
+  }
   favorites.click();
-  const section = await find('[data-e2e="sub-tab-collections"]', 8000);
+  const section = await waitForTab(
+    '[data-e2e="sub-tab-collections"], [data-e2e="collections-tab"]',
+    ["collections"],
+    8000,
+  );
   if (!section) {
+    /** Accounts without collections get no Collections switcher at all. */
     return { ok: true, collections: [] };
   }
   /** The section switcher changes tab on focus, not click. */
@@ -53,11 +216,19 @@ async function inPageTiktokCollections(): Promise<CollectionsReply> {
   section.click();
 
   const CARD = '[data-e2e="collection-list-item"]';
-  await find(CARD, 6000);
+  const LINK = 'a[href*="/collection/"]';
+  const cards = (): Array<Element> => {
+    const found = Array.from(document.querySelectorAll(CARD));
+    return found.length > 0
+      ? found
+      : Array.from(document.querySelectorAll(LINK));
+  };
+  const firstCardBy = Date.now() + 6000;
+  while (cards().length === 0 && Date.now() < firstCardBy) await wait(250);
   let last = -1;
   let stable = 0;
   for (let round = 0; round < 40 && stable < 3; round++) {
-    const count = document.querySelectorAll(CARD).length;
+    const count = cards().length;
     if (count === last) {
       stable += 1;
     } else {
@@ -68,19 +239,16 @@ async function inPageTiktokCollections(): Promise<CollectionsReply> {
     await wait(700);
   }
 
-  const collections: Array<{ id: string; name: string; count: number | null }> =
-    [];
+  const collections: Array<Collection> = [];
   const seen = new Set<string>();
-  for (const card of Array.from(document.querySelectorAll(CARD))) {
-    const link = card.querySelector<HTMLAnchorElement>(
-      'a[href*="/collection/"]',
-    );
-    if (!link) {
-      continue;
-    }
+  for (const card of cards()) {
+    const href = (
+      card.matches(LINK) ? card : card.querySelector(LINK)
+    )?.getAttribute("href");
+    if (!href) continue;
     let path: string;
     try {
-      path = decodeURIComponent(new URL(link.href, location.origin).pathname);
+      path = decodeURIComponent(new URL(href, location.origin).pathname);
     } catch {
       continue;
     }

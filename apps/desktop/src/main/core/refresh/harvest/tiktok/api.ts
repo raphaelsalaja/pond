@@ -1,25 +1,21 @@
 import { session } from "electron";
 import log from "electron-log/main.js";
-import { PARTITION } from "../../harvest-window/constants";
+import { browserUserAgent, PARTITION } from "../../harvest-window/constants";
 import { uniqueIdFromTiktokHtml } from "./listing";
-
-const CHROME_UA =
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 " +
-  "(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
 
 const HOME_URL = "https://www.tiktok.com/";
 
 export async function probeTiktokHandle(
   partition: string = PARTITION,
 ): Promise<string | null> {
+  /** Sent per request so the account's hidden windows keep a user agent that agrees with Sec-CH-UA. */
   const ses = session.fromPartition(partition);
-  ses.setUserAgent(CHROME_UA);
   let res: Response;
   try {
     res = await ses.fetch(HOME_URL, {
       headers: {
         accept: "text/html,application/xhtml+xml",
-        "user-agent": CHROME_UA,
+        "user-agent": browserUserAgent(),
       },
     });
   } catch (error) {
