@@ -41,6 +41,7 @@ export type FetchHtmlSuccess =
 export async function fetchHtml(
   url: string,
   request: (url: string, init: RequestInit) => Promise<Response> = fetch,
+  options: { userAgent?: string } = {},
 ): Promise<FetchHtmlSuccess | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
@@ -50,7 +51,7 @@ export async function fetchHtml(
       redirect: "follow",
       signal: controller.signal,
       headers: {
-        "user-agent": browserUserAgent(),
+        "user-agent": options.userAgent ?? browserUserAgent(),
         accept:
           "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
       },

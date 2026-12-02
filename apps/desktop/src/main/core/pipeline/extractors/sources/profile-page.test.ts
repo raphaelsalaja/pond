@@ -91,11 +91,11 @@ describe("parseProfileHtml", () => {
     const profile = parseProfileHtml({
       url: "https://www.instagram.com/nasa/",
       html: html({
-        title: "NASA (@nasa) • Instagram photos and videos",
+        title: "NASA (&#064;nasa) &#x2022; Instagram photos and videos",
         type: "profile",
         description:
-          "81M Followers, 72 Following, 4,599 Posts - See Instagram photos and videos from NASA (@nasa)",
-        image: "https://cdn.example/avatar.jpg",
+          "104M Followers, 95 Following, 5,037 Posts - See Instagram photos and videos from NASA (&#064;nasa)",
+        image: "https://cdn.example/avatar.jpg?size=150&amp;cache=1",
         username: "nasa",
       }),
     });
@@ -105,10 +105,10 @@ describe("parseProfileHtml", () => {
       platform: "Instagram",
       name: "NASA",
       handle: "nasa",
-      avatarUrl: "https://cdn.example/avatar.jpg",
-      followers: 81_000_000,
-      following: 72,
-      posts: 4599,
+      avatarUrl: "https://cdn.example/avatar.jpg?size=150&cache=1",
+      followers: 104_000_000,
+      following: 95,
+      posts: 5037,
     });
     expect(profile?.description).toBeUndefined();
   });
@@ -119,18 +119,23 @@ describe("parseProfileHtml", () => {
       html: html({
         title: "Pinterest (pinterest) - Profile | Pinterest",
         type: "profile",
-        image: "https://cdn.example/generic.png",
+        description: "Pinterest | Find your reason to go offline. 📌",
+        image: "https://s.pinimg.com/images/default_open_graph_1200.png",
         jsonLd: {
           "@type": "ProfilePage",
           mainEntity: {
             "@type": "Person",
             name: "Pinterest",
             alternateName: "pinterest",
-            description: "Ideas worth saving.",
-            image: { contentUrl: "https://cdn.example/pinterest-avatar.png" },
+            description: "Find your reason to go offline. 📌",
+            image: {
+              "@type": "ImageObject",
+              contentUrl: "https://cdn.example/pinterest-avatar.png",
+            },
             interactionStatistic: {
-              interactionType: { "@type": "FollowAction" },
-              userInteractionCount: "15000000",
+              "@type": "InteractionCounter",
+              interactionType: { "@type": "https://schema.org/FollowAction" },
+              userInteractionCount: 6_273_746,
             },
           },
         },
@@ -141,9 +146,9 @@ describe("parseProfileHtml", () => {
       source: "pinterest",
       name: "Pinterest",
       handle: "pinterest",
-      description: "Ideas worth saving.",
+      description: "Find your reason to go offline. 📌",
       avatarUrl: "https://cdn.example/pinterest-avatar.png",
-      followers: 15_000_000,
+      followers: 6_273_746,
     });
   });
 
@@ -206,57 +211,116 @@ describe("parseProfileHtml", () => {
 
   it.each([
     {
-      url: "https://x.com/vercel",
-      title: "Vercel (@vercel) / X",
-      image: "https://cdn.example/vercel.jpg",
+      url: "https://x.com/NASA",
+      title: "NASA (@NASA) on X",
+      type: "profile",
+      username: "NASA",
+      description: "Making the seemingly impossible, possible. ✨",
+      image:
+        "https://pbs.twimg.com/profile_images/1321163587679784960/0ZxKlEKB_400x400.jpg",
       expected: {
         source: "twitter",
         platform: "Twitter",
-        name: "Vercel",
-        handle: "vercel",
-        avatarUrl: "https://cdn.example/vercel.jpg",
+        name: "NASA",
+        handle: "NASA",
+        description: "Making the seemingly impossible, possible. ✨",
+        avatarUrl:
+          "https://pbs.twimg.com/profile_images/1321163587679784960/0ZxKlEKB_400x400.jpg",
       },
     },
     {
-      url: "https://www.youtube.com/@mkbhd",
-      title: "Marques Brownlee",
-      image: "https://cdn.example/mkbhd.jpg",
+      url: "https://www.youtube.com/@NASA",
+      title: "NASA",
+      type: "profile",
+      description:
+        "NASA's mission is to pioneer the future in space exploration, scientific discovery, and aeronautics research.",
+      image:
+        "https://yt3.googleusercontent.com/example-avatar=s900-c-k-c0x00ffffff-no-rj",
+      jsonLd: {
+        "@type": "ProfilePage",
+        mainEntity: {
+          "@type": "Person",
+          name: "NASA",
+          alternateName: "@NASA",
+          image:
+            "https://yt3.googleusercontent.com/example-avatar=s88-c-k-c0x00ffffff-no-rj",
+          interactionStatistic: [
+            {
+              "@type": "InteractionCounter",
+              interactionType: { "@type": "FollowAction" },
+              userInteractionCount: "15100000",
+            },
+          ],
+        },
+      },
       expected: {
         source: "youtube",
-        name: "Marques Brownlee",
-        handle: "mkbhd",
-        avatarUrl: "https://cdn.example/mkbhd.jpg",
+        name: "NASA",
+        handle: "NASA",
+        avatarUrl:
+          "https://yt3.googleusercontent.com/example-avatar=s88-c-k-c0x00ffffff-no-rj",
+        followers: 15_100_000,
       },
     },
     {
-      url: "https://www.are.na/uma-roy",
-      title: "Uma Roy | Are.na",
-      image: "https://cdn.example/uma.jpg",
+      url: "https://www.are.na/cab",
+      title: "Charles Broskoski | Are.na",
+      type: "website",
+      description:
+        "One of the many Are.na co-founders 🎩 http://charlesbroskoski.com",
+      image:
+        "https://static.avatars.are.na/15/large_f91bdac52d14ef988c9818884d6865db.jpg?1616377630",
+      jsonLd: {
+        "@type": "ProfilePage",
+        mainEntity: {
+          "@type": "Person",
+          name: "Charles Broskoski",
+          description:
+            "One of the many Are.na co-founders 🎩\nhttp://charlesbroskoski.com",
+          image:
+            "https://static.avatars.are.na/15/large_f91bdac52d14ef988c9818884d6865db.jpg?1616377630",
+        },
+      },
       expected: {
         source: "arena",
-        name: "Uma Roy",
-        handle: "uma-roy",
-        avatarUrl: "https://cdn.example/uma.jpg",
+        name: "Charles Broskoski",
+        handle: "cab",
+        avatarUrl:
+          "https://static.avatars.are.na/15/large_f91bdac52d14ef988c9818884d6865db.jpg?1616377630",
       },
     },
     {
       url: "https://cosmos.so/raphaelsalaja",
-      title: "Raphael Salaja (@raphaelsalaja) | Cosmos",
-      image: "https://cdn.example/raphael.jpg",
+      title: "Raphael Salaja (@raphaelsalaja)",
+      description:
+        "Raphael Salaja (@raphaelsalaja) on Cosmos · i like nice things · 578 elements",
+      image:
+        "https://cdn.cosmos.so/63e95624-1afd-4a82-bf10-eb8839ad90fd?format=webp&amp;w=220&amp;h=220&amp;fit=cover",
+      jsonLd: {
+        "@type": "ProfilePage",
+        mainEntity: {
+          "@type": "Person",
+          name: "Raphael Salaja",
+          alternateName: "raphaelsalaja",
+          image:
+            "https://cdn.cosmos.so/63e95624-1afd-4a82-bf10-eb8839ad90fd?format=webp&w=80",
+        },
+      },
       expected: {
         source: "cosmos",
         name: "Raphael Salaja",
         handle: "raphaelsalaja",
-        avatarUrl: "https://cdn.example/raphael.jpg",
+        avatarUrl:
+          "https://cdn.cosmos.so/63e95624-1afd-4a82-bf10-eb8839ad90fd?format=webp&w=80",
       },
     },
   ])(
-    "parses $expected.source og identity",
-    ({ url, title, image, expected }) => {
+    "parses real $expected.source metadata",
+    ({ url, title, type, username, description, image, jsonLd, expected }) => {
       expect(
         parseProfileHtml({
           url,
-          html: html({ title, type: "profile", image }),
+          html: html({ title, type, username, description, image, jsonLd }),
         }),
       ).toMatchObject(expected);
     },
@@ -266,10 +330,10 @@ describe("parseProfileHtml", () => {
     const profile = parseProfileHtml({
       url: "https://www.threads.net/@zuck",
       html: html({
-        title: "Mark Zuckerberg (@zuck) • Threads, Say more",
+        title: "Mark Zuckerberg (&#064;zuck) &#x2022; Threads, Say more",
         description:
-          "4.1M Followers • 512 Threads • Building the future. See the latest conversations with @zuck.",
-        image: "https://cdn.example/zuck.jpg",
+          "5.8M Followers &#x2022; 180 Threads &#x2022; Mostly superintelligence and MMA takes. See the latest conversations with &#064;zuck.",
+        image: "https://cdn.example/zuck.jpg?cache=1&amp;size=640",
       }),
     });
 
@@ -277,19 +341,47 @@ describe("parseProfileHtml", () => {
       source: "threads",
       name: "Mark Zuckerberg",
       handle: "zuck",
-      description: "Building the future.",
-      avatarUrl: "https://cdn.example/zuck.jpg",
-      followers: 4_100_000,
-      posts: 512,
+      description: "Mostly superintelligence and MMA takes.",
+      avatarUrl: "https://cdn.example/zuck.jpg?cache=1&size=640",
+      followers: 5_800_000,
+      posts: 180,
     });
   });
 
-  it("does not take a Dribbble shot preview in og:image for the avatar", () => {
+  it("prefers Dribbble's JSON-LD avatar over the shot preview in og:image", () => {
     const profile = parseProfileHtml({
       url: "https://dribbble.com/ramotion",
       html: html({
-        title: "Ramotion | Dribbble",
-        image: "https://cdn.example/shot.png",
+        title: "Ramotion",
+        type: "video.other",
+        image: "https://cdn.example/shot-preview.png",
+        jsonLd: {
+          "@graph": [
+            {
+              "@type": "ProfilePage",
+              name: "Ramotion",
+              description: "Digital product and brand agency",
+              mainEntity: {
+                "@type": "Person",
+                name: "Ramotion",
+                description: "Digital product and brand agency",
+                image: "https://cdn.example/ramotion-avatar.png",
+              },
+              interactionStatistic: [
+                {
+                  "@type": "InteractionCounter",
+                  interactionType: "https://schema.org/FollowAction",
+                  userInteractionCount: 181_551,
+                },
+                {
+                  "@type": "InteractionCounter",
+                  interactionType: "https://schema.org/FollowAction",
+                  userInteractionCount: 53,
+                },
+              ],
+            },
+          ],
+        },
       }),
     });
 
@@ -297,8 +389,10 @@ describe("parseProfileHtml", () => {
       source: "dribbble",
       name: "Ramotion",
       handle: "ramotion",
+      description: "Digital product and brand agency",
+      avatarUrl: "https://cdn.example/ramotion-avatar.png",
+      followers: 181_551,
     });
-    expect(profile?.avatarUrl).toBeUndefined();
   });
 
   it("never names a profile after its platform from a login-wall title", () => {
