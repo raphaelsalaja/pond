@@ -96,7 +96,9 @@ filtered afterward.
 - Collections narrow the saved list: Pinterest boards, Instagram and TikTok
   collections, X bookmark folders, and YouTube playlists (Watch Later stays the
   default). Picking TikTok collections drops the Favorites tab from its single
-  walk; Liked Videos still comes from that walk.
+  walk; Liked Videos still comes from that walk. A TikTok collection is read by
+  id from `/api/collection/item_list/`, because its page also links videos
+  outside the collection.
   `listSourceCollections` and `harvestSourceCollections`
   (`harvest-window/harvest-list.ts`) load and walk them.
 - Cosmos and Are.na import every list. Are.na pages the v3 contents
