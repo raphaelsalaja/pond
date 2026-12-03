@@ -100,10 +100,25 @@ async function readApiProfile(
   return null;
 }
 
-function canonicalProfileUrl(rawUrl: string): string {
+function canonicalProfileUrl(
+  source: Source,
+  rawUrl: string,
+  handle: string,
+): string {
   const url = new URL(rawUrl);
   url.hash = "";
   url.search = "";
+
+  const segments = url.pathname.split("/").filter(Boolean);
+  if (segments.length > 0) {
+    const root = new URL(url.href);
+    const trailing = url.pathname.endsWith("/") ? "/" : "";
+    root.pathname =
+      segments.length > 1
+        ? `/${segments.slice(0, -1).join("/")}${trailing}`
+        : "/";
+    if (profileHandleFromUrl(source, root.href) === handle) return root.href;
+  }
   return url.href;
 }
 
@@ -123,11 +138,10 @@ function hasIdentityEvidence(profile: Partial<ParsedProfile> | null): boolean {
 }
 
 function buildCapture(
-  rawUrl: string,
+  profileUrl: string,
   source: Source,
   profile: ParsedProfile,
 ): Capture {
-  const url = canonicalProfileUrl(rawUrl);
   const handle = profile.handle?.replace(/^@/, "");
   const name = profile.name?.trim() || undefined;
   const title = name ?? handle ?? profile.platform;
@@ -137,9 +151,9 @@ function buildCapture(
     posts: profile.posts,
   };
   return {
-    id: url,
+    id: profileUrl,
     source,
-    url,
+    url: profileUrl,
     title,
     description: profile.description,
     author:
@@ -148,7 +162,7 @@ function buildCapture(
             name,
             handle,
             avatarUrl: profile.avatarUrl,
-            profileUrl: url,
+            profileUrl,
             verified: profile.verified,
           }
         : undefined,
@@ -180,11 +194,12 @@ export async function captureProfilePage(
     input.signal,
   );
 
+  const profileUrl = canonicalProfileUrl(input.source, input.url, match.handle);
   /** A login wall carries its own title and image, which must not become the profile's identity. */
   const parsePage = (page: { html: string; finalUrl?: string }) =>
-    profileHandleFromUrl(input.source, page.finalUrl ?? input.url)
+    profileHandleFromUrl(input.source, page.finalUrl ?? profileUrl)
       ? parseProfileHtml({
-          url: input.url,
+          url: profileUrl,
           html: page.html,
           source: input.source,
           fallbackHandle: match.handle,
@@ -192,14 +207,14 @@ export async function captureProfilePage(
       : null;
 
   const readHtml = deps.fetchHtml ?? fetchHtml;
-  const fetched = await readHtml(input.url, request, {
+  const fetched = await readHtml(profileUrl, request, {
     userAgent: metadataUserAgent(input.source),
   });
   let parsed = fetched?.kind === "page" ? parsePage(fetched) : null;
 
   if (!hasIdentityEvidence(parsed) && !hasIdentityEvidence(apiProfile)) {
     const render = deps.renderPageHtml ?? renderPageHtml;
-    const rendered = await render(input.url, input.signal);
+    const rendered = await render(profileUrl, input.signal);
     if (rendered.ok) {
       parsed = parsePage(rendered) ?? parsed;
     }
@@ -219,5 +234,5 @@ export async function captureProfilePage(
     verified: apiProfile?.verified ?? parsed?.verified,
   };
   if (!hasIdentityEvidence(merged)) return null;
-  return buildCapture(input.url, input.source, merged);
+  return buildCapture(profileUrl, input.source, merged);
 }

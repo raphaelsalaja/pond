@@ -121,28 +121,41 @@ describe("captureProfilePage", () => {
     });
   });
 
-  it("never takes a login wall's title and image for the profile's identity", async () => {
-    const finalUrl =
-      "https://www.instagram.com/accounts/login/?next=https%3A%2F%2Fwww.instagram.com%2Fnasa%2F";
-    const capture = await captureProfilePage(
-      { url: "https://www.instagram.com/nasa/", source: "instagram" },
-      {
-        fetchHtml: async () => ({
-          kind: "page",
-          html: INSTAGRAM_LOGIN_HTML,
-          finalUrl,
-        }),
-        renderPageHtml: async () => ({
-          ok: true,
-          html: INSTAGRAM_LOGIN_HTML,
-          status: 200,
-          finalUrl,
-        }),
-      },
-    );
+  it.each([
+    "https://www.instagram.com/nasa/",
+    "https://www.instagram.com/nasa/reels/",
+  ])(
+    "never takes a login wall's title and image for the identity of %s",
+    async (url) => {
+      const read: Array<string> = [];
+      const finalUrl =
+        "https://www.instagram.com/accounts/login/?next=https%3A%2F%2Fwww.instagram.com%2Fnasa%2F";
+      const capture = await captureProfilePage(
+        { url, source: "instagram" },
+        {
+          fetchHtml: async (target) => {
+            read.push(target);
+            return { kind: "page", html: INSTAGRAM_LOGIN_HTML, finalUrl };
+          },
+          renderPageHtml: async (target) => {
+            read.push(target);
+            return {
+              ok: true,
+              html: INSTAGRAM_LOGIN_HTML,
+              status: 200,
+              finalUrl,
+            };
+          },
+        },
+      );
 
-    expect(capture).toBeNull();
-  });
+      expect(capture).toBeNull();
+      expect(read).toEqual([
+        "https://www.instagram.com/nasa/",
+        "https://www.instagram.com/nasa/",
+      ]);
+    },
+  );
 
   it("returns no capture when html and rendering carry no identity metadata", async () => {
     const capture = await captureProfilePage(
@@ -242,6 +255,36 @@ describe("captureProfilePage", () => {
         profile: { followers: 9000, following: 12, posts: 340 },
       },
     });
+  });
+
+  it("keeps a recognized Instagram profile tab on the profile harvest path", async () => {
+    let fetchedUrl: string | undefined;
+    const capture = await captureProfilePage(
+      { url: "https://www.instagram.com/nasa/reels/", source: "instagram" },
+      {
+        fetchHtml: async (url, request) => {
+          fetchedUrl = url;
+          return pageFetch(INSTAGRAM_HTML)(url, request);
+        },
+        renderPageHtml: async () => {
+          throw new Error("plain html should be enough");
+        },
+      },
+    );
+
+    expect(capture).toMatchObject({
+      source: "instagram",
+      url: "https://www.instagram.com/nasa/",
+      title: "NASA",
+      author: {
+        handle: "nasa",
+        profileUrl: "https://www.instagram.com/nasa/",
+      },
+      extras: {
+        publisher: "Instagram",
+      },
+    });
+    expect(fetchedUrl).toBe("https://www.instagram.com/nasa/");
   });
 
   it("does not treat post URLs or unmatched source URLs as profiles", async () => {

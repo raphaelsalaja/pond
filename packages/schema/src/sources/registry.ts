@@ -21,33 +21,34 @@ export const GITHUB_REPO_PATTERN = new RegExp(
 );
 
 const END = "/?(?:[?#].*)?$";
+const tabsEnd = (tabs: string) => `(?:/(?:${tabs}))?${END}`;
 const INSTAGRAM_RESERVED =
   "about|accounts|developer|direct|emails|explore|legal|p|privacy|reels?|settings|stories|terms|tv";
 const INSTAGRAM_PROFILE_PATTERN = new RegExp(
-  `^https?://(?:www\\.)?instagram\\.com/(?!(?:${INSTAGRAM_RESERVED})(?:[/?#]|$))(?<profile>[A-Za-z0-9._]{1,30})${END}`,
+  `^https?://(?:www\\.)?instagram\\.com/(?!(?:${INSTAGRAM_RESERVED})(?:[/?#]|$))(?<profile>[A-Za-z0-9._]{1,30})${tabsEnd("reels|tagged")}`,
   "i",
 );
 export const INSTAGRAM_POST_PATTERN =
   /^https?:\/\/(?:www\.)?instagram\.com\/(?:p|reels?|tv)\/([A-Za-z0-9_-]+)/i;
 
 const TWITTER_RESERVED =
-  "about|compose|download|explore|home|i|jobs|login|logout|messages|notifications|privacy|search|settings|signup|tos";
+  "about|compose|download|explore|hashtag|home|i|jobs|login|logout|messages|notifications|privacy|search|settings|signup|tos";
 const TWITTER_PROFILE_PATTERN = new RegExp(
-  `^https?://(?:www\\.)?(?:x|twitter)\\.com/(?!(?:${TWITTER_RESERVED})(?:[/?#]|$))(?<profile>[A-Za-z0-9_]{1,15})${END}`,
+  `^https?://(?:www\\.)?(?:x|twitter)\\.com/(?!(?:${TWITTER_RESERVED})(?:[/?#]|$))(?<profile>[A-Za-z0-9_]{1,15})${tabsEnd("highlights|with_replies|media")}`,
   "i",
 );
 const THREADS_PROFILE_PATTERN = new RegExp(
-  `^https?://(?:www\\.)?threads\\.(?:net|com)/@(?<profile>[A-Za-z0-9._]{1,30})${END}`,
+  `^https?://(?:www\\.)?threads\\.(?:net|com)/@(?<profile>[A-Za-z0-9._]{1,30})${tabsEnd("replies|media|reposts")}`,
   "i",
 );
 const YOUTUBE_PROFILE_PATTERN = new RegExp(
-  `^https?://(?:www\\.|m\\.)?youtube\\.com/@(?<profile>[A-Za-z0-9._-]{2,100})${END}`,
+  `^https?://(?:www\\.|m\\.)?youtube\\.com/@(?<profile>[A-Za-z0-9._-]{2,100})${tabsEnd("featured|videos|shorts|streams|releases|courses|shows|podcasts|playlists|playables|posts|community|store|channels|about")}`,
   "i",
 );
 const PINTEREST_RESERVED =
   "billboard|business|careers|create|explore|help|ideas|pin|search|settings|today";
 const PINTEREST_PROFILE_PATTERN = new RegExp(
-  `^https?://(?:[a-z]+\\.)?pinterest\\.[a-z.]+/(?!(?:${PINTEREST_RESERVED})(?:[/?#]|$))(?<profile>[A-Za-z0-9_]{1,30})${END}`,
+  `^https?://(?:[a-z]+\\.)?pinterest\\.[a-z.]+/(?!(?:${PINTEREST_RESERVED})(?:[/?#]|$))(?<profile>[A-Za-z0-9_]{1,30})${tabsEnd("_created|_saved")}`,
   "i",
 );
 const ARENA_RESERVED =
@@ -63,31 +64,31 @@ const GITHUB_PROFILE_PATTERN = new RegExp(
 const TUMBLR_RESERVED =
   "about|blog|dashboard|explore|help|login|logout|messages|notifications|register|search|settings|support|tagged";
 const TUMBLR_PROFILE_PATTERN = new RegExp(
-  `^https?://(?:www\\.)?tumblr\\.com/(?!(?:${TUMBLR_RESERVED})(?:[/?#]|$))(?<profile>[a-z0-9-]{2,32})${END}`,
+  `^https?://(?:www\\.)?tumblr\\.com/(?!(?:${TUMBLR_RESERVED})(?:[/?#]|$))(?<profile>[a-z0-9-]{2,32})${tabsEnd("likes")}`,
   "i",
 );
 const TUMBLR_BLOG_VIEW_PROFILE_PATTERN = new RegExp(
-  `^https?://(?:www\\.)?tumblr\\.com/blog/view/(?<profile>[a-z0-9-]{2,32})${END}`,
+  `^https?://(?:www\\.)?tumblr\\.com/blog/view/(?<profile>[a-z0-9-]{2,32})${tabsEnd("likes")}`,
   "i",
 );
 const TUMBLR_SUBDOMAIN_PROFILE_PATTERN = new RegExp(
-  `^https?://(?!www\\.)(?<profile>[a-z0-9-]{2,32})\\.tumblr\\.com${END}`,
+  `^https?://(?!www\\.)(?<profile>[a-z0-9-]{2,32})\\.tumblr\\.com${tabsEnd("likes|archive")}`,
   "i",
 );
 const DRIBBBLE_RESERVED =
   "about|careers|contact|designers|explore|help|jobs|pro|search|shots|signin|signup|stories|tags|teams";
 const DRIBBBLE_PROFILE_PATTERN = new RegExp(
-  `^https?://(?:www\\.)?dribbble\\.com/(?!(?:${DRIBBBLE_RESERVED})(?:[/?#]|$))(?<profile>[A-Za-z0-9_-]{1,40})${END}`,
+  `^https?://(?:www\\.)?dribbble\\.com/(?!(?:${DRIBBBLE_RESERVED})(?:[/?#]|$))(?<profile>[A-Za-z0-9_-]{1,40})${tabsEnd("shots|collections|tags|followers|following|about")}`,
   "i",
 );
 const BLUESKY_PROFILE_PATTERN = new RegExp(
-  `^https?://(?:www\\.)?bsky\\.app/profile/(?<profile>[a-z0-9][a-z0-9.-]{1,253})${END}`,
+  `^https?://(?:www\\.)?bsky\\.app/profile/(?<profile>[a-z0-9][a-z0-9.-]{1,253})${tabsEnd("followers|follows")}`,
   "i",
 );
 const COSMOS_RESERVED =
   "about|activity|clusters|discover|e|explore|feed|following|followers|help|home|legal|library|likes|login|notifications|onboarding|pricing|privacy|search|settings|sign-in|signin|signup|support|terms";
 const COSMOS_PROFILE_PATTERN = new RegExp(
-  `^https?://(?:www\\.)?cosmos\\.so/(?!(?:${COSMOS_RESERVED})(?:[/?#]|$))(?<profile>[A-Za-z0-9_-]{2,40})${END}`,
+  `^https?://(?:www\\.)?cosmos\\.so/(?!(?:${COSMOS_RESERVED})(?:[/?#]|$))(?<profile>[A-Za-z0-9_-]{2,40})${tabsEnd("collections")}`,
   "i",
 );
 
