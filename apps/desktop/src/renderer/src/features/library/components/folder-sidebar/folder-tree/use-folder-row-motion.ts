@@ -164,9 +164,13 @@ function animateMove(
   settle(animation);
 }
 
-/** Keeps a row out of sight below `edge`, so it never draws over the rows sliding past it. */
-function clipAtEdge(distancePastEdge: number): string {
-  return `inset(0px 0px ${distancePastEdge}px 0px)`;
+/**
+ * Hides the part of a row below `edge`, so it never draws over the rows sliding past it.
+ * @remarks Chromium composites `clip-path` animations without the display scale for px lengths and clamps `inset()` past 100%, either of which drifts from the rows. A polygon in percentages does neither.
+ */
+function clipAtEdge(rowTop: number, edge: number): string {
+  const bottom = `${((edge - rowTop) / FOLDER_ROW_SLOT) * 100}%`;
+  return `polygon(0% 0%, 100% 0%, 100% ${bottom}, 0% ${bottom})`;
 }
 
 function animateEnter(
@@ -183,11 +187,11 @@ function animateEnter(
       ? [{ opacity }, { opacity: 1 }]
       : [
           {
-            clipPath: clipAtEdge(before + FOLDER_ROW_SLOT - edge.before),
+            clipPath: clipAtEdge(before, edge.before),
             opacity,
           },
           {
-            clipPath: clipAtEdge(after + FOLDER_ROW_SLOT - edge.after),
+            clipPath: clipAtEdge(after, edge.after),
             opacity: 1,
           },
         ],
@@ -225,12 +229,12 @@ function animateExit(
     clone,
     [
       {
-        clipPath: clipAtEdge(clone.top + FOLDER_ROW_SLOT - edge.before),
+        clipPath: clipAtEdge(clone.top, edge.before),
         opacity: clone.opacity,
         translate: `0px ${clone.top - placed}px`,
       },
       {
-        clipPath: clipAtEdge(after + FOLDER_ROW_SLOT - edge.after),
+        clipPath: clipAtEdge(after, edge.after),
         opacity: 0,
         translate: `0px ${after - placed}px`,
       },
@@ -406,10 +410,13 @@ export function useFolderRowMotion({
     if (revealedRows > 0) {
       window.clearTimeout(releaseWindowTimer.current);
       const currentWindow = current.mountedWindow;
-      // Growing by every revealed row would mount a whole large branch at once, so the window grows by at most its own size; mounted rows pushed past it slide out as inert snapshots.
+      // Growing by every revealed row would mount a whole large branch at once, so the window grows by at most its own size, or a screenful when the list ends inside it; mounted rows pushed past it slide out as inert snapshots.
+      const { first: firstRow, last: lastRow } = current.virtualWindow;
+      const screenful = Math.ceil(window.innerHeight / FOLDER_ROW_SLOT);
+      const reachesEnd = lastRow >= current.rows.length;
       pushRows = Math.min(
         revealedRows,
-        current.virtualWindow.last - current.virtualWindow.first,
+        Math.max(lastRow - firstRow, reachesEnd ? screenful : 0),
       );
       const last = currentWindow.last + pushRows;
       setMotionWindow({ first: currentWindow.first, last });

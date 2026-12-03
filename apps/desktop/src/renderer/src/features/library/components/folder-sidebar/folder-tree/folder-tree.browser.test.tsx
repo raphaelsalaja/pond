@@ -150,12 +150,13 @@ function exitClone(id: string): HTMLElement | null {
 function paintedSpan(element: HTMLElement) {
   const rect = element.getBoundingClientRect();
   const clip = getComputedStyle(element).clipPath;
-  const insets = [...clip.matchAll(/-?[\d.]+(?=px)/gu)].map(([value]) =>
-    Number(value),
-  );
-  const bottomInset = insets[2] ?? insets[0] ?? 0;
+  const bottom = /100% (-?[\d.]+)%, 0%/u.exec(clip)?.[1];
+  if (clip !== "none" && bottom === undefined) {
+    throw new Error(`Unexpected folder row clip: ${clip}`);
+  }
+  const shown = Math.min(1, Number(bottom ?? 100) / 100);
   return {
-    bottom: rect.bottom - Math.max(0, bottomInset),
+    bottom: rect.top + rect.height * shown,
     id:
       element.dataset.folderSortable ??
       `${element.dataset.folderExitClone} (exiting)`,
@@ -925,6 +926,13 @@ describe("folder sidebar tree", () => {
       await settleSidebarLayout(harness);
 
       await act(async () => harness.iconButton("Expand Travel").click());
+      for (let index = 0; index < 7; index++) {
+        folderAnimation(
+          sortableRow(harness.button(`Ticket ${index}`)),
+          "pond-folder-row-enter",
+        );
+      }
+      expect(document.querySelectorAll("[data-folder-pushed]")).toHaveLength(0);
       expectNoOverlapThroughMotion();
       advanceFolderMotion(60);
       await act(async () => harness.iconButton("Collapse Travel").click());
