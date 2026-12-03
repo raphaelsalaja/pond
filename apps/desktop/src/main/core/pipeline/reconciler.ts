@@ -45,6 +45,7 @@ import {
   heartbeatTaskLease,
   ingestLeaseStillRunnable,
   recoverExpiredLeases,
+  releaseOwnedLeasesSync,
   releaseWebHostWaiter,
   sweepOrphanTasks,
   sweepTasklessIngestingSaves,
@@ -196,6 +197,14 @@ export async function resumeReconcilerAfterSuspend(): Promise<void> {
   const at = Date.now();
   extendOwnedLeasesSync(db.$raw, LEASE_OWNER, at, true);
   if (!pausedBeforeSuspend) resumeReconciler();
+}
+
+/** Hands running tasks back to the queue before Pond quits. Their leases are gone, so late results are ignored. */
+export async function releaseReconcilerForQuit(): Promise<void> {
+  if (!started) return;
+  pauseReconciler();
+  const db = await getDb();
+  releaseOwnedLeasesSync(db.$raw, LEASE_OWNER, Date.now());
 }
 
 export async function cancelSaveIngest(saveId: string): Promise<boolean> {

@@ -1,18 +1,20 @@
 import { OPS, queueGenerations, SOURCES, saves, tasks } from "@pond/schema/db";
 import type { NewTask } from "@pond/schema/db";
 import type Database from "better-sqlite3";
-import { and, eq, inArray, isNull, ne, notExists, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, ne, notExists, or } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { ulid } from "ulid";
 import { z } from "zod";
 import { getDb } from "../../db";
 import { persistSave } from "../persist-save";
 import { isInteractiveTask, TaskPayloadSchema } from "./priority";
-import { POLL_INTERVAL_MS } from "./reconciler-config";
+import { completeQueueGenerationIfSettled } from "./queue-generations";
+import { POLL_INTERVAL_MS, TaskLeaseExpiredError } from "./reconciler-config";
 import type { DueTask } from "./reconciler-config";
 import { claimSourceProbe, inspectSourceAdmission } from "./source-admission";
 import { isSourceTask } from "./source-tasks";
 import { maxAttemptsFor, planOps } from "./specs";
+import { handleFailure } from "./task-settlement";
 import { createWebHostSlots, webHostFor } from "./web-host-slots";
 import type { WebHostTask } from "./web-host-slots";
 
@@ -53,7 +55,6 @@ export async function claimDueTasks(
   const leaseExpiresAt = at + TASK_LEASE_MS;
   const claimedIds = db.$raw
     .transaction(() => {
-      recoverExpiredLeasesSync(db.$raw, at);
       const candidates = z.array(ClaimCandidateSchema).parse(
         db.$raw
           .prepare(
@@ -401,8 +402,44 @@ function isCandidateInteractive(candidate: ClaimCandidate): boolean {
   }
 }
 
-export function recoverExpiredLeasesSync(
+/**
+ * A lease only expires when the process holding it died, so the lost run counts as a failed attempt.
+ * Without that, a task that crashes Pond would be requeued and crash it again forever.
+ */
+export async function recoverExpiredLeases(at = new Date()): Promise<number> {
+  const db = await getDb();
+  const expired = db
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.status, "running"), lte(tasks.leaseExpiresAt, at)))
+    .all();
+  let recovered = 0;
+  for (const task of expired) {
+    try {
+      const result = await handleFailure(task, new TaskLeaseExpiredError());
+      if (!result.settled) continue;
+      recovered += 1;
+      await completeQueueGenerationIfSettled(task.generationId);
+    } catch (error) {
+      /* One bad row must not stop the rest, or keep the queue from starting. */
+      log.warn("[pond pipeline:reconciler] lease recovery failed", {
+        taskId: task.id,
+        error,
+      });
+    }
+  }
+  if (recovered > 0) {
+    log.info("[pond pipeline:reconciler] recovered expired leases", {
+      count: recovered,
+    });
+  }
+  return recovered;
+}
+
+/** Requeues an owner's running tasks without spending an attempt, so quitting Pond never looks like a crash. */
+export function releaseOwnedLeasesSync(
   sqlite: Database.Database,
+  owner: string,
   at: number,
 ): number {
   return sqlite
@@ -417,27 +454,10 @@ export function recoverExpiredLeasesSync(
         heartbeat_at = NULL,
         started_at = NULL,
         next_run_at = ?,
-        last_error = 'recovered: task lease expired',
         updated_at = ?
-      WHERE
-        status = 'running'
-        AND lease_expires_at IS NOT NULL
-        AND lease_expires_at <= ?`,
+      WHERE status = 'running' AND lease_owner = ?`,
     )
-    .run(at, at, at).changes;
-}
-
-export async function recoverExpiredLeases(): Promise<number> {
-  const db = await getDb();
-  const recovered = db.$raw
-    .transaction(() => recoverExpiredLeasesSync(db.$raw, Date.now()))
-    .immediate();
-  if (recovered > 0) {
-    log.info("[pond pipeline:reconciler] recovered expired leases", {
-      count: recovered,
-    });
-  }
-  return recovered;
+    .run(at, at, owner).changes;
 }
 
 export function extendOwnedLeasesSync(

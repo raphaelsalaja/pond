@@ -34,7 +34,12 @@ import {
   transitionSourceGate,
   withSourceTaskLease,
 } from "./source-admission";
-import { claimDueTasks, sweepOrphanTasks } from "./task-queue";
+import {
+  claimDueTasks,
+  recoverExpiredLeases,
+  sweepOrphanTasks,
+  TASK_LEASE_MS,
+} from "./task-queue";
 import { handleFailure, markDone } from "./task-settlement";
 
 function nativeSqliteAvailable(): boolean {
@@ -154,6 +159,39 @@ describe.skipIf(!nativeSqliteAvailable())("download recovery", () => {
     });
 
     expect(claimed.map((task) => task.saveId)).toEqual(["fresh"]);
+  });
+
+  it("fails a Save whose task keeps crashing Pond", async () => {
+    await seedFailedSave("crash");
+    const retry = await createRetryGeneration(["crash"]);
+    const { $raw } = await getDb();
+    const task = $raw.prepare(
+      "SELECT status, attempts, lease_token AS leaseToken FROM tasks",
+    );
+
+    for (let crash = 1; crash <= 5; crash++) {
+      $raw.prepare("UPDATE tasks SET next_run_at = 0").run();
+      expect(await claim()).toHaveLength(1);
+      expect(await recoverExpiredLeases()).toBe(0);
+      const restart = new Date(Date.now() + TASK_LEASE_MS + 1000);
+      expect(await recoverExpiredLeases(restart)).toBe(1);
+      expect(task.get()).toEqual({
+        status: crash < 5 ? "deferred" : "dead",
+        attempts: crash,
+        leaseToken: null,
+      });
+    }
+
+    $raw.prepare("UPDATE tasks SET next_run_at = 0").run();
+    expect(await claim()).toEqual([]);
+    expect($raw.prepare("SELECT status FROM saves").get()).toEqual({
+      status: "failed",
+    });
+    expect(
+      $raw
+        .prepare("SELECT status FROM queue_generations WHERE id = ?")
+        .get(retry.generationId),
+    ).toEqual({ status: "done" });
   });
 
   it("preserves paused retries and removes unrelated orphan tasks", async () => {

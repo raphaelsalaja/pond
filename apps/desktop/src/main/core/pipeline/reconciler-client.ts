@@ -84,3 +84,9 @@ export async function suspendReconciler(): Promise<void> {
 export async function resumeReconcilerAfterSuspend(): Promise<void> {
   await (await loadReconciler()).resumeReconcilerAfterSuspend();
 }
+
+/** Does nothing when the reconciler never loaded: there is no work to release. */
+export async function releaseReconcilerForQuit(): Promise<void> {
+  if (!reconcilerPromise) return;
+  await (await reconcilerPromise).releaseReconcilerForQuit();
+}

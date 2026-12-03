@@ -32,6 +32,14 @@ export class WorkerWatchdogError extends Error {
   }
 }
 
+/** Stands in for the error a run never reported because Pond crashed under it. */
+export class TaskLeaseExpiredError extends Error {
+  constructor() {
+    super("Pond stopped before this task finished");
+    this.name = "TaskLeaseExpiredError";
+  }
+}
+
 /** Aborts running tasks when another Library opens; settlement puts them back in the queue without spending an attempt. */
 export class LibrarySwitchInterrupt extends Error {
   constructor() {

@@ -5,7 +5,7 @@ import { migratePond } from "../../database/migrations";
 import { claimSourceProbe, inspectSourceAdmission } from "./source-admission";
 import {
   extendOwnedLeasesSync,
-  recoverExpiredLeasesSync,
+  releaseOwnedLeasesSync,
   TASK_LEASE_MS,
 } from "./task-queue";
 
@@ -183,35 +183,33 @@ describe.skipIf(!nativeSqliteAvailable())("Queue V2 simulations", () => {
     ).toEqual({ owner: "owner-one", token: "lease-one" });
   });
 
-  it("recovers only expired leases", () => {
+  it("releases only the quitting owner's tasks without spending an attempt", () => {
     const at = Date.now();
     sqlite
       .prepare(
         `INSERT INTO saves (id, source, source_id, url, status)
-        VALUES
-          ('expired-save', 'web', 'expired', 'https://example.com/expired', 'ingesting'),
-          ('active-save', 'web', 'active', 'https://example.com/active', 'ingesting')`,
+        VALUES ('save', 'web', 'save', 'https://example.com', 'ingesting')`,
       )
       .run();
     const insert = sqlite.prepare(
       `INSERT INTO tasks (
-        id, save_id, source, op, status, lease_owner, lease_token,
-        lease_expires_at, heartbeat_at
-      ) VALUES (?, ?, 'web', 'harvest_metadata', 'running', 'owner', ?, ?, ?)`,
+        id, save_id, source, op, status, attempts, lease_owner, lease_token,
+        lease_expires_at
+      ) VALUES (?, 'save', 'web', ?, 'running', 1, ?, ?, ?)`,
     );
-    insert.run("expired", "expired-save", "expired-token", at - 1, at - 10);
-    insert.run("active", "active-save", "active-token", at + 60_000, at);
+    insert.run("mine", "fetch_blobs", "main:1", "mine", at + 60_000);
+    insert.run("other", "fetch_avatar", "main:2", "other", at + 60_000);
 
-    expect(recoverExpiredLeasesSync(sqlite, at)).toBe(1);
+    expect(releaseOwnedLeasesSync(sqlite, "main:1", at)).toBe(1);
     expect(
       sqlite
         .prepare(
-          "SELECT id, status, lease_token AS leaseToken FROM tasks ORDER BY id",
+          "SELECT id, status, attempts, lease_token AS leaseToken FROM tasks ORDER BY id",
         )
         .all(),
     ).toEqual([
-      { id: "active", status: "running", leaseToken: "active-token" },
-      { id: "expired", status: "pending", leaseToken: null },
+      { id: "mine", status: "pending", attempts: 1, leaseToken: null },
+      { id: "other", status: "running", attempts: 1, leaseToken: "other" },
     ]);
   });
 
