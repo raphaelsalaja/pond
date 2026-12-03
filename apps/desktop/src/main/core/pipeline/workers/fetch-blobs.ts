@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Save, SaveFile } from "@pond/schema/db";
+import type { Save, SaveFile, Source } from "@pond/schema/db";
 import { walkCaptureMedia } from "@pond/schema/raw";
 import type { RawJson } from "@pond/schema/raw";
 import { classifyLibraryFile, storageKindForFormat } from "@shared/file-format";
@@ -33,6 +33,7 @@ import {
 } from "../../save-thumbnail";
 import { partitionForIngest } from "../../sync/accounts";
 import { TerminalError, TransientError } from "../extractors/errors";
+import { planOps } from "../specs";
 import {
   QueueWorkerImageDimsSchema,
   QueueWorkerImageResultSchema,
@@ -132,11 +133,13 @@ async function fetchMissingMedia(
       ...ctx,
     },
   );
+  const deferredVideos = deferredVideoUrls(results, save);
   let settlement: MediaFetchSettlement;
   try {
     settlement = settleMediaFetches(results, {
       optionalGeneratedCard: save.source === "github",
       othersStored: missing.length < urls.length,
+      videoDeferred: deferredVideos.size > 0,
       finalAttempt:
         ctx.attempt !== undefined &&
         ctx.maxAttempts !== undefined &&
@@ -174,9 +177,17 @@ async function fetchMissingMedia(
     );
   }
   const exhausted = exhaustedMediaUrls(results).filter(
-    (url) => save.source !== "github" || !isGithubGeneratedOpenGraph(url),
+    (url) =>
+      !deferredVideos.has(url) &&
+      (save.source !== "github" || !isGithubGeneratedOpenGraph(url)),
   );
   if (fetched.length === 0) {
+    if (deferredVideos.size > 0) {
+      log.info("[pond pipeline:fetch-blobs] left oversized videos to yt-dlp", {
+        saveId,
+        count: deferredVideos.size,
+      });
+    }
     await recordExhaustedMedia(saveId, exhausted);
     return;
   }
@@ -207,12 +218,15 @@ async function fetchMissingMedia(
       `fetch-blobs: ${transientMisses}/${missing.length} media still pending`,
     );
   }
-  const replaceStale = allChanged && newFiles.length === urls.length;
-  if (
-    allChanged &&
-    !replaceStale &&
-    holdsDownloadedMedia(existingFiles, replaceKinds)
-  ) {
+  const plan = allChanged
+    ? changedMediaPlan(existingFiles, replaceKinds, {
+        requested: urls.length,
+        downloaded: newFiles.length,
+        deferredVideos: deferredVideos.size,
+      })
+    : "add";
+  const replaceStale = plan === "replace";
+  if (plan === "keep") {
     await recordExhaustedMedia(saveId, exhausted);
     return;
   }
@@ -255,15 +269,22 @@ async function fetchMissingMedia(
 }
 
 /**
- * Whether earlier downloads of these kinds are on disk. A partial download of
- * URLs that all changed can't be matched to them, so adding it would duplicate
- * images and replacing them could lose one.
+ * What to do with downloads when every media URL changed, so none can be matched
+ * to a stored file. Adding a partial set would duplicate images and replacing with
+ * it could lose one. A deferred video is yt-dlp's, and so is any video it stored.
  */
-export function holdsDownloadedMedia(
+export function changedMediaPlan(
   files: ReadonlyArray<SaveFile>,
   kinds: ReadonlyArray<SaveFile["kind"]>,
-): boolean {
-  return files.some((file) => kinds.includes(file.kind) && file.sourceUrl);
+  counts: { requested: number; downloaded: number; deferredVideos: number },
+): "replace" | "keep" | "add" {
+  const complete =
+    counts.downloaded === counts.requested - counts.deferredVideos;
+  const sharesVideos = counts.deferredVideos > 0 && kinds.includes(VIDEO_KIND);
+  if (complete && !sharesVideos) return "replace";
+  return files.some((file) => kinds.includes(file.kind) && file.sourceUrl)
+    ? "keep"
+    : "add";
 }
 
 function stagedWrite(
@@ -407,6 +428,27 @@ function harvestSessionFetcher(save: Save): MediaFetcher {
 
 type MediaBatchResults = Awaited<ReturnType<typeof fetchMediaBatch>>;
 
+/**
+ * Videos over the blob size cap that fetch_video_ytdlp and ensure_poster still get to
+ * handle. Sources without a video step have nothing to fall back to, so theirs stay misses.
+ */
+export function deferredVideoUrls(
+  results: MediaBatchResults,
+  save: { source: Source; rawJson: RawJson | null },
+): ReadonlySet<string> {
+  if (!planOps(save.source).includes("fetch_video_ytdlp")) return new Set();
+  const videos = new Set(
+    walkCaptureMedia(save.rawJson?.capture)
+      .filter((media) => media.type === "video")
+      .map((media) => media.url),
+  );
+  return new Set(
+    results
+      .filter((result) => result.miss === "too_large" && videos.has(result.url))
+      .map((result) => result.url),
+  );
+}
+
 interface FetchedMediaSummary {
   fetched: Array<{
     url: string;
@@ -418,6 +460,7 @@ interface FetchedMediaSummary {
 export function requireFetchedMedia(
   results: MediaBatchResults,
   requestedCount: number,
+  opts: { videoDeferred?: boolean; othersStored?: boolean } = {},
 ): FetchedMediaSummary {
   const fetched = fetchedFiles(results);
   const transientMisses = results.filter(
@@ -428,6 +471,9 @@ export function requireFetchedMedia(
     throw new TransientError(
       `fetch-blobs: ${transientMisses}/${requestedCount} media transiently unavailable`,
     );
+  }
+  if (opts.videoDeferred === true || opts.othersStored === true) {
+    return { fetched, transientMisses };
   }
   const challenged = results.filter(
     (result) => result.miss === "challenged",
@@ -467,6 +513,8 @@ export function settleMediaFetches(
     finalAttempt?: boolean;
     /** The post's other media are on disk, so a lost file leaves it partial instead of failed. */
     othersStored?: boolean;
+    /** A later step still handles a video, so permanent misses here don't fail the Save. */
+    videoDeferred?: boolean;
   } = {},
 ): MediaFetchSettlement {
   const optional = opts.optionalGeneratedCard === true;
@@ -496,13 +544,7 @@ export function settleMediaFetches(
     }
     return { fetched: [], transientMisses: 0, generatedCardMissed: true };
   }
-  const lost = required.every(
-    (result) => !result.file && result.miss !== "transient",
-  );
-  const summary =
-    opts.othersStored && lost
-      ? { fetched: [], transientMisses: 0 }
-      : requireFetchedMedia(required, required.length);
+  const summary = requireFetchedMedia(required, required.length, opts);
   return {
     fetched: [...summary.fetched, ...generatedFetched],
     transientMisses: summary.transientMisses,

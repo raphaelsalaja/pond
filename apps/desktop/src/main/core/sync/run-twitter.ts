@@ -6,7 +6,10 @@ import { getDb } from "../../db";
 import { enqueue } from "../pipeline/enqueue";
 import type { EnqueueItem } from "../pipeline/enqueue";
 import { mergeListKindsOntoExisting } from "../pipeline/list-kinds";
-import { createQueueGeneration } from "../pipeline/queue-generations";
+import {
+  createQueueGeneration,
+  releaseQueueGeneration,
+} from "../pipeline/queue-generations";
 import {
   harvestTwitterBookmarkFolder,
   harvestTwitterBookmarks,
@@ -302,7 +305,7 @@ export async function syncTwitter(
       return item;
     }),
     { trigger: "sync:twitter", accountId, generationId },
-  );
+  ).finally(() => releaseQueueGeneration(generationId));
   const succeeded = bulk.created + bulk.existing;
   ev.enqueue = { succeeded, failed: bulk.failed };
   forgetRevivedDeletions(db, source);

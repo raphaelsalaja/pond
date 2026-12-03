@@ -10,7 +10,10 @@ import { resetTasksForSave } from "../pipeline/enqueue";
 import { createPendingTasks } from "../pipeline/enqueue-scheduling";
 import { withInteractivePriority } from "../pipeline/priority";
 import type { TaskPayload } from "../pipeline/priority";
-import { createQueueGeneration } from "../pipeline/queue-generations";
+import {
+  createQueueGeneration,
+  releaseQueueGeneration,
+} from "../pipeline/queue-generations";
 import { kickReconciler } from "../pipeline/reconciler-client";
 
 export type RefreshOutcome =
@@ -37,8 +40,9 @@ export async function refreshSave(
   const current = rows[0];
   if (!current) return { ok: false, reason: "not_found" };
   if (!current.url) return { ok: false, reason: "no_url" };
+  let generationId: string | null = null;
   try {
-    const generationId = await createQueueGeneration({
+    generationId = await createQueueGeneration({
       kind: "refresh",
       source: current.source,
       scope: { saveIds: [saveId], overwrite: opts.overwrite === true },
@@ -193,6 +197,8 @@ export async function refreshSave(
   } catch (error) {
     log.error("[pond refresh] reset failed", saveId, error);
     return { ok: false, reason: "internal_error" };
+  } finally {
+    if (generationId) releaseQueueGeneration(generationId);
   }
 }
 

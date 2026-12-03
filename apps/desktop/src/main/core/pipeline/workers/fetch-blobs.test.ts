@@ -1,11 +1,16 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { storedAsRawJson } from "@pond/schema/raw-schema";
-import { expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { fetchMediaBatch } from "../../../lib/blob";
 import { TerminalError, TransientError } from "../extractors/errors";
 import {
+  changedMediaPlan,
   collectMediaUrls,
+  deferredVideoUrls,
   exhaustedMediaUrls,
   fetchedFileKind,
-  holdsDownloadedMedia,
   lostCaptureMedia,
   missingMediaUrls,
   requireFetchedMedia,
@@ -229,6 +234,92 @@ it("names the failure when a download is over the size limit", () => {
   ).toThrow("1/1 media over the download size limit");
 });
 
+describe("a direct video over the download size limit", () => {
+  const image = "https://pbs.twimg.com/media/a.jpg";
+  const video = "https://video.twimg.com/ext_tw_video/1/vid/720x1280/b.mp4";
+
+  /** Answers the video with a 60 MB length and the image with `imageStatus`. */
+  async function download(urls: Array<string>, imageStatus = 200) {
+    const stagingDir = await mkdtemp(join(tmpdir(), "pond-fetch-blobs-test-"));
+    onTestFinished(() => rm(stagingDir, { recursive: true, force: true }));
+    return fetchMediaBatch(
+      urls.map((url) => ({ url })),
+      {
+        stagingDir,
+        fetcher: async (url) =>
+          url === video
+            ? new Response("video", {
+                headers: {
+                  "content-type": "video/mp4",
+                  "content-length": String(60 * 1024 * 1024),
+                },
+              })
+            : new Response("image", {
+                status: imageStatus,
+                headers: { "content-type": "image/jpeg" },
+              }),
+      },
+    );
+  }
+
+  function settle(
+    results: Awaited<ReturnType<typeof download>>,
+    source: "twitter" | "web",
+  ) {
+    const deferred = deferredVideoUrls(results, {
+      source,
+      rawJson: tweetWithVideo,
+    });
+    return settleMediaFetches(results, { videoDeferred: deferred.size > 0 });
+  }
+
+  it("leaves a video-only post to yt-dlp and the poster", async () => {
+    const results = await download([video]);
+
+    expect(results).toMatchObject([{ url: video, miss: "too_large" }]);
+    expect(settle(results, "twitter")).toEqual({
+      fetched: [],
+      transientMisses: 0,
+      generatedCardMissed: false,
+    });
+  });
+
+  it("keeps the post when its image is gone too", async () => {
+    const results = await download([image, video], 404);
+
+    expect(settle(results, "twitter").fetched).toEqual([]);
+  });
+
+  it("stays partial when the rest of the post is stored", async () => {
+    const results = await download([image, video], 404);
+    const deferred = deferredVideoUrls(results, {
+      source: "twitter",
+      rawJson: tweetWithVideo,
+    });
+
+    expect(
+      settleMediaFetches(results, { othersStored: true, videoDeferred: true }),
+    ).toMatchObject({ fetched: [], transientMisses: 0 });
+    expect(
+      exhaustedMediaUrls(results).filter((url) => !deferred.has(url)),
+    ).toEqual([image]);
+  });
+
+  it("still retries an image that may come back", async () => {
+    const results = await download([image, video], 503);
+
+    expect(() => settle(results, "twitter")).toThrow(TransientError);
+  });
+
+  it("fails where no later step downloads videos", async () => {
+    const results = await download([video]);
+
+    expect(() => settle(results, "web")).toThrow(
+      "1/1 media over the download size limit",
+    );
+  });
+});
+
 it("stores a direct file by its own type", () => {
   expect(fetchedFileKind({ filename: "report.pdf" }, true)).toBe("document");
   expect(
@@ -298,16 +389,37 @@ it("keeps a post partial when its missing file is gone and the rest are stored",
   ).toThrow(TransientError);
 });
 
-it("tells earlier downloads apart from an image added by hand", () => {
+describe("changedMediaPlan", () => {
   const image = { kind: "image" as const, path: "a.jpg", sha256: "a", size: 1 };
+  const stored = [{ ...image, sourceUrl: "https://cdn.example/1.jpg" }];
 
-  expect(
-    holdsDownloadedMedia(
-      [{ ...image, sourceUrl: "https://cdn.example/1.jpg" }],
-      ["image"],
-    ),
-  ).toBe(true);
-  expect(holdsDownloadedMedia([image], ["image"])).toBe(false);
+  it("replaces stored media only with a complete download", () => {
+    const counts = { requested: 4, deferredVideos: 0 };
+
+    expect(
+      changedMediaPlan(stored, ["image"], { ...counts, downloaded: 4 }),
+    ).toBe("replace");
+    expect(
+      changedMediaPlan(stored, ["image"], { ...counts, downloaded: 3 }),
+    ).toBe("keep");
+  });
+
+  it("adds a partial download beside an image added by hand", () => {
+    expect(
+      changedMediaPlan([image], ["image"], {
+        requested: 4,
+        downloaded: 3,
+        deferredVideos: 0,
+      }),
+    ).toBe("add");
+  });
+
+  it("replaces images when the only file left out is a video yt-dlp handles", () => {
+    const counts = { requested: 3, downloaded: 2, deferredVideos: 1 };
+
+    expect(changedMediaPlan(stored, ["image"], counts)).toBe("replace");
+    expect(changedMediaPlan(stored, ["image", "video"], counts)).toBe("keep");
+  });
 });
 
 it("counts the files a partial post lost", () => {
