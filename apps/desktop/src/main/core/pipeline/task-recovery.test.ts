@@ -25,7 +25,12 @@ import {
   createRetryGeneration,
   setQueueGenerationPaused,
 } from "./queue-generations";
-import { acquire, report } from "./rate-governor";
+import {
+  acquire,
+  markAtRisk,
+  report,
+  sourcePausedUntil,
+} from "./rate-governor";
 import {
   claimSourceProbe,
   noteDurableSourceFailure,
@@ -107,9 +112,33 @@ describe.skipIf(!nativeSqliteAvailable())("download recovery", () => {
 
   afterEach(() => {
     closeDb();
+    vi.useRealTimers();
     vi.restoreAllMocks();
     invalidatePaths();
     rmSync(directory, { recursive: true, force: true });
+  });
+
+  it("reopens a source once a download succeeds after its bot check pause", async () => {
+    const { $raw } = await getDb();
+    markAtRisk("tiktok", "challenge");
+    await vi.waitFor(async () =>
+      expect(await gate("tiktok")).toEqual({
+        state: "open",
+        reason: "at_risk",
+      }),
+    );
+    expect(sourcePausedUntil("tiktok")).toBeGreaterThan(Date.now());
+
+    const later = Date.now() + 31 * 60_000;
+    vi.useFakeTimers({ toFake: ["Date"], now: later });
+    expect(sourcePausedUntil("tiktok")).toBe(0);
+    expect(
+      claimSourceProbe($raw, "tiktok", "probe", later + 60_000, later),
+    ).toBe(true);
+    withSourceTaskLease("probe", () => report("tiktok", { ok: true }));
+    await vi.waitFor(async () =>
+      expect(await gate("tiktok")).toEqual({ state: "closed", reason: null }),
+    );
   });
 
   it("keeps retries queued until a failed Save receives a worker", async () => {

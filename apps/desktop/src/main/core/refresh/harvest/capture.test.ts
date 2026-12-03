@@ -3,6 +3,7 @@ import type { Capture } from "@pond/schema/raw";
 import { describe, expect, it } from "vitest";
 import {
   AuthRequiredError,
+  ChallengedError,
   EmptyHarvestError,
   RateLimitedError,
   TerminalError,
@@ -265,6 +266,21 @@ it("cools the source down when its page is rate limited", async () => {
       { harvest: harvestOf({ ok: false, reason: "rate_limited" }) },
     ),
   ).rejects.toBeInstanceOf(RateLimitedError);
+});
+
+it("names the bot check that blocked a harvest", async () => {
+  await expect(
+    captureFromSource(
+      {
+        url: "https://www.tiktok.com/@scout2015/video/6718335390845095173",
+        source: "tiktok",
+        sourceId: "6718335390845095173",
+      },
+      { harvest: harvestOf({ ok: false, reason: "challenged" }) },
+    ),
+  ).rejects.toThrow(
+    new ChallengedError("TikTok blocked Pond with a bot check"),
+  );
 });
 
 it("terminal-fails a harvest the source page reports as missing", async () => {

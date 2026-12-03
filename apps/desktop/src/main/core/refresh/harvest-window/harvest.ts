@@ -7,20 +7,29 @@ import type { ReportDownloadActivity } from "@shared/download-activity";
 import log from "electron-log/main.js";
 import {
   AuthRequiredError,
+  ChallengedError,
   EmptyHarvestError,
   RateLimitedError,
   TerminalError,
   TransientError,
 } from "../../pipeline/extractors/errors";
+import { markAtRisk } from "../../pipeline/rate-governor";
 import { partitionForIngest } from "../../sync/accounts";
 import { harvesterFor } from "../harvest";
 import { HarvestFailureSchema } from "../harvest/from-page";
-import { HARVEST_TIMEOUT_MS, NAV_TIMEOUT_MS } from "./constants";
+import {
+  CHALLENGE_TIMEOUT_MS,
+  HARVEST_TIMEOUT_MS,
+  NAV_TIMEOUT_MS,
+} from "./constants";
 import {
   looksLikeAuthWall,
   navigateWithTimeout,
+  readPageChallenge,
   waitPastInterstitial,
+  waitPastPageChallenge,
 } from "./navigation";
+import type { PageChallenge } from "./navigation";
 import { leaseWindow } from "./pool";
 
 export {
@@ -58,6 +67,7 @@ export interface HarvestResult {
     | "timeout"
     | "not_found"
     | "rate_limited"
+    | "challenged"
     | "empty";
 }
 
@@ -84,8 +94,14 @@ export async function readHarvestPage(
     reportActivity: args.reportActivity,
   });
   args.reportActivity?.({ phase: "harvesting" });
+  const { challengeExpression } = harv;
+  const challenged = (kind: PageChallenge): PageReadResult => {
+    markAtRisk(args.source, kind, `item harvest met a ${kind}`);
+    return { ok: false, reason: "challenged", sourceId };
+  };
 
   try {
+    const contents = lease.win.webContents;
     const navOk = await navigateWithTimeout(lease.win, navUrl, NAV_TIMEOUT_MS);
     if (!navOk) {
       log.warn("[pond refresh:window] navigate failed", {
@@ -106,8 +122,19 @@ export async function readHarvestPage(
       return { ok: false, reason: "auth_required", sourceId };
     }
 
+    if (
+      challengeExpression &&
+      !(await waitPastPageChallenge(
+        contents,
+        challengeExpression,
+        CHALLENGE_TIMEOUT_MS,
+      ))
+    ) {
+      return challenged("challenge");
+    }
+
     const raw: unknown = await Promise.race([
-      lease.win.webContents.executeJavaScript(expression(sourceId), true),
+      contents.executeJavaScript(expression(sourceId), true),
       sleep(HARVEST_TIMEOUT_MS).then(() => "__pond_harvest_timeout__"),
     ]);
     if (raw === "__pond_harvest_timeout__") {
@@ -116,6 +143,10 @@ export async function readHarvestPage(
         navUrl,
       });
       return { ok: false, reason: "timeout", sourceId };
+    }
+    if (raw === null && challengeExpression) {
+      const kind = await readPageChallenge(contents, challengeExpression);
+      if (kind) return challenged(kind);
     }
     const failure = HarvestFailureSchema.safeParse(raw);
     if (failure.success) {
@@ -200,6 +231,10 @@ export function harvestFailure(
       return new RateLimitedError(
         undefined,
         `${sourceLabel(source)} is rate limiting Pond`,
+      );
+    case "challenged":
+      return new ChallengedError(
+        `${sourceLabel(source)} blocked Pond with a bot check`,
       );
     /** The page answered but held nothing Pond could read, which is this Save's problem, not the Source's, so it retries without tripping the breaker. */
     case "empty":

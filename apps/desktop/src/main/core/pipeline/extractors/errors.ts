@@ -49,4 +49,7 @@ export class CaptureIncompleteError extends SaveTransientError {}
 /** The page loaded and answered, but Pond found nothing on it that it could read. */
 export class EmptyHarvestError extends SaveTransientError {}
 
+/** The Source answered with a bot check. The harvest already paused the Source, so this must not also count toward its circuit breaker. */
+export class ChallengedError extends TransientError {}
+
 export class TerminalError extends ExtractorError {}
