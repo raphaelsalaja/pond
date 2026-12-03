@@ -1,8 +1,13 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { storedAsRawJson } from "@pond/schema/raw-schema";
-import { expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { fetchMediaBatch } from "../../../lib/blob";
 import { TerminalError, TransientError } from "../extractors/errors";
 import {
   collectMediaUrls,
+  deferredVideoUrls,
   exhaustedMediaUrls,
   fetchedFileKind,
   missingMediaUrls,
@@ -225,6 +230,77 @@ it("names the failure when a download is over the size limit", () => {
       1,
     ),
   ).toThrow("1/1 media over the download size limit");
+});
+
+describe("a direct video over the download size limit", () => {
+  const image = "https://pbs.twimg.com/media/a.jpg";
+  const video = "https://video.twimg.com/ext_tw_video/1/vid/720x1280/b.mp4";
+
+  /** Answers the video with a 60 MB length and the image with `imageStatus`. */
+  async function download(urls: Array<string>, imageStatus = 200) {
+    const stagingDir = await mkdtemp(join(tmpdir(), "pond-fetch-blobs-test-"));
+    onTestFinished(() => rm(stagingDir, { recursive: true, force: true }));
+    return fetchMediaBatch(
+      urls.map((url) => ({ url })),
+      {
+        stagingDir,
+        fetcher: async (url) =>
+          url === video
+            ? new Response("video", {
+                headers: {
+                  "content-type": "video/mp4",
+                  "content-length": String(60 * 1024 * 1024),
+                },
+              })
+            : new Response("image", {
+                status: imageStatus,
+                headers: { "content-type": "image/jpeg" },
+              }),
+      },
+    );
+  }
+
+  function settle(
+    results: Awaited<ReturnType<typeof download>>,
+    source: "twitter" | "web",
+  ) {
+    const deferred = deferredVideoUrls(results, {
+      source,
+      rawJson: tweetWithVideo,
+    });
+    return settleMediaFetches(results, { videoDeferred: deferred.size > 0 });
+  }
+
+  it("leaves a video-only post to yt-dlp and the poster", async () => {
+    const results = await download([video]);
+
+    expect(results).toMatchObject([{ url: video, miss: "too_large" }]);
+    expect(settle(results, "twitter")).toEqual({
+      fetched: [],
+      transientMisses: 0,
+      generatedCardMissed: false,
+    });
+  });
+
+  it("keeps the post when its image is gone too", async () => {
+    const results = await download([image, video], 404);
+
+    expect(settle(results, "twitter").fetched).toEqual([]);
+  });
+
+  it("still retries an image that may come back", async () => {
+    const results = await download([image, video], 503);
+
+    expect(() => settle(results, "twitter")).toThrow(TransientError);
+  });
+
+  it("fails where no later step downloads videos", async () => {
+    const results = await download([video]);
+
+    expect(() => settle(results, "web")).toThrow(
+      "1/1 media over the download size limit",
+    );
+  });
 });
 
 it("stores a direct file by its own type", () => {

@@ -50,6 +50,10 @@ export function withSourceTaskLease<T>(leaseToken: string, run: () => T): T {
   return taskLease.run(leaseToken, run);
 }
 
+export function currentSourceTaskLease(): string | null {
+  return taskLease.getStore() ?? null;
+}
+
 export function inspectSourceAdmission(
   sqlite: Database.Database,
   source: Source,
@@ -360,8 +364,39 @@ export async function sourceNeedsSignIn(source: Source): Promise<boolean> {
   );
 }
 
+/** Requests that started before the gate opened can still succeed, so only the probe's success closes it. */
+export async function noteDurableSourceSuccess(
+  source: Source,
+  leaseToken: string | null,
+): Promise<void> {
+  const db = await getDb();
+  db.$raw
+    .prepare(
+      `UPDATE source_gates
+      SET
+        state = 'closed',
+        reason = NULL,
+        retry_at = NULL,
+        probe_lease_token = NULL,
+        probe_lease_expires_at = NULL,
+        failure_count = 0,
+        failure_window_started_at = NULL,
+        version = version + 1,
+        updated_at = ?
+      WHERE
+        source = ?
+        AND (
+          state = 'closed'
+          OR state = 'half_open' AND probe_lease_token = ?
+        )`,
+    )
+    .run(Date.now(), source, leaseToken);
+}
+
+/** A failed probe reopens the gate at once; any other failure only counts while the gate is closed. */
 export async function noteDurableSourceFailure(
   source: Source,
+  leaseToken: string | null,
   input: {
     threshold: number;
     windowMs: number;
@@ -375,8 +410,7 @@ export async function noteDurableSourceFailure(
       const row = z
         .object({
           state: z.string(),
-          reason: z.string().nullable(),
-          retryAt: z.number().nullable(),
+          probeLeaseToken: z.string().nullable(),
           failureCount: z.number(),
           failureWindowStartedAt: z.number().nullable(),
         })
@@ -386,8 +420,7 @@ export async function noteDurableSourceFailure(
             .prepare(
               `SELECT
                 state,
-                reason,
-                retry_at AS retryAt,
+                probe_lease_token AS probeLeaseToken,
                 failure_count AS failureCount,
                 failure_window_started_at AS failureWindowStartedAt
               FROM source_gates
@@ -395,20 +428,16 @@ export async function noteDurableSourceFailure(
             )
             .get(source) ?? null,
         );
-      if (
-        row?.state === "open" &&
-        row.reason === "auth_required" &&
-        (row.retryAt ?? 0) > at
-      ) {
-        return;
-      }
+      const probeFailed =
+        row?.state === "half_open" && row.probeLeaseToken === leaseToken;
+      if (row !== null && row.state !== "closed" && !probeFailed) return;
       const inWindow =
         row !== null &&
         row.failureWindowStartedAt !== null &&
         at - row.failureWindowStartedAt <= input.windowMs;
       const count = inWindow ? row.failureCount + 1 : 1;
       const startedAt = inWindow ? row.failureWindowStartedAt : at;
-      const shouldOpen = count >= input.threshold;
+      const shouldOpen = probeFailed || count >= input.threshold;
       db.$raw
         .prepare(
           `INSERT INTO source_gates (

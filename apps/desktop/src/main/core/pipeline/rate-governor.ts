@@ -29,8 +29,10 @@ import type { AtRiskKind } from "./rate-governor-state";
 import { parseRateSignal } from "./rate-headers";
 import type { HeaderBag } from "./rate-headers";
 import {
+  currentSourceTaskLease,
   liftSourceAuthStop,
   noteDurableSourceFailure,
+  noteDurableSourceSuccess,
   recordSourceRequest,
   transitionSourceGate,
 } from "./source-admission";
@@ -100,10 +102,13 @@ export function setSourceCooldown(source: Source, ms: number): void {
   schedulePersist(true);
 }
 
-export function noteTransientFailure(source: Source): void {
+export function noteTransientFailure(
+  source: Source,
+  leaseToken: string | null,
+): void {
   loadState();
   const t = now();
-  void noteDurableSourceFailure(source, {
+  void noteDurableSourceFailure(source, leaseToken, {
     threshold: BREAKER_THRESHOLD,
     windowMs: BREAKER_WINDOW_MS,
     openMs: BREAKER_TRIP_MS,
@@ -126,20 +131,14 @@ export function noteTransientFailure(source: Source): void {
   }
 }
 
-export function noteSuccess(source: Source): void {
+export function noteSuccess(source: Source, leaseToken: string | null): void {
   breakerCounters.delete(source);
   const m = multiplier.get(source) ?? MULTIPLIER_MIN;
   if (m > MULTIPLIER_MIN) {
     multiplier.set(source, Math.max(MULTIPLIER_MIN, m - MULTIPLIER_DECREASE));
   }
   if (!manualPaused.has(source) && !atRisk.has(source)) {
-    void transitionSourceGate({
-      source,
-      state: "closed",
-      reason: null,
-      retryAt: null,
-      resetFailures: true,
-    });
+    void noteDurableSourceSuccess(source, leaseToken);
   }
 }
 
@@ -379,7 +378,7 @@ export function report(source: Source, input: ReportInput): ReportResult {
     return { cooldownMs: ms };
   }
 
-  if (input.ok) noteSuccess(source);
+  if (input.ok) noteSuccess(source, currentSourceTaskLease());
   return { cooldownMs: 0 };
 }
 

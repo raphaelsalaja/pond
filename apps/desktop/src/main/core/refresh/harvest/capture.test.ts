@@ -105,6 +105,20 @@ it("routes exact profile URLs to the profile capture instead of post harvest", a
   expect(harvestCalls).toBe(0);
 });
 
+it("retries a profile harvest that returns no identity data", async () => {
+  const failure = captureFromSource(
+    {
+      url: "https://www.instagram.com/nasa/",
+      source: "instagram",
+      sourceId: "profile:nasa",
+    },
+    { captureProfile: async () => null },
+  );
+
+  await expect(failure).rejects.toBeInstanceOf(EmptyHarvestError);
+  await expect(failure).rejects.toThrow("profile harvest returned no data");
+});
+
 it("returns the anonymous pin when the logged-out page has media", async () => {
   const capture = await captureFromSource(base, {
     partition: "persist:test",

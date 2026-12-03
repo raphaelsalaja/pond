@@ -15,6 +15,7 @@ import { canDispatchTask, isInteractiveTask } from "./priority";
 import {
   cancelQueueGeneration,
   completeQueueGenerationIfSettled,
+  sweepSettledQueueGenerations,
 } from "./queue-generations";
 import { noteSuccess } from "./rate-governor";
 import {
@@ -57,6 +58,7 @@ import {
   isLibrarySwitchInterrupt,
   markDone,
   maybeFinalizeSave,
+  sweepSettledIngestingSaves,
 } from "./task-settlement";
 import {
   releaseTrashedIngestSync,
@@ -350,10 +352,23 @@ async function initializeReconciler(): Promise<void> {
   await recoverExpiredLeases();
   await releaseIngestForTrashedSaves(null);
   await sweepOrphanTasks();
+  await sweepSettledIngestingSaves();
+  /** Runs before the taskless sweep, which would harvest half-made slides again. */
+  await finishInterruptedSplits();
   await sweepTasklessIngestingSaves();
+  await sweepSettledQueueGenerations();
   nextOrphanSweepAt = Date.now() + ORPHAN_SWEEP_INTERVAL_MS;
   schedulePoll(POLL_INTERVAL_MS);
   await tick();
+}
+
+async function finishInterruptedSplits(): Promise<void> {
+  try {
+    const splits = await import("../split-save");
+    await splits.finishInterruptedSplits();
+  } catch (error) {
+    log.warn("[pond pipeline:reconciler] split recovery failed", error);
+  }
 }
 
 function schedulePoll(ms: number): void {
@@ -402,8 +417,20 @@ async function claimAndDispatch(): Promise<void> {
         cause,
       ),
     );
+    void track(sweepSettledIngestingSaves()).catch((cause: unknown) =>
+      log.warn(
+        "[pond pipeline:reconciler] periodic settlement sweep failed",
+        cause,
+      ),
+    );
     void track(releaseIngestForTrashedSaves(null)).catch((cause: unknown) =>
       log.warn("[pond pipeline:reconciler] periodic trash sweep failed", cause),
+    );
+    void track(sweepSettledQueueGenerations()).catch((cause: unknown) =>
+      log.warn(
+        "[pond pipeline:reconciler] periodic generation sweep failed",
+        cause,
+      ),
     );
   }
   const globalRoom = MAX_GLOBAL_INFLIGHT - inflightGlobal;
@@ -553,7 +580,7 @@ async function dispatchTask(task: DueTask): Promise<void> {
       return;
     }
     metrics.tasksCompleted++;
-    if (isSourceTask(task.op)) noteSuccess(task.source);
+    if (isSourceTask(task.op)) noteSuccess(task.source, leaseToken);
     await maybeFinalizeSave(task.saveId);
     await completeQueueGenerationIfSettled(task.generationId);
     activity.finish("completed");
