@@ -43,6 +43,8 @@ function message(error: Error | null, fallback: string): string {
 export function createUpdaterCoordinator(dependencies: UpdaterDependencies) {
   let latestNotice: UpdateNotice | null = null;
   let publishedPercent = -1;
+  /** Never cleared: a later check that finds nothing does not withdraw an update that is already staged. */
+  let downloaded = false;
 
   function publish(notice: UpdateNotice): void {
     latestNotice = notice;
@@ -110,6 +112,7 @@ export function createUpdaterCoordinator(dependencies: UpdaterDependencies) {
       dependencies.warn("[pond updater] error", error);
     });
     updater.onDownloaded((version) => {
+      downloaded = true;
       dependencies.info("[pond updater] downloaded", version);
       publish({ phase: "downloaded", version });
     });
@@ -135,6 +138,10 @@ export function createUpdaterCoordinator(dependencies: UpdaterDependencies) {
 
   function currentNotice(): UpdateNotice | null {
     return latestNotice;
+  }
+
+  function installsOnQuit(): boolean {
+    return downloaded;
   }
 
   async function download(): Promise<OkResult | ReasonFailure<"dev_build">> {
@@ -198,6 +205,7 @@ export function createUpdaterCoordinator(dependencies: UpdaterDependencies) {
     currentNotice,
     download,
     install,
+    installsOnQuit,
     start,
   };
 }

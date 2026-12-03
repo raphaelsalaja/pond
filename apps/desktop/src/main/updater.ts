@@ -128,6 +128,11 @@ export function currentUpdateNotice(): UpdateNotice | null {
   return updater.currentNotice();
 }
 
+/** Whether quitting Pond hands a downloaded update to the platform's installer. */
+export function updateInstallsOnQuit(): boolean {
+  return updater.installsOnQuit();
+}
+
 export function downloadAvailableUpdate(): Promise<
   OkResult | ReasonFailure<"dev_build">
 > {
