@@ -13,6 +13,13 @@ const INSTAGRAM_SHELL_HTML = `<!doctype html><html><head>
 <title>Instagram</title>
 </head><body></body></html>`;
 
+/** Served with a 200 after a redirect to /accounts/login/ when Instagram rate-limits the read. */
+const INSTAGRAM_LOGIN_HTML = `<!doctype html><html><head>
+<title>Login • Instagram</title>
+<meta property="og:title" content="Login &#x2022; Instagram" />
+<meta property="og:image" content="https://static.cdninstagram.com/rsrc.php/logo.png" />
+</head><body></body></html>`;
+
 function pageFetch(html: string): typeof fetchHtml {
   return async () => ({ kind: "page" as const, html });
 }
@@ -97,7 +104,12 @@ describe("captureProfilePage", () => {
         fetchHtml: pageFetch(INSTAGRAM_SHELL_HTML),
         renderPageHtml: async () => {
           renders += 1;
-          return { ok: true, html: INSTAGRAM_HTML, status: 200 };
+          return {
+            ok: true,
+            html: INSTAGRAM_HTML,
+            status: 200,
+            finalUrl: "https://www.instagram.com/nasa/",
+          };
         },
       },
     );
@@ -107,6 +119,29 @@ describe("captureProfilePage", () => {
       title: "NASA",
       author: { name: "NASA", handle: "nasa" },
     });
+  });
+
+  it("never takes a login wall's title and image for the profile's identity", async () => {
+    const finalUrl =
+      "https://www.instagram.com/accounts/login/?next=https%3A%2F%2Fwww.instagram.com%2Fnasa%2F";
+    const capture = await captureProfilePage(
+      { url: "https://www.instagram.com/nasa/", source: "instagram" },
+      {
+        fetchHtml: async () => ({
+          kind: "page",
+          html: INSTAGRAM_LOGIN_HTML,
+          finalUrl,
+        }),
+        renderPageHtml: async () => ({
+          ok: true,
+          html: INSTAGRAM_LOGIN_HTML,
+          status: 200,
+          finalUrl,
+        }),
+      },
+    );
+
+    expect(capture).toBeNull();
   });
 
   it("returns no capture when html and rendering carry no identity metadata", async () => {

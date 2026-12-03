@@ -1,6 +1,6 @@
 import type { Source } from "@pond/schema/db";
 import type { Capture } from "@pond/schema/raw";
-import { sourceLabel } from "@pond/schema/sources";
+import { profileHandleFromUrl, sourceLabel } from "@pond/schema/sources";
 import { z } from "zod";
 import {
   parseProfileHtml,
@@ -180,25 +180,28 @@ export async function captureProfilePage(
     input.signal,
   );
 
-  const parseHtml = (html: string) =>
-    parseProfileHtml({
-      url: input.url,
-      html,
-      source: input.source,
-      fallbackHandle: match.handle,
-    });
+  /** A login wall carries its own title and image, which must not become the profile's identity. */
+  const parsePage = (page: { html: string; finalUrl?: string }) =>
+    profileHandleFromUrl(input.source, page.finalUrl ?? input.url)
+      ? parseProfileHtml({
+          url: input.url,
+          html: page.html,
+          source: input.source,
+          fallbackHandle: match.handle,
+        })
+      : null;
 
   const readHtml = deps.fetchHtml ?? fetchHtml;
   const fetched = await readHtml(input.url, request, {
     userAgent: metadataUserAgent(input.source),
   });
-  let parsed = fetched?.kind === "page" ? parseHtml(fetched.html) : null;
+  let parsed = fetched?.kind === "page" ? parsePage(fetched) : null;
 
   if (!hasIdentityEvidence(parsed) && !hasIdentityEvidence(apiProfile)) {
     const render = deps.renderPageHtml ?? renderPageHtml;
     const rendered = await render(input.url, input.signal);
     if (rendered.ok) {
-      parsed = parseHtml(rendered.html) ?? parsed;
+      parsed = parsePage(rendered) ?? parsed;
     }
   }
 

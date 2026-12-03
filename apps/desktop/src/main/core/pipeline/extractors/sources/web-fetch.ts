@@ -21,6 +21,8 @@ export type FetchHtmlSuccess =
   | {
       kind: "page";
       html: string;
+      /** Where the request ended up after redirects. */
+      finalUrl?: string;
       /** The URL served a text document; `html` is its converted rendering. */
       document?: TextDocument;
       filename?: never;
@@ -106,7 +108,7 @@ export async function fetchHtml(
     const document = convertTextDocument(text, format, url);
     return { kind: "page", html: wrapDocument(document), document };
   }
-  return { kind: "page", html: text };
+  return { kind: "page", html: text, finalUrl: res.url || undefined };
 }
 
 /** Feeds stay on the page path, as they did before direct files existed. */
