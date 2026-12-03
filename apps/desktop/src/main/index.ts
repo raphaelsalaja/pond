@@ -10,6 +10,7 @@ import type { RecentMenuEntry } from "../shared/constants";
 import type { ShortcutId } from "../shared/shortcuts";
 import { fishMcp } from "./core/agent/fish-mcp/live";
 import { endMcpProcesses } from "./core/agent/mcp-processes";
+import { createMcpSessionData } from "./core/agent/mcp-session-data";
 import { startAutoImport, stopAutoImport } from "./core/auto-import";
 import { captures } from "./core/captures";
 import {
@@ -193,6 +194,12 @@ log.info("[pond] main starting", {
 const wantsMcp = process.argv.includes("--mcp");
 /** Each MCP client spawns its own headless process, and none of them ever opens a window, so none needs a GPU process. */
 if (wantsMcp) {
+  const sessionData = createMcpSessionData({
+    userData: app.getPath("userData"),
+    appSessionData: app.getPath("sessionData"),
+  });
+  app.setPath("sessionData", sessionData.path);
+  process.once("exit", sessionData.remove);
   app.disableHardwareAcceleration();
   app.dock?.hide();
 }
@@ -324,12 +331,6 @@ void app
           });
         });
       }
-      await ensureIngestToken().catch((cause: unknown) =>
-        log.error(
-          "[pond] ingest token init failed; MCP starts without one",
-          cause,
-        ),
-      );
       try {
         const { startPondMcp } = await import("./core/agent/mcp");
         await startPondMcp();
