@@ -15,6 +15,7 @@ import { canDispatchTask, isInteractiveTask } from "./priority";
 import {
   cancelQueueGeneration,
   completeQueueGenerationIfSettled,
+  sweepSettledQueueGenerations,
 } from "./queue-generations";
 import { noteSuccess } from "./rate-governor";
 import {
@@ -355,6 +356,7 @@ async function initializeReconciler(): Promise<void> {
   /** Runs before the taskless sweep, which would harvest half-made slides again. */
   await finishInterruptedSplits();
   await sweepTasklessIngestingSaves();
+  await sweepSettledQueueGenerations();
   nextOrphanSweepAt = Date.now() + ORPHAN_SWEEP_INTERVAL_MS;
   schedulePoll(POLL_INTERVAL_MS);
   await tick();
@@ -423,6 +425,12 @@ async function claimAndDispatch(): Promise<void> {
     );
     void track(releaseIngestForTrashedSaves(null)).catch((cause: unknown) =>
       log.warn("[pond pipeline:reconciler] periodic trash sweep failed", cause),
+    );
+    void track(sweepSettledQueueGenerations()).catch((cause: unknown) =>
+      log.warn(
+        "[pond pipeline:reconciler] periodic generation sweep failed",
+        cause,
+      ),
     );
   }
   const globalRoom = MAX_GLOBAL_INFLIGHT - inflightGlobal;
