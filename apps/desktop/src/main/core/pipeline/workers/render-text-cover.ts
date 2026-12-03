@@ -12,7 +12,7 @@ import {
 } from "@shared/save-file-names";
 import { searchCardFromSave } from "@shared/search-card";
 import {
-  RENDER_TEXT_COVER_VERSION,
+  coverVersionFor,
   textBodyFromFields,
   textCoverVersionFromRawJson,
 } from "@shared/text-card";
@@ -138,7 +138,7 @@ async function stampVersion(
     capture: { ...capture, extras: { ...capture.extras } },
     extractorId: base?.extractorId ?? "text-cover",
     extractedAt: base?.extractedAt ?? new Date().toISOString(),
-    renderTextCoverVersion: RENDER_TEXT_COVER_VERSION,
+    renderTextCoverVersion: coverVersionFor(base),
   };
   if (base?.ytdlp) rawJson.ytdlp = base.ytdlp;
   await runtime.persistSave(
@@ -178,7 +178,7 @@ async function renderTextCover(
 
   if (
     !opts.force &&
-    textCoverVersionFromRawJson(save.rawJson) >= RENDER_TEXT_COVER_VERSION
+    textCoverVersionFromRawJson(save.rawJson) >= coverVersionFor(save.rawJson)
   ) {
     const hasBoth =
       (save.files ?? []).some((f) => f.kind === THUMBNAIL_KIND) &&
