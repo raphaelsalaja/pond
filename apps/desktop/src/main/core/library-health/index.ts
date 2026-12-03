@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { saves, tasks } from "@pond/schema/db";
-import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { getDb } from "../../db";
 import { directoryExists } from "../../lib/library-sidecars";
 import { appDataRoot, saveDir } from "../../paths";
@@ -88,6 +88,32 @@ export const libraryHealthService = createLibraryHealthService({
             ]
           : [],
       );
+  },
+  async listMissingMedia() {
+    const db = await getDb();
+    const rows = db
+      .select({
+        saveId: saves.id,
+        title: saves.title,
+        files: saves.files,
+        rawJson: saves.rawJson,
+      })
+      .from(saves)
+      .where(
+        and(
+          eq(saves.status, "complete"),
+          isNull(saves.deletedAt),
+          sql`json_extract(${saves.rawJson}, '$.capture.extras.mediaFetchExhausted') is not null`,
+        ),
+      )
+      .all();
+    if (rows.length === 0) return [];
+    const { lostCaptureMedia } =
+      await import("../pipeline/workers/fetch-blobs");
+    return rows.flatMap(({ saveId, title, ...save }) => {
+      const lost = lostCaptureMedia(save);
+      return lost ? [{ saveId, title, ...lost }] : [];
+    });
   },
   async verifyIndex() {
     const { verifyLibraryIntegrity } = await import("../library-ops");

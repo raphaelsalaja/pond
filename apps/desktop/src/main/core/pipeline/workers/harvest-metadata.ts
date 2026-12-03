@@ -193,6 +193,7 @@ function mergeRepositoryMedia(
   return { ...capture, media };
 }
 
+/** Only fetch_blobs clears the marker, so a harvest whose fetch never finishes can't hide lost media. */
 function carryExhaustionMarker(
   capture: Capture,
   stored: Capture | undefined,
@@ -200,7 +201,6 @@ function carryExhaustionMarker(
   if (!stored || stored.id !== capture.id) return capture;
   const exhausted = stored.extras?.mediaFetchExhausted;
   if (!exhausted) return capture;
-  if (walkCaptureMedia(capture).length > 0) return capture;
   return {
     ...capture,
     extras: { ...capture.extras, mediaFetchExhausted: exhausted },

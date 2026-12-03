@@ -121,6 +121,12 @@ export async function startLibraryBackgroundWork(): Promise<void> {
         const module = await import("./core/refresh/media-cover-backfill");
         await module.startMediaCoverBackfill();
       }),
+    )
+    .then(
+      step("artifact retry", async () => {
+        const module = await import("./core/refresh/artifact-retry");
+        await module.retryFailedArtifacts();
+      }),
     );
   void import("./core/rules/service")
     .then((module) => (live() ? module.startRules() : undefined))

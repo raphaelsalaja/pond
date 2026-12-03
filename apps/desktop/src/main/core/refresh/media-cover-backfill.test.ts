@@ -61,7 +61,10 @@ function setup(outcome: "fixed" | "still-medialess" | "throws" = "fixed") {
           .where(eq(saves.id, id))
           .get();
         db.update(saves)
-          .set({ files: [...(row?.files ?? []), MEDIA_FILE] })
+          .set({
+            files: [...(row?.files ?? []), MEDIA_FILE],
+            rawJson: storedAsRawJson({ capture: { media: [] } }),
+          })
           .where(eq(saves.id, id))
           .run();
       }
@@ -153,9 +156,19 @@ describe("needsMediaCoverRepair", () => {
       needsMediaCoverRepair({
         source: "github",
         files: [...TEXT_COVERS, MEDIA_FILE],
-        exhausted: true,
+        exhausted: false,
       }),
     ).toBe(false);
+  });
+
+  it("repairs a post that lost only part of its media", () => {
+    expect(
+      needsMediaCoverRepair({
+        source: "instagram",
+        files: [MEDIA_FILE],
+        exhausted: true,
+      }),
+    ).toBe(true);
   });
 
   it("ignores local saves", () => {
@@ -249,6 +262,27 @@ describe.skipIf(!nativeSqliteAvailable())("startMediaCoverBackfill", () => {
 
     await startMediaCoverBackfill(runtime);
     expect(repaired).toEqual(["marked"]);
+  });
+
+  it("repairs a post with some of its images, and counts it once the marker clears", async () => {
+    const { db, runtime, repaired } = setup("fixed");
+    db.insert(saves)
+      .values(
+        medialessSave(
+          "partial",
+          "instagram",
+          { media: [], extras: { mediaFetchExhausted: EXHAUSTED } },
+          [MEDIA_FILE],
+        ),
+      )
+      .run();
+
+    expect(await startMediaCoverBackfill(runtime)).toEqual({
+      ok: true,
+      attempted: 1,
+      repaired: 1,
+    });
+    expect(repaired).toEqual(["partial"]);
   });
 
   it("skips a save the pipeline is still working on", async () => {

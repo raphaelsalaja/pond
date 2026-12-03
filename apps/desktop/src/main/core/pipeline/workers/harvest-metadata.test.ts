@@ -153,7 +153,7 @@ it("fills a sparse profile re-harvest from the richer stored capture", () => {
   });
 });
 
-it("drops the exhaustion marker when the re-harvest finds media again", () => {
+it("keeps the exhaustion marker when the re-harvest finds media, until the fetch clears it", () => {
   const stored: Capture = {
     id: "1234567890",
     source: "twitter",
@@ -175,5 +175,5 @@ it("drops the exhaustion marker when the re-harvest finds media again", () => {
 
   expect(
     preserveReharvestMedia(reharvested, stored).extras?.mediaFetchExhausted,
-  ).toBeUndefined();
+  ).toEqual(stored.extras?.mediaFetchExhausted);
 });

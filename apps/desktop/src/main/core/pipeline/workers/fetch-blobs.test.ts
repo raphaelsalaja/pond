@@ -5,6 +5,8 @@ import {
   collectMediaUrls,
   exhaustedMediaUrls,
   fetchedFileKind,
+  holdsDownloadedMedia,
+  lostCaptureMedia,
   missingMediaUrls,
   requireFetchedMedia,
   settleMediaFetches,
@@ -271,4 +273,69 @@ it("does not let a document added by hand stand in for a missing image", () => {
       { kind: "document", path: "notes.pdf", sha256: "1", size: 1 },
     ]),
   ).toEqual(urls);
+});
+
+it("keeps a post partial when its missing file is gone and the rest are stored", () => {
+  const gone = [
+    {
+      url: "https://cdn.example/4.jpg",
+      file: null,
+      miss: "permanent" as const,
+    },
+  ];
+
+  expect(settleMediaFetches(gone, { othersStored: true })).toEqual({
+    fetched: [],
+    transientMisses: 0,
+    generatedCardMissed: false,
+  });
+  expect(() => settleMediaFetches(gone)).toThrow(TerminalError);
+  expect(() =>
+    settleMediaFetches(
+      [{ url: "https://cdn.example/4.jpg", file: null, miss: "transient" }],
+      { othersStored: true },
+    ),
+  ).toThrow(TransientError);
+});
+
+it("tells earlier downloads apart from an image added by hand", () => {
+  const image = { kind: "image" as const, path: "a.jpg", sha256: "a", size: 1 };
+
+  expect(
+    holdsDownloadedMedia(
+      [{ ...image, sourceUrl: "https://cdn.example/1.jpg" }],
+      ["image"],
+    ),
+  ).toBe(true);
+  expect(holdsDownloadedMedia([image], ["image"])).toBe(false);
+});
+
+it("counts the files a partial post lost", () => {
+  const urls = [1, 2, 3, 4].map((n) => `https://cdn.example/${n}.jpg`);
+  const files = urls.slice(0, 3).map((sourceUrl, index) => ({
+    kind: "image" as const,
+    path: `media-${index}.jpg`,
+    sha256: `${index}`,
+    size: 1,
+    sourceUrl,
+  }));
+  const raw = (extras?: { mediaFetchExhausted: object }) =>
+    storedAsRawJson({
+      capture: {
+        media: urls.map((url) => ({ type: "image", url })),
+        extras,
+      },
+    });
+  const marked = raw({
+    mediaFetchExhausted: {
+      at: "2026-12-02T00:00:00.000Z",
+      urls: ["https://cdn.example/4.jpg"],
+    },
+  });
+
+  expect(lostCaptureMedia({ rawJson: marked, files })).toEqual({
+    expected: 4,
+    found: 3,
+  });
+  expect(lostCaptureMedia({ rawJson: raw(), files })).toBeNull();
 });

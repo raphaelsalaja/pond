@@ -11,7 +11,7 @@ export function debugReportHealth(input: {
   redact: (value: string) => string;
 }) {
   const { overview, queue, redact } = input;
-  const { check, job, media, missingVideos } = overview;
+  const { check, job, media, missingVideos, missingMedia } = overview;
   return {
     check: check
       ? {
@@ -58,6 +58,9 @@ export function debugReportHealth(input: {
       maxAttempts: video.maxAttempts,
       error: redact(video.error),
     })),
+    missingMedia: missingMedia
+      .slice(0, REPORT_LIMIT)
+      .map(({ saveId, expected, found }) => ({ saveId, expected, found })),
     job: job
       ? {
           status: job.status,

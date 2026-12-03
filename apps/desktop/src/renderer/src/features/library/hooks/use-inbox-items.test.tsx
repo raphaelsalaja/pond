@@ -86,6 +86,7 @@ beforeEach(() => {
           failures: [],
         },
         missingVideos: [],
+        missingMedia: [],
       }),
     },
   });

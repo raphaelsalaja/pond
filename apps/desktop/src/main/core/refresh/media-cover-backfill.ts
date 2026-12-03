@@ -39,6 +39,20 @@ const defaultRuntime: MediaCoverRepairRuntime = {
   },
 };
 
+const EXHAUSTED = sql<number>`json_extract(${saves.rawJson}, '$.capture.extras.mediaFetchExhausted') is not null`;
+
+const CANDIDATE_FIELDS = {
+  source: saves.source,
+  files: saves.files,
+  exhausted: EXHAUSTED,
+};
+
+function candidate(
+  row: Omit<RepairCandidate, "exhausted"> & { exhausted: number },
+): RepairCandidate {
+  return { ...row, exhausted: Boolean(row.exhausted) };
+}
+
 interface RepairCandidate {
   source: Source;
   files: Array<SaveFile>;
@@ -47,14 +61,15 @@ interface RepairCandidate {
 }
 
 /**
- * A Save with no original image or video on disk is broken only when evidence
- * says media existed: the blob fetch recorded that it gave up, or it is a
- * GitHub repository, whose page always serves at least the generated card.
+ * A Save is broken only when evidence says media is missing: the blob fetch
+ * recorded that it gave up on some or all of it, or it is a GitHub repository
+ * with none, whose page always serves at least the generated card.
  */
 export function needsMediaCoverRepair(row: RepairCandidate): boolean {
   if (row.source === "local") return false;
-  if (hasOriginalMedia(row.files)) return false;
-  return row.exhausted || row.source === "github";
+  return (
+    row.exhausted || (row.source === "github" && !hasOriginalMedia(row.files))
+  );
 }
 
 function hasOriginalMedia(files: ReadonlyArray<SaveFile> | null): boolean {
@@ -67,7 +82,7 @@ function hasOriginalMedia(files: ReadonlyArray<SaveFile> | null): boolean {
 }
 
 /**
- * Repairs Saves left with a text cover by a missed media fetch. The query
+ * Repairs Saves a missed media fetch left with a text cover or only part of a post's media. The query
  * reads only GitHub Saves and Saves carrying the exhaustion marker, and each
  * Save records its attempts on its harvest task, so a launch skips what it
  * already tried twice.
@@ -77,14 +92,8 @@ export async function startMediaCoverBackfill(
   runtime: MediaCoverRepairRuntime = defaultRuntime,
 ): Promise<{ ok: true; attempted: number; repaired: number }> {
   const db = await runtime.getDb();
-  const exhausted = sql<number>`json_extract(${saves.rawJson}, '$.capture.extras.mediaFetchExhausted') is not null`;
   const rows = db
-    .select({
-      id: saves.id,
-      source: saves.source,
-      files: saves.files,
-      exhausted,
-    })
+    .select({ id: saves.id, ...CANDIDATE_FIELDS })
     .from(saves)
     .where(
       and(
@@ -92,13 +101,11 @@ export async function startMediaCoverBackfill(
         isNull(saves.deletedAt),
         ne(saves.source, "local"),
         sql`json_extract(${saves.rawJson}, '$.capture') is not null`,
-        or(eq(saves.source, "github"), exhausted),
+        or(eq(saves.source, "github"), EXHAUSTED),
       ),
     )
     .all();
-  const cohort = rows.filter((row) =>
-    needsMediaCoverRepair({ ...row, exhausted: Boolean(row.exhausted) }),
-  );
+  const cohort = rows.filter((row) => needsMediaCoverRepair(candidate(row)));
   if (cohort.length === 0) return { ok: true, attempted: 0, repaired: 0 };
 
   let attempted = 0;
@@ -118,11 +125,16 @@ export async function startMediaCoverBackfill(
         log.warn("[pond media-cover-backfill] repair failed", id, error);
         continue;
       }
-      if (hasOriginalMedia(currentFiles(db, id))) repaired += 1;
+      const current = db
+        .select(CANDIDATE_FIELDS)
+        .from(saves)
+        .where(eq(saves.id, id))
+        .get();
+      if (current && !needsMediaCoverRepair(candidate(current))) repaired += 1;
     }
   }
   if (attempted > 0) {
-    log.info("[pond media-cover-backfill] repaired text covers", {
+    log.info("[pond media-cover-backfill] repaired missing media", {
       cohort: cohort.length,
       attempted,
       repaired,
@@ -206,16 +218,6 @@ function recordAttempt(db: Db, saveId: string, count: number): void {
     })
     .onConflictDoNothing()
     .run();
-}
-
-function currentFiles(db: Db, saveId: string): Array<SaveFile> | null {
-  return (
-    db
-      .select({ files: saves.files })
-      .from(saves)
-      .where(eq(saves.id, saveId))
-      .get()?.files ?? null
-  );
 }
 
 function batches<T>(rows: ReadonlyArray<T>): Array<Array<T>> {

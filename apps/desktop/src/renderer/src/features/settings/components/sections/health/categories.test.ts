@@ -184,6 +184,7 @@ describe("Library Health categories", () => {
       job: null,
       media: MEDIA,
       missingVideos: [],
+      missingMedia: [],
     };
     const categories = buildHealthCategories(input({ overview }));
     const originals = category(categories, "originals");
@@ -231,6 +232,7 @@ describe("Library Health categories", () => {
         ],
       },
       missingVideos: [],
+      missingMedia: [],
     };
     const posters = category(
       buildHealthCategories(input({ overview })),
@@ -321,6 +323,7 @@ describe("Library Health categories", () => {
             job: null,
             media: MEDIA,
             missingVideos: MISSING_VIDEOS,
+            missingMedia: [],
           },
         }),
       ),
@@ -342,6 +345,32 @@ describe("Library Health categories", () => {
     });
   });
 
+  it("lists a partly downloaded post as refreshable", () => {
+    const downloads = category(
+      buildHealthCategories(
+        input({
+          overview: {
+            check: CHECK,
+            job: null,
+            media: MEDIA,
+            missingVideos: [],
+            missingMedia: [
+              { saveId: "partial", title: "Album", expected: 4, found: 3 },
+            ],
+          },
+        }),
+      ),
+      "downloads",
+    );
+    expect(downloads.entries).toHaveLength(1);
+    expect(downloads.entries[0]).toMatchObject({
+      saveId: "partial",
+      status: "terminal",
+      resolution: "refresh",
+      found: "3 of 4 files.",
+    });
+  });
+
   it("doesn't duplicate a stopped video once its download is live again", () => {
     const downloads = category(
       buildHealthCategories(
@@ -351,6 +380,7 @@ describe("Library Health categories", () => {
             job: null,
             media: MEDIA,
             missingVideos: MISSING_VIDEOS,
+            missingMedia: [],
           },
           downloads: [
             download("failed", { saveId: "video-stopped", id: "video-live" }),
