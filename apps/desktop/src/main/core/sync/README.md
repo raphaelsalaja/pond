@@ -191,7 +191,8 @@ to judge a post before capture, and filtering early would break early stop.
 `applyImportFilter` (`pipeline/import-filter.ts`) runs in `harvest_metadata`,
 marks a filtered save `skipped` with `rawJson.importFilter`, and cancels its
 remaining tasks. Skipped saves stay in the sync baseline, so they aren't
-fetched again. A post with no publish date is kept.
+fetched again. A post with no publish date is kept, and so is a post you saved
+or refreshed yourself. Saving a skipped post yourself brings it back.
 
 Lists are also checked there, for saves queued before you turned a list off.
 A save on none of the scope's lists is skipped, and one that is both liked and

@@ -30,6 +30,7 @@ import {
   promoteInteractiveSaveTasks,
   rependArchiveForCookies,
   resetTasksForSave,
+  reviveSkippedSave,
 } from "./enqueue-scheduling";
 import { classifyUrlToSource } from "./extractors";
 import { UnsupportedError } from "./extractors/errors";
@@ -39,6 +40,7 @@ import {
   harvestShouldIgnoreSave,
   harvestShouldReseedSave,
   harvestShouldRestoreSave,
+  harvestShouldReviveSave,
 } from "./harvest-policy";
 import { isHealableSave, loadSaveFailure } from "./healable-saves";
 import { listKindsFromTrigger } from "./list-kinds";
@@ -131,7 +133,7 @@ export async function enqueue(
   return enqueueOne(input, opts);
 }
 
-/** The Save enqueue would answer "Already in Pond" with, or null. Trashed and skipped Saves don't count. */
+/** The Save enqueue would answer "Already in Pond" with, or null. Trashed and skipped Saves don't count, since saving them again brings them back. */
 export async function findSaveForUrl(rawUrl: string): Promise<string | null> {
   const identity = saveIdentityForUrl(rawUrl);
   if (!identity) return null;
@@ -182,6 +184,7 @@ async function enqueueOne(
   );
 
   if (current) {
+    const interactive = isInteractiveTrigger(opts.trigger);
     await persistMergedListKinds(
       current.id,
       current.listKinds,
@@ -190,7 +193,7 @@ async function enqueueOne(
     );
     await adoptOrphanedSave(current, opts);
     const existing: EnqueueOneResult = { id: current.id, created: false };
-    if (harvestShouldRestoreSave(current, isInteractiveTrigger(opts.trigger))) {
+    if (harvestShouldRestoreSave(current, interactive)) {
       await restoreSave(current.id, opts.trigger ?? "enqueue:restore");
       current.deletedAt = null;
       existing.restored = true;
@@ -199,6 +202,12 @@ async function enqueueOne(
         source,
         trigger: opts.trigger,
       });
+    }
+    const revived = harvestShouldReviveSave(current, interactive);
+    if (revived) {
+      await reviveSkippedSave(current, opts.trigger, opts.generationId);
+      current.status = "ingesting";
+      existing.restored = true;
     }
     if (harvestShouldIgnoreSave(current)) {
       stashWebCookiesThenKick(current.id, source, opts.cookies);
@@ -210,14 +219,17 @@ async function enqueueOne(
       });
       return { id: current.id, created: false };
     }
-    if (isInteractiveTrigger(opts.trigger) && current.status === "ingesting") {
+    if (interactive && current.status === "ingesting") {
       await promoteInteractiveSaveTasks(current.id);
     }
     const retrying =
       opts.seed !== undefined &&
       current.status === "ingesting" &&
       isHealableSave(await getDb(), current.id);
-    if (opts.seed && harvestShouldReseedSave(current, { retrying })) {
+    if (
+      opts.seed &&
+      (revived || harvestShouldReseedSave(current, { retrying }))
+    ) {
       const { narrowToSplit } = await import("../split-save-plan");
       const seed = {
         ...opts.seed,
@@ -225,6 +237,7 @@ async function enqueueOne(
       };
       const repeats =
         !opts.force &&
+        !revived &&
         harvestSeedRepeatsFailure(
           current,
           seed,

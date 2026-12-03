@@ -15,8 +15,9 @@ import { getDb } from "../../db";
 import { executeBatch } from "../executor";
 import { persistSave } from "../persist-save";
 import { getAccount } from "../sync/accounts";
+import { isInteractiveTask } from "./priority";
 
-/** Skips a save its Account's scope filters out. Only a sync's first pass is checked, so a manual refresh keeps the save. */
+/** Skips a save its Account's scope filters out. A save you saved or refreshed yourself is kept. */
 export function applyImportFilter(save: Save): Promise<boolean> {
   return skipFiltered(save, (scope) =>
     importFilterReason(scope, capturedTraits(save)),
@@ -36,7 +37,7 @@ async function skipFiltered(
   const account = await getAccount(save.accountId);
   if (!account) return false;
   const reason = reasonFor(accountImportScope(account.source, account.sync));
-  if (!reason) return false;
+  if (!reason || (await askedForByUser(save.id))) return false;
   await persistSave(
     save.id,
     {
@@ -68,6 +69,17 @@ async function skipFiltered(
     reason,
   });
   return true;
+}
+
+/** Any task counts, since a save you ask for while its harvest runs only promotes the tasks still waiting. */
+async function askedForByUser(saveId: string): Promise<boolean> {
+  const db = await getDb();
+  return db
+    .select({ payload: tasks.payload })
+    .from(tasks)
+    .where(eq(tasks.saveId, saveId))
+    .all()
+    .some(isInteractiveTask);
 }
 
 /** Reads media and date from the capture, since a seeded save's columns can lag behind it. */

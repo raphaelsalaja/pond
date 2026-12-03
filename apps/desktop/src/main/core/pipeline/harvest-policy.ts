@@ -12,10 +12,18 @@ export function harvestShouldIgnoreSave(save: {
 
 /** Saving a trashed page again asks for it back; background runs such as sync leave it in Trash. */
 export function harvestShouldRestoreSave(
-  save: { status: SaveStatus; deletedAt: Date | null },
+  save: { deletedAt: Date | null },
   interactive: boolean,
 ): boolean {
-  return interactive && save.deletedAt !== null && save.status !== "skipped";
+  return interactive && save.deletedAt !== null;
+}
+
+/** Saving a skipped page yourself asks for it, whatever an import filter or an earlier Skip decided. */
+export function harvestShouldReviveSave(
+  save: { status: SaveStatus },
+  interactive: boolean,
+): boolean {
+  return interactive && save.status === "skipped";
 }
 
 /** A reconnected account can take ownership of Saves from a disconnected account. */

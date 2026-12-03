@@ -1,5 +1,5 @@
 import { saves, tasks } from "@pond/schema/db";
-import type { NewTask, Source } from "@pond/schema/db";
+import type { NewTask, Save, Source } from "@pond/schema/db";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { ulid } from "ulid";
@@ -153,6 +153,26 @@ export async function resetTasksForSave(
     .run();
   if (isInteractiveTrigger(reason)) await promoteInteractiveTasks(saveId);
   log.info("[pond pipeline:enqueue] reset tasks", { saveId, reason });
+}
+
+/** Puts a skipped Save back in the Library and queues its ingest again, ahead of background work. */
+export async function reviveSkippedSave(
+  save: Pick<Save, "id" | "rawJson">,
+  trigger: string | undefined,
+  generationId?: string | null,
+): Promise<void> {
+  const reason = trigger ?? "user:save-skipped";
+  await resetTasksForSave(save.id, reason, generationId);
+  await persistSave(
+    save.id,
+    {
+      status: "ingesting",
+      ingestStartedAt: new Date(),
+      ingestCompletedAt: null,
+      rawJson: save.rawJson && { ...save.rawJson, importFilter: undefined },
+    },
+    { actorReason: reason },
+  );
 }
 
 export async function retryFailedSaves(
