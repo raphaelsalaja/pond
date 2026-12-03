@@ -58,6 +58,9 @@ const OVERVIEW: LibraryHealthOverview = {
       maxAttempts: 5,
     },
   ],
+  missingMedia: [
+    { saveId: "save-5", title: "Private Album", expected: 4, found: 3 },
+  ],
   job: {
     id: "job",
     status: "completed",
@@ -132,11 +135,15 @@ describe("Debug Report Library Health", () => {
         error: "fetch-video-ytdlp: no video produced for [redacted-url]",
       },
     ]);
+    expect(report.missingMedia).toEqual([
+      { saveId: "save-5", expected: 4, found: 3 },
+    ]);
     expect(report.check?.unverified).toEqual([
       { saveId: "save-3", reason: "EACCES: <path>" },
     ]);
     expect(report.media.failures[0]?.error).toBe("ffmpeg failed on <path>");
     for (const leak of [
+      "Private Album",
       "Private Trip Photos",
       "Private Video",
       "https://private.example/video",

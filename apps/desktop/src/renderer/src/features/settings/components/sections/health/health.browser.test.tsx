@@ -97,6 +97,7 @@ beforeEach(() => {
         job: null,
         media: MEDIA,
         missingVideos: [],
+        missingMedia: [],
       }),
       "libraryHealth.check": () => {
         checks += 1;
@@ -185,7 +186,13 @@ it("waits for you to check the library", async () => {
 
 it("drills into a category and rechecks only the Saves you filter to", async () => {
   const categories = buildHealthCategories({
-    overview: { check: CHECK, job: null, media: MEDIA, missingVideos: [] },
+    overview: {
+      check: CHECK,
+      job: null,
+      media: MEDIA,
+      missingVideos: [],
+      missingMedia: [],
+    },
     downloads: [],
     enrichment: { inflight: 0, failures: [], missingIds: new Set() },
     title: () => null,
@@ -228,6 +235,7 @@ it("offers Download Video for a stopped video download", async () => {
       job: null,
       media: MEDIA,
       missingVideos: MISSING_VIDEOS,
+      missingMedia: [],
     },
     downloads: [],
     enrichment: { inflight: 0, failures: [], missingIds: new Set() },

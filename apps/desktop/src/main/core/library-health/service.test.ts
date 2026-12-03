@@ -142,6 +142,7 @@ async function fixture(
       listSaves: async () => rows,
       getSave: async (id) => byId.get(id) ?? null,
       listVideoDownloadFailures: async () => options.videoFailures ?? [],
+      listMissingMedia: async () => [],
       verifyIndex: async () =>
         options.index ?? { orphans: [], missing: [], errors: {} },
       readCheck: store.read,

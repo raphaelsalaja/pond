@@ -6,10 +6,12 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { fetchMediaBatch } from "../../../lib/blob";
 import { TerminalError, TransientError } from "../extractors/errors";
 import {
+  changedMediaPlan,
   collectMediaUrls,
   deferredVideoUrls,
   exhaustedMediaUrls,
   fetchedFileKind,
+  lostCaptureMedia,
   missingMediaUrls,
   requireFetchedMedia,
   settleMediaFetches,
@@ -288,6 +290,21 @@ describe("a direct video over the download size limit", () => {
     expect(settle(results, "twitter").fetched).toEqual([]);
   });
 
+  it("stays partial when the rest of the post is stored", async () => {
+    const results = await download([image, video], 404);
+    const deferred = deferredVideoUrls(results, {
+      source: "twitter",
+      rawJson: tweetWithVideo,
+    });
+
+    expect(
+      settleMediaFetches(results, { othersStored: true, videoDeferred: true }),
+    ).toMatchObject({ fetched: [], transientMisses: 0 });
+    expect(
+      exhaustedMediaUrls(results).filter((url) => !deferred.has(url)),
+    ).toEqual([image]);
+  });
+
   it("still retries an image that may come back", async () => {
     const results = await download([image, video], 503);
 
@@ -347,4 +364,90 @@ it("does not let a document added by hand stand in for a missing image", () => {
       { kind: "document", path: "notes.pdf", sha256: "1", size: 1 },
     ]),
   ).toEqual(urls);
+});
+
+it("keeps a post partial when its missing file is gone and the rest are stored", () => {
+  const gone = [
+    {
+      url: "https://cdn.example/4.jpg",
+      file: null,
+      miss: "permanent" as const,
+    },
+  ];
+
+  expect(settleMediaFetches(gone, { othersStored: true })).toEqual({
+    fetched: [],
+    transientMisses: 0,
+    generatedCardMissed: false,
+  });
+  expect(() => settleMediaFetches(gone)).toThrow(TerminalError);
+  expect(() =>
+    settleMediaFetches(
+      [{ url: "https://cdn.example/4.jpg", file: null, miss: "transient" }],
+      { othersStored: true },
+    ),
+  ).toThrow(TransientError);
+});
+
+describe("changedMediaPlan", () => {
+  const image = { kind: "image" as const, path: "a.jpg", sha256: "a", size: 1 };
+  const stored = [{ ...image, sourceUrl: "https://cdn.example/1.jpg" }];
+
+  it("replaces stored media only with a complete download", () => {
+    const counts = { requested: 4, deferredVideos: 0 };
+
+    expect(
+      changedMediaPlan(stored, ["image"], { ...counts, downloaded: 4 }),
+    ).toBe("replace");
+    expect(
+      changedMediaPlan(stored, ["image"], { ...counts, downloaded: 3 }),
+    ).toBe("keep");
+  });
+
+  it("adds a partial download beside an image added by hand", () => {
+    expect(
+      changedMediaPlan([image], ["image"], {
+        requested: 4,
+        downloaded: 3,
+        deferredVideos: 0,
+      }),
+    ).toBe("add");
+  });
+
+  it("replaces images when the only file left out is a video yt-dlp handles", () => {
+    const counts = { requested: 3, downloaded: 2, deferredVideos: 1 };
+
+    expect(changedMediaPlan(stored, ["image"], counts)).toBe("replace");
+    expect(changedMediaPlan(stored, ["image", "video"], counts)).toBe("keep");
+  });
+});
+
+it("counts the files a partial post lost", () => {
+  const urls = [1, 2, 3, 4].map((n) => `https://cdn.example/${n}.jpg`);
+  const files = urls.slice(0, 3).map((sourceUrl, index) => ({
+    kind: "image" as const,
+    path: `media-${index}.jpg`,
+    sha256: `${index}`,
+    size: 1,
+    sourceUrl,
+  }));
+  const raw = (extras?: { mediaFetchExhausted: object }) =>
+    storedAsRawJson({
+      capture: {
+        media: urls.map((url) => ({ type: "image", url })),
+        extras,
+      },
+    });
+  const marked = raw({
+    mediaFetchExhausted: {
+      at: "2026-12-02T00:00:00.000Z",
+      urls: ["https://cdn.example/4.jpg"],
+    },
+  });
+
+  expect(lostCaptureMedia({ rawJson: marked, files })).toEqual({
+    expected: 4,
+    found: 3,
+  });
+  expect(lostCaptureMedia({ rawJson: raw(), files })).toBeNull();
 });

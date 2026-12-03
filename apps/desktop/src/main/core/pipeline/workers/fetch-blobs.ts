@@ -114,6 +114,7 @@ async function fetchMissingMedia(
       "[pond pipeline:fetch-blobs] all media already on disk, checking thumbnail",
       saveId,
     );
+    await recordExhaustedMedia(saveId, []);
     await repairMismatchedThumbnail(saveId, save);
     return;
   }
@@ -137,6 +138,7 @@ async function fetchMissingMedia(
   try {
     settlement = settleMediaFetches(results, {
       optionalGeneratedCard: save.source === "github",
+      othersStored: missing.length < urls.length,
       videoDeferred: deferredVideos.size > 0,
       finalAttempt:
         ctx.attempt !== undefined &&
@@ -175,13 +177,17 @@ async function fetchMissingMedia(
     );
   }
   const exhausted = exhaustedMediaUrls(results).filter(
-    (url) => !deferredVideos.has(url),
+    (url) =>
+      !deferredVideos.has(url) &&
+      (save.source !== "github" || !isGithubGeneratedOpenGraph(url)),
   );
   if (fetched.length === 0) {
-    log.info("[pond pipeline:fetch-blobs] left oversized videos to yt-dlp", {
-      saveId,
-      count: deferredVideos.size,
-    });
+    if (deferredVideos.size > 0) {
+      log.info("[pond pipeline:fetch-blobs] left oversized videos to yt-dlp", {
+        saveId,
+        count: deferredVideos.size,
+      });
+    }
     await recordExhaustedMedia(saveId, exhausted);
     return;
   }
@@ -212,7 +218,18 @@ async function fetchMissingMedia(
       `fetch-blobs: ${transientMisses}/${missing.length} media still pending`,
     );
   }
-  const replaceStale = allChanged && newFiles.length === urls.length;
+  const plan = allChanged
+    ? changedMediaPlan(existingFiles, replaceKinds, {
+        requested: urls.length,
+        downloaded: newFiles.length,
+        deferredVideos: deferredVideos.size,
+      })
+    : "add";
+  const replaceStale = plan === "replace";
+  if (plan === "keep") {
+    await recordExhaustedMedia(saveId, exhausted);
+    return;
+  }
   /* Posters are matched to videos by position, so new videos need new posters. */
   if (replaceStale && replaceKinds.includes("video")) {
     replaceKinds.push("poster");
@@ -249,6 +266,25 @@ async function fetchMissingMedia(
     );
   }
   await recordExhaustedMedia(saveId, exhausted);
+}
+
+/**
+ * What to do with downloads when every media URL changed, so none can be matched
+ * to a stored file. Adding a partial set would duplicate images and replacing with
+ * it could lose one. A deferred video is yt-dlp's, and so is any video it stored.
+ */
+export function changedMediaPlan(
+  files: ReadonlyArray<SaveFile>,
+  kinds: ReadonlyArray<SaveFile["kind"]>,
+  counts: { requested: number; downloaded: number; deferredVideos: number },
+): "replace" | "keep" | "add" {
+  const complete =
+    counts.downloaded === counts.requested - counts.deferredVideos;
+  const sharesVideos = counts.deferredVideos > 0 && kinds.includes(VIDEO_KIND);
+  if (complete && !sharesVideos) return "replace";
+  return files.some((file) => kinds.includes(file.kind) && file.sourceUrl)
+    ? "keep"
+    : "add";
 }
 
 function stagedWrite(
@@ -344,20 +380,28 @@ export function unfetchedMediaUrls(results: MediaBatchResults): Array<string> {
   return results.filter((result) => !result.file).map((result) => result.url);
 }
 
-/** Once the task settles, missing files are indistinguishable from a medialess post unless the capture records that the download gave up. */
+/**
+ * Once the task settles, missing files are indistinguishable from a medialess post unless the capture records that the download gave up.
+ * An empty list clears the record, because every file is now stored.
+ */
 async function recordExhaustedMedia(
   saveId: string,
   urls: Array<string>,
 ): Promise<void> {
-  if (urls.length === 0) return;
   try {
     const save = await readSave(saveId);
     if (!save?.rawJson?.capture) return;
+    if (
+      urls.length === 0 &&
+      !save.rawJson.capture.extras?.mediaFetchExhausted
+    ) {
+      return;
+    }
     const rawJson = structuredClone(save.rawJson);
-    rawJson.capture.extras = {
-      ...rawJson.capture.extras,
-      mediaFetchExhausted: { at: new Date().toISOString(), urls },
-    };
+    const extras = { ...rawJson.capture.extras };
+    if (urls.length === 0) delete extras.mediaFetchExhausted;
+    else extras.mediaFetchExhausted = { at: new Date().toISOString(), urls };
+    rawJson.capture.extras = extras;
     await persistSave(
       saveId,
       { rawJson },
@@ -416,7 +460,7 @@ interface FetchedMediaSummary {
 export function requireFetchedMedia(
   results: MediaBatchResults,
   requestedCount: number,
-  opts: { videoDeferred?: boolean } = {},
+  opts: { videoDeferred?: boolean; othersStored?: boolean } = {},
 ): FetchedMediaSummary {
   const fetched = fetchedFiles(results);
   const transientMisses = results.filter(
@@ -428,7 +472,9 @@ export function requireFetchedMedia(
       `fetch-blobs: ${transientMisses}/${requestedCount} media transiently unavailable`,
     );
   }
-  if (opts.videoDeferred === true) return { fetched, transientMisses };
+  if (opts.videoDeferred === true || opts.othersStored === true) {
+    return { fetched, transientMisses };
+  }
   const challenged = results.filter(
     (result) => result.miss === "challenged",
   ).length;
@@ -465,6 +511,8 @@ export function settleMediaFetches(
   opts: {
     optionalGeneratedCard?: boolean;
     finalAttempt?: boolean;
+    /** The post's other media are on disk, so a lost file leaves it partial instead of failed. */
+    othersStored?: boolean;
     /** A later step still handles a video, so permanent misses here don't fail the Save. */
     videoDeferred?: boolean;
   } = {},
@@ -552,6 +600,24 @@ export function collectMediaUrls(
   opts: { includeVideo: boolean },
 ): Array<string> {
   return collectMediaRequests(rawJson, opts).map((media) => media.url);
+}
+
+/** How much of a finished post's media the download gave up on, or null when nothing is missing. Videos have their own task and record. */
+export function lostCaptureMedia(
+  save: Pick<Save, "files" | "rawJson">,
+): { expected: number; found: number } | null {
+  const exhausted = save.rawJson?.capture?.extras?.mediaFetchExhausted;
+  if (!exhausted) return null;
+  const urls = collectMediaUrls(save.rawJson, { includeVideo: false }).filter(
+    (url) => !isGithubGeneratedOpenGraph(url),
+  );
+  /* A re-harvest can change every URL, so the record caps how many files count as missing. */
+  const lost = Math.min(
+    missingMediaUrls(urls, save.files ?? []).length,
+    exhausted.urls.length,
+  );
+  if (lost === 0) return null;
+  return { expected: urls.length, found: urls.length - lost };
 }
 
 const DIRECT_VIDEO_EXTENSIONS = new Set([".mp4", ".webm", ".mov", ".m4v"]);

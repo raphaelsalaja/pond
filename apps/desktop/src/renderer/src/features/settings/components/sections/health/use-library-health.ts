@@ -238,6 +238,25 @@ export async function downloadVideos(
   await qc.invalidateQueries({ queryKey: OVERVIEW_KEY });
 }
 
+export async function refreshSaves(
+  qc: QueryClient,
+  saveIds: ReadonlyArray<string>,
+): Promise<void> {
+  let failed = 0;
+  for (const id of saveIds) {
+    const result = await window.pond.refreshSave(id);
+    if (!result.ok) failed += 1;
+  }
+  if (failed > 0) {
+    notify({
+      id: "library-health",
+      title: `Couldn't refresh ${formatPlural(failed, SAVES)}`,
+      description: "Try again.",
+    });
+  }
+  await qc.invalidateQueries({ queryKey: OVERVIEW_KEY });
+}
+
 export function repairSaves(
   qc: QueryClient,
   category: HealthCategoryId,

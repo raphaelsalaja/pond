@@ -63,6 +63,14 @@ const HealthMissingVideoSchema = z.object({
 });
 export type HealthMissingVideo = z.infer<typeof HealthMissingVideoSchema>;
 
+/** A complete Save whose post holds images or files Pond couldn't download. */
+export interface HealthMissingMedia {
+  saveId: string;
+  title: string | null;
+  expected: number;
+  found: number;
+}
+
 const HealthUnverifiedSaveSchema = z.object({
   saveId: z.string(),
   title: z.string().nullable(),
@@ -132,6 +140,7 @@ export interface LibraryHealthOverview {
   job: LibraryHealthJob | null;
   media: MediaWarmSnapshot;
   missingVideos: Array<HealthMissingVideo>;
+  missingMedia: Array<HealthMissingMedia>;
 }
 
 export const LibraryHealthSaveIdsSchema = z.object({

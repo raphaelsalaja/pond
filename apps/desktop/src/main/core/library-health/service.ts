@@ -6,6 +6,7 @@ import type {
   HealthCountKey,
   HealthIndexCheck,
   HealthIntegrityIssue,
+  HealthMissingMedia,
   HealthMissingVideo,
   HealthPosterGap,
   HealthUnverifiedSave,
@@ -53,6 +54,7 @@ export interface LibraryHealthDependencies {
   listSaves(): Promise<Array<HealthSave>>;
   getSave(id: string): Promise<HealthSave | null>;
   listVideoDownloadFailures(): Promise<Array<HealthVideoSave>>;
+  listMissingMedia(): Promise<Array<HealthMissingMedia>>;
   verifyIndex(): Promise<HealthIndexReport>;
   readCheck(libraryId: string): Promise<LibraryHealthCheck | null>;
   writeCheck(libraryId: string, check: LibraryHealthCheck): Promise<void>;
@@ -111,10 +113,11 @@ export function createLibraryHealthService(deps: LibraryHealthDependencies) {
   }
 
   async function overview(): Promise<LibraryHealthOverview> {
-    const [check, media, videoFailures] = await Promise.all([
+    const [check, media, videoFailures, missingMedia] = await Promise.all([
       current(),
       deps.media(),
       deps.listVideoDownloadFailures(),
+      deps.listMissingMedia(),
     ]);
     return {
       check: check ? settled(check) : null,
@@ -124,6 +127,7 @@ export function createLibraryHealthService(deps: LibraryHealthDependencies) {
         const video = missingVideo(row);
         return video ? [video] : [];
       }),
+      missingMedia,
     };
   }
 

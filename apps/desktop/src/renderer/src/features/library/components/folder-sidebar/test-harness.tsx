@@ -147,6 +147,7 @@ function sidebarQueries(): QueryHandlers {
         failures: [],
       },
       missingVideos: [],
+      missingMedia: [],
     }),
     "settings.getPrefs": () => storedPrefs,
     "settings.setPrefs": (patch) => {

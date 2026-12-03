@@ -42,7 +42,8 @@ export type HealthResolution =
   | "wait"
   | "user"
   | "trash"
-  | "download";
+  | "download"
+  | "refresh";
 
 export interface HealthEntry {
   id: string;
@@ -106,6 +107,7 @@ export const RESOLUTION_LABELS = {
   user: "Needs you to fix it outside Pond.",
   trash: "Move it to Trash from this page.",
   download: "Download the video from this page.",
+  refresh: "Refresh it from this page.",
 } satisfies Record<HealthResolution, string>;
 
 /** Worst first, so a category takes the status of its most urgent entry. */
@@ -665,6 +667,28 @@ function downloadsCategory(input: HealthInput): HealthCategory {
       originals: "unknown",
       files: [],
       attempts: { count: missing.attempts, max: missing.maxAttempts },
+      nextAttemptAt: null,
+      repair: null,
+      openable: true,
+    });
+  }
+  for (const missing of input.overview?.missingMedia ?? []) {
+    if (activeSaveIds.has(missing.saveId)) continue;
+    entries.push({
+      id: `missing-media:${missing.saveId}`,
+      saveId: missing.saveId,
+      title:
+        missing.title?.trim() || input.title(missing.saveId) || missing.saveId,
+      status: "terminal",
+      resolution: "refresh",
+      summary: "Some files couldn't be downloaded",
+      expected: "Every file downloaded and saved.",
+      found: `${formatNumber(missing.found)} of ${formatNumber(missing.expected)} files.`,
+      reason:
+        "The site didn't serve the missing files. Refresh reads the post again.",
+      originals: "unknown",
+      files: [],
+      attempts: null,
       nextAttemptAt: null,
       repair: null,
       openable: true,

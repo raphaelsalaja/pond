@@ -8,6 +8,7 @@ import {
   downloadVideos,
   inBackground,
   recheckSaves,
+  refreshSaves,
   repairSaves,
   retryDownloads,
   retryPosters,
@@ -125,6 +126,7 @@ export function healthActions(
     case "downloads": {
       const videos = entries.filter((entry) => entry.resolution === "download");
       const retryable = entries.filter((entry) => entry.resolution === "retry");
+      const partial = entries.filter((entry) => entry.resolution === "refresh");
       return [
         ...action(
           "download-video",
@@ -139,6 +141,13 @@ export function healthActions(
           retryable,
           () => retryDownloads(downloads, ids(retryable)),
           { primary: videos.length === 0 },
+        ),
+        ...action(
+          "refresh",
+          "Refresh",
+          partial,
+          () => refreshSaves(qc, ids(partial)),
+          { primary: videos.length === 0 && retryable.length === 0 },
         ),
         ...action(
           "open-downloads",
