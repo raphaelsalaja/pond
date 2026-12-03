@@ -1,3 +1,4 @@
+export { challengeExpression } from "./challenge";
 export {
   buildTiktokCollectionsExpression,
   tiktokCollectionUrl,

@@ -58,6 +58,7 @@ import {
 import {
   adapt as tiktokAdapt,
   buildExpression as tiktokExpression,
+  challengeExpression as tiktokChallengeExpression,
 } from "./tiktok";
 import {
   adapt as tumblrAdapt,
@@ -87,6 +88,8 @@ interface Harvester {
   sourceIdFromUrl: (url: string) => string | null;
   /** Rewrites a Save's URL into the page the scraper can read, when the saved form renders a different UI. */
   urlForHarvest?: (url: string) => string;
+  /** Returns a PageChallenge when the Source serves a bot check at the item's own URL, or null. */
+  challengeExpression?: string;
 }
 
 const REGISTRY = {
@@ -115,6 +118,7 @@ const REGISTRY = {
     buildExpression: tiktokExpression,
     adapt: tiktokAdapt,
     sourceIdFromUrl: (url) => sourceIdFromUrl("tiktok", url),
+    challengeExpression: tiktokChallengeExpression,
   },
   arena: {
     buildExpression: arenaExpression,

@@ -11,6 +11,7 @@ import { listAccountsForSource, patchAccountSync } from "../sync/accounts";
 import { emit } from "../sync/sync-status";
 import {
   AuthRequiredError,
+  ChallengedError,
   RateLimitedError,
   SaveTransientError,
   TransientError,
@@ -118,6 +119,7 @@ export interface FailureResult {
  */
 export function countsTowardSourceBreaker(cause: unknown): boolean {
   if (cause instanceof SaveTransientError) return false;
+  if (cause instanceof ChallengedError) return false;
   return (
     cause instanceof TransientError || cause instanceof WorkerWatchdogError
   );

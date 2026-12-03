@@ -61,6 +61,8 @@ export function sourcePausedUntil(source: Source): number {
   if (ar) {
     const parkUntil = ar.since + AT_RISK_PARK_MS;
     if (parkUntil > until) until = parkUntil;
+    /** A mark that outlives its pause would keep the next success from closing the gate. */
+    if (parkUntil <= t) atRisk.delete(source);
   }
   const budget = budgetUntil(source);
   if (budget > until) {

@@ -56,6 +56,9 @@ screenshot navigation — is gated by one shared governor in
   so a crash/relaunch loop can't re-hammer a penalised account.
 - **Danger detection.** A login/challenge/checkpoint/captcha redirect mid-harvest
   marks the source "at risk" and hard-stops it with honest UX copy.
+  TikTok serves its check at the video's own URL, so the harvester's
+  `challengeExpression` reads it from the page. Pond waits for the window to pass
+  a script challenge before it gives up.
 - **Sign-in stop.** The first queued task that fails with `AuthRequiredError`
   opens the source gate with reason `auth_required` for 24 hours, parks the
   source's other queued requests, and marks its Account as needing sign-in.

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CaptureIncompleteError,
+  ChallengedError,
   EmptyHarvestError,
   RateLimitedError,
   TransientError,
@@ -24,6 +25,12 @@ describe("countsTowardSourceBreaker", () => {
         new EmptyHarvestError("scrape returned no data"),
       ),
     ).toBe(false);
+  });
+
+  it("ignores a bot check, which pauses the source on its own", () => {
+    expect(countsTowardSourceBreaker(new ChallengedError("blocked"))).toBe(
+      false,
+    );
   });
 
   it("counts real source failures", () => {

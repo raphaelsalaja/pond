@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import type { BrowserWindow } from "electron";
+import type { BrowserWindow, WebContents } from "electron";
 import log from "electron-log/main.js";
+import { z } from "zod";
 
 export function looksLikeAuthWall(currentUrl: string): boolean {
   try {
@@ -147,4 +148,51 @@ export async function waitPastInterstitial(
     await sleep(250);
   }
   return !win.isDestroyed();
+}
+
+const PageChallengeSchema = z.enum(["challenge", "captcha"]);
+
+/** A "challenge" is a script the browser can pass on its own; a "captcha" needs a person. */
+export type PageChallenge = z.infer<typeof PageChallengeSchema>;
+
+type ChallengePage = Pick<
+  WebContents,
+  "executeJavaScript" | "isDestroyed" | "isLoadingMainFrame"
+>;
+
+const CHALLENGE_POLL_MS = 500;
+const CHALLENGE_READ_MS = 2000;
+
+/** Reads as no challenge when the page can't answer, so a broken read keeps its own failure. */
+export async function readPageChallenge(
+  page: ChallengePage,
+  expression: string,
+): Promise<PageChallenge | null> {
+  if (page.isDestroyed()) return null;
+  const raw: unknown = await Promise.race([
+    page.executeJavaScript(expression, true).catch(() => null),
+    sleep(CHALLENGE_READ_MS).then(() => null),
+  ]);
+  return PageChallengeSchema.safeParse(raw).data ?? null;
+}
+
+/** Passing a script challenge reloads the page, which would cut off an in-page wait, so this polls from outside it. */
+export async function waitPastPageChallenge(
+  page: ChallengePage,
+  expression: string,
+  timeoutMs: number,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  let challenged = false;
+  while (!page.isDestroyed()) {
+    if (!page.isLoadingMainFrame()) {
+      const found = await readPageChallenge(page, expression);
+      challenged ||= found === "challenge";
+      /** A reload that starts mid-read also reads as no challenge. */
+      if (found !== "challenge" && !page.isLoadingMainFrame()) return true;
+    }
+    if (Date.now() >= deadline) return !challenged;
+    await sleep(CHALLENGE_POLL_MS);
+  }
+  return true;
 }
