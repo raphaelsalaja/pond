@@ -6,7 +6,7 @@ import { loadHealableSourceIds } from "../pipeline/healable-saves";
 
 /**
  * Posts a seeded sync can heal from the Capture its list walk already read: Saves that failed or are
- * still retrying, and posts deleted before their ingest finished.
+ * still retrying, and posts deleted before their Save held a Capture.
  */
 export interface SyncRecovery {
   healable: Set<string>;

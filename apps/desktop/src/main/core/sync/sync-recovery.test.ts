@@ -125,7 +125,7 @@ describe.skipIf(!nativeSqliteAvailable())("seeded sync recovery", () => {
     expect(isHealableSave(lib.db, "twitter-trashed")).toBe(false);
   });
 
-  it("keeps a tombstone incomplete only while every deletion was of an unfinished Save", () => {
+  it("keeps a tombstone incomplete only while every deletion was of a Save without a Capture", () => {
     const lib = library();
 
     rememberDeletedSource(lib.db, deleted("failed"));
@@ -136,7 +136,7 @@ describe.skipIf(!nativeSqliteAvailable())("seeded sync recovery", () => {
     expect(lib.tombstones()).toEqual([{ sourceId: "100", incomplete: false }]);
   });
 
-  it("revives posts deleted before ingest finished, then forgets their tombstones", () => {
+  it("revives posts deleted before their Save held a Capture, then forgets their tombstones", () => {
     const lib = library();
     for (const [sourceId, status] of [
       ["dead", "failed"],
@@ -166,6 +166,37 @@ describe.skipIf(!nativeSqliteAvailable())("seeded sync recovery", () => {
       { sourceId: "rejected", incomplete: false },
     ]);
   });
+
+  it.each([
+    ["its tombstone was forgotten", true],
+    ["another computer's copy restored its tombstone", false],
+  ])(
+    "keeps a revived post deleted when it fails again and %s",
+    (_, forgotten) => {
+      const lib = library();
+      rememberDeletedSource(lib.db, deleted("failed"));
+      lib.save("100", "failed");
+      if (forgotten) forgetRevivedDeletions(lib.db, "twitter");
+
+      rememberDeletedSource(lib.db, {
+        ...deleted("failed"),
+        rawJson: {
+          capture: {
+            source: "twitter",
+            id: "100",
+            url: "https://x.com/a/status/100",
+            media: [{ type: "video", url: "https://video.twimg.com/100.mp4" }],
+          },
+        },
+      });
+      lib.db.delete(saves).run();
+
+      expect(loadSyncRecovery(lib.db, "twitter").revivable).toEqual(new Set());
+      expect(lib.tombstones()).toEqual([
+        { sourceId: "100", incomplete: false },
+      ]);
+    },
+  );
 });
 
 describe("pickRecovery", () => {
