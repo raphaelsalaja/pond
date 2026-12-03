@@ -16,6 +16,7 @@ import {
   SaveTransientError,
   TransientError,
 } from "./extractors/errors";
+import { retryKeepsSaveComplete } from "./queue-generations";
 import {
   noteTransientFailure,
   setSourceCooldown,
@@ -339,10 +340,17 @@ export async function handleFailure(
 }
 
 async function failSave(saveId: string, failedOp: Op): Promise<void> {
+  const keepComplete = await retryKeepsSaveComplete(saveId, failedOp);
   await persistSave(
     saveId,
-    { status: "failed" },
-    { actorReason: "pipeline:failed" },
+    keepComplete
+      ? { status: "complete", ingestCompletedAt: new Date() }
+      : { status: "failed" },
+    {
+      actorReason: keepComplete
+        ? "pipeline:failed-keep-files"
+        : "pipeline:failed",
+    },
   );
   const db = await getDb();
   db.update(tasks)
@@ -410,7 +418,7 @@ export async function maybeFinalizeSave(saveId: string): Promise<void> {
 
 /**
  * A task settles before its Save does, so a crash between the two leaves the Save ingesting with nothing left to run.
- * This finishes the settlement: complete when every task is done, failed when a dead task blocks the rest.
+ * This finishes the settlement: complete when every task is done, `failSave` when a dead task blocks the rest.
  */
 export async function sweepSettledIngestingSaves(): Promise<void> {
   const db = await getDb();

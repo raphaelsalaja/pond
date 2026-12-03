@@ -23,6 +23,7 @@ import { createAccount, getAccountSync } from "../sync/accounts";
 import { AuthRequiredError } from "./extractors/errors";
 import {
   createRetryGeneration,
+  retryStrandedCompleteSaves,
   setQueueGenerationPaused,
 } from "./queue-generations";
 import {
@@ -72,6 +73,22 @@ async function seedFailedSave(id: string): Promise<void> {
       ) VALUES (?, ?, 'web', 'harvest_metadata', 'dead', 5, 'network failed')`,
     )
     .run(`task-${id}`, id);
+}
+
+async function seedStrandedCompleteSave(
+  id: string,
+  files: ReadonlyArray<{ path: string }>,
+): Promise<void> {
+  await seedFailedSave(id);
+  const { $raw } = await getDb();
+  $raw
+    .prepare(
+      `UPDATE saves
+      SET status = 'complete', ingest_completed_at = NULL, files = ?
+      WHERE id = ?`,
+    )
+    .run(JSON.stringify(files), id);
+  $raw.prepare("UPDATE tasks SET max_attempts = 1 WHERE save_id = ?").run(id);
 }
 
 function claim() {
@@ -212,6 +229,86 @@ describe.skipIf(!nativeSqliteAvailable())("download recovery", () => {
 
     await setQueueGenerationPaused(retry.generationId, false);
     expect((await claim()).map((task) => task.saveId)).toEqual(["retry"]);
+  });
+
+  it("retries complete Saves whose last ingest died before finalize", async () => {
+    await seedStrandedCompleteSave("stranded", [{ path: "page.html" }]);
+    await seedStrandedCompleteSave("finished", [{ path: "page.html" }]);
+    await seedStrandedCompleteSave("cancelled", [{ path: "page.html" }]);
+    await seedStrandedCompleteSave("trashed", [{ path: "page.html" }]);
+    await seedStrandedCompleteSave("archive-only", [{ path: "page.html" }]);
+    const { $raw } = await getDb();
+    $raw.exec(`
+      UPDATE saves SET ingest_completed_at = 1 WHERE id = 'finished';
+      UPDATE saves SET deleted_at = 1 WHERE id = 'trashed';
+      UPDATE tasks SET op = 'archive_page' WHERE save_id = 'archive-only';
+    `);
+    $raw
+      .prepare("UPDATE tasks SET last_error = ? WHERE save_id = 'cancelled'")
+      .run(CANCEL_REASON);
+
+    expect(await retryStrandedCompleteSaves()).toBe(1);
+    expect(await retryStrandedCompleteSaves()).toBe(0);
+    await sweepOrphanTasks();
+
+    expect((await claimHarvests(5)).map((task) => task.saveId)).toEqual([
+      "stranded",
+    ]);
+  });
+
+  it("reaches stranded complete Saves from Retry Failed", async () => {
+    await seedStrandedCompleteSave("stranded", []);
+    expect((await createRetryGeneration(["stranded"])).queued).toBe(1);
+    expect((await claim()).map((task) => task.saveId)).toEqual(["stranded"]);
+  });
+
+  it("keeps a reopened Save complete when its retry fails and it still has files", async () => {
+    await seedStrandedCompleteSave("with-files", [{ path: "page.html" }]);
+    await seedStrandedCompleteSave("without-files", []);
+    expect(await retryStrandedCompleteSaves()).toBe(2);
+
+    for (const task of await claimHarvests(2)) {
+      expect((await handleFailure(task, new Error("gone"))).outcome).toBe(
+        "dead",
+      );
+    }
+
+    const { $raw } = await getDb();
+    expect(
+      $raw
+        .prepare(
+          `SELECT id, status, ingest_completed_at IS NOT NULL AS finished
+          FROM saves ORDER BY id`,
+        )
+        .all(),
+    ).toEqual([
+      { id: "with-files", status: "complete", finished: 1 },
+      { id: "without-files", status: "failed", finished: 0 },
+    ]);
+    expect(await retryStrandedCompleteSaves()).toBe(0);
+  });
+
+  it("keeps a reopened Save complete when a crash interrupts its failed retry", async () => {
+    await seedStrandedCompleteSave("with-files", [{ path: "page.html" }]);
+    await seedStrandedCompleteSave("without-files", []);
+    expect(await retryStrandedCompleteSaves()).toBe(2);
+    const { $raw } = await getDb();
+    $raw.exec("UPDATE tasks SET status = 'dead', last_error = 'gone'");
+
+    await sweepSettledIngestingSaves();
+
+    expect(
+      $raw
+        .prepare(
+          `SELECT id, status, ingest_completed_at IS NOT NULL AS finished
+          FROM saves ORDER BY id`,
+        )
+        .all(),
+    ).toEqual([
+      { id: "with-files", status: "complete", finished: 1 },
+      { id: "without-files", status: "failed", finished: 0 },
+    ]);
+    expect(await retryStrandedCompleteSaves()).toBe(0);
   });
 
   it("settles Saves a crash left ingesting after their tasks settled", async () => {

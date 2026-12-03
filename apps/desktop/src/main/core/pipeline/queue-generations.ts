@@ -1,5 +1,6 @@
 import { CANCEL_REASON, SOURCES } from "@pond/schema/db";
 import type {
+  Op,
   QueueGenerationKind,
   QueueGenerationStatus,
   Source,
@@ -14,7 +15,31 @@ import { liftAuthStopSync } from "./source-admission";
 const RetryCandidateSchema = z.object({
   id: z.string(),
   source: z.enum(SOURCES),
+  status: z.string(),
+  hasFiles: z.number(),
 });
+
+/**
+ * A complete Save whose last ingest died before finalize, so it has no completion time.
+ * @remarks Pond no longer writes this state, but Libraries hold Saves that older versions left in it.
+ */
+const STRANDED_COMPLETE_SQL = `(
+  saves.status = 'complete'
+  AND saves.ingest_completed_at IS NULL
+  AND EXISTS (
+    SELECT 1 FROM tasks AS critical
+    WHERE
+      critical.save_id = saves.id
+      AND critical.status = 'dead'
+      AND critical.op IN ('harvest_metadata', 'fetch_blobs', 'finalize')
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM tasks AS stopped
+    WHERE
+      stopped.save_id = saves.id
+      AND (stopped.status = 'cancelled' OR stopped.last_error = '${CANCEL_REASON}')
+  )
+)`;
 
 const GenerationRowSchema = z.object({
   id: z.string(),
@@ -92,10 +117,17 @@ export async function createRetryGeneration(
       const rows = z.array(RetryCandidateSchema).parse(
         db.$raw
           .prepare(
-            `SELECT DISTINCT saves.id, saves.source
+            `SELECT DISTINCT
+              saves.id,
+              saves.source,
+              saves.status,
+              COALESCE(json_array_length(saves.files), 0) > 0 AS hasFiles
             FROM saves
             WHERE
-              saves.status IN ('failed', 'ingesting')
+              (
+                saves.status IN ('failed', 'ingesting')
+                OR ${STRANDED_COMPLETE_SQL}
+              )
               AND saves.deleted_at IS NULL
               AND (? = 0 OR saves.id IN (SELECT value FROM json_each(?)))
               AND EXISTS (
@@ -116,6 +148,7 @@ export async function createRetryGeneration(
       for (const row of rows) {
         sources[row.source] = (sources[row.source] ?? 0) + 1;
       }
+      const reopened = rows.filter((row) => row.status === "complete");
       db.$raw
         .prepare(
           `INSERT INTO queue_generations (
@@ -127,6 +160,9 @@ export async function createRetryGeneration(
           JSON.stringify({
             saveIds: rows.map((row) => row.id),
             sources,
+            keepComplete: reopened
+              .filter((row) => row.hasFiles === 1)
+              .map((row) => row.id),
           }),
           at,
           at,
@@ -157,6 +193,12 @@ export async function createRetryGeneration(
       for (const row of rows) {
         retry.run(generationId, at, at, row.id, CANCEL_REASON);
       }
+      const reopen = db.$raw.prepare(
+        `UPDATE saves
+        SET status = 'ingesting', ingest_started_at = ?
+        WHERE id = ?`,
+      );
+      for (const row of reopened) reopen.run(at, row.id);
       if (liftAuthStop) {
         for (const source of new Set(rows.map((row) => row.source))) {
           liftAuthStopSync(db.$raw, source, at);
@@ -165,6 +207,48 @@ export async function createRetryGeneration(
       return { generationId, queued: rows.length, sources };
     })
     .immediate();
+}
+
+/** Retries complete Saves whose last ingest died before finalize; nothing else shows them as failed. */
+export async function retryStrandedCompleteSaves(): Promise<number> {
+  const db = await getDb();
+  const rows = z.array(z.object({ id: z.string() })).parse(
+    db.$raw
+      .prepare(
+        `SELECT saves.id FROM saves
+        WHERE saves.deleted_at IS NULL AND ${STRANDED_COMPLETE_SQL}`,
+      )
+      .all(),
+  );
+  if (rows.length === 0) return 0;
+  const { queued } = await createRetryGeneration(
+    rows.map((row) => row.id),
+    { liftAuthStop: false },
+  );
+  return queued;
+}
+
+/** Whether a failed retry should leave this Save complete, because it was complete with files before the retry reopened it. */
+export async function retryKeepsSaveComplete(
+  saveId: string,
+  failedOp: Op,
+): Promise<boolean> {
+  const db = await getDb();
+  return (
+    db.$raw
+      .prepare(
+        `SELECT 1
+        FROM tasks
+        INNER JOIN queue_generations ON queue_generations.id = tasks.generation_id
+        INNER JOIN json_each(queue_generations.scope, '$.keepComplete') AS kept
+          ON kept.value = tasks.save_id
+        WHERE
+          tasks.save_id = ?
+          AND tasks.op = ?
+          AND queue_generations.kind = 'retry'`,
+      )
+      .get(saveId, failedOp) !== undefined
+  );
 }
 
 /** Stays open until the caller has attached its tasks and calls `releaseQueueGeneration`. */
