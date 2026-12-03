@@ -23,7 +23,11 @@ const liveDeps: RefreshBlockedDeps = {
   notify,
   closeToast: (id) => toastManager.close(id),
   startConnect,
-  refreshSave: (id) => void window.pond.refreshSave(id),
+  refreshSave: (id) => {
+    /** Signing in resumes blocked refreshes by itself; a second request would harvest the post twice. */
+    if (pool.get(id)?.status === "ingesting") return;
+    void window.pond.refreshSave(id);
+  },
   closeConnect: () => {
     const account = connectFlow.account();
     /** A new account still has to pick what to import, so its step stays open. */

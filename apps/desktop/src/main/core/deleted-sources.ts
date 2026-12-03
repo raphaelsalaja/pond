@@ -1,5 +1,6 @@
 import { deletedSourceIds, saves } from "@pond/schema/db";
 import type { ConnectedAccount, SaveStatus, Source } from "@pond/schema/db";
+import type { Capture } from "@pond/schema/raw";
 import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { Db } from "../db";
 
@@ -19,6 +20,7 @@ interface DeletedSourceSave {
   status?: SaveStatus | null;
   deletedAt?: Date | null;
   rawJson?: {
+    capture?: Capture | null;
     importFilter?: string | null;
     split?: { sourceId?: string | null } | null;
   } | null;
@@ -46,19 +48,22 @@ interface DeletedSourceKey {
 }
 
 /**
- * A Save still ingesting or failed when it was deleted held no finished Capture, so deleting it most often
- * clears a broken row rather than rejects the post. Its tombstone still bars a bare re-import; only a sync
- * that holds a Seed for the post may bring it back.
+ * A Save still ingesting or failed with no Capture never showed its post, so deleting it most often clears
+ * a broken row rather than rejects the post. Its tombstone still bars a bare re-import; only a sync that
+ * holds a Seed for the post may bring it back. The Seed gives the Save a Capture, so deleting it again is final.
  */
-function deletedBeforeIngestFinished(status: SaveStatus | null | undefined) {
-  return status === "ingesting" || status === "failed";
+function deletedBeforeCapture(
+  save: Pick<DeletedSourceSave, "status" | "rawJson">,
+): boolean {
+  if (save.rawJson?.capture) return false;
+  return save.status === "ingesting" || save.status === "failed";
 }
 
 /** The save's own Source ID, plus the post id a split slide still answers to. */
 export function deletedSourceKeys(
   save: Pick<DeletedSourceSave, "source" | "sourceId" | "status" | "rawJson">,
 ): Array<DeletedSourceKey> {
-  const incomplete = deletedBeforeIngestFinished(save.status);
+  const incomplete = deletedBeforeCapture(save);
   const keys = [{ source: save.source, sourceId: save.sourceId, incomplete }];
   const postId = save.rawJson?.split?.sourceId;
   if (postId && postId !== save.sourceId) {
@@ -67,7 +72,7 @@ export function deletedSourceKeys(
   return keys;
 }
 
-/** Deleting a finished Save makes its tombstone complete for good; a later deletion never turns it back. */
+/** Deleting a Save that held a Capture makes its tombstone complete for good; a later deletion never turns it back. */
 export function rememberDeletedSource(
   db: Db,
   save: Pick<DeletedSourceSave, "source" | "sourceId" | "status" | "rawJson">,

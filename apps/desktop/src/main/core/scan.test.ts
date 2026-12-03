@@ -657,4 +657,42 @@ describe.skipIf(!nativeAvailable())("one post saved on two computers", () => {
     expect(await mac.indexUnseen()).toBe(0);
     expect(mac.db.select().from(libraryScan).all()).toHaveLength(2);
   });
+
+  it("indexes an item folder that reappears after its Save left the index", async () => {
+    const library = await sharedLibrary();
+    await library.writeCopy("first", "2026-11-01T00:00:00Z", []);
+    const mac = library.computer();
+    await mac.scan();
+    mac.raw.exec("delete from saves where id = 'first'");
+
+    expect(await mac.indexUnseen()).toBe(1);
+    expect(mac.keys()).toEqual({ first: "1900" });
+  });
+
+  it("reads an unchanged record again on a full scan once its Save left the index", async () => {
+    const library = await sharedLibrary();
+    await library.writeCopy("first", "2026-11-01T00:00:00Z", []);
+    const mac = library.computer();
+    await mac.scan();
+    mac.raw.exec("delete from saves where id = 'first'");
+
+    expect(await mac.scan()).toMatchObject({ updated: 1, total: 1 });
+    expect(mac.keys()).toEqual({ first: "1900" });
+  });
+
+  it("forgets scan state for Saves that left both the index and the Library", async () => {
+    const library = await sharedLibrary();
+    await library.writeCopy("first", "2026-11-01T00:00:00Z", []);
+    await library.writeCopy("second", "2026-11-02T00:00:00Z", []);
+    const mac = library.computer();
+    await mac.scan();
+    mac.raw.exec("delete from saves where id = 'first'");
+    await rm(join(library.root, "items", "first.info"), { recursive: true });
+
+    await mac.scan();
+
+    expect(
+      mac.db.select({ id: libraryScan.itemId }).from(libraryScan).all(),
+    ).toEqual([{ id: "second" }]);
+  });
 });

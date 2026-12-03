@@ -61,6 +61,20 @@ describe("fetchHtml", () => {
     ).resolves.toEqual({ kind: "page", html: "<html/>" });
   });
 
+  it("uses the caller's user agent for source-specific metadata reads", async () => {
+    let userAgent: string | null = null;
+    await fetchHtml(
+      "https://example.com/",
+      async (_url, init) => {
+        userAgent = new Headers(init.headers).get("user-agent");
+        return htmlResponse("<html/>");
+      },
+      { userAgent: "Pond/1.0" },
+    );
+
+    expect(userAgent).toBe("Pond/1.0");
+  });
+
   it("reports a PDF as a direct file instead of rejecting it", async () => {
     await expect(
       fetchHtml(

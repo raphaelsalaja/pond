@@ -5,6 +5,7 @@ import {
   harvestShouldIgnoreSave,
   harvestShouldReseedSave,
   harvestShouldRestoreSave,
+  harvestShouldReviveSave,
   RESEED_FAILURE_BACKOFF_MS,
 } from "./harvest-policy";
 
@@ -74,18 +75,18 @@ describe("harvestShouldIgnoreSave", () => {
 
 describe("harvestShouldRestoreSave", () => {
   it("restores a trashed save only for an interactive save", () => {
-    const trashed = { status: "complete", deletedAt: new Date(1) } as const;
+    const trashed = { deletedAt: new Date(1) };
     expect(harvestShouldRestoreSave(trashed, true)).toBe(true);
     expect(harvestShouldRestoreSave(trashed, false)).toBe(false);
-    expect(
-      harvestShouldRestoreSave({ status: "complete", deletedAt: null }, true),
-    ).toBe(false);
-    expect(
-      harvestShouldRestoreSave(
-        { status: "skipped", deletedAt: new Date(1) },
-        true,
-      ),
-    ).toBe(false);
+    expect(harvestShouldRestoreSave({ deletedAt: null }, true)).toBe(false);
+  });
+});
+
+describe("harvestShouldReviveSave", () => {
+  it("revives a skipped save only when you save it yourself", () => {
+    expect(harvestShouldReviveSave({ status: "skipped" }, true)).toBe(true);
+    expect(harvestShouldReviveSave({ status: "skipped" }, false)).toBe(false);
+    expect(harvestShouldReviveSave({ status: "failed" }, true)).toBe(false);
   });
 });
 
@@ -261,6 +262,24 @@ describe("harvestSeedRepeatsFailure", () => {
         now,
       ),
     ).toBe(false);
+  });
+
+  it("treats a Seed with fewer media as nothing new, even when its URLs differ", () => {
+    const stored = capture(video, "https://pbs.twimg.com/media/b.jpg");
+    for (const seed of [
+      capture(),
+      capture(video),
+      capture("https://video.twimg.com/other.mp4"),
+    ]) {
+      expect(
+        harvestSeedRepeatsFailure(
+          { rawJson: stored },
+          { rawJson: seed },
+          terminal,
+          now,
+        ),
+      ).toBe(true);
+    }
   });
 
   it("backs off for a day after a non-terminal failure", () => {

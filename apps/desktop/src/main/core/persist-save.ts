@@ -6,6 +6,7 @@ import {
   writeEnrichmentSidecar,
 } from "./enrichment-sidecar";
 import { withMutationScope } from "./executor";
+import { writeAsSaveWorker } from "./pipeline/save-writer";
 import { applySavePatch, stageSaveFiles } from "./pipeline/workers/apply";
 import type { StagedSaveFiles, WriteFileArgs } from "./pipeline/workers/apply";
 
@@ -38,24 +39,26 @@ function persistStaged(
   opts: PersistSaveOptions,
   staged: StagedSaveFiles | undefined,
 ): Promise<Save | null> {
-  return withMutationScope(async () => {
-    const updated = await applySavePatch(id, patch, {
-      actorReason: opts.actorReason,
-      staged,
-      replaceFilesWithKind: opts.replaceFilesWithKind,
-    });
-    if (!updated) return null;
+  return withMutationScope(() =>
+    writeAsSaveWorker(id, async () => {
+      const updated = await applySavePatch(id, patch, {
+        actorReason: opts.actorReason,
+        staged,
+        replaceFilesWithKind: opts.replaceFilesWithKind,
+      });
+      if (!updated) return null;
 
-    const filesChanged =
-      (opts.newFiles?.length ?? 0) > 0 ||
-      opts.replaceFilesWithKind !== undefined;
-    if (opts.writeInfo || filesChanged || patchTouchesInfo(patch)) {
-      await writeSaveInfo(updated, personFieldsIn(patch));
-    }
-    if (patchTouchesEnrichment(patch)) {
-      await writeEnrichmentSidecar(updated);
-    }
+      const filesChanged =
+        (opts.newFiles?.length ?? 0) > 0 ||
+        opts.replaceFilesWithKind !== undefined;
+      if (opts.writeInfo || filesChanged || patchTouchesInfo(patch)) {
+        await writeSaveInfo(updated, personFieldsIn(patch));
+      }
+      if (patchTouchesEnrichment(patch)) {
+        await writeEnrichmentSidecar(updated);
+      }
 
-    return updated;
-  });
+      return updated;
+    }),
+  );
 }

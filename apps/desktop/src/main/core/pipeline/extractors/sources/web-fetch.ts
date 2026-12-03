@@ -21,6 +21,8 @@ export type FetchHtmlSuccess =
   | {
       kind: "page";
       html: string;
+      /** Where the request ended up after redirects. */
+      finalUrl?: string;
       /** The URL served a text document; `html` is its converted rendering. */
       document?: TextDocument;
       filename?: never;
@@ -41,6 +43,7 @@ export type FetchHtmlSuccess =
 export async function fetchHtml(
   url: string,
   request: (url: string, init: RequestInit) => Promise<Response> = fetch,
+  options: { userAgent?: string } = {},
 ): Promise<FetchHtmlSuccess | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
@@ -50,7 +53,7 @@ export async function fetchHtml(
       redirect: "follow",
       signal: controller.signal,
       headers: {
-        "user-agent": browserUserAgent(),
+        "user-agent": options.userAgent ?? browserUserAgent(),
         accept:
           "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
       },
@@ -105,7 +108,7 @@ export async function fetchHtml(
     const document = convertTextDocument(text, format, url);
     return { kind: "page", html: wrapDocument(document), document };
   }
-  return { kind: "page", html: text };
+  return { kind: "page", html: text, finalUrl: res.url || undefined };
 }
 
 /** Feeds stay on the page path, as they did before direct files existed. */
