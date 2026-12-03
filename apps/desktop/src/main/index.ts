@@ -9,6 +9,7 @@ import { IPC } from "../shared/constants";
 import type { RecentMenuEntry } from "../shared/constants";
 import type { ShortcutId } from "../shared/shortcuts";
 import { fishMcp } from "./core/agent/fish-mcp/live";
+import { endMcpProcesses } from "./core/agent/mcp-processes";
 import { startAutoImport, stopAutoImport } from "./core/auto-import";
 import { captures } from "./core/captures";
 import {
@@ -127,7 +128,7 @@ import {
   watchMainThreadStalls,
 } from "./startup-timing";
 import { setUpdateInstallPreparation } from "./update-restart";
-import { registerAutoUpdater } from "./updater";
+import { registerAutoUpdater, updateInstallsOnQuit } from "./updater";
 import {
   beginQuit,
   createWindow,
@@ -730,6 +731,15 @@ async function shutdownForQuit(): Promise<void> {
     await withDeadline(fishMcp.closeAll(), SERVER_CLOSE_MS);
   } catch (error) {
     log.warn("[pond] fish MCP close failed", error);
+  }
+  /** ShipIt cancels the install while any copy of Pond runs, so this goes last to leave MCP clients little time to start another. */
+  if (process.platform === "darwin" && updateInstallsOnQuit()) {
+    try {
+      const ended = await endMcpProcesses(process.execPath);
+      log.info("[pond] ended MCP processes for the update", ended);
+    } catch (error) {
+      log.warn("[pond] ending MCP processes failed", error);
+    }
   }
 }
 
