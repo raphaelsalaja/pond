@@ -13,7 +13,17 @@ import {
 import type { SyncAction } from "@pond/schema/db";
 import { NOTIFICATION_TARGET_SAVES_MAX } from "@shared/notification-contracts";
 import { isAuxiliaryKind } from "@shared/save-file-names";
-import { and, eq, inArray, isNotNull, isNull, like, or } from "drizzle-orm";
+import {
+  and,
+  eq,
+  getTableColumns,
+  inArray,
+  isNotNull,
+  isNull,
+  like,
+  notInArray,
+  or,
+} from "drizzle-orm";
 import log from "electron-log/main.js";
 import { z } from "zod";
 import { getDb } from "../db";
@@ -187,6 +197,7 @@ export async function reconcileLibraryIndex(
   }
 
   updated += await dropSavesWithoutRecords(runtime);
+  await dropStampsWithoutSaves(runtime);
   const retired = await markRowsWithMissingOriginals(runtime);
   updated += retired.updated;
   await settleDuplicateCopies(runtime, copies.found);
@@ -209,18 +220,13 @@ export async function indexUnseenLibraryItems(
   } catch {
     return 0;
   }
-  const known = new Set([
-    ...runtime.db
+  const known = new Set(
+    runtime.db
       .select({ id: saves.id })
       .from(saves)
       .all()
       .map((row) => row.id),
-    ...runtime.db
-      .select({ id: libraryScan.itemId })
-      .from(libraryScan)
-      .all()
-      .map((row) => row.id),
-  ]);
+  );
   const unseen = ids.filter((id) => !known.has(id));
   if (unseen.length === 0) return 0;
   let updated = 0;
@@ -337,9 +343,11 @@ async function reconcileSaveRecord(
   const { id } = entry;
   const path = infoPath(root, id);
   return runtime.mutate(async () => {
+    /** A stamp outlives a purged Save, so it only counts while the index still holds that Save. */
     const stamp = db
-      .select()
+      .select(getTableColumns(libraryScan))
       .from(libraryScan)
+      .innerJoin(saves, eq(saves.id, libraryScan.itemId))
       .where(eq(libraryScan.itemId, id))
       .get();
     if (stamp && sameRecord(stamp, entry)) {
@@ -648,6 +656,19 @@ async function dropSavesWithoutRecords(
   }
   if (dropped > 0) log.info(`[pond scan] dropped ${dropped} purged saves`);
   return dropped;
+}
+
+async function dropStampsWithoutSaves(
+  runtime: LibraryScanRuntime,
+): Promise<void> {
+  const { db } = runtime;
+  await runtime.mutate(async () => {
+    db.delete(libraryScan)
+      .where(
+        notInArray(libraryScan.itemId, db.select({ id: saves.id }).from(saves)),
+      )
+      .run();
+  });
 }
 
 const MissingSchema = z.object({ code: z.enum(["ENOENT", "ENOTDIR"]) });
