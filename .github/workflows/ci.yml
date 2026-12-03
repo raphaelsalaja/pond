@@ -178,8 +178,8 @@ jobs:
       - name: Desktop end-to-end smoke
         run: pnpm --filter @pond/desktop smoke:desktop
 
-      - name: MCP server smoke
-        run: pnpm --filter @pond/desktop smoke:mcp
+      # No MCP server smoke: Electron gives the main process an empty stdin on
+      # Windows, so `--mcp` quits before it can answer.
 
       - name: Desktop memory budgets
         run: pnpm --filter @pond/desktop smoke:memory
