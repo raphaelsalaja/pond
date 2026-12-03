@@ -45,6 +45,7 @@ import { listKindsFromTrigger } from "./list-kinds";
 import { stashPageCookies } from "./page-cookies";
 import { isInteractiveTrigger } from "./priority";
 import { kickReconciler } from "./reconciler-client";
+import { reseedKeepingRicher } from "./reseed";
 import {
   applySeedToExistingSave,
   mergeSeedIntoExistingSave,
@@ -244,7 +245,10 @@ async function enqueueOne(
           opts.trigger ?? "enqueue:reseed-failed",
           opts.generationId,
         );
-        await applySeedToExistingSave(current.id, seed);
+        await applySeedToExistingSave(
+          current.id,
+          reseedKeepingRicher(current, seed),
+        );
         stashWebCookiesThenKick(current.id, source, opts.cookies);
         log.info(
           `[pond pipeline:enqueue] reseeded ${wasStatus === "failed" ? "failed" : "retrying"} save`,

@@ -263,6 +263,24 @@ describe("harvestSeedRepeatsFailure", () => {
     ).toBe(false);
   });
 
+  it("treats a Seed with fewer media as nothing new, even when its URLs differ", () => {
+    const stored = capture(video, "https://pbs.twimg.com/media/b.jpg");
+    for (const seed of [
+      capture(),
+      capture(video),
+      capture("https://video.twimg.com/other.mp4"),
+    ]) {
+      expect(
+        harvestSeedRepeatsFailure(
+          { rawJson: stored },
+          { rawJson: seed },
+          terminal,
+          now,
+        ),
+      ).toBe(true);
+    }
+  });
+
   it("backs off for a day after a non-terminal failure", () => {
     expect(repeatsAfter(60_000)).toBe(true);
     expect(repeatsAfter(RESEED_FAILURE_BACKOFF_MS - 1)).toBe(true);
