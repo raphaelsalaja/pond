@@ -54,6 +54,7 @@ import {
   persistEnrichment,
   rependFetchAvatar,
 } from "./seed";
+import { isShortLink, resolveShortLink } from "./short-links";
 import { sourceIdFromUrl } from "./url";
 
 export {
@@ -158,11 +159,28 @@ async function existingSaveOnDisk(
   return persistence.loadExistingSave(source, sourceId, url);
 }
 
+/** A short link carries no post id, so its Save is keyed by the post it opens. A Save already kept under the short link stays there. */
+async function resolveEnqueueUrl(
+  persistence: EnqueuePersistence,
+  rawUrl: string,
+  opts: EnqueueOptions,
+): Promise<string> {
+  if (!isShortLink(rawUrl)) return rawUrl;
+  const identity = saveIdentityForUrl(rawUrl);
+  const held =
+    identity &&
+    (await persistence.loadExistingSave(identity.source, identity.sourceId));
+  return held ? rawUrl : resolveShortLink(rawUrl, opts.followShortLink);
+}
+
 async function enqueueOne(
   rawUrl: string,
   opts: EnqueueOptions = {},
 ): Promise<EnqueueOneResult> {
-  const normalizedUrl = normalizeUrl(rawUrl);
+  const persistence = await openEnqueuePersistence();
+  const normalizedUrl = normalizeUrl(
+    await resolveEnqueueUrl(persistence, rawUrl, opts),
+  );
   const classification = classifyUrlToSource(normalizedUrl);
   if (!classification.source) {
     throw new UnsupportedError(`no extractor matches url: ${rawUrl}`);
@@ -175,7 +193,6 @@ async function enqueueOne(
     );
   }
 
-  const persistence = await openEnqueuePersistence();
   const current =
     (await persistence.loadExistingSave(source, sourceId, normalizedUrl)) ??
     (await existingSaveOnDisk(persistence, source, sourceId, normalizedUrl));
@@ -324,7 +341,9 @@ async function enqueueOne(
   );
   await noteEnqueuedSaves([bundle.save], opts.trigger, opts.accountId);
   const insertedAction = persistence.insertBundle(bundle);
-  if (insertedAction) broadcastSyncAction(insertedAction);
+  /** Another caller saved this post since the lookup above, so add to that Save instead. */
+  if (!insertedAction) return enqueueOne(normalizedUrl, opts);
+  broadcastSyncAction(insertedAction);
 
   log.info("[pond pipeline:enqueue] created save", {
     id: bundle.save.id,
@@ -349,7 +368,12 @@ async function enqueueMany(
     failed: 0,
     createdIds: [],
   };
-  const normalized = normalizeEnqueueItems(items, opts.trigger);
+  const resolved: Array<EnqueueItem> = [];
+  for (const item of items) {
+    const url = await resolveEnqueueUrl(persistence, item.url, opts);
+    resolved.push({ ...item, url });
+  }
+  const normalized = normalizeEnqueueItems(resolved, opts.trigger);
   const { candidates } = normalized;
   result.failed = normalized.failed;
   if (candidates.length === 0) return result;
@@ -374,7 +398,7 @@ async function enqueueMany(
     }
   }
 
-  for (const candidate of existing) {
+  const enqueueExisting = async (candidate: EnqueueCandidate) => {
     try {
       const one: EnqueueOptions = {
         trigger: opts.trigger,
@@ -394,7 +418,8 @@ async function enqueueMany(
         error,
       );
     }
-  }
+  };
+  for (const candidate of existing) await enqueueExisting(candidate);
 
   if (fresh.length === 0) {
     if (result.existing > 0) kickReconciler();
@@ -417,10 +442,18 @@ async function enqueueMany(
     BULK_INSERT_CHUNK,
   );
 
-  result.created = fresh.length;
-  result.createdIds = bundles.map((bundle) => bundle.save.id);
+  result.createdIds = insertedActions.map((action) => action.modelId);
+  result.created = result.createdIds.length;
   for (const action of insertedActions) {
     broadcastSyncAction(action);
+  }
+  const createdIds = new Set(result.createdIds);
+  for (const [index, bundle] of bundles.entries()) {
+    const candidate = fresh[index];
+    /** Another caller saved this post since the lookup above. */
+    if (candidate && !createdIds.has(bundle.action.modelId)) {
+      await enqueueExisting(candidate);
+    }
   }
   kickReconciler();
   log.info("[pond pipeline:enqueue] many", {

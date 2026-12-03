@@ -7,13 +7,22 @@ import Database from "better-sqlite3";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { app } from "electron";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
 import { eventTables, libraryTables } from "../../database/tables";
 import { closeDb, getDb, initializePondSchema } from "../../db";
 import { invalidatePaths, resolvePaths, saveDir } from "../../paths";
 import { withMutationScope } from "../executor";
 import { persistSave } from "../persist-save";
 import { refreshSave } from "../refresh";
+import { enqueue } from "./enqueue";
 import {
   createPendingTasks,
   rependArchiveTasks,
@@ -252,6 +261,107 @@ describe.skipIf(!nativeSqliteAvailable())("rependArchiveTasks", () => {
 
     expect(rependArchiveTasks(db, "web-save", new Date(100))).toBe(false);
     expect(read()).toEqual(before);
+  });
+});
+
+async function savesWithId(sourceId: string) {
+  const db = await getDb();
+  return db.select().from(saves).where(eq(saves.sourceId, sourceId)).all();
+}
+
+async function opensPin9086(): Promise<string> {
+  return "https://www.pinterest.com/pin/9086/sent/?invite_code=abc";
+}
+
+describe.skipIf(!nativeSqliteAvailable())("enqueue identity", () => {
+  let dir = "";
+
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "pond-enqueue-identity-"));
+    invalidatePaths();
+    resolvePaths(join(dir, "Identity.pond"), dir);
+  });
+
+  afterAll(() => {
+    closeDb();
+    invalidatePaths();
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch (error) {
+      /** Pond keeps `global.db` open until the process ends, and Windows can't delete an open file. */
+      if (process.platform !== "win32") throw error;
+    }
+  });
+
+  it("gives callers that save one post at once the same Save", async () => {
+    const url = "https://x.com/jack/status/9081";
+    const results = await Promise.all([
+      enqueue(url, { trigger: "user:quickAdd" }),
+      enqueue(url, { trigger: "toolbar" }),
+      enqueue(url, { trigger: "sync:twitter" }),
+    ]);
+
+    const rows = await savesWithId("9081");
+    expect(rows).toHaveLength(1);
+    expect(new Set(results.map((result) => result.id))).toEqual(
+      new Set([rows[0]?.id]),
+    );
+    expect(results.filter((result) => result.created)).toHaveLength(1);
+    const db = await getDb();
+    const orphans = db
+      .select({ saveId: tasks.saveId })
+      .from(tasks)
+      .all()
+      .filter((task) => task.saveId !== rows[0]?.id);
+    expect(orphans).toEqual([]);
+  });
+
+  it("finishes a bulk enqueue that loses one post to another caller", async () => {
+    const items = ["9082", "9083", "9084"].map((id) => ({
+      url: `https://x.com/jack/status/${id}`,
+    }));
+    const [first, second] = await Promise.all([
+      enqueue(items, { trigger: "sync:twitter" }),
+      enqueue(items.slice(1), { trigger: "watch:twitter" }),
+    ]);
+
+    expect([first.failed, second.failed]).toEqual([0, 0]);
+    expect(first.created + second.created).toBe(3);
+    expect(first.existing + second.existing).toBe(2);
+    expect(first.createdIds.length + second.createdIds.length).toBe(3);
+    expect(await savesWithId("9083")).toHaveLength(1);
+  });
+
+  it("meets a mobile Twitter link and the post it opens", async () => {
+    const mobile = await enqueue("https://mobile.twitter.com/jack/status/9085");
+    const post = await enqueue("https://x.com/jack/status/9085");
+
+    expect(post).toEqual({ id: mobile.id, created: false });
+  });
+
+  it("meets a Pinterest short link and the pin it opens", async () => {
+    const pin = await enqueue("https://www.pinterest.com/pin/9086/");
+    const short = await enqueue("https://pin.it/meetsPin", {
+      followShortLink: opensPin9086,
+    });
+    const bulk = await enqueue([{ url: "https://pin.it/meetsPin" }], {
+      followShortLink: opensPin9086,
+    });
+
+    expect(short).toEqual({ id: pin.id, created: false });
+    expect(bulk).toMatchObject({ created: 0, existing: 1, failed: 0 });
+  });
+
+  it("keeps a short link it couldn't resolve, and finds that Save again", async () => {
+    const first = await enqueue("https://pin.it/offline", {
+      followShortLink: () => Promise.reject(new Error("offline")),
+    });
+    const again = await enqueue("https://pin.it/offline", {
+      followShortLink: async () => "https://www.pinterest.com/pin/9087/",
+    });
+
+    expect(first.created).toBe(true);
+    expect(again).toEqual({ id: first.id, created: false });
   });
 });
 

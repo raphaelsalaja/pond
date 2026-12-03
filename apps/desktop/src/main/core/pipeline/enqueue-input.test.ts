@@ -139,6 +139,15 @@ describe("saveIdentityForUrl", () => {
     );
   });
 
+  it.each(["mobile.twitter.com", "mobile.x.com"])(
+    "matches a post on %s to the same post on x.com",
+    (host) => {
+      expect(
+        saveIdentityForUrl(`https://${host}/jack/status/20`),
+      ).toMatchObject({ source: "twitter", sourceId: "20" });
+    },
+  );
+
   it("has no identity for a URL no Source takes", () => {
     expect(saveIdentityForUrl("not a url")).toBeNull();
   });

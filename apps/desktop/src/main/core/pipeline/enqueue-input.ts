@@ -5,6 +5,7 @@ import type { ImportableCookie } from "../refresh/harvest-window/session";
 import { classifyUrlToSource } from "./extractors";
 import { listKindsFromTrigger } from "./list-kinds";
 import type { EnqueueSeed } from "./seed";
+import type { FollowShortLink } from "./short-links";
 import { sourceIdFromUrl } from "./url";
 
 export interface EnqueueItem {
@@ -23,6 +24,8 @@ export interface EnqueueOptions {
   generationId?: string | null;
   cookies?: Array<ImportableCookie>;
   listKinds?: Array<ListKind>;
+  /** Answers for the network when a short link needs its real address. */
+  followShortLink?: FollowShortLink;
 }
 
 export interface EnqueueCandidate {
@@ -42,10 +45,14 @@ export interface NormalizedEnqueueItems {
 const OPEN_SUBSTACK_POST =
   /^open\.substack\.com\/pub\/([a-z0-9-]+)\/p\/([A-Za-z0-9_-]+)\/?$/i;
 
+/** Twitter's old mobile hosts serve the same posts and profiles. */
+const TWITTER_MOBILE_HOST = /^mobile\.(x\.com|twitter\.com)$/;
+
 export function normalizeUrl(rawUrl: string): string {
   try {
     const url = new URL(rawUrl);
     url.hash = "";
+    url.hostname = url.hostname.replace(TWITTER_MOBILE_HOST, "$1");
     for (const key of Array.from(url.searchParams.keys())) {
       if (
         key.startsWith("utm_") ||
