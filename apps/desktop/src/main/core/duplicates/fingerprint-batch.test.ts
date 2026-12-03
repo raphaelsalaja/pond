@@ -160,6 +160,19 @@ describe.skipIf(!nativeSqliteAvailable())("fingerprint batches", () => {
     expect(fingerprintIndexStatus(db)).toMatchObject({ pending: 0, failed: 1 });
   });
 
+  it("doesn't count a file interrupted by quitting as a failed attempt", async () => {
+    addSave("one", [{ path: "a.png", seed: "a", bytes: 4 }]);
+    await run(() => ({ status: "ok" }));
+    await runFingerprintBatch(db, {
+      resolvePath: (id, path) => join(root, id, path),
+      compute: async () => fail(),
+      closing: () => true,
+      now: () => clock,
+    });
+    expect(rows()).toEqual([]);
+    expect(nextFingerprintJobs(db, 10, clock)).toHaveLength(1);
+  });
+
   it("reprints a hash whose algorithm version changed", () => {
     addSave("one", [{ path: "a.png", seed: "a", bytes: 4 }]);
     db.prepare("UPDATE save_assets SET media = 'image'").run();
