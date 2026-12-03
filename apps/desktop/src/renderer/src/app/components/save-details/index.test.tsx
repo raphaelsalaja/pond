@@ -11,6 +11,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openLibraryAt } from "@/app/test/library-router";
 import { folders } from "@/features/library/state/folders";
 import { normalise } from "@/features/saves/lib/reconcile";
+import {
+  clearSaveSelection,
+  selectOnlySave,
+} from "@/features/saves/lib/select";
 import { pool } from "@/features/saves/state/pool";
 import {
   primarySelection,
@@ -21,6 +25,7 @@ import { bridge } from "@/shared/test/pond-bridge";
 import { inspectorSaveIds, SaveDetails } from "./";
 
 const commits: Array<string> = [];
+const emptyCommits: Array<string> = [];
 
 /** Suspense keeps the content it replaced in the DOM, hidden, until the new content resolves. */
 function visibleText(): string {
@@ -32,11 +37,11 @@ function visibleText(): string {
   return copy.textContent ?? "";
 }
 
-/** Records the details panel in each commit where a Save is selected, before the browser paints it. */
+/** Records the details panel in each commit that changes the selection, before the browser paints it. */
 function SelectionCommits() {
   const selected = useSelectedIds();
   useLayoutEffect(() => {
-    if (selected.length > 0) commits.push(visibleText());
+    (selected.length > 0 ? commits : emptyCommits).push(visibleText());
   }, [selected]);
   return null;
 }
@@ -129,6 +134,7 @@ describe("SaveDetails", () => {
     if (!save) throw new Error("Invalid save fixture");
     pool.upsert(save);
     commits.length = 0;
+    emptyCommits.length = 0;
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
@@ -168,6 +174,16 @@ describe("SaveDetails", () => {
     await vi.waitFor(() => expect(host.textContent).toContain("One"));
     expect(commits.length).toBeGreaterThan(0);
     for (const text of commits) expect(text).not.toContain("Nothing Selected");
+  });
+
+  it("shows Nothing Selected in the commit that clears the selection", async () => {
+    selectOnlySave("demo");
+    await mount("/");
+    await vi.waitFor(() => expect(host.textContent).toContain("One"));
+    emptyCommits.length = 0;
+    await act(async () => clearSaveSelection());
+    expect(emptyCommits).toHaveLength(1);
+    expect(emptyCommits[0]).toContain("Nothing Selected");
   });
 
   it("inspects the library selection without opening the save", async () => {

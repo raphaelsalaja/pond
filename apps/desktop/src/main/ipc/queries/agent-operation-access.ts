@@ -332,6 +332,7 @@ export const queryOperationAccess = {
   "settings.setVideoDownload": "review",
   "sources.extensionLastSeen": "hidden",
   "sources.overview": "read",
+  "sources.recent": "read",
   "sources.setSchedule": "review",
   "storage.applyGuardPrefs": "review",
   "storage.guardState": "read",

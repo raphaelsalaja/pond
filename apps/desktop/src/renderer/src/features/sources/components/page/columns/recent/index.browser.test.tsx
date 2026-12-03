@@ -115,11 +115,7 @@ describe("RecentCell", () => {
     ]);
     bridge.use({
       query: {
-        "sources.overview": () => ({
-          saves: ids.length,
-          bytes: 0,
-          recent: ids,
-        }),
+        "sources.recent": () => ids,
       },
     });
 
@@ -136,11 +132,7 @@ describe("RecentCell", () => {
   it("keeps a placeholder while the save record is loading", async () => {
     bridge.use({
       query: {
-        "sources.overview": () => ({
-          saves: 1,
-          bytes: 0,
-          recent: ["missing"],
-        }),
+        "sources.recent": () => ["missing"],
         "saves.getMany": () => [],
       },
     });

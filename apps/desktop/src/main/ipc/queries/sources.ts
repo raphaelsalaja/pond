@@ -37,6 +37,18 @@ async function patchTargetSync(
   return { ok: true };
 }
 
+async function ownedSaves(id: string) {
+  const account = await getAccount(id);
+  /** Accounts match like `countSavesForAccount`, so saves from that source with no account count too. */
+  return account
+    ? and(syncBaselineWhere(account), ne(saves.status, "skipped"))
+    : and(
+        eq(saves.accountId, id),
+        isNull(saves.deletedAt),
+        ne(saves.status, "skipped"),
+      );
+}
+
 export const sourcesQueries = {
   "sources.setSchedule": query(
     TargetSchema.extend({
@@ -62,32 +74,28 @@ export const sourcesQueries = {
 
   "sources.overview": query(z.object({ id: StringParam }), async (params) => {
     const db = await getDb();
-    const account = await getAccount(params.id);
-    /** Accounts match like `countSavesForAccount`, so saves from that source with no account count too. */
-    const owned = account
-      ? and(syncBaselineWhere(account), ne(saves.status, "skipped"))
-      : and(
-          eq(saves.accountId, params.id),
-          isNull(saves.deletedAt),
-          ne(saves.status, "skipped"),
-        );
     const [totals] = await db
       .select({
         saves: sql<number>`count(*)`,
         bytes: sql<number>`coalesce(sum((select sum(json_extract(value, '$.size')) from json_each(${saves.files}))), 0)`,
       })
       .from(saves)
-      .where(owned);
-    const recent = await db
-      .select({ id: saves.id })
-      .from(saves)
-      .where(owned)
-      .orderBy(desc(saves.savedAt), desc(saves.id))
-      .limit(RECENT_LIMIT);
+      .where(await ownedSaves(params.id));
     return {
       saves: Number(totals?.saves ?? 0),
       bytes: Number(totals?.bytes ?? 0),
-      recent: recent.map((row) => row.id),
     };
+  }),
+
+  /** Separate from the overview, whose byte total reads every Save's files and would hold up each table row's thumbnails. */
+  "sources.recent": query(z.object({ id: StringParam }), async (params) => {
+    const db = await getDb();
+    const recent = await db
+      .select({ id: saves.id })
+      .from(saves)
+      .where(await ownedSaves(params.id))
+      .orderBy(desc(saves.savedAt), desc(saves.id))
+      .limit(RECENT_LIMIT);
+    return recent.map((row) => row.id);
   }),
 } satisfies QueryHandlerMap;

@@ -11,6 +11,7 @@ import {
   runFreshCount,
   useSourceHistory,
   useSourceOverview,
+  useSourceRecent,
 } from "@/features/sources/hooks/use-source-activity";
 import { getSourceDef } from "@/features/sources/lib/registry";
 import { formatBytes, formatNumber } from "@/shared/lib/format";
@@ -44,10 +45,11 @@ export function SourceOverview({
   model: CardModel;
 }) {
   const overview = useSourceOverview(id);
+  const recentSaves = useSourceRecent(id);
   const history = useSourceHistory(source, id);
   const recent = useMemo(
-    () => (overview.data?.recent ?? []).slice(0, RECENT_COUNT),
-    [overview.data],
+    () => (recentSaves.data ?? []).slice(0, RECENT_COUNT),
+    [recentSaves.data],
   );
   const recentKey = recent.join(",");
   useEffect(() => {
@@ -124,7 +126,7 @@ export function SourceOverview({
           <SaveStrip ids={recent} label="Recent saves" />
         ) : (
           <p className={styles.empty}>
-            {overview.isPending ? "Loading saves" : "No saves yet"}
+            {recentSaves.isPending ? "Loading saves" : "No saves yet"}
           </p>
         )}
       </Settings.Section>

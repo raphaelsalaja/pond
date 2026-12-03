@@ -1,5 +1,5 @@
 import { isHTMLElement } from "@pond/ui/dom";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useLayoutEffect } from "react";
 import { canImportDrop } from "@/features/saves/lib/import-feedback";
 import type { SaveListMode } from "@/features/saves/lib/list";
 import {
@@ -82,7 +82,8 @@ export function useCardActions(
     [filteredIds],
   );
 
-  useEffect(() => {
+  /** Before paint, so a grid that just mounted never shows beside the Save another page left selected. */
+  useLayoutEffect(() => {
     void mode;
     void sourceFilter;
     clearSaveSelection();

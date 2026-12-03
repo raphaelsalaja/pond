@@ -3,6 +3,7 @@ import { Button } from "@pond/ui";
 import { typeLabelForPath } from "@shared/file-format";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
+import { BlurHash } from "@/features/saves/components/card/media/blur-hash";
 import { useHeldStage } from "@/features/saves/hooks/use-held-stage";
 import type {
   StageEntry,
@@ -76,6 +77,7 @@ function Preview({
   save,
   url,
   aspect,
+  hash = save.blurhash,
   slot,
   caption = true,
   viewable = false,
@@ -83,6 +85,8 @@ function Preview({
   save: Save;
   url: string | null;
   aspect?: number;
+  /** Null for a file the Save's blurhash wasn't made from. */
+  hash?: Save["blurhash"];
   slot?: number;
   caption?: boolean;
   viewable?: boolean;
@@ -129,6 +133,11 @@ function Preview({
       data-sensitive={sensitive || undefined}
       style={style}
     >
+      {img && hash ? (
+        <span className={styles.hash}>
+          <BlurHash hash={hash} covered={decoded} />
+        </span>
+      ) : null}
       {!img ? (
         <span className={styles.placeholder}>{save.title || "No preview"}</span>
       ) : viewable && cardThumbnailUrl(save) !== null ? (
@@ -199,6 +208,7 @@ function Layer({
                 save={value.save}
                 url={card.url}
                 aspect={card.aspect}
+                hash={card.url === value.url ? value.save.blurhash : null}
                 slot={slot}
                 caption={slot === 0}
               />

@@ -47,3 +47,14 @@ export function useSourceOverview(id: string) {
     placeholderData: (previous) => previous,
   });
 }
+
+/** Newest Save ids first. */
+export function useSourceRecent(id: string) {
+  const revision = useRunRevision(id);
+  return useQuery({
+    queryKey: ["source-recent", id, revision],
+    queryFn: (): Promise<Array<string>> =>
+      window.pond.query("sources.recent", { id }),
+    placeholderData: (previous) => previous,
+  });
+}
