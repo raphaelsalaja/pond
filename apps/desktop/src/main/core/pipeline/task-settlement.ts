@@ -204,7 +204,7 @@ export async function handleFailure(
       const ms = (cause.retryAfterSec ?? 60) * 1000;
       setSourceCooldown(source, ms);
     } else if (countsTowardSourceBreaker(cause)) {
-      noteTransientFailure(source);
+      noteTransientFailure(source, task.leaseToken);
     }
   }
 

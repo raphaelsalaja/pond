@@ -25,10 +25,11 @@ import {
   createRetryGeneration,
   setQueueGenerationPaused,
 } from "./queue-generations";
-import { acquire } from "./rate-governor";
+import { acquire, report } from "./rate-governor";
 import {
   claimSourceProbe,
   noteDurableSourceFailure,
+  noteDurableSourceSuccess,
   recordSourceRequest,
   stopSourceForSignIn,
   transitionSourceGate,
@@ -328,6 +329,78 @@ describe.skipIf(!nativeSqliteAvailable())("download recovery", () => {
       await withSourceTaskLease("probe", () => recordSourceRequest("twitter")),
     ).toMatchObject({ admitted: false, reason: "source_budget" });
   });
+
+  describe("source breaker", () => {
+    const breaker = { threshold: 3, windowMs: 60_000, openMs: 600_000 };
+
+    async function tripBreaker() {
+      for (let failure = 0; failure < breaker.threshold; failure += 1) {
+        await noteDurableSourceFailure("twitter", `failed-${failure}`, breaker);
+      }
+      expect(await gate("twitter")).toEqual({
+        state: "open",
+        reason: "transient_failures",
+      });
+    }
+
+    async function startProbe() {
+      await tripBreaker();
+      const { $raw } = await getDb();
+      const at = Date.now() + breaker.openMs + 1;
+      expect(claimSourceProbe($raw, "twitter", "probe", at + 60_000, at)).toBe(
+        true,
+      );
+    }
+
+    it("stays open when requests already in flight settle", async () => {
+      await tripBreaker();
+
+      await noteDurableSourceSuccess("twitter", "in-flight");
+      await noteDurableSourceSuccess("twitter", null);
+      await noteDurableSourceFailure("twitter", "in-flight", breaker);
+
+      expect(await gate("twitter")).toMatchObject({ state: "open" });
+    });
+
+    it("ignores results from requests other than the probe", async () => {
+      await startProbe();
+
+      await noteDurableSourceSuccess("twitter", "in-flight");
+      await noteDurableSourceSuccess("twitter", null);
+      await noteDurableSourceFailure("twitter", "in-flight", breaker);
+
+      expect(await gate("twitter")).toMatchObject({ state: "half_open" });
+    });
+
+    it("closes when the probe succeeds", async () => {
+      await startProbe();
+      await noteDurableSourceSuccess("twitter", "probe");
+      expect(await gate("twitter")).toEqual({ state: "closed", reason: null });
+    });
+
+    it("reopens when the probe fails", async () => {
+      await startProbe();
+      await noteDurableSourceFailure("twitter", "probe", breaker);
+      expect(await gate("twitter")).toEqual({
+        state: "open",
+        reason: "transient_failures",
+      });
+      expect((await recordSourceRequest("twitter")).admitted).toBe(false);
+    });
+
+    it("recognizes a request made inside the probe task", async () => {
+      await startProbe();
+
+      withSourceTaskLease("in-flight", () => report("twitter", { ok: true }));
+      await getDb();
+      expect(await gate("twitter")).toMatchObject({ state: "half_open" });
+
+      withSourceTaskLease("probe", () => report("twitter", { ok: true }));
+      await vi.waitFor(async () =>
+        expect(await gate("twitter")).toMatchObject({ state: "closed" }),
+      );
+    });
+  });
 });
 
 describe.skipIf(!nativeSqliteAvailable())("source sign-in stop", () => {
@@ -437,14 +510,8 @@ describe.skipIf(!nativeSqliteAvailable())("source sign-in stop", () => {
 
   it("keeps the stop through successes and backoffs, and refuses requests without waiting", async () => {
     await stopSourceForSignIn("instagram");
-    await transitionSourceGate({
-      source: "instagram",
-      state: "closed",
-      reason: null,
-      retryAt: null,
-      resetFailures: true,
-    });
-    await noteDurableSourceFailure("instagram", {
+    await noteDurableSourceSuccess("instagram", null);
+    await noteDurableSourceFailure("instagram", null, {
       threshold: 3,
       windowMs: 60_000,
       openMs: 600_000,

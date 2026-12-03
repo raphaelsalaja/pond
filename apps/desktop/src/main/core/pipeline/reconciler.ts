@@ -553,7 +553,7 @@ async function dispatchTask(task: DueTask): Promise<void> {
       return;
     }
     metrics.tasksCompleted++;
-    if (isSourceTask(task.op)) noteSuccess(task.source);
+    if (isSourceTask(task.op)) noteSuccess(task.source, leaseToken);
     await maybeFinalizeSave(task.saveId);
     await completeQueueGenerationIfSettled(task.generationId);
     activity.finish("completed");
