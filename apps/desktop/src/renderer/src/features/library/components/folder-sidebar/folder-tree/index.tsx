@@ -432,7 +432,7 @@ export function FolderTree({ destination, folderRows }: FolderTreeProps) {
                 <div
                   ref={exitLayerRef}
                   aria-hidden
-                  className={styles.exitLayer}
+                  className={styles["exit-layer"]}
                 />
               </Sidebar.CollapsibleGroupContent>
             </SortableContext>

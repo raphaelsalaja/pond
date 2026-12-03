@@ -207,6 +207,7 @@ describe("folder sidebar tree", () => {
   beforeEach(() => harness.setup());
   afterEach(() => {
     document.documentElement.removeAttribute("data-reduce-motion");
+    document.documentElement.style.removeProperty("--ds-duration-snap");
     return harness.cleanup();
   });
 
@@ -880,6 +881,10 @@ describe("folder sidebar tree", () => {
     if (!clone) throw new Error("Missing Tickets exit snapshot");
     expect(clone.getAttribute("aria-hidden")).toBe("true");
     expect(clone.hasAttribute("inert")).toBe(true);
+    // The app's reset positions every element, so an unstyled layer would sit below the list.
+    const layer = clone.parentElement;
+    if (!layer) throw new Error("Missing exit layer");
+    expect(getComputedStyle(layer).position).toBe("absolute");
     expect(
       Math.abs(clone.getBoundingClientRect().top - ticketsBefore),
     ).toBeLessThan(1);
@@ -960,6 +965,23 @@ describe("folder sidebar tree", () => {
     advanceFolderMotion(60);
     await act(async () => harness.iconButton("Collapse Alpha").click());
     expectNoOverlapThroughMotion();
+  });
+
+  it("runs at full length when the duration token is minified to seconds", async () => {
+    document.documentElement.style.setProperty("--ds-duration-snap", ".15s");
+    harness.set({ folders: [folder("Travel"), folder("Tickets", "Travel")] });
+    localStorage.setItem("pond:collapsed-folders", JSON.stringify(["Travel"]));
+    await folders.refresh();
+    await harness.mount();
+    await settleSidebarLayout(harness);
+
+    await act(async () => harness.iconButton("Expand Travel").click());
+
+    const enter = folderAnimation(
+      sortableRow(harness.button("Tickets")),
+      "pond-folder-row-enter",
+    );
+    expect(enter.effect?.getTiming().duration).toBe(150);
   });
 
   it("redirects expansion and collapse when toggled mid-animation", async () => {

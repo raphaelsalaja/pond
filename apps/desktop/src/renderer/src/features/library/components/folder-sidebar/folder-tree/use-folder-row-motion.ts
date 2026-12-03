@@ -59,9 +59,15 @@ interface UseFolderRowMotionInput {
   rows: ReadonlyArray<VisibleFolderRow>;
 }
 
+/** Production CSS is minified, so a token written as `150ms` can read back as `.15s`. */
+function cssMilliseconds(value: string): number {
+  const amount = Number.parseFloat(value);
+  return value.trim().endsWith("ms") ? amount : amount * 1000;
+}
+
 function motionTiming(): MotionTiming | null {
   const style = getComputedStyle(document.documentElement);
-  const duration = Number.parseFloat(
+  const duration = cssMilliseconds(
     style.getPropertyValue("--ds-duration-snap"),
   );
   const easing = style.getPropertyValue("--ds-easing-standard").trim();
