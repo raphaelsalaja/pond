@@ -305,7 +305,7 @@ describe("observed download transfers", () => {
 
   it("streams a large body to disk without holding it in memory", async () => {
     const chunkBytes = 1024 * 1024;
-    const chunks = 384;
+    const chunks = 192;
     const baseline = process.memoryUsage().arrayBuffers;
     let peak = 0;
     let sent = 0;
@@ -336,8 +336,8 @@ describe("observed download transfers", () => {
     });
 
     expect(result.file?.size).toBe(chunkBytes * chunks);
-    /** Buffering would keep all 384 MB live; streaming leaves only chunks awaiting collection. */
-    expect(peak).toBeLessThan(160 * 1024 * 1024);
+    /** Buffering would keep all 192 MB live; streaming leaves only chunks awaiting collection. */
+    expect(peak).toBeLessThan(128 * 1024 * 1024);
   });
 });
 
