@@ -131,6 +131,36 @@ describe("captureProfilePage", () => {
     });
   });
 
+  it("keeps a recognized Instagram profile tab on the profile harvest path", async () => {
+    let fetchedUrl: string | undefined;
+    const capture = await captureProfilePage(
+      { url: "https://www.instagram.com/nasa/reels/", source: "instagram" },
+      {
+        fetchHtml: async (url, request) => {
+          fetchedUrl = url;
+          return pageFetch(INSTAGRAM_HTML)(url, request);
+        },
+        renderPageHtml: async () => {
+          throw new Error("plain html should be enough");
+        },
+      },
+    );
+
+    expect(capture).toMatchObject({
+      source: "instagram",
+      url: "https://www.instagram.com/nasa/",
+      title: "NASA",
+      author: {
+        handle: "nasa",
+        profileUrl: "https://www.instagram.com/nasa/",
+      },
+      extras: {
+        publisher: "Instagram",
+      },
+    });
+    expect(fetchedUrl).toBe("https://www.instagram.com/nasa/");
+  });
+
   it("does not treat post URLs or unmatched source URLs as profiles", async () => {
     await expect(
       captureProfilePage(

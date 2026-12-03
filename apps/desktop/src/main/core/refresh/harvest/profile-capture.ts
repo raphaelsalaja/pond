@@ -1,6 +1,6 @@
 import type { Source } from "@pond/schema/db";
 import type { Capture } from "@pond/schema/raw";
-import { sourceLabel } from "@pond/schema/sources";
+import { profileHandleFromUrl, sourceLabel } from "@pond/schema/sources";
 import { z } from "zod";
 import {
   parseProfileHtml,
@@ -93,19 +93,33 @@ async function readApiProfile(
   return null;
 }
 
-function canonicalProfileUrl(rawUrl: string): string {
+function canonicalProfileUrl(
+  source: Source,
+  rawUrl: string,
+  handle: string,
+): string {
   const url = new URL(rawUrl);
   url.hash = "";
   url.search = "";
+
+  const segments = url.pathname.split("/").filter(Boolean);
+  if (segments.length > 0) {
+    const root = new URL(url.href);
+    const trailing = url.pathname.endsWith("/") ? "/" : "";
+    root.pathname =
+      segments.length > 1
+        ? `/${segments.slice(0, -1).join("/")}${trailing}`
+        : "/";
+    if (profileHandleFromUrl(source, root.href) === handle) return root.href;
+  }
   return url.href;
 }
 
 function buildCapture(
-  rawUrl: string,
+  profileUrl: string,
   source: Source,
   profile: ParsedProfile,
 ): Capture {
-  const url = canonicalProfileUrl(rawUrl);
   const handle = profile.handle?.replace(/^@/, "");
   const name = profile.name?.trim() || undefined;
   const title = name ?? handle ?? profile.platform;
@@ -115,9 +129,9 @@ function buildCapture(
     posts: profile.posts,
   };
   return {
-    id: url,
+    id: profileUrl,
     source,
-    url,
+    url: profileUrl,
     title,
     description: profile.description,
     author:
@@ -126,7 +140,7 @@ function buildCapture(
             name,
             handle,
             avatarUrl: profile.avatarUrl,
-            profileUrl: url,
+            profileUrl,
             verified: profile.verified,
           }
         : undefined,
@@ -158,19 +172,20 @@ export async function captureProfilePage(
     input.signal,
   );
 
+  const profileUrl = canonicalProfileUrl(input.source, input.url, match.handle);
   let html: string | undefined;
   const readHtml = deps.fetchHtml ?? fetchHtml;
-  const fetched = await readHtml(input.url, request);
+  const fetched = await readHtml(profileUrl, request);
   if (fetched?.kind === "page") html = fetched.html;
   if (!html) {
     const render = deps.renderPageHtml ?? renderPageHtml;
-    const rendered = await render(input.url, input.signal);
+    const rendered = await render(profileUrl, input.signal);
     if (rendered.ok) html = rendered.html;
   }
 
   const parsed = html
     ? parseProfileHtml({
-        url: input.url,
+        url: profileUrl,
         html,
         source: input.source,
         fallbackHandle: match.handle,
@@ -189,5 +204,5 @@ export async function captureProfilePage(
     posts: apiProfile?.posts ?? parsed?.posts,
     verified: apiProfile?.verified ?? parsed?.verified,
   };
-  return buildCapture(input.url, input.source, merged);
+  return buildCapture(profileUrl, input.source, merged);
 }
