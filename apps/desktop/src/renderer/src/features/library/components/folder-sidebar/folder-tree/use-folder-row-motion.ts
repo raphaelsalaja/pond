@@ -1,7 +1,6 @@
 import type { Folder } from "@pond/schema/db";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
-import { descendantFolderIds } from "../tree";
 import { FOLDER_ROW_SLOT } from "./use-virtual-window";
 import type { RowWindow } from "./use-virtual-window";
 
@@ -20,9 +19,10 @@ interface RowGeometry {
   top: number;
 }
 
-interface GhostGeometry {
-  opacity: number;
-  top: number;
+/** The top of whatever follows a branch, before and after the toggle. The branch is only ever shown above it. */
+interface BranchEdge {
+  after: number;
+  before: number;
 }
 
 interface ExitClone {
@@ -34,11 +34,13 @@ interface ExitClone {
 
 interface PendingToggle {
   capturedAt: number;
+  endTop: number;
   exitClones: Array<ExitClone>;
   expanding: boolean;
   folderId: string;
-  ghosts: Map<string, GhostGeometry>;
   parentTop: number;
+  /** Opacity of rows still being revealed or hidden by an earlier toggle. */
+  partial: Map<string, number>;
   pushDelta: number;
   pushedClones: Array<ExitClone>;
   rows: Map<string, RowGeometry>;
@@ -57,9 +59,15 @@ interface UseFolderRowMotionInput {
   rows: ReadonlyArray<VisibleFolderRow>;
 }
 
+/** Production CSS is minified, so a token written as `150ms` can read back as `.15s`. */
+function cssMilliseconds(value: string): number {
+  const amount = Number.parseFloat(value);
+  return value.trim().endsWith("ms") ? amount : amount * 1000;
+}
+
 function motionTiming(): MotionTiming | null {
   const style = getComputedStyle(document.documentElement);
-  const duration = Number.parseFloat(
+  const duration = cssMilliseconds(
     style.getPropertyValue("--ds-duration-snap"),
   );
   const easing = style.getPropertyValue("--ds-easing-standard").trim();
@@ -156,46 +164,98 @@ function animateMove(
   settle(animation);
 }
 
+/**
+ * Hides the part of a row below `edge`, so it never draws over the rows sliding past it.
+ * @remarks Chromium composites `clip-path` animations without the display scale for px lengths and clamps `inset()` past 100%, either of which drifts from the rows. A polygon in percentages does neither.
+ */
+function clipAtEdge(rowTop: number, edge: number): string {
+  const bottom = `${((edge - rowTop) / FOLDER_ROW_SLOT) * 100}%`;
+  return `polygon(0% 0%, 100% 0%, 100% ${bottom}, 0% ${bottom})`;
+}
+
 function animateEnter(
   element: HTMLElement,
-  delta: number,
+  geometry: { after: number; before: number; edge: BranchEdge },
   opacity: number,
   timing: MotionTiming,
   reduce: boolean,
 ): void {
-  if (!reduce) animateMove(element, delta, timing);
-  const animation = element.animate([{ opacity }, { opacity: 1 }], {
-    duration: timing.duration,
-    easing: timing.easing,
-  });
+  const { after, before, edge } = geometry;
+  if (!reduce) animateMove(element, before - after, timing);
+  const animation = element.animate(
+    reduce
+      ? [{ opacity }, { opacity: 1 }]
+      : [
+          {
+            clipPath: clipAtEdge(before, edge.before),
+            opacity,
+          },
+          {
+            clipPath: clipAtEdge(after, edge.after),
+            opacity: 1,
+          },
+        ],
+    { duration: timing.duration, easing: timing.easing },
+  );
   animation.id = ENTER_ANIMATION_ID;
   settle(animation);
 }
 
-function animateExit(
+function runExit(
   clone: ExitClone,
-  targetDelta: number,
+  keyframes: Array<Keyframe>,
   timing: MotionTiming,
-  reduce: boolean,
 ): void {
-  const animation = clone.node.animate(
-    [
-      { opacity: clone.opacity, translate: "0px 0px" },
-      {
-        opacity: 0,
-        translate: reduce ? "0px 0px" : `0px ${targetDelta}px`,
-      },
-    ],
-    {
-      duration: timing.duration,
-      easing: timing.easing,
-    },
-  );
+  const animation = clone.node.animate(keyframes, {
+    duration: timing.duration,
+    easing: timing.easing,
+  });
   animation.id = EXIT_ANIMATION_ID;
   animation.onfinish = () => {
     clone.node.remove();
     animation.cancel();
   };
+}
+
+function animateExit(
+  clone: ExitClone,
+  parentDelta: number,
+  edge: BranchEdge,
+  timing: MotionTiming,
+): void {
+  const placed = clone.node.getBoundingClientRect().top;
+  const after = clone.top + parentDelta;
+  runExit(
+    clone,
+    [
+      {
+        clipPath: clipAtEdge(clone.top, edge.before),
+        opacity: clone.opacity,
+        translate: `0px ${clone.top - placed}px`,
+      },
+      {
+        clipPath: clipAtEdge(after, edge.after),
+        opacity: 0,
+        translate: `0px ${after - placed}px`,
+      },
+    ],
+    timing,
+  );
+}
+
+function animatePushed(
+  clone: ExitClone,
+  delta: number,
+  timing: MotionTiming,
+): void {
+  runExit(
+    clone,
+    [
+      { opacity: clone.opacity, translate: "0px 0px" },
+      { opacity: 0, translate: `0px ${delta}px` },
+    ],
+    timing,
+  );
 }
 
 function prepareExitClone(
@@ -237,6 +297,7 @@ function removeExitClones(clones: Array<ExitClone>): void {
 
 /**
  * Captures fixed-height row geometry before disclosure state changes, then FLIPs only rows the virtual window mounts.
+ * The toggled branch stays in its own slots, uncovered or covered by the rows sliding past it, so rows never overlap.
  * @remarks Expansion briefly extends that window by the revealed row count, capped at the window's own size; collapse clones are inert visual snapshots, so rows leave the tree and focus immediately.
  */
 export function useFolderRowMotion({
@@ -247,6 +308,8 @@ export function useFolderRowMotion({
   rows,
 }: UseFolderRowMotionInput) {
   const exitLayerRef = useRef<HTMLDivElement>(null);
+  /** The spacer sizing the list. Its bottom moves like a row after the last one, so the last branch has an edge too. */
+  const spacerRef = useRef<HTMLDivElement>(null);
   const pendingRef = useRef<PendingToggle | null>(null);
   const [motionWindow, setMotionWindow] = useState<RowWindow | null>(null);
   const motionRowWindow = motionWindow
@@ -269,7 +332,8 @@ export function useFolderRowMotion({
   function captureToggle(id: string): void {
     const panel = rootRef.current;
     const layer = exitLayerRef.current;
-    if (!panel || !layer) return;
+    const spacer = spacerRef.current;
+    if (!panel || !layer || !spacer) return;
     const current = latest.current;
     const parentIndex = current.rows.findIndex((row) => row.folder.id === id);
     if (parentIndex < 0) return;
@@ -302,19 +366,29 @@ export function useFolderRowMotion({
       });
     }
 
-    const subtree = new Set(descendantFolderIds(id, [...current.folderRows]));
-    const ghosts = new Map<string, GhostGeometry>();
-    if (expanding) {
-      for (const clone of layer.querySelectorAll<HTMLElement>(
-        "[data-folder-exit-clone]",
-      )) {
-        const cloneId = clone.dataset.folderExitClone;
-        if (!cloneId || !subtree.has(cloneId)) continue;
-        ghosts.set(cloneId, {
-          opacity: Number.parseFloat(getComputedStyle(clone).opacity) || 0,
-          top: clone.getBoundingClientRect().top,
-        });
-        clone.remove();
+    const partial = new Map<string, number>();
+    for (const clone of layer.querySelectorAll<HTMLElement>(
+      "[data-folder-exit-clone]",
+    )) {
+      const cloneId = clone.dataset.folderExitClone;
+      if (cloneId) {
+        partial.set(
+          cloneId,
+          Number.parseFloat(getComputedStyle(clone).opacity) || 0,
+        );
+      }
+      clone.remove();
+    }
+    for (const [rowId, element] of elements) {
+      if (
+        element
+          .getAnimations()
+          .some((animation) => animation.id === ENTER_ANIMATION_ID)
+      ) {
+        partial.set(
+          rowId,
+          Number.parseFloat(getComputedStyle(element).opacity) || 0,
+        );
       }
     }
 
@@ -336,10 +410,13 @@ export function useFolderRowMotion({
     if (revealedRows > 0) {
       window.clearTimeout(releaseWindowTimer.current);
       const currentWindow = current.mountedWindow;
-      // Growing by every revealed row would mount a whole large branch at once, so the window grows by at most its own size; mounted rows pushed past it slide out as inert snapshots.
+      // Growing by every revealed row would mount a whole large branch at once, so the window grows by at most its own size, or a screenful when the list ends inside it; mounted rows pushed past it slide out as inert snapshots.
+      const { first: firstRow, last: lastRow } = current.virtualWindow;
+      const screenful = Math.ceil(window.innerHeight / FOLDER_ROW_SLOT);
+      const reachesEnd = lastRow >= current.rows.length;
       pushRows = Math.min(
         revealedRows,
-        current.virtualWindow.last - current.virtualWindow.first,
+        Math.max(lastRow - firstRow, reachesEnd ? screenful : 0),
       );
       const last = currentWindow.last + pushRows;
       setMotionWindow({ first: currentWindow.first, last });
@@ -365,14 +442,17 @@ export function useFolderRowMotion({
       );
     }
 
+    const endTop = spacer.getBoundingClientRect().bottom;
+    cancelRowAnimations(spacer);
     for (const element of elements.values()) cancelRowAnimations(element);
     pendingRef.current = {
       capturedAt: performance.now(),
+      endTop,
       exitClones,
       expanding,
       folderId: id,
-      ghosts,
       parentTop,
+      partial,
       pushDelta: pushRows * FOLDER_ROW_SLOT,
       pushedClones,
       rows: geometries,
@@ -391,9 +471,11 @@ export function useFolderRowMotion({
     if (!pending) return;
     pendingRef.current = null;
     const panel = rootRef.current;
+    const spacer = spacerRef.current;
     const timing = motionTiming();
     if (
       !panel ||
+      !spacer ||
       !timing ||
       performance.now() - pending.capturedAt > SNAPSHOT_MAX_AGE_MS
     ) {
@@ -407,36 +489,60 @@ export function useFolderRowMotion({
     const entering = pending.expanding
       ? visibleBranchIds(rows, pending.folderId)
       : new Set<string>();
-    for (const row of rows) {
-      const element = elements.get(row.folder.id);
-      if (!element) continue;
-      const after = element.getBoundingClientRect().top;
-      const before = pending.rows.get(row.folder.id);
-      if (before) {
-        if (!reduce) animateMove(element, before.top - after, timing);
-        continue;
-      }
-      if (!entering.has(row.folder.id)) continue;
-      const ghost = pending.ghosts.get(row.folder.id);
-      animateEnter(
-        element,
-        (ghost?.top ?? pending.parentTop) - after,
-        ghost?.opacity ?? 0,
-        timing,
-        reduce,
-      );
-    }
-
     const parentAfter =
       elements.get(pending.folderId)?.getBoundingClientRect().top ??
       pending.parentTop;
-    for (const clone of pending.exitClones) {
-      animateExit(clone, parentAfter - clone.top, timing, reduce);
+    const parentDelta = parentAfter - pending.parentTop;
+    const endAfter = spacer.getBoundingClientRect().bottom;
+    if (!reduce) animateMove(spacer, pending.endTop - endAfter, timing);
+
+    // Bottom up, so each revealed row already knows the settled row that uncovers it.
+    let edge: BranchEdge = { before: pending.endTop, after: endAfter };
+    let exitEdge = edge;
+    for (const row of rows.toReversed()) {
+      const id = row.folder.id;
+      if (id === pending.folderId) exitEdge = edge;
+      const element = elements.get(id);
+      const captured = pending.rows.get(id);
+      const revealing = entering.has(id) || pending.partial.has(id);
+      if (!element) {
+        if (captured && !revealing) {
+          edge = {
+            before: captured.top,
+            after: captured.top + pending.pushDelta,
+          };
+        }
+        continue;
+      }
+      const after = element.getBoundingClientRect().top;
+      const before = captured?.top ?? after - parentDelta;
+      if (revealing) {
+        const opacity = pending.partial.get(id) ?? 0;
+        animateEnter(element, { after, before, edge }, opacity, timing, reduce);
+        continue;
+      }
+      if (!captured) continue;
+      if (!reduce) animateMove(element, before - after, timing);
+      edge = { before, after };
     }
+
     for (const clone of pending.pushedClones) {
-      animateExit(clone, pending.pushDelta, timing, reduce);
+      animatePushed(clone, pending.pushDelta, timing);
+    }
+    if (reduce) {
+      // The rows below have already closed the gap, so a fading snapshot would draw over them.
+      removeExitClones(pending.exitClones);
+      return;
+    }
+    for (const clone of pending.exitClones) {
+      animateExit(clone, parentDelta, exitEdge, timing);
     }
   });
 
-  return { captureToggle, exitLayerRef, rowWindow: motionRowWindow };
+  return {
+    captureToggle,
+    exitLayerRef,
+    rowWindow: motionRowWindow,
+    spacerRef,
+  };
 }
