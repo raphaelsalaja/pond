@@ -3,6 +3,7 @@ import type { Capture } from "@pond/schema/raw";
 import { profileHandleFromUrl, sourceIdFromUrl } from "@pond/schema/sources";
 import type { ReportDownloadActivity } from "@shared/download-activity";
 import {
+  EmptyHarvestError,
   TerminalError,
   TransientError,
 } from "../../pipeline/extractors/errors";
@@ -59,7 +60,8 @@ export async function captureFromSource(
       signal: args.signal,
     });
     /** A strict profile URL must never fall through into a source's post harvester. */
-    if (!capture) throw new TerminalError("profile harvest returned no data");
+    if (!capture)
+      throw new EmptyHarvestError("profile harvest returned no data");
     return capture;
   }
 

@@ -11,7 +11,7 @@ const RENDER_READ_TIMEOUT_MS = 10_000;
 const RenderedHtmlSchema = z.string().trim().min(1);
 
 export type RenderPageResult =
-  | { ok: true; html: string; status: number }
+  | { ok: true; html: string; status: number; finalUrl: string }
   | { ok: false; reason: "navigation" | "read-timeout" | "empty" };
 
 export async function renderPageHtml(
@@ -41,7 +41,12 @@ export async function renderPageHtml(
     if (html === null) return { ok: false, reason: "read-timeout" };
     const rendered = RenderedHtmlSchema.safeParse(html);
     return rendered.success
-      ? { ok: true, html: rendered.data, status }
+      ? {
+          ok: true,
+          html: rendered.data,
+          status,
+          finalUrl: webContents.getURL(),
+        }
       : { ok: false, reason: "empty" };
   } finally {
     lease.release();
