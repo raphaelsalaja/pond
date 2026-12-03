@@ -29,6 +29,7 @@ import { stopLibraryTransfers } from "./core/library-transfers";
 import { startMachinePace } from "./core/machine-pace";
 import { flushGovernor } from "./core/pipeline/rate-governor";
 import {
+  releaseReconcilerForQuit,
   resumeReconcilerAfterSuspend,
   startReconciler,
   suspendReconciler,
@@ -644,6 +645,9 @@ if (process.platform === "win32") {
   app.on("browser-window-created", (_event, win) => {
     win.once("session-end", () => {
       beginQuit();
+      void releaseReconcilerForQuit().catch((cause: unknown) =>
+        log.warn("[pond] queue release failed", cause),
+      );
       killTrackedProcessTrees();
       try {
         flushGovernor();
@@ -676,6 +680,11 @@ async function shutdownForQuit(): Promise<void> {
     await stopLibraryTransfers();
   } catch (error) {
     log.warn("[pond] auto import shutdown failed", error);
+  }
+  try {
+    await releaseReconcilerForQuit();
+  } catch (error) {
+    log.warn("[pond] queue release failed", error);
   }
   try {
     await flushTagsDump();

@@ -170,6 +170,8 @@ operation lanes are admitted before a lease is created, and completion uses
 the lease token plus cancellation fence as a compare-and-set guard. A Save has
 one active worker: `persistSave` rejects a worker that lost its lease, and no
 task of that Save is claimed until the previous worker returns or times out.
+A lease that expires means Pond crashed mid-task, so recovery settles it as a
+failed attempt; quitting hands running tasks back without spending one.
 Source budgets, breaker state, generation state, and attempt history are durable.
 Downloads, the sidebar, and the tray project that shared state through typed
 queries. They never infer queue truth from renderer activity.
