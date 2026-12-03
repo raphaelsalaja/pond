@@ -16,6 +16,7 @@ import { folderIdsForSave } from "./folder-memberships";
 import { assignSaveFolders } from "./folders";
 import { runLibraryTransfer } from "./library-transfers";
 import { persistSave } from "./persist-save";
+import { writeAsSaveWorker } from "./pipeline/save-writer";
 import { readSave } from "./pipeline/workers/apply";
 import { analyzeSaveColors } from "./save-colors";
 import { ensureSaveThumbnail } from "./save-thumbnail";
@@ -220,7 +221,9 @@ export async function splitSave(
   dependencies: SplitSaveRuntime = runtime,
 ): Promise<SplitSaveResult> {
   const result = await runLibraryTransfer(() =>
-    withMutationScope(() => runSplitSave(id, actor, dependencies)),
+    withMutationScope(() =>
+      writeAsSaveWorker(id, () => runSplitSave(id, actor, dependencies)),
+    ),
   );
   if (result.ok) void refreshAll([id, ...result.created], dependencies);
   return result;

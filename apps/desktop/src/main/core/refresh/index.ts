@@ -5,9 +5,13 @@ import { and, eq, inArray, ne, or } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { getDb } from "../../db";
 import { saveFile } from "../../paths";
+import { withMutationScope } from "../executor";
 import { persistSave } from "../persist-save";
 import { resetTasksForSave } from "../pipeline/enqueue";
-import { createPendingTasks } from "../pipeline/enqueue-scheduling";
+import {
+  createPendingTasks,
+  releaseRunningTasks,
+} from "../pipeline/enqueue-scheduling";
 import { withInteractivePriority } from "../pipeline/priority";
 import type { TaskPayload } from "../pipeline/priority";
 import {
@@ -34,6 +38,15 @@ interface RefreshSaveOptions {
 export async function refreshSave(
   saveId: string,
   opts: RefreshSaveOptions = {},
+): Promise<RefreshOutcome> {
+  const outcome = await withMutationScope(() => requeueSave(saveId, opts));
+  if (outcome.ok) kickReconciler();
+  return outcome;
+}
+
+async function requeueSave(
+  saveId: string,
+  opts: RefreshSaveOptions,
 ): Promise<RefreshOutcome> {
   const db = await getDb();
   const rows = await db.select().from(saves).where(eq(saves.id, saveId));
@@ -81,11 +94,11 @@ export async function refreshSave(
         },
         { actorReason: "user:refresh-overwrite" },
       );
-      kickReconciler();
       return { ok: true, method: "pipeline-reset" };
     }
 
     const now = new Date();
+    releaseRunningTasks(db, saveId, now);
     const harvestPayload =
       opts.harvestPayload ?? withInteractivePriority({ force: true });
     const harvestSource = opts.harvestSource ?? current.source;
@@ -192,7 +205,6 @@ export async function refreshSave(
       },
       { actorReason: "user:refresh" },
     );
-    kickReconciler();
     return { ok: true, method: "metadata" };
   } catch (error) {
     log.error("[pond refresh] reset failed", saveId, error);

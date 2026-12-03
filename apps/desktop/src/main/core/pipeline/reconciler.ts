@@ -35,9 +35,11 @@ import type { DueTask } from "./reconciler-config";
 import {
   abortAllRunningIngest,
   abortRunningIngest,
+  savesWithRunningIngest,
   trackRunningIngest,
   untrackRunningIngest,
 } from "./running-ingest";
+import { runAsSaveWorker } from "./save-writer";
 import { withSourceTaskLease } from "./source-admission";
 import { isSourceTask } from "./source-tasks";
 import {
@@ -91,7 +93,6 @@ const inflightByOp = {
 };
 let inflightGlobal = 0;
 let inflightInteractive = 0;
-const runningTaskIds = new Set<string>();
 const pendingWork = new Set<Promise<unknown>>();
 function track<T>(work: Promise<T>): Promise<T> {
   const settled = work.then(
@@ -457,10 +458,10 @@ async function claimAndDispatch(): Promise<void> {
       MAX_BACKGROUND_INFLIGHT - (inflightGlobal - inflightInteractive),
     ),
     availableByOp,
+    busySaveIds: savesWithRunningIngest(),
   });
   if (due.length === 0) return;
   for (const task of due) {
-    if (runningTaskIds.has(task.id)) continue;
     if (
       !canDispatchTask({
         interactive: isInteractiveTask(task),
@@ -483,13 +484,12 @@ async function dispatchTask(task: DueTask): Promise<void> {
   const leaseToken = task.leaseToken;
   if (!leaseToken) return;
   const interactive = isInteractiveTask(task);
-  runningTaskIds.add(task.id);
   inflightByOp[task.op]++;
   inflightGlobal++;
   if (interactive) inflightInteractive++;
   metrics.tasksDispatched++;
   const controller = new AbortController();
-  trackRunningIngest(task.id, controller);
+  trackRunningIngest(task, controller);
   const ev: PipelineTaskEvent = startTaskEvent({
     saveId: task.saveId,
     source: task.source,
@@ -558,14 +558,16 @@ async function dispatchTask(task: DueTask): Promise<void> {
       await Promise.race([
         track(
           withSourceTaskLease(leaseToken, () =>
-            WORKERS[task.op](task.saveId, payload, {
-              signal: controller.signal,
-              reportActivity: activity.report,
-              leaseToken,
-              cancellationFence: task.cancellationFence,
-              attempt: task.attempts + 1,
-              maxAttempts: task.maxAttempts,
-            }),
+            runAsSaveWorker(task, () =>
+              WORKERS[task.op](task.saveId, payload, {
+                signal: controller.signal,
+                reportActivity: activity.report,
+                leaseToken,
+                cancellationFence: task.cancellationFence,
+                attempt: task.attempts + 1,
+                maxAttempts: task.maxAttempts,
+              }),
+            ),
           ),
         ),
         watchdog,
@@ -602,7 +604,6 @@ async function dispatchTask(task: DueTask): Promise<void> {
   } finally {
     clearInterval(heartbeat);
     controller.signal.removeEventListener("abort", stopActivity);
-    runningTaskIds.delete(task.id);
     untrackRunningIngest(task.id);
     inflightByOp[task.op]--;
     inflightGlobal--;
