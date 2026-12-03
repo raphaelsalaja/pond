@@ -3,9 +3,10 @@ import { join, resolve, sep } from "node:path";
 import { saves } from "@pond/schema/db";
 import type { NewSave, Save, SaveFile } from "@pond/schema/db";
 import type { ActorKind, Transaction } from "@pond/schema/tx";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { ulid } from "ulid";
+import { z } from "zod";
 import type { OkResult } from "../../shared/query-contracts-shared";
 import { getDb } from "../db";
 import { writeSaveInfo } from "../lib/library";
@@ -15,6 +16,7 @@ import { folderIdsForSave } from "./folder-memberships";
 import { assignSaveFolders } from "./folders";
 import { runLibraryTransfer } from "./library-transfers";
 import { persistSave } from "./persist-save";
+import { writeAsSaveWorker } from "./pipeline/save-writer";
 import { readSave } from "./pipeline/workers/apply";
 import { analyzeSaveColors } from "./save-colors";
 import { ensureSaveThumbnail } from "./save-thumbnail";
@@ -22,6 +24,7 @@ import {
   buildOriginalPatch,
   buildSlideRows,
   planSaveSplit,
+  slideSourceIds,
 } from "./split-save-plan";
 import type { OriginalSplitPatch } from "./split-save-plan";
 import { prepareTagRegistryUpdates } from "./tags";
@@ -218,10 +221,80 @@ export async function splitSave(
   dependencies: SplitSaveRuntime = runtime,
 ): Promise<SplitSaveResult> {
   const result = await runLibraryTransfer(() =>
-    withMutationScope(() => runSplitSave(id, actor, dependencies)),
+    withMutationScope(() =>
+      writeAsSaveWorker(id, () => runSplitSave(id, actor, dependencies)),
+    ),
   );
   if (result.ok) void refreshAll([id, ...result.created], dependencies);
   return result;
+}
+
+/** Posts that have slides but were never narrowed to their own, read from the split index alone. */
+async function unfinishedSplitPosts(): Promise<Array<string>> {
+  const db = await getDb();
+  return z
+    .array(z.object({ id: z.string() }))
+    .parse(
+      db.$raw
+        .prepare(
+          `SELECT id FROM saves
+          WHERE rowid IN (
+            SELECT post.rowid
+            FROM saves AS slide
+            INNER JOIN saves AS post
+              ON post.source = slide.source
+              AND post.source_id = json_extract(slide.raw_slim, '$.split.sourceId')
+            WHERE json_extract(slide.raw_slim, '$.split.sourceId') IS NOT NULL
+            EXCEPT
+            SELECT rowid FROM saves
+            WHERE json_extract(raw_slim, '$.split.sourceId') IS NOT NULL
+          )`,
+        )
+        .all(),
+    )
+    .map((row) => row.id);
+}
+
+/** A slide in Trash means someone already sorted out the copies, and finishing would move the post's media there. */
+async function hasOnlyLiveSlides(save: Save): Promise<boolean> {
+  const plan = planSaveSplit(save);
+  if (!plan) return false;
+  const db = await getDb();
+  const slides = db
+    .select({ deletedAt: saves.deletedAt })
+    .from(saves)
+    .where(
+      and(
+        eq(saves.source, save.source),
+        inArray(saves.sourceId, slideSourceIds(plan)),
+      ),
+    )
+    .all();
+  return slides.length > 0 && slides.every((slide) => !slide.deletedAt);
+}
+
+/**
+ * Finishes splits a crash stopped before the original was narrowed, which left its media in two Saves.
+ * @remarks Runs while a Library opens, before transfers resume, so it skips the transfer gate. The reconciler drains it instead.
+ */
+export async function finishInterruptedSplits(): Promise<void> {
+  for (const id of await unfinishedSplitPosts()) {
+    try {
+      const save = await readSave(id);
+      /** An ingesting post splits again when its finalize task reruns. */
+      if (save?.status !== "complete" || !(await hasOnlyLiveSlides(save))) {
+        continue;
+      }
+      const result = await withMutationScope(() =>
+        runSplitSave(id, "user", runtime),
+      );
+      if (!result.ok) continue;
+      log.info("[pond split] finished interrupted split", id);
+      await refreshAll([id, ...result.created], runtime);
+    } catch (error) {
+      log.warn("[pond split] failed to finish interrupted split", id, error);
+    }
+  }
 }
 
 /** Thumbnails and colors trail the split so finalize stays inside its watchdog. */

@@ -12,10 +12,18 @@ export function harvestShouldIgnoreSave(save: {
 
 /** Saving a trashed page again asks for it back; background runs such as sync leave it in Trash. */
 export function harvestShouldRestoreSave(
-  save: { status: SaveStatus; deletedAt: Date | null },
+  save: { deletedAt: Date | null },
   interactive: boolean,
 ): boolean {
-  return interactive && save.deletedAt !== null && save.status !== "skipped";
+  return interactive && save.deletedAt !== null;
+}
+
+/** Saving a skipped page yourself asks for it, whatever an import filter or an earlier Skip decided. */
+export function harvestShouldReviveSave(
+  save: { status: SaveStatus },
+  interactive: boolean,
+): boolean {
+  return interactive && save.status === "skipped";
 }
 
 /** A reconnected account can take ownership of Saves from a disconnected account. */
@@ -73,19 +81,41 @@ function sameMediaSet(
   return true;
 }
 
+interface ObservedCapture {
+  capture?: Capture | null;
+  extractedAt?: string;
+}
+
+/** The stored Capture wins over a Seed with fewer media, or with as many media seen at an earlier time. */
+export function storedCaptureIsRicher(
+  stored: ObservedCapture | null,
+  seed: ObservedCapture,
+): boolean {
+  if (!stored?.capture) return false;
+  const storedCount = mediaSet(stored.capture).size;
+  const seedCount = mediaSet(seed.capture).size;
+  if (storedCount !== seedCount) return storedCount > seedCount;
+  return (
+    Date.parse(stored.extractedAt ?? "") > Date.parse(seed.extractedAt ?? "")
+  );
+}
+
 /**
- * A Seed whose media matches the Capture the Save already holds would only repeat the ingest that
- * failed, so routine syncs leave the Save alone: for good after a terminal failure (a file over the
- * size limit, an unsupported post), and for a day after any other failure. A Seed with different
- * media, a Save with no Capture, or an explicit retry still restarts ingest.
+ * A Seed whose media matches the Capture the Save already holds, or that is sparser or older than it,
+ * would only repeat the ingest that failed. Routine syncs then leave the Save alone: for good after a
+ * terminal failure (a file over the size limit, an unsupported post), and for a day after any other
+ * failure. A Seed with new media, a Save with no Capture, or an explicit retry still restarts ingest.
  */
 export function harvestSeedRepeatsFailure(
-  save: { rawJson: { capture?: Capture | null } | null },
-  seed: { rawJson: { capture?: Capture | null } },
+  save: { rawJson: ObservedCapture | null },
+  seed: { rawJson: ObservedCapture },
   failure: { terminal: boolean; failedAt: Date | null },
   now = Date.now(),
 ): boolean {
-  if (!sameMediaSet(save.rawJson?.capture, seed.rawJson.capture)) return false;
+  const bringsNothingNew =
+    sameMediaSet(save.rawJson?.capture, seed.rawJson.capture) ||
+    storedCaptureIsRicher(save.rawJson, seed.rawJson);
+  if (!bringsNothingNew) return false;
   if (failure.terminal) return true;
   return (
     failure.failedAt !== null &&

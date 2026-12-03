@@ -3,7 +3,11 @@
 import type { MediaType } from "@pond/schema/db";
 import { buildScrollListExpression } from "../lib/expression";
 import type { inPageScrollCollect } from "../lib/scroll";
-import type { ListHarvestArgs, ListHarvestResult } from "../list-types";
+import type {
+  ListEntry,
+  ListHarvestArgs,
+  ListHarvestResult,
+} from "../list-types";
 import { inPageTiktokNormalize } from "./normalize";
 
 export function tiktokFavouritesUrl(handle: string): string {
@@ -21,6 +25,19 @@ export function buildTiktokListExpression(args: TiktokListArgs): string {
     inPageTiktokList,
     args,
   );
+}
+
+/** What `/api/collection/item_list/` answers. */
+interface CollectionItemsReply {
+  statusCode?: number;
+  itemList?: Array<{
+    id?: string;
+    author?: { uniqueId?: string };
+    /** Set on photo posts, which Pond can't save from TikTok. */
+    imagePost?: object;
+  }>;
+  hasMore?: boolean;
+  cursor?: string | number;
 }
 
 async function inPageTiktokList(
@@ -77,7 +94,10 @@ async function inPageTiktokList(
     return true;
   }
 
-  function collectFn() {
+  /** The notifications panel links videos too, such as your reposts other people liked. */
+  const NOTIFICATIONS = '[data-e2e^="inbox"]';
+
+  function collectFn(root: ParentNode = document) {
     const out: Array<{
       sourceId: string;
       url: string;
@@ -89,9 +109,10 @@ async function inPageTiktokList(
     }> = [];
     const seen = new Set<string>();
     const links = Array.from(
-      document.querySelectorAll<HTMLAnchorElement>('a[href*="/video/"]'),
+      root.querySelectorAll<HTMLAnchorElement>('a[href*="/video/"]'),
     );
     for (const a of links) {
+      if (a.closest(NOTIFICATIONS)) continue;
       const id = norm.extractVideoId(a.href);
       if (!id || seen.has(id)) continue;
       seen.add(id);
@@ -129,13 +150,82 @@ async function inPageTiktokList(
     return out;
   }
 
+  const isItemsReply = (value: unknown): value is CollectionItemsReply =>
+    Object(value) === value;
+
+  /** Reads the collection by id from the endpoint its page uses; null when TikTok doesn't answer it. */
+  async function readCollection(
+    collectionId: string,
+  ): Promise<ListHarvestResult | null> {
+    const known = new Set(args.knownIds);
+    const entries = new Map<string, ListEntry>();
+    const done = (reachedEnd: boolean): ListHarvestResult => ({
+      ok: true,
+      entries: [...entries.values()],
+      reachedEnd,
+      seen: entries.size,
+    });
+    const deadline = Date.now() + 60_000;
+    let cursor = "0";
+    while (Date.now() < deadline) {
+      const params = new URLSearchParams({
+        aid: "1988",
+        app_name: "tiktok_web",
+        device_platform: "web_pc",
+        collectionId,
+        count: "30",
+        cursor,
+        sourceType: "113",
+      });
+      let reply: unknown;
+      try {
+        const res = await fetch(`/api/collection/item_list/?${params}`, {
+          credentials: "include",
+        });
+        if (!res.ok) return null;
+        reply = await res.json();
+      } catch {
+        return null;
+      }
+      if (!isItemsReply(reply) || reply.statusCode !== 0) return null;
+
+      const items = reply.itemList ?? [];
+      for (const { id, author, imagePost } of items) {
+        if (!id || !author?.uniqueId || imagePost) continue;
+        const handle = `@${author.uniqueId}`;
+        entries.set(id, {
+          sourceId: id,
+          url: `https://www.tiktok.com/${handle}/video/${id}`,
+          author: handle,
+          mediaType: "video",
+        });
+      }
+      const next = String(reply.cursor ?? "");
+      if (!reply.hasMore || !next || next === cursor) return done(true);
+      if (items.length > 0 && items.every(({ id }) => id && known.has(id))) {
+        return done(true);
+      }
+      cursor = next;
+      await new Promise((r) => {
+        setTimeout(r, 700);
+      });
+    }
+    return done(false);
+  }
+
   if (args.collectionId) {
+    const read = await readCollection(args.collectionId);
+    if (read) return read;
     const walked = await scroll({
-      collectFn,
+      collectFn: () => {
+        const main = document.querySelector("main");
+        return main ? collectFn(main) : [];
+      },
       knownIds: args.knownIds,
-      hydrateSelector: 'a[href*="/video/"]',
+      hydrateSelector: 'main a[href*="/video/"]',
     });
     if (!walked.ok) return walked;
+    if (walked.entries.length === 0) return { ok: false, reason: "no_match" };
     return { ok: true, entries: walked.entries, reachedEnd: walked.reachedEnd };
   }
 

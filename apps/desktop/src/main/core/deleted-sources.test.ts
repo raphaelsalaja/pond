@@ -88,7 +88,27 @@ describe("deletedSourceKeys", () => {
     ]);
   });
 
-  it("marks a Save deleted before its ingest finished", () => {
+  it("keeps a failed Save that held a Capture deleted", () => {
+    for (const status of ["ingesting", "failed"] as const) {
+      expect(
+        deletedSourceKeys({
+          source: "twitter",
+          sourceId: "100",
+          status,
+          rawJson: {
+            capture: {
+              source: "twitter",
+              id: "100",
+              url: "https://x.com/a/status/100",
+              media: [],
+            },
+          },
+        }),
+      ).toEqual([{ source: "twitter", sourceId: "100", incomplete: false }]);
+    }
+  });
+
+  it("marks a Save deleted before it held a Capture", () => {
     for (const status of ["ingesting", "failed"] as const) {
       expect(
         deletedSourceKeys({

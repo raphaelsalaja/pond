@@ -269,6 +269,47 @@ describe.skipIf(!nativeSqliteAvailable())("session download recovery", () => {
     expect(state()).toEqual(resumed);
   });
 
+  it("resumes a refresh you asked for that needed a sign-in, once per credentials", async () => {
+    await seed("refreshed", { status: "complete" });
+    await seed("background", { status: "complete" });
+    const { $raw } = await getDb();
+    $raw.exec(
+      `INSERT INTO queue_generations (id, kind, status) VALUES ('refresh', 'refresh', 'active');
+      UPDATE tasks SET generation_id = 'refresh';
+      UPDATE tasks SET payload = '{"force":true,"priority":"interactive"}' WHERE save_id = 'refreshed'`,
+    );
+    const harvest = (id: string) =>
+      $raw
+        .prepare(
+          `SELECT saves.status AS save, tasks.status AS task
+          FROM saves INNER JOIN tasks ON tasks.save_id = saves.id
+          WHERE saves.id = ? AND tasks.op = 'harvest_metadata'`,
+        )
+        .get(id);
+
+    expect(await resumeSessionDownloads(primary, credentials("back"))).toBe(1);
+    expect(harvest("refreshed")).toEqual({
+      save: "ingesting",
+      task: "pending",
+    });
+    expect(harvest("background")).toEqual({
+      save: "complete",
+      task: "blocked",
+    });
+
+    $raw.exec(
+      `UPDATE saves SET status = 'complete' WHERE id = 'refreshed';
+      UPDATE tasks SET status = 'blocked', last_error = 'AuthRequiredError: Connect Twitter'
+      WHERE save_id = 'refreshed' AND op = 'harvest_metadata'`,
+    );
+    expect(await resumeSessionDownloads(primary, credentials("back"))).toBe(0);
+    expect(await resumeSessionDownloads(primary, credentials("new"))).toBe(1);
+    expect(harvest("refreshed")).toEqual({
+      save: "ingesting",
+      task: "pending",
+    });
+  });
+
   it("does not consume credentials when no authentication block matches", async () => {
     expect(await resumeSessionDownloads(primary, credentials("unused"))).toBe(
       0,

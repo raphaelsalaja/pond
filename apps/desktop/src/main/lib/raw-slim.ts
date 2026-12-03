@@ -1,7 +1,8 @@
 import type { RawJson } from "@pond/schema/raw";
 
 export function slimRawJson(raw: RawJson | null | undefined): RawJson | null {
-  if (!raw) return null;
+  /** A Save skipped before its first harvest stores only why, with no Capture to slim. */
+  if (!raw?.capture) return null;
   const cap = raw.capture;
   const capture: RawJson["capture"] = {
     id: cap.id,

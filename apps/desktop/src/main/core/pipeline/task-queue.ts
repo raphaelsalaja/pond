@@ -43,6 +43,8 @@ export interface ClaimDueTasksOptions {
   availableByOp: Readonly<Partial<Record<DueTask["op"], number>>>;
   availableInteractive: number;
   availableBackground: number;
+  /** Saves that still have a worker, so none of their tasks is claimed yet. */
+  busySaveIds?: ReadonlyArray<string>;
 }
 
 export async function claimDueTasks(
@@ -83,6 +85,7 @@ export async function claimDueTasks(
                 )
               )
               AND saves.deleted_at IS NULL
+              AND tasks.save_id NOT IN (SELECT value FROM json_each(?))
               AND (
                 tasks.generation_id IS NULL
                 OR queue_generations.status = 'active'
@@ -126,7 +129,11 @@ export async function claimDueTasks(
               tasks.created_at ASC
             LIMIT ?`,
           )
-          .all(at, CLAIM_CANDIDATE_LIMIT),
+          .all(
+            at,
+            JSON.stringify(options.busySaveIds ?? []),
+            CLAIM_CANDIDATE_LIMIT,
+          ),
       );
       const ordered = fairCandidates(candidates);
       const hostSlots = createWebHostSlots(runningWebHostTasks(db.$raw));

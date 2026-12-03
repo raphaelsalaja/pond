@@ -188,6 +188,17 @@ describe("updater coordinator", () => {
     expect(coordinator.currentNotice()).toBeNull();
   });
 
+  it("installs on quit once an update is downloaded, even if a later check finds none", async () => {
+    const { coordinator, listeners } = setup();
+    await coordinator.start();
+    listeners.available?.("1.2.0");
+    expect(coordinator.installsOnQuit()).toBe(false);
+
+    listeners.downloaded?.("1.2.0");
+    listeners.notAvailable?.();
+    expect(coordinator.installsOnQuit()).toBe(true);
+  });
+
   it("reports install success only after the handoff releases the caller", async () => {
     const { coordinator, controls } = setup();
     let release: () => void = noop;

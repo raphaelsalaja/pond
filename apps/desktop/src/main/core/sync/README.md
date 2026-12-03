@@ -65,12 +65,14 @@ heal, and every one it sees in the list with a Seed is queued as recovery:
   the harvest that kept failing. A retrying Save that already holds a fresh
   Capture keeps its own retries, so a Save failing for another reason still
   settles.
-- Posts deleted while their Save was still ingesting or failed. Their
-  `deleted_source_ids` row has `incomplete` set: the Save never showed its
-  content, so deleting it most likely cleared a broken row. The tombstone still
+- Posts deleted while their Save was still ingesting or failed and held no
+  Capture. Their `deleted_source_ids` row has `incomplete` set: the Save never
+  showed its content, so deleting it most likely cleared a broken row. The tombstone still
   bars bare imports, Watches, and Sources without Seeds. Only a sync holding a
   Seed brings the post back, and the tombstone is dropped once its Save exists
-  again. Deleting a finished Save makes the tombstone complete for good.
+  again. Deleting a Save that held a Capture, finished or not, makes the
+  tombstone complete for good, so a post whose media can never download comes
+  back at most once.
 
 **Full re-sync escape hatch:** pass `forceFull: true` (exposed over IPC via
 `syncRunNow` / `syncRunAll`) to ignore the watermark and walk the whole remote
@@ -94,7 +96,9 @@ filtered afterward.
 - Collections narrow the saved list: Pinterest boards, Instagram and TikTok
   collections, X bookmark folders, and YouTube playlists (Watch Later stays the
   default). Picking TikTok collections drops the Favorites tab from its single
-  walk; Liked Videos still comes from that walk.
+  walk; Liked Videos still comes from that walk. A TikTok collection is read by
+  id from `/api/collection/item_list/`, because its page also links videos
+  outside the collection.
   `listSourceCollections` and `harvestSourceCollections`
   (`harvest-window/harvest-list.ts`) load and walk them.
 - Cosmos and Are.na import every list. Are.na pages the v3 contents
@@ -191,7 +195,8 @@ to judge a post before capture, and filtering early would break early stop.
 `applyImportFilter` (`pipeline/import-filter.ts`) runs in `harvest_metadata`,
 marks a filtered save `skipped` with `rawJson.importFilter`, and cancels its
 remaining tasks. Skipped saves stay in the sync baseline, so they aren't
-fetched again. A post with no publish date is kept.
+fetched again. A post with no publish date is kept, and so is a post you saved
+or refreshed yourself. Saving a skipped post yourself brings it back.
 
 Lists are also checked there, for saves queued before you turned a list off.
 A save on none of the scope's lists is skipped, and one that is both liked and
