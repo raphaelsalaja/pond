@@ -98,6 +98,12 @@ export async function startLibraryBackgroundWork(): Promise<void> {
       })();
     })
     .then(
+      step("profile card backfill", async () => {
+        const module = await import("./core/refresh/profile-card-backfill");
+        await module.startProfileCardBackfill();
+      }),
+    )
+    .then(
       step("source icon backfill", async () => {
         const module = await import("./core/refresh/source-icon-backfill");
         await module.backfillSourceIcons();
