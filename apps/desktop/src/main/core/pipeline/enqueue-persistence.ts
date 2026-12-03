@@ -42,7 +42,9 @@ export interface EnqueuePersistence {
   loadExistingCandidateKeys(
     candidates: ReadonlyArray<EnqueueCandidate>,
   ): Promise<Set<string>>;
+  /** Undefined when another caller saved the same Source identity first. */
   insertBundle(bundle: EnqueueBundle): SyncAction | undefined;
+  /** Returns the actions of the Saves it inserted, leaving out any another caller saved first. */
   insertBundles(
     bundles: Array<EnqueueBundle>,
     groupSize: number,
@@ -58,6 +60,34 @@ function chunk<T>(rows: Array<T>, size: number): Array<Array<T>> {
     groups.push(rows.slice(index, index + size));
   }
   return groups;
+}
+
+/** One transaction, so a crash can't leave a half-ingested Save and a lost race leaves no tasks behind. */
+function insertNewBundles(
+  db: Awaited<ReturnType<typeof getDb>>,
+  bundles: Array<EnqueueBundle>,
+): Array<SyncAction> {
+  return db.transaction((tx) => {
+    const inserted = new Set(
+      tx
+        .insert(saves)
+        .values(bundles.map((bundle) => bundle.save))
+        .onConflictDoNothing({ target: [saves.source, saves.sourceId] })
+        .returning({ id: saves.id })
+        .all()
+        .map((row) => row.id),
+    );
+    const won = bundles.filter((bundle) => inserted.has(bundle.action.modelId));
+    if (won.length === 0) return [];
+    tx.insert(tasks)
+      .values(won.flatMap((bundle) => bundle.tasks))
+      .run();
+    return tx
+      .insert(syncActions)
+      .values(won.map((bundle) => bundle.action))
+      .returning()
+      .all();
+  });
 }
 
 export async function openEnqueuePersistence(): Promise<EnqueuePersistence> {
@@ -189,34 +219,12 @@ export async function openEnqueuePersistence(): Promise<EnqueuePersistence> {
       return existingKeys;
     },
     insertBundle(bundle) {
-      /** Atomic insertion prevents a crash from leaving a half-ingested Save. */
-      return db.transaction((tx) => {
-        tx.insert(saves).values(bundle.save).run();
-        tx.insert(tasks).values(bundle.tasks).run();
-        return tx
-          .insert(syncActions)
-          .values(bundle.action)
-          .returning()
-          .all()[0];
-      });
+      return insertNewBundles(db, [bundle])[0];
     },
     async insertBundles(bundles, groupSize) {
       const insertedActions: Array<SyncAction> = [];
       for (const group of chunk(bundles, groupSize)) {
-        const groupActions = db.transaction((tx) => {
-          tx.insert(saves)
-            .values(group.map((bundle) => bundle.save))
-            .run();
-          tx.insert(tasks)
-            .values(group.flatMap((bundle) => bundle.tasks))
-            .run();
-          return tx
-            .insert(syncActions)
-            .values(group.map((bundle) => bundle.action))
-            .returning()
-            .all();
-        });
-        insertedActions.push(...groupActions);
+        insertedActions.push(...insertNewBundles(db, group));
         await new Promise<void>((resolve) => {
           setImmediate(resolve);
         });
