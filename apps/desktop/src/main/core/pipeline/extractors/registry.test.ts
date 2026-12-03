@@ -40,6 +40,12 @@ const PROFILE_TAB_ROUTES: Array<[string, Source, string]> = [
   ["https://www.youtube.com/@YouTube/playlists", "youtube", "profile:youtube"],
   ["https://www.youtube.com/@YouTube/community", "youtube", "profile:youtube"],
   ["https://www.youtube.com/@YouTube/channels", "youtube", "profile:youtube"],
+  ["https://www.youtube.com/@YouTube/posts", "youtube", "profile:youtube"],
+  ["https://www.youtube.com/@YouTube/releases", "youtube", "profile:youtube"],
+  ["https://www.youtube.com/@YouTube/courses", "youtube", "profile:youtube"],
+  ["https://www.youtube.com/@YouTube/shows", "youtube", "profile:youtube"],
+  ["https://www.youtube.com/@YouTube/store", "youtube", "profile:youtube"],
+  ["https://www.youtube.com/@YouTube/playables", "youtube", "profile:youtube"],
   ["https://www.youtube.com/@YouTube/about", "youtube", "profile:youtube"],
   [
     "https://www.pinterest.com/pinterest/_created/",
@@ -84,6 +90,7 @@ const CONTENT_ROUTES: Array<[string, Source, string]> = [
   ],
   ["https://www.tumblr.com/staff/123456789", "tumblr", "123456789"],
   ["https://www.are.na/uma-roy/example-channel-123", "arena", "123"],
+  ["https://cosmos.so/design/typography", "cosmos", "design/typography"],
   ["https://github.com/raphaelsalaja/pond", "github", "raphaelsalaja/pond"],
 ];
 
@@ -133,6 +140,7 @@ describe("extractor registry", () => {
       "https://www.tumblr.com/staff/ask",
       "https://www.instagram.com/nasa/foobar/",
       "https://x.com/vercel/foobar",
+      "https://x.com/hashtag/media",
       "https://www.threads.net/@zuck/foobar",
       "https://www.youtube.com/@YouTube/foobar",
       "https://dribbble.com/ramotion/foobar",

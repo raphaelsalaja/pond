@@ -32,7 +32,7 @@ export const INSTAGRAM_POST_PATTERN =
   /^https?:\/\/(?:www\.)?instagram\.com\/(?:p|reels?|tv)\/([A-Za-z0-9_-]+)/i;
 
 const TWITTER_RESERVED =
-  "about|compose|download|explore|home|i|jobs|login|logout|messages|notifications|privacy|search|settings|signup|tos";
+  "about|compose|download|explore|hashtag|home|i|jobs|login|logout|messages|notifications|privacy|search|settings|signup|tos";
 const TWITTER_PROFILE_PATTERN = new RegExp(
   `^https?://(?:www\\.)?(?:x|twitter)\\.com/(?!(?:${TWITTER_RESERVED})(?:[/?#]|$))(?<profile>[A-Za-z0-9_]{1,15})${tabsEnd("highlights|with_replies|media")}`,
   "i",
@@ -42,7 +42,7 @@ const THREADS_PROFILE_PATTERN = new RegExp(
   "i",
 );
 const YOUTUBE_PROFILE_PATTERN = new RegExp(
-  `^https?://(?:www\\.|m\\.)?youtube\\.com/@(?<profile>[A-Za-z0-9._-]{2,100})${tabsEnd("featured|videos|shorts|streams|podcasts|playlists|community|channels|about")}`,
+  `^https?://(?:www\\.|m\\.)?youtube\\.com/@(?<profile>[A-Za-z0-9._-]{2,100})${tabsEnd("featured|videos|shorts|streams|releases|courses|shows|podcasts|playlists|playables|posts|community|store|channels|about")}`,
   "i",
 );
 const PINTEREST_RESERVED =
