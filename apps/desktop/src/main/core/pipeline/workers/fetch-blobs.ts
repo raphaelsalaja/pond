@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Save, SaveFile } from "@pond/schema/db";
+import type { Save, SaveFile, Source } from "@pond/schema/db";
 import { walkCaptureMedia } from "@pond/schema/raw";
 import type { RawJson } from "@pond/schema/raw";
 import { classifyLibraryFile, storageKindForFormat } from "@shared/file-format";
@@ -33,6 +33,7 @@ import {
 } from "../../save-thumbnail";
 import { partitionForIngest } from "../../sync/accounts";
 import { TerminalError, TransientError } from "../extractors/errors";
+import { planOps } from "../specs";
 import {
   QueueWorkerImageDimsSchema,
   QueueWorkerImageResultSchema,
@@ -131,10 +132,12 @@ async function fetchMissingMedia(
       ...ctx,
     },
   );
+  const deferredVideos = deferredVideoUrls(results, save);
   let settlement: MediaFetchSettlement;
   try {
     settlement = settleMediaFetches(results, {
       optionalGeneratedCard: save.source === "github",
+      videoDeferred: deferredVideos.size > 0,
       finalAttempt:
         ctx.attempt !== undefined &&
         ctx.maxAttempts !== undefined &&
@@ -170,6 +173,17 @@ async function fetchMissingMedia(
     throw new TransientError(
       `fetch-blobs: ${transientMisses}/${missing.length} media still pending`,
     );
+  }
+  const exhausted = exhaustedMediaUrls(results).filter(
+    (url) => !deferredVideos.has(url),
+  );
+  if (fetched.length === 0) {
+    log.info("[pond pipeline:fetch-blobs] left oversized videos to yt-dlp", {
+      saveId,
+      count: deferredVideos.size,
+    });
+    await recordExhaustedMedia(saveId, exhausted);
+    return;
   }
 
   ctx.signal?.throwIfAborted();
@@ -234,7 +248,7 @@ async function fetchMissingMedia(
       `fetch-blobs: ${transientMisses}/${missing.length} media still pending`,
     );
   }
-  await recordExhaustedMedia(saveId, exhaustedMediaUrls(results));
+  await recordExhaustedMedia(saveId, exhausted);
 }
 
 function stagedWrite(
@@ -370,6 +384,27 @@ function harvestSessionFetcher(save: Save): MediaFetcher {
 
 type MediaBatchResults = Awaited<ReturnType<typeof fetchMediaBatch>>;
 
+/**
+ * Videos over the blob size cap that fetch_video_ytdlp and ensure_poster still get to
+ * handle. Sources without a video step have nothing to fall back to, so theirs stay misses.
+ */
+export function deferredVideoUrls(
+  results: MediaBatchResults,
+  save: { source: Source; rawJson: RawJson | null },
+): ReadonlySet<string> {
+  if (!planOps(save.source).includes("fetch_video_ytdlp")) return new Set();
+  const videos = new Set(
+    walkCaptureMedia(save.rawJson?.capture)
+      .filter((media) => media.type === "video")
+      .map((media) => media.url),
+  );
+  return new Set(
+    results
+      .filter((result) => result.miss === "too_large" && videos.has(result.url))
+      .map((result) => result.url),
+  );
+}
+
 interface FetchedMediaSummary {
   fetched: Array<{
     url: string;
@@ -381,6 +416,7 @@ interface FetchedMediaSummary {
 export function requireFetchedMedia(
   results: MediaBatchResults,
   requestedCount: number,
+  opts: { videoDeferred?: boolean } = {},
 ): FetchedMediaSummary {
   const fetched = fetchedFiles(results);
   const transientMisses = results.filter(
@@ -392,6 +428,7 @@ export function requireFetchedMedia(
       `fetch-blobs: ${transientMisses}/${requestedCount} media transiently unavailable`,
     );
   }
+  if (opts.videoDeferred === true) return { fetched, transientMisses };
   const challenged = results.filter(
     (result) => result.miss === "challenged",
   ).length;
@@ -425,7 +462,12 @@ interface MediaFetchSettlement extends FetchedMediaSummary {
  */
 export function settleMediaFetches(
   results: MediaBatchResults,
-  opts: { optionalGeneratedCard?: boolean; finalAttempt?: boolean } = {},
+  opts: {
+    optionalGeneratedCard?: boolean;
+    finalAttempt?: boolean;
+    /** A later step still handles a video, so permanent misses here don't fail the Save. */
+    videoDeferred?: boolean;
+  } = {},
 ): MediaFetchSettlement {
   const optional = opts.optionalGeneratedCard === true;
   const required = results.filter(
@@ -454,7 +496,7 @@ export function settleMediaFetches(
     }
     return { fetched: [], transientMisses: 0, generatedCardMissed: true };
   }
-  const summary = requireFetchedMedia(required, required.length);
+  const summary = requireFetchedMedia(required, required.length, opts);
   return {
     fetched: [...summary.fetched, ...generatedFetched],
     transientMisses: summary.transientMisses,
