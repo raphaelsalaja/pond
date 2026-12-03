@@ -5,6 +5,7 @@ import log from "electron-log/main.js";
 import { ulid } from "ulid";
 import { getDb } from "../../db";
 import type { Db } from "../../db";
+import { withMutationScope } from "../executor";
 import { persistSave } from "../persist-save";
 import {
   isInteractiveTrigger,
@@ -14,6 +15,7 @@ import {
 import { createRetryGeneration } from "./queue-generations";
 import type { RetryGenerationResult } from "./queue-generations";
 import { kickReconciler } from "./reconciler-client";
+import { abortRunningIngestForSave } from "./running-ingest";
 import { maxAttemptsFor, planOps } from "./specs";
 
 export function createPendingTasks(
@@ -120,7 +122,37 @@ export function rependArchiveTasks(db: Db, saveId: string, now: Date): boolean {
   return true;
 }
 
-export async function resetTasksForSave(
+/**
+ * Takes a Save's running tasks back from their workers. The raised fence rejects anything those
+ * workers still try to write.
+ * @remarks Call it inside the mutation scope, so a write already under way finishes first.
+ */
+export function releaseRunningTasks(db: Db, saveId: string, now: Date): void {
+  db.update(tasks)
+    .set({
+      status: "pending",
+      cancellationFence: sql`${tasks.cancellationFence} + 1`,
+      leaseOwner: null,
+      leaseToken: null,
+      leaseExpiresAt: null,
+      heartbeatAt: null,
+      startedAt: null,
+      updatedAt: now,
+    })
+    .where(and(eq(tasks.saveId, saveId), eq(tasks.status, "running")))
+    .run();
+  abortRunningIngestForSave(saveId);
+}
+
+export function resetTasksForSave(
+  saveId: string,
+  reason: string,
+  generationId?: string | null,
+): Promise<void> {
+  return withMutationScope(() => resetTasks(saveId, reason, generationId));
+}
+
+async function resetTasks(
   saveId: string,
   reason: string,
   generationId?: string | null,
@@ -147,6 +179,7 @@ export async function resetTasksForSave(
     })
     .where(eq(tasks.saveId, saveId))
     .run();
+  abortRunningIngestForSave(saveId);
   db.update(saves)
     .set({ status: "ingesting", ingestStartedAt: now, ingestCompletedAt: null })
     .where(eq(saves.id, saveId))

@@ -200,7 +200,7 @@ describe.skipIf(!nativeSqliteAvailable())(
       );
       await seedTask("moving-archive", "moving", "archive_page");
       const running = new AbortController();
-      trackRunningIngest("moving-media", running);
+      trackRunningIngest({ id: "moving-media", saveId: "moving" }, running);
       const transaction = trashTransaction("moving");
 
       await executeBatch([transaction]);
