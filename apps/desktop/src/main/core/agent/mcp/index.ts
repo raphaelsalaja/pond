@@ -1,7 +1,10 @@
-import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import {
+  serveStdio,
+  StdioServerTransport,
+} from "@modelcontextprotocol/server/stdio";
 import { app } from "electron";
 import log from "electron-log/main.js";
-import { watchMcpHost } from "../mcp-host";
+import { openMcpStdin, watchMcpHost } from "../mcp-host";
 import { createPondServer, loadPondSkills } from "./server";
 
 export async function startPondMcp(): Promise<void> {
@@ -19,12 +22,14 @@ export async function startPondMcp(): Promise<void> {
     log.info("[pond mcp] host disconnected; quitting", reason);
     void handle.close().finally(() => app.quit());
   };
+  const stdin = openMcpStdin(process.platform);
   const handle = serveStdio(() => createPondServer(version, skills), {
     legacy: "serve",
+    transport: new StdioServerTransport(stdin),
     onerror: (error) => log.warn("[pond mcp] transport error", error),
   });
   const stopWatching = watchMcpHost({
-    stdin: process.stdin,
+    stdin,
     parentPid: () => process.ppid,
     onLost: quit,
     every: (run, ms) => {
