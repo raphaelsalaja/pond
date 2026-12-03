@@ -65,12 +65,14 @@ heal, and every one it sees in the list with a Seed is queued as recovery:
   the harvest that kept failing. A retrying Save that already holds a fresh
   Capture keeps its own retries, so a Save failing for another reason still
   settles.
-- Posts deleted while their Save was still ingesting or failed. Their
-  `deleted_source_ids` row has `incomplete` set: the Save never showed its
-  content, so deleting it most likely cleared a broken row. The tombstone still
+- Posts deleted while their Save was still ingesting or failed and held no
+  Capture. Their `deleted_source_ids` row has `incomplete` set: the Save never
+  showed its content, so deleting it most likely cleared a broken row. The tombstone still
   bars bare imports, Watches, and Sources without Seeds. Only a sync holding a
   Seed brings the post back, and the tombstone is dropped once its Save exists
-  again. Deleting a finished Save makes the tombstone complete for good.
+  again. Deleting a Save that held a Capture, finished or not, makes the
+  tombstone complete for good, so a post whose media can never download comes
+  back at most once.
 
 **Full re-sync escape hatch:** pass `forceFull: true` (exposed over IPC via
 `syncRunNow` / `syncRunAll`) to ignore the watermark and walk the whole remote
