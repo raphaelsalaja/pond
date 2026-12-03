@@ -57,6 +57,7 @@ import {
   isLibrarySwitchInterrupt,
   markDone,
   maybeFinalizeSave,
+  sweepSettledIngestingSaves,
 } from "./task-settlement";
 import {
   releaseTrashedIngestSync,
@@ -350,10 +351,22 @@ async function initializeReconciler(): Promise<void> {
   await recoverExpiredLeases();
   await releaseIngestForTrashedSaves(null);
   await sweepOrphanTasks();
+  await sweepSettledIngestingSaves();
+  /** Runs before the taskless sweep, which would harvest half-made slides again. */
+  await finishInterruptedSplits();
   await sweepTasklessIngestingSaves();
   nextOrphanSweepAt = Date.now() + ORPHAN_SWEEP_INTERVAL_MS;
   schedulePoll(POLL_INTERVAL_MS);
   await tick();
+}
+
+async function finishInterruptedSplits(): Promise<void> {
+  try {
+    const splits = await import("../split-save");
+    await splits.finishInterruptedSplits();
+  } catch (error) {
+    log.warn("[pond pipeline:reconciler] split recovery failed", error);
+  }
 }
 
 function schedulePoll(ms: number): void {
@@ -399,6 +412,12 @@ async function claimAndDispatch(): Promise<void> {
     void track(sweepTasklessIngestingSaves()).catch((cause: unknown) =>
       log.warn(
         "[pond pipeline:reconciler] periodic taskless sweep failed",
+        cause,
+      ),
+    );
+    void track(sweepSettledIngestingSaves()).catch((cause: unknown) =>
+      log.warn(
+        "[pond pipeline:reconciler] periodic settlement sweep failed",
         cause,
       ),
     );

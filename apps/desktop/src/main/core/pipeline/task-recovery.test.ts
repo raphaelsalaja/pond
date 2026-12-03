@@ -35,7 +35,11 @@ import {
   withSourceTaskLease,
 } from "./source-admission";
 import { claimDueTasks, sweepOrphanTasks } from "./task-queue";
-import { handleFailure, markDone } from "./task-settlement";
+import {
+  handleFailure,
+  markDone,
+  sweepSettledIngestingSaves,
+} from "./task-settlement";
 
 function nativeSqliteAvailable(): boolean {
   try {
@@ -178,6 +182,52 @@ describe.skipIf(!nativeSqliteAvailable())("download recovery", () => {
 
     await setQueueGenerationPaused(retry.generationId, false);
     expect((await claim()).map((task) => task.saveId)).toEqual(["retry"]);
+  });
+
+  it("settles Saves a crash left ingesting after their tasks settled", async () => {
+    const { $raw } = await getDb();
+    const insertSave = $raw.prepare(
+      `INSERT INTO saves (id, source, source_id, url, status)
+      VALUES (?, 'web', ?, ?, 'ingesting')`,
+    );
+    const insertTask = $raw.prepare(
+      `INSERT INTO tasks (id, save_id, source, op, status, max_attempts)
+      VALUES (?, ?, 'web', ?, ?, 5)`,
+    );
+    const seed = (id: string, ops: Record<string, string>) => {
+      insertSave.run(id, id, `https://example.com/${id}`);
+      for (const [op, status] of Object.entries(ops)) {
+        insertTask.run(`${id}:${op}`, id, op, status);
+      }
+    };
+    seed("all-done", { harvest_metadata: "done", finalize: "done" });
+    seed("dead-first", {
+      harvest_metadata: "done",
+      fetch_blobs: "dead",
+      finalize: "pending",
+    });
+    seed("work-left", { harvest_metadata: "pending", finalize: "dead" });
+    seed("signed-out", { harvest_metadata: "blocked", finalize: "pending" });
+    seed("running", { harvest_metadata: "running", finalize: "dead" });
+
+    await sweepSettledIngestingSaves();
+
+    expect(
+      $raw.prepare("SELECT id, status FROM saves ORDER BY id").all(),
+    ).toEqual([
+      { id: "all-done", status: "complete" },
+      { id: "dead-first", status: "failed" },
+      { id: "running", status: "ingesting" },
+      { id: "signed-out", status: "ingesting" },
+      { id: "work-left", status: "ingesting" },
+    ]);
+    expect(
+      $raw
+        .prepare(
+          "SELECT status, last_error AS lastError FROM tasks WHERE id = 'dead-first:finalize'",
+        )
+        .get(),
+    ).toEqual({ status: "dead", lastError: "blocked by failed fetch_blobs" });
   });
 
   it("retries blocked and failed tasks for Saves still marked as ingesting", async () => {
