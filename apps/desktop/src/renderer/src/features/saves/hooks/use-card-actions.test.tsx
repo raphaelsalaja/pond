@@ -1,8 +1,9 @@
-import { act } from "react";
+import { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "@/app/effects/save-library-bridge";
-import { primarySelection } from "@/features/saves/state/selection";
+import { selectOnlySave } from "@/features/saves/lib/select";
+import { primarySelection, selection } from "@/features/saves/state/selection";
 import { ToastHost } from "@/shared/components/toast-host";
 import { toastManager } from "@/shared/lib/toast";
 import { bridge } from "@/shared/test/pond-bridge";
@@ -48,6 +49,22 @@ function PasteTarget() {
   useCardActions([], "library", "");
   return null;
 }
+
+it("drops a selection from another page before the grid first paints", async () => {
+  const painted: Array<ReadonlyArray<string>> = [];
+  function Page() {
+    useLayoutEffect(() => {
+      painted.push(selection.snapshot());
+    }, []);
+    return <DropTarget />;
+  }
+  selectOnlySave("reviewed");
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(<Page />));
+  expect(painted).toEqual([[]]);
+  expect(primarySelection.get()).toBeNull();
+  await act(async () => root.unmount());
+});
 
 it.each([
   { kind: "native file", files: [new File(["image"], "drop image.png")] },

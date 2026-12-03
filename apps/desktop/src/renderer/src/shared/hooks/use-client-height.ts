@@ -5,6 +5,7 @@ interface ClientHeight {
   height: number;
 }
 
+/** Keeps the last height while the element is detached, so a page hidden by `Activity` comes back with the rows it had. */
 export function useClientHeight(): ClientHeight {
   const observer = useRef<ResizeObserver | null>(null);
   const [height, setHeight] = useState(0);
@@ -12,10 +13,7 @@ export function useClientHeight(): ClientHeight {
   const ref = useCallback((el: HTMLDivElement | null) => {
     observer.current?.disconnect();
     observer.current = null;
-    if (!el) {
-      setHeight(0);
-      return;
-    }
+    if (!el) return;
     const sync = () => {
       const next = el.clientHeight;
       setHeight((h) => (h === next ? h : next));

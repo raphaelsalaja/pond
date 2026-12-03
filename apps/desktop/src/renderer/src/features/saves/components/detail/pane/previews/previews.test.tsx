@@ -107,6 +107,27 @@ describe("SavePreviews", () => {
     expect(layers()).toEqual(["shown second"]);
   });
 
+  const hash = () => host.querySelector("canvas");
+
+  it("shows the Save's blurhash until its preview decodes", async () => {
+    const save = imageSave("first");
+    save.blurhash = "LEHV6nWB2yk8pyo0adR*.7kCMdnj";
+    await show(save);
+    expect(hash()).not.toBeNull();
+    expect(hash()?.hasAttribute("data-covered")).toBe(false);
+
+    await decode("first");
+    expect(hash()?.hasAttribute("data-covered")).toBe(true);
+  });
+
+  it("puts the blurhash only under the stack card it was made from", async () => {
+    const save = postSave();
+    save.blurhash = "LEHV6nWB2yk8pyo0adR*.7kCMdnj";
+    await show(save);
+    expect(host.querySelectorAll("canvas")).toHaveLength(1);
+    expect(host.querySelector('[data-slot="0"] canvas')).not.toBeNull();
+  });
+
   it("holds the shown preview for the newest Save while you step past others", async () => {
     await show(imageSave("first"));
     await decode("first");

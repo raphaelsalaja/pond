@@ -1,4 +1,4 @@
-import { lazy, Suspense, useDeferredValue, useMemo } from "react";
+import { Suspense, useDeferredValue, useEffect, useMemo } from "react";
 import {
   useFolderMemberships,
   useFolders,
@@ -9,16 +9,20 @@ import {
   useSelectedIds,
   useSelectionCursor,
 } from "@/features/saves/state/selection";
+import {
+  lazyWithPreload,
+  preloadWhenIdle,
+} from "@/shared/lib/lazy-with-preload";
 import { usePrefs } from "@/shared/state/prefs";
 
-const SaveInspector = lazy(async () => {
+const SaveInspector = lazyWithPreload(async () => {
   const module = await import("@/features/saves/components/detail/pane");
-  return { default: module.SaveInspector };
+  return module.SaveInspector;
 });
 
-const EmptySaveInspector = lazy(async () => {
+const EmptySaveInspector = lazyWithPreload(async () => {
   const module = await import("@/features/saves/components/detail/pane");
-  return { default: module.EmptySaveInspector };
+  return module.EmptySaveInspector;
 });
 
 /** The open Save stays singular; the library inspector follows the current selection. */
@@ -58,15 +62,19 @@ export function SaveDetails() {
   const currentIds = useInspectorSaveIds();
   /** The inspector renders after the selection paints, and a held arrow key skips the saves it passes. */
   const deferredIds = useDeferredValue(currentIds);
-  /** Deferring only helps between two selections; a first selection never waits behind "Nothing Selected". */
+  /** Deferring only helps between two selections, so neither a first selection nor "Nothing Selected" waits behind the other. */
   const saveIds =
-    deferredIds.length === 0 && currentIds.length > 0
+    deferredIds.length === 0 || currentIds.length === 0
       ? currentIds
       : deferredIds;
   const saveId = saveIds[0];
   const memberships = useFolderMemberships();
   const folders = useFolders();
   const [folderViews] = usePrefs("folderViews");
+  useEffect(
+    () => preloadWhenIdle(SaveInspector.preload, EmptySaveInspector.preload),
+    [],
+  );
   return useMemo(() => {
     if (!saveId) {
       return (

@@ -38,14 +38,13 @@ export interface AccountQueryInputs {
     intervalHours: number | null;
   };
   "sources.overview": { id: string };
+  "sources.recent": { id: string };
   "sources.extensionLastSeen": EmptyInput;
 }
 
 export interface SourceOverview {
   saves: number;
   bytes: number;
-  /** Newest first. */
-  recent: Array<string>;
 }
 
 export interface AccountQueryResults {
@@ -72,6 +71,8 @@ export interface AccountQueryResults {
   "accounts.blueskySignOut": OkResult;
   "sources.setSchedule": OkResult;
   "sources.overview": SourceOverview;
+  /** Save ids, newest first. */
+  "sources.recent": Array<string>;
   /** Epoch ms of the last native message from any browser extension, or null since launch. */
   "sources.extensionLastSeen": { at: number | null };
 }

@@ -14,7 +14,7 @@ import {
   useSave,
   useSavesById,
 } from "@/features/saves/pool";
-import { useSourceOverview } from "@/features/sources/hooks/use-source-activity";
+import { useSourceRecent } from "@/features/sources/hooks/use-source-activity";
 import type { SourceTableRow } from "../../lib/helpers";
 import styles from "./styles.module.css";
 
@@ -22,8 +22,8 @@ const COUNT = 8;
 const THUMB_PX = 80;
 
 function useRecentIds(row: SourceTableRow): Array<string> {
-  const overview = useSourceOverview(row.id);
-  const ids = useMemo(() => overview.data?.recent ?? [], [overview.data]);
+  const recent = useSourceRecent(row.id);
+  const ids = useMemo(() => recent.data ?? [], [recent.data]);
   const key = ids.join(",");
   useEffect(() => {
     if (key) {

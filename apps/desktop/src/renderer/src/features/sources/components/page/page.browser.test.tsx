@@ -4,7 +4,7 @@ import { Tooltip } from "@pond/ui";
 import { isHTMLTag } from "@pond/ui/dom";
 import type { QueryResult } from "@shared/query-contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act } from "react";
+import { act, Activity } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -50,7 +50,7 @@ function sourceQueries(rows: Array<AccountRow>): QueryHandlers {
       mode: "copy",
       history: [],
     }),
-    "sources.overview": () => ({ saves: 0, bytes: 0, recent: [] }),
+    "sources.recent": () => [],
   };
 }
 
@@ -139,6 +139,20 @@ describe("Sources page selection", () => {
     host.remove();
   });
 
+  function show(mode: "visible" | "hidden") {
+    return act(async () => {
+      root.render(
+        <QueryClientProvider client={client}>
+          <Tooltip.Provider>
+            <Activity mode={mode}>
+              <SourcesPage />
+            </Activity>
+          </Tooltip.Provider>
+        </QueryClientProvider>,
+      );
+    });
+  }
+
   async function render(expectedRows = 3) {
     await act(async () => {
       root.render(
@@ -162,6 +176,28 @@ describe("Sources page selection", () => {
       '[role="toolbar"][aria-label="Selected Sources"]',
     );
   }
+
+  it("keeps the account avatars mounted while the page is hidden", async () => {
+    bridge.use({
+      query: sourceQueries(
+        accounts.map((row) => ({
+          ...row,
+          avatarUrl:
+            "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+        })),
+      ),
+    });
+    await show("visible");
+    await vi.waitFor(() => {
+      expect(host.querySelectorAll("img[referrerpolicy]")).toHaveLength(3);
+    });
+    const before = [...host.querySelectorAll("img[referrerpolicy]")];
+
+    await show("hidden");
+    await show("visible");
+    const after = [...host.querySelectorAll("img[referrerpolicy]")];
+    expect(after.map((image) => before.indexOf(image))).toEqual([0, 1, 2]);
+  });
 
   it("selects a source on click and replaces the selection on the next click", async () => {
     await render();
