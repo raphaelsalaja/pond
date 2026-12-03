@@ -14,9 +14,10 @@ import {
   lightPresets,
 } from "@pond/schema/db";
 import type { Prefs, ThemeAppearance, ThemeDef } from "@pond/schema/db";
-import { ColorField, Input, Select, Settings, Slider } from "@pond/ui";
+import { ColorField, Select, Settings, Slider } from "@pond/ui";
 import { z } from "zod";
 import type { Binding } from "@/features/settings/components/engine";
+import { RangeValue } from "@/features/settings/components/range-value";
 import { PresetSelect } from "@/features/settings/components/sections/theme";
 import { clamp as clampNum } from "@/shared/lib/math";
 
@@ -302,21 +303,14 @@ export function ThemeContrastRow({
               <Slider.Thumb aria-label={`${side} contrast`} />
             </Slider.Track>
           </Slider.Control>
-          <Input.Root size="sm">
-            <Input.Field
-              type="number"
-              min={CONTRAST_MIN}
-              max={CONTRAST_MAX}
-              step={5}
-              aria-label={`${side} contrast value`}
-              value={String(contrast)}
-              onChange={(e) => {
-                const n = Number(e.target.value);
-                if (Number.isFinite(n)) setContrast(n);
-              }}
-              style={{ width: 44, textAlign: "right" }}
-            />
-          </Input.Root>
+          <RangeValue
+            min={CONTRAST_MIN}
+            max={CONTRAST_MAX}
+            step={5}
+            aria-label={`${side} contrast value`}
+            value={contrast}
+            onValueChange={setContrast}
+          />
         </Slider.Root>
       </Settings.ItemControl>
     </>

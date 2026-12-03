@@ -38,10 +38,17 @@ const BlueskyProfileSchema = z.object({
   verification: z.object({ verifiedStatus: z.string().optional() }).optional(),
 });
 
+/** Meta serves a contentless shell to browser user agents and public profile metadata to non-browser agents. */
+const METADATA_USER_AGENT_SOURCES: ReadonlySet<Source> = new Set([
+  "instagram",
+  "threads",
+]);
+const POND_USER_AGENT = "Pond/1.0";
+
 function apiHeaders() {
   return {
     accept: "application/json",
-    "user-agent": "Pond/1.0",
+    "user-agent": POND_USER_AGENT,
   };
 }
 
@@ -115,6 +122,21 @@ function canonicalProfileUrl(
   return url.href;
 }
 
+function metadataUserAgent(source: Source): string | undefined {
+  return METADATA_USER_AGENT_SOURCES.has(source) ? POND_USER_AGENT : undefined;
+}
+
+function hasIdentityEvidence(profile: Partial<ParsedProfile> | null): boolean {
+  if (!profile) return false;
+  if (profile.name || profile.avatarUrl) return true;
+  return (
+    profile.followers !== undefined ||
+    profile.following !== undefined ||
+    profile.posts !== undefined ||
+    profile.verified !== undefined
+  );
+}
+
 function buildCapture(
   profileUrl: string,
   source: Source,
@@ -173,24 +195,31 @@ export async function captureProfilePage(
   );
 
   const profileUrl = canonicalProfileUrl(input.source, input.url, match.handle);
-  let html: string | undefined;
+  /** A login wall carries its own title and image, which must not become the profile's identity. */
+  const parsePage = (page: { html: string; finalUrl?: string }) =>
+    profileHandleFromUrl(input.source, page.finalUrl ?? profileUrl)
+      ? parseProfileHtml({
+          url: profileUrl,
+          html: page.html,
+          source: input.source,
+          fallbackHandle: match.handle,
+        })
+      : null;
+
   const readHtml = deps.fetchHtml ?? fetchHtml;
-  const fetched = await readHtml(profileUrl, request);
-  if (fetched?.kind === "page") html = fetched.html;
-  if (!html) {
+  const fetched = await readHtml(profileUrl, request, {
+    userAgent: metadataUserAgent(input.source),
+  });
+  let parsed = fetched?.kind === "page" ? parsePage(fetched) : null;
+
+  if (!hasIdentityEvidence(parsed) && !hasIdentityEvidence(apiProfile)) {
     const render = deps.renderPageHtml ?? renderPageHtml;
     const rendered = await render(profileUrl, input.signal);
-    if (rendered.ok) html = rendered.html;
+    if (rendered.ok) {
+      parsed = parsePage(rendered) ?? parsed;
+    }
   }
 
-  const parsed = html
-    ? parseProfileHtml({
-        url: profileUrl,
-        html,
-        source: input.source,
-        fallbackHandle: match.handle,
-      })
-    : null;
   if (!parsed && !apiProfile) return null;
   const merged: ParsedProfile = {
     source: input.source,
@@ -204,5 +233,6 @@ export async function captureProfilePage(
     posts: apiProfile?.posts ?? parsed?.posts,
     verified: apiProfile?.verified ?? parsed?.verified,
   };
+  if (!hasIdentityEvidence(merged)) return null;
   return buildCapture(profileUrl, input.source, merged);
 }
