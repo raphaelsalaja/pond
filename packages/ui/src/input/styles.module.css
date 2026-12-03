@@ -188,6 +188,10 @@
   &[data-sizing="content"] {
     field-sizing: content;
   }
+
+  &[type="number"] {
+    font-variant-numeric: tabular-nums;
+  }
 }
 
 .editor {
