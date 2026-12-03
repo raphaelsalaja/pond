@@ -1,10 +1,12 @@
 import { CANCEL_REASON, SOURCES } from "@pond/schema/db";
 import type {
+  Op,
   QueueGenerationKind,
   QueueGenerationStatus,
   Source,
 } from "@pond/schema/db";
 import type { JsonValue } from "@pond/schema/json";
+import log from "electron-log/main.js";
 import { ulid } from "ulid";
 import { z } from "zod";
 import { getDb } from "../../db";
@@ -61,6 +63,22 @@ const GenerationCountSchema = z.object({
   ]),
   count: z.number(),
 });
+
+/** An active generation with no work left to run. */
+const SETTLED_GENERATION = `
+  status = 'active'
+  AND NOT EXISTS (
+    SELECT 1 FROM tasks
+    WHERE
+      generation_id = queue_generations.id
+      AND status IN ('pending', 'deferred', 'running', 'blocked')
+  )`;
+
+/**
+ * Generations whose creator is still attaching tasks. They look settled, but completing one
+ * would strand its later tasks, because only active generations are claimed.
+ */
+const fillingGenerations = new Set<string>();
 
 export interface QueueGenerationProgress {
   id: string;
@@ -212,25 +230,28 @@ export async function retryStrandedCompleteSaves(): Promise<number> {
 
 /** Whether a failed retry should leave this Save complete, because it was complete with files before the retry reopened it. */
 export async function retryKeepsSaveComplete(
-  generationId: string | null,
   saveId: string,
+  failedOp: Op,
 ): Promise<boolean> {
-  if (!generationId) return false;
   const db = await getDb();
   return (
     db.$raw
       .prepare(
         `SELECT 1
-        FROM queue_generations, json_each(queue_generations.scope, '$.keepComplete') AS kept
+        FROM tasks
+        INNER JOIN queue_generations ON queue_generations.id = tasks.generation_id
+        INNER JOIN json_each(queue_generations.scope, '$.keepComplete') AS kept
+          ON kept.value = tasks.save_id
         WHERE
-          queue_generations.id = ?
-          AND queue_generations.kind = 'retry'
-          AND kept.value = ?`,
+          tasks.save_id = ?
+          AND tasks.op = ?
+          AND queue_generations.kind = 'retry'`,
       )
-      .get(generationId, saveId) !== undefined
+      .get(saveId, failedOp) !== undefined
   );
 }
 
+/** Stays open until the caller has attached its tasks and calls `releaseQueueGeneration`. */
 export async function createQueueGeneration(input: {
   kind: Exclude<QueueGenerationKind, "retry">;
   source?: Source;
@@ -253,7 +274,12 @@ export async function createQueueGeneration(input: {
       at,
       at,
     );
+  fillingGenerations.add(id);
   return id;
+}
+
+export function releaseQueueGeneration(generationId: string): void {
+  fillingGenerations.delete(generationId);
 }
 
 export async function setQueueGenerationPaused(
@@ -361,22 +387,38 @@ export async function completeQueueGenerationIfSettled(
 ): Promise<void> {
   if (!generationId) return;
   const db = await getDb();
+  if (fillingGenerations.has(generationId)) return;
   const at = Date.now();
   db.$raw
     .prepare(
       `UPDATE queue_generations
       SET status = 'done', completed_at = ?, updated_at = ?
-      WHERE
-        id = ?
-        AND status = 'active'
-        AND NOT EXISTS (
-          SELECT 1 FROM tasks
-          WHERE
-            generation_id = queue_generations.id
-            AND status IN ('pending', 'deferred', 'running', 'blocked')
-        )`,
+      WHERE id = ? AND ${SETTLED_GENERATION}`,
     )
     .run(at, at, generationId);
+}
+
+/**
+ * Completes generations that no settling task will: ones that lost their tasks to a newer
+ * generation or a deleted Save, and ones that never had any.
+ */
+export async function sweepSettledQueueGenerations(): Promise<void> {
+  const db = await getDb();
+  const at = Date.now();
+  const swept = db.$raw
+    .prepare(
+      `UPDATE queue_generations
+      SET status = 'done', completed_at = ?, updated_at = ?
+      WHERE
+        id NOT IN (SELECT value FROM json_each(?))
+        AND ${SETTLED_GENERATION}`,
+    )
+    .run(at, at, JSON.stringify([...fillingGenerations]));
+  if (swept.changes > 0) {
+    log.info("[pond pipeline:queue] completed settled generations", {
+      count: swept.changes,
+    });
+  }
 }
 
 export async function listQueueGenerations(): Promise<

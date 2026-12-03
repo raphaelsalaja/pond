@@ -12,7 +12,10 @@ import {
   dropMissingListKind,
   mergeListKindsOntoExisting,
 } from "../pipeline/list-kinds";
-import { createQueueGeneration } from "../pipeline/queue-generations";
+import {
+  createQueueGeneration,
+  releaseQueueGeneration,
+} from "../pipeline/queue-generations";
 import {
   harvestInstagramLikedList,
   harvestSourceCollections,
@@ -422,7 +425,7 @@ export async function syncListSource(
       return item;
     }),
     { trigger: `sync:${source}`, accountId, generationId },
-  );
+  ).finally(() => releaseQueueGeneration(generationId));
   const succeeded = bulk.created + bulk.existing;
   ev.enqueue = { succeeded, failed: bulk.failed };
   if (signal.aborted) {

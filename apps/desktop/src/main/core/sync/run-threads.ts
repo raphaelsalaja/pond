@@ -6,7 +6,10 @@ import { getDb } from "../../db";
 import { enqueue } from "../pipeline/enqueue";
 import type { EnqueueItem } from "../pipeline/enqueue";
 import { mergeListKindsOntoExisting } from "../pipeline/list-kinds";
-import { createQueueGeneration } from "../pipeline/queue-generations";
+import {
+  createQueueGeneration,
+  releaseQueueGeneration,
+} from "../pipeline/queue-generations";
 import { harvestThreadsList } from "../refresh/harvest-window";
 import type { ThreadsListKind } from "../refresh/harvest/threads/list";
 import { partitionForAccount } from "./accounts";
@@ -211,7 +214,7 @@ export async function syncThreads(
       return item;
     }),
     { trigger: "sync:threads", accountId, generationId },
-  );
+  ).finally(() => releaseQueueGeneration(generationId));
   const succeeded = bulk.created + bulk.existing;
   ev.enqueue = { succeeded, failed: bulk.failed };
   forgetRevivedDeletions(db, source);
