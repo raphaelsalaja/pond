@@ -15,8 +15,8 @@
 }
 
 .control {
-  --slider-inset: var(--ds-space-xs);
-  --slider-thumb-width: 16px;
+  --slider-thumb-width: 20px;
+  --slider-track-height: var(--ds-space-xs);
   position: relative;
   display: flex;
   flex: 1 1 auto;
@@ -24,61 +24,36 @@
   /* Fixed basis so percentage track width resolves under flex: none parents. */
   width: 120px;
   min-width: 120px;
-  height: calc(var(--ds-size-md) - 2 * var(--slider-inset));
-  margin: var(--slider-inset);
-  isolation: isolate;
-
-  /* Base UI places edge-aligned thumbs against the control's own width, so the tray's inset is drawn outside it. */
-  &::before {
-    position: absolute;
-    inset: calc(-1 * var(--slider-inset));
-    z-index: -1;
-    content: "";
-    background: var(--ds-surface-secondary);
-    border-radius: var(--ds-radius-full);
-    box-shadow: 0 0 0 1px var(--ds-border-subtle);
-  }
+  height: var(--slider-thumb-width);
 }
 
 .track {
   position: relative;
   width: 100%;
-  height: 100%;
+  height: var(--slider-track-height);
+  background: var(--ds-surface-tertiary);
   border-radius: var(--ds-radius-full);
 }
 
-/* Base UI ends the indicator at the thumb's center; the padding carries it under the whole thumb. */
+/* The neutral rail is one flat bar; `tone="accent"` and the field layout draw the fill. */
 .indicator {
   position: absolute;
-  box-sizing: content-box;
   height: 100%;
-  padding-right: calc(var(--slider-thumb-width) / 2);
-  background: var(--ds-background-elevated);
   border-radius: inherit;
-  box-shadow: var(--ds-shadow-raised);
 }
 
 .thumb {
   width: var(--slider-thumb-width);
-  height: 100%;
+  height: var(--slider-thumb-width);
   cursor: grab;
+  background: light-dark(
+    var(--ds-background-primary),
+    var(--ds-background-inverse)
+  );
   border-radius: var(--ds-radius-full);
-
-  &::before {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 2px;
-    height: 50%;
-    content: "";
-    background: color-mix(
-      in srgb,
-      var(--ds-background-inverse) 25%,
-      transparent
-    );
-    border-radius: var(--ds-radius-full);
-    translate: -50% -50%;
-  }
+  box-shadow:
+    0 0 0 var(--ds-border-width) var(--ds-shadow-color),
+    var(--ds-shadow-low);
 
   &[data-dragging] {
     cursor: grabbing;
@@ -86,6 +61,7 @@
 
   &[data-disabled] {
     cursor: not-allowed;
+    opacity: var(--ds-opacity-disabled);
   }
 
   &:has(> :focus-visible) {
@@ -102,7 +78,7 @@
   top: 100%;
   left: 50%;
   padding-inline: var(--ds-space-sm);
-  margin-top: calc(var(--ds-space-md) + var(--slider-inset));
+  margin-top: var(--ds-space-md);
   font-size: var(--ds-text-body);
   font-weight: var(--ds-weight-strong);
   font-variant-numeric: tabular-nums;
@@ -151,19 +127,66 @@
   min-width: 0;
 
   & > .control {
-    --slider-inset: 0px;
     --slider-thumb-width: 12px;
     width: auto;
     min-width: 0;
     height: var(--ds-size-md);
+    isolation: isolate;
 
     &::before {
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      content: "";
+      background: var(--ds-surface-secondary);
       border-radius: var(--ds-radius-md);
+      box-shadow: 0 0 0 1px var(--ds-border-subtle);
     }
   }
 
   & .track {
+    height: 100%;
+    background: none;
     border-radius: var(--ds-radius-md);
+  }
+
+  /* Base UI ends the indicator at the thumb's center; the padding carries it under the whole thumb. */
+  & .indicator {
+    box-sizing: content-box;
+    padding-right: calc(var(--slider-thumb-width) / 2);
+    background: var(--ds-background-elevated);
+    box-shadow: var(--ds-shadow-raised);
+  }
+
+  & .thumb {
+    height: 100%;
+    background: none;
+    border-radius: var(--ds-radius-md);
+    box-shadow: none;
+
+    &::before {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 2px;
+      height: 50%;
+      content: "";
+      background: color-mix(
+        in srgb,
+        var(--ds-background-inverse) 25%,
+        transparent
+      );
+      border-radius: var(--ds-radius-full);
+      translate: -50% -50%;
+    }
+  }
+
+  &[data-tone="accent"] .thumb::before {
+    background: var(--ds-accent-contrast);
+  }
+
+  &[data-disabled] .indicator {
+    background: var(--ds-surface-tertiary);
   }
 
   & > .label {
@@ -212,16 +235,12 @@
     box-shadow: none;
   }
 
-  & .thumb::before {
-    background: var(--ds-accent-contrast);
-  }
-
   &[data-disabled] .indicator {
     background: var(--ds-surface-tertiary);
   }
 }
 
-.track:has(> .thumb ~ .thumb) > .indicator {
+.root[data-layout="field"] .track:has(> .thumb ~ .thumb) > .indicator {
   padding-left: calc(var(--slider-thumb-width) / 2);
   margin-left: calc(var(--slider-thumb-width) / -2);
 }

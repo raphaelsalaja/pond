@@ -16,6 +16,7 @@ import {
 import { useId } from "react";
 import type { ReactNode } from "react";
 import { z } from "zod";
+import { RangeValue } from "@/features/settings/components/range-value";
 import type {
   Binding,
   ButtonItem,
@@ -175,29 +176,19 @@ function FieldControl({
               <Slider.Thumb {...labelled} />
             </Slider.Track>
           </Slider.Control>
-          <Input.Root size="sm">
-            <Input.Field
-              type="number"
-              min={item.min}
-              max={item.max}
-              step={item.step}
-              {...labelled}
-              disabled={disabled}
-              value={String(toNumber(current, item.min))}
-              onChange={(e) => {
-                const n = clamp(
-                  Math.round(Number(e.target.value) || item.min),
-                  item.min,
-                  item.max,
-                );
-                patch({ [item.key]: n });
-              }}
-              style={{
-                width: `${String(item.max).length + 2}ch`,
-                textAlign: "right",
-              }}
-            />
-          </Input.Root>
+          <RangeValue
+            {...labelled}
+            min={item.min}
+            max={item.max}
+            step={item.step}
+            disabled={disabled}
+            value={toNumber(current, item.min)}
+            onValueChange={(next) => {
+              patch({
+                [item.key]: clamp(Math.round(next), item.min, item.max),
+              });
+            }}
+          />
         </Slider.Root>
       );
 
