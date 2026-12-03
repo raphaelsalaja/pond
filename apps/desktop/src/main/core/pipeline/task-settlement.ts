@@ -15,6 +15,7 @@ import {
   SaveTransientError,
   TransientError,
 } from "./extractors/errors";
+import { retryKeepsSaveComplete } from "./queue-generations";
 import {
   noteTransientFailure,
   setSourceCooldown,
@@ -313,10 +314,20 @@ export async function handleFailure(
       .where(eq(saves.id, task.saveId))
       .get();
     if (current?.status === "ingesting") {
+      const keepComplete = await retryKeepsSaveComplete(
+        task.generationId,
+        task.saveId,
+      );
       await persistSave(
         task.saveId,
-        { status: "failed" },
-        { actorReason: "pipeline:failed" },
+        keepComplete
+          ? { status: "complete", ingestCompletedAt: new Date() }
+          : { status: "failed" },
+        {
+          actorReason: keepComplete
+            ? "pipeline:failed-keep-files"
+            : "pipeline:failed",
+        },
       );
       db.update(tasks)
         .set({

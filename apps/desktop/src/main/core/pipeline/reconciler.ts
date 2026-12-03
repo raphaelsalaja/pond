@@ -15,6 +15,7 @@ import { canDispatchTask, isInteractiveTask } from "./priority";
 import {
   cancelQueueGeneration,
   completeQueueGenerationIfSettled,
+  retryStrandedCompleteSaves,
 } from "./queue-generations";
 import { noteSuccess } from "./rate-governor";
 import {
@@ -351,6 +352,12 @@ async function initializeReconciler(): Promise<void> {
   await releaseIngestForTrashedSaves(null);
   await sweepOrphanTasks();
   await sweepTasklessIngestingSaves();
+  const retried = await retryStrandedCompleteSaves();
+  if (retried > 0) {
+    log.info("[pond pipeline:reconciler] retried stranded complete saves", {
+      count: retried,
+    });
+  }
   nextOrphanSweepAt = Date.now() + ORPHAN_SWEEP_INTERVAL_MS;
   schedulePoll(POLL_INTERVAL_MS);
   await tick();
