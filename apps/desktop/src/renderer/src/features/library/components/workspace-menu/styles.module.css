@@ -25,10 +25,10 @@
   min-width: 0;
 }
 
-/* Matches the toolbar's "…" buttons: a small target inset like every other item, quiet until hovered. */
+/* Sized and colored like the Library header's small ghost "…" button, inset like every other item. */
 .row .actions[data-icon] {
-  width: 24px;
-  min-height: 24px;
+  width: var(--ds-size-sm);
+  min-height: var(--ds-size-sm);
   color: var(--ds-foreground-tertiary);
 
   &:hover,
@@ -39,8 +39,8 @@
   }
 
   > svg:last-child {
-    width: 12px;
-    height: 12px;
+    width: 14px;
+    height: 14px;
   }
 }
 
