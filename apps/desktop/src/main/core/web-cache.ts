@@ -130,7 +130,7 @@ export async function measureWebCache(userData: string): Promise<number> {
 
 /**
  * Clears every store holding at least `thresholdBytes`; pass 0 to clear them all.
- * @returns The bytes the cleared stores held before clearing.
+ * Returns the bytes the cleared stores held before clearing.
  */
 export async function trimWebCache(input: {
   userData: string;

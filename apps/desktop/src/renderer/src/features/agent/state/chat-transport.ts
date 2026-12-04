@@ -4,6 +4,7 @@ import type { PondUIMessage } from "./pond-messages";
 
 const requestId = z.object({ requestId: z.string().min(1) });
 
+/** The signal and stream stay in the renderer, because their prototypes can't cross the context bridge. */
 export async function ipcChatFetch(
   _input: RequestInfo | URL,
   init?: RequestInit,

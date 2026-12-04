@@ -22,7 +22,7 @@
 
 .selection-count {
   font-size: var(--ds-text-body);
-  font-weight: 600;
+  font-weight: var(--ds-weight-bold);
   font-variant-numeric: tabular-nums;
   color: var(--ds-foreground-primary);
 }

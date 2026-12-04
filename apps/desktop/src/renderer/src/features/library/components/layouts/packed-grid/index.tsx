@@ -411,8 +411,10 @@ export function PackedGrid({
       onMouseDown={(event) => {
         if (event.target !== event.currentTarget || event.button !== 0) return;
         if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-        // The list is as tall as the whole result. A gap click would focus it
-        // and the browser would scroll the top into view.
+        /**
+         * The list is as tall as the whole result. A gap click would focus it
+         * and the browser would scroll the top into view.
+         */
         event.preventDefault();
         event.currentTarget.focus({ preventScroll: true });
       }}

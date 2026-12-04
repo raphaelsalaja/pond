@@ -50,13 +50,12 @@ apps/raycast/raycast-env.d.ts
 # vercel
 .vercel
 
-# agent skills, installed from skills-lock.json
+# agent skills
 .agents
 .claude/skills/
 
-# cursor local config; project rules are shared
-.cursor/*
-!.cursor/rules/
+# cursor local config
+.cursor
 
 # codex local state
 .codex/

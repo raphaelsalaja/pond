@@ -49,7 +49,7 @@ interface ModelCacheStorage {
 
 /**
  * Deletes files of model revisions Pond no longer loads from the named caches.
- * @returns How many files were deleted.
+ * Returns how many files were deleted.
  */
 export async function pruneModelCaches(input: {
   storage: ModelCacheStorage;

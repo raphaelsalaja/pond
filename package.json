@@ -43,7 +43,7 @@
     "prepare": "husky",
     "lint:fix": "oxlint --fix && stylelint \"**/*.css\" --ignore-path .gitignore --fix && oxfmt",
     "format": "oxfmt",
-    "check": "node --test scripts/run-dev-singleton.test.mjs && turbo run lint:repo architecture:check:repo knip:repo generate:check typecheck test",
+    "check": "node --test scripts/run-dev-singleton.test.mjs tools/oxlint/pond/index.test.ts && turbo run lint:repo architecture:check:repo knip:repo generate:check typecheck test",
     "architecture:check": "turbo run architecture:check:repo",
     "architecture:check:repo": "node --test scripts/check-architecture.test.mjs && node scripts/check-architecture.mjs"
   },

@@ -238,7 +238,7 @@ export function isGraphqlSave(body: string | null): boolean {
   if (input.saved === false || input.save === false) return false;
   const action = String(input.action ?? "").toLowerCase();
   if (action === "unsave") return false;
-  // UpdatePostSaveState is both directions; saveState says which one.
+  /** UpdatePostSaveState is both directions; saveState says which one. */
   const state = readSaveState(input, body);
   if (state) return isSavedState(state);
   if (/postsave|savepost|save.?state/i.test(op)) return true;

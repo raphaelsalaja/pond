@@ -86,7 +86,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: var(--ds-text-micro);
-  font-weight: 500;
+  font-weight: var(--ds-weight-strong);
   line-height: 1.3;
   color: var(--ds-foreground-secondary);
 
@@ -99,7 +99,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: var(--ds-text-micro);
-  font-weight: 400;
+  font-weight: var(--ds-weight-regular);
   font-variant-numeric: tabular-nums;
   line-height: 1.3;
   color: var(--ds-foreground-tertiary);
@@ -118,7 +118,7 @@
   padding: 0 var(--ds-space-sm);
   font-family: var(--ds-code-font-family);
   font-size: var(--ds-text-micro);
-  font-weight: 600;
+  font-weight: var(--ds-weight-bold);
   color: var(--ds-background-tertiary);
   text-transform: uppercase;
   pointer-events: none;
@@ -163,7 +163,7 @@
   height: 18px;
   font-family: var(--ds-code-font-family);
   font-size: var(--ds-text-micro);
-  font-weight: 600;
+  font-weight: var(--ds-weight-bold);
   font-variant-numeric: tabular-nums;
   color: var(--ds-background-tertiary);
   pointer-events: none;

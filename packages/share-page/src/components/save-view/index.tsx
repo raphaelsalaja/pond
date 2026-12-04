@@ -40,7 +40,7 @@ export function SaveView({ save, heading: Heading, titleId }: SaveViewProps) {
         {save.quote ? (
           <blockquote className={styles.quote}>
             {save.quote.author?.name || save.quote.author?.handle ? (
-              <p className={styles.quoteAuthor}>
+              <p className={styles["quote-author"]}>
                 {save.quote.author.name ?? `@${save.quote.author.handle}`}
               </p>
             ) : null}
@@ -55,12 +55,12 @@ export function SaveView({ save, heading: Heading, titleId }: SaveViewProps) {
           </blockquote>
         ) : null}
         {save.card ? (
-          <a className={styles.linkCard} href={save.card.url} {...EXTERNAL}>
-            <span className={styles.linkTitle}>
+          <a className={styles["link-card"]} href={save.card.url} {...EXTERNAL}>
+            <span className={styles["link-title"]}>
               {save.card.title ?? save.card.url}
             </span>
             {save.card.domain ? (
-              <span className={styles.linkDomain}>{save.card.domain}</span>
+              <span className={styles["link-domain"]}>{save.card.domain}</span>
             ) : null}
           </a>
         ) : null}

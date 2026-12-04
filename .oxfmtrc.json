@@ -19,7 +19,6 @@
   "ignorePatterns": [
     "**/*.html",
     "**/*.md",
-    "**/*.mdc",
     "**/*.toml",
     "**/*.yaml",
     "**/*.yml",

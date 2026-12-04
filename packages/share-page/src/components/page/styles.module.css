@@ -63,7 +63,7 @@
   justify-content: center;
 }
 
-.moreButton {
+.more-button {
   padding: var(--ds-space-sm) var(--ds-space-lg);
   font: inherit;
   font-weight: var(--ds-weight-strong);
@@ -74,7 +74,7 @@
   border-radius: var(--ds-radius-full);
 }
 
-.moreButton:hover {
+.more-button:hover {
   background: var(--ds-surface-tertiary);
 }
 

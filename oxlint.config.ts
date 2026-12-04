@@ -2,11 +2,23 @@ import cloudflare from "@cloudflare/oxlint-config";
 import landmines from "@interfere/landmines/configs/recommended.json" with { type: "json" };
 import { defineConfig } from "oxlint";
 
+const uiLibraries = [
+  {
+    group: ["@base-ui/react", "@base-ui/react/*"],
+    message: "Use the @pond/ui component that wraps this Base UI primitive.",
+  },
+  {
+    group: ["@ui-sdk/*"],
+    message: "Build the behavior in packages/ui and import it from @pond/ui.",
+  },
+];
+
 export default defineConfig({
   extends: [cloudflare, landmines],
   env: cloudflare.env,
   jsPlugins: [
     { name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
+    { name: "pond", specifier: "./tools/oxlint/pond/index.ts" },
   ],
   rules: {
     "anti-slop/no-module-mocking": "error",
@@ -90,18 +102,115 @@ export default defineConfig({
         "no-restricted-imports": [
           "error",
           {
+            patterns: uiLibraries,
+          },
+        ],
+      },
+    },
+    {
+      files: ["apps/desktop/src/renderer/**/*.{ts,tsx}"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
             patterns: [
+              ...uiLibraries,
               {
-                group: ["@base-ui/react", "@base-ui/react/*"],
-                message:
-                  "Use the @pond/ui component that wraps this Base UI primitive.",
-              },
-              {
-                group: ["@ui-sdk/*"],
-                message:
-                  "Build the behavior in packages/ui and import it from @pond/ui.",
+                group: [
+                  "@ai-sdk/*",
+                  "!@ai-sdk/react",
+                  "@anthropic-ai/*",
+                  "better-sqlite3",
+                  "openai",
+                ],
+                message: "Keys and data stay in main. Ask it with window.pond.",
               },
             ],
+          },
+        ],
+      },
+    },
+    {
+      files: ["apps/{alfred,raycast}/**/*.{ts,tsx}", "packages/cli/**/*.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            patterns: [
+              ...uiLibraries,
+              {
+                group: ["better-sqlite3", "drizzle-orm", "drizzle-orm/*"],
+                message: "Read the Library through Pond's local API.",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      files: ["packages/ui/**/*.{ts,tsx}"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            patterns: [
+              {
+                group: ["lexical", "@lexical/*"],
+                message: "The editor belongs to the app that owns it.",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      files: [
+        "apps/{desktop,extension}/**/*.{ts,tsx}",
+        "packages/{cli,schema,share-page,ui}/**/*.{ts,tsx}",
+      ],
+      excludeFiles: [
+        "**/*.gen.ts",
+        "**/*.test.{ts,tsx}",
+        "apps/desktop/src/main/core/refresh/harvest/lib/browser-validation-source.ts",
+      ],
+      rules: {
+        "pond/comments": "error",
+        "pond/css-module": "error",
+        "pond/ui-copy": "error",
+      },
+    },
+    {
+      files: ["apps/desktop/src/renderer/src/**/*.tsx"],
+      excludeFiles: [
+        "**/*.test.tsx",
+        /** Controls written before this rule. Move one to @pond/ui and delete its line. */
+        "apps/desktop/src/renderer/src/features/agent/components/composer-view/index.tsx",
+        "apps/desktop/src/renderer/src/features/agent/components/pane/question-card/index.tsx",
+        "apps/desktop/src/renderer/src/features/agent/components/thread/index.tsx",
+        "apps/desktop/src/renderer/src/features/canvas/components/affordance/index.tsx",
+        "apps/desktop/src/renderer/src/features/canvas/components/selection-frame/index.tsx",
+        "apps/desktop/src/renderer/src/features/downloads/components/download-dialog/timeline/index.tsx",
+        "apps/desktop/src/renderer/src/features/library/components/filter-menu/color/index.tsx",
+        "apps/desktop/src/renderer/src/features/library/components/filter-menu/overlay/index.tsx",
+        "apps/desktop/src/renderer/src/features/library/components/folder-sidebar/inbox-list/index.tsx",
+        "apps/desktop/src/renderer/src/features/rules/components/rule-activity/index.tsx",
+        "apps/desktop/src/renderer/src/features/rules/components/rules-section/index.tsx",
+        "apps/desktop/src/renderer/src/features/saves/components/detail/pane/chip/index.tsx",
+        "apps/desktop/src/renderer/src/features/saves/components/viewers/image-inspector/navigator/index.tsx",
+        "apps/desktop/src/renderer/src/features/saves/components/viewers/image-inspector/overlay/index.tsx",
+        "apps/desktop/src/renderer/src/features/saves/components/viewers/media-viewer/slide/index.tsx",
+      ],
+      rules: {
+        "react/forbid-elements": [
+          "error",
+          {
+            forbid: ["button", "dialog", "input", "select", "textarea"].map(
+              (element) => ({
+                element,
+                message:
+                  "Use the @pond/ui component, or add the variant there.",
+              }),
+            ),
           },
         ],
       },

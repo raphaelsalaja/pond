@@ -18,6 +18,7 @@ export default defineConfig({
     reportCompressedSize: true,
     lib: {
       entry: resolve(import.meta.dirname, "src/main.tsx"),
+      /** A classic script, because Chromium refuses module scripts on file:// pages. */
       formats: ["iife"],
       name: "PondSharePage",
       fileName: () => "viewer.js",

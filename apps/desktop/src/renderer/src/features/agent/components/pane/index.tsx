@@ -204,7 +204,7 @@ function AgentPaneContent({
   const presence = persona.activity
     ? `${ASSISTANT_ACTIVITY_LABELS[persona.activity]}…`
     : running
-      ? "Working…"
+      ? "Working"
       : null;
 
   return (

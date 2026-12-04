@@ -17,7 +17,10 @@ import { persistSave } from "../persist-save";
 import { getAccount } from "../sync/accounts";
 import { isInteractiveTask } from "./priority";
 
-/** Skips a save its Account's scope filters out. A save you saved or refreshed yourself is kept. */
+/**
+ * Skips a save its Account's scope filters out. A save you saved or refreshed yourself is kept.
+ * @remarks Runs on the Capture, not while the list is walked: list data is patchy, and dropping items early breaks early stop.
+ */
 export function applyImportFilter(save: Save): Promise<boolean> {
   return skipFiltered(save, (scope) =>
     importFilterReason(scope, capturedTraits(save)),

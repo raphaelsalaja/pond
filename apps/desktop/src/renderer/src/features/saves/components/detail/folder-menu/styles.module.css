@@ -58,7 +58,7 @@
 }
 
 .footer {
-  gap: 8px;
+  gap: var(--ds-space-md);
 
   & > :first-child {
     margin-inline-end: auto;

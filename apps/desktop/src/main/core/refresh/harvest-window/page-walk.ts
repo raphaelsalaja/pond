@@ -68,7 +68,7 @@ function pacedExpression(expression: string): string {
 
 /**
  * Evaluates `expression` on the page and takes a governor permit for every request it sends.
- * @param timeoutMs Limits the page's own work between requests; waiting for a permit doesn't count.
+ * `timeoutMs` limits the page's own work between requests; waiting for a permit doesn't count.
  */
 export async function runPageWalk(
   win: BrowserWindow,

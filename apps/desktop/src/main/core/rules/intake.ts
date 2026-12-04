@@ -38,7 +38,7 @@ export async function noteNewSaves(
   try {
     const wanted = arrivals.filter((arrival) => arrival.channel);
     if (!wanted.length) return;
-    // Loaded on first use so Rules stay out of the main process startup graph.
+    /** Loaded on first use so Rules stay out of the main process startup graph. */
     const { migrateIncomingRules } = await import("./migrate-incoming");
     await migrateIncomingRules();
     const channels = listeningChannels();

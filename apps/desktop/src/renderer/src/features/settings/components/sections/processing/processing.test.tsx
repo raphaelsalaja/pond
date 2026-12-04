@@ -237,7 +237,9 @@ it("samples grouped failures and caps the task tooltip", async () => {
     const title = [...host.querySelectorAll("span")].find(
       (element) => element.textContent === longTitle,
     );
-    expect(title?.classList.contains(styleClass(styles.saveTitle))).toBe(true);
+    expect(title?.classList.contains(styleClass(styles["save-title"]))).toBe(
+      true,
+    );
     expect(button(host, "Show More")).toBeDefined();
     expect(button(host, "Show All")).toBeUndefined();
     expect(button(host, "Retry")).toBeDefined();

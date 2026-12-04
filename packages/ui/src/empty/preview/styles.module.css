@@ -16,7 +16,7 @@
   --preview-radius: 9px;
 
   display: flex;
-  gap: 6px;
+  gap: var(--ds-space-sm);
 
   &[data-kind="tile"] {
     --preview-w: 64px;
@@ -130,7 +130,7 @@
 
 .row {
   display: flex;
-  gap: 8px;
+  gap: var(--ds-space-md);
   align-items: center;
   height: 100%;
   padding: 0 10px;
@@ -142,7 +142,7 @@
   flex-direction: column;
   gap: 5px;
   height: 100%;
-  padding: 6px;
+  padding: var(--ds-space-sm);
 }
 
 .line {
@@ -171,7 +171,7 @@
 .lines {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--ds-space-xs);
 }
 
 .space {

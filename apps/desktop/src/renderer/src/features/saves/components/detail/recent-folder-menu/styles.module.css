@@ -4,7 +4,7 @@
 }
 
 .header {
-  padding-inline: 12px;
+  padding-inline: var(--ds-space-lg);
 }
 
 .title {
@@ -16,7 +16,7 @@
 .list {
   flex: 1 1 auto;
   min-height: 0;
-  padding-block: 4px;
+  padding-block: var(--ds-space-xs);
   overflow-y: auto;
   overscroll-behavior: contain;
   outline: none;

@@ -6,8 +6,8 @@
 
 .picker {
   --ds-popup-width: 296px;
-  gap: 8px;
-  padding: 8px;
+  gap: var(--ds-space-md);
+  padding: var(--ds-space-md);
 }
 
 .search {
@@ -18,9 +18,9 @@
 .icons {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--ds-space-md);
   height: 240px;
-  padding: 4px;
+  padding: var(--ds-space-xs);
   margin: -4px;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -29,11 +29,11 @@
 .section {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--ds-space-xs);
 }
 
 .label {
-  padding-inline: 4px;
+  padding-inline: var(--ds-space-xs);
   margin: 0;
   font-size: var(--ds-text-small);
   font-weight: var(--ds-weight-regular);
@@ -43,7 +43,7 @@
 .grid {
   display: grid;
   grid-template-columns: repeat(8, 1fr);
-  gap: 2px;
+  gap: var(--ds-space-2xs);
   justify-items: center;
 }
 
@@ -54,8 +54,8 @@
 .colors {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 8px 8px 0;
+  gap: var(--ds-space-md);
+  padding: var(--ds-space-md) var(--ds-space-md) 0;
   margin-inline: -8px;
   border-top: var(--ds-border-width) solid var(--ds-border-subtle);
 }
@@ -67,12 +67,12 @@
 
 .recent {
   display: flex;
-  gap: 2px;
+  gap: var(--ds-space-2xs);
 }
 
 .custom {
   display: flex;
-  gap: 8px;
+  gap: var(--ds-space-md);
   align-items: center;
   justify-content: space-between;
 }
