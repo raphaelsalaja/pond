@@ -1,3 +1,6 @@
+import { Socket } from "node:net";
+import type { Readable } from "node:stream";
+
 export type McpHostLoss = "stdin-closed" | "parent-exited";
 
 interface HostStdin {
@@ -14,6 +17,13 @@ export interface McpHostWatchInput {
 }
 
 const PARENT_POLL_MS = 5000;
+
+/** On Windows, Electron replaces `process.stdin` with a stream that has already ended, so this reads the pipe from the MCP host directly. */
+export function openMcpStdin(platform: NodeJS.Platform): Readable {
+  return platform === "win32"
+    ? new Socket({ fd: 0, readable: true, writable: false })
+    : process.stdin;
+}
 
 /** Electron keeps running after the stdio transport closes, so a host that quits would leave this process running forever. */
 export function watchMcpHost({

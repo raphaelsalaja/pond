@@ -1,6 +1,8 @@
+import { spawnSync } from "node:child_process";
+import type { SpawnSyncReturns } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { describe, expect, it } from "vitest";
-import { watchMcpHost } from "./mcp-host";
+import { beforeAll, describe, expect, it } from "vitest";
+import { openMcpStdin, watchMcpHost } from "./mcp-host";
 import type { McpHostLoss } from "./mcp-host";
 
 function harness(initialParent = 42) {
@@ -31,6 +33,36 @@ function harness(initialParent = 42) {
     cancelled: () => cancelled,
   };
 }
+
+describe("openMcpStdin", () => {
+  let windows: SpawnSyncReturns<string>;
+
+  /** Electron replaces `process.stdin` the same way. */
+  beforeAll(() => {
+    const script = `
+      import { Readable } from "node:stream";
+      import { openMcpStdin } from ${JSON.stringify(new URL("mcp-host.ts", import.meta.url).href)};
+      const ended = new Readable();
+      ended.push(null);
+      Object.defineProperty(process, "stdin", { get: () => ended });
+      openMcpStdin("win32").pipe(process.stdout);
+    `;
+    windows = spawnSync(
+      process.execPath,
+      ["--input-type=module", "-e", script],
+      { input: "ping", encoding: "utf8" },
+    );
+  });
+
+  it("reads the host's pipe on Windows when process.stdin has already ended", () => {
+    expect(windows.stdout, windows.stderr).toBe("ping");
+  });
+
+  it("keeps process.stdin on macOS and Linux", () => {
+    expect(openMcpStdin("darwin")).toBe(process.stdin);
+    expect(openMcpStdin("linux")).toBe(process.stdin);
+  });
+});
 
 describe("watchMcpHost", () => {
   it("reports the host lost when stdin ends", () => {
