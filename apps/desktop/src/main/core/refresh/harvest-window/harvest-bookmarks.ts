@@ -1,6 +1,4 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import { MEDIA_TYPES } from "@pond/schema/db";
-import type { JsonValue } from "@pond/schema/json";
 import log from "electron-log/main.js";
 import { z } from "zod";
 import { markAtRisk, report } from "../../pipeline/rate-governor";
@@ -24,6 +22,7 @@ import {
   looksLikeChallenge,
   navigateWithTimeout,
 } from "./navigation";
+import { PAGE_TIMED_OUT, runPageWalk } from "./page-walk";
 import { leaseWindow } from "./pool";
 
 /** A poll that lands mid-navigation fails; the next tick reads the stats again. */
@@ -87,6 +86,7 @@ const HarvestedPageSchema = z.object({
   entries: z.array(BookmarksEntrySchema).catch([]),
   captures: z.array(BookmarksCaptureSchema).catch([]),
   reachedEnd: z.boolean().catch(false),
+  resumeCursor: OptionalText,
 });
 
 const BookmarksApiResultSchema = z
@@ -260,16 +260,13 @@ async function harvestTwitterTimeline(
         .catch(ignoreMissedProgressPoll);
     }, 1500);
 
-    const runExpr = (expr: string): Promise<JsonValue> =>
-      Promise.race([
-        lease.win.webContents.executeJavaScript(expr, true),
-        sleep(6 * 60_000).then(() => "__pond_bookmarks_timeout__"),
-      ]);
+    const runExpr = (expr: string) =>
+      runPageWalk(lease.win, "twitter", expr, 6 * 60_000);
 
     let result: Extract<BookmarksHarvestResult, { ok: true }>;
     try {
       const apiRaw = await runExpr(apiExpr);
-      if (apiRaw === "__pond_bookmarks_timeout__") {
+      if (apiRaw === PAGE_TIMED_OUT) {
         log.warn(`[pond ${logTag}] api harvest timed out; falling back`);
       }
       const api = BookmarksApiResultSchema.parse(apiRaw);
@@ -284,18 +281,12 @@ async function harvestTwitterTimeline(
           entries: api.entries.flatMap((e) => (e ? [e] : [])),
           captures: api.captures.flatMap((c) => (c ? [c] : [])),
           reachedEnd: api.reachedEnd,
+          resumeCursor: api.resumeCursor,
         };
       } else if (api && api.reason === "auth_required") {
         return { ok: false, reason: "auth_required" };
       } else if (api && api.reason === "rate_limited") {
-        const { cooldownMs } = report("twitter", {
-          ok: false,
-          rateLimited: true,
-          retryAfterSec: api.retryAfterSec ?? undefined,
-        });
-        log.warn(
-          `[pond ${logTag}] rate limited; backing off ${Math.round(cooldownMs / 1000)}s (no scroll fallback)`,
-        );
+        log.warn(`[pond ${logTag}] rate limited (no scroll fallback)`);
         return {
           ok: false,
           reason: "rate_limited",
@@ -306,7 +297,7 @@ async function harvestTwitterTimeline(
           `[pond ${logTag}] api fallback (${api && "detail" in api ? api.detail : "timeout"}); scrolling`,
         );
         const scrollRaw = await runExpr(buildBookmarksExpression(args));
-        if (scrollRaw === "__pond_bookmarks_timeout__") {
+        if (scrollRaw === PAGE_TIMED_OUT) {
           log.warn(`[pond ${logTag}] harvest timed out`);
           return { ok: false, reason: "timeout" };
         }
@@ -383,6 +374,7 @@ async function harvestTwitterTimeline(
       entries: merged,
       captures: result.captures,
       reachedEnd: result.reachedEnd,
+      resumeCursor: result.resumeCursor,
     };
   } catch (error) {
     log.warn(`[pond ${logTag}] unexpected error`, error);

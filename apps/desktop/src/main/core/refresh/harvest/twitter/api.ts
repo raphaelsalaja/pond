@@ -61,7 +61,7 @@ interface BookmarksApiDebug {
     | "parse_error"
     | "empty"
     | "exhausted"
-    | "deadline";
+    | "rate_limited";
   firstStatus?: number;
 }
 
@@ -72,9 +72,6 @@ export type BookmarksApiResult =
   | { ok: false; reason: "rate_limited"; retryAfterSec: number | null }
   | { ok: false; reason: "fallback"; detail: string };
 
-const API_DEADLINE_MS = 5 * 60_000;
-/** Throttle between pages; back-to-back requests with no gap trip a rate limit. */
-const PAGE_THROTTLE_MS = 350;
 const MAX_PAGES = 2000;
 
 export function buildBookmarksApiExpression(
@@ -103,8 +100,6 @@ function buildTwitterListApiExpression(
   const enriched = {
     ...args,
     kind,
-    deadlineMs: API_DEADLINE_MS,
-    throttleMs: PAGE_THROTTLE_MS,
     maxPages: MAX_PAGES,
   };
   return `(async () => {
@@ -117,8 +112,6 @@ function buildTwitterListApiExpression(
 async function inPageBookmarksApi(
   args: BookmarksHarvestArgs & {
     kind?: TwitterListKind;
-    deadlineMs: number;
-    throttleMs: number;
     maxPages: number;
   },
 ): Promise<BookmarksApiResult> {
@@ -279,20 +272,21 @@ async function inPageBookmarksApi(
   globalThis.__pondHarvestStats = stats;
 
   const captures: Array<BookmarksCapture> = [];
-  const deadline = Date.now() + args.deadlineMs;
   const known = new Set<string>((args.knownIds ?? []).map(String));
   const earlyStopEnabled = known.size > 0;
   const STOP_AFTER_KNOWN_PAGES = 2;
   let knownPageStreak = 0;
   /** The copied request may already be for a later page; start from the first so server-rendered posts aren't skipped. */
-  let cursor: string | null = null;
+  const firstCursor: string | null = null;
+  let resuming = args.resumeCursor !== undefined;
+  let cursor = args.resumeCursor ?? firstCursor;
   let prevCursor: string | null = null;
   let pages = 0;
   let tweetTotal = 0;
   let firstStatus: number | undefined;
   let reason: BookmarksApiDebug["reason"] = "exhausted";
 
-  while (pages < args.maxPages && Date.now() < deadline) {
+  while (pages < args.maxPages) {
     const url = buildUrl(cursor);
     let res: Response;
     try {
@@ -311,11 +305,21 @@ async function inPageBookmarksApi(
     if (pages === 0) firstStatus = res.status;
     if (!res.ok) {
       if (res.status === 429) {
+        if (pages > 0) {
+          reason = "rate_limited";
+          break;
+        }
         return {
           ok: false,
           reason: "rate_limited",
           retryAfterSec: retryAfterFromHeaders(res),
         };
+      }
+      if (pages === 0 && resuming) {
+        /** A stored cursor can expire between runs; read the list from the top instead. */
+        resuming = false;
+        cursor = firstCursor;
+        continue;
       }
       if (pages === 0) {
         return {
@@ -376,21 +380,21 @@ async function inPageBookmarksApi(
     }
     prevCursor = cursor;
     cursor = next;
-    await sleep(args.throttleMs + Math.random() * 150);
   }
 
-  if (Date.now() >= deadline) reason = "deadline";
-
-  if (pages === 1 && tweetTotal === 0) {
+  /** A stored cursor can point past the last item. */
+  if (pages === 1 && tweetTotal === 0 && !resuming) {
     return { ok: false, reason: "fallback", detail: "empty_first_page" };
   }
 
   stats.phase = "done";
+  const reachedEnd = reason === "exhausted" || reason === "empty";
   return {
     ok: true,
     entries: [],
     captures,
-    reachedEnd: reason === "exhausted" || reason === "empty",
+    reachedEnd,
+    resumeCursor: reachedEnd ? undefined : (cursor ?? undefined),
     apiDebug: { pages, tweets: tweetTotal, reason, firstStatus },
   };
 }

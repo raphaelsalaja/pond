@@ -1,6 +1,4 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import { MEDIA_TYPES } from "@pond/schema/db";
-import type { JsonValue } from "@pond/schema/json";
 import type { BrowserWindow } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
@@ -25,6 +23,7 @@ import {
   looksLikeChallenge,
   navigateWithTimeout,
 } from "./navigation";
+import { PAGE_TIMED_OUT, runPageWalk } from "./page-walk";
 import { leaseWindow } from "./pool";
 
 /** A poll that lands mid-navigation fails; the next tick reads the stats again. */
@@ -91,6 +90,7 @@ const SavedApiResultSchema = z
       entries: z.array(SavedEntrySchema).catch([]),
       captures: z.array(SavedCaptureSchema).catch([]),
       reachedEnd: z.boolean().catch(false),
+      resumeCursor: OptionalText,
       apiDebug: z
         .object({
           pages: OptionalCount,
@@ -238,16 +238,13 @@ async function harvestThreadsFeed(
         .catch(ignoreMissedProgressPoll);
     }, 1500);
 
-    const runExpr = (expr: string): Promise<JsonValue> =>
-      Promise.race([
-        lease.win.webContents.executeJavaScript(expr, true),
-        sleep(6 * 60_000).then(() => "__pond_saved_timeout__"),
-      ]);
+    const runExpr = (expr: string) =>
+      runPageWalk(lease.win, "threads", expr, 6 * 60_000);
 
     let result: Extract<SavedHarvestResult, { ok: true }>;
     try {
       const apiRaw = await runExpr(buildSavedApiExpression(args));
-      if (apiRaw === "__pond_saved_timeout__") {
+      if (apiRaw === PAGE_TIMED_OUT) {
         log.warn("[pond threads-saved] api harvest timed out; falling back");
       }
       const api = SavedApiResultSchema.parse(apiRaw);
@@ -262,18 +259,12 @@ async function harvestThreadsFeed(
           entries: api.entries.flatMap((e) => (e ? [e] : [])),
           captures: api.captures.flatMap((c) => (c ? [c] : [])),
           reachedEnd: api.reachedEnd,
+          resumeCursor: api.resumeCursor,
         };
       } else if (api && api.reason === "auth_required") {
         return { ok: false, reason: "auth_required" };
       } else if (api && api.reason === "rate_limited") {
-        const { cooldownMs } = report("threads", {
-          ok: false,
-          rateLimited: true,
-          retryAfterSec: api.retryAfterSec ?? undefined,
-        });
-        log.warn(
-          `[pond threads-saved] rate limited; backing off ${Math.round(cooldownMs / 1000)}s (no scroll fallback)`,
-        );
+        log.warn(`[pond threads-saved] rate limited (no scroll fallback)`);
         return {
           ok: false,
           reason: "rate_limited",
@@ -284,7 +275,7 @@ async function harvestThreadsFeed(
           `[pond threads-saved] api fallback (${api && "detail" in api ? api.detail : "timeout"}); scrolling`,
         );
         const scrollRaw = await runExpr(buildThreadsListExpression(args));
-        if (scrollRaw === "__pond_saved_timeout__") {
+        if (scrollRaw === PAGE_TIMED_OUT) {
           log.warn("[pond threads-saved] harvest timed out");
           return { ok: false, reason: "timeout" };
         }
@@ -343,6 +334,7 @@ async function harvestThreadsFeed(
       entries: merged,
       captures: result.captures,
       reachedEnd: result.reachedEnd,
+      resumeCursor: result.resumeCursor,
     };
   } catch (error) {
     log.warn("[pond threads-saved] unexpected error", error);

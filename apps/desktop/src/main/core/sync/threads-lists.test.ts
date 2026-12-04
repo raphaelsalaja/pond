@@ -5,6 +5,8 @@ import type {
   SavedHarvestResult,
 } from "../refresh/harvest/threads/saved-types";
 import { listHarvestPlan } from "./import-scope";
+import { formatListResume, parseListResume } from "./list-resume";
+import type { ListResume } from "./list-resume";
 import { harvestThreadsLists, threadsListKinds } from "./threads-lists";
 import type { ThreadsListHarvester } from "./threads-lists";
 
@@ -74,6 +76,7 @@ describe("harvestThreadsLists", () => {
     expect(result).toEqual({
       ok: true,
       gaps: [],
+      stop: null,
       entries: [
         expect.objectContaining({
           postId: "SavedOnly01",
@@ -89,6 +92,31 @@ describe("harvestThreadsLists", () => {
     expect(threads.calls).toEqual([
       { kind: "saved", args: { knownIds: ["Old0000001"] } },
       { kind: "liked", args: { knownIds: ["Old0000001"] } },
+    ]);
+  });
+
+  it("stops at the list a rate limit cut short and continues it next run", async () => {
+    const saved = { ...SAVED_PAGE, reachedEnd: false, resumeCursor: "PAGE9" };
+    const threads = fakeThreads({ saved, liked: LIKED_PAGE });
+    const run = (resume: ListResume | null) =>
+      harvestThreadsLists(
+        ["saved", "liked"],
+        { knownIds: [] },
+        threads.harvest,
+        live(),
+        resume,
+      );
+    const first = await run(null);
+    expect(first.ok && formatListResume(first.stop)).toBe("saved:PAGE9");
+
+    await run(parseListResume("saved:PAGE9"));
+    await run(parseListResume("liked:"));
+    expect(
+      threads.calls.map(({ kind, args }) => [kind, args.resumeCursor]),
+    ).toEqual([
+      ["saved", undefined],
+      ["saved", "PAGE9"],
+      ["liked", undefined],
     ]);
   });
 
@@ -184,7 +212,7 @@ describe("harvestThreadsLists", () => {
     const threads = fakeThreads({ saved: SAVED_PAGE, liked: LIKED_PAGE });
     expect(
       await harvestThreadsLists([], { knownIds: [] }, threads.harvest, live()),
-    ).toEqual({ ok: true, entries: [], gaps: [] });
+    ).toEqual({ ok: true, entries: [], gaps: [], stop: null });
     expect(threads.calls).toEqual([]);
   });
 });

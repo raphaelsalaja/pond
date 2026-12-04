@@ -31,6 +31,12 @@ import {
 import { mergeEntryListKinds, stampListKind, unionById } from "./harvest-union";
 import { collectionCheckDue, listHarvestPlan } from "./import-scope";
 import {
+  formatListResume,
+  parseListResume,
+  resumeArgs,
+  stoppedAt,
+} from "./list-resume";
+import {
   loadAllKnownIds,
   loadSyncBaseline,
   patchAccountSync,
@@ -103,10 +109,16 @@ export async function syncTwitter(
       emit({ accountId, source, state: "running", message });
     },
   };
+  const resume = baseline.full
+    ? parseListResume(account.sync.resumeCursor)
+    : null;
   const harvest: BookmarksHarvestResult = plan.collections
     ? await harvestFolders(plan.collections, folderArgs, harvestOpts)
-    : plan.primary
-      ? await harvestTwitterBookmarks(bookmarkArgs, harvestOpts)
+    : plan.primary && resume?.kind !== "liked"
+      ? await harvestTwitterBookmarks(
+          { ...bookmarkArgs, ...resumeArgs("saved", resume) },
+          harvestOpts,
+        )
       : { ok: true, entries: [], captures: [], reachedEnd: true };
   if (signal.aborted) {
     ev.outcome = "aborted";
@@ -158,16 +170,26 @@ export async function syncTwitter(
 
   /** Bookmarks can take long enough for Likes to be turned off before this list starts. */
   const latest = await getAccount(accountId);
-  const likes = await harvestConfiguredTwitterLikes(
-    latest ?? account,
-    {
-      aborted: signal.aborted,
-      knownIds: readAll ? [] : Array.from(knownIds),
-      partition: partitionForAccount(accountId),
-    },
-    { harvestTwitterLikes },
-  );
+  const bookmarksStop = plan.collections ? null : stoppedAt("saved", harvest);
+  /** Bookmarks that ran out of requests leave none for Likes, which would hold back what was read. */
+  const likes = bookmarksStop
+    ? null
+    : await harvestConfiguredTwitterLikes(
+        latest ?? account,
+        {
+          aborted: signal.aborted,
+          knownIds: readAll ? [] : Array.from(knownIds),
+          partition: partitionForAccount(accountId),
+          ...resumeArgs("liked", resume),
+        },
+        { harvestTwitterLikes },
+      );
+  const likesStart = resumeArgs("liked", resume).resumeCursor;
+  const stop =
+    bookmarksStop ?? (likes && stoppedAt("liked", likes, likesStart));
+  const unfinished = baseline.full ? stop : null;
   const gaps: Array<string> = [];
+  if (unfinished) gaps.push("More remain for the next sync.");
   if (likes && !likes.ok) {
     log.warn(`[pond sync:twitter] likes harvest failed: ${likes.reason}`);
     gaps.push(listGapNote("Likes", likes.reason));
@@ -236,6 +258,9 @@ export async function syncTwitter(
       `[pond sync:twitter] test cap active. Enqueueing ${fresh.length} of ${allFresh.length} fresh bookmarks`,
     );
   }
+  /** A capped run leaves harvested items unqueued, so the cursor must not move past them. */
+  const resumeCursor =
+    fresh.length < allFresh.length ? undefined : formatListResume(unfinished);
   const total = fresh.length + recovery.length;
   ev.harvest = {
     seen: entries.length,
@@ -261,16 +286,17 @@ export async function syncTwitter(
       uncollected,
     );
     const lastSyncedAt = await persistWatermark(accountId, {
-      full: baseline.full,
+      full: baseline.full && !unfinished,
       newestId: null,
       total: baseline.total,
+      resumeCursor,
       collectionsChecked: checkCollections,
     });
     emit({
       accountId,
       source,
       state: "done",
-      message: ["All caught up.", ...gaps].join(" "),
+      message: [...(unfinished ? [] : ["All caught up."]), ...gaps].join(" "),
       lastSyncedAt,
       lastError: null,
     });
@@ -321,9 +347,10 @@ export async function syncTwitter(
   );
 
   const lastSyncedAt = await persistWatermark(accountId, {
-    full: baseline.full,
-    newestId: fresh[0]?.tweetId ?? null,
+    full: baseline.full && !unfinished,
+    newestId: resume ? null : (fresh[0]?.tweetId ?? null),
     total: baseline.total + bulk.created,
+    resumeCursor,
     collectionsChecked: checkCollections,
   });
   emit({

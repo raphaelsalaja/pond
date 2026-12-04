@@ -26,7 +26,7 @@ export async function refusedTurn(
   }
 }
 
-/** Every request a list sync sends outside a harvest window goes through this; the window pool takes its own turn. */
+/** Every request a list sync sends outside a harvest window goes through this; `runPageWalk` paces the ones sent inside. */
 export function governed(source: Source, signal?: AbortSignal): RequestPace {
   return async (send) => {
     const refused = await refusedTurn(source, signal);

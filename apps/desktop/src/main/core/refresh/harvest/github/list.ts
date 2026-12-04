@@ -44,7 +44,6 @@ async function inPageGithubStars(
   }
 
   const MAX_PAGES = 200;
-  const PAGE_DELAY_MS = 600;
   const REPO_PATH = /^\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)\/?$/;
   const known = new Set(args.knownIds);
   const earlyStop = args.earlyStop !== false && known.size > 0;
@@ -198,9 +197,6 @@ async function inPageGithubStars(
       return { ok: true, entries, reachedEnd: true, seen: entries.length };
     }
 
-    await new Promise((resolve) => {
-      setTimeout(resolve, PAGE_DELAY_MS);
-    });
     const next = await load(read.next);
     if (next === "rate_limited") {
       return entries.length > 0

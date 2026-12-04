@@ -6,6 +6,7 @@ import { DEFAULT_SOURCE_SYNC_PREFS } from "@pond/schema/db";
 import type { Source } from "@pond/schema/db";
 import Database from "better-sqlite3";
 import { app, BrowserWindow, session } from "electron";
+import { JSDOM } from "jsdom";
 import {
   afterAll,
   afterEach,
@@ -25,12 +26,19 @@ import {
 import { governed } from "../pipeline/request-pace";
 import { invalidatePrefs } from "../prefs";
 import {
+  harvestInstagramLikedList,
   harvestSourceCollections,
   harvestSourceList,
   harvestThreadsList,
   harvestTwitterBookmarks,
+  listSourceCollections,
 } from "../refresh/harvest-window";
 import { disposeHiddenWindow } from "../refresh/harvest-window/pool";
+import {
+  clusterReply,
+  SAVED_QUERY,
+  savedPost,
+} from "../refresh/harvest/linkedin/fixture";
 import { harvestSubstackSubscriptions } from "../refresh/harvest/substack/api";
 import { listArenaWatch } from "../watch/arena";
 import { listPinterestWatch } from "../watch/pinterest-rss";
@@ -99,6 +107,169 @@ const REPLY = {
 const HTML = `<li id="clip_1"></li>
 <script id="___INITIAL_STATE___">{"apiFetchStore":{"API_TOKEN":"token"}}</script>`;
 
+const IN_PAGE = { knownIds: [], accountKey: "reader" };
+const OPTS = { partition: PARTITION };
+
+interface InPageWalk {
+  name: string;
+  source: Source;
+  read: () => Promise<{ ok: boolean }>;
+  /** What the site's own scripts leave on the page. */
+  globals?: object;
+  html?: string;
+  /** The nth reply, which always offers another page. */
+  reply: (n: number) => object | string;
+}
+
+const bloks = (n: number) =>
+  String.raw`(a, \"12345678_1\", \"LikeCode${n}\", \"feed\", (b, 1)) com.instagram.privacy.activity_center.liked_next \"cursorcursorcursor${n}00\", \"1234567\", \"1234567\"))`;
+
+const stars = (n: number) =>
+  `<div id="user-starred-repos"><h3><a href="/octo/repo${n}"></a></h3>
+  <div class="paginate-container"><a href="/reader?tab=stars&after=${n}"></a></div></div>`;
+
+/** Walks whose script fetches list pages itself, inside a harvest window. */
+const IN_PAGE_WALKS: Array<InPageWalk> = [
+  {
+    name: "Twitter bookmarks",
+    source: "twitter",
+    read: () => harvestTwitterBookmarks({ knownIds: [] }, OPTS),
+    globals: { __pondBookmarksRequest: { url: "/graphql/a/Bookmarks" } },
+    reply: (n) => ({
+      data: {
+        bookmark_timeline_v2: {
+          timeline: {
+            instructions: [
+              {
+                type: "TimelineAddEntries",
+                entries: [
+                  { entryId: `tweet-${n}` },
+                  { entryId: "cursor-bottom", content: { value: `c${n}` } },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    }),
+  },
+  {
+    name: "Threads saved",
+    source: "threads",
+    read: () => harvestThreadsList("saved", { knownIds: [] }, OPTS),
+    globals: {
+      /** Threads only asks for a second page once you scroll. */
+      scrollBy(this: typeof globalThis) {
+        const request = { url: "/graphql/query", body: "variables={}" };
+        Object.assign(this, { __pondThreadsSavedRequest: request });
+      },
+    },
+    reply: (n) => ({
+      edges: [{ node: { code: `code${n}`, user: {} } }],
+      page_info: { has_next_page: true, end_cursor: `c${n}` },
+    }),
+  },
+  {
+    name: "Instagram saved",
+    source: "instagram",
+    read: () => harvestSourceList("instagram", IN_PAGE, OPTS),
+    reply: (n) => ({
+      items: [{ media: { code: `code${n}`, media_type: 1 } }],
+      more_available: true,
+      next_max_id: `c${n}`,
+    }),
+  },
+  {
+    name: "Instagram likes",
+    source: "instagram",
+    read: () => harvestInstagramLikedList({ knownIds: [] }, OPTS),
+    globals: {
+      __pondIgBloksCaptures: [bloks(0)],
+      __pondIgLikesRequest: {
+        url: "/async/wbloks/fetch/",
+        body: "params=%7B%7D",
+        headers: {},
+      },
+    },
+    reply: bloks,
+  },
+  {
+    name: "Instagram collections",
+    source: "instagram",
+    read: () => listSourceCollections("instagram", OPTS),
+    reply: (n) => ({
+      items: [{ collection_id: n, collection_name: "Art" }],
+      more_available: true,
+      next_max_id: `c${n}`,
+    }),
+  },
+  {
+    name: "a TikTok collection",
+    source: "tiktok",
+    read: () =>
+      harvestSourceList("tiktok", { ...IN_PAGE, collectionId: "1" }, OPTS),
+    reply: (n) => ({
+      statusCode: 0,
+      itemList: [{ id: `${n}`, author: { uniqueId: "maker" } }],
+      hasMore: true,
+      cursor: n,
+    }),
+  },
+  {
+    name: "TikTok collections",
+    source: "tiktok",
+    read: () =>
+      listSourceCollections("tiktok", { ...OPTS, accountKey: "reader" }),
+    html: `<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__">{"__DEFAULT_SCOPE__":{"webapp.app-context":{"user":{"secUid":"abcdefgh"}}}}</script>`,
+    reply: (n) => ({
+      collectionList: [{ collectionId: n, name: "Art" }],
+      hasMore: true,
+      cursor: n,
+    }),
+  },
+  {
+    name: "LinkedIn saved posts",
+    source: "linkedin",
+    read: () => harvestSourceList("linkedin", IN_PAGE, OPTS),
+    html: `<code>{"request":"${SAVED_QUERY}"}</code>`,
+    reply: (n) =>
+      clusterReply([savedPost(`721234567890123456${n}`)], {
+        start: n,
+        count: 1,
+      }),
+  },
+  {
+    name: "GitHub stars",
+    source: "github",
+    read: () => harvestSourceList("github", IN_PAGE, OPTS),
+    html: stars(0),
+    reply: stars,
+  },
+  {
+    name: "Dribbble likes",
+    source: "dribbble",
+    read: () => harvestSourceList("dribbble", IN_PAGE, OPTS),
+    reply: (n) =>
+      Array.from(
+        { length: 24 },
+        (_, i) =>
+          `<li class="js-thumbnail" data-thumbnail-id="${n * 100 + i}"></li>`,
+      ).join(""),
+  },
+  {
+    name: "Unsplash bookmarks",
+    source: "unsplash",
+    read: () => harvestSourceList("unsplash", IN_PAGE, OPTS),
+    reply: () => ({ total: 1000, results: [null] }),
+  },
+  {
+    name: "the Marked library",
+    source: "marked",
+    read: () => harvestSourceList("marked", IN_PAGE, OPTS),
+    reply: () => ({ data: [] }),
+  },
+];
+
 const sqliteAvailable = (() => {
   try {
     new Database(":memory:").close();
@@ -131,16 +302,55 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
 
   const page = async (url: string) => send(url);
 
-  /** bsky.app opens and answers its Saved tab; any other page fails to load. */
+  let site: InPageWalk | null = null;
+
+  /** Opens the page an in-page walk runs on. Its own `fetch` counts against the permits too. */
+  function openSite(url: string, { html, globals, reply }: InPageWalk): JSDOM {
+    const dom = new JSDOM(`<main></main>${html ?? ""}`, {
+      url,
+      runScripts: "outside-only",
+    });
+    Object.defineProperty(dom.window, "performance", {
+      value: { getEntriesByType: () => [] },
+    });
+    Object.assign(dom.window, {
+      Response,
+      scrollBy: () => {},
+      scrollTo: () => {},
+      /** The page shares the jumping clock, so its own waits cost nothing. */
+      Date,
+      setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+      fetch: async (path: string) => {
+        const sentOk = send(new URL(path, url).toString());
+        if (!sentOk.ok) return sentOk;
+        const body = reply(sent.length);
+        return new Response(
+          Object(body) === body ? JSON.stringify(body) : String(body),
+        );
+      },
+      ...globals,
+    });
+    return dom;
+  }
+
+  /** bsky.app answers its Saved tab and an in-page walk's site opens; any other page fails to load. */
   class Page extends EventEmitter {
+    dom: JSDOM | null = null;
+    getURL(): string {
+      return this.dom?.window.location.href ?? "";
+    }
     setWindowOpenHandler(): void {}
     setAudioMuted(): void {}
     async loadURL(url: string): Promise<void> {
+      if (url === "about:blank") return;
       send(url);
-      if (!url.startsWith("https://bsky.app")) throw new Error("offline");
+      if (site) this.dom = openSite(url, site);
+      else if (!url.startsWith("https://bsky.app")) throw new Error("offline");
       this.emit("did-finish-load");
     }
     async executeJavaScript(expression: string) {
+      // SAFETY: the expressions are Pond's own in-page scripts, run on a fixture page.
+      if (this.dom) return this.dom.window.eval(expression);
       if (!expression.includes("getBookmarks")) {
         return { did: "did:plc:reader", handle: "reader", exp: 9e12 };
       }
@@ -168,6 +378,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
     resolvePaths(mkdtempSync(join(directory, "library-")));
     sent = [];
     ungoverned = [];
+    site = null;
     const jar = {
       fetch: page,
       setUserAgent: () => {},
@@ -178,6 +389,9 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
     Object.defineProperties(BrowserWindow.prototype, {
       webContents: { configurable: true, get: pageOf },
       on: { configurable: true, value: () => {} },
+      isDestroyed: { configurable: true, value: () => site === null },
+      loadURL: { configurable: true, value: async () => {} },
+      destroy: { configurable: true, value: () => {} },
     });
     /** The governor waits seconds between requests, so the clock jumps to each timer. */
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
@@ -291,6 +505,47 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
     await read();
     expect(ungoverned).toEqual([]);
     expect(sent.length).toBeGreaterThan(0);
+  });
+
+  it.each(IN_PAGE_WALKS)("$name waits for every page", async (walk) => {
+    await track(walk.source);
+    site = walk;
+    await walk.read();
+    expect(ungoverned).toEqual([]);
+    expect(sent.length).toBeGreaterThanOrEqual(3);
+  });
+
+  /** GitHub's stars page, with a cooldown after every request. */
+  async function readStars(cooldownMs: number) {
+    await track("github");
+    site = {
+      name: "GitHub stars",
+      source: "github",
+      read: async () => ({ ok: true }),
+      html: stars(0),
+      reply: (n) => {
+        setSourceCooldown("github", cooldownMs);
+        return stars(n);
+      },
+    };
+    return harvestSourceList("github", IN_PAGE, OPTS);
+  }
+
+  it("doesn't time a page out while it waits its turn", async () => {
+    const startedAt = Date.now();
+    const result = await readStars(80_000);
+    expect(Date.now() - startedAt).toBeGreaterThan(300_000);
+    expect(result.ok && result.entries).toHaveLength(ANSWERED_REQUESTS);
+  });
+
+  it("keeps what a page read when its turn doesn't come", async () => {
+    const result = await readStars(3_600_000);
+    expect(result).toMatchObject({
+      ok: true,
+      reachedEnd: false,
+      resumeCursor: "2",
+    });
+    expect(sent).toHaveLength(2);
   });
 
   it.each(DIRECT_SOURCES)("%s waits while parked", async (next) => {
