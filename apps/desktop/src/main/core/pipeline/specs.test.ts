@@ -7,6 +7,7 @@ import {
   countCaptureVideos,
   expectedVideoDownloads,
   planOps,
+  requiredCaptureFields,
   resolveYtDlpTarget,
 } from "./specs";
 
@@ -120,5 +121,21 @@ describe("source download capabilities", () => {
       const { video } = descriptorFor(source).downloads;
       expect(video === undefined || video.path === "direct").toBe(true);
     }
+  });
+});
+
+function requiredForTiktok(type: "image" | "video") {
+  return requiredCaptureFields({
+    source: "tiktok",
+    rawJson: storedRawJson({
+      capture: { media: [{ type, url: "https://p16.tiktokcdn.com/1" }] },
+    }),
+  });
+}
+
+describe("requiredCaptureFields", () => {
+  it("expects a duration from TikTok videos but not photo posts", () => {
+    expect(requiredForTiktok("video")).toEqual(["author", "capture.duration"]);
+    expect(requiredForTiktok("image")).toEqual(["author"]);
   });
 });

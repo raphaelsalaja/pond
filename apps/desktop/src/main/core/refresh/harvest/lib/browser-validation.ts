@@ -88,6 +88,19 @@ const tiktokItem = z.object({
       duration: number,
     }),
   ),
+  imagePost: optional(
+    z.object({
+      images: optional(
+        z.array(
+          z.object({
+            imageURL: optional(
+              z.object({ urlList: optional(z.array(z.string())) }),
+            ),
+          }),
+        ),
+      ),
+    }),
+  ),
 });
 
 const unsplashAsset = z.object({

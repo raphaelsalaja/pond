@@ -2,7 +2,7 @@ import type { ListKind } from "@pond/schema/list-kinds";
 import type { ExportEntry, ExportParser } from "./types";
 import { exportDate, exportText, parseJsonText, walkJson } from "./walk";
 
-const VIDEO_ID = /tiktokv?\.com\/(?:share\/video|@[^/]*\/video|video)\/(\d+)/i;
+const POST = /tiktokv?\.com\/(?:share\/|@[^/]*\/)?(video|photo)\/(\d+)/i;
 
 function listKindFor(keys: ReadonlyArray<string>): ListKind | null {
   const path = keys.join("/").toLowerCase();
@@ -24,11 +24,11 @@ export const tiktokParser: ExportParser = {
     walkJson(root, (node, keys) => {
       const link = exportText(node.Link ?? node.link);
       if (!link) return;
-      const id = VIDEO_ID.exec(link)?.[1];
+      const [, kind, id] = POST.exec(link) ?? [];
       const listKind = listKindFor(keys);
-      if (!id || !listKind) return;
+      if (!kind || !id || !listKind) return;
       out.push({
-        url: `https://www.tiktok.com/@/video/${id}`,
+        url: `https://www.tiktok.com/@/${kind.toLowerCase()}/${id}`,
         listKind,
         savedAt: exportDate(node.Date ?? node.date),
       });

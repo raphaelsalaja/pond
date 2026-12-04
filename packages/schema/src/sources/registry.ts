@@ -197,16 +197,15 @@ export const SOURCE_DESCRIPTORS = [
   {
     id: "tiktok",
     label: "TikTok",
-    /** The cover arrives as a poster, not an image. */
     downloads: {
-      images: false,
-      multiple: false,
+      images: true,
+      multiple: true,
       video: { path: "yt-dlp", extras: ["subtitles"] },
     },
     hosts: ["tiktok.com"],
     urlPatterns: [
-      /^https?:\/\/(?:[a-z]+\.)?tiktok\.com\/[^/]+\/video\/(\d+)/i,
-      /^https?:\/\/(?:[a-z]+\.)?tiktok\.com\/video\/(\d+)/i,
+      /^https?:\/\/(?:[a-z]+\.)?tiktok\.com\/[^/]+\/(?:video|photo)\/(\d+)/i,
+      /^https?:\/\/(?:[a-z]+\.)?tiktok\.com\/(?:video|photo)\/(\d+)/i,
       /^https?:\/\/(?:vm|vt)\.tiktok\.com\/[A-Za-z0-9]+/i,
     ],
     sync: { strategy: "scroll" },
