@@ -323,6 +323,11 @@ function startDrain(): void {
   });
 }
 
+/**
+ * Checking every original walks the whole Library on disk. The startup scan already marks Saves
+ * with missing files as failed, so a sweep repeats it only when someone asks.
+ */
+let originalsCheckDue = false;
 let mutationGeneration = 0;
 let lastFullScanGeneration = -1;
 
@@ -335,7 +340,8 @@ async function scan(ids?: ReadonlyArray<string>): Promise<void> {
   let missingIds: ReadonlySet<string> = new Set(
     enrichmentMonitor.snapshot().missingOriginals.map((save) => save.id),
   );
-  if (!scope) {
+  if (!scope && originalsCheckDue) {
+    originalsCheckDue = false;
     try {
       missingIds = await refreshMissingOriginals();
     } catch (error) {
@@ -417,6 +423,11 @@ export function rescanEnrichment(ids?: ReadonlyArray<string>): void {
     scheduleScan(ids);
     return;
   }
+  originalsCheckDue = true;
+  retryEverything();
+}
+
+function retryEverything(): void {
   failed.clear();
   failureRecords.clear();
   publishActivity();
@@ -439,7 +450,7 @@ export function startEnrichmentSweep(): () => void {
   const detachPrefs = subscribeMediaUnderstandingRefresh({
     getPrefs: getPrefsSnapshot,
     subscribe: subscribePrefsSnapshot,
-    refresh: () => rescanEnrichment(),
+    refresh: retryEverything,
   });
   const detachDirty = onPoolDirty((ids) => {
     mutationGeneration += 1;

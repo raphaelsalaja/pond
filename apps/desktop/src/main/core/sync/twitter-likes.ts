@@ -39,6 +39,7 @@ export async function harvestConfiguredTwitterLikes(
     aborted: boolean;
     knownIds: Array<string>;
     partition: string;
+    resumeCursor?: string;
   },
   dependencies: TwitterLikesDependencies,
 ): Promise<BookmarksHarvestResult | null> {
@@ -46,11 +47,10 @@ export async function harvestConfiguredTwitterLikes(
   if (!shouldHarvestTwitterLikes(account, input.aborted)) {
     return { ok: false, reason: "no_match" };
   }
-  return dependencies.harvestTwitterLikes(
-    { knownIds: input.knownIds },
-    {
-      partition: input.partition,
-      handle: account.handle?.replace(/^@/, "").trim() ?? "",
-    },
-  );
+  const args: BookmarksHarvestArgs = { knownIds: input.knownIds };
+  if (input.resumeCursor) args.resumeCursor = input.resumeCursor;
+  return dependencies.harvestTwitterLikes(args, {
+    partition: input.partition,
+    handle: account.handle?.replace(/^@/, "").trim() ?? "",
+  });
 }

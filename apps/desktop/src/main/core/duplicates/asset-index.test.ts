@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { migratePond } from "../../database/migrations";
 import {
+  changesAssets,
   classifyPendingAssets,
   ensureAssetIndex,
   findAssetsBySha256,
@@ -56,6 +57,23 @@ function open() {
   ensureAssetIndex(db);
   return db;
 }
+
+describe("changesAssets", () => {
+  it("ignores enrichment and organization, and keeps anything that moves files", () => {
+    const save = { modelName: "save", action: "U" } as const;
+    expect(changesAssets({ ...save, data: { caption: "A fish" } })).toBe(false);
+    expect(
+      changesAssets({ modelName: "save_folder", action: "U", data: null }),
+    ).toBe(false);
+
+    expect(changesAssets({ ...save, data: { files: [] } })).toBe(true);
+    expect(changesAssets({ ...save, action: "I", data: {} })).toBe(true);
+    expect(changesAssets({ ...save, action: "D", data: null })).toBe(true);
+    expect(
+      changesAssets({ ...save, action: "A", data: { deletedAt: null } }),
+    ).toBe(true);
+  });
+});
 
 describe.skipIf(!nativeSqliteAvailable())("asset index", () => {
   it("mirrors original files and skips generated ones", () => {

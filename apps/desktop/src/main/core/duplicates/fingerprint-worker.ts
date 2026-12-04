@@ -2,6 +2,7 @@ import type Database from "better-sqlite3";
 import { powerMonitor } from "electron";
 import log from "electron-log/main.js";
 import { getDb } from "../../db";
+import { labelWork } from "../../lib/main-thread-work";
 import { saveFile } from "../../paths";
 import { mediaWarmPauseReason } from "../media-warm/policy";
 import type { ThermalState } from "../media-warm/policy";
@@ -28,7 +29,7 @@ function schedule(delay: number): void {
   if (!started || timer) return;
   timer = setTimeout(() => {
     timer = null;
-    void tick();
+    void labelWork("fingerprints", tick);
   }, delay);
   timer.unref?.();
 }
@@ -77,6 +78,7 @@ async function tick(): Promise<void> {
       resolvePath: saveFile,
       compute: computeFingerprint,
       shouldStop: () => !started || paused(),
+      closing: () => !started,
     });
     if (result.state === "idle") {
       if (!swept) {
@@ -95,7 +97,7 @@ async function tick(): Promise<void> {
   }
 }
 
-/** Called on every Library change; the worker wakes, drains what is new, and goes back to sleep. */
+/** Called when a Save's files may have changed; the worker wakes, drains what is new, and goes back to sleep. */
 export function kickFingerprintWorker(): void {
   swept = false;
   schedule(KICK_DELAY_MS);

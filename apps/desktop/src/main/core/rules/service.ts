@@ -3,6 +3,7 @@ import log from "electron-log/main.js";
 import { z } from "zod";
 import type { Rule } from "../../../shared/rule-contracts";
 import { getDb } from "../../db";
+import { labelWork } from "../../lib/main-thread-work";
 import { registerSyncActionListener } from "../executor";
 import { listFolders } from "../folders";
 import { notificationLog } from "../notifications";
@@ -81,9 +82,11 @@ export async function runRuleEvents(
 let chain: Promise<void> = Promise.resolve();
 
 function serialize(work: () => Promise<void>): Promise<void> {
-  chain = chain.then(work).catch((cause: unknown) => {
-    log.warn("[pond rules] run failed", cause);
-  });
+  chain = chain
+    .then(() => labelWork("rules", work))
+    .catch((cause: unknown) => {
+      log.warn("[pond rules] run failed", cause);
+    });
   return chain;
 }
 

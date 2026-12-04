@@ -1,5 +1,6 @@
 import { app } from "electron";
 import log from "electron-log/main.js";
+import { labelWork } from "./main-thread-work";
 
 interface Job {
   name: string;
@@ -62,7 +63,7 @@ function stopAll(): void {
 
 async function run(job: Job): Promise<void> {
   try {
-    await job.fn();
+    await labelWork(`job:${job.name}`, job.fn);
   } catch (error) {
     log.warn(`[pond scheduler] '${job.name}' tick failed`, error);
   }

@@ -12,6 +12,7 @@ import type {
   MediaIndexStatus,
 } from "../../../shared/media-index";
 import { getDb } from "../../db";
+import { labelWork } from "../../lib/main-thread-work";
 import { runEnsurePoster } from "../pipeline/workers/ensure-poster";
 import { mediaWarmCandidates } from "./candidates";
 import type { MediaWarmCandidate } from "./candidates";
@@ -119,7 +120,7 @@ function schedule(delay: number): void {
   if (stopped || timer) return;
   timer = setTimeout(() => {
     timer = null;
-    void tick();
+    void labelWork("media-warm", tick);
   }, delay);
   timer.unref?.();
 }

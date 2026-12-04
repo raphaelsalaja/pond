@@ -165,9 +165,8 @@ async function inPageTiktokList(
       reachedEnd,
       seen: entries.size,
     });
-    const deadline = Date.now() + 60_000;
     let cursor = "0";
-    while (Date.now() < deadline) {
+    for (;;) {
       const params = new URLSearchParams({
         aid: "1988",
         app_name: "tiktok_web",
@@ -182,6 +181,11 @@ async function inPageTiktokList(
         const res = await fetch(`/api/collection/item_list/?${params}`, {
           credentials: "include",
         });
+        if (res.status === 429) {
+          return entries.size > 0
+            ? done(false)
+            : { ok: false, reason: "rate_limited" };
+        }
         if (!res.ok) return null;
         reply = await res.json();
       } catch {
@@ -206,11 +210,7 @@ async function inPageTiktokList(
         return done(true);
       }
       cursor = next;
-      await new Promise((r) => {
-        setTimeout(r, 700);
-      });
     }
-    return done(false);
   }
 
   if (args.collectionId) {

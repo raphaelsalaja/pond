@@ -39,6 +39,12 @@ export const QueueWorkerRequestSchema = z.discriminatedUnion("operation", [
     sourcePath: z.string().min(1),
     filename: z.string().min(1),
   }),
+  z.object({
+    jobId: z.string(),
+    ...LeaseFields,
+    operation: z.literal("audio_print"),
+    sourcePath: z.string().min(1),
+  }),
 ]);
 
 export type QueueWorkerRequest = z.infer<typeof QueueWorkerRequestSchema>;
@@ -65,6 +71,12 @@ export const QueueWorkerPosterResultSchema = z.object({
   height: z.number().optional(),
 });
 
+export const QueueWorkerAudioPrintResultSchema = z.object({
+  status: z.enum(["ok", "failed", "missing", "low-detail", "unsupported"]),
+  value: BytesSchema.optional(),
+  error: z.string().optional(),
+});
+
 export const QueueWorkerImageDimsSchema = z.object({
   width: z.number(),
   height: z.number(),
@@ -81,6 +93,7 @@ export const QueueWorkerResponseSchema = z.discriminatedUnion("ok", [
       QueueWorkerPosterResultSchema,
       QueueWorkerImageResultSchema,
       QueueWorkerImageDimsSchema,
+      QueueWorkerAudioPrintResultSchema,
     ]),
   }),
   z.object({
