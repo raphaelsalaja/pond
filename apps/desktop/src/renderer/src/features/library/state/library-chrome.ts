@@ -7,7 +7,7 @@ import { currentRouteMeta, useRouteMeta } from "@/shared/lib/route-meta";
 export type { LibraryNav } from "@/shared/lib/library-nav";
 
 export const SIDEBAR_WIDTH_DEFAULT = 304;
-export const SIDEBAR_WIDTH_MIN = 288;
+export const SIDEBAR_WIDTH_MIN = 220;
 export const SIDEBAR_WIDTH_MAX = 460;
 
 export const DETAILS_WIDTH_DEFAULT = 320;
