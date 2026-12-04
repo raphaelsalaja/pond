@@ -191,6 +191,73 @@ function expectNoOverlapThroughMotion(): void {
   }
 }
 
+/** Resolves once the next frame has painted, so scroll events and resize observers have run. */
+async function framePainted(): Promise<void> {
+  await new Promise<void>((resolve) => {
+    requestAnimationFrame(() => setTimeout(resolve));
+  });
+}
+
+function folderScroller(): HTMLElement {
+  const scroller = document
+    .querySelector('[role="tree"][aria-label="Folders"]')
+    ?.closest<HTMLElement>("[data-scroll-fade]");
+  if (!scroller) throw new Error("Missing folder scroller");
+  return scroller;
+}
+
+function rowTop(id: string): number {
+  const element = liveSortableRow(id);
+  if (!element) throw new Error(`Missing folder row: ${id}`);
+  return element.getBoundingClientRect().top;
+}
+
+function pauseFolderMotion(): void {
+  for (const animation of document.getAnimations()) {
+    if (animation.id.startsWith("pond-folder-row-")) animation.pause();
+  }
+}
+
+/** Long enough that a slow machine never finishes an animation before the test steps it. */
+const HELD_DURATION_MS = 60_000;
+
+/** Row positions at each painted frame of a toggle, from where the rows stood before it until they settle. */
+async function traceToggle(
+  ids: ReadonlyArray<string>,
+  toggle: () => void,
+): Promise<Array<Array<number>>> {
+  const frames = [ids.map(rowTop)];
+  await act(async () => toggle());
+  pauseFolderMotion();
+  for (const progress of [0, 0.15, 0.3, 0.5, 0.7, 0.85, 0.99]) {
+    advanceFolderMotion(progress * HELD_DURATION_MS);
+    await framePainted();
+    frames.push(ids.map(rowTop));
+  }
+  for (const animation of document.getAnimations()) {
+    if (animation.id.startsWith("pond-folder-row-")) animation.finish();
+  }
+  /** Outlasts the eased scroll clamp, which would show up here if it ran after the rows. */
+  for (const end = performance.now() + 300; performance.now() < end;) {
+    await framePainted();
+    frames.push(ids.map(rowTop));
+  }
+  return frames;
+}
+
+function expectOneWay(
+  frames: ReadonlyArray<ReadonlyArray<number>>,
+  column: number,
+  direction: 1 | -1,
+): void {
+  const tops = frames.map((frame) => frame[column] ?? Number.NaN);
+  const backwards = tops.filter(
+    (top, index) =>
+      index > 0 && (top - (tops[index - 1] ?? Number.NaN)) * direction < -1,
+  );
+  expect(backwards, `row ${column}: ${tops.join(", ")}`).toEqual([]);
+}
+
 async function settleSidebarLayout(harness: {
   button: (label: string) => HTMLElement;
 }): Promise<void> {
@@ -202,6 +269,47 @@ async function settleSidebarLayout(harness: {
   });
 }
 
+async function mountOverflowing(
+  harness: ReturnType<typeof createFolderSidebarHarness>,
+  above: number,
+  fromBottom: number,
+  below = 6,
+): Promise<HTMLElement> {
+  harness.set({
+    folders: [
+      ...Array.from({ length: above }, (_, index) => folder(`Above ${index}`)),
+      folder("Travel"),
+      folder("Europe", "Travel"),
+      ...Array.from({ length: 4 }, (_, index) =>
+        folder(`City ${index}`, "Europe"),
+      ),
+      folder("Tickets", "Travel"),
+      folder("Work"),
+      ...Array.from({ length: 3 }, (_, index) =>
+        folder(`Job ${index}`, "Work"),
+      ),
+      ...Array.from({ length: below }, (_, index) => folder(`Below ${index}`)),
+    ],
+  });
+  await folders.refresh();
+  harness.host.style.display = "flex";
+  harness.host.style.height = "560px";
+  harness.host.style.overflow = "hidden";
+  document.documentElement.style.setProperty(
+    "--ds-duration-snap",
+    `${HELD_DURATION_MS}ms`,
+  );
+  await harness.mount();
+  await settleSidebarLayout(harness);
+  const scroller = folderScroller();
+  scroller.scrollTop =
+    scroller.scrollHeight - scroller.clientHeight - fromBottom;
+  await framePainted();
+  await framePainted();
+  expect(scroller.scrollTop).toBeGreaterThan(0);
+  return scroller;
+}
+
 describe("folder sidebar tree", () => {
   const harness = createFolderSidebarHarness();
 
@@ -209,6 +317,7 @@ describe("folder sidebar tree", () => {
   afterEach(() => {
     document.documentElement.removeAttribute("data-reduce-motion");
     document.documentElement.style.removeProperty("--ds-duration-snap");
+    document.documentElement.style.removeProperty("--ds-duration-medium");
     return harness.cleanup();
   });
 
@@ -1026,6 +1135,112 @@ describe("folder sidebar tree", () => {
             (zuluBefore + 2 * FOLDER_ROW_SLOT),
         ),
       ).toBeLessThan(1);
+    });
+  });
+
+  describe("while the list overflows", () => {
+    it.each([
+      { position: "the bottom", above: 20, fromBottom: 0, name: "Travel" },
+      {
+        position: "near the bottom",
+        above: 20,
+        fromBottom: 60,
+        name: "Travel",
+      },
+      { position: "near the top", above: 2, fromBottom: 0, name: "Travel" },
+      { position: "a nested folder", above: 20, fromBottom: 0, name: "Europe" },
+      {
+        position: "the end of the list",
+        above: 20,
+        fromBottom: 0,
+        name: "Travel",
+        below: 0,
+      },
+    ])(
+      "moves every row one way when a folder toggles at $position",
+      async ({ above, fromBottom, name, below }) => {
+        const scroller = await mountOverflowing(
+          harness,
+          above,
+          fromBottom,
+          below,
+        );
+        const ids = [name, "Work"];
+
+        const collapse = await traceToggle(ids, () =>
+          harness.iconButton(`Collapse ${name}`).click(),
+        );
+        expectOneWay(collapse, 0, 1);
+        expectOneWay(collapse, 1, -1);
+
+        const scrollTop = scroller.scrollTop;
+        const expand = await traceToggle(ids, () =>
+          harness.iconButton(`Expand ${name}`).click(),
+        );
+        expect(scroller.scrollTop).toBe(scrollTop);
+        expectOneWay(expand, 0, 1);
+        expectOneWay(expand, 0, -1);
+        expectOneWay(expand, 1, 1);
+      },
+    );
+
+    it("continues from the painted rows when toggled again mid-animation", async () => {
+      await mountOverflowing(harness, 20, 0);
+      const ids = ["Above 19", "Travel", "Work", "Below 5"];
+      for (const label of [
+        "Collapse Travel",
+        "Collapse Work",
+        "Expand Travel",
+        "Expand Work",
+      ]) {
+        const before = ids.map(rowTop);
+        await act(async () => harness.iconButton(label).click());
+        pauseFolderMotion();
+        await framePainted();
+        for (const [index, id] of ids.entries()) {
+          expect(
+            Math.abs(rowTop(id) - (before[index] ?? Number.NaN)),
+            `${id} after ${label}`,
+          ).toBeLessThan(1);
+        }
+        advanceFolderMotion(0.4 * HELD_DURATION_MS);
+        await framePainted();
+      }
+    });
+
+    it("settles at once when reduced motion is set", async () => {
+      const scroller = await mountOverflowing(harness, 20, 0);
+      document.documentElement.dataset.reduceMotion = "true";
+      await act(async () => harness.iconButton("Collapse Travel").click());
+      const settled = [rowTop("Travel"), rowTop("Work"), scroller.scrollTop];
+      for (let frame = 0; frame < 20; frame++) {
+        await framePainted();
+        expect([rowTop("Travel"), rowTop("Work"), scroller.scrollTop]).toEqual(
+          settled,
+        );
+      }
+    });
+
+    it("still eases the scroll when a folder collapses from the keyboard", async () => {
+      const scroller = await mountOverflowing(harness, 20, 0);
+      document.documentElement.style.setProperty(
+        "--ds-duration-medium",
+        `${HELD_DURATION_MS}ms`,
+      );
+      const before = scroller.scrollTop;
+      const travel = harness.button("Travel");
+      await act(async () => travel.focus({ preventScroll: true }));
+      scroller.scrollTop = before;
+      await framePainted();
+      await act(async () => userEvent.keyboard("{ArrowLeft}"));
+      expect(liveSortableRow("Europe")).toBeNull();
+      await framePainted();
+      const settled = before - 6 * FOLDER_ROW_SLOT;
+      expect(scroller.scrollTop).toBeGreaterThan(settled);
+      for (const animation of scroller.getAnimations({ subtree: true })) {
+        animation.finish();
+      }
+      await vi.waitFor(() => expect(scroller.scrollTop).toBe(settled));
     });
   });
 

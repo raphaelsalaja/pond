@@ -74,6 +74,13 @@ function measureUnflooredContent(
   }
 }
 
+/** Content marked `data-eased-height` moves the end of the scroll itself while it animates, so easing the clamp too would fight it. */
+function contentIsEasing(scroll: HTMLElement): boolean {
+  return [...scroll.querySelectorAll("[data-eased-height]")].some(
+    (element) => element.getAnimations().length > 0,
+  );
+}
+
 /** Content that shrinks under the scroll position keeps that position, then a spacer eases it to the new end. */
 export function useEasedScrollClamp(
   scrollRef: RefObject<HTMLElement | null>,
@@ -121,7 +128,8 @@ export function useEasedScrollClamp(
           space: current,
           natural,
         });
-        if (next === null || prefersReducedMotion()) return;
+        if (next === null || prefersReducedMotion() || contentIsEasing(scroll))
+          return;
         const floor = Math.min(
           next,
           scrollClampFloor({

@@ -336,6 +336,7 @@ export function FolderTree({ destination, folderRows }: FolderTreeProps) {
                   role="none"
                   // oxlint-disable-next-line jsx-a11y/role-supports-aria-props -- aria-hidden is a global attribute; the spacer only sizes the virtual list
                   aria-hidden
+                  data-eased-height
                   className={styles.spacer}
                   style={{
                     height: totalRows * FOLDER_ROW_SLOT,

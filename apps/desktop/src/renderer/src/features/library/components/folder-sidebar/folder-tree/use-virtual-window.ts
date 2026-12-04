@@ -20,7 +20,7 @@ export interface RowWindow {
   last: number;
 }
 
-function findScroller(element: HTMLElement | null): HTMLElement | null {
+export function findScroller(element: HTMLElement | null): HTMLElement | null {
   let node = element?.parentElement ?? null;
   while (node) {
     const overflow = getComputedStyle(node).overflowY;
