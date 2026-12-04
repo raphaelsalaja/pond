@@ -1,4 +1,13 @@
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import {
+  cp,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CaptureDraft } from "@pond/schema/capture";
@@ -37,6 +46,41 @@ async function fixture(process: CaptureQueuePorts["process"]) {
   };
   return { root, ports, queue: createCaptureQueue(ports) };
 }
+/** A parent folder holding one Library with an interrupted and a finished job. */
+async function interruptedLibrary() {
+  const parent = await mkdtemp(join(tmpdir(), "pond-capture-test-"));
+  roots.push(parent);
+  const original = join(parent, "Old.pond");
+  const before = createCaptureQueue({
+    root: () => original,
+    process: async (_item, _meta, id) => ({ id }),
+    transfer: async (operation) => operation(),
+  });
+  await before.accept(draft("done"));
+  await before.idle();
+  const stuck = createCaptureQueue({
+    root: () => original,
+    process: () => new Promise(() => {}),
+    transfer: async (operation) => operation(),
+  });
+  await stuck.accept(draft("waiting"));
+  await expect
+    .poll(async () => (await stuck.status("waiting")).state)
+    .toBe("processing");
+
+  const calls: Array<string> = [];
+  const open = (root: string) =>
+    createCaptureQueue({
+      root: () => root,
+      process: async (_item, _meta, id) => {
+        calls.push(id);
+        return { id };
+      },
+      transfer: async (operation) => operation(),
+    });
+  return { parent, original, calls, open };
+}
+
 describe("durable capture queue", () => {
   it("persists acceptance and resumes only the unfinished item after failure", async () => {
     const calls: Array<string> = [];
@@ -156,6 +200,79 @@ describe("durable capture queue", () => {
       Date.now() + FINISHED_CAPTURE_RETENTION_MS + 1000,
     );
     expect(await files()).toEqual(["waiting.json"]);
+  });
+  it.each(["New.pond", "old.pond"])(
+    "resumes pending jobs after their Library is renamed to %s",
+    async (name) => {
+      const { parent, original, calls, open } = await interruptedLibrary();
+      const renamed = join(parent, name);
+      await rename(original, renamed);
+
+      const queue = open(renamed);
+      await queue.recover();
+      await queue.idle();
+
+      expect(calls).toEqual(["waiting:0", "waiting:1"]);
+      expect(await queue.status("waiting")).toMatchObject({
+        state: "complete",
+        library: renamed,
+      });
+      expect((await queue.status("done")).state).toBe("complete");
+    },
+  );
+  it("resumes its own jobs past one that belongs to another Library", async () => {
+    const { parent, original, calls, open } = await interruptedLibrary();
+    const copy = join(parent, "Copy.pond");
+    await cp(original, copy, { recursive: true });
+    const stored = join(copy, ".capture-queue", "waiting.json");
+    const foreign = await readFile(stored, "utf8");
+    await writeFile(
+      join(copy, ".capture-queue", "zz-own.json"),
+      JSON.stringify({
+        ...JSON.parse(foreign),
+        draft: draft("zz-own"),
+        library: copy,
+      }),
+    );
+
+    const queue = open(copy);
+    await queue.recover();
+    await queue.idle();
+
+    expect(calls).toEqual(["zz-own:0", "zz-own:1"]);
+    expect((await queue.list()).map((job) => job.id)).toEqual(["zz-own"]);
+    expect(await readFile(stored, "utf8")).toBe(foreign);
+  });
+  it("leaves pending jobs from a folder this computer doesn't have", async () => {
+    const { parent, original, calls, open } = await interruptedLibrary();
+    const stored = join(original, ".capture-queue", "waiting.json");
+    const job = JSON.parse(await readFile(stored, "utf8"));
+    await writeFile(
+      stored,
+      JSON.stringify({ ...job, library: join(parent, "unplugged", "A.pond") }),
+    );
+
+    const queue = open(original);
+    await queue.recover();
+    await queue.idle();
+
+    expect(calls).toEqual([]);
+    expect((await stat(stored)).isFile()).toBe(true);
+  });
+  it("deletes finished jobs that name another Library but keeps pending ones", async () => {
+    const { parent, original, open } = await interruptedLibrary();
+    const copy = join(parent, "Copy.pond");
+    await cp(original, copy, { recursive: true });
+
+    await open(copy).recover(Date.now() + FINISHED_CAPTURE_RETENTION_MS + 1000);
+
+    expect(await readdir(join(copy, ".capture-queue"))).toEqual([
+      "waiting.json",
+    ]);
+    expect((await readdir(join(original, ".capture-queue"))).sort()).toEqual([
+      "done.json",
+      "waiting.json",
+    ]);
   });
   it("rejects invalid capture IDs", async () => {
     const { queue } = await fixture(async () => ({ id: "id" }));
