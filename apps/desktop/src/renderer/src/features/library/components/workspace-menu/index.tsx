@@ -60,8 +60,12 @@ function LibraryRowActions({
 }) {
   return (
     <Menu.SubmenuRoot>
-      <Menu.SubmenuTrigger icon aria-label={`${entry.name} Actions`}>
-        <IconDots />
+      <Menu.SubmenuTrigger
+        icon
+        className={styles.actions}
+        aria-label={`${entry.name} Actions`}
+      >
+        <IconDots size={12} />
       </Menu.SubmenuTrigger>
       <Menu.Portal>
         <Menu.Positioner

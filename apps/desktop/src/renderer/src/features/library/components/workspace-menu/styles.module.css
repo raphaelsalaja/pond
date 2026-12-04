@@ -17,11 +17,31 @@
 .row {
   display: flex;
   align-items: center;
+  padding-inline-end: var(--ds-space-sm);
 }
 
 .library {
   flex: 1;
   min-width: 0;
+}
+
+/* Matches the toolbar's "…" buttons: a small target inset like every other item, quiet until hovered. */
+.row .actions[data-icon] {
+  width: 24px;
+  min-height: 24px;
+  color: var(--ds-foreground-tertiary);
+
+  &:hover,
+  &[data-highlighted],
+  &[data-popup-open],
+  &:focus-visible {
+    color: var(--ds-foreground-primary);
+  }
+
+  > svg:last-child {
+    width: 12px;
+    height: 12px;
+  }
 }
 
 .mark {
