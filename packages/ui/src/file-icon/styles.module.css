@@ -81,6 +81,7 @@
   font-family: inherit;
   font-size: 5px;
   font-weight: var(--ds-weight-bold);
+  /* stylelint-disable-next-line property-disallowed-list -- the extension has to fit inside the drawn icon */
   letter-spacing: -0.02em;
   fill: var(--file-tone);
 }

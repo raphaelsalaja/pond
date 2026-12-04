@@ -61,8 +61,7 @@ export function ProfileCard({
         {platformIcon
           ? createElement(platformIcon, {
               className: styles.icon,
-              width: 28,
-              height: 28,
+              size: 28,
               "aria-hidden": true,
             })
           : null}

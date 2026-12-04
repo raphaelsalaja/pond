@@ -1,5 +1,5 @@
 .control {
   display: flex;
-  gap: 12px;
+  gap: var(--ds-space-lg);
   align-items: center;
 }

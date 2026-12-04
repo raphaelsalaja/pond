@@ -21,20 +21,20 @@
 
 .head {
   display: flex;
-  gap: 12px;
+  gap: var(--ds-space-lg);
   align-items: center;
   min-width: 0;
-  padding: 0 12px 0 0;
+  padding: 0 var(--ds-space-lg) 0 0;
 }
 
 .toggle {
   display: grid;
   flex: 1;
   grid-template-columns: 12px minmax(0, 1fr) auto;
-  gap: 8px;
+  gap: var(--ds-space-md);
   align-items: center;
   min-width: 0;
-  padding: 10px 0 10px 12px;
+  padding: 10px 0 10px var(--ds-space-lg);
   text-align: start;
 }
 
@@ -57,20 +57,20 @@
 
 .details {
   display: grid;
-  gap: 12px;
-  padding: 0 12px 12px 32px;
+  gap: var(--ds-space-lg);
+  padding: 0 var(--ds-space-lg) var(--ds-space-lg) 32px;
 }
 
 .facts {
   display: grid;
-  gap: 4px;
+  gap: var(--ds-space-xs);
   margin: 0;
 }
 
 .fact {
   display: grid;
   grid-template-columns: 96px minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--ds-space-lg);
   font-size: var(--ds-text-small);
   line-height: 20px;
 
@@ -93,7 +93,7 @@
   border-collapse: collapse;
 
   & th {
-    padding: 4px 8px 4px 0;
+    padding: var(--ds-space-xs) var(--ds-space-md) var(--ds-space-xs) 0;
     font-weight: var(--ds-weight-regular);
     color: var(--ds-foreground-tertiary);
     text-align: start;
@@ -104,7 +104,7 @@
   }
 
   & td {
-    padding: 4px 8px 4px 0;
+    padding: var(--ds-space-xs) var(--ds-space-md) var(--ds-space-xs) 0;
     overflow: hidden;
     text-overflow: ellipsis;
     color: var(--ds-foreground-secondary);
@@ -119,13 +119,13 @@
 
 .history {
   display: flex;
-  gap: 8px;
+  gap: var(--ds-space-md);
   align-items: center;
 }
 
 .attempts {
   display: grid;
-  gap: 2px;
+  gap: var(--ds-space-2xs);
   padding: 0;
   margin: 0;
   font-size: var(--ds-text-small);
@@ -151,7 +151,7 @@
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--ds-space-md);
 
   &:empty {
     display: none;

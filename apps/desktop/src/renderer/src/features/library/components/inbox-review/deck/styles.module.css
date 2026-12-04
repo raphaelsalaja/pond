@@ -68,7 +68,7 @@
 
 .face {
   display: grid;
-  gap: 12px;
+  gap: var(--ds-space-lg);
   justify-items: center;
 }
 
@@ -97,7 +97,7 @@
 /* Zero width keeps a long title from widening the card past its image. */
 .caption {
   display: grid;
-  gap: 4px;
+  gap: var(--ds-space-xs);
   justify-items: center;
   width: 0;
   min-width: 100%;
@@ -115,7 +115,7 @@
 }
 
 .title {
-  font-weight: 500;
+  font-weight: var(--ds-weight-strong);
   color: var(--ds-foreground-secondary);
 }
 
@@ -128,15 +128,14 @@
   position: absolute;
   top: 16px;
   z-index: 1;
-  padding: 4px 10px;
+  padding: var(--ds-space-xs) 10px;
   font-size: var(--ds-text-body);
   font-weight: var(--ds-weight-strong);
   text-transform: uppercase;
-  letter-spacing: 0.06em;
   pointer-events: none;
   background: var(--ds-background-primary);
   border: 2px solid currentcolor;
-  border-radius: 8px;
+  border-radius: var(--ds-radius-md);
 
   &[data-tone="keep"] {
     left: 16px;

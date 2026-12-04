@@ -29,7 +29,9 @@ export function SaveCard({ save, onOpen }: SaveCardProps) {
           decoding="async"
         />
       ) : (
-        <span className={styles.textCover}>{excerpt ?? saveLabel(save)}</span>
+        <span className={styles["text-cover"]}>
+          {excerpt ?? saveLabel(save)}
+        </span>
       )}
       <span className={styles.caption}>
         <span className={styles.title}>{saveLabel(save)}</span>

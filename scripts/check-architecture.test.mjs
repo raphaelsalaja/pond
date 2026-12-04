@@ -7,6 +7,7 @@ import {
   declaredWorkspaceDependencyErrors,
   dependencyCycles,
   featureEntryError,
+  rootRouteError,
   rendererOwnershipError,
   runtimeImports,
 } from "./check-architecture.mjs";
@@ -118,4 +119,17 @@ void test("reports imports from undeclared workspace packages", () => {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+void test("reports a root route replaced by the TanStack scaffold", () => {
+  assert.equal(
+    rootRouteError("createRootRoute({\n  component: RootShell,\n});"),
+    null,
+  );
+  assert.match(
+    rootRouteError(
+      'createRootRoute({ component: () => <div>Hello "__root__"!</div> });',
+    ),
+    /must only render RootShell/,
+  );
 });

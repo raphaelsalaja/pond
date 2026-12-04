@@ -26,15 +26,19 @@ export function pondLaunchCommand(
     return { file: "open", args: ["-gj", "-a", "Pond"] };
   }
   if (platform === "win32") {
-    // The installer registers the pond:// handler; its executable is the
-    // install wherever it lives. Without one, ask Windows to open the link.
+    /**
+     * The installer registers the pond:// handler; its executable is the
+     * install wherever it lives. Without one, ask Windows to open the link.
+     */
     const executable = findExecutable(env);
     return executable
       ? { file: executable, args: [] }
       : { file: "explorer.exe", args: ["pond://library"] };
   }
-  // The deb keeps its executable at a fixed path; an AppImage is launched
-  // through the desktop entry its integration installs.
+  /**
+   * The deb keeps its executable at a fixed path; an AppImage is launched
+   * through the desktop entry its integration installs.
+   */
   if (exists("/opt/Pond/pond")) return { file: "/opt/Pond/pond", args: [] };
   return { file: "xdg-open", args: ["pond://library"] };
 }

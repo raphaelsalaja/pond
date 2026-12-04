@@ -123,7 +123,7 @@ let cloudDownload: AbortController | null = null;
 
 /**
  * Waits for iCloud Drive to download the files a Library's index is built from, showing progress on the switch cover.
- * @returns false when the switch was cancelled.
+ * Returns false when the switch was cancelled.
  */
 export async function downloadSwitchTarget(
   root: string,

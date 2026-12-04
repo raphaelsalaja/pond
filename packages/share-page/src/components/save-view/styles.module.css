@@ -72,16 +72,16 @@
   box-shadow: inset 0 0 0 0.5px var(--ds-border-strong);
 }
 
-.quoteAuthor {
+.quote-author {
   margin: 0;
   font-weight: var(--ds-weight-strong);
   color: var(--ds-foreground-primary);
 }
 
-.linkCard {
+.link-card {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--ds-space-2xs);
   padding: var(--ds-space-md) var(--ds-space-lg);
   text-decoration: none;
   background: var(--ds-surface-primary);
@@ -89,16 +89,16 @@
   box-shadow: inset 0 0 0 0.5px var(--ds-border-subtle);
 }
 
-.linkCard:hover {
+.link-card:hover {
   background: var(--ds-surface-secondary);
 }
 
-.linkTitle {
+.link-title {
   font-weight: var(--ds-weight-strong);
   overflow-wrap: anywhere;
 }
 
-.linkDomain {
+.link-domain {
   font-size: 13px;
   color: var(--ds-foreground-tertiary);
 }

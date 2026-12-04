@@ -187,7 +187,7 @@ function HostRow({
 }
 
 function linkDetails(link: ShareLink): string {
-  if (link.status === "uploading") return "Uploading…";
+  if (link.status === "uploading") return "Uploading";
   if (link.status === "failed")
     return `Didn't finish: ${link.error ?? "the upload stopped."}`;
   const parts = [

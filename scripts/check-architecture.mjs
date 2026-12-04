@@ -212,10 +212,21 @@ export function featureEntryError(from, to) {
   return `Cross-feature import bypasses the feature entry: ${from} -> ${to}`;
 }
 
+/** TanStack's dev plugin can overwrite the root route with its scaffold. */
+export function rootRouteError(content) {
+  return /createRootRoute\(\{\s*component: RootShell,?\s*\}\)/.test(content)
+    ? null
+    : "routes/__root.tsx must only render RootShell. Edit app/components/root-shell.tsx instead.";
+}
+
 function main() {
   const files = sourceFiles(desktop);
   const graph = new Map();
   const errors = declaredWorkspaceDependencyErrors(workspacePackages());
+  const rootError = rootRouteError(
+    readFileSync(join(desktop, "renderer/src/routes/__root.tsx"), "utf8"),
+  );
+  if (rootError) errors.push(rootError);
   for (const source of files) {
     const content = readFileSync(source, "utf8");
     const dependencies = runtimeImports(content, source)

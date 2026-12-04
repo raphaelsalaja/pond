@@ -49,7 +49,7 @@ export async function importNewMymindObjects(
   })) {
     signal.throwIfAborted();
     const created = Date.parse(object.created);
-    // Enforce the start time locally even if the API returns older matches.
+    /** Enforce the start time locally even if the API returns older matches. */
     if (
       created < cutoff ||
       created >= end ||
@@ -68,7 +68,7 @@ export async function importNewMymindObjects(
   }
 
   signal.throwIfAborted();
-  // A partial stream must keep its lower bound until every item is processed.
+  /** A partial stream must keep its lower bound until every item is processed. */
   if (!hasMore) state.checkedThrough = new Date(end).toISOString();
   delete state.retryAt;
   await dependencies.persist();

@@ -437,7 +437,7 @@ export function useFolderRowMotion({
     if (revealedRows > 0) {
       window.clearTimeout(releaseWindowTimer.current);
       const currentWindow = current.mountedWindow;
-      // Growing by every revealed row would mount a whole large branch at once, so the window grows by at most its own size, or a screenful when the list ends inside it; mounted rows pushed past it slide out as inert snapshots.
+      /** Growing by every revealed row would mount a whole large branch at once, so the window grows by at most its own size, or a screenful when the list ends inside it; mounted rows pushed past it slide out as inert snapshots. */
       const { first: firstRow, last: lastRow } = current.virtualWindow;
       const screenful = Math.ceil(window.innerHeight / FOLDER_ROW_SLOT);
       const reachesEnd = lastRow >= current.rows.length;
@@ -534,7 +534,7 @@ export function useFolderRowMotion({
     const parentDelta = parentAfter - pending.parentTop;
     const endAfter = spacer.getBoundingClientRect().top + listHeight;
 
-    // Bottom up, so each revealed row already knows the settled row that uncovers it.
+    /** Bottom up, so each revealed row already knows the settled row that uncovers it. */
     let edge: BranchEdge = { before: pending.endTop, after: endAfter };
     let exitEdge = edge;
     for (const row of rows.toReversed()) {
@@ -568,7 +568,7 @@ export function useFolderRowMotion({
       animatePushed(clone, pending.pushDelta, timing);
     }
     if (reduce) {
-      // The rows below have already closed the gap, so a fading snapshot would draw over them.
+      /** The rows below have already closed the gap, so a fading snapshot would draw over them. */
       removeExitClones(pending.exitClones);
       return;
     }

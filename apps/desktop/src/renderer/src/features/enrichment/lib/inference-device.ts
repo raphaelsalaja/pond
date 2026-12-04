@@ -33,7 +33,7 @@ function capWasmThreads(): void {
   if (!isolated) {
     // oxlint-disable-next-line no-console -- runs in the inference Web Worker, which has no electron-log bridge
     console.warn(
-      "[inference] page is NOT cross-origin isolated — WASM inference is " +
+      "[inference] page is NOT cross-origin isolated. WASM inference is " +
         "single-threaded. Check COOP/COEP headers on the renderer.",
     );
   }
@@ -70,7 +70,7 @@ export function pickDevice(): Promise<InferenceDevice> {
       }
       // oxlint-disable-next-line no-console -- runs in the inference Web Worker, which has no electron-log bridge
       console.warn(
-        "[inference] no WebGPU adapter — running on CPU (WASM); on-device " +
+        "[inference] no WebGPU adapter. Running on CPU (WASM); on-device " +
           "inference will be slower and run the machine warmer",
       );
       return "wasm";

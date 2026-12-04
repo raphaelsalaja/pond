@@ -86,14 +86,16 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
   const recentlyAdded = !searchEverywhere && mode === "recentlyAdded";
   const postKey = !searchEverywhere && nav.kind === "post" ? nav.key : null;
   const ascending = postKey !== null || (!recentlyAdded && sortDir === "asc");
-  // A visit rewrites recents for every collection. Only Recents queries by those ids.
+  /** A visit rewrites recents for every collection. Only Recents queries by those ids. */
   const recentSaveIds = useMemo(
     () => (mode === "recents" ? recents.map((entry) => entry.saveId) : null),
     [mode, recents],
   );
-  // Hold the 7-day boundary while Recently Added stays open. Sampling the clock
-  // again when a Save opens would change the query, clear the page, and the
-  // preview would read that empty page as the Save leaving.
+  /**
+   * Hold the 7-day boundary while Recently Added stays open. Sampling the clock
+   * again when a Save opens would change the query, clear the page, and the
+   * preview would read that empty page as the Save leaving.
+   */
   const [addedSince, setAddedSince] = useState<number | null>(null);
   if (recentlyAdded && addedSince === null) setAddedSince(recentlyAddedSince());
   else if (!recentlyAdded && addedSince !== null) setAddedSince(null);

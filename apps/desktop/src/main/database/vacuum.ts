@@ -16,7 +16,7 @@ function pragmaNumber(sqlite: Database.Database, name: string): number {
 /**
  * SQLite never shrinks a file on its own; deleted rows leave free pages at the high-water mark.
  * The index also holds data nothing else does (fish chats, embeddings, the ingest queue), so it is only ever compacted, never deleted.
- * @returns The bytes reclaimed, or 0 when the file was not worth compacting.
+ * Returns the bytes reclaimed, or 0 when the file was not worth compacting.
  */
 export function reclaimFreePages(
   sqlite: Database.Database,

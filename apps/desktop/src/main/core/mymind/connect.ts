@@ -85,7 +85,7 @@ export async function connectMymind(
     }
 
     if (existing) {
-      // A new key must keep the first connection's import start time.
+      /** A new key must keep the first connection's import start time. */
       await dependencies.readState(root, existing.id);
       const current = await dependencies.getAccount(existing.id);
       if (dependencies.root() !== root) {

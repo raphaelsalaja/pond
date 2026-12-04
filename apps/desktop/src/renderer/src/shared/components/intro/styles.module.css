@@ -109,7 +109,7 @@
   display: flex;
   flex: none;
   gap: 5px;
-  padding: 10px 12px;
+  padding: 10px var(--ds-space-lg);
 
   & > span {
     width: 5px;
@@ -127,7 +127,7 @@
   gap: var(--ds-space-lg);
   min-height: 0;
   padding: var(--ds-space-lg);
-  margin-inline: 6px;
+  margin-inline: var(--ds-space-sm);
   background: var(--ds-background-secondary);
   border-radius: var(--ds-radius-lg);
   isolation: isolate;

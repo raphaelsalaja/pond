@@ -1,4 +1,4 @@
-// Applies the app icon for the selected color and icon style, skipping changes nothing would show.
+/** Applies the app icon for the selected color and icon style, skipping changes nothing would show. */
 
 import type { AppIconStyle } from "../../shared/app-icons";
 import type { AppIconSource } from "./app-icon-source";

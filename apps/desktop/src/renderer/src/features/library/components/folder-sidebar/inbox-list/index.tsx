@@ -245,13 +245,13 @@ function Section({
     <div className={styles.section}>
       <button
         type="button"
-        className={styles.sectionHeader}
+        className={styles["section-header"]}
         aria-expanded={open}
         aria-controls={id}
         onClick={() => inboxSections.toggle(section)}
       >
         {section}
-        <span className={styles.sectionCount}>{count}</span>
+        <span className={styles["section-count"]}>{count}</span>
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
           <path
             d="M6.75 10.62c-.33.2-.75-.04-.75-.43V5.81c0-.39.42-.63.75-.43l3.76 2.19c.33.19.33.67 0 .86l-3.76 2.19z"
@@ -278,7 +278,7 @@ export function InboxList() {
   const menuNotification = useRef<InboxNotification | null>(null);
   const label = scope === "snoozed" ? "Snoozed" : "Inbox";
 
-  // The group itself is the menu trigger, so its header stays the first child the sidebar pins as the panel header.
+  /** The group itself is the menu trigger, so its header stays the first child the sidebar pins as the panel header. */
   return (
     <SaveCollectionContextMenu
       acceptsBackground={(target) => {

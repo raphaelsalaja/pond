@@ -14,7 +14,7 @@
 }
 
 .image,
-.textCover {
+.text-cover {
   width: 100%;
   background: var(--ds-background-secondary);
   border-radius: var(--ds-radius-lg);
@@ -27,7 +27,7 @@
   object-fit: cover;
 }
 
-.textCover {
+.text-cover {
   display: -webkit-box;
   padding: var(--ds-space-lg);
   overflow: hidden;
@@ -39,21 +39,21 @@
 }
 
 .card:hover .image,
-.card:hover .textCover {
+.card:hover .text-cover {
   transform: scale(0.985);
 }
 
 .card:active .image,
-.card:active .textCover {
+.card:active .text-cover {
   transform: scale(0.97);
 }
 
 .caption {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--ds-space-2xs);
   min-width: 0;
-  padding-inline: 2px;
+  padding-inline: var(--ds-space-2xs);
 }
 
 .title {
@@ -73,14 +73,14 @@
 
 @media (prefers-reduced-motion: reduce) {
   .image,
-  .textCover {
+  .text-cover {
     transition: none;
   }
 
   .card:hover .image,
-  .card:hover .textCover,
+  .card:hover .text-cover,
   .card:active .image,
-  .card:active .textCover {
+  .card:active .text-cover {
     transform: none;
   }
 }

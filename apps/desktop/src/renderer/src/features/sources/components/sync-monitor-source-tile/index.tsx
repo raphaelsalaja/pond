@@ -17,7 +17,7 @@ export function BrandTile({
   return (
     <Tile size={size} rounding={rounding}>
       {Icon ? (
-        <Icon width={size} height={size} />
+        <Icon size={size} />
       ) : logo ? (
         <img src={logo} alt="" width={size} height={size} />
       ) : null}

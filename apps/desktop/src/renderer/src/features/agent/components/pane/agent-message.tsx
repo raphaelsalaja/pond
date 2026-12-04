@@ -157,7 +157,7 @@ export function AgentMessage({
       {message.role === "assistant" &&
       inferredLookupResult(text, sources) ? null : responseText ? (
         message.role === "assistant" ? (
-          // A reply the model sent as several messages reads as one, its parts as paragraphs.
+          /** A reply the model sent as several messages reads as one, its parts as paragraphs. */
           <Message.Bubble>
             <AssistantResponse
               content={bubbles.join("\n\n")}

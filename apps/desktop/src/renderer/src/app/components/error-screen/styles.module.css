@@ -37,7 +37,7 @@
 
 .summary {
   font-size: var(--ds-text-small);
-  font-weight: 500;
+  font-weight: var(--ds-weight-strong);
   color: var(--ds-foreground-tertiary);
   cursor: var(--ds-cursor-interactive, pointer);
   user-select: none;

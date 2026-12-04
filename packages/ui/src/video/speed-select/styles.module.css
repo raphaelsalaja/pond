@@ -6,7 +6,7 @@
   height: 32px;
   padding: 0 var(--ds-space-md);
   font-size: var(--ds-text-body);
-  font-weight: 600;
+  font-weight: var(--ds-weight-bold);
   font-variant-numeric: tabular-nums;
   color: var(--ds-media-foreground-primary);
   text-align: center;

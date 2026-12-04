@@ -165,7 +165,7 @@ export async function downloadVideo(
       );
       const completed = await readCompletedFiles(manifest);
       if (code === 0) {
-        // after_move names the merged file, so leftover streams in the directory are ignored.
+        /** after_move names the merged file, so leftover streams in the directory are ignored. */
         outcome = {
           mediaDir,
           completed: completed.size > 0 ? completed : undefined,

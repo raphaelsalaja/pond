@@ -355,17 +355,17 @@ function RuleRow({
               <Menu.Popup>
                 <Menu.List>
                   <Menu.Item onClick={onEdit}>
-                    <Menu.ItemLabel>Edit and Test…</Menu.ItemLabel>
+                    <Menu.ItemLabel>Edit and Test</Menu.ItemLabel>
                   </Menu.Item>
                   <Menu.Item onClick={() => void onDuplicate()}>
                     <Menu.ItemLabel>Duplicate</Menu.ItemLabel>
                   </Menu.Item>
                   <Menu.Item onClick={onActivity}>
-                    <Menu.ItemLabel>Activity…</Menu.ItemLabel>
+                    <Menu.ItemLabel>Activity</Menu.ItemLabel>
                   </Menu.Item>
                   <Menu.Separator />
                   <Menu.Item onClick={onDelete}>
-                    <Menu.ItemLabel>Delete…</Menu.ItemLabel>
+                    <Menu.ItemLabel>Delete</Menu.ItemLabel>
                   </Menu.Item>
                 </Menu.List>
               </Menu.Popup>

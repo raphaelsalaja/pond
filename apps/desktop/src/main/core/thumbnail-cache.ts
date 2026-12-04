@@ -80,7 +80,7 @@ async function sweepSaveDir(input: {
 
 /**
  * Removes thumbnails of Saves that are gone from the open Library, and any thumbnail, in any Library, that no card has asked for within `maxIdleMs`.
- * @param root The folder holding one thumbnail folder per Library.
+ * `root` holds one thumbnail folder per Library.
  */
 export async function sweepThumbnailCache(input: {
   root: string;

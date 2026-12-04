@@ -106,7 +106,7 @@ function sourceUrl(object: MymindObject): string | undefined {
     const url = new URL(value);
     if (url.protocol === "http:" || url.protocol === "https:") return url.href;
   } catch {
-    // Invalid source URLs cannot be imported as links.
+    /** Invalid source URLs cannot be imported as links. */
   }
   throw new Error("mymind returned an invalid source URL.");
 }

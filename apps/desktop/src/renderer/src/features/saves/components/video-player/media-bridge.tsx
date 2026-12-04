@@ -205,7 +205,7 @@ export function MediaBridge({
     const video = meta.videoRef.current;
     if (!video) return;
     const next = stepVolume(video.volume, delta);
-    // Raising the level while muted should be heard. Lowering it stays muted.
+    /** Raising the level while muted should be heard. Lowering it stays muted. */
     if (delta > 0 || !video.muted) {
       actions.setVolume(next);
     } else {
@@ -245,8 +245,10 @@ export function MediaBridge({
     { play, pause, seek, seekBy },
   );
 
-  // One viewer preference for every preview. Volume stays on the element.
-  // The M shortcut writes `muted` directly, so `volumechange` records it.
+  /**
+   * One viewer preference for every preview. Volume stays on the element.
+   * The M shortcut writes `muted` directly, so `volumechange` records it.
+   */
   useLayoutEffect(() => {
     const video = meta.video;
     if (!prefsReady || !video || video.muted === prefs.videoMuted) return;

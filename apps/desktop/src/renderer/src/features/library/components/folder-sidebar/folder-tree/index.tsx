@@ -161,8 +161,10 @@ export function FolderTree({ destination, folderRows }: FolderTreeProps) {
     ? (counts.folders[activeFolder.id] ?? 0)
     : 0;
 
-  // The inline editor mounts on the folder row, so a collapsed ancestor
-  // has to open before that row can be named.
+  /**
+   * The inline editor mounts on the folder row, so a collapsed ancestor
+   * has to open before that row can be named.
+   */
   const [openedForEditing, setOpenedForEditing] = useState<string | null>(null);
   if (editingFolderId !== openedForEditing) {
     setOpenedForEditing(editingFolderId);
