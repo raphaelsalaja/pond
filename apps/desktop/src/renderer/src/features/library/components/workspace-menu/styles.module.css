@@ -14,6 +14,16 @@
   overscroll-behavior: contain;
 }
 
+.row {
+  display: flex;
+  align-items: center;
+}
+
+.library {
+  flex: 1;
+  min-width: 0;
+}
+
 .mark {
   display: inline-flex;
   flex: 0 0 auto;

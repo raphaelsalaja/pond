@@ -88,6 +88,19 @@ export async function cancelLibrarySwitch(): Promise<void> {
   await window.pond.query("library.switchCancel", {});
 }
 
+/** Takes a Library off the recent list and leaves its files in place. */
+export async function removeRecentLibrary(path: string): Promise<void> {
+  try {
+    await window.pond.query("library.recent.remove", { path });
+  } catch (error) {
+    reportError(
+      "remove-recent-library",
+      "Couldn't remove library",
+      error instanceof Error ? error : new Error("Try again."),
+    );
+  }
+}
+
 export async function moveLibrary(): Promise<void> {
   try {
     const result = await window.pond.query("library.move", {});
