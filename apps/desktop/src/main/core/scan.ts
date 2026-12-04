@@ -48,6 +48,7 @@ import {
 } from "../lib/library";
 import type { SaveRecordStat } from "../lib/library";
 import { INFO_FILE, inboxFromInfo } from "../lib/library-format";
+import { labelWork } from "../lib/main-thread-work";
 import { withRawSlim } from "../lib/raw-slim";
 import { libraryRoot, saveDirIn, trashSaveDirIn } from "../paths";
 import { syncDeletedSources } from "./deleted-sources-bundle";
@@ -69,18 +70,20 @@ export async function reconcileLibrary(): Promise<{
   total: number;
   missingFiles: Array<MissingOriginal>;
 }> {
-  return runLibraryTransfer(async () => {
-    const db = await getDb();
-    const root = libraryRoot();
-    syncDeletedSources(db, root);
-    return reconcileLibraryIndex({
-      db,
-      root,
-      mutate: withMutationScope,
-      changed: broadcastSyncAction,
-      duplicates: notifyDuplicateCopies,
-    });
-  });
+  return labelWork("library:scan", () =>
+    runLibraryTransfer(async () => {
+      const db = await getDb();
+      const root = libraryRoot();
+      syncDeletedSources(db, root);
+      return reconcileLibraryIndex({
+        db,
+        root,
+        mutate: withMutationScope,
+        changed: broadcastSyncAction,
+        duplicates: notifyDuplicateCopies,
+      });
+    }),
+  );
 }
 
 /** Rules skip Folder changes with this reason: the Mac that filed a Save already ran its Rules. */
@@ -91,8 +94,11 @@ export function watchLibraryChanges(root: string): () => void {
   return startLibraryWatch({
     root,
     platform: process.platform,
-    apply: (changes) => reconcileLibraryChanges(root, changes),
-    poll: () => reconcileChangedRecords(root),
+    apply: (changes) =>
+      labelWork("library:changes", () =>
+        reconcileLibraryChanges(root, changes),
+      ),
+    poll: () => labelWork("library:poll", () => reconcileChangedRecords(root)),
   });
 }
 

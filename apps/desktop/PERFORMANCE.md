@@ -122,6 +122,8 @@ rendered, not the number of commits.
    synthetic content and inspect exports for private metadata before sharing.
 5. Correlate with existing `[pond perf] slow query` handler logs (>=100ms) and
    `[pond perf] main thread blocked` logs (100ms probe, >=200ms excess delay).
+   A blocked log's `work` field names what held the thread and for how many
+   milliseconds ([details](#main-thread-stalls)).
    These are diagnostic thresholds, not approved budgets. Absence of a log does
    not establish a fast UI; IPC handler timing excludes transport and rendering.
 6. For memory, capture DevTools Memory before interaction, after repeated cycles,
@@ -139,6 +141,25 @@ long tasks, and encoder cold/warm execution remain **not measured**. Isolated na
 vector retrieval decision (`git log -p -- plans/vector-retrieval-decision.md`); that report
 also records incomplete benchmark phases and the rejected prototype. Those SQL
 measurements are not end-to-end semantic search latency.
+
+## Main-thread stalls
+
+`[pond perf] main thread blocked` logs `ms`, how late the 100 ms probe fired, and
+`work`, the labelled work that ran since the previous probe, longest first:
+
+```text
+[pond perf] main thread blocked { ms: 412, work: { 'library:scan': 431, 'query:saves.list': 12 } }
+```
+
+Each number is time that label held the thread, so work that was only waiting is
+never listed. The numbers can add up to 100 ms more than `ms`, because they include
+the time before the probe was due. Labels under 10 ms are left out. A line without `work` means the
+freeze came from unlabelled code, garbage collection, or Electron itself.
+
+Name work with `labelWork` from `src/main/lib/main-thread-work.ts`. The time is charged
+across every `await`, and nested labels are charged separately. A timer or event callback
+needs its own label. Labels go into the log file: use fixed names such as an IPC channel or
+a job name, never a title, path, query, or other personal data.
 
 ## Whole-app memory budgets
 

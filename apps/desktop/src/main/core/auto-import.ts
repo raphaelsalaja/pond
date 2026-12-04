@@ -3,6 +3,7 @@ import { join, resolve, sep } from "node:path";
 import { shell } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
+import { labelWork } from "../lib/main-thread-work";
 import { libraryRoot } from "../paths";
 import { createAutoImportWorker } from "./auto-import-worker";
 import { emitFeedback } from "./feedback";
@@ -125,6 +126,7 @@ export async function startAutoImport(): Promise<void> {
       scanning = false;
     }
   };
-  await tick();
-  if (current === generation) timer = setInterval(() => void tick(), 1000);
+  await labelWork("auto-import", tick);
+  if (current === generation)
+    timer = setInterval(() => void labelWork("auto-import", tick), 1000);
 }

@@ -7,6 +7,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { z } from "zod";
 import { getDb } from "../../db";
+import { labelWork } from "../../lib/main-thread-work";
 import { commitEvent, startTaskEvent, toErrorInfo } from "../../lib/wide-event";
 import { registerTrashIngestHandler } from "../executor";
 import { persistSave } from "../persist-save";
@@ -155,7 +156,7 @@ export async function interruptAndDrainReconciler(
 /** Runs the startup lease and orphan recovery again after the open Library changes. */
 export async function reinitializeReconciler(): Promise<void> {
   if (!started) return;
-  await track(initializeReconciler());
+  await track(labelWork("pipeline:recovery", initializeReconciler));
 }
 
 export function isReconcilerPaused(): boolean {
@@ -344,8 +345,9 @@ export function startReconciler(): void {
   if (started) return;
   started = true;
   log.info("[pond pipeline:reconciler] starting");
-  void track(initializeReconciler()).catch((cause: unknown) =>
-    log.error("[pond pipeline:reconciler] initialization failed", cause),
+  void track(labelWork("pipeline:recovery", initializeReconciler)).catch(
+    (cause: unknown) =>
+      log.error("[pond pipeline:reconciler] initialization failed", cause),
   );
 }
 
@@ -355,7 +357,7 @@ export function kickReconciler(): void {
   kickPending = true;
   setImmediate(() => {
     kickPending = false;
-    void track(tick());
+    void track(labelWork("pipeline:queue", tick));
   });
 }
 
@@ -392,7 +394,9 @@ function schedulePoll(ms: number): void {
   if (pollTimer) clearTimeout(pollTimer);
   pollTimer = setTimeout(() => {
     if (!started) return;
-    void track(tick()).finally(() => schedulePoll(POLL_INTERVAL_MS));
+    void track(labelWork("pipeline:queue", tick)).finally(() =>
+      schedulePoll(POLL_INTERVAL_MS),
+    );
   }, ms);
 }
 
@@ -492,7 +496,7 @@ async function claimAndDispatch(): Promise<void> {
     ) {
       continue;
     }
-    void track(dispatchTask(task));
+    void track(labelWork(`pipeline:${task.op}`, () => dispatchTask(task)));
   }
 }
 

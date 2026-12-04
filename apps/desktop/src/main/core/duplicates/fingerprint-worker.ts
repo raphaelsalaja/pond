@@ -2,6 +2,7 @@ import type Database from "better-sqlite3";
 import { powerMonitor } from "electron";
 import log from "electron-log/main.js";
 import { getDb } from "../../db";
+import { labelWork } from "../../lib/main-thread-work";
 import { saveFile } from "../../paths";
 import { mediaWarmPauseReason } from "../media-warm/policy";
 import type { ThermalState } from "../media-warm/policy";
@@ -28,7 +29,7 @@ function schedule(delay: number): void {
   if (!started || timer) return;
   timer = setTimeout(() => {
     timer = null;
-    void tick();
+    void labelWork("fingerprints", tick);
   }, delay);
   timer.unref?.();
 }
