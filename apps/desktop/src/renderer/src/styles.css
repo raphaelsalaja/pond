@@ -187,9 +187,10 @@ body {
   min-height: 100dvh;
 }
 
+/* `clip`, not `hidden`: a hidden box still scrolls when focus lands in a popup that Base UI has not placed yet, which shifts the whole window. */
 html,
 body {
-  overflow: hidden;
+  overflow: clip;
   overscroll-behavior: none;
 }
 
