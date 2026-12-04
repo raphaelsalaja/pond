@@ -10,6 +10,7 @@ import {
   IconFolder,
   IconFolderBan,
   IconFolderOpen,
+  IconHistory,
   IconInbox,
   IconLibrary,
   IconNodes3,
@@ -31,6 +32,7 @@ import {
   newTag,
   runNewAction,
 } from "@/features/library/components/new-menu/actions";
+import { rediscover } from "@/features/library/state/rediscover";
 import { resetFilters } from "@/features/library/state/view-store";
 import { openSources, pickWatchedFolder } from "@/features/sources";
 import { getAppHistory } from "@/shared/lib/app-router";
@@ -155,6 +157,15 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
     keywords: "review process triage snoozed",
     shortcut: "nav.inbox",
     run: () => selectLibraryNav({ kind: "inbox" }),
+  },
+  {
+    id: "rediscover",
+    group: "Navigate",
+    label: "Rediscover",
+    detail: "An older save you may have forgotten",
+    icon: IconHistory,
+    keywords: "random shuffle old forgotten surprise resurface",
+    run: () => void rediscover.show(),
   },
   {
     id: "uncategorized",

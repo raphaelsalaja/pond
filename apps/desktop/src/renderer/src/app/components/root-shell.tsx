@@ -19,6 +19,7 @@ import { NewMenuDialogHost } from "@/features/library/components/new-menu";
 import { OrganizationRenameDialogHost } from "@/features/library/components/organization-rename-dialog";
 import { AppShell } from "@/features/library/components/workspace-shell";
 import { detailsColumn } from "@/features/library/lib/details-column";
+import { useRediscover } from "@/features/library/state/rediscover";
 import {
   useShellDetails,
   useShellLayout,
@@ -61,6 +62,22 @@ function DownloadDialogSlot() {
       <DownloadDialogHost />
     </Suspense>
   );
+}
+
+const RediscoverDialog = lazy(() =>
+  import("@/features/library/components/rediscover").then((module) => ({
+    default: module.RediscoverDialog,
+  })),
+);
+
+/** The media viewer loads with the first Save it shows. */
+function RediscoverSlot() {
+  const { saveId } = useRediscover();
+  return saveId ? (
+    <Suspense fallback={null}>
+      <RediscoverDialog />
+    </Suspense>
+  ) : null;
 }
 
 /** Mounts before the window so its key guards register ahead of any page listener. */
@@ -141,6 +158,7 @@ export function RootShell() {
       <Tray.Library />
       <SourceFlowHost />
       <DownloadDialogSlot />
+      <RediscoverSlot />
     </>
   );
 }
