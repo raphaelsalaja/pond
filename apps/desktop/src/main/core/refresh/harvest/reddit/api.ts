@@ -3,7 +3,11 @@ import type { Capture, CaptureMedia, CaptureMetrics } from "@pond/schema/raw";
 import { session } from "electron";
 import log from "electron-log/main.js";
 import type { z } from "zod";
-import { governed, unpaced } from "../../../pipeline/request-pace";
+import {
+  governed,
+  governedSave,
+  unpaced,
+} from "../../../pipeline/request-pace";
 import type { RequestPace } from "../../../pipeline/request-pace";
 import { partitionForIngest } from "../../../sync/accounts";
 import {
@@ -215,15 +219,12 @@ type RedditCaptureExtras = { subreddit?: string };
 
 export async function fetchRedditPostCapture(
   postId: string,
-  partition?: string,
+  partition: string,
+  signal?: AbortSignal,
 ): Promise<Capture | null> {
-  const jar = partition ?? (await partitionForIngest("reddit"));
   const url = `https://www.reddit.com/comments/${encodeURIComponent(postId)}.json?raw_json=1`;
-  const result = await fetchRedditJson(
-    jar,
-    unpaced,
-    url,
-    RedditPostResponseSchema,
+  const result = await governedSave("reddit", signal, (pace) =>
+    fetchRedditJson(partition, pace, url, RedditPostResponseSchema),
   );
   if (!result.ok) return null;
   const listing = Array.isArray(result.json) ? result.json[0] : result.json;

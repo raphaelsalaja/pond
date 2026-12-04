@@ -14,6 +14,7 @@ import {
   ChallengedError,
   RateLimitedError,
   SaveTransientError,
+  SourceBusyError,
   TransientError,
 } from "./extractors/errors";
 import { retryKeepsSaveComplete } from "./queue-generations";
@@ -203,7 +204,10 @@ export async function handleFailure(
           log.warn("[pond pipeline] sign-in status update failed", error);
         }
       }
-    } else if (cause instanceof RateLimitedError) {
+    } else if (
+      cause instanceof RateLimitedError &&
+      !(cause instanceof SourceBusyError)
+    ) {
       const ms = (cause.retryAfterSec ?? 60) * 1000;
       setSourceCooldown(source, ms);
     } else if (countsTowardSourceBreaker(cause)) {

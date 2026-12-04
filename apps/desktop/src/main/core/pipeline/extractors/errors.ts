@@ -25,6 +25,9 @@ export class RateLimitedError extends ExtractorError {
   }
 }
 
+/** Pond held the request back or already parked the Source, so settling the task must not add another cooldown. */
+export class SourceBusyError extends RateLimitedError {}
+
 export class GeoRestrictedError extends ExtractorError {
   constructor(
     public countries?: Array<string>,

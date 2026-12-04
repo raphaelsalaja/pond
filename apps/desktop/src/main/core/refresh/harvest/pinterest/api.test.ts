@@ -1,6 +1,6 @@
 import type { JsonObject } from "@pond/schema/json";
 import { expect, it } from "vitest";
-import { fetchPinterestCapture, parsePinPage } from "./api";
+import { readPinterestCapture, parsePinPage } from "./api";
 
 function relayPage(payload: JsonObject): string {
   const key = encodeURIComponent(JSON.stringify({ queryID: "q" }));
@@ -61,7 +61,7 @@ it("keeps pin data when a sibling relay call also reports PinNotFound", () => {
 });
 
 it("builds a capture from injected pin HTML", async () => {
-  const result = await fetchPinterestCapture({
+  const result = await readPinterestCapture({
     sourceId: "123",
     get: async () =>
       new Response(
@@ -75,7 +75,7 @@ it("builds a capture from injected pin HTML", async () => {
 });
 
 it("reports PinNotFound from injected HTML as not_found, not a built capture", async () => {
-  const result = await fetchPinterestCapture({
+  const result = await readPinterestCapture({
     sourceId: "123",
     get: async () =>
       new Response(
@@ -86,7 +86,7 @@ it("reports PinNotFound from injected HTML as not_found, not a built capture", a
 });
 
 it("uses a sized still when the pin has no images_orig", async () => {
-  const result = await fetchPinterestCapture({
+  const result = await readPinterestCapture({
     sourceId: "123",
     get: async () =>
       new Response(
@@ -110,7 +110,7 @@ it("uses a sized still when the pin has no images_orig", async () => {
 });
 
 it("keeps a video pin's clip when images_orig is missing", async () => {
-  const result = await fetchPinterestCapture({
+  const result = await readPinterestCapture({
     sourceId: "123",
     get: async () =>
       new Response(
@@ -141,7 +141,7 @@ it("keeps a video pin's clip when images_orig is missing", async () => {
 });
 
 it("reads stills from story pin pages", async () => {
-  const result = await fetchPinterestCapture({
+  const result = await readPinterestCapture({
     sourceId: "123",
     get: async () =>
       new Response(
@@ -199,7 +199,7 @@ it("reads every relay carousel slide in slot order", async () => {
   const first = "0d/d9/3a/0dd93a1d4268d71d98812aa041dfb8de";
   const second = "7b/fc/7a/7bfc7abe28152c214760167c63e141b6";
   const third = "be/2e/a4/be2ea4d3390868c73beadbbf5473a107";
-  const result = await fetchPinterestCapture({
+  const result = await readPinterestCapture({
     sourceId: "123",
     get: async () =>
       new Response(
@@ -285,7 +285,7 @@ it("keeps mixed resource carousel slots in order without using slot links", asyn
       },
     },
   })}<script id="__PWS_INITIAL_PROPS__" type="application/json">${JSON.stringify({ initialReduxState: { pins: { "123": pin } } })}</script>`;
-  const result = await fetchPinterestCapture({
+  const result = await readPinterestCapture({
     sourceId: "123",
     get: async () => new Response(html),
   });
@@ -303,7 +303,7 @@ it("keeps mixed resource carousel slots in order without using slot links", asyn
 });
 
 it("falls back to the pin media when carousel slots are unusable", async () => {
-  const result = await fetchPinterestCapture({
+  const result = await readPinterestCapture({
     sourceId: "123",
     get: async () =>
       new Response(
@@ -332,7 +332,7 @@ it("falls back to the pin media when carousel slots are unusable", async () => {
 
 it("keeps a slide's own original, whatever its format, over sized JPEG variants", async () => {
   const hash = "12/34/56/123456789abcdef0123456789abcdef0";
-  const result = await fetchPinterestCapture({
+  const result = await readPinterestCapture({
     sourceId: "123",
     get: async () =>
       new Response(
@@ -404,7 +404,7 @@ it("reads the hydrated carousel when the relay slot list is empty", async () => 
       },
     },
   )}</script>`;
-  const result = await fetchPinterestCapture({
+  const result = await readPinterestCapture({
     sourceId: "123",
     get: async () => new Response(html),
   });
@@ -459,7 +459,7 @@ it("takes only the carousel from page hydration, never another pin's media", asy
       },
     },
   )}</script>`;
-  const result = await fetchPinterestCapture({
+  const result = await readPinterestCapture({
     sourceId: "123",
     get: async () => new Response(html),
   });
@@ -489,7 +489,7 @@ it("reports PinNotFound even when page hydration carries a carousel", async () =
       },
     },
   )}</script>`;
-  const result = await fetchPinterestCapture({
+  const result = await readPinterestCapture({
     sourceId: "123",
     get: async () => new Response(html),
   });

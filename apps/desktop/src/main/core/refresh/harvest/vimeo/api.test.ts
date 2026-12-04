@@ -193,4 +193,27 @@ describe("readVimeoCapture", () => {
       reason: "not_found",
     });
   });
+
+  it("reuses one viewer token across Saves", async () => {
+    respond = async (raw) =>
+      raw.includes("/_next/viewer")
+        ? json(SIGNED_IN)
+        : json({ uri: "/videos/1", name: "Clip" });
+    const held = {};
+    calls.length = 0;
+    await readVimeoCapture("1", get, held);
+    await readVimeoCapture("1", get, held);
+    expect(calls).toHaveLength(3);
+  });
+
+  it("reads a private video with a new token once you sign in", async () => {
+    respond = async (raw, headers) => {
+      if (raw.includes("/_next/viewer")) return json(SIGNED_IN);
+      return headers.authorization === "jwt tok"
+        ? json({ uri: "/videos/1", name: "Private" })
+        : json({}, 404);
+    };
+    const result = await readVimeoCapture("1", get, { jwt: "anon" });
+    expect(result.ok && result.capture.title).toBe("Private");
+  });
 });
