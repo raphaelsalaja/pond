@@ -144,7 +144,7 @@ measurements are not end-to-end semantic search latency.
 
 ## Main-thread stalls
 
-`[pond perf] main thread blocked` logs `ms`, how long the main process froze, and
+`[pond perf] main thread blocked` logs `ms`, how late the 100 ms probe fired, and
 `work`, the labelled work that ran since the previous probe, longest first:
 
 ```text
@@ -152,8 +152,8 @@ measurements are not end-to-end semantic search latency.
 ```
 
 Each number is time that label held the thread, so work that was only waiting is
-never listed. The window starts up to 100 ms before the stall, so the numbers can add
-up to more than `ms`. Labels under 10 ms are left out. A line without `work` means the
+never listed. The numbers can add up to 100 ms more than `ms`, because they include
+the time before the probe was due. Labels under 10 ms are left out. A line without `work` means the
 freeze came from unlabelled code, garbage collection, or Electron itself.
 
 Name work with `labelWork` from `src/main/lib/main-thread-work.ts`. The time is charged
