@@ -6,8 +6,17 @@ import { DEFAULT_SOURCE_SYNC_PREFS } from "@pond/schema/db";
 import type { Source } from "@pond/schema/db";
 import Database from "better-sqlite3";
 import { app, BrowserWindow, session } from "electron";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeDb, getDb } from "../../db";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { closeDb, getDb, getGlobalDb } from "../../db";
 import { invalidatePaths, resolvePaths } from "../../paths";
 import {
   setSourceCooldown,
@@ -148,12 +157,15 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
       .pluck();
   }
 
-  beforeEach(() => {
+  beforeAll(() => {
     directory = mkdtempSync(join(tmpdir(), "pond-governed-lists-"));
     app.setPath("userData", directory);
-    invalidatePaths();
     invalidatePrefs();
-    resolvePaths(join(directory, "Governed.pond"));
+  });
+
+  beforeEach(() => {
+    invalidatePaths();
+    resolvePaths(mkdtempSync(join(directory, "library-")));
     sent = [];
     ungoverned = [];
     const jar = {
@@ -183,6 +195,11 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
     disposeHiddenWindow();
     vi.useRealTimers();
     closeDb();
+  });
+
+  /** The global database stays open for the whole file, and Windows can't delete an open file. */
+  afterAll(async () => {
+    (await getGlobalDb()).$raw.close();
     invalidatePaths();
     invalidatePrefs();
     rmSync(directory, { recursive: true, force: true });
