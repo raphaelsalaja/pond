@@ -45,6 +45,10 @@
   /* Anchor-positioned popups get the vars from the positioner; fallback keeps non-anchored menus inside the viewport. */
   max-width: var(--available-width, 100vw);
   max-height: var(--available-height, 100vh);
+  /* Menus without a `List` scroll as a whole when the window is shorter than their items. */
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* Transition container per Base UI guidance: clip morphing content while the popup resizes. */
