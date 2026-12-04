@@ -146,6 +146,9 @@ jobs:
           sudo chmod 4755 "$SANDBOX"
           xvfb-run -a pnpm --filter @pond/desktop smoke:desktop
 
+      - name: MCP server smoke
+        run: xvfb-run -a pnpm --filter @pond/desktop smoke:mcp
+
       - name: Desktop journeys
         run: xvfb-run -a pnpm --filter @pond/desktop smoke:journeys
 
@@ -175,6 +178,9 @@ jobs:
       - name: Desktop end-to-end smoke
         run: pnpm --filter @pond/desktop smoke:desktop
 
+      # No MCP server smoke: Electron gives the main process an empty stdin on
+      # Windows, so `--mcp` quits before it can answer.
+
       - name: Desktop memory budgets
         run: pnpm --filter @pond/desktop smoke:memory
 
@@ -196,6 +202,9 @@ jobs:
 
       - name: Desktop end-to-end smoke
         run: pnpm --filter @pond/desktop smoke:desktop
+
+      - name: MCP server smoke
+        run: pnpm --filter @pond/desktop smoke:mcp
 
       - name: Desktop memory budgets
         run: pnpm --filter @pond/desktop smoke:memory
@@ -228,3 +237,6 @@ jobs:
           sudo chown root:root "$SANDBOX"
           sudo chmod 4755 "$SANDBOX"
           xvfb-run -a pnpm --filter @pond/desktop smoke:desktop
+
+      - name: MCP server smoke
+        run: xvfb-run -a pnpm --filter @pond/desktop smoke:mcp
