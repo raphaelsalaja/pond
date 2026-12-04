@@ -3,7 +3,7 @@ import type { Capture } from "@pond/schema/raw";
 import { session } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
-import { governed, unpaced } from "../../../pipeline/request-pace";
+import { governed, governedSave } from "../../../pipeline/request-pace";
 import type { RequestPace } from "../../../pipeline/request-pace";
 import { partitionForIngest } from "../../../sync/accounts";
 import { browserUserAgent } from "../../harvest-window/constants";
@@ -270,9 +270,10 @@ export async function harvestSaveeItems(
 export async function fetchSaveeCapture(args: {
   sourceId: string;
   accountId?: string | null;
+  signal?: AbortSignal;
 }): Promise<SaveeCaptureResult> {
-  return readSaveeCapture(
-    args.sourceId,
-    sessionPost(await partitionForIngest("savee", args.accountId), unpaced),
+  const partition = await partitionForIngest("savee", args.accountId);
+  return governedSave("savee", args.signal, (pace) =>
+    readSaveeCapture(args.sourceId, sessionPost(partition, pace)),
   );
 }

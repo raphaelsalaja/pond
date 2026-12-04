@@ -54,6 +54,7 @@ export interface HarvestArgs {
   accountId?: string | null;
   reportActivity?: ReportDownloadActivity;
   isSignedIn?: (source: Source, partition: string) => Promise<boolean>;
+  signal?: AbortSignal;
 }
 
 export interface HarvestResult {
@@ -174,7 +175,11 @@ export async function harvestUrl(args: HarvestArgs): Promise<HarvestResult> {
     if (sourceId) {
       const partition = await partitionForIngest(args.source, args.accountId);
       const { fetchRedditPostCapture } = await import("../harvest/reddit/api");
-      const capture = await fetchRedditPostCapture(sourceId, partition);
+      const capture = await fetchRedditPostCapture(
+        sourceId,
+        partition,
+        args.signal,
+      );
       if (capture) {
         return { ok: true, sourceId, capture };
       }

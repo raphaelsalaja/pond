@@ -4,7 +4,7 @@ import type { Capture } from "@pond/schema/raw";
 import { session } from "electron";
 import log from "electron-log/main.js";
 import type { z } from "zod";
-import { governed, unpaced } from "../../../pipeline/request-pace";
+import { governed, governedSave } from "../../../pipeline/request-pace";
 import type { RequestPace } from "../../../pipeline/request-pace";
 import { partitionForIngest } from "../../../sync/accounts";
 import {
@@ -224,10 +224,11 @@ export async function harvestSubstackSubscriptions(
 export async function fetchSubstackCapture(args: {
   sourceId: string;
   accountId?: string | null;
+  signal?: AbortSignal;
 }): Promise<SubstackCaptureResult> {
-  return readSubstackCapture(
-    args.sourceId,
-    sessionGet(await partitionForIngest("substack", args.accountId), unpaced),
+  const partition = await partitionForIngest("substack", args.accountId);
+  return governedSave("substack", args.signal, (pace) =>
+    readSubstackCapture(args.sourceId, sessionGet(partition, pace)),
   );
 }
 

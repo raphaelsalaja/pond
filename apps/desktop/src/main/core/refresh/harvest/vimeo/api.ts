@@ -3,7 +3,7 @@ import type { ListKind } from "@pond/schema/db";
 import type { Capture } from "@pond/schema/raw";
 import { session } from "electron";
 import log from "electron-log/main.js";
-import { governed, unpaced } from "../../../pipeline/request-pace";
+import { governed, governedSave } from "../../../pipeline/request-pace";
 import type { RequestPace } from "../../../pipeline/request-pace";
 import { partitionForIngest } from "../../../sync/accounts";
 import { mergeEntryListKinds, unionById } from "../../../sync/harvest-union";
@@ -311,20 +311,36 @@ export type VimeoCaptureResult =
   | { ok: true; capture: Capture }
   | { ok: false; reason: "not_found" | "error" };
 
+/** The viewer token an Account's last harvest used, so a Save costs one request instead of two. */
+export interface HeldToken {
+  jwt?: string;
+}
+
+const heldTokens = new Map<string, HeldToken>();
+
 /** Region-restricted videos answer 404 with error code 5451, which reads the same as gone. */
 export async function readVimeoCapture(
   sourceId: string,
   get: VimeoGet,
+  held: HeldToken = {},
 ): Promise<VimeoCaptureResult> {
-  const viewer = await readViewer(get);
-  if (!viewer) return { ok: false, reason: "error" };
-  const auth: ApiAuth = { jwt: viewer.jwt, refreshed: false };
+  const reused = held.jwt;
+  const jwt = reused ?? (await readViewer(get))?.jwt;
+  if (!jwt) return { ok: false, reason: "error" };
+  held.jwt = jwt;
+  const auth: ApiAuth = { jwt, refreshed: false };
   const query = new URLSearchParams({ fields: VIDEO_FIELDS });
-  const res = await apiGet(
-    get,
-    auth,
-    `${API}/videos/${encodeURIComponent(sourceId)}?${query}`,
-  );
+  const url = `${API}/videos/${encodeURIComponent(sourceId)}?${query}`;
+  let res = await apiGet(get, auth, url);
+  /** A token from before you signed in can't see private videos, so only a new one proves a video is gone. */
+  if (res?.status === 404 && reused && !auth.refreshed) {
+    const viewer = await readViewer(get);
+    if (!viewer) return { ok: false, reason: "error" };
+    auth.jwt = viewer.jwt;
+    auth.refreshed = true;
+    res = await apiGet(get, auth, url);
+  }
+  held.jwt = auth.jwt;
   if (!res) return { ok: false, reason: "error" };
   if (res.status === 404) return { ok: false, reason: "not_found" };
   if (!res.ok) return { ok: false, reason: "error" };
@@ -354,9 +370,12 @@ export async function harvestVimeoLists(
 export async function fetchVimeoCapture(args: {
   sourceId: string;
   accountId?: string | null;
+  signal?: AbortSignal;
 }): Promise<VimeoCaptureResult> {
-  return readVimeoCapture(
-    args.sourceId,
-    sessionGet(await partitionForIngest("vimeo", args.accountId), unpaced),
+  const partition = await partitionForIngest("vimeo", args.accountId);
+  const held = heldTokens.get(partition) ?? {};
+  heldTokens.set(partition, held);
+  return governedSave("vimeo", args.signal, (pace) =>
+    readVimeoCapture(args.sourceId, sessionGet(partition, pace), held),
   );
 }

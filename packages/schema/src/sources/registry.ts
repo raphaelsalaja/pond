@@ -171,7 +171,8 @@ export const SOURCE_DESCRIPTORS = [
       /^https?:\/\/(?:www\.)?are\.na\/block\/(\d+)/i,
       /^https?:\/\/(?:www\.)?are\.na\/[^/]+\/[^/]+-(\d+)/i,
     ],
-    sync: { strategy: "cursor" },
+    /** Are.na's API allows 30 signed-out requests a minute. */
+    sync: { strategy: "cursor", rate: { minDelayMs: 2000, maxPerWindow: 30 } },
   },
   {
     id: "cosmos",

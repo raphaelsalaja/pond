@@ -46,7 +46,10 @@ screenshot navigation — is gated by one shared governor in
 - **No window, no exception.** A list sync that calls a Source's API directly
   sends every request through `governed(source)` in
   [`request-pace.ts`](../pipeline/request-pace.ts), which acquires and reports.
-  `sync/governed-lists.test.ts` fails when one skips it.
+  `sync/governed-lists.test.ts` fails when one skips it. Reading one Save from
+  an API goes through `governedSave`, which puts the task back in the queue
+  without spending an attempt when the Source can't be asked yet;
+  `refresh/harvest/governed-saves.test.ts` covers those.
 - **Respect platform signals.** `report` reads `retry-after` /
   `x-rate-limit-remaining` / `x-rate-limit-reset` and adjusts pacing (AIMD) and
   cooldowns. Harvesters return `rate_limited` on HTTP 429 and **never** escalate

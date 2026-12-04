@@ -180,4 +180,19 @@ describe("readTumblrCapture", () => {
       ),
     ).toEqual({ ok: false, reason: "not_found" });
   });
+
+  it("replaces a held token Tumblr no longer accepts", async () => {
+    respond = async (raw, headers) => {
+      if (new URL(raw).pathname === "/") return new Response(HOME);
+      return headers.authorization === "Bearer tok"
+        ? json({ response: { timeline: { elements: [post("1", 100)] } } })
+        : json({}, 401);
+    };
+    const held = { token: "old" };
+    const url = "https://www.tumblr.com/pascalcampion/1";
+    expect((await readTumblrCapture("1", url, get, held)).ok).toBe(true);
+    calls.length = 0;
+    expect((await readTumblrCapture("1", url, get, held)).ok).toBe(true);
+    expect(calls).toHaveLength(1);
+  });
 });

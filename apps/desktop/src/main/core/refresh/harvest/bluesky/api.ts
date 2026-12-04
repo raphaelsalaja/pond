@@ -3,7 +3,7 @@ import type { ListKind } from "@pond/schema/db";
 import type { Capture } from "@pond/schema/raw";
 import { session } from "electron";
 import log from "electron-log/main.js";
-import { governed, unpaced } from "../../../pipeline/request-pace";
+import { governed, governedSave } from "../../../pipeline/request-pace";
 import type { RequestPace } from "../../../pipeline/request-pace";
 import { mergeEntryListKinds, unionById } from "../../../sync/harvest-union";
 import {
@@ -304,6 +304,9 @@ export async function harvestBlueskyLists(
 export async function fetchBlueskyCapture(args: {
   sourceId: string;
   url: string;
+  signal?: AbortSignal;
 }): Promise<BlueskyCaptureResult> {
-  return readBlueskyCapture(args.sourceId, args.url, publicGet(unpaced));
+  return governedSave("bluesky", args.signal, (pace) =>
+    readBlueskyCapture(args.sourceId, args.url, publicGet(pace)),
+  );
 }
