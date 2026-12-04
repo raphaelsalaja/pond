@@ -3,6 +3,8 @@ import type { RichThread, SavedCapture } from "./graphql";
 
 export interface SavedHarvestArgs {
   knownIds: Array<string>;
+  /** Page cursor an unfinished backfill stopped at. */
+  resumeCursor?: string;
 }
 
 export interface SavedEntry {
@@ -27,6 +29,7 @@ export type SavedHarvestResult =
       entries: Array<SavedEntry>;
       captures: Array<SavedCapture>;
       reachedEnd: boolean;
+      resumeCursor?: string | undefined;
     }
   | {
       ok: false;

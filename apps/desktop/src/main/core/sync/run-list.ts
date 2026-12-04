@@ -263,6 +263,9 @@ export async function syncListSource(
         (e) => e.sourceId,
         mergeEntryListKinds,
       );
+      if (baseline.full && !liked.reachedEnd) {
+        gaps.push("Older likes weren't reached.");
+      }
     } else {
       log.warn(`[pond sync:instagram] likes harvest failed: ${liked.reason}`);
       gaps.push(listGapNote("Likes", liked.reason));

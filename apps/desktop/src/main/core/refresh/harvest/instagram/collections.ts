@@ -246,9 +246,6 @@ async function inPageInstagramCollections(): Promise<CollectionsReply> {
         const next = connection.page_info;
         if (!next?.has_next_page || !next.end_cursor) break;
         after = next.end_cursor;
-        await new Promise((r) => {
-          setTimeout(r, 250);
-        });
       }
       return { ok: true, collections };
     }
@@ -346,9 +343,6 @@ async function inPageInstagramCollections(): Promise<CollectionsReply> {
       }
       if (!json.more_available || json.next_max_id === undefined) break;
       cursor = String(json.next_max_id);
-      await new Promise((r) => {
-        setTimeout(r, 250);
-      });
     }
     return { ok: true, collections };
   }

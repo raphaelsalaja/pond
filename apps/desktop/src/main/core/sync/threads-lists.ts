@@ -7,6 +7,8 @@ import type {
 } from "../refresh/harvest/threads/saved-types";
 import { mergeEntryListKinds, stampListKind, unionById } from "./harvest-union";
 import type { ListHarvestPlan } from "./import-scope";
+import { resumeArgs, stoppedAt } from "./list-resume";
+import type { ListResume } from "./list-resume";
 
 type HarvestFailure = Extract<SavedHarvestResult, { ok: false }>;
 
@@ -25,6 +27,8 @@ export type ThreadsListsResult =
       ok: true;
       entries: Array<SavedEntry & { listKinds: Array<ListKind> }>;
       gaps: Array<ThreadsListGap>;
+      /** The list a rate limit cut short; lists after it weren't read. */
+      stop: ListResume | null;
     }
   | (HarvestFailure & { kind: ThreadsListKind });
 
@@ -47,12 +51,17 @@ export async function harvestThreadsLists(
   args: SavedHarvestArgs,
   harvest: ThreadsListHarvester,
   signal: AbortSignal,
+  resume: ListResume | null = null,
 ): Promise<ThreadsListsResult> {
   let entries: Array<SavedEntry & { listKinds: Array<ListKind> }> = [];
   const gaps: Array<ThreadsListGap> = [];
-  for (const [index, kind] of kinds.entries()) {
-    if (signal.aborted) break;
-    const result = await harvest(kind, args);
+  let stop: ListResume | null = null;
+  const from = resume ? Math.max(0, kinds.indexOf(resume.kind)) : 0;
+  for (const [index, kind] of kinds.slice(from).entries()) {
+    if (signal.aborted || stop) break;
+    const start = resumeArgs(kind, resume);
+    const result = await harvest(kind, { ...args, ...start });
+    stop = stoppedAt(kind, result, start.resumeCursor);
     if (!result.ok) {
       if (index === 0) return { ...result, kind };
       gaps.push({ kind, reason: result.reason });
@@ -65,5 +74,5 @@ export async function harvestThreadsLists(
       mergeEntryListKinds,
     );
   }
-  return { ok: true, entries, gaps };
+  return { ok: true, entries, gaps, stop };
 }

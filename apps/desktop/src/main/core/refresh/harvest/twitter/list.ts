@@ -22,6 +22,8 @@ export interface HarvestStats {
 
 export interface BookmarksHarvestArgs {
   knownIds: Array<string>;
+  /** Page cursor an unfinished backfill stopped at. */
+  resumeCursor?: string;
 }
 
 export interface BookmarksEntry {
@@ -81,6 +83,7 @@ export type BookmarksHarvestResult =
       entries: Array<BookmarksEntry>;
       captures: Array<BookmarksCapture>;
       reachedEnd: boolean;
+      resumeCursor?: string | undefined;
       debug?: BookmarksHarvestDebug;
     }
   | {

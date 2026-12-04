@@ -224,9 +224,6 @@ async function inPageDribbbleLikes(
     if (items.length < args.perPage) {
       return { ok: true, entries, reachedEnd: true, seen: entries.length };
     }
-    await new Promise((resolve) => {
-      setTimeout(resolve, 900 + Math.random() * 400);
-    });
   }
   return unfinished(firstPage + args.maxPages);
 }

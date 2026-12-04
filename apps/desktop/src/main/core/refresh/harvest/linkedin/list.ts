@@ -39,7 +39,7 @@ export const LINKEDIN_LIST_URL =
 
 const MAX_PAGES = 60;
 const DISCOVER_TRIES = 30;
-/** LinkedIn restricts accounts that page its private API quickly, so each page waits longer than other sources. */
+/** LinkedIn restricts accounts that page quickly, so each press of "Show more results" waits. */
 const PAGE_DELAY_MS = 2500;
 
 export function buildLinkedInListExpression(args: ListHarvestArgs): string {
@@ -269,7 +269,6 @@ async function inPageLinkedInSavedPosts(
       } else {
         knownStreak = 0;
       }
-      await pause();
     }
     return unfinished(start);
   }
