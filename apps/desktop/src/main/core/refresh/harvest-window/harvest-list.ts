@@ -27,7 +27,6 @@ import {
   buildInstagramLikesExpression,
   buildInstagramListExpression,
   INSTAGRAM_HOME_URL,
-  INSTAGRAM_LIKES_TIMEOUT_MS,
   INSTAGRAM_LIKES_URL,
   listInstagramCollections,
 } from "../harvest/instagram";
@@ -86,7 +85,10 @@ import {
   waitPastInterstitial,
 } from "./navigation";
 import { runOnSourcePage } from "./page-run";
+import { PAGE_TIMED_OUT, runPageWalk } from "./page-walk";
 import { leaseWindow } from "./pool";
+
+const LIST_TIMEOUT_MS = 90_000;
 
 /** A poll that lands mid-navigation fails; the next tick reads the stats again. */
 function ignoreMissedProgressPoll(): void {}
@@ -317,22 +319,23 @@ export async function harvestSourceList(
       }, 1500);
     }
 
-    const timeoutMs = source === "instagram" ? 300_000 : 90_000;
     await lease.win.webContents
       .executeJavaScript(
         "globalThis.__pondHarvestAbort = false; globalThis.__pondHarvestPartial = null; globalThis.__pondHarvestCursor = null;",
         true,
       )
       .catch(() => {});
-    const raw: unknown = await Promise.race([
-      lease.win.webContents.executeJavaScript(expr, true),
-      sleep(timeoutMs).then(() => "__pond_list_timeout__"),
-    ]).finally(() => {
+    const raw = await runPageWalk(
+      lease.win,
+      source,
+      expr,
+      LIST_TIMEOUT_MS,
+    ).finally(() => {
       stopPolling = true;
       if (pollInterval) clearInterval(pollInterval);
     });
 
-    if (raw === "__pond_list_timeout__") {
+    if (raw === PAGE_TIMED_OUT) {
       log.warn("[pond list]", source, "harvest timed out", lastStats);
       await lease.win.webContents
         .executeJavaScript("globalThis.__pondHarvestAbort = true;", true)
@@ -360,7 +363,8 @@ export async function harvestSourceList(
       if (parsed.error === "checkpoint") {
         markAtRisk(source, "checkpoint", "list walk hit a checkpoint");
       }
-      if (parsed.reason === "rate_limited") {
+      /** A 429 already parked the Source; a site can also turn the walk away without one. */
+      if (parsed.reason === "rate_limited" && sourcePausedUntil(source) === 0) {
         const { cooldownMs } = report(source, {
           ok: false,
           rateLimited: true,
@@ -609,6 +613,9 @@ export async function listSourceCollections(
   source: Source,
   opts: { partition: string; accountKey?: string | undefined },
 ): Promise<CollectionListResult> {
+  if (sourcePausedUntil(source) > 0) {
+    return { ok: false, reason: "rate_limited" };
+  }
   const result = await readSourceCollections(source, opts);
   if (!result.ok) {
     log.warn(
@@ -831,6 +838,10 @@ export async function harvestInstagramLikedList(
   args: ListHarvestArgs,
   opts: { partition?: string } = {},
 ): Promise<ListHarvestResult> {
+  /** The saved list may have used up the hour, and waiting would hold back what it read. */
+  if (sourcePausedUntil("instagram") > 0) {
+    return { ok: false, reason: "rate_limited" };
+  }
   const lease = await leaseWindow("instagram", { partition: opts.partition });
   try {
     const navOk = await navigateWithTimeout(
@@ -859,14 +870,13 @@ export async function harvestInstagramLikedList(
         true,
       )
       .catch(() => {});
-    const raw: unknown = await Promise.race([
-      lease.win.webContents.executeJavaScript(
-        buildInstagramLikesExpression(args),
-        true,
-      ),
-      sleep(INSTAGRAM_LIKES_TIMEOUT_MS).then(() => "__pond_ig_likes_timeout__"),
-    ]);
-    if (raw === "__pond_ig_likes_timeout__") {
+    const raw = await runPageWalk(
+      lease.win,
+      "instagram",
+      buildInstagramLikesExpression(args),
+      LIST_TIMEOUT_MS,
+    );
+    if (raw === PAGE_TIMED_OUT) {
       await lease.win.webContents
         .executeJavaScript("globalThis.__pondHarvestAbort = true;", true)
         .catch(() => {});
@@ -927,11 +937,8 @@ async function harvestYoutubePlaylist(
       return { ok: false, reason: "auth_required" };
     }
     const expr = buildYoutubeListExpression(args);
-    const raw: unknown = await Promise.race([
-      lease.win.webContents.executeJavaScript(expr, true),
-      sleep(90_000).then(() => "__pond_yt_list_timeout__"),
-    ]);
-    if (raw === "__pond_yt_list_timeout__") {
+    const raw = await runPageWalk(lease.win, "youtube", expr, LIST_TIMEOUT_MS);
+    if (raw === PAGE_TIMED_OUT) {
       return { ok: false, reason: "timeout" };
     }
     const parsed = ListResultSchema.parse(raw);

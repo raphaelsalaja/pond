@@ -91,6 +91,9 @@ filtered afterward.
   (`THREADS_LIST_PAGES` in `harvest/threads/list.ts`). X Likes
   used to be the `syncLikes` switch; `accountImportScope` (`shared/import-scope.ts`)
   reads an old `syncLikes: false` as Bookmarks only.
+  An X or Threads backfill that runs out of requests stores the list and page it
+  stopped at (`saved:<cursor>`, `list-resume.ts`), and the next run continues
+  there before it starts the next list.
 - Reddit and TikTok: Saved and Liked come from one walk, which reads
   `ListHarvestArgs.listKinds` and skips the listing or tab you left out.
 - Collections narrow the saved list: Pinterest boards, Instagram and TikTok

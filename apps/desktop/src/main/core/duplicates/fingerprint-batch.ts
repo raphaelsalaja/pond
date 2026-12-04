@@ -15,6 +15,8 @@ export interface FingerprintBatchDeps {
   ) => Promise<FingerprintOutcome>;
   /** Checked between files so a long batch yields as soon as the machine gets busy. */
   shouldStop?: () => boolean;
+  /** Quitting or switching Libraries ends the worker mid-file. That is not a failed attempt. */
+  closing?: () => boolean;
   now?: () => number;
 }
 
@@ -65,6 +67,7 @@ async function runJob(
   try {
     outcome = await deps.compute(job.algorithm, path);
   } catch (error) {
+    if (deps.closing?.()) return;
     outcome = {
       status: "failed",
       error: error instanceof Error ? error.message : String(error),

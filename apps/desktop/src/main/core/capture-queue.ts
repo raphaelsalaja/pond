@@ -7,7 +7,7 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { CaptureDraftSchema, CaptureItemSchema } from "@pond/schema/capture";
 import type {
   CaptureDraft,
@@ -80,6 +80,37 @@ export const FINISHED_CAPTURE_RETENTION_MS = 24 * 60 * 60 * 1000;
 
 const directory = (root: string) => join(root, ".capture-queue");
 const path = (root: string, id: string) => join(directory(root), `${id}.json`);
+const isMissing = (cause: unknown) =>
+  cause instanceof Error && "code" in cause && cause.code === "ENOENT";
+
+async function jobIds(root: string): Promise<Array<string>> {
+  const entries = await readdir(directory(root)).catch((): Array<string> => []);
+  return entries
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => name.slice(0, -5));
+}
+
+/**
+ * Whether `root` is where the job's Library lives now. The queue travels inside
+ * the Library, so a rename or move leaves its jobs naming the old path. So does
+ * a copy, whose original still holds the job. When the old parent folder is
+ * missing too, the path may be on an unplugged drive or another computer.
+ */
+async function movedTo(root: string, job: Job): Promise<boolean> {
+  if (!isAbsolute(job.library) || !existsSync(dirname(job.library))) {
+    return false;
+  }
+  try {
+    const named = await stat(path(job.library, job.draft.id));
+    const stored = await stat(path(root, job.draft.id));
+    /** A case-only rename leaves both paths naming one file. */
+    return named.dev === stored.dev && named.ino === stored.ino;
+  } catch (error) {
+    if (isMissing(error)) return true;
+    throw error;
+  }
+}
+
 const receipt = (job: Job): CaptureReceipt => {
   const out: CaptureReceipt = {
     id: job.draft.id,
@@ -124,7 +155,7 @@ export function createCaptureQueue(ports: CaptureQueuePorts) {
     }
     await renameWithRetry(tmp, target);
   }
-  async function read(root: string, id: string): Promise<Job> {
+  async function readAny(root: string, id: string): Promise<Job> {
     if (!/^[a-zA-Z0-9_-]{1,100}$/.test(id)) {
       throw new Error("Invalid capture ID.");
     }
@@ -133,10 +164,30 @@ export function createCaptureQueue(ports: CaptureQueuePorts) {
       ? await ports.readStored(target)
       : await readFile(target, "utf8");
     const result = JobSchema.parse(JSON.parse(value));
-    if (result.library !== root || result.draft.id !== id) {
-      throw new Error("This capture belongs to another library.");
+    if (result.draft.id !== id) {
+      throw new Error("This capture file doesn't match its ID.");
     }
     return result;
+  }
+  async function read(root: string, id: string): Promise<Job> {
+    const job = await readAny(root, id);
+    if (job.library !== root) {
+      throw new Error("This capture belongs to another library.");
+    }
+    return job;
+  }
+  /** Reads a job for recovery, or null when it belongs to another Library. */
+  function claim(root: string, id: string): Promise<Job | null> {
+    return serialize(() =>
+      ports.transfer(async () => {
+        const job = await readAny(root, id);
+        if (job.library === root) return job;
+        if (!(await movedTo(root, job))) return null;
+        job.library = root;
+        await persist(job);
+        return job;
+      }),
+    );
   }
   function run(job: Job) {
     const key = path(job.library, job.draft.id);
@@ -221,15 +272,7 @@ export function createCaptureQueue(ports: CaptureQueuePorts) {
           try {
             return receipt(await read(root, draft.id));
           } catch (error) {
-            if (
-              !(
-                error instanceof Error &&
-                "code" in error &&
-                error.code === "ENOENT"
-              )
-            ) {
-              throw error;
-            }
+            if (!isMissing(error)) throw error;
           }
           const job: Job = {
             draft,
@@ -251,12 +294,10 @@ export function createCaptureQueue(ports: CaptureQueuePorts) {
     },
     async list(): Promise<Array<CaptureReceipt>> {
       const root = ports.root();
-      const entries = await readdir(directory(root)).catch(
-        (): Array<string> => [],
-      );
       const out: Array<CaptureReceipt> = [];
-      for (const entry of entries.filter((name) => name.endsWith(".json"))) {
-        out.push(receipt(await read(root, entry.slice(0, -5))));
+      for (const id of await jobIds(root)) {
+        const job = await readAny(root, id);
+        if (job.library === root) out.push(receipt(job));
       }
       return out;
     },
@@ -298,44 +339,38 @@ export function createCaptureQueue(ports: CaptureQueuePorts) {
     },
     async recover(now = Date.now()): Promise<void> {
       await this.pruneFinished(now);
-      for (const job of await this.list()) {
-        if (job.state === "accepted" || job.state === "processing") {
-          if (existsSync(`${path(ports.root(), job.id)}.cancel`)) {
-            await this.cancel(job.id);
-          } else {
-            await this.resume(job.id);
+      const root = ports.root();
+      for (const id of await jobIds(root)) {
+        try {
+          const job = await claim(root, id);
+          if (job?.state !== "accepted" && job?.state !== "processing") {
+            continue;
           }
+          if (existsSync(`${path(root, id)}.cancel`)) {
+            await this.cancel(id);
+          } else {
+            await this.resume(id);
+          }
+        } catch (error) {
+          log.warn("[pond capture] could not recover job", id, error);
         }
       }
     },
     async pruneFinished(now = Date.now()): Promise<void> {
       const root = ports.root();
-      const dir = directory(root);
-      const entries = await readdir(dir).catch((): Array<string> => []);
-      for (const entry of entries.filter((name) => name.endsWith(".json"))) {
-        const id = entry.slice(0, -5);
+      for (const id of await jobIds(root)) {
         const target = path(root, id);
         if (active.has(target)) continue;
         try {
           const { mtimeMs } = await stat(target);
           if (now - mtimeMs < FINISHED_CAPTURE_RETENTION_MS) continue;
-          const job = await read(root, id);
+          const job = await readAny(root, id);
           if (job.state === "accepted" || job.state === "processing") continue;
           await rm(`${target}.cancel`, { force: true });
           await rm(target, { force: true });
         } catch (error) {
           log.warn("[pond capture] could not prune job", id, error);
         }
-      }
-    },
-    async securePending(): Promise<void> {
-      const root = ports.root();
-      const entries = await readdir(directory(root)).catch(
-        (): Array<string> => [],
-      );
-      for (const entry of entries.filter((name) => name.endsWith(".json"))) {
-        const job = await read(root, entry.slice(0, -5));
-        await persist(job);
       }
     },
     async idle(): Promise<void> {

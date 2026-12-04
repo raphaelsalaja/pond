@@ -36,13 +36,19 @@ export function watchLibraryFolder(): void {
 export async function startLibraryBackgroundWork(): Promise<void> {
   const current = generation;
   const live = () => current === generation;
-  const [scanModule, mediaModule, enrichmentModule, fingerprintModule] =
-    await Promise.all([
-      import("./core/scan"),
-      import("./core/media-warm/service"),
-      import("./core/enrichment-sidecar"),
-      import("./core/duplicates/fingerprint-worker"),
-    ]);
+  const [
+    scanModule,
+    mediaModule,
+    enrichmentModule,
+    fingerprintModule,
+    assetModule,
+  ] = await Promise.all([
+    import("./core/scan"),
+    import("./core/media-warm/service"),
+    import("./core/enrichment-sidecar"),
+    import("./core/duplicates/fingerprint-worker"),
+    import("./core/duplicates/asset-index"),
+  ]);
   if (!live()) {
     return;
   }
@@ -50,7 +56,11 @@ export async function startLibraryBackgroundWork(): Promise<void> {
   stopFingerprintWorker = fingerprintModule.stopFingerprintWorker;
   if (!fingerprintKickRegistered) {
     fingerprintKickRegistered = true;
-    registerSyncActionListener(() => fingerprintModule.kickFingerprintWorker());
+    registerSyncActionListener((action) => {
+      if (assetModule.changesAssets(action)) {
+        fingerprintModule.kickFingerprintWorker();
+      }
+    });
   }
 
   const step =

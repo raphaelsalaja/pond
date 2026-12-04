@@ -44,7 +44,7 @@ interface SavedApiDebug {
     | "parse_error"
     | "empty"
     | "exhausted"
-    | "deadline";
+    | "rate_limited";
   firstStatus?: number;
 }
 
@@ -54,16 +54,12 @@ export type SavedApiResult =
   | { ok: false; reason: "rate_limited"; retryAfterSec: number | null }
   | { ok: false; reason: "fallback"; detail: string };
 
-const API_DEADLINE_MS = 5 * 60_000;
-const PAGE_THROTTLE_MS = 350;
 const MAX_PAGES = 2000;
 
 export function buildSavedApiExpression(args: SavedHarvestArgs): string {
   const fnSrc = `(${inPageSavedApi.toString()})`;
   const enriched = {
     ...args,
-    deadlineMs: API_DEADLINE_MS,
-    throttleMs: PAGE_THROTTLE_MS,
     maxPages: MAX_PAGES,
   };
   return `(async () => {
@@ -75,8 +71,6 @@ export function buildSavedApiExpression(args: SavedHarvestArgs): string {
 
 async function inPageSavedApi(
   args: SavedHarvestArgs & {
-    deadlineMs: number;
-    throttleMs: number;
     maxPages: number;
   },
 ): Promise<SavedApiResult> {
@@ -386,20 +380,21 @@ async function inPageSavedApi(
   Object.assign(globalThis, { __pondHarvestStats: stats });
 
   const captures: Array<SavedCapture> = [...preloaded];
-  const deadline = Date.now() + args.deadlineMs;
   const known = new Set<string>((args.knownIds ?? []).map(String));
   const earlyStopEnabled = known.size > 0;
   const STOP_AFTER_KNOWN_PAGES = 2;
   let knownPageStreak = 0;
-  let cursor: string | null =
+  const firstCursor =
     jsonString(baseVariables.after) ?? jsonString(baseVariables.cursor) ?? null;
+  let resuming = args.resumeCursor !== undefined;
+  let cursor = args.resumeCursor ?? firstCursor;
   let prevCursor: string | null = null;
   let pages = 0;
   let postTotal = preloadedIds.length;
   let firstStatus: number | undefined;
   let reason: SavedApiDebug["reason"] = "exhausted";
 
-  while (pages < args.maxPages && Date.now() < deadline) {
+  while (pages < args.maxPages) {
     const built = buildRequest(cursor);
     const init: RequestInit = {
       method: template.method || "POST",
@@ -420,11 +415,21 @@ async function inPageSavedApi(
     if (pages === 0) firstStatus = res.status;
     if (!res.ok) {
       if (res.status === 429) {
+        if (pages > 0) {
+          reason = "rate_limited";
+          break;
+        }
         return {
           ok: false,
           reason: "rate_limited",
           retryAfterSec: retryAfterFromHeaders(res),
         };
+      }
+      if (pages === 0 && resuming) {
+        /** A stored cursor can expire between runs; read the list from the top instead. */
+        resuming = false;
+        cursor = firstCursor;
+        continue;
       }
       if (pages === 0) {
         return {
@@ -485,21 +490,21 @@ async function inPageSavedApi(
     }
     prevCursor = cursor;
     cursor = next;
-    await sleep(args.throttleMs + Math.random() * 150);
   }
 
-  if (Date.now() >= deadline) reason = "deadline";
-
-  if (pages === 1 && postTotal === 0) {
+  /** A stored cursor can point past the last item. */
+  if (pages === 1 && postTotal === 0 && !resuming) {
     return { ok: false, reason: "fallback", detail: "empty_first_page" };
   }
 
   stats.phase = "done";
+  const reachedEnd = reason === "exhausted" || reason === "empty";
   return {
     ok: true,
     entries: [],
     captures,
-    reachedEnd: reason === "exhausted" || reason === "empty",
+    reachedEnd,
+    resumeCursor: reachedEnd ? undefined : (cursor ?? undefined),
     apiDebug: { pages, posts: postTotal, reason, firstStatus },
   };
 }

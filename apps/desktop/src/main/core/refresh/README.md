@@ -50,6 +50,13 @@ screenshot navigation — is gated by one shared governor in
   an API goes through `governedSave`, which puts the task back in the queue
   without spending an attempt when the Source can't be asked yet;
   `refresh/harvest/governed-saves.test.ts` covers those.
+- **One permit per page, not per window.** A list walk that runs inside a window
+  goes through `runPageWalk` (`harvest-window/page-walk.ts`), which holds each
+  `fetch` the script makes until the main process has a permit for it. The
+  page's timeout doesn't run while it waits, so the script needs no pauses of
+  its own. Lists that scroll let the site's own code load more, so they still
+  take one permit per window. `sync/governed-lists.test.ts` covers these walks
+  too.
 - **Respect platform signals.** `report` reads `retry-after` /
   `x-rate-limit-remaining` / `x-rate-limit-reset` and adjusts pacing (AIMD) and
   cooldowns. Harvesters return `rate_limited` on HTTP 429 and **never** escalate

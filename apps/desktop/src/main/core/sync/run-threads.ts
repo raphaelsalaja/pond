@@ -14,6 +14,7 @@ import { harvestThreadsList } from "../refresh/harvest-window";
 import type { ThreadsListKind } from "../refresh/harvest/threads/list";
 import { partitionForAccount } from "./accounts";
 import { listHarvestPlan } from "./import-scope";
+import { formatListResume, parseListResume } from "./list-resume";
 import {
   loadSyncBaseline,
   patchAccountSync,
@@ -67,6 +68,9 @@ export async function syncThreads(
     accountImportScope(source, account.sync),
   );
   const partition = partitionForAccount(accountId);
+  const resume = baseline.full
+    ? parseListResume(account.sync.resumeCursor)
+    : null;
   const harvest = await harvestThreadsLists(
     threadsListKinds(plan),
     { knownIds: baseline.full ? [] : Array.from(knownIds) },
@@ -85,6 +89,7 @@ export async function syncThreads(
         },
       }),
     signal,
+    resume,
   );
   if (signal.aborted) {
     ev.outcome = "aborted";
@@ -139,6 +144,8 @@ export async function syncThreads(
     return listGapNote(GAP_LABELS[gap.kind], gap.reason);
   });
   const { entries } = harvest;
+  const unfinished = baseline.full ? harvest.stop : null;
+  if (unfinished) gaps.push("More remain for the next sync.");
 
   const relisted = await mergeListKindsOntoExisting(
     source,
@@ -163,6 +170,9 @@ export async function syncThreads(
       `[pond sync:threads] test cap active. Enqueueing ${fresh.length} of ${allFresh.length} fresh posts`,
     );
   }
+  /** A capped run leaves harvested items unqueued, so the cursor must not move past them. */
+  const resumeCursor =
+    fresh.length < allFresh.length ? undefined : formatListResume(unfinished);
   const total = fresh.length + recovery.length;
   ev.harvest = {
     seen: entries.length,
@@ -171,15 +181,16 @@ export async function syncThreads(
   };
   if (total === 0) {
     const lastSyncedAt = await persistWatermark(accountId, {
-      full: baseline.full,
+      full: baseline.full && !unfinished,
       newestId: null,
       total: baseline.total,
+      resumeCursor,
     });
     emit({
       accountId,
       source,
       state: "done",
-      message: ["All caught up.", ...gaps].join(" "),
+      message: [...(unfinished ? [] : ["All caught up."]), ...gaps].join(" "),
       lastSyncedAt,
       lastError: null,
     });
@@ -224,9 +235,10 @@ export async function syncThreads(
   }
 
   const lastSyncedAt = await persistWatermark(accountId, {
-    full: baseline.full,
-    newestId: fresh[0]?.postId ?? null,
+    full: baseline.full && !unfinished,
+    newestId: resume ? null : (fresh[0]?.postId ?? null),
     total: baseline.total + bulk.created,
+    resumeCursor,
   });
   emit({
     accountId,
