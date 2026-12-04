@@ -10,6 +10,7 @@ import log from "electron-log/main.js";
 import { ulid } from "ulid";
 import { z } from "zod";
 import { getDb } from "../../db";
+import { isTerminalTaskError } from "./retry-policy";
 import { liftAuthStopSync } from "./source-admission";
 
 const RetryCandidateSchema = z.object({
@@ -209,29 +210,47 @@ export async function createRetryGeneration(
     .immediate();
 }
 
-/** Retries complete Saves whose last ingest died before finalize; nothing else shows them as failed. */
+/**
+ * Retries complete Saves whose last ingest died before finalize; nothing else shows them as failed.
+ * @remarks A terminal failure, such as media that is gone, would only fail again. Retry Failed still accepts those Saves.
+ */
 export async function retryStrandedCompleteSaves(): Promise<number> {
   const db = await getDb();
-  const rows = z.array(z.object({ id: z.string() })).parse(
-    db.$raw
-      .prepare(
-        `SELECT saves.id FROM saves
-        WHERE saves.deleted_at IS NULL AND ${STRANDED_COMPLETE_SQL}`,
-      )
-      .all(),
+  const rows = z
+    .array(z.object({ id: z.string(), lastError: z.string().nullable() }))
+    .parse(
+      db.$raw
+        .prepare(
+          `SELECT saves.id, tasks.last_error AS lastError
+          FROM saves
+          INNER JOIN tasks ON tasks.save_id = saves.id
+          WHERE
+            saves.deleted_at IS NULL
+            AND tasks.status = 'dead'
+            AND tasks.op IN ('harvest_metadata', 'fetch_blobs', 'finalize')
+            AND ${STRANDED_COMPLETE_SQL}`,
+        )
+        .all(),
+    );
+  const lost = new Set(
+    rows.flatMap((row) => (isTerminalTaskError(row.lastError) ? [row.id] : [])),
   );
-  if (rows.length === 0) return 0;
-  const { queued } = await createRetryGeneration(
-    rows.map((row) => row.id),
-    { liftAuthStop: false },
+  const ids = [...new Set(rows.map((row) => row.id))].filter(
+    (id) => !lost.has(id),
   );
+  if (ids.length === 0) return 0;
+  const { queued } = await createRetryGeneration(ids, { liftAuthStop: false });
   return queued;
 }
 
-/** Whether a failed retry should leave this Save complete, because it was complete with files before the retry reopened it. */
+/**
+ * Whether a failed retry should leave this Save complete, because it was complete with files before the retry reopened it.
+ * `startedBefore` limits this to retries that began before that time.
+ */
 export async function retryKeepsSaveComplete(
   saveId: string,
   failedOp: Op,
+  startedBefore: number = Number.MAX_SAFE_INTEGER,
 ): Promise<boolean> {
   const db = await getDb();
   return (
@@ -245,9 +264,10 @@ export async function retryKeepsSaveComplete(
         WHERE
           tasks.save_id = ?
           AND tasks.op = ?
-          AND queue_generations.kind = 'retry'`,
+          AND queue_generations.kind = 'retry'
+          AND queue_generations.created_at < ?`,
       )
-      .get(saveId, failedOp) !== undefined
+      .get(saveId, failedOp, startedBefore) !== undefined
   );
 }
 

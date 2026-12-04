@@ -35,11 +35,13 @@ import type {
 import type { downloadCaptions } from "../../refresh/yt-dlp-captions";
 import { isAutoVideoBlockedByStorageGuard } from "../../storage-watcher";
 import { TerminalError, TransientError } from "../extractors/errors";
+import { isInteractiveTask } from "../priority";
 import {
   downloadsCapturedVideo,
   expectedVideoDownloads,
   resolveYtDlpTarget,
 } from "../specs";
+import { OversizedVideoError } from "../video-size-limit";
 import { saveAuthorFrom, withYtdlpAuthor } from "../ytdlp-author";
 import { readSave } from "./apply";
 import type { WriteFileArgs } from "./apply";
@@ -47,6 +49,7 @@ import { fileSizeAfterMediaWrite } from "./media-file-size";
 
 export interface FetchVideoPayload {
   requested?: boolean;
+  priority?: string | undefined;
   download?: DownloadRequest | undefined;
 }
 
@@ -147,7 +150,13 @@ export async function runFetchVideoYtdlp(
   const dl = await fetchVideos(
     saveId,
     save,
-    { target, allowPlaylist, expected },
+    {
+      target,
+      allowPlaylist,
+      expected,
+      /** Only a bulk request keeps to the size limit; asking for a Save's own video overrides it. */
+      anySize: payload.requested === true && isInteractiveTask({ payload }),
+    },
     ctx,
     runtime,
   );
@@ -219,6 +228,7 @@ interface VideoTarget {
   allowPlaylist: boolean;
   expected: number;
   request?: DownloadRequest;
+  anySize?: boolean;
 }
 
 /**
@@ -264,6 +274,7 @@ async function fetchVideos(
     expectedCount: video.expected,
   };
   if (video.request) args.request = video.request;
+  if (video.anySize) args.anySize = true;
   if (ctx?.signal) args.signal = ctx.signal;
   if (ctx?.reportActivity) args.reportActivity = ctx.reportActivity;
   const dl = await runtime.downloadVideo(args);
@@ -272,6 +283,9 @@ async function fetchVideos(
     throw new TransientError(
       `fetch-video-ytdlp: no video produced for ${saveId}`,
     );
+  }
+  if (dl.reason === "oversized") {
+    throw new OversizedVideoError(saveId, dl.limitMb);
   }
   if (!capturedFirst && capturedFits) {
     const captured = await fetchCaptured();

@@ -115,6 +115,7 @@ export function classifyError(
 const TERMINAL_ERROR_NAMES: ReadonlySet<string> = new Set([
   "ExtractorError",
   "GeoRestrictedError",
+  "OversizedVideoError",
   "TerminalError",
   "UnsupportedError",
 ]);

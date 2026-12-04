@@ -1,7 +1,7 @@
 import { rm } from "node:fs/promises";
 import { saves, tasks } from "@pond/schema/db";
 import type { Source } from "@pond/schema/db";
-import { and, eq, inArray, ne, or } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, or } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { getDb } from "../../db";
 import { saveFile } from "../../paths";
@@ -12,7 +12,11 @@ import {
   createPendingTasks,
   releaseRunningTasks,
 } from "../pipeline/enqueue-scheduling";
-import { withInteractivePriority } from "../pipeline/priority";
+import {
+  INTERACTIVE_PRIORITY,
+  keepRepairCounts,
+  withInteractivePriority,
+} from "../pipeline/priority";
 import type { TaskPayload } from "../pipeline/priority";
 import {
   createQueueGeneration,
@@ -60,6 +64,14 @@ async function requeueSave(
       source: current.source,
       scope: { saveIds: [saveId], overwrite: opts.overwrite === true },
     });
+    const payloads = new Map(
+      db
+        .select({ op: tasks.op, payload: tasks.payload })
+        .from(tasks)
+        .where(eq(tasks.saveId, saveId))
+        .all()
+        .map((row) => [row.op, row.payload]),
+    );
     if (opts.overwrite) {
       const existing = current.files ?? [];
       await Promise.all(
@@ -74,7 +86,9 @@ async function requeueSave(
 
       db.update(tasks)
         .set({
-          payload: withInteractivePriority({ force: true }),
+          payload: withInteractivePriority(
+            keepRepairCounts(payloads.get("harvest_metadata"), { force: true }),
+          ),
           source: current.source,
           updatedAt: new Date(),
         })
@@ -99,8 +113,10 @@ async function requeueSave(
 
     const now = new Date();
     releaseRunningTasks(db, saveId, now);
-    const harvestPayload =
-      opts.harvestPayload ?? withInteractivePriority({ force: true });
+    const harvestPayload = keepRepairCounts(
+      payloads.get("harvest_metadata"),
+      opts.harvestPayload ?? { force: true, priority: INTERACTIVE_PRIORITY },
+    );
     const harvestSource = opts.harvestSource ?? current.source;
     const harvest = db
       .update(tasks)
@@ -136,6 +152,8 @@ async function requeueSave(
           ne(tasks.op, "harvest_metadata"),
           or(
             inArray(tasks.op, ["fetch_blobs", "ensure_poster", "fetch_avatar"]),
+            /** An optional video that failed is done too, and keeps its error. */
+            and(eq(tasks.op, "fetch_video_ytdlp"), isNotNull(tasks.lastError)),
             ne(tasks.status, "done"),
           ),
         ),
@@ -152,7 +170,9 @@ async function requeueSave(
         : "capture_tweet";
     db.update(tasks)
       .set({
-        payload: withInteractivePriority({ force: true }),
+        payload: withInteractivePriority(
+          keepRepairCounts(payloads.get(cardOp), { force: true }),
+        ),
         status: "pending",
         attempts: 0,
         generationId,

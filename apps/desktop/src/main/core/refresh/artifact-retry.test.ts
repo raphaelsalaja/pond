@@ -1,10 +1,16 @@
-import { saves, tasks } from "@pond/schema/db";
-import type { NewSave, NewTask, Op } from "@pond/schema/db";
+import { DEFAULT_VIDEO_DOWNLOAD, saves, tasks } from "@pond/schema/db";
+import type {
+  NewSave,
+  NewTask,
+  Op,
+  VideoDownloadSettings,
+} from "@pond/schema/db";
 import Database from "better-sqlite3";
 import { and, eq } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 import { wrapSqlite } from "../../database/client";
 import { initializePondSchema } from "../../db";
+import { OversizedVideoError } from "../pipeline/video-size-limit";
 import { retryFailedArtifacts } from "./artifact-retry";
 
 function nativeSqliteAvailable(): boolean {
@@ -61,11 +67,16 @@ function setup(
     )
     .run();
   let kicks = 0;
+  const limit: VideoDownloadSettings = {
+    ...DEFAULT_VIDEO_DOWNLOAD,
+    maxFileSizeMb: 100,
+  };
   const runtime = {
     getDb: async () => db,
     kickReconciler: () => {
       kicks += 1;
     },
+    getVideoDownloadPrefs: async () => limit,
     async persistSave(id: string, patch: Partial<NewSave>) {
       db.update(saves).set(patch).where(eq(saves.id, id)).run();
       return null;
@@ -79,7 +90,7 @@ function setup(
       .get();
   const status = () =>
     db.select().from(saves).where(eq(saves.id, "a")).get()?.status;
-  return { db, runtime, task, status, kicks: () => kicks };
+  return { db, runtime, task, status, limit, kicks: () => kicks };
 }
 
 describe.skipIf(!nativeSqliteAvailable())("retryFailedArtifacts", () => {
@@ -138,6 +149,27 @@ describe.skipIf(!nativeSqliteAvailable())("retryFailedArtifacts", () => {
     expect(await retryFailedArtifacts(runtime)).toEqual({ queued: 0 });
     expect(status()).toBe("complete");
   });
+
+  it.each([250, null])(
+    "leaves a video over the size limit alone until the limit is %s",
+    async (raised) => {
+      const error = new OversizedVideoError("a", 100);
+      const { runtime, task, limit } = setup({
+        op: "fetch_video_ytdlp",
+        lastError: `${error.name}: ${error.message}`,
+        payload: { requested: true, artifactRetry: 2 },
+      });
+
+      expect(await retryFailedArtifacts(runtime)).toEqual({ queued: 0 });
+
+      limit.maxFileSizeMb = raised;
+      expect(await retryFailedArtifacts(runtime)).toEqual({ queued: 1 });
+      expect(task("fetch_video_ytdlp")).toMatchObject({
+        status: "pending",
+        payload: { requested: true, artifactRetry: 1 },
+      });
+    },
+  );
 
   it("leaves a Save with a dead task to its own repair", async () => {
     const { runtime, status } = setup(

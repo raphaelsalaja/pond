@@ -2,7 +2,7 @@ import type { Task } from "@pond/schema/db";
 import type { JsonValue } from "@pond/schema/json";
 import { z } from "zod";
 
-const INTERACTIVE_PRIORITY = "interactive";
+export const INTERACTIVE_PRIORITY = "interactive";
 
 export const TaskPayloadSchema = z
   .looseObject({
@@ -22,6 +22,21 @@ export function isInteractiveTrigger(trigger: string | undefined): boolean {
   if (trigger.startsWith("user:import")) return false;
   if (trigger === "cron" || trigger === "manual") return false;
   return true;
+}
+
+const RepairCountsSchema = z
+  .object({
+    mediaRepair: z.number().optional(),
+    artifactRetry: z.number().optional(),
+  })
+  .catch({});
+
+/** A new payload that keeps how often the launch repairs already tried this task, so replacing it doesn't start them over. */
+export function keepRepairCounts(
+  previous: Task["payload"] | undefined,
+  next: TaskPayload,
+): TaskPayload {
+  return { ...next, ...RepairCountsSchema.parse(previous) };
 }
 
 export type TaskWithPayload = Pick<Task, "payload">;

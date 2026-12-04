@@ -7,6 +7,7 @@ import type {
   LibraryIntegrityRuntime,
   PayloadInspection,
 } from "../library-integrity";
+import { OversizedVideoError } from "../pipeline/video-size-limit";
 import { createLibraryHealthService } from "./service";
 import type { HealthIndexReport, HealthSave, HealthVideoSave } from "./service";
 import { createLibraryHealthStore } from "./store";
@@ -303,6 +304,16 @@ describe("Library Health check", () => {
     stopped.status = "ingesting";
     const next = await service.overview();
     expect(next.missingVideos).toEqual([]);
+  });
+
+  it("doesn't report a video the size limit skipped as missing", async () => {
+    const error = new OversizedVideoError("big", 100);
+    const { service } = await fixture([], {
+      videoFailures: [
+        videoFailure("big", [], `${error.name}: ${error.message}`),
+      ],
+    });
+    expect((await service.overview()).missingVideos).toEqual([]);
   });
 
   it("leaves Saves whose download didn't finish to Downloads", async () => {

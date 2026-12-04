@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  isOverMaxFilesize,
   isUnsupportedUrl,
   keepsPartialDownload,
   pickProducedFiles,
@@ -124,6 +125,15 @@ describe("keepsPartialDownload", () => {
     expect(keepsPartialDownload(124, 1, 1)).toBe(false);
     expect(keepsPartialDownload(125, 1, 1)).toBe(false);
   });
+});
+
+it("recognizes yt-dlp skipping a video over --max-filesize", () => {
+  expect(
+    isOverMaxFilesize(
+      "[info] v: Downloading 1 format(s): mp4\n[download] File is larger than max-filesize (3000000 bytes > 1048576 bytes). Aborting.\n",
+    ),
+  ).toBe(true);
+  expect(isOverMaxFilesize("[download] 100% of 2.86MiB")).toBe(false);
 });
 
 describe("isUnsupportedUrl", () => {
