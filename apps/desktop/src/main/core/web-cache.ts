@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { session } from "electron";
 import log from "electron-log/main.js";
 import { measureDirectory } from "./storage-stats";
+import { accountIdForPartition, partitionForAccount } from "./sync/accounts";
 
 const MIB = 1024 * 1024;
 
@@ -58,10 +59,15 @@ async function listDirectory(dir: string): Promise<Array<string>> {
   }
 }
 
-/** Electron names a partition's folder after the partition with everything but unreserved characters percent-escaped. */
+/**
+ * Electron lowercases and percent-escapes a partition's name for its folder, but matches open sessions by the exact name.
+ * Account ids are uppercase ULIDs, and a lowercase one would open a second session on the folder of the Account's own.
+ */
 function partitionFromFolder(name: string): string | null {
   try {
-    return `persist:${decodeURIComponent(name)}`;
+    const partition = `persist:${decodeURIComponent(name)}`;
+    const accountId = accountIdForPartition(partition);
+    return accountId ? partitionForAccount(accountId.toUpperCase()) : partition;
   } catch {
     return null;
   }

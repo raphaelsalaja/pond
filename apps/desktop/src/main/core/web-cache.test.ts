@@ -3,8 +3,12 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { partitionForAccount } from "./sync/accounts";
 import { measureWebCache, trimWebCache } from "./web-cache";
 import type { WebCacheSessions } from "./web-cache";
+
+const ACCOUNT_PARTITION = partitionForAccount("01M6SG50T6DPYZDPX1XYS6M268");
+const ACCOUNT_DIR = "Partitions/pond-acct-01m6sg50t6dpyzdpx1xys6m268";
 
 let userData: string;
 
@@ -29,7 +33,10 @@ function fakeSessions(failing: ReadonlySet<string> = new Set()) {
     async clearPartition(partition) {
       calls.push(partition);
       if (failing.has(partition)) throw new Error("session unavailable");
-      const folder = encodeURIComponent(partition.replace(/^persist:/, ""));
+      /** Electron lowercases a partition's name for its folder. */
+      const folder = encodeURIComponent(
+        partition.replace(/^persist:/, "").toLowerCase(),
+      );
       await wipe(
         ["Cache", "Code Cache", "Service Worker"].map((dir) =>
           join("Partitions", folder, dir),
@@ -53,11 +60,11 @@ function fakeSessions(failing: ReadonlySet<string> = new Set()) {
 
 beforeEach(async () => {
   userData = await mkdtemp(join(tmpdir(), "pond-web-cache-"));
-  await put("Partitions/pond-acct-big/Cache/Cache_Data/data_1", 400);
-  await put("Partitions/pond-acct-big/Code Cache/js/index", 100);
-  await put("Partitions/pond-acct-big/Service Worker/CacheStorage/a", 100);
-  await put("Partitions/pond-acct-big/Cookies", 50);
-  await put("Partitions/pond-acct-big/Local Storage/leveldb/000003.log", 50);
+  await put(`${ACCOUNT_DIR}/Cache/Cache_Data/data_1`, 400);
+  await put(`${ACCOUNT_DIR}/Code Cache/js/index`, 100);
+  await put(`${ACCOUNT_DIR}/Service Worker/CacheStorage/a`, 100);
+  await put(`${ACCOUNT_DIR}/Cookies`, 50);
+  await put(`${ACCOUNT_DIR}/Local Storage/leveldb/000003.log`, 50);
   await put("Partitions/pond-scrapers/Cache/Cache_Data/data_1", 20);
   await put("Cache/Cache_Data/data_1", 300);
   await put("IndexedDB/pond__replay_0.indexeddb.leveldb/000005.ldb", 250);
@@ -95,14 +102,12 @@ describe("trimWebCache", () => {
       thresholdBytes: 300,
     });
 
-    expect(calls).toEqual(["persist:pond-acct-big", "http", "replay"]);
+    expect(calls).toEqual([ACCOUNT_PARTITION, "http", "replay"]);
     expect(result).toEqual({ cleared: 3, freedBytes: 600 + 300 + 300 });
-    expect(existsSync(join(userData, "Partitions/pond-acct-big/Cookies"))).toBe(
+    expect(existsSync(join(userData, `${ACCOUNT_DIR}/Cookies`))).toBe(true);
+    expect(existsSync(join(userData, `${ACCOUNT_DIR}/Local Storage`))).toBe(
       true,
     );
-    expect(
-      existsSync(join(userData, "Partitions/pond-acct-big/Local Storage")),
-    ).toBe(true);
     expect(
       existsSync(join(userData, "Partitions/pond-scrapers/Cache/Cache_Data")),
     ).toBe(true);
@@ -119,7 +124,7 @@ describe("trimWebCache", () => {
     });
 
     expect(calls).toEqual([
-      "persist:pond-acct-big",
+      ACCOUNT_PARTITION,
       "persist:pond-scrapers",
       "http",
       "replay",
@@ -130,10 +135,17 @@ describe("trimWebCache", () => {
     expect(again).toEqual({ cleared: 0, freedBytes: 0 });
   });
 
+  it("clears an Account through the session Pond already has open for it", async () => {
+    const { sessions, calls } = fakeSessions();
+
+    await trimWebCache({ userData, sessions, thresholdBytes: 300 });
+
+    /** A second session on the same folder fights the first for its database locks until the app runs out of memory. */
+    expect(calls[0]).toBe(ACCOUNT_PARTITION);
+  });
+
   it("keeps clearing the other stores when one session fails", async () => {
-    const { sessions, calls } = fakeSessions(
-      new Set(["persist:pond-acct-big"]),
-    );
+    const { sessions, calls } = fakeSessions(new Set([ACCOUNT_PARTITION]));
 
     const result = await trimWebCache({
       userData,
