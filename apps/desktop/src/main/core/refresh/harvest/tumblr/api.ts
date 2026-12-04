@@ -3,8 +3,10 @@ import type { Capture } from "@pond/schema/raw";
 import { session } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
+import { governed, unpaced } from "../../../pipeline/request-pace";
+import type { RequestPace } from "../../../pipeline/request-pace";
 import { partitionForIngest } from "../../../sync/accounts";
-import { browserUserAgent, PARTITION } from "../../harvest-window/constants";
+import { browserUserAgent } from "../../harvest-window/constants";
 import type {
   ListEntry,
   ListHarvestArgs,
@@ -44,11 +46,11 @@ const StateSchema = z.object({
   apiFetchStore: z.object({ API_TOKEN: z.string().min(1) }),
 });
 
-function sessionGet(partition: string): TumblrGet {
+function sessionGet(partition: string, pace: RequestPace): TumblrGet {
   const ses = session.fromPartition(partition);
   const ua = browserUserAgent();
   return (url, headers) =>
-    ses.fetch(url, { headers: { "user-agent": ua, ...headers } });
+    pace(() => ses.fetch(url, { headers: { "user-agent": ua, ...headers } }));
 }
 
 /** The web app's bearer is an app token embedded in every `www` page; your `sid` cookie carries the account. */
@@ -103,9 +105,10 @@ function failure(status: number): Extract<ListHarvestResult, { ok: false }> {
 }
 
 export async function probeTumblrHandle(
-  partition: string = PARTITION,
+  partition: string,
+  pace: RequestPace,
 ): Promise<string | null> {
-  const get = sessionGet(partition);
+  const get = sessionGet(partition, pace);
   const token = await readToken(get);
   if (!token) return null;
   const info = await tumblrJson(get, token, "/v2/user/info", UserInfoSchema);
@@ -230,7 +233,10 @@ export async function harvestTumblrLikes(
 ): Promise<ListHarvestResult> {
   return readTumblrLikes(
     args,
-    sessionGet(partition ?? (await partitionForIngest("tumblr"))),
+    sessionGet(
+      partition ?? (await partitionForIngest("tumblr")),
+      governed("tumblr"),
+    ),
   );
 }
 
@@ -242,6 +248,6 @@ export async function fetchTumblrCapture(args: {
   return readTumblrCapture(
     args.sourceId,
     args.url,
-    sessionGet(await partitionForIngest("tumblr", args.accountId)),
+    sessionGet(await partitionForIngest("tumblr", args.accountId), unpaced),
   );
 }

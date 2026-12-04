@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { getDb } from "../../db";
 import { extractorFor } from "../pipeline/extractors";
+import { governed } from "../pipeline/request-pace";
 import { probeUserHandle } from "../refresh/harvest-window";
 import {
   listAccountsForSource,
@@ -64,7 +65,11 @@ export async function resolveAccountHandle(
   }
 
   log.info(`[pond sync:${source}] probing hidden window for handle`);
-  const probed = await probeUserHandle(source, partitionForAccount(account.id));
+  const probed = await probeUserHandle(
+    source,
+    partitionForAccount(account.id),
+    governed(source),
+  );
   if (probed) {
     log.info(`[pond sync:${source}] probed handle`, probed);
     await persistAccountHandle(account, probed);
@@ -82,6 +87,7 @@ export async function ensureAccountHandle(
     const probed = await probeUserHandle(
       account.source,
       partitionForAccount(account.id),
+      governed(account.source),
     );
     if (!probed) return;
     log.info(`[pond sync:${account.source}] probed handle`, probed);

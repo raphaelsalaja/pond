@@ -282,7 +282,7 @@ async function harvestWatch(
     return readFeed(handle, fetch, signal);
   }
   if (source === "arena") {
-    return listArenaWatch(handle, kind);
+    return listArenaWatch(handle, kind, signal);
   }
   if (source === "youtube" || source === "tiktok") {
     return listYtdlpWatch(source, handle, kind, signal);

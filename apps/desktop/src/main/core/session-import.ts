@@ -17,6 +17,7 @@ import type { SessionImportFailureReason } from "../../shared/wire";
 import { broadcast } from "../lib/broadcast";
 import { clearPendingSessionSource } from "../pending-session";
 import { extractorFor } from "./pipeline/extractors";
+import { unpaced } from "./pipeline/request-pace";
 import {
   isAccountConnected,
   isAuthCookieName,
@@ -154,7 +155,10 @@ export async function importSessionCookies(
   }
   if (source === "cosmos") {
     const { fetchCosmosViewer } = await import("./refresh/harvest/cosmos/api");
-    const viewer = await fetchCosmosViewer(partitionForAccount(account.id));
+    const viewer = await fetchCosmosViewer(
+      partitionForAccount(account.id),
+      unpaced,
+    );
     if (viewer) {
       if (viewer.handle !== account.handle) patch.handle = viewer.handle;
       if (account.identityKey !== viewer.userId) {
@@ -346,7 +350,7 @@ async function probeStagedHandle(
   try {
     await session.fromPartition(staging).clearStorageData();
     await writePartitionCookies({ cookies, partition: staging });
-    const handle = await probeUserHandle(source, staging);
+    const handle = await probeUserHandle(source, staging, unpaced);
     return normalizeHandle(handle);
   } catch (error) {
     log.warn("[pond session-import] staged probe failed", source, error);

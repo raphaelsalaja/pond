@@ -3,9 +3,11 @@ import type { ListKind } from "@pond/schema/db";
 import type { Capture } from "@pond/schema/raw";
 import { session } from "electron";
 import log from "electron-log/main.js";
+import { governed, unpaced } from "../../../pipeline/request-pace";
+import type { RequestPace } from "../../../pipeline/request-pace";
 import { partitionForIngest } from "../../../sync/accounts";
 import { mergeEntryListKinds, unionById } from "../../../sync/harvest-union";
-import { browserUserAgent, PARTITION } from "../../harvest-window/constants";
+import { browserUserAgent } from "../../harvest-window/constants";
 import type {
   ListEntry,
   ListHarvestArgs,
@@ -60,11 +62,11 @@ type Walk =
   | ({ ok: true } & WalkResult)
   | Extract<ListHarvestResult, { ok: false }>;
 
-function sessionGet(partition: string): VimeoGet {
+function sessionGet(partition: string, pace: RequestPace): VimeoGet {
   const ses = session.fromPartition(partition);
   const ua = browserUserAgent();
   return (url, headers) =>
-    ses.fetch(url, { headers: { "user-agent": ua, ...headers } });
+    pace(() => ses.fetch(url, { headers: { "user-agent": ua, ...headers } }));
 }
 
 async function safeGet(
@@ -232,9 +234,10 @@ function readCursor(
 }
 
 export async function probeVimeoHandle(
-  partition: string = PARTITION,
+  partition: string,
+  pace: RequestPace,
 ): Promise<string | null> {
-  const viewer = await readViewer(sessionGet(partition));
+  const viewer = await readViewer(sessionGet(partition, pace));
   return viewer?.user ? handleFromViewer(viewer) : null;
 }
 
@@ -270,6 +273,15 @@ export async function readVimeoLists(
     const walk = await walkClips(get, auth, path, kind, firstPage, args);
     if (!walk.ok) {
       if (entries.length === 0) return walk;
+      if (walk.reason === "rate_limited") {
+        return {
+          ok: true,
+          entries,
+          reachedEnd: false,
+          seen: entries.length,
+          resumeCursor: `${kind}:${firstPage}`,
+        };
+      }
       log.warn("[pond vimeo-api] list walk failed", kind, walk.reason);
       continue;
     }
@@ -332,7 +344,10 @@ export async function harvestVimeoLists(
 ): Promise<ListHarvestResult> {
   return readVimeoLists(
     args,
-    sessionGet(partition ?? (await partitionForIngest("vimeo"))),
+    sessionGet(
+      partition ?? (await partitionForIngest("vimeo")),
+      governed("vimeo"),
+    ),
   );
 }
 
@@ -342,6 +357,6 @@ export async function fetchVimeoCapture(args: {
 }): Promise<VimeoCaptureResult> {
   return readVimeoCapture(
     args.sourceId,
-    sessionGet(await partitionForIngest("vimeo", args.accountId)),
+    sessionGet(await partitionForIngest("vimeo", args.accountId), unpaced),
   );
 }

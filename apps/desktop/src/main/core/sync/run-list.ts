@@ -306,7 +306,13 @@ export async function syncListSource(
         (e) => e.sourceId,
         mergeEntryListKinds,
       );
-      await patchAccountSync(accountId, { lastSubscriptionCheckAt: checkedAt });
+      if (posts.complete) {
+        await patchAccountSync(accountId, {
+          lastSubscriptionCheckAt: checkedAt,
+        });
+      } else {
+        gaps.push(listGapNote("Some subscriptions", "rate_limited"));
+      }
     } else {
       log.warn(`[pond sync:substack] subscriptions failed: ${posts.reason}`);
       gaps.push(listGapNote("Subscriptions", posts.reason));

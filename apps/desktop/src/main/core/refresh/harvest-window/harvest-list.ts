@@ -7,7 +7,11 @@ import { LIST_KINDS } from "@pond/schema/list-kinds";
 import type { ImportCollectionOption } from "@shared/import-scope";
 import log from "electron-log/main.js";
 import { z } from "zod";
-import { markAtRisk, report } from "../../pipeline/rate-governor";
+import {
+  markAtRisk,
+  report,
+  sourcePausedUntil,
+} from "../../pipeline/rate-governor";
 import { addCollectionEntry } from "../harvest/collection-entries";
 import { buildCosmosListExpression, COSMOS_LIST_URL } from "../harvest/cosmos";
 import {
@@ -187,6 +191,62 @@ function readStats(raw: string): ListHarvestProgress | null {
   }
 }
 
+/** A Source the governor parked can't answer who is signed in, which would otherwise read as a sign-out. */
+function parkedOr(
+  source: Source,
+  result: ListHarvestResult,
+): ListHarvestResult {
+  return !result.ok && sourcePausedUntil(source) > 0
+    ? { ok: false, reason: "rate_limited" }
+    : result;
+}
+
+/** Lists read from the Source's API without a window; null for Sources that need one. */
+async function harvestDirectList(
+  source: Source,
+  args: SourceListArgs,
+  partition: string | undefined,
+): Promise<ListHarvestResult | null> {
+  if (source === "reddit") {
+    const { harvestRedditLists } = await import("../harvest/reddit/api");
+    return harvestRedditLists(args, partition);
+  }
+  if (source === "cosmos") {
+    const { harvestCosmosLibrary } = await import("../harvest/cosmos/api");
+    return harvestCosmosLibrary(args, partition);
+  }
+  if (source === "substack") {
+    const { harvestSubstackLists } = await import("../harvest/substack/api");
+    return harvestSubstackLists(args, partition);
+  }
+  if (source === "tumblr") {
+    const { harvestTumblrLikes } = await import("../harvest/tumblr/api");
+    return harvestTumblrLikes(args, partition);
+  }
+  if (source === "savee") {
+    const { harvestSaveeItems } = await import("../harvest/savee/api");
+    return harvestSaveeItems(args, partition);
+  }
+  if (source === "behance") {
+    const { harvestBehanceAppreciations } =
+      await import("../harvest/behance/api");
+    return harvestBehanceAppreciations(args, partition);
+  }
+  if (source === "vimeo") {
+    const { harvestVimeoLists } = await import("../harvest/vimeo/api");
+    return harvestVimeoLists(args, partition);
+  }
+  if (source === "bluesky") {
+    const { harvestBlueskyLists } = await import("../harvest/bluesky/api");
+    return harvestBlueskyLists(args, args.accountKey, partition);
+  }
+  if (source === "arena") {
+    const { harvestArenaBlocks } = await import("../harvest/arena/list");
+    return harvestArenaBlocks(args, partition);
+  }
+  return null;
+}
+
 export async function harvestSourceList(
   source: Source,
   args: SourceListArgs,
@@ -195,43 +255,8 @@ export async function harvestSourceList(
     partition?: string;
   } = {},
 ): Promise<ListHarvestResult> {
-  if (source === "reddit") {
-    const { harvestRedditLists } = await import("../harvest/reddit/api");
-    return harvestRedditLists(args, opts.partition);
-  }
-  if (source === "cosmos") {
-    const { harvestCosmosLibrary } = await import("../harvest/cosmos/api");
-    return harvestCosmosLibrary(args, opts.partition);
-  }
-  if (source === "substack") {
-    const { harvestSubstackLists } = await import("../harvest/substack/api");
-    return harvestSubstackLists(args, opts.partition);
-  }
-  if (source === "tumblr") {
-    const { harvestTumblrLikes } = await import("../harvest/tumblr/api");
-    return harvestTumblrLikes(args, opts.partition);
-  }
-  if (source === "savee") {
-    const { harvestSaveeItems } = await import("../harvest/savee/api");
-    return harvestSaveeItems(args, opts.partition);
-  }
-  if (source === "behance") {
-    const { harvestBehanceAppreciations } =
-      await import("../harvest/behance/api");
-    return harvestBehanceAppreciations(args, opts.partition);
-  }
-  if (source === "vimeo") {
-    const { harvestVimeoLists } = await import("../harvest/vimeo/api");
-    return harvestVimeoLists(args, opts.partition);
-  }
-  if (source === "bluesky") {
-    const { harvestBlueskyLists } = await import("../harvest/bluesky/api");
-    return harvestBlueskyLists(args, args.accountKey, opts.partition);
-  }
-  if (source === "arena") {
-    const { harvestArenaBlocks } = await import("../harvest/arena/list");
-    return harvestArenaBlocks(args, opts.partition);
-  }
+  const direct = await harvestDirectList(source, args, opts.partition);
+  if (direct) return parkedOr(source, direct);
   const target = listUrlForSource(source, args);
   if (!target) {
     return { ok: false, reason: "no_match" };
@@ -734,9 +759,13 @@ export async function harvestSourceCollections(
         await import("../harvest/cosmos/api");
       const listed = await listCosmosCollections(opts.partition);
       if (!listed.ok) {
-        return listed.status === 401 || listed.status === 403
-          ? { ok: false, reason: "auth_required" }
-          : { ok: false, reason: "unknown" };
+        return parkedOr(source, {
+          ok: false,
+          reason:
+            listed.status === 401 || listed.status === 403
+              ? "auth_required"
+              : "unknown",
+        });
       }
       const byId = new Map(
         listed.collections.map((collection) => [collection.id, collection]),

@@ -366,6 +366,26 @@ describe("readBlueskyLists", () => {
     ]);
   });
 
+  it("resumes at bookmarks after a rate limit, keeping the likes it read", async () => {
+    const result = await readBlueskyLists(
+      { knownIds: [], listKinds: ["saved", "liked"] },
+      {
+        liked: async () => ({
+          ok: true,
+          entries: [entry("a", "liked")],
+          reachedEnd: true,
+        }),
+        saved: async () => ({ ok: false, reason: "rate_limited" }),
+      },
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      entries: [{ sourceId: "a" }],
+      reachedEnd: false,
+      resumeCursor: "saved:",
+    });
+  });
+
   it("treats an unprefixed cursor as a likes cursor", async () => {
     const calls: Array<[string, string | undefined]> = [];
     await readBlueskyLists(

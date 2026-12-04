@@ -3,13 +3,14 @@ import type { Capture, CaptureMedia, CaptureMetrics } from "@pond/schema/raw";
 import { session } from "electron";
 import log from "electron-log/main.js";
 import type { z } from "zod";
+import { governed, unpaced } from "../../../pipeline/request-pace";
+import type { RequestPace } from "../../../pipeline/request-pace";
 import { partitionForIngest } from "../../../sync/accounts";
 import {
   mergeEntryListKinds,
   stampListKind,
   unionById,
 } from "../../../sync/harvest-union";
-import { PARTITION } from "../../harvest-window/constants";
 import type { ListHarvestArgs, ListHarvestResult } from "../list-types";
 import {
   avatarFromMeJson,
@@ -32,6 +33,7 @@ type JsonResult<T> =
 
 async function fetchRedditJson<T>(
   partition: string,
+  pace: RequestPace,
   url: string,
   schema: z.ZodType<T>,
 ): Promise<JsonResult<T>> {
@@ -39,12 +41,14 @@ async function fetchRedditJson<T>(
   ses.setUserAgent(CHROME_UA);
   let res: Response;
   try {
-    res = await ses.fetch(url, {
-      headers: {
-        accept: "application/json",
-        "user-agent": CHROME_UA,
-      },
-    });
+    res = await pace(() =>
+      ses.fetch(url, {
+        headers: {
+          accept: "application/json",
+          "user-agent": CHROME_UA,
+        },
+      }),
+    );
   } catch (error) {
     log.warn("[pond reddit-api] fetch threw", url, error);
     return { ok: false, status: 0, html: false };
@@ -63,13 +67,19 @@ async function fetchRedditJson<T>(
 }
 
 export async function probeRedditHandle(
-  partition: string = PARTITION,
+  partition: string,
+  pace: RequestPace,
 ): Promise<string | null> {
   for (const url of [
     "https://www.reddit.com/api/me.json?raw_json=1",
     "https://old.reddit.com/api/me.json?raw_json=1",
   ]) {
-    const result = await fetchRedditJson(partition, url, RedditAccountSchema);
+    const result = await fetchRedditJson(
+      partition,
+      pace,
+      url,
+      RedditAccountSchema,
+    );
     if (!result.ok) continue;
     const handle = handleFromMeJson(result.json);
     if (handle) {
@@ -86,6 +96,7 @@ export async function fetchRedditAvatar(
 ): Promise<string | null> {
   const me = await fetchRedditJson(
     partition,
+    unpaced,
     "https://www.reddit.com/api/me.json?raw_json=1",
     RedditAccountSchema,
   );
@@ -95,6 +106,7 @@ export async function fetchRedditAvatar(
   }
   const about = await fetchRedditJson(
     partition,
+    unpaced,
     `https://www.reddit.com/user/${encodeURIComponent(name)}/about.json?raw_json=1`,
     RedditAccountSchema,
   );
@@ -108,6 +120,7 @@ async function harvestRedditListingJson(
   partition?: string,
 ): Promise<ListHarvestResult> {
   const jar = partition ?? (await partitionForIngest("reddit"));
+  const pace = governed("reddit");
   const handle = args.accountKey?.replace(/^u\//, "").trim() || "me";
   const known = new Set(args.knownIds.map(String));
   const earlyStopEnabled = args.earlyStop !== false && known.size > 0;
@@ -117,7 +130,7 @@ async function harvestRedditListingJson(
 
   for (let page = 0; page < 200; page++) {
     const url = redditListingUrl(handle, kind, after);
-    const result = await fetchRedditJson(jar, url, RedditListingSchema);
+    const result = await fetchRedditJson(jar, pace, url, RedditListingSchema);
     if (!result.ok) {
       if (result.status === 401 || result.status === 403 || result.html) {
         return { ok: false, reason: "auth_required" };
@@ -177,7 +190,12 @@ export async function harvestRedditLists(
   }
   const upvoted = await harvestRedditListingJson(args, "upvoted", partition);
   if (!upvoted.ok) {
-    return saved ? { ...saved, entries: savedEntries } : upvoted;
+    if (!saved) return upvoted;
+    return {
+      ...saved,
+      entries: savedEntries,
+      reachedEnd: saved.reachedEnd && upvoted.reason !== "rate_limited",
+    };
   }
   const entries = unionById(
     savedEntries,
@@ -201,7 +219,12 @@ export async function fetchRedditPostCapture(
 ): Promise<Capture | null> {
   const jar = partition ?? (await partitionForIngest("reddit"));
   const url = `https://www.reddit.com/comments/${encodeURIComponent(postId)}.json?raw_json=1`;
-  const result = await fetchRedditJson(jar, url, RedditPostResponseSchema);
+  const result = await fetchRedditJson(
+    jar,
+    unpaced,
+    url,
+    RedditPostResponseSchema,
+  );
   if (!result.ok) return null;
   const listing = Array.isArray(result.json) ? result.json[0] : result.json;
   const { entries } = entriesFromListing(listing ?? {});
