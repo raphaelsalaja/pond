@@ -32,6 +32,8 @@ export interface SavesReadQueryInputs {
   };
   "saves.retrieve": SavesRetrievalInput;
   "saves.related": { id: string; limit?: number };
+  /** `recentIds` lists Saves already shown, oldest first. */
+  "saves.rediscover": { recentIds: Array<string> };
   "saves.semanticClusters": {
     saveIds?: Array<string>;
     folderId?: string;
@@ -77,6 +79,7 @@ export interface SavesReadQueryResults {
       reason: "semantically-related" | "already-organized";
     }>;
   };
+  "saves.rediscover": { id: string | null };
   "saves.semanticClusters": {
     clusters: Array<{
       id: string;

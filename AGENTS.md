@@ -92,6 +92,10 @@ A container for Smart Folders, Saved Views, and other Groups. Its filters also a
 **Saved View**:
 A named set of filters with a saved layout and sort order.
 
+**Rediscover**:
+Showing one older Save at a time, picked at random from Saves that are at least 30 days old and not waiting in the Inbox. It never changes the Save. Which Saves it has shown stays on this computer, outside the Library.
+_Avoid_: Random (that's the shuffled Library view), review, memories, resurface (as the product word)
+
 **Canvas**:
 A free-form board in the Library where you arrange Saves from any folder, link them with connectors, and add notes, text, shapes, and drawings. A Save on a Canvas is a reference, so one Save can sit on many Canvases.
 _Avoid_: board, whiteboard, moodboard (as the stored object)
