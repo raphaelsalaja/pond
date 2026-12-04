@@ -17,6 +17,10 @@ const DATA = JSON.stringify({
           date: "2024-02-01 08:00:00",
           link: "https://www.tiktokv.com/share/video/7330000000000000000/",
         },
+        {
+          date: "2024-02-02 08:00:00",
+          link: "https://www.tiktokv.com/share/photo/7320000000000000000/",
+        },
       ],
     },
     "Video Browsing History": {
@@ -48,6 +52,11 @@ describe("tiktokParser", () => {
         url: "https://www.tiktok.com/@/video/7330000000000000000",
         listKind: "liked",
         savedAt: new Date("2024-02-01T08:00:00Z"),
+      },
+      {
+        url: "https://www.tiktok.com/@/photo/7320000000000000000",
+        listKind: "liked",
+        savedAt: new Date("2024-02-02T08:00:00Z"),
       },
     ]);
   });

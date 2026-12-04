@@ -33,7 +33,7 @@ interface CollectionItemsReply {
   itemList?: Array<{
     id?: string;
     author?: { uniqueId?: string };
-    /** Set on photo posts, which Pond can't save from TikTok. */
+    /** Set on photo posts. */
     imagePost?: object;
   }>;
   hasMore?: boolean;
@@ -97,6 +97,8 @@ async function inPageTiktokList(
   /** The notifications panel links videos too, such as your reposts other people liked. */
   const NOTIFICATIONS = '[data-e2e^="inbox"]';
 
+  const POST_LINK = 'a:is([href*="/video/"], [href*="/photo/"])';
+
   function collectFn(root: ParentNode = document) {
     const out: Array<{
       sourceId: string;
@@ -109,11 +111,11 @@ async function inPageTiktokList(
     }> = [];
     const seen = new Set<string>();
     const links = Array.from(
-      root.querySelectorAll<HTMLAnchorElement>('a[href*="/video/"]'),
+      root.querySelectorAll<HTMLAnchorElement>(POST_LINK),
     );
     for (const a of links) {
       if (a.closest(NOTIFICATIONS)) continue;
-      const id = norm.extractVideoId(a.href);
+      const id = norm.extractPostId(a.href);
       if (!id || seen.has(id)) continue;
       seen.add(id);
 
@@ -144,7 +146,7 @@ async function inPageTiktokList(
         title,
         author,
         mediaUrl,
-        mediaType: "video",
+        mediaType: pathname.includes("/photo/") ? "image" : "video",
       });
     }
     return out;
@@ -195,13 +197,13 @@ async function inPageTiktokList(
 
       const items = reply.itemList ?? [];
       for (const { id, author, imagePost } of items) {
-        if (!id || !author?.uniqueId || imagePost) continue;
+        if (!id || !author?.uniqueId) continue;
         const handle = `@${author.uniqueId}`;
         entries.set(id, {
           sourceId: id,
-          url: `https://www.tiktok.com/${handle}/video/${id}`,
+          url: `https://www.tiktok.com/${handle}/${imagePost ? "photo" : "video"}/${id}`,
           author: handle,
-          mediaType: "video",
+          mediaType: imagePost ? "image" : "video",
         });
       }
       const next = String(reply.cursor ?? "");
@@ -222,7 +224,7 @@ async function inPageTiktokList(
         return main ? collectFn(main) : [];
       },
       knownIds: args.knownIds,
-      hydrateSelector: 'main a[href*="/video/"]',
+      hydrateSelector: `main ${POST_LINK}`,
     });
     if (!walked.ok) return walked;
     if (walked.entries.length === 0) return { ok: false, reason: "no_match" };
@@ -268,7 +270,7 @@ async function inPageTiktokList(
     const favorites = await scroll({
       collectFn,
       knownIds: args.knownIds,
-      hydrateSelector: 'a[href*="/video/"]',
+      hydrateSelector: POST_LINK,
     });
     if (!favorites.ok) return favorites;
     favoriteEntries = withListKind(favorites.entries, "saved");
@@ -291,7 +293,7 @@ async function inPageTiktokList(
   const liked = await scroll({
     collectFn,
     knownIds: args.knownIds,
-    hydrateSelector: 'a[href*="/video/"]',
+    hydrateSelector: POST_LINK,
   });
   if (!liked.ok) {
     return kinds.includes("saved")

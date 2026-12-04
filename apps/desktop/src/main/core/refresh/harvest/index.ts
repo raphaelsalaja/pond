@@ -59,6 +59,7 @@ import {
   adapt as tiktokAdapt,
   buildExpression as tiktokExpression,
   challengeExpression as tiktokChallengeExpression,
+  urlForHarvest as tiktokUrlForHarvest,
 } from "./tiktok";
 import {
   adapt as tumblrAdapt,
@@ -118,6 +119,7 @@ const REGISTRY = {
     buildExpression: tiktokExpression,
     adapt: tiktokAdapt,
     sourceIdFromUrl: (url) => sourceIdFromUrl("tiktok", url),
+    urlForHarvest: tiktokUrlForHarvest,
     challengeExpression: tiktokChallengeExpression,
   },
   arena: {

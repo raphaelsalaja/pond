@@ -10,6 +10,8 @@ const COLLECTION_ID = "7700117569399376661";
 
 const video = (id: string) => `<a href="/@maker/video/${id}"></a>`;
 
+const photo = (id: string) => `<a href="/@maker/photo/${id}"></a>`;
+
 /** TikTok's notifications panel links each repost of yours that someone liked. */
 const NOTIFICATIONS = `<nav><div data-e2e="inbox-notifications">
   <div data-e2e="inbox-list">
@@ -77,6 +79,14 @@ const found = (...ids: Array<string>) => ({
   reachedEnd: true,
 });
 
+const VIDEO_THEN_PHOTO = {
+  ok: true,
+  entries: [
+    { url: "https://www.tiktok.com/@maker/video/1", mediaType: "video" },
+    { url: "https://www.tiktok.com/@maker/photo/2", mediaType: "image" },
+  ],
+};
+
 describe("TikTok collection walk", () => {
   const args = { knownIds: [], collectionId: COLLECTION_ID };
 
@@ -102,14 +112,23 @@ describe("TikTok collection walk", () => {
     ]);
   });
 
-  it("skips photo posts", async () => {
+  it("imports photo posts at their own address", async () => {
     const { result } = await walk("", args, [
       page([item("1"), { ...item("2"), imagePost: {} }], {
         hasMore: false,
         cursor: "30",
       }),
     ]);
-    expect(result).toMatchObject(found("1"));
+    expect(result).toMatchObject(VIDEO_THEN_PHOTO);
+  });
+
+  it("reads photo cards when the endpoint doesn't answer", async () => {
+    const { result } = await walk(
+      `<main>${video("1")}${photo("2")}</main>`,
+      args,
+      [{ body: "" }],
+    );
+    expect(result).toMatchObject(VIDEO_THEN_PHOTO);
   });
 
   it("stops at a page of known saves, unless the walk must reach the end", async () => {
@@ -151,4 +170,16 @@ describe("TikTok Favorites walk", () => {
     );
     expect(result).toMatchObject(found("1"));
   });
+
+  it.each(["saved", "liked"] as const)(
+    "imports %s photo posts",
+    async (kind) => {
+      const tabs = `<p role="tab">Favorites</p><p role="tab">Liked</p>`;
+      const { result } = await walk(`${tabs}${video("1")}${photo("2")}`, {
+        knownIds: [],
+        listKinds: [kind],
+      });
+      expect(result).toMatchObject(VIDEO_THEN_PHOTO);
+    },
+  );
 });

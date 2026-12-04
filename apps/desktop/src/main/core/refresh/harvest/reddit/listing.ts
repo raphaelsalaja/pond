@@ -364,6 +364,7 @@ function supportedEmbedUrl(raw: string | undefined): string | null {
   const source = hostToSource(raw);
   if (
     isEmbedVideoSource(source) &&
+    !(source === "tiktok" && /\/photo\/\d/.test(raw)) &&
     !profileHandleFromUrl(source, raw) &&
     descriptorFor(source).urlPatterns.some((pattern) => pattern.test(raw))
   ) {

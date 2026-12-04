@@ -111,7 +111,7 @@ describe("standalone harvest validation", () => {
   it("loads the TikTok normalizer without module or application globals", async () => {
     const expression = buildItemExpression(
       inPageTiktokNormalize,
-      (url, norm) => norm.extractVideoId(url),
+      (url, norm) => norm.extractPostId(url),
       "https://www.tiktok.com/@artist/video/1234567890",
     );
     expect(

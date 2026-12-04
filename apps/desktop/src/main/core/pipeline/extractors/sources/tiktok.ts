@@ -118,6 +118,10 @@ export class TikTokVideoExtractor implements Extractor {
       url: "https://www.tiktok.com/video/6718335390845095173",
       id: "6718335390845095173",
     },
+    {
+      url: "https://www.tiktok.com/@scout2015/photo/7301234567890123456",
+      id: "7301234567890123456",
+    },
   ];
 
   suitable(url: URL): boolean {
