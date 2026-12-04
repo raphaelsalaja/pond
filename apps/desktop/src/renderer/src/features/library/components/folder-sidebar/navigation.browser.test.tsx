@@ -15,6 +15,27 @@ describe("folder sidebar navigation", () => {
     return [...harness.host.querySelectorAll('[aria-current="page"]')];
   }
 
+  it("separates the library switcher from rail navigation with a divider", async () => {
+    await harness.mount();
+    const switcher = await vi.waitFor(() => harness.iconButton("My Pond"));
+    const divider = harness.host.querySelector("nav hr");
+    const library = harness.button("Library");
+    if (!divider) throw new Error("Expected rail divider");
+    expect(
+      switcher.compareDocumentPosition(divider) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      divider.compareDocumentPosition(library) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    await act(async () => switcher.click());
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("Library Settings");
+    });
+  });
+
   it("opens a fish from the Fish group", async () => {
     harness.set({
       fish: [

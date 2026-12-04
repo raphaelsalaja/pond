@@ -140,6 +140,7 @@ export function Rail({ value, sections, onSectionChange }: RailProps) {
     <nav className={styles.rail} aria-label="Sidebar Sections">
       <Tooltip.Group>
         <WorkspaceMenu />
+        <hr className={styles.divider} />
         <ToggleGroup
           className={styles.items}
           variant="rail"
