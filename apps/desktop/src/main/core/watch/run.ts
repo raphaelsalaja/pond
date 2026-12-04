@@ -16,6 +16,7 @@ import { listArenaWatch } from "./arena";
 import { listCosmosWatch } from "./cosmos-scrape";
 import { readFeed } from "./feed";
 import { freshWatchEntries } from "./known";
+import { listPinterestBoardWatch } from "./pinterest-board";
 import { listPinterestWatch } from "./pinterest-rss";
 import { listProfileWatch } from "./profile-scrape";
 import type { WatchEntry, WatchHarvestResult } from "./types";
@@ -149,7 +150,9 @@ async function runWatch(
         message:
           watch.kind === "feed"
             ? "The feed requires authentication. Use a public feed URL."
-            : `Connect a ${source} account to keep watching @${watch.handle}.`,
+            : source === "pinterest"
+              ? `Connect a Pinterest account that can see @${watch.handle} to keep watching it.`
+              : `Connect a ${source} account to keep watching @${watch.handle}.`,
         lastError: "auth_required",
       });
       ev.outcome = "auth_required";
@@ -287,7 +290,16 @@ async function harvestWatch(
   if (source === "youtube" || source === "tiktok") {
     return listYtdlpWatch(source, handle, kind, signal);
   }
-  if (source === "pinterest") return listPinterestWatch(handle, kind, signal);
+  if (source === "pinterest") {
+    const feed = await listPinterestWatch(handle, kind, signal);
+    return listPinterestBoardWatch(watch, feed, async () => {
+      const partition = await resolveViaPartition(watch);
+      if (!partition) return null;
+      const { latestPinterestPins } =
+        await import("../refresh/harvest/pinterest/resource");
+      return latestPinterestPins(partition, handle, signal);
+    });
+  }
   if (source === "cosmos") return listCosmosWatch(handle);
   if (WATCH_NEEDS_SESSION.includes(source)) {
     const partition = await resolveViaPartition(watch);

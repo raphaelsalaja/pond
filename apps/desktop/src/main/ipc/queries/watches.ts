@@ -1,9 +1,13 @@
+import type { Source } from "@pond/schema/db";
 import { isWatchableSource, WATCH_NEEDS_SESSION } from "@pond/schema/watches";
 import { z } from "zod";
 import type { OkFailure } from "../../../shared/query-contracts-shared";
 import { acquire } from "../../core/pipeline/rate-governor";
 import { isSyncing } from "../../core/sync";
-import { listAccountsForSource } from "../../core/sync/accounts";
+import {
+  listAccountsForSource,
+  partitionForAccount,
+} from "../../core/sync/accounts";
 import { fillMissingAvatars } from "../../core/sync/avatars";
 import {
   createWatch,
@@ -13,12 +17,52 @@ import {
   patchWatch,
   removeWatch,
 } from "../../core/sync/watches";
+import { BoardAccessError } from "../../core/watch/pinterest-board";
+import type { BoardAccount } from "../../core/watch/pinterest-board";
 import { resolveWatchTarget } from "../../core/watch/resolve";
+import type { WatchTarget } from "../../core/watch/resolve";
 import { watchNow } from "../../core/watch/run";
 import { query, SourceParam, StringParam, TrimmedTextParam } from "./params";
 import type { QueryHandlerMap } from "./params";
 
 const WATCH_NOT_FOUND: OkFailure = { ok: false, error: "Watch not found." };
+
+const BOARD_LOOKUP_TIMEOUT_MS = 20_000;
+
+async function pinterestBoardAccount(): Promise<BoardAccount | null> {
+  const [account] = await listAccountsForSource("pinterest");
+  if (!account) return null;
+  return {
+    id: account.id,
+    find: async (handle) => {
+      const { findPinterestBoard } =
+        await import("../../core/refresh/harvest/pinterest/resource");
+      return findPinterestBoard(
+        partitionForAccount(account.id),
+        handle,
+        AbortSignal.timeout(BOARD_LOOKUP_TIMEOUT_MS),
+      );
+    },
+  };
+}
+
+function resolveTarget(
+  source: Source,
+  input: string,
+): Promise<WatchTarget | null> {
+  return resolveWatchTarget(
+    source,
+    input,
+    async (url, init) => {
+      await acquire(source, {
+        signal: init.signal ?? undefined,
+        maxWaitMs: 4000,
+      });
+      return fetch(url, init);
+    },
+    pinterestBoardAccount,
+  );
+}
 
 export const watchesQueries = {
   async "watches.list"() {
@@ -39,17 +83,7 @@ export const watchesQueries = {
       if (!source || !isWatchableSource(source) || !params.input.trim()) {
         return { ok: false as const };
       }
-      const resolved = await resolveWatchTarget(
-        source,
-        params.input,
-        async (url, init) => {
-          await acquire(source, {
-            signal: init.signal ?? undefined,
-            maxWaitMs: 4000,
-          });
-          return fetch(url, init);
-        },
-      );
+      const resolved = await resolveTarget(source, params.input);
       if (!resolved) return { ok: false as const };
       return { ok: true as const, target: resolved };
     },
@@ -68,17 +102,13 @@ export const watchesQueries = {
       if (!source || !isWatchableSource(source)) {
         return { ok: false as const, reason: "unsupported" as const };
       }
-      const resolved = await resolveWatchTarget(
-        source,
-        input,
-        async (url, init) => {
-          await acquire(source, {
-            signal: init.signal ?? undefined,
-            maxWaitMs: 4000,
-          });
-          return fetch(url, init);
-        },
-      );
+      let resolved: WatchTarget | null;
+      try {
+        resolved = await resolveTarget(source, input);
+      } catch (error) {
+        if (!(error instanceof BoardAccessError)) throw error;
+        return { ok: false as const, reason: error.reason };
+      }
       if (!resolved) {
         return { ok: false as const, reason: "invalid" as const };
       }
@@ -90,7 +120,7 @@ export const watchesQueries = {
       if (existing) {
         return { ok: false as const, reason: "already_watching" as const };
       }
-      let via: string | null = null;
+      let via = resolved.via ?? null;
       if (WATCH_NEEDS_SESSION.includes(source)) {
         const accounts = await listAccountsForSource(source);
         const first = accounts[0];

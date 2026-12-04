@@ -31,6 +31,7 @@ import {
   harvestTwitterBookmarks,
 } from "../refresh/harvest-window";
 import { disposeHiddenWindow } from "../refresh/harvest-window/pool";
+import { latestPinterestPins } from "../refresh/harvest/pinterest/resource";
 import { harvestSubstackSubscriptions } from "../refresh/harvest/substack/api";
 import { listArenaWatch } from "../watch/arena";
 import { listPinterestWatch } from "../watch/pinterest-rss";
@@ -77,6 +78,7 @@ const REPLY = {
   ],
   cursor: "next",
   response: { user: { name: "reader", blogs: [] }, likedPosts: [] },
+  resource_response: { data: [{ id: "1", name: "Art", url: "/reader/art/" }] },
   data: {
     me: { id: 1, username: "reader" },
     allElementsV2: { items: [{ id: 1 }], meta: { nextPageCursor: "next" } },
@@ -285,6 +287,16 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
       "a Pinterest Watch",
       "pinterest",
       () => listPinterestWatch("reader", undefined, undefined, page),
+    ],
+    [
+      "a private Pinterest board",
+      "pinterest",
+      () =>
+        latestPinterestPins(
+          PARTITION,
+          "reader/art",
+          new AbortController().signal,
+        ),
     ],
   ])("%s", async (_name, next, read) => {
     await track(next);
