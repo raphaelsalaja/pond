@@ -77,6 +77,7 @@ async function tick(): Promise<void> {
       resolvePath: saveFile,
       compute: computeFingerprint,
       shouldStop: () => !started || paused(),
+      closing: () => !started,
     });
     if (result.state === "idle") {
       if (!swept) {
@@ -95,7 +96,7 @@ async function tick(): Promise<void> {
   }
 }
 
-/** Called on every Library change; the worker wakes, drains what is new, and goes back to sleep. */
+/** Called when a Save's files may have changed; the worker wakes, drains what is new, and goes back to sleep. */
 export function kickFingerprintWorker(): void {
   swept = false;
   schedule(KICK_DELAY_MS);
