@@ -218,6 +218,9 @@ function pauseFolderMotion(): void {
   }
 }
 
+/** Long enough that a slow machine never finishes an animation before the test steps it. */
+const HELD_DURATION_MS = 60_000;
+
 /** Row positions at each painted frame of a toggle, from where the rows stood before it until they settle. */
 async function traceToggle(
   ids: ReadonlyArray<string>,
@@ -226,8 +229,8 @@ async function traceToggle(
   const frames = [ids.map(rowTop)];
   await act(async () => toggle());
   pauseFolderMotion();
-  for (const time of [0, 25, 50, 75, 100, 125, 149]) {
-    advanceFolderMotion(time);
+  for (const progress of [0, 0.15, 0.3, 0.5, 0.7, 0.85, 0.99]) {
+    advanceFolderMotion(progress * HELD_DURATION_MS);
     await framePainted();
     frames.push(ids.map(rowTop));
   }
@@ -292,6 +295,10 @@ async function mountOverflowing(
   harness.host.style.display = "flex";
   harness.host.style.height = "560px";
   harness.host.style.overflow = "hidden";
+  document.documentElement.style.setProperty(
+    "--ds-duration-snap",
+    `${HELD_DURATION_MS}ms`,
+  );
   await harness.mount();
   await settleSidebarLayout(harness);
   const scroller = folderScroller();
@@ -310,6 +317,7 @@ describe("folder sidebar tree", () => {
   afterEach(() => {
     document.documentElement.removeAttribute("data-reduce-motion");
     document.documentElement.style.removeProperty("--ds-duration-snap");
+    document.documentElement.style.removeProperty("--ds-duration-medium");
     return harness.cleanup();
   });
 
@@ -1195,7 +1203,7 @@ describe("folder sidebar tree", () => {
             `${id} after ${label}`,
           ).toBeLessThan(1);
         }
-        advanceFolderMotion(60);
+        advanceFolderMotion(0.4 * HELD_DURATION_MS);
         await framePainted();
       }
     });
@@ -1215,6 +1223,10 @@ describe("folder sidebar tree", () => {
 
     it("still eases the scroll when a folder collapses from the keyboard", async () => {
       const scroller = await mountOverflowing(harness, 20, 0);
+      document.documentElement.style.setProperty(
+        "--ds-duration-medium",
+        `${HELD_DURATION_MS}ms`,
+      );
       const before = scroller.scrollTop;
       const travel = harness.button("Travel");
       await act(async () => travel.focus({ preventScroll: true }));
@@ -1222,15 +1234,13 @@ describe("folder sidebar tree", () => {
       await framePainted();
       await act(async () => userEvent.keyboard("{ArrowLeft}"));
       expect(liveSortableRow("Europe")).toBeNull();
-      const positions = new Set<number>();
-      await vi.waitFor(
-        () => {
-          positions.add(scroller.scrollTop);
-          expect(scroller.scrollTop).toBe(before - 6 * FOLDER_ROW_SLOT);
-        },
-        { interval: 10 },
-      );
-      expect(positions.size).toBeGreaterThan(2);
+      await framePainted();
+      const settled = before - 6 * FOLDER_ROW_SLOT;
+      expect(scroller.scrollTop).toBeGreaterThan(settled);
+      for (const animation of scroller.getAnimations({ subtree: true })) {
+        animation.finish();
+      }
+      await vi.waitFor(() => expect(scroller.scrollTop).toBe(settled));
     });
   });
 
