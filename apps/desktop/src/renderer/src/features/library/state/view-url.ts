@@ -87,6 +87,7 @@ function searchPatch(view: LocationView, base: Query) {
 }
 
 /** Mirrors the grid's search, filters and sort between the view store and the URL, which wins. */
+/** The URL holds everything you can navigate to, so there is no second store of navigation state to keep in step. */
 export function startViewUrlSync(router: AnyRouter): () => void {
   const history = routerHistory(router);
   if (!history) {

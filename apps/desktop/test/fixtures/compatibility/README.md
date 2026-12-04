@@ -18,6 +18,17 @@ Library data. Add original bytes only when behavior depends on those bytes.
 Record their source, checksum, and redistribution terms here before committing
 them.
 
+## Removing a reader
+
+Remove a preference reader only once the oldest version that can upgrade
+directly already writes the new form. A Library can stay unopened across
+releases, so remove a disk-format reader only when every Library carries a
+marker that its conversion finished, or Pond ships a converter that keeps an
+untouched backup.
+
+Libraries are plain files on purpose. Pond has no Library encryption or folder
+locking.
+
 ## Baselines
 
 - `plaintext-pond-library`: current unencrypted Library layout and Save

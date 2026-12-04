@@ -190,6 +190,7 @@ export const toolDependencies = {
   folderIdsForSave,
 };
 
+/** The model decides when to search. Nothing routes a message by keyword or searches before the model asks. */
 export async function searchLibrary(
   input: z.infer<typeof searchLibraryInput>,
   scope: LibraryScope = {},

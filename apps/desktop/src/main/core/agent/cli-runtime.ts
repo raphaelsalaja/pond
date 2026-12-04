@@ -154,6 +154,7 @@ const CODEX_BASE_INSTRUCTIONS =
 
 let bundledCodexCatalog: z.infer<typeof codexCatalogSchema> | undefined;
 
+/** Safe mode rather than bare mode, which reads neither the subscription sign-in nor the keychain. */
 const CLAUDE_ISOLATION_ARGS = [
   "--no-session-persistence",
   "--safe-mode",
