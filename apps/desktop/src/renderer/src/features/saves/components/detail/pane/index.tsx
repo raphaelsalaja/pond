@@ -314,6 +314,9 @@ export function SaveInspector({
         if (folder) toggleFolder(folder);
       }}
       onCreate={createFolder}
+      onSelectMultiple={() =>
+        saveLibraryBridge.openFolderPicker(ids, "multiple")
+      }
     />
   );
 

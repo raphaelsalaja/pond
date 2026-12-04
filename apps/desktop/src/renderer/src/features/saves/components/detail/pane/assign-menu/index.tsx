@@ -19,6 +19,7 @@ interface AssignMenuProps {
   suggested?: ReadonlySet<string>;
   onToggle: (option: AssignOption) => void;
   onCreate?: (name: string) => void;
+  onSelectMultiple?: () => void;
 }
 
 function sortKey(option: AssignOption): string {
@@ -31,6 +32,7 @@ export function AssignMenu({
   suggested,
   onToggle,
   onCreate,
+  onSelectMultiple,
 }: AssignMenuProps) {
   const { query, onValueChange, reset } = useMenuFilterQuery();
   const plural = `${noun}s`;
@@ -157,6 +159,14 @@ export function AssignMenu({
                   </Menu.Item>
                 ) : null}
               </Menu.FilterList>
+              {onSelectMultiple ? (
+                <>
+                  <Menu.Separator />
+                  <Menu.Item onClick={onSelectMultiple}>
+                    <Menu.ItemLabel>Select Multiple</Menu.ItemLabel>
+                  </Menu.Item>
+                </>
+              ) : null}
             </Chip.Popup>
           </Menu.Positioner>
         </Menu.Portal>

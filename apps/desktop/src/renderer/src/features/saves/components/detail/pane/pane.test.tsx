@@ -8,6 +8,10 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { currentLocation, openLibraryAt } from "@/app/test/library-router";
 import {
+  closeFolderPicker,
+  folderPickerStore,
+} from "@/features/library/state/folder-picker";
+import {
   getViewState,
   resetFilters,
   setQuery,
@@ -505,11 +509,20 @@ it("adds each folder you tick while the menu stays open", async () => {
   expect(
     document.querySelector('[aria-label="Search Folders"]')?.isConnected,
   ).toBe(true);
+  const multiple = [
+    ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+  ].find((item) => item.textContent === "Select Multiple");
+  if (!multiple) throw new Error("Missing Select Multiple action");
+  const assignsBefore = queryCalls().filter(
+    ([name]) => name === "folders.assign",
+  ).length;
+  await act(async () => multiple.click());
+  expect(folderPickerStore.state.mode).toBe("multiple");
+  expect(folderPickerStore.state.ids).toEqual(["a"]);
+  closeFolderPicker();
   expect(
-    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].some(
-      (item) => item.textContent === "Select Multiple",
-    ),
-  ).toBe(false);
+    queryCalls().filter(([name]) => name === "folders.assign").length,
+  ).toBe(assignsBefore);
 });
 
 it("assigns a folder created from the folder search", async () => {
