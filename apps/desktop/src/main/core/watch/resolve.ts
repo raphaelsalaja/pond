@@ -4,6 +4,8 @@ import log from "electron-log/main.js";
 import { COSMOS_RESERVED_ROOTS } from "../pipeline/extractors/sources/cosmos";
 import { PINTEREST_RESERVED_ROOTS } from "../pipeline/extractors/sources/pinterest";
 import { readFeed } from "./feed";
+import { resolvePinterestBoard } from "./pinterest-board";
+import type { BoardAccount } from "./pinterest-board";
 import type { FetchWatchPage } from "./types";
 import { verifyWatchTarget } from "./verify";
 
@@ -12,6 +14,8 @@ export interface WatchTarget {
   handle: string;
   display: string;
   avatarUrl?: string;
+  /** The Account that can see a target the public can't. */
+  via?: string;
 }
 
 const ARENA_PROBE_TIMEOUT_MS = 8000;
@@ -64,6 +68,7 @@ export async function resolveWatchTarget(
   source: Source,
   rawInput: string,
   fetchPage: FetchWatchPage = fetch,
+  boardAccount: () => Promise<BoardAccount | null> = async () => null,
 ): Promise<WatchTarget | null> {
   if (source === "web") {
     const url = normalizeFeedUrl(rawInput);
@@ -76,9 +81,11 @@ export async function resolveWatchTarget(
     return target("feed", url, feed.title ?? url);
   }
   const parsed = await parseWatchTarget(source, rawInput, fetchPage);
-  return parsed && source !== "arena"
-    ? verifyWatchTarget(source, parsed, fetchPage)
-    : parsed;
+  if (!parsed || source === "arena") return parsed;
+  const verify = () => verifyWatchTarget(source, parsed, fetchPage);
+  return source === "pinterest" && parsed.kind === "board"
+    ? resolvePinterestBoard(parsed, verify, boardAccount)
+    : verify();
 }
 
 async function parseWatchTarget(

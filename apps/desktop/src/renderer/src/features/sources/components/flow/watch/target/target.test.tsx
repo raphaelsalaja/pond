@@ -200,6 +200,17 @@ it("explains a profile Pond couldn't find and clears it on edit", async () => {
   expect(host.querySelector('[role="alert"]')).toBeNull();
 });
 
+it.each([
+  ["board_private", "Connect a Pinterest account that can see it"],
+  ["board_hidden", "follows the board's owner"],
+])("says what to do about a private board (%s)", async (reason, advice) => {
+  replies.push(async () => ({ ok: false, reason }));
+  await render("pinterest");
+  await type("https://www.pinterest.com/coworker/work-ideas/");
+  await submit();
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain(advice);
+});
+
 it("prevents duplicate starts and lets the user retry after a failure", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout"] });
   let fail: (error: Error) => void = noop;
