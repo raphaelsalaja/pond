@@ -1,4 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import type { ConnectedAccount } from "@pond/schema/db";
 import { BrowserWindow, session, shell } from "electron";
 import log from "electron-log/main.js";
@@ -12,6 +11,7 @@ import {
 } from "../../harvest-window/constants";
 import { navigateWithTimeout } from "../../harvest-window/navigation";
 import { leaseWindow } from "../../harvest-window/pool";
+import { sleep } from "../lib/sleep";
 import type { ListHarvestArgs, ListHarvestResult } from "../list-types";
 import { readBlueskyBookmarks } from "./bookmarks";
 import type { BookmarkPage } from "./bookmarks";

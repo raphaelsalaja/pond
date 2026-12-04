@@ -1,4 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import type { Capture } from "@pond/schema/raw";
 import { session } from "electron";
 import log from "electron-log/main.js";
@@ -7,6 +6,7 @@ import { governed, governedSave } from "../../../pipeline/request-pace";
 import type { RequestPace } from "../../../pipeline/request-pace";
 import { partitionForIngest } from "../../../sync/accounts";
 import { browserUserAgent } from "../../harvest-window/constants";
+import { sleep } from "../lib/sleep";
 import type {
   ListEntry,
   ListHarvestArgs,

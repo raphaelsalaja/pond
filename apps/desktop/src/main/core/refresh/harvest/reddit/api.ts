@@ -1,4 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import type { Capture, CaptureMedia, CaptureMetrics } from "@pond/schema/raw";
 import { session } from "electron";
 import log from "electron-log/main.js";
@@ -15,6 +14,7 @@ import {
   stampListKind,
   unionById,
 } from "../../../sync/harvest-union";
+import { sleep } from "../lib/sleep";
 import type { ListHarvestArgs, ListHarvestResult } from "../list-types";
 import {
   avatarFromMeJson,
