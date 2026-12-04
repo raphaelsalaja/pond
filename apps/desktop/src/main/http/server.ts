@@ -9,6 +9,7 @@ import { DEFAULT_INGEST_PORT } from "../../shared/constants";
 import { pondMcpSnippet } from "../core/agent/mcp-hosts";
 import { getPrefs } from "../core/prefs";
 import { getIngestToken } from "../keychain";
+import { labelWork } from "../lib/main-thread-work";
 import { apiTokens } from "./api-tokens";
 import { appNavigateHandler } from "./app-navigate";
 import { createAuthLimiter, createRequireAuth } from "./auth";
@@ -128,7 +129,12 @@ export async function startHttpServer(
 
   const nodeServer = await new Promise<ServerType>((resolve, reject) => {
     const server = serve(
-      { fetch: hono.fetch, hostname: host, port: preferredPort },
+      {
+        fetch: (request, env) =>
+          labelWork("http", () => hono.fetch(request, env)),
+        hostname: host,
+        port: preferredPort,
+      },
       () => resolve(server),
     );
     server.once("error", reject);

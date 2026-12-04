@@ -2,6 +2,7 @@ import { ipcMain } from "electron";
 import { agentStreamRequest } from "../../../shared/assistant";
 import type { AgentStreamRequest } from "../../../shared/assistant";
 import { IPC } from "../../../shared/constants";
+import { labelWork } from "../../lib/main-thread-work";
 import { isTrustedSender } from "../helpers";
 
 type AgentStreamPayload = Parameters<typeof agentStreamRequest.safeParse>[0];
@@ -28,7 +29,7 @@ export function registerAgentStream(): void {
     abort.signal.addEventListener("abort", () => {
       void stopAgentMessage(parsed.data.chatId, parsed.data.requestId);
     });
-    void reply(port, parsed.data, abort.signal);
+    void labelWork("chat", () => reply(port, parsed.data, abort.signal));
   });
 }
 

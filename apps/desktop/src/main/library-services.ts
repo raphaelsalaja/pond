@@ -1,6 +1,7 @@
 /** Background work bound to the open Library. Launch starts it once; a Library switch stops it and starts it again. */
 import log from "electron-log/main.js";
 import { registerSyncActionListener } from "./core/executor";
+import { labelWork } from "./lib/main-thread-work";
 import { libraryRoot } from "./paths";
 
 let generation = 0;
@@ -58,7 +59,7 @@ export async function startLibraryBackgroundWork(): Promise<void> {
       if (!live()) {
         return;
       }
-      await run().catch((cause: unknown) =>
+      await labelWork(label, run).catch((cause: unknown) =>
         log.warn(`[pond] ${label} failed`, cause),
       );
     };
@@ -137,11 +138,12 @@ export async function startLibraryBackgroundWork(): Promise<void> {
   void import("./core/rules/service")
     .then((module) => (live() ? module.startRules() : undefined))
     .catch((cause: unknown) => log.warn("[pond] rules failed to start", cause));
-  void enrichmentModule
-    .backfillEnrichmentSidecars()
-    .catch((cause: unknown) =>
-      log.warn("[pond] enrichment sidecar backfill failed", cause),
-    );
+  void labelWork(
+    "enrichment sidecar backfill",
+    enrichmentModule.backfillEnrichmentSidecars,
+  ).catch((cause: unknown) =>
+    log.warn("[pond] enrichment sidecar backfill failed", cause),
+  );
 }
 
 export function stopLibraryBackgroundWork(): void {
