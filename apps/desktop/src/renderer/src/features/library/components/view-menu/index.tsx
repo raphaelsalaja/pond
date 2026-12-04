@@ -44,7 +44,9 @@ export function ViewMenu() {
           collisionAvoidance={{ side: "flip", fallbackAxisSide: "none" }}
         >
           <Popover.Popup className={styles.popup} aria-label={LABEL}>
-            <ViewOptions />
+            <div className={styles.body} data-scroll-fade="vertical">
+              <ViewOptions />
+            </div>
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

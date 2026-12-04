@@ -206,7 +206,9 @@ export function SpecContextMenu({
                   <SearchResults items={items} Items={ContextMenu.Items} />
                 </>
               ) : (
-                <ContextMenu.Items items={items} />
+                <ContextMenu.List>
+                  <ContextMenu.Items items={items} />
+                </ContextMenu.List>
               )}
             </ContextMenu.Popup>
           </ContextMenu.Positioner>
@@ -273,7 +275,9 @@ export function SpecMenu({
                   <SearchResults items={items} Items={Menu.Items} />
                 </>
               ) : (
-                <Menu.Items items={items} />
+                <Menu.List>
+                  <Menu.Items items={items} />
+                </Menu.List>
               )}
             </Menu.Popup>
           </Menu.Positioner>

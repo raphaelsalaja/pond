@@ -9,6 +9,11 @@
 .popup {
   composes: popup from "../shared/styles/popup/styles.module.css";
   max-width: var(--available-width);
+  max-height: var(--available-height, 100vh);
+  /* Menus without a `List` scroll as a whole when the window is shorter than their items. */
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 
   /* Base UI sets data-instant=click on contextmenu (event.detail is 0). */
   &[data-open][data-instant="click"] {

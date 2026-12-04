@@ -224,6 +224,7 @@ export const ContextMenu = {
   SubmenuTrigger,
   /** Base UI's `ContextMenu.Root` renders `Menu.Root`, which reads the menu filter provider. */
   FilterProvider: Menu.FilterProvider,
+  List: Menu.List,
   FilterList: Menu.FilterList,
   Input: Menu.Input,
   Empty: Menu.Empty,

@@ -66,13 +66,13 @@
   scroll-padding-block: var(--ds-space-xs);
 }
 
-/* A scrolling list owns the popup's edge padding, so rows scroll to the rim instead of clipping above it. */
-.popup > .list:first-child {
+/* A scrolling list owns the popup's edge padding, so rows scroll to the rim instead of clipping above it. `[role="menu"]` covers context menu popups, which use their own class. */
+:is(.popup, [role="menu"]) > .list:first-child {
   padding-top: var(--popup-padding-block);
   margin-top: calc(-1 * var(--popup-padding-block));
 }
 
-.popup > .list:last-child {
+:is(.popup, [role="menu"]) > .list:last-child {
   padding-bottom: var(--popup-padding-block);
   margin-bottom: calc(-1 * var(--popup-padding-block));
 }
