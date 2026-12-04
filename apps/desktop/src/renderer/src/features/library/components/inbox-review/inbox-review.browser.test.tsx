@@ -302,6 +302,14 @@ it("files into several folders chosen from the Folder picker", async () => {
     return found;
   };
 
+  const search = picker.querySelector('[aria-label="Search Folders"]');
+  button("Select Multiple").focus();
+  await act(async () => button("Select Multiple").click());
+  expect(document.activeElement).toBe(search);
+  button("Cancel").focus();
+  await act(async () => button("Cancel").click());
+  expect(document.activeElement).toBe(search);
+
   await act(async () => button("Select Multiple").click());
   await act(async () => row("Inspiration").click());
   await act(async () => row("Reading").click());
