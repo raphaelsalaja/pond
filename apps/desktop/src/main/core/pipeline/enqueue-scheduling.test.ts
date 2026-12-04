@@ -449,6 +449,46 @@ describe.skipIf(!nativeSqliteAvailable())("one writer per Save", () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
+  it("downloads a video that failed again when you refresh its Save", async () => {
+    const { $raw } = await getDb();
+    $raw
+      .prepare(
+        `INSERT INTO tasks (id, save_id, source, op, status, last_error)
+        VALUES ('video', ?, 'web', 'fetch_video_ytdlp', 'done', 'OversizedVideoError: too big')`,
+      )
+      .run(SAVE_ID);
+
+    await refreshSave(SAVE_ID);
+
+    expect(
+      $raw
+        .prepare(
+          "SELECT status, last_error AS error FROM tasks WHERE id = 'video'",
+        )
+        .get(),
+    ).toEqual({ status: "pending", error: null });
+  });
+
+  it.each(resets)(
+    "keeps the launch repair count on $name",
+    async ({ reset }) => {
+      const { $raw } = await getDb();
+      $raw.exec(
+        `UPDATE tasks SET payload = '{"mediaRepair":2}' WHERE id = 'harvest'`,
+      );
+
+      await reset();
+
+      expect(
+        $raw
+          .prepare(
+            "SELECT json_extract(payload, '$.mediaRepair') AS repairs FROM tasks WHERE id = 'harvest'",
+          )
+          .get(),
+      ).toEqual({ repairs: 2 });
+    },
+  );
+
   it.each(resets)(
     "stops the running worker on $name and waits for it before the next",
     async ({ reset }) => {

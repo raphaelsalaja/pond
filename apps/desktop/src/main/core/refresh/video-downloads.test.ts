@@ -1,4 +1,4 @@
-import { saves, tasks } from "@pond/schema/db";
+import { DEFAULT_VIDEO_DOWNLOAD, saves, tasks } from "@pond/schema/db";
 import type {
   NewSave,
   NewTask,
@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { wrapSqlite } from "../../database/client";
 import { initializePondSchema } from "../../db";
 import type { persistSave } from "../persist-save";
+import { OversizedVideoError } from "../pipeline/video-size-limit";
 import {
   findSavesMissingVideo,
   queueVideoDownloads,
@@ -45,11 +46,16 @@ function setup() {
   const kicks: Array<number> = [];
   const persisted: Array<{ id: string; options: PersistOptions }> = [];
   const posters: Array<string> = [];
+  const limit = { maxFileSizeMb: 100 };
   const runtime = {
     getDb: async () => db,
     kickReconciler: () => {
       kicks.push(Date.now());
     },
+    getVideoDownloadPrefs: async () => ({
+      ...DEFAULT_VIDEO_DOWNLOAD,
+      ...limit,
+    }),
     async persistSave(
       id: string,
       patch: Partial<NewSave>,
@@ -76,7 +82,7 @@ function setup() {
       posters.push(id);
     },
   };
-  return { db, runtime, kicks, persisted, posters };
+  return { db, runtime, kicks, persisted, posters, limit };
 }
 
 type PersistOptions = Parameters<typeof persistSave>[2];
@@ -137,6 +143,22 @@ describe.skipIf(!nativeSqliteAvailable())("findSavesMissingVideo", () => {
       "a",
       "c",
     ]);
+  });
+
+  it("leaves out a video over the size limit until the limit is raised", async () => {
+    const { db, runtime, limit } = setup();
+    db.insert(saves).values(videoSave("a", "youtube")).run();
+    const error = new OversizedVideoError("a", 100);
+    db.insert(tasks)
+      .values({
+        ...taskRow("a", "fetch_video_ytdlp", "done"),
+        lastError: `${error.name}: ${error.message}`,
+      })
+      .run();
+
+    expect(await findSavesMissingVideo("youtube", runtime)).toEqual([]);
+    limit.maxFileSizeMb = 250;
+    expect(await findSavesMissingVideo("youtube", runtime)).toEqual(["a"]);
   });
 });
 

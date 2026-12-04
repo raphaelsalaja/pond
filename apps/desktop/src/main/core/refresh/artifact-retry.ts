@@ -9,6 +9,11 @@ import { persistSave } from "../persist-save";
 import { TaskPayloadSchema } from "../pipeline/priority";
 import { kickReconciler } from "../pipeline/reconciler-client";
 import { isTerminalTaskError } from "../pipeline/retry-policy";
+import {
+  sizeLimitRaised,
+  skippedAtSizeLimit,
+} from "../pipeline/video-size-limit";
+import { getVideoDownloadPrefs } from "../prefs";
 
 /** Post cards and web archives have their own backfills. */
 const RETRIED_OPS = [
@@ -31,16 +36,28 @@ interface ArtifactRetryRuntime {
   getDb: () => Promise<Db>;
   persistSave: typeof persistSave;
   kickReconciler: () => void;
+  getVideoDownloadPrefs: typeof getVideoDownloadPrefs;
 }
 
 const defaultRuntime: ArtifactRetryRuntime = {
   getDb,
   persistSave,
   kickReconciler,
+  getVideoDownloadPrefs,
 };
 
+type FailedTask = Pick<Task, "source" | "lastError" | "payload">;
+
 /** A failed optional task settles as `done` and keeps its `lastError`, which a success clears. A requested download reports its own failure. */
-function canRetry(task: Pick<Task, "lastError" | "payload">): boolean {
+async function canRetry(
+  task: FailedTask,
+  runtime: ArtifactRetryRuntime,
+): Promise<boolean> {
+  const skippedAt = skippedAtSizeLimit(task.lastError);
+  if (skippedAt !== null) {
+    const prefs = await runtime.getVideoDownloadPrefs(task.source);
+    return sizeLimitRaised(skippedAt, prefs.maxFileSizeMb);
+  }
   const payload = RetryCountSchema.parse(task.payload);
   return (
     !isTerminalTaskError(task.lastError) &&
@@ -51,17 +68,19 @@ function canRetry(task: Pick<Task, "lastError" | "payload">): boolean {
 
 /**
  * Queues covers, videos, posters, and avatars again on complete Saves whose
- * task ran out of attempts on an error that can pass.
+ * task ran out of attempts on an error that can pass, and videos the size
+ * limit skipped once that limit is raised.
  * @remarks `finalize` stays done: it can send a complete Save back to harvest, and the Save completes once every task is done.
  */
 export async function retryFailedArtifacts(
   runtime: ArtifactRetryRuntime = defaultRuntime,
 ): Promise<{ queued: number }> {
   const db = await runtime.getDb();
-  const failed = db
+  const settled = db
     .select({
       id: tasks.id,
       saveId: tasks.saveId,
+      source: saves.source,
       lastError: tasks.lastError,
       payload: tasks.payload,
     })
@@ -76,8 +95,11 @@ export async function retryFailedArtifacts(
         isNull(saves.deletedAt),
       ),
     )
-    .all()
-    .filter(canRetry);
+    .all();
+  const failed: typeof settled = [];
+  for (const task of settled) {
+    if (await canRetry(task, runtime)) failed.push(task);
+  }
 
   const bySave = Map.groupBy(failed, (task) => task.saveId);
   let queued = 0;
@@ -94,7 +116,11 @@ export async function retryFailedArtifacts(
       const { priority: _interactive, ...payload } = TaskPayloadSchema.parse(
         task.payload,
       );
-      const tried = RetryCountSchema.parse(task.payload).artifactRetry ?? 0;
+      /** A raised size limit is a new reason to download, so earlier retries don't count against it. */
+      const tried =
+        skippedAtSizeLimit(task.lastError) === null
+          ? (RetryCountSchema.parse(task.payload).artifactRetry ?? 0)
+          : 0;
       db.update(tasks)
         .set({
           status: "pending",
