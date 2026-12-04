@@ -2,6 +2,17 @@ import cloudflare from "@cloudflare/oxlint-config";
 import landmines from "@interfere/landmines/configs/recommended.json" with { type: "json" };
 import { defineConfig } from "oxlint";
 
+const uiLibraries = [
+  {
+    group: ["@base-ui/react", "@base-ui/react/*"],
+    message: "Use the @pond/ui component that wraps this Base UI primitive.",
+  },
+  {
+    group: ["@ui-sdk/*"],
+    message: "Build the behavior in packages/ui and import it from @pond/ui.",
+  },
+];
+
 export default defineConfig({
   extends: [cloudflare, landmines],
   env: cloudflare.env,
@@ -91,16 +102,61 @@ export default defineConfig({
         "no-restricted-imports": [
           "error",
           {
+            patterns: uiLibraries,
+          },
+        ],
+      },
+    },
+    {
+      files: ["apps/desktop/src/renderer/**/*.{ts,tsx}"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            patterns: [
+              ...uiLibraries,
+              {
+                group: [
+                  "@ai-sdk/*",
+                  "!@ai-sdk/react",
+                  "@anthropic-ai/*",
+                  "better-sqlite3",
+                  "openai",
+                ],
+                message: "Keys and data stay in main. Ask it with window.pond.",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      files: ["apps/{alfred,raycast}/**/*.{ts,tsx}", "packages/cli/**/*.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            patterns: [
+              ...uiLibraries,
+              {
+                group: ["better-sqlite3", "drizzle-orm", "drizzle-orm/*"],
+                message: "Read the Library through Pond's local API.",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      files: ["packages/ui/**/*.{ts,tsx}"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
             patterns: [
               {
-                group: ["@base-ui/react", "@base-ui/react/*"],
-                message:
-                  "Use the @pond/ui component that wraps this Base UI primitive.",
-              },
-              {
-                group: ["@ui-sdk/*"],
-                message:
-                  "Build the behavior in packages/ui and import it from @pond/ui.",
+                group: ["lexical", "@lexical/*"],
+                message: "The editor belongs to the app that owns it.",
               },
             ],
           },

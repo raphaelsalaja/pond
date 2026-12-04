@@ -212,6 +212,15 @@ export function featureEntryError(from, to) {
   return `Cross-feature import bypasses the feature entry: ${from} -> ${to}`;
 }
 
+/** Windows load pages Pond doesn't control, so none may opt out of the sandbox. */
+export function windowSandboxError(path, content) {
+  if (!content.includes("new BrowserWindow(")) return null;
+  return content.includes("sandbox: true") &&
+    !content.includes("sandbox: false")
+    ? null
+    : `BrowserWindow without sandbox: true: ${path}`;
+}
+
 /** TanStack's dev plugin can overwrite the root route with its scaffold. */
 export function rootRouteError(content) {
   return /createRootRoute\(\{\s*component: RootShell,?\s*\}\)/.test(content)
@@ -234,6 +243,8 @@ function main() {
       .filter(Boolean);
     graph.set(source, dependencies);
     const from = relative(desktop, source);
+    const sandboxError = windowSandboxError(from, content);
+    if (sandboxError) errors.push(sandboxError);
     const allDependencies = runtimeImports(content, source, true)
       .map((specifier) => resolveImport(source, specifier))
       .filter(Boolean);

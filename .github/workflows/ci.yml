@@ -33,8 +33,8 @@ jobs:
       - name: Generated files are up to date
         run: pnpm generate && git diff --exit-code
 
-      - name: Dev runtime guard
-        run: node --test scripts/run-dev-singleton.test.mjs
+      - name: Repository script tests
+        run: node --test scripts/run-dev-singleton.test.mjs tools/oxlint/pond/index.test.ts
 
       - name: Lint, architecture, and unused code
         run: pnpm exec turbo run lint:repo architecture:check:repo knip:repo generate:check

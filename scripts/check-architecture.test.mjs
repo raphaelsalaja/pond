@@ -10,6 +10,7 @@ import {
   rootRouteError,
   rendererOwnershipError,
   runtimeImports,
+  windowSandboxError,
 } from "./check-architecture.mjs";
 
 void test("runtime graph distinguishes type-only imports and preserves lazy dependencies", () => {
@@ -132,4 +133,16 @@ void test("reports a root route replaced by the TanStack scaffold", () => {
     ),
     /must only render RootShell/,
   );
+});
+
+const openWindow = (options) =>
+  `new BrowserWindow({ webPreferences: { ${options} } })`;
+
+void test("reports a window that leaves the sandbox", () => {
+  assert.equal(windowSandboxError("a.ts", openWindow("sandbox: true")), null);
+  assert.match(
+    windowSandboxError("a.ts", openWindow("sandbox: false")),
+    /a\.ts/,
+  );
+  assert.match(windowSandboxError("a.ts", openWindow("")), /a\.ts/);
 });
