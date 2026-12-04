@@ -83,6 +83,7 @@ import {
 import { ensureIngestToken } from "./keychain";
 import { broadcast } from "./lib/broadcast";
 import { applyChromiumMemoryLimits } from "./lib/chromium-memory";
+import { armExitWatchdog } from "./lib/exit-watchdog";
 import { rotateBundleBackups } from "./lib/library-config";
 import { LibraryMetadataError } from "./lib/library-id";
 import { readLibraryPointer } from "./lib/library-pointer";
@@ -237,6 +238,15 @@ void singleInstanceLock.then((acquired) => {
     log.warn("[pond] another Pond instance holds the lock; quitting");
     app.quit();
     return;
+  }
+  if (!wantsMcp) {
+    /** Linux updates install inside `quit` listeners and may wait for a password, so the deadline starts after the last one. */
+    app.once("quit", () =>
+      process.nextTick(armExitWatchdog, {
+        onError: (error: Error) =>
+          log.warn("[pond] exit watchdog failed to start", error),
+      }),
+    );
   }
   const protocolMode = protocolRegistration({
     platform: process.platform,
@@ -395,6 +405,7 @@ void app
     }
     closeMissingLibraryWindow();
     launched = true;
+    app.on("activate", () => void handleActivate());
     flushDroppedFiles();
     watchMainThreadStalls();
 
@@ -411,14 +422,14 @@ void app
       markSaveLinksReady();
     }
 
-    app.on("activate", () => void handleActivate());
-
     void postLaunchInit().catch((cause: unknown) =>
       log.error("[pond] post-launch init failed", cause),
     );
   })
   .catch((cause: unknown) => {
     log.error("[pond] launch failed", cause);
+    /** Without a window, this process would only hold the lock that stops Pond from opening again. */
+    if (!launched) app.quit();
   });
 
 async function openActiveLibrary(): Promise<PondPaths | null> {

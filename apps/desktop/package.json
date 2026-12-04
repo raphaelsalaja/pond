@@ -49,6 +49,7 @@
     "test:setup": "node --test ./scripts/postinstall.test.mjs ./scripts/verify-binaries.test.mjs ./scripts/verify-binaries.test.cjs ./scripts/verify-runtime-packages.test.mjs ./scripts/with-electron-node.test.mjs",
     "sandbox:import-scope": "pnpm run build && electron ./scripts/sandbox-import-scope/index.cjs",
     "smoke:desktop": "electron ./scripts/smoke-desktop.cjs",
+    "smoke:exit": "node ./scripts/smoke-exit.cjs",
     "smoke:journeys": "electron ./scripts/journeys.cjs",
     "smoke:mcp": "node ./scripts/smoke-mcp.mjs",
     "smoke:memory": "electron ./scripts/measure-memory.cjs",

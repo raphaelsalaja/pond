@@ -149,6 +149,9 @@ jobs:
       - name: MCP server smoke
         run: xvfb-run -a pnpm --filter @pond/desktop smoke:mcp
 
+      - name: Exit smoke
+        run: xvfb-run -a pnpm --filter @pond/desktop smoke:exit
+
       - name: Desktop journeys
         run: xvfb-run -a pnpm --filter @pond/desktop smoke:journeys
 
@@ -181,6 +184,9 @@ jobs:
       - name: MCP server smoke
         run: pnpm --filter @pond/desktop smoke:mcp
 
+      - name: Exit smoke
+        run: pnpm --filter @pond/desktop smoke:exit
+
       - name: Desktop memory budgets
         run: pnpm --filter @pond/desktop smoke:memory
 
@@ -205,6 +211,9 @@ jobs:
 
       - name: MCP server smoke
         run: pnpm --filter @pond/desktop smoke:mcp
+
+      - name: Exit smoke
+        run: pnpm --filter @pond/desktop smoke:exit
 
       - name: Desktop memory budgets
         run: pnpm --filter @pond/desktop smoke:memory
@@ -240,3 +249,6 @@ jobs:
 
       - name: MCP server smoke
         run: xvfb-run -a pnpm --filter @pond/desktop smoke:mcp
+
+      - name: Exit smoke
+        run: xvfb-run -a pnpm --filter @pond/desktop smoke:exit
