@@ -16,6 +16,11 @@
   border: 0;
 }
 
+.rail .fish-muted {
+  --avatar-body: currentColor;
+  --avatar-eyes: var(--ds-background-primary);
+}
+
 .items {
   flex: 1;
 }

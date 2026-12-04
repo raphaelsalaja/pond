@@ -36,6 +36,23 @@ describe("folder sidebar navigation", () => {
     });
   });
 
+  it("renders the Fish rail icon monochrome until Fish is active", async () => {
+    await harness.mount();
+    const fishButton = harness.button("Fish");
+    const mark = fishButton.querySelector("span > span");
+    if (!mark) throw new Error("Expected Fish mark element");
+    expect(
+      getComputedStyle(mark).getPropertyValue("--avatar-body").trim(),
+    ).toBe("currentColor");
+
+    await act(async () => fishButton.click());
+    await vi.waitFor(() => {
+      expect(
+        getComputedStyle(mark).getPropertyValue("--avatar-body").trim(),
+      ).not.toBe("currentColor");
+    });
+  });
+
   it("opens a fish from the Fish group", async () => {
     harness.set({
       fish: [

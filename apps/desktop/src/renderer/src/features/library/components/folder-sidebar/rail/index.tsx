@@ -62,22 +62,23 @@ interface RailProps {
   onSectionChange: (section: RailSection) => void;
 }
 
-function LeadFish() {
+function LeadFish({ active }: { active: boolean }) {
   const lead = useFishList()[0];
   return (
     <FishMark
+      className={active ? undefined : styles["fish-muted"]}
       color={lead?.color ?? FISH_COLORS[0]}
       species={lead?.species ?? FISH_SPECIES[0]}
     />
   );
 }
 
-function icon(item: RailItem): ReactNode {
+function icon(item: RailItem, active: boolean): ReactNode {
   switch (item) {
     case "library":
       return <IconLibrary />;
     case "fish":
-      return <LeadFish />;
+      return <LeadFish active={active} />;
     case "canvases":
       return <IconCanvas />;
     case "inbox":
@@ -126,7 +127,7 @@ export function Rail({ value, sections, onSectionChange }: RailProps) {
         key={kind}
         value={kind}
         label={LABELS[kind]}
-        icon={icon(kind)}
+        icon={icon(kind, value === kind)}
         shortcut={SHORTCUTS.get(kind)}
         count={badges.get(kind)}
         dot={dots.get(kind)}
@@ -155,7 +156,7 @@ export function Rail({ value, sections, onSectionChange }: RailProps) {
                     key={section}
                     value={section}
                     label={LABELS[section]}
-                    icon={icon(section)}
+                    icon={icon(section, value === section)}
                     shortcut={SHORTCUTS.get(section)}
                     onSelect={() => onSectionChange(section)}
                   />,
