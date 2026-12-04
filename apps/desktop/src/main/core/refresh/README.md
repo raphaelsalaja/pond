@@ -43,6 +43,10 @@ screenshot navigation — is gated by one shared governor in
   cooldowns, circuit breaker, manual/at-risk pauses). The hidden-window pool
   (`harvest-window/pool.ts`) calls `acquire` inside `leaseWindow`, so anything that
   leases a window is automatically paced.
+- **No window, no exception.** A list sync that calls a Source's API directly
+  sends every request through `governed(source)` in
+  [`request-pace.ts`](../pipeline/request-pace.ts), which acquires and reports.
+  `sync/governed-lists.test.ts` fails when one skips it.
 - **Respect platform signals.** `report` reads `retry-after` /
   `x-rate-limit-remaining` / `x-rate-limit-reset` and adjusts pacing (AIMD) and
   cooldowns. Harvesters return `rate_limited` on HTTP 429 and **never** escalate

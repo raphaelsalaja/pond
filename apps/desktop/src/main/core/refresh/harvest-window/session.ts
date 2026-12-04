@@ -7,6 +7,7 @@ import log from "electron-log/main.js";
 import { z } from "zod";
 import { readMymindCredential } from "../../mymind/credentials";
 import { extractorFor } from "../../pipeline/extractors";
+import type { RequestPace } from "../../pipeline/request-pace";
 import {
   listAccountsForSource,
   partitionForAccount,
@@ -123,45 +124,46 @@ const ProbeHandleSchema = z.string().catch("");
 
 export async function probeUserHandle(
   source: Source,
-  partition?: string,
+  partition: string,
+  pace: RequestPace,
 ): Promise<string | null> {
   if (source === "reddit") {
     const { probeRedditHandle } = await import("../harvest/reddit/api");
-    const viaApi = await probeRedditHandle(partition ?? PARTITION);
+    const viaApi = await probeRedditHandle(partition, pace);
     if (viaApi) return viaApi;
   }
   if (source === "cosmos") {
     const { probeCosmosHandle } = await import("../harvest/cosmos/api");
-    return probeCosmosHandle(partition ?? PARTITION);
+    return probeCosmosHandle(partition, pace);
   }
   if (source === "github") {
     const { probeGithubHandle } = await import("../harvest/github/account");
-    const viaCookie = await probeGithubHandle(partition ?? PARTITION);
+    const viaCookie = await probeGithubHandle(partition);
     if (viaCookie) return viaCookie;
   }
   if (source === "substack") {
     const { probeSubstackHandle } = await import("../harvest/substack/api");
-    return probeSubstackHandle(partition ?? PARTITION);
+    return probeSubstackHandle(partition, pace);
   }
   if (source === "tumblr") {
     const { probeTumblrHandle } = await import("../harvest/tumblr/api");
-    return probeTumblrHandle(partition ?? PARTITION);
+    return probeTumblrHandle(partition, pace);
   }
   if (source === "savee") {
     const { probeSaveeHandle } = await import("../harvest/savee/api");
-    return probeSaveeHandle(partition ?? PARTITION);
+    return probeSaveeHandle(partition, pace);
   }
   if (source === "behance") {
     const { probeBehanceHandle } = await import("../harvest/behance/api");
-    return probeBehanceHandle(partition ?? PARTITION);
+    return probeBehanceHandle(partition, pace);
   }
   if (source === "vimeo") {
     const { probeVimeoHandle } = await import("../harvest/vimeo/api");
-    return probeVimeoHandle(partition ?? PARTITION);
+    return probeVimeoHandle(partition, pace);
   }
   if (source === "tiktok") {
     const { probeTiktokHandle } = await import("../harvest/tiktok/api");
-    const viaApi = await probeTiktokHandle(partition ?? PARTITION);
+    const viaApi = await probeTiktokHandle(partition, pace);
     if (viaApi) return viaApi;
   }
   const lease = await leaseWindow(source, { partition });

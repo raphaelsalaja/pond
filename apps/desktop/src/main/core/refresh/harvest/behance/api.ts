@@ -4,11 +4,12 @@ import { session } from "electron";
 import type { Session } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
+import { governed } from "../../../pipeline/request-pace";
+import type { RequestPace } from "../../../pipeline/request-pace";
 import { partitionForIngest } from "../../../sync/accounts";
 import {
   browserUserAgent,
   NAV_TIMEOUT_MS,
-  PARTITION,
 } from "../../harvest-window/constants";
 import { navigateWithTimeout } from "../../harvest-window/navigation";
 import { leaseWindow } from "../../harvest-window/pool";
@@ -79,23 +80,25 @@ async function ensureBcp(ses: Session): Promise<string> {
   return value;
 }
 
-function sessionPost(partition: string): BehancePost {
+function sessionPost(partition: string, pace: RequestPace): BehancePost {
   const ses = session.fromPartition(partition);
   const ua = browserUserAgent();
   return async (body) => {
     const bcp = await ensureBcp(ses);
-    return ses.fetch(GRAPHQL_URL, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-bcp": bcp,
-        "x-requested-with": "XMLHttpRequest",
-        origin: WWW,
-        referer: `${WWW}/`,
-        "user-agent": ua,
-      },
-      body,
-    });
+    return pace(() =>
+      ses.fetch(GRAPHQL_URL, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-bcp": bcp,
+          "x-requested-with": "XMLHttpRequest",
+          origin: WWW,
+          referer: `${WWW}/`,
+          "user-agent": ua,
+        },
+        body,
+      }),
+    );
   };
 }
 
@@ -161,9 +164,10 @@ async function warmBehance(partition: string): Promise<void> {
 }
 
 export async function probeBehanceHandle(
-  partition: string = PARTITION,
+  partition: string,
+  pace: RequestPace,
 ): Promise<string | null> {
-  const post = sessionPost(partition);
+  const post = sessionPost(partition, pace);
   let viewer = await viewerUsername(post);
   if (!viewer.ok && viewer.challenge) {
     await warmBehance(partition);
@@ -253,7 +257,7 @@ export async function harvestBehanceAppreciations(
   partition?: string,
 ): Promise<ListHarvestResult> {
   const jar = partition ?? (await partitionForIngest("behance"));
-  const post = sessionPost(jar);
+  const post = sessionPost(jar, governed("behance"));
   const first = await readBehanceAppreciations(args, post);
   if (first.ok || !("challenge" in first)) return first;
   await warmBehance(jar);

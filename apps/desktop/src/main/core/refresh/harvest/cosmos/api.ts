@@ -2,8 +2,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { session } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
+import { governed } from "../../../pipeline/request-pace";
+import type { RequestPace } from "../../../pipeline/request-pace";
 import { partitionForIngest } from "../../../sync/accounts";
-import { PARTITION } from "../../harvest-window/constants";
 import type { ListHarvestArgs, ListHarvestResult } from "../list-types";
 import { cosmosAccessToken, refreshResultFromResponse } from "./access-token";
 import type {
@@ -71,22 +72,28 @@ const GraphqlEnvelopeSchema = z
   })
   .catch({});
 
+/** The owner is part of a collection's address, so walking one needs no viewer lookup. */
+type OwnedCollection = CosmosCollection & { ownerUsername: string };
+
 type JsonResult<T> = { ok: true; json: T } | { ok: false; status: number };
 
 export async function probeCosmosHandle(
-  partition: string = PARTITION,
+  partition: string,
+  pace: RequestPace,
 ): Promise<string | null> {
-  const viewer = await fetchCosmosViewer(partition);
+  const viewer = await fetchCosmosViewer(partition, pace);
   if (!viewer) return null;
   log.info("[pond cosmos-api] probed handle", viewer.handle);
   return viewer.handle;
 }
 
 export async function fetchCosmosViewer(
-  partition: string = PARTITION,
+  partition: string,
+  pace: RequestPace,
 ): Promise<CosmosViewer | null> {
   const result = await cosmosGraphql(
     partition,
+    pace,
     "PondViewer",
     VIEWER_QUERY,
     {},
@@ -96,27 +103,28 @@ export async function fetchCosmosViewer(
   return viewerFromMeData(result.json);
 }
 
-interface CosmosSession {
-  jar: string;
-  userId: number;
-  handle: string;
-}
-
 type FetchPage = (
-  auth: CosmosSession,
   pageCursor: string | undefined,
 ) => Promise<JsonResult<LibraryPage>>;
 
-export function harvestCosmosLibrary(
+export async function harvestCosmosLibrary(
   args: ListHarvestArgs,
   partition?: string,
 ): Promise<ListHarvestResult> {
-  return harvestCosmosPages(args, partition, async (auth, pageCursor) => {
+  const jar = partition ?? (await partitionForIngest("cosmos"));
+  const pace = governed("cosmos");
+  const viewer = await fetchCosmosViewer(jar, pace);
+  const userId = Number(viewer?.userId);
+  if (!Number.isInteger(userId) || userId <= 0) {
+    return { ok: false, reason: "auth_required" };
+  }
+  return harvestCosmosPages(args, async (pageCursor) => {
     const result = await cosmosGraphql(
-      auth.jar,
+      jar,
+      pace,
       "PondLibrary",
       LIBRARY_QUERY,
-      { userId: auth.userId, pageSize: PAGE_SIZE, pageCursor },
+      { userId, pageSize: PAGE_SIZE, pageCursor },
       CosmosLibraryDataSchema,
     );
     return result.ok
@@ -127,12 +135,14 @@ export function harvestCosmosLibrary(
 
 export function harvestCosmosCollection(
   args: ListHarvestArgs,
-  partition: string | undefined,
-  collection: CosmosCollection,
+  partition: string,
+  collection: OwnedCollection,
 ): Promise<ListHarvestResult> {
-  return harvestCosmosPages(args, partition, async (auth, pageCursor) => {
+  const pace = governed("cosmos");
+  return harvestCosmosPages(args, async (pageCursor) => {
     const result = await cosmosGraphql(
-      auth.jar,
+      partition,
+      pace,
       "PondCollection",
       COLLECTION_QUERY,
       {
@@ -140,7 +150,7 @@ export function harvestCosmosCollection(
         pageCursor,
         input: {
           slug: collection.slug,
-          ownerUsername: collection.ownerUsername ?? auth.handle,
+          ownerUsername: collection.ownerUsername,
         },
       },
       CosmosClusterConnectionsDataSchema,
@@ -153,35 +163,25 @@ export function harvestCosmosCollection(
 
 async function harvestCosmosPages(
   args: ListHarvestArgs,
-  partition: string | undefined,
   fetchPage: FetchPage,
 ): Promise<ListHarvestResult> {
-  const jar = partition ?? (await partitionForIngest("cosmos"));
-  const viewer = await fetchCosmosViewer(jar);
-  if (!viewer) return { ok: false, reason: "auth_required" };
-  const userId = Number(viewer.userId);
-  if (!Number.isInteger(userId) || userId <= 0) {
-    return { ok: false, reason: "auth_required" };
-  }
-  const auth: CosmosSession = { jar, userId, handle: viewer.handle };
-
   const known = new Set(args.knownIds.map(String));
   const earlyStopEnabled = args.earlyStop !== false && known.size > 0;
   const entries = [];
-  let pageCursor: string | undefined;
+  let pageCursor = args.resumeCursor;
   let knownPageStreak = 0;
 
   for (let page = 0; page < MAX_PAGES; page++) {
-    const result = await fetchPage(auth, pageCursor);
+    const result = await fetchPage(pageCursor);
     if (!result.ok) {
       if (result.status === 401 || result.status === 403) {
         return { ok: false, reason: "auth_required" };
       }
-      if (result.status === 429) {
-        return { ok: false, reason: "rate_limited" };
-      }
-      if (page === 0) return { ok: false, reason: "no_match" };
-      break;
+      if (page > 0) break;
+      return {
+        ok: false,
+        reason: result.status === 429 ? "rate_limited" : "no_match",
+      };
     }
     const pageData = result.json;
     if (
@@ -189,7 +189,7 @@ async function harvestCosmosPages(
       pageData.entries.length === 0 &&
       !pageData.nextPageCursor
     ) {
-      log.info("[pond cosmos-api] library empty", viewer.handle);
+      log.info("[pond cosmos-api] list empty");
       return { ok: true, entries: [], reachedEnd: true, seen: 0 };
     }
     let pageFresh = 0;
@@ -206,38 +206,43 @@ async function harvestCosmosPages(
       knownPageStreak = 0;
     }
     if (!pageData.nextPageCursor) {
-      log.info(
-        `[pond cosmos-api] library handle=${viewer.handle} entries=${entries.length}`,
-      );
+      log.info(`[pond cosmos-api] list entries=${entries.length}`);
       return { ok: true, entries, reachedEnd: true, seen: entries.length };
     }
     pageCursor = pageData.nextPageCursor;
     await sleep(400);
   }
-  log.info(
-    `[pond cosmos-api] library handle=${viewer.handle} entries=${entries.length} pages=${MAX_PAGES}`,
-  );
-  return { ok: true, entries, reachedEnd: false, seen: entries.length };
+  log.info(`[pond cosmos-api] list unfinished entries=${entries.length}`);
+  const result: ListHarvestResult = {
+    ok: true,
+    entries,
+    reachedEnd: false,
+    seen: entries.length,
+  };
+  if (pageCursor) result.resumeCursor = pageCursor;
+  return result;
 }
 
 export async function listCosmosCollections(
-  partition: string = PARTITION,
+  partition: string,
 ): Promise<
-  | { ok: true; collections: Array<CosmosCollection> }
+  | { ok: true; collections: Array<OwnedCollection> }
   | { ok: false; status: number }
 > {
-  const viewer = await fetchCosmosViewer(partition);
+  const pace = governed("cosmos");
+  const viewer = await fetchCosmosViewer(partition, pace);
   if (!viewer) return { ok: false, status: 401 };
   const userId = Number(viewer.userId);
   if (!Number.isInteger(userId) || userId <= 0) {
     return { ok: false, status: 401 };
   }
 
-  const collections: Array<CosmosCollection> = [];
+  const collections: Array<OwnedCollection> = [];
   let pageCursor: string | undefined;
   for (let page = 0; page < MAX_PAGES; page++) {
     const result = await cosmosGraphql(
       partition,
+      pace,
       "PondClusters",
       CLUSTERS_QUERY,
       { userId, pageSize: PAGE_SIZE, pageCursor },
@@ -245,7 +250,12 @@ export async function listCosmosCollections(
     );
     if (!result.ok) return result;
     const pageData = pageFromClusters(result.json);
-    collections.push(...pageData.collections);
+    for (const collection of pageData.collections) {
+      collections.push({
+        ...collection,
+        ownerUsername: collection.ownerUsername ?? viewer.handle,
+      });
+    }
     if (!pageData.nextPageCursor) return { ok: true, collections };
     pageCursor = pageData.nextPageCursor;
     await sleep(250);
@@ -262,16 +272,18 @@ interface GraphqlVariables {
 
 async function cosmosGraphql<T>(
   partition: string,
+  pace: RequestPace,
   operationName: string,
   query: string,
   variables: GraphqlVariables,
   schema: z.ZodType<T>,
 ): Promise<JsonResult<T>> {
-  const tokens = tokenSource(partition);
+  const tokens = tokenSource(partition, pace);
   const token = await cosmosAccessToken(tokens);
   if (!token) return { ok: false, status: 401 };
   const result = await postGraphql(
     partition,
+    pace,
     token,
     operationName,
     query,
@@ -284,6 +296,7 @@ async function cosmosGraphql<T>(
   if (!retryToken) return result;
   return postGraphql(
     partition,
+    pace,
     retryToken,
     operationName,
     query,
@@ -294,6 +307,7 @@ async function cosmosGraphql<T>(
 
 async function postGraphql<T>(
   partition: string,
+  pace: RequestPace,
   token: string,
   operationName: string,
   query: string,
@@ -305,19 +319,21 @@ async function postGraphql<T>(
   const url = `${GRAPHQL_URL}?q=${encodeURIComponent(operationName)}`;
   let res: Response;
   try {
-    res = await ses.fetch(url, {
-      method: "POST",
-      headers: {
-        accept: "application/graphql-response+json,application/json;q=0.9",
-        "content-type": "application/json",
-        "x-client-name": COSMOS_CLIENT_NAME,
-        origin: "https://www.cosmos.so",
-        referer: "https://www.cosmos.so/",
-        authorization: `Bearer ${token}`,
-        "user-agent": CHROME_UA,
-      },
-      body: JSON.stringify({ operationName, query, variables }),
-    });
+    res = await pace(() =>
+      ses.fetch(url, {
+        method: "POST",
+        headers: {
+          accept: "application/graphql-response+json,application/json;q=0.9",
+          "content-type": "application/json",
+          "x-client-name": COSMOS_CLIENT_NAME,
+          origin: "https://www.cosmos.so",
+          referer: "https://www.cosmos.so/",
+          authorization: `Bearer ${token}`,
+          "user-agent": CHROME_UA,
+        },
+        body: JSON.stringify({ operationName, query, variables }),
+      }),
+    );
   } catch (error) {
     log.warn("[pond cosmos-api] fetch threw", operationName, error);
     return { ok: false, status: 0 };
@@ -359,7 +375,7 @@ async function postGraphql<T>(
 /** Refreshed tokens by partition, since the refresh replies in its body and the cookie can still hold the lapsed one. */
 const refreshedTokens = new Map<string, string>();
 
-function tokenSource(partition: string): CosmosTokenSource {
+function tokenSource(partition: string, pace: RequestPace): CosmosTokenSource {
   return {
     async held() {
       const cookie = await cookieAccessToken(partition);
@@ -369,7 +385,7 @@ function tokenSource(partition: string): CosmosTokenSource {
         (token): token is string => token !== null && token !== undefined,
       );
     },
-    refresh: (trigger) => refreshAccessToken(partition, trigger),
+    refresh: (trigger) => refreshAccessToken(partition, pace, trigger),
     remember(accessToken) {
       refreshedTokens.set(partition, accessToken);
     },
@@ -391,22 +407,25 @@ async function cookieAccessToken(partition: string): Promise<string | null> {
 /** Sends the session's cookies to the route Cosmos's web client refreshes through, and keeps any cookie it rotates. */
 async function refreshAccessToken(
   partition: string,
+  pace: RequestPace,
   trigger: CosmosRefreshTrigger,
 ): Promise<CosmosRefreshResult> {
   const ses = session.fromPartition(partition);
   ses.setUserAgent(CHROME_UA);
   let res: Response;
   try {
-    res = await ses.fetch(REFRESH_URL, {
-      method: "GET",
-      credentials: "include",
-      headers: {
-        accept: "application/json",
-        "x-cosmos-refresh-trigger": trigger,
-        referer: "https://www.cosmos.so/",
-        "user-agent": CHROME_UA,
-      },
-    });
+    res = await pace(() =>
+      ses.fetch(REFRESH_URL, {
+        method: "GET",
+        credentials: "include",
+        headers: {
+          accept: "application/json",
+          "x-cosmos-refresh-trigger": trigger,
+          referer: "https://www.cosmos.so/",
+          "user-agent": CHROME_UA,
+        },
+      }),
+    );
   } catch (error) {
     log.warn("[pond cosmos-api] token refresh threw", error);
     return { ok: false, reason: "transient" };

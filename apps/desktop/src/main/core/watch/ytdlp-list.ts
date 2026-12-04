@@ -1,6 +1,8 @@
 import type { Source, WatchKind } from "@pond/schema/db";
 import log from "electron-log/main.js";
 import { z } from "zod";
+import { report } from "../pipeline/rate-governor";
+import { refusedTurn } from "../pipeline/request-pace";
 import { sourceIdFromUrl } from "../pipeline/url";
 import { binariesAvailable } from "../refresh/binaries";
 import { runWithTimeout } from "../refresh/yt-dlp-process";
@@ -61,6 +63,8 @@ export async function listYtdlpWatch(
   }
   const target = listUrl(source, handle, kind);
   if (!target) return { ok: false, reason: "unknown" };
+  const refused = await refusedTurn(source, signal);
+  if (refused) return { ok: false, reason: refused };
 
   const argv = [
     "--flat-playlist",
@@ -83,6 +87,10 @@ export async function listYtdlpWatch(
   if (code !== 0 && stdout.trim().length === 0) {
     const tail = stderr.slice(-300);
     log.warn("[pond watch:ytdlp] listing failed", source, handle, code, tail);
+    if (/HTTP Error 429/i.test(tail)) {
+      report(source, { ok: false, rateLimited: true });
+      return { ok: false, reason: "rate_limited" };
+    }
     if (/404|not found|does not exist|unable to find/i.test(tail)) {
       return { ok: false, reason: "not_found" };
     }

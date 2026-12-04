@@ -3,6 +3,7 @@ import log from "electron-log/main.js";
 import { IPC } from "../../../../../shared/constants";
 import { broadcast } from "../../../../lib/broadcast";
 import { clearPendingSessionSource } from "../../../../pending-session";
+import { unpaced } from "../../../pipeline/request-pace";
 import { syncAccount } from "../../../sync";
 import {
   createAccount,
@@ -55,7 +56,7 @@ export async function connectByHandle(
 
 export function liveConnectDeps(): ConnectDeps {
   return {
-    resolve: (handle) => resolveProfile(publicGet(), handle),
+    resolve: (handle) => resolveProfile(publicGet(unpaced), handle),
     findByIdentity: (did) => findAccountByIdentityKey("bluesky", did),
     create: ({ source, handle, identityKey }) =>
       createAccount({
