@@ -96,7 +96,7 @@ export {
   type SaveDragDataTransfer,
   saveDropIds,
 } from "./lib/start-drag";
-export { displayTitleForSave, isTextOnlySave } from "./lib/text";
+export { displayTitleForSave, isNoteSave } from "./lib/text";
 export { asUrlList } from "./lib/url-list";
 export { previewFileIndex, runViewerAction } from "./lib/viewer-actions";
 export { activeVideoShown } from "./state/active-video";

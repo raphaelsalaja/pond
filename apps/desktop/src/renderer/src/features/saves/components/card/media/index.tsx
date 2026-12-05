@@ -8,6 +8,7 @@ import { FilePreview } from "@/features/saves/components/card/media/file-preview
 import { HoverGallery } from "@/features/saves/components/card/media/hover-gallery";
 import { HoverVideo } from "@/features/saves/components/card/media/hover-video";
 import { CardImage } from "@/features/saves/components/card/media/image";
+import { NotePreview } from "@/features/saves/components/card/media/note-preview";
 import { TextPreview } from "@/features/saves/components/card/media/text-preview";
 import { RichFilePreview } from "@/features/saves/components/card/rich-file-preview";
 import type { LibraryCardView } from "@/features/saves/components/card/types";
@@ -27,7 +28,13 @@ import type {
 } from "@/features/saves/lib/media/units";
 import { buildPondUrl } from "@/features/saves/lib/media/url";
 import { shouldBlurSensitiveThumbnail } from "@/features/saves/lib/sensitive-content";
-import { isTextOnlySave, textBodyForSave } from "@/features/saves/lib/text";
+import {
+  displayTitleForSave,
+  isNoteSave,
+  isTextOnlySave,
+  noteBodyForSave,
+  textBodyForSave,
+} from "@/features/saves/lib/text";
 import { aspectDimsFor, aspectFor } from "@/features/saves/state/aspect";
 import type { Save, SaveFile } from "@/features/saves/types";
 import { usePrefs } from "@/shared/state/prefs";
@@ -204,7 +211,9 @@ export const PreparedCardThumb = memo(function PreparedCardThumb({
   const fitsOrientedTile =
     view === "grid" || view === "waterfall" || view === "justified";
   const safeActive = slides ? Math.min(active, slides.length - 1) : 0;
-  const showPlaceholder = (!unit || broken) && !richPreview;
+  /** Notes draw live from their text, so a card never shows a stale or raw-syntax cover. */
+  const note = isNoteSave(save) && save.mediaType?.toLowerCase() === "text";
+  const showPlaceholder = (!unit || broken) && !richPreview && !note;
   const textPreview =
     showPlaceholder && isTextOnlySave(save) ? textBodyForSave(save) : null;
   const fallbackFile = showPlaceholder ? primary : null;
@@ -228,7 +237,12 @@ export const PreparedCardThumb = memo(function PreparedCardThumb({
       onPointerLeave={onPointerLeave}
     >
       <div className={styles.visual}>
-        {richPreview ? (
+        {note ? (
+          <NotePreview
+            title={displayTitleForSave(save)}
+            markdown={noteBodyForSave(save)}
+          />
+        ) : richPreview ? (
           <RichFilePreview
             kind={richPreview.kind}
             saveId={save.id}
@@ -257,7 +271,7 @@ export const PreparedCardThumb = memo(function PreparedCardThumb({
             onBroken={onBroken}
           />
         ) : null}
-        {!richPreview && hoverUnit && !broken && !hoverBroken ? (
+        {!note && !richPreview && hoverUnit && !broken && !hoverBroken ? (
           <HoverVideo
             key={hoverUnit.url}
             saveId={save.id}

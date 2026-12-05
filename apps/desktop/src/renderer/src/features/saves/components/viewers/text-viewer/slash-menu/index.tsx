@@ -20,6 +20,7 @@ import {
   IconOrderedList,
   IconPaperclip,
   IconSquareCode,
+  IconTable,
   IconVideo,
 } from "@pond/icons";
 import { Menu } from "@pond/ui";
@@ -33,11 +34,16 @@ import type {
 } from "react";
 import { createPortal } from "react-dom";
 import { platformGlyphs } from "@/shared/lib/shortcuts";
-import { $applyNoteBlock, insertNoteFiles, promptYouTube } from "../commands";
+import {
+  $applyNoteBlock,
+  $insertNoteTable,
+  insertNoteFiles,
+  promptYouTube,
+} from "../commands";
 import type { NoteBlock } from "../commands";
 import styles from "./styles.module.css";
 
-type SlashKind = NoteBlock | "media" | "gif" | "files" | "youtube";
+type SlashKind = NoteBlock | "media" | "gif" | "files" | "youtube" | "table";
 
 class SlashOption extends MenuOption {
   label: string;
@@ -170,6 +176,13 @@ const GROUPS: Array<Array<SlashOption>> = [
       keywords: "mermaid",
     }),
     new SlashOption({
+      key: "table",
+      label: "Table",
+      glyph: IconTable,
+      kind: "table",
+      keywords: "grid gfm",
+    }),
+    new SlashOption({
       key: "collapse",
       label: "Collapsible Section",
       shortcut: ["⌘", "⇧", "6"],
@@ -237,6 +250,9 @@ export function SlashMenu() {
           case "gif":
           case "files":
           case "youtube":
+            return;
+          case "table":
+            $insertNoteTable();
             return;
           default:
             $applyNoteBlock(option.kind);

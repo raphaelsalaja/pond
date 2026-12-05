@@ -1,0 +1,40 @@
+.find {
+  display: flex;
+  gap: var(--ds-space-2xs);
+  align-items: center;
+}
+
+.count {
+  min-width: 5.5em;
+  font-size: var(--ds-text-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--ds-foreground-secondary);
+  text-align: center;
+}
+
+.popup {
+  display: grid;
+  gap: var(--ds-space-md);
+  width: 300px;
+  padding: var(--ds-space-md);
+}
+
+.row {
+  display: grid;
+  gap: var(--ds-space-xs);
+}
+
+.label {
+  font-size: var(--ds-text-small);
+  font-weight: var(--ds-weight-medium);
+  color: var(--ds-foreground-secondary);
+}
+
+.stats {
+  padding-top: var(--ds-space-sm);
+  margin: 0;
+  font-size: var(--ds-text-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--ds-foreground-tertiary);
+  border-top: 1px solid var(--ds-border-subtle);
+}

@@ -305,6 +305,63 @@ export const savesMutationQueries = {
     },
   ),
 
+  "saves.readNote": query(z.object({ id: StringParam }), async ({ id }) => {
+    const { readNote } = await import("../../core/note-file");
+    const note = await readNote(id);
+    return note
+      ? { ok: true as const, ...note }
+      : { ok: false as const, error: "This Note is no longer in the Library." };
+  }),
+
+  "saves.writeNote": query(
+    z.union([
+      z.object({ id: StringParam, markdown: z.string() }),
+      z.object({ id: StringParam, source: z.string() }),
+    ]),
+    async (params): Promise<QueryResult<"saves.writeNote">> => {
+      const { writeNote } = await import("../../core/note-file");
+      return writeNote(
+        params.id,
+        "source" in params
+          ? { kind: "source", source: params.source }
+          : { kind: "body", markdown: params.markdown },
+      );
+    },
+  ),
+
+  "saves.retitleNote": query(
+    z.object({ id: StringParam, previous: NullableStringParam }),
+    async ({ id, previous }) => {
+      const { retitleNote } = await import("../../core/note-file");
+      await retitleNote(id, previous);
+      return { ok: true as const };
+    },
+  ),
+
+  "saves.addNoteFiles": query(
+    z.union([
+      z.object({ id: StringParam, paths: z.array(z.string()).min(1).max(50) }),
+      z.object({ id: StringParam, clipboard: z.literal(true) }),
+    ]),
+    async (params): Promise<QueryResult<"saves.addNoteFiles">> => {
+      const { addNoteFiles } = await import("../../core/note-file");
+      if ("paths" in params) {
+        return addNoteFiles(
+          params.id,
+          params.paths.map((sourcePath) => ({ sourcePath })),
+        );
+      }
+      const { readClipboardImage } = await import("./saves-import-clipboard");
+      const image = await readClipboardImage();
+      if (image.isEmpty()) {
+        return { ok: false, error: "There's no image on the clipboard." };
+      }
+      return addNoteFiles(params.id, [
+        { bytes: image.toPNG(), filename: "Pasted Image.png" },
+      ]);
+    },
+  ),
+
   "saves.regeneratePoster": query(
     z.object({ id: StringParam }),
     async ({ id }) => {

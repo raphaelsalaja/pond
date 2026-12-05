@@ -8,6 +8,7 @@ import type {
   MediaPickOptions,
   MediaUnit,
 } from "@/features/saves/lib/media/units";
+import { isNoteSave, noteBodyForSave } from "@/features/saves/lib/text";
 import type { Save } from "@/features/saves/types";
 import { libraryScopedKey } from "@/shared/lib/library-scope";
 import { clamp } from "@/shared/lib/math";
@@ -163,7 +164,27 @@ export function layoutAspectFor(
   return orientAspectRatio(aspectFor(save, opts), save.rotate);
 }
 
+const SHORT_NOTE_RATIO = 1.3;
+const LONG_NOTE_RATIO = 0.72;
+const SHORT_NOTE_CHARACTERS = 120;
+const LONG_NOTE_CHARACTERS = 1200;
+
+/** A Note's card grows from a short landscape slip to a page as its text gets longer, the same on every render. */
+function noteAspect(markdown: string): number {
+  const length = markdown.trim().length;
+  const progress = clamp(
+    (length - SHORT_NOTE_CHARACTERS) /
+      (LONG_NOTE_CHARACTERS - SHORT_NOTE_CHARACTERS),
+    0,
+    1,
+  );
+  return SHORT_NOTE_RATIO + (LONG_NOTE_RATIO - SHORT_NOTE_RATIO) * progress;
+}
+
 export function aspectFor(save: Save, opts: MediaPickOptions = {}): number {
+  if (save.mediaType?.toLowerCase() === "text" && isNoteSave(save)) {
+    return noteAspect(noteBodyForSave(save));
+  }
   const coverKey = coverKeyForSave(save, opts);
   const key = measuredKey(save.id, coverKey);
   const measured = measuredAspects.get(key);

@@ -4,6 +4,8 @@ import { isHTMLElement } from "@pond/ui/dom";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import log from "electron-log/renderer";
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -18,6 +20,7 @@ import {
   controlKeepsKey,
   displayTitleForSave,
   inspect,
+  isNoteSave,
   MediaViewer,
   onQuickPreviewRequest,
   openSave,
@@ -49,6 +52,13 @@ import { bindingKeys, useShortcutBindings } from "@/shared/lib/shortcuts";
 import { usePrefs } from "@/shared/state/prefs";
 import { Compare } from "./compare";
 import { PreviewBar } from "./title-bar";
+
+/** Notes render with the editor's typography, which only loads when a Note is previewed. */
+const NotePreview = lazy(() =>
+  import("@/features/saves/viewers").then((module) => ({
+    default: module.NotePreview,
+  })),
+);
 import styles from "./styles.module.css";
 
 export function HoverPreview() {
@@ -424,7 +434,11 @@ export function HoverPreview() {
                 onZoom={setCompareZoom}
               />
             ) : save ? (
-              storedFile ? (
+              isNoteSave(save) ? (
+                <Suspense fallback={null}>
+                  <NotePreview key={save.id} save={save} />
+                </Suspense>
+              ) : storedFile ? (
                 <StoredFileViewer
                   save={save}
                   file={storedFile}
