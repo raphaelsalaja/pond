@@ -211,10 +211,17 @@ describe.skipIf(!nativeSqliteAvailable())("Rules", () => {
     });
 
     it("runs every matching Rule, never a disabled one, and only once", async () => {
+      /** Both Rules share a timestamp, so only creation order can put A first. */
       const a = createRule(
         newSaveRule({ actions: [{ kind: "addTags", tags: ["A"] }] }),
+        undefined,
+        1000,
       );
-      createRule(newSaveRule({ actions: [{ kind: "addTags", tags: ["B"] }] }));
+      createRule(
+        newSaveRule({ actions: [{ kind: "addTags", tags: ["B"] }] }),
+        undefined,
+        1000,
+      );
       const off = createRule(
         newSaveRule({ actions: [{ kind: "addTags", tags: ["Off"] }] }),
       );

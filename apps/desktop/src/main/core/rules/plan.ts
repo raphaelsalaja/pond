@@ -135,9 +135,11 @@ export interface BatchPlan {
 }
 
 /**
- * Runs every matching Rule against each Save in a stable order. Actions only
+ * Runs every matching Rule against each Save, oldest first. Actions only
  * add, so the end state doesn't depend on order; the order only decides
- * which Rule gets credit when two of them ask for the same change.
+ * which Rule gets credit when two of them ask for the same change, and in
+ * what order their tags land. Rules created in the same millisecond keep the
+ * order they were given in, which is the order they were created.
  */
 export function planBatch(
   rules: ReadonlyArray<Rule>,
@@ -145,9 +147,7 @@ export function planBatch(
   targets: ReadonlyMap<string, RuleTarget>,
   folderExists: (folderId: string) => boolean,
 ): BatchPlan {
-  const ordered = [...rules].sort(
-    (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
-  );
+  const ordered = [...rules].sort((a, b) => a.createdAt - b.createdAt);
   const batch: BatchPlan = { outcomes: [], targets: new Map() };
   for (const [saveId, before] of targets) {
     let current = before;

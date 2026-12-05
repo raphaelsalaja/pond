@@ -126,6 +126,25 @@ describe("planBatch", () => {
     ]);
   });
 
+  it("keeps creation order for Rules created in the same millisecond", () => {
+    const first = rule("z-first", 5, [{ kind: "addTags", tags: ["A"] }]);
+    const second = rule("a-second", 5, [{ kind: "addTags", tags: ["B"] }]);
+    const batch = planBatch(
+      [first, second],
+      new Map([
+        ["z-first", new Set(["s1"])],
+        ["a-second", new Set(["s1"])],
+      ]),
+      new Map([["s1", target]]),
+      exists,
+    );
+    expect(batch.outcomes.map((outcome) => outcome.ruleId)).toEqual([
+      "z-first",
+      "a-second",
+    ]);
+    expect(batch.targets.get("s1")?.after.tags).toEqual(["Reading", "A", "B"]);
+  });
+
   it("leaves Saves no Rule matched alone", () => {
     const batch = planBatch(
       [rule("a", 1, [{ kind: "favorite" }])],
