@@ -1,4 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import type { ListKind } from "@pond/schema/db";
 import type { Capture } from "@pond/schema/raw";
 import { session } from "electron";
@@ -8,6 +7,7 @@ import type { RequestPace } from "../../../pipeline/request-pace";
 import { partitionForIngest } from "../../../sync/accounts";
 import { mergeEntryListKinds, unionById } from "../../../sync/harvest-union";
 import { browserUserAgent } from "../../harvest-window/constants";
+import { sleep } from "../lib/sleep";
 import type {
   ListEntry,
   ListHarvestArgs,

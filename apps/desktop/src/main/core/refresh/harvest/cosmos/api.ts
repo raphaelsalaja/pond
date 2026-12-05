@@ -1,10 +1,10 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import { session } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
 import { governed } from "../../../pipeline/request-pace";
 import type { RequestPace } from "../../../pipeline/request-pace";
 import { partitionForIngest } from "../../../sync/accounts";
+import { sleep } from "../lib/sleep";
 import type { ListHarvestArgs, ListHarvestResult } from "../list-types";
 import { cosmosAccessToken, refreshResultFromResponse } from "./access-token";
 import type {

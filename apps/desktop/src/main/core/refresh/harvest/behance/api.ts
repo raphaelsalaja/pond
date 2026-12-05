@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { setTimeout as sleep } from "node:timers/promises";
 import { session } from "electron";
 import type { Session } from "electron";
 import log from "electron-log/main.js";
@@ -13,6 +12,7 @@ import {
 } from "../../harvest-window/constants";
 import { navigateWithTimeout } from "../../harvest-window/navigation";
 import { leaseWindow } from "../../harvest-window/pool";
+import { sleep } from "../lib/sleep";
 import type {
   ListEntry,
   ListHarvestArgs,

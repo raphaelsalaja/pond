@@ -46,7 +46,8 @@ import { listPinterestWatch } from "../watch/pinterest-rss";
 import { ensureAccountHandle } from "./account-key";
 import { LIST_HARVEST_SOURCES } from "./run-list";
 
-const PARTITION = "persist:pond-test";
+/** Each test signs in to its own partition, so a walk that outlives its test can only reach that test's network. */
+let partition = "persist:pond-test-0";
 /** Every list keeps offering another page, so the network fails after this many requests. */
 const ANSWERED_REQUESTS = 5;
 
@@ -110,7 +111,7 @@ const HTML = `<li id="clip_1"></li>
 <script id="___INITIAL_STATE___">{"apiFetchStore":{"API_TOKEN":"token"}}</script>`;
 
 const IN_PAGE = { knownIds: [], accountKey: "reader" };
-const OPTS = { partition: PARTITION };
+const opts = () => ({ partition });
 
 interface InPageWalk {
   name: string;
@@ -135,7 +136,7 @@ const IN_PAGE_WALKS: Array<InPageWalk> = [
   {
     name: "Twitter bookmarks",
     source: "twitter",
-    read: () => harvestTwitterBookmarks({ knownIds: [] }, OPTS),
+    read: () => harvestTwitterBookmarks({ knownIds: [] }, opts()),
     globals: { __pondBookmarksRequest: { url: "/graphql/a/Bookmarks" } },
     reply: (n) => ({
       data: {
@@ -158,7 +159,7 @@ const IN_PAGE_WALKS: Array<InPageWalk> = [
   {
     name: "Threads saved",
     source: "threads",
-    read: () => harvestThreadsList("saved", { knownIds: [] }, OPTS),
+    read: () => harvestThreadsList("saved", { knownIds: [] }, opts()),
     globals: {
       /** Threads only asks for a second page once you scroll. */
       scrollBy(this: typeof globalThis) {
@@ -174,7 +175,7 @@ const IN_PAGE_WALKS: Array<InPageWalk> = [
   {
     name: "Instagram saved",
     source: "instagram",
-    read: () => harvestSourceList("instagram", IN_PAGE, OPTS),
+    read: () => harvestSourceList("instagram", IN_PAGE, opts()),
     reply: (n) => ({
       items: [{ media: { code: `code${n}`, media_type: 1 } }],
       more_available: true,
@@ -184,7 +185,7 @@ const IN_PAGE_WALKS: Array<InPageWalk> = [
   {
     name: "Instagram likes",
     source: "instagram",
-    read: () => harvestInstagramLikedList({ knownIds: [] }, OPTS),
+    read: () => harvestInstagramLikedList({ knownIds: [] }, opts()),
     globals: {
       __pondIgBloksCaptures: [bloks(0)],
       __pondIgLikesRequest: {
@@ -198,7 +199,7 @@ const IN_PAGE_WALKS: Array<InPageWalk> = [
   {
     name: "Instagram collections",
     source: "instagram",
-    read: () => listSourceCollections("instagram", OPTS),
+    read: () => listSourceCollections("instagram", opts()),
     reply: (n) => ({
       items: [{ collection_id: n, collection_name: "Art" }],
       more_available: true,
@@ -209,7 +210,7 @@ const IN_PAGE_WALKS: Array<InPageWalk> = [
     name: "a TikTok collection",
     source: "tiktok",
     read: () =>
-      harvestSourceList("tiktok", { ...IN_PAGE, collectionId: "1" }, OPTS),
+      harvestSourceList("tiktok", { ...IN_PAGE, collectionId: "1" }, opts()),
     reply: (n) => ({
       statusCode: 0,
       itemList: [{ id: `${n}`, author: { uniqueId: "maker" } }],
@@ -221,7 +222,7 @@ const IN_PAGE_WALKS: Array<InPageWalk> = [
     name: "TikTok collections",
     source: "tiktok",
     read: () =>
-      listSourceCollections("tiktok", { ...OPTS, accountKey: "reader" }),
+      listSourceCollections("tiktok", { ...opts(), accountKey: "reader" }),
     html: `<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__">{"__DEFAULT_SCOPE__":{"webapp.app-context":{"user":{"secUid":"abcdefgh"}}}}</script>`,
     reply: (n) => ({
       collectionList: [{ collectionId: n, name: "Art" }],
@@ -232,7 +233,7 @@ const IN_PAGE_WALKS: Array<InPageWalk> = [
   {
     name: "LinkedIn saved posts",
     source: "linkedin",
-    read: () => harvestSourceList("linkedin", IN_PAGE, OPTS),
+    read: () => harvestSourceList("linkedin", IN_PAGE, opts()),
     html: `<code>{"request":"${SAVED_QUERY}"}</code>`,
     reply: (n) =>
       clusterReply([savedPost(`721234567890123456${n}`)], {
@@ -243,14 +244,14 @@ const IN_PAGE_WALKS: Array<InPageWalk> = [
   {
     name: "GitHub stars",
     source: "github",
-    read: () => harvestSourceList("github", IN_PAGE, OPTS),
+    read: () => harvestSourceList("github", IN_PAGE, opts()),
     html: stars(0),
     reply: stars,
   },
   {
     name: "Dribbble likes",
     source: "dribbble",
-    read: () => harvestSourceList("dribbble", IN_PAGE, OPTS),
+    read: () => harvestSourceList("dribbble", IN_PAGE, opts()),
     reply: (n) =>
       Array.from(
         { length: 24 },
@@ -261,13 +262,13 @@ const IN_PAGE_WALKS: Array<InPageWalk> = [
   {
     name: "Unsplash bookmarks",
     source: "unsplash",
-    read: () => harvestSourceList("unsplash", IN_PAGE, OPTS),
+    read: () => harvestSourceList("unsplash", IN_PAGE, opts()),
     reply: () => ({ total: 1000, results: [null] }),
   },
   {
     name: "the Marked library",
     source: "marked",
-    read: () => harvestSourceList("marked", IN_PAGE, OPTS),
+    read: () => harvestSourceList("marked", IN_PAGE, opts()),
     reply: () => ({ data: [] }),
   },
 ];
@@ -289,6 +290,20 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
   let ungoverned: Array<string> = [];
   let permits: Database.Statement | undefined;
 
+  /** The test that's running; a walk left over from an earlier one can't reach its network. */
+  let current = { live: false };
+  let tests = 0;
+  const jars = new Map<string, object>();
+
+  /** The network as the running test sees it. */
+  function sender(): (url: string) => Response {
+    const mine = current;
+    return (url) => {
+      if (!mine.live) throw new Error(`${url} was sent after its test ended`);
+      return send(url);
+    };
+  }
+
   function send(url: string): Response {
     sent.push(url);
     if (sent.length > Number(permits?.get(source))) ungoverned.push(url);
@@ -302,12 +317,16 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
     return new Response(html ? HTML : JSON.stringify(REPLY));
   }
 
-  const page = async (url: string) => send(url);
+  let page: (url: string) => Promise<Response>;
 
   let site: InPageWalk | null = null;
 
   /** Opens the page an in-page walk runs on. Its own `fetch` counts against the permits too. */
-  function openSite(url: string, { html, globals, reply }: InPageWalk): JSDOM {
+  function openSite(
+    url: string,
+    { html, globals, reply }: InPageWalk,
+    send: (url: string) => Response,
+  ): JSDOM {
     const dom = new JSDOM(`<main></main>${html ?? ""}`, {
       url,
       runScripts: "outside-only",
@@ -338,6 +357,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
   /** bsky.app answers its Saved tab and an in-page walk's site opens; any other page fails to load. */
   class Page extends EventEmitter {
     dom: JSDOM | null = null;
+    send = sender();
     getURL(): string {
       return this.dom?.window.location.href ?? "";
     }
@@ -345,8 +365,8 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
     setAudioMuted(): void {}
     async loadURL(url: string): Promise<void> {
       if (url === "about:blank") return;
-      send(url);
-      if (site) this.dom = openSite(url, site);
+      this.send(url);
+      if (site) this.dom = openSite(url, site, this.send);
       else if (!url.startsWith("https://bsky.app")) throw new Error("offline");
       this.emit("did-finish-load");
     }
@@ -356,7 +376,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
       if (!expression.includes("getBookmarks")) {
         return { did: "did:plc:reader", handle: "reader", exp: 9e12 };
       }
-      const { status } = send("https://bsky.app/getBookmarks");
+      const { status } = this.send("https://bsky.app/getBookmarks");
       return { status, body: { bookmarks: [], cursor: "next" } };
     }
   }
@@ -378,6 +398,10 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
   beforeEach(() => {
     invalidatePaths();
     resolvePaths(mkdtempSync(join(directory, "library-")));
+    current = { live: true };
+    partition = `persist:pond-test-${++tests}`;
+    const network = sender();
+    page = async (url: string) => network(url);
     sent = [];
     ungoverned = [];
     site = null;
@@ -387,7 +411,11 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
       cookies: { get: async () => [], set: async () => {} },
       webRequest: { onBeforeRequest: () => {}, onBeforeSendHeaders: () => {} },
     };
-    Object.assign(session, { fromPartition: () => jar });
+    jars.set(partition, jar);
+    /** Partitions this file didn't name, like an Account's own, belong to the running test. */
+    Object.assign(session, {
+      fromPartition: (name: string) => jars.get(name) ?? jar,
+    });
     Object.defineProperties(BrowserWindow.prototype, {
       webContents: { configurable: true, get: pageOf },
       on: { configurable: true, value: () => {} },
@@ -400,6 +428,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
     vi.setTimerTickMode("nextTimerAsync");
   });
 
+  /** A window keeps the page it opened with, so a leftover walk still talks to its own test's network. */
   const pages = new WeakMap<BrowserWindow, Page>();
   function pageOf(this: BrowserWindow): Page {
     const page = pages.get(this) ?? new Page();
@@ -408,6 +437,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
   }
 
   afterEach(() => {
+    current.live = false;
     disposeHiddenWindow();
     vi.useRealTimers();
     closeDb();
@@ -429,7 +459,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
         knownIds: [],
         accountKey: next === "bluesky" ? "did:plc:reader" : "reader",
       },
-      { partition: PARTITION },
+      opts(),
     );
     expect(ungoverned).toEqual([]);
     expect(sent.length).toBeGreaterThanOrEqual(atLeast);
@@ -453,13 +483,12 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
     [
       "Twitter bookmarks",
       "twitter",
-      () => harvestTwitterBookmarks({ knownIds: [] }, { partition: PARTITION }),
+      () => harvestTwitterBookmarks({ knownIds: [] }, opts()),
     ],
     [
       "Threads saved",
       "threads",
-      () =>
-        harvestThreadsList("saved", { knownIds: [] }, { partition: PARTITION }),
+      () => harvestThreadsList("saved", { knownIds: [] }, opts()),
     ],
     [
       "Substack subscriptions",
@@ -467,7 +496,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
       () =>
         harvestSubstackSubscriptions(
           { since: "2026-01-01T00:00:00.000Z", limit: 1 },
-          PARTITION,
+          partition,
         ),
     ],
     [
@@ -478,7 +507,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
           "cosmos",
           [{ id: "1", name: "Art" }],
           { knownIds: [] },
-          { partition: PARTITION },
+          opts(),
         ),
     ],
     [
@@ -489,7 +518,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
           "pinterest",
           [{ id: "1", name: "Art" }],
           { knownIds: [] },
-          { partition: PARTITION },
+          opts(),
         ),
     ],
     [
@@ -507,7 +536,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
       "pinterest",
       () =>
         latestPinterestPins(
-          PARTITION,
+          partition,
           "reader/art",
           new AbortController().signal,
         ),
@@ -540,7 +569,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
         return stars(n);
       },
     };
-    return harvestSourceList("github", IN_PAGE, OPTS);
+    return harvestSourceList("github", IN_PAGE, opts());
   }
 
   it("doesn't time a page out while it waits its turn", async () => {
@@ -566,7 +595,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
     const result = await harvestSourceList(
       next,
       { knownIds: [], accountKey: "did:plc:reader" },
-      { partition: PARTITION },
+      opts(),
     );
     expect(result).toEqual({ ok: false, reason: "rate_limited" });
     expect(sent).toEqual([]);
