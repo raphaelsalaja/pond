@@ -186,3 +186,17 @@
   color: var(--ds-foreground-tertiary);
   text-align: center;
 }
+
+/* A Note draws its own document card; the format label sits below its text so it never covers a line. */
+.note {
+  position: relative;
+  display: block;
+  width: min(100cqw, 100cqh * var(--preview-aspect));
+  height: min(100cqh, 100cqw / var(--preview-aspect));
+  border-radius: var(--ds-radius-md);
+}
+
+.preview[data-note] figcaption {
+  top: auto;
+  bottom: 8px;
+}

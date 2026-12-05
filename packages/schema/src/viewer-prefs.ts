@@ -58,4 +58,8 @@ export const ViewerPrefsSchema = z.object({
   videoSeekSeconds: z
     .union([z.literal(5), z.literal(10), z.literal(15), z.literal(30)])
     .catch(10),
+  /** How Notes and Markdown Saves read in Full View. */
+  noteTypeface: z.enum(["sans", "serif", "mono"]).catch("sans"),
+  noteTextSize: z.enum(["small", "default", "large"]).catch("default"),
+  noteWidth: z.enum(["readable", "full"]).catch("readable"),
 });

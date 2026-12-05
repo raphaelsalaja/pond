@@ -5,7 +5,7 @@ export {
   fileIndexFromSlide,
 } from "./components/viewers/media-viewer/lib/menu";
 export { SaveViewer } from "./components/viewers/save-viewer";
-export { TextViewer } from "./components/viewers/text-viewer";
+export { NotePreview, TextViewer } from "./components/viewers/text-viewer";
 export type { ViewerNavigation } from "./components/viewers/viewer-toolbar-groups";
 export { hasArchive } from "./lib/media/archive";
 export {

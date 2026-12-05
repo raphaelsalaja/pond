@@ -1,3 +1,5 @@
+import { classifyLibraryFile } from "@shared/file-format";
+import { isMarkdownPath } from "@shared/note-document";
 import {
   isAuxiliaryKind,
   isOriginalImageKind,
@@ -62,4 +64,38 @@ export function isTextOnlySave(save: Save): boolean {
   if (!isTextOnlyAsideFromCover(save)) return false;
   if (save.mediaType?.toLowerCase() === "text") return true;
   return Boolean(textBodyForSave(save));
+}
+
+/** The Markdown Asset a Note keeps its text in, or -1 for a Note that has none yet. */
+export function noteFileIndex(save: Save): number {
+  return (save.files ?? []).findIndex(
+    (file) => !isAuxiliaryKind(file.kind) && isMarkdownPath(file.path),
+  );
+}
+
+/**
+ * A Save Pond shows and edits as a Markdown document: a Note, an imported
+ * `.md` file, or a Save that is only text. Plain-text, code and data files
+ * keep their own viewer.
+ */
+export function isNoteSave(save: Save): boolean {
+  if (save.source === "twitter" || save.source === "threads") return false;
+  if (hasArchive(save)) return false;
+  const files = save.files ?? [];
+  if (files.some((file) => isPostRenderKind(file.kind))) return false;
+  if (save.mediaType?.toLowerCase() === "text" && noteFileIndex(save) >= 0) {
+    return true;
+  }
+  const otherText = files.some(
+    (file) =>
+      !isAuxiliaryKind(file.kind) &&
+      !isMarkdownPath(file.path) &&
+      classifyLibraryFile(file.path, file.mimeType).mediaType === "text",
+  );
+  if (otherText) return false;
+  // A Note keeps the images and files pasted into it beside its text.
+  if (save.source === "local" && save.mediaType?.toLowerCase() === "text") {
+    return true;
+  }
+  return isTextOnlySave(save);
 }

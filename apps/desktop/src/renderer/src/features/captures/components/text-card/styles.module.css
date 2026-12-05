@@ -27,3 +27,13 @@
   word-break: break-word;
   white-space: pre-wrap;
 }
+
+.card .markdown {
+  --md-ink: var(--card-ink);
+  --md-muted: color-mix(in srgb, var(--card-ink) 65%, transparent);
+
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: var(--ds-text-heading);
+  color: var(--card-ink);
+  text-align: left;
+}

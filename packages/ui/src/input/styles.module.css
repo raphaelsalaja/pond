@@ -213,6 +213,7 @@
 }
 
 .field:where([data-appearance="bare"]) {
+  flex: 0 0 auto;
   height: auto;
   min-height: 0;
   padding: 0;

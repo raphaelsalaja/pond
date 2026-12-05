@@ -8,6 +8,7 @@ import type {
   Spread,
 } from "lexical";
 import type { JSX } from "react";
+import { useOpenNoteLink } from "../note-folder";
 import styles from "./styles.module.css";
 
 export type SerializedFileNode = Spread<
@@ -71,20 +72,7 @@ export class FileNode extends DecoratorNode<JSX.Element> {
   }
 
   decorate(): JSX.Element {
-    return (
-      <Chip.Link
-        href={this.__href}
-        onClick={(event) => {
-          event.preventDefault();
-          void window.pond.openExternal(this.__href);
-        }}
-      >
-        <Chip.Icon>
-          <FileIcon name={this.__name} />
-        </Chip.Icon>
-        <Chip.Label>{this.__name}</Chip.Label>
-      </Chip.Link>
-    );
+    return <NoteFile href={this.__href} name={this.__name} />;
   }
 }
 
@@ -99,4 +87,22 @@ export function $isFileNode(
   node: LexicalNode | null | undefined,
 ): node is FileNode {
   return node?.getType() === FileNode.getType();
+}
+
+function NoteFile({ href, name }: { href: string; name: string }) {
+  const open = useOpenNoteLink();
+  return (
+    <Chip.Link
+      href={href}
+      onClick={(event) => {
+        event.preventDefault();
+        open(href);
+      }}
+    >
+      <Chip.Icon>
+        <FileIcon name={name} />
+      </Chip.Icon>
+      <Chip.Label>{name}</Chip.Label>
+    </Chip.Link>
+  );
 }

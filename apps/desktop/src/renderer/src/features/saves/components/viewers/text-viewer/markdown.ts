@@ -31,6 +31,7 @@ import {
 } from "./collapsible";
 import { $createFileNode, $isFileNode } from "./file-node";
 import { $createImageNode, $isImageNode } from "./image-node";
+import { isNoteFolderPath } from "./note-folder";
 import {
   $createYouTubeNode,
   $isYouTubeNode,
@@ -221,7 +222,7 @@ function $importLink(
   if (IMAGE_HREF.test(href)) {
     return $createImageNode({ src: href, alt: linkLabel(node) });
   }
-  if (href.startsWith("file:")) {
+  if (href.startsWith("file:") || isNoteFolderPath(href)) {
     return $createFileNode({ href, name: linkLabel(node) || fileName(href) });
   }
   const link = $createLinkNode(

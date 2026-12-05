@@ -16,6 +16,11 @@ import {
   storageKindForFormat,
 } from "@shared/file-format";
 import type { LibraryFileFormat } from "@shared/file-format";
+import {
+  isMarkdownPath,
+  markdownTitle,
+  splitNoteDocument,
+} from "@shared/note-document";
 import { isAuxiliaryKind, THUMBNAIL_KIND } from "@shared/save-file-names";
 import type {
   ImportFileFailure,
@@ -238,18 +243,26 @@ async function importManualSave(
     return { ok: false, error: "no_readable_files", failedFiles };
   }
 
+  const first = readable[0];
+  /** A lone Markdown file is titled by its first heading, the way a Note's title sits above its text. */
+  const headingTitle =
+    readable.length === 1 && first && isMarkdownPath(first.filename)
+      ? markdownTitle(first.body ?? "")
+      : null;
   const title =
     input.title?.trim() ||
-    (readable[0]
-      ? basename(readable[0].filename, `.${readable[0].format.extension}`)
-      : null);
+    headingTitle ||
+    (first ? basename(first.filename, `.${first.format.extension}`) : null);
 
   const importedText = readable
     .flatMap((item) => {
       if (item.format.mediaType !== "text") {
         return [];
       }
-      const body = item.body?.trim();
+      const text = isMarkdownPath(item.filename)
+        ? splitNoteDocument(item.body ?? "", title).body
+        : item.body;
+      const body = text?.trim();
       return body ? [body] : [];
     })
     .join("\n\n")

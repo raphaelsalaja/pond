@@ -208,7 +208,11 @@ async function renderTextCover(
       ? runtime.renderProfileCard(inlinedProfile, scheme)
       : search
         ? runtime.renderSearchCard(search, scheme)
-        : runtime.renderCard(body, scheme);
+        : runtime.renderCard(body, scheme, {
+            markdown:
+              save.source === "local" &&
+              save.mediaType?.toLowerCase() === "text",
+          });
   const light = await render("light");
   if (!light) return 0;
   const dark = await render("dark");
