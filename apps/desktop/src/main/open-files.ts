@@ -2,12 +2,7 @@ import { extname } from "node:path";
 import log from "electron-log/main.js";
 import { IPC } from "../shared/constants";
 import type { OpenFilesPayload } from "../shared/open-files-contracts";
-import { openMarkdownFile } from "./core/open-file-markdown";
 import type { LibrarySavePath } from "./core/open-file-routing";
-import {
-  isMarkdownOpenPath,
-  saveIdFromLibraryPath,
-} from "./core/open-file-routing";
 import { savesRoot, trashRoot } from "./paths";
 
 let pendingPaths: Array<string> = [];
@@ -33,10 +28,6 @@ export function queueOpenFile(path: string): void {
   pendingPaths.push(path);
 }
 
-function defaultLocateSave(path: string): LibrarySavePath | null {
-  return saveIdFromLibraryPath(path, savesRoot(), trashRoot());
-}
-
 /** Finder emits one open-file per item; Markdown resolves to existing or new Saves while other files keep the renderer import path. */
 export async function flushOpenFiles(deps: FlushOpenFilesDeps): Promise<void> {
   /** @todo Open a .pond Library instead of skipping it once the Dock can switch Libraries. */
@@ -47,7 +38,15 @@ export async function flushOpenFiles(deps: FlushOpenFilesDeps): Promise<void> {
   if (paths.length === 0) return;
   await deps.openLibraryWindow();
 
-  const locateSave = deps.locateSave ?? defaultLocateSave;
+  /** Routing stays out of the startup graph because most launches never open files. */
+  const [{ isMarkdownOpenPath, saveIdFromLibraryPath }, { openMarkdownFile }] =
+    await Promise.all([
+      import("./core/open-file-routing"),
+      import("./core/open-file-markdown"),
+    ]);
+  const locateSave =
+    deps.locateSave ??
+    ((path: string) => saveIdFromLibraryPath(path, savesRoot(), trashRoot()));
   const openMarkdown = deps.openMarkdown ?? openMarkdownFile;
   const logFailure =
     deps.logFailure ??

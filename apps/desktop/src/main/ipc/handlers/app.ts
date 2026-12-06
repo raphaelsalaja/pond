@@ -4,7 +4,6 @@ import { app, ipcMain, shell } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
 import { IPC } from "../../../shared/constants";
-import { setPondAsDefaultMarkdownApp } from "../../core/default-markdown-app";
 import { executeBatch, executeTransaction } from "../../core/executor";
 import { currentLibraryId } from "../../core/prefs-scope";
 import {
@@ -129,7 +128,12 @@ export function registerAppHandlers(): void {
     }
   });
 
-  safeHandle(IPC.setDefaultMarkdownApp, () => setPondAsDefaultMarkdownApp());
+  safeHandle(IPC.setDefaultMarkdownApp, async () => {
+    /** The default-app helper is a rare one-way action, so it stays out of the startup graph. */
+    const { setPondAsDefaultMarkdownApp } =
+      await import("../../core/default-markdown-app");
+    return setPondAsDefaultMarkdownApp();
+  });
 
   safeHandle(IPC.openExtensionSettings, async () => {
     try {
