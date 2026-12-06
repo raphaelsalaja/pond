@@ -1,5 +1,11 @@
 const CARD_SELECTOR = "[data-library-card]";
 const LAYOUT_ANIMATION_ID = "pond-library-layout";
+const ARRIVAL_ANIMATION_ID = "pond-library-arrival";
+const ARRIVAL_DURATION_MS = 220;
+const ARRIVAL_STAGGER_MS = 30;
+/** Arrivals after the fifth share its delay, so a big batch lands by 340 ms. */
+const ARRIVAL_STAGGER_CAP = 4;
+const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)";
 const LAYOUT_DURATION_MS = 200;
 const SNAPSHOT_MAX_AGE_MS = 500;
 const SAME_INTERACTION_MS = 50;
@@ -72,8 +78,14 @@ export function beginLibraryLayoutTransition(): void {
   }
 
   clearPending();
-  pending = cards.size > 0 ? { capturedAt, cards, root } : null;
-  if (pending) root.dataset.layoutTransition = "";
+  const snapshot = cards.size > 0 ? { capturedAt, cards, root } : null;
+  pending = snapshot;
+  if (!snapshot) return;
+  root.dataset.layoutTransition = "";
+  /** A change that never re-packs this grid, such as a Save arriving outside the open folder, must not leave the flag set. */
+  setTimeout(() => {
+    if (pending === snapshot) clearPending();
+  }, SNAPSHOT_MAX_AGE_MS);
 }
 
 export function completeLibraryLayoutTransition(container: HTMLElement): void {
@@ -125,4 +137,42 @@ export function completeLibraryLayoutTransition(container: HTMLElement): void {
     );
     animation.id = LAYOUT_ANIMATION_ID;
   }
+}
+
+/**
+ * Saves that just arrived fade up into their slots while the cards around them slide over (the FLIP above),
+ * so a sync reads as things landing rather than the grid jumping. Arrivals stagger top to bottom, 30 ms apart.
+ * Under reduced motion they appear in place.
+ */
+export function playLibraryArrivals(
+  container: HTMLElement,
+  takeArrival: (id: string) => boolean,
+): void {
+  const landing: Array<{ card: HTMLElement; rect: DOMRect }> = [];
+  for (const card of container.querySelectorAll<HTMLElement>(CARD_SELECTOR)) {
+    const id = card.dataset.saveId;
+    if (!id || !takeArrival(id)) continue;
+    const rect = card.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) landing.push({ card, rect });
+  }
+  if (landing.length === 0 || reducedMotion()) return;
+  landing.sort((a, b) => a.rect.top - b.rect.top || a.rect.left - b.rect.left);
+  landing.forEach(({ card }, index) => {
+    for (const animation of card.getAnimations()) {
+      if (animation.id === ARRIVAL_ANIMATION_ID) animation.cancel();
+    }
+    const animation = card.animate(
+      [
+        { opacity: 0, scale: "0.96", transformOrigin: "center" },
+        { opacity: 1, scale: "1", transformOrigin: "center" },
+      ],
+      {
+        delay: Math.min(index, ARRIVAL_STAGGER_CAP) * ARRIVAL_STAGGER_MS,
+        duration: ARRIVAL_DURATION_MS,
+        easing: EASE_OUT,
+        fill: "backwards",
+      },
+    );
+    animation.id = ARRIVAL_ANIMATION_ID;
+  });
 }

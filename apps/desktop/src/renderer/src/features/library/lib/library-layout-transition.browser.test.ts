@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   beginLibraryLayoutTransition,
   completeLibraryLayoutTransition,
+  playLibraryArrivals,
 } from "./library-layout-transition";
 
 function place(
@@ -73,5 +74,53 @@ describe("library layout transition", () => {
       ],
       expect.objectContaining({ composite: "add", duration: 200 }),
     );
+  });
+
+  it("fades in only Saves that just arrived, top to bottom, staggered", () => {
+    const grid = document.createElement("ul");
+    const old = card("old");
+    const second = card("second");
+    const first = card("first");
+    place(old, 0, 0, 100, 100);
+    place(second, 120, 140, 100, 100);
+    place(first, 0, 140, 100, 100);
+    grid.append(old, second, first);
+    document.body.append(grid);
+    const arrived = new Set(["first", "second"]);
+    const firstAnimate = vi.spyOn(first, "animate");
+    const secondAnimate = vi.spyOn(second, "animate");
+    const oldAnimate = vi.spyOn(old, "animate");
+
+    playLibraryArrivals(grid, (id) => arrived.delete(id));
+
+    expect(oldAnimate).not.toHaveBeenCalled();
+    expect(firstAnimate).toHaveBeenCalledWith(
+      [
+        { opacity: 0, scale: "0.96", transformOrigin: "center" },
+        { opacity: 1, scale: "1", transformOrigin: "center" },
+      ],
+      expect.objectContaining({ delay: 0, duration: 220, fill: "backwards" }),
+    );
+    expect(secondAnimate).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ delay: 30 }),
+    );
+  });
+
+  it("lets arrivals appear in place under reduced motion", () => {
+    document.documentElement.dataset.reduceMotion = "true";
+    const grid = document.createElement("ul");
+    const node = card("new");
+    place(node, 0, 0, 100, 100);
+    grid.append(node);
+    document.body.append(grid);
+    const animate = vi.spyOn(node, "animate");
+    const taken: Array<string> = [];
+
+    playLibraryArrivals(grid, (id) => taken.push(id) > 0);
+    delete document.documentElement.dataset.reduceMotion;
+
+    expect(taken).toEqual(["new"]);
+    expect(animate).not.toHaveBeenCalled();
   });
 });

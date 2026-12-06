@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { pool } from "@/features/saves/state/pool";
 import { bridge } from "@/shared/test/pond-bridge";
 import { wireSave } from "@/shared/test/wire-save";
+import { onArrivals } from "./arrivals";
 import { applyActionCoalesced } from "./sync-coalesce";
 
 /** Coalesced actions flush on the next animation frame, ahead of any callback registered after them. */
@@ -11,7 +12,27 @@ function frame() {
   });
 }
 
+const ARRIVAL = {
+  modelName: "save",
+  modelId: "arrival-1",
+  action: "I",
+  data: { id: "arrival-1", url: "https://x.com/c/status/3" },
+} as const;
+
 describe("applyActionCoalesced", () => {
+  it("announces a new Save before it reaches the pool, and not one it already held", async () => {
+    const heard: Array<{ ids: ReadonlyArray<string>; inPool: boolean }> = [];
+    const stop = onArrivals((ids) =>
+      heard.push({ ids, inPool: ids.some((id) => pool.get(id) !== undefined) }),
+    );
+    applyActionCoalesced(ARRIVAL);
+    await frame();
+    applyActionCoalesced(ARRIVAL);
+    await frame();
+    stop();
+    expect(heard).toEqual([{ ids: ["arrival-1"], inPool: false }]);
+  });
+
   it("ignores an update for a save it has never seen", async () => {
     applyActionCoalesced({
       modelName: "save",
