@@ -16,7 +16,7 @@ function now(): number {
   return performance.now();
 }
 
-function reducedMotion(): boolean {
+export function reducedLibraryMotion(): boolean {
   if (document.documentElement.dataset.reduceMotion === "true") return true;
   return (
     window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
@@ -40,7 +40,7 @@ function clearPending(): void {
 }
 
 export function beginLibraryLayoutTransition(): void {
-  if (reducedMotion()) {
+  if (reducedLibraryMotion()) {
     clearPending();
     return;
   }

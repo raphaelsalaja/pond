@@ -1,4 +1,5 @@
 import log from "electron-log/renderer";
+import { noteSaveArrival } from "@/features/saves/state/arrivals";
 import { bulkUpsertSaves, deleteSave, pool } from "@/features/saves/state/pool";
 import type { Save } from "@/features/saves/types";
 import { reloadSaves } from "./ensure-saves";
@@ -58,6 +59,7 @@ export function applyActionCoalesced(event: SyncActionEvent): void {
   if (event.action === "I") {
     const save = normalise(event.data);
     if (save) {
+      noteSaveArrival(save.id);
       pending.set(save.id, save);
       scheduleFlush();
     }
@@ -74,6 +76,7 @@ export function applyActionCoalesced(event: SyncActionEvent): void {
         : { ...patch, id: event.modelId },
     );
     if (merged) {
+      if (!base) noteSaveArrival(merged.id);
       /** Status patches carry no tasks, so a Save that stops between in-flight polls refetches the tasks that explain why. */
       if (
         base &&

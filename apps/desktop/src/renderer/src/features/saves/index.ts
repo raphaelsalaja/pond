@@ -26,6 +26,7 @@ export {
   type ViewerNav,
   type ViewerPosition,
 } from "./components/viewers/media-viewer";
+export { takeSaveArrival } from "./state/arrivals";
 export { useCardActions } from "./hooks/use-card-actions";
 export { useMediaPickOptions } from "./hooks/use-media-pick-options";
 export { confirmEmptyTrash } from "./lib/empty-trash";
