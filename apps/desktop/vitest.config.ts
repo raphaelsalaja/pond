@@ -6,6 +6,7 @@ const stub = (p: string) =>
   fileURLToPath(new URL(`./test/stubs/${p}`, import.meta.url));
 
 const rendererTypeScriptTests = [
+  "src/renderer/src/shared/markdown-editor/list-tab.test.ts",
   "src/renderer/src/shared/lib/editable-target.test.ts",
   "src/renderer/src/shared/lib/paint-theme.test.ts",
   "src/renderer/src/shared/lib/settled-resize.test.ts",
