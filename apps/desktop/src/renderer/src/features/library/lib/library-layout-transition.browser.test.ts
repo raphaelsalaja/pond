@@ -3,6 +3,8 @@ import {
   beginLibraryLayoutTransition,
   completeLibraryLayoutTransition,
   playLibraryArrivals,
+  springEasing,
+  takeLibraryArrivals,
 } from "./library-layout-transition";
 
 function place(
@@ -76,7 +78,7 @@ describe("library layout transition", () => {
     );
   });
 
-  it("fades in only Saves that just arrived, top to bottom, staggered", () => {
+  it("settles only Saves that just arrived, top to bottom, staggered", () => {
     const grid = document.createElement("ul");
     const old = card("old");
     const second = card("second");
@@ -91,20 +93,59 @@ describe("library layout transition", () => {
     const secondAnimate = vi.spyOn(second, "animate");
     const oldAnimate = vi.spyOn(old, "animate");
 
-    playLibraryArrivals(grid, (id) => arrived.delete(id));
+    const landing = takeLibraryArrivals(grid, (id) => arrived.delete(id));
+    playLibraryArrivals(landing);
 
+    expect(landing.map(({ card: node }) => node.dataset.saveId)).toEqual([
+      "first",
+      "second",
+    ]);
     expect(oldAnimate).not.toHaveBeenCalled();
     expect(firstAnimate).toHaveBeenCalledWith(
       [
-        { opacity: 0, scale: "0.96", transformOrigin: "center" },
-        { opacity: 1, scale: "1", transformOrigin: "center" },
+        { scale: "0.92", translate: "0px 10px", transformOrigin: "center" },
+        { scale: "1", translate: "0px 0px", transformOrigin: "center" },
       ],
-      expect.objectContaining({ delay: 0, duration: 220, fill: "backwards" }),
+      expect.objectContaining({ delay: 0, fill: "backwards" }),
     );
     expect(secondAnimate).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ delay: 30 }),
+      expect.objectContaining({ delay: 60 }),
     );
+  });
+
+  it("ripples the cards an arrival pushes aside out from where it lands", () => {
+    const root = document.createElement("div");
+    root.dataset.slot = "window";
+    const viewport = document.createElement("main");
+    viewport.dataset.libraryGridViewport = "";
+    viewport.style.position = "fixed";
+    place(viewport, 0, 0, 800, 800);
+    const grid = document.createElement("ul");
+    const near = card("near");
+    const far = card("far");
+    const arrival = card("arrival");
+    place(near, 0, 0, 100, 100);
+    place(far, 300, 0, 100, 100);
+    grid.append(near, far);
+    viewport.append(grid);
+    root.append(viewport);
+    document.body.append(root);
+    const nearAnimate = vi.spyOn(near, "animate");
+    const farAnimate = vi.spyOn(far, "animate");
+
+    beginLibraryLayoutTransition("arrival");
+    place(arrival, 0, 0, 100, 100);
+    grid.append(arrival);
+    place(near, 120, 0, 100, 100);
+    place(far, 420, 0, 100, 100);
+    const landing = takeLibraryArrivals(grid, (id) => id === "arrival");
+    completeLibraryLayoutTransition(grid, landing);
+
+    const nearDelay = nearAnimate.mock.calls[0]?.[1];
+    const farDelay = farAnimate.mock.calls[0]?.[1];
+    expect(nearDelay).toEqual(expect.objectContaining({ delay: 14 }));
+    expect(farDelay).toEqual(expect.objectContaining({ delay: 50 }));
   });
 
   it("lets arrivals appear in place under reduced motion", () => {
@@ -115,12 +156,21 @@ describe("library layout transition", () => {
     grid.append(node);
     document.body.append(grid);
     const animate = vi.spyOn(node, "animate");
-    const taken: Array<string> = [];
 
-    playLibraryArrivals(grid, (id) => taken.push(id) > 0);
+    playLibraryArrivals(takeLibraryArrivals(grid, (id) => id === "new"));
     delete document.documentElement.dataset.reduceMotion;
 
-    expect(taken).toEqual(["new"]);
     expect(animate).not.toHaveBeenCalled();
+  });
+
+  it("samples a spring that overshoots a little and ends at rest", () => {
+    const stops = springEasing(0.72)
+      .slice("linear(".length, -1)
+      .split(", ")
+      .map(Number);
+    expect(stops[0]).toBe(0);
+    expect(stops.at(-1)).toBe(1);
+    expect(Math.max(...stops)).toBeGreaterThan(1);
+    expect(Math.max(...stops)).toBeLessThan(1.05);
   });
 });
