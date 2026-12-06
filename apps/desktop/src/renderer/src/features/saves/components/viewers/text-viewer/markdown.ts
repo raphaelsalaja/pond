@@ -34,6 +34,12 @@ import { $createFileNode, $isFileNode } from "./file-node";
 import { $createImageNode, $isImageNode } from "./image-node";
 import { isNoteFolderPath } from "./note-folder";
 import {
+  $createSaveMentionNode,
+  $isSaveMentionNode,
+  saveIdFromLink,
+  saveLink,
+} from "./save-mention";
+import {
   $createYouTubeNode,
   $isYouTubeNode,
   parseYouTubeId,
@@ -253,6 +259,8 @@ function $importLink(
   if (!href) return null;
   const video = parseYouTubeId(href);
   if (video) return $createYouTubeNode(video);
+  const saveId = saveIdFromLink(href);
+  if (saveId) return $createSaveMentionNode(saveId, linkLabel(node));
   if (IMAGE_HREF.test(href)) {
     return $createImageNode({ src: href, alt: linkLabel(node) });
   }
@@ -279,6 +287,15 @@ function $exportFile(node: LexicalNode): MdastNode | null {
     type: "link",
     url: node.getHref(),
     children: [{ type: "text", value: node.getName() }],
+  };
+}
+
+function $exportSaveMention(node: LexicalNode): MdastNode | null {
+  if (!$isSaveMentionNode(node)) return null;
+  return {
+    type: "link",
+    url: saveLink(node.getSaveId()),
+    children: [{ type: "text", value: node.getTitle() || "Untitled" }],
   };
 }
 
@@ -327,6 +344,7 @@ const exportRules: Array<MdastExportRule> = [
   { type: "image", $export: $exportImage },
   { type: "file", $export: $exportFile },
   { type: "youtube", $export: $exportYouTube },
+  { type: "save-mention", $export: $exportSaveMention },
 ];
 
 export const pondMdastExtension = configExtension(MdastImportExtension, {

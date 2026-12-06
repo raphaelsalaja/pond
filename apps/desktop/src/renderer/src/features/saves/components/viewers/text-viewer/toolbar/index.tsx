@@ -3,19 +3,22 @@ import {
   IconArrowRight,
   IconCode,
   IconCopy,
+  IconDots,
+  IconFileExport,
   IconLock,
   IconMagnifier,
   IconPrint,
   IconSidebarLeft,
   IconTextA,
+  IconWindowShare,
 } from "@pond/icons";
-import { Button, Input, Popover, Toggle, ToggleGroup, Tooltip } from "@pond/ui";
-import { useEffect, useId, useState } from "react";
+import { Input, Menu, Tooltip } from "@pond/ui";
+import { useEffect, useState } from "react";
 import type { RefObject } from "react";
 import { ViewerHud } from "@/features/saves/components/viewers/hud";
-import { OriginalFileActions } from "@/features/saves/components/viewers/original-file-actions";
-import { ViewerToolbarGroups } from "@/features/saves/components/viewers/viewer-toolbar-groups";
+import { exportFile, openDefaultApp } from "@/features/saves/lib/actions";
 import type { Save } from "@/features/saves/types";
+import { platformGlyphs } from "@/shared/lib/shortcuts";
 import { notify } from "@/shared/lib/toast";
 import { usePrefs } from "@/shared/state/prefs";
 import { documentStats } from "../document-stats";
@@ -23,7 +26,7 @@ import { clearMatches, findRanges, paintMatches } from "../find";
 import { printNote } from "../print";
 import styles from "./styles.module.css";
 
-export interface NoteToolbarProps {
+export interface NoteMenuProps {
   save: Save;
   title: string;
   /** The whole Markdown file, as Copy Markdown copies it. */
@@ -36,12 +39,12 @@ export interface NoteToolbarProps {
   onSourceChange: (source: boolean) => void;
   outline: boolean;
   onOutlineChange: (outline: boolean) => void;
-  finding: boolean;
-  onFindingChange: (finding: boolean) => void;
+  onFind: () => void;
   documentRef: RefObject<HTMLElement | null>;
 }
 
-export function NoteToolbar(props: NoteToolbarProps) {
+/** Linear-style chrome: everything about the Note in one ••• menu. */
+export function NoteMenu(props: NoteMenuProps) {
   const {
     save,
     title,
@@ -51,89 +54,213 @@ export function NoteToolbar(props: NoteToolbarProps) {
     locked,
     source,
     outline,
-    finding,
   } = props;
+  const [viewer, patchViewer] = usePrefs("viewer");
+  const stats = documentStats(markdown);
+  const label = "Note Options";
   return (
-    <ViewerToolbarGroups
-      controls={
-        <>
-          <ViewerHud.Tool
-            label="Outline"
-            pressed={outline}
-            disabled={source}
-            onClick={() => props.onOutlineChange(!outline)}
-          >
-            <IconSidebarLeft />
-          </ViewerHud.Tool>
-          <ViewerHud.Tool
-            label="Find in Note"
-            shortcut="⌘F"
-            pressed={finding}
-            disabled={source}
-            onClick={() => props.onFindingChange(!finding)}
-          >
-            <IconMagnifier />
-          </ViewerHud.Tool>
-          {finding && !source ? (
-            <NoteFind
-              documentRef={props.documentRef}
-              markdown={markdown}
-              onClose={() => props.onFindingChange(false)}
-            />
-          ) : null}
-          <AppearancePopover markdown={markdown} />
-          <ViewerHud.Tool
-            label={source ? "Show Formatted" : "Show Markdown"}
-            pressed={source}
-            onClick={() => props.onSourceChange(!source)}
-          >
-            <IconCode />
-          </ViewerHud.Tool>
-          {editable ? (
-            <ViewerHud.Tool
-              label={locked ? "Unlock Editing" : "Lock Editing"}
-              pressed={locked}
-              onClick={() => props.onLockedChange(!locked)}
-            >
-              <IconLock />
-            </ViewerHud.Tool>
-          ) : null}
-        </>
-      }
-      actions={
-        <>
-          <ViewerHud.Tool
-            label="Copy Markdown"
-            onClick={() => {
-              void navigator.clipboard
-                .writeText(markdown)
-                .then(() =>
-                  notify({ id: "note-copy", title: "Copied Markdown" }),
-                );
-            }}
-          >
-            <IconCopy />
-          </ViewerHud.Tool>
-          <ViewerHud.Tool
-            label="Print"
-            disabled={source}
-            onClick={() => {
-              const element = props.documentRef.current;
-              if (element) printNote(element, title);
-            }}
-          >
-            <IconPrint />
-          </ViewerHud.Tool>
-          {fileIndex >= 0 ? (
-            <OriginalFileActions save={save} fileIndex={fileIndex} />
-          ) : null}
-        </>
-      }
-    />
+    <Menu.Root>
+      <Tooltip label={label} side="bottom">
+        <Menu.Trigger
+          icon
+          size="sm"
+          variant="ghost"
+          rounding="full"
+          aria-label={label}
+        >
+          <IconDots />
+        </Menu.Trigger>
+      </Tooltip>
+      <Menu.Portal>
+        <Menu.Positioner align="end" sideOffset={8}>
+          <Menu.Popup aria-label={label}>
+            <Menu.List>
+              <Menu.Group>
+                <Menu.CheckboxItem
+                  checked={outline}
+                  disabled={source}
+                  onCheckedChange={(next) => props.onOutlineChange(next)}
+                >
+                  <Menu.ItemIcon>
+                    <IconSidebarLeft />
+                  </Menu.ItemIcon>
+                  <Menu.ItemLabel>Show Outline</Menu.ItemLabel>
+                  <Menu.CheckboxItemIndicator />
+                </Menu.CheckboxItem>
+                <Menu.Item disabled={source} onClick={() => props.onFind()}>
+                  <Menu.ItemIcon>
+                    <IconMagnifier />
+                  </Menu.ItemIcon>
+                  <Menu.ItemLabel>Find in Note</Menu.ItemLabel>
+                  <Menu.ItemKeyboard>
+                    {platformGlyphs(["⌘", "F"])}
+                  </Menu.ItemKeyboard>
+                </Menu.Item>
+                <Menu.CheckboxItem
+                  checked={source}
+                  onCheckedChange={(next) => props.onSourceChange(next)}
+                >
+                  <Menu.ItemIcon>
+                    <IconCode />
+                  </Menu.ItemIcon>
+                  <Menu.ItemLabel>Show Markdown</Menu.ItemLabel>
+                  <Menu.CheckboxItemIndicator />
+                </Menu.CheckboxItem>
+                {editable ? (
+                  <Menu.CheckboxItem
+                    checked={locked}
+                    onCheckedChange={(next) => props.onLockedChange(next)}
+                  >
+                    <Menu.ItemIcon>
+                      <IconLock />
+                    </Menu.ItemIcon>
+                    <Menu.ItemLabel>Lock Editing</Menu.ItemLabel>
+                    <Menu.CheckboxItemIndicator />
+                  </Menu.CheckboxItem>
+                ) : null}
+              </Menu.Group>
+              <Menu.Separator />
+              <Menu.Group>
+                <ChoiceSubmenu
+                  label="Typeface"
+                  choices={TYPEFACES}
+                  value={viewer.noteTypeface}
+                  onChange={(noteTypeface) =>
+                    void patchViewer({ noteTypeface })
+                  }
+                />
+                <ChoiceSubmenu
+                  label="Text Size"
+                  choices={TEXT_SIZES}
+                  value={viewer.noteTextSize}
+                  onChange={(noteTextSize) =>
+                    void patchViewer({ noteTextSize })
+                  }
+                />
+                <Menu.CheckboxItem
+                  checked={viewer.noteWidth === "full"}
+                  onCheckedChange={(next) =>
+                    void patchViewer({ noteWidth: next ? "full" : "readable" })
+                  }
+                >
+                  <Menu.ItemIcon>
+                    <IconTextA />
+                  </Menu.ItemIcon>
+                  <Menu.ItemLabel>Full Width</Menu.ItemLabel>
+                  <Menu.CheckboxItemIndicator />
+                </Menu.CheckboxItem>
+              </Menu.Group>
+              <Menu.Separator />
+              <Menu.Group>
+                <Menu.Item
+                  onClick={() => {
+                    void navigator.clipboard
+                      .writeText(markdown)
+                      .then(() =>
+                        notify({ id: "note-copy", title: "Copied Markdown" }),
+                      );
+                  }}
+                >
+                  <Menu.ItemIcon>
+                    <IconCopy />
+                  </Menu.ItemIcon>
+                  <Menu.ItemLabel>Copy Markdown</Menu.ItemLabel>
+                </Menu.Item>
+                <Menu.Item
+                  disabled={source}
+                  onClick={() => {
+                    const element = props.documentRef.current;
+                    if (element) printNote(element, title);
+                  }}
+                >
+                  <Menu.ItemIcon>
+                    <IconPrint />
+                  </Menu.ItemIcon>
+                  <Menu.ItemLabel>Print</Menu.ItemLabel>
+                </Menu.Item>
+                {fileIndex >= 0 ? (
+                  <>
+                    <Menu.Item
+                      onClick={() => void openDefaultApp(save, fileIndex)}
+                    >
+                      <Menu.ItemIcon>
+                        <IconWindowShare />
+                      </Menu.ItemIcon>
+                      <Menu.ItemLabel>Open in Default App</Menu.ItemLabel>
+                    </Menu.Item>
+                    <Menu.Item onClick={() => void exportFile(save, fileIndex)}>
+                      <Menu.ItemIcon>
+                        <IconFileExport />
+                      </Menu.ItemIcon>
+                      <Menu.ItemLabel>Export Original</Menu.ItemLabel>
+                    </Menu.Item>
+                  </>
+                ) : null}
+              </Menu.Group>
+              <Menu.Separator />
+              <p className={styles.stats}>
+                {stats.words.toLocaleString()}{" "}
+                {stats.words === 1 ? "word" : "words"} ·{" "}
+                {stats.characters.toLocaleString()} characters
+                {stats.minutes ? ` · ${stats.minutes} min read` : ""}
+              </p>
+            </Menu.List>
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
   );
 }
 
-function NoteFind({
+function ChoiceSubmenu<Value extends string>({
+  label,
+  choices,
+  value,
+  onChange,
+}: {
+  label: string;
+  choices: ReadonlyArray<{ value: Value; label: string }>;
+  value: Value;
+  onChange: (value: Value) => void;
+}) {
+  return (
+    <Menu.SubmenuRoot>
+      <Menu.SubmenuTrigger>
+        <Menu.ItemIcon>
+          <IconTextA />
+        </Menu.ItemIcon>
+        <Menu.ItemLabel>{label}</Menu.ItemLabel>
+        <Menu.SecondaryLabel>
+          {choices.find((choice) => choice.value === value)?.label}
+        </Menu.SecondaryLabel>
+      </Menu.SubmenuTrigger>
+      <Menu.Portal>
+        <Menu.Positioner side="inline-end" align="start" sideOffset={4}>
+          <Menu.Popup aria-label={label}>
+            <Menu.List>
+              <Menu.RadioGroup
+                value={value}
+                onValueChange={(next) => {
+                  const choice = choices.find((item) => item.value === next);
+                  if (choice) onChange(choice.value);
+                }}
+              >
+                {choices.map((choice) => (
+                  <Menu.RadioItem key={choice.value} value={choice.value}>
+                    <Menu.ItemLabel>{choice.label}</Menu.ItemLabel>
+                    <Menu.RadioItemIndicator />
+                  </Menu.RadioItem>
+                ))}
+              </Menu.RadioGroup>
+            </Menu.List>
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.SubmenuRoot>
+  );
+}
+
+export function NoteFind({
   documentRef,
   markdown,
   onClose,
@@ -232,121 +359,3 @@ const TEXT_SIZES = [
   { value: "default", label: "Default" },
   { value: "large", label: "Large" },
 ] as const;
-
-const WIDTHS = [
-  { value: "readable", label: "Readable" },
-  { value: "full", label: "Full Width" },
-] as const;
-
-function AppearancePopover({ markdown }: { markdown: string }) {
-  const [viewer, patchViewer] = usePrefs("viewer");
-  const typefaceId = useId();
-  const sizeId = useId();
-  const widthId = useId();
-  const stats = documentStats(markdown);
-  const label = "Appearance";
-  return (
-    <Popover.Root>
-      <Tooltip label={label} side="bottom">
-        <Button
-          render={<Popover.Trigger />}
-          icon
-          size="sm"
-          variant="ghost"
-          rounding="full"
-          aria-label={label}
-        >
-          <IconTextA />
-        </Button>
-      </Tooltip>
-      <Popover.Portal>
-        <Popover.Positioner side="bottom" align="center" sideOffset={8}>
-          <Popover.Popup className={styles.popup} aria-label={label}>
-            <div className={styles.row}>
-              <span id={typefaceId} className={styles.label}>
-                Typeface
-              </span>
-              <ToggleGroup
-                aria-labelledby={typefaceId}
-                value={[viewer.noteTypeface]}
-                onValueChange={(value) => {
-                  const next = TYPEFACES.find(
-                    (item) => item.value === value[0],
-                  );
-                  if (next) void patchViewer({ noteTypeface: next.value });
-                }}
-              >
-                {TYPEFACES.map((item) => (
-                  <Toggle
-                    key={item.value}
-                    type="button"
-                    size="sm"
-                    value={item.value}
-                  >
-                    {item.label}
-                  </Toggle>
-                ))}
-              </ToggleGroup>
-            </div>
-            <div className={styles.row}>
-              <span id={sizeId} className={styles.label}>
-                Text Size
-              </span>
-              <ToggleGroup
-                aria-labelledby={sizeId}
-                value={[viewer.noteTextSize]}
-                onValueChange={(value) => {
-                  const next = TEXT_SIZES.find(
-                    (item) => item.value === value[0],
-                  );
-                  if (next) void patchViewer({ noteTextSize: next.value });
-                }}
-              >
-                {TEXT_SIZES.map((item) => (
-                  <Toggle
-                    key={item.value}
-                    type="button"
-                    size="sm"
-                    value={item.value}
-                  >
-                    {item.label}
-                  </Toggle>
-                ))}
-              </ToggleGroup>
-            </div>
-            <div className={styles.row}>
-              <span id={widthId} className={styles.label}>
-                Width
-              </span>
-              <ToggleGroup
-                aria-labelledby={widthId}
-                value={[viewer.noteWidth]}
-                onValueChange={(value) => {
-                  const next = WIDTHS.find((item) => item.value === value[0]);
-                  if (next) void patchViewer({ noteWidth: next.value });
-                }}
-              >
-                {WIDTHS.map((item) => (
-                  <Toggle
-                    key={item.value}
-                    type="button"
-                    size="sm"
-                    value={item.value}
-                  >
-                    {item.label}
-                  </Toggle>
-                ))}
-              </ToggleGroup>
-            </div>
-            <p className={styles.stats}>
-              {stats.words.toLocaleString()}{" "}
-              {stats.words === 1 ? "word" : "words"} ·{" "}
-              {stats.characters.toLocaleString()} characters
-              {stats.minutes ? ` · ${stats.minutes} min read` : ""}
-            </p>
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
-  );
-}

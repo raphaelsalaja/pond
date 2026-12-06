@@ -237,4 +237,18 @@ describe("note markdown", () => {
       ),
     ).toContain("callout");
   });
+
+  it("keeps an @ mention of a Save as a pond link", () => {
+    const source = "See [Plan](pond://item/abc123) for more.";
+    const editor = editorWith(source);
+    expect(
+      editor.read(() =>
+        $getRoot()
+          .getAllTextNodes()
+          .map((node) => node.getTextContent())
+          .join(""),
+      ),
+    ).not.toContain("Plan");
+    expect(markdownFromEditor(editor)).toBe(source);
+  });
 });

@@ -27,11 +27,18 @@
 .title {
   flex: 0 0 auto;
   width: 100%;
-  margin: 0 0 var(--note-space);
+  margin: 0 0 var(--ds-space-xs);
   font-size: var(--ds-text-display);
   font-weight: var(--ds-weight-strong);
   line-height: 32px;
   color: var(--ds-foreground-primary);
+}
+
+.meta {
+  flex: 0 0 auto;
+  margin: 0 0 var(--note-space);
+  font-size: var(--ds-text-small);
+  color: var(--ds-foreground-tertiary);
 }
 
 .body {

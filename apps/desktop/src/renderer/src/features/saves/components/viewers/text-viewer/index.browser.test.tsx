@@ -56,6 +56,24 @@ function editorFromHost(root: HTMLElement) {
   return editor;
 }
 
+/** Opens the ••• menu above a Note and picks an item by its label. */
+async function chooseNoteOption(label: string): Promise<void> {
+  const trigger = [...document.querySelectorAll("button")].find(
+    (button) => button.getAttribute("aria-label") === "Note Options",
+  );
+  await act(async () => trigger?.click());
+  await vi.waitFor(() => {
+    const item = [...document.querySelectorAll('[role^="menuitem"]')].find(
+      (element) => element.textContent?.includes(label),
+    );
+    expect(item).toBeDefined();
+  });
+  const item = [
+    ...document.querySelectorAll<HTMLElement>('[role^="menuitem"]'),
+  ].find((element) => element.textContent?.includes(label));
+  await act(async () => item?.click());
+}
+
 describe("text viewer", () => {
   let host: HTMLDivElement;
   let root: Root;
@@ -178,10 +196,7 @@ describe("text viewer", () => {
     const save = noteSave({ title: "Spec", description: "Body" });
     pool.upsert(save);
     await act(async () => root.render(<TextViewer save={save} />));
-    const lock = [...document.querySelectorAll("button")].find(
-      (button) => button.getAttribute("aria-label") === "Lock Editing",
-    );
-    await act(async () => lock?.click());
+    await chooseNoteOption("Lock Editing");
     expect(host.querySelector('input[aria-label="Title"]')).toBeNull();
     expect(host.querySelector('[contenteditable="true"]')).toBeNull();
     expect(localStorage.getItem("pond.note.locked")).toBe('["note"]');
@@ -191,10 +206,7 @@ describe("text viewer", () => {
     const save = noteSave({ title: "Spec", description: "**Bold**" });
     pool.upsert(save);
     await act(async () => root.render(<TextViewer save={save} />));
-    const toggle = [...document.querySelectorAll("button")].find(
-      (button) => button.getAttribute("aria-label") === "Show Markdown",
-    );
-    await act(async () => toggle?.click());
+    await chooseNoteOption("Show Markdown");
     const source = host.querySelector<HTMLTextAreaElement>(
       'textarea[aria-label="Markdown"]',
     );

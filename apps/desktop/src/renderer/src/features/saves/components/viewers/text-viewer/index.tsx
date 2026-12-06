@@ -29,12 +29,15 @@ import { displayTitleForSave, noteFileIndex } from "@/features/saves/lib/text";
 import { pool } from "@/features/saves/state/pool";
 import type { Save } from "@/features/saves/types";
 import { stopAppHotkeysFromEditable } from "@/shared/lib/editable-target";
+import { formatAbsolute } from "@/shared/lib/format";
+import { relativeTimeFromMs } from "@/shared/lib/relative-time";
 import { notify } from "@/shared/lib/toast";
 import { usePrefs } from "@/shared/state/prefs";
 import { CollapsiblePlugin } from "./collapsible";
 import { DraggableBlockPlugin } from "./draggable-block";
 import { FormatToolbar } from "./format-toolbar";
 import { markdownFromEditor } from "./markdown";
+import { MentionMenu } from "./mention-menu";
 import { MermaidPreview } from "./mermaid-preview";
 import { readsNoteFile, useNoteContent } from "./note-content";
 import { createNoteExtension } from "./note-extension";
@@ -44,7 +47,7 @@ import { NoteOutline } from "./outline";
 import { NoteShortcuts } from "./shortcuts";
 import { SlashMenu } from "./slash-menu";
 import { TableControls } from "./table-controls";
-import { NoteToolbar } from "./toolbar";
+import { NoteFind, NoteMenu } from "./toolbar";
 import { YouTubeEmbed } from "./youtube-embed";
 import styles from "./styles.module.css";
 
@@ -200,7 +203,16 @@ function TextViewerSession({ save }: { save: Save }) {
           label="Text"
           start={<ViewerSaveNav saveId={save.id} />}
           center={
-            <NoteToolbar
+            finding && !source ? (
+              <NoteFind
+                documentRef={documentRef}
+                markdown={fileText}
+                onClose={() => setFinding(false)}
+              />
+            ) : null
+          }
+          end={
+            <NoteMenu
               save={save}
               title={title}
               markdown={fileText}
@@ -219,8 +231,7 @@ function TextViewerSession({ save }: { save: Save }) {
               }}
               outline={outline}
               onOutlineChange={setOutline}
-              finding={finding}
-              onFindingChange={setFinding}
+              onFind={() => setFinding(true)}
               documentRef={documentRef}
             />
           }
@@ -309,6 +320,7 @@ function NoteEditor({
           ) : (
             <h1 className={styles.title}>{displayTitleForSave(save)}</h1>
           )}
+          <NoteMeta save={save} />
           <div className={styles.body} ref={bodyRef}>
             {writable ? (
               <ContentEditable
@@ -341,6 +353,7 @@ function NoteEditor({
             <FormatToolbar />
             <YouTubeEmbed />
             <TableControls />
+            <MentionMenu saveId={save.id} />
             {anchor ? <DraggableBlockPlugin anchor={anchor} /> : null}
             {readsNoteFile(save) ? <NoteFilesPlugin saveId={save.id} /> : null}
           </>
@@ -385,6 +398,7 @@ function SourceEditor({
   return (
     <div className={styles.document}>
       <h1 className={styles.title}>{displayTitleForSave(save)}</h1>
+      <NoteMeta save={save} />
       <textarea
         className={styles.source}
         value={text}
@@ -420,6 +434,22 @@ async function writeNoteSource(id: string, source: string): Promise<void> {
       description: "Your text is still here. Pond will try again as you type.",
     });
   }
+}
+
+/** Linear's quiet line under the title: when the Note was made. */
+function NoteMeta({ save }: { save: Save }) {
+  const created = new Date(save.savedAt);
+  return (
+    <p className={styles.meta}>
+      Created{" "}
+      <time
+        dateTime={created.toISOString()}
+        title={formatAbsolute(save.savedAt)}
+      >
+        {relativeTimeFromMs(save.savedAt)}
+      </time>
+    </p>
+  );
 }
 
 function TitleField({
