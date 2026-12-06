@@ -72,8 +72,7 @@ export function MarkdownQuickLookRow() {
       <Settings.ItemDetails>
         <Settings.ItemTitle>Markdown Quick Look</Settings.ItemTitle>
         <Settings.ItemDescription>
-          Quick Look settings live in System Settings, and the default app does
-          not change preview precedence.
+          The default app does not override preview precedence.
         </Settings.ItemDescription>
       </Settings.ItemDetails>
       <Settings.ItemControl>
