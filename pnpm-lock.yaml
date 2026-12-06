@@ -372,6 +372,9 @@ importers:
       jszip:
         specifier: ^3.10.2
         version: 3.10.2
+      katex:
+        specifier: ^0.16.47
+        version: 0.16.47
       lexical:
         specifier: 0.50.0
         version: 0.50.0(typescript@7.0.2)

@@ -7,6 +7,9 @@ import type { MenuTextMatch } from "@lexical/react/LexicalTypeaheadMenuPlugin";
 import {
   IconBlockquote,
   IconBulletList,
+  IconCalculator,
+  IconCalendarDate,
+  IconCamera,
   IconCaretMinimize,
   IconCheckList,
   IconCode2,
@@ -16,6 +19,7 @@ import {
   IconHeading3,
   IconHeading4,
   IconImage,
+  IconLightbulb,
   IconMinus,
   IconOrderedList,
   IconPaperclip,
@@ -33,17 +37,28 @@ import type {
   ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { IS_MAC } from "@/shared/lib/platform";
 import { platformGlyphs } from "@/shared/lib/shortcuts";
 import {
   $applyNoteBlock,
   $insertNoteTable,
+  $insertToday,
   insertNoteFiles,
+  insertNoteScreenshot,
   promptYouTube,
 } from "../commands";
 import type { NoteBlock } from "../commands";
 import styles from "./styles.module.css";
 
-type SlashKind = NoteBlock | "media" | "gif" | "files" | "youtube" | "table";
+type SlashKind =
+  | NoteBlock
+  | "media"
+  | "screenshot"
+  | "gif"
+  | "files"
+  | "youtube"
+  | "table"
+  | "date";
 
 class SlashOption extends MenuOption {
   label: string;
@@ -138,6 +153,17 @@ const GROUPS: Array<Array<SlashOption>> = [
       kind: "media",
       keywords: "image photo",
     }),
+    ...(IS_MAC
+      ? [
+          new SlashOption({
+            key: "screenshot",
+            label: "Insert Screenshot",
+            glyph: IconCamera,
+            kind: "screenshot",
+            keywords: "capture screen",
+          }),
+        ]
+      : []),
     new SlashOption({
       key: "gif",
       label: "Insert GIF",
@@ -161,12 +187,57 @@ const GROUPS: Array<Array<SlashOption>> = [
   ],
   [
     new SlashOption({
+      key: "quote",
+      label: "Blockquote",
+      shortcut: ["⌥", "⇧", "."],
+      glyph: IconBlockquote,
+      kind: "quote",
+      keywords: ">",
+    }),
+    new SlashOption({
+      key: "callout",
+      label: "Callout",
+      glyph: IconLightbulb,
+      kind: "callout",
+      keywords: "note tip warning alert",
+    }),
+    new SlashOption({
+      key: "collapse",
+      label: "Collapsible Section",
+      shortcut: ["⌘", "⇧", "6"],
+      glyph: IconCaretMinimize,
+      kind: "collapse",
+      keywords: ">>> toggle",
+    }),
+    new SlashOption({
       key: "code",
       label: "Code Block",
       shortcut: ["⌘", "⇧", "\\"],
       glyph: IconCode2,
       kind: "code",
       keywords: "```",
+    }),
+    new SlashOption({
+      key: "table",
+      label: "Table",
+      glyph: IconTable,
+      kind: "table",
+      keywords: "grid gfm |--",
+    }),
+    new SlashOption({
+      key: "hr",
+      label: "Divider",
+      shortcut: ["⌘", "⇧", "-"],
+      glyph: IconMinus,
+      kind: "hr",
+      keywords: "--- ___ horizontal rule",
+    }),
+    new SlashOption({
+      key: "date",
+      label: "Date",
+      glyph: IconCalendarDate,
+      kind: "date",
+      keywords: "today",
     }),
     new SlashOption({
       key: "diagram",
@@ -176,33 +247,11 @@ const GROUPS: Array<Array<SlashOption>> = [
       keywords: "mermaid",
     }),
     new SlashOption({
-      key: "table",
-      label: "Table",
-      glyph: IconTable,
-      kind: "table",
-      keywords: "grid gfm",
-    }),
-    new SlashOption({
-      key: "collapse",
-      label: "Collapsible Section",
-      shortcut: ["⌘", "⇧", "6"],
-      glyph: IconCaretMinimize,
-      kind: "collapse",
-    }),
-    new SlashOption({
-      key: "quote",
-      label: "Blockquote",
-      shortcut: ["⌥", "⇧", "."],
-      glyph: IconBlockquote,
-      kind: "quote",
-      keywords: ">",
-    }),
-    new SlashOption({
-      key: "hr",
-      label: "Divider",
-      glyph: IconMinus,
-      kind: "hr",
-      keywords: "--- horizontal rule",
+      key: "math",
+      label: "LaTeX Math Block",
+      glyph: IconCalculator,
+      kind: "math",
+      keywords: "equation katex formula",
     }),
   ],
 ];
@@ -247,12 +296,16 @@ export function SlashMenu() {
         node?.remove();
         switch (option.kind) {
           case "media":
+          case "screenshot":
           case "gif":
           case "files":
           case "youtube":
             return;
           case "table":
             $insertNoteTable();
+            return;
+          case "date":
+            $insertToday();
             return;
           default:
             $applyNoteBlock(option.kind);
@@ -264,6 +317,9 @@ export function SlashMenu() {
         case "gif":
         case "files":
           void insertNoteFiles(editor, option.kind);
+          return;
+        case "screenshot":
+          void insertNoteScreenshot(editor);
           return;
         case "youtube":
           promptYouTube(editor);

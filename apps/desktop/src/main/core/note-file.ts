@@ -1,6 +1,9 @@
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { saves } from "@pond/schema/db";
 import type { Save, SaveFile } from "@pond/schema/db";
 import {
@@ -359,4 +362,29 @@ export function addNoteFiles(
     });
     return { ok: true, files };
   });
+}
+
+const execFileAsync = promisify(execFile);
+
+/**
+ * Lets the user pick part of the screen with macOS's own screenshot tool.
+ * Pressing Escape takes no picture, which isn't an error.
+ */
+export async function captureScreenshot(): Promise<
+  { ok: true; bytes: Buffer | null } | { ok: false; error: string }
+> {
+  if (process.platform !== "darwin") {
+    return { ok: false, error: "Insert Screenshot is only on macOS." };
+  }
+  const directory = await mkdtemp(join(tmpdir(), "pond-note-shot-"));
+  const path = join(directory, "Screenshot.png");
+  try {
+    await execFileAsync("/usr/sbin/screencapture", ["-i", "-x", path]);
+    const bytes = await readFile(path).catch(() => null);
+    return { ok: true, bytes: bytes && bytes.byteLength > 0 ? bytes : null };
+  } catch {
+    return { ok: false, error: "Pond couldn't take a screenshot." };
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 }

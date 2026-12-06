@@ -40,8 +40,11 @@ export interface NoteFileLink {
   image: boolean;
 }
 
-/** Files on disk, or the image on the clipboard. */
-export type NoteFilesInput = { paths: Array<string> } | { clipboard: true };
+/** Files on disk, the image on the clipboard, or a screenshot the user takes now. */
+export type NoteFilesInput =
+  | { paths: Array<string> }
+  | { clipboard: true }
+  | { screenshot: true };
 
 export interface SavesMutationQueryInputs {
   "saves.emptyTrash": EmptyInput;

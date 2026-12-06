@@ -3,3 +3,9 @@
   overflow-x: auto;
   color: var(--ds-foreground-primary);
 }
+
+.math {
+  margin-top: var(--note-space-small);
+  overflow-x: auto;
+  color: var(--ds-foreground-primary);
+}

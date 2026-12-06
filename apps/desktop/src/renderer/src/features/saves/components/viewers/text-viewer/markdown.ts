@@ -21,6 +21,7 @@ import {
   configExtension,
 } from "lexical";
 import type { LexicalEditor, LexicalNode, TextNode } from "lexical";
+import { $createCalloutNode, $exportCallout, calloutKind } from "./callout";
 import {
   $createCollapsibleContainerNode,
   $createCollapsibleContentNode,
@@ -46,7 +47,14 @@ type CollapseSegment = {
   body: string;
 };
 
-type MarkdownSegment = { kind: "md"; value: string } | CollapseSegment;
+type CalloutSegment = { kind: "callout"; callout: string; body: string };
+
+type MarkdownSegment =
+  | { kind: "md"; value: string }
+  | CollapseSegment
+  | CalloutSegment;
+
+const ALERT_START = /^>[ \t]*\[!(note|tip|important|warning|caution)\][ \t]*$/i;
 
 function splitPondMarkdown(source: string): Array<MarkdownSegment> {
   const lines = source.split("\n");
@@ -59,6 +67,21 @@ function splitPondMarkdown(source: string): Array<MarkdownSegment> {
     segments.push({ kind: "md", value });
   };
   for (let i = 0; i < lines.length; i++) {
+    const alert = ALERT_START.exec(lines[i] ?? "");
+    if (alert) {
+      flush();
+      const body: Array<string> = [];
+      while (i + 1 < lines.length && /^>/.test(lines[i + 1] ?? "")) {
+        i += 1;
+        body.push((lines[i] ?? "").replace(/^> ?/, ""));
+      }
+      segments.push({
+        kind: "callout",
+        callout: alert[1] ?? "note",
+        body: body.join("\n").trim(),
+      });
+      continue;
+    }
     const start = /^:::collapse( closed)?\s*$/.exec(lines[i] ?? "");
     if (!start) {
       buf.push(lines[i] ?? "");
@@ -148,6 +171,17 @@ export function $writeMarkdown(markdown: string): void {
   for (const segment of segments) {
     if (segment.kind === "md") {
       $appendMarkdown(segment.value);
+      continue;
+    }
+    if (segment.kind === "callout") {
+      const inner = segment.body
+        ? $generateNodesFromMarkdownString(segment.body)
+        : [];
+      root.append(
+        $createCalloutNode(calloutKind(segment.callout)).append(
+          ...(inner.length ? inner : [$createParagraphNode()]),
+        ),
+      );
       continue;
     }
     const title = $createParagraphNode();
@@ -289,6 +323,7 @@ const importRules: Array<MdastImportRule> = [
 const exportRules: Array<MdastExportRule> = [
   { type: "text", $export: $exportUnderline },
   { type: "collapsible-container", $export: $exportCollapse },
+  { type: "callout", $export: $exportCallout },
   { type: "image", $export: $exportImage },
   { type: "file", $export: $exportFile },
   { type: "youtube", $export: $exportYouTube },

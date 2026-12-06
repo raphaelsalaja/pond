@@ -342,9 +342,19 @@ export const savesMutationQueries = {
     z.union([
       z.object({ id: StringParam, paths: z.array(z.string()).min(1).max(50) }),
       z.object({ id: StringParam, clipboard: z.literal(true) }),
+      z.object({ id: StringParam, screenshot: z.literal(true) }),
     ]),
     async (params): Promise<QueryResult<"saves.addNoteFiles">> => {
-      const { addNoteFiles } = await import("../../core/note-file");
+      const { addNoteFiles, captureScreenshot } =
+        await import("../../core/note-file");
+      if ("screenshot" in params) {
+        const shot = await captureScreenshot();
+        if (!shot.ok) return shot;
+        if (!shot.bytes) return { ok: true, files: [] };
+        return addNoteFiles(params.id, [
+          { bytes: shot.bytes, filename: "Screenshot.png" },
+        ]);
+      }
       if ("paths" in params) {
         return addNoteFiles(
           params.id,

@@ -191,4 +191,50 @@ describe("note markdown", () => {
     );
     expect(markdownFromEditor(editor)).toMatch(/^[-*_]{3,}$/m);
   });
+
+  it("keeps a callout as a GitHub alert and a math block as a math fence", () => {
+    const source = [
+      "> [!TIP]",
+      "> Save often.",
+      "",
+      "> plain quote",
+      "",
+      "```math",
+      String.raw`e^{i\pi} + 1 = 0`,
+      "```",
+    ].join("\n");
+    const editor = editorWith(source);
+    const out = markdownFromEditor(editor);
+    expect(out).toContain("> [!TIP]\n> Save often.");
+    expect(out).toContain("> plain quote");
+    expect(out).not.toContain("[!NOTE]");
+    expect(out).toContain("```math\ne^{i\\pi} + 1 = 0\n```");
+    expect(editor.read(() => $getRoot().getFirstChild()?.getType())).toBe(
+      "callout",
+    );
+  });
+
+  it("inserts a callout from the command helper", () => {
+    const editor = editorWith("");
+    editor.update(
+      () => {
+        $getRoot().selectEnd();
+        $applyNoteBlock("callout");
+      },
+      { discrete: true },
+    );
+    editor.update(
+      () => {
+        $getRoot().getFirstChild()?.selectStart();
+      },
+      { discrete: true },
+    );
+    expect(
+      editor.read(() =>
+        $getRoot()
+          .getChildren()
+          .map((n) => n.getType()),
+      ),
+    ).toContain("callout");
+  });
 });

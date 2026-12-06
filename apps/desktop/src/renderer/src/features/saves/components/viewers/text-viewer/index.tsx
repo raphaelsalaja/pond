@@ -43,6 +43,7 @@ import { NoteFolderContext } from "./note-folder";
 import { NoteOutline } from "./outline";
 import { NoteShortcuts } from "./shortcuts";
 import { SlashMenu } from "./slash-menu";
+import { TableControls } from "./table-controls";
 import { NoteToolbar } from "./toolbar";
 import { YouTubeEmbed } from "./youtube-embed";
 import styles from "./styles.module.css";
@@ -339,6 +340,7 @@ function NoteEditor({
             <SlashMenu />
             <FormatToolbar />
             <YouTubeEmbed />
+            <TableControls />
             {anchor ? <DraggableBlockPlugin anchor={anchor} /> : null}
             {readsNoteFile(save) ? <NoteFilesPlugin saveId={save.id} /> : null}
           </>

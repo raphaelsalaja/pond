@@ -5,11 +5,13 @@ import { $isHeadingNode, $isQuoteNode } from "@lexical/rich-text";
 import { $setBlocksType } from "@lexical/selection";
 import { $createTableNodeWithDimensions } from "@lexical/table";
 import { $findMatchingParent, $insertNodeToNearestRoot } from "@lexical/utils";
+import type { NoteFilesInput } from "@shared/saves-mutation-contracts";
 import {
   $createParagraphNode,
   $createRangeSelection,
   $createTextNode,
   $getSelection,
+  $isParagraphNode,
   $isRangeSelection,
   $setSelection,
   createCommand,
@@ -17,6 +19,7 @@ import {
 import type { LexicalEditor } from "lexical";
 import { notify } from "@/shared/lib/toast";
 import { $applyMarkdownBlock } from "@/shared/markdown-editor/blocks";
+import { $createCallout, $isCalloutNode } from "./callout";
 import { $insertCollapsible } from "./collapsible";
 import { $createFileNode } from "./file-node";
 import { $createImageNode } from "./image-node";
@@ -37,6 +40,8 @@ export type NoteBlock =
   | "quote"
   | "code"
   | "diagram"
+  | "math"
+  | "callout"
   | "hr"
   | "collapse";
 
@@ -66,8 +71,12 @@ export function $getNoteBlock(): NoteBlock {
     }
   }
   if ($isQuoteNode(element)) return "quote";
+  if ($isCalloutNode(element)) return "callout";
   if ($isCodeNode(element)) {
-    return element.getLanguage() === "mermaid" ? "diagram" : "code";
+    const language = element.getLanguage();
+    if (language === "mermaid") return "diagram";
+    if (language === "math") return "math";
+    return "code";
   }
   return "paragraph";
 }
@@ -94,14 +103,67 @@ export function $restoreRange(saved: {
 export function $applyNoteBlock(block: NoteBlock): void {
   if (block === "collapse") {
     $insertCollapsible();
-  } else if (block === "diagram") {
+  } else if (block === "diagram" || block === "math") {
+    const language = block === "diagram" ? "mermaid" : "math";
     const selection = $getSelection();
     if ($isRangeSelection(selection)) {
-      $setBlocksType(selection, () => $createCodeNode("mermaid"));
+      $setBlocksType(selection, () => $createCodeNode(language));
     }
+  } else if (block === "callout") {
+    const callout = $createCallout();
+    $insertNodeToNearestRoot(callout);
+    callout.selectStart();
   } else {
     $applyMarkdownBlock(block);
   }
+}
+
+/**
+ * Linear's block shortcuts the Markdown parser doesn't know: `>>>` then
+ * Space makes a collapsible section, `|--` then Space makes a table.
+ */
+export function $applyTypedBlockShortcut(): boolean {
+  const selection = $getSelection();
+  if (!$isRangeSelection(selection) || !selection.isCollapsed()) return false;
+  const paragraph = selection.anchor.getNode().getTopLevelElement();
+  if (!$isParagraphNode(paragraph)) return false;
+  const text = paragraph.getTextContent();
+  if (selection.anchor.offset !== text.length) return false;
+  if (text === ">>>") {
+    paragraph.clear().select();
+    $insertCollapsible();
+    if (paragraph.isAttached() && paragraph.isEmpty()) paragraph.remove();
+    return true;
+  }
+  if (text === "|--") {
+    const table = $createTableNodeWithDimensions(3, 3, true);
+    paragraph.replace(table);
+    table.getFirstDescendant()?.selectStart();
+    return true;
+  }
+  return false;
+}
+
+/** Ticks or unticks the checklist item holding the cursor. */
+export function $toggleChecklistItem(): boolean {
+  const selection = $getSelection();
+  if (!$isRangeSelection(selection)) return false;
+  const item = $findMatchingParent(selection.anchor.getNode(), $isListItemNode);
+  const list = item?.getParent();
+  if (!$isListItemNode(item) || !$isListNode(list)) return false;
+  if (list.getListType() !== "check") return false;
+  item.setChecked(!item.getChecked());
+  return true;
+}
+
+/** Today's date as text, the way the reader's system writes it. */
+export function $insertToday(): void {
+  const selection = $getSelection();
+  if (!$isRangeSelection(selection)) return;
+  const today = new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+  }).format(new Date());
+  selection.insertText(today);
 }
 
 /** A three-by-three table with a header row, written to Markdown as a GFM table. */
@@ -165,7 +227,7 @@ function $insertFiles(
  */
 export async function addFilesToNote(
   editor: LexicalEditor,
-  input: { paths: Array<string> } | { clipboard: true },
+  input: NoteFilesInput,
   kind: "media" | "gif" | "files",
 ): Promise<boolean> {
   const saveId = noteFolders.get(editor);
@@ -209,6 +271,10 @@ export async function addFilesToNote(
     );
   });
   return true;
+}
+
+export async function insertNoteScreenshot(editor: LexicalEditor) {
+  await addFilesToNote(editor, { screenshot: true }, "media");
 }
 
 export async function insertNoteFiles(

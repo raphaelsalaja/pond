@@ -21,6 +21,7 @@ import {
 } from "lexical";
 import type { LexicalEditor } from "lexical";
 import { markdownEditorExtension } from "@/shared/markdown-editor/extension";
+import { CalloutNode } from "./callout";
 import { COLLAPSE_NODES } from "./collapsible";
 import { FileNode } from "./file-node";
 import { ImageNode } from "./image-node";
@@ -93,7 +94,13 @@ export function createNoteExtension(opts: {
     namespace: "note",
     theme: NOTE_THEME,
     editable: opts.editable,
-    nodes: () => [...COLLAPSE_NODES, ImageNode, FileNode, YouTubeNode],
+    nodes: () => [
+      ...COLLAPSE_NODES,
+      CalloutNode,
+      ImageNode,
+      FileNode,
+      YouTubeNode,
+    ],
     $initialEditorState: () => {
       $writeMarkdown(opts.markdown);
     },

@@ -6,11 +6,20 @@ import { useMemo } from "react";
 import type { ReactNode } from "react";
 import styles from "./styles.module.css";
 
-/** Pond's `:::collapse` fences read as plain blocks in a preview. */
+/**
+ * Pond's `:::collapse` fences read as plain blocks in a preview, and a
+ * callout's `[!NOTE]` marker is dropped so it reads as a quote.
+ */
 function withoutPondFences(markdown: string): string {
   return markdown
     .split("\n")
-    .filter((line) => !/^:::(?:collapse(?: closed)?)?\s*$/.test(line))
+    .filter(
+      (line) =>
+        !/^:::(?:collapse(?: closed)?)?\s*$/.test(line) &&
+        !/^>[ \t]*\[!(?:note|tip|important|warning|caution)\][ \t]*$/i.test(
+          line,
+        ),
+    )
     .join("\n");
 }
 
