@@ -3,6 +3,10 @@ import {
   WhatsNewRow,
 } from "@/features/settings/components/sections/general";
 import { NotificationPreferences } from "@/features/settings/components/sections/general/feedback";
+import {
+  MarkdownDefaultAppRow,
+  MarkdownQuickLookRow,
+} from "@/features/settings/components/sections/general/markdown-files";
 import { RaycastRow } from "@/features/settings/components/sections/general/raycast";
 import { SidebarPreferences } from "@/features/settings/components/sections/general/sidebar";
 import { SystemPreferences } from "@/features/settings/components/sections/general/system-preferences";
@@ -112,6 +116,20 @@ export const generalSection = defineCustomSection({
             { value: "always", label: "Always Visible" },
           ],
           apply: () => runApply("system.applyPrefs"),
+        },
+        {
+          control: "custom",
+          key: "markdown-default-app",
+          title: "Open Markdown Files with Pond",
+          visible: () => IS_MAC,
+          render: () => <MarkdownDefaultAppRow />,
+        },
+        {
+          control: "custom",
+          key: "markdown-quick-look",
+          title: "Markdown Quick Look",
+          visible: () => IS_MAC,
+          render: () => <MarkdownQuickLookRow />,
         },
       ],
     }),
