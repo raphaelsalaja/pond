@@ -13,6 +13,7 @@ import {
   Route as IndexRoute,
   redirectLegacyIndexSearch,
 } from "@/routes/_library/_grid/index";
+import { Route as NotesRoute } from "@/routes/_library/_grid/notes";
 import { Route as RandomRoute } from "@/routes/_library/_grid/random";
 import { Route as RecentlyAddedRoute } from "@/routes/_library/_grid/recently-added";
 import { Route as RecentsRoute } from "@/routes/_library/_grid/recents";
@@ -31,6 +32,7 @@ const GRID_ROUTES = [
   ["folders/$folderId", FolderRoute],
   ["inbox", InboxRoute],
   ["inbox/snoozed", SnoozedRoute],
+  ["notes", NotesRoute],
   ["random", RandomRoute],
   ["recently-added", RecentlyAddedRoute],
   ["recents", RecentsRoute],

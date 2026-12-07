@@ -4,6 +4,7 @@ import {
   IconClockPlus,
   IconFolderBan,
   IconFolderOpen,
+  IconNotepad,
   IconTagSlash,
   IconTrash,
 } from "@pond/icons";
@@ -245,36 +246,52 @@ export function LibrarySectionEmpty({ mode }: { mode: LibrarySection }) {
           title: "No Untagged Saves",
           description: "Saves without tags appear here.",
         }
-      : mode === "recents"
+      : mode === "notes"
         ? {
             visual: (
-              <EmptyPreview.Root layout="list">
-                <EmptyPreview.Row>
-                  <EmptyPreview.Thumb />
-                  <EmptyPreview.Line width={46} />
-                  <EmptyPreview.Space />
-                  <EmptyPreview.Line width={24} tone="light" />
-                </EmptyPreview.Row>
-              </EmptyPreview.Root>
-            ),
-            title: "No Recent Saves",
-            description: "Recently opened saves appear here.",
-          }
-        : {
-            visual: (
-              <EmptyPreview.Root kind="tile" layout="spread">
+              <EmptyPreview.Root kind="tile">
                 <EmptyPreview.Column>
                   <EmptyPreview.Block>
-                    <IconClockPlus size={12} />
+                    <IconNotepad size={12} />
                   </EmptyPreview.Block>
-                  <EmptyPreview.Line width={38} />
-                  <EmptyPreview.Line width={24} tone="thin" />
+                  <EmptyPreview.Line width={34} />
+                  <EmptyPreview.Line width={26} tone="thin" />
                 </EmptyPreview.Column>
               </EmptyPreview.Root>
             ),
-            title: "No New Saves",
-            description: "Saves from the last 7 days appear here.",
-          };
+            title: "No Notes",
+            description: "Notes and Markdown files appear here.",
+          }
+        : mode === "recents"
+          ? {
+              visual: (
+                <EmptyPreview.Root layout="list">
+                  <EmptyPreview.Row>
+                    <EmptyPreview.Thumb />
+                    <EmptyPreview.Line width={46} />
+                    <EmptyPreview.Space />
+                    <EmptyPreview.Line width={24} tone="light" />
+                  </EmptyPreview.Row>
+                </EmptyPreview.Root>
+              ),
+              title: "No Recent Saves",
+              description: "Recently opened saves appear here.",
+            }
+          : {
+              visual: (
+                <EmptyPreview.Root kind="tile" layout="spread">
+                  <EmptyPreview.Column>
+                    <EmptyPreview.Block>
+                      <IconClockPlus size={12} />
+                    </EmptyPreview.Block>
+                    <EmptyPreview.Line width={38} />
+                    <EmptyPreview.Line width={24} tone="thin" />
+                  </EmptyPreview.Column>
+                </EmptyPreview.Root>
+              ),
+              title: "No New Saves",
+              description: "Saves from the last 7 days appear here.",
+            };
 
   return (
     <Empty.Root role="status" aria-live="polite">

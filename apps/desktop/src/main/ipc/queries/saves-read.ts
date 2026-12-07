@@ -306,6 +306,11 @@ export const savesReadQueries = {
     },
   ),
 
+  "saves.mentionedBy": query(z.object({ id: StringParam }), async ({ id }) => {
+    const { notesMentioning } = await import("../../core/note-links");
+    return { ids: notesMentioning(await getDb(), id) };
+  }),
+
   "saves.rediscover": query(
     z.object({ recentIds: z.array(z.string()).max(1000) }),
     async ({ recentIds }) => {

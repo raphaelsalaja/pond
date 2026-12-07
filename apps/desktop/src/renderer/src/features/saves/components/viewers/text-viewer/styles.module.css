@@ -185,6 +185,11 @@
   border-radius: var(--ds-radius-xs);
 }
 
+.root[data-tickable] .unchecked::before,
+.root[data-tickable] .checked::before {
+  cursor: var(--ds-cursor-interactive, pointer);
+}
+
 .checked::before {
   background: var(--ds-background-inverse);
   border-color: var(--ds-foreground-primary);

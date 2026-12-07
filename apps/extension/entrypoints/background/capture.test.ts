@@ -9,6 +9,13 @@ describe("seedForSite", () => {
     expect(seedForSite(POST, seed)).toEqual(seed);
   });
 
+  it("passes an Instagram Seed from instagram.com", () => {
+    const instagram = { ...seed, source: "instagram", post: { code: "C1" } };
+    expect(seedForSite("https://www.instagram.com/p/C1/", instagram)).toEqual(
+      instagram,
+    );
+  });
+
   it("drops a Seed for another Source, so the save goes out bare", () => {
     expect(seedForSite(POST, { ...seed, source: "threads" })).toBeUndefined();
   });

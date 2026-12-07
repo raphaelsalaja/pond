@@ -1,5 +1,4 @@
 const { app, BrowserWindow, ipcMain, nativeImage } = require("electron");
-const { execFileSync } = require("node:child_process");
 const {
   mkdirSync,
   mkdtempSync,
@@ -9,6 +8,7 @@ const {
 } = require("node:fs");
 const { tmpdir } = require("node:os");
 const nodePath = require("node:path");
+const { footprintTotals, snapshot, toMB } = require("./benchmark/metrics.cjs");
 
 const IDLE_MS = 15_000;
 const SETTLE_MS = 15_000;
@@ -16,13 +16,6 @@ const SAMPLE_COUNT = 3;
 const SAMPLE_GAP_MS = 1000;
 const SEED_SAVES = 50;
 const SEED_SIZE = 256;
-const CATEGORIES = {
-  Browser: "browser",
-  GPU: "gpu",
-  Tab: "renderer",
-  Utility: "utility",
-};
-
 /** Tighten a ceiling only from numbers recorded on CI. */
 const budgets = JSON.parse(
   readFileSync(nodePath.join(__dirname, "memory-budgets.json"), "utf8"),
@@ -56,79 +49,6 @@ const sleep = (ms) =>
     setTimeout(resolve, ms);
   });
 
-/** Electron reports process memory in kilobytes. */
-const toMB = (kilobytes) => Math.round((kilobytes / 1024) * 10) / 10;
-
-function snapshot() {
-  const totals = {
-    browser: 0,
-    gpu: 0,
-    renderer: 0,
-    utility: 0,
-    other: 0,
-    total: 0,
-  };
-  const processes = app.getAppMetrics().map((metric) => {
-    const kilobytes = metric.memory.workingSetSize;
-    totals[CATEGORIES[metric.type] ?? "other"] += kilobytes;
-    totals.total += kilobytes;
-    return {
-      pid: metric.pid,
-      type: metric.type,
-      name: metric.serviceName || metric.name,
-      workingSetMB: toMB(kilobytes),
-      privateMB:
-        metric.memory.privateBytes === undefined
-          ? undefined
-          : toMB(metric.memory.privateBytes),
-    };
-  });
-  return { totals, processes };
-}
-
-/** macOS working set is RSS, which counts shared framework pages and reclaimable memory; Activity Monitor shows the physical footprint. */
-function footprintTotals(processes) {
-  if (process.platform !== "darwin") {
-    return undefined;
-  }
-  const file = nodePath.join(sandbox, "footprint.json");
-  try {
-    execFileSync(
-      "/usr/bin/footprint",
-      [
-        "-j",
-        file,
-        "--noCategories",
-        ...processes.flatMap((entry) => ["-p", String(entry.pid)]),
-      ],
-      { stdio: "ignore", timeout: 30_000 },
-    );
-    const report = JSON.parse(readFileSync(file, "utf8"));
-    const byPid = new Map(
-      report.processes.map((entry) => [entry.pid, entry.footprint]),
-    );
-    const totals = Object.fromEntries(
-      [...new Set(Object.values(CATEGORIES)), "other", "total"].map((key) => [
-        key,
-        0,
-      ]),
-    );
-    for (const entry of processes) {
-      const bytes = byPid.get(entry.pid);
-      if (bytes === undefined) continue;
-      entry.footprintMB = toMB(bytes / 1024);
-      totals[CATEGORIES[entry.type] ?? "other"] += bytes / 1024;
-      totals.total += bytes / 1024;
-    }
-    return Object.fromEntries(
-      Object.entries(totals).map(([key, value]) => [key, toMB(value)]),
-    );
-  } catch (error) {
-    console.error("footprint unavailable", error);
-    return undefined;
-  }
-}
-
 async function sample() {
   const samples = [];
   for (let index = 0; index < SAMPLE_COUNT; index++) {
@@ -146,7 +66,7 @@ async function sample() {
   const processes = samples.at(-1).processes;
   return {
     totalsMB,
-    footprintMB: footprintTotals(processes),
+    footprintMB: await footprintTotals(processes, sandbox),
     browserMemoryInfoMB: Object.fromEntries(
       Object.entries(info).map(([key, value]) => [key, toMB(value)]),
     ),
