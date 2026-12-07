@@ -11,6 +11,7 @@ import { openOrganizationReview } from "@/features/library/state/organization-re
 import { savedViews } from "@/features/library/state/saved-views";
 import {
   asUrlList,
+  createNoteSave,
   importClipboardWithDuplicateReview,
   importFilesWithDuplicateReview,
   libraryViewContext,
@@ -426,17 +427,7 @@ export function createNewActions({
   }
 
   async function createNote(): Promise<void> {
-    const result = SaveResultSchema.parse(
-      await window.pond.query("saves.createManual", {
-        title: null,
-        note: null,
-        mediaType: "text",
-      }),
-    );
-    if (!result.ok || !result.id) {
-      throw new Error("Couldn't save the note. Try again.");
-    }
-    await placeCreatedSave(result.id);
+    await placeCreatedSave(await createNoteSave());
   }
 
   async function createBlankDocument(kind: BlankDocumentKind): Promise<void> {

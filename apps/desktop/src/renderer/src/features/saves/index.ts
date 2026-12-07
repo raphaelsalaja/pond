@@ -31,6 +31,7 @@ export {
 export { onArrivals, takeArrival } from "./lib/arrivals";
 export { useCardActions } from "./hooks/use-card-actions";
 export { useMediaPickOptions } from "./hooks/use-media-pick-options";
+export { createNoteSave } from "./lib/create-note";
 export { confirmEmptyTrash } from "./lib/empty-trash";
 export {
   assignSavesToFolder,

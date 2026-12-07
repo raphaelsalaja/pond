@@ -69,6 +69,7 @@ import {
 } from "react";
 import {
   buildSaveLinkItems,
+  createNoteSave,
   isLibrarySaveDrag,
   pasteImportOf,
   runPasteImport,
@@ -136,6 +137,7 @@ import {
   toItem,
   toNode,
   topicAt,
+  withPromotedNotes,
   withBox,
   withData,
   withGroup,
@@ -159,6 +161,7 @@ import {
 } from "../../lib/edit";
 import type { StampKind } from "../../lib/edit";
 import { renderBoard } from "../../lib/export";
+import { noteMarkdown } from "../../lib/rich-text";
 import type { TextStyle } from "../../lib/text-style";
 import { groupScale, MIN_SIZE, scaleBox } from "../../lib/transform";
 import type { Box, Corner, Size } from "../../lib/transform";
@@ -1200,6 +1203,34 @@ export function Board({ canvas }: BoardProps) {
     return true;
   };
 
+  /** Each sticky note becomes a Note Save with its text, and the Save's card takes its place. Undo brings the sticky note back; the Note stays in the Library. */
+  const promoteNotes = async () => {
+    const notes = latest.current.nodes.flatMap((node) =>
+      node.selected && node.type === "note" && !isLocked(node)
+        ? [{ id: node.id, text: node.data.text }]
+        : [],
+    );
+    const promoted = new Map<string, { text: string; saveId: string }>();
+    try {
+      for (const note of notes) {
+        const saveId = await createNoteSave(noteMarkdown(note.text));
+        promoted.set(note.id, { text: note.text, saveId });
+      }
+    } catch (error) {
+      notify({
+        id: "canvas-promote",
+        title: "Couldn't save the note",
+        description: errorCopy(error, "Try again."),
+      });
+    }
+    if (!promoted.size) return;
+    await ensureSaves([...promoted.values()].map(({ saveId }) => saveId)).catch(
+      () => undefined,
+    );
+    record();
+    setNodes((existing) => withPromotedNotes(existing, promoted));
+  };
+
   const run = (command: CanvasCommand) => {
     switch (command.type) {
       case "select-all":
@@ -1346,6 +1377,9 @@ export function Board({ canvas }: BoardProps) {
         );
         return;
       }
+      case "promote-notes":
+        void promoteNotes();
+        return;
       case "crop": {
         const save = latest.current.nodes.find(
           (node) => node.selected && node.type === "save",
@@ -1519,6 +1553,9 @@ export function Board({ canvas }: BoardProps) {
           canSort:
             picked.filter((node) => node.type === "note" && !isLocked(node))
               .length > 1,
+          canPromote: picked.some(
+            (node) => node.type === "note" && !isLocked(node),
+          ),
           canCrop: picked.some((node) => node.type === "save"),
           cropped: picked.some(
             (node) => node.type === "save" && node.data.crop,
