@@ -41,7 +41,7 @@ import { ChatEvent } from "./chat-event";
 import { routineEventText } from "./chat-event/events";
 import { ComposeArea } from "./compose-area";
 import { RoutineEvents } from "./routine-events";
-import { timeBreaks, timeLabel, turnMarks } from "./timeline";
+import { timeBreaks, timeLabel } from "./timeline";
 import styles from "./styles.module.css";
 
 export { AgentMessage } from "./agent-message";
@@ -157,7 +157,6 @@ function AgentPaneContent({
     messages.map((message) => createdAt.get(message.id)),
   );
   const now = useToday();
-  const marks = turnMarks(messages, state.chatId ?? "pending", persona.name);
 
   function focus() {
     input.current?.focus();
@@ -237,7 +236,6 @@ function AgentPaneContent({
           <Thread.Conversation
             key={state.chatId ?? draftKey}
             className={styles.body}
-            marks={marks}
             viewportProps={{ className: styles.viewport }}
             empty={
               state.loading ? <p role="status">Loading conversation</p> : null
@@ -282,10 +280,7 @@ function AgentPaneContent({
                 return (
                   <Fragment key={message.id}>
                     {stamp}
-                    <ChatEvent
-                      icon={persona.icon}
-                      data-thread-mark={message.id}
-                    >
+                    <ChatEvent icon={persona.icon}>
                       {routineEventText(persona.name, metadata.routine)}
                     </ChatEvent>
                   </Fragment>
@@ -297,9 +292,6 @@ function AgentPaneContent({
                   <article
                     className={styles.turn}
                     data-role={message.role}
-                    data-thread-mark={
-                      message.role === "user" ? message.id : undefined
-                    }
                     aria-label={
                       message.role === "assistant"
                         ? `Response from ${persona.name}`
