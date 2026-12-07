@@ -49,10 +49,7 @@
 
 .meta {
   margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   color: var(--ds-foreground-tertiary);
-  white-space: nowrap;
 }
 
 /* The text fades from the middle of the card down, like a page that keeps going. */

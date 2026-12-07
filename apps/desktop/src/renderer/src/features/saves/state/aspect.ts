@@ -8,7 +8,7 @@ import type {
   MediaPickOptions,
   MediaUnit,
 } from "@/features/saves/lib/media/units";
-import { isNoteSave, noteBodyForSave } from "@/features/saves/lib/text";
+import { isNoteSave } from "@/features/saves/lib/text";
 import type { Save } from "@/features/saves/types";
 import { libraryScopedKey } from "@/shared/lib/library-scope";
 import { clamp } from "@/shared/lib/math";
@@ -59,6 +59,12 @@ function measuredKey(saveId: string, coverKey: string): string {
   return coverKey ? `${saveId}:${coverKey}` : saveId;
 }
 
+/** A card's pixel size, unknown when neither the file nor the Save records one. */
+interface AspectDims {
+  w: number | null;
+  h: number | null;
+}
+
 /**
  * Video cards use stream/save dims only so a mismatched platform thumb cannot reshape the masonry.
  * @remarks YouTube Shorts thumbs are often 16:9 while the video is 9:16.
@@ -67,7 +73,8 @@ export function aspectDimsFor(
   save: Save,
   opts: MediaPickOptions = {},
   unit = pickCardUnit(save, opts),
-): { w: number | null; h: number | null } {
+): AspectDims {
+  if (isNoteCard(save)) return { w: null, h: null };
   const files = save.files ?? [];
   const primary = unit
     ? (files.find((f) => f.path === unit.key) ?? null)
@@ -164,27 +171,15 @@ export function layoutAspectFor(
   return orientAspectRatio(aspectFor(save, opts), save.rotate);
 }
 
-const SHORT_NOTE_RATIO = 1.3;
-const LONG_NOTE_RATIO = 0.72;
-const SHORT_NOTE_CHARACTERS = 120;
-const LONG_NOTE_CHARACTERS = 1200;
+/** A Note's card is a portrait A4 page, whatever its length or pictures. */
+const NOTE_ASPECT = 1 / Math.SQRT2;
 
-/** A Note's card grows from a short landscape slip to a page as its text gets longer, the same on every render. */
-function noteAspect(markdown: string): number {
-  const length = markdown.trim().length;
-  const progress = clamp(
-    (length - SHORT_NOTE_CHARACTERS) /
-      (LONG_NOTE_CHARACTERS - SHORT_NOTE_CHARACTERS),
-    0,
-    1,
-  );
-  return SHORT_NOTE_RATIO + (LONG_NOTE_RATIO - SHORT_NOTE_RATIO) * progress;
+function isNoteCard(save: Save): boolean {
+  return save.mediaType?.toLowerCase() === "text" && isNoteSave(save);
 }
 
 export function aspectFor(save: Save, opts: MediaPickOptions = {}): number {
-  if (save.mediaType?.toLowerCase() === "text" && isNoteSave(save)) {
-    return noteAspect(noteBodyForSave(save));
-  }
+  if (isNoteCard(save)) return NOTE_ASPECT;
   const coverKey = coverKeyForSave(save, opts);
   const key = measuredKey(save.id, coverKey);
   const measured = measuredAspects.get(key);
