@@ -1,4 +1,4 @@
-import type { Capture, CaptureMedia, CaptureMetrics } from "@pond/schema/raw";
+import type { Capture } from "@pond/schema/raw";
 import { session } from "electron";
 import log from "electron-log/main.js";
 import type { z } from "zod";
@@ -18,6 +18,7 @@ import { sleep } from "../lib/sleep";
 import type { ListHarvestArgs, ListHarvestResult } from "../list-types";
 import {
   avatarFromMeJson,
+  captureFromEntry,
   entriesFromListing,
   handleFromMeJson,
   RedditAccountSchema,
@@ -215,8 +216,6 @@ export async function harvestRedditLists(
   };
 }
 
-type RedditCaptureExtras = { subreddit?: string };
-
 export async function fetchRedditPostCapture(
   postId: string,
   partition: string,
@@ -228,41 +227,6 @@ export async function fetchRedditPostCapture(
   );
   if (!result.ok) return null;
   const listing = Array.isArray(result.json) ? result.json[0] : result.json;
-  const { entries } = entriesFromListing(listing ?? {});
-  const entry = entries[0];
-  if (!entry) {
-    return null;
-  }
-  const media: Array<CaptureMedia> = [];
-  for (const m of entry.mediaUrls ?? []) {
-    const item: CaptureMedia = {
-      url: m.url,
-      type: m.type === "video" ? "video" : "image",
-    };
-    if (m.poster) item.posterUrl = m.poster;
-    media.push(item);
-  }
-  const metrics: CaptureMetrics = {};
-  if (entry.likes !== undefined) metrics.likes = entry.likes;
-  if (entry.comments !== undefined) metrics.comments = entry.comments;
-  const extras: RedditCaptureExtras = {};
-  if (entry.subreddit) extras.subreddit = entry.subreddit;
-  const capture: Capture = {
-    id: postId,
-    source: "reddit",
-    url: entry.url,
-    title: entry.title,
-    description: entry.description,
-    media,
-  };
-  if (entry.author) {
-    capture.author = {
-      handle: entry.author,
-      profileUrl: `https://www.reddit.com/user/${entry.author}/`,
-    };
-  }
-  if (entry.publishedAt) capture.publishedAt = entry.publishedAt;
-  if (Object.keys(metrics).length > 0) capture.metrics = metrics;
-  if (Object.keys(extras).length > 0) capture.extras = extras;
-  return capture;
+  const entry = entriesFromListing(listing ?? {}).entries[0];
+  return entry ? captureFromEntry(entry, postId) : null;
 }

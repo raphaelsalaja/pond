@@ -22,7 +22,8 @@ export function createPostCache(
     | "instagram"
     | "tiktok"
     | "pinterest"
-    | "cosmos",
+    | "cosmos"
+    | "reddit",
   limit = POSTS_KEPT,
 ): PostCache {
   const posts = new Map<string, { post: JsonRecord; observedAt: number }>();

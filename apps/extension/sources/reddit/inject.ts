@@ -1,8 +1,19 @@
 import { isElement, isHTMLTag, isShadowRoot } from "@pond/ui/dom";
-import { capture, installInterceptor, log } from "@/utils/intercept";
+import {
+  capture,
+  captureWithSeed,
+  installInterceptor,
+  log,
+} from "@/utils/intercept";
 import type { RequestLens } from "@/utils/intercept";
 import { asText, isRecord, parseJsonRecord } from "@/utils/json";
 import type { JsonRecord } from "@/utils/json";
+import { createPostCache } from "@/utils/post-cache";
+import {
+  createRedditSeeds,
+  redditPostIdFromUrl,
+  rememberRedditPosts,
+} from "./posts";
 
 declare global {
   interface Window {
@@ -15,6 +26,10 @@ const LEGACY_VOTE_RE = /\/api\/vote\b/i;
 const GRAPHQL_SAVE_RE = /\/svc\/shreddit\/graphql\b|gql\.reddit\.com/i;
 const POST_ID_RE = /t3_([a-z0-9]+)/i;
 const COMMENT_ID_RE = /t1_[a-z0-9]+/i;
+/** JSON reads that answer with posts: listings, a post's comments page, `/api/info`. */
+const JSON_READ_RE = /\.json(?:[?#]|$)|\/api\/info\b/i;
+/** Long enough for Reddit to answer, short enough that the save still feels immediate. */
+const POST_READ_TIMEOUT_MS = 3000;
 
 function composedNodes(ev: Event): Array<EventTarget> {
   return ev.composedPath ? ev.composedPath() : [];
@@ -306,6 +321,36 @@ export function inject(): void {
   /** Overflow Save is inside a shadow menu; keep the permalink from the last in-post click. */
   let pendingPermalink: string | null = null;
 
+  const posts = createPostCache("reddit");
+  const seedFor = createRedditSeeds(posts, async (id) => {
+    const res = await fetch(
+      `${location.origin}/comments/${encodeURIComponent(id)}.json?raw_json=1&limit=1`,
+      {
+        credentials: "include",
+        signal: AbortSignal.timeout(POST_READ_TIMEOUT_MS),
+      },
+    );
+    return res.ok ? res.text() : null;
+  });
+  const save = (url: string, trigger: string) => {
+    const id = redditPostIdFromUrl(url);
+    if (!id) {
+      capture(url, trigger);
+      return;
+    }
+    void seedFor(id).then((seed) => {
+      captureWithSeed(url, trigger, seed);
+    });
+  };
+  /** Upvotes are frequent and often not captured, so only a post the page already holds rides along. */
+  const upvote = (url: string) => {
+    captureWithSeed(
+      url,
+      "reddit:upvote",
+      posts.seedFor(redditPostIdFromUrl(url)),
+    );
+  };
+
   document.addEventListener(
     "click",
     (ev) => {
@@ -314,9 +359,7 @@ export function inject(): void {
         if (nearby) pendingPermalink = nearby;
         if (!isSaveClick(ev)) return;
         const url = nearby ?? pendingPermalink ?? permalinkFromLocation();
-        if (url) {
-          capture(url, "reddit:save");
-        }
+        if (url) save(url, "reddit:save");
       } catch (error) {
         log("warn", "reddit dom-click hook error", String(error));
       }
@@ -327,34 +370,39 @@ export function inject(): void {
   installInterceptor({
     id: "reddit",
     match: (req: RequestLens) =>
-      req.method === "POST" &&
-      (LEGACY_SAVE_RE.test(req.url) ||
-        LEGACY_VOTE_RE.test(req.url) ||
-        GRAPHQL_SAVE_RE.test(req.url)),
+      (req.method === "GET" && JSON_READ_RE.test(req.url)) ||
+      (req.method === "POST" &&
+        (LEGACY_SAVE_RE.test(req.url) ||
+          LEGACY_VOTE_RE.test(req.url) ||
+          GRAPHQL_SAVE_RE.test(req.url))),
     async onResponse(req, res) {
       if (!res.ok) return;
+      if (req.method === "GET") {
+        rememberRedditPosts(await res.readText(), posts);
+        return;
+      }
       const body = await req.readBody();
       if (LEGACY_VOTE_RE.test(req.url)) {
         if (voteDir(req.url, body) !== "1") return;
         const url = fullnameToUrl(readLegacyFullname(req.url, body));
-        if (url) capture(url, "reddit:upvote");
+        if (url) upvote(url);
         return;
       }
       if (LEGACY_SAVE_RE.test(req.url)) {
         const url = fullnameToUrl(readLegacyFullname(req.url, body));
-        if (url) capture(url, "reddit:save");
+        if (url) save(url, "reddit:save");
         return;
       }
       if (isGraphqlUpvote(body)) {
         const id = postIdFromGraphql(body);
         const url = id ? `https://redd.it/${id}` : pendingPermalink;
-        if (url) capture(url, "reddit:upvote");
+        if (url) upvote(url);
         return;
       }
       if (!isGraphqlSave(body)) return;
       const id = postIdFromGraphql(body);
       const url = id ? `https://redd.it/${id}` : pendingPermalink;
-      if (url) capture(url, "reddit:graphql-save");
+      if (url) save(url, "reddit:graphql-save");
     },
   });
 }
