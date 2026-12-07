@@ -1,3 +1,4 @@
+import { isHTMLTag } from "@pond/ui/dom";
 import { captureWithSeed, installInterceptor } from "@/utils/intercept";
 import type { RequestLens } from "@/utils/intercept";
 import {
@@ -60,6 +61,68 @@ export function rememberTweets(
   });
 }
 
+/** A query x.com answered while rendering the page: `kind:"Result.Ok",value:"<GraphQL JSON>"` as a JS string literal. */
+const STREAMED_RESULT_RE = /kind:"Result\.Ok",value:("(?:[^"\\]|\\.)*")/g;
+
+/** JS string escapes JSON lacks; the stream writes `<` as `\x3C` so a post can't close its script. */
+function jsonStringFrom(literal: string): string {
+  return literal.replaceAll(
+    /\\(x([\dA-Fa-f]{2})|[\s\S])/g,
+    (pair: string, escape: string, hex?: string) => {
+      if (hex) return `\\u00${hex}`;
+      if (escape === "'") return "'";
+      if (escape === "v") return String.raw`\u000b`;
+      if (escape === "0") return String.raw`\u0000`;
+      return pair;
+    },
+  );
+}
+
+/**
+ * Remembers the tweets in a script x.com streamed into the page while rendering
+ * it server-side, such as a post page opened directly or the first screen of a
+ * timeline. Those answers never pass through `fetch`, and the scripts remove
+ * themselves once they run.
+ */
+export function rememberStreamedTweets(
+  script: string,
+  tweets: PostCache,
+  now = Date.now(),
+): void {
+  if (!script.includes("Result.Ok") || !script.includes("rest_id")) return;
+  for (const [, literal] of script.matchAll(STREAMED_RESULT_RE)) {
+    if (!literal) continue;
+    const body = asText(parseJsonValue(jsonStringFrom(literal)) ?? undefined);
+    if (body) rememberTweets(body, tweets, now);
+  }
+}
+
+/** Reads each script as the parser adds it, until the server-rendered page is complete. */
+export function watchStreamedScripts(
+  tweets: PostCache,
+  page: Document = document,
+): void {
+  const read = (records: Array<MutationRecord>) => {
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (isHTMLTag(node, "script") && !node.src) {
+          rememberStreamedTweets(node.text, tweets);
+        }
+      }
+    }
+  };
+  const observer = new MutationObserver(read);
+  observer.observe(page, { childList: true, subtree: true });
+  page.addEventListener(
+    "DOMContentLoaded",
+    () => {
+      read(observer.takeRecords());
+      observer.disconnect();
+    },
+    { once: true },
+  );
+}
+
 function triggerForUrl(url: string): "twitter:like" | "twitter:bookmark" {
   return /FavoriteTweet/.test(url) ? "twitter:like" : "twitter:bookmark";
 }
@@ -82,6 +145,7 @@ function extractTweetId(body: string | null): string | null {
 
 export function inject(): void {
   const tweets = createPostCache("twitter");
+  watchStreamedScripts(tweets);
   installInterceptor({
     id: "twitter",
     match: (req: RequestLens) =>
