@@ -23,3 +23,19 @@ export function linkMatchesLibrary(url: URL, libraryId: string): boolean {
   const expected = url.searchParams.get("library");
   return !expected || expected === libraryId;
 }
+
+const SAVE_LINKS = /pond:\/\/item\/([^/?#\s)\]>"']+)/g;
+
+/** Every Save a Note's Markdown links to with `pond://item/<id>`, once each. */
+export function linkedSaveIds(markdown: string): Set<string> {
+  const ids = new Set<string>();
+  for (const match of markdown.matchAll(SAVE_LINKS)) {
+    try {
+      ids.add(decodeURIComponent(match[1] ?? ""));
+    } catch {
+      /** A malformed escape isn't a link to any Save. */
+    }
+  }
+  ids.delete("");
+  return ids;
+}
