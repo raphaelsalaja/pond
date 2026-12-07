@@ -45,4 +45,9 @@ describe("seedForSite", () => {
       seedForSite("https://www.tiktok.com/@maker/video/7441", tiktok),
     ).toEqual(tiktok);
   });
+
+  it("passes a Pinterest Seed from pinterest.com", () => {
+    const pin = { ...seed, source: "pinterest", post: { id: "9" } };
+    expect(seedForSite("https://www.pinterest.com/pin/9/", pin)).toEqual(pin);
+  });
 });

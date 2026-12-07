@@ -13,6 +13,7 @@ import { buildThreadsSavedSeed } from "../sync/threads-seed";
 import { buildTwitterBookmarkSeed } from "../sync/twitter-seed";
 import { cosmosSeedFromTile } from "./cosmos-seed";
 import { instagramSeedFromNode } from "./instagram-seed";
+import { pinterestSeedFromPin } from "./pinterest-seed";
 import { tiktokSeedFromItem } from "./tiktok-seed";
 
 function isJsonObject(value: JsonValue): value is JsonObject {
@@ -43,6 +44,9 @@ function seedForPost(seed: CaptureSeed, sourceId: string): EnqueueSeed | null {
   }
   if (seed.source === "cosmos") {
     return cosmosSeedFromTile(seed.post, sourceId);
+  }
+  if (seed.source === "pinterest") {
+    return pinterestSeedFromPin(seed.post, sourceId);
   }
   if (!isJsonObject(seed.post)) return null;
   const rich = richThreadFromNode(seed.post);
