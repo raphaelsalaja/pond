@@ -56,21 +56,50 @@ function editorFromHost(root: HTMLElement) {
   return editor;
 }
 
+/** Opens the ••• menu above a Note and picks an item by its label. */
+async function chooseNoteOption(label: string): Promise<void> {
+  const trigger = [...document.querySelectorAll("button")].find(
+    (button) => button.getAttribute("aria-label") === "Note Options",
+  );
+  await act(async () => trigger?.click());
+  await vi.waitFor(() => {
+    const item = [...document.querySelectorAll('[role^="menuitem"]')].find(
+      (element) => element.textContent?.includes(label),
+    );
+    expect(item).toBeDefined();
+  });
+  const item = [
+    ...document.querySelectorAll<HTMLElement>('[role^="menuitem"]'),
+  ].find((element) => element.textContent?.includes(label));
+  await act(async () => item?.click());
+}
+
 describe("text viewer", () => {
   let host: HTMLDivElement;
   let root: Root;
-  let described: PromiseWithResolvers<void>;
+  let written: PromiseWithResolvers<string>;
 
   beforeEach(() => {
     pool.clear();
-    described = Promise.withResolvers<void>();
+    localStorage.removeItem("pond.note.locked");
+    written = Promise.withResolvers<string>();
     bridge.use({
-      tx: async (transaction) => {
-        if ("patch" in transaction && "description" in transaction.patch) {
-          described.resolve();
-        }
-      },
+      tx: async () => {},
       openExternal: async () => ({ ok: true }),
+      query: {
+        "saves.readNote": ({ id }) => ({
+          ok: true,
+          markdown: pool.get(id)?.description ?? "",
+          frontmatter: "",
+          path: null,
+        }),
+        "saves.writeNote": (input) => {
+          written.resolve("markdown" in input ? input.markdown : input.source);
+          return { ok: true };
+        },
+        "saves.retitleNote": () => ({ ok: true }),
+        "saves.ensureTextCover": () => ({ ok: true, captured: 0 }),
+      },
     });
     host = document.createElement("div");
     document.body.append(host);
@@ -138,15 +167,50 @@ describe("text viewer", () => {
       });
     });
     await act(async () => {
-      await described.promise;
+      expect(await written.promise).toBe("Hello pond");
     });
-    expect(window.pond.tx).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: "note",
-        patch: { description: "Hello pond" },
-        meta: { actor: "user", actorReason: "user:edit-description" },
-      }),
+    expect(pool.get("note")?.description).toBe("Hello pond");
+  });
+
+  it("shows the text of the Note's file when it differs from the description", async () => {
+    const save = noteSave({ title: "Spec", description: "Old" });
+    pool.upsert(save);
+    bridge.use({
+      query: {
+        "saves.readNote": () => ({
+          ok: true,
+          markdown: "Edited in another app",
+          frontmatter: "---\ntags: [pond]\n---\n\n",
+          path: "note.md",
+        }),
+        "saves.ensureTextCover": () => ({ ok: true, captured: 0 }),
+      },
+    });
+    await act(async () => root.render(<TextViewer save={save} />));
+    await vi.waitFor(() =>
+      expect(host.textContent).toContain("Edited in another app"),
     );
+  });
+
+  it("locks a Note against edits and remembers it", async () => {
+    const save = noteSave({ title: "Spec", description: "Body" });
+    pool.upsert(save);
+    await act(async () => root.render(<TextViewer save={save} />));
+    await chooseNoteOption("Lock Editing");
+    expect(host.querySelector('input[aria-label="Title"]')).toBeNull();
+    expect(host.querySelector('[contenteditable="true"]')).toBeNull();
+    expect(localStorage.getItem("pond.note.locked")).toBe('["note"]');
+  });
+
+  it("shows the Markdown source with its frontmatter", async () => {
+    const save = noteSave({ title: "Spec", description: "**Bold**" });
+    pool.upsert(save);
+    await act(async () => root.render(<TextViewer save={save} />));
+    await chooseNoteOption("Show Markdown");
+    const source = host.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Markdown"]',
+    );
+    expect(source?.value).toBe("**Bold**\n");
   });
 
   it("opens the slash menu for block commands", async () => {

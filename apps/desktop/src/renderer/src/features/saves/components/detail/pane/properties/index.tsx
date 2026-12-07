@@ -20,6 +20,7 @@ import { DetailSection } from "../detail-section";
 import { copyFact, factFilters, factMenu, ratingMenu } from "./fact-actions";
 import { AuthorAvatar, ControlRow, FactRow, SourceMark } from "./fact-row";
 import { buildRowMenu, primaryRowAction } from "./row-actions";
+import { totalSize } from "./total-size";
 import styles from "./styles.module.css";
 
 const METRIC_IDS = new Set([
@@ -55,10 +56,6 @@ const DATE_IDS = new Set(["taken", "published", "imported", "modified"]);
 /** Relies on the detail formatter joining time and day with " · ". */
 function day(value: string): string {
   return value.split(" · ").at(-1) ?? value;
-}
-
-function totalSize(save: Save): number {
-  return save.fileSize ?? save.files.reduce((sum, file) => sum + file.size, 0);
 }
 
 function propertyRows(rows: Array<DetailRow>, save: Save): Array<DetailRow> {

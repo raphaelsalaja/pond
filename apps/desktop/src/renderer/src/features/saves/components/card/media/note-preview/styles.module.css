@@ -1,0 +1,66 @@
+/* Type is sized from the card's width, so a small grid tile reads like a shrunken page. */
+.note {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  container-type: inline-size;
+  overflow: hidden;
+  text-align: left;
+  background: var(--ds-background-primary);
+  border-radius: inherit;
+  box-shadow: var(--ds-shadow-border);
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.6em;
+  height: 100%;
+  padding: 2.2em 2em 0;
+  font-size: clamp(5px, 4cqi, 15px);
+}
+
+.head {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 0.3em;
+  min-width: 0;
+}
+
+.title,
+.meta {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title {
+  font-size: 1.85em;
+  font-weight: var(--ds-weight-medium);
+  line-height: 1.2;
+  color: var(--ds-foreground-primary);
+}
+
+.meta {
+  font-size: 1.15em;
+  color: var(--ds-foreground-tertiary);
+}
+
+/* The text fades from the middle of the card down, like a page that keeps going. */
+.body {
+  --md-ink: var(--ds-foreground-secondary);
+  --md-gap: 0.8em;
+
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  line-height: 1.6;
+  mask-image: linear-gradient(to bottom, black 30%, transparent 92%);
+
+  & p[data-depth] {
+    font-size: 1.2em;
+    color: var(--ds-foreground-primary);
+  }
+}

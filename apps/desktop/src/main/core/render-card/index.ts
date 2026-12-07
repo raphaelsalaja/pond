@@ -434,8 +434,9 @@ export async function renderBlueskyCardPng(
 export async function renderTextCardPng(
   text: string | null | undefined,
   scheme: "light" | "dark",
+  opts: { markdown?: boolean } = {},
 ): Promise<RenderedCard | null> {
-  const data = buildTextCardData(text);
+  const data = buildTextCardData(text, opts.markdown);
   if (!data) return null;
   return enqueueRender("text", data, scheme, 0);
 }

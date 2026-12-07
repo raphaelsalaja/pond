@@ -1,7 +1,10 @@
 import type { RawJson } from "@pond/schema/raw";
 import { z } from "zod";
 
-export const TextCardDataSchema = z.object({ text: z.string() });
+export const TextCardDataSchema = z.object({
+  text: z.string(),
+  markdown: z.boolean().optional(),
+});
 
 export type TextCardData = z.infer<typeof TextCardDataSchema>;
 
@@ -42,8 +45,9 @@ export function coverVersionFor(rawJson: RawJson | null | undefined): number {
 
 export function buildTextCardData(
   text: string | null | undefined,
+  markdown = false,
 ): TextCardData | null {
   const body = text?.trim() ?? "";
   if (!body) return null;
-  return { text: body };
+  return markdown ? { text: body, markdown } : { text: body };
 }

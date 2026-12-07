@@ -1,0 +1,140 @@
+/* Sizes follow the root's font size, so one preview reads at card and panel scale. */
+.root {
+  --md-ink: var(--ds-foreground-primary);
+  --md-muted: var(--ds-foreground-secondary);
+  --md-rule: var(--ds-border-subtle);
+  --md-gap: 0.55em;
+
+  display: flow-root;
+  line-height: 1.45;
+  color: var(--md-ink);
+  word-break: break-word;
+  text-wrap: pretty;
+
+  > * + * {
+    margin-top: var(--md-gap);
+  }
+}
+
+.p,
+.heading {
+  margin: 0;
+}
+
+.heading {
+  font-weight: var(--ds-weight-strong);
+  line-height: 1.25;
+
+  &[data-depth="1"] {
+    font-size: 1.3em;
+  }
+
+  &[data-depth="2"] {
+    font-size: 1.15em;
+  }
+
+  &[data-depth="3"] {
+    font-size: 1.05em;
+  }
+}
+
+.list {
+  padding-left: 1.3em;
+  margin-bottom: 0;
+
+  & .list {
+    margin-top: 0.2em;
+  }
+}
+
+.li + .li {
+  margin-top: 0.2em;
+}
+
+.li[data-task] {
+  position: relative;
+  list-style: none;
+}
+
+.li[data-task]::before {
+  position: absolute;
+  top: 0.22em;
+  left: -1.3em;
+  box-sizing: border-box;
+  width: 0.9em;
+  height: 0.9em;
+  content: "";
+  border: 1px solid var(--ds-border-strong);
+  border-radius: 0.2em;
+}
+
+.li[data-task="checked"] {
+  color: var(--md-muted);
+  text-decoration: line-through;
+}
+
+.li[data-task="checked"]::before {
+  background: var(--md-ink);
+  border-color: var(--md-ink);
+}
+
+.quote {
+  padding-left: 0.75em;
+  margin: 0;
+  color: var(--md-muted);
+  border-left: 3px solid var(--ds-surface-tertiary);
+}
+
+.code {
+  padding: 0.6em 0.75em;
+  margin-bottom: 0;
+  overflow: hidden;
+  font-family: var(--ds-font-mono);
+  font-size: 0.85em;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  background: var(--ds-background-secondary);
+  border: 0.5px solid var(--md-rule);
+  border-radius: var(--ds-radius-sm);
+}
+
+.inline-code {
+  padding: 0 0.25em;
+  font-family: var(--ds-font-mono);
+  font-size: 0.9em;
+  background: var(--ds-surface-secondary);
+  border-radius: 0.2em;
+}
+
+.link {
+  color: var(--ds-accent-foreground);
+}
+
+.muted {
+  color: var(--md-muted);
+}
+
+.hr {
+  height: 1px;
+  margin-bottom: 0;
+  background: var(--md-rule);
+  border: 0;
+}
+
+.table {
+  width: 100%;
+  font-size: 0.9em;
+  border-collapse: collapse;
+
+  & th,
+  & td {
+    padding: 0.25em 0.5em;
+    text-align: left;
+    border: 0.5px solid var(--md-rule);
+  }
+
+  & th {
+    font-weight: var(--ds-weight-strong);
+    background: var(--ds-background-secondary);
+  }
+}

@@ -11,6 +11,7 @@ import type {
   Spread,
 } from "lexical";
 import type { JSX } from "react";
+import { useNoteHref } from "../note-folder";
 import styles from "./styles.module.css";
 
 export type SerializedImageNode = Spread<
@@ -94,7 +95,7 @@ export class ImageNode extends DecoratorNode<JSX.Element> {
   }
 
   decorate(): JSX.Element {
-    return <img className={styles.image} src={this.__src} alt={this.__alt} />;
+    return <NoteImage src={this.__src} alt={this.__alt} />;
   }
 }
 
@@ -109,4 +110,8 @@ export function $isImageNode(
   node: LexicalNode | null | undefined,
 ): node is ImageNode {
   return node?.getType() === ImageNode.getType();
+}
+
+function NoteImage({ src, alt }: { src: string; alt: string }) {
+  return <img className={styles.image} src={useNoteHref(src)} alt={alt} />;
 }

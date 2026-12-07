@@ -18,7 +18,6 @@ import type {
 } from "@/features/library/components/layouts/packing";
 import { useLibrarySaveRadius } from "@/features/library/components/layouts/save-radius";
 import { useLibraryLayoutTransition } from "@/features/library/hooks/use-library-layout-transition";
-import { useSaveArrivals } from "@/features/library/hooks/use-save-arrivals";
 import { SaveCard, useMultiSelectActive } from "@/features/saves";
 import {
   resultNavigation,
@@ -180,7 +179,6 @@ export function PackedGrid({
     () => new Map(items.map((item) => [item.id, item])),
     [items],
   );
-  useSaveArrivals(ref, itemById);
   const getScrollElement = useCallback(
     () => restoration?.ref.current ?? findScrollParent(ref.current),
     [restoration],

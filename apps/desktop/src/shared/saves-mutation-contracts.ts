@@ -23,6 +23,29 @@ export interface SplitAllProgress {
   failed: number;
 }
 
+/** A Note's Markdown as the editor shows it, with the file's frontmatter held apart. */
+export interface NoteContent {
+  markdown: string;
+  frontmatter: string;
+  path: string | null;
+}
+
+/** The editor's body, or the whole file when it is edited as source. */
+export type NoteWriteInput = { markdown: string } | { source: string };
+
+/** A file now stored in a Note's folder, linked from the Note by its relative path. */
+export interface NoteFileLink {
+  path: string;
+  name: string;
+  image: boolean;
+}
+
+/** Files on disk, the image on the clipboard, or a screenshot the user takes now. */
+export type NoteFilesInput =
+  | { paths: Array<string> }
+  | { clipboard: true }
+  | { screenshot: true };
+
 export interface SavesMutationQueryInputs {
   "saves.emptyTrash": EmptyInput;
   "saves.restoreAll": EmptyInput;
@@ -67,6 +90,10 @@ export interface SavesMutationQueryInputs {
   "saves.setPrimaryColor": { id: string; color: string | null };
   "saves.convertTextEncoding": SavesIdInput & { fileIndex: number };
   "saves.exportDotLottie": SavesIdInput & { fileIndex: number };
+  "saves.readNote": SavesIdInput;
+  "saves.writeNote": SavesIdInput & NoteWriteInput;
+  "saves.retitleNote": SavesIdInput & { previous: string | null };
+  "saves.addNoteFiles": SavesIdInput & NoteFilesInput;
   "saves.regeneratePoster": SavesIdInput;
   "saves.downloadVideo": { ids: Array<string> };
   "saves.removeVideo": { ids: Array<string> };
@@ -115,6 +142,10 @@ export interface SavesMutationQueryResults {
   "saves.setPrimaryColor": OkResult;
   "saves.convertTextEncoding": OkResult<{ updated: boolean }>;
   "saves.exportDotLottie": CancellableResult;
+  "saves.readNote": OkResult<NoteContent>;
+  "saves.writeNote": OkResult;
+  "saves.retitleNote": OkResult;
+  "saves.addNoteFiles": OkResult<{ files: Array<NoteFileLink> }>;
   "saves.regeneratePoster": OkResult;
   "saves.downloadVideo": OkResult<{ queued: number }>;
   "saves.removeVideo": OkResult<{ removed: number }>;

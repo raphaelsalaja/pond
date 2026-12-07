@@ -1,7 +1,7 @@
 import log from "electron-log/renderer";
-import { noteSaveArrival } from "@/features/saves/state/arrivals";
 import { bulkUpsertSaves, deleteSave, pool } from "@/features/saves/state/pool";
 import type { Save } from "@/features/saves/types";
+import { noteArrivals } from "./arrivals";
 import { reloadSaves } from "./ensure-saves";
 import { onFrameOrTimeout } from "./frame-or-timeout";
 import { applyAction, normalise } from "./reconcile";
@@ -10,6 +10,8 @@ import type { SyncActionEvent } from "./reconcile";
 const pending = new Map<string, Save>();
 const pendingDeletes = new Set<string>();
 const pendingTaskRefresh = new Set<string>();
+/** Ids inserted since the last flush; the ones the pool didn't hold are new arrivals. */
+const pendingInserts = new Set<string>();
 let flushScheduled = false;
 
 /** A hidden or occluded window draws no frames, so a timer flushes when no frame comes. */
@@ -27,6 +29,13 @@ function scheduleFlush(): void {
     const refresh = [...pendingTaskRefresh];
     pendingTaskRefresh.clear();
     for (const id of deletes) deleteSave(id);
+    const inserted = new Set(pendingInserts);
+    pendingInserts.clear();
+    noteArrivals(
+      upserts.flatMap((save) =>
+        inserted.has(save.id) && !pool.get(save.id) ? [save.id] : [],
+      ),
+    );
     if (upserts.length > 0) bulkUpsertSaves(upserts);
     if (refresh.length > 0) {
       reloadSaves(refresh).catch((cause: unknown) =>
@@ -49,6 +58,7 @@ export function applyActionCoalesced(event: SyncActionEvent): void {
 
   if (event.action === "D") {
     pending.delete(event.modelId);
+    pendingInserts.delete(event.modelId);
     pendingDeletes.add(event.modelId);
     scheduleFlush();
     return;
@@ -59,8 +69,8 @@ export function applyActionCoalesced(event: SyncActionEvent): void {
   if (event.action === "I") {
     const save = normalise(event.data);
     if (save) {
-      noteSaveArrival(save.id);
       pending.set(save.id, save);
+      pendingInserts.add(save.id);
       scheduleFlush();
     }
     return;
@@ -76,7 +86,6 @@ export function applyActionCoalesced(event: SyncActionEvent): void {
         : { ...patch, id: event.modelId },
     );
     if (merged) {
-      if (!base) noteSaveArrival(merged.id);
       /** Status patches carry no tasks, so a Save that stops between in-flight polls refetches the tasks that explain why. */
       if (
         base &&

@@ -1,0 +1,38 @@
+.control {
+  position: fixed;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  min-width: 16px;
+  min-height: 16px;
+  padding: 0;
+  color: var(--ds-foreground-tertiary);
+  cursor: pointer;
+  background: var(--ds-background-secondary);
+  border: none;
+  border-radius: var(--ds-radius-sm);
+  opacity: 0.6;
+}
+
+.control:hover {
+  color: var(--ds-foreground-primary);
+  opacity: 1;
+}
+
+.control:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  opacity: 1;
+}
+
+.control[data-edge="bottom"] {
+  height: 16px;
+}
+
+.control[data-edge="right"] {
+  width: 16px;
+}
+
+.control svg {
+  width: 12px;
+  height: 12px;
+}

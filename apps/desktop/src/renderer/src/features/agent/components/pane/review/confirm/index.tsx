@@ -45,7 +45,13 @@ export function Confirm({
         >
           Deny
         </Button>
-        <Button size="sm" variant="primary" disabled={busy} onClick={onApprove}>
+        <Button
+          size="sm"
+          variant="primary"
+          className={styles.approve}
+          disabled={busy}
+          onClick={onApprove}
+        >
           Approve
         </Button>
       </QuestionCard.Footer>

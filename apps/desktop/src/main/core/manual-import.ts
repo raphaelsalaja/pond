@@ -238,18 +238,27 @@ async function importManualSave(
     return { ok: false, error: "no_readable_files", failedFiles };
   }
 
+  const first = readable[0];
+  const { isMarkdownPath, markdownTitle, splitNoteDocument } =
+    await import("@shared/note-document");
+  const headingTitle =
+    readable.length === 1 && first && isMarkdownPath(first.filename)
+      ? markdownTitle(first.body ?? "")
+      : null;
   const title =
     input.title?.trim() ||
-    (readable[0]
-      ? basename(readable[0].filename, `.${readable[0].format.extension}`)
-      : null);
+    headingTitle ||
+    (first ? basename(first.filename, `.${first.format.extension}`) : null);
 
   const importedText = readable
     .flatMap((item) => {
       if (item.format.mediaType !== "text") {
         return [];
       }
-      const body = item.body?.trim();
+      const text = isMarkdownPath(item.filename)
+        ? splitNoteDocument(item.body ?? "", title).body
+        : item.body;
+      const body = text?.trim();
       return body ? [body] : [];
     })
     .join("\n\n")

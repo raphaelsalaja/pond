@@ -305,6 +305,41 @@ export const savesMutationQueries = {
     },
   ),
 
+  "saves.readNote": query(z.object({ id: StringParam }), async ({ id }) =>
+    (await import("../../core/note-file")).readNoteResult(id),
+  ),
+
+  "saves.writeNote": query(
+    z.union([
+      z.object({ id: StringParam, markdown: z.string() }),
+      z.object({ id: StringParam, source: z.string() }),
+    ]),
+    async (params) =>
+      (await import("../../core/note-file")).writeNoteFrom(params),
+  ),
+
+  "saves.retitleNote": query(
+    z.object({ id: StringParam, previous: NullableStringParam }),
+    async ({ id, previous }) =>
+      (await import("../../core/note-file")).retitleNoteResult(id, previous),
+  ),
+
+  "saves.addNoteFiles": query(
+    z.union([
+      z.object({ id: StringParam, paths: z.array(z.string()).min(1).max(50) }),
+      z.object({ id: StringParam, clipboard: z.literal(true) }),
+      z.object({ id: StringParam, screenshot: z.literal(true) }),
+    ]),
+    async (params) => {
+      const { addNoteFilesFrom } = await import("../../core/note-file");
+      return addNoteFilesFrom(params, async () => {
+        const { readClipboardImage } = await import("./saves-import-clipboard");
+        const image = await readClipboardImage();
+        return image.isEmpty() ? null : image.toPNG();
+      });
+    },
+  ),
+
   "saves.regeneratePoster": query(
     z.object({ id: StringParam }),
     async ({ id }) => {
