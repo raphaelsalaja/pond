@@ -480,6 +480,56 @@ describe("text viewer", () => {
     expect(document.body.textContent).not.toContain("Syntax error");
   });
 
+  it("links a Save picked after [[ as a pond link", async () => {
+    const save = noteSave();
+    pool.upsert(save);
+    pool.upsert(
+      noteSave({
+        id: "plan",
+        sourceId: "plan",
+        url: "pond:local/plan",
+        title: "Launch Plan",
+      }),
+    );
+    const searched: Array<string> = [];
+    bridge.use({
+      query: {
+        "saves.searchFts": ({ q }) => {
+          searched.push(q);
+          return { ids: ["plan"], scores: {} };
+        },
+      },
+    });
+    await act(async () => root.render(<TextViewer save={save} />));
+    const editor = editorFromHost(host);
+    await act(async () => {
+      editor.update(() => {
+        const text = $createTextNode("See [[Launch Pl");
+        const paragraph = $createParagraphNode();
+        paragraph.append(text);
+        $getRoot().clear();
+        $getRoot().append(paragraph);
+        text.selectEnd();
+      });
+    });
+    await vi.waitFor(() => {
+      const option = [...document.querySelectorAll('[role="option"]')].find(
+        (item) => item.textContent?.includes("Launch Plan"),
+      );
+      expect(option).toBeDefined();
+    });
+    expect(searched.at(-1)).toBe("Launch Pl");
+    const option = [...document.querySelectorAll('[role="option"]')].find(
+      (item) => item.textContent?.includes("Launch Plan"),
+    );
+    await act(async () => {
+      option?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(markdownFromEditor(editor)).toBe(
+      "See [Launch Plan](pond://item/plan)",
+    );
+  });
+
   it("removes the slash query when inserting a collapsible", async () => {
     const save = noteSave();
     pool.upsert(save);
