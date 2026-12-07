@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
+import { openSqlite } from "../../database/client";
 import { initializePondSchema } from "../../db";
 import { loadSqliteVec } from "../vec-index";
 import {
@@ -55,7 +56,7 @@ async function fixture() {
   await mkdir(join(base, "indexes"), { recursive: true });
   await mkdir(root, { recursive: true });
   const open = () => {
-    const sqlite = new Database(indexFile);
+    const sqlite = openSqlite(indexFile);
     opened.push(sqlite);
     initializePondSchema(sqlite, loadSqliteVec);
     return sqlite;

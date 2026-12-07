@@ -9,7 +9,12 @@ import { isLibrarySidecar } from "../../lib/library-sidecars";
 import { reciprocalRankFusion } from "../../lib/rank-fusion";
 import { toVecBlob } from "../vec-index";
 import { MEMORY_DIR, MEMORY_KINDS, parseMemoryFile } from "./format";
-import type { MemoryIssueReason, MemoryKind, MemoryUnit } from "./format";
+import type {
+  MemoryIssueReason,
+  MemoryKind,
+  MemoryParse,
+  MemoryUnit,
+} from "./format";
 
 const VEC_TABLE = "memory_text_vec";
 const VEC_KIND = "memory";
@@ -350,21 +355,17 @@ export async function reconcileMemory(
       .map((row) => [row.path, row]),
   );
 
-  let removed = 0;
-  sqlite.transaction(() => {
-    for (const path of units.keys()) {
-      if (onDisk.has(path)) continue;
-      sqlite.prepare("DELETE FROM memory_units WHERE path = ?").run(path);
-      removed += 1;
-    }
-    for (const path of issues.keys()) {
-      if (!onDisk.has(path)) {
-        sqlite.prepare("DELETE FROM memory_issues WHERE path = ?").run(path);
+  /** Files are read first, then the index changes in one transaction, so a scan costs one commit however many files changed. */
+  const reads: Array<
+    | { kind: "touch"; path: string; stamp: Fingerprint; table: string }
+    | {
+        kind: "parsed";
+        path: string;
+        stamp: Fingerprint;
+        sha256: string;
+        parsed: MemoryParse;
       }
-    }
-  })();
-
-  let indexed = 0;
+  > = [];
   for (const path of paths) {
     const absolute = join(root, MEMORY_DIR, ...path.split("/"));
     const stamp = await stat(absolute).catch(() => null);
@@ -376,20 +377,47 @@ export async function reconcileMemory(
     const sha256 = createHash("sha256").update(bytes).digest("hex");
     if (known?.sha256 === sha256) {
       const table = units.has(path) ? "memory_units" : "memory_issues";
-      sqlite
-        .prepare(
-          `UPDATE ${table} SET mtime_ms = ?, ctime_ms = ?, size = ? WHERE path = ?`,
-        )
-        .run(
-          Math.trunc(stamp.mtimeMs),
-          Math.trunc(stamp.ctimeMs),
-          stamp.size,
-          path,
-        );
+      reads.push({ kind: "touch", path, stamp, table });
       continue;
     }
-    const parsed = parseMemoryFile(path, bytes.toString("utf8"), stamp.mtime);
-    sqlite.transaction(() => {
+    reads.push({
+      kind: "parsed",
+      path,
+      stamp,
+      sha256,
+      parsed: parseMemoryFile(path, bytes.toString("utf8"), stamp.mtime),
+    });
+  }
+
+  let removed = 0;
+  let indexed = 0;
+  sqlite.transaction(() => {
+    for (const path of units.keys()) {
+      if (onDisk.has(path)) continue;
+      sqlite.prepare("DELETE FROM memory_units WHERE path = ?").run(path);
+      removed += 1;
+    }
+    for (const path of issues.keys()) {
+      if (!onDisk.has(path)) {
+        sqlite.prepare("DELETE FROM memory_issues WHERE path = ?").run(path);
+      }
+    }
+    for (const read of reads) {
+      const { path, stamp } = read;
+      if (read.kind === "touch") {
+        sqlite
+          .prepare(
+            `UPDATE ${read.table} SET mtime_ms = ?, ctime_ms = ?, size = ? WHERE path = ?`,
+          )
+          .run(
+            Math.trunc(stamp.mtimeMs),
+            Math.trunc(stamp.ctimeMs),
+            stamp.size,
+            path,
+          );
+        continue;
+      }
+      const { parsed, sha256 } = read;
       if (!parsed.ok) {
         writeIssue(
           sqlite,
@@ -397,7 +425,7 @@ export async function reconcileMemory(
           stamp,
           sha256,
         );
-        return;
+        continue;
       }
       const owner = z
         .object({ path: z.string() })
@@ -419,12 +447,12 @@ export async function reconcileMemory(
           stamp,
           sha256,
         );
-        return;
+        continue;
       }
       writeUnit(sqlite, parsed.unit, stamp, sha256);
       indexed += 1;
-    })();
-  }
+    }
+  })();
 
   return {
     indexed,
