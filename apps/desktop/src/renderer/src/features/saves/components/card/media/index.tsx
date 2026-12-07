@@ -241,6 +241,7 @@ export const PreparedCardThumb = memo(function PreparedCardThumb({
           <NotePreview
             title={displayTitleForSave(save)}
             markdown={noteBodyForSave(save)}
+            savedAt={save.savedAt}
           />
         ) : richPreview ? (
           <RichFilePreview

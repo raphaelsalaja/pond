@@ -127,6 +127,7 @@ function Preview({
           <NotePreview
             title={displayTitleForSave(save)}
             markdown={noteBodyForSave(save)}
+            savedAt={save.savedAt}
           />
         </span>
         {caption ? <figcaption>{inspectorFormat(save)}</figcaption> : null}
