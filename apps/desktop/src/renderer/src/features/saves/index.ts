@@ -124,6 +124,7 @@ export {
   importFilesWithDuplicateReview,
 } from "./state/duplicate-import-review";
 export { inspect, useInspect } from "./state/inspect";
+export { showInspectorView } from "./state/inspector-view";
 export {
   LIST_COLUMN_OPTIONS,
   type ListColumnKey,

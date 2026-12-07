@@ -10,7 +10,12 @@ import { currentLocation, openLibraryAt } from "@/app/test/library-router";
 import type { LibraryTestRouter } from "@/app/test/library-router";
 import { CommandMenuHost } from "@/features/library/components/command-menu";
 import { commandMenu } from "@/features/library/state/command-menu";
+import { libraryChrome } from "@/features/library/state/library-chrome";
 import { rediscover } from "@/features/library/state/rediscover";
+import {
+  showInspectorView,
+  useInspectorView,
+} from "@/features/saves/state/inspector-view";
 import { toastManager } from "@/shared/lib/toast";
 import { bridge } from "@/shared/test/pond-bridge";
 import { wireSave } from "@/shared/test/wire-save";
@@ -26,11 +31,22 @@ let root: Root;
 let router: LibraryTestRouter;
 let picks: Array<string | null>;
 let recentIds: Array<Array<string>>;
+/** Stands in for the Details pane, which reads the same view. */
+function InspectorViewProbe() {
+  return <output data-inspector-view={useInspectorView()} />;
+}
+
+function inspectorView(): string | undefined {
+  return document.querySelector<HTMLElement>("[data-inspector-view]")?.dataset
+    .inspectorView;
+}
 
 beforeEach(async () => {
   localStorage.clear();
   picks = [];
   recentIds = [];
+  showInspectorView("details");
+  libraryChrome.setDetailsOpen(false);
   bridge.use({
     query: {
       "settings.getPrefs": () => PrefsSchema.parse({}),
@@ -51,6 +67,7 @@ beforeEach(async () => {
       <>
         <CommandMenuHost />
         <RediscoverDialog />
+        <InspectorViewProbe />
       </>
     ),
   });
@@ -132,4 +149,48 @@ it("stays closed when Escape beats a slow pick", async () => {
   pick.resolve({ id: "first" });
   await act(async () => showing);
   expect(dialog()).toBeNull();
+});
+
+function relatedButton(): HTMLElement {
+  const found = [...(dialog()?.querySelectorAll("button") ?? [])].find(
+    (button) => button.textContent === "Related",
+  );
+  if (!found) throw new Error("Missing Related");
+  return found;
+}
+
+async function expectRelatedOpen(id: string) {
+  await vi.waitFor(() => expect(dialog()).toBeNull());
+  expect(currentLocation(router).search).toMatchObject({ save: id });
+  expect(inspectorView()).toBe("related");
+  expect(libraryChrome.getState().detailsOpen).toBe(true);
+}
+
+it("opens Related Saves for the shown Save with a click", async () => {
+  picks = ["first"];
+  await runCommand();
+  expect(inspectorView()).toBe("details");
+  await act(async () => userEvent.click(relatedButton()));
+  await expectRelatedOpen("first");
+});
+
+it("opens Related Saves from the keyboard, one Tab after Show Another", async () => {
+  picks = ["first"];
+  await runCommand();
+  await vi.waitFor(() =>
+    expect(document.activeElement?.textContent).toBe("Show Another"),
+  );
+  await act(async () => userEvent.keyboard("{Tab}"));
+  expect(document.activeElement).toBe(relatedButton());
+  await act(async () => userEvent.keyboard("{Enter}"));
+  await expectRelatedOpen("first");
+});
+
+it("takes a page without Details over to the Library to show Related", async () => {
+  picks = ["first"];
+  await act(async () => router.navigate({ to: "/tags" }));
+  await runCommand();
+  await act(async () => userEvent.click(relatedButton()));
+  await expectRelatedOpen("first");
+  expect(currentLocation(router).pathname).toBe("/");
 });

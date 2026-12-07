@@ -74,6 +74,13 @@ export function RediscoverDialog() {
             >
               Show Another
             </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => rediscover.openRelated(save.id)}
+            >
+              Related
+            </Button>
           </PreviewBar.Bar>
           <div key={save.id} className={styles.viewer}>
             <Viewer

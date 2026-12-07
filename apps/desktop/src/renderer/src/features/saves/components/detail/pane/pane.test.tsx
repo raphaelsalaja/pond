@@ -18,6 +18,7 @@ import {
 } from "@/features/library/state/view-store";
 import { startViewUrlSync } from "@/features/library/state/view-url";
 import { normalise, SavePatchSchema } from "@/features/saves/lib/reconcile";
+import { showInspectorView } from "@/features/saves/state/inspector-view";
 import { pool } from "@/features/saves/state/pool";
 import { setSaveViewerFileIndex } from "@/features/saves/state/save-viewer";
 import { primarySelection } from "@/features/saves/state/selection";
@@ -98,6 +99,7 @@ afterEach(async () => {
   host.remove();
   pool.clear();
   setSaveViewerFileIndex(null);
+  showInspectorView("details");
   stopViewUrlSync?.();
   stopViewUrlSync = undefined;
   resetFilters();
@@ -667,6 +669,14 @@ it("explains why Related is empty before the save is indexed", async () => {
     "saves.related",
     expect.anything(),
   );
+});
+
+it("opens on Related when another surface asks for it", async () => {
+  showInspectorView("related");
+  await act(async () => root.render(<SaveInspector saveId="a" />));
+  const selected = host.querySelector('[role="tab"][aria-selected="true"]');
+  expect(selected?.textContent).toBe("Related");
+  expect(host.textContent).toContain("Not Indexed Yet");
 });
 
 it("loads Related Saves only when its tab opens and opens a selected Save", async () => {

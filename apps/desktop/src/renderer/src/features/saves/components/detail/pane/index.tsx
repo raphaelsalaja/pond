@@ -16,6 +16,11 @@ import { saveLibraryBridge } from "@/features/saves/lib/library-bridge";
 import type { SaveFolderReference } from "@/features/saves/lib/library-bridge";
 import { bulkMutation } from "@/features/saves/lib/mutate";
 import { loadRelated } from "@/features/saves/lib/related";
+import {
+  showInspectorView,
+  useInspectorView,
+} from "@/features/saves/state/inspector-view";
+import type { InspectorView } from "@/features/saves/state/inspector-view";
 import { pool } from "@/features/saves/state/pool";
 import {
   useSaveViewerFileIndex,
@@ -54,8 +59,6 @@ export interface SaveInspectorProps {
     color?: string | null;
   }>;
 }
-
-type InspectorView = "details" | "related";
 
 type InspectorFolder = NonNullable<SaveInspectorProps["folders"]>[number];
 const EMPTY_INSPECTOR_FOLDERS: ReadonlyArray<InspectorFolder> = [];
@@ -131,7 +134,7 @@ export function SaveInspector({
     retry: () => Promise<void>;
   } | null>(null);
   const fileIndex = useSaveViewerFileIndex();
-  const [view, setView] = useState<InspectorView>("details");
+  const view = useInspectorView();
   const saves = useSavesById(ids);
   const complete = saves.length === ids.length;
   const single = ids.length === 1 ? saves[0] : undefined;
@@ -535,7 +538,7 @@ export function SaveInspector({
         />
       }
       value={view}
-      onValueChange={(value: InspectorView) => setView(value)}
+      onValueChange={(value: InspectorView) => showInspectorView(value)}
     >
       <Pane.Header
         className={styles.header}
