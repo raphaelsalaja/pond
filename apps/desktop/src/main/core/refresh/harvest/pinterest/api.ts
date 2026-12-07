@@ -377,6 +377,15 @@ function findSecondArgStart(inner: string): number {
   return -1;
 }
 
+/** Reads a pin object the way the pin page's Relay payload carries it, for a pin seen elsewhere such as on the page a save came from. */
+export function captureFromPin(pin: JsonObject, sourceId: string): Capture {
+  return buildCapture(
+    sourceId,
+    `https://www.pinterest.com/pin/${sourceId}/`,
+    RelayPinSchema.parse(pin),
+  );
+}
+
 function buildCapture(sourceId: string, url: string, pin: RelayPin): Capture {
   const title = pickStr([
     pin.title,

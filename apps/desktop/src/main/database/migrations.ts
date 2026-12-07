@@ -93,6 +93,7 @@ export function migratePond(sqlite: Database.Database): void {
 					ingest_started_at INTEGER,
 					ingest_completed_at INTEGER,
 					deleted_at INTEGER,
+					edited_at INTEGER,
 					saved_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
 					created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
 					UNIQUE(source, source_id)
@@ -359,6 +360,7 @@ export function migratePond(sqlite: Database.Database): void {
   ensureLibraryScanFingerprint(sqlite);
   ensureFavorite(sqlite);
   ensureInboxColumns(sqlite);
+  ensureEditedAt(sqlite);
   ensureLiveSaveIndexes(sqlite);
   ensureSavesFts(sqlite);
 }
@@ -416,6 +418,11 @@ function ensureLibraryScanFingerprint(sqlite: Database.Database): void {
       sqlite.exec("ALTER TABLE library_scan ADD COLUMN sha256 TEXT");
     }
   })();
+}
+
+function ensureEditedAt(sqlite: Database.Database): void {
+  if (savesColumns(sqlite).includes("edited_at")) return;
+  sqlite.exec("ALTER TABLE saves ADD COLUMN edited_at INTEGER");
 }
 
 function ensureFavorite(sqlite: Database.Database): void {

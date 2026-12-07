@@ -182,10 +182,24 @@ pnpm --filter @pond/cli pack:check
 Confirm the tarball contains `dist`, `README.md`, and `skill`, and that the
 published `pond --version` matches `packages/cli/package.json`.
 
+## Performance benchmark
+
+Each release records memory and CPU on generated Libraries of 100, 5,000 and 50,000 Saves, so a regression shows up against the release before it. From a clean `main` at the release commit, on an Apple silicon Mac with nothing else heavy running:
+
+```bash
+pnpm build
+pnpm --filter @pond/desktop bench:libraries
+```
+
+It takes about 20 minutes, most of it building the 50,000-Save Library. For each size it builds a throwaway Library (real imports of 24 images, copied until the Library holds that many Saves), then opens it in a fresh Pond and prints one table: idle with the window open, browsing the grid, opening media previews, and idle with the window closed. Memory is the physical footprint Activity Monitor shows; CPU is a share of one core over each window. `--sizes=100,5000` runs a subset and `--json=<file>` keeps the raw numbers.
+
+It doesn't run in CI: a 50,000-Save Library takes longer to build than a CI job should, and shared runners make CPU numbers noisy. The `smoke:memory` budgets still guard memory on every pull request.
+
 ## Smoke test checklist
 
 Run these before announcing a release:
 
+- [ ] [Performance benchmark](#performance-benchmark) table pasted under a **Performance** heading in the release notes, with the Mac model it ran on
 - [ ] GitHub Release contains versioned arm64 + x64 `.dmg` and `.zip`, `latest-mac.yml`, Windows x64 `.exe` + blockmap, `latest.yml`, Linux x64 + arm64 `.AppImage` and `.deb`, `latest-linux.yml`, `latest-linux-arm64.yml`, and the three `pond-extension-X.Y.Z-*.zip` store zips
 - [ ] `Casks/pond.rb` contains the release version and DMG checksums
 - [ ] `spctl -a -vv /Volumes/Pond/Pond.app` reports `Notarized Developer ID`

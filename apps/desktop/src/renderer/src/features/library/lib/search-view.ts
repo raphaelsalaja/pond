@@ -9,6 +9,7 @@ export type SearchView =
   | { kind: "tag"; name: string }
   | { kind: "uncategorized" }
   | { kind: "untagged" }
+  | { kind: "notes" }
   | { kind: "recentlyAdded" }
   | { kind: "recents" }
   | { kind: "trash" };
@@ -19,6 +20,7 @@ export function searchViewFor(nav: LibraryNav | null): SearchView {
     case "recents":
     case "recentlyAdded":
     case "untagged":
+    case "notes":
       return { kind: nav.kind };
     case "folder":
       return { kind: "folder", id: nav.id };
@@ -62,6 +64,8 @@ export function searchViewName(
       return "Uncategorized";
     case "untagged":
       return "Untagged";
+    case "notes":
+      return "Notes";
     case "recentlyAdded":
       return "Recently Added";
     case "recents":

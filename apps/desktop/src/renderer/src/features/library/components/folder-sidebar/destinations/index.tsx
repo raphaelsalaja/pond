@@ -25,6 +25,7 @@ import {
   IconInbox,
   IconLayers,
   IconNodes3,
+  IconNotepad,
   IconShuffle,
   IconTag,
   IconTagSlash,
@@ -214,6 +215,8 @@ function DestinationIcon({ destination }: { destination: SidebarDestination }) {
       return <IconShuffle />;
     case "splitPosts":
       return <IconLayers />;
+    case "notes":
+      return <IconNotepad />;
     case "trash":
       return <IconTrashXmark />;
     case "downloads":
@@ -237,6 +240,7 @@ export function LibraryDestinations({
   });
   const counts = useSidebarCounts();
   const [sidebar, patch, loaded] = usePrefs("sidebar");
+  const [{ scope: notesScope }] = usePrefs("notesView");
   const [order, setOrder] = useState(sidebar.order);
   const [activeSort, setActiveSort] = useState<{
     destination: SidebarDestination;
@@ -287,6 +291,8 @@ export function LibraryDestinations({
         return destination.kind === "random";
       case "splitPosts":
         return destination.kind === "splitPosts" || destination.kind === "post";
+      case "notes":
+        return destination.kind === "notes";
       case "trash":
         return destination.kind === "trash";
       case "downloads":
@@ -322,6 +328,8 @@ export function LibraryDestinations({
         return counts.recentlyUsed;
       case "splitPosts":
         return counts.splitPosts;
+      case "notes":
+        return notesScope === "text" ? counts.textSaves : counts.notes;
       case "random":
         return undefined;
     }
@@ -461,6 +469,20 @@ export function LibraryDestinations({
               active={isDestinationActive(destination)}
               {...dragProps}
               onClick={() => selectLibraryNav({ kind: "splitPosts" })}
+            />
+          </BuiltInVisibilityMenu>
+        );
+      case "notes":
+        return (
+          <BuiltInVisibilityMenu destination={destination} key={destination}>
+            <Row
+              label="Notes"
+              icon={<IconNotepad />}
+              count={notesScope === "text" ? counts.textSaves : counts.notes}
+              badgeStyle={badgeStyle}
+              active={isDestinationActive(destination)}
+              {...dragProps}
+              onClick={() => selectLibraryNav({ kind: "notes" })}
             />
           </BuiltInVisibilityMenu>
         );

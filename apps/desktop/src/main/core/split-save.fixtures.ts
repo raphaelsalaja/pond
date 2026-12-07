@@ -115,6 +115,7 @@ export function carousel(overrides: Partial<Save> = {}): Save {
     ingestStartedAt: savedAt,
     ingestCompletedAt: savedAt,
     deletedAt: null,
+    editedAt: null,
     inboxState: null,
     inboxUntil: null,
     savedAt,

@@ -9,6 +9,7 @@ export type SortKey =
   | "manual"
   | "savedAt"
   | "createdAt"
+  | "editedAt"
   | "publishedAt"
   | "title"
   | "tagName"
@@ -31,6 +32,7 @@ const SORT_KEYS: ReadonlyArray<SortKey> = [
   "manual",
   "savedAt",
   "createdAt",
+  "editedAt",
   "publishedAt",
   "title",
   "tagName",
@@ -103,6 +105,8 @@ function cmp(a: Save, b: Save, key: SortKey): number {
       return savedAtMs(a) - savedAtMs(b);
     case "createdAt":
       return createdAtMs(a) - createdAtMs(b);
+    case "editedAt":
+      return editedAtMs(a) - editedAtMs(b);
     case "publishedAt":
       return nullableNumber(publishedAtMs(a), publishedAtMs(b));
     case "title":
@@ -157,6 +161,11 @@ function savedAtMs(s: Save): number {
 function createdAtMs(s: Save): number {
   const t = new Date(s.createdAt).getTime();
   return Number.isFinite(t) ? t : Number.NEGATIVE_INFINITY;
+}
+
+/** A Note never edited was last edited when it was made. */
+function editedAtMs(s: Save): number {
+  return s.editedAt ?? createdAtMs(s);
 }
 
 function publishedAtMs(s: Save): number | null {

@@ -14,6 +14,7 @@ export type LibraryNav =
   | { kind: "sources" }
   | { kind: "tags" }
   | { kind: "untagged" }
+  | { kind: "notes" }
   | { kind: "splitPosts" }
   | { kind: "post"; key: string };
 
@@ -45,6 +46,8 @@ export function pathForLibraryNav(nav: LibraryNav): string {
       return "/tags";
     case "untagged":
       return "/untagged";
+    case "notes":
+      return "/notes";
     case "splitPosts":
       return "/split-posts";
     case "post":

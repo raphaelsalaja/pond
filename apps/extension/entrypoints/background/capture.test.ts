@@ -32,6 +32,18 @@ describe("seedForSite", () => {
     ).toBeUndefined();
   });
 
+  it("passes a TikTok Seed from tiktok.com", () => {
+    const tiktok = { ...seed, source: "tiktok", post: { id: "7441" } };
+    expect(
+      seedForSite("https://www.tiktok.com/@maker/video/7441", tiktok),
+    ).toEqual(tiktok);
+  });
+
+  it("passes a Pinterest Seed from pinterest.com", () => {
+    const pin = { ...seed, source: "pinterest", post: { id: "9" } };
+    expect(seedForSite("https://www.pinterest.com/pin/9/", pin)).toEqual(pin);
+  });
+
   it("passes a Reddit Seed from a redd.it save", () => {
     const reddit = {
       ...seed,

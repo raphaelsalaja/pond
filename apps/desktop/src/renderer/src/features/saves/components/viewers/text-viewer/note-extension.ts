@@ -26,6 +26,7 @@ import { COLLAPSE_NODES } from "./collapsible";
 import { FileNode } from "./file-node";
 import { ImageNode } from "./image-node";
 import { $writeMarkdown, pondMdastExtension } from "./markdown";
+import { SaveEmbedNode } from "./save-embed";
 import { SaveMentionNode } from "./save-mention";
 import { YouTubeNode } from "./youtube-node";
 import styles from "./styles.module.css";
@@ -102,6 +103,7 @@ export function createNoteExtension(opts: {
       FileNode,
       YouTubeNode,
       SaveMentionNode,
+      SaveEmbedNode,
     ],
     $initialEditorState: () => {
       $writeMarkdown(opts.markdown);

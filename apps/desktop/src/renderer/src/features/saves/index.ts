@@ -1,6 +1,7 @@
 export { SaveCard } from "./components/card";
 export {
   LibraryGridProvider,
+  NoteRowDateProvider,
   useMultiSelectActive,
 } from "./components/card/context";
 export { CardThumb } from "./components/card/media";
