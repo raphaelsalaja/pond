@@ -78,7 +78,14 @@ function payloads() {
 describe("captureToCollections", () => {
   it("sends the collections the item was added to", () => {
     const { sent, send } = payloads();
-    captureToCollections(ELEMENT, "cosmos:save", ["7", "9"], 1000, send);
+    captureToCollections(
+      ELEMENT,
+      "cosmos:save",
+      ["7", "9"],
+      undefined,
+      1000,
+      send,
+    );
     expect(sent).toEqual([
       { url: ELEMENT, trigger: "cosmos:save", collectionIds: ["7", "9"] },
     ]);
@@ -86,9 +93,9 @@ describe("captureToCollections", () => {
 
   it("sends an add to another collection inside the repeat window", () => {
     const { sent, send } = payloads();
-    captureToCollections(ELEMENT, "cosmos:save", ["7"], 1000, send);
-    captureToCollections(ELEMENT, "cosmos:save", ["9"], 1500, send);
-    captureToCollections(ELEMENT, "cosmos:save", ["9"], 1600, send);
+    captureToCollections(ELEMENT, "cosmos:save", ["7"], undefined, 1000, send);
+    captureToCollections(ELEMENT, "cosmos:save", ["9"], undefined, 1500, send);
+    captureToCollections(ELEMENT, "cosmos:save", ["9"], undefined, 1600, send);
     expect(sent.map((payload) => payload.collectionIds)).toEqual([
       ["7"],
       ["9"],

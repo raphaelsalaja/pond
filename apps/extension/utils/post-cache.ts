@@ -22,6 +22,7 @@ export function createPostCache(
     | "instagram"
     | "tiktok"
     | "pinterest"
+    | "cosmos"
     | "youtube"
     | "github",
   limit = POSTS_KEPT,

@@ -32,6 +32,13 @@ describe("seedForSite", () => {
     ).toBeUndefined();
   });
 
+  it("passes a Cosmos Seed from cosmos.so", () => {
+    const cosmos = { ...seed, source: "cosmos", post: { id: 1_834_201 } };
+    expect(seedForSite("https://www.cosmos.so/e/1834201", cosmos)).toEqual(
+      cosmos,
+    );
+  });
+
   it("passes a TikTok Seed from tiktok.com", () => {
     const tiktok = { ...seed, source: "tiktok", post: { id: "7441" } };
     expect(
