@@ -20,7 +20,7 @@ export const MAX_CAPTURE_SEED_CHARS = 256_000;
  */
 export const CaptureSeedSchema = z
   .object({
-    source: z.enum(["twitter", "threads", "instagram", "pinterest"]),
+    source: z.enum(["twitter", "threads", "instagram", "tiktok", "pinterest"]),
     observedAt: z.number().int().positive(),
     post: z.json(),
   })

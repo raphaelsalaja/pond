@@ -16,7 +16,7 @@ export interface PostCache {
  * objects and they are never changed here.
  */
 export function createPostCache(
-  source: "twitter" | "threads" | "instagram" | "pinterest",
+  source: "twitter" | "threads" | "instagram" | "tiktok" | "pinterest",
   limit = POSTS_KEPT,
 ): PostCache {
   const posts = new Map<string, { post: JsonRecord; observedAt: number }>();

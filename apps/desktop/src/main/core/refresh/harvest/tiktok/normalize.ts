@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 
 import type { MediaType } from "@pond/schema/db";
+import type { JsonValue } from "@pond/schema/json";
 import type { BrowserValidators } from "../lib/browser-validation";
 
 declare global {
@@ -215,7 +216,16 @@ export function inPageTiktokNormalize(validators: BrowserValidators) {
       ? container
       : Object.values(container)[0];
     if (!rawItem) return null;
-    const item = validators.tiktokItem.parse(rawItem);
+    return normalizeItem(rawItem);
+  }
+
+  /** Reads TikTok's own object for a post: the `itemStruct` its pages hydrate and its web API's item lists return. */
+  function normalizeItem(
+    rawItem: TiktokItemStruct | JsonValue,
+  ): TiktokVideoPage | null {
+    const parsed = validators.tiktokItem.safeParse(rawItem);
+    if (!parsed.success) return null;
+    const item = parsed.data;
 
     const out: TiktokVideoPage = {};
     const meta: TiktokVideoMeta = {};
@@ -300,5 +310,5 @@ export function inPageTiktokNormalize(validators: BrowserValidators) {
     return out;
   }
 
-  return { extractPostId, extractVideoPageMeta };
+  return { extractPostId, extractVideoPageMeta, normalizeItem };
 }
