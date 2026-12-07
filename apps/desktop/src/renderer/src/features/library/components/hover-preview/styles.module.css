@@ -37,22 +37,21 @@
 
 .popup {
   --width: 1000px;
-  --bar-height: var(--ds-title-bar-height);
   --fit-width: min(
     max(var(--natural-width), 320px),
     calc(100vw - 96px),
     1200px,
-    calc((min(100dvh - 96px, 900px) - var(--bar-height)) * var(--ratio))
+    calc(min(100dvh - 96px, 900px) * var(--ratio))
   );
 
   height: min(86vh, 900px);
   transform-origin: center;
 
-  /* The width floor keeps the title bar usable; tall media letterboxes inside it. */
+  /* The width floor keeps the floating bar usable; tall media letterboxes inside it. */
   &[data-fit] {
     --width: max(var(--fit-width), min(440px, 100vw - 96px));
 
-    height: calc(var(--fit-width) / var(--ratio) + var(--bar-height));
+    height: calc(var(--fit-width) / var(--ratio));
   }
 
   &[data-zoom]:not([data-ending-style]) {

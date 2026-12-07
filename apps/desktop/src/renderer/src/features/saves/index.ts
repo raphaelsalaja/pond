@@ -22,6 +22,7 @@ export { KebabMenu } from "./components/detail/kebab";
 export { RecentFolderMenu } from "./components/detail/recent-folder-menu";
 export { SaveSelectionBar } from "./components/selection-bar";
 export { StoredFileViewer } from "./components/viewers/file-viewer";
+export { ViewerHud } from "./components/viewers/hud";
 export {
   MediaViewer,
   type ViewerNav,

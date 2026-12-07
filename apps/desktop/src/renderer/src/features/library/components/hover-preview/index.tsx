@@ -361,8 +361,7 @@ export function HoverPreview() {
             }
           }}
         >
-          <PreviewBar.Bar
-            title={title}
+          <PreviewBar.Floating
             position={comparing ? null : current}
             onClose={close}
             onStep={(delta) => viewerNav.current?.step(delta)}
@@ -425,7 +424,7 @@ export function HoverPreview() {
                 <KebabMenu save={save} fileIndex={fileIndex} />
               </>
             ) : null}
-          </PreviewBar.Bar>
+          </PreviewBar.Floating>
           <div ref={viewerRef} className={styles.viewer}>
             {comparing ? (
               <Compare

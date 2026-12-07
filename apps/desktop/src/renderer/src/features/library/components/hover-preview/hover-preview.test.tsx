@@ -61,7 +61,11 @@ it("hydrates and previews the next logical save beyond loaded grid rows", async 
         }),
       ),
     );
-    expect(document.body.textContent).toContain("First reference");
+    expect(
+      document
+        .querySelector("[data-quick-preview]")
+        ?.getAttribute("aria-label"),
+    ).toBe("First reference");
     expect(
       document.querySelector("[data-quick-preview][data-open]"),
     ).not.toBeNull();
@@ -81,7 +85,11 @@ it("hydrates and previews the next logical save beyond loaded grid rows", async 
     expect(window.pond.query).toHaveBeenCalledWith("saves.getMany", {
       ids: ["quick-next"],
     });
-    expect(document.body.textContent).toContain("Next reference");
+    expect(
+      document
+        .querySelector("[data-quick-preview]")
+        ?.getAttribute("aria-label"),
+    ).toBe("Next reference");
     await act(async () =>
       document.dispatchEvent(
         new KeyboardEvent("keydown", {
