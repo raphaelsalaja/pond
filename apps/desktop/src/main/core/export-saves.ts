@@ -17,7 +17,6 @@ import { saveDir } from "../paths";
 import { exportEaglePackage } from "./eagle-package";
 import { exportFiles, safeName, sharedFolderPath } from "./export-files";
 import type { ExportFolder, ExportItem } from "./export-files";
-import { zipDirectory } from "./export-zip";
 import { runLibraryTransfer } from "./library-transfers";
 import { getPrefs } from "./prefs";
 
@@ -265,6 +264,8 @@ export function exportSavesToZip(
         startAtSharedFolder: true,
         ...(await exportSelection(ids)),
       });
+      /** ZIP export is rare, so yazl stays out of the startup graph. */
+      const { zipDirectory } = await import("./export-zip");
       await zipDirectory(folder, destination);
       return { exported: result.exported, path: destination };
     } finally {
