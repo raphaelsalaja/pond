@@ -2,3 +2,13 @@
 .card {
   margin-top: var(--ds-space-md);
 }
+
+/**
+ * Approve is filled with the fish's own body color, the same 18 % lift toward white its mark is drawn
+ * with, so the button reads as the fish's. The label stays white on every fish color.
+ */
+.card .approve {
+  --button-solid: color-mix(in oklch, var(--ds-accent), white 18%);
+
+  color: white;
+}
