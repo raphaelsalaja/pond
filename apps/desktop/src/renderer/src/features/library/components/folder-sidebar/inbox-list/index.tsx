@@ -228,7 +228,7 @@ function runs(items: ReadonlyArray<InboxItem>): Array<Run> {
   return out;
 }
 
-/** A pinned band that names the section, counts it and folds it shut. */
+/** A band that names the section, counts it and folds it shut. */
 function Section({
   section,
   count,
