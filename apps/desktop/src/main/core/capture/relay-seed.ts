@@ -11,6 +11,7 @@ import { resolveTweet } from "../refresh/harvest/twitter/graphql";
 import type { RichTweet } from "../refresh/harvest/twitter/graphql";
 import { buildThreadsSavedSeed } from "../sync/threads-seed";
 import { buildTwitterBookmarkSeed } from "../sync/twitter-seed";
+import { cosmosSeedFromTile } from "./cosmos-seed";
 import { instagramSeedFromNode } from "./instagram-seed";
 import { pinterestSeedFromPin } from "./pinterest-seed";
 import { redditSeedFromPost } from "./reddit-seed";
@@ -41,6 +42,9 @@ function seedForPost(seed: CaptureSeed, sourceId: string): EnqueueSeed | null {
   }
   if (seed.source === "tiktok") {
     return tiktokSeedFromItem(seed.post, sourceId);
+  }
+  if (seed.source === "cosmos") {
+    return cosmosSeedFromTile(seed.post, sourceId);
   }
   if (seed.source === "pinterest") {
     return pinterestSeedFromPin(seed.post, sourceId);

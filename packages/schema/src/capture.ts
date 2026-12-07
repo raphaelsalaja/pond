@@ -26,6 +26,7 @@ export const CaptureSeedSchema = z
       "instagram",
       "tiktok",
       "pinterest",
+      "cosmos",
       "reddit",
     ]),
     observedAt: z.number().int().positive(),
