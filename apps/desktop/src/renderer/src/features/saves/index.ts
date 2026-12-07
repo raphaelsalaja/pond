@@ -66,6 +66,7 @@ export {
   openWithKind,
   peekOpenWithApps,
 } from "./lib/menu";
+export { setSaveTags } from "./lib/mutate";
 export { applyNavFilter, descendantFolderIds } from "./lib/nav-filter";
 export {
   notifyUnsupportedDrop,
@@ -100,6 +101,7 @@ export {
   saveDropIds,
 } from "./lib/start-drag";
 export { displayTitleForSave, isNoteSave, isTextOnlySave } from "./lib/text";
+export { toggleFavorite } from "./lib/triage";
 export { asUrlList } from "./lib/url-list";
 export { previewFileIndex, runViewerAction } from "./lib/viewer-actions";
 export { activeVideoShown } from "./state/active-video";
