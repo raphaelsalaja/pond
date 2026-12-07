@@ -125,6 +125,13 @@ function scheduleDataMigrations(
   if (vectorEnabled) setImmediate(runVecBatch);
 }
 
+/** Hands back each open connection's page cache; reads refill it from the mapped file. */
+export function shrinkDbMemory(): void {
+  for (const db of [cachedPond, cachedGlobal]) {
+    if (db?.$raw.open) db.$raw.pragma("shrink_memory");
+  }
+}
+
 export function closeDb(): void {
   if (cachedPond) {
     try {

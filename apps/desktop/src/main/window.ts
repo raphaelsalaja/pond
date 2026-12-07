@@ -8,10 +8,15 @@ import type { MenuActionId } from "../shared/constants";
 import { SHELL_HINT_ARG } from "../shared/shell-hint";
 import type { ShellHint } from "../shared/shell-hint";
 import { SYSTEM_LOCALE_ARG } from "../shared/system-locale";
+import {
+  collectGarbage,
+  createClosedWindowMemory,
+} from "./closed-window-memory";
 import { attachEditableContextMenu } from "./context-menu";
 import { hardenArchiveWebviews } from "./core/archive-viewer";
 import { getPrefs, setPrefs, subscribePrefs } from "./core/prefs";
 import { openPreviewWindowCount } from "./core/preview-windows";
+import { shrinkDbMemory } from "./database/lifecycle";
 import { consumePendingDeepLink } from "./deep-link";
 import { settleDockAfterClose, showDock } from "./dock";
 import { createHiddenLibraryRelease } from "./hidden-library-release";
@@ -51,6 +56,12 @@ const hiddenLibraryRelease = createHiddenLibraryRelease<BrowserWindow>({
   },
 });
 
+const closedWindowMemory = createClosedWindowMemory({
+  release: [shrinkDbMemory, collectGarbage],
+  warn: (message) =>
+    log.warn("[pond] releasing closed-window memory failed", message),
+});
+
 const MIN_WINDOW_WIDTH = 720;
 const MIN_WINDOW_HEIGHT = 480;
 
@@ -76,6 +87,7 @@ export function hasTray(): boolean {
 export function beginQuit(): void {
   isQuitting = true;
   hiddenLibraryRelease.stop();
+  closedWindowMemory.stop();
 }
 
 export function isCloseToTrayEnabled(): boolean {
@@ -196,6 +208,7 @@ async function buildLibraryWindow(): Promise<BrowserWindow> {
   if (!isMac && appIcon) options.icon = appIcon;
 
   const win = new BrowserWindow(options);
+  closedWindowMemory.opened();
   markStartup("window-created");
   mainWindowState.current = win;
   appliedMaterial.set(win, material);
@@ -205,7 +218,10 @@ async function buildLibraryWindow(): Promise<BrowserWindow> {
   );
   win.once("closed", () => {
     if (mainWindowState.current === win) mainWindowState.current = null;
-    if (!isQuitting) void settleDockAfterClose();
+    if (!isQuitting) {
+      void settleDockAfterClose();
+      if (!mainWindowState.current) closedWindowMemory.closed();
+    }
   });
   win.on("show", () => {
     hiddenLibraryRelease.shown(win);
