@@ -4,6 +4,7 @@
 }
 
 .card {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -66,6 +67,17 @@
   outline: 1.5px solid var(--ds-accent);
   background: transparent;
   box-shadow: 0 0 0 999px var(--ds-border-strong);
+}
+
+.card[data-bare] .media {
+  border-radius: var(--ds-radius-lg);
+}
+
+/* Laid out but unseen, so the board can measure it when details come back. */
+.card[data-bare] .caption {
+  position: absolute;
+  inset-inline: 0;
+  visibility: hidden;
 }
 
 .card[data-trashed] .media,
