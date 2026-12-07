@@ -13,6 +13,7 @@ describe("substackAction", () => {
         PAGE,
       ),
     ).toEqual({
+      id: "151234567",
       url: "https://substack.com/home/post/p-151234567",
       trigger: "substack:save",
     });
@@ -27,6 +28,7 @@ describe("substackAction", () => {
         PAGE,
       ),
     ).toEqual({
+      id: "151234567",
       url: "https://substack.com/home/post/p-151234567",
       trigger: "substack:like",
     });

@@ -16,6 +16,7 @@ import { githubSeedFromPage } from "./github-seed";
 import { instagramSeedFromNode } from "./instagram-seed";
 import { pinterestSeedFromPin } from "./pinterest-seed";
 import { redditSeedFromPost } from "./reddit-seed";
+import { substackSeedFromPost } from "./substack-seed";
 import { tiktokSeedFromItem } from "./tiktok-seed";
 import { youtubeSeedFromPlayer } from "./youtube-seed";
 
@@ -59,6 +60,9 @@ function seedForPost(seed: CaptureSeed, sourceId: string): EnqueueSeed | null {
   }
   if (seed.source === "github") {
     return githubSeedFromPage(seed.post, sourceId);
+  }
+  if (seed.source === "substack") {
+    return substackSeedFromPost(seed.post, sourceId);
   }
   if (!isJsonObject(seed.post)) return null;
   const rich = richThreadFromNode(seed.post);

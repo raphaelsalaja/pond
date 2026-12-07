@@ -16,6 +16,13 @@ describe("seedForSite", () => {
     );
   });
 
+  it("passes a Substack Seed from a publication's address", () => {
+    const substack = { ...seed, source: "substack", post: { post: { id: 1 } } };
+    expect(
+      seedForSite("https://lenny.substack.com/p/how-to-price", substack),
+    ).toEqual(substack);
+  });
+
   it("drops a Seed for another Source, so the save goes out bare", () => {
     expect(seedForSite(POST, { ...seed, source: "threads" })).toBeUndefined();
   });
