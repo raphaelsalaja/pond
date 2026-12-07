@@ -1,3 +1,4 @@
+import { Button } from "@pond/ui";
 import { useEffect, useState } from "react";
 import type { RefObject } from "react";
 import styles from "./styles.module.css";
@@ -68,8 +69,8 @@ export function NoteOutline({
         <ul className={styles.list}>
           {entries.map((entry, index) => (
             <li key={entry.key}>
-              <button
-                type="button"
+              <Button
+                variant="bare"
                 className={styles.entry}
                 data-level={entry.level - minLevel}
                 aria-current={index === active ? "location" : undefined}
@@ -83,7 +84,7 @@ export function NoteOutline({
                 }}
               >
                 {entry.text}
-              </button>
+              </Button>
             </li>
           ))}
         </ul>

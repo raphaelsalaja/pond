@@ -8,6 +8,7 @@ import {
 } from "@lexical/table";
 import type { TableNode } from "@lexical/table";
 import { IconPlus } from "@pond/icons";
+import { Button } from "@pond/ui";
 import { isElement } from "@pond/ui/dom";
 import { $getNearestNodeFromDOMNode, $getNodeByKey } from "lexical";
 import { useEffect, useState } from "react";
@@ -83,8 +84,8 @@ export function TableControls() {
   const { rect } = hovered;
   return createPortal(
     <>
-      <button
-        type="button"
+      <Button
+        variant="bare"
         className={styles.control}
         data-edge="bottom"
         aria-label="Add Row"
@@ -92,9 +93,9 @@ export function TableControls() {
         onClick={() => add("row")}
       >
         <IconPlus />
-      </button>
-      <button
-        type="button"
+      </Button>
+      <Button
+        variant="bare"
         className={styles.control}
         data-edge="right"
         aria-label="Add Column"
@@ -102,7 +103,7 @@ export function TableControls() {
         onClick={() => add("column")}
       >
         <IconPlus />
-      </button>
+      </Button>
     </>,
     document.body,
   );

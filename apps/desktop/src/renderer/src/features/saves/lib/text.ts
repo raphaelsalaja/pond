@@ -93,7 +93,7 @@ export function isNoteSave(save: Save): boolean {
       classifyLibraryFile(file.path, file.mimeType).mediaType === "text",
   );
   if (otherText) return false;
-  // A Note keeps the images and files pasted into it beside its text.
+  /** A Note keeps the images and files pasted into it beside its text. */
   if (save.source === "local" && save.mediaType?.toLowerCase() === "text") {
     return true;
   }

@@ -399,7 +399,9 @@ function SourceEditor({
     <div className={styles.document}>
       <h1 className={styles.title}>{displayTitleForSave(save)}</h1>
       <NoteMeta save={save} />
-      <textarea
+      <Input.Textarea
+        appearance="bare"
+        sizing="content"
         className={styles.source}
         value={text}
         readOnly={!writable}

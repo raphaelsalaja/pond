@@ -318,7 +318,8 @@
   font-size: 1.1875rem;
 }
 
-.source {
+/* Nested so the Markdown source keeps its mono type over the bare field's inherited font. */
+.document .source {
   display: block;
   width: 100%;
   min-height: 24rem;
