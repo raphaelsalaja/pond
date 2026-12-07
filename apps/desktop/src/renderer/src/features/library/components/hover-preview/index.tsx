@@ -21,6 +21,7 @@ import {
   displayTitleForSave,
   inspect,
   isNoteSave,
+  KebabMenu,
   MediaViewer,
   onQuickPreviewRequest,
   openSave,
@@ -421,7 +422,7 @@ export function HoverPreview() {
             {save && !comparing && fileIndex >= 0 ? (
               <>
                 <PreviewBar.OpenWith save={save} fileIndex={fileIndex} />
-                <PreviewBar.Share save={save} fileIndex={fileIndex} />
+                <KebabMenu save={save} fileIndex={fileIndex} />
               </>
             ) : null}
           </PreviewBar.Bar>

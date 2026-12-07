@@ -2,7 +2,6 @@ import {
   IconArrowsExpandDiagonal,
   IconChevronLeft,
   IconChevronRight,
-  IconExport,
   IconFullScreen,
   IconXmark,
 } from "@pond/icons";
@@ -17,8 +16,6 @@ import {
 } from "@/features/saves";
 import type { OpenWithApp, ViewerPosition } from "@/features/saves";
 import type { Save } from "@/features/saves/types";
-import { CAN_SHARE } from "@/shared/lib/platform";
-import { notify } from "@/shared/lib/toast";
 import styles from "./styles.module.css";
 
 interface PreviewBarProps {
@@ -159,27 +156,4 @@ function OpenWith({ save, fileIndex }: { save: Save; fileIndex: number }) {
   );
 }
 
-function Share({ save, fileIndex }: { save: Save; fileIndex: number }) {
-  if (!CAN_SHARE) return null;
-  return (
-    <Tool
-      label="Share"
-      onClick={() => {
-        void window.pond
-          .query("saves.share", { id: save.id, fileIndex })
-          .then((result) => {
-            if (!result.ok) {
-              notify({
-                id: "share",
-                title: result.error ?? "Couldn't share this file.",
-              });
-            }
-          });
-      }}
-    >
-      <IconExport />
-    </Tool>
-  );
-}
-
-export const PreviewBar = { Bar, Tool, OpenWith, Share };
+export const PreviewBar = { Bar, Tool, OpenWith };

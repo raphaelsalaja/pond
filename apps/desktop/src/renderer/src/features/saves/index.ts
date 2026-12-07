@@ -18,6 +18,7 @@ export {
   FolderMenu,
   type FolderMenuItem,
 } from "./components/detail/folder-menu";
+export { KebabMenu } from "./components/detail/kebab";
 export { RecentFolderMenu } from "./components/detail/recent-folder-menu";
 export { SaveSelectionBar } from "./components/selection-bar";
 export { StoredFileViewer } from "./components/viewers/file-viewer";
