@@ -1,11 +1,15 @@
-import { capture, installInterceptor } from "@/utils/intercept";
+import { captureWithSeed, installInterceptor } from "@/utils/intercept";
 import type { RequestLens } from "@/utils/intercept";
 import { asText, at, isRecord, parseJsonValue } from "@/utils/json";
 import type { JsonRecord, JsonValue } from "@/utils/json";
+import { createPostCache } from "@/utils/post-cache";
+import { rememberArenaBlocks } from "./blocks";
 
 const GRAPHQL_RE = /\/graphql(?:\?|$)/i;
 const CONN_RE = /\/v2\/channels\/[^/]+\/connections(?:\?|$|\/)/;
 const BLOCK_RE = /\/v2\/channels\/[^/]+\/blocks(?:\?|$|\/)/;
+/** v2 reads that return blocks: a block, a channel's contents, a profile's feed. */
+const V2_READ_RE = /\/\/api\.are\.na\/v2\//;
 
 const SAVE_OPERATIONS = new Set([
   "ConnectCreateConnectionMutation",
@@ -44,20 +48,28 @@ function isInteresting(url: string): boolean {
 
 export function inject(): void {
   const emitted = new Set<string>();
+  const blocks = createPostCache("arena");
 
   function emitBlock(blockId: string): void {
     if (!blockId || emitted.has(blockId)) return;
     emitted.add(blockId);
-    capture(`https://www.are.na/block/${blockId}`, "arena:save");
+    captureWithSeed(
+      `https://www.are.na/block/${blockId}`,
+      "arena:save",
+      blocks.seedFor(blockId),
+    );
   }
 
   installInterceptor({
     id: "arena",
     match: (req: RequestLens) =>
-      req.method === "POST" && isInteresting(req.url),
+      (req.method === "POST" && isInteresting(req.url)) ||
+      (req.method === "GET" && V2_READ_RE.test(req.url)),
     async onResponse(req, res) {
       if (!res.ok) return;
       const text = await res.readText();
+      rememberArenaBlocks(text, blocks);
+      if (req.method !== "POST") return;
       if (GRAPHQL_RE.test(req.url)) {
         const requestOp = pickSaveOpFromRequest(
           asOperations(parseJsonValue(await req.readBody())),

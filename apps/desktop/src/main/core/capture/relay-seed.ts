@@ -11,6 +11,7 @@ import { resolveTweet } from "../refresh/harvest/twitter/graphql";
 import type { RichTweet } from "../refresh/harvest/twitter/graphql";
 import { buildThreadsSavedSeed } from "../sync/threads-seed";
 import { buildTwitterBookmarkSeed } from "../sync/twitter-seed";
+import { arenaSeedFromBlock } from "./arena-seed";
 import { instagramSeedFromNode } from "./instagram-seed";
 
 function isJsonObject(value: JsonValue): value is JsonObject {
@@ -33,6 +34,7 @@ function seedForPost(seed: CaptureSeed, sourceId: string): EnqueueSeed | null {
       rich,
     });
   }
+  if (seed.source === "arena") return arenaSeedFromBlock(seed.post, sourceId);
   if (seed.source === "instagram") {
     return instagramSeedFromNode(seed.post, sourceId);
   }

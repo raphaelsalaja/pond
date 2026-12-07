@@ -92,7 +92,7 @@ const ArenaChannelLiteSchema = z
   .nullable()
   .catch(null);
 
-const ArenaBlockSchema = z
+export const ArenaBlockSchema = z
   .object({
     id: OptionalIdentifier,
     class: OptionalText,
@@ -341,7 +341,7 @@ function linkedPageMedia(block: Capture, page: Capture): Array<CaptureMedia> {
   return block.media.length > 0 ? block.media : page.media;
 }
 
-function captureFromBlock(block: ArenaBlock): Capture | null {
+export function captureFromBlock(block: ArenaBlock): Capture | null {
   const id = block.id !== undefined ? String(block.id) : null;
   if (!id) {
     return null;
