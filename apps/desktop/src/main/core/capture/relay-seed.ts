@@ -12,6 +12,7 @@ import type { RichTweet } from "../refresh/harvest/twitter/graphql";
 import { buildThreadsSavedSeed } from "../sync/threads-seed";
 import { buildTwitterBookmarkSeed } from "../sync/twitter-seed";
 import { instagramSeedFromNode } from "./instagram-seed";
+import { pinterestSeedFromPin } from "./pinterest-seed";
 import { tiktokSeedFromItem } from "./tiktok-seed";
 
 function isJsonObject(value: JsonValue): value is JsonObject {
@@ -39,6 +40,9 @@ function seedForPost(seed: CaptureSeed, sourceId: string): EnqueueSeed | null {
   }
   if (seed.source === "tiktok") {
     return tiktokSeedFromItem(seed.post, sourceId);
+  }
+  if (seed.source === "pinterest") {
+    return pinterestSeedFromPin(seed.post, sourceId);
   }
   if (!isJsonObject(seed.post)) return null;
   const rich = richThreadFromNode(seed.post);
