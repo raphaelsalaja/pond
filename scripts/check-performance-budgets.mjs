@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, extname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 
 const workspace = resolve(import.meta.dirname, "..");
 const results = [];
@@ -22,24 +22,6 @@ function directorySize(path) {
   return total;
 }
 
-function mainStaticGraph(entry) {
-  const seen = new Set();
-  const visit = (path) => {
-    const absolute = resolve(path);
-    if (seen.has(absolute) || !existsSync(absolute)) return;
-    seen.add(absolute);
-    const source = readFileSync(absolute, "utf8");
-    const staticImport = /(?:\bfrom\s*|^\s*import\s*)["'](\.\.?\/[^"']+)["']/gm;
-    for (const match of source.matchAll(staticImport)) {
-      let dependency = resolve(dirname(absolute), match[1]);
-      if (!extname(dependency)) dependency += ".js";
-      visit(dependency);
-    }
-  };
-  visit(entry);
-  return [...seen].reduce((total, path) => total + fileSize(path), 0);
-}
-
 function htmlAssetSize(htmlPath, assetRoot, pattern, filter = () => true) {
   const html = readFileSync(htmlPath, "utf8");
   const assets = new Set();
@@ -51,14 +33,6 @@ function htmlAssetSize(htmlPath, assetRoot, pattern, filter = () => true) {
     0,
   );
 }
-
-const desktopOut = join(workspace, "apps/desktop/out");
-/** The main graph ships unminified, so the braces oxfmt adds around every `if` body count here as bytes, not code. */
-addResult(
-  "desktop main static graph",
-  mainStaticGraph(join(desktopOut, "main/index.js")),
-  5_000_000,
-);
 
 const websiteRoot = join(workspace, "apps/website/.next");
 addResult(

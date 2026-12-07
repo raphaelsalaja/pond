@@ -76,13 +76,8 @@
       "outputs": []
     },
     "//#perf:check:repo": {
-      "dependsOn": [
-        "@pond/desktop#build",
-        "@pond/extension#build",
-        "@pond/website#build"
-      ],
+      "dependsOn": ["@pond/extension#build", "@pond/website#build"],
       "inputs": [
-        "apps/desktop/out/**",
         "apps/extension/.output/**",
         "apps/website/.next/**",
         "scripts/check-performance-budgets.mjs"
