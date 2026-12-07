@@ -32,6 +32,17 @@ describe("libraryChangeAt", () => {
     expect(libraryChangeAt("tags.json")).toBeNull();
     expect(libraryChangeAt(".organization.json.tmp")).toBeNull();
   });
+
+  it("maps any visible path under memory/ to a memory change", () => {
+    expect(libraryChangeAt("memory/Context.md")).toEqual({ kind: "memory" });
+    expect(libraryChangeAt(String.raw`memory\projects\pond.md`)).toEqual({
+      kind: "memory",
+    });
+    expect(libraryChangeAt("memory/projects")).toEqual({ kind: "memory" });
+    expect(libraryChangeAt("memory")).toEqual({ kind: "memory" });
+    expect(libraryChangeAt("memory/.memory-01J.tmp")).toBeNull();
+    expect(libraryChangeAt("memory/._Context.md")).toBeNull();
+  });
 });
 
 describe("createChangeBatcher", () => {
@@ -59,6 +70,23 @@ describe("createChangeBatcher", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(batches).toEqual([
       { saves: new Set(["a", "b"]), organization: true },
+    ]);
+  });
+
+  it("applies a change under memory/ on its own", async () => {
+    vi.useFakeTimers();
+    const batches: Array<LibraryChanges> = [];
+    const batcher = createChangeBatcher({
+      quietMs: 100,
+      maxWaitMs: 1000,
+      apply: async (changes) => {
+        batches.push(changes);
+      },
+    });
+    batcher.add({ kind: "memory" });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(batches).toEqual([
+      { saves: new Set(), organization: false, memory: true },
     ]);
   });
 

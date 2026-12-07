@@ -1,11 +1,11 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { reciprocalRankFusion } from "../lib/rank-fusion";
 import {
   cosineSimilarity,
   embeddingQueryText,
   modelCacheDir,
   queryEmbeddingChannels,
-  reciprocalRankFusion,
 } from "./query-embeddings";
 
 describe("hybrid retrieval ranking", () => {

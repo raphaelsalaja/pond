@@ -474,6 +474,9 @@ importers:
       which:
         specifier: ^7.0.0
         version: 7.0.0
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
       yauzl:
         specifier: ^3.4.0
         version: 3.4.0

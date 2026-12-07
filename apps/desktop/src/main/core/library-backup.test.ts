@@ -71,6 +71,25 @@ describe("verified library backup", () => {
     ).toBe("original image bytes");
   });
 
+  it("carries memory/ files like every other Library file", async () => {
+    const { source, destination, root } = await fixture();
+    await mkdir(join(source, "memory", "projects"), { recursive: true });
+    await writeFile(join(source, "memory", "Context.md"), "Who I am.\n");
+    await writeFile(
+      join(source, "memory", "projects", "pond.md"),
+      "---\nversion: 1\n---\nProject notes.\n",
+    );
+    await createLibraryBackup({ source, destination });
+    const restored = join(root, "Restored.pond");
+    await restoreLibraryBackup({ source: destination, destination: restored });
+    expect(await readFile(join(restored, "memory", "Context.md"), "utf8")).toBe(
+      "Who I am.\n",
+    );
+    expect(
+      await readFile(join(restored, "memory", "projects", "pond.md"), "utf8"),
+    ).toBe("---\nversion: 1\n---\nProject notes.\n");
+  });
+
   it("leaves AppleDouble sidecars and Finder metadata out of the verified copy", async () => {
     const { source, item, destination } = await fixture();
     await writeFile(join(source, "._metadata.json"), "root sidecar");

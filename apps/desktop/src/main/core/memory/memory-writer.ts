@@ -1,0 +1,250 @@
+import {
+  link,
+  mkdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import { dirname, join } from "node:path";
+import type Database from "better-sqlite3";
+import { ulid } from "ulid";
+import { z } from "zod";
+import {
+  isMemoryPath,
+  MEMORY_DIR,
+  MEMORY_FORMAT_VERSION,
+  MEMORY_KINDS,
+  MemoryIdSchema,
+  parseMemoryFile,
+  serializeMemoryUnit,
+} from "./format";
+import type { MemoryUnit } from "./format";
+import { getMemoryUnit, reconcileMemory } from "./memory-index";
+
+const DateSchema = z.iso.datetime({ offset: true });
+
+/**
+ * One write to `memory/`. With `id` it updates that unit and keeps every field
+ * it doesn't name; without, it creates a unit at `path`, or `<id>.md`.
+ * `libraryId` must name the Library the writer is bound to, so a caller that
+ * outlived a Library switch can't write into the next one.
+ */
+export const RememberInputSchema = z.object({
+  libraryId: z.string().min(1),
+  id: MemoryIdSchema.optional(),
+  path: z
+    .string()
+    .refine(isMemoryPath, "Use a relative path inside memory/ ending in .md.")
+    .optional(),
+  kind: z.enum(MEMORY_KINDS).optional(),
+  scope: z.string().trim().min(1).optional(),
+  body: z.string(),
+  actor: z.string().trim().min(1),
+  occurredAt: DateSchema.nullable().optional(),
+  saves: z.array(z.string().min(1)).optional(),
+  supersedes: MemoryIdSchema.nullable().optional(),
+});
+export type RememberInput = z.input<typeof RememberInputSchema>;
+
+export type RememberResult =
+  | { ok: true; unit: MemoryUnit }
+  | { ok: false; error: string };
+
+type Written = { ok: true; id: string } | { ok: false; error: string };
+
+export interface MemoryWriterBinding {
+  root: string;
+  libraryId: string;
+  sqlite: Database.Database;
+  now?: () => Date;
+}
+
+export interface MemoryWriter {
+  readonly libraryId: string;
+  remember(input: RememberInput): Promise<RememberResult>;
+}
+
+/** Writes to one Library's `memory/` run one at a time, whichever writer asked. */
+const queues = new Map<string, Promise<unknown>>();
+
+function serialized<T>(key: string, run: () => Promise<T>): Promise<T> {
+  const previous = queues.get(key) ?? Promise.resolve();
+  const next = previous.then(run, run);
+  const settled = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  queues.set(key, settled);
+  void settled.then(() => {
+    if (queues.get(key) === settled) queues.delete(key);
+  });
+  return next;
+}
+
+function absolutePath(root: string, path: string): string {
+  return join(root, MEMORY_DIR, ...path.split("/"));
+}
+
+/** Replaces a file in one step, so another app or a crash never sees half of it. */
+async function replaceFile(target: string, text: string): Promise<void> {
+  const temp = join(dirname(target), `.memory-${ulid()}.tmp`);
+  try {
+    await writeFile(temp, text, "utf8");
+    await rename(temp, target);
+  } finally {
+    await rm(temp, { force: true });
+  }
+}
+
+/** Creates a file only if nothing is at its path, so a new unit never replaces one written meanwhile. */
+async function createFile(target: string, text: string): Promise<boolean> {
+  await mkdir(dirname(target), { recursive: true });
+  const temp = join(dirname(target), `.memory-${ulid()}.tmp`);
+  try {
+    await writeFile(temp, text, "utf8");
+    await link(temp, target);
+    return true;
+  } catch (cause) {
+    if (cause instanceof Error && "code" in cause && cause.code === "EEXIST") {
+      return false;
+    }
+    throw cause;
+  } finally {
+    await rm(temp, { force: true });
+  }
+}
+
+async function update(
+  binding: MemoryWriterBinding,
+  input: z.output<typeof RememberInputSchema> & { id: string },
+  now: Date,
+): Promise<Written> {
+  const indexed = getMemoryUnit(binding.sqlite, input.id);
+  if (!indexed) {
+    return { ok: false, error: "No memory has that id." };
+  }
+  if (input.path && input.path !== indexed.path) {
+    return { ok: false, error: "A memory keeps its path when it's updated." };
+  }
+  const target = absolutePath(binding.root, indexed.path);
+  const [text, stamp] = await Promise.all([
+    readFile(target, "utf8").catch(() => null),
+    stat(target).catch(() => null),
+  ]);
+  if (text === null || !stamp) {
+    return { ok: false, error: "That memory's file is gone." };
+  }
+  /** Read from disk, not the index, so an edit made in another app since the last scan is kept. */
+  const current = parseMemoryFile(indexed.path, text, stamp.mtime);
+  if (!current.ok) {
+    return {
+      ok: false,
+      error: `Pond won't overwrite ${indexed.path}: ${current.message}`,
+    };
+  }
+  if (current.unit.id !== input.id) {
+    return { ok: false, error: "That memory's file changed; try again." };
+  }
+  const unit = current.unit;
+  await replaceFile(
+    target,
+    serializeMemoryUnit({
+      ...unit,
+      version: MEMORY_FORMAT_VERSION,
+      kind: input.kind ?? unit.kind,
+      scope: input.scope ?? unit.scope,
+      occurredAt:
+        input.occurredAt === undefined ? unit.occurredAt : input.occurredAt,
+      recordedAt: now.toISOString(),
+      actor: input.actor,
+      saves: input.saves ?? unit.saves,
+      supersedes:
+        input.supersedes === undefined ? unit.supersedes : input.supersedes,
+      body: input.body,
+    }),
+  );
+  return { ok: true, id: indexed.id };
+}
+
+async function create(
+  binding: MemoryWriterBinding,
+  input: z.output<typeof RememberInputSchema>,
+  now: Date,
+): Promise<Written> {
+  if (!input.kind) {
+    return { ok: false, error: "A new memory needs a kind." };
+  }
+  if (!input.body.trim()) {
+    return { ok: false, error: "A new memory needs some text." };
+  }
+  const id = ulid();
+  const path = input.path ?? `${id}.md`;
+  const created = await createFile(
+    absolutePath(binding.root, path),
+    serializeMemoryUnit({
+      id,
+      version: MEMORY_FORMAT_VERSION,
+      kind: input.kind,
+      scope: input.scope ?? "global",
+      occurredAt: input.occurredAt ?? null,
+      recordedAt: now.toISOString(),
+      actor: input.actor,
+      saves: input.saves ?? [],
+      supersedes: input.supersedes ?? null,
+      body: input.body,
+      extra: {},
+    }),
+  );
+  if (!created) {
+    return {
+      ok: false,
+      error: `${path} already exists; pass its id to update it.`,
+    };
+  }
+  return { ok: true, id };
+}
+
+/**
+ * The one way Pond writes memory. Bound to a Library's root, id and index:
+ * every write checks the caller's `libraryId`, runs after the writes before
+ * it, lands in the file first, and is read back into the index from the file,
+ * so the index never holds anything the file doesn't.
+ */
+export function createMemoryWriter(binding: MemoryWriterBinding): MemoryWriter {
+  return {
+    libraryId: binding.libraryId,
+    remember(raw) {
+      return serialized(binding.root, async (): Promise<RememberResult> => {
+        const input = RememberInputSchema.safeParse(raw);
+        if (!input.success) {
+          return {
+            ok: false,
+            error: input.error.issues[0]?.message ?? "That memory isn't valid.",
+          };
+        }
+        if (input.data.libraryId !== binding.libraryId) {
+          return {
+            ok: false,
+            error: "That memory is for a different Library.",
+          };
+        }
+        await reconcileMemory(binding.sqlite, binding.root);
+        const now = binding.now?.() ?? new Date();
+        const written = input.data.id
+          ? await update(binding, { ...input.data, id: input.data.id }, now)
+          : await create(binding, input.data, now);
+        if (!written.ok) return written;
+        await reconcileMemory(binding.sqlite, binding.root);
+        const unit = getMemoryUnit(binding.sqlite, written.id);
+        return unit
+          ? { ok: true, unit }
+          : {
+              ok: false,
+              error: "Pond wrote the memory but couldn't index it.",
+            };
+      });
+    },
+  };
+}

@@ -1,0 +1,85 @@
+# Memory files
+
+Memory is the compact, provenanced context agents and fish recall before they open Saves (#948). This folder holds its storage and index layer.
+
+## Where it lives
+
+Each memory unit is one Markdown file under the Library's `memory/` folder, beside `items/` and `organization.json`:
+
+```text
+My Pond.pond/
+  memory/
+    Context.md
+    Rules-for-Agents.md
+    projects/
+      pond.md
+    01JZ8Q4N3W5K9V2T7R6Y1M0XHB.md
+```
+
+The files are the source of truth. The SQLite index (`memory_units`, `memory_issues`, `memory_fts` and `memory_text_vec` in the Library's index database) is derived from them and can be deleted at any time. The next reconcile rebuilds it from `memory/`.
+
+## File format, version 1
+
+```markdown
+---
+version: 1
+id: 01JZ8Q4N3W5K9V2T7R6Y1M0XHB
+kind: project_status
+scope: project:pond
+occurredAt: 2026-12-06T08:00:00.000Z
+recordedAt: 2026-12-07T10:00:00.000Z
+actor: mcp:cursor
+saves: [01JZ7…, 01JZ6…]
+supersedes: 01JZ5…
+---
+
+Deploys wait for the native tests to pass.
+```
+
+| Field        | Required | Meaning                                                                                                    |
+| ------------ | -------- | ---------------------------------------------------------------------------------------------------------- |
+| `version`    | Yes      | The format version. This build reads and writes `1`. A file with a newer version is reported and left alone. |
+| `id`         | Yes      | Stable id, 1 to 64 letters, digits, `_` or `-`. New units get a ULID. Moving or renaming the file keeps it. |
+| `kind`       | Yes      | `context`, `directive`, `preference`, `project_status`, `world`, `experience` or `observation`.             |
+| `scope`      | No       | Where the unit applies, such as `global` (the default) or `project:pond`.                                   |
+| `occurredAt` | No       | When the thing the unit describes happened, ISO 8601 with an offset.                                        |
+| `recordedAt` | Yes      | When the unit was last written, ISO 8601 with an offset.                                                    |
+| `actor`      | Yes      | Who wrote it last: `user`, `fish:<id>`, `mcp:<client>`.                                                     |
+| `saves`      | No       | Ids of the Saves the unit cites.                                                                            |
+| `supersedes` | No       | The id of the unit this one replaces.                                                                       |
+
+Other keys are kept as they are when Pond rewrites the file. The body is Markdown; its first `# Heading`, or else the filename, is the unit's title.
+
+A Markdown file with no frontmatter, such as a `Context.md` written in another editor, is indexed as a `context` unit in the `global` scope, with an id taken from its path (`file-Context`). Pond adds frontmatter the first time it updates that file.
+
+## Files Pond can't read
+
+Frontmatter that isn't YAML, has no closing `---`, misses a required field, has an invalid value, or names a newer `version` is listed in `memory_issues` with the reason. The file isn't indexed, and the writer refuses to overwrite it, so nothing the user wrote is lost. Fixing the file indexes it on the next reconcile. When two files share an id, the one indexed first keeps it and the other is reported as `duplicate-id`.
+
+## Writing
+
+`createMemoryWriter` is the only writer. It's bound to one Library's root, id and index, and every write:
+
+1. Checks the caller's `libraryId` against the bound Library.
+2. Waits for the writes before it to the same Library.
+3. Reads the unit's file from disk, not the index, so an edit made in another app is kept.
+4. Writes the file atomically: a new file is linked into place only if nothing is at its path; an update replaces the file by rename.
+5. Reconciles, so the index reflects the file just written.
+
+Writes from another process, such as a `Pond --mcp` server while Pond is closed, go through the same files; the app picks them up through the Library watcher or on its next launch.
+
+## Reconcile
+
+`reconcileMemory` walks `memory/` and compares each file's mtime, ctime and size with the index, the way the Saves scan does with `library_scan`. Unchanged files are skipped, changed files are read and indexed, and rows whose file is gone are dropped. It runs:
+
+- On every full Library scan, including launch, so a deleted index is rebuilt.
+- When the Library watcher sees a change under `memory/`, or on the two-minute poll where the platform can't watch recursively.
+- Before and after every write.
+
+Vectors come from the on-device text model and only when semantic search is on. A unit whose text changed loses its vector until `backfillMemoryVectors` embeds it again.
+
+## Privacy
+
+Memory never leaves the Mac. Logs record counts, never paths or text. The debug report doesn't read `memory/`, and Share Pages are built from Saves only.
+
+`memory/` is part of the Library bundle, so it moves with the Library and is included in Library backups and restores. A Library transfer (copying Saves into another Library) and Pond package export carry Saves only, not `memory/`.

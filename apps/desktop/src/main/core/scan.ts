@@ -57,6 +57,7 @@ import { broadcastSyncAction, withMutationScope } from "./executor";
 import { runLibraryTransfer } from "./library-transfers";
 import { startLibraryWatch } from "./library-watch";
 import type { LibraryChanges } from "./library-watch";
+import { reconcileLibraryMemory } from "./memory/library-memory";
 import { reloadOrganizationBundle } from "./organization-bundle";
 import { libraryMediaMetadata } from "./storage/library-media-storage";
 
@@ -75,6 +76,8 @@ export async function reconcileLibrary(): Promise<{
       const db = await getDb();
       const root = libraryRoot();
       syncDeletedSources(db, root);
+      /** Memory is a few small files, so it's back before the Saves scan, which can take minutes on a fresh index. */
+      await reconcileMemoryQuietly(db, root);
       return reconcileLibraryIndex({
         db,
         root,
@@ -83,6 +86,13 @@ export async function reconcileLibrary(): Promise<{
         duplicates: notifyDuplicateCopies,
       });
     }),
+  );
+}
+
+/** Memory has its own index; a file Pond can't read there never stops the Saves scan. */
+async function reconcileMemoryQuietly(db: Db, root: string): Promise<void> {
+  await reconcileLibraryMemory(db, root).catch((cause: unknown) =>
+    log.warn("[pond memory] reconcile failed", cause),
   );
 }
 
@@ -108,17 +118,15 @@ async function reconcileLibraryChanges(
   changes: LibraryChanges,
 ): Promise<void> {
   if (libraryRoot() !== root) return;
-  await runLibraryTransfer(async () =>
-    applyLibraryChanges(
-      {
-        db: await getDb(),
-        root,
-        mutate: withMutationScope,
-        changed: broadcastSyncAction,
-      },
+  await runLibraryTransfer(async () => {
+    const db = await getDb();
+    if (changes.memory) await reconcileMemoryQuietly(db, root);
+    if (changes.saves.size === 0 && !changes.organization) return;
+    await applyLibraryChanges(
+      { db, root, mutate: withMutationScope, changed: broadcastSyncAction },
       changes,
-    ),
-  );
+    );
+  });
 }
 
 /** Walks every record without the originals check a full scan makes, for platforms that can't watch the Library. */
@@ -136,6 +144,7 @@ async function reconcileChangedRecords(root: string): Promise<void> {
       await reconcileSaveRecord(runtime, entry, copies);
     }
     await settleDuplicateCopies(runtime, copies.found);
+    await reconcileMemoryQuietly(runtime.db, root);
   });
 }
 
