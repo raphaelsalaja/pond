@@ -1,4 +1,5 @@
-import { isNoteSaveRow } from "@shared/note-saves";
+import { isNotesScopeRow } from "@shared/note-saves";
+import type { NotesScope } from "@shared/note-saves";
 import { pickCardUnit } from "@/features/saves/lib/media/units";
 import type { Save } from "@/features/saves/types";
 import type { LibraryNav } from "@/shared/lib/library-nav";
@@ -28,6 +29,8 @@ interface ModeFilterOptions {
   mode: SaveListMode;
   sourceFilter: string;
   recentsOrder: ReadonlyMap<string, number> | null;
+  /** What Notes lists; Notes alone unless the Library chose All Text Saves. */
+  notesScope?: NotesScope;
 }
 
 function isRenderable(save: Save): boolean {
@@ -39,7 +42,7 @@ function isRenderable(save: Save): boolean {
 
 export function applyModeFilter(
   saves: ReadonlyArray<Save>,
-  { mode, sourceFilter, recentsOrder }: ModeFilterOptions,
+  { mode, sourceFilter, recentsOrder, notesScope = "notes" }: ModeFilterOptions,
 ): Array<Save> {
   return saves.filter((save) => {
     if (mode === "trash") {
@@ -53,7 +56,7 @@ export function applyModeFilter(
       return false;
     }
     if (mode === "untagged" && save.tags.length > 0) return false;
-    if (mode === "notes" && !isNoteSaveRow(save)) return false;
+    if (mode === "notes" && !isNotesScopeRow(save, notesScope)) return false;
     if (mode === "recents" && !recentsOrder?.has(save.id)) return false;
     return true;
   });

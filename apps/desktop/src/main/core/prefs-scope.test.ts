@@ -150,6 +150,18 @@ describe("splitPrefsPatch", () => {
     ]);
   });
 
+  it("keeps the Notes scope with the library, so each Library lists its own choice", () => {
+    expect(PrefsSchema.parse({}).notesView.scope).toBe("notes");
+    const { app, pond } = splitPrefsPatch({ notesView: { scope: "text" } });
+    expect(app).toEqual({});
+    expect(pond).toEqual({ notesView: { scope: "text" } });
+    expect(mergePondSlice({}, pond).notesView.scope).toBe("text");
+    expect(mergePondSlice({}, {}).notesView.scope).toBe("notes");
+    expect(
+      PrefsSchema.parse({ notesView: { scope: "everything" } }).notesView.scope,
+    ).toBe("notes");
+  });
+
   it("keeps the drag to file ring with the library, since folder IDs belong to one library", () => {
     expect(PrefsSchema.parse({}).fileRing.items).toBeNull();
     const items = [{ kind: "folder" as const, folderId: "moodboard" }];

@@ -44,3 +44,28 @@ describe("applyModeFilter expanded library formats", () => {
     ).toEqual([input]);
   });
 });
+
+describe("applyModeFilter in Notes", () => {
+  const note = save("text", file("text_file", "note.md", "text/markdown"));
+  const article = {
+    ...save("link", file("article", "article.html", "text/html")),
+    url: "https://example.com/essay",
+  };
+  const photo = save("image", file("image", "photo.png", "image/png"));
+  const list = (notesScope?: "notes" | "text") =>
+    applyModeFilter([note, article, photo], {
+      mode: "notes",
+      sourceFilter: "",
+      recentsOrder: null,
+      notesScope,
+    });
+
+  it("lists only Notes unless the Library chose All Text Saves", () => {
+    expect(list()).toEqual([note]);
+    expect(list("notes")).toEqual([note]);
+  });
+
+  it("adds Saves that read as text under All Text Saves", () => {
+    expect(list("text")).toEqual([note, article]);
+  });
+});

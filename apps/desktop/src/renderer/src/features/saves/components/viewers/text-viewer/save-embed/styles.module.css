@@ -1,0 +1,39 @@
+.block {
+  margin: var(--note-space-large) 0;
+
+  &:first-child {
+    margin-top: 0;
+  }
+}
+
+/* The Save keeps its own shape, never cropped, up to the height of a photo in the text. */
+.embed {
+  align-items: flex-start;
+  width: min(100%, calc(320px * var(--frame-aspect, 1)));
+}
+
+.media {
+  justify-content: flex-start;
+}
+
+.frame {
+  width: 100%;
+  height: auto;
+  aspect-ratio: var(--frame-aspect, 1 / 1);
+}
+
+.frame :is(img, video) {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  object-fit: contain;
+  box-shadow: none;
+}
+
+.meta {
+  align-items: flex-start;
+  padding: 0;
+  text-align: left;
+}
