@@ -140,7 +140,7 @@ export function parsePageBlob(raw: JsonValue | PageBlobInput): PageBlob | null {
 }
 
 export function captureFromPageDom(
-  raw: JsonValue,
+  raw: JsonValue | PageBlobInput,
   ctx: HarvestAdaptCtx,
 ): Capture | null {
   const page = parsePageBlob(raw);

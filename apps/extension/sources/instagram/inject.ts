@@ -1,6 +1,8 @@
 import { isElement } from "@pond/ui/dom";
-import { capture, installInterceptor, log } from "@/utils/intercept";
+import { captureWithSeed, installInterceptor, log } from "@/utils/intercept";
 import type { RequestLens } from "@/utils/intercept";
+import { createPostCache } from "@/utils/post-cache";
+import { rememberInstagramPosts, seedFromPagePayloads } from "./posts";
 import {
   extractMediaIdFromBody,
   isLikeMutation,
@@ -110,9 +112,37 @@ function isGraphqlUrl(url: string): boolean {
   return /\/graphql\/query\b/.test(url);
 }
 
+/** REST reads that return posts: feeds, reels, explore, and a post's details. */
+function isMediaReadUrl(url: string): boolean {
+  return /\/api\/v1\/(?:feed|clips|discover|media\/\d+\/info)\//.test(url);
+}
+
+function pagePayloads(): Iterable<string> {
+  return Array.from(
+    document.querySelectorAll('script[type="application/json"]'),
+    (script) => script.textContent ?? "",
+  );
+}
+
 export function inject(): void {
   if (window.__pondInstagramInjected) return;
   window.__pondInstagramInjected = true;
+
+  const posts = createPostCache("instagram");
+  const capture = (shortcode: string, kind: string, trigger: string) => {
+    const seed =
+      posts.seedFor(shortcode) ??
+      seedFromPagePayloads(
+        pagePayloads(),
+        shortcode,
+        Math.round(performance.timeOrigin),
+      );
+    captureWithSeed(
+      `https://www.instagram.com/${kind}/${shortcode}/`,
+      trigger,
+      seed,
+    );
+  };
 
   document.addEventListener(
     "click",
@@ -124,7 +154,8 @@ export function inject(): void {
         const ctx = findShortcodeAroundClick(ev.target);
         if (!ctx) return;
         capture(
-          `https://www.instagram.com/${ctx.kind}/${ctx.shortcode}/`,
+          ctx.shortcode,
+          ctx.kind,
           save ? "instagram:save" : "instagram:like",
         );
       } catch (error) {
@@ -137,9 +168,14 @@ export function inject(): void {
   installInterceptor({
     id: "instagram",
     match: (req: RequestLens) =>
-      req.method === "POST" &&
-      (isGraphqlUrl(req.url) || isLikeRestUrl(req.url)),
-    async onResponse(req) {
+      (req.method === "POST" &&
+        (isGraphqlUrl(req.url) || isLikeRestUrl(req.url))) ||
+      isMediaReadUrl(req.url),
+    async onResponse(req, res) {
+      if (isMediaReadUrl(req.url)) {
+        if (res.ok) rememberInstagramPosts(await res.readText(), posts);
+        return;
+      }
       const bodyStr = await req.readBody();
       if (isLikeMutation(req.getHeader, req.url, bodyStr)) {
         const mediaId =
@@ -147,18 +183,20 @@ export function inject(): void {
         if (!mediaId) return;
         const shortcode = mediaIdToShortcode(mediaId);
         if (!shortcode) return;
-        capture(`https://www.instagram.com/p/${shortcode}/`, "instagram:like");
+        capture(shortcode, "p", "instagram:like");
         return;
       }
-      if (!isSaveMutation(req.getHeader, bodyStr)) return;
+      if (!isSaveMutation(req.getHeader, bodyStr)) {
+        if (res.ok && isGraphqlUrl(req.url)) {
+          rememberInstagramPosts(await res.readText(), posts);
+        }
+        return;
+      }
       const mediaId = extractMediaIdFromBody(bodyStr);
       if (!mediaId) return;
       const shortcode = mediaIdToShortcode(mediaId);
       if (!shortcode) return;
-      capture(
-        `https://www.instagram.com/p/${shortcode}/`,
-        "instagram:graphql-save",
-      );
+      capture(shortcode, "p", "instagram:graphql-save");
     },
   });
 }
