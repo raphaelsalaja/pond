@@ -7,6 +7,20 @@
   padding: var(--ds-space-md);
 }
 
+.divider {
+  flex: none;
+  width: 20px;
+  height: 1px;
+  margin: 0;
+  background: var(--ds-border-strong);
+  border: 0;
+}
+
+.rail .fish-muted {
+  --avatar-body: currentColor;
+  --avatar-eyes: var(--ds-background-primary);
+}
+
 .items {
   flex: 1;
 }

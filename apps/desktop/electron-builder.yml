@@ -80,6 +80,7 @@ extraResources:
       - "!SafariExtension{,/**}"
       - "!ShareExtension{,/**}"
       - "!FinderAction{,/**}"
+      - "!QuickLook{,/**}"
       - "!DockTile{,/**}"
   # Both written by scripts/prepare-dock-icons.mjs from packages/icons/brand/tints:
   # each tint's own image at 512 px, and the Dock-ready copies.
@@ -173,6 +174,8 @@ mac:
     # Finder's Save to Pond Quick Action (scripts/build-finder-action.mjs).
     - from: resources/FinderAction/Pond Finder Action.appex
       to: PlugIns/Pond Finder Action.appex
+    - from: resources/QuickLook/Pond Quick Look.appex
+      to: PlugIns/Pond Quick Look.appex
     # Built by scripts/build-dock-tile.mjs; the Dock draws Pond's tile with it while Pond is not running.
     - from: resources/DockTile/PondDockTile.docktileplugin
       to: PlugIns/PondDockTile.docktileplugin
@@ -188,6 +191,30 @@ mac:
         LSHandlerRank: Alternate
         LSItemContentTypes:
           - public.item
+      - CFBundleTypeName: Markdown Document
+        CFBundleTypeRole: Viewer
+        LSHandlerRank: Alternate
+        LSItemContentTypes:
+          - net.daringfireball.markdown
+          - public.markdown
+        CFBundleTypeExtensions:
+          - md
+          - markdown
+      - CFBundleTypeName: Pond Library
+        CFBundleTypeRole: Viewer
+        LSHandlerRank: Owner
+        LSTypeIsPackage: true
+        LSItemContentTypes:
+          - so.pond.library
+    UTExportedTypeDeclarations:
+      - UTTypeIdentifier: so.pond.library
+        UTTypeDescription: Pond Library
+        UTTypeConformsTo:
+          - com.apple.package
+          - public.composite-content
+        UTTypeTagSpecification:
+          public.filename-extension:
+            - pond
 
 dmg:
   title: "${productName}"

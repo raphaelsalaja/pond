@@ -24,6 +24,13 @@ const PLUG_INS = [
       "../finder-action/action.entitlements",
     ),
   },
+  {
+    path: "Contents/PlugIns/Pond Quick Look.appex",
+    entitlements: nodePath.resolve(
+      __dirname,
+      "../quick-look/quick-look.entitlements",
+    ),
+  },
   { path: "Contents/PlugIns/PondDockTile.docktileplugin", entitlements: null },
 ];
 

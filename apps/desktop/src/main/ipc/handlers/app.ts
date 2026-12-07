@@ -128,6 +128,25 @@ export function registerAppHandlers(): void {
     }
   });
 
+  safeHandle(IPC.setDefaultMarkdownApp, async () => {
+    /** The default-app helper is a rare one-way action, so it stays out of the startup graph. */
+    const { setPondAsDefaultMarkdownApp } =
+      await import("../../core/default-markdown-app");
+    return setPondAsDefaultMarkdownApp();
+  });
+
+  safeHandle(IPC.openExtensionSettings, async () => {
+    try {
+      await shell.openExternal(
+        "x-apple.systempreferences:com.apple.LoginItems-Settings.extension",
+      );
+      return { ok: true as const };
+    } catch (error) {
+      log.warn("[pond ipc] openExtensionSettings failed", error);
+      return { ok: false as const };
+    }
+  });
+
   safeHandle(IPC.revealSave, async (_, id: string, fileIndex?: number) => {
     const target = await resolveSaveFilePath(id, fileIndex);
     if (!target.ok) return target;

@@ -15,6 +15,44 @@ describe("folder sidebar navigation", () => {
     return [...harness.host.querySelectorAll('[aria-current="page"]')];
   }
 
+  it("separates the library switcher from rail navigation with a divider", async () => {
+    await harness.mount();
+    const switcher = await vi.waitFor(() => harness.iconButton("My Pond"));
+    const divider = harness.host.querySelector("nav hr");
+    const library = harness.button("Library");
+    if (!divider) throw new Error("Expected rail divider");
+    expect(
+      switcher.compareDocumentPosition(divider) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      divider.compareDocumentPosition(library) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    await act(async () => switcher.click());
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("Library Settings");
+    });
+  });
+
+  it("renders the Fish rail icon monochrome until Fish is active", async () => {
+    await harness.mount();
+    const fishButton = harness.button("Fish");
+    const mark = fishButton.querySelector("span > span");
+    if (!mark) throw new Error("Expected Fish mark element");
+    expect(
+      getComputedStyle(mark).getPropertyValue("--avatar-body").trim(),
+    ).toBe("currentColor");
+
+    await act(async () => fishButton.click());
+    await vi.waitFor(() => {
+      expect(
+        getComputedStyle(mark).getPropertyValue("--avatar-body").trim(),
+      ).not.toBe("currentColor");
+    });
+  });
+
   it("opens a fish from the Fish group", async () => {
     harness.set({
       fish: [

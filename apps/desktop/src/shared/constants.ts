@@ -71,6 +71,8 @@ export const IPC = {
   haptic: "pond:haptic",
   menuOpenSave: "pond:menu-open-save",
   openFiles: "pond:open-files",
+  setDefaultMarkdownApp: "pond:set-default-markdown-app",
+  openExtensionSettings: "pond:open-extension-settings",
   archiveNavigate: "pond:archive-navigate",
   archiveBackfillStart: "pond:archive-backfill-start",
   archiveSite: "pond:archive-site",
