@@ -9,6 +9,7 @@ import {
   FORMAT_TEXT_COMMAND,
   getNearestEditorFromDOMNode,
   KEY_DOWN_COMMAND,
+  KEY_ENTER_COMMAND,
 } from "lexical";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -523,6 +524,55 @@ describe("text viewer", () => {
         host.querySelector('[aria-label="Open Moodboard"]'),
       ).not.toBeNull();
     });
+  });
+
+  it("embeds a Save picked from the keyboard", async () => {
+    const save = noteSave();
+    pool.upsert(save);
+    pool.upsert(pictureSave());
+    bridge.use({
+      query: {
+        "saves.listPage": () => ({
+          rows: [],
+          nextCursor: null,
+          total: 0,
+        }),
+        "saves.searchFts": () => ({ ids: ["pic"], scores: {} }),
+      },
+    });
+    await act(async () => root.render(<TextViewer save={save} />));
+    const editor = editorFromHost(host);
+    await act(async () => {
+      editor.update(() => {
+        const text = $createTextNode("/save Mood");
+        const paragraph = $createParagraphNode();
+        paragraph.append(text);
+        $getRoot().clear();
+        $getRoot().append(paragraph);
+        text.selectEnd();
+      });
+    });
+    await vi.waitFor(() => {
+      expect(
+        document.querySelector('[aria-label="Embed a Save"] [role="option"]'),
+      ).not.toBeNull();
+    });
+    await vi.waitFor(() => {
+      expect(
+        document.querySelector(
+          '[aria-label="Embed a Save"] [aria-selected="true"]',
+        )?.textContent,
+      ).toBe("Moodboard");
+    });
+    await act(async () => {
+      editor.dispatchCommand(
+        KEY_ENTER_COMMAND,
+        new KeyboardEvent("keydown", { key: "Enter" }),
+      );
+    });
+    expect(markdownFromEditor(editor)).toBe(
+      '[Moodboard](pond://item/pic "embed")',
+    );
   });
 
   it("shows an embedded Save in Quick Preview and on the Note's card", async () => {

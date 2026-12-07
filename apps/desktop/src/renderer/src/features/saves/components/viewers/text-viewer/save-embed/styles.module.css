@@ -1,5 +1,5 @@
 .block {
-  margin: var(--note-space-large) 0 0;
+  margin: var(--note-space-large) 0;
 
   &:first-child {
     margin-top: 0;

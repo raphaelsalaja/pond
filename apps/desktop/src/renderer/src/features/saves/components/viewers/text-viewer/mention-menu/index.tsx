@@ -222,7 +222,7 @@ export function MentionMenu({ saveId }: { saveId: string }) {
           ? createPortal(
               <Menu.Surface
                 className={styles.menu}
-                aria-label={embed ? "Saves" : "Mentions"}
+                aria-label={embed ? "Embed a Save" : "Mentions"}
               >
                 <div className={styles.list} data-scroll-fade="vertical">
                   {options.map((option, index) => {
