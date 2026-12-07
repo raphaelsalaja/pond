@@ -31,4 +31,13 @@ describe("seedForSite", () => {
       seedForSite(POST, { ...seed, post: { text: "x".repeat(300_000) } }),
     ).toBeUndefined();
   });
+
+  it("passes a Reddit Seed from a redd.it save", () => {
+    const reddit = {
+      ...seed,
+      source: "reddit",
+      post: { kind: "t3", data: { id: "1h8xk2q" } },
+    };
+    expect(seedForSite("https://redd.it/1h8xk2q", reddit)).toEqual(reddit);
+  });
 });

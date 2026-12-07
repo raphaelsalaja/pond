@@ -12,6 +12,7 @@ import type { RichTweet } from "../refresh/harvest/twitter/graphql";
 import { buildThreadsSavedSeed } from "../sync/threads-seed";
 import { buildTwitterBookmarkSeed } from "../sync/twitter-seed";
 import { instagramSeedFromNode } from "./instagram-seed";
+import { redditSeedFromPost } from "./reddit-seed";
 
 function isJsonObject(value: JsonValue): value is JsonObject {
   return Object(value) === value && !Array.isArray(value);
@@ -35,6 +36,9 @@ function seedForPost(seed: CaptureSeed, sourceId: string): EnqueueSeed | null {
   }
   if (seed.source === "instagram") {
     return instagramSeedFromNode(seed.post, sourceId);
+  }
+  if (seed.source === "reddit") {
+    return redditSeedFromPost(seed.post, sourceId);
   }
   if (!isJsonObject(seed.post)) return null;
   const rich = richThreadFromNode(seed.post);
