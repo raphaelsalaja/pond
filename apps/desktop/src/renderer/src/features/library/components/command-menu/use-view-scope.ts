@@ -1,4 +1,5 @@
 import type { LibraryQueryRequest } from "@shared/library-query";
+import { isNoteSaveRow } from "@shared/note-saves";
 import { recentlyAddedSince } from "@shared/recently-added";
 import { useMemo } from "react";
 import {
@@ -59,6 +60,12 @@ export function useViewScope(pathname: string): ViewScope | null {
           ...base,
           request: { untagged: true },
           pick: (saves) => saves.filter((save) => save.tags.length === 0),
+        };
+      case "notes":
+        return {
+          ...base,
+          request: { notes: true },
+          pick: (saves) => saves.filter((save) => isNoteSaveRow(save)),
         };
       case "recentlyAdded": {
         const since = recentlyAddedSince();

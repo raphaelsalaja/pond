@@ -127,6 +127,8 @@ export const ApiLibraryQueryRequestSchema = z.object({
       deletedOnly: z.boolean().optional(),
       source: z.string().optional(),
       untagged: z.boolean().optional(),
+      /** Only Note Saves: Markdown documents written in Pond or imported. */
+      notes: z.boolean().optional(),
       folderIds: z.array(z.string()).optional(),
       uncategorized: z.boolean().optional(),
       inbox: InboxStateSchema.optional(),

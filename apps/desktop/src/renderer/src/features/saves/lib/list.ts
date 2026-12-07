@@ -1,3 +1,4 @@
+import { isNoteSaveRow } from "@shared/note-saves";
 import { pickCardUnit } from "@/features/saves/lib/media/units";
 import type { Save } from "@/features/saves/types";
 import type { LibraryNav } from "@/shared/lib/library-nav";
@@ -5,6 +6,7 @@ import type { LibraryNav } from "@/shared/lib/library-nav";
 export type SaveListMode =
   | "library"
   | "untagged"
+  | "notes"
   | "recentlyAdded"
   | "recents"
   | "trash";
@@ -12,6 +14,7 @@ export type SaveListMode =
 export function modeForNav(nav: LibraryNav | null): SaveListMode {
   switch (nav?.kind) {
     case "untagged":
+    case "notes":
     case "recentlyAdded":
     case "recents":
     case "trash":
@@ -50,6 +53,7 @@ export function applyModeFilter(
       return false;
     }
     if (mode === "untagged" && save.tags.length > 0) return false;
+    if (mode === "notes" && !isNoteSaveRow(save)) return false;
     if (mode === "recents" && !recentsOrder?.has(save.id)) return false;
     return true;
   });
