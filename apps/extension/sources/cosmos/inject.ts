@@ -1,6 +1,8 @@
 import { captureToCollections, installInterceptor } from "@/utils/intercept";
 import type { RequestLens } from "@/utils/intercept";
 import { asNumber, asText, at, parseJsonValue } from "@/utils/json";
+import { createPostCache } from "@/utils/post-cache";
+import { rememberCosmosElements, seedFromApolloData } from "./posts";
 
 const GRAPHQL_HOST_RE = /(^|\.)api\.cosmos\.so$/i;
 const SAVE_OP = "EditElementsConnectionsToClusters";
@@ -23,18 +25,42 @@ function opFromUrl(url: string): string | null {
   }
 }
 
+/** The Apollo data the page was rendered with, as JSON, which holds an element page opened directly. */
+function apolloPayloads(): Array<string | null> {
+  try {
+    const transport = JSON.stringify(
+      Object.getOwnPropertyDescriptor(
+        globalThis,
+        Symbol.for("ApolloSSRDataTransport"),
+      )?.value,
+    );
+    return [transport ?? null];
+  } catch {
+    return [];
+  }
+}
+
 export function inject(): void {
   const emitted = new Set<string>();
+  const posts = createPostCache("cosmos");
 
   /** Keyed by collections too, so adding an element to a second collection still reaches Pond. */
   function emitElement(id: string, collectionIds: Array<string>): void {
     const key = `${id} ${[...collectionIds].sort().join(",")}`;
     if (!id || emitted.has(key)) return;
     emitted.add(key);
+    const seed =
+      posts.seedFor(id) ??
+      seedFromApolloData(
+        apolloPayloads(),
+        id,
+        Math.round(performance.timeOrigin),
+      );
     captureToCollections(
       `https://www.cosmos.so/e/${id}`,
       "cosmos:save",
       collectionIds,
+      seed,
     );
   }
 
@@ -42,10 +68,15 @@ export function inject(): void {
     id: "cosmos",
     match: (req: RequestLens) => isCosmosGraphql(req.url),
     async onResponse(req, res) {
-      if (!res.ok || req.method !== "POST") {
+      if (!res.ok) {
         return;
       }
-      const json = parseJsonValue(await res.readText());
+      const text = await res.readText();
+      rememberCosmosElements(text, posts);
+      if (req.method !== "POST") {
+        return;
+      }
+      const json = parseJsonValue(text);
       if (!json) {
         return;
       }

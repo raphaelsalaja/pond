@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 
 import type { MediaType } from "@pond/schema/db";
+import type { BrowserValidators } from "../lib/browser-validation";
 
 interface CosmosElementPageMedia {
   url: string;
@@ -25,7 +26,43 @@ export interface CosmosElementPage {
   meta?: CosmosElementPageMeta;
 }
 
-export function inPageCosmosNormalize() {
+/** Cosmos's own object for an element, a `MediaElementTile` or `WebsiteElementTile` from its GraphQL API, read into what a Save needs. */
+export interface CosmosTileElement {
+  sourceId: string;
+  url: string;
+  title?: string;
+  description?: string;
+  /** `@username`, or the full name when the tile has no username. */
+  author?: string;
+  authorName?: string;
+  authorUrl?: string;
+  authorAvatar?: string;
+  mediaUrl?: string;
+  mediaUrls?: Array<CosmosElementPageMedia>;
+  mediaType: MediaType;
+  createdAt?: string;
+}
+
+interface CosmosTileMedia {
+  mediaUrl?: string;
+  poster?: string;
+  type: MediaType;
+}
+
+interface CosmosJsonRecord {
+  [key: string]: CosmosJsonValue;
+}
+
+type CosmosJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | Array<CosmosJsonValue>
+  | CosmosJsonRecord;
+
+/** Runs in the page as well as in main, so it reads everything through `validators` and never throws. */
+export function inPageCosmosNormalize(validators: BrowserValidators) {
   function extractElementId(href: string): string | null {
     try {
       const u = new URL(href, location.origin);
@@ -38,7 +75,7 @@ export function inPageCosmosNormalize() {
   /** cdn.cosmos.so sits behind Cloudflare image resizing; strip `w`/`h`/`q`/`dpr` params to fetch the full-resolution source while keeping `format`. */
   function upgradeCosmosImage(src: string): string {
     try {
-      const u = new URL(src, location.origin);
+      const u = new URL(src, "https://www.cosmos.so");
       if (!/(^|\.)cosmos\.so$/i.test(u.hostname)) return src;
       if (!u.hostname.startsWith("cdn.")) return src;
       for (const key of [
@@ -139,5 +176,158 @@ export function inPageCosmosNormalize() {
     return out;
   }
 
-  return { extractElementId, extractElementPageMeta };
+  const isRecord = (
+    value: CosmosJsonValue | undefined,
+  ): value is CosmosJsonRecord => validators.object.safeParse(value).success;
+  const asText = (value: CosmosJsonValue | undefined): string | undefined =>
+    validators.text.safeParse(value).data;
+  const asNumber = (value: CosmosJsonValue | undefined): number | undefined =>
+    validators.number.safeParse(value).data;
+
+  function pickString(
+    record: CosmosJsonRecord,
+    keys: Array<string>,
+  ): string | undefined {
+    for (const k of keys) {
+      const v = asText(record[k]);
+      if (v !== undefined && v.trim().length > 0) return v.trim();
+    }
+    return undefined;
+  }
+
+  function readElementId(record: CosmosJsonRecord): string | null {
+    const candidates = [
+      record.id,
+      record.elementId,
+      record.element_id,
+      record.nodeId,
+    ];
+    for (const c of candidates) {
+      const numeric = asNumber(c);
+      if (numeric !== undefined && Number.isInteger(numeric) && numeric > 0) {
+        return String(numeric);
+      }
+      const text = asText(c);
+      if (text !== undefined && /^\d+$/.test(text) && text !== "0") return text;
+    }
+    return null;
+  }
+
+  function detectMediaTypeFromUrl(url: string): "image" | "video" | undefined {
+    if (/\.(mp4|webm|mov|m3u8)(\?|$)/i.test(url)) return "video";
+    if (/\.(jpe?g|png|gif|webp|avif)(\?|$)/i.test(url)) return "image";
+    return undefined;
+  }
+
+  function mediaFromTile(tile: CosmosJsonRecord): CosmosTileMedia {
+    const media = tile.media;
+    if (!isRecord(media)) {
+      return { type: "link" };
+    }
+    const typename = String(asText(media.__typename) ?? "").toLowerCase();
+    if (typename.includes("video")) {
+      const mux = isRecord(media.mux) ? media.mux : undefined;
+      const thumbnail = isRecord(media.thumbnail) ? media.thumbnail : undefined;
+      const playback =
+        asText(mux?.mp4Url) ||
+        asText(mux?.playbackUrl) ||
+        asText(media.url) ||
+        undefined;
+      const poster = asText(thumbnail?.url) || asText(media.url) || undefined;
+      return { mediaUrl: playback, poster, type: "video" };
+    }
+    if (typename.includes("animated")) {
+      const video = isRecord(media.video) ? media.video : undefined;
+      const videoUrl = asText(video?.url);
+      const stillUrl = asText(media.url);
+      return {
+        mediaUrl: videoUrl ?? stillUrl,
+        poster: stillUrl,
+        type: videoUrl ? "video" : "image",
+      };
+    }
+    const staticUrl = asText(media.url);
+    const guessed = staticUrl ? detectMediaTypeFromUrl(staticUrl) : undefined;
+    return { mediaUrl: staticUrl, type: guessed ?? "image" };
+  }
+
+  function titleFromTile(tile: CosmosJsonRecord): string | undefined {
+    const websiteTitle = pickString(tile, ["websiteTitle"]);
+    if (websiteTitle) return websiteTitle;
+    const cap = isRecord(tile.generatedCaption)
+      ? tile.generatedCaption
+      : undefined;
+    const capText = cap ? pickString(cap, ["text"]) : undefined;
+    if (capText) {
+      const cleaned = capText.replaceAll(/<\/?n>/g, "").trim();
+      if (cleaned.length > 0) return cleaned;
+    }
+    return undefined;
+  }
+
+  /** Reads one element tile; anything that is not one reads as null. */
+  function elementFromTile(value: CosmosJsonValue): CosmosTileElement | null {
+    if (!isRecord(value)) return null;
+    const tile = value;
+    const typename = asText(tile.__typename) ?? "";
+    if (!/elementtile/i.test(typename)) return null;
+    const id = readElementId(tile);
+    if (!id) return null;
+
+    const out: CosmosTileElement = {
+      sourceId: id,
+      url: asText(tile.shareUrl) || `https://www.cosmos.so/e/${id}`,
+      mediaType: "link",
+    };
+    const title = titleFromTile(tile);
+    if (title) out.title = title;
+    const description = pickString(tile, ["websiteDescription"]);
+    if (description) {
+      out.description =
+        description.length > 4000
+          ? `${description.slice(0, 4000)}…`
+          : description;
+    }
+
+    const source = isRecord(tile.source) ? tile.source : undefined;
+    const author = source && isRecord(source.author) ? source.author : null;
+    if (author) {
+      const username = pickString(author, ["username"]);
+      const fullName = pickString(author, ["fullName"]);
+      const name = username
+        ? username.startsWith("@")
+          ? username
+          : `@${username}`
+        : fullName;
+      if (name) out.author = name;
+      if (username && fullName) out.authorName = fullName;
+      const profileUrl = pickString(author, ["profileUrl"]);
+      if (profileUrl) out.authorUrl = profileUrl;
+      const avatarUrl = pickString(author, ["avatarUrl"]);
+      if (avatarUrl) out.authorAvatar = avatarUrl;
+    }
+
+    const media = mediaFromTile(tile);
+    if (media.mediaUrl) {
+      const url =
+        media.type === "image"
+          ? upgradeCosmosImage(media.mediaUrl)
+          : media.mediaUrl;
+      const entry: CosmosElementPageMedia = { url, type: media.type };
+      if (media.poster) entry.poster = upgradeCosmosImage(media.poster);
+      out.mediaUrl = url;
+      out.mediaUrls = [entry];
+      out.mediaType = media.type;
+    }
+    const createdAt = asText(tile.createdAt);
+    if (createdAt !== undefined) out.createdAt = createdAt;
+    return out;
+  }
+
+  return {
+    extractElementId,
+    extractElementPageMeta,
+    elementFromTile,
+    upgradeCosmosImage,
+  };
 }

@@ -4,6 +4,7 @@ import { browserValidationSource } from "../lib/browser-validation-source";
 
 import type { MediaType } from "@pond/schema/db";
 import type { ListHarvestArgs, ListHarvestResult } from "../list-types";
+import { inPageCosmosNormalize } from "./normalize";
 
 interface JsonRecord {
   [key: string]: JsonValue;
@@ -22,13 +23,15 @@ export const COSMOS_LIST_URL = "https://www.cosmos.so/library";
 const SCROLL_DEADLINE_MS = 60_000;
 
 export function buildCosmosListExpression(args: ListHarvestArgs): string {
+  const normSrc = `(${inPageCosmosNormalize.toString()})(validators)`;
   const fnSrc = `(${inPageCosmosList.toString()})`;
   const enriched = { ...args, scrollDeadlineMs: SCROLL_DEADLINE_MS };
   return `(async () => {
     ${browserValidationSource}
     const validators = PondHarvestValidation.browserValidators;
     const args = ${JSON.stringify(enriched)};
-    try { return await ${fnSrc}(args, validators); }
+    const norm = ${normSrc};
+    try { return await ${fnSrc}(args, validators, norm); }
     catch (e) { return { ok: false, reason: 'timeout', error: String(e) }; }
   })()`;
 }
@@ -36,6 +39,7 @@ export function buildCosmosListExpression(args: ListHarvestArgs): string {
 async function inPageCosmosList(
   args: ListHarvestArgs & { scrollDeadlineMs: number },
   validators: BrowserValidators,
+  norm: ReturnType<typeof inPageCosmosNormalize>,
 ): Promise<ListHarvestResult> {
   if (
     location.pathname.startsWith("/login") ||
@@ -67,215 +71,25 @@ async function inPageCosmosList(
     validators.object.safeParse(value).success;
   const isWalkable = (value: unknown): value is JsonValue =>
     Array.isArray(value) || isRecord(value);
-  const asText = (value: JsonValue | undefined): string | undefined =>
-    validators.text.safeParse(value).data;
-  const asNumber = (value: JsonValue | undefined): number | undefined =>
-    validators.number.safeParse(value).data;
 
   const known = new Set(args.knownIds.map(String));
   const collected = new Map<string, CosmosEntry>();
-
-  const upgradeCosmosImage = (src: string): string => {
-    try {
-      const u = new URL(src, location.origin);
-      if (!/(^|\.)cosmos\.so$/i.test(u.hostname)) return src;
-      if (!u.hostname.startsWith("cdn.")) return src;
-      for (const key of [
-        "w",
-        "h",
-        "width",
-        "height",
-        "q",
-        "quality",
-        "dpr",
-        "fit",
-        "blur",
-      ]) {
-        u.searchParams.delete(key);
-      }
-      return u.toString();
-    } catch {
-      return src;
-    }
-  };
-
-  const pickString = (
-    record: JsonRecord,
-    keys: Array<string>,
-  ): string | undefined => {
-    for (const k of keys) {
-      const v = asText(record[k]);
-      if (v !== undefined && v.trim().length > 0) return v.trim();
-    }
-    return undefined;
-  };
-
-  const readElementId = (record: JsonRecord): string | null => {
-    const candidates = [
-      record.id,
-      record.elementId,
-      record.element_id,
-      record.nodeId,
-    ];
-    for (const c of candidates) {
-      const numeric = asNumber(c);
-      if (numeric !== undefined && Number.isInteger(numeric) && numeric > 0) {
-        return String(numeric);
-      }
-      const text = asText(c);
-      if (text !== undefined && /^\d+$/.test(text) && text !== "0") return text;
-    }
-    return null;
-  };
-
-  const detectMediaTypeFromUrl = (
-    url: string,
-  ): "image" | "video" | undefined => {
-    if (/\.(mp4|webm|mov|m3u8)(\?|$)/i.test(url)) return "video";
-    if (/\.(jpe?g|png|gif|webp|avif)(\?|$)/i.test(url)) return "image";
-    return undefined;
-  };
-
-  interface TileMedia {
-    mediaUrl?: string;
-    poster?: string;
-    type: MediaType;
-  }
-
-  const mediaFromTile = (tile: JsonRecord): TileMedia => {
-    const media = tile.media;
-    if (!isRecord(media)) {
-      return { type: "link" };
-    }
-    const typename = String(media.__typename ?? "").toLowerCase();
-    if (typename.includes("video")) {
-      const mux = isRecord(media.mux) ? media.mux : undefined;
-      const thumbnail = isRecord(media.thumbnail) ? media.thumbnail : undefined;
-      const playback =
-        asText(mux?.mp4Url) ||
-        asText(mux?.playbackUrl) ||
-        asText(media.url) ||
-        undefined;
-      const poster = asText(thumbnail?.url) || asText(media.url) || undefined;
-      return {
-        mediaUrl: playback,
-        poster,
-        type: "video",
-      };
-    }
-    if (typename.includes("animated")) {
-      const video = isRecord(media.video) ? media.video : undefined;
-      const videoUrl = asText(video?.url);
-      const stillUrl = asText(media.url);
-      return {
-        mediaUrl: videoUrl ?? stillUrl,
-        poster: stillUrl,
-        type: videoUrl ? "video" : "image",
-      };
-    }
-    const staticUrl = asText(media.url);
-    const guessed = staticUrl ? detectMediaTypeFromUrl(staticUrl) : undefined;
-    return {
-      mediaUrl: staticUrl,
-      type: guessed ?? "image",
-    };
-  };
-
-  interface TileAuthor {
-    author?: string;
-    authorUrl?: string;
-    avatarUrl?: string;
-  }
-
-  const authorFromTile = (tile: JsonRecord): TileAuthor => {
-    const source = tile.source;
-    if (!isRecord(source)) return {};
-    const author = source.author;
-    if (!isRecord(author)) return {};
-    const username = pickString(author, ["username"]);
-    const fullName = pickString(author, ["fullName"]);
-    const profileUrl = pickString(author, ["profileUrl"]);
-    const avatarUrl = pickString(author, ["avatarUrl"]);
-    const name = username
-      ? username.startsWith("@")
-        ? username
-        : `@${username}`
-      : fullName;
-    const out: TileAuthor = {};
-    if (name) out.author = name;
-    if (profileUrl) out.authorUrl = profileUrl;
-    if (avatarUrl) out.avatarUrl = avatarUrl;
-    return out;
-  };
-
-  const titleFromTile = (tile: JsonRecord): string | undefined => {
-    const websiteTitle = pickString(tile, ["websiteTitle"]);
-    if (websiteTitle) return websiteTitle;
-    const cap = isRecord(tile.generatedCaption)
-      ? tile.generatedCaption
-      : undefined;
-    const capText = cap ? pickString(cap, ["text"]) : undefined;
-    if (capText) {
-      const cleaned = capText.replaceAll(/<\/?n>/g, "").trim();
-      if (cleaned.length > 0) {
-        return cleaned;
-      }
-    }
-    return undefined;
-  };
-
-  const descriptionFromTile = (tile: JsonRecord): string | undefined => {
-    const websiteDescription = pickString(tile, ["websiteDescription"]);
-    if (!websiteDescription) return undefined;
-    return websiteDescription.length > 4000
-      ? `${websiteDescription.slice(0, 4000)}…`
-      : websiteDescription;
-  };
+  const { upgradeCosmosImage } = norm;
 
   const entryFromTile = (tile: JsonRecord): CosmosEntry | null => {
-    const typename = String(tile.__typename ?? "");
-    if (
-      typename !== "MediaElementTile" &&
-      typename !== "WebsiteElementTile" &&
-      !/elementtile/i.test(typename)
-    ) {
-      return null;
-    }
-    const id = readElementId(tile);
-    if (!id) return null;
-
-    const shareUrl = asText(tile.shareUrl) || `https://www.cosmos.so/e/${id}`;
-
-    const media = mediaFromTile(tile);
-    const author = authorFromTile(tile);
-    const title = titleFromTile(tile);
-    const description = descriptionFromTile(tile);
-
+    const element = norm.elementFromTile(tile);
+    if (!element) return null;
     const entry: CosmosEntry = {
-      sourceId: id,
-      url: shareUrl,
+      sourceId: element.sourceId,
+      url: element.url,
     };
-    if (title) entry.title = title;
-    if (description) entry.description = description;
-    if (author.author) entry.author = author.author;
-    if (media.mediaUrl) {
-      const url =
-        media.type === "image"
-          ? upgradeCosmosImage(media.mediaUrl)
-          : media.mediaUrl;
-      const poster = media.poster
-        ? upgradeCosmosImage(media.poster)
-        : undefined;
-      entry.mediaUrl = url;
-      const mediaEntry: CosmosEntryMedia = { url, type: media.type };
-      if (poster) mediaEntry.poster = poster;
-      entry.mediaUrls = [mediaEntry];
-      entry.mediaType = media.type;
-    } else {
-      entry.mediaType = "link";
-    }
-    const createdAt = asText(tile.createdAt);
-    if (createdAt !== undefined) entry.savedAt = createdAt;
+    if (element.title) entry.title = element.title;
+    if (element.description) entry.description = element.description;
+    if (element.author) entry.author = element.author;
+    if (element.mediaUrl) entry.mediaUrl = element.mediaUrl;
+    if (element.mediaUrls) entry.mediaUrls = element.mediaUrls;
+    entry.mediaType = element.mediaType;
+    if (element.createdAt !== undefined) entry.savedAt = element.createdAt;
     return entry;
   };
 
