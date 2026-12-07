@@ -109,6 +109,27 @@ describe.skipIf(!nativeSqliteAvailable())("Note files", () => {
     expect(saved?.files[0]?.size).toBe("Outside Pond\n".length);
   });
 
+  it("stamps when a Note was last edited, in Pond or in another app, and not when it is only read", async () => {
+    await seedNote("note");
+    expect((await row("note"))?.editedAt).toBeNull();
+
+    await writeNote("note", { kind: "body", markdown: "First" });
+    const first = (await row("note"))?.editedAt?.getTime() ?? 0;
+    expect(first).toBeGreaterThan(0);
+
+    const db = await getDb();
+    db.update(saves)
+      .set({ editedAt: new Date(1) })
+      .where(eq(saves.id, "note"))
+      .run();
+    await readNote("note");
+    expect((await row("note"))?.editedAt?.getTime()).toBe(1);
+
+    writeFileSync(join(saveDir("note"), "note.md"), "Outside Pond\n");
+    await readNote("note");
+    expect((await row("note"))?.editedAt?.getTime()).toBeGreaterThan(1);
+  });
+
   it("brings an imported file's description in line with the file without rewriting it", async () => {
     await seedNote("note", { title: "Spec" });
     await writeNote("note", {

@@ -11,6 +11,7 @@ import type {
 import { GridCard } from "@/features/saves/components/card/views/grid";
 import { JustifiedCard } from "@/features/saves/components/card/views/justified";
 import { ListCard } from "@/features/saves/components/card/views/list";
+import { NoteCard } from "@/features/saves/components/card/views/note";
 import { WaterfallCard } from "@/features/saves/components/card/views/waterfall";
 import { SaveContextMenu } from "@/features/saves/components/context-menu";
 import { useSave } from "@/features/saves/hooks/use-saves";
@@ -171,7 +172,7 @@ export const SaveCard = memo(function SaveCard({
       {onPick ? (
         <Card.Pick
           checked={isMulti}
-          size={view === "list" ? "sm" : "md"}
+          size={view === "list" || view === "note" ? "sm" : "md"}
           onClick={onPickClick}
         />
       ) : null}
@@ -230,5 +231,6 @@ const SaveCardBody = memo(function SaveCardBody({
   if (view === "justified") {
     return <JustifiedCard model={model} width={width} />;
   }
+  if (view === "note") return <NoteCard model={model} />;
   return <ListCard model={model} width={width} />;
 });

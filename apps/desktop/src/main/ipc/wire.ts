@@ -29,6 +29,7 @@ export function toWireSave(
     savedAt: toMs(row.savedAt) ?? 0,
     createdAt: toMs(row.createdAt) ?? 0,
     deletedAt: toMs(row.deletedAt),
+    editedAt: toMs(row.editedAt),
     publishedAt: toMs(row.publishedAt),
     takenAt: toMs(row.takenAt),
     ingestStartedAt: toMs(row.ingestStartedAt),
@@ -91,6 +92,7 @@ const TIMESTAMP_KEYS = [
   "savedAt",
   "createdAt",
   "deletedAt",
+  "editedAt",
   "publishedAt",
 ] as const;
 
