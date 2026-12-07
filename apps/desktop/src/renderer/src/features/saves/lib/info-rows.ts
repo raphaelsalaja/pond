@@ -1,3 +1,4 @@
+import { FILE_DATE_ORIGINS } from "@pond/schema/import-origin";
 import { normalizeListKinds } from "@pond/schema/list-kinds";
 import {
   deriveTypeLabel,
@@ -212,6 +213,15 @@ export function collectInfoRows(save: Save): Array<PaneRow> {
       id: "published",
       label: "Published",
       value: formatTimestampLine(capture.publishedAt),
+    });
+  } else if (save.publishedAt) {
+    out.push({
+      id: "published",
+      label:
+        save.importedFrom && FILE_DATE_ORIGINS.has(save.importedFrom)
+          ? "Created"
+          : "Published",
+      value: formatTimestampLine(save.publishedAt),
     });
   }
 

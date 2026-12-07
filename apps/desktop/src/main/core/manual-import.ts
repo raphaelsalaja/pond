@@ -1,3 +1,4 @@
+import type { Stats } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { saves } from "@pond/schema/db";
@@ -8,6 +9,7 @@ import type {
   SaveFile,
   Source,
 } from "@pond/schema/db";
+import { FILE_DATE_ORIGINS } from "@pond/schema/import-origin";
 import type { ImportOrigin } from "@pond/schema/import-origin";
 import type { InboxChannel } from "@pond/schema/inbox";
 import {
@@ -90,6 +92,8 @@ interface ReadableImport {
   height?: number;
   keywords?: Array<string>;
   metadata?: ImageMetadata;
+  /** When the file on disk was first made, for files read from a path. */
+  originalDate?: Date;
 }
 
 const MEDIA_TYPE_PRIORITY: ReadonlyArray<MediaType> = [
@@ -160,6 +164,42 @@ export function classifyManualSave(input: {
     mediaType:
       input.importedType ?? (isTextSave ? "text" : (input.mediaType ?? "link")),
   };
+}
+
+/**
+ * When a file was first made: its birth time, or its last change when the
+ * filesystem keeps no birth time (0 on some Linux and Windows filesystems)
+ * or reports a later one, as a plain copy does.
+ */
+export function originalFileDate(
+  info: Pick<Stats, "birthtimeMs" | "mtimeMs">,
+): Date | null {
+  const times = [info.birthtimeMs, info.mtimeMs].filter(
+    (ms) => Number.isFinite(ms) && ms > 0,
+  );
+  return times.length ? new Date(Math.min(...times)) : null;
+}
+
+/**
+ * The Save's own date. A date the importer supplies wins; files imported from
+ * the user's disk keep the earliest original date among them, so an old file
+ * keeps its age while Date Added stays the import time.
+ */
+export function importedPublishedAt(
+  input: Pick<ManualSaveInput, "publishedAt" | "importedFrom">,
+  items: ReadonlyArray<{ originalDate?: Date }>,
+): Date | undefined {
+  if (input.publishedAt) return input.publishedAt;
+  if (!input.importedFrom || !FILE_DATE_ORIGINS.has(input.importedFrom)) {
+    return undefined;
+  }
+  let earliest: Date | undefined;
+  for (const item of items) {
+    if (item.originalDate && (!earliest || item.originalDate < earliest)) {
+      earliest = item.originalDate;
+    }
+  }
+  return earliest;
 }
 
 export function storageKindForImport(
@@ -314,7 +354,7 @@ async function importManualSave(
     ingestCompletedAt: storesFiles ? null : now,
     savedAt: input.savedAt ?? now,
     createdAt: input.createdAt ?? now,
-    publishedAt: input.publishedAt,
+    publishedAt: importedPublishedAt(input, readable),
     ...(await newSaveInbox(input.inboxChannel)),
   };
   if (input.width !== undefined) {
@@ -467,7 +507,9 @@ async function importManualSave(
   return { ok: true, id, failedFiles };
 }
 
-async function inspectImportPaths(paths: ReadonlyArray<string>): Promise<{
+export async function inspectImportPaths(
+  paths: ReadonlyArray<string>,
+): Promise<{
   items: Array<ReadableImport>;
   failures: Array<ImportFileFailure>;
 }> {
@@ -515,6 +557,8 @@ async function inspectImportPath(
     format,
     source: { path },
   };
+  const originalDate = originalFileDate(info);
+  if (originalDate) item.originalDate = originalDate;
   if (format.mediaType === "text") {
     item.body = await readTextBody(path, info.size);
   }
