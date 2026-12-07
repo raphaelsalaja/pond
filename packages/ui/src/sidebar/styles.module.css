@@ -372,6 +372,7 @@ button.label:hover {
 
 .count {
   flex: none;
+  padding-left: var(--ds-space-md);
   margin-right: var(--ds-space-xs);
   margin-left: auto;
   font-size: var(--ds-text-small);
