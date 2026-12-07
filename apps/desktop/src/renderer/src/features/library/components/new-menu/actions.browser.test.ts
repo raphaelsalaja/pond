@@ -18,6 +18,7 @@ import type { NewActionServices } from "./actions";
 
 let notificationSequence = 0;
 let folderId: string | null = null;
+let onNotes = false;
 let eagleImportProgress: ((progress: EagleImportProgress) => void) | null =
   null;
 const updateNotification = vi.fn<NewActionServices["updateNotification"]>();
@@ -26,6 +27,7 @@ const openTagCreation = vi.fn<NewActionServices["openTagCreation"]>();
 const openSavedViewEditor = vi.fn<NewActionServices["openSavedViewEditor"]>();
 const openSource = vi.fn<NewActionServices["openSource"]>();
 const selectSave = vi.fn<NewActionServices["selectSave"]>();
+const openSave = vi.fn<NewActionServices["openSave"]>();
 const showSaves = vi.fn<NewActionServices["showSaves"]>();
 const unsubscribeEagleImportProgress = vi.fn();
 const services: NewActionServices = {
@@ -37,8 +39,10 @@ const services: NewActionServices = {
   openSavedViewEditor,
   openSource,
   selectSave,
+  openSave,
   showSaves,
   currentFolderId: () => folderId,
+  onNotes: () => onNotes,
   onEagleImportProgress: (callback) => {
     eagleImportProgress = callback;
     return unsubscribeEagleImportProgress;
@@ -89,6 +93,7 @@ describe("new menu actions", () => {
     vi.clearAllMocks();
     notificationSequence = 0;
     folderId = null;
+    onNotes = false;
     eagleImportProgress = null;
   });
   afterEach(() => {
@@ -285,7 +290,21 @@ describe("new menu actions", () => {
       mediaType: "text",
     });
     expect(selectSave).toHaveBeenCalledWith("note-id");
+    expect(openSave).not.toHaveBeenCalled();
     expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("opens a new note in the editor, selected, from the Notes view", async () => {
+    onNotes = true;
+    bridge.use({
+      query: { "saves.createManual": () => ({ ok: true, id: "note-id" }) },
+    });
+    await createNote();
+    expect(selectSave).toHaveBeenCalledWith("note-id");
+    expect(openSave).toHaveBeenCalledWith("note-id");
+    expect(selectSave.mock.invocationCallOrder[0]).toBeLessThan(
+      openSave.mock.invocationCallOrder[0] ?? 0,
+    );
   });
 
   it("assigns a new note to the current folder", async () => {
