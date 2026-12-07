@@ -1,7 +1,13 @@
 /** Compiles a Swift app extension into a universal, ad-hoc signed `.appex`; `sign-mac.cjs` re-signs it for release. */
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 
 const desktopRoot = resolve(import.meta.dirname, "../..");
@@ -30,6 +36,8 @@ export function buildAppex({
   entitlements,
   bundleSuffix,
   output,
+  frameworks = [],
+  resources = [],
 }) {
   const skip = (reason) => {
     console.log(`[pond ${tag}] skipped: ${reason}`);
@@ -80,6 +88,7 @@ export function buildAppex({
       `${arch}-apple-macos${DEPLOYMENT_TARGET}`,
       "-framework",
       "AppKit",
+      ...frameworks.flatMap((framework) => ["-framework", framework]),
       "-Xlinker",
       "-e",
       "-Xlinker",
@@ -102,6 +111,16 @@ export function buildAppex({
     .replaceAll("__BUNDLE_ID__", `${appBundleId(fail)}.${bundleSuffix}`)
     .replaceAll("__VERSION__", version);
   writeFileSync(join(appex, "Contents/Info.plist"), plist);
+
+  if (resources.length > 0) {
+    const resourcesDir = join(appex, "Contents/Resources");
+    mkdirSync(resourcesDir, { recursive: true });
+    for (const resource of resources) {
+      copyFileSync(join(sourceDir, resource), join(resourcesDir, resource));
+    }
+  }
+
+  run("xattr", ["-c", appex]);
 
   run("codesign", [
     "--force",

@@ -73,6 +73,7 @@ export default {
     {
       /** Cards that copy a platform's look, and previews of other documents. */
       files: [
+        "apps/desktop/quick-look/preview.css",
         "apps/desktop/src/renderer/src/features/captures/**/*.css",
         "apps/desktop/src/renderer/src/features/saves/components/{card/rich-file-preview,viewers}/**/*.css",
       ],

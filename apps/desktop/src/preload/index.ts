@@ -22,6 +22,7 @@ import type { LibrarySwitchEvent } from "../shared/library-switch-contracts";
 import { MachinePaceWireSchema } from "../shared/machine-pace";
 import type { MachinePaceWire } from "../shared/machine-pace";
 import type { NotificationEvent } from "../shared/notification-contracts";
+import type { OpenFilesPayload } from "../shared/open-files-contracts";
 import type {
   PreviewNeighborRequest,
   PreviewWindowConfigure,
@@ -54,9 +55,11 @@ ipcRenderer.on(IPC.nav, (_: IpcRendererEvent, path: string) =>
   navigation.receive(path),
 );
 /** Files dropped on the Dock icon can arrive before the renderer subscribes. */
-const openFiles = createNavigationMailbox<Array<string>>();
-ipcRenderer.on(IPC.openFiles, (_: IpcRendererEvent, paths: Array<string>) =>
-  openFiles.receive(paths),
+const openFiles = createNavigationMailbox<OpenFilesPayload>();
+ipcRenderer.on(
+  IPC.openFiles,
+  (_: IpcRendererEvent, payload: OpenFilesPayload) =>
+    openFiles.receive(payload),
 );
 /** A reload in full screen reports the state before React subscribes. */
 const fullScreen = createNavigationMailbox<boolean>();
@@ -238,7 +241,7 @@ const api = {
     return navigation.subscribe(cb);
   },
 
-  onOpenFiles(cb: (paths: Array<string>) => void): () => void {
+  onOpenFiles(cb: (payload: OpenFilesPayload) => void): () => void {
     return openFiles.subscribe(cb);
   },
 
@@ -314,6 +317,14 @@ const api = {
 
   openExternal(url: string): Promise<{ ok: boolean }> {
     return ipcRenderer.invoke(IPC.openExternal, url);
+  },
+
+  setDefaultMarkdownApp(): Promise<{ ok: boolean; error?: string }> {
+    return ipcRenderer.invoke(IPC.setDefaultMarkdownApp);
+  },
+
+  openExtensionSettings(): Promise<{ ok: boolean }> {
+    return ipcRenderer.invoke(IPC.openExtensionSettings);
   },
 
   revealSave(
