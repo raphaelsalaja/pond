@@ -4,6 +4,10 @@ import {
   MenuOption,
   useBasicTypeaheadTriggerMatch,
 } from "@lexical/react/LexicalTypeaheadMenuPlugin";
+import type {
+  MenuTextMatch,
+  TriggerFn,
+} from "@lexical/react/LexicalTypeaheadMenuPlugin";
 import { IconCalendarDate, IconNote } from "@pond/icons";
 import { Menu } from "@pond/ui";
 import { $createTextNode, COMMAND_PRIORITY_NORMAL } from "lexical";
@@ -66,15 +70,34 @@ async function findSaves(
   return kept;
 }
 
-/** Typing @ links another Save or a date into the Note. */
+/**
+ * `[[` then a title, the way other notes apps link a page. The title may hold
+ * spaces; a `]` or a new line ends it.
+ */
+function wikiTrigger(text: string): MenuTextMatch | null {
+  const match = /(?:^|[\s(])\[\[([^\]\n]{0,40})$/.exec(text);
+  if (!match) return null;
+  const query = match[1] ?? "";
+  return {
+    leadOffset: match.index + match[0].length - query.length - 2,
+    matchingString: query,
+    replaceableString: `[[${query}`,
+  };
+}
+
+/** Typing @ or [[ links another Save or a date into the Note. */
 export function MentionMenu({ saveId }: { saveId: string }) {
   const [editor] = useLexicalComposerContext();
   const [query, setQuery] = useState<string | null>(null);
   const [saveIds, setSaveIds] = useState<Array<string>>([]);
-  const trigger = useBasicTypeaheadTriggerMatch("@", {
+  const atTrigger = useBasicTypeaheadTriggerMatch("@", {
     minLength: 0,
     maxLength: 40,
   });
+  const trigger = useCallback<TriggerFn>(
+    (text, target) => wikiTrigger(text) ?? atTrigger(text, target),
+    [atTrigger],
+  );
 
   useEffect(() => {
     if (query === null) return;
