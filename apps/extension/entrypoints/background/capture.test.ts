@@ -31,4 +31,11 @@ describe("seedForSite", () => {
       seedForSite(POST, { ...seed, post: { text: "x".repeat(300_000) } }),
     ).toBeUndefined();
   });
+
+  it("passes a TikTok Seed from tiktok.com", () => {
+    const tiktok = { ...seed, source: "tiktok", post: { id: "7441" } };
+    expect(
+      seedForSite("https://www.tiktok.com/@maker/video/7441", tiktok),
+    ).toEqual(tiktok);
+  });
 });
