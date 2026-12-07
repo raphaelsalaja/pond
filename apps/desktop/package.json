@@ -48,7 +48,7 @@
     "typecheck": "tsr generate && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "pnpm test:setup && vitest run",
     "test:mutation": "stryker run",
-    "test:native": "node ./scripts/with-electron-node.mjs ./node_modules/vitest/vitest.mjs run src/main/db.test.ts src/main/core/vec-index.test.ts src/main/core/pipeline/task-recovery.test.ts src/main/core/pipeline/enqueue-scheduling.test.ts src/main/core/refresh/archive-backfill.test.ts src/main/core/session-downloads.test.ts src/main/core/inbox/inbox.test.ts src/main/core/sync/collection-folders.test.ts src/main/core/sync/sync-recovery.test.ts src/main/core/prefs-downloads.test.ts src/main/core/prefs-library-downloads.test.ts src/main/core/scan.test.ts",
+    "test:native": "node ./scripts/with-electron-node.mjs ./node_modules/vitest/vitest.mjs run src/main/db.test.ts src/main/core/vec-index.test.ts src/main/core/pipeline/task-recovery.test.ts src/main/core/pipeline/enqueue-scheduling.test.ts src/main/core/refresh/archive-backfill.test.ts src/main/core/session-downloads.test.ts src/main/core/inbox/inbox.test.ts src/main/core/sync/collection-folders.test.ts src/main/core/sync/sync-recovery.test.ts src/main/core/prefs-downloads.test.ts src/main/core/prefs-library-downloads.test.ts src/main/core/scan.test.ts src/main/core/memory/memory-index.test.ts",
     "test:setup": "node --test ./scripts/postinstall.test.mjs ./scripts/verify-binaries.test.mjs ./scripts/verify-binaries.test.cjs ./scripts/verify-runtime-packages.test.mjs ./scripts/with-electron-node.test.mjs ./scripts/benchmark/report.test.cjs",
     "sandbox:import-scope": "pnpm run build && electron ./scripts/sandbox-import-scope/index.cjs",
     "smoke:desktop": "electron ./scripts/smoke-desktop.cjs",
@@ -177,6 +177,7 @@
     "use-stick-to-bottom": "^1.1.6",
     "warcio": "^2.4.12",
     "which": "^7.0.0",
+    "yaml": "^2.9.1",
     "yauzl": "^3.4.0",
     "yazl": "^3.3.1",
     "zod": "catalog:"

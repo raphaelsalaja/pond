@@ -9,12 +9,12 @@ import { z } from "zod";
 import type { LibraryQueryRequest } from "../../shared/library-query";
 import { getDb } from "../db";
 import type { Db } from "../db";
+import { reciprocalRankFusion } from "../lib/rank-fusion";
 import { compileKeywordWhere, toFtsMatchQuery } from "./keyword-query";
 import { libraryQueryWhere } from "./library-query";
 import {
   EMBEDDING_QUERY_TASKS,
   encodeQueryEmbeddings,
-  reciprocalRankFusion,
 } from "./query-embeddings";
 import type { QueryEmbeddings, VersionedVector } from "./query-embeddings";
 import { knnVec, parseJsonVector } from "./vec-index";

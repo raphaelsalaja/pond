@@ -7,6 +7,7 @@ import type { MediaType, Prefs } from "@pond/schema/db";
 import { z } from "zod";
 import {
   embeddingCodeQuery,
+  embeddingDocument,
   embeddingFactClaim,
   embeddingSearchQuery,
   mediaEmbeddingVersion,
@@ -17,6 +18,7 @@ import {
 import { EMBEDDING_MODEL } from "../../shared/on-device-models";
 import { createIdleResource } from "../lib/idle-resource";
 import { appDataRoot } from "../paths";
+import type { MemoryEmbedder } from "./memory/memory-index";
 import { getPrefs } from "./prefs";
 
 export interface VersionedVector {
@@ -150,24 +152,6 @@ export function cosineSimilarity(
   return dot / Math.sqrt(leftMagnitude * rightMagnitude);
 }
 
-export function reciprocalRankFusion(
-  rankedLists: Array<Array<string>>,
-  k = 60,
-): Array<{ id: string; score: number }> {
-  const scores = new Map<string, number>();
-  for (const list of rankedLists) {
-    for (const [index, id] of [...new Set(list)].entries()) {
-      scores.set(id, (scores.get(id) ?? 0) + 1 / (k + index + 1));
-    }
-  }
-  return [...scores]
-    .map(([id, score]) => ({ id, score }))
-    .sort(
-      (left, right) =>
-        right.score - left.score || left.id.localeCompare(right.id),
-    );
-}
-
 interface QueryEmbeddingChannels {
   text: boolean;
   media: boolean;
@@ -219,7 +203,31 @@ export async function encodeQueryEmbeddings(
   return result;
 }
 
-export async function encodeClassificationLabelEmbeddings(
+export function encodeClassificationLabelEmbeddings(
+  texts: Array<string>,
+): Promise<Array<Array<number>>> {
+  return encodeTextBatch(texts);
+}
+
+/**
+ * Embeds memory files as documents with the on-device text model, when the
+ * user turned semantic search on. Memory never leaves the Mac to be embedded.
+ */
+export async function memoryEmbedder(): Promise<MemoryEmbedder | null> {
+  const prefs = await getPrefs();
+  if (prefs.ai.semanticSearch !== true) return null;
+  return {
+    model: textEmbeddingVersion(),
+    embed: (documents) =>
+      encodeTextBatch(
+        documents.map((document) =>
+          embeddingDocument(document.title, document.text),
+        ),
+      ),
+  };
+}
+
+async function encodeTextBatch(
   texts: Array<string>,
 ): Promise<Array<Array<number>>> {
   if (texts.length === 0) {
@@ -236,7 +244,7 @@ export async function encodeClassificationLabelEmbeddings(
   const data = output.sentence_embedding?.data;
   if (dims?.length !== 2 || dims[0] !== texts.length || !data) {
     throw new Error(
-      "[embedding-gemma] model returned invalid label embeddings",
+      "[embedding-gemma] model returned invalid batch embeddings",
     );
   }
   const width = dims[1] ?? 0;

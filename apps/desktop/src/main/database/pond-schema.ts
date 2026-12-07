@@ -5,6 +5,7 @@ import type Database from "better-sqlite3";
 import { z } from "zod";
 import { seededOrderKey } from "../../shared/order-key";
 import { ensureAssetIndex } from "../core/duplicates/asset-index";
+import { ensureMemoryTables } from "../core/memory/memory-index";
 import { ensureRuleTables } from "../core/rules/ledger";
 import {
   ensureVecDeleteTrigger,
@@ -65,6 +66,7 @@ export function initializePondSchema(
   migratePond(sqlite);
   ensureAssetIndex(sqlite);
   ensureRuleTables(sqlite);
+  ensureMemoryTables(sqlite);
   sqlite.exec(
     "CREATE TABLE IF NOT EXISTS mutation_commits (batch_id TEXT PRIMARY KEY)",
   );

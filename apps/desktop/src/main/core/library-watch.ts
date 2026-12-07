@@ -3,11 +3,14 @@ import type { FSWatcher } from "node:fs";
 import log from "electron-log/main.js";
 import { INFO_FILE } from "../lib/library-format";
 import { isSaveFolderName } from "../lib/library-sidecars";
+import { MEMORY_DIR } from "./memory/format";
 
 /** What changed under the Library since the last flush. */
 export interface LibraryChanges {
   saves: Set<string>;
   organization: boolean;
+  /** Something under `memory/` changed. */
+  memory?: boolean;
 }
 
 export interface LibraryWatchRuntime {
@@ -28,14 +31,23 @@ const POLL_MS = 2 * 60_000;
 /**
  * Maps a path the Library watcher reported, relative to the Library root, to what it
  * changed. A Save counts when its directory or its `info.json` changed; thumbnails and
- * other files Pond writes beside the record are ignored.
+ * other files Pond writes beside the record are ignored. Any visible path under
+ * `memory/` counts, since a file there can be added, edited, moved or removed.
  */
 export function libraryChangeAt(
   relative: string,
-): { kind: "save"; id: string } | { kind: "organization" } | null {
+):
+  | { kind: "save"; id: string }
+  | { kind: "organization" }
+  | { kind: "memory" }
+  | null {
   const parts = relative.split(/[\\/]/).filter(Boolean);
   if (parts.length === 1 && parts[0] === "organization.json") {
     return { kind: "organization" };
+  }
+  if (parts[0] === MEMORY_DIR) {
+    const name = parts.at(-1) ?? "";
+    return name.startsWith(".") ? null : { kind: "memory" };
   }
   const [items, folder, file, ...rest] = parts;
   if (items !== "items" || !folder || !isSaveFolderName(folder)) return null;
@@ -81,7 +93,10 @@ export function createChangeBatcher(input: {
       again = true;
       return running;
     }
-    if (stopped || (pending.saves.size === 0 && !pending.organization)) {
+    if (
+      stopped ||
+      (pending.saves.size === 0 && !pending.organization && !pending.memory)
+    ) {
       return;
     }
     const batch = pending;
@@ -111,6 +126,7 @@ export function createChangeBatcher(input: {
   return {
     add(change) {
       if (change.kind === "organization") pending.organization = true;
+      else if (change.kind === "memory") pending.memory = true;
       else pending.saves.add(change.id);
       if (running) again = true;
       else schedule();
@@ -124,7 +140,7 @@ export function createChangeBatcher(input: {
 }
 
 /**
- * Applies `info.json` and `organization.json` changes that arrive while Pond runs, such
+ * Applies `info.json`, `organization.json` and `memory/` changes that arrive while Pond runs, such
  * as those synced from another Mac. macOS and Windows watch the whole Library. Linux
  * has no native recursive watch, so it watches `organization.json` and walks records
  * every two minutes.
