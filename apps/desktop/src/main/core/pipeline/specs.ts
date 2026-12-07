@@ -227,6 +227,19 @@ export const CAPTURE_EXPECTATIONS = {
   local: { required: [], recommended: [] },
 } satisfies Record<Source, CaptureExpectation>;
 
+/** A post whose media are all images has no duration to wait for. */
+export function requiredCaptureFields(
+  save: Pick<Save, "source" | "rawJson">,
+): ReadonlyArray<CaptureField> {
+  const { required }: CaptureExpectation = CAPTURE_EXPECTATIONS[save.source];
+  const photosOnly =
+    walkCaptureMedia(save.rawJson?.capture).length > 0 &&
+    countCaptureVideos(save.rawJson) === 0;
+  return photosOnly
+    ? required.filter((field) => field !== "capture.duration")
+    : required;
+}
+
 /** yt-dlp has no extractor for these Sources, so their videos come from the links the harvest put in the Capture. */
 const CAPTURED_VIDEO_SOURCES: ReadonlySet<Source> = new Set(["threads"]);
 

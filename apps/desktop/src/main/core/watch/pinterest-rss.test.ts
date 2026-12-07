@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { unpaced } from "../pipeline/request-pace";
 import { listPinterestWatch } from "./pinterest-rss";
 import type { FetchWatchPage } from "./types";
 
@@ -28,7 +29,13 @@ it.each([
     return new Response(RSS);
   };
 
-  const result = await listPinterestWatch(handle, kind, undefined, fetchPage);
+  const result = await listPinterestWatch(
+    handle,
+    kind,
+    undefined,
+    fetchPage,
+    unpaced,
+  );
 
   expect(requests).toEqual([
     {
@@ -57,7 +64,7 @@ it.each([
 it("rejects an incomplete board address before a request", async () => {
   const fetchPage = vi.fn<FetchWatchPage>();
   expect(
-    await listPinterestWatch("pond/", "board", undefined, fetchPage),
+    await listPinterestWatch("pond/", "board", undefined, fetchPage, unpaced),
   ).toEqual({
     ok: false,
     reason: "unknown",
@@ -72,6 +79,7 @@ it("returns a feed failure to the Watch runner", async () => {
       undefined,
       undefined,
       async () => new Response(null, { status: 429 }),
+      unpaced,
     ),
   ).toEqual({ ok: false, reason: "rate_limited" });
 });
@@ -84,6 +92,12 @@ it("passes cancellation to the feed request", async () => {
     throw new Error("Stopped");
   };
   expect(
-    await listPinterestWatch("pond", undefined, controller.signal, fetchPage),
+    await listPinterestWatch(
+      "pond",
+      undefined,
+      controller.signal,
+      fetchPage,
+      unpaced,
+    ),
   ).toEqual({ ok: false, reason: "timeout" });
 });

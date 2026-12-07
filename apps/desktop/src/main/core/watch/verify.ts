@@ -83,6 +83,9 @@ function samePage(left: string | undefined, right: string): boolean {
   }
 }
 
+/** The page loaded but named no one, as a private board's does. */
+export class NoWatchDetailsError extends Error {}
+
 /** A successful HTTP response alone is not evidence: several platforms return 200 for missing profiles. */
 export async function verifyWatchTarget(
   source: Source,
@@ -188,7 +191,9 @@ export async function verifyWatchTarget(
   }
   if (!confirmed) {
     if (!title) {
-      throw new Error("The platform did not provide account details.");
+      throw new NoWatchDetailsError(
+        "The platform did not provide account details.",
+      );
     }
     return null;
   }

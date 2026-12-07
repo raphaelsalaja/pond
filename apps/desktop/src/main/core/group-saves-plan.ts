@@ -181,6 +181,7 @@ export function planGroup(
     files,
     row: {
       id,
+      /** Local, so Refresh from Source can't replace its files with one post's media. */
       source: "local",
       sourceId: id,
       url: `pond:local/${id}`,

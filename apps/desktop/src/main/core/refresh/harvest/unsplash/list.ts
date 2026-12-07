@@ -170,9 +170,6 @@ async function inPageUnsplashBookmarks(
     } else {
       knownStreak = 0;
     }
-    await new Promise((resolve) => {
-      setTimeout(resolve, 700 + Math.random() * 300);
-    });
   }
   return unfinished(firstPage + args.maxPages);
 }

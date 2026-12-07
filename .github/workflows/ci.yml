@@ -33,8 +33,8 @@ jobs:
       - name: Generated files are up to date
         run: pnpm generate && git diff --exit-code
 
-      - name: Dev runtime guard
-        run: node --test scripts/run-dev-singleton.test.mjs
+      - name: Repository script tests
+        run: node --test scripts/run-dev-singleton.test.mjs tools/oxlint/pond/index.test.ts
 
       - name: Lint, architecture, and unused code
         run: pnpm exec turbo run lint:repo architecture:check:repo knip:repo generate:check
@@ -134,7 +134,7 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Native database tests
-        run: ELECTRON_RUN_AS_NODE=1 pnpm --filter @pond/desktop exec electron node_modules/vitest/vitest.mjs run src/main/db.test.ts src/main/core/vec-index.test.ts src/main/core/pipeline/task-recovery.test.ts src/main/core/pipeline/enqueue-scheduling.test.ts src/main/core/refresh/archive-backfill.test.ts src/main/core/session-downloads.test.ts src/main/core/inbox/inbox.test.ts src/main/core/sync/collection-folders.test.ts src/main/core/sync/sync-recovery.test.ts src/main/core/prefs-downloads.test.ts src/main/core/prefs-library-downloads.test.ts src/main/core/scan.test.ts
+        run: pnpm --filter @pond/desktop test:native
 
       - name: Build
         run: pnpm build
@@ -145,6 +145,12 @@ jobs:
           sudo chown root:root "$SANDBOX"
           sudo chmod 4755 "$SANDBOX"
           xvfb-run -a pnpm --filter @pond/desktop smoke:desktop
+
+      - name: MCP server smoke
+        run: xvfb-run -a pnpm --filter @pond/desktop smoke:mcp
+
+      - name: Exit smoke
+        run: xvfb-run -a pnpm --filter @pond/desktop smoke:exit
 
       - name: Desktop journeys
         run: xvfb-run -a pnpm --filter @pond/desktop smoke:journeys
@@ -164,9 +170,7 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Native database tests
-        env:
-          ELECTRON_RUN_AS_NODE: "1"
-        run: pnpm --filter @pond/desktop exec electron node_modules/vitest/vitest.mjs run src/main/db.test.ts src/main/core/vec-index.test.ts src/main/core/pipeline/task-recovery.test.ts src/main/core/pipeline/enqueue-scheduling.test.ts src/main/core/refresh/archive-backfill.test.ts src/main/core/session-downloads.test.ts src/main/core/inbox/inbox.test.ts src/main/core/sync/collection-folders.test.ts src/main/core/sync/sync-recovery.test.ts src/main/core/prefs-downloads.test.ts src/main/core/prefs-library-downloads.test.ts src/main/core/scan.test.ts
+        run: pnpm --filter @pond/desktop test:native
 
       - name: Build
         run: pnpm build
@@ -174,6 +178,12 @@ jobs:
       # Windows runners provide an interactive desktop session, so no xvfb.
       - name: Desktop end-to-end smoke
         run: pnpm --filter @pond/desktop smoke:desktop
+
+      - name: MCP server smoke
+        run: pnpm --filter @pond/desktop smoke:mcp
+
+      - name: Exit smoke
+        run: pnpm --filter @pond/desktop smoke:exit
 
       - name: Desktop memory budgets
         run: pnpm --filter @pond/desktop smoke:memory
@@ -187,15 +197,19 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Native database tests
-        env:
-          ELECTRON_RUN_AS_NODE: "1"
-        run: pnpm --filter @pond/desktop exec electron node_modules/vitest/vitest.mjs run src/main/db.test.ts src/main/core/vec-index.test.ts src/main/core/pipeline/task-recovery.test.ts src/main/core/pipeline/enqueue-scheduling.test.ts src/main/core/refresh/archive-backfill.test.ts src/main/core/session-downloads.test.ts src/main/core/inbox/inbox.test.ts src/main/core/sync/collection-folders.test.ts src/main/core/sync/sync-recovery.test.ts src/main/core/prefs-downloads.test.ts src/main/core/prefs-library-downloads.test.ts src/main/core/scan.test.ts
+        run: pnpm --filter @pond/desktop test:native
 
       - name: Build
         run: pnpm build
 
       - name: Desktop end-to-end smoke
         run: pnpm --filter @pond/desktop smoke:desktop
+
+      - name: MCP server smoke
+        run: pnpm --filter @pond/desktop smoke:mcp
+
+      - name: Exit smoke
+        run: pnpm --filter @pond/desktop smoke:exit
 
       - name: Desktop memory budgets
         run: pnpm --filter @pond/desktop smoke:memory
@@ -215,9 +229,7 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Native database tests
-        env:
-          ELECTRON_RUN_AS_NODE: "1"
-        run: pnpm --filter @pond/desktop exec electron node_modules/vitest/vitest.mjs run src/main/db.test.ts src/main/core/vec-index.test.ts src/main/core/pipeline/task-recovery.test.ts src/main/core/pipeline/enqueue-scheduling.test.ts src/main/core/refresh/archive-backfill.test.ts src/main/core/session-downloads.test.ts src/main/core/inbox/inbox.test.ts src/main/core/sync/collection-folders.test.ts src/main/core/sync/sync-recovery.test.ts src/main/core/prefs-downloads.test.ts src/main/core/prefs-library-downloads.test.ts src/main/core/scan.test.ts
+        run: pnpm --filter @pond/desktop test:native
 
       - name: Build
         run: pnpm build
@@ -228,3 +240,9 @@ jobs:
           sudo chown root:root "$SANDBOX"
           sudo chmod 4755 "$SANDBOX"
           xvfb-run -a pnpm --filter @pond/desktop smoke:desktop
+
+      - name: MCP server smoke
+        run: xvfb-run -a pnpm --filter @pond/desktop smoke:mcp
+
+      - name: Exit smoke
+        run: xvfb-run -a pnpm --filter @pond/desktop smoke:exit

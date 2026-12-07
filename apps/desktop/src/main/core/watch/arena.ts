@@ -1,8 +1,9 @@
-import { setTimeout as delay } from "node:timers/promises";
 import type { WatchKind } from "@pond/schema/db";
 import log from "electron-log/main.js";
 import { z } from "zod";
-import type { WatchEntry, WatchHarvestResult } from "./types";
+import { governed } from "../pipeline/request-pace";
+import type { RequestPace } from "../pipeline/request-pace";
+import type { FetchWatchPage, WatchEntry, WatchHarvestResult } from "./types";
 
 /**
  * Are.na watch listing via the public v3 API. No auth, no window.
@@ -34,24 +35,23 @@ type FetchResult =
   | { ok: true; value: ArenaContentsResponse }
   | { ok: false; status: number };
 
-async function fetchContents(url: string, attempt = 0): Promise<FetchResult> {
+async function fetchContents(
+  url: string,
+  pace: RequestPace,
+  fetchPage: FetchWatchPage,
+): Promise<FetchResult> {
   let res: Response;
   try {
-    res = await fetch(url, {
-      credentials: "omit",
-      headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
+    res = await pace(() =>
+      fetchPage(url, {
+        credentials: "omit",
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      }),
+    );
   } catch (error) {
     log.warn("[pond watch:arena] fetch failed", url, error);
     return { ok: false, status: 0 };
-  }
-  if (res.status === 429 && attempt === 0) {
-    const retryAfter = Number(res.headers.get("retry-after") ?? "1");
-    await delay(
-      Number.isFinite(retryAfter) ? Math.max(1000, retryAfter * 1000) : 1000,
-    );
-    return fetchContents(url, attempt + 1);
   }
   if (!res.ok) return { ok: false, status: res.status };
   try {
@@ -93,6 +93,8 @@ function contentsUrl(kind: "channel" | "user" | "group", slug: string): string {
 export async function listArenaWatch(
   handle: string,
   kind?: WatchKind,
+  signal?: AbortSignal,
+  fetchPage: FetchWatchPage = fetch,
 ): Promise<WatchHarvestResult> {
   const order: Array<"channel" | "user" | "group"> =
     kind === "user"
@@ -103,15 +105,14 @@ export async function listArenaWatch(
           ? ["channel"]
           : ["channel", "user"];
 
-  let sawRateLimit = false;
+  const pace = governed("arena", signal);
   let allNotFound = true;
   for (const k of order) {
-    const res = await fetchContents(contentsUrl(k, handle));
+    const res = await fetchContents(contentsUrl(k, handle), pace, fetchPage);
     if (res.ok) return { ok: true, entries: entriesFromContents(res.value) };
-    if (res.status === 429) sawRateLimit = true;
+    if (res.status === 429) return { ok: false, reason: "rate_limited" };
     if (res.status !== 404) allNotFound = false;
   }
-  if (sawRateLimit) return { ok: false, reason: "rate_limited" };
   if (allNotFound) return { ok: false, reason: "not_found" };
   return { ok: false, reason: "unavailable" };
 }

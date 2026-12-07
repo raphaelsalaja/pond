@@ -78,7 +78,7 @@ export const MCP_HOST_CATALOG: ReadonlyArray<McpHostDefinition> = [
     name: "OpenCode",
     featured: false,
     configPath: "~/.config/opencode/opencode.json",
-    hint: "OpenCode spawns command, so the launch line — including --mcp — is the command.",
+    hint: "OpenCode spawns command, so the launch line, including --mcp, is the command.",
     addLabel: "Add to OpenCode",
   },
   {

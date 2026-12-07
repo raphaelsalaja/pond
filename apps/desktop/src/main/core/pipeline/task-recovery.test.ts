@@ -20,7 +20,7 @@ import { closeDb, getDb, getGlobalDb } from "../../db";
 import { invalidatePaths, resolvePaths } from "../../paths";
 import { invalidatePrefs } from "../prefs";
 import { createAccount, getAccountSync } from "../sync/accounts";
-import { AuthRequiredError } from "./extractors/errors";
+import { AuthRequiredError, RateLimitedError } from "./extractors/errors";
 import {
   createRetryGeneration,
   retryStrandedCompleteSaves,
@@ -292,6 +292,54 @@ describe.skipIf(!nativeSqliteAvailable())("download recovery", () => {
     expect((await claimHarvests(5)).map((task) => task.saveId)).toEqual([
       "stranded",
     ]);
+  });
+
+  it("leaves complete Saves whose media is gone to a retry you ask for", async () => {
+    await seedStrandedCompleteSave("gone", [{ path: "page.html" }]);
+    const { $raw } = await getDb();
+    $raw.exec(`
+      UPDATE tasks
+      SET
+        op = 'fetch_blobs',
+        last_error = 'TerminalError: fetch-blobs: 1/1 media permanently unavailable'
+    `);
+
+    expect(await retryStrandedCompleteSaves()).toBe(0);
+    expect((await createRetryGeneration(["gone"])).queued).toBe(1);
+  });
+
+  it("stops retrying a complete Save that is still rate limited days later", async () => {
+    await seedStrandedCompleteSave("limited", [{ path: "page.html" }]);
+    expect(await retryStrandedCompleteSaves()).toBe(1);
+    const { $raw } = await getDb();
+    const state = () =>
+      $raw
+        .prepare(
+          `SELECT status, ingest_completed_at IS NOT NULL AS finished
+          FROM saves`,
+        )
+        .get();
+
+    const [first] = await claim();
+    if (!first) throw new Error("expected a harvest to claim");
+    expect(await handleFailure(first, new RateLimitedError(1))).toMatchObject({
+      outcome: "deferred",
+      recordedAttempts: 0,
+    });
+    expect(state()).toEqual({ status: "ingesting", finished: 0 });
+
+    $raw.exec(`
+      UPDATE queue_generations SET created_at = created_at - 4 * 86400000;
+      UPDATE tasks SET next_run_at = 0, status = 'pending';
+      DELETE FROM source_gates;
+    `);
+    const [later] = await claim();
+    if (!later) throw new Error("expected a harvest to claim again");
+    expect((await handleFailure(later, new RateLimitedError(1))).outcome).toBe(
+      "dead",
+    );
+    expect(state()).toEqual({ status: "complete", finished: 1 });
+    expect(await retryStrandedCompleteSaves()).toBe(0);
   });
 
   it("reaches stranded complete Saves from Retry Failed", async () => {

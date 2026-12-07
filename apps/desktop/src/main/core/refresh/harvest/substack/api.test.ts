@@ -216,7 +216,7 @@ describe("harvestSubstackSubscriptions", () => {
       "2026-09-15T00:00:00.000Z",
       50,
     );
-    expect(result).toMatchObject({ ok: true, entries: [] });
+    expect(result).toMatchObject({ ok: true, entries: [], complete: false });
     expect(calledPaths()).not.toContain("stratechery.substack.com/feed");
   });
 });

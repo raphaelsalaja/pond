@@ -3,14 +3,14 @@
 }
 
 .content {
-  gap: 12px;
+  gap: var(--ds-space-lg);
 }
 
 .list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 4px;
+  gap: var(--ds-space-2xs);
+  padding: var(--ds-space-xs);
   margin: 0;
   list-style: none;
   background: var(--ds-background-secondary);
@@ -20,11 +20,11 @@
 .row {
   position: relative;
   display: flex;
-  gap: 8px;
+  gap: var(--ds-space-md);
   align-items: center;
   min-width: 0;
   height: 32px;
-  padding-inline: 2px 4px;
+  padding-inline: var(--ds-space-2xs) var(--ds-space-xs);
   font-size: var(--ds-text-body);
   color: var(--ds-foreground-primary);
   border-radius: var(--ds-radius-md);
@@ -68,7 +68,7 @@
 .controls {
   display: inline-flex;
   flex: none;
-  gap: 2px;
+  gap: var(--ds-space-2xs);
 }
 
 .empty {
@@ -78,7 +78,7 @@
 
 .add {
   display: flex;
-  gap: 12px;
+  gap: var(--ds-space-lg);
   align-items: center;
   justify-content: space-between;
 }

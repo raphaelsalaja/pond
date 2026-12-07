@@ -9,6 +9,8 @@ import type {
 
 export interface PinterestBoard extends ImportCollection {
   pinCount: number | null;
+  /** The board's path on Pinterest, such as `/pond/ideas/`. */
+  path?: string | undefined;
 }
 
 export interface ResourcePage<T> {
@@ -64,6 +66,7 @@ const BoardSchema = z
     id: OptionalText,
     name: OptionalText,
     type: OptionalText,
+    url: OptionalText,
     pin_count: OptionalCount,
   })
   .nullable()
@@ -143,6 +146,7 @@ export function boardsPage(
       id: board.id,
       name: board.name,
       pinCount: board.pin_count ?? null,
+      path: board.url,
     });
   }
   return {
@@ -235,6 +239,42 @@ export async function collectBoards(
     bookmark = result.page.bookmark;
   }
   return { ok: true, boards: Array.from(boards.values()) };
+}
+
+export type BoardLookup =
+  | { ok: true; board: PinterestBoard }
+  | { ok: false; reason: ResourceFailure | "not_found" };
+
+function boardHandle(path: string): string {
+  try {
+    return decodeURIComponent(path)
+      .replaceAll(/^\/|\/$/g, "")
+      .toLowerCase();
+  } catch {
+    return path;
+  }
+}
+
+/** Finds one board by its `user/slug` handle, reading no further than the page that lists it. */
+export async function findBoard(
+  handle: string,
+  fetchPage: (
+    bookmark: string | null,
+  ) => Promise<ResourcePageResult<PinterestBoard>>,
+): Promise<BoardLookup> {
+  const wanted = boardHandle(handle);
+  let bookmark: string | null = null;
+  for (let page = 0; page < MAX_BOARD_LIST_PAGES; page++) {
+    const result = await fetchPage(bookmark);
+    if (!result.ok) return result;
+    const board = result.page.items.find(
+      ({ path }) => path !== undefined && boardHandle(path) === wanted,
+    );
+    if (board) return { ok: true, board };
+    if (!result.page.bookmark) break;
+    bookmark = result.page.bookmark;
+  }
+  return { ok: false, reason: "not_found" };
 }
 
 export async function walkBoards(

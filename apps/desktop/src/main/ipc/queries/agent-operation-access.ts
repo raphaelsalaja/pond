@@ -307,6 +307,7 @@ export const queryOperationAccess = {
   "saves.restoreAll": "review",
   "saves.retrieve": "read",
   "saves.related": "hidden",
+  "saves.rediscover": "hidden",
   "saves.semanticClusters": "hidden",
   "saves.retryFailed": "review",
   "saves.skipIngest": "review",

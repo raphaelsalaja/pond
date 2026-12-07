@@ -26,6 +26,7 @@ import { compileKeywordWhere } from "../../core/keyword-query";
 import { librarySortColumn } from "../../core/library-query";
 import { libraryRetrievalInput } from "../../core/library-retrieval";
 import { getPrefs } from "../../core/prefs";
+import { pickOlderSave } from "../../core/rediscover";
 import { querySidebarCounts } from "../../core/sidebar-counts";
 import { querySplitPosts } from "../../core/split-posts";
 import type { Db } from "../../db";
@@ -302,6 +303,18 @@ export const savesReadQueries = {
       const { relatedSaves } =
         await import("../../core/semantic-recommendations");
       return await relatedSaves(await getDb(), params);
+    },
+  ),
+
+  "saves.rediscover": query(
+    z.object({ recentIds: z.array(z.string()).max(1000) }),
+    async ({ recentIds }) => {
+      const { ai } = await getPrefs();
+      const hideSensitive =
+        ai.enableSensitiveContent && ai.blurSensitiveThumbnails;
+      return {
+        id: pickOlderSave(await getDb(), { recentIds, hideSensitive }),
+      };
     },
   ),
 

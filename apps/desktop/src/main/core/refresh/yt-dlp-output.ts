@@ -59,6 +59,11 @@ export function isUnsupportedUrl(stderr: string): boolean {
   return /unsupported url/i.test(stderr);
 }
 
+/** yt-dlp prints this on stdout and exits 0 when `--max-filesize` skips a video. */
+export function isOverMaxFilesize(stdout: string): boolean {
+  return /file is larger than max-filesize/i.test(stdout);
+}
+
 /** yt-dlp exits 1 when any entry fails, including link cards an X post lists after its own videos. */
 export function keepsPartialDownload(
   code: number,

@@ -7,6 +7,7 @@ import {
   boardPinsPage,
   boardsPage,
   collectBoards,
+  findBoard,
   resourceFailure,
   walkBoards,
 } from "./boards";
@@ -144,6 +145,51 @@ describe("boardFeedUrl", () => {
       options: { board_id: "915", page_size: 50, bookmarks: ["Pz8x"] },
       context: {},
     });
+  });
+});
+
+describe("findBoard", () => {
+  const shelf = (...paths: Array<string>) =>
+    boardsPage(
+      BoardsResponseSchema.parse({
+        resource_response: {
+          data: paths.map((url, index) => ({
+            id: String(index),
+            name: url,
+            url,
+          })),
+          bookmark: "next",
+        },
+      }),
+    );
+
+  it("matches the board's address and stops at its page", async () => {
+    const pages = [
+      shelf("/pond/other/", "/guest/ideas/"),
+      shelf("/Pond/id%C3%A9es/"),
+      shelf("/pond/later/"),
+    ];
+    const found = await findBoard("pond/idées", async () => {
+      const page = pages.shift();
+      return page ? { ok: true, page } : { ok: false, reason: "unknown" };
+    });
+    expect(found).toMatchObject({ ok: true, board: { id: "0" } });
+    expect(pages).toHaveLength(1);
+  });
+
+  it("tells a missing board from a failed lookup", async () => {
+    expect(
+      await findBoard("pond/ideas", async () => ({
+        ok: true,
+        page: { ...shelf("/pond/other/"), bookmark: null },
+      })),
+    ).toEqual({ ok: false, reason: "not_found" });
+    expect(
+      await findBoard("pond/ideas", async () => ({
+        ok: false,
+        reason: "rate_limited",
+      })),
+    ).toEqual({ ok: false, reason: "rate_limited" });
   });
 });
 

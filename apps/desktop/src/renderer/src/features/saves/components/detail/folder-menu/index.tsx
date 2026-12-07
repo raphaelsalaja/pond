@@ -4,7 +4,7 @@ import {
 } from "@pond/icons";
 import { Button, Keyboard, PickerPanel, usePickerCursor } from "@pond/ui";
 import type { PickerSelectionState } from "@pond/ui";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent } from "react";
 import { FolderIcon, folderColorCss } from "@/shared/lib/folder-icons";
 import type { FolderIconId } from "@/shared/lib/folder-icons";
@@ -155,6 +155,7 @@ export function FolderMenu({
   batch,
 }: FolderMenuProps) {
   const single = selection === "single";
+  const search = useRef<HTMLInputElement>(null);
   const tree = useMemo(() => buildTree(folders), [folders]);
   const flat = useMemo(() => flatten(tree), [tree]);
   const [query, setQuery] = useState("");
@@ -225,6 +226,12 @@ export function FolderMenu({
     },
   });
 
+  /** The clicked footer button unmounts, so focus would leave the picker and its keys would stop working. */
+  function switchMode(change: () => void) {
+    search.current?.focus();
+    change();
+  }
+
   function onSearchKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (batch && event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
@@ -242,6 +249,7 @@ export function FolderMenu({
       <PickerPanel.Header>
         <PickerPanel.Search
           {...cursor.inputProps}
+          ref={search}
           onKeyDown={onSearchKeyDown}
           aria-label="Search Folders"
           placeholder="Search…"
@@ -362,7 +370,11 @@ export function FolderMenu({
             <Keyboard.Cluster keys={chordGlyphs(APPLY_CHORD)} density="flat" />
             Add
           </PickerPanel.Hint>
-          <Button size="xs" variant="ghost" onClick={batch.onCancel}>
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => switchMode(batch.onCancel)}
+          >
             Cancel
           </Button>
           <Button
@@ -380,7 +392,11 @@ export function FolderMenu({
         </PickerPanel.Footer>
       ) : onStartBatch ? (
         <PickerPanel.Footer className={styles.footer}>
-          <Button size="xs" variant="ghost" onClick={onStartBatch}>
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => switchMode(onStartBatch)}
+          >
             Select Multiple
           </Button>
         </PickerPanel.Footer>

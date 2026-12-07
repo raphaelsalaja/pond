@@ -157,8 +157,10 @@ export function LibraryView() {
   const onEndReached = useCallback(() => {
     void loadMorePages();
   }, [loadMorePages]);
-  // A new scope clears its page before the first answer arrives. Publishing
-  // that empty list under the new key makes an open preview treat the Save as gone.
+  /**
+   * A new scope clears its page before the first answer arrives. Publishing
+   * that empty list under the new key makes an open preview treat the Save as gone.
+   */
   const publishedKey = useRef<string | null>(null);
   const [reconcileSelection] = useState(createSelectionReconciler);
 

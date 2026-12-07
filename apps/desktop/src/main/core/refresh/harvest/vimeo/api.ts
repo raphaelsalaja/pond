@@ -1,11 +1,13 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import type { ListKind } from "@pond/schema/db";
 import type { Capture } from "@pond/schema/raw";
 import { session } from "electron";
 import log from "electron-log/main.js";
+import { governed, governedSave } from "../../../pipeline/request-pace";
+import type { RequestPace } from "../../../pipeline/request-pace";
 import { partitionForIngest } from "../../../sync/accounts";
 import { mergeEntryListKinds, unionById } from "../../../sync/harvest-union";
-import { browserUserAgent, PARTITION } from "../../harvest-window/constants";
+import { browserUserAgent } from "../../harvest-window/constants";
+import { sleep } from "../lib/sleep";
 import type {
   ListEntry,
   ListHarvestArgs,
@@ -60,11 +62,11 @@ type Walk =
   | ({ ok: true } & WalkResult)
   | Extract<ListHarvestResult, { ok: false }>;
 
-function sessionGet(partition: string): VimeoGet {
+function sessionGet(partition: string, pace: RequestPace): VimeoGet {
   const ses = session.fromPartition(partition);
   const ua = browserUserAgent();
   return (url, headers) =>
-    ses.fetch(url, { headers: { "user-agent": ua, ...headers } });
+    pace(() => ses.fetch(url, { headers: { "user-agent": ua, ...headers } }));
 }
 
 async function safeGet(
@@ -232,9 +234,10 @@ function readCursor(
 }
 
 export async function probeVimeoHandle(
-  partition: string = PARTITION,
+  partition: string,
+  pace: RequestPace,
 ): Promise<string | null> {
-  const viewer = await readViewer(sessionGet(partition));
+  const viewer = await readViewer(sessionGet(partition, pace));
   return viewer?.user ? handleFromViewer(viewer) : null;
 }
 
@@ -270,6 +273,15 @@ export async function readVimeoLists(
     const walk = await walkClips(get, auth, path, kind, firstPage, args);
     if (!walk.ok) {
       if (entries.length === 0) return walk;
+      if (walk.reason === "rate_limited") {
+        return {
+          ok: true,
+          entries,
+          reachedEnd: false,
+          seen: entries.length,
+          resumeCursor: `${kind}:${firstPage}`,
+        };
+      }
       log.warn("[pond vimeo-api] list walk failed", kind, walk.reason);
       continue;
     }
@@ -299,20 +311,36 @@ export type VimeoCaptureResult =
   | { ok: true; capture: Capture }
   | { ok: false; reason: "not_found" | "error" };
 
+/** The viewer token an Account's last harvest used, so a Save costs one request instead of two. */
+export interface HeldToken {
+  jwt?: string;
+}
+
+const heldTokens = new Map<string, HeldToken>();
+
 /** Region-restricted videos answer 404 with error code 5451, which reads the same as gone. */
 export async function readVimeoCapture(
   sourceId: string,
   get: VimeoGet,
+  held: HeldToken = {},
 ): Promise<VimeoCaptureResult> {
-  const viewer = await readViewer(get);
-  if (!viewer) return { ok: false, reason: "error" };
-  const auth: ApiAuth = { jwt: viewer.jwt, refreshed: false };
+  const reused = held.jwt;
+  const jwt = reused ?? (await readViewer(get))?.jwt;
+  if (!jwt) return { ok: false, reason: "error" };
+  held.jwt = jwt;
+  const auth: ApiAuth = { jwt, refreshed: false };
   const query = new URLSearchParams({ fields: VIDEO_FIELDS });
-  const res = await apiGet(
-    get,
-    auth,
-    `${API}/videos/${encodeURIComponent(sourceId)}?${query}`,
-  );
+  const url = `${API}/videos/${encodeURIComponent(sourceId)}?${query}`;
+  let res = await apiGet(get, auth, url);
+  /** A token from before you signed in can't see private videos, so only a new one proves a video is gone. */
+  if (res?.status === 404 && reused && !auth.refreshed) {
+    const viewer = await readViewer(get);
+    if (!viewer) return { ok: false, reason: "error" };
+    auth.jwt = viewer.jwt;
+    auth.refreshed = true;
+    res = await apiGet(get, auth, url);
+  }
+  held.jwt = auth.jwt;
   if (!res) return { ok: false, reason: "error" };
   if (res.status === 404) return { ok: false, reason: "not_found" };
   if (!res.ok) return { ok: false, reason: "error" };
@@ -332,16 +360,22 @@ export async function harvestVimeoLists(
 ): Promise<ListHarvestResult> {
   return readVimeoLists(
     args,
-    sessionGet(partition ?? (await partitionForIngest("vimeo"))),
+    sessionGet(
+      partition ?? (await partitionForIngest("vimeo")),
+      governed("vimeo"),
+    ),
   );
 }
 
 export async function fetchVimeoCapture(args: {
   sourceId: string;
   accountId?: string | null;
+  signal?: AbortSignal;
 }): Promise<VimeoCaptureResult> {
-  return readVimeoCapture(
-    args.sourceId,
-    sessionGet(await partitionForIngest("vimeo", args.accountId)),
+  const partition = await partitionForIngest("vimeo", args.accountId);
+  const held = heldTokens.get(partition) ?? {};
+  heldTokens.set(partition, held);
+  return governedSave("vimeo", args.signal, (pace) =>
+    readVimeoCapture(args.sourceId, sessionGet(partition, pace), held),
   );
 }

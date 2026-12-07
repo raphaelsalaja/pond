@@ -1,6 +1,7 @@
 /** Background work bound to the open Library. Launch starts it once; a Library switch stops it and starts it again. */
 import log from "electron-log/main.js";
 import { registerSyncActionListener } from "./core/executor";
+import { labelWork } from "./lib/main-thread-work";
 import { libraryRoot } from "./paths";
 
 let generation = 0;
@@ -36,13 +37,19 @@ export function watchLibraryFolder(): void {
 export async function startLibraryBackgroundWork(): Promise<void> {
   const current = generation;
   const live = () => current === generation;
-  const [scanModule, mediaModule, enrichmentModule, fingerprintModule] =
-    await Promise.all([
-      import("./core/scan"),
-      import("./core/media-warm/service"),
-      import("./core/enrichment-sidecar"),
-      import("./core/duplicates/fingerprint-worker"),
-    ]);
+  const [
+    scanModule,
+    mediaModule,
+    enrichmentModule,
+    fingerprintModule,
+    assetModule,
+  ] = await Promise.all([
+    import("./core/scan"),
+    import("./core/media-warm/service"),
+    import("./core/enrichment-sidecar"),
+    import("./core/duplicates/fingerprint-worker"),
+    import("./core/duplicates/asset-index"),
+  ]);
   if (!live()) {
     return;
   }
@@ -50,7 +57,11 @@ export async function startLibraryBackgroundWork(): Promise<void> {
   stopFingerprintWorker = fingerprintModule.stopFingerprintWorker;
   if (!fingerprintKickRegistered) {
     fingerprintKickRegistered = true;
-    registerSyncActionListener(() => fingerprintModule.kickFingerprintWorker());
+    registerSyncActionListener((action) => {
+      if (assetModule.changesAssets(action)) {
+        fingerprintModule.kickFingerprintWorker();
+      }
+    });
   }
 
   const step =
@@ -58,7 +69,7 @@ export async function startLibraryBackgroundWork(): Promise<void> {
       if (!live()) {
         return;
       }
-      await run().catch((cause: unknown) =>
+      await labelWork(label, run).catch((cause: unknown) =>
         log.warn(`[pond] ${label} failed`, cause),
       );
     };
@@ -137,11 +148,12 @@ export async function startLibraryBackgroundWork(): Promise<void> {
   void import("./core/rules/service")
     .then((module) => (live() ? module.startRules() : undefined))
     .catch((cause: unknown) => log.warn("[pond] rules failed to start", cause));
-  void enrichmentModule
-    .backfillEnrichmentSidecars()
-    .catch((cause: unknown) =>
-      log.warn("[pond] enrichment sidecar backfill failed", cause),
-    );
+  void labelWork(
+    "enrichment sidecar backfill",
+    enrichmentModule.backfillEnrichmentSidecars,
+  ).catch((cause: unknown) =>
+    log.warn("[pond] enrichment sidecar backfill failed", cause),
+  );
 }
 
 export function stopLibraryBackgroundWork(): void {

@@ -1,0 +1,17 @@
+.popup {
+  --width: 1000px;
+
+  height: min(86vh, 900px);
+}
+
+.viewer {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  transition: opacity var(--ds-duration-medium) var(--ds-easing-standard);
+
+  @starting-style {
+    opacity: 0;
+  }
+}

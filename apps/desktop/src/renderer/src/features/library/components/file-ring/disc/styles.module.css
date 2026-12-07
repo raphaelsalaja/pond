@@ -103,7 +103,7 @@
   position: absolute;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--ds-space-sm);
   align-items: center;
   translate: -50% -50%;
 
@@ -162,11 +162,11 @@
   left: 50%;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--ds-space-2xs);
   align-items: center;
   justify-content: center;
   aspect-ratio: 1;
-  padding: 12px;
+  padding: var(--ds-space-lg);
   text-align: center;
   background: var(--ds-background-primary);
   border-radius: 50%;

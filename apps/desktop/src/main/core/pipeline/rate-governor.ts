@@ -303,13 +303,15 @@ export async function acquire(
     await wait(Math.max(50, Math.min(waitMs, 5000)), opts.signal);
   }
 
-  const last = lastRequestAt.get(source) ?? 0;
   const gap = effectiveDelay(source, opts.firstSync ?? false);
-  const spacingWait = last + gap - now();
-  if (spacingWait > 0) {
+  for (;;) {
+    const spacingWait = (lastRequestAt.get(source) ?? 0) + gap - now();
+    if (spacingWait <= 0) break;
     if (now() + spacingWait > deadline) throw new GovernorAbortError();
     await wait(spacingWait, opts.signal);
   }
+  /** Taken before the next await, so two harvests waiting together don't send together. */
+  lastRequestAt.set(source, now());
 
   for (;;) {
     const admission = await recordSourceRequest(source);

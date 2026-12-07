@@ -7,7 +7,7 @@
 .panel h2 {
   margin: 0;
   font-size: var(--ds-text-body);
-  font-weight: 600;
+  font-weight: var(--ds-weight-bold);
 }
 .row {
   display: flex;

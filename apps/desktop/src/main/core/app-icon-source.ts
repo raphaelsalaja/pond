@@ -1,4 +1,4 @@
-// Decides which icon Pond shows for the selected color in the current macOS icon style.
+/** Decides which icon Pond shows for the selected color in the current macOS icon style. */
 import type { AppIconStyle } from "../../shared/app-icons";
 
 /**
@@ -27,7 +27,7 @@ export function chooseAppIconSource(input: {
   if (input.packaged && input.isDefault) {
     return { kind: "builtin" };
   }
-  // Clear and Tinted drop the color, so every color looks like the built-in icon.
+  /** Clear and Tinted drop the color, so every color looks like the built-in icon. */
   if (input.adaptiveBuiltin && input.style === "monochrome") {
     return { kind: "builtin" };
   }

@@ -1,7 +1,7 @@
 .actions {
   display: flex;
-  gap: 4px;
+  gap: var(--ds-space-xs);
   align-items: center;
   justify-content: center;
-  padding-bottom: 24px;
+  padding-bottom: var(--ds-space-2xl);
 }

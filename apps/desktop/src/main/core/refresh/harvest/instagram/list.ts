@@ -173,6 +173,7 @@ async function inPageInstagramList(
           return { ok: false, reason: "auth_required" };
         }
         if (res.status === 429) {
+          if (pagesRead > 0) return unfinished();
           const retryAfter = res.headers.get("retry-after");
           const n = retryAfter ? Number(retryAfter) : Number.NaN;
           const limited: Extract<ListHarvestResult, { ok: false }> = {
@@ -260,9 +261,6 @@ async function inPageInstagramList(
 
       cursor = String(nextCursor);
       globalThis.__pondHarvestCursor = cursor;
-      await new Promise((r) => {
-        setTimeout(r, 250);
-      });
     }
 
     reportProgress("done", { page: 199, capped: true });

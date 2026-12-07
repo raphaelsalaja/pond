@@ -7,8 +7,10 @@ import {
   declaredWorkspaceDependencyErrors,
   dependencyCycles,
   featureEntryError,
+  rootRouteError,
   rendererOwnershipError,
   runtimeImports,
+  windowSandboxError,
 } from "./check-architecture.mjs";
 
 void test("runtime graph distinguishes type-only imports and preserves lazy dependencies", () => {
@@ -118,4 +120,29 @@ void test("reports imports from undeclared workspace packages", () => {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+void test("reports a root route replaced by the TanStack scaffold", () => {
+  assert.equal(
+    rootRouteError("createRootRoute({\n  component: RootShell,\n});"),
+    null,
+  );
+  assert.match(
+    rootRouteError(
+      'createRootRoute({ component: () => <div>Hello "__root__"!</div> });',
+    ),
+    /must only render RootShell/,
+  );
+});
+
+const openWindow = (options) =>
+  `new BrowserWindow({ webPreferences: { ${options} } })`;
+
+void test("reports a window that leaves the sandbox", () => {
+  assert.equal(windowSandboxError("a.ts", openWindow("sandbox: true")), null);
+  assert.match(
+    windowSandboxError("a.ts", openWindow("sandbox: false")),
+    /a\.ts/,
+  );
+  assert.match(windowSandboxError("a.ts", openWindow("")), /a\.ts/);
 });

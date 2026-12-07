@@ -132,7 +132,7 @@ const SOURCE_CONTROLS: Record<ExternalSource, ReadonlyArray<Control>> = {
     "subtitles",
     "sponsorblock",
   ],
-  tiktok: ["videos", "ytDlp", "subtitles"],
+  tiktok: ["images", "split", "videos", "ytDlp", "subtitles"],
   youtube: ["videos", "ytDlp", "chapters", "subtitles", "sponsorblock"],
   reddit: ["images", "split", "videos", "ytDlp"],
   threads: ["images", "split", "videos"],

@@ -12,6 +12,7 @@ import {
 } from "./core/storage/library-media-storage";
 import { getOrCreateThumbnail, resolveCardThumbnail } from "./core/thumbnail";
 import { VIDEO_CACHE_HOST } from "./core/video-preview-proxy";
+import { labelWork } from "./lib/main-thread-work";
 import { isPathInside } from "./lib/path-identity";
 import { canonicalPondSaveId } from "./lib/pond-url";
 import { clampThumbWidth } from "./lib/thumbnail";
@@ -60,128 +61,130 @@ export function registerScheme() {
 }
 
 export function registerProtocol() {
-  protocol.handle(POND_PROTOCOL, async (request) => {
-    try {
-      const url = new URL(request.url);
-      const host = url.hostname;
-      const file = decodeURIComponent(url.pathname.replace(/^\//, ""));
-      if (!host || !file) {
-        return new Response("bad request", { status: 400 });
-      }
-      if (host === RENDER_CARD_PAYLOAD_HOST) {
-        return renderCardPayloadResponse(file, request.method);
-      }
-      const { resolved, root } = resolveTarget(host, file);
-      if (!root || !isPathInside(root, resolved)) {
-        return new Response("forbidden", { status: 403 });
-      }
+  protocol.handle(POND_PROTOCOL, (request) =>
+    labelWork("pond-protocol", () => servePondUrl(request)),
+  );
+  void net;
+}
 
-      const version = url.searchParams.get("v");
-      let target = resolved;
-      let immutable = version !== null;
+async function servePondUrl(request: Request): Promise<Response> {
+  try {
+    const url = new URL(request.url);
+    const host = url.hostname;
+    const file = decodeURIComponent(url.pathname.replace(/^\//, ""));
+    if (!host || !file) {
+      return new Response("bad request", { status: 400 });
+    }
+    if (host === RENDER_CARD_PAYLOAD_HOST) {
+      return renderCardPayloadResponse(file, request.method);
+    }
+    const { resolved, root } = resolveTarget(host, file);
+    if (!root || !isPathInside(root, resolved)) {
+      return new Response("forbidden", { status: 403 });
+    }
 
-      const previewParam = url.searchParams.get("preview");
-      const widthParam =
-        previewParam ?? url.searchParams.get("tw") ?? url.searchParams.get("w");
-      if (host !== META_HOST && widthParam) {
-        const width = clampThumbWidth(Number(widthParam));
-        if (width !== null) {
-          const saveId = canonicalPondSaveId(host);
-          const request = {
-            saveId,
-            sourcePath: resolved,
-            width,
-            version,
-          };
-          if (previewParam) {
-            const thumb = await getOrCreateThumbnail({
-              ...request,
-              priority: "foreground",
-            });
-            if (thumb) {
-              target = thumb.path;
-              immutable = true;
-            }
-          } else {
-            const card = await resolveCardThumbnail(request);
-            target = card.path;
-            immutable = card.immutable;
-          }
-        }
-      }
+    const version = url.searchParams.get("v");
+    let target = resolved;
+    let immutable = version !== null;
 
-      const info = await stat(target);
-      if (!info.isFile()) {
-        return new Response("not found", { status: 404 });
-      }
-
-      const total = (await libraryMediaMetadata(target)).originalSize;
-      const ext = extname(target).toLowerCase();
-      const contentType = mime.contentType(ext) || "application/octet-stream";
-
-      const headers = new Headers();
-      headers.set("content-type", contentType);
-      headers.set("accept-ranges", "bytes");
-      /** ACAO header so the renderer can read bytes into a canvas without tainting it. */
-      headers.set("access-control-allow-origin", "*");
-      headers.set(
-        "cache-control",
-        immutable
-          ? `public, max-age=${ONE_YEAR_SECONDS}, immutable`
-          : "public, max-age=600",
-      );
-
-      const rangeHeader = request.headers.get("range");
-      if (rangeHeader) {
-        const m = /^bytes=(\d+)-(\d*)$/i.exec(rangeHeader.trim());
-        if (!m) {
-          headers.set("content-range", `bytes */${total}`);
-          return new Response("invalid range", { status: 416, headers });
-        }
-        const start = Number(m[1]);
-        const end =
-          m[2] && m[2].length > 0
-            ? Math.min(Number(m[2]), total - 1)
-            : total - 1;
-        if (
-          !Number.isFinite(start) ||
-          !Number.isFinite(end) ||
-          start > end ||
-          start < 0 ||
-          start >= total
-        ) {
-          headers.set("content-range", `bytes */${total}`);
-          return new Response("range not satisfiable", {
-            status: 416,
-            headers,
+    const previewParam = url.searchParams.get("preview");
+    const widthParam =
+      previewParam ?? url.searchParams.get("tw") ?? url.searchParams.get("w");
+    if (host !== META_HOST && widthParam) {
+      const width = clampThumbWidth(Number(widthParam));
+      if (width !== null) {
+        const saveId = canonicalPondSaveId(host);
+        const request = {
+          saveId,
+          sourcePath: resolved,
+          width,
+          version,
+        };
+        if (previewParam) {
+          const thumb = await getOrCreateThumbnail({
+            ...request,
+            priority: "foreground",
           });
+          if (thumb) {
+            target = thumb.path;
+            immutable = true;
+          }
+        } else {
+          const card = await resolveCardThumbnail(request);
+          target = card.path;
+          immutable = card.immutable;
         }
-        const length = end - start + 1;
-        headers.set("content-range", `bytes ${start}-${end}/${total}`);
-        headers.set("content-length", String(length));
-        return new Response(
-          request.method === "HEAD" ? null : fileBody(target, { start, end }),
-          { status: 206, headers },
-        );
       }
+    }
 
-      headers.set("content-length", String(total));
-      return new Response(request.method === "HEAD" ? null : fileBody(target), {
-        status: 200,
-        headers,
-      });
-    } catch (error) {
-      const isMissing =
-        error instanceof Error && /ENOENT/.test(error.message ?? "");
-      if (isMissing) {
-        log.debug("[pond://] not found", request.url);
-      } else {
-        log.warn("[pond://] resolve failed", request.url, error);
-      }
+    const info = await stat(target);
+    if (!info.isFile()) {
       return new Response("not found", { status: 404 });
     }
-  });
-  void net;
+
+    const total = (await libraryMediaMetadata(target)).originalSize;
+    const ext = extname(target).toLowerCase();
+    const contentType = mime.contentType(ext) || "application/octet-stream";
+
+    const headers = new Headers();
+    headers.set("content-type", contentType);
+    headers.set("accept-ranges", "bytes");
+    /** ACAO header so the renderer can read bytes into a canvas without tainting it. */
+    headers.set("access-control-allow-origin", "*");
+    headers.set(
+      "cache-control",
+      immutable
+        ? `public, max-age=${ONE_YEAR_SECONDS}, immutable`
+        : "public, max-age=600",
+    );
+
+    const rangeHeader = request.headers.get("range");
+    if (rangeHeader) {
+      const m = /^bytes=(\d+)-(\d*)$/i.exec(rangeHeader.trim());
+      if (!m) {
+        headers.set("content-range", `bytes */${total}`);
+        return new Response("invalid range", { status: 416, headers });
+      }
+      const start = Number(m[1]);
+      const end =
+        m[2] && m[2].length > 0 ? Math.min(Number(m[2]), total - 1) : total - 1;
+      if (
+        !Number.isFinite(start) ||
+        !Number.isFinite(end) ||
+        start > end ||
+        start < 0 ||
+        start >= total
+      ) {
+        headers.set("content-range", `bytes */${total}`);
+        return new Response("range not satisfiable", {
+          status: 416,
+          headers,
+        });
+      }
+      const length = end - start + 1;
+      headers.set("content-range", `bytes ${start}-${end}/${total}`);
+      headers.set("content-length", String(length));
+      return new Response(
+        request.method === "HEAD" ? null : fileBody(target, { start, end }),
+        { status: 206, headers },
+      );
+    }
+
+    headers.set("content-length", String(total));
+    return new Response(request.method === "HEAD" ? null : fileBody(target), {
+      status: 200,
+      headers,
+    });
+  } catch (error) {
+    const isMissing =
+      error instanceof Error && /ENOENT/.test(error.message ?? "");
+    if (isMissing) {
+      log.debug("[pond://] not found", request.url);
+    } else {
+      log.warn("[pond://] resolve failed", request.url, error);
+    }
+    return new Response("not found", { status: 404 });
+  }
 }
 
 function fileBody(path: string, range?: { start: number; end: number }) {

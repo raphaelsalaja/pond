@@ -1,3 +1,4 @@
+import type { SyncAction } from "@pond/schema/db";
 import type Database from "better-sqlite3";
 import { z } from "zod";
 import type { AssetRef } from "../../../shared/duplicate-contracts";
@@ -92,6 +93,17 @@ export function rebuildAssetIndex(sqlite: Database.Database): number {
       .parse(sqlite.prepare("SELECT COUNT(*) AS count FROM save_assets").get())
       .count;
   })();
+}
+
+const FilesPatchSchema = z.object({ files: z.array(z.unknown()) });
+
+/** Whether a change can add, remove, or restore Assets. Enrichment updates arrive by the thousand and never do. */
+export function changesAssets(
+  action: Pick<SyncAction, "modelName" | "action" | "data">,
+): boolean {
+  if (action.modelName !== "save") return false;
+  if (action.action !== "U" || action.data === null) return true;
+  return FilesPatchSchema.safeParse(action.data).success;
 }
 
 const PendingMediaRowSchema = z.object({

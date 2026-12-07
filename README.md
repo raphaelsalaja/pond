@@ -45,7 +45,7 @@ If native modules fail after an Electron upgrade:
 pnpm --filter @pond/desktop rebuild
 ```
 
-See [`apps/desktop/README.md`](apps/desktop/README.md) for architecture and on-disk layout. Before contributing, read the [contributor guide](.github/CONTRIBUTING.md), its [code standards](.github/CONTRIBUTING.md#code-standards), and [desktop architecture](apps/desktop/ARCHITECTURE.md). Run `pnpm check` and `pnpm build` from the repository root to verify a change.
+See [`apps/desktop/README.md`](apps/desktop/README.md) for architecture and on-disk layout. Before contributing, read the [contributor guide](.github/CONTRIBUTING.md). Run `pnpm check` and `pnpm build` from the repository root to verify a change.
 
 ## Support Pond
 

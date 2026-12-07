@@ -11,7 +11,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: var(--ds-text-body);
-  font-weight: 500;
+  font-weight: var(--ds-weight-strong);
   color: var(--ds-foreground-primary);
   white-space: nowrap;
 }
@@ -21,7 +21,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: var(--ds-text-body);
-  font-weight: 400;
+  font-weight: var(--ds-weight-regular);
   font-variant-numeric: tabular-nums;
   color: var(--ds-foreground-tertiary);
   white-space: nowrap;

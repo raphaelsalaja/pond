@@ -58,7 +58,7 @@ export function Page({ manifest }: { manifest: SharePageManifest }) {
           <div className={styles.more}>
             <button
               type="button"
-              className={styles.moreButton}
+              className={styles["more-button"]}
               onClick={() => setShown((count) => count + PAGE_SIZE)}
             >
               Show More

@@ -161,8 +161,10 @@ export function FolderTree({ destination, folderRows }: FolderTreeProps) {
     ? (counts.folders[activeFolder.id] ?? 0)
     : 0;
 
-  // The inline editor mounts on the folder row, so a collapsed ancestor
-  // has to open before that row can be named.
+  /**
+   * The inline editor mounts on the folder row, so a collapsed ancestor
+   * has to open before that row can be named.
+   */
   const [openedForEditing, setOpenedForEditing] = useState<string | null>(null);
   if (editingFolderId !== openedForEditing) {
     setOpenedForEditing(editingFolderId);
@@ -336,6 +338,7 @@ export function FolderTree({ destination, folderRows }: FolderTreeProps) {
                   role="none"
                   // oxlint-disable-next-line jsx-a11y/role-supports-aria-props -- aria-hidden is a global attribute; the spacer only sizes the virtual list
                   aria-hidden
+                  data-eased-height
                   className={styles.spacer}
                   style={{
                     height: totalRows * FOLDER_ROW_SLOT,

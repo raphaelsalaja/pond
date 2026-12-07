@@ -8,6 +8,7 @@ import { hydrateOrganizationBundle } from "../core/organization-bundle";
 import { backfillVecBatch } from "../core/vec-index";
 import { readOrCreateLibraryId } from "../lib/library-id";
 import { pinOpenLibrary } from "../lib/library-placement";
+import { labelWork } from "../lib/main-thread-work";
 import { resolvePaths } from "../paths";
 import { markStartup } from "../startup-timing";
 import { GLOBAL_CACHE_KIB, openSqlite, wrapSqlite } from "./client";
@@ -34,7 +35,7 @@ export async function getDb(): Promise<Db> {
   if (cachedPond) return cachedPond;
   if (pondDbInflight) return pondDbInflight;
 
-  pondDbInflight = openPondDb().finally(() => {
+  pondDbInflight = labelWork("library:open", openPondDb).finally(() => {
     pondDbInflight = null;
   });
   return pondDbInflight;
@@ -94,7 +95,9 @@ function scheduleDataMigrations(
   setImmediate(() => {
     if (!sqlite.open || cachedPond?.$raw !== sqlite) return;
     try {
-      const updated = backfillFontActivationIndex(sqlite);
+      const updated = labelWork("font-backfill", () =>
+        backfillFontActivationIndex(sqlite),
+      );
       if (updated > 0) {
         log.info("[pond db] font activation backfill", { updated });
       }
@@ -106,7 +109,9 @@ function scheduleDataMigrations(
   const runVecBatch = (): void => {
     if (!sqlite.open || cachedPond?.$raw !== sqlite) return;
     try {
-      const result = backfillVecBatch(sqlite);
+      const result = labelWork("vector-backfill", () =>
+        backfillVecBatch(sqlite),
+      );
       if (result.processed > 0) {
         log.info("[pond db] vec backfill batch", result);
       }

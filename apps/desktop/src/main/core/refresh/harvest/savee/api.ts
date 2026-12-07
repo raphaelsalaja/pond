@@ -1,10 +1,12 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import type { Capture } from "@pond/schema/raw";
 import { session } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
+import { governed, governedSave } from "../../../pipeline/request-pace";
+import type { RequestPace } from "../../../pipeline/request-pace";
 import { partitionForIngest } from "../../../sync/accounts";
-import { browserUserAgent, PARTITION } from "../../harvest-window/constants";
+import { browserUserAgent } from "../../harvest-window/constants";
+import { sleep } from "../lib/sleep";
 import type {
   ListEntry,
   ListHarvestArgs,
@@ -70,22 +72,24 @@ const EnvelopeSchema = z.object({
     .catch(undefined),
 });
 
-function sessionPost(partition: string): SaveePost {
+function sessionPost(partition: string, pace: RequestPace): SaveePost {
   const ses = session.fromPartition(partition);
   const ua = browserUserAgent();
   return (body) =>
-    ses.fetch(GRAPHQL_URL, {
-      method: "POST",
-      headers: {
-        accept: "*/*",
-        "content-type": "application/json",
-        "apollographql-client-name": "www",
-        origin: "https://savee.com",
-        referer: "https://savee.com/",
-        "user-agent": ua,
-      },
-      body,
-    });
+    pace(() =>
+      ses.fetch(GRAPHQL_URL, {
+        method: "POST",
+        headers: {
+          accept: "*/*",
+          "content-type": "application/json",
+          "apollographql-client-name": "www",
+          origin: "https://savee.com",
+          referer: "https://savee.com/",
+          "user-agent": ua,
+        },
+        body,
+      }),
+    );
 }
 
 async function saveeGraphql<T>(
@@ -136,9 +140,10 @@ async function viewerUsername(
 }
 
 export async function probeSaveeHandle(
-  partition: string = PARTITION,
+  partition: string,
+  pace: RequestPace,
 ): Promise<string | null> {
-  const viewer = await viewerUsername(sessionPost(partition));
+  const viewer = await viewerUsername(sessionPost(partition, pace));
   return viewer.ok ? viewer.username : null;
 }
 
@@ -255,16 +260,20 @@ export async function harvestSaveeItems(
 ): Promise<ListHarvestResult> {
   return readSaveeItems(
     args,
-    sessionPost(partition ?? (await partitionForIngest("savee"))),
+    sessionPost(
+      partition ?? (await partitionForIngest("savee")),
+      governed("savee"),
+    ),
   );
 }
 
 export async function fetchSaveeCapture(args: {
   sourceId: string;
   accountId?: string | null;
+  signal?: AbortSignal;
 }): Promise<SaveeCaptureResult> {
-  return readSaveeCapture(
-    args.sourceId,
-    sessionPost(await partitionForIngest("savee", args.accountId)),
+  const partition = await partitionForIngest("savee", args.accountId);
+  return governedSave("savee", args.signal, (pace) =>
+    readSaveeCapture(args.sourceId, sessionPost(partition, pace)),
   );
 }

@@ -20,9 +20,9 @@
 .row {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr) auto;
-  gap: 12px;
+  gap: var(--ds-space-lg);
   align-items: start;
-  padding: 16px 20px;
+  padding: var(--ds-space-xl) 20px;
 }
 
 .indicator {
@@ -36,14 +36,14 @@
 .copy {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--ds-space-md);
   min-width: 0;
 }
 
 .summary {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--ds-space-2xs);
   min-width: 0;
 }
 
@@ -68,7 +68,7 @@
 .meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--ds-space-lg);
   color: var(--ds-foreground-tertiary);
 }
 

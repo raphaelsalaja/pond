@@ -1,4 +1,4 @@
-// Reads the macOS icon style (Default, Dark, Clear, Tinted) through the pond-icon-style helper.
+/** Reads the macOS icon style (Default, Dark, Clear, Tinted) through the pond-icon-style helper. */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";

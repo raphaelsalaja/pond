@@ -24,9 +24,11 @@
   flex-direction: column;
 }
 
+/* Clipped to the list, or rows on their way out would hold the scroll open at their old height. */
 .exit-layer {
   position: absolute;
   inset: 0;
   z-index: 1;
+  overflow-y: clip;
   pointer-events: none;
 }

@@ -8,6 +8,8 @@ import type {
 import { session } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
+import { governedSave } from "../../../pipeline/request-pace";
+import type { PublicFetch } from "../../../pipeline/request-pace";
 import { browserUserAgent } from "../../harvest-window/constants";
 import {
   carouselMediaFromPin,
@@ -145,14 +147,16 @@ function pinHeaders(userAgent: string) {
   };
 }
 
-const anonymousGet: PinterestGet = (url) =>
-  fetch(url, {
-    redirect: "follow",
-    headers: pinHeaders(USER_AGENT),
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  });
+function anonymousGet(request: PublicFetch): PinterestGet {
+  return (url) =>
+    request(url, {
+      redirect: "follow",
+      headers: pinHeaders(USER_AGENT),
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+}
 
-export function pinterestSessionGet(partition: string): PinterestGet {
+function sessionGet(partition: string): PinterestGet {
   const ses = session.fromPartition(partition);
   const ua = browserUserAgent();
   return (url) =>
@@ -163,12 +167,30 @@ export function pinterestSessionGet(partition: string): PinterestGet {
     });
 }
 
-export async function fetchPinterestCapture({
+/** Reads the pin page signed out, or with the Account in `partition`. */
+export function fetchPinterestCapture(args: {
+  sourceId: string;
+  partition?: string;
+  signal?: AbortSignal;
+  request?: PublicFetch;
+}): Promise<PinterestCaptureResult> {
+  const get = args.partition
+    ? sessionGet(args.partition)
+    : anonymousGet(args.request ?? fetch);
+  return governedSave("pinterest", args.signal, (pace) =>
+    readPinterestCapture({
+      sourceId: args.sourceId,
+      get: (url) => pace(() => get(url)),
+    }),
+  );
+}
+
+export async function readPinterestCapture({
   sourceId,
-  get = anonymousGet,
+  get,
 }: {
   sourceId: string;
-  get?: PinterestGet;
+  get: PinterestGet;
 }): Promise<PinterestCaptureResult> {
   const url = `https://www.pinterest.com/pin/${sourceId}/`;
   let res: Response;

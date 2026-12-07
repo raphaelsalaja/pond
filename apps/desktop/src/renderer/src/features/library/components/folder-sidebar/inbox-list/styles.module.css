@@ -28,17 +28,17 @@
 }
 
 /* Linear-style section band: pinned under the Inbox header while its section scrolls. */
-.sectionHeader {
+.section-header {
   position: sticky;
   top: var(--window-header-height, 44px);
   z-index: 1;
   box-sizing: border-box;
   display: flex;
-  gap: 6px;
+  gap: var(--ds-space-sm);
   align-items: center;
   width: 100%;
   height: var(--sidebar-height-lg);
-  padding: 0 12px;
+  padding: 0 var(--ds-space-lg);
   margin-block: var(--ds-space-2xs);
   font: inherit;
   font-size: var(--ds-text-small);
@@ -66,11 +66,11 @@
   }
 }
 
-.section:first-child > .sectionHeader {
+.section:first-child > .section-header {
   margin-top: 0;
 }
 
-.sectionCount {
+.section-count {
   font-variant-numeric: tabular-nums;
   color: var(--ds-foreground-tertiary);
 }

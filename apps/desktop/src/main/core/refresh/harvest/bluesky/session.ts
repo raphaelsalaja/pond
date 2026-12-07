@@ -1,8 +1,9 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import type { ConnectedAccount } from "@pond/schema/db";
 import { BrowserWindow, session, shell } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
+import { report } from "../../../pipeline/rate-governor";
+import { refusedTurn } from "../../../pipeline/request-pace";
 import { partitionForAccount } from "../../../sync/accounts";
 import {
   browserUserAgent,
@@ -10,6 +11,7 @@ import {
 } from "../../harvest-window/constants";
 import { navigateWithTimeout } from "../../harvest-window/navigation";
 import { leaseWindow } from "../../harvest-window/pool";
+import { sleep } from "../lib/sleep";
 import type { ListHarvestArgs, ListHarvestResult } from "../list-types";
 import { readBlueskyBookmarks } from "./bookmarks";
 import type { BookmarkPage } from "./bookmarks";
@@ -117,13 +119,22 @@ async function waitForSession(
 
 function pageIn(win: BrowserWindow, did: string): BookmarkPage {
   return async (cursor) => {
-    const run = async () =>
-      PageResultSchema.parse(
+    const run = async () => {
+      const refused = await refusedTurn("bluesky");
+      if (refused) {
+        return { status: refused === "auth_required" ? 401 : 429, body: null };
+      }
+      const result = PageResultSchema.parse(
         await win.webContents.executeJavaScript(
           bookmarkPageExpression(cursor),
           true,
         ),
       );
+      if (result) {
+        report("bluesky", { ok: result.status === 200, status: result.status });
+      }
+      return result;
+    };
     try {
       const first = await run();
       if (first?.status !== 400 && first?.status !== 401) return first;

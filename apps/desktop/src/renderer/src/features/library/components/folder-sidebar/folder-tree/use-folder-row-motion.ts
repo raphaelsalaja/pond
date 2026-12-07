@@ -1,12 +1,13 @@
 import type { Folder } from "@pond/schema/db";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
-import { FOLDER_ROW_SLOT } from "./use-virtual-window";
+import { FOLDER_ROW_SLOT, findScroller } from "./use-virtual-window";
 import type { RowWindow } from "./use-virtual-window";
 
 const SNAPSHOT_MAX_AGE_MS = 500;
 const WINDOW_RELEASE_GRACE_MS = 100;
 const MOVE_ANIMATION_ID = "pond-folder-row-move";
+const RESIZE_ANIMATION_ID = "pond-folder-row-resize";
 const ENTER_ANIMATION_ID = "pond-folder-row-enter";
 const EXIT_ANIMATION_ID = "pond-folder-row-exit";
 
@@ -35,6 +36,8 @@ interface ExitClone {
 interface PendingToggle {
   capturedAt: number;
   endTop: number;
+  listHeight: number;
+  scrollTop: number;
   exitClones: Array<ExitClone>;
   expanding: boolean;
   folderId: string;
@@ -162,6 +165,29 @@ function animateMove(
   );
   animation.id = MOVE_ANIMATION_ID;
   settle(animation);
+}
+
+/**
+ * Resizes the list in step with its rows, so the end of the scroll moves with them.
+ * @remarks The animation outlives its last frame, because the sidebar reads that frame's shrink after layout and would ease it again.
+ */
+function animateHeight(
+  spacer: HTMLElement,
+  before: number,
+  after: number,
+  timing: MotionTiming,
+): void {
+  if (Math.abs(before - after) < 0.5) return;
+  const animation = spacer.animate(
+    [{ height: `${before}px` }, { height: `${after}px` }],
+    { duration: timing.duration, easing: timing.easing, fill: "forwards" },
+  );
+  animation.id = RESIZE_ANIMATION_ID;
+  animation.onfinish = () => {
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => animation.cancel()),
+    );
+  };
 }
 
 /**
@@ -308,7 +334,7 @@ export function useFolderRowMotion({
   rows,
 }: UseFolderRowMotionInput) {
   const exitLayerRef = useRef<HTMLDivElement>(null);
-  /** The spacer sizing the list. Its bottom moves like a row after the last one, so the last branch has an edge too. */
+  /** The spacer sizing the list. Its height animates with the rows, so the last branch has an edge too. */
   const spacerRef = useRef<HTMLDivElement>(null);
   const pendingRef = useRef<PendingToggle | null>(null);
   const [motionWindow, setMotionWindow] = useState<RowWindow | null>(null);
@@ -342,6 +368,7 @@ export function useFolderRowMotion({
     if (!parentElement) return;
 
     const expanding = current.collapsed.has(id);
+    const scrollTop = findScroller(panel)?.scrollTop ?? 0;
     const revealedRows = expanding
       ? visibleDescendantCount(id, current.folderRows, current.collapsed)
       : 0;
@@ -410,7 +437,7 @@ export function useFolderRowMotion({
     if (revealedRows > 0) {
       window.clearTimeout(releaseWindowTimer.current);
       const currentWindow = current.mountedWindow;
-      // Growing by every revealed row would mount a whole large branch at once, so the window grows by at most its own size, or a screenful when the list ends inside it; mounted rows pushed past it slide out as inert snapshots.
+      /** Growing by every revealed row would mount a whole large branch at once, so the window grows by at most its own size, or a screenful when the list ends inside it; mounted rows pushed past it slide out as inert snapshots. */
       const { first: firstRow, last: lastRow } = current.virtualWindow;
       const screenful = Math.ceil(window.innerHeight / FOLDER_ROW_SLOT);
       const reachesEnd = lastRow >= current.rows.length;
@@ -442,7 +469,8 @@ export function useFolderRowMotion({
       );
     }
 
-    const endTop = spacer.getBoundingClientRect().bottom;
+    const { bottom: endTop, height: listHeight } =
+      spacer.getBoundingClientRect();
     cancelRowAnimations(spacer);
     for (const element of elements.values()) cancelRowAnimations(element);
     pendingRef.current = {
@@ -451,11 +479,13 @@ export function useFolderRowMotion({
       exitClones,
       expanding,
       folderId: id,
+      listHeight,
       parentTop,
       partial,
       pushDelta: pushRows * FOLDER_ROW_SLOT,
       pushedClones,
       rows: geometries,
+      scrollTop,
     };
   }
 
@@ -485,6 +515,15 @@ export function useFolderRowMotion({
     }
 
     const reduce = reducedMotion();
+    const listHeight = rows.length * FOLDER_ROW_SLOT;
+    if (!reduce) {
+      animateHeight(spacer, pending.listHeight, listHeight, timing);
+      /** Layout read since the commit clamps the scroll to the shorter list, and rows measured there would jump back by that much. */
+      findScroller(panel)?.scrollTo({
+        top: pending.scrollTop,
+        behavior: "instant",
+      });
+    }
     const elements = rowElements(panel);
     const entering = pending.expanding
       ? visibleBranchIds(rows, pending.folderId)
@@ -493,10 +532,9 @@ export function useFolderRowMotion({
       elements.get(pending.folderId)?.getBoundingClientRect().top ??
       pending.parentTop;
     const parentDelta = parentAfter - pending.parentTop;
-    const endAfter = spacer.getBoundingClientRect().bottom;
-    if (!reduce) animateMove(spacer, pending.endTop - endAfter, timing);
+    const endAfter = spacer.getBoundingClientRect().top + listHeight;
 
-    // Bottom up, so each revealed row already knows the settled row that uncovers it.
+    /** Bottom up, so each revealed row already knows the settled row that uncovers it. */
     let edge: BranchEdge = { before: pending.endTop, after: endAfter };
     let exitEdge = edge;
     for (const row of rows.toReversed()) {
@@ -530,7 +568,7 @@ export function useFolderRowMotion({
       animatePushed(clone, pending.pushDelta, timing);
     }
     if (reduce) {
-      // The rows below have already closed the gap, so a fading snapshot would draw over them.
+      /** The rows below have already closed the gap, so a fading snapshot would draw over them. */
       removeExitClones(pending.exitClones);
       return;
     }

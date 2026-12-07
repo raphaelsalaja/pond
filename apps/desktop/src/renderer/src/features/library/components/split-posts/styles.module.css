@@ -12,7 +12,7 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  padding-block: 16px 20px;
+  padding-block: var(--ds-space-xl) 20px;
   padding-inline: 20px;
   overflow-y: auto;
 }
@@ -29,10 +29,10 @@
   display: grid;
   grid-template-rows: repeat(2, 1fr);
   grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
+  gap: var(--ds-space-md);
   width: 100%;
   aspect-ratio: 1;
-  padding: 8px;
+  padding: var(--ds-space-md);
   overflow: hidden;
   background: var(--ds-surface-primary);
   border-radius: var(--ds-radius-xl);

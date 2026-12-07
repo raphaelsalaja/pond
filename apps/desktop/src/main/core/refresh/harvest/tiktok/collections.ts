@@ -94,7 +94,8 @@ async function inPageTiktokCollections(): Promise<CollectionsReply> {
   };
 
   const readFromApi = async (): Promise<
-    { ok: true; collections: Array<Collection> } | { ok: false; detail: string }
+    | { ok: true; collections: Array<Collection> }
+    | { ok: false; detail: string; rateLimited?: boolean }
   > => {
     const secUid = readSecUid();
     if (!secUid) return { ok: false, detail: "api no secUid" };
@@ -117,7 +118,11 @@ async function inPageTiktokCollections(): Promise<CollectionsReply> {
         });
         const text = await res.text();
         if (!res.ok) {
-          return { ok: false, detail: `api ${res.status}` };
+          return {
+            ok: false,
+            detail: `api ${res.status}`,
+            rateLimited: res.status === 429,
+          };
         }
         if (!text.trim()) return { ok: false, detail: "api empty body" };
         const parsed: unknown = JSON.parse(text);
@@ -182,6 +187,9 @@ async function inPageTiktokCollections(): Promise<CollectionsReply> {
 
   const api = await readFromApi();
   if (api.ok) return { ok: true, collections: api.collections };
+  if (api.rateLimited) {
+    return { ok: false, reason: "rate_limited", detail: api.detail };
+  }
   if (looksLikeChallenge()) {
     return { ok: false, reason: "checkpoint", detail: api.detail };
   }

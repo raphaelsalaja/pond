@@ -18,7 +18,7 @@
 }
 .table th {
   padding: var(--ds-space-xs) var(--ds-space-sm);
-  font-weight: 500;
+  font-weight: var(--ds-weight-strong);
   color: var(--ds-foreground-tertiary);
   text-align: start;
 }

@@ -24,25 +24,16 @@ declare global {
 }
 
 interface LikesArgs extends ListHarvestArgs {
-  deadlineMs: number;
-  pageDelayMs: number;
   maxPages: number;
 }
 
-/** No cursor survives a run, so a backfill has to reach the end of the history in one pass. */
-const BACKFILL_DEADLINE_MS = 25 * 60_000;
-const INCREMENTAL_DEADLINE_MS = 3 * 60_000;
-const PAGE_DELAY_MS = 2500;
+/** No cursor survives a run, so a backfill reads as far as one run's requests allow. */
 const MAX_PAGES = 800;
-
-export const INSTAGRAM_LIKES_TIMEOUT_MS = BACKFILL_DEADLINE_MS + 60_000;
 
 export function buildInstagramLikesExpression(args: ListHarvestArgs): string {
   const fnSrc = `(${inPageInstagramLikes.toString()})`;
   const enriched: LikesArgs = {
     ...args,
-    deadlineMs: args.earlyStop ? INCREMENTAL_DEADLINE_MS : BACKFILL_DEADLINE_MS,
-    pageDelayMs: PAGE_DELAY_MS,
     maxPages: MAX_PAGES,
   };
   return `(async () => {
@@ -189,14 +180,12 @@ async function inPageInstagramLikes(
   const template = globalThis.__pondIgLikesRequest;
   if (!template || !next) return done(entries.length === 0);
 
-  const deadline = Date.now() + args.deadlineMs;
   for (let attempt = 0; attempt < args.maxPages; attempt++) {
-    if (Date.now() > deadline || globalThis.__pondHarvestAbort) {
+    if (globalThis.__pondHarvestAbort) {
       return done(false);
     }
     const init = pageRequest(template, next);
     if (!init) break;
-    await sleep(args.pageDelayMs);
     const res = await fetch(template.url, init);
     if (!res.ok) {
       if (entries.length > 0) return done(false);

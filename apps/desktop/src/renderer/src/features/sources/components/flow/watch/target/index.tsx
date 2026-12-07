@@ -42,6 +42,10 @@ function watchErrorMessage(reason: string | undefined, source: Source): string {
       return "You're already watching this.";
     case "needs_account":
       return `Connect an account on ${label} first.`;
+    case "board_private":
+      return `This board isn't public. Connect a ${label} account that can see it, then try again.`;
+    case "board_hidden":
+      return `Your ${label} account couldn't open this board. Check that it's signed in and follows the board's owner, then try again.`;
     case "invalid":
       if (source === "web") {
         return "No RSS or Atom feed was found. Check the feed URL.";

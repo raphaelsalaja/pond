@@ -2,6 +2,7 @@ import type { Prefs } from "@pond/schema/db";
 import { BrowserWindow } from "electron";
 import log from "electron-log/main.js";
 import { IPC } from "../../shared/constants";
+import { labelWork } from "../lib/main-thread-work";
 import { getPrefs } from "./prefs";
 import { getStorageSnapshot } from "./storage-stats";
 import { cancelAllSyncs } from "./sync/sync-status";
@@ -96,13 +97,13 @@ export async function applyStorageWatcherPrefs(): Promise<void> {
   const minutes = clampInterval(cfg.watchIntervalMinutes);
   const nextMs = minutes * 60 * 1000;
   if (timer && intervalMs === nextMs) {
-    void runTick();
+    void labelWork("storage-guard", runTick);
     return;
   }
   if (timer) clearInterval(timer);
   intervalMs = nextMs;
-  timer = setInterval(() => void runTick(), nextMs);
-  void runTick();
+  timer = setInterval(() => void labelWork("storage-guard", runTick), nextMs);
+  void labelWork("storage-guard", runTick);
 }
 
 function clampInterval(minutes: number): number {

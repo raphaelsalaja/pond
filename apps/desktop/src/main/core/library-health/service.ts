@@ -24,6 +24,7 @@ import type {
 } from "../library-integrity";
 import { mediaWarmCandidates } from "../media-warm/candidates";
 import { expectedVideoDownloads } from "../pipeline/specs";
+import { skippedAtSizeLimit } from "../pipeline/video-size-limit";
 
 interface HealthVideoDownloadFailure {
   error: string;
@@ -327,6 +328,8 @@ function posterGap(row: HealthSave): HealthPosterGap | null {
 function missingVideo(row: HealthVideoSave): HealthMissingVideo | null {
   if (row.status !== "complete") return null;
   const failure = row.videoDownload;
+  /** The size limit left this video out on purpose. */
+  if (skippedAtSizeLimit(failure.error) !== null) return null;
   const expected = expectedVideoDownloads(row);
   const found = row.files.filter(isVideoFile).length;
   if (expected <= found) return null;

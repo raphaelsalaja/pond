@@ -1,16 +1,17 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import type { ListKind } from "@pond/schema/db";
 import type { Capture } from "@pond/schema/raw";
 import { session } from "electron";
 import log from "electron-log/main.js";
 import type { z } from "zod";
+import { governed, governedSave } from "../../../pipeline/request-pace";
+import type { RequestPace } from "../../../pipeline/request-pace";
 import { partitionForIngest } from "../../../sync/accounts";
 import {
   mergeEntryListKinds,
   stampListKind,
   unionById,
 } from "../../../sync/harvest-union";
-import { PARTITION } from "../../harvest-window/constants";
+import { sleep } from "../lib/sleep";
 import type {
   ListEntry,
   ListHarvestArgs,
@@ -43,11 +44,13 @@ type Json<T> = { ok: true; json: T } | { ok: false; status: number };
 /** One GET carrying your Substack cookies, so tests can answer for the network. */
 export type SubstackGet = (url: string, accept: string) => Promise<Response>;
 
-function sessionGet(partition: string): SubstackGet {
+function sessionGet(partition: string, pace: RequestPace): SubstackGet {
   const ses = session.fromPartition(partition);
   ses.setUserAgent(CHROME_UA);
   return (url, accept) =>
-    ses.fetch(url, { headers: { accept, "user-agent": CHROME_UA } });
+    pace(() =>
+      ses.fetch(url, { headers: { accept, "user-agent": CHROME_UA } }),
+    );
 }
 
 async function substackFetch(
@@ -89,9 +92,10 @@ async function fetchProfile(get: SubstackGet) {
 }
 
 export async function probeSubstackHandle(
-  partition: string = PARTITION,
+  partition: string,
+  pace: RequestPace,
 ): Promise<string | null> {
-  const profile = await fetchProfile(sessionGet(partition));
+  const profile = await fetchProfile(sessionGet(partition, pace));
   return profile?.handle ?? (profile ? String(profile.id) : null);
 }
 
@@ -196,12 +200,10 @@ async function walkLiked(
   return { ok: true, entries, reachedEnd: false };
 }
 
-async function ingestGet(
-  partition: string | undefined,
-  accountId?: string | null,
-): Promise<SubstackGet> {
+async function listGet(partition: string | undefined): Promise<SubstackGet> {
   return sessionGet(
-    partition ?? (await partitionForIngest("substack", accountId)),
+    partition ?? (await partitionForIngest("substack")),
+    governed("substack"),
   );
 }
 
@@ -209,23 +211,24 @@ export async function harvestSubstackLists(
   args: ListHarvestArgs,
   partition?: string,
 ): Promise<ListHarvestResult> {
-  return readSubstackLists(args, await ingestGet(partition));
+  return readSubstackLists(args, await listGet(partition));
 }
 
 export async function harvestSubstackSubscriptions(
   args: SubscriptionArgs,
   partition?: string,
 ): Promise<ListHarvestResult> {
-  return readSubstackSubscriptions(args, await ingestGet(partition));
+  return readSubstackSubscriptions(args, await listGet(partition));
 }
 
 export async function fetchSubstackCapture(args: {
   sourceId: string;
   accountId?: string | null;
+  signal?: AbortSignal;
 }): Promise<SubstackCaptureResult> {
-  return readSubstackCapture(
-    args.sourceId,
-    await ingestGet(undefined, args.accountId),
+  const partition = await partitionForIngest("substack", args.accountId);
+  return governedSave("substack", args.signal, (pace) =>
+    readSubstackCapture(args.sourceId, sessionGet(partition, pace)),
   );
 }
 
@@ -252,6 +255,7 @@ export async function readSubstackLists(
     const liked = await walkLiked(get, profile.id, known, earlyStop);
     if (!liked.ok) {
       if (entries.length === 0) return liked;
+      if (liked.reason === "rate_limited") reachedEnd = false;
       log.warn("[pond substack-api] likes walk failed", liked.reason);
     } else {
       entries = unionById(
@@ -289,6 +293,7 @@ export async function readSubstackSubscriptions(
   }
 
   const fresh: Array<ListEntry & { publishedAt: number }> = [];
+  let complete = true;
   for (const subdomain of subdomains) {
     const result = await substackFetch(
       get,
@@ -296,7 +301,10 @@ export async function readSubstackSubscriptions(
       "application/rss+xml, application/xml;q=0.9",
     );
     if (!result.ok) {
-      if (result.status === 429) break;
+      if (result.status === 429) {
+        complete = false;
+        break;
+      }
       continue;
     }
     const xml = await result.res.text().catch(() => "");
@@ -331,6 +339,7 @@ export async function readSubstackSubscriptions(
     entries,
     reachedEnd: fresh.length <= args.limit,
     seen: fresh.length,
+    complete,
   };
 }
 

@@ -2,8 +2,7 @@ import type { Source } from "@pond/schema/db";
 import { session } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
-import { AuthRequiredError } from "../../../pipeline/extractors/errors";
-import { acquire, report } from "../../../pipeline/rate-governor";
+import { governed } from "../../../pipeline/request-pace";
 import { partitionForIngest } from "../../../sync/accounts";
 import { browserUserAgent } from "../../harvest-window/constants";
 import { looksLikeAuthWall } from "../../harvest-window/navigation";
@@ -259,30 +258,14 @@ async function pacedFetch(
   headers: Record<string, string>,
 ): Promise<Response> {
   try {
-    await acquire(ARENA_SOURCE);
-  } catch (error) {
-    if (error instanceof AuthRequiredError) {
-      return new Response(null, { status: 401 });
-    }
-    return new Response(null, {
-      status: 429,
-      headers: { "retry-after": "60" },
-    });
-  }
-  try {
-    const res = await session.fromPartition(partition).fetch(url, { headers });
-    report(ARENA_SOURCE, {
-      ok: res.ok,
-      status: res.status,
-      headers: res.headers,
-    });
-    return res;
+    return await governed(ARENA_SOURCE)(() =>
+      session.fromPartition(partition).fetch(url, { headers }),
+    );
   } catch (error) {
     log.warn(
       "[pond arena:list] fetch failed",
       error instanceof Error ? error.message : "error",
     );
-    report(ARENA_SOURCE, { ok: false });
     return new Response(null, { status: 503 });
   }
 }

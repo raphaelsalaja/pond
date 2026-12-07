@@ -228,6 +228,14 @@ describe("entriesFromListing videos", () => {
       url: "https://www.tiktok.com/@artist/video/1234567890",
       type: "video",
     });
+    expect(
+      listingEntry({
+        id: "tt2",
+        title: "TikTok photos",
+        permalink: "/r/pics/comments/tt2/tiktok/",
+        url: "https://www.tiktok.com/@artist/photo/1234567890",
+      })?.mediaType,
+    ).toBeUndefined();
   });
 
   it("uses the crossposted Reddit video instead of the outer thumbnail", () => {

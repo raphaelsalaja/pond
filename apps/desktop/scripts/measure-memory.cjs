@@ -23,6 +23,7 @@ const CATEGORIES = {
   Utility: "utility",
 };
 
+/** Tighten a ceiling only from numbers recorded on CI. */
 const budgets = JSON.parse(
   readFileSync(nodePath.join(__dirname, "memory-budgets.json"), "utf8"),
 );

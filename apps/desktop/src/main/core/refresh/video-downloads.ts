@@ -15,7 +15,12 @@ import {
 import type { TaskPayload } from "../pipeline/priority";
 import { kickReconciler } from "../pipeline/reconciler-client";
 import { expectedVideoDownloads, maxAttemptsFor } from "../pipeline/specs";
+import {
+  sizeLimitRaised,
+  skippedAtSizeLimit,
+} from "../pipeline/video-size-limit";
 import { runEnsurePoster } from "../pipeline/workers/ensure-poster";
+import { getVideoDownloadPrefs } from "../prefs";
 
 const VIDEO_FOLLOW_UPS = [
   "fetch_video_ytdlp",
@@ -31,6 +36,7 @@ interface VideoDownloadRuntime {
   kickReconciler: () => void;
   persistSave: typeof persistSave;
   ensurePoster: (saveId: string) => Promise<void>;
+  getVideoDownloadPrefs: typeof getVideoDownloadPrefs;
 }
 
 const defaultRuntime: VideoDownloadRuntime = {
@@ -38,6 +44,7 @@ const defaultRuntime: VideoDownloadRuntime = {
   kickReconciler,
   persistSave,
   ensurePoster: (saveId) => runEnsurePoster(saveId),
+  getVideoDownloadPrefs,
 };
 
 interface QueueVideoDownloadOptions {
@@ -51,6 +58,7 @@ interface SaveRef {
   source: Source;
 }
 
+/** Leaves out videos the current size limit would skip again. */
 export async function findSavesMissingVideo(
   source?: Source,
   runtime: VideoDownloadRuntime = defaultRuntime,
@@ -62,8 +70,14 @@ export async function findSavesMissingVideo(
       files: saves.files,
       mediaType: saves.mediaType,
       rawJson: saves.rawJson,
+      source: saves.source,
+      error: tasks.lastError,
     })
     .from(saves)
+    .leftJoin(
+      tasks,
+      and(eq(tasks.saveId, saves.id), eq(tasks.op, "fetch_video_ytdlp")),
+    )
     .where(
       and(
         isNull(saves.deletedAt),
@@ -72,13 +86,18 @@ export async function findSavesMissingVideo(
       ),
     )
     .all();
-  return rows
-    .filter(
-      (row) =>
-        expectedVideoDownloads(row) >
-        (row.files ?? []).filter(isVideoFile).length,
-    )
-    .map((row) => row.id);
+  const missing: Array<string> = [];
+  for (const row of rows) {
+    const found = (row.files ?? []).filter(isVideoFile).length;
+    if (expectedVideoDownloads(row) <= found) continue;
+    const skippedAt = skippedAtSizeLimit(row.error);
+    if (skippedAt !== null) {
+      const prefs = await runtime.getVideoDownloadPrefs(row.source);
+      if (!sizeLimitRaised(skippedAt, prefs.maxFileSizeMb)) continue;
+    }
+    missing.push(row.id);
+  }
+  return missing;
 }
 
 export async function queueVideoDownloads(

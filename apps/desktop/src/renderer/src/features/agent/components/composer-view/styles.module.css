@@ -165,7 +165,7 @@
   --button-icon-size: 16px;
   height: var(--ds-size-sm);
   font-size: var(--ds-text-body);
-  border-radius: 999px;
+  border-radius: var(--ds-radius-full);
 }
 
 .leading button,

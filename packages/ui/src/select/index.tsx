@@ -79,7 +79,7 @@ function Positioner({
       sideOffset={sideOffset}
       align={align}
       alignItemWithTrigger={alignItemWithTrigger}
-      // Fixed keeps a long list from adding scroll area to the document, which shifted the whole app up (#839).
+      /** Fixed keeps a long list from adding scroll area to the document, which shifted the whole app up (#839). */
       positionMethod={positionMethod}
       data-type="select"
       className={cn(styles.positioner, className)}

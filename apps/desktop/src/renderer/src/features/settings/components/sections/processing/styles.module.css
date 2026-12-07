@@ -78,14 +78,14 @@
   list-style: none;
 }
 
-.failureGroup {
+.failure-group {
   display: flex;
   flex-direction: column;
   gap: var(--ds-space-2xs);
   min-width: 0;
 }
 
-.failureHead {
+.failure-head {
   display: flex;
   gap: var(--ds-space-lg);
   align-items: baseline;
@@ -96,20 +96,20 @@
   color: var(--ds-foreground-secondary);
 }
 
-.taskLabel {
+.task-label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.failureCount {
+.failure-count {
   flex: none;
   font-variant-numeric: tabular-nums;
   color: var(--ds-foreground-tertiary);
 }
 
-.failureItems {
+.failure-items {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -118,7 +118,7 @@
   list-style: none;
 }
 
-.failureItem {
+.failure-item {
   display: flex;
   gap: var(--ds-space-md);
   align-items: baseline;
@@ -128,14 +128,14 @@
   color: var(--ds-foreground-tertiary);
 }
 
-.saveTitle {
+.save-title {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.failureItem .saveTitle {
+.failure-item .save-title {
   flex: 1;
 }
 
@@ -178,7 +178,7 @@
   min-width: 0;
 }
 
-.groupHead {
+.group-head {
   display: flex;
   gap: var(--ds-space-2xl);
   justify-content: space-between;

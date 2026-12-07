@@ -14,6 +14,7 @@ import { binariesAvailable } from "./binaries";
 import { writeNetscapeCookies } from "./cookies";
 import { cookieAttempts, downloadArgv } from "./yt-dlp-format";
 import {
+  isOverMaxFilesize,
   isUnsupportedUrl,
   keepsPartialDownload,
   pickProducedFiles,
@@ -37,6 +38,8 @@ interface DownloadVideoArgs {
   expectedCount?: number;
   /** A download someone set up in the Download dialog; overrides the per-source preferences. */
   request?: DownloadRequest;
+  /** Someone asked for this video, so the Source's size limit doesn't apply. */
+  anySize?: boolean;
 }
 
 export interface DownloadedVideoItem {
@@ -55,10 +58,11 @@ export interface DownloadedVideos {
   cleanup: () => Promise<void>;
 }
 
-/** `unsupported` means yt-dlp can't read this link at all; `failed` covers everything a retry might fix. */
+/** `unsupported` means yt-dlp can't read this link at all, `oversized` that the size limit skipped it; `failed` covers everything a retry might fix. */
 export type DownloadVideoResult =
   | DownloadedVideos
-  | { ok: false; reason: "unsupported" | "failed" };
+  | { ok: false; reason: "unsupported" | "failed" }
+  | { ok: false; reason: "oversized"; limitMb: number };
 
 const FAILED = { ok: false, reason: "failed" } as const;
 
@@ -99,7 +103,8 @@ export async function downloadVideo(
   };
 
   try {
-    const prefs = await getVideoDownloadPrefs(args.source);
+    const stored = await getVideoDownloadPrefs(args.source);
+    const prefs = args.anySize ? { ...stored, maxFileSizeMb: null } : stored;
     const partition = args.source
       ? await partitionForIngest(args.source, args.accountId)
       : undefined;
@@ -123,6 +128,7 @@ export async function downloadVideo(
     let outcome: {
       mediaDir: string;
       completed: ReadonlySet<string> | undefined;
+      oversized: boolean;
     } | null = null;
     /** Cookies can't add an extractor, so every attempt saying so settles it. */
     let unsupported = true;
@@ -147,7 +153,7 @@ export async function downloadVideo(
         `(cookies=${withCookies ? cookies.count : 0})`,
       );
       args.reportActivity?.({ phase: "harvesting" });
-      const { code, stderr } = await runWithTimeout(
+      const { code, stdout, stderr } = await runWithTimeout(
         ytdlp,
         attemptArgv,
         timeoutMs,
@@ -159,10 +165,11 @@ export async function downloadVideo(
       );
       const completed = await readCompletedFiles(manifest);
       if (code === 0) {
-        // after_move names the merged file, so leftover streams in the directory are ignored.
+        /** after_move names the merged file, so leftover streams in the directory are ignored. */
         outcome = {
           mediaDir,
           completed: completed.size > 0 ? completed : undefined,
+          oversized: isOverMaxFilesize(stdout),
         };
         break;
       }
@@ -179,7 +186,7 @@ export async function downloadVideo(
           args.url,
           `(${completed.size})`,
         );
-        outcome = { mediaDir, completed };
+        outcome = { mediaDir, completed, oversized: false };
         break;
       }
       if (args.signal?.aborted) break;
@@ -197,6 +204,13 @@ export async function downloadVideo(
     if (produced.length === 0) {
       log.warn("[pond yt-dlp] no output file produced", args.url);
       await cleanup();
+      if (outcome.oversized && prefs.maxFileSizeMb) {
+        return {
+          ok: false,
+          reason: "oversized",
+          limitMb: prefs.maxFileSizeMb,
+        };
+      }
       return FAILED;
     }
 

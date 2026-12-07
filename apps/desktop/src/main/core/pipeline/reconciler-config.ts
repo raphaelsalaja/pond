@@ -78,6 +78,7 @@ const ArchivePayloadSchema = z
 const FetchVideoPayloadSchema = z
   .object({
     requested: z.boolean().optional().catch(undefined),
+    priority: z.string().optional().catch(undefined),
     download: DownloadRequestSchema.optional().catch(undefined),
   })
   .catch({});

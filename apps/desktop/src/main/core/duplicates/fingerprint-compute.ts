@@ -1,13 +1,5 @@
 import sharp from "sharp";
-import { decodeAudioSamples } from "../../lib/ffmpeg-audio";
 import { probeMediaDuration, sampleGrayFrames } from "../../lib/ffmpeg-frame";
-import {
-  AUDIO_PRINT_MAX_SECONDS,
-  AUDIO_PRINT_SAMPLE_RATE,
-  audioPrintFromSamples,
-  encodeAudioPrint,
-  isSilent,
-} from "../../lib/fingerprint/audio-print";
 import {
   DHASH_HEIGHT,
   DHASH_WIDTH,
@@ -25,6 +17,8 @@ import {
   videoSampleTimes,
 } from "../../lib/fingerprint/video-print";
 import { decodeHeicOnMacIfNeeded } from "../../lib/heic";
+import { QueueWorkerAudioPrintResultSchema } from "../pipeline/worker-contract";
+import { runQueueWorkerJob } from "../pipeline/worker-host";
 import { binariesAvailable } from "../refresh/binaries";
 import { FFMPEG_UNAVAILABLE, FINGERPRINT_ALGORITHMS } from "./fingerprints";
 import type { FingerprintAlgorithm, FingerprintStatus } from "./fingerprints";
@@ -36,9 +30,6 @@ export interface FingerprintOutcome {
 }
 
 const MIN_DETAILED_FRAMES = 5;
-/** FFmpeg reports a file with no audio stream as a mapping error; that file will never have a print. */
-const NO_AUDIO_STREAM =
-  /does not contain any stream|matches no streams|Output file is empty/i;
 
 export async function imageFingerprint(
   source: string | Buffer,
@@ -85,32 +76,14 @@ async function videoFingerprint(path: string): Promise<FingerprintOutcome> {
 }
 
 async function audioFingerprint(path: string): Promise<FingerprintOutcome> {
-  const duration = await probeMediaDuration(path);
-  if (!duration) return { status: "failed", error: "No readable duration" };
-  let samples: Float32Array;
-  try {
-    ({ audio: samples } = await decodeAudioSamples(
-      path,
-      AUDIO_PRINT_SAMPLE_RATE * AUDIO_PRINT_MAX_SECONDS,
-      0,
-      AUDIO_PRINT_SAMPLE_RATE,
-    ));
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (NO_AUDIO_STREAM.test(message)) {
-      return { status: "unsupported", error: "No audio track" };
-    }
-    throw error;
-  }
-  if (samples.length === 0) {
-    return { status: "unsupported", error: "No audio track" };
-  }
-  if (isSilent(samples)) {
-    return { status: "low-detail" };
-  }
-  const print = audioPrintFromSamples(samples, duration);
-  if (print.frames.length === 0) return { status: "low-detail" };
-  return { status: "ok", value: encodeAudioPrint(print) };
+  const result = await runQueueWorkerJob({
+    operation: "audio_print",
+    sourcePath: path,
+    /** No task owns a fingerprint, so there is no lease to fence. */
+    leaseToken: "fingerprint",
+    cancellationFence: 0,
+  });
+  return QueueWorkerAudioPrintResultSchema.parse(result);
 }
 
 export async function computeFingerprint(

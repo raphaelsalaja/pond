@@ -14,6 +14,7 @@ import {
   ChallengedError,
   RateLimitedError,
   SaveTransientError,
+  SourceBusyError,
   TransientError,
 } from "./extractors/errors";
 import { retryKeepsSaveComplete } from "./queue-generations";
@@ -104,6 +105,9 @@ export async function markDone(task: Task): Promise<boolean> {
     .run();
   return result.changes === 1;
 }
+
+/** Rate limits never use up an attempt, so a retry of a Save that was already complete stops waiting on them after this long. */
+const REOPENED_RATE_LIMIT_MS = 3 * 24 * 60 * 60_000;
 
 export interface FailureResult {
   outcome: "deferred" | "blocked" | "failed" | "dead";
@@ -203,7 +207,10 @@ export async function handleFailure(
           log.warn("[pond pipeline] sign-in status update failed", error);
         }
       }
-    } else if (cause instanceof RateLimitedError) {
+    } else if (
+      cause instanceof RateLimitedError &&
+      !(cause instanceof SourceBusyError)
+    ) {
       const ms = (cause.retryAfterSec ?? 60) * 1000;
       setSourceCooldown(source, ms);
     } else if (countsTowardSourceBreaker(cause)) {
@@ -215,6 +222,17 @@ export async function handleFailure(
     attempts: task.attempts,
     maxAttempts: task.maxAttempts,
   });
+  if (
+    cause instanceof RateLimitedError &&
+    (await retryKeepsSaveComplete(
+      task.saveId,
+      task.op,
+      Date.now() - REOPENED_RATE_LIMIT_MS,
+    ))
+  ) {
+    decision.status = "dead";
+    decision.deferredReason = null;
+  }
   if (decision.status === "blocked") metrics.tasksBlocked++;
   const db = await getDb();
 

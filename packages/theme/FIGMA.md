@@ -9,7 +9,7 @@ All files live in the Pond project in Figma. Past quarter files move to a separa
 | File | Holds |
 | --- | --- |
 | [Pond — System](https://www.figma.com/design/XRnKal5ssnzQra25OlhmSv) | Variables, text styles, and shadows mirrored from this package. Published as the library every other file uses. |
-| [Pond — 2026 Q4](https://www.figma.com/design/h2kHc5ARTfgV8m5f9phyya) | Working file for the quarter. One page per piece of work, named with the [domain language](../../AGENTS.md#domain-language), copied from its Template page. Each page has a brief, then three sections: 1 · Now (screenshots of the app), 2 · Explore, 3 · Ready to build. A new file each quarter. |
+| [Pond — 2026 Q4](https://www.figma.com/design/h2kHc5ARTfgV8m5f9phyya) | Working file for the quarter. One page per piece of work, named with the words the app uses, copied from its Template page. Each page has a brief, then three sections: 1 · Now (screenshots of the app), 2 · Explore, 3 · Ready to build. A new file each quarter. |
 | [Pond — Brand](https://www.figma.com/design/dOs2gEaZJlq2DkGsERJxLU) | Mark and Wordmark components (from `packages/icons/brand/icon.svg` and `packages/ui/src/wordmark`), the 13 app icon tints, one component per Fish species (from `SPECIES_ART` in the desktop app), favicons and extension icons. App icons are flat stand-ins; the real ones are Icon Composer files in `packages/icons/brand/tints`. |
 | [Pond — Website](https://www.figma.com/design/z8OMMFXSFgwMeXXEhvAT2G) | Home, with a section map naming each component in `apps/website/app/components` and its copy from `content/home.ts`; the other routes; the OG image as `opengraph-image.tsx` renders it; Chrome Web Store assets at the store's sizes. |
 

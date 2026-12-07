@@ -1,9 +1,10 @@
-import { setTimeout as delay } from "node:timers/promises";
 import type { MediaType } from "@pond/schema/db";
 import type { Capture, CaptureMedia, CaptureMetrics } from "@pond/schema/raw";
 import { arenaLinkUrl } from "@shared/web-page-save";
 import log from "electron-log/main.js";
 import { z } from "zod";
+import { governedSave } from "../../../pipeline/request-pace";
+import type { PublicFetch, RequestPace } from "../../../pipeline/request-pace";
 
 interface ArenaChannelInfo {
   id?: string;
@@ -14,21 +15,6 @@ interface ArenaChannelInfo {
 
 const API_BASE = "https://api.are.na/v2";
 const REQUEST_TIMEOUT_MS = 15_000;
-
-const RATE_LIMIT_PER_MIN = 30;
-const TOKEN_INTERVAL_MS = Math.ceil(60_000 / RATE_LIMIT_PER_MIN);
-
-let nextTokenAt = 0;
-
-async function acquireToken(): Promise<void> {
-  const now = Date.now();
-  const earliest = Math.max(now, nextTokenAt);
-  nextTokenAt = earliest + TOKEN_INTERVAL_MS;
-  const wait = earliest - now;
-  if (wait > 0) {
-    await delay(wait);
-  }
-}
 
 interface ArenaApiFailure {
   ok: false;
@@ -41,16 +27,18 @@ type ArenaApiResult<T> = { ok: true; value: T } | ArenaApiFailure;
 async function fetchJson<T>(
   url: string,
   schema: z.ZodType<T>,
-  attempt = 0,
+  pace: RequestPace,
+  request: PublicFetch,
 ): Promise<ArenaApiResult<T>> {
-  await acquireToken();
   let res: Response;
   try {
-    res = await fetch(url, {
-      credentials: "omit",
-      headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
+    res = await pace(() =>
+      request(url, {
+        credentials: "omit",
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      }),
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const reason =
@@ -61,15 +49,6 @@ async function fetchJson<T>(
     return { ok: false, status: 0, reason };
   }
 
-  if (res.status === 429 && attempt === 0) {
-    const retryAfter = Number(res.headers.get("retry-after") ?? "1");
-    const waitMs = Number.isFinite(retryAfter)
-      ? Math.max(1000, retryAfter * 1000)
-      : 1000;
-    log.info("[pond arena:api] 429; retrying after", waitMs, url);
-    await delay(waitMs);
-    return fetchJson(url, schema, attempt + 1);
-  }
   if (res.status === 429) {
     return { ok: false, status: 429, reason: "rate_limited" };
   }
@@ -162,9 +141,15 @@ const ArenaBlockSchema = z
 
 export type ArenaBlock = z.infer<typeof ArenaBlockSchema>;
 
-function fetchArenaBlock(blockId: string): Promise<ArenaApiResult<ArenaBlock>> {
+function fetchArenaBlock(
+  blockId: string,
+  signal?: AbortSignal,
+  request: PublicFetch = fetch,
+): Promise<ArenaApiResult<ArenaBlock>> {
   const url = `${API_BASE}/blocks/${encodeURIComponent(blockId)}`;
-  return fetchJson(url, ArenaBlockSchema);
+  return governedSave("arena", signal, (pace) =>
+    fetchJson(url, ArenaBlockSchema, pace, request),
+  );
 }
 
 interface ArenaPickedMedia {
@@ -269,7 +254,7 @@ type ArenaCaptureResult =
   | { ok: false; reason: string };
 
 interface ArenaCaptureDeps {
-  fetchBlock: (blockId: string) => Promise<ArenaApiResult<ArenaBlock>>;
+  fetchBlock: typeof fetchArenaBlock;
   extractPage: (url: URL, signal?: AbortSignal) => Promise<Capture>;
 }
 
@@ -288,10 +273,14 @@ const defaultDeps: ArenaCaptureDeps = {
 };
 
 export async function fetchArenaCapture(
-  args: { sourceId: string; signal?: AbortSignal },
+  args: { sourceId: string; signal?: AbortSignal; request?: PublicFetch },
   deps: ArenaCaptureDeps = defaultDeps,
 ): Promise<ArenaCaptureResult> {
-  const fetched = await deps.fetchBlock(args.sourceId);
+  const fetched = await deps.fetchBlock(
+    args.sourceId,
+    args.signal,
+    args.request,
+  );
   if (!fetched.ok) return { ok: false, reason: fetched.reason };
 
   const capture = captureFromBlock(fetched.value);

@@ -1,7 +1,10 @@
 import type { WatchKind } from "@pond/schema/db";
+import { governed } from "../pipeline/request-pace";
+import type { RequestPace } from "../pipeline/request-pace";
 import { readFeed } from "./feed";
 import type { FetchWatchPage, WatchHarvestResult } from "./types";
 
+const REQUEST_TIMEOUT_MS = 15_000;
 const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 " +
   "(KHTML, like Gecko) Version/17.0 Safari/605.1.15 PondBot/0.1";
@@ -20,6 +23,7 @@ export async function listPinterestWatch(
   kind?: WatchKind,
   signal?: AbortSignal,
   fetchPage: FetchWatchPage = fetch,
+  pace: RequestPace = governed("pinterest", signal),
 ): Promise<WatchHarvestResult> {
   const url = feedUrl(handle, kind);
   if (!url) return { ok: false, reason: "unknown" };
@@ -28,7 +32,15 @@ export async function listPinterestWatch(
     (address, init) => {
       const headers = new Headers(init.headers);
       headers.set("user-agent", USER_AGENT);
-      return fetchPage(address, { ...init, headers });
+      /** The feed's own timeout starts before the governor's wait, so the request gets a fresh one. */
+      return pace(() => {
+        const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+        return fetchPage(address, {
+          ...init,
+          headers,
+          signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        });
+      });
     },
     signal,
   );

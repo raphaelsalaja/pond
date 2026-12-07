@@ -1,14 +1,15 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import type { ListKind } from "@pond/schema/db";
 import type { Capture } from "@pond/schema/raw";
 import { session } from "electron";
 import log from "electron-log/main.js";
-import pLimit from "p-limit";
+import { governed, governedSave } from "../../../pipeline/request-pace";
+import type { RequestPace } from "../../../pipeline/request-pace";
 import { mergeEntryListKinds, unionById } from "../../../sync/harvest-union";
 import {
   browserUserAgent,
   PUBLIC_PARTITION,
 } from "../../harvest-window/constants";
+import { sleep } from "../lib/sleep";
 import type {
   ListEntry,
   ListHarvestArgs,
@@ -31,17 +32,18 @@ import { captureFromPost, postEntry } from "./normalize";
 const MAX_PAGES = 50;
 const PAGE_SIZE = 100;
 const HYDRATE_BATCH = 25;
-const HYDRATE_CONCURRENCY = 2;
 const PAGE_GAP_MS = 300;
 
 /** Likes and posts are public, so reads use a jar no signed-in Source shares. */
-export function publicGet(): AtGet {
+export function publicGet(pace: RequestPace): AtGet {
   const ses = session.fromPartition(PUBLIC_PARTITION);
   const ua = browserUserAgent();
   return (url) =>
-    ses.fetch(url, {
-      headers: { "user-agent": ua, accept: "application/json" },
-    });
+    pace(() =>
+      ses.fetch(url, {
+        headers: { "user-agent": ua, accept: "application/json" },
+      }),
+    );
 }
 
 function failure(status: number): Extract<ListHarvestResult, { ok: false }> {
@@ -49,37 +51,31 @@ function failure(status: number): Extract<ListHarvestResult, { ok: false }> {
   return { ok: false, reason: "unknown" };
 }
 
-/** Posts that were deleted or hidden simply don't come back, so the map leaves them out. */
+/** Posts that were deleted or hidden simply don't come back, so the map leaves them out. Null means a rate limit cut the read short. */
 async function hydrate(
   get: AtGet,
   uris: ReadonlyArray<string>,
-): Promise<Map<string, BlueskyPost>> {
+): Promise<Map<string, BlueskyPost> | null> {
   const posts = new Map<string, BlueskyPost>();
-  const limit = pLimit(HYDRATE_CONCURRENCY);
-  const batches: Array<Array<string>> = [];
   for (let i = 0; i < uris.length; i += HYDRATE_BATCH) {
-    batches.push(uris.slice(i, i + HYDRATE_BATCH));
+    const query = new URLSearchParams();
+    for (const uri of uris.slice(i, i + HYDRATE_BATCH)) {
+      query.append("uris", uri);
+    }
+    const res = await readJson(
+      get,
+      `${APPVIEW}/app.bsky.feed.getPosts?${query}`,
+    );
+    if (res?.status === 429) return null;
+    const parsed = PostsSchema.safeParse(res?.body);
+    if (!parsed.success) {
+      log.warn("[pond bluesky] hydration failed", res?.status ?? 0);
+      continue;
+    }
+    for (const post of parsed.data.posts) {
+      if (post) posts.set(post.uri, post);
+    }
   }
-  await Promise.all(
-    batches.map((batch) =>
-      limit(async () => {
-        const query = new URLSearchParams();
-        for (const uri of batch) query.append("uris", uri);
-        const res = await readJson(
-          get,
-          `${APPVIEW}/app.bsky.feed.getPosts?${query}`,
-        );
-        const parsed = PostsSchema.safeParse(res?.body);
-        if (!parsed.success) {
-          log.warn("[pond bluesky] hydration failed", res?.status ?? 0);
-          return;
-        }
-        for (const post of parsed.data.posts) {
-          if (post) posts.set(post.uri, post);
-        }
-      }),
-    ),
-  );
   return posts;
 }
 
@@ -140,6 +136,7 @@ export async function readBlueskyLikes(
       get,
       records.map((r) => r.value.subject.uri),
     );
+    if (!posts) return page === 0 ? failure(429) : unfinished();
     let fresh = 0;
     let read = 0;
     for (const record of records) {
@@ -252,7 +249,17 @@ export async function readBlueskyLists(
     if (!walk.ok) {
       /** Bookmarks need a bsky.app sign-in that likes don't, so a signed-out page only skips that list. */
       const optional = kind === "saved" && wanted.includes("liked");
-      if (!optional && entries.length === 0) return walk;
+      const limited = walk.reason === "rate_limited";
+      if ((limited || !optional) && entries.length === 0) return walk;
+      if (limited) {
+        return {
+          ok: true,
+          entries,
+          reachedEnd: false,
+          seen: entries.length,
+          resumeCursor: `${kind}:${listArgs.resumeCursor ?? ""}`,
+        };
+      }
       log.warn("[pond bluesky] list walk failed", kind, walk.reason);
       continue;
     }
@@ -285,7 +292,8 @@ export async function harvestBlueskyLists(
 ): Promise<ListHarvestResult> {
   if (!did) return { ok: false, reason: "auth_required" };
   return readBlueskyLists(args, {
-    liked: (listArgs) => readBlueskyLikes(listArgs, publicGet(), did),
+    liked: (listArgs) =>
+      readBlueskyLikes(listArgs, publicGet(governed("bluesky")), did),
     saved: async (listArgs) => {
       const { harvestBlueskyBookmarks } = await import("./session");
       return harvestBlueskyBookmarks(listArgs, did, partition);
@@ -296,6 +304,9 @@ export async function harvestBlueskyLists(
 export async function fetchBlueskyCapture(args: {
   sourceId: string;
   url: string;
+  signal?: AbortSignal;
 }): Promise<BlueskyCaptureResult> {
-  return readBlueskyCapture(args.sourceId, args.url, publicGet());
+  return governedSave("bluesky", args.signal, (pace) =>
+    readBlueskyCapture(args.sourceId, args.url, publicGet(pace)),
+  );
 }

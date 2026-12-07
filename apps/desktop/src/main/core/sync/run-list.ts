@@ -263,6 +263,9 @@ export async function syncListSource(
         (e) => e.sourceId,
         mergeEntryListKinds,
       );
+      if (baseline.full && !liked.reachedEnd) {
+        gaps.push("Older likes weren't reached.");
+      }
     } else {
       log.warn(`[pond sync:instagram] likes harvest failed: ${liked.reason}`);
       gaps.push(listGapNote("Likes", liked.reason));
@@ -306,7 +309,13 @@ export async function syncListSource(
         (e) => e.sourceId,
         mergeEntryListKinds,
       );
-      await patchAccountSync(accountId, { lastSubscriptionCheckAt: checkedAt });
+      if (posts.complete) {
+        await patchAccountSync(accountId, {
+          lastSubscriptionCheckAt: checkedAt,
+        });
+      } else {
+        gaps.push(listGapNote("Some subscriptions", "rate_limited"));
+      }
     } else {
       log.warn(`[pond sync:substack] subscriptions failed: ${posts.reason}`);
       gaps.push(listGapNote("Subscriptions", posts.reason));

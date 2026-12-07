@@ -1,9 +1,9 @@
 import type { FunctionComponent, SVGProps } from "react";
 
-/** The stroke is part of the drawing, so callers can't override it. */
+/** The stroke is part of the drawing and `size` sets both lengths, so callers override neither. */
 export interface IconProps extends Omit<
   SVGProps<SVGSVGElement>,
-  "strokeWidth"
+  "strokeWidth" | "width" | "height"
 > {
   /** Rendered width and height. Numbers are pixels. */
   size?: number | string;

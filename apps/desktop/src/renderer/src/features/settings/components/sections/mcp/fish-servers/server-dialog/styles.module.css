@@ -18,7 +18,7 @@
   padding: 0;
   margin-bottom: var(--ds-space-md);
   font-size: var(--ds-text-small);
-  font-weight: 500;
+  font-weight: var(--ds-weight-strong);
   color: var(--ds-foreground-primary);
 }
 

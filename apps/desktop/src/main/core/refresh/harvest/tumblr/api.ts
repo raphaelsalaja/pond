@@ -1,10 +1,12 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import type { Capture } from "@pond/schema/raw";
 import { session } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
+import { governed, governedSave } from "../../../pipeline/request-pace";
+import type { RequestPace } from "../../../pipeline/request-pace";
 import { partitionForIngest } from "../../../sync/accounts";
-import { browserUserAgent, PARTITION } from "../../harvest-window/constants";
+import { browserUserAgent } from "../../harvest-window/constants";
+import { sleep } from "../lib/sleep";
 import type {
   ListEntry,
   ListHarvestArgs,
@@ -44,11 +46,11 @@ const StateSchema = z.object({
   apiFetchStore: z.object({ API_TOKEN: z.string().min(1) }),
 });
 
-function sessionGet(partition: string): TumblrGet {
+function sessionGet(partition: string, pace: RequestPace): TumblrGet {
   const ses = session.fromPartition(partition);
   const ua = browserUserAgent();
   return (url, headers) =>
-    ses.fetch(url, { headers: { "user-agent": ua, ...headers } });
+    pace(() => ses.fetch(url, { headers: { "user-agent": ua, ...headers } }));
 }
 
 /** The web app's bearer is an app token embedded in every `www` page; your `sid` cookie carries the account. */
@@ -103,9 +105,10 @@ function failure(status: number): Extract<ListHarvestResult, { ok: false }> {
 }
 
 export async function probeTumblrHandle(
-  partition: string = PARTITION,
+  partition: string,
+  pace: RequestPace,
 ): Promise<string | null> {
-  const get = sessionGet(partition);
+  const get = sessionGet(partition, pace);
   const token = await readToken(get);
   if (!token) return null;
   const info = await tumblrJson(get, token, "/v2/user/info", UserInfoSchema);
@@ -196,15 +199,25 @@ export type TumblrCaptureResult =
   | { ok: true; capture: Capture }
   | { ok: false; reason: "not_found" | "auth_required" | "error" };
 
+/** The app token the last harvest used, so a Save costs one request instead of two. */
+export interface HeldToken {
+  token?: string;
+}
+
+const heldToken: HeldToken = {};
+
 export async function readTumblrCapture(
   sourceId: string,
   url: string,
   get: TumblrGet,
+  held: HeldToken = {},
 ): Promise<TumblrCaptureResult> {
   const blog = blogFromUrl(url);
   if (!blog) return { ok: false, reason: "not_found" };
-  const token = await readToken(get);
+  const reused = held.token;
+  const token = reused ?? (await readToken(get));
   if (!token) return { ok: false, reason: "error" };
+  held.token = token;
   const result = await tumblrJson(
     get,
     token,
@@ -212,6 +225,13 @@ export async function readTumblrCapture(
     PermalinkSchema,
   );
   if (!result.ok) {
+    if (reused && (result.status === 401 || result.status === 403)) {
+      /** Its own holder, so Saves read at the same time can't retry each other's token forever. */
+      const renewed: HeldToken = {};
+      const retried = await readTumblrCapture(sourceId, url, get, renewed);
+      if (renewed.token) held.token = renewed.token;
+      return retried;
+    }
     if (result.status === 404) return { ok: false, reason: "not_found" };
     if (result.status === 401 || result.status === 403) {
       return { ok: false, reason: "auth_required" };
@@ -230,7 +250,10 @@ export async function harvestTumblrLikes(
 ): Promise<ListHarvestResult> {
   return readTumblrLikes(
     args,
-    sessionGet(partition ?? (await partitionForIngest("tumblr"))),
+    sessionGet(
+      partition ?? (await partitionForIngest("tumblr")),
+      governed("tumblr"),
+    ),
   );
 }
 
@@ -238,10 +261,15 @@ export async function fetchTumblrCapture(args: {
   sourceId: string;
   url: string;
   accountId?: string | null;
+  signal?: AbortSignal;
 }): Promise<TumblrCaptureResult> {
-  return readTumblrCapture(
-    args.sourceId,
-    args.url,
-    sessionGet(await partitionForIngest("tumblr", args.accountId)),
+  const partition = await partitionForIngest("tumblr", args.accountId);
+  return governedSave("tumblr", args.signal, (pace) =>
+    readTumblrCapture(
+      args.sourceId,
+      args.url,
+      sessionGet(partition, pace),
+      heldToken,
+    ),
   );
 }
