@@ -47,3 +47,10 @@ export function legacyImportOrigin(save: {
     if (save.sourceId.startsWith(prefix)) return origin;
   return null;
 }
+
+/** Origins whose files come straight from the user's disk, so a file's own creation date is the Save's original date. */
+export const FILE_DATE_ORIGINS: ReadonlySet<ImportOrigin> = new Set([
+  "files",
+  "clipboard",
+  "watched-folder",
+]);
