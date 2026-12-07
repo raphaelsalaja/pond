@@ -1,5 +1,6 @@
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
+import { parkPointer } from "./test/commands";
 
 export default defineConfig({
   test: {
@@ -23,6 +24,7 @@ export default defineConfig({
             provider: playwright(),
             instances: [{ browser: "chromium" }],
             viewport: { width: 800, height: 600 },
+            commands: { parkPointer },
           },
         },
       },
