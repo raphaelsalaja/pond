@@ -26,7 +26,8 @@ export function createPostCache(
     | "reddit"
     | "youtube"
     | "github"
-    | "substack",
+    | "substack"
+    | "arena",
   limit = POSTS_KEPT,
 ): PostCache {
   const posts = new Map<string, { post: JsonRecord; observedAt: number }>();

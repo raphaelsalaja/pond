@@ -16,6 +16,13 @@ describe("seedForSite", () => {
     );
   });
 
+  it("passes an Are.na Seed from are.na", () => {
+    const arena = { ...seed, source: "arena", post: { id: 2_824_521 } };
+    expect(seedForSite("https://www.are.na/block/2824521", arena)).toEqual(
+      arena,
+    );
+  });
+
   it("passes a Substack Seed from a publication's address", () => {
     const substack = { ...seed, source: "substack", post: { post: { id: 1 } } };
     expect(
