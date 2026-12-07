@@ -1,12 +1,69 @@
+import { mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { EAGLE_SUPPORTED_EXTENSIONS } from "@shared/eagle-formats";
 import { classifyLibraryFile } from "@shared/file-format";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   classifyManualSave,
+  importedPublishedAt,
+  inspectImportPaths,
   keepNote,
   mediaTypeForImportedFiles,
+  originalFileDate,
   storageKindForImport,
 } from "./manual-import";
+
+const roots: Array<string> = [];
+afterEach(async () => {
+  await Promise.all(
+    roots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
+  );
+});
+
+describe("original file date", () => {
+  const old = new Date("2014-03-09T12:00:00.000Z");
+
+  it("keeps an old file's date as the Save's own date", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pond-file-date-"));
+    roots.push(root);
+    const path = join(root, "old-note.txt");
+    await writeFile(path, "written long ago");
+    await utimes(path, old, old);
+
+    const { items } = await inspectImportPaths([path]);
+
+    expect(items[0]?.originalDate?.getTime()).toBe(old.getTime());
+    expect(
+      importedPublishedAt({ importedFrom: "files" }, items)?.getTime(),
+    ).toBe(old.getTime());
+  });
+
+  it("falls back to the modified time when there is no birth time", () => {
+    expect(
+      originalFileDate({ birthtimeMs: 0, mtimeMs: old.getTime() }),
+    ).toEqual(old);
+    expect(
+      originalFileDate({ birthtimeMs: Date.now(), mtimeMs: old.getTime() }),
+    ).toEqual(old);
+    expect(originalFileDate({ birthtimeMs: 0, mtimeMs: 0 })).toBeNull();
+  });
+
+  it("uses the earliest file and leaves dates from other libraries alone", () => {
+    const newer = new Date("2020-01-01T00:00:00.000Z");
+    const items = [{ originalDate: newer }, { originalDate: old }, {}];
+    expect(importedPublishedAt({ importedFrom: "watched-folder" }, items)).toBe(
+      old,
+    );
+    expect(
+      importedPublishedAt({ importedFrom: "eagle" }, items),
+    ).toBeUndefined();
+    expect(importedPublishedAt({}, items)).toBeUndefined();
+    expect(
+      importedPublishedAt({ importedFrom: "files", publishedAt: newer }, items),
+    ).toBe(newer);
+  });
+});
 
 describe("keepNote", () => {
   it("keeps leading and trailing whitespace", () => {
