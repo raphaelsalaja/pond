@@ -240,6 +240,7 @@ export function LibraryDestinations({
   });
   const counts = useSidebarCounts();
   const [sidebar, patch, loaded] = usePrefs("sidebar");
+  const [{ scope: notesScope }] = usePrefs("notesView");
   const [order, setOrder] = useState(sidebar.order);
   const [activeSort, setActiveSort] = useState<{
     destination: SidebarDestination;
@@ -328,7 +329,7 @@ export function LibraryDestinations({
       case "splitPosts":
         return counts.splitPosts;
       case "notes":
-        return counts.notes;
+        return notesScope === "text" ? counts.textSaves : counts.notes;
       case "random":
         return undefined;
     }
@@ -477,7 +478,7 @@ export function LibraryDestinations({
             <Row
               label="Notes"
               icon={<IconNotepad />}
-              count={counts.notes}
+              count={notesScope === "text" ? counts.textSaves : counts.notes}
               badgeStyle={badgeStyle}
               active={isDestinationActive(destination)}
               {...dragProps}

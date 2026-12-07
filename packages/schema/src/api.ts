@@ -129,6 +129,8 @@ export const ApiLibraryQueryRequestSchema = z.object({
       untagged: z.boolean().optional(),
       /** Only Note Saves: Markdown documents written in Pond or imported. */
       notes: z.boolean().optional(),
+      /** Notes and every other Save that reads as text, such as articles. */
+      textSaves: z.boolean().optional(),
       folderIds: z.array(z.string()).optional(),
       uncategorized: z.boolean().optional(),
       inbox: InboxStateSchema.optional(),

@@ -1,5 +1,6 @@
 import { IconAscendingSorting, IconDescendingSorting } from "@pond/icons";
-import { Button } from "@pond/ui";
+import { Button, Toggle, ToggleGroup } from "@pond/ui";
+import type { NotesScope } from "@shared/note-saves";
 import { useMemo } from "react";
 import { SavePackedGrid } from "@/features/library/components/layouts/packed-grid";
 import { packList } from "@/features/library/components/layouts/packing";
@@ -9,6 +10,7 @@ import type { SortKey } from "@/features/library/hooks/use-view";
 import { useDeferredGridWidth } from "@/features/library/state/shell-state";
 import { NoteRowDateProvider } from "@/features/saves";
 import type { Save } from "@/features/saves/types";
+import { usePrefs } from "@/shared/state/prefs";
 import styles from "./styles.module.css";
 
 /** Tall enough for a title over one line of text. */
@@ -38,36 +40,80 @@ export function nextNoteSort(current: NoteSort, key: SortKey): NoteSort {
   };
 }
 
+/** What the Notes destination can list, in the order the header offers them. */
+const NOTES_SCOPE_OPTIONS: ReadonlyArray<{
+  value: NotesScope;
+  label: string;
+}> = [
+  { value: "notes", label: "Notes" },
+  { value: "text", label: "All Text Saves" },
+];
+
+/** Picks what the Notes destination lists; each Library remembers its own choice. */
+function NotesScopeControl() {
+  const [{ scope }, patch] = usePrefs("notesView");
+  return (
+    <ToggleGroup
+      aria-label="Show"
+      value={[scope]}
+      onValueChange={(value) => {
+        const next = NOTES_SCOPE_OPTIONS.find(
+          (option) => option.value === value[0],
+        );
+        if (next) void patch({ scope: next.value });
+      }}
+    >
+      {NOTES_SCOPE_OPTIONS.map(({ value, label }) => (
+        <Toggle key={value} type="button" size="sm" value={value}>
+          {label}
+        </Toggle>
+      ))}
+    </ToggleGroup>
+  );
+}
+
+/** The scope control on its own, for a Notes destination with nothing to list. */
+export function NotesEmptyHeader() {
+  return (
+    <div className={styles.header}>
+      <NotesScopeControl />
+    </div>
+  );
+}
+
 function NotesListHeader() {
   const { state, actions } = useView();
   return (
-    <div className={styles.header} role="toolbar" aria-label="Sort Notes">
-      {NOTE_SORTS.map(({ key, label }) => {
-        const active = state.sort.key === key;
-        return (
-          <Button
-            key={key}
-            size="xs"
-            variant="text"
-            aria-pressed={active}
-            aria-label={
-              active
-                ? `${label}, ${state.sort.dir === "asc" ? "Ascending" : "Descending"}`
-                : label
-            }
-            onClick={() => actions.setSort(nextNoteSort(state.sort, key))}
-          >
-            {label}
-            {active ? (
-              state.sort.dir === "asc" ? (
-                <IconAscendingSorting aria-hidden="true" />
-              ) : (
-                <IconDescendingSorting aria-hidden="true" />
-              )
-            ) : null}
-          </Button>
-        );
-      })}
+    <div className={styles.header}>
+      <NotesScopeControl />
+      <div className={styles.sorts} role="toolbar" aria-label="Sort Notes">
+        {NOTE_SORTS.map(({ key, label }) => {
+          const active = state.sort.key === key;
+          return (
+            <Button
+              key={key}
+              size="xs"
+              variant="text"
+              aria-pressed={active}
+              aria-label={
+                active
+                  ? `${label}, ${state.sort.dir === "asc" ? "Ascending" : "Descending"}`
+                  : label
+              }
+              onClick={() => actions.setSort(nextNoteSort(state.sort, key))}
+            >
+              {label}
+              {active ? (
+                state.sort.dir === "asc" ? (
+                  <IconAscendingSorting aria-hidden="true" />
+                ) : (
+                  <IconDescendingSorting aria-hidden="true" />
+                )
+              ) : null}
+            </Button>
+          );
+        })}
+      </div>
     </div>
   );
 }

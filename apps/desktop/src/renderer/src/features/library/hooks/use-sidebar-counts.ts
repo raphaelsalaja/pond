@@ -23,6 +23,7 @@ function sameCounts(a: LibrarySidebarCounts, b: LibrarySidebarCounts): boolean {
     a.recentlyUsed === b.recentlyUsed &&
     a.splitPosts === b.splitPosts &&
     a.notes === b.notes &&
+    a.textSaves === b.textSaves &&
     a.inbox === b.inbox &&
     a.inboxSnoozed === b.inboxSnoozed &&
     a.trash === b.trash &&
@@ -39,6 +40,7 @@ const EMPTY: LibrarySidebarCounts = {
   recentlyUsed: 0,
   splitPosts: 0,
   notes: 0,
+  textSaves: 0,
   inbox: 0,
   inboxSnoozed: 0,
   trash: 0,

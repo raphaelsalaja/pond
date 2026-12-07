@@ -69,6 +69,7 @@ function emptySidebarCounts(): LibrarySidebarCounts {
     recentlyUsed: 0,
     splitPosts: 0,
     notes: 0,
+    textSaves: 0,
     inbox: 0,
     inboxSnoozed: 0,
     trash: 0,

@@ -13,6 +13,7 @@ import { libraryEmptyKind } from "@/features/library/components/empty/kind";
 import { FolderBrowser } from "@/features/library/components/folder-browser";
 import { HoverPreview } from "@/features/library/components/hover-preview";
 import { LibraryGrid } from "@/features/library/components/layouts/grid";
+import { NotesEmptyHeader } from "@/features/library/components/layouts/notes-list";
 import { LayoutSwitcher } from "@/features/library/components/layouts/switcher";
 import { useFolderDownloading } from "@/features/library/hooks/use-folder-downloading";
 import { useGridHotkeys } from "@/features/library/hooks/use-grid-hotkeys";
@@ -238,16 +239,19 @@ export function LibraryView() {
             !data.paging.settledEmpty) ? (
           <LibraryLoading />
         ) : data.filtered.length === 0 && (!hasChildFolders || filtering) ? (
-          <LibraryEmptyState
-            mode={data.mode}
-            navKind={nav.kind}
-            folderId={nav.kind === "folder" ? nav.id : undefined}
-            hasActiveSearch={data.hasActiveSearch}
-            hasActiveFilter={data.hasActiveFilter}
-            searchText={data.searchText}
-            libraryTotal={paging.total}
-            downloading={downloading}
-          />
+          <>
+            {nav.kind === "notes" ? <NotesEmptyHeader /> : null}
+            <LibraryEmptyState
+              mode={data.mode}
+              navKind={nav.kind}
+              folderId={nav.kind === "folder" ? nav.id : undefined}
+              hasActiveSearch={data.hasActiveSearch}
+              hasActiveFilter={data.hasActiveFilter}
+              searchText={data.searchText}
+              libraryTotal={paging.total}
+              downloading={downloading}
+            />
+          </>
         ) : nav.kind === "folder" ? (
           <FolderBrowser
             parentId={nav.id}
