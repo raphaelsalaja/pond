@@ -135,6 +135,8 @@ export const CanvasItemSchema = z.discriminatedUnion("kind", [
     kind: z.literal("save"),
     saveId: z.string().min(1).max(200),
     crop: CanvasCropSchema.optional(),
+    /** Hides the title and domain under the image. Omitted while they show. */
+    hideDetails: z.boolean().optional(),
   }),
   z.object({
     ...frame,

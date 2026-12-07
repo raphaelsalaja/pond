@@ -58,6 +58,7 @@ export function SaveItem({
         data-selected={selected || undefined}
         data-missing={missing || undefined}
         data-trashed={save?.deletedAt ? true : undefined}
+        data-bare={data.hideDetails || undefined}
         style={
           data.rotation
             ? { transform: `rotate(${data.rotation}deg)` }
@@ -137,7 +138,7 @@ export function SaveItem({
             </div>
           ) : null}
         </div>
-        <div className={styles.caption}>
+        <div className={styles.caption} data-caption>
           <span className={styles.title}>
             {missing ? "Missing Save" : title}
           </span>

@@ -1369,6 +1369,41 @@ export function Board({ canvas }: BoardProps) {
         );
         return;
       }
+      case "details": {
+        const saves = latest.current.nodes.filter(
+          (node) =>
+            node.selected &&
+            node.type === "save" &&
+            Boolean(node.data.hideDetails) === command.show,
+        );
+        if (!saves.length) return;
+        record();
+        /** The caption stays laid out while hidden, so its height is there to give back or take away and the image keeps its place. */
+        const captions = new Map(
+          saves.map((node) => [
+            node.id,
+            wrapper.current?.querySelector<HTMLElement>(
+              `.react-flow__node[data-id="${CSS.escape(node.id)}"] [data-caption]`,
+            )?.offsetHeight ?? 0,
+          ]),
+        );
+        setNodes((existing) =>
+          existing.map((node) => {
+            const caption = captions.get(node.id);
+            if (caption === undefined || node.type !== "save") return node;
+            const { hideDetails: _hidden, ...data } = node.data;
+            const height = frameOf(node).height;
+            return {
+              ...node,
+              height: command.show
+                ? height + caption
+                : Math.max(MIN_SIZE.save.height, height - caption),
+              data: command.show ? data : { ...data, hideDetails: true },
+            };
+          }),
+        );
+        return;
+      }
       case "quick": {
         const picked = latest.current.nodes.filter((node) => node.selected);
         const [single] = picked;
@@ -1488,6 +1523,13 @@ export function Board({ canvas }: BoardProps) {
           cropped: picked.some(
             (node) => node.type === "save" && node.data.crop,
           ),
+          details: !picked.some((node) => node.type === "save")
+            ? null
+            : picked.some(
+                  (node) => node.type === "save" && !node.data.hideDetails,
+                )
+              ? "shown"
+              : "hidden",
           canQuick:
             picked.length === 1 && picked.some((node) => canQuickCreate(node)),
         },

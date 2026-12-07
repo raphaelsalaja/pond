@@ -31,6 +31,7 @@ export type CanvasCommand =
   | { type: "sort-notes" }
   | { type: "crop" }
   | { type: "reset-crop" }
+  | { type: "details"; show: boolean }
   | { type: "quick"; side: CanvasSide };
 
 export type KeyChord = Pick<
