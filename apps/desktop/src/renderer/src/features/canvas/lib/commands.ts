@@ -29,6 +29,7 @@ export type CanvasCommand =
   | { type: "flip"; axis: "horizontal" | "vertical" }
   | { type: "convert-notes" }
   | { type: "sort-notes" }
+  | { type: "promote-notes" }
   | { type: "crop" }
   | { type: "reset-crop" }
   | { type: "details"; show: boolean }

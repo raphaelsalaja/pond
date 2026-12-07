@@ -73,6 +73,8 @@ export type MenuTarget =
       canFlip: boolean;
       canConvert: boolean;
       canSort: boolean;
+      /** Whether a selected sticky note can become a Note Save. */
+      canPromote: boolean;
       canCrop: boolean;
       cropped: boolean;
       /** Whether the selected Saves show their title and domain, or null with no Saves selected. */
@@ -242,6 +244,9 @@ export function boardItems(target: MenuTarget, run: Run): Array<MenuItemSpec> {
       : []),
     ...(target.canSort
       ? [item("Sort by Color", { type: "sort-notes" }, run)]
+      : []),
+    ...(target.canPromote
+      ? [item("Save as Note", { type: "promote-notes" }, run)]
       : []),
     ...(target.canCrop ? [item("Crop", { type: "crop" }, run)] : []),
     ...(target.cropped

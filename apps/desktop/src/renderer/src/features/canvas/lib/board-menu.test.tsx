@@ -13,6 +13,7 @@ const NODES: Extract<MenuTarget, { kind: "nodes" }> = {
   canFlip: false,
   canConvert: false,
   canSort: false,
+  canPromote: false,
   canCrop: true,
   cropped: false,
   details: "shown",
@@ -48,5 +49,24 @@ describe("save details in the board menu", () => {
     );
     if (hide && "onClick" in hide) hide.onClick?.();
     expect(run).toHaveBeenCalledWith({ type: "details", show: false });
+  });
+});
+
+describe("saving a sticky note as a Note", () => {
+  it("offers it while a sticky note is selected", () => {
+    expect(labels({ ...NODES, canPromote: true })).toContain("Save as Note");
+  });
+
+  it("leaves it out without a sticky note", () => {
+    expect(labels(NODES)).not.toContain("Save as Note");
+  });
+
+  it("runs the promote command", () => {
+    const run = vi.fn();
+    const entry = boardItems({ ...NODES, canPromote: true }, run).find(
+      (candidate) => "label" in candidate && candidate.label === "Save as Note",
+    );
+    if (entry && "onClick" in entry) entry.onClick?.();
+    expect(run).toHaveBeenCalledWith({ type: "promote-notes" });
   });
 });

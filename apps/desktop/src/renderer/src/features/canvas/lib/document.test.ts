@@ -34,6 +34,7 @@ import {
   withCap,
   withGroup,
   withLock,
+  withPromotedNotes,
 } from "./document";
 import type {
   Bounds,
@@ -633,5 +634,73 @@ describe("canvas document", () => {
     expect(top?.y).toBe(-36);
     expect(bottom?.y).toBe(36);
     expect(placed[0]?.y).toBe(0);
+  });
+});
+
+describe("promoting a sticky note to a Note Save", () => {
+  const note: CanvasItem = {
+    kind: "note",
+    id: "sticky",
+    x: 96,
+    y: 144,
+    width: 192,
+    height: 192,
+    text: "Call the printer",
+    color: "yellow",
+    group: "cluster",
+  };
+
+  it("puts the Save's card where the note was, under the note's id", () => {
+    const [card] = withPromotedNotes(
+      [toNode(note)],
+      new Map([["sticky", { text: "Call the printer", saveId: "note-save" }]]),
+    );
+    expect(card).toMatchObject({
+      id: "sticky",
+      type: "save",
+      position: { x: 96, y: 144 },
+      selected: true,
+      data: { saveId: "note-save", group: "cluster" },
+    });
+  });
+
+  it("keeps connectors to the note attached to its card", () => {
+    const other = noteAt({ x: 600, y: 240 }, "blue");
+    const nodes = withPromotedNotes(
+      [toNode(note), toNode(other)],
+      new Map([["sticky", { text: "Call the printer", saveId: "note-save" }]]),
+    );
+    const edge = toEdge({
+      ...CONNECTOR_STYLE,
+      id: "link",
+      from: "sticky",
+      to: other.id,
+      fromSide: "right",
+      toSide: "left",
+    });
+    expect(snapshotOf(nodes, [edge]).connectors).toHaveLength(1);
+  });
+
+  it("leaves a note whose text changed meanwhile, so no text is lost", () => {
+    const [kept] = withPromotedNotes(
+      [toNode({ ...note, text: "Call the printer at 9" })],
+      new Map([["sticky", { text: "Call the printer", saveId: "note-save" }]]),
+    );
+    expect(kept).toMatchObject({
+      type: "note",
+      data: { text: "Call the printer at 9" },
+    });
+  });
+
+  it("brings the sticky note back on undo", () => {
+    const history = createHistory();
+    const before = snapshotOf([toNode(note)], []);
+    history.record(before);
+    const after = withPromotedNotes(
+      [toNode(note)],
+      new Map([["sticky", { text: "Call the printer", saveId: "note-save" }]]),
+    );
+    const restored = history.undo(snapshotOf(after, []));
+    expect(restored?.items).toEqual([note]);
   });
 });

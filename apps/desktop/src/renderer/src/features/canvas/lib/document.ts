@@ -1004,3 +1004,40 @@ export function createHistory(limit = 100) {
     },
   };
 }
+
+/** The Save a sticky note became, in the note's place: same id, so its connectors and group still hold. */
+function saveFromNote(
+  note: Extract<CanvasItem, { kind: "note" }>,
+  saveId: string,
+): Extract<CanvasItem, { kind: "save" }> {
+  const save: Extract<CanvasItem, { kind: "save" }> = {
+    kind: "save",
+    id: note.id,
+    saveId,
+    x: note.x,
+    y: note.y,
+    ...SAVE_SIZE,
+  };
+  if (note.group) save.group = note.group;
+  if (note.rotation) save.rotation = note.rotation;
+  return save;
+}
+
+/**
+ * Swaps each promoted sticky note for its Save's card. A note whose text
+ * changed while its Save was being made stays, so no newer text is lost.
+ */
+export function withPromotedNotes(
+  nodes: ReadonlyArray<CanvasNode>,
+  promoted: ReadonlyMap<string, { text: string; saveId: string }>,
+): Array<CanvasNode> {
+  return nodes.map((node) => {
+    const entry = promoted.get(node.id);
+    if (!entry || node.type !== "note" || node.data.text !== entry.text) {
+      return node;
+    }
+    const item = toItem(node);
+    if (item.kind !== "note") return node;
+    return { ...toNode(saveFromNote(item, entry.saveId)), selected: true };
+  });
+}
