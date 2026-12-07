@@ -22,6 +22,7 @@ import {
 import { RichTextExtension } from "@lexical/rich-text";
 import { TableExtension } from "@lexical/table";
 import { configExtension, defineExtension } from "lexical";
+import { ListTabIndentationExtension } from "./list-tab";
 
 export const markdownEditorExtension = defineExtension({
   name: "@pond/markdown-editor",
@@ -36,6 +37,7 @@ export const markdownEditorExtension = defineExtension({
     CodeExtension,
     HorizontalRuleExtension,
     TabIndentationExtension,
+    ListTabIndentationExtension,
     EditorStateExtension,
     TableExtension,
     MdastCommonMarkExtension,
