@@ -26,6 +26,7 @@ export function createPostCache(
     | "reddit"
     | "youtube"
     | "github"
+    | "substack"
     | "arena",
   limit = POSTS_KEPT,
 ): PostCache {
