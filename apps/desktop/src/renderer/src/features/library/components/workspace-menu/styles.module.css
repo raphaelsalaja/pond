@@ -14,6 +14,75 @@
   overscroll-behavior: contain;
 }
 
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding-inline-end: calc(
+    var(--popup-item-inset, var(--ds-space-sm)) + var(--ds-space-2xs)
+  );
+  isolation: isolate;
+
+  &::before {
+    position: absolute;
+    inset: 0 var(--popup-item-inset, var(--ds-space-sm));
+    z-index: -1;
+    pointer-events: none;
+    content: "";
+    background: var(--ds-surface-primary);
+    border-radius: var(--popup-item-radius, var(--ds-radius-md));
+    opacity: 0;
+    transition: opacity var(--ds-duration-fast) var(--ds-easing-standard);
+  }
+
+  &:has(.library:not([data-disabled]):hover),
+  &:has(.library[data-highlighted]),
+  &:has(.library:not([data-disabled]):focus-visible),
+  &:has(.actions:hover),
+  &:has(.actions[data-highlighted]),
+  &:has(.actions[data-popup-open]),
+  &:has(.actions:focus-visible) {
+    &::before {
+      opacity: 1;
+    }
+  }
+}
+
+.library {
+  flex: 1;
+  min-width: 0;
+  padding-inline-end: var(--ds-space-sm);
+
+  &::before {
+    display: none;
+  }
+}
+
+/* Concentric nested trigger inside the row highlight (28px button with 2px inset inside 32px row). */
+.row .actions[data-icon] {
+  --popup-item-radius: var(--ds-radius-sm);
+
+  width: var(--ds-size-sm);
+  min-height: var(--ds-size-sm);
+  color: var(--ds-foreground-tertiary);
+
+  &::before {
+    background: var(--ds-surface-secondary);
+  }
+
+  &:hover,
+  &[data-highlighted],
+  &[data-popup-open],
+  &:focus-visible {
+    color: var(--ds-foreground-primary);
+  }
+
+  > svg:last-child {
+    width: 14px;
+    height: 14px;
+  }
+}
+
 .mark {
   display: inline-flex;
   flex: 0 0 auto;

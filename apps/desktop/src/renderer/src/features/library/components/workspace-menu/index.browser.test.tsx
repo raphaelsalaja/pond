@@ -5,8 +5,28 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { libraryChrome } from "@/features/library/state/library-chrome";
+import { FILE_MANAGER } from "@/shared/lib/platform";
 import { bridge } from "@/shared/test/pond-bridge";
 import { WorkspaceMenu } from ".";
+
+const SHOW_IN_FILE_MANAGER = `Show in ${FILE_MANAGER}`;
+
+async function openRowActions(name: string): Promise<Array<string>> {
+  const trigger = document.querySelector<HTMLElement>(
+    `[aria-label="${name} Actions"]`,
+  );
+  if (!trigger) {
+    throw new Error(`Missing actions for ${name}`);
+  }
+  await act(async () => trigger.click());
+  return vi.waitFor(() => {
+    const menus = document.querySelectorAll('[role="menu"]');
+    expect(menus).toHaveLength(2);
+    return [...(menus[1]?.querySelectorAll('[role="menuitem"]') ?? [])].map(
+      (item) => item.textContent?.trim() ?? "",
+    );
+  });
+}
 
 function menuItem(label: string): HTMLElement {
   const item = [
@@ -48,6 +68,15 @@ describe("workspace menu", () => {
             available: true,
             active: false,
             lastOpened: 1,
+            icon: null,
+            accent: null,
+          },
+          {
+            path: "/Volumes/Archive/Old.pond",
+            name: "Old",
+            available: false,
+            active: false,
+            lastOpened: 0,
             icon: null,
             accent: null,
           },
@@ -178,5 +207,55 @@ describe("workspace menu", () => {
     const item = menuItem("Merge Library");
     await act(async () => item.click());
     await expect(merged.promise).resolves.toEqual({});
+  });
+
+  it("reveals a recent library from its row actions", async () => {
+    const revealed =
+      Promise.withResolvers<QueryInput<"library.recent.reveal">>();
+    bridge.use({
+      query: {
+        "library.recent.reveal": (input) => {
+          revealed.resolve(input);
+          return { ok: true };
+        },
+      },
+    });
+    await openLibraryMenu();
+    await expect(openRowActions("Work")).resolves.toEqual([
+      SHOW_IN_FILE_MANAGER,
+      "Remove from List",
+    ]);
+    const reveal = menuItem(SHOW_IN_FILE_MANAGER);
+    await act(async () => reveal.click());
+    await expect(revealed.promise).resolves.toEqual({
+      path: "/Users/rafa/Work.pond",
+    });
+  });
+
+  it("removes a library whose folder is missing", async () => {
+    const removed =
+      Promise.withResolvers<QueryInput<"library.recent.remove">>();
+    bridge.use({
+      query: {
+        "library.recent.remove": (input) => {
+          removed.resolve(input);
+          return { ok: true };
+        },
+      },
+    });
+    await openLibraryMenu();
+    await expect(openRowActions("Old")).resolves.toEqual(["Remove from List"]);
+    const remove = menuItem("Remove from List");
+    await act(async () => remove.click());
+    await expect(removed.promise).resolves.toEqual({
+      path: "/Volumes/Archive/Old.pond",
+    });
+  });
+
+  it("keeps the open library on the list", async () => {
+    await openLibraryMenu();
+    await expect(openRowActions("Memes")).resolves.toEqual([
+      SHOW_IN_FILE_MANAGER,
+    ]);
   });
 });

@@ -1,5 +1,7 @@
 import {
   IconCheck,
+  IconCircleXmark,
+  IconDots,
   IconFaceSmile,
   IconFolderOpen,
   IconFolderPlus,
@@ -7,6 +9,7 @@ import {
   IconNut,
 } from "@pond/icons";
 import { cssVars, Menu, Tooltip } from "@pond/ui";
+import type { MenuItemSpec } from "@pond/ui";
 import type { QueryResult } from "@shared/query-contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -15,21 +18,79 @@ import {
   createLibrary,
   mergeLibrary,
   openLibrary,
+  removeRecentLibrary,
   switchLibrary,
 } from "@/features/library/lib/library-location";
 import { useSidebarWidth } from "@/features/library/state/library-chrome";
 import defaultAppIcon from "@/generated/app-icon-previews/aqua.png";
 import { openSettings } from "@/shared/lib/open-settings";
+import { FILE_MANAGER } from "@/shared/lib/platform";
 import styles from "./styles.module.css";
 
 type RecentLibrary = QueryResult<"library.recent">[number];
 
+/** The open Library can't leave the list, and a missing folder has nothing to show. */
+function libraryRowItems(
+  entry: RecentLibrary,
+  onRemove: (path: string) => void,
+): Array<MenuItemSpec> {
+  return [
+    {
+      label: `Show in ${FILE_MANAGER}`,
+      icon: <IconFolderOpen />,
+      hidden: !entry.available,
+      onClick: () =>
+        void window.pond.query("library.recent.reveal", { path: entry.path }),
+    },
+    {
+      label: "Remove from List",
+      icon: <IconCircleXmark />,
+      hidden: entry.active,
+      onClick: () => onRemove(entry.path),
+    },
+  ];
+}
+
+function LibraryRowActions({
+  entry,
+  onRemove,
+}: {
+  entry: RecentLibrary;
+  onRemove: (path: string) => void;
+}) {
+  return (
+    <Menu.SubmenuRoot>
+      <Menu.SubmenuTrigger
+        icon
+        className={styles.actions}
+        aria-label={`${entry.name} Actions`}
+      >
+        <IconDots size={12} />
+      </Menu.SubmenuTrigger>
+      <Menu.Portal>
+        <Menu.Positioner
+          side="inline-end"
+          align="start"
+          sideOffset={4}
+          alignOffset={-6}
+        >
+          <Menu.Popup>
+            <Menu.Items items={libraryRowItems(entry, onRemove)} />
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.SubmenuRoot>
+  );
+}
+
 function LibraryMenuContent({
   libraries,
   onCustomize,
+  onRemove,
 }: {
   libraries: Array<RecentLibrary>;
   onCustomize: () => void;
+  onRemove: (path: string) => void;
 }) {
   return (
     <>
@@ -37,35 +98,38 @@ function LibraryMenuContent({
         <Menu.List className={styles.libraries}>
           {libraries.length > 0 ? (
             libraries.map((entry) => (
-              <Menu.Item
-                disabled={!entry.available}
-                closeOnClick={!entry.active}
-                aria-current={entry.active ? "true" : undefined}
-                key={entry.path}
-                onClick={() => {
-                  if (entry.active) return;
-                  void switchLibrary(entry.path);
-                }}
-              >
-                <Menu.ItemIcon className={styles.identity}>
-                  <img
-                    className={styles.icon}
-                    src={entry.icon ?? defaultAppIcon}
-                    alt=""
-                  />
-                </Menu.ItemIcon>
-                <Menu.ItemLabel className={styles.label}>
-                  {entry.name}
-                </Menu.ItemLabel>
-                {entry.active ? (
-                  <Menu.SecondaryLabel
-                    className={styles.label}
-                    aria-label="Current Library"
-                  >
-                    <IconCheck size={12} />
-                  </Menu.SecondaryLabel>
-                ) : null}
-              </Menu.Item>
+              <div className={styles.row} key={entry.path}>
+                <Menu.Item
+                  className={styles.library}
+                  disabled={!entry.available}
+                  closeOnClick={!entry.active}
+                  aria-current={entry.active ? "true" : undefined}
+                  onClick={() => {
+                    if (entry.active) return;
+                    void switchLibrary(entry.path);
+                  }}
+                >
+                  <Menu.ItemIcon className={styles.identity}>
+                    <img
+                      className={styles.icon}
+                      src={entry.icon ?? defaultAppIcon}
+                      alt=""
+                    />
+                  </Menu.ItemIcon>
+                  <Menu.ItemLabel className={styles.label}>
+                    {entry.name}
+                  </Menu.ItemLabel>
+                  {entry.active ? (
+                    <Menu.SecondaryLabel
+                      className={styles.label}
+                      aria-label="Current Library"
+                    >
+                      <IconCheck size={12} />
+                    </Menu.SecondaryLabel>
+                  ) : null}
+                </Menu.Item>
+                <LibraryRowActions entry={entry} onRemove={onRemove} />
+              </div>
             ))
           ) : (
             <Menu.Item disabled>
@@ -162,6 +226,9 @@ export function WorkspaceMenu() {
               <LibraryMenuContent
                 libraries={recent}
                 onCustomize={() => setCustomizeOpen(true)}
+                onRemove={(path) =>
+                  void removeRecentLibrary(path).then(() => refetch())
+                }
               />
             </Menu.Popup>
           </Menu.Positioner>
