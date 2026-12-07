@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { JsonRecord } from "@/utils/json";
 import { createPostCache } from "@/utils/post-cache";
+import { POST_PAGE_PAYLOAD } from "./fixtures/post-page-payload";
 import { rememberThreadsPosts, seedFromPagePayloads } from "./inject";
 
 const post = {
@@ -77,6 +78,20 @@ function pagePayload(data: JsonRecord): string {
 }
 
 describe("seedFromPagePayloads", () => {
+  it("finds the post a directly opened post page carries", () => {
+    expect(
+      seedFromPagePayloads([POST_PAGE_PAYLOAD], "DgfgliqGxvH", 800),
+    ).toMatchObject({
+      source: "threads",
+      observedAt: 800,
+      post: {
+        code: "DgfgliqGxvH",
+        user: { username: "zuck" },
+        caption: { text: "Big Muse guy 😂" },
+      },
+    });
+  });
+
   it("finds a post the page received server-rendered", () => {
     const payloads = [
       JSON.stringify({

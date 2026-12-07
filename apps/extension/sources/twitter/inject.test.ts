@@ -1,7 +1,14 @@
+/** @vitest-environment jsdom */
+
 import { describe, expect, it } from "vitest";
 import type { JsonRecord } from "@/utils/json";
 import { createPostCache } from "@/utils/post-cache";
-import { rememberTweets } from "./inject";
+import { TWEET_DETAIL_STREAM } from "./fixtures/tweet-detail-stream";
+import {
+  rememberStreamedTweets,
+  rememberTweets,
+  watchStreamedScripts,
+} from "./inject";
 
 function tweet(id: string, extra: JsonRecord = {}) {
   return {
@@ -91,5 +98,76 @@ describe("rememberTweets", () => {
     rememberTweets(null, tweets);
 
     expect(tweets.seedFor("1")).toBeUndefined();
+  });
+});
+
+describe("rememberStreamedTweets", () => {
+  it("keeps the post a directly opened post page streamed in", () => {
+    const tweets = createPostCache("twitter");
+    rememberStreamedTweets(TWEET_DETAIL_STREAM, tweets, 900);
+
+    expect(tweets.seedFor("20")).toMatchObject({
+      source: "twitter",
+      observedAt: 900,
+      post: {
+        __typename: "Tweet",
+        rest_id: "20",
+        details: { full_text: "just setting up my twttr" },
+      },
+    });
+  });
+
+  it("reads the escapes the stream writes, such as <", () => {
+    const tweets = createPostCache("twitter");
+    const body = JSON.stringify(
+      JSON.stringify({
+        data: { tweet: tweet("6", { legacy: { full_text: "a <b> c" } }) },
+      }),
+    ).replaceAll("<", String.raw`\x3C`);
+    rememberStreamedTweets(
+      `($R=>$R[1].next({kind:1,result:{kind:"Result.Ok",value:${body}}}))($R["tsr"])`,
+      tweets,
+    );
+
+    expect(tweets.seedFor("6")).toMatchObject({
+      post: { legacy: { full_text: "a <b> c" } },
+    });
+  });
+
+  it("ignores scripts that hold no answered query", () => {
+    const tweets = createPostCache("twitter");
+    rememberStreamedTweets('window.x={"rest_id":"7"}', tweets);
+    rememberStreamedTweets(
+      '$R[1].next({kind:"Result.Ok",value:"not json rest_id"})',
+      tweets,
+    );
+
+    expect(tweets.seedFor("7")).toBeUndefined();
+  });
+});
+
+function streamScript(text: string) {
+  const script = document.createElement("script");
+  script.type = "text/x-recorded";
+  script.text = text;
+  document.body.append(script);
+  script.remove();
+}
+
+describe("watchStreamedScripts", () => {
+  it("reads scripts as the page streams them in, then stops", async () => {
+    const tweets = createPostCache("twitter");
+    watchStreamedScripts(tweets, document);
+
+    streamScript(TWEET_DETAIL_STREAM);
+    await Promise.resolve();
+    expect(tweets.seedFor("20")).toMatchObject({ post: { rest_id: "20" } });
+
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    streamScript(
+      TWEET_DETAIL_STREAM.replaceAll(String.raw`\"20\"`, String.raw`\"21\"`),
+    );
+    await Promise.resolve();
+    expect(tweets.seedFor("21")).toBeUndefined();
   });
 });

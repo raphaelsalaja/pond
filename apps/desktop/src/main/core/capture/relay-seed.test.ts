@@ -155,6 +155,51 @@ describe("seedFromRelay", () => {
     ).toBeNull();
   });
 
+  it("seeds a like on a post x.com rendered server-side", () => {
+    /** The focal tweet of x.com/jack/status/20 as the page streams it, recorded 2026-12-07 and trimmed. */
+    const streamed = {
+      __typename: "Tweet",
+      rest_id: "20",
+      core: {
+        user_results: {
+          result: {
+            __typename: "User",
+            avatar: {
+              image_url:
+                "https://pbs.twimg.com/profile_images/1661201415899951105/azNjKOSH_normal.jpg",
+            },
+            core: { name: "jack", screen_name: "jack" },
+            rest_id: "12",
+          },
+        },
+      },
+      counts: {
+        bookmark_count: 25_501,
+        favorite_count: 325_105,
+        quote_count: 8088,
+        reply_count: 19_255,
+        retweet_count: 126_130,
+      },
+      details: {
+        created_at_ms: 1_142_974_214_000,
+        display_text_range: [0, 24],
+        full_text: "just setting up my twttr",
+      },
+      legacy: { conversation_id_str: "20", entities: {}, lang: "en" },
+      media_entities2: [],
+      url_entities: [],
+    };
+    const seed = seedFromRelay(
+      "https://x.com/i/web/status/20",
+      relaySeed("twitter", streamed),
+      NOW,
+    );
+
+    expect(seed?.rawJson.extractorId).toBe("twitter-relay-seed");
+    expect(seed?.rawJson.capture?.author?.handle).toBe("jack");
+    expect(seed?.title).toContain("just setting up my twttr");
+  });
+
   it("seeds a relayed Threads save with the post from the feed", () => {
     const seed = seedFromRelay(
       "https://www.threads.com/t/ParentCode01",
