@@ -38,6 +38,7 @@ import { FavoriteButton } from "./favorite";
 import { FileSwitcher } from "./file-switcher";
 import type { FilePager } from "./file-switcher";
 import { SaveIdentity } from "./identity";
+import { MentionedIn } from "./mentioned-in";
 import { SaveNote } from "./note";
 import { SavePreviews, stackCards } from "./previews";
 import { SaveProperties } from "./properties";
@@ -449,6 +450,7 @@ export function SaveInspector({
           </Empty.Root>
         )}
       </DetailSection>
+      {single ? <MentionedIn saveId={single.id} /> : null}
       <SaveProperties saves={saves} rating={rating} onRate={setRating} />
       {texts.map((entry) => (
         <EnrichedText key={entry.title} title={entry.title} text={entry.text} />

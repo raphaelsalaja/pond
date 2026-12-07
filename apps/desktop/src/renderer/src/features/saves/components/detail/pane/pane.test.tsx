@@ -2,6 +2,7 @@ import "@/app/effects/save-library-bridge";
 import { PrefsSchema } from "@pond/schema";
 import { EMPTY_QUERY } from "@pond/schema/filters/types";
 import { mediaEmbeddingVersion } from "@shared/embeddings";
+import type { WireSyncAction } from "@shared/wire";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -73,6 +74,7 @@ beforeEach(() => {
         rawJson: pool.get(id)?.rawJson ?? null,
       }),
       "saves.getMany": () => coldRows,
+      "saves.mentionedBy": () => ({ ids: [] }),
     },
   });
   const save = normalise(
@@ -726,7 +728,12 @@ it("loads Related Saves only when its tab opens and opens a selected Save", asyn
   });
   expect(
     queryCalls().every(([name]) =>
-      ["saves.rawJson", "saves.related", "saves.getMany"].includes(name),
+      [
+        "saves.rawJson",
+        "saves.related",
+        "saves.getMany",
+        "saves.mentionedBy",
+      ].includes(name),
     ),
   ).toBe(true);
   const related = host.querySelector<HTMLButtonElement>(
@@ -767,4 +774,57 @@ it("opens tagged saves from a tag chip without removing the tag", async () => {
   expect(window.pond.query).toHaveBeenCalledTimes(callsBeforeOpen);
   expect(currentLocation(router).pathname).toBe("/tags/One");
   expect(getViewState().query).toEqual(EMPTY_QUERY);
+});
+
+it("lists the Notes that mention the Save and follows a Note that drops its link", async () => {
+  const noteRow = wireSave({
+    id: "note",
+    title: "Moodboard Note",
+    source: "local",
+    url: "pond:local/note",
+    mediaType: "text",
+    description: "[Screenshot](pond://item/a)",
+  });
+  let mentioning = ["note"];
+  bridge.use({
+    query: {
+      "saves.mentionedBy": () => ({ ids: mentioning }),
+      "saves.getMany": () => [noteRow],
+    },
+  });
+
+  await act(async () => root.render(<SaveInspector saveId="a" />));
+  expect(window.pond.query).toHaveBeenCalledWith("saves.mentionedBy", {
+    id: "a",
+  });
+  const list = host.querySelector('[aria-label="Mentioned In"]');
+  expect(list?.textContent).toBe("Moodboard Note");
+
+  const link = list?.querySelector("a");
+  await act(async () => link?.click());
+  expect(primarySelection.get()).toBe("note");
+
+  vi.useFakeTimers();
+  try {
+    mentioning = [];
+    const edited: WireSyncAction = {
+      id: 1,
+      batchId: null,
+      modelName: "save",
+      modelId: "note",
+      action: "U",
+      data: null,
+      prevData: null,
+      actor: "user",
+      actorReason: "user:edit-note",
+      createdAt: 0,
+    };
+    await act(async () => {
+      bridge.emit("onSyncAction", edited);
+      await vi.advanceTimersByTimeAsync(500);
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(host.querySelector('[aria-label="Mentioned In"]')).toBeNull();
 });
