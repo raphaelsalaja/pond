@@ -59,4 +59,26 @@ describe("seedForSite", () => {
     };
     expect(seedForSite("https://redd.it/1h8xk2q", reddit)).toEqual(reddit);
   });
+
+  it("passes a YouTube Seed from youtube.com", () => {
+    const video = {
+      ...seed,
+      source: "youtube",
+      post: { videoDetails: { videoId: "dQw4w9WgXcQ" } },
+    };
+    expect(
+      seedForSite("https://www.youtube.com/watch?v=dQw4w9WgXcQ", video),
+    ).toEqual(video);
+  });
+
+  it("passes a GitHub Seed from github.com", () => {
+    const repo = {
+      ...seed,
+      source: "github",
+      post: { html: "<html></html>", url: "https://github.com/vercel/next.js" },
+    };
+    expect(seedForSite("https://github.com/vercel/next.js", repo)).toEqual(
+      repo,
+    );
+  });
 });

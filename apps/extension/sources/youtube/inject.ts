@@ -1,7 +1,9 @@
-import { capture, installInterceptor } from "@/utils/intercept";
+import { captureWithSeed, installInterceptor } from "@/utils/intercept";
 import type { RequestLens } from "@/utils/intercept";
 import { asText, at, isRecord, parseJsonValue } from "@/utils/json";
 import type { JsonValue } from "@/utils/json";
+import { createPostCache } from "@/utils/post-cache";
+import { rememberYoutubePlayers, seedFromInitialPlayer } from "./posts";
 
 const YOUTUBEI_RE = /\/youtubei\/v1\//i;
 const PLAYLIST_EDIT_HINT_RE =
@@ -107,11 +109,23 @@ function classifyYoutubeiPost(
 
 export function inject(): void {
   const emitted = new Set<string>();
+  const posts = createPostCache("youtube");
 
   function emitSave(videoId: string, trigger = "youtube:save"): void {
     if (!videoId || emitted.has(videoId)) return;
     emitted.add(videoId);
-    capture(`https://www.youtube.com/watch?v=${videoId}`, trigger);
+    const seed =
+      posts.seedFor(videoId) ??
+      seedFromInitialPlayer(
+        globalThis.ytInitialPlayerResponse,
+        videoId,
+        Math.round(performance.timeOrigin),
+      );
+    captureWithSeed(
+      `https://www.youtube.com/watch?v=${videoId}`,
+      trigger,
+      seed,
+    );
   }
 
   function handleYoutubeiPost(
@@ -137,7 +151,9 @@ export function inject(): void {
         return;
       }
       if (YOUTUBEI_RE.test(req.url)) {
-        handleYoutubeiPost(req.url, await req.readBody(), await res.readText());
+        const body = await res.readText();
+        rememberYoutubePlayers(body, posts);
+        handleYoutubeiPost(req.url, await req.readBody(), body);
       }
     },
     onBeacon(url, body) {

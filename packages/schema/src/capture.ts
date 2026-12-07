@@ -28,6 +28,8 @@ export const CaptureSeedSchema = z
       "pinterest",
       "cosmos",
       "reddit",
+      "youtube",
+      "github",
     ]),
     observedAt: z.number().int().positive(),
     post: z.json(),
