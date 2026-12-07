@@ -29,7 +29,7 @@ import {
 import { replaceSaveFile } from "../../core/replace-file";
 import { readLibraryMedia } from "../../core/storage/library-media-storage";
 import { recordForUndo } from "../../core/undo";
-import { parseJsonVector, upsertVec } from "../../core/vec-index";
+import { parseJsonVector, syncVec } from "../../core/vec-index";
 import { getDb } from "../../db";
 import { saveFile } from "../../paths";
 import {
@@ -183,8 +183,13 @@ export const savesMutationQueries = {
           embeddingModel: params.embeddingModel,
         })
         .where(eq(saves.id, params.id));
-      const vector = parseJsonVector(params.embedding);
-      if (vector) upsertVec(db.$raw, "text", params.id, vector);
+      syncVec(
+        db.$raw,
+        "text",
+        params.id,
+        parseJsonVector(params.embedding),
+        params.embeddingModel,
+      );
       return { ok: true };
     },
   ),
@@ -204,8 +209,13 @@ export const savesMutationQueries = {
       if (!updated) return SAVE_NOT_FOUND;
       if (params.patch.clipEmbedding) {
         const db = await getDb();
-        const vector = parseJsonVector(params.patch.clipEmbedding);
-        if (vector) upsertVec(db.$raw, "clip", params.id, vector);
+        syncVec(
+          db.$raw,
+          "clip",
+          params.id,
+          parseJsonVector(params.patch.clipEmbedding),
+          updated.clipModel,
+        );
       }
       return { ok: true };
     },

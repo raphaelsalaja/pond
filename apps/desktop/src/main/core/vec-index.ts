@@ -6,7 +6,11 @@ import type Database from "better-sqlite3";
 import log from "electron-log/main.js";
 import { load as loadSqliteVecExtension } from "sqlite-vec";
 import { z } from "zod";
-import { embeddingDimensions } from "../../shared/embeddings";
+import {
+  embeddingDimensions,
+  mediaEmbeddingVersion,
+  textEmbeddingVersion,
+} from "../../shared/embeddings";
 
 const TEXT_VEC_TABLE = "save_text_vec";
 const CLIP_VEC_TABLE = "save_clip_vec";
@@ -21,6 +25,20 @@ const TABLES = {
 } satisfies Record<VecKind, string>;
 
 const DimRowSchema = z.object({ dimensions: z.number() }).optional();
+/** The `saves` column naming the model that made each kind's vector. */
+const MODEL_COLUMNS = {
+  text: "embedding_model",
+  clip: "clip_model",
+} satisfies Record<VecKind, string>;
+
+/** Vectors from other models share the 768-d shape, so only the model says which space a row lives in. */
+export type VecModels = Record<VecKind, string>;
+
+function currentVecModels(): VecModels {
+  return { text: textEmbeddingVersion(), clip: mediaEmbeddingVersion() };
+}
+
+const SaveIdRowsSchema = z.array(z.object({ save_id: z.string() }));
 const VectorRowsSchema = z.array(
   z.object({ id: z.string(), embedding: z.string() }),
 );
@@ -154,12 +172,61 @@ export function upsertVec(
   ensureVecDim(db, kind, vector.length);
   const table = TABLES[kind];
   const blob = toVecBlob(vector);
-  db.prepare(`DELETE FROM ${table} WHERE save_id = ?`).run(saveId);
+  deleteVec(db, kind, saveId);
   db.prepare(`INSERT INTO ${table}(save_id, embedding) VALUES (?, ?)`).run(
     saveId,
     blob,
   );
   return true;
+}
+
+function deleteVec(db: Database.Database, kind: VecKind, saveId: string): void {
+  db.prepare(`DELETE FROM ${TABLES[kind]} WHERE save_id = ?`).run(saveId);
+}
+
+/** Indexes a freshly written vector only when the current model made it; any older row for the Save leaves. */
+export function syncVec(
+  db: Database.Database,
+  kind: VecKind,
+  saveId: string,
+  vector: ArrayLike<number> | null,
+  model: string | null | undefined,
+  models: VecModels = currentVecModels(),
+): boolean {
+  if (vector && model === models[kind]) {
+    return upsertVec(db, kind, saveId, vector);
+  }
+  deleteVec(db, kind, saveId);
+  return false;
+}
+
+/** Drops vec rows whose Save is gone, has no vector, or was embedded by another model; those Saves wait for re-embedding. */
+export function pruneStaleVecRows(
+  db: Database.Database,
+  models: VecModels = currentVecModels(),
+): number {
+  let removed = 0;
+  for (const kind of ["text", "clip"] as const) {
+    const vectorColumn = kind === "text" ? "embedding" : "clip_embedding";
+    const stale = SaveIdRowsSchema.parse(
+      db
+        .prepare(
+          `SELECT v.save_id FROM ${TABLES[kind]} v
+           LEFT JOIN saves s ON s.id = v.save_id
+           WHERE s.id IS NULL
+              OR s.${vectorColumn} IS NULL
+              OR s.${MODEL_COLUMNS[kind]} IS NOT ?`,
+        )
+        .all(models[kind]),
+    );
+    if (stale.length === 0) continue;
+    const remove = db.prepare(`DELETE FROM ${TABLES[kind]} WHERE save_id = ?`);
+    db.transaction(() => {
+      for (const row of stale) remove.run(row.save_id);
+    })();
+    removed += stale.length;
+  }
+  return removed;
 }
 
 export function knnVec(
@@ -190,7 +257,10 @@ export function knnVec(
 
 const BACKFILL_BATCH = 200;
 
-export function backfillVecBatch(db: Database.Database) {
+export function backfillVecBatch(
+  db: Database.Database,
+  models: VecModels = currentVecModels(),
+) {
   const textDim = currentVecDim(db, "text") ?? DEFAULT_TEXT_DIM;
   const clipDim = currentVecDim(db, "clip") ?? DEFAULT_CLIP_DIM;
   const textRows = VectorRowsSchema.parse(
@@ -198,20 +268,22 @@ export function backfillVecBatch(db: Database.Database) {
       .prepare(
         `SELECT id, embedding FROM saves
        WHERE embedding IS NOT NULL
+         AND embedding_model = ?
          AND id NOT IN (SELECT save_id FROM ${TEXT_VEC_TABLE})
        LIMIT ?`,
       )
-      .all(BACKFILL_BATCH),
+      .all(models.text, BACKFILL_BATCH),
   );
   const clipRows = VectorRowsSchema.parse(
     db
       .prepare(
         `SELECT id, clip_embedding AS embedding FROM saves
        WHERE clip_embedding IS NOT NULL
+         AND clip_model = ?
          AND id NOT IN (SELECT save_id FROM ${CLIP_VEC_TABLE})
        LIMIT ?`,
       )
-      .all(BACKFILL_BATCH),
+      .all(models.clip, BACKFILL_BATCH),
   );
 
   let processed = 0;

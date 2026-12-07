@@ -5,7 +5,7 @@ import { recoverBatchJournal } from "../core/batch-journal";
 import { syncDeletedSources } from "../core/deleted-sources-bundle";
 import { backfillFontActivationIndex } from "../core/font-activation";
 import { hydrateOrganizationBundle } from "../core/organization-bundle";
-import { backfillVecBatch } from "../core/vec-index";
+import { backfillVecBatch, pruneStaleVecRows } from "../core/vec-index";
 import { readOrCreateLibraryId } from "../lib/library-id";
 import { pinOpenLibrary } from "../lib/library-placement";
 import { labelWork } from "../lib/main-thread-work";
@@ -122,7 +122,19 @@ function scheduleDataMigrations(
       log.warn("[pond db] vec backfill failed", error);
     }
   };
-  if (vectorEnabled) setImmediate(runVecBatch);
+  const pruneThenBackfill = (): void => {
+    if (!sqlite.open || cachedPond?.$raw !== sqlite) return;
+    try {
+      const removed = labelWork("vector-prune", () =>
+        pruneStaleVecRows(sqlite),
+      );
+      if (removed > 0) log.info("[pond db] vec prune", { removed });
+    } catch (error) {
+      log.warn("[pond db] vec prune failed", error);
+    }
+    runVecBatch();
+  };
+  if (vectorEnabled) setImmediate(pruneThenBackfill);
 }
 
 /** Hands back each open connection's page cache; reads refill it from the mapped file. */
