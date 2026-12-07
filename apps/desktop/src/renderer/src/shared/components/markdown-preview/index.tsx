@@ -1,8 +1,8 @@
-import type { Node, PhrasingContent, RootContent } from "mdast";
+import type { Link, Node, PhrasingContent, RootContent } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
-import { useMemo } from "react";
+import { createContext, use, useMemo } from "react";
 import type { ReactNode } from "react";
 import styles from "./styles.module.css";
 
@@ -40,6 +40,46 @@ function parseMarkdownBlocks(
 function keyOf(node: Node): string {
   const start = node.position?.start;
   return start ? `${start.line}:${start.column}` : node.type;
+}
+
+/** A link alone on its line, which a reader may draw as a block of its own. */
+export interface LinkBlock {
+  url: string;
+  title: string | null;
+  label: string;
+}
+
+/** Draws a lone link as a block; `text` is the line as it would read without one. */
+type RenderLinkBlock = (link: LinkBlock, text: ReactNode) => ReactNode;
+
+const LinkBlockContext = createContext<RenderLinkBlock | null>(null);
+
+function textOf(nodes: ReadonlyArray<PhrasingContent>): string {
+  return nodes
+    .map((node) =>
+      "value" in node
+        ? node.value
+        : "children" in node
+          ? textOf(node.children)
+          : "",
+    )
+    .join("");
+}
+
+function loneLink(nodes: ReadonlyArray<PhrasingContent>): Link | null {
+  const only = nodes.length === 1 ? nodes[0] : undefined;
+  return only?.type === "link" ? only : null;
+}
+
+function Paragraph({ children }: { children: Array<PhrasingContent> }) {
+  const render = use(LinkBlockContext);
+  const link = render ? loneLink(children) : null;
+  const text = <p className={styles.p}>{phrasing(children)}</p>;
+  if (!render || !link) return text;
+  return render(
+    { url: link.url, title: link.title ?? null, label: textOf(link.children) },
+    text,
+  );
 }
 
 function phrasing(nodes: ReadonlyArray<PhrasingContent>): ReactNode {
@@ -82,7 +122,7 @@ function Block({ node }: { node: RootContent }): ReactNode {
         </p>
       );
     case "paragraph":
-      return <p className={styles.p}>{phrasing(node.children)}</p>;
+      return <Paragraph>{node.children}</Paragraph>;
     case "blockquote":
       return (
         <blockquote className={styles.quote}>
@@ -151,26 +191,31 @@ function Block({ node }: { node: RootContent }): ReactNode {
 /**
  * Markdown drawn as a quiet document for cards and previews: headings,
  * emphasis, lists and checkboxes, quotes, code and tables, without links
- * that navigate or anything that loads.
+ * that navigate or anything that loads. `renderLinkBlock` may draw a link
+ * alone on its line as a block, such as an embedded Save.
  */
 export function MarkdownPreview({
   markdown,
   maxBlocks = 24,
   className,
+  renderLinkBlock,
 }: {
   markdown: string;
   maxBlocks?: number;
   className?: string;
+  renderLinkBlock?: RenderLinkBlock;
 }) {
   const blocks = useMemo(
     () => parseMarkdownBlocks(markdown, maxBlocks),
     [markdown, maxBlocks],
   );
   return (
-    <div className={className ? `${styles.root} ${className}` : styles.root}>
-      {blocks.map((node) => (
-        <Block key={keyOf(node)} node={node} />
-      ))}
-    </div>
+    <LinkBlockContext value={renderLinkBlock ?? null}>
+      <div className={className ? `${styles.root} ${className}` : styles.root}>
+        {blocks.map((node) => (
+          <Block key={keyOf(node)} node={node} />
+        ))}
+      </div>
+    </LinkBlockContext>
   );
 }

@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import { MarkdownPreview } from "@/shared/components/markdown-preview";
 import { relativeTimeFromMs } from "@/shared/lib/relative-time";
 import styles from "./styles.module.css";
@@ -7,10 +8,12 @@ export function NotePreview({
   title,
   markdown,
   savedAt,
+  renderLinkBlock,
 }: {
   title: string;
   markdown: string;
   savedAt?: number;
+  renderLinkBlock?: ComponentProps<typeof MarkdownPreview>["renderLinkBlock"];
 }) {
   return (
     <div className={styles.note} aria-hidden>
@@ -26,6 +29,7 @@ export function NotePreview({
             className={styles.body}
             markdown={markdown}
             maxBlocks={14}
+            renderLinkBlock={renderLinkBlock}
           />
         ) : null}
       </div>
