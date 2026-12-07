@@ -12,6 +12,7 @@ import type { Db } from "../db";
 import { prepareManualOrder } from "../lib/folder-order";
 import { PondError } from "../lib/pond-error";
 import { compileKeywordWhere } from "./keyword-query";
+import { noteSaveWhere, textSaveWhere } from "./note-saves";
 
 export function librarySortColumn(
   key = "savedAt",
@@ -24,6 +25,8 @@ export function librarySortColumn(
       return sql`pond_manual_rank(${options.orderKey ?? ""}, ${saves.id})`;
     case "createdAt":
       return saves.createdAt;
+    case "editedAt":
+      return sql`coalesce(${saves.editedAt}, ${saves.createdAt})`;
     case "publishedAt":
       return saves.publishedAt;
     case "title":
@@ -85,6 +88,8 @@ export function libraryQueryWhere(
       ? sql`lower(${saves.source}) = ${scope.source.toLowerCase()}`
       : undefined,
     scope.untagged ? sql`json_array_length(${saves.tags}) = 0` : undefined,
+    scope.notes ? noteSaveWhere() : undefined,
+    scope.textSaves ? textSaveWhere() : undefined,
     /**
      * Member test as a one-shot semi-join (id in derived set), not a per-row
      * exists: the exists re-evaluates the N-folder `in` for every save row,

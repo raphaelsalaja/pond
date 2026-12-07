@@ -12,6 +12,7 @@ const LIBRARY_DESTINATIONS = [
   "tags",
   "random",
   "splitPosts",
+  "notes",
   "trash",
 ] as const;
 
@@ -58,6 +59,7 @@ it("reorders visible sidebar destinations while preserving hidden slots", () => 
     "all",
     "random",
     "splitPosts",
+    "notes",
     "trash",
     "downloads",
     "sources",

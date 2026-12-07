@@ -107,6 +107,7 @@ export const SavePatchSchema = z.object({
   createdAt: Timestamp,
   publishedAt: Timestamp,
   deletedAt: Timestamp,
+  editedAt: Timestamp,
 });
 
 export type SavePatch = z.infer<typeof SavePatchSchema>;
@@ -224,5 +225,6 @@ export function normalise(
     createdAt: toMs(raw.createdAt) ?? Date.now(),
     publishedAt: toMs(raw.publishedAt),
     deletedAt: toMs(raw.deletedAt),
+    editedAt: toMs(raw.editedAt),
   };
 }

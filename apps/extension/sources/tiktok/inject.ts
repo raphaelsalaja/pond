@@ -1,7 +1,9 @@
-import { capture, installInterceptor } from "@/utils/intercept";
+import { captureWithSeed, installInterceptor } from "@/utils/intercept";
 import type { RequestLens } from "@/utils/intercept";
 import { asNumber, asText, isRecord, parseJsonValue } from "@/utils/json";
 import type { JsonValue } from "@/utils/json";
+import { createPostCache } from "@/utils/post-cache";
+import { rememberTiktokPosts, seedFromPagePayloads } from "./posts";
 
 /** Match the favorite/collect verb at the end of any /api/ path so prefix reshuffles keep matching. */
 const FAVORITE_RE = /\/api\/(?:[a-z_]+\/)*(?:favorite|collect)\/?(?:\?|$)/i;
@@ -112,9 +114,26 @@ export function postFromNode(
   return { id, path: postPath(handle, photo, id) };
 }
 
+/** The hydration a post page is rendered with, which holds the post opened directly. */
+function pagePayloads(): Iterable<string> {
+  return Array.from(
+    document.querySelectorAll(
+      "script#__UNIVERSAL_DATA_FOR_REHYDRATION__, script#SIGI_STATE",
+    ),
+    (script) => script.textContent ?? "",
+  );
+}
+
 export function inject(): void {
   const pathByAwemeId = new Map<string, string>();
   const emitted = new Set<string>();
+  const posts = createPostCache("tiktok");
+
+  /** Reads a response once for both the post addresses and the posts themselves. */
+  function remember(body: string | null): void {
+    walkForAweme(parseJsonValue(body));
+    rememberTiktokPosts(body, posts);
+  }
 
   function walkForAweme(node: JsonValue): void {
     if (Array.isArray(node)) {
@@ -135,7 +154,14 @@ export function inject(): void {
       postPathFromDom(id) ??
       postPathFromLocation(id) ??
       `video/${id}`;
-    capture(`https://www.tiktok.com/${path}`, trigger);
+    const seed =
+      posts.seedFor(id) ??
+      seedFromPagePayloads(
+        pagePayloads(),
+        id,
+        Math.round(performance.timeOrigin),
+      );
+    captureWithSeed(`https://www.tiktok.com/${path}`, trigger, seed);
   }
 
   installInterceptor({
@@ -149,7 +175,7 @@ export function inject(): void {
       if (DIGG_RE.test(req.url) && isFavoriteType(req.url)) {
         const id = awemeIdFromUrl(req.url) ?? (await awemeIdFromBody(req));
         if (id) {
-          walkForAweme(parseJsonValue(await res.readText()));
+          remember(await res.readText());
           emitPost(id, "tiktok:like");
         }
         return;
@@ -157,13 +183,13 @@ export function inject(): void {
       if (FAVORITE_RE.test(req.url) && isFavoriteType(req.url)) {
         const id = awemeIdFromUrl(req.url) ?? (await awemeIdFromBody(req));
         if (id) {
-          walkForAweme(parseJsonValue(await res.readText()));
+          remember(await res.readText());
           emitPost(id, "tiktok:favorite");
         }
         return;
       }
       if (FEED_RE.test(req.url)) {
-        walkForAweme(parseJsonValue(await res.readText()));
+        remember(await res.readText());
       }
     },
   });

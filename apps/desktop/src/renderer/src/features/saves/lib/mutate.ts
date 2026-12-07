@@ -23,6 +23,7 @@ export type SaveEdit = Partial<
     | "savedAt"
     | "createdAt"
     | "deletedAt"
+    | "editedAt"
     | "publishedAt"
     | "takenAt"
     | "ingestStartedAt"
@@ -52,6 +53,7 @@ function toNewSave(save: Save): NewSave {
     takenAt: dateOrNull(save.takenAt),
     ingestStartedAt: dateOrNull(save.ingestStartedAt),
     ingestCompletedAt: dateOrNull(save.ingestCompletedAt),
+    editedAt: dateOrNull(save.editedAt),
   };
 }
 

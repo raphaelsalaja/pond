@@ -78,6 +78,7 @@ export const SIDEBAR_DESTINATIONS = [
   "tags",
   "random",
   "splitPosts",
+  "notes",
   "trash",
   "sources",
   "downloads",
@@ -172,6 +173,7 @@ const sidebar = z.object({
       tags: z.boolean().catch(true),
       random: z.boolean().catch(true),
       splitPosts: z.boolean().catch(true),
+      notes: z.boolean().catch(true),
       trash: z.boolean().catch(true),
       downloads: z.boolean().catch(true),
       sources: z.boolean().catch(true),
@@ -186,6 +188,7 @@ const sidebar = z.object({
       tags: true,
       random: true,
       splitPosts: true,
+      notes: true,
       trash: true,
       downloads: true,
       sources: true,
@@ -341,6 +344,13 @@ const allTags = z.object({
   showCounts: z.boolean().catch(true),
   sort: z.enum(["name", "count", "recent"]).catch("name"),
   sortDirection: z.enum(["asc", "desc"]).catch("asc"),
+});
+
+export const NOTES_VIEW_SCOPES = ["notes", "text"] as const;
+
+const notesView = z.object({
+  /** `notes` lists Notes; `text` adds every other Save that reads as text. */
+  scope: z.enum(NOTES_VIEW_SCOPES).catch("notes"),
 });
 
 const sourcesView = z.object({
@@ -550,6 +560,7 @@ const PrefsObject = z.object({
   search: search.catch(search.parse({})),
   allTags: allTags.catch(allTags.parse({})),
   sourcesView: sourcesView.catch(sourcesView.parse({})),
+  notesView: notesView.catch(notesView.parse({})),
   api: api.catch(api.parse({})),
   updates: updates.catch(updates.parse({})),
   setup: setup.catch(setup.parse({})),

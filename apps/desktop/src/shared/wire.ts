@@ -51,6 +51,7 @@ export type WireSave = Omit<
   | "savedAt"
   | "createdAt"
   | "deletedAt"
+  | "editedAt"
   | "publishedAt"
   | "takenAt"
   | "ingestStartedAt"
@@ -59,6 +60,7 @@ export type WireSave = Omit<
   savedAt: number;
   createdAt: number;
   deletedAt: number | null;
+  editedAt: number | null;
   publishedAt: number | null;
   takenAt: number | null;
   ingestStartedAt: number | null;

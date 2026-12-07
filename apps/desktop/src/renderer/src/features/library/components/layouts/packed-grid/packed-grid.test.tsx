@@ -10,6 +10,8 @@ import {
   useScrollRestoration,
 } from "@/shared/hooks/use-scroll-restoration";
 import { findScrollAnchor, PackedGrid, surroundingBandIndexes } from ".";
+import { NOTE_ROW_HEIGHT } from "../notes-list";
+import { packList } from "../packing";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -204,6 +206,43 @@ describe("PackedGrid", () => {
               height: 100,
               mediaHeight: 100,
             }))}
+            renderItem={(item) => <li key={item.id} data-item-id={item.id} />}
+          />
+        </ScrollRestorationContext.Provider>,
+      );
+    });
+
+    await vi.waitFor(() => {
+      const mounted = container?.querySelectorAll("[data-item-id]");
+      expect(mounted?.length).toBeGreaterThan(0);
+      expect(mounted?.length).toBeLessThan(100);
+    });
+  });
+
+  it("mounts a screenful of Note rows out of thousands", async () => {
+    container = document.createElement("div");
+    container.style.overflowY = "auto";
+    Object.defineProperty(container, "clientHeight", { value: 600 });
+    Object.defineProperty(container, "offsetHeight", { value: 600 });
+    Object.defineProperty(container, "offsetWidth", { value: 1000 });
+    document.body.append(container);
+    root = createRoot(container);
+    const pack = packList(
+      Array.from({ length: 5000 }, (_, i) => String(i)),
+      1000,
+      NOTE_ROW_HEIGHT,
+      NOTE_ROW_HEIGHT,
+    );
+
+    await act(async () => {
+      root?.render(
+        <ScrollRestorationContext.Provider
+          value={{ key: "note-rows", ref: { current: container } }}
+        >
+          <PackedGrid
+            layout="note"
+            totalHeight={pack.totalHeight}
+            items={pack.items}
             renderItem={(item) => <li key={item.id} data-item-id={item.id} />}
           />
         </ScrollRestorationContext.Provider>,

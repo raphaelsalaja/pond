@@ -95,3 +95,16 @@
   );
   border-radius: inherit;
 }
+
+/* A Save the Note embeds keeps its own shape on the card, never cropped. */
+.embed {
+  position: relative;
+  width: min(100%, calc(10em * var(--frame-aspect, 1)));
+  aspect-ratio: var(--frame-aspect, 1 / 1);
+
+  & :is(img, video) {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+}

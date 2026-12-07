@@ -8,6 +8,7 @@ import { SQLiteSyncDialect } from "drizzle-orm/sqlite-core";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { LibraryQueryRequest } from "../../shared/library-query";
+import { isNoteSaveRow, isTextSaveRow } from "../../shared/note-saves";
 import { recentlyAddedSince } from "../../shared/recently-added";
 import { eventTables, libraryTables } from "../database/tables";
 import { initializePondSchema } from "../db";
@@ -66,6 +67,8 @@ function seededLibrary() {
   })();
   return { db, sqlite };
 }
+
+const file = (path: string, kind = "text_file") => ({ kind, path });
 
 describe.skipIf(!nativeAvailable())("authoritative library query", () => {
   let paging: ReturnType<typeof seededLibrary> | null = null;
@@ -204,6 +207,8 @@ describe.skipIf(!nativeAvailable())("authoritative library query", () => {
       recentlyAdded: 0,
       recentlyUsed: 0,
       splitPosts: 0,
+      notes: 1199,
+      textSaves: 1199,
       inbox: 0,
       inboxSnoozed: 0,
       trash: 1,
@@ -249,6 +254,201 @@ describe.skipIf(!nativeAvailable())("authoritative library query", () => {
       expect(account).toContain("COVERING INDEX saves_live_account_idx");
     }
   });
+  it("lists and counts Note Saves the way the renderer reads them", async () => {
+    const { db, sqlite } = setup();
+    const rows = [
+      {
+        id: "0001",
+        source: "local",
+        mediaType: "text",
+        files: [file("note.md")],
+      },
+      {
+        id: "0002",
+        source: "local",
+        mediaType: "text",
+        files: [file("Plan.MARKDOWN")],
+      },
+      {
+        id: "0003",
+        source: "web",
+        mediaType: "text",
+        files: [file("readme.md")],
+      },
+      { id: "0004", source: "local", mediaType: "text", files: [] },
+      {
+        id: "0005",
+        source: "local",
+        mediaType: "text",
+        files: [file("notes.txt")],
+      },
+      {
+        id: "0006",
+        source: "local",
+        mediaType: "text",
+        files: [file("thumbnail.png", "thumbnail")],
+      },
+      {
+        id: "0007",
+        source: "local",
+        mediaType: "image",
+        files: [file("shot.png", "image")],
+      },
+      {
+        id: "0008",
+        source: "twitter",
+        mediaType: "text",
+        files: [file("post.md")],
+      },
+      { id: "0009", source: "web", mediaType: "text", files: [] },
+      {
+        id: "0010",
+        source: "local",
+        mediaType: "Text",
+        files: [file("note.md"), file("pasted.png", "image")],
+      },
+    ];
+    const update = sqlite.prepare(
+      "update saves set source = ?, media_type = ?, files = ? where id = ?",
+    );
+    sqlite.transaction(() => {
+      sqlite.exec(
+        'update saves set media_type = \'image\', files = \'[{"kind":"image","path":"a.png"}]\'',
+      );
+      for (const row of rows) {
+        update.run(
+          row.source,
+          row.mediaType,
+          JSON.stringify(row.files),
+          row.id,
+        );
+      }
+    })();
+    const notes = rows.flatMap((row) => (isNoteSaveRow(row) ? [row.id] : []));
+    expect(notes).toEqual(["0001", "0002", "0003", "0004", "0006", "0010"]);
+
+    expect(querySidebarCounts(db).notes).toBe(notes.length);
+    const page = await queryLibraryPage(db, "library", {
+      query: EMPTY_QUERY,
+      scope: { notes: true },
+      sortKey: "savedAt",
+      sortDir: "asc",
+    });
+    expect(page.ids).toEqual(notes);
+    expect(page.total).toBe(notes.length);
+  });
+  it("lists and counts All Text Saves the way the renderer reads them", async () => {
+    const { db, sqlite } = setup();
+    const rows = [
+      {
+        id: "0001",
+        source: "local",
+        mediaType: "text",
+        files: [file("note.md")],
+      },
+      { id: "0002", source: "local", mediaType: "text", files: [] },
+      {
+        id: "0003",
+        source: "reddit",
+        mediaType: "text",
+        files: [file("thumbnail.png", "thumbnail")],
+      },
+      {
+        id: "0004",
+        source: "web",
+        mediaType: "link",
+        files: [file("article.html", "article"), file("cover.png", "image")],
+      },
+      {
+        id: "0005",
+        source: "web",
+        mediaType: "link",
+        files: [file("cover.png", "thumbnail")],
+      },
+      {
+        id: "0006",
+        source: "twitter",
+        mediaType: "text",
+        files: [file("article.html", "article")],
+      },
+      { id: "0007", source: "threads", mediaType: "Text", files: [] },
+      {
+        id: "0008",
+        source: "local",
+        mediaType: "text",
+        files: [file("notes.txt")],
+      },
+      {
+        id: "0009",
+        source: "local",
+        mediaType: "image",
+        files: [file("shot.png", "image")],
+      },
+      { id: "0010", source: "bluesky", mediaType: "TEXT", files: [] },
+    ];
+    const update = sqlite.prepare(
+      "update saves set source = ?, media_type = ?, files = ? where id = ?",
+    );
+    sqlite.transaction(() => {
+      sqlite.exec(
+        'update saves set media_type = \'image\', files = \'[{"kind":"image","path":"a.png"}]\'',
+      );
+      for (const row of rows) {
+        update.run(
+          row.source,
+          row.mediaType,
+          JSON.stringify(row.files),
+          row.id,
+        );
+      }
+    })();
+    const notes = rows.flatMap((row) => (isNoteSaveRow(row) ? [row.id] : []));
+    const text = rows.flatMap((row) => (isTextSaveRow(row) ? [row.id] : []));
+    expect(text).toEqual(["0001", "0002", "0003", "0004", "0008", "0010"]);
+    expect(notes.every((id) => text.includes(id))).toBe(true);
+
+    const counts = querySidebarCounts(db);
+    expect(counts.notes).toBe(notes.length);
+    expect(counts.textSaves).toBe(text.length);
+    const page = await queryLibraryPage(db, "library", {
+      query: EMPTY_QUERY,
+      scope: { textSaves: true },
+      sortKey: "savedAt",
+      sortDir: "asc",
+    });
+    expect(page.ids).toEqual(text);
+    expect(page.total).toBe(text.length);
+  });
+  it("sorts Notes by when they were last edited, falling back to when they were made", async () => {
+    const { db, sqlite } = setup();
+    sqlite.exec(`
+      update saves set edited_at = 5000 where id = '0002';
+      update saves set edited_at = 900 where id = '0004';
+      update saves set edited_at = 3000 where id = '1100';
+    `);
+    const request: LibraryQueryRequest = {
+      query: EMPTY_QUERY,
+      sortKey: "editedAt",
+      sortDir: "desc",
+      limit: 4,
+    };
+    const first = await queryLibraryPage(db, "library", request);
+    expect(first.ids).toEqual(["0002", "1100", "1199", "1198"]);
+    const ids = [...first.ids];
+    let page = first;
+    for (let pages = 0; page.nextCursor && pages < 400; pages++) {
+      page = await queryLibraryPage(db, "library", {
+        ...request,
+        cursor: page.nextCursor,
+      });
+      ids.push(...page.ids);
+    }
+    expect(ids).toHaveLength(1200);
+    expect(new Set(ids).size).toBe(1200);
+    /** Edited at 900, it reads after every Note made after 900 and before the rest. */
+    expect(ids.indexOf("0004")).toBe(ids.indexOf("0900") + 1);
+  });
+
   it("groups split posts and pages one post in post order", async () => {
     const { db, sqlite } = setup();
     const split = sqlite.prepare(

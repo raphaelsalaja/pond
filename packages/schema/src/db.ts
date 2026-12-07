@@ -254,6 +254,8 @@ export const saves = sqliteTable(
     ingestStartedAt: integer("ingest_started_at", { mode: "timestamp_ms" }),
     ingestCompletedAt: integer("ingest_completed_at", { mode: "timestamp_ms" }),
     deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
+    /** When a Note's text last changed, in Pond or in another app. Null until the first edit. */
+    editedAt: integer("edited_at", { mode: "timestamp_ms" }),
     savedAt: integer("saved_at", { mode: "timestamp_ms" })
       .notNull()
       .default(sql`(unixepoch() * 1000)`),

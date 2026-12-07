@@ -139,6 +139,7 @@ export function readNote(id: string): Promise<NoteRead | null> {
     if (changedOutside || !sameText(row.description, document.body)) {
       const patch: Partial<Save> = { description: document.body || null };
       if (changedOutside) {
+        patch.editedAt = new Date();
         patch.files = replaceFile(row.files, index, {
           ...file,
           size: bytes.byteLength,
@@ -196,12 +197,13 @@ export function writeNote(
     const text = nextFileText(current, write, row.title);
     /** Read back the way `readNote` reads it, so the two never disagree about the body. */
     const description = splitNoteDocument(text, row.title).body.trim() || null;
+    const editedAt = new Date();
 
     if (file) {
       const next = await writeInPlace(id, file, text);
       const updated = await persistSave(
         id,
-        { description, files: replaceFile(row.files, index, next) },
+        { description, editedAt, files: replaceFile(row.files, index, next) },
         { actorReason: "user:edit-note", writeInfo: true },
       );
       return updated
@@ -211,7 +213,7 @@ export function writeNote(
     if (!text.trim()) {
       const updated = await persistSave(
         id,
-        { description },
+        { description, editedAt },
         { actorReason: "user:edit-note" },
       );
       return updated
@@ -220,7 +222,7 @@ export function writeNote(
     }
     const updated = await persistSave(
       id,
-      { description },
+      { description, editedAt },
       {
         actorReason: "user:edit-note",
         newFiles: [
