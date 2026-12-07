@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' blob:"
+    />
+    <title>Explore renderer spike</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #101012;
+      }
+      canvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+        touch-action: none;
+      }
+      output {
+        position: fixed;
+        left: 12px;
+        bottom: 12px;
+        font: 12px ui-monospace, monospace;
+        color: #e4e4e7;
+        background: rgb(0 0 0 / 0.6);
+        padding: 4px 8px;
+        border-radius: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas></canvas>
+    <output hidden></output>
+    <script type="module" src="./page/app.mjs"></script>
+  </body>
+</html>
