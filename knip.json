@@ -9,6 +9,8 @@
         "scripts/sandbox-import-scope/{index,preload}.cjs",
         "scripts/proof-scenarios/*.cjs",
         "scripts/journeys/*.cjs",
+        "scripts/spikes/*/index.mjs",
+        "scripts/spikes/*/{run.mjs,main.cjs,page/app.mjs}",
         "src/main/core/media-warm/service.ts",
         "src/main/core/enrichment-sidecar.ts",
         "src/main/core/duplicates/fingerprint-worker.ts"

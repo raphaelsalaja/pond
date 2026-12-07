@@ -1,5 +1,6 @@
 import { GITHUB_REPO_PATTERN } from "@pond/schema/sources";
-import { capture, installInterceptor } from "@/utils/intercept";
+import { captureWithSeed, installInterceptor } from "@/utils/intercept";
+import { seedFromRepoPage } from "./posts";
 
 const STAR_PATH_RE = /^\/([^/]+\/[^/]+)\/star\/?$/;
 const GRAPHQL_RE = /\/_graphql(?:\?|$)/;
@@ -36,7 +37,14 @@ export function inject(): void {
     async onResponse(req, res) {
       if (!res.ok) return;
       const url = starredRepoUrl(req.url, await req.readBody(), location.href);
-      if (url) capture(url, "github:star");
+      if (!url) return;
+      const seed = seedFromRepoPage(
+        document,
+        url,
+        location.href,
+        Math.round(performance.timeOrigin),
+      );
+      captureWithSeed(url, "github:star", seed);
     },
   });
 }

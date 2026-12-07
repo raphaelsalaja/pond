@@ -12,16 +12,20 @@ interface YoutubeThumbnail {
   height?: number;
 }
 
-interface YoutubePlayerResponse {
+export interface YoutubePlayerResponse {
   videoDetails?: {
     videoId?: string;
+    title?: string;
+    author?: string;
     shortDescription?: string;
     viewCount?: string;
     lengthSeconds?: string;
+    thumbnail?: { thumbnails?: Array<YoutubeThumbnail> };
   };
   microformat?: {
     playerMicroformatRenderer?: {
       publishDate?: string;
+      ownerProfileUrl?: string;
       thumbnail?: {
         isOriginalAspectRatio?: boolean;
         thumbnails?: Array<YoutubeThumbnail>;
@@ -308,7 +312,12 @@ export function inPageYoutubeNormalize(validators: BrowserValidators) {
     YoutubeWatchMeta,
     "views" | "publishedAt" | "durationSec"
   > {
-    const player = currentPlayerResponse();
+    return playerMetaOf(currentPlayerResponse());
+  }
+
+  function playerMetaOf(
+    player: YoutubePlayerResponse | undefined,
+  ): Pick<YoutubeWatchMeta, "views" | "publishedAt" | "durationSec"> {
     const out: Pick<YoutubeWatchMeta, "views" | "publishedAt" | "durationSec"> =
       {};
     const views = validators.text.safeParse(player?.videoDetails?.viewCount);
@@ -326,6 +335,70 @@ export function inPageYoutubeNormalize(validators: BrowserValidators) {
     );
     if (published.success && published.data) out.publishedAt = published.data;
     return out;
+  }
+
+  /** The largest landscape still the player lists, which is the poster the watch page shows. */
+  function landscapeThumbnailOf(
+    player: YoutubePlayerResponse,
+  ): string | undefined {
+    const thumbs = player.videoDetails?.thumbnail?.thumbnails;
+    if (!Array.isArray(thumbs)) return undefined;
+    let best: { url: string; width: number } | undefined;
+    for (const item of thumbs) {
+      const url = validators.text.safeParse(item?.url);
+      const width = validators.number.safeParse(item?.width);
+      if (!url.success || !width.success) continue;
+      if (!url.data.startsWith("https://") || !(width.data > 0)) continue;
+      if (!best || width.data > best.width) {
+        best = { url: url.data, width: width.data };
+      }
+    }
+    return best?.url;
+  }
+
+  /**
+   * Reads a player response, the object YouTube renders a watch page from and
+   * answers `/youtubei/v1/player` with, into the blob the watch page harvest
+   * returns. It has no avatar or like count, which only the page shows.
+   */
+  function watchPageFromPlayer(
+    player: YoutubePlayerResponse,
+  ): YoutubeWatchPage | null {
+    const title = validators.text.safeParse(player.videoDetails?.title);
+    if (!title.success || !title.data.trim()) return null;
+    const out: YoutubeWatchPage = { title: title.data.trim() };
+    const meta: YoutubeWatchMeta = playerMetaOf(player);
+    const author = validators.text.safeParse(player.videoDetails?.author);
+    if (author.success && author.data.trim()) out.author = author.data.trim();
+    const profile = validators.text.safeParse(
+      player.microformat?.playerMicroformatRenderer?.ownerProfileUrl,
+    );
+    if (
+      profile.success &&
+      /^https?:\/\/(www\.)?youtube\.com\//.test(profile.data)
+    ) {
+      meta.authorUrl = profile.data.replace(/^http:/, "https:");
+    }
+    const description = validators.text.safeParse(
+      player.videoDetails?.shortDescription,
+    );
+    if (description.success) {
+      const clipped = clipText(description.data);
+      if (clipped) out.description = clipped;
+    }
+    const cover = portraitThumbnailOf(player) ?? landscapeThumbnailOf(player);
+    if (cover) {
+      out.mediaType = "video";
+      out.mediaUrl = cover;
+      out.mediaUrls = [{ url: cover, type: "video" }];
+    }
+    if (Object.keys(meta).length > 0) out.meta = meta;
+    return out;
+  }
+
+  /** Whether the player lists the upright cover a Short shows. */
+  function hasPortraitThumbnail(player: YoutubePlayerResponse): boolean {
+    return portraitThumbnailOf(player) !== undefined;
   }
 
   function readPlayerDescription(): string | undefined | null {
@@ -426,5 +499,12 @@ export function inPageYoutubeNormalize(validators: BrowserValidators) {
     return line.replaceAll(/\D/g, "").length >= 10;
   }
 
-  return { extractVideoId, parseCount, extractWatchPageMeta, withShortsCover };
+  return {
+    extractVideoId,
+    parseCount,
+    extractWatchPageMeta,
+    withShortsCover,
+    watchPageFromPlayer,
+    hasPortraitThumbnail,
+  };
 }
