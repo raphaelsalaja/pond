@@ -61,7 +61,7 @@ export const TrimmedTextParam = z
 
 export const SourceParam = z.enum(SOURCES).nullable().catch(null);
 
-export const FlagParam = z.coerce.boolean();
+export const FlagParam = z.coerce.boolean().default(false);
 
 export const StringListParam = z.array(z.coerce.string()).catch([]);
 

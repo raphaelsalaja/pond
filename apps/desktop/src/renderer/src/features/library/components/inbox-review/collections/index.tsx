@@ -1,7 +1,7 @@
 import type { Folder } from "@pond/schema/db";
 import { PickerPanel } from "@pond/ui";
 import { useMemo, useState } from "react";
-import type { ReactElement } from "react";
+import type { ReactElement, RefObject } from "react";
 import { recentFolderIds } from "@/features/library/lib/recent-folders";
 import { REVIEW_FOLDER_SLOTS } from "@/features/library/lib/review-queue";
 import {
@@ -33,6 +33,9 @@ interface ReviewFolderPickerProps {
   onOpenChange: (open: boolean) => void;
   onFile: (folders: ReadonlyArray<FolderChoice>) => void;
   trigger: ReactElement;
+  side?: "top" | "bottom";
+  /** Where focus goes when the picker closes; the trigger by default. */
+  finalFocus?: RefObject<HTMLElement | null>;
 }
 
 /** A click files into one folder; Select Multiple stages several and files them together, like Add to Multiple Folders. */
@@ -42,6 +45,8 @@ export function ReviewFolderPicker({
   onOpenChange,
   onFile,
   trigger,
+  side = "top",
+  finalFocus,
 }: ReviewFolderPickerProps) {
   const rows = useFolders();
   const memberships = useFolderMemberships();
@@ -96,8 +101,11 @@ export function ReviewFolderPicker({
     >
       <PickerPanel.Trigger render={trigger} />
       <PickerPanel.Portal>
-        <PickerPanel.Positioner side="top">
-          <PickerPanel.Popup aria-label="Choose Folders">
+        <PickerPanel.Positioner side={side}>
+          <PickerPanel.Popup
+            aria-label="Choose Folders"
+            finalFocus={finalFocus}
+          >
             <FolderMenu
               folders={items}
               selectionSize={1}

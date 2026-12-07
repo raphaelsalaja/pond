@@ -497,6 +497,7 @@ describe("folder sidebar tree", () => {
       "recentlyUsed",
       "random",
       "splitPosts",
+      "notes",
       "trash",
     ]);
   });
@@ -554,6 +555,7 @@ describe("folder sidebar tree", () => {
       "recentlyUsed",
       "random",
       "splitPosts",
+      "notes",
       "trash",
     ]);
     // Chromium serializes dnd-kit's "transform 0ms linear" without the zero duration.
@@ -934,7 +936,7 @@ describe("folder sidebar tree", () => {
       folders: [
         folder("Travel"),
         folder("Europe", "Travel"),
-        folder("Notes", "Europe"),
+        folder("Journal", "Europe"),
         folder("Zulu"),
       ],
     });
@@ -950,7 +952,7 @@ describe("folder sidebar tree", () => {
       "pond-folder-row-enter",
     );
     folderAnimation(
-      sortableRow(harness.button("Notes")),
+      sortableRow(harness.button("Journal")),
       "pond-folder-row-enter",
     );
     folderAnimation(
@@ -1556,7 +1558,7 @@ describe("folder sidebar tree", () => {
       folders: [
         folder("Travel"),
         folder("Europe", "Travel"),
-        folder("Notes", "Europe"),
+        folder("Journal", "Europe"),
       ],
     });
     localStorage.setItem(
@@ -1568,17 +1570,17 @@ describe("folder sidebar tree", () => {
     expect(() => harness.button("Europe")).toThrow(
       "Missing sidebar button: Europe",
     );
-    expect(() => harness.button("Notes")).toThrow(
-      "Missing sidebar button: Notes",
+    expect(() => harness.button("Journal")).toThrow(
+      "Missing sidebar button: Journal",
     );
 
-    await act(async () => folders.startEditing("Notes"));
+    await act(async () => folders.startEditing("Journal"));
 
     await vi.waitFor(() => {
       const input = harness.host.querySelector<HTMLInputElement>(
         'input[aria-label="Folder name"]',
       );
-      expect(input?.value).toBe("Notes");
+      expect(input?.value).toBe("Journal");
       expect(document.activeElement).toBe(input);
     });
     expect(
@@ -1624,6 +1626,7 @@ describe("folder sidebar tree", () => {
         recentlyAdded: 0,
         recentlyUsed: 0,
         splitPosts: 0,
+        notes: 0,
         trash: 0,
         inbox: 0,
         inboxSnoozed: 0,
@@ -1674,6 +1677,7 @@ describe("folder sidebar tree", () => {
         recentlyAdded: 0,
         recentlyUsed: 0,
         splitPosts: 0,
+        notes: 0,
         trash: 0,
         inbox: 0,
         inboxSnoozed: 0,

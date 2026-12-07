@@ -10,7 +10,13 @@ import { currentLocation, openLibraryAt } from "@/app/test/library-router";
 import type { LibraryTestRouter } from "@/app/test/library-router";
 import { CommandMenuHost } from "@/features/library/components/command-menu";
 import { commandMenu } from "@/features/library/state/command-menu";
+import { folders } from "@/features/library/state/folders";
+import { libraryChrome } from "@/features/library/state/library-chrome";
 import { rediscover } from "@/features/library/state/rediscover";
+import {
+  showInspectorView,
+  useInspectorView,
+} from "@/features/saves/state/inspector-view";
 import { toastManager } from "@/shared/lib/toast";
 import { bridge } from "@/shared/test/pond-bridge";
 import { wireSave } from "@/shared/test/wire-save";
@@ -26,15 +32,63 @@ let root: Root;
 let router: LibraryTestRouter;
 let picks: Array<string | null>;
 let recentIds: Array<Array<string>>;
+let calls: Array<[string, unknown]>;
+
+const FOLDER = {
+  id: "folder",
+  parentId: null,
+  name: "Inspiration",
+  color: null,
+  sortOrder: 0,
+  createdAt: new Date(0),
+};
+
+const TAG = {
+  id: "shoreline",
+  name: "Shoreline",
+  starred: false,
+  archived: false,
+  description: null,
+  lastUsedAt: null,
+  usageCount: 3,
+  createdAt: new Date(0),
+};
+
+/** Stands in for the Details pane, which reads the same view. */
+function InspectorViewProbe() {
+  return <output data-inspector-view={useInspectorView()} />;
+}
+
+function inspectorView(): string | undefined {
+  return document.querySelector<HTMLElement>("[data-inspector-view]")?.dataset
+    .inspectorView;
+}
 
 beforeEach(async () => {
   localStorage.clear();
   picks = [];
   recentIds = [];
+  showInspectorView("details");
+  libraryChrome.setDetailsOpen(false);
+  calls = [];
   bridge.use({
     query: {
       "settings.getPrefs": () => PrefsSchema.parse({}),
-      "tags.list": () => [],
+      "tags.list": () => [TAG],
+      "tags.setForSave": (input) => {
+        calls.push(["tags.setForSave", input]);
+        return { ok: true };
+      },
+      "folders.list": () => [FOLDER],
+      "folders.memberships": () => [],
+      "folders.assign": (input) => {
+        calls.push(["folders.assign", input]);
+        return { ok: true, undoId: "step-1" };
+      },
+      "saves.bulkEdit": (input) => {
+        calls.push(["saves.bulkEdit", input]);
+        return { changed: 1, undoId: "step-1" };
+      },
       "tagGroups.list": () => [],
       "saves.rediscover": (input) => {
         recentIds.push(input.recentIds);
@@ -51,6 +105,7 @@ beforeEach(async () => {
       <>
         <CommandMenuHost />
         <RediscoverDialog />
+        <InspectorViewProbe />
       </>
     ),
   });
@@ -58,6 +113,7 @@ beforeEach(async () => {
   document.body.append(host);
   root = createRoot(host);
   await act(async () => root.render(<RouterProvider router={router} />));
+  await folders.refresh();
 });
 
 afterEach(async () => {
@@ -132,4 +188,191 @@ it("stays closed when Escape beats a slow pick", async () => {
   pick.resolve({ id: "first" });
   await act(async () => showing);
   expect(dialog()).toBeNull();
+});
+
+function relatedButton(): HTMLElement {
+  const found = [...(dialog()?.querySelectorAll("button") ?? [])].find(
+    (button) => button.textContent === "Related",
+  );
+  if (!found) throw new Error("Missing Related");
+  return found;
+}
+
+async function expectRelatedOpen(id: string) {
+  await vi.waitFor(() => expect(dialog()).toBeNull());
+  expect(currentLocation(router).search).toMatchObject({ save: id });
+  expect(inspectorView()).toBe("related");
+  expect(libraryChrome.getState().detailsOpen).toBe(true);
+}
+
+it("opens Related Saves for the shown Save with a click", async () => {
+  picks = ["first"];
+  await runCommand();
+  expect(inspectorView()).toBe("details");
+  await act(async () => userEvent.click(relatedButton()));
+  await expectRelatedOpen("first");
+});
+
+it("opens Related Saves from the keyboard, one Tab after Show Another", async () => {
+  picks = ["first"];
+  await runCommand();
+  await vi.waitFor(() =>
+    expect(document.activeElement?.textContent).toBe("Show Another"),
+  );
+  await act(async () => userEvent.keyboard("{Tab}"));
+  expect(document.activeElement).toBe(relatedButton());
+  await act(async () => userEvent.keyboard("{Enter}"));
+  await expectRelatedOpen("first");
+});
+
+it("takes a page without Details over to the Library to show Related", async () => {
+  picks = ["first"];
+  await act(async () => router.navigate({ to: "/tags" }));
+  await runCommand();
+  await act(async () => userEvent.click(relatedButton()));
+  await expectRelatedOpen("first");
+  expect(currentLocation(router).pathname).toBe("/");
+});
+
+function control(label: string): HTMLElement {
+  const found = dialog()?.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+  if (!found) throw new Error(`Missing ${label}`);
+  return found;
+}
+
+function picker(label: string): HTMLElement | null {
+  return document.querySelector(`[role="dialog"][aria-label="${label}"]`);
+}
+
+async function expectShowAnotherFocused() {
+  await vi.waitFor(() =>
+    expect(document.activeElement?.textContent).toBe("Show Another"),
+  );
+  expect(dialog()).not.toBeNull();
+}
+
+/** Show Another holds focus when Rediscover opens; the filing controls sit just before it. */
+async function tabBackTo(label: string) {
+  for (let step = 0; step < 4; step++) {
+    if (document.activeElement === control(label)) return;
+    await act(async () => userEvent.keyboard("{Shift>}{Tab}{/Shift}"));
+  }
+  expect(document.activeElement).toBe(control(label));
+}
+
+it("favorites the shown Save with a click and unfavorites it from the keyboard", async () => {
+  picks = ["first"];
+  await runCommand();
+  await expectShowAnotherFocused();
+
+  await act(async () => userEvent.click(control("Favorite")));
+  await vi.waitFor(() =>
+    expect(control("Favorite").getAttribute("aria-pressed")).toBe("true"),
+  );
+  expect(calls).toContainEqual([
+    "saves.bulkEdit",
+    expect.objectContaining({
+      ids: ["first"],
+      operation: { kind: "favorite", favorite: true },
+    }),
+  ]);
+  await expectShowAnotherFocused();
+
+  await tabBackTo("Favorite");
+  await act(async () => userEvent.keyboard("{Enter}"));
+  await vi.waitFor(() =>
+    expect(control("Favorite").getAttribute("aria-pressed")).toBe("false"),
+  );
+  expect(calls).toContainEqual([
+    "saves.bulkEdit",
+    expect.objectContaining({
+      operation: { kind: "favorite", favorite: false },
+    }),
+  ]);
+  await expectShowAnotherFocused();
+});
+
+it("adds the shown Save to a folder with the mouse", async () => {
+  picks = ["first"];
+  await runCommand();
+  await act(async () => userEvent.click(control("Add to Folder")));
+  await vi.waitFor(() => expect(picker("Choose Folders")).not.toBeNull());
+  const row = picker("Choose Folders")?.querySelector(
+    '[aria-label="Inspiration"]',
+  );
+  if (!row) throw new Error("Missing folder row");
+  await act(async () => userEvent.click(row));
+
+  await vi.waitFor(() => expect(picker("Choose Folders")).toBeNull());
+  expect(calls).toContainEqual([
+    "folders.assign",
+    { saveIds: ["first"], addIds: ["folder"], removeIds: [] },
+  ]);
+  await expectShowAnotherFocused();
+});
+
+it("adds the shown Save to a folder from the keyboard", async () => {
+  picks = ["first"];
+  await runCommand();
+  await expectShowAnotherFocused();
+  await tabBackTo("Add to Folder");
+  await act(async () => userEvent.keyboard("{Enter}"));
+  await vi.waitFor(() => expect(picker("Choose Folders")).not.toBeNull());
+  await act(async () => userEvent.keyboard("insp{Enter}"));
+
+  await vi.waitFor(() => expect(picker("Choose Folders")).toBeNull());
+  expect(calls).toContainEqual([
+    "folders.assign",
+    { saveIds: ["first"], addIds: ["folder"], removeIds: [] },
+  ]);
+  await expectShowAnotherFocused();
+});
+
+it("tags the shown Save with the mouse", async () => {
+  picks = ["first"];
+  await runCommand();
+  await act(async () => userEvent.click(control("Add Tags")));
+  await vi.waitFor(() => expect(picker("Add Tags")).not.toBeNull());
+  const row = [
+    ...(picker("Add Tags")?.querySelectorAll(
+      "[role=option], [role=treeitem]",
+    ) ?? []),
+  ].find((option) => option.textContent?.includes("Shoreline"));
+  if (!row) throw new Error("Missing tag row");
+  await act(async () => userEvent.click(row));
+  await vi.waitFor(() =>
+    expect(calls).toContainEqual([
+      "tags.setForSave",
+      { saveId: "first", tags: ["Shoreline"] },
+    ]),
+  );
+  expect(picker("Add Tags")?.textContent).not.toContain("3");
+
+  const overlay = dialog();
+  if (!overlay) throw new Error("Missing Rediscover");
+  await act(async () =>
+    userEvent.click(overlay, { position: { x: 40, y: 300 } }),
+  );
+  await vi.waitFor(() => expect(picker("Add Tags")).toBeNull());
+  await expectShowAnotherFocused();
+});
+
+it("tags the shown Save from the keyboard and Escape only closes the picker", async () => {
+  picks = ["second"];
+  await runCommand();
+  await expectShowAnotherFocused();
+  await tabBackTo("Add Tags");
+  await act(async () => userEvent.keyboard("{Enter}"));
+  await vi.waitFor(() => expect(picker("Add Tags")).not.toBeNull());
+  await act(async () => userEvent.keyboard("shore{Enter}"));
+  await vi.waitFor(() =>
+    expect(calls).toContainEqual([
+      "tags.setForSave",
+      { saveId: "second", tags: ["Shoreline"] },
+    ]),
+  );
+
+  await act(async () => userEvent.keyboard("{Escape}"));
+  await vi.waitFor(() => expect(picker("Add Tags")).toBeNull());
+  await expectShowAnotherFocused();
 });

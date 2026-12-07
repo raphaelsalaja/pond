@@ -61,6 +61,41 @@ function editorFromHost(root: HTMLElement) {
   return editor;
 }
 
+function checklistItem(root: HTMLElement, text: string): HTMLElement {
+  const item = [
+    ...root.querySelectorAll<HTMLElement>('li[role="checkbox"]'),
+  ].find((element) => element.textContent === text);
+  if (!item) {
+    throw new Error(`Missing checklist item ${text}`);
+  }
+  return item;
+}
+
+/** Clicks a checklist item on its check mark, or on its text. */
+async function clickChecklistItem(
+  item: HTMLElement,
+  on: "mark" | "text",
+): Promise<void> {
+  const rect = item.getBoundingClientRect();
+  const marker = getComputedStyle(item, "::before");
+  const clientX =
+    on === "mark"
+      ? rect.left +
+        Number.parseFloat(marker.left) +
+        Number.parseFloat(marker.width) / 2
+      : rect.left + rect.width / 2;
+  await act(async () => {
+    item.dispatchEvent(
+      new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        clientX,
+        clientY: rect.top + 8,
+      }),
+    );
+  });
+}
+
 /** Opens the ••• menu above a Note and picks an item by its label. */
 async function chooseNoteOption(label: string): Promise<void> {
   const trigger = [...document.querySelectorAll("button")].find(
@@ -457,6 +492,56 @@ describe("text viewer", () => {
     expect(document.body.textContent).not.toContain("Syntax error");
   });
 
+  it("links a Save picked after [[ as a pond link", async () => {
+    const save = noteSave();
+    pool.upsert(save);
+    pool.upsert(
+      noteSave({
+        id: "plan",
+        sourceId: "plan",
+        url: "pond:local/plan",
+        title: "Launch Plan",
+      }),
+    );
+    const searched: Array<string> = [];
+    bridge.use({
+      query: {
+        "saves.searchFts": ({ q }) => {
+          searched.push(q);
+          return { ids: ["plan"], scores: {} };
+        },
+      },
+    });
+    await act(async () => root.render(<TextViewer save={save} />));
+    const editor = editorFromHost(host);
+    await act(async () => {
+      editor.update(() => {
+        const text = $createTextNode("See [[Launch Pl");
+        const paragraph = $createParagraphNode();
+        paragraph.append(text);
+        $getRoot().clear();
+        $getRoot().append(paragraph);
+        text.selectEnd();
+      });
+    });
+    await vi.waitFor(() => {
+      const option = [...document.querySelectorAll('[role="option"]')].find(
+        (item) => item.textContent?.includes("Launch Plan"),
+      );
+      expect(option).toBeDefined();
+    });
+    expect(searched.at(-1)).toBe("Launch Pl");
+    const option = [...document.querySelectorAll('[role="option"]')].find(
+      (item) => item.textContent?.includes("Launch Plan"),
+    );
+    await act(async () => {
+      option?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(markdownFromEditor(editor)).toBe(
+      "See [Launch Plan](pond://item/plan)",
+    );
+  });
+
   it("removes the slash query when inserting a collapsible", async () => {
     const save = noteSave();
     pool.upsert(save);
@@ -633,3 +718,116 @@ async function clickOption(label: string): Promise<void> {
     option?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
 }
+
+describe("note preview", () => {
+  let host: HTMLDivElement;
+  let root: Root;
+  let writes: Array<string>;
+
+  beforeEach(() => {
+    pool.clear();
+    localStorage.removeItem("pond.note.locked");
+    writes = [];
+    bridge.use({
+      tx: async () => {},
+      openExternal: async () => ({ ok: true }),
+      query: {
+        "saves.readNote": ({ id }) => ({
+          ok: true,
+          markdown: pool.get(id)?.description ?? "",
+          frontmatter: "",
+          path: "note.md",
+        }),
+        "saves.writeNote": (input) => {
+          writes.push("markdown" in input ? input.markdown : input.source);
+          return { ok: true };
+        },
+        "saves.retitleNote": () => ({ ok: true }),
+        "saves.ensureTextCover": () => ({ ok: true, captured: 0 }),
+      },
+    });
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+    pool.clear();
+  });
+
+  it("ticks a checklist item and writes it to the Note's file", async () => {
+    const save = noteSave({
+      title: "Shop",
+      description: "- [ ] Milk\n- [ ] Eggs",
+    });
+    pool.upsert(save);
+    await act(async () => root.render(<NotePreview save={save} />));
+    await clickChecklistItem(checklistItem(host, "Milk"), "mark");
+    expect(checklistItem(host, "Milk").getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    await vi.waitFor(() =>
+      expect(writes.at(-1)).toBe("- [x] Milk\n- [ ] Eggs"),
+    );
+    expect(host.querySelector('[contenteditable="true"]')).toBeNull();
+
+    await act(async () => root.render(<TextViewer save={save} />));
+    await vi.waitFor(() =>
+      expect(checklistItem(host, "Milk").getAttribute("aria-checked")).toBe(
+        "true",
+      ),
+    );
+    expect(checklistItem(host, "Eggs").getAttribute("aria-checked")).toBe(
+      "false",
+    );
+  });
+
+  it("unticks a ticked item", async () => {
+    const save = noteSave({ description: "- [x] Milk" });
+    pool.upsert(save);
+    await act(async () => root.render(<NotePreview save={save} />));
+    await clickChecklistItem(checklistItem(host, "Milk"), "mark");
+    await vi.waitFor(() => expect(writes.at(-1)).toBe("- [ ] Milk"));
+  });
+
+  it("leaves the item alone when its text is clicked", async () => {
+    const save = noteSave({ description: "- [ ] Milk" });
+    pool.upsert(save);
+    await act(async () => root.render(<NotePreview save={save} />));
+    await clickChecklistItem(checklistItem(host, "Milk"), "text");
+    expect(checklistItem(host, "Milk").getAttribute("aria-checked")).toBe(
+      "false",
+    );
+    // Unmounting flushes any write still waiting on the debounce.
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    expect(writes).toEqual([]);
+  });
+
+  it("keeps a locked Note's checklist as it is", async () => {
+    const save = noteSave({ description: "- [ ] Milk" });
+    pool.upsert(save);
+    localStorage.setItem("pond.note.locked", JSON.stringify([save.id]));
+    await act(async () => root.render(<NotePreview save={save} />));
+    await clickChecklistItem(checklistItem(host, "Milk"), "mark");
+    expect(checklistItem(host, "Milk").getAttribute("aria-checked")).toBe(
+      "false",
+    );
+    // Unmounting flushes any write still waiting on the debounce.
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    expect(writes).toEqual([]);
+  });
+
+  it("keeps an imported Note's checklist as it is", async () => {
+    const save = noteSave({ source: "web", description: "- [ ] Milk" });
+    pool.upsert(save);
+    await act(async () => root.render(<NotePreview save={save} />));
+    await clickChecklistItem(checklistItem(host, "Milk"), "mark");
+    expect(checklistItem(host, "Milk").getAttribute("aria-checked")).toBe(
+      "false",
+    );
+  });
+});

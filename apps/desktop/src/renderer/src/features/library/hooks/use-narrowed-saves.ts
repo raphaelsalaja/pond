@@ -127,6 +127,7 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
         deletedOnly: mode === "trash",
         source: searchEverywhere ? undefined : sourceFilter || undefined,
         untagged: !searchEverywhere && mode === "untagged",
+        notes: !searchEverywhere && mode === "notes",
         uncategorized: !searchEverywhere && nav.kind === "uncategorized",
         inbox:
           !searchEverywhere && nav.kind === "inbox"

@@ -1,9 +1,13 @@
 import { useSelector } from "@tanstack/react-store";
 import { Store } from "@tanstack/store";
 import { z } from "zod";
+import { libraryChrome } from "@/features/library/state/library-chrome";
+import { openSave, showInspectorView } from "@/features/saves";
 import { ensureSaves } from "@/features/saves/pool";
+import { getAppHistory } from "@/shared/lib/app-router";
 import { errorCopy } from "@/shared/lib/error-copy";
 import { libraryScopedKey } from "@/shared/lib/library-scope";
+import { currentRouteMeta } from "@/shared/lib/route-meta";
 import { notify } from "@/shared/lib/toast";
 
 const SHOWN_KEY = "pond:rediscovered";
@@ -79,6 +83,14 @@ export const rediscover = {
   close(): void {
     request++;
     store.setState((state) => ({ ...state, open: false }));
+  },
+  /** Opens the shown Save with Details on Related; a page without a Details column hands over to the Library. */
+  openRelated(id: string): void {
+    rediscover.close();
+    if (currentRouteMeta()?.details === null) getAppHistory()?.push("/");
+    showInspectorView("related");
+    libraryChrome.setDetailsOpen(true);
+    openSave(id);
   },
 };
 

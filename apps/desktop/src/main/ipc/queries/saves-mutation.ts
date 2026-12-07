@@ -376,7 +376,7 @@ export const savesMutationQueries = {
   ),
 
   "saves.ensureTextCover": query(
-    z.object({ id: StringParam, force: FlagParam.default(false) }),
+    z.object({ id: StringParam, force: FlagParam }),
     async (params) => {
       if (!params.id) return SAVE_NOT_FOUND;
       const captured = await runRenderTextCover(params.id, {

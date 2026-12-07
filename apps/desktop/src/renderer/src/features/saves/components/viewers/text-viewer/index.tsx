@@ -44,6 +44,7 @@ import { createNoteExtension } from "./note-extension";
 import { NoteFilesPlugin } from "./note-files-plugin";
 import { NoteFolderContext } from "./note-folder";
 import { NoteOutline } from "./outline";
+import { PreviewChecklistPlugin } from "./preview-checklist";
 import { NoteShortcuts } from "./shortcuts";
 import { SlashMenu } from "./slash-menu";
 import { TableControls } from "./table-controls";
@@ -65,17 +66,27 @@ export function TextViewer({ save }: { save: Save }) {
   );
 }
 
-const neverTouched = () => false;
-
-/** A Note as Quick Preview shows it: formatted and read-only, read from its file. */
+/**
+ * A Note as Quick Preview shows it: formatted and read from its file. The
+ * text stays read-only, but a local Note that isn't locked can tick its
+ * checklist items, and the change is written back to its file.
+ */
 export function NotePreview({ save }: { save: Save }) {
-  const [content] = useNoteContent(save, neverTouched);
+  const touchedRef = useRef(false);
+  const touched = useCallback(() => touchedRef.current, []);
+  const markTouched = useCallback(() => {
+    touchedRef.current = true;
+  }, []);
+  const [content] = useNoteContent(save, touched);
   const [viewer] = usePrefs("viewer");
   const bodyRef = useRef<HTMLDivElement | null>(null);
+  const [locked] = useLocked(save.id);
+  const tickable = save.source === "local" && !locked;
   return (
     <div
       className={styles.root}
       data-preview=""
+      data-tickable={tickable ? "" : undefined}
       data-scroll-fade="vertical"
       data-typeface={viewer.noteTypeface}
       data-text-size={viewer.noteTextSize}
@@ -85,12 +96,13 @@ export function NotePreview({ save }: { save: Save }) {
         key={`${save.id}:${content.revision}`}
         save={save}
         markdown={content.markdown}
-        editable={false}
+        editable={tickable}
         writable={false}
         autoFocus={false}
         setDocument={noDocument}
         bodyRef={bodyRef}
         onChange={noChange}
+        onTick={tickable ? markTouched : null}
       />
     </div>
   );
@@ -284,6 +296,7 @@ function NoteEditor({
   setDocument,
   bodyRef,
   onChange,
+  onTick = null,
 }: {
   save: Save;
   markdown: string;
@@ -293,6 +306,8 @@ function NoteEditor({
   setDocument: (node: HTMLDivElement | null) => void;
   bodyRef: RefObject<HTMLDivElement | null>;
   onChange: (markdown: string) => void;
+  /** Lets a read-only Note tick its checklist items. */
+  onTick?: (() => void) | null;
 }) {
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   const attach = useCallback(
@@ -357,6 +372,9 @@ function NoteEditor({
             {anchor ? <DraggableBlockPlugin anchor={anchor} /> : null}
             {readsNoteFile(save) ? <NoteFilesPlugin saveId={save.id} /> : null}
           </>
+        ) : null}
+        {!writable && onTick ? (
+          <PreviewChecklistPlugin onToggle={onTick} />
         ) : null}
         {editable ? <PersistPlugin save={save} onChange={onChange} /> : null}
       </LexicalExtensionComposer>

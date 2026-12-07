@@ -117,7 +117,22 @@ function $insertBlock(node: TextNode | null, block: LexicalNode): void {
   paragraph.select();
 }
 
-/** Typing @ links another Save or a date into the Note; `/save` embeds one. */
+/**
+ * `[[` then a title, the way other notes apps link a page. The title may hold
+ * spaces; a `]` or a new line ends it.
+ */
+function wikiTrigger(text: string): MenuTextMatch | null {
+  const match = /(?:^|[\s(])\[\[([^\]\n]{0,40})$/.exec(text);
+  if (!match) return null;
+  const query = match[1] ?? "";
+  return {
+    leadOffset: match.index + match[0].length - query.length - 2,
+    matchingString: query,
+    replaceableString: `[[${query}`,
+  };
+}
+
+/** Typing @ or [[ links another Save or a date into the Note; `/save` embeds one. */
 export function MentionMenu({ saveId }: { saveId: string }) {
   const [editor] = useLexicalComposerContext();
   const [query, setQuery] = useState<string | null>(null);
@@ -131,7 +146,7 @@ export function MentionMenu({ saveId }: { saveId: string }) {
     (text, target) => {
       const match = embedTrigger(text);
       setEmbed(match !== null);
-      return match ?? atTrigger(text, target);
+      return match ?? wikiTrigger(text) ?? atTrigger(text, target);
     },
     [atTrigger],
   );

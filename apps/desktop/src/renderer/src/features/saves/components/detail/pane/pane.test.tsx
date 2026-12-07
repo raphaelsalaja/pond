@@ -2,6 +2,7 @@ import "@/app/effects/save-library-bridge";
 import { PrefsSchema } from "@pond/schema";
 import { EMPTY_QUERY } from "@pond/schema/filters/types";
 import { mediaEmbeddingVersion } from "@shared/embeddings";
+import type { WireSyncAction } from "@shared/wire";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -18,6 +19,7 @@ import {
 } from "@/features/library/state/view-store";
 import { startViewUrlSync } from "@/features/library/state/view-url";
 import { normalise, SavePatchSchema } from "@/features/saves/lib/reconcile";
+import { showInspectorView } from "@/features/saves/state/inspector-view";
 import { pool } from "@/features/saves/state/pool";
 import { setSaveViewerFileIndex } from "@/features/saves/state/save-viewer";
 import { primarySelection } from "@/features/saves/state/selection";
@@ -73,6 +75,7 @@ beforeEach(() => {
         rawJson: pool.get(id)?.rawJson ?? null,
       }),
       "saves.getMany": () => coldRows,
+      "saves.mentionedBy": () => ({ ids: [] }),
     },
   });
   const save = normalise(
@@ -98,6 +101,7 @@ afterEach(async () => {
   host.remove();
   pool.clear();
   setSaveViewerFileIndex(null);
+  showInspectorView("details");
   stopViewUrlSync?.();
   stopViewUrlSync = undefined;
   resetFilters();
@@ -669,6 +673,14 @@ it("explains why Related is empty before the save is indexed", async () => {
   );
 });
 
+it("opens on Related when another surface asks for it", async () => {
+  showInspectorView("related");
+  await act(async () => root.render(<SaveInspector saveId="a" />));
+  const selected = host.querySelector('[role="tab"][aria-selected="true"]');
+  expect(selected?.textContent).toBe("Related");
+  expect(host.textContent).toContain("Not Indexed Yet");
+});
+
 it("loads Related Saves only when its tab opens and opens a selected Save", async () => {
   const current = pool.get("a");
   if (!current) throw new Error("Missing Save fixture");
@@ -726,7 +738,12 @@ it("loads Related Saves only when its tab opens and opens a selected Save", asyn
   });
   expect(
     queryCalls().every(([name]) =>
-      ["saves.rawJson", "saves.related", "saves.getMany"].includes(name),
+      [
+        "saves.rawJson",
+        "saves.related",
+        "saves.getMany",
+        "saves.mentionedBy",
+      ].includes(name),
     ),
   ).toBe(true);
   const related = host.querySelector<HTMLButtonElement>(
@@ -767,4 +784,57 @@ it("opens tagged saves from a tag chip without removing the tag", async () => {
   expect(window.pond.query).toHaveBeenCalledTimes(callsBeforeOpen);
   expect(currentLocation(router).pathname).toBe("/tags/One");
   expect(getViewState().query).toEqual(EMPTY_QUERY);
+});
+
+it("lists the Notes that mention the Save and follows a Note that drops its link", async () => {
+  const noteRow = wireSave({
+    id: "note",
+    title: "Moodboard Note",
+    source: "local",
+    url: "pond:local/note",
+    mediaType: "text",
+    description: "[Screenshot](pond://item/a)",
+  });
+  let mentioning = ["note"];
+  bridge.use({
+    query: {
+      "saves.mentionedBy": () => ({ ids: mentioning }),
+      "saves.getMany": () => [noteRow],
+    },
+  });
+
+  await act(async () => root.render(<SaveInspector saveId="a" />));
+  expect(window.pond.query).toHaveBeenCalledWith("saves.mentionedBy", {
+    id: "a",
+  });
+  const list = host.querySelector('[aria-label="Mentioned In"]');
+  expect(list?.textContent).toBe("Moodboard Note");
+
+  const link = list?.querySelector("a");
+  await act(async () => link?.click());
+  expect(primarySelection.get()).toBe("note");
+
+  vi.useFakeTimers();
+  try {
+    mentioning = [];
+    const edited: WireSyncAction = {
+      id: 1,
+      batchId: null,
+      modelName: "save",
+      modelId: "note",
+      action: "U",
+      data: null,
+      prevData: null,
+      actor: "user",
+      actorReason: "user:edit-note",
+      createdAt: 0,
+    };
+    await act(async () => {
+      bridge.emit("onSyncAction", edited);
+      await vi.advanceTimersByTimeAsync(500);
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(host.querySelector('[aria-label="Mentioned In"]')).toBeNull();
 });

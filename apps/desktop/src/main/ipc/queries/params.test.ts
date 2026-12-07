@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { query, StringParam } from "./params";
+import { FlagParam, query, StringParam } from "./params";
 
 describe("query transport parsing", () => {
   it("retains the input schema used by the handler", () => {
@@ -13,6 +13,14 @@ describe("query transport parsing", () => {
     const operation = query(z.object({ id: StringParam }), ({ id }) => id);
     expect(operation({ id: 42 })).toBe("42");
     expect(operation()).toBe("");
+  });
+  it("reads a missing flag as off", () => {
+    const operation = query(
+      z.object({ deletedOnly: FlagParam }),
+      ({ deletedOnly }) => deletedOnly,
+    );
+    expect(operation({})).toBe(false);
+    expect(operation({ deletedOnly: true })).toBe(true);
   });
   it("rejects malformed required input before invoking the operation", () => {
     const handled: Array<Array<string>> = [];

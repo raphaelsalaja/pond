@@ -5,6 +5,7 @@ export interface LibrarySidebarCounts {
   recentlyAdded: number;
   recentlyUsed: number;
   splitPosts: number;
+  notes: number;
   /** Saves needing review; snoozed ones are counted apart and never in the badge. */
   inbox: number;
   inboxSnoozed: number;

@@ -15,6 +15,7 @@ import {
 import type { ViewerNav, ViewerPosition } from "@/features/saves";
 import { pickPrimaryFile } from "@/features/saves/media";
 import { useSave } from "@/features/saves/pool";
+import { RediscoverFiling } from "./filing";
 import styles from "./styles.module.css";
 
 function openFull(id: string): void {
@@ -66,6 +67,7 @@ export function RediscoverDialog() {
             onStep={(delta) => viewerNav.current?.step(delta)}
             onExpand={() => openFull(save.id)}
           >
+            <RediscoverFiling save={save} home={nextRef} />
             <Button
               ref={nextRef}
               size="sm"
@@ -73,6 +75,13 @@ export function RediscoverDialog() {
               onClick={() => void rediscover.show()}
             >
               Show Another
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => rediscover.openRelated(save.id)}
+            >
+              Related
             </Button>
           </PreviewBar.Bar>
           <div key={save.id} className={styles.viewer}>
