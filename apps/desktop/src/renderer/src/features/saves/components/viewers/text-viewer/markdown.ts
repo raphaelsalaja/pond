@@ -33,12 +33,14 @@ import {
 import { $createFileNode, $isFileNode } from "./file-node";
 import { $createImageNode, $isImageNode } from "./image-node";
 import { isNoteFolderPath } from "./note-folder";
+import { $createSaveEmbedNode, $isSaveEmbedNode } from "./save-embed";
 import {
-  $createSaveMentionNode,
-  $isSaveMentionNode,
+  SAVE_EMBED_TITLE,
+  saveIdFromEmbedLink,
   saveIdFromLink,
   saveLink,
-} from "./save-mention";
+} from "./save-link";
+import { $createSaveMentionNode, $isSaveMentionNode } from "./save-mention";
 import {
   $createYouTubeNode,
   $isYouTubeNode,
@@ -251,6 +253,19 @@ function $importImage(node: { url?: string; alt?: string | null }) {
   return $createImageNode({ src, alt: node.alt ?? "" });
 }
 
+/** A paragraph holding only a Save link titled `"embed"` is an embedded Save. */
+function $importParagraph(node: MdastParent, ctx: MdastImportContext) {
+  const only = node.children.length === 1 ? node.children[0] : undefined;
+  if (only?.type === "link") {
+    const saveId = saveIdFromEmbedLink(only.url, only.title);
+    if (saveId) return $createSaveEmbedNode(saveId, linkLabel(only));
+  }
+  const paragraph = $createParagraphNode();
+  const children = ctx.importChildren(node);
+  if (children.length) paragraph.append(...children);
+  return paragraph;
+}
+
 function $importLink(
   node: MdastParent & { url?: string; title?: string | null },
   ctx: MdastImportContext,
@@ -299,6 +314,21 @@ function $exportSaveMention(node: LexicalNode): MdastNode | null {
   };
 }
 
+function $exportSaveEmbed(node: LexicalNode): MdastNode | null {
+  if (!$isSaveEmbedNode(node)) return null;
+  return {
+    type: "paragraph",
+    children: [
+      {
+        type: "link",
+        url: saveLink(node.getSaveId()),
+        title: SAVE_EMBED_TITLE,
+        children: [{ type: "text", value: node.getTitle() || "Untitled" }],
+      },
+    ],
+  };
+}
+
 function $exportYouTube(node: LexicalNode): MdastNode | null {
   if (!$isYouTubeNode(node)) return null;
   const url = youtubeWatchUrl(node.getId());
@@ -333,6 +363,7 @@ function linkLabel(node: MdastParent & { alt?: string | null }): string {
 }
 
 const importRules: Array<MdastImportRule> = [
+  { type: "paragraph", $import: $importParagraph },
   { type: "image", $import: $importImage },
   { type: "link", $import: $importLink },
 ];
@@ -345,6 +376,7 @@ const exportRules: Array<MdastExportRule> = [
   { type: "file", $export: $exportFile },
   { type: "youtube", $export: $exportYouTube },
   { type: "save-mention", $export: $exportSaveMention },
+  { type: "save-embed", $export: $exportSaveEmbed },
 ];
 
 export const pondMdastExtension = configExtension(MdastImportExtension, {

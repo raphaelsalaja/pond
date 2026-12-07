@@ -12,24 +12,8 @@ import type { JSX } from "react";
 import { useSave } from "@/features/saves/hooks/use-saves";
 import { openSave } from "@/features/saves/lib/save-nav";
 import { displayTitleForSave } from "@/features/saves/lib/text";
+import { saveLink } from "../save-link";
 import styles from "./styles.module.css";
-
-const SAVE_LINK = /^pond:\/\/item\/([^/?#]+)/;
-
-/** The Save a `pond://item/<id>` link points at, or null for any other link. */
-export function saveIdFromLink(href: string): string | null {
-  const match = SAVE_LINK.exec(href);
-  if (!match?.[1]) return null;
-  try {
-    return decodeURIComponent(match[1]);
-  } catch {
-    return null;
-  }
-}
-
-export function saveLink(id: string): string {
-  return `pond://item/${encodeURIComponent(id)}`;
-}
 
 export type SerializedSaveMentionNode = Spread<
   { saveId: string; title: string },
@@ -105,7 +89,13 @@ export class SaveMentionNode extends DecoratorNode<JSX.Element> {
   }
 }
 
-function SaveMention({ saveId, title }: { saveId: string; title: string }) {
+export function SaveMention({
+  saveId,
+  title,
+}: {
+  saveId: string;
+  title: string;
+}) {
   const save = useSave(saveId);
   const label = save ? displayTitleForSave(save) : title;
   return (
