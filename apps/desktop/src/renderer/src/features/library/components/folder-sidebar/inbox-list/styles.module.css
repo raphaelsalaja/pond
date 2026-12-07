@@ -27,11 +27,8 @@
   width: 100%;
 }
 
-/* Linear-style section band: pinned under the Inbox header while its section scrolls. */
+/* Linear-style section band. It scrolls with its rows. */
 .section-header {
-  position: sticky;
-  top: var(--window-header-height, 44px);
-  z-index: 1;
   box-sizing: border-box;
   display: flex;
   gap: var(--ds-space-sm);
@@ -46,10 +43,7 @@
   color: var(--ds-foreground-secondary);
   text-align: left;
   cursor: var(--ds-cursor-interactive, pointer);
-  /* Layered on the panel background so rows never show through while it is pinned. */
-  background:
-    linear-gradient(var(--ds-surface-primary), var(--ds-surface-primary)),
-    var(--ds-background-primary);
+  background: var(--ds-surface-primary);
   border: none;
   border-radius: var(--ds-radius-md);
 
