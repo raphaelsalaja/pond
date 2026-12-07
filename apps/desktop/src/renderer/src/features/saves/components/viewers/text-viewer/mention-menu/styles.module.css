@@ -1,0 +1,13 @@
+.menu {
+  @starting-style {
+    opacity: 0;
+    transform: scale(0.96) translateY(-2px);
+  }
+}
+
+.list {
+  min-width: 260px;
+  max-width: 360px;
+  max-height: min(360px, 60vh);
+  overflow-y: auto;
+}

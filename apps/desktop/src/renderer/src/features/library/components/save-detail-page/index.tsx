@@ -7,7 +7,7 @@ import type { PreviewStepBinding, ViewerNav } from "@/features/saves";
 import {
   activeVideoShown,
   controlKeepsKey,
-  isTextOnlySave,
+  isNoteSave,
   loadOpenWithApps,
   openWithKind,
   peekOpenWithApps,
@@ -252,7 +252,7 @@ function SaveDetailSession({
           <div className={styles.main}>
             {hasArchive(save) ? (
               <SaveArchiveViewer key={save.id} save={save} />
-            ) : isTextOnlySave(save) ? (
+            ) : isNoteSave(save) ? (
               <TextViewer key={save.id} save={save} />
             ) : (
               <SaveViewer

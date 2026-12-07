@@ -6,6 +6,8 @@ import {
 } from "lexical";
 import { useEffect } from "react";
 import {
+  $applyTypedBlockShortcut,
+  $toggleChecklistItem,
   applyNoteBlock,
   insertNoteFiles,
   OPEN_NOTE_LINK_COMMAND,
@@ -23,6 +25,16 @@ export function NoteShortcuts() {
     return editor.registerCommand(
       KEY_DOWN_COMMAND,
       (event) => {
+        if (event.key === " " && !isMod(event) && !event.altKey) {
+          let applied = false;
+          editor.update(() => {
+            applied = $applyTypedBlockShortcut();
+          });
+          if (applied) {
+            event.preventDefault();
+            return true;
+          }
+        }
         if (event.altKey && event.shiftKey && event.code === "Period") {
           event.preventDefault();
           applyNoteBlock(editor, "quote");
@@ -49,7 +61,27 @@ export function NoteShortcuts() {
             return true;
           }
         }
+        if (key === "enter" && !event.altKey) {
+          let toggled = false;
+          editor.update(() => {
+            toggled = $toggleChecklistItem();
+          });
+          if (toggled) {
+            event.preventDefault();
+            return true;
+          }
+        }
         if (event.shiftKey) {
+          if (event.code === "Minus") {
+            event.preventDefault();
+            applyNoteBlock(editor, "hr");
+            return true;
+          }
+          if (key === "x") {
+            event.preventDefault();
+            editor.dispatchCommand(FORMAT_TEXT_COMMAND, "strikethrough");
+            return true;
+          }
           if (event.code === "Digit8") {
             event.preventDefault();
             applyNoteBlock(editor, "bullet");

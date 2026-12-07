@@ -18,7 +18,7 @@ import type {
 } from "@/features/saves/lib/media/units";
 import { pickSourceIconUrl } from "@/features/saves/lib/media/url";
 import { getSourceLabel } from "@/features/saves/lib/source-labels";
-import { displayTitleForSave } from "@/features/saves/lib/text";
+import { displayTitleForSave, isNoteSave } from "@/features/saves/lib/text";
 import {
   aspectDimsFor,
   aspectFor,
@@ -111,7 +111,10 @@ export function buildSaveCardModel(
   const previewAspect = oriented
     ? oriented.width / oriented.height
     : orientAspectRatio(aspect, save.rotate);
-  const typeLabel = display.type ? deriveTypeLabel(primary, save) : null;
+  /** A Note's card already reads as a page, and a type chip would sit on its icon. */
+  const isNote = save.mediaType?.toLowerCase() === "text" && isNoteSave(save);
+  const typeLabel =
+    display.type && !isNote ? deriveTypeLabel(primary, save) : null;
   /** The identity card already brands its platform, so the corner chip would duplicate it and cover the stats row. */
   const isProfileCard = Boolean(save.rawJson?.capture?.extras?.profile);
   const showSource =

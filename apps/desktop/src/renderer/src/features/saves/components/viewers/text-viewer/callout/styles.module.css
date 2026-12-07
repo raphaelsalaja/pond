@@ -1,0 +1,18 @@
+.callout {
+  padding: var(--ds-space-sm) var(--ds-space-md);
+  margin: var(--ds-space-sm) 0;
+  background: var(--ds-accent-tint);
+  border-radius: var(--ds-radius-md);
+}
+
+.callout:where([data-kind="warning"], [data-kind="caution"]) {
+  background: var(--ds-danger-tint);
+}
+
+.callout > :first-child {
+  margin-top: 0;
+}
+
+.callout > :last-child {
+  margin-bottom: 0;
+}

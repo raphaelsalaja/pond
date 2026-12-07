@@ -5,8 +5,18 @@ import { LexicalExtensionComposer } from "@lexical/react/LexicalExtensionCompose
 import { useExtensionDependency } from "@lexical/react/useExtensionComponent";
 import { useSignalValue } from "@lexical/react/useExtensionSignalValue";
 import { Input } from "@pond/ui";
+import { joinNoteDocument, splitNoteDocument } from "@shared/note-document";
 import { Debouncer } from "@tanstack/pacer";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import log from "electron-log/renderer";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { RefObject } from "react";
 import { ViewerHud } from "@/features/saves/components/viewers/hud";
 import {
   ChromePortal,
@@ -15,21 +25,29 @@ import {
 import { ViewerSaveNav } from "@/features/saves/components/viewers/viewer-save-nav";
 import { ensureTextCover } from "@/features/saves/lib/ensure-text-cover";
 import { mutateSave } from "@/features/saves/lib/mutate";
-import {
-  displayTitleForSave,
-  noteBodyForSave,
-} from "@/features/saves/lib/text";
+import { displayTitleForSave, noteFileIndex } from "@/features/saves/lib/text";
 import { pool } from "@/features/saves/state/pool";
 import type { Save } from "@/features/saves/types";
 import { stopAppHotkeysFromEditable } from "@/shared/lib/editable-target";
+import { formatAbsolute } from "@/shared/lib/format";
+import { relativeTimeFromMs } from "@/shared/lib/relative-time";
+import { notify } from "@/shared/lib/toast";
+import { usePrefs } from "@/shared/state/prefs";
 import { CollapsiblePlugin } from "./collapsible";
 import { DraggableBlockPlugin } from "./draggable-block";
 import { FormatToolbar } from "./format-toolbar";
 import { markdownFromEditor } from "./markdown";
+import { MentionMenu } from "./mention-menu";
 import { MermaidPreview } from "./mermaid-preview";
+import { readsNoteFile, useNoteContent } from "./note-content";
 import { createNoteExtension } from "./note-extension";
+import { NoteFilesPlugin } from "./note-files-plugin";
+import { NoteFolderContext } from "./note-folder";
+import { NoteOutline } from "./outline";
 import { NoteShortcuts } from "./shortcuts";
 import { SlashMenu } from "./slash-menu";
+import { TableControls } from "./table-controls";
+import { NoteFind, NoteMenu } from "./toolbar";
 import { YouTubeEmbed } from "./youtube-embed";
 import styles from "./styles.module.css";
 
@@ -47,44 +65,264 @@ export function TextViewer({ save }: { save: Save }) {
   );
 }
 
+const neverTouched = () => false;
+
+/** A Note as Quick Preview shows it: formatted and read-only, read from its file. */
+export function NotePreview({ save }: { save: Save }) {
+  const [content] = useNoteContent(save, neverTouched);
+  const [viewer] = usePrefs("viewer");
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  return (
+    <div
+      className={styles.root}
+      data-preview=""
+      data-scroll-fade="vertical"
+      data-typeface={viewer.noteTypeface}
+      data-text-size={viewer.noteTextSize}
+      data-width={viewer.noteWidth}
+    >
+      <NoteEditor
+        key={`${save.id}:${content.revision}`}
+        save={save}
+        markdown={content.markdown}
+        editable={false}
+        writable={false}
+        autoFocus={false}
+        setDocument={noDocument}
+        bodyRef={bodyRef}
+        onChange={noChange}
+      />
+    </div>
+  );
+}
+
+function noDocument(): void {}
+function noChange(): void {}
+
+const LOCKED_KEY = "pond.note.locked";
+
+function lockedNotes(): Set<string> {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(LOCKED_KEY) ?? "[]");
+    return new Set(
+      Array.isArray(value)
+        ? value.filter((id): id is string => typeof id === "string")
+        : [],
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+/** Locking a Note is remembered per Note, so a reference spec stays read-only. */
+function useLocked(id: string): [boolean, (locked: boolean) => void] {
+  const [locked, setLocked] = useState(() => lockedNotes().has(id));
+  const update = (next: boolean) => {
+    const ids = lockedNotes();
+    if (next) ids.add(id);
+    else ids.delete(id);
+    localStorage.setItem(LOCKED_KEY, JSON.stringify([...ids]));
+    setLocked(next);
+  };
+  return [locked, update];
+}
+
 function TextViewerSession({ save }: { save: Save }) {
   const editable = save.source === "local";
-  const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
-  const markdown = noteBodyForSave(save);
-  const empty = !save.title?.trim() && !markdown;
-  const [extension] = useState(() =>
-    createNoteExtension({ markdown, editable }),
+  const touchedRef = useRef(false);
+  const touched = useCallback(() => touchedRef.current, []);
+  const [content, replaceContent] = useNoteContent(save, touched);
+  const [body, setBody] = useState(content.markdown);
+  const [syncedRevision, setSyncedRevision] = useState(content.revision);
+  if (syncedRevision !== content.revision) {
+    setSyncedRevision(content.revision);
+    setBody(content.markdown);
+  }
+  const [locked, setLocked] = useLocked(save.id);
+  const [source, setSource] = useState(false);
+  const [outline, setOutline] = useState(false);
+  const [finding, setFinding] = useState(false);
+  const [viewer] = usePrefs("viewer");
+  const documentRef = useRef<HTMLDivElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const writable = editable && !locked;
+  const empty = !save.title?.trim() && !content.markdown;
+  const fileIndex = noteFileIndex(save);
+  const title = displayTitleForSave(save);
+  const fileText = joinNoteDocument(
+    {
+      frontmatter: content.frontmatter,
+      heading: false,
+      body,
+    },
+    null,
   );
 
   useEffect(() => {
     ensureTextCover(save);
   }, [save]);
 
+  useEffect(() => {
+    if (source) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "f") return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      setFinding(true);
+    };
+    window.addEventListener("keydown", onKeyDown, { capture: true });
+    return () =>
+      window.removeEventListener("keydown", onKeyDown, { capture: true });
+  }, [source]);
+
+  const setDocument = useCallback((node: HTMLDivElement | null) => {
+    documentRef.current = node;
+  }, []);
+
+  const leaveSource = (text: string) => {
+    const next = splitNoteDocument(text, null);
+    replaceContent({ markdown: next.body, frontmatter: next.frontmatter });
+    setSource(false);
+  };
+
   return (
-    <div className={styles.root} data-scroll-fade="vertical">
+    <div
+      className={styles.root}
+      ref={scrollerRef}
+      data-scroll-fade="vertical"
+      data-typeface={viewer.noteTypeface}
+      data-text-size={viewer.noteTextSize}
+      data-width={viewer.noteWidth}
+    >
       <ChromePortal slot="top">
         <ViewerHud.Bar
           label="Text"
           start={<ViewerSaveNav saveId={save.id} />}
+          center={
+            finding && !source ? (
+              <NoteFind
+                documentRef={documentRef}
+                markdown={fileText}
+                onClose={() => setFinding(false)}
+              />
+            ) : null
+          }
+          end={
+            <NoteMenu
+              save={save}
+              title={title}
+              markdown={fileText}
+              fileIndex={fileIndex}
+              editable={editable}
+              locked={locked}
+              onLockedChange={setLocked}
+              source={source}
+              onSourceChange={(next) => {
+                if (next) {
+                  setFinding(false);
+                  setSource(true);
+                } else {
+                  leaveSource(fileText);
+                }
+              }}
+              outline={outline}
+              onOutlineChange={setOutline}
+              onFind={() => setFinding(true)}
+              documentRef={documentRef}
+            />
+          }
         />
       </ChromePortal>
-      <LexicalExtensionComposer
-        key={save.id}
-        extension={extension}
-        contentEditable={null}
-      >
-        <div className={styles.document} ref={setAnchor}>
-          {editable ? (
+      {outline && !source ? (
+        <NoteOutline
+          bodyRef={bodyRef}
+          scrollerRef={scrollerRef}
+          revision={`${content.revision}:${body}`}
+        />
+      ) : null}
+      {source ? (
+        <SourceEditor
+          save={save}
+          initial={fileText}
+          writable={writable}
+          onChange={(text) => {
+            touchedRef.current = true;
+            const next = splitNoteDocument(text, null);
+            setBody(next.body);
+          }}
+        />
+      ) : (
+        <NoteEditor
+          key={`${save.id}:${content.revision}`}
+          save={save}
+          markdown={content.markdown}
+          editable={editable}
+          writable={writable}
+          autoFocus={empty && writable}
+          setDocument={setDocument}
+          bodyRef={bodyRef}
+          onChange={(markdown) => {
+            touchedRef.current = true;
+            setBody(markdown);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function NoteEditor({
+  save,
+  markdown,
+  editable,
+  writable,
+  autoFocus,
+  setDocument,
+  bodyRef,
+  onChange,
+}: {
+  save: Save;
+  markdown: string;
+  editable: boolean;
+  writable: boolean;
+  autoFocus: boolean;
+  setDocument: (node: HTMLDivElement | null) => void;
+  bodyRef: RefObject<HTMLDivElement | null>;
+  onChange: (markdown: string) => void;
+}) {
+  const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
+  const attach = useCallback(
+    (node: HTMLDivElement | null) => {
+      setAnchor(node);
+      setDocument(node);
+    },
+    [setDocument],
+  );
+  const [extension] = useState(() =>
+    createNoteExtension({ markdown, editable: writable }),
+  );
+  const { id, files } = save;
+  const folder = useMemo(() => ({ id, files }), [id, files]);
+  return (
+    <NoteFolderContext value={folder}>
+      <LexicalExtensionComposer extension={extension} contentEditable={null}>
+        <div className={styles.document} ref={attach}>
+          {writable ? (
             <TitleField
               saveId={save.id}
               title={save.title ?? ""}
-              autoFocus={empty}
+              autoFocus={autoFocus}
             />
           ) : (
             <h1 className={styles.title}>{displayTitleForSave(save)}</h1>
           )}
-          <div className={styles.body}>
-            {editable ? (
+          <NoteMeta save={save} />
+          <div className={styles.body} ref={bodyRef}>
+            {writable ? (
               <ContentEditable
                 className={styles.editor}
                 aria-label="Note"
@@ -105,20 +343,114 @@ function TextViewerSession({ save }: { save: Save }) {
             )}
           </div>
         </div>
-        {editable ? (
+        <EditableSync writable={writable} />
+        <CollapsiblePlugin />
+        <MermaidPreview />
+        {writable ? (
           <>
             <NoteShortcuts />
             <SlashMenu />
             <FormatToolbar />
-            <CollapsiblePlugin />
             <YouTubeEmbed />
-            <MermaidPreview />
+            <TableControls />
+            <MentionMenu saveId={save.id} />
             {anchor ? <DraggableBlockPlugin anchor={anchor} /> : null}
-            <PersistPlugin save={save} />
+            {readsNoteFile(save) ? <NoteFilesPlugin saveId={save.id} /> : null}
           </>
         ) : null}
+        {editable ? <PersistPlugin save={save} onChange={onChange} /> : null}
       </LexicalExtensionComposer>
+    </NoteFolderContext>
+  );
+}
+
+function EditableSync({ writable }: { writable: boolean }) {
+  const [editor] = useLexicalComposerContext();
+  useEffect(() => {
+    editor.setEditable(writable);
+  }, [editor, writable]);
+  return null;
+}
+
+function SourceEditor({
+  save,
+  initial,
+  writable,
+  onChange,
+}: {
+  save: Save;
+  initial: string;
+  writable: boolean;
+  onChange: (text: string) => void;
+}) {
+  const [text, setText] = useState(initial);
+  const persist = useMemo(
+    () =>
+      new Debouncer(
+        (id: string, next: string) => {
+          void writeNoteSource(id, next);
+        },
+        { wait: 400 },
+      ),
+    [],
+  );
+  useEffect(() => () => persist.flush(), [persist]);
+  return (
+    <div className={styles.document}>
+      <h1 className={styles.title}>{displayTitleForSave(save)}</h1>
+      <NoteMeta save={save} />
+      <Input.Textarea
+        appearance="bare"
+        sizing="content"
+        className={styles.source}
+        value={text}
+        readOnly={!writable}
+        spellCheck={false}
+        aria-label="Markdown"
+        onChange={(event) => {
+          const next = event.target.value;
+          setText(next);
+          onChange(next);
+          persist.maybeExecute(save.id, next);
+        }}
+        onKeyDown={stopAppHotkeysFromEditable}
+      />
     </div>
+  );
+}
+
+async function writeNoteSource(id: string, source: string): Promise<void> {
+  const body = splitNoteDocument(source, null).body.trim() || null;
+  const prev = pool.get(id);
+  if (prev) pool.upsert({ ...prev, description: body });
+  const result = await window.pond
+    .query("saves.writeNote", { id, source })
+    .catch((cause: unknown) => {
+      log.warn("[pond note] couldn't write the note", cause);
+      return null;
+    });
+  if (!result?.ok) {
+    notify({
+      id: "note-write",
+      title: "Couldn't save this Note",
+      description: "Your text is still here. Pond will try again as you type.",
+    });
+  }
+}
+
+/** Linear's quiet line under the title: when the Note was made. */
+function NoteMeta({ save }: { save: Save }) {
+  const created = new Date(save.savedAt);
+  return (
+    <p className={styles.meta}>
+      Created{" "}
+      <time
+        dateTime={created.toISOString()}
+        title={formatAbsolute(save.savedAt)}
+      >
+        {relativeTimeFromMs(save.savedAt)}
+      </time>
+    </p>
   );
 }
 
@@ -146,7 +478,16 @@ function TitleField({
           const value = next.trim() || null;
           const current = pool.get(id)?.title?.trim() || null;
           if (value === current) return;
-          void mutateSave(id, { title: value }, { actorReason: "user:rename" });
+          void mutateSave(id, { title: value }, { actorReason: "user:rename" })
+            .then(() =>
+              window.pond.query("saves.retitleNote", {
+                id,
+                previous: current,
+              }),
+            )
+            .catch((cause: unknown) => {
+              log.warn("[pond note] couldn't move the heading", cause);
+            });
         },
         { wait: 400 },
       ),
@@ -184,34 +525,64 @@ function TitleField({
   );
 }
 
-function PersistPlugin({ save }: { save: Save }) {
+/** Writes the Note's file as it is edited, and mirrors its text into the Save for search and cards. */
+async function writeNoteBody(save: Save, markdown: string): Promise<void> {
+  const description = markdown.trim() || null;
+  const prev = pool.get(save.id) ?? save;
+  pool.upsert({ ...prev, description });
+  if (!readsNoteFile(save)) {
+    await mutateSave(
+      save.id,
+      { description },
+      { actorReason: "user:edit-description" },
+    );
+    return;
+  }
+  const result = await window.pond
+    .query("saves.writeNote", { id: save.id, markdown })
+    .catch((cause: unknown) => {
+      log.warn("[pond note] couldn't write the note", cause);
+      return null;
+    });
+  if (!result?.ok) {
+    notify({
+      id: "note-write",
+      title: "Couldn't save this Note",
+      description: "Your text is still here. Pond will try again as you type.",
+    });
+  }
+}
+
+function PersistPlugin({
+  save,
+  onChange,
+}: {
+  save: Save;
+  onChange: (markdown: string) => void;
+}) {
   const [editor] = useLexicalComposerContext();
   const saveRef = useRef(save);
+  const onChangeRef = useRef(onChange);
   useLayoutEffect(() => {
     saveRef.current = save;
-  }, [save]);
-  const last = useRef(noteBodyForSave(save));
+    onChangeRef.current = onChange;
+  }, [onChange, save]);
+  const last = useRef<string | null>(null);
   const { output } = useExtensionDependency(EditorStateExtension);
   const editorState = useSignalValue(output);
-  const persistRef = useRef<Debouncer<
-    (id: string, markdown: string) => void
-  > | null>(null);
+  const persistRef = useRef<Debouncer<(markdown: string) => void> | null>(null);
 
   useEffect(() => {
     const persist = new Debouncer(
-      (id: string, markdown: string) => {
+      (markdown: string) => {
         const current = saveRef.current;
         const next = markdown.trim() || null;
-        const prev = current.description?.trim() || null;
-        if (next === prev) {
-          return;
-        }
-        void mutateSave(
-          id,
-          { description: next },
-          { actorReason: "user:edit-description" },
-        );
-        ensureTextCover({ ...current, description: next }, { force: true });
+        const prev = pool.get(current.id)?.description?.trim() || null;
+        if (next === prev && !readsNoteFile(current)) return;
+        void writeNoteBody(current, markdown).then(() => {
+          const latest = pool.get(current.id) ?? current;
+          ensureTextCover({ ...latest, description: next }, { force: true });
+        });
       },
       { wait: 400 },
     );
@@ -227,10 +598,15 @@ function PersistPlugin({ save }: { save: Save }) {
       return;
     }
     const markdown = markdownFromEditor(editor);
+    if (last.current === null) {
+      last.current = markdown;
+      return;
+    }
     if (markdown === last.current) return;
     last.current = markdown;
-    persistRef.current?.maybeExecute(save.id, markdown);
-  }, [editor, editorState, save.id]);
+    onChangeRef.current(markdown);
+    persistRef.current?.maybeExecute(markdown);
+  }, [editor, editorState]);
 
   return null;
 }

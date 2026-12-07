@@ -25,12 +25,20 @@
 }
 
 .title {
+  flex: 0 0 auto;
   width: 100%;
-  margin: 0 0 var(--note-space);
+  margin: 0 0 var(--ds-space-xs);
   font-size: var(--ds-text-display);
   font-weight: var(--ds-weight-strong);
   line-height: 32px;
   color: var(--ds-foreground-primary);
+}
+
+.meta {
+  flex: 0 0 auto;
+  margin: 0 0 var(--note-space);
+  font-size: var(--ds-text-small);
+  color: var(--ds-foreground-tertiary);
 }
 
 .body {
@@ -288,4 +296,51 @@
   font-weight: var(--ds-weight-strong);
   text-align: left;
   background: var(--ds-background-secondary);
+}
+
+.root[data-width="full"] .document {
+  width: 100%;
+}
+
+.root[data-typeface="serif"] .document {
+  font-family: ui-serif, "New York", Georgia, serif;
+}
+
+.root[data-typeface="mono"] .document {
+  font-family: var(--ds-font-mono);
+}
+
+.root[data-text-size="small"] .editor {
+  font-size: var(--ds-text-body);
+}
+
+.root[data-text-size="large"] .editor {
+  font-size: 1.1875rem;
+}
+
+/* Nested so the Markdown source keeps its mono type over the bare field's inherited font. */
+.document .source {
+  display: block;
+  width: 100%;
+  min-height: 24rem;
+  padding: 0;
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-body);
+  line-height: 1.6;
+  color: var(--ds-foreground-primary);
+  tab-size: 2;
+  field-sizing: content;
+  resize: none;
+  outline: none;
+  background: none;
+  border: 0;
+}
+
+::highlight(pond-note-find) {
+  background-color: var(--ds-accent-tint);
+}
+
+::highlight(pond-note-find-current) {
+  color: var(--ds-accent-contrast);
+  background-color: var(--ds-accent);
 }
