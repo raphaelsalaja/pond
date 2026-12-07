@@ -21,6 +21,7 @@ import {
   displayTitleForSave,
   inspect,
   isNoteSave,
+  KebabMenu,
   MediaViewer,
   onQuickPreviewRequest,
   openSave,
@@ -360,8 +361,7 @@ export function HoverPreview() {
             }
           }}
         >
-          <PreviewBar.Bar
-            title={title}
+          <PreviewBar.Floating
             position={comparing ? null : current}
             onClose={close}
             onStep={(delta) => viewerNav.current?.step(delta)}
@@ -421,10 +421,10 @@ export function HoverPreview() {
             {save && !comparing && fileIndex >= 0 ? (
               <>
                 <PreviewBar.OpenWith save={save} fileIndex={fileIndex} />
-                <PreviewBar.Share save={save} fileIndex={fileIndex} />
+                <KebabMenu save={save} fileIndex={fileIndex} />
               </>
             ) : null}
-          </PreviewBar.Bar>
+          </PreviewBar.Floating>
           <div ref={viewerRef} className={styles.viewer}>
             {comparing ? (
               <Compare

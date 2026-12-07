@@ -2,24 +2,25 @@ import {
   IconArrowsExpandDiagonal,
   IconChevronLeft,
   IconChevronRight,
-  IconExport,
   IconFullScreen,
   IconXmark,
 } from "@pond/icons";
 import { Button, TitleBar, Tooltip } from "@pond/ui";
-import { useEffect, useState } from "react";
+import { createContext, use, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import {
   loadOpenWithApps,
   openWith,
   openWithKind,
   peekOpenWithApps,
+  ViewerHud,
 } from "@/features/saves";
 import type { OpenWithApp, ViewerPosition } from "@/features/saves";
 import type { Save } from "@/features/saves/types";
-import { CAN_SHARE } from "@/shared/lib/platform";
-import { notify } from "@/shared/lib/toast";
 import styles from "./styles.module.css";
+
+/** Set by `Floating`, whose controls sit in pills over the media. */
+const FloatingBar = createContext(false);
 
 interface PreviewBarProps {
   title: string;
@@ -91,6 +92,63 @@ function Bar({
   );
 }
 
+/** The preview's controls as pills floating over the media, with no title. */
+function Floating({
+  position,
+  onClose,
+  onStep,
+  onFullScreen,
+  onExpand,
+  children,
+}: Omit<PreviewBarProps, "title">) {
+  const paged = position && position.count > 1 ? position : null;
+  return (
+    <FloatingBar value>
+      <ViewerHud.Root>
+        <ViewerHud.Bar
+          label="Preview"
+          start={
+            <>
+              <Tool label="Close" onClick={onClose}>
+                <IconXmark />
+              </Tool>
+              {onFullScreen ? (
+                <Tool label="Full Screen" onClick={onFullScreen}>
+                  <IconFullScreen />
+                </Tool>
+              ) : null}
+              {onExpand ? (
+                <Tool label="Open Save" onClick={onExpand}>
+                  <IconArrowsExpandDiagonal />
+                </Tool>
+              ) : null}
+              {paged ? (
+                <>
+                  <Tool
+                    label="Previous"
+                    disabled={paged.index === 0}
+                    onClick={() => onStep(-1)}
+                  >
+                    <IconChevronLeft />
+                  </Tool>
+                  <Tool
+                    label="Next"
+                    disabled={paged.index === paged.count - 1}
+                    onClick={() => onStep(1)}
+                  >
+                    <IconChevronRight />
+                  </Tool>
+                </>
+              ) : null}
+            </>
+          }
+          end={children}
+        />
+      </ViewerHud.Root>
+    </FloatingBar>
+  );
+}
+
 function Tool({
   label,
   disabled,
@@ -102,6 +160,13 @@ function Tool({
   onClick: () => void;
   children: ReactNode;
 }) {
+  if (use(FloatingBar)) {
+    return (
+      <ViewerHud.Tool label={label} disabled={disabled} onClick={onClick}>
+        {children}
+      </ViewerHud.Tool>
+    );
+  }
   return (
     <Tooltip label={label} side="bottom">
       <Button
@@ -146,12 +211,14 @@ function OpenWith({ save, fileIndex }: { save: Save; fileIndex: number }) {
       current = false;
     };
   }, [save.id, fileIndex, kind]);
+  const floating = use(FloatingBar);
   const app = apps.find((entry) => entry.isDefault) ?? apps[0];
   if (!app) return null;
   return (
     <Button
       size="sm"
-      variant="secondary"
+      variant={floating ? "ghost" : "secondary"}
+      rounding={floating ? "full" : undefined}
       onClick={() => openWith([save.id], fileIndex, app.path)}
     >
       Open with {app.name.replace(/\.app$/i, "")}
@@ -159,27 +226,4 @@ function OpenWith({ save, fileIndex }: { save: Save; fileIndex: number }) {
   );
 }
 
-function Share({ save, fileIndex }: { save: Save; fileIndex: number }) {
-  if (!CAN_SHARE) return null;
-  return (
-    <Tool
-      label="Share"
-      onClick={() => {
-        void window.pond
-          .query("saves.share", { id: save.id, fileIndex })
-          .then((result) => {
-            if (!result.ok) {
-              notify({
-                id: "share",
-                title: result.error ?? "Couldn't share this file.",
-              });
-            }
-          });
-      }}
-    >
-      <IconExport />
-    </Tool>
-  );
-}
-
-export const PreviewBar = { Bar, Tool, OpenWith, Share };
+export const PreviewBar = { Bar, Floating, Tool, OpenWith };
