@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { flushOpenFiles, queueOpenFile } from "./open-files";
 
 function fakeWindow(loading: boolean) {
@@ -24,6 +24,14 @@ function libraryWindow() {
 }
 
 describe("flushOpenFiles", () => {
+  /** flushOpenFiles imports Markdown routing lazily, and that import alone can outlast a test's timeout on a busy runner. */
+  beforeAll(async () => {
+    await Promise.all([
+      import("./core/open-file-routing"),
+      import("./core/open-file-markdown"),
+    ]);
+  }, 30_000);
+
   it("sends every queued file as one batch and skips Libraries", async () => {
     const { win, webContents } = fakeWindow(false);
     const { opened, openLibraryWindow } = libraryWindow();
