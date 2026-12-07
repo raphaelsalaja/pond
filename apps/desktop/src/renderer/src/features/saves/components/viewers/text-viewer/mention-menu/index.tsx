@@ -4,9 +4,19 @@ import {
   MenuOption,
   useBasicTypeaheadTriggerMatch,
 } from "@lexical/react/LexicalTypeaheadMenuPlugin";
+import type {
+  MenuTextMatch,
+  TriggerFn,
+} from "@lexical/react/LexicalTypeaheadMenuPlugin";
+import { $insertNodeToNearestRoot } from "@lexical/utils";
 import { IconCalendarDate, IconNote } from "@pond/icons";
 import { Menu } from "@pond/ui";
-import { $createTextNode, COMMAND_PRIORITY_NORMAL } from "lexical";
+import {
+  $createParagraphNode,
+  $createTextNode,
+  $isParagraphNode,
+  COMMAND_PRIORITY_NORMAL,
+} from "lexical";
 import type { LexicalNode, TextNode } from "lexical";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ComponentType, MouseEvent as ReactMouseEvent } from "react";
@@ -14,6 +24,7 @@ import { createPortal } from "react-dom";
 import { ensureSaves } from "@/features/saves/lib/ensure-saves";
 import { displayTitleForSave } from "@/features/saves/lib/text";
 import { pool } from "@/features/saves/state/pool";
+import { $createSaveEmbedNode } from "../save-embed";
 import { $createSaveMentionNode } from "../save-mention";
 import styles from "./styles.module.css";
 
@@ -24,17 +35,20 @@ class MentionOption extends MenuOption {
   label: string;
   glyph: ComponentType;
   insert: () => LexicalNode;
+  block: boolean;
 
   constructor(
     key: string,
     label: string,
     glyph: ComponentType,
     insert: () => LexicalNode,
+    block = false,
   ) {
     super(key);
     this.label = label;
     this.glyph = glyph;
     this.insert = insert;
+    this.block = block;
   }
 }
 
@@ -66,15 +80,61 @@ async function findSaves(
   return kept;
 }
 
-/** Typing @ links another Save or a date into the Note. */
+/** What `/save` and a query read as; the slash menu's Embed Save writes it. */
+export const SAVE_EMBED_COMMAND = "/save ";
+
+/** `/save ` then a title picks a Save to embed. The title may hold spaces. */
+function embedTrigger(text: string): MenuTextMatch | null {
+  const match = /(?:^|\s)\/save ([^\n]{0,40})$/.exec(text);
+  if (!match) return null;
+  const query = match[1] ?? "";
+  return {
+    leadOffset:
+      match.index + match[0].length - query.length - SAVE_EMBED_COMMAND.length,
+    matchingString: query,
+    replaceableString: `${SAVE_EMBED_COMMAND}${query}`,
+  };
+}
+
+/** An embed takes its own block: it fills an empty line, or goes after the line it was typed on. */
+function $insertBlock(node: TextNode | null, block: LexicalNode): void {
+  const line = node?.getTopLevelElement() ?? null;
+  node?.remove();
+  if (line && $isParagraphNode(line) && line.getTextContent().trim() === "") {
+    line.replace(block);
+  } else if (line) {
+    line.insertAfter(block);
+  } else {
+    $insertNodeToNearestRoot(block);
+  }
+  const next = block.getNextSibling();
+  if (next) {
+    next.selectStart();
+    return;
+  }
+  const paragraph = $createParagraphNode();
+  block.insertAfter(paragraph);
+  paragraph.select();
+}
+
+/** Typing @ links another Save or a date into the Note; `/save` embeds one. */
 export function MentionMenu({ saveId }: { saveId: string }) {
   const [editor] = useLexicalComposerContext();
   const [query, setQuery] = useState<string | null>(null);
   const [saveIds, setSaveIds] = useState<Array<string>>([]);
-  const trigger = useBasicTypeaheadTriggerMatch("@", {
+  const [embed, setEmbed] = useState(false);
+  const atTrigger = useBasicTypeaheadTriggerMatch("@", {
     minLength: 0,
     maxLength: 40,
   });
+  const trigger = useCallback<TriggerFn>(
+    (text, target) => {
+      const match = embedTrigger(text);
+      setEmbed(match !== null);
+      return match ?? atTrigger(text, target);
+    },
+    [atTrigger],
+  );
 
   useEffect(() => {
     if (query === null) return;
@@ -102,11 +162,20 @@ export function MentionMenu({ saveId }: { saveId: string }) {
       if (!save) return [];
       const title = displayTitleForSave(save) || "Untitled";
       return [
-        new MentionOption(`save:${id}`, title, IconNote, () =>
-          $createSaveMentionNode(id, title),
-        ),
+        embed
+          ? new MentionOption(
+              `embed:${id}`,
+              title,
+              IconNote,
+              () => $createSaveEmbedNode(id, title),
+              true,
+            )
+          : new MentionOption(`save:${id}`, title, IconNote, () =>
+              $createSaveMentionNode(id, title),
+            ),
       ];
     });
+    if (embed) return saves;
     const dates = DATES.flatMap((date) =>
       !term || date.label.toLowerCase().startsWith(term)
         ? [
@@ -120,12 +189,16 @@ export function MentionMenu({ saveId }: { saveId: string }) {
         : [],
     );
     return [...saves, ...dates];
-  }, [query, saveIds]);
+  }, [embed, query, saveIds]);
 
   const onSelect = useCallback(
     (option: MentionOption, node: TextNode | null, close: () => void) => {
       editor.update(() => {
         const inserted = option.insert();
+        if (option.block) {
+          $insertBlock(node, inserted);
+          return;
+        }
         if (node) node.replace(inserted);
         inserted.selectNext();
       });
@@ -147,7 +220,10 @@ export function MentionMenu({ saveId }: { saveId: string }) {
       menuRenderFn={(anchor, itemProps) =>
         anchor.current && options.length > 0
           ? createPortal(
-              <Menu.Surface className={styles.menu} aria-label="Mentions">
+              <Menu.Surface
+                className={styles.menu}
+                aria-label={embed ? "Saves" : "Mentions"}
+              >
                 <div className={styles.list} data-scroll-fade="vertical">
                   {options.map((option, index) => {
                     const Icon = option.glyph;

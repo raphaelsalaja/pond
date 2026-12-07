@@ -6,6 +6,7 @@ import {
 import type { MenuTextMatch } from "@lexical/react/LexicalTypeaheadMenuPlugin";
 import {
   IconBlockquote,
+  IconBookmark,
   IconBulletList,
   IconCalculator,
   IconCalendarDate,
@@ -28,7 +29,11 @@ import {
   IconVideo,
 } from "@pond/icons";
 import { Menu } from "@pond/ui";
-import { COMMAND_PRIORITY_NORMAL } from "lexical";
+import {
+  $getSelection,
+  $isRangeSelection,
+  COMMAND_PRIORITY_NORMAL,
+} from "lexical";
 import type { TextNode } from "lexical";
 import { useCallback, useMemo, useState } from "react";
 import type {
@@ -48,6 +53,7 @@ import {
   promptYouTube,
 } from "../commands";
 import type { NoteBlock } from "../commands";
+import { SAVE_EMBED_COMMAND } from "../mention-menu";
 import styles from "./styles.module.css";
 
 type SlashKind =
@@ -57,6 +63,7 @@ type SlashKind =
   | "gif"
   | "files"
   | "youtube"
+  | "save"
   | "table"
   | "date";
 
@@ -184,6 +191,13 @@ const GROUPS: Array<Array<SlashOption>> = [
       kind: "youtube",
       keywords: "video embed",
     }),
+    new SlashOption({
+      key: "save",
+      label: "Embed Save",
+      glyph: IconBookmark,
+      kind: "save",
+      keywords: "card image video library",
+    }),
   ],
   [
     new SlashOption({
@@ -307,6 +321,13 @@ export function SlashMenu() {
           case "date":
             $insertToday();
             return;
+          case "save": {
+            const selection = $getSelection();
+            if ($isRangeSelection(selection)) {
+              selection.insertText(SAVE_EMBED_COMMAND);
+            }
+            return;
+          }
           default:
             $applyNoteBlock(option.kind);
         }

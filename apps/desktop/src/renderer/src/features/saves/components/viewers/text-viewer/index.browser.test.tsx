@@ -3,6 +3,8 @@ import {
   $createParagraphNode,
   $createTextNode,
   $getRoot,
+  $getSelection,
+  $isRangeSelection,
   $isTextNode,
   FORMAT_TEXT_COMMAND,
   getNearestEditorFromDOMNode,
@@ -12,6 +14,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CardThumb } from "@/features/saves/components/card/media";
 import { normalise, SavePatchSchema } from "@/features/saves/lib/reconcile";
 import { pool } from "@/features/saves/state/pool";
 import type { Save } from "@/features/saves/types";
@@ -19,6 +22,7 @@ import { bridge } from "@/shared/test/pond-bridge";
 import {
   NOTE_BODY_PLACEHOLDER,
   NOTE_TITLE_PLACEHOLDER,
+  NotePreview,
   TextViewer,
 } from "./index";
 import { markdownFromEditor } from "./markdown";
@@ -86,6 +90,7 @@ describe("text viewer", () => {
     bridge.use({
       tx: async () => {},
       openExternal: async () => ({ ok: true }),
+      machinePace: async () => ({ thermal: "nominal", onBattery: false }),
       query: {
         "saves.readNote": ({ id }) => ({
           ok: true,
@@ -99,6 +104,13 @@ describe("text viewer", () => {
         },
         "saves.retitleNote": () => ({ ok: true }),
         "saves.ensureTextCover": () => ({ ok: true, captured: 0 }),
+        "saves.listPage": () => ({
+          rows: [],
+          nextCursor: null,
+          total: 0,
+        }),
+        "saves.searchFts": () => ({ ids: ["pic"], scores: {} }),
+        "saves.getMany": () => [],
       },
     });
     host = document.createElement("div");
@@ -471,4 +483,103 @@ describe("text viewer", () => {
     expect(markdownFromEditor(editor)).toContain(":::collapse");
     expect(markdownFromEditor(editor)).not.toContain("/col");
   });
+
+  it("embeds a Save picked with /save as a block", async () => {
+    const save = noteSave();
+    pool.upsert(save);
+    pool.upsert(pictureSave());
+    await act(async () => root.render(<TextViewer save={save} />));
+    const editor = editorFromHost(host);
+    await act(async () => {
+      editor.update(() => {
+        const text = $createTextNode("/save");
+        const paragraph = $createParagraphNode();
+        paragraph.append(text);
+        $getRoot().clear();
+        $getRoot().append(paragraph);
+        text.selectEnd();
+      });
+    });
+    await clickOption("Embed Save");
+    await act(async () => {
+      editor.update(() => {
+        const selection = $getSelection();
+        if ($isRangeSelection(selection)) selection.insertText("Mood");
+      });
+    });
+    await clickOption("Moodboard");
+    expect(
+      editor.read(() =>
+        $getRoot()
+          .getChildren()
+          .map((node) => node.getType()),
+      ),
+    ).toEqual(["save-embed", "paragraph"]);
+    expect(markdownFromEditor(editor)).toBe(
+      '[Moodboard](pond://item/pic "embed")',
+    );
+    await vi.waitFor(() => {
+      expect(
+        host.querySelector('[aria-label="Open Moodboard"]'),
+      ).not.toBeNull();
+    });
+  });
+
+  it("shows an embedded Save in Quick Preview and on the Note's card", async () => {
+    const save = noteSave({
+      description: 'Look:\n\n[Moodboard](pond://item/pic "embed")',
+    });
+    pool.upsert(save);
+    pool.upsert(pictureSave());
+    await act(async () => root.render(<NotePreview save={save} />));
+    await vi.waitFor(() => {
+      expect(
+        host.querySelector('[aria-label="Open Moodboard"]'),
+      ).not.toBeNull();
+    });
+    await act(async () => root.render(<CardThumb save={save} />));
+    expect(host.querySelector("[data-note-embed]")).not.toBeNull();
+  });
 });
+
+function pictureSave(): Save {
+  const save = normalise(
+    SavePatchSchema.parse({
+      id: "pic",
+      source: "web",
+      sourceId: "pic",
+      url: "https://example.test/pic",
+      title: "Moodboard",
+      description: null,
+      mediaType: "image",
+      files: [
+        {
+          kind: "image",
+          path: "pic.png",
+          sha256: "a",
+          size: 1,
+          width: 800,
+          height: 600,
+        },
+      ],
+      tags: [],
+    }),
+  );
+  if (!save) throw new Error("Fixture must produce a save");
+  return save;
+}
+
+async function clickOption(label: string): Promise<void> {
+  await vi.waitFor(() => {
+    const found = [...document.querySelectorAll('[role="option"]')].some(
+      (item) => item.textContent?.includes(label),
+    );
+    expect(found).toBe(true);
+  });
+  const option = [...document.querySelectorAll('[role="option"]')].find(
+    (item) => item.textContent?.includes(label),
+  );
+  await act(async () => {
+    option?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+}

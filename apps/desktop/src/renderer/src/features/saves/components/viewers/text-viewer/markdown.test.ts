@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import { $applyNoteBlock } from "./commands";
 import { markdownFromEditor } from "./markdown";
 import { createNoteEditor } from "./note-extension";
+import { $createSaveEmbedNode, $isSaveEmbedNode } from "./save-embed";
 import { $createYouTubeNode, parseYouTubeId } from "./youtube-node";
 
 function editorWith(markdown: string) {
@@ -250,5 +251,51 @@ describe("note markdown", () => {
       ),
     ).not.toContain("Plan");
     expect(markdownFromEditor(editor)).toBe(source);
+  });
+
+  it("keeps an embedded Save as a readable pond link on its own line", () => {
+    const source = [
+      "Before.",
+      "",
+      '[Moodboard](pond://item/abc123 "embed")',
+      "",
+      "After [Plan](pond://item/def456) inline.",
+    ].join("\n");
+    const editor = editorWith(source);
+    expect(
+      editor.read(() =>
+        $getRoot()
+          .getChildren()
+          .map((node) => node.getType()),
+      ),
+    ).toEqual(["paragraph", "save-embed", "paragraph"]);
+    expect(markdownFromEditor(editor)).toBe(source);
+
+    const fromNode = createNoteEditor();
+    fromNode.update(
+      () => {
+        $getRoot().clear();
+        $insertNodeToNearestRoot($createSaveEmbedNode("a b", "Trip [1]"));
+      },
+      { discrete: true },
+    );
+    const written = markdownFromEditor(fromNode);
+    expect(written).toBe(String.raw`[Trip \[1\]](pond://item/a%20b "embed")`);
+    expect(
+      editorWith(written).read(() => {
+        const node = $getRoot().getFirstChild();
+        return $isSaveEmbedNode(node)
+          ? [node.getSaveId(), node.getTitle()]
+          : null;
+      }),
+    ).toEqual(["a b", "Trip [1]"]);
+  });
+
+  it("keeps a Save link with another title as an inline mention", () => {
+    const source = '[Plan](pond://item/abc123 "Plan")';
+    const editor = editorWith(source);
+    expect(editor.read(() => $getRoot().getFirstChild()?.getType())).toBe(
+      "paragraph",
+    );
   });
 });
