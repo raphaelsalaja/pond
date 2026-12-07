@@ -1,7 +1,17 @@
 import { IconEyeSlash } from "@pond/icons";
 import { typeLabelForPath } from "@shared/file-format";
 import { isThumbnailKind } from "@shared/save-file-names";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import log from "electron-log/renderer";
+import {
+  createContext,
+  memo,
+  use,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { BlurHash } from "@/features/saves/components/card/media/blur-hash";
 import { FailedBadge } from "@/features/saves/components/card/media/failed-badge";
 import { FilePreview } from "@/features/saves/components/card/media/file-preview";
@@ -12,7 +22,10 @@ import { NotePreview } from "@/features/saves/components/card/media/note-preview
 import { TextPreview } from "@/features/saves/components/card/media/text-preview";
 import { RichFilePreview } from "@/features/saves/components/card/rich-file-preview";
 import type { LibraryCardView } from "@/features/saves/components/card/types";
+import { saveIdFromEmbedLink } from "@/features/saves/components/viewers/text-viewer/save-link";
 import { useMediaPickOptions } from "@/features/saves/hooks/use-media-pick-options";
+import { useSave } from "@/features/saves/hooks/use-saves";
+import { ensureSaves } from "@/features/saves/lib/ensure-saves";
 import { ensureTextCover } from "@/features/saves/lib/ensure-text-cover";
 import { orientedThumbStyle } from "@/features/saves/lib/media-transform";
 import { richFilePreviewKind } from "@/features/saves/lib/media/rich-file-preview";
@@ -35,10 +48,48 @@ import {
   noteBodyForSave,
   textBodyForSave,
 } from "@/features/saves/lib/text";
-import { aspectDimsFor, aspectFor } from "@/features/saves/state/aspect";
+import {
+  aspectDimsFor,
+  aspectFor,
+  layoutAspectFor,
+} from "@/features/saves/state/aspect";
 import type { Save, SaveFile } from "@/features/saves/types";
+import type { LinkBlock } from "@/shared/components/markdown-preview";
 import { usePrefs } from "@/shared/state/prefs";
 import styles from "./styles.module.css";
+
+interface EmbedStyle extends CSSProperties {
+  "--frame-aspect": string;
+}
+
+/** Set inside an embedded Save, so a Note that embeds a Note stops one level down. */
+const InsideNoteEmbed = createContext(false);
+
+/** A Save a Note embeds, drawn small on the Note's card; its link text until it loads. */
+function NoteEmbedThumb({ saveId, text }: { saveId: string; text: ReactNode }) {
+  const save = useSave(saveId);
+  useEffect(() => {
+    void ensureSaves([saveId]).catch((cause: unknown) => {
+      log.warn("[pond note] couldn't load an embedded Save", cause);
+    });
+  }, [saveId]);
+  if (!save) return text;
+  const style: EmbedStyle = {
+    "--frame-aspect": String(layoutAspectFor(save)),
+  };
+  return (
+    <div className={styles.embed} style={style} data-note-embed="">
+      <InsideNoteEmbed value={true}>
+        <CardThumb save={save} view="grid" width={160} />
+      </InsideNoteEmbed>
+    </div>
+  );
+}
+
+function renderNoteEmbed(link: LinkBlock, text: ReactNode): ReactNode {
+  const saveId = saveIdFromEmbedLink(link.url, link.title);
+  return saveId ? <NoteEmbedThumb saveId={saveId} text={text} /> : text;
+}
 
 export const CardThumb = memo(function CardThumb({
   save,
@@ -94,6 +145,7 @@ export const PreparedCardThumb = memo(function PreparedCardThumb({
 }) {
   const [viewer] = usePrefs("viewer");
   const [ai] = usePrefs("ai");
+  const insideEmbed = use(InsideNoteEmbed);
   const thumbnailBackground = viewer.thumbnailBackground ?? "none";
   const blurSensitive = shouldBlurSensitiveThumbnail(
     ai.enableSensitiveContent && ai.blurSensitiveThumbnails,
@@ -242,6 +294,7 @@ export const PreparedCardThumb = memo(function PreparedCardThumb({
             title={displayTitleForSave(save)}
             markdown={noteBodyForSave(save)}
             savedAt={save.savedAt}
+            renderLinkBlock={insideEmbed ? undefined : renderNoteEmbed}
           />
         ) : richPreview ? (
           <RichFilePreview

@@ -207,6 +207,13 @@
   left: 2px;
 }
 
+.item[data-view="note"] .pick {
+  top: 50%;
+  right: auto;
+  left: var(--ds-space-sm);
+  translate: 0 -50%;
+}
+
 .item:hover .pick,
 :global([data-multi-select]) .item .pick {
   pointer-events: auto;

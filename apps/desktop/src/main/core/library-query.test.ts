@@ -336,6 +336,36 @@ describe.skipIf(!nativeAvailable())("authoritative library query", () => {
     expect(page.ids).toEqual(notes);
     expect(page.total).toBe(notes.length);
   });
+  it("sorts Notes by when they were last edited, falling back to when they were made", async () => {
+    const { db, sqlite } = setup();
+    sqlite.exec(`
+      update saves set edited_at = 5000 where id = '0002';
+      update saves set edited_at = 900 where id = '0004';
+      update saves set edited_at = 3000 where id = '1100';
+    `);
+    const request: LibraryQueryRequest = {
+      query: EMPTY_QUERY,
+      sortKey: "editedAt",
+      sortDir: "desc",
+      limit: 4,
+    };
+    const first = await queryLibraryPage(db, "library", request);
+    expect(first.ids).toEqual(["0002", "1100", "1199", "1198"]);
+    const ids = [...first.ids];
+    let page = first;
+    for (let pages = 0; page.nextCursor && pages < 400; pages++) {
+      page = await queryLibraryPage(db, "library", {
+        ...request,
+        cursor: page.nextCursor,
+      });
+      ids.push(...page.ids);
+    }
+    expect(ids).toHaveLength(1200);
+    expect(new Set(ids).size).toBe(1200);
+    /** Edited at 900, it reads after every Note made after 900 and before the rest. */
+    expect(ids.indexOf("0004")).toBe(ids.indexOf("0900") + 1);
+  });
+
   it("groups split posts and pages one post in post order", async () => {
     const { db, sqlite } = setup();
     const split = sqlite.prepare(

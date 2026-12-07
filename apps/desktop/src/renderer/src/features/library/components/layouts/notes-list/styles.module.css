@@ -1,0 +1,9 @@
+.header {
+  display: flex;
+  flex: none;
+  gap: var(--ds-space-sm);
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 28px;
+  color: var(--ds-foreground-tertiary);
+}

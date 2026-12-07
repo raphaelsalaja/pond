@@ -27,6 +27,7 @@ import type {
 } from "@/features/library/state/query-session";
 import {
   activateFolderPresentation,
+  activateNotesPresentation,
   useEffectiveFilterQuery,
   useIncludeSubfolders,
   useRandomSeed,
@@ -106,7 +107,8 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
         folderId ? folderViews[folderId] : undefined,
       );
     }
-  }, [folderId, folderViews, viewsReady]);
+    activateNotesPresentation(mode === "notes");
+  }, [folderId, folderViews, viewsReady, mode]);
   const request = useMemo<LibraryQueryRequest>(
     () => ({
       query: postKey
