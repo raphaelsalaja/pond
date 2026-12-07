@@ -24,4 +24,9 @@ describe("seedForSite", () => {
       seedForSite(POST, { ...seed, post: { text: "x".repeat(300_000) } }),
     ).toBeUndefined();
   });
+
+  it("passes a Pinterest Seed from pinterest.com", () => {
+    const pin = { ...seed, source: "pinterest", post: { id: "9" } };
+    expect(seedForSite("https://www.pinterest.com/pin/9/", pin)).toEqual(pin);
+  });
 });

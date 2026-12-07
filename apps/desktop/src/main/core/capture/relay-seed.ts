@@ -11,6 +11,7 @@ import { resolveTweet } from "../refresh/harvest/twitter/graphql";
 import type { RichTweet } from "../refresh/harvest/twitter/graphql";
 import { buildThreadsSavedSeed } from "../sync/threads-seed";
 import { buildTwitterBookmarkSeed } from "../sync/twitter-seed";
+import { pinterestSeedFromPin } from "./pinterest-seed";
 
 function isJsonObject(value: JsonValue): value is JsonObject {
   return Object(value) === value && !Array.isArray(value);
@@ -31,6 +32,9 @@ function seedForPost(seed: CaptureSeed, sourceId: string): EnqueueSeed | null {
       url: rich.url,
       rich,
     });
+  }
+  if (seed.source === "pinterest") {
+    return pinterestSeedFromPin(seed.post, sourceId);
   }
   if (!isJsonObject(seed.post)) return null;
   const rich = richThreadFromNode(seed.post);
