@@ -3,7 +3,6 @@ import { z } from "zod";
 
 export const TextCardDataSchema = z.object({
   text: z.string(),
-  /** Notes and Markdown files draw formatted instead of showing their syntax. */
   markdown: z.boolean().optional(),
 });
 

@@ -16,11 +16,6 @@ import {
   storageKindForFormat,
 } from "@shared/file-format";
 import type { LibraryFileFormat } from "@shared/file-format";
-import {
-  isMarkdownPath,
-  markdownTitle,
-  splitNoteDocument,
-} from "@shared/note-document";
 import { isAuxiliaryKind, THUMBNAIL_KIND } from "@shared/save-file-names";
 import type {
   ImportFileFailure,
@@ -244,7 +239,8 @@ async function importManualSave(
   }
 
   const first = readable[0];
-  /** A lone Markdown file is titled by its first heading, the way a Note's title sits above its text. */
+  const { isMarkdownPath, markdownTitle, splitNoteDocument } =
+    await import("@shared/note-document");
   const headingTitle =
     readable.length === 1 && first && isMarkdownPath(first.filename)
       ? markdownTitle(first.body ?? "")

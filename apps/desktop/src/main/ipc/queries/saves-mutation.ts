@@ -305,37 +305,23 @@ export const savesMutationQueries = {
     },
   ),
 
-  "saves.readNote": query(z.object({ id: StringParam }), async ({ id }) => {
-    const { readNote } = await import("../../core/note-file");
-    const note = await readNote(id);
-    return note
-      ? { ok: true as const, ...note }
-      : { ok: false as const, error: "This Note is no longer in the Library." };
-  }),
+  "saves.readNote": query(z.object({ id: StringParam }), async ({ id }) =>
+    (await import("../../core/note-file")).readNoteResult(id),
+  ),
 
   "saves.writeNote": query(
     z.union([
       z.object({ id: StringParam, markdown: z.string() }),
       z.object({ id: StringParam, source: z.string() }),
     ]),
-    async (params): Promise<QueryResult<"saves.writeNote">> => {
-      const { writeNote } = await import("../../core/note-file");
-      return writeNote(
-        params.id,
-        "source" in params
-          ? { kind: "source", source: params.source }
-          : { kind: "body", markdown: params.markdown },
-      );
-    },
+    async (params) =>
+      (await import("../../core/note-file")).writeNoteFrom(params),
   ),
 
   "saves.retitleNote": query(
     z.object({ id: StringParam, previous: NullableStringParam }),
-    async ({ id, previous }) => {
-      const { retitleNote } = await import("../../core/note-file");
-      await retitleNote(id, previous);
-      return { ok: true as const };
-    },
+    async ({ id, previous }) =>
+      (await import("../../core/note-file")).retitleNoteResult(id, previous),
   ),
 
   "saves.addNoteFiles": query(
@@ -344,31 +330,13 @@ export const savesMutationQueries = {
       z.object({ id: StringParam, clipboard: z.literal(true) }),
       z.object({ id: StringParam, screenshot: z.literal(true) }),
     ]),
-    async (params): Promise<QueryResult<"saves.addNoteFiles">> => {
-      const { addNoteFiles, captureScreenshot } =
-        await import("../../core/note-file");
-      if ("screenshot" in params) {
-        const shot = await captureScreenshot();
-        if (!shot.ok) return shot;
-        if (!shot.bytes) return { ok: true, files: [] };
-        return addNoteFiles(params.id, [
-          { bytes: shot.bytes, filename: "Screenshot.png" },
-        ]);
-      }
-      if ("paths" in params) {
-        return addNoteFiles(
-          params.id,
-          params.paths.map((sourcePath) => ({ sourcePath })),
-        );
-      }
-      const { readClipboardImage } = await import("./saves-import-clipboard");
-      const image = await readClipboardImage();
-      if (image.isEmpty()) {
-        return { ok: false, error: "There's no image on the clipboard." };
-      }
-      return addNoteFiles(params.id, [
-        { bytes: image.toPNG(), filename: "Pasted Image.png" },
-      ]);
+    async (params) => {
+      const { addNoteFilesFrom } = await import("../../core/note-file");
+      return addNoteFilesFrom(params, async () => {
+        const { readClipboardImage } = await import("./saves-import-clipboard");
+        const image = await readClipboardImage();
+        return image.isEmpty() ? null : image.toPNG();
+      });
     },
   ),
 

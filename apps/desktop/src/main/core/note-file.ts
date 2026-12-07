@@ -19,7 +19,13 @@ import {
   splitNoteDocument,
 } from "@shared/note-document";
 import type { NoteDocument } from "@shared/note-document";
+import type { QueryResult } from "@shared/query-contracts";
 import { isAuxiliaryKind } from "@shared/save-file-names";
+import type { SavesIdInput } from "@shared/saves-contracts-shared";
+import type {
+  NoteFilesInput,
+  NoteWriteInput,
+} from "@shared/saves-mutation-contracts";
 import { decodeTextBytes } from "@shared/text-encoding";
 import { eq } from "drizzle-orm";
 import mime from "mime-types";
@@ -387,4 +393,60 @@ export async function captureScreenshot(): Promise<
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+}
+
+/** Adds files to a Note from dropped paths, a fresh screenshot, or the clipboard's image. */
+export async function addNoteFilesFrom(
+  params: SavesIdInput & NoteFilesInput,
+  clipboardPng: () => Promise<Buffer | null>,
+): Promise<QueryResult<"saves.addNoteFiles">> {
+  if ("paths" in params) {
+    return addNoteFiles(
+      params.id,
+      params.paths.map((sourcePath) => ({ sourcePath })),
+    );
+  }
+  if ("screenshot" in params) {
+    const shot = await captureScreenshot();
+    if (!shot.ok) return shot;
+    if (!shot.bytes) return { ok: true, files: [] };
+    return addNoteFiles(params.id, [
+      { bytes: shot.bytes, filename: "Screenshot.png" },
+    ]);
+  }
+  const png = await clipboardPng();
+  if (!png) return { ok: false, error: "There's no image on the clipboard." };
+  return addNoteFiles(params.id, [
+    { bytes: png, filename: "Pasted Image.png" },
+  ]);
+}
+
+/** The Note's Markdown for the editor, or why it can't be read. */
+export async function readNoteResult(
+  id: string,
+): Promise<QueryResult<"saves.readNote">> {
+  const note = await readNote(id);
+  return note
+    ? { ok: true, ...note }
+    : { ok: false, error: "This Note is no longer in the Library." };
+}
+
+/** Writes the editor's body, or the whole file when it was edited as source. */
+export function writeNoteFrom(
+  params: SavesIdInput & NoteWriteInput,
+): Promise<QueryResult<"saves.writeNote">> {
+  return writeNote(
+    params.id,
+    "source" in params
+      ? { kind: "source", source: params.source }
+      : { kind: "body", markdown: params.markdown },
+  );
+}
+
+export async function retitleNoteResult(
+  id: string,
+  previous: string | null,
+): Promise<QueryResult<"saves.retitleNote">> {
+  await retitleNote(id, previous);
+  return { ok: true };
 }
