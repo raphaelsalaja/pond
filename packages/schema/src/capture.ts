@@ -27,6 +27,7 @@ export const CaptureSeedSchema = z
       "tiktok",
       "pinterest",
       "cosmos",
+      "reddit",
       "youtube",
       "github",
     ]),

@@ -161,8 +161,11 @@ function SaveDetailSession({
 }) {
   const saveId = save?.id;
   const pageRef = useRef<HTMLElement>(null);
+  /** Runs after the viewer's own effects, so it leaves a field that took focus, like a new Note's title, alone. */
   useEffect(() => {
-    if (saveId) pageRef.current?.focus({ preventScroll: true });
+    const page = pageRef.current;
+    if (!saveId || !page || page.contains(document.activeElement)) return;
+    page.focus({ preventScroll: true });
   }, [saveId]);
   const [activeFile, setActiveFile] = useState<{
     saveId?: string;

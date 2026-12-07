@@ -18,7 +18,7 @@ import {
   selectOnlySave,
   showImportedAction,
 } from "@/features/saves";
-import { selection } from "@/features/saves/navigation";
+import { openSave, selection } from "@/features/saves/navigation";
 import { openSources } from "@/features/sources";
 import { tagCreation } from "@/features/tags";
 import { getAppHistory } from "@/shared/lib/app-router";
@@ -66,8 +66,11 @@ export interface NewActionServices {
   openSavedViewEditor: (kind: "smart_folder" | "group") => void;
   openSource: (kind: "connect" | "watch", source: Source) => void;
   selectSave: (id: string) => void;
+  openSave: (id: string) => void;
   showSaves: (ids: ReadonlyArray<string>, folderId?: string) => void;
   currentFolderId: () => string | null;
+  /** Whether the Notes destination is on screen, where a new Note opens straight away. */
+  onNotes: () => boolean;
   onEagleImportProgress: (
     callback: (progress: EagleImportProgress) => void,
   ) => () => void;
@@ -82,8 +85,10 @@ export function createNewActions({
   openSavedViewEditor,
   openSource,
   selectSave,
+  openSave,
   showSaves,
   currentFolderId,
+  onNotes,
   onEagleImportProgress,
 }: NewActionServices) {
   function reportSaved(ids: Array<string>, folderId?: string): void {
@@ -427,7 +432,9 @@ export function createNewActions({
   }
 
   async function createNote(): Promise<void> {
-    await placeCreatedSave(await createNoteSave());
+    const id = await createNoteSave();
+    await placeCreatedSave(id);
+    if (onNotes()) openSave(id);
   }
 
   async function createBlankDocument(kind: BlankDocumentKind): Promise<void> {
@@ -663,11 +670,13 @@ export const {
   openSavedViewEditor: (kind) => savedViews.openEditor({ kind }),
   openSource: (kind, source) => openSources({ type: kind, source }),
   selectSave: selectOnlySave,
+  openSave,
   showSaves: (ids, folderId) => showSavesInLibrary(ids, folderId),
   currentFolderId: () => {
     const nav = getLibraryNav();
     return nav?.kind === "folder" ? nav.id : null;
   },
+  onNotes: () => getLibraryNav()?.kind === "notes",
   onEagleImportProgress: (callback) =>
     window.pond.onEagleImportProgress(callback),
 });

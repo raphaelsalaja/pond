@@ -51,6 +51,15 @@ describe("seedForSite", () => {
     expect(seedForSite("https://www.pinterest.com/pin/9/", pin)).toEqual(pin);
   });
 
+  it("passes a Reddit Seed from a redd.it save", () => {
+    const reddit = {
+      ...seed,
+      source: "reddit",
+      post: { kind: "t3", data: { id: "1h8xk2q" } },
+    };
+    expect(seedForSite("https://redd.it/1h8xk2q", reddit)).toEqual(reddit);
+  });
+
   it("passes a YouTube Seed from youtube.com", () => {
     const video = {
       ...seed,
