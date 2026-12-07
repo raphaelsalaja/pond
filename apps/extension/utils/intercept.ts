@@ -58,10 +58,12 @@ export function captureToCollections(
   url: string,
   trigger: string,
   collectionIds: ReadonlyArray<string>,
+  seed?: JsonValue,
   now: number = Date.now(),
   send: (message: PondMessage) => void = emit,
 ): void {
-  submitCapture({ url, trigger, collectionIds: [...collectionIds] }, now, send);
+  const payload = { url, trigger, collectionIds: [...collectionIds] };
+  submitCapture(seed ? { ...payload, seed } : payload, now, send);
 }
 
 function submitCapture(

@@ -39,6 +39,13 @@ describe("seedForSite", () => {
     ).toBeUndefined();
   });
 
+  it("passes a Cosmos Seed from cosmos.so", () => {
+    const cosmos = { ...seed, source: "cosmos", post: { id: 1_834_201 } };
+    expect(seedForSite("https://www.cosmos.so/e/1834201", cosmos)).toEqual(
+      cosmos,
+    );
+  });
+
   it("passes a TikTok Seed from tiktok.com", () => {
     const tiktok = { ...seed, source: "tiktok", post: { id: "7441" } };
     expect(
@@ -49,5 +56,36 @@ describe("seedForSite", () => {
   it("passes a Pinterest Seed from pinterest.com", () => {
     const pin = { ...seed, source: "pinterest", post: { id: "9" } };
     expect(seedForSite("https://www.pinterest.com/pin/9/", pin)).toEqual(pin);
+  });
+
+  it("passes a Reddit Seed from a redd.it save", () => {
+    const reddit = {
+      ...seed,
+      source: "reddit",
+      post: { kind: "t3", data: { id: "1h8xk2q" } },
+    };
+    expect(seedForSite("https://redd.it/1h8xk2q", reddit)).toEqual(reddit);
+  });
+
+  it("passes a YouTube Seed from youtube.com", () => {
+    const video = {
+      ...seed,
+      source: "youtube",
+      post: { videoDetails: { videoId: "dQw4w9WgXcQ" } },
+    };
+    expect(
+      seedForSite("https://www.youtube.com/watch?v=dQw4w9WgXcQ", video),
+    ).toEqual(video);
+  });
+
+  it("passes a GitHub Seed from github.com", () => {
+    const repo = {
+      ...seed,
+      source: "github",
+      post: { html: "<html></html>", url: "https://github.com/vercel/next.js" },
+    };
+    expect(seedForSite("https://github.com/vercel/next.js", repo)).toEqual(
+      repo,
+    );
   });
 });

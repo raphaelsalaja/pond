@@ -15,6 +15,7 @@ import { getDb } from "../db";
 import { libraryRoot } from "../paths";
 import { captureAsset } from "./capture-asset";
 import { applyAfterSave, createCaptureQueue } from "./capture-queue";
+import { loadGithubSeedReader } from "./capture/github-seed";
 import { seedFromRelay } from "./capture/relay-seed";
 import { executeBatch } from "./executor";
 import { emitFeedback } from "./feedback";
@@ -91,6 +92,7 @@ export const captures = createCaptureQueue({
           identity.slice(0, identity.lastIndexOf(":")),
         ),
       };
+      if (item.seed?.source === "github") await loadGithubSeedReader();
       const seed = item.seed ? seedFromRelay(item.url, item.seed) : null;
       if (seed) options.seed = seed;
       const result = await enqueue(item.url, options);
