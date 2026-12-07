@@ -25,6 +25,8 @@ export function librarySortColumn(
       return sql`pond_manual_rank(${options.orderKey ?? ""}, ${saves.id})`;
     case "createdAt":
       return saves.createdAt;
+    case "editedAt":
+      return sql`coalesce(${saves.editedAt}, ${saves.createdAt})`;
     case "publishedAt":
       return saves.publishedAt;
     case "title":

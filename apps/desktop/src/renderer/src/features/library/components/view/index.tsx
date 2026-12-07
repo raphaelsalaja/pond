@@ -279,6 +279,7 @@ export function LibraryView() {
         ) : (
           <LayoutSwitcher
             viewMode={data.viewMode}
+            reading={nav.kind === "notes"}
             saves={data.filtered}
             multiSelectActive={actions.multiSelectActive}
             onClick={actions.handleCardClick}

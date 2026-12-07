@@ -72,6 +72,7 @@ export function wireSave(fields: Partial<WireSave> = {}): WireSave {
     ingestStartedAt: null,
     ingestCompletedAt: null,
     deletedAt: null,
+    editedAt: null,
     savedAt: 0,
     createdAt: 0,
     ...fields,

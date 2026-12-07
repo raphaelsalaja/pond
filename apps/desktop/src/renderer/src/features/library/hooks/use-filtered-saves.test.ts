@@ -63,6 +63,15 @@ describe("needsFullPoolHydration", () => {
 });
 
 describe("sortSaves", () => {
+  it("orders Notes by last edit, reading an unedited Note as edited when it was made", () => {
+    const edited = { ...save("edited"), createdAt: 1, editedAt: 50 };
+    const fresh = { ...save("fresh"), createdAt: 40 };
+    const stale = { ...save("stale"), createdAt: 10, editedAt: null };
+    expect(
+      sortSaves([stale, edited, fresh], "editedAt", "desc").map((s) => s.id),
+    ).toEqual(["edited", "fresh", "stale"]);
+  });
+
   it("orders the expanded library details while keeping missing values last", () => {
     const tagged = {
       ...save("tagged"),
