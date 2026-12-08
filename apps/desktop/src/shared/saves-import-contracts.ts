@@ -111,7 +111,7 @@ export interface SavesImportQueryInputs {
   "saves.importClipboard": { folderId?: string | null };
   "saves.stageClipboard": EmptyInput;
   "saves.discardStagedClipboard": { paths: Array<string> };
-  "saves.importBookmarks": EmptyInput;
+  "saves.importBookmarks": { folderId?: string | null };
   "saves.importMymind": EmptyInput;
   "saves.pickZoteroLibrary": EmptyInput;
   "saves.importZotero": { path: string };

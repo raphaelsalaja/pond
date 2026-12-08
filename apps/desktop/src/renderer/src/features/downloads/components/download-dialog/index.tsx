@@ -106,6 +106,7 @@ function failureOf(result: DownloadProbeResult, retry: () => void): LinkError {
 function downloadFile(
   found: DownloadFileProbe,
   destination: ExportDestination,
+  folderId: string | null,
 ) {
   downloadDialog.close();
   void exportFiles({
@@ -114,11 +115,12 @@ function downloadFile(
     files: [found.url],
     destination,
     label: found.name,
+    folderId,
   });
 }
 
 export function DownloadDialogHost() {
-  const { open, session, links } = useDownloadDialog();
+  const { open, session, links, folderId } = useDownloadDialog();
   return (
     <Dialog.Root
       open={open}
@@ -128,7 +130,7 @@ export function DownloadDialogHost() {
     >
       <Dialog.Portal>
         <Dialog.Backdrop />
-        <DownloadFlow key={session} links={links} />
+        <DownloadFlow key={session} links={links} folderId={folderId} />
       </Dialog.Portal>
     </Dialog.Root>
   );
@@ -149,12 +151,15 @@ export interface DownloadFlowState {
 
 interface DownloadFlowProps {
   links: Array<string>;
+  /** The Folder new Saves join; the Library when null. */
+  folderId?: string | null;
   initial?: Partial<DownloadFlowState>;
   initialSettings?: Partial<ExportSettings>;
 }
 
 export function DownloadFlow({
   links,
+  folderId = null,
   initial,
   initialSettings,
 }: DownloadFlowProps) {
@@ -400,6 +405,7 @@ export function DownloadFlow({
       files: picked.filter((row) => row.kind === "file").map((row) => row.url),
       request,
       label: listTitle,
+      folderId,
     });
   };
 
@@ -415,6 +421,7 @@ export function DownloadFlow({
         files: [],
         request,
         label: null,
+        folderId,
       });
       return;
     }
@@ -424,6 +431,7 @@ export function DownloadFlow({
       files: found.images,
       destination,
       label: found.title,
+      folderId,
     });
   };
 
@@ -527,7 +535,9 @@ export function DownloadFlow({
               onLinkChange={changeLink}
               busy={busy}
               error={error}
-              onDownload={(destination) => downloadFile(file, destination)}
+              onDownload={(destination) =>
+                downloadFile(file, destination, folderId)
+              }
             />
           ) : (
             <LinkPage

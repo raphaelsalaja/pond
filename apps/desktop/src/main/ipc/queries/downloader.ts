@@ -12,6 +12,7 @@ import {
   extractLinks,
 } from "../../../shared/downloader-contracts";
 import type { createDownloadExports } from "../../core/download-export";
+import { addSavesToFolder } from "../../core/folders";
 import { writeFileRefsToClipboard } from "../../lib/clipboard-files";
 import { query } from "./params";
 
@@ -46,13 +47,24 @@ function loadExports(): Promise<ReturnType<typeof createDownloadExports>> {
         },
         writeClipboardFiles: writeFileRefsToClipboard,
         fetchFile: files.fetchFile,
-        saveFiles: ({ url, title, files: fetched, sourceUrls }) =>
-          manual.createManualSave({
+        saveFiles: async ({
+          url,
+          title,
+          files: fetched,
+          sourceUrls,
+          folderId,
+        }) => {
+          const saved = await manual.createManualSave({
             url,
             title,
             memoryFiles: fetched,
             fileSourceUrls: sourceUrls,
-          }),
+          });
+          if (saved.ok && folderId) {
+            await addSavesToFolder(folderId, [saved.id]);
+          }
+          return saved;
+        },
       }),
   );
   return exportsLoad;
@@ -73,8 +85,15 @@ export const downloaderQueries = {
   ),
   "downloader.start": query(
     DownloadStartInputSchema,
-    async ({ urls, request }) =>
-      (await loadDownloader()).startDownloads(urls, request),
+    async ({ urls, request, folderId }) => {
+      const result = await (
+        await loadDownloader()
+      ).startDownloads(urls, request);
+      if (folderId && result.ids.length > 0) {
+        await addSavesToFolder(folderId, result.ids);
+      }
+      return result;
+    },
   ),
   "downloader.export": query(DownloadExportInputSchema, async (input) =>
     (await loadExports()).run(input),

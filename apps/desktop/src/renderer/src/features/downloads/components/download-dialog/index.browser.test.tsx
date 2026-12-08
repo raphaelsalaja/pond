@@ -92,6 +92,7 @@ async function flush() {
 async function renderDialog(
   probes: Record<string, DownloadProbeResult>,
   links: Array<string>,
+  folderId: string | null = null,
 ) {
   const calls: Array<Call> = [];
   const record = <Input,>(name: string, input: Input) => {
@@ -157,7 +158,7 @@ async function renderDialog(
       </QueryClientProvider>,
     ),
   );
-  await act(async () => downloadDialog.open(links));
+  await act(async () => downloadDialog.open(links, folderId));
   await flush();
   return {
     calls,
@@ -361,6 +362,57 @@ it("sends media to the downloader and posts to the importer from one list", asyn
     expect(view.calls.filter((call) => call.name === "saves.quickAdd")).toEqual(
       [{ name: "saves.quickAdd", input: { url: POST.url } }],
     );
+  } finally {
+    await view.cleanup();
+  }
+});
+
+it("files media and posts into the Folder the dialog opened from", async () => {
+  const view = await renderDialog(
+    {
+      [VIDEO.url]: { ok: true, probe: VIDEO },
+      [POST.url]: { ok: true, probe: POST },
+    },
+    [VIDEO.url, POST.url],
+    "posters",
+  );
+  try {
+    await view.click("Download 2");
+    const start = view.calls.find((call) => call.name === "downloader.start");
+    expect(start?.input).toMatchObject({
+      urls: [VIDEO.url],
+      folderId: "posters",
+    });
+    expect(view.calls.filter((call) => call.name === "saves.quickAdd")).toEqual(
+      [
+        {
+          name: "saves.quickAdd",
+          input: { url: POST.url, folderId: "posters" },
+        },
+      ],
+    );
+  } finally {
+    await view.cleanup();
+  }
+});
+
+it("files a linked file saved to the library into the Folder", async () => {
+  const view = await renderDialog(
+    { [FILE.url]: { ok: true, probe: FILE } },
+    [FILE.url],
+    "posters",
+  );
+  try {
+    await view.click("Download");
+    expect(
+      view.calls.find((call) => call.name === "downloader.exportFiles")?.input,
+    ).toEqual({
+      url: FILE.url,
+      title: null,
+      files: [FILE.url],
+      destination: "library",
+      folderId: "posters",
+    });
   } finally {
     await view.cleanup();
   }

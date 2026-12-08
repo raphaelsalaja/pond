@@ -226,8 +226,24 @@ describe("importBookmarkFile", () => {
       ],
       ["save-2", { importedFrom: "bookmarks" }],
     ]);
-    expect(importedFolders).toEqual([[[file.folders[0], file.folders[1]]]]);
+    expect(importedFolders).toEqual([
+      [[file.folders[0], file.folders[1]], null],
+    ]);
     expect(addedToFolder).toEqual([["pond-type", ["save-0"]]]);
+  });
+
+  it("nests the folder tree under a target Folder and files unfiled bookmarks in it", async () => {
+    const { deps, importedFolders, addedToFolder } = dependencies([
+      "https://example.com/old",
+    ]);
+    await importBookmarkFile(file, deps, "bookmarks", "target");
+    expect(importedFolders).toEqual([
+      [[file.folders[0], file.folders[1]], "target"],
+    ]);
+    expect(addedToFolder).toEqual([
+      ["pond-type", ["save-0"]],
+      ["target", ["save-2"]],
+    ]);
   });
 
   it("records the origin the caller names", async () => {

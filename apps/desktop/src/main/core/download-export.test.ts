@@ -239,7 +239,22 @@ describe("download exports", () => {
           url: POST,
           title: "Post",
           sourceUrls: IMAGES,
+          folderId: null,
         }),
+      );
+    });
+
+    it("passes the Folder a library download was started from", async () => {
+      const { exports, calls } = await setup();
+      await exports.files({
+        url: POST,
+        title: "Post",
+        files: IMAGES,
+        destination: "library",
+        folderId: "posters",
+      });
+      expect(calls.savedFiles).toContainEqual(
+        expect.objectContaining({ url: POST, folderId: "posters" }),
       );
     });
 

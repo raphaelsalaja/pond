@@ -208,8 +208,11 @@ export function createNewActions({
     reportSaved(result.ids, folderId);
   }
 
-  async function importBookmarks(): Promise<void> {
-    const result = await window.pond.query("saves.importBookmarks", {});
+  async function importBookmarks(folderId?: string): Promise<void> {
+    const result = await window.pond.query(
+      "saves.importBookmarks",
+      folderId ? { folderId } : {},
+    );
     if (!result.ok) {
       if (result.reason === "cancelled") return;
       throw new Error(result.error);

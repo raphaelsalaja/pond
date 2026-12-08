@@ -219,16 +219,14 @@ export function buildNewMenuItems(
           shortcut: libraryShortcut("library.import-links"),
           onClick: () => newMenuDialog.open({ kind: "links", folderId }),
         },
-        ...libraryOnly([
-          {
-            id: "download",
-            label: "Download Video or Audio",
-            icon: <IconArchiveDownload />,
-            keywords: "youtube yt-dlp clip trim mp3 m4a transcript playlist",
-            shortcut: shortcutGlyphs("library.download"),
-            onClick: () => downloadDialog.open(),
-          },
-        ]),
+        {
+          id: "download",
+          label: "Download Video or Audio",
+          icon: <IconArchiveDownload />,
+          keywords: "youtube yt-dlp clip trim mp3 m4a transcript playlist",
+          shortcut: libraryShortcut("library.download"),
+          onClick: () => downloadDialog.open([], folderId ?? null),
+        },
         {
           id: "clipboard",
           label: "Import from Clipboard",
@@ -236,14 +234,14 @@ export function buildNewMenuItems(
           keywords: "paste image files",
           onClick: () => void runNewAction(() => importClipboard(folderId)),
         },
+        {
+          id: "bookmarks",
+          label: "Import Bookmarks",
+          icon: <IconGlobe />,
+          keywords: "netscape chrome safari html bookmark file",
+          onClick: () => void runNewAction(() => importBookmarks(folderId)),
+        },
         ...libraryOnly([
-          {
-            id: "bookmarks",
-            label: "Import Bookmarks",
-            icon: <IconGlobe />,
-            keywords: "netscape chrome safari html bookmark file",
-            onClick: () => void runNewAction(importBookmarks),
-          },
           {
             id: "mymind",
             label: "Import mymind",

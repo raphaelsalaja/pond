@@ -85,7 +85,9 @@ describe("empty gallery menu", () => {
       "Import Files",
       "Import Folders",
       "Import from Links",
+      "Download Video or Audio",
       "Import from Clipboard",
+      "Import Bookmarks",
     ]);
   });
 
@@ -117,6 +119,7 @@ describe("empty gallery menu", () => {
       "Import Files",
       "Import Folders",
       "Import from Links",
+      "Download Video or Audio",
     ]) {
       expect(shortcutOf(undefined, label)).toBeTruthy();
       expect(shortcutOf("folder-1", label)).toBeUndefined();

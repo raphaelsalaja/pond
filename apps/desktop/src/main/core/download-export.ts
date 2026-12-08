@@ -40,6 +40,7 @@ export interface DownloadExportRuntime {
     title: string | null;
     files: Array<RemoteFile>;
     sourceUrls: Array<string>;
+    folderId: string | null;
   }) => Promise<{ ok: boolean }>;
 }
 
@@ -146,6 +147,7 @@ export function createDownloadExports(runtime: DownloadExportRuntime) {
             title: input.title,
             files: fetched,
             sourceUrls: input.files,
+            folderId: input.folderId ?? null,
           });
           return saved.ok
             ? { ok: true, paths: [] }

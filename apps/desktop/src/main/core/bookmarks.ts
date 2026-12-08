@@ -233,6 +233,7 @@ export interface BookmarkImportDependencies {
   persistImported: (id: string, patch: Partial<NewSave>) => Promise<void>;
   importFolders: (
     folders: Array<BookmarkFolder>,
+    parentId: string | null,
   ) => Promise<Map<string, string>>;
   addToFolder: (folderId: string, saveIds: Array<string>) => Promise<OkSuccess>;
 }
@@ -243,15 +244,20 @@ const defaultDependencies: BookmarkImportDependencies = {
   persistImported: async (id, patch) => {
     await persistSave(id, patch, { actorReason: "bookmarks:import" });
   },
-  importFolders: (folders) => importFolderTree(folders, true),
+  importFolders: (folders, parentId) =>
+    importFolderTree(folders, true, parentId),
   addToFolder: addSavesToFolder,
 };
 
-/** Origin, dates and folders apply only to Saves this import creates, so existing Saves keep their own. */
+/**
+ * Origin, dates and folders apply only to Saves this import creates, so existing Saves keep their own.
+ * With `folderId`, the bookmark folder tree goes under that Folder and unfiled bookmarks go in it.
+ */
 export async function importBookmarkFile(
   file: BookmarkFile,
   dependencies: BookmarkImportDependencies = defaultDependencies,
   origin: ImportOrigin = "bookmarks",
+  folderId: string | null = null,
 ): Promise<OkSuccess<SavesImportCounts>> {
   let imported = 0;
   let skipped = 0;
@@ -293,6 +299,7 @@ export async function importBookmarkFile(
     }
     const mapped = await dependencies.importFolders(
       file.folders.filter((folder) => needed.has(folder.id)),
+      folderId,
     );
     const members = new Map<string, Array<string>>();
     for (const { id, bookmark } of created) {
@@ -302,9 +309,15 @@ export async function importBookmarkFile(
         members.set(pondId, [...(members.get(pondId) ?? []), id]);
       }
     }
-    for (const [folderId, saveIds] of members) {
-      await dependencies.addToFolder(folderId, saveIds);
+    for (const [memberFolderId, saveIds] of members) {
+      await dependencies.addToFolder(memberFolderId, saveIds);
     }
+  }
+  const unfiled = created.flatMap(({ id, bookmark }) =>
+    bookmark.folderIds.length === 0 ? [id] : [],
+  );
+  if (folderId && unfiled.length > 0) {
+    await dependencies.addToFolder(folderId, unfiled);
   }
   return { ok: true, imported, skipped };
 }
