@@ -3,6 +3,8 @@ import { Button, Switch, Toggle, ToggleGroup } from "@pond/ui";
 import { useId } from "react";
 import type { ReactNode } from "react";
 import { LIBRARY_SAVE_RADIUS_MAX } from "@/features/library/components/layouts/save-radius";
+import { useLibraryNav } from "@/features/library/state/library-chrome";
+import { destinationControls } from "@/shared/lib/library-nav";
 import { Fields } from "../fields";
 import {
   DETAILS,
@@ -188,6 +190,7 @@ function DisplayProperties() {
 
 export function ViewOptions() {
   const view = useViewOptions();
+  const controls = destinationControls(useLibraryNav());
   const list = view.layout === "list";
   return (
     <div className={styles.panel}>
@@ -195,8 +198,8 @@ export function ViewOptions() {
         <Layouts />
       </Section>
       <Presets />
-      <Section label="Sorting and Size">
-        <SortBy />
+      <Section label={controls.sort ? "Sorting and Size" : "Size"}>
+        {controls.sort ? <SortBy /> : null}
         <Row label="Size">
           <Control>
             <Fields.Measure
@@ -222,16 +225,18 @@ export function ViewOptions() {
           </Control>
         </Row>
       </Section>
-      <Section label="Folders">
-        <h3 className={styles.title}>Folders</h3>
-        <Row label="Show Subfolder Contents">
-          <Switch.Root
-            aria-label="Show Subfolder Contents"
-            checked={view.subfolders}
-            onCheckedChange={view.setSubfolders}
-          />
-        </Row>
-      </Section>
+      {controls.subfolders ? (
+        <Section label="Folders">
+          <h3 className={styles.title}>Folders</h3>
+          <Row label="Show Subfolder Contents">
+            <Switch.Root
+              aria-label="Show Subfolder Contents"
+              checked={view.subfolders}
+              onCheckedChange={view.setSubfolders}
+            />
+          </Row>
+        </Section>
+      ) : null}
       <CardOptions />
       <DisplayProperties />
     </div>

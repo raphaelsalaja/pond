@@ -4,6 +4,7 @@ import { ViewMenu } from "@/features/library/components/view-menu";
 import { useLibraryNav } from "@/features/library/state/library-chrome";
 import { SearchComposer } from "@/features/search";
 import { SearchChrome } from "@/shared/components/search-chrome";
+import { destinationControls } from "@/shared/lib/library-nav";
 
 interface LibrarySearchProps {
   className?: string;
@@ -23,12 +24,12 @@ export function LibrarySearchActions() {
   const nav = useLibraryNav();
   return (
     <SearchChrome.Actions>
-      {nav?.kind === "inbox" ? null : (
+      {destinationControls(nav).chrome ? (
         <>
           <FilterToggle />
           <ViewMenu />
         </>
-      )}
+      ) : null}
     </SearchChrome.Actions>
   );
 }

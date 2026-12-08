@@ -3,6 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { currentLocation } from "@/app/test/library-router";
 import { folders } from "@/features/library/state/folders";
 import { getLibraryNav } from "@/features/library/state/library-chrome";
+import {
+  currentSort,
+  getViewState,
+  setSort,
+} from "@/features/library/state/view-store";
 import { createFolderSidebarHarness, folder } from "./test-harness";
 
 describe("folder sidebar navigation", () => {
@@ -34,6 +39,22 @@ describe("folder sidebar navigation", () => {
     await vi.waitFor(() => {
       expect(document.body.textContent).toContain("Library Settings");
     });
+  });
+
+  it("shuffles Random without rewriting the sort other destinations share", async () => {
+    setSort({ key: "editedAt", dir: "desc" });
+    const router = await harness.mount();
+    const seed = getViewState().randomSeed;
+
+    await act(async () => harness.button("Random").click());
+
+    expect(router.state.location.pathname).toBe("/random");
+    expect(getViewState().randomSeed).not.toBe(seed);
+    expect(currentSort()).toEqual({ key: "editedAt", dir: "desc" });
+
+    await act(async () => harness.button("Notes").click());
+
+    expect(currentSort()).toEqual({ key: "editedAt", dir: "desc" });
   });
 
   it("renders the Fish rail icon monochrome until Fish is active", async () => {
