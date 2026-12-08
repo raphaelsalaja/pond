@@ -82,6 +82,26 @@ describe("native host manifests", () => {
     ]);
   });
 
+  it("registers Ardia without a Chrome install", async () => {
+    const writes: Array<string> = [];
+
+    await writeNativeHostManifests({
+      platform: "darwin",
+      hostPath: () => "/Applications/Pond.app/pond-native-host",
+      home: () => "/Users/test",
+      exists: (path) =>
+        posix(path) === "/Applications/Pond.app/pond-native-host" ||
+        posix(path) ===
+          "/Users/test/Library/Application Support/com.ardia.browser/Chromium",
+      makeDirectory: () => {},
+      writeFile: (path) => writes.push(posix(path)),
+    });
+
+    expect(writes).toEqual([
+      "/Users/test/Library/Application Support/com.ardia.browser/Chromium/NativeMessagingHosts/so.pond.host.json",
+    ]);
+  });
+
   it("registers Helium", async () => {
     const writes: Array<string> = [];
 
@@ -291,6 +311,7 @@ describe("native host manifests", () => {
       exists: (path) =>
         path === hostPath ||
         path === `${configHome}/google-chrome` ||
+        path === `${configHome}/ardia` ||
         path === `${configHome}/BraveSoftware/Brave-Browser` ||
         path === `${configHome}/BraveSoftware/Brave-Origin` ||
         path === `${configHome}/net.imput.helium` ||
@@ -307,6 +328,7 @@ describe("native host manifests", () => {
     expect(registry).toEqual([]);
     expect([...writes.keys()]).toEqual([
       `${configHome}/google-chrome/NativeMessagingHosts/so.pond.host.json`,
+      `${configHome}/ardia/NativeMessagingHosts/so.pond.host.json`,
       `${configHome}/BraveSoftware/Brave-Browser/NativeMessagingHosts/so.pond.host.json`,
       `${configHome}/BraveSoftware/Brave-Origin/NativeMessagingHosts/so.pond.host.json`,
       `${configHome}/net.imput.helium/NativeMessagingHosts/so.pond.host.json`,
