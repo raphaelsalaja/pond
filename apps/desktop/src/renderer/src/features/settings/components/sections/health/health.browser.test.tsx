@@ -1,3 +1,4 @@
+import { Dialog } from "@pond/ui";
 import type {
   LibraryHealthCheck,
   MediaWarmSnapshot,
@@ -12,7 +13,8 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { bridge } from "@/shared/test/pond-bridge";
 import { buildHealthCategories } from "./categories";
-import type { HealthCategory } from "./categories";
+import type { HealthCategory, HealthCategoryId } from "./categories";
+import { HealthCategoryList } from "./category-list";
 import { HealthDrilldown } from "./drilldown";
 import { HealthOverview } from "./overview";
 
@@ -85,11 +87,13 @@ let client: QueryClient;
 let checks: number;
 let rechecks: Array<QueryInput<"libraryHealth.recheck">>;
 let videoDownloads: Array<QueryInput<"saves.downloadVideo">>;
+let repairPreviews: number;
 
 beforeEach(() => {
   checks = 0;
   rechecks = [];
   videoDownloads = [];
+  repairPreviews = 0;
   bridge.use({
     query: {
       "libraryHealth.overview": () => ({
@@ -117,6 +121,10 @@ beforeEach(() => {
       "saves.downloadVideo": (input) => {
         videoDownloads.push(input);
         return { ok: true, queued: input.ids.length };
+      },
+      "libraryRepairs.preview": () => {
+        repairPreviews += 1;
+        throw new Error("Repairs wait for confirmation in these tests");
       },
       "pipeline.status": () => ({ paused: false, inflight: 0 }),
       "pipeline.inflight": () => [],
@@ -219,6 +227,11 @@ it("drills into a category and rechecks only the Saves you filter to", async () 
   expect(document.body.textContent).toContain("2 KiB");
   expect(document.body.textContent).toContain("Move to Trash");
   expect(document.body.textContent).not.toContain("Repair Original Files");
+  expect(footerLabels()).toEqual([
+    "Close",
+    "Recheck 2 Saves",
+    "Move 1 Save to Trash",
+  ]);
 
   await click("Couldn't Verify 1");
 
@@ -251,12 +264,121 @@ it("offers Download Video for a stopped video download", async () => {
 
   expect(document.body.textContent).toContain("Stopped Video");
   expect(document.body.textContent).toContain("No video produced");
-  expect(document.body.textContent).toContain("Download Video 1 Save");
+  expect(document.body.textContent).toContain("Download Video for 1 Save");
 
-  await click("Download Video 1 Save");
+  await click("Download Video for 1 Save");
 
   expect(videoDownloads).toEqual([{ ids: ["video-stopped"] }]);
 });
+
+it("shows Review only on rows with something to review", async () => {
+  bridge.use({
+    query: {
+      "libraryHealth.overview": () => ({
+        check: CHECK,
+        job: null,
+        media: MEDIA,
+        missingVideos: [],
+        missingMedia: [],
+      }),
+    },
+  });
+  await render(<HealthCategoryList group="files" />);
+
+  expect(button("Review Original Files")).toBeTruthy();
+  expect(() => button("Review Thumbnails")).toThrow();
+  expect(
+    document.querySelectorAll('[role="img"][aria-label="Healthy"]'),
+  ).toHaveLength(5);
+  expect(document.body.textContent).toContain(
+    "1 to fix, 1 couldn't be checked.",
+  );
+  expect(document.body.textContent).not.toContain("Move to Trash");
+});
+
+it("says when it can't load the last check and lets you try again", async () => {
+  let loads = 0;
+  bridge.use({
+    query: {
+      "libraryHealth.overview": () => {
+        loads += 1;
+        throw new Error("Database is locked");
+      },
+    },
+  });
+  await render(<HealthOverview />);
+
+  expect(document.body.textContent).toContain("Couldn't load library health");
+  await click("Try Again");
+  expect(loads).toBe(2);
+});
+
+it("asks before moving duplicate Eagle previews to Trash", async () => {
+  const duplicates = categoryFor("duplicates", {
+    ...CHECK,
+    counts: {
+      ...CHECK.counts,
+      "invalid-content": 0,
+      unverified: 0,
+      "eagle-previews": 1,
+    },
+    issues: [
+      {
+        kind: "eagle-previews",
+        saveId: "copy",
+        title: "Copy",
+        summary: "Duplicate of an Eagle preview",
+        detail: "This Save holds only the preview of another Save.",
+        originals: "usable",
+        files: [],
+      },
+    ],
+    unverified: [],
+  });
+
+  await render(
+    <>
+      <Drilldown category={duplicates} />
+      <Dialog.Host />
+    </>,
+  );
+  await click("Move 1 Save to Trash");
+
+  expect(document.body.textContent).toContain(
+    "1 Save holding only an Eagle preview moves to Trash.",
+  );
+  expect(repairPreviews).toBe(0);
+});
+
+function categoryFor(
+  id: HealthCategoryId,
+  check: LibraryHealthCheck,
+): HealthCategory {
+  const found = buildHealthCategories({
+    overview: {
+      check,
+      job: null,
+      media: MEDIA,
+      missingVideos: [],
+      missingMedia: [],
+    },
+    downloads: [],
+    enrichment: { inflight: 0, failures: [], missingIds: new Set() },
+    title: () => null,
+    device: "this Mac",
+  }).find((item) => item.id === id);
+  if (!found) throw new Error(`Missing ${id}`);
+  return found;
+}
+
+function footerLabels(): Array<string> {
+  const close = button("Close");
+  const footer = close.parentElement;
+  if (!footer) throw new Error("Missing footer");
+  return [...footer.querySelectorAll("button")].map(
+    (node) => node.textContent ?? "",
+  );
+}
 
 function Drilldown({ category }: { category: HealthCategory }) {
   return (

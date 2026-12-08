@@ -28,7 +28,6 @@ const POND_PREF_KEYS = [
   "ai",
   "tagPicker",
   "allTags",
-  "notesView",
   "saveRecents",
   "notices",
 ] as const satisfies ReadonlyArray<keyof Prefs>;
@@ -158,7 +157,6 @@ function mergeAll(base: Prefs, patch: DeepPartial<Prefs>): Prefs {
     },
     allTags: { ...base.allTags, ...patch.allTags },
     sourcesView: { ...base.sourcesView, ...patch.sourcesView },
-    notesView: { ...base.notesView, ...patch.notesView },
     api: { ...base.api, ...patch.api },
     updates: { ...base.updates, ...patch.updates },
     setup: { ...base.setup, ...patch.setup },

@@ -69,8 +69,6 @@ export interface NewActionServices {
   openSave: (id: string) => void;
   showSaves: (ids: ReadonlyArray<string>, folderId?: string) => void;
   currentFolderId: () => string | null;
-  /** Whether the Notes destination is on screen, where a new Note opens straight away. */
-  onNotes: () => boolean;
   onEagleImportProgress: (
     callback: (progress: EagleImportProgress) => void,
   ) => () => void;
@@ -88,7 +86,6 @@ export function createNewActions({
   openSave,
   showSaves,
   currentFolderId,
-  onNotes,
   onEagleImportProgress,
 }: NewActionServices) {
   function reportSaved(ids: Array<string>, folderId?: string): void {
@@ -434,7 +431,7 @@ export function createNewActions({
   async function createNote(): Promise<void> {
     const id = await createNoteSave();
     await placeCreatedSave(id);
-    if (onNotes()) openSave(id);
+    openSave(id);
   }
 
   async function createBlankDocument(kind: BlankDocumentKind): Promise<void> {
@@ -676,7 +673,6 @@ export const {
     const nav = getLibraryNav();
     return nav?.kind === "folder" ? nav.id : null;
   },
-  onNotes: () => getLibraryNav()?.kind === "notes",
   onEagleImportProgress: (callback) =>
     window.pond.onEagleImportProgress(callback),
 });
