@@ -5,7 +5,6 @@
 .content {
   display: grid;
   gap: var(--ds-space-lg);
-  min-height: 120px;
 }
 
 .filters {

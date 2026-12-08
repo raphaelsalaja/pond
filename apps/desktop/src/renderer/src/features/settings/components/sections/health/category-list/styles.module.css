@@ -3,3 +3,8 @@
   gap: var(--ds-space-lg);
   align-items: center;
 }
+
+.healthy {
+  display: flex;
+  color: var(--ds-accent-foreground);
+}
