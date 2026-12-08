@@ -1,7 +1,7 @@
 import { IconDots } from "@pond/icons";
 import { ContextMenu, Menu } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
-import { isElement } from "@pond/ui/dom";
+import { isElement, isHTMLElement } from "@pond/ui/dom";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   ComponentProps,
@@ -67,10 +67,31 @@ function useMenuBodyHeight<LayoutKey>(
         content.offsetHeight +
         Number.parseFloat(bodyStyle.paddingTop || "0") +
         Number.parseFloat(bodyStyle.paddingBottom || "0");
-      const next = Math.min(
-        natural,
-        Number.isFinite(cap) && cap > 0 ? cap : natural,
-      );
+      let limit = natural;
+      if (Number.isFinite(cap) && cap > 0) {
+        const popupStyle = getComputedStyle(popup);
+        /** Layout measurements only: rects scale with the open animation's transform and mismeasure the chrome while it runs. */
+        let above =
+          Number.parseFloat(popupStyle.paddingTop || "0") +
+          Number.parseFloat(popupStyle.borderTopWidth || "0");
+        let siblings = 0;
+        for (const child of popup.children) {
+          if (child === body) break;
+          if (!isHTMLElement(child)) continue;
+          const childStyle = getComputedStyle(child);
+          above +=
+            child.offsetHeight +
+            Number.parseFloat(childStyle.marginTop || "0") +
+            Number.parseFloat(childStyle.marginBottom || "0");
+          siblings += 1;
+        }
+        above += siblings * Number.parseFloat(popupStyle.rowGap || "0");
+        const below =
+          Number.parseFloat(popupStyle.paddingBottom || "0") +
+          Number.parseFloat(popupStyle.borderBottomWidth || "0");
+        limit = Math.max(0, cap - above - below);
+      }
+      const next = Math.min(natural, limit);
       if (next <= 0) return;
       setHeight((prev) => (prev === next ? prev : next));
       const width = popup.offsetWidth;
@@ -89,6 +110,7 @@ function useMenuBodyHeight<LayoutKey>(
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(content);
+    observer.observe(popup);
     return () => observer.disconnect();
   }, [bodyRef, layoutKey]);
 

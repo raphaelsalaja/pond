@@ -138,6 +138,38 @@ describe("spec menu search", () => {
     ).toBe("Export Converted Files");
   });
 
+  it("keeps the body inside the popup cap so tall menus can scroll", async () => {
+    await open(
+      Array.from({ length: 60 }, (_, index) => ({
+        label: `Operation ${index + 1}`,
+        onClick: () => {},
+      })),
+    );
+    const { body, popup } = menuBody();
+    await vi.waitFor(() =>
+      expect(body.getAttribute("data-sized")).toBe("true"),
+    );
+    const cap = Number.parseFloat(getComputedStyle(popup).maxHeight);
+    expect(Number.isFinite(cap)).toBe(true);
+    const natural = contentHeight(body);
+    expect(natural).toBeGreaterThan(cap);
+    await vi.waitFor(() => {
+      const bodyHeight = Number.parseFloat(
+        body.style.getPropertyValue("--body-height"),
+      );
+      const above =
+        body.getBoundingClientRect().top - popup.getBoundingClientRect().top;
+      const popupStyle = getComputedStyle(popup);
+      const chrome =
+        above +
+        Number.parseFloat(popupStyle.paddingBottom) +
+        Number.parseFloat(popupStyle.borderBottomWidth);
+      expect(bodyHeight + chrome).toBeLessThanOrEqual(cap + 1);
+      expect(bodyHeight).toBeLessThan(natural);
+    });
+    expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+  });
+
   it("keeps a sized height when the query matches nothing", async () => {
     await open();
     const { popup, body: openBody } = menuBody();

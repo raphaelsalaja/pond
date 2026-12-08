@@ -1,7 +1,7 @@
 .popup {
   width: var(--popup-locked-width, var(--ds-popup-width));
   min-width: var(--popup-locked-width, var(--ds-popup-min-width));
-  max-height: min(720px, var(--available-height));
+  max-height: min(720px, var(--available-height, 100vh));
   overflow: hidden;
   interpolate-size: numeric-only;
 }
