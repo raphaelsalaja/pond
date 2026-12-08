@@ -11,13 +11,21 @@
   min-width: 0;
 }
 
+.item[data-selected] {
+  --sidebar-fill: var(--ds-surface-secondary);
+
+  color: var(--ds-foreground-primary);
+}
+
 /* The fish swims past its 16px box; the row still clips it at its own edge. */
 .row .item .icon {
   overflow: visible;
 }
 
-.preview[data-tone="alert"] {
-  color: var(--ds-danger);
+/* Sidebar shrinks row glyphs to 14px; the fish keeps its own box. */
+.row .item:not([data-size="lg"]) .icon .mark svg {
+  width: 100%;
+  height: 100%;
 }
 
 .time {
