@@ -153,6 +153,27 @@ describe("new menu actions", () => {
     expect(showSaves).toHaveBeenCalledExactlyOnceWith(["pasted"]);
   });
 
+  it("clipboard imports for a folder land in that folder", async () => {
+    bridge.use({
+      query: {
+        "saves.stageClipboard": () => ({
+          ok: true,
+          paths: ["/tmp/pond-clip/a.png"],
+        }),
+        "saves.reviewImportDuplicates": () => ({ candidates: [] }),
+        "saves.importFiles": () => ({ ok: true, ids: ["pasted"] }),
+      },
+    });
+    await importClipboard("posters");
+    expect(window.pond.query).toHaveBeenLastCalledWith("saves.importFiles", {
+      paths: ["/tmp/pond-clip/a.png"],
+      folderIds: ["posters"],
+      origin: "clipboard",
+    });
+    clickShowInLibrary();
+    expect(showSaves).toHaveBeenCalledExactlyOnceWith(["pasted"], "posters");
+  });
+
   it("files picked for a folder land in that folder", async () => {
     bridge.use({
       query: {
