@@ -27,7 +27,10 @@ export function registerSyncHandlers(): void {
         return { ok: false as const, reason: "already_running" as const };
       }
       if (await getWatch(id)) {
-        void watchNow(id, { trigger: "manual" });
+        void watchNow(id, {
+          trigger: "manual",
+          depth: opts?.forceFull ? "older" : "latest",
+        });
         return { ok: true as const };
       }
       void syncAccount(id, {

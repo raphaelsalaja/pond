@@ -14,19 +14,22 @@ import { emit, inFlight } from "../sync/sync-status";
 import { getWatch, getWatchSync, patchWatchSync } from "../sync/watches";
 import { listArenaWatch } from "./arena";
 import { listCosmosWatch } from "./cosmos-scrape";
-import { readFeed } from "./feed";
+import { readFeed, readFeedHistory } from "./feed";
 import { freshWatchEntries } from "./known";
 import { listPinterestBoardWatch } from "./pinterest-board";
 import { listPinterestWatch } from "./pinterest-rss";
 import { listProfileWatch } from "./profile-scrape";
-import type { WatchEntry, WatchHarvestResult } from "./types";
+import type { WatchDepth, WatchEntry, WatchHarvestResult } from "./types";
 import { listYtdlpWatch } from "./ytdlp-list";
 
 interface WatchOptions {
   trigger?: "manual" | "cron" | "launch";
+  /** `older` walks back past the newest posts, for Fetch Older Saves. */
+  depth?: WatchDepth;
 }
 
 const WATCH_WATCHDOG_MS = 10 * 60_000;
+const OLDER_WATCHDOG_MS = 20 * 60_000;
 
 const FIRST_CHECK_CAP = 30;
 
@@ -40,6 +43,7 @@ export async function watchNow(
     return;
   }
   const { source } = watch;
+  const depth = opts.depth ?? "latest";
   const existing = inFlight.get(watchId);
   if (existing) {
     log.info(`[pond watch] already running, ignoring ${source}/${watchId}`);
@@ -58,11 +62,14 @@ export async function watchNow(
 
   const controller = new AbortController();
   let watchdogTripped = false;
-  const watchdog = setTimeout(() => {
-    watchdogTripped = true;
-    log.warn(`[pond watch] watchdog tripped for ${source}/${watchId}`);
-    controller.abort();
-  }, WATCH_WATCHDOG_MS);
+  const watchdog = setTimeout(
+    () => {
+      watchdogTripped = true;
+      log.warn(`[pond watch] watchdog tripped for ${source}/${watchId}`);
+      controller.abort();
+    },
+    depth === "older" ? OLDER_WATCHDOG_MS : WATCH_WATCHDOG_MS,
+  );
   const startedAt = Date.now();
   inFlight.set(watchId, { controller, startedAt, watchdog, source });
   void patchWatchSync(watchId, {
@@ -80,10 +87,10 @@ export async function watchNow(
     accountId: watchId,
     source,
     state: "running",
-    message: "Checking",
+    message: depth === "older" ? "Checking older posts" : "Checking",
   });
   try {
-    await runWatch(watch, controller.signal, ev);
+    await runWatch(watch, depth, controller.signal, ev);
     if (controller.signal.aborted) {
       ev.outcome = "aborted";
       const cfg = await getWatchSync(watchId);
@@ -128,14 +135,16 @@ export async function watchNow(
 
 async function runWatch(
   watch: WatchedAccount,
+  depth: WatchDepth,
   signal: AbortSignal,
   ev: SyncRunEvent,
 ): Promise<void> {
   const { source, id: watchId } = watch;
   const cfg = await getWatchSync(watchId);
   const firstCheck = cfg.lastFullSyncAt === null;
+  const older = depth === "older";
 
-  const harvest = await harvestWatch(watch, signal);
+  const harvest = await harvestWatch(watch, depth, signal);
   if (signal.aborted) {
     ev.outcome = "aborted";
     return;
@@ -150,9 +159,11 @@ async function runWatch(
         message:
           watch.kind === "feed"
             ? "The feed requires authentication. Use a public feed URL."
-            : source === "pinterest"
-              ? `Connect a Pinterest account that can see @${watch.handle} to keep watching it.`
-              : `Connect a ${source} account to keep watching @${watch.handle}.`,
+            : source === "pinterest" && older
+              ? `Connect a Pinterest account that can see @${watch.handle} to fetch its older pins.`
+              : source === "pinterest"
+                ? `Connect a Pinterest account that can see @${watch.handle} to keep watching it.`
+                : `Connect a ${source} account to keep watching @${watch.handle}.`,
         lastError: "auth_required",
       });
       ev.outcome = "auth_required";
@@ -212,8 +223,9 @@ async function runWatch(
     fallback: source,
     present: knownRows,
   });
-  const fresh = firstCheck ? allFresh.slice(0, FIRST_CHECK_CAP) : allFresh;
-  if (firstCheck && allFresh.length > fresh.length) {
+  const capped = firstCheck && !older;
+  const fresh = capped ? allFresh.slice(0, FIRST_CHECK_CAP) : allFresh;
+  if (capped && allFresh.length > fresh.length) {
     log.info(
       `[pond watch:${source}] first check cap: enqueueing ${fresh.length} of ${allFresh.length} fresh items`,
     );
@@ -234,7 +246,7 @@ async function runWatch(
       accountId: watchId,
       source,
       state: "done",
-      message: "Nothing new.",
+      message: older ? "No older posts to add." : "Nothing new.",
       lastSyncedAt,
       lastError: null,
     });
@@ -260,16 +272,18 @@ async function runWatch(
     return;
   }
 
+  /** An older walk ends far below the newest post, so it leaves the newest-post mark alone. */
   const lastSyncedAt = await persistWatchWatermark(watchId, {
     firstCheck,
-    newestId: fresh[0]?.sourceId ?? null,
+    newestId: older ? null : (fresh[0]?.sourceId ?? null),
     total: ownedTotal + bulk.created,
   });
+  const noun = older ? "older post" : "new post";
   emit({
     accountId: watchId,
     source,
     state: "done",
-    message: `Queued ${bulk.created} new post${bulk.created === 1 ? "" : "s"}.`,
+    message: `Queued ${bulk.created} ${noun}${bulk.created === 1 ? "" : "s"}.`,
     progress: { current: fresh.length, total: fresh.length },
     lastSyncedAt,
     lastError: null,
@@ -278,17 +292,23 @@ async function runWatch(
 
 async function harvestWatch(
   watch: WatchedAccount,
+  depth: WatchDepth,
   signal: AbortSignal,
 ): Promise<WatchHarvestResult> {
   const { source, handle, kind } = watch;
   if (source === "web" && kind === "feed") {
-    return readFeed(handle, fetch, signal);
+    return depth === "older"
+      ? readFeedHistory(handle, fetch, signal)
+      : readFeed(handle, fetch, signal);
   }
   if (source === "arena") {
-    return listArenaWatch(handle, kind, signal);
+    return listArenaWatch(handle, kind, signal, fetch, depth);
   }
   if (source === "youtube" || source === "tiktok") {
-    return listYtdlpWatch(source, handle, kind, signal);
+    return listYtdlpWatch(source, handle, kind, signal, depth);
+  }
+  if (source === "pinterest" && depth === "older") {
+    return olderPinterestPins(watch, signal);
   }
   if (source === "pinterest") {
     const feed = await listPinterestWatch(handle, kind, signal);
@@ -300,13 +320,37 @@ async function harvestWatch(
       return latestPinterestPins(partition, handle, signal);
     });
   }
-  if (source === "cosmos") return listCosmosWatch(handle);
+  if (source === "cosmos") return listCosmosWatch(handle, depth);
   if (WATCH_NEEDS_SESSION.includes(source)) {
     const partition = await resolveViaPartition(watch);
     if (!partition) return { ok: false, reason: "auth_required" };
-    return listProfileWatch(source, handle, partition, kind);
+    return listProfileWatch(source, handle, partition, kind, depth);
   }
   return { ok: false, reason: "unknown" };
+}
+
+/** Pinterest's public feeds hold only the newest pins, so older ones come through a connected Account. */
+async function olderPinterestPins(
+  watch: WatchedAccount,
+  signal: AbortSignal,
+): Promise<WatchHarvestResult> {
+  const partition = await resolveViaPartition(watch);
+  if (!partition) return { ok: false, reason: "auth_required" };
+  const { allPinterestPins } =
+    await import("../refresh/harvest/pinterest/resource");
+  const result = await allPinterestPins(
+    partition,
+    watch.handle,
+    watch.kind === "board" || watch.handle.includes("/"),
+    signal,
+  );
+  if (result.ok) {
+    return {
+      ok: true,
+      entries: result.entries.map(({ url, sourceId }) => ({ url, sourceId })),
+    };
+  }
+  return { ok: false, reason: result.reason };
 }
 
 /** Feed entries span Sources, so match each Source's IDs to stay on the `(source, source_id)` index. */

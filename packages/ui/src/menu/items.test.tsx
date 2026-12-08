@@ -25,6 +25,16 @@ function CheckboxItemIndicator({
   return <span data-indicator={variant ?? "checkbox"} />;
 }
 
+function Popup({
+  children,
+  "data-layout": layout,
+}: {
+  children?: ReactNode;
+  "data-layout"?: "grid";
+}) {
+  return <div data-layout={layout}>{children}</div>;
+}
+
 const parts = {
   Item: Part,
   ItemIcon,
@@ -43,7 +53,7 @@ const parts = {
   SubmenuTrigger: Part,
   Portal: Part,
   Positioner: Part,
-  Popup: Part,
+  Popup,
 };
 
 function renderCheckbox(indicator?: "checkbox" | "check") {
@@ -55,6 +65,15 @@ function renderCheckbox(indicator?: "checkbox" | "check") {
     indicator,
   };
   return renderToStaticMarkup(renderMenuSpec([item], parts));
+}
+
+function sourceSubmenu(layout?: "grid"): MenuItemSpec {
+  return {
+    type: "submenu",
+    label: "New Source",
+    layout,
+    items: [{ label: "Pinterest" }, { label: "Are.na" }],
+  };
 }
 
 describe("menu item specs", () => {
@@ -69,6 +88,15 @@ describe("menu item specs", () => {
     expect(markup).toContain("Export");
     expect(markup).toContain('data-menu-breadcrumb-current=""');
     expect(markup).toContain("Export Converted Files");
+  });
+
+  it("lays a grid submenu out as tiles and keeps others as a list", () => {
+    expect(
+      renderToStaticMarkup(renderMenuSpec([sourceSubmenu("grid")], parts)),
+    ).toContain('data-layout="grid"');
+    expect(
+      renderToStaticMarkup(renderMenuSpec([sourceSubmenu()], parts)),
+    ).not.toContain("data-layout");
   });
 
   it("uses a trailing checkmark for selected menu items by default", () => {

@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { readFeed } from "./feed";
+import { readFeed, readFeedHistory } from "./feed";
 import { resolveWatchTarget } from "./resolve";
 import type { FetchWatchPage } from "./types";
 
@@ -212,4 +212,58 @@ it.each([
   });
   expect(await resolveWatchTarget("web", input, fetchPage)).toBeNull();
   expect(fetchPage).not.toHaveBeenCalled();
+});
+
+function archive(entry: string, older?: string): string {
+  const link = older ? `<link rel="prev-archive" href="${older}"/>` : "";
+  return `<feed xmlns="http://www.w3.org/2005/Atom">${link}
+    <entry><link href="https://example.com/${entry}"/></entry>
+  </feed>`;
+}
+
+const ARCHIVE_PAGES = new Map([
+  ["https://example.com/feed", archive("new", "/feed?page=2")],
+  ["https://example.com/feed?page=2", archive("old", "/feed?page=3")],
+  ["https://example.com/feed?page=3", archive("oldest", "/feed")],
+]);
+
+const failingSecondPage: FetchWatchPage = async (url) =>
+  url.endsWith("page=2")
+    ? new Response(null, { status: 500 })
+    : new Response(archive("new", "/feed?page=2"));
+
+it("follows a paged feed's older pages for an older-posts walk", async () => {
+  const requested: Array<string> = [];
+  const fetchPage: FetchWatchPage = async (url) => {
+    requested.push(url);
+    return new Response(ARCHIVE_PAGES.get(url) ?? "");
+  };
+  const result = await readFeedHistory("https://example.com/feed", fetchPage);
+  expect(result.ok && result.entries.map((entry) => entry.url)).toEqual([
+    "https://example.com/new",
+    "https://example.com/old",
+    "https://example.com/oldest",
+  ]);
+  expect(requested).toHaveLength(3);
+  expect(await readFeed("https://example.com/feed", fetchPage)).toEqual({
+    ok: true,
+    title: null,
+    entries: [
+      {
+        url: "https://example.com/new",
+        source: "web",
+        sourceId: "https://example.com/new",
+      },
+    ],
+  });
+});
+
+it("keeps the pages it read when an older page fails", async () => {
+  const result = await readFeedHistory(
+    "https://example.com/feed",
+    failingSecondPage,
+  );
+  expect(result.ok && result.entries.map((entry) => entry.url)).toEqual([
+    "https://example.com/new",
+  ]);
 });
