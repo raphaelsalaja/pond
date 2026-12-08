@@ -1,0 +1,133 @@
+import { join } from "node:path";
+import { app } from "electron";
+import log from "electron-log/main.js";
+import { syncLibraryRootMetadata } from "./core/library-ops";
+import { startReconciler } from "./core/pipeline/reconciler-client";
+import { commitLibraryPointer } from "./core/recent-libraries";
+import { hydrateTagsFromBundle } from "./core/tags-bundle";
+import { getDb } from "./db";
+import { createRemoteGuard } from "./http/remote-guard";
+import { buildApiApp, listenApi } from "./http/server";
+import type { RunningServer } from "./http/server";
+import { checkPointerSafety } from "./lib/library-pointer";
+import {
+  startLibraryBackgroundWork,
+  watchLibraryFolder,
+} from "./library-services";
+import { libraryRoot } from "./paths";
+import {
+  isLoopbackHost,
+  resolveServerToken,
+  SERVER_TOKEN_ENV,
+  SERVER_TOKEN_FILE,
+  ServerStartError,
+} from "./server-mode";
+import type { ServerOptions } from "./server-mode";
+
+/** Prints why the server can't start and exits, since nobody sees a window or log. */
+function exitWithError(error: Error): void {
+  log.error("[pond server] failed to start", error);
+  const message =
+    error instanceof ServerStartError
+      ? error.message
+      : `Pond server failed to start: ${error.message}`;
+  process.stderr.write(`[pond server] ${message}\n`);
+  app.exit(1);
+}
+
+/**
+ * Points Pond at the Library named by `--library`, the way File > Open Library does, creating the folder if needed.
+ * Returns false, after exiting, when the folder can't hold a Library.
+ */
+export function openServerLibrary(path: string): boolean {
+  const safety = checkPointerSafety(path);
+  if (!safety.ok) {
+    exitWithError(
+      new ServerStartError(
+        `Pond can't use ${path} as a Library (${safety.reason ?? "unknown_error"}).`,
+      ),
+    );
+    return false;
+  }
+  commitLibraryPointer(path);
+  return true;
+}
+
+async function startBackgroundWork(): Promise<void> {
+  await getDb();
+  watchLibraryFolder();
+  await syncLibraryRootMetadata().catch((cause: unknown) =>
+    log.warn("[pond server] recording the Library failed", cause),
+  );
+  await hydrateTagsFromBundle().catch((cause: unknown) =>
+    log.warn("[pond server] tags.json hydrate failed", cause),
+  );
+  /** Saves created over the API are fetched by the same pipeline the app runs. */
+  startReconciler();
+  await startLibraryBackgroundWork();
+}
+
+/** Serves the open Library's API with no window, or exits when it can't. */
+export async function startServerMode(
+  options: ServerOptions,
+): Promise<RunningServer | null> {
+  try {
+    return await serve(options);
+  } catch (error) {
+    exitWithError(error instanceof Error ? error : new Error(String(error)));
+    return null;
+  }
+}
+
+async function serve(options: ServerOptions): Promise<RunningServer> {
+  const tokenFile = join(app.getPath("userData"), SERVER_TOKEN_FILE);
+  const resolved = await resolveServerToken(process.env, tokenFile);
+  if ("error" in resolved) throw new ServerStartError(resolved.error);
+  const { token } = resolved;
+
+  const hono = buildApiApp({
+    version: app.getVersion(),
+    guard: createRemoteGuard(options),
+    token: async () => token,
+    scopedToken: async () => null,
+    unauthorizedMessage: `The token is missing or wrong. Send the server token as a Bearer token; it is in ${SERVER_TOKEN_ENV} or ${tokenFile}.`,
+    libraryLocations: false,
+    mcpSnippet: false,
+  });
+  const running = await listenApi(hono, options.host, options.port).catch(
+    (cause: unknown) => {
+      throw new ServerStartError(
+        `Pond couldn't listen on ${options.host}:${options.port} (${String(cause)}).`,
+      );
+    },
+  );
+
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.once(signal, () => app.quit());
+  }
+  void startBackgroundWork().catch((cause: unknown) =>
+    log.error("[pond server] background work failed to start", cause),
+  );
+
+  const address = options.host.includes(":")
+    ? `[${options.host}]`
+    : options.host;
+  const lines = [
+    `Pond server is serving ${libraryRoot()}`,
+    `API: http://${address}:${options.port}/api/v2/`,
+    resolved.source === "env"
+      ? `Token: from ${SERVER_TOKEN_ENV}`
+      : `Token: ${resolved.source === "created" ? "created in" : "read from"} ${tokenFile}`,
+  ];
+  if (!isLoopbackHost(options.host)) {
+    lines.push(
+      "This server speaks plain HTTP. Reach it over a private network or put an HTTPS proxy in front of it.",
+    );
+  }
+  process.stdout.write(`${lines.join("\n")}\n`);
+  log.info("[pond server] listening", {
+    host: options.host,
+    port: options.port,
+  });
+  return running;
+}

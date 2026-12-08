@@ -1,0 +1,95 @@
+# Headless server
+
+Pond can run with no window and serve one Library's API over HTTP, so a server or VPS can hold the Library and other computers reach it. It is the same Pond process and the same `/api/v2` API the desktop app serves on `127.0.0.1`, started with `--server`. The desktop app stays local-only unless you start it this way.
+
+## Start it
+
+Pass `--server` to the Pond executable:
+
+```sh
+# macOS
+/Applications/Pond.app/Contents/MacOS/Pond --server --library ~/Pond/"My Pond.pond"
+
+# Linux (deb); an AppImage takes the same flags
+pond --server --library ~/Pond/"My Pond.pond"
+
+# From a checkout, after `pnpm build` in apps/desktop
+pnpm exec electron . --server --library /srv/pond/library.pond
+```
+
+On first start it prints where it serves and where the token is:
+
+```text
+Pond server is serving /srv/pond/library.pond
+API: http://127.0.0.1:41620/api/v2/
+Token: created in /home/pond/.config/Pond/server-token
+```
+
+Stop it with Ctrl-C or `SIGTERM`; it flushes the Library the way quitting the app does.
+
+A Linux machine with no display needs a virtual one, since Pond captures web pages in hidden windows: `xvfb-run -a pond --server …`.
+
+| Flag                    | Default         | What it does                                                                                                        |
+| ----------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `--library <path>`      | current Library | The Library folder to open. Pond creates it if it doesn't exist, and remembers it the way File > Open Library does. |
+| `--host <address>`      | `127.0.0.1`     | The address to listen on. Anything other than loopback has to be asked for here.                                    |
+| `--port <number>`       | `41620`         | The port to listen on.                                                                                              |
+| `--allow-host <name>`   | none            | A host name or address clients use to reach the server. Repeat it for each. Required with `0.0.0.0` or `::`.        |
+| `--allow-origin <url>`  | none            | A browser origin allowed to call the server, such as `https://pond.example.com`. Repeat it for each.               |
+
+## Token
+
+Every route except `/api/v2/app/info` needs the server token as a bearer token:
+
+```sh
+curl -H "Authorization: Bearer $(cat ~/.config/Pond/server-token)" \
+  http://127.0.0.1:41620/api/v2/saves/get
+```
+
+The server token is its own secret. The browser extension's ingest token, the desktop app's Local API Token and scoped tokens don't open the server.
+
+- Set `POND_SERVER_TOKEN` (at least 32 characters) to choose the token yourself.
+- Otherwise Pond creates one on first start in `server-token` in its app data folder, readable only by its user, and reuses it after. Delete the file and restart to replace it.
+
+## What it serves
+
+The routes are the [Local API](https://github.com/raphaelsalaja/pond/wiki/Local-API-Reference) the desktop app serves. These cover the Library's Saves:
+
+| Route                               | What it does                                                        |
+| ----------------------------------- | ------------------------------------------------------------------- |
+| `GET /api/v2/saves/get`             | Lists Saves, newest first, with `limit` and `offset`.               |
+| `GET /api/v2/saves/info?id=`        | Reads one Save.                                                     |
+| `GET /api/v2/saves/text?id=`        | Reads a Save's text: note, caption, OCR and transcript.             |
+| `GET /api/v2/saves/thumb?id=&size=` | A Save's preview image.                                             |
+| `GET /api/v2/saves/file?id=&index=` | One of a Save's files.                                              |
+| `POST /api/v2/enqueue`              | Creates a Save from `{ "url": "…" }`; the server fetches it.        |
+| `GET /api/v2/saves/status?ids=`     | How far the server has got fetching each Save.                      |
+| `POST /api/v2/library/query`        | Filters and searches the Library.                                   |
+| `GET /api/v2/library/info`          | The open Library, including its `libraryId`.                        |
+
+Edits (tags, folders, trash, notes) use the same `POST /api/v2/saves/*` routes as the Local API. Requests that pass a `libraryId` are refused with `library_mismatch` if it isn't the served Library's. The server stays on the Library it started with: `/api/v2/library/switch` and `/api/v2/library/recent` aren't served.
+
+## Reaching it from another computer
+
+The server speaks plain HTTP, so don't expose its port to the internet directly. Either:
+
+- **Private network:** listen on the machine's private address, such as a Tailscale or WireGuard one, and name it:
+  ```sh
+  pond --server --host 100.64.0.2 --library /srv/pond/library.pond
+  ```
+- **HTTPS proxy:** keep the server on `127.0.0.1` and put Caddy or nginx in front of it, then name the public host so the server answers to it:
+  ```sh
+  pond --server --allow-host pond.example.com --library /srv/pond/library.pond
+  ```
+
+The server answers only to loopback names and the hosts you name, so a web page can't rebind its own name to your server. It refuses any request that carries a browser `Origin` unless you named that origin with `--allow-origin`.
+
+## Beside the desktop app
+
+The server is Pond itself, so it can't run while Pond is open with the same app data. To run both on one computer, give the server its own data folder:
+
+```sh
+POND_SANDBOX=~/pond-server pond --server --library ~/Pond/"My Pond.pond"
+```
+
+Both can open the same Library folder. Each keeps its own index, which it rebuilds from the folder, the way two computers share a synced Library.

@@ -71,6 +71,7 @@ import {
 } from "./deep-link";
 import { markSaveLinksReady } from "./deep-link-save";
 import { settleDockAfterClose } from "./dock";
+import type { RunningServer } from "./http/server";
 import { registerIpc } from "./ipc";
 import {
   registerFileRingOverlayIpc,
@@ -120,6 +121,7 @@ import { libraryRoot, resolvePaths } from "./paths";
 import type { PondPaths } from "./paths";
 import { registerProtocol, registerScheme } from "./protocol";
 import { LOGIN_LAUNCH_ARG, runtimeControls } from "./runtime";
+import { parseServerArgs } from "./server-mode";
 import { configureSessionDefaults } from "./session-config";
 import {
   acquireSingleInstanceLock,
@@ -189,6 +191,14 @@ log.info("[pond] main starting", {
 });
 
 const wantsMcp = process.argv.includes("--mcp");
+const serverArgs = parseServerArgs(process.argv);
+if (serverArgs && !serverArgs.ok) {
+  process.stderr.write(`[pond server] ${serverArgs.error}\n`);
+  process.exit(2);
+}
+/** Set when Pond runs as a headless server: it opens no window and serves its API over HTTP. */
+const serverMode = serverArgs?.options ?? null;
+let headlessServer: RunningServer | null = null;
 /** Each MCP client spawns its own headless process, and none of them ever opens a window, so none needs a GPU process. */
 if (wantsMcp) {
   const sessionData = createMcpSessionData({
@@ -197,6 +207,8 @@ if (wantsMcp) {
   });
   app.setPath("sessionData", sessionData.path);
   process.once("exit", sessionData.remove);
+}
+if (wantsMcp || serverMode) {
   app.disableHardwareAcceleration();
   app.dock?.hide();
 }
@@ -232,6 +244,13 @@ const singleInstanceLock = wantsMcp
 void singleInstanceLock.then((acquired) => {
   if (!acquired) {
     log.warn("[pond] another Pond instance holds the lock; quitting");
+    if (serverMode) {
+      process.stderr.write(
+        "[pond server] Pond is already running with this data folder. Quit it, or set POND_SANDBOX to a separate folder for the server.\n",
+      );
+      app.exit(1);
+      return;
+    }
     app.quit();
     return;
   }
@@ -244,6 +263,8 @@ void singleInstanceLock.then((acquired) => {
       }),
     );
   }
+  /** The server never takes over `pond://` links from the app. */
+  if (serverMode) return;
   const protocolMode = protocolRegistration({
     platform: process.platform,
     hasInstanceLock: acquired,
@@ -263,6 +284,7 @@ void singleInstanceLock.then((acquired) => {
 
 app.on("open-url", (event, url) => {
   event.preventDefault();
+  if (serverMode) return;
   const destination = handleDeepLink(url, getMainWindow());
   if (app.isReady() && destination === "library") void openLibraryWindow();
 });
@@ -275,7 +297,7 @@ let quitPreparing = false;
 
 app.on("second-instance", (_event, argv) => {
   /** Showing a window while quitting cancels the quit, and this instance would keep the lock. */
-  if (quitPreparing) return;
+  if (quitPreparing || serverMode) return;
   if (!launched) {
     /** Too early to open a window; the initial window picks up the stored link. */
     const url = deepLinkArg(argv);
@@ -309,11 +331,20 @@ void app
     }
     started = true;
     markStartup("app-ready");
-    if (process.platform === "darwin" && !app.isPackaged && !wantsMcp) {
+    if (
+      process.platform === "darwin" &&
+      !app.isPackaged &&
+      !wantsMcp &&
+      !serverMode
+    ) {
       const { applyAppIcon } = await import("./core/app-icon");
       await applyAppIcon(DEFAULT_APP_ICON);
     }
 
+    if (serverMode?.library) {
+      const { openServerLibrary } = await import("./server-mode-start");
+      if (!openServerLibrary(serverMode.library)) return;
+    }
     const paths = await openActiveLibrary();
     if (!paths) return;
     log.info("[pond] paths", paths);
@@ -344,6 +375,12 @@ void app
         log.error("[pond mcp] server failed to start", error);
         app.exit(1);
       }
+      return;
+    }
+
+    if (serverMode) {
+      const { startServerMode } = await import("./server-mode-start");
+      headlessServer = await startServerMode(serverMode);
       return;
     }
 
@@ -433,7 +470,7 @@ async function openActiveLibrary(): Promise<PondPaths | null> {
     const pointer = readLibraryPointer();
     if (pointer && !existsSync(pointer)) {
       log.warn("[pond] Library is missing", pointer);
-      if (wantsMcp) {
+      if (wantsMcp || serverMode) {
         app.exit(1);
         return null;
       }
@@ -447,7 +484,7 @@ async function openActiveLibrary(): Promise<PondPaths | null> {
   } catch (error) {
     if (!(error instanceof LibraryMetadataError)) throw error;
     log.error("[pond] Library metadata is unreadable", error.file, error.cause);
-    if (wantsMcp) app.exit(1);
+    if (wantsMcp || serverMode) app.exit(1);
     else await recoverUnreadableLibrary(error);
     return null;
   }
@@ -619,6 +656,8 @@ async function registerSummonHotkey() {
 }
 
 app.on("window-all-closed", () => {
+  /** The server only opens hidden capture windows, and closing the last of them must not end it. */
+  if (serverMode) return;
   if (process.platform === "darwin") {
     void settleDockAfterClose();
     return;
@@ -738,6 +777,14 @@ async function shutdownForQuit(): Promise<void> {
     safariServer = null;
   } catch (error) {
     log.warn("[pond] native host close failed", error);
+  }
+  try {
+    await withDeadline(
+      headlessServer?.close() ?? Promise.resolve(),
+      SERVER_CLOSE_MS,
+    );
+  } catch (error) {
+    log.warn("[pond server] close failed", error);
   }
   try {
     await withDeadline(runtimeControls.closeHttpServer(), SERVER_CLOSE_MS);
