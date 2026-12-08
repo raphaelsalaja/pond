@@ -85,7 +85,10 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
   const searchEverywhere = searchScope === "all" && keywords.trim().length > 0;
   const recentlyAdded = !searchEverywhere && mode === "recentlyAdded";
   const postKey = !searchEverywhere && nav.kind === "post" ? nav.key : null;
-  const ascending = postKey !== null || (!recentlyAdded && sortDir === "asc");
+  /** Random shuffles on its own seed, so entering it never rewrites the sort every other destination shares. */
+  const shuffled = !searchEverywhere && nav.kind === "random";
+  const ascending =
+    postKey !== null || shuffled || (!recentlyAdded && sortDir === "asc");
   /** A visit rewrites recents for every collection. Only Recents queries by those ids. */
   const recentSaveIds = useMemo(
     () => (mode === "recents" ? recents.map((entry) => entry.saveId) : null),
@@ -117,7 +120,13 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
         : query,
       keywords,
       keywordScopes: keywordScopesFromPrefs(searchPrefs.scopes),
-      sortKey: recentlyAdded ? "savedAt" : postKey ? "post" : sortKey,
+      sortKey: recentlyAdded
+        ? "savedAt"
+        : postKey
+          ? "post"
+          : shuffled
+            ? "random"
+            : sortKey,
       randomSeed,
       orderFolderId: searchEverywhere ? undefined : (folderId ?? undefined),
       sortDir: ascending ? "asc" : "desc",
@@ -155,6 +164,7 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
       searchEverywhere,
       recentlyAdded,
       postKey,
+      shuffled,
       sortKey,
       randomSeed,
       folderId,

@@ -18,6 +18,64 @@ export type LibraryNav =
   | { kind: "splitPosts" }
   | { kind: "post"; key: string };
 
+/** Which of the Library's shared sort and view controls can change what a destination shows. */
+export interface DestinationControls {
+  /** Filter and View Options in the header. */
+  chrome: boolean;
+  /** Sort By reaches the query. False where the destination fixes its own order. */
+  sort: boolean;
+  /** Show Subfolder Contents reaches the query. Only a folder has subfolders. */
+  subfolders: boolean;
+}
+
+const EDITABLE: DestinationControls = {
+  chrome: true,
+  sort: true,
+  subfolders: false,
+};
+const FIXED_ORDER: DestinationControls = { ...EDITABLE, sort: false };
+const NOT_A_GRID: DestinationControls = {
+  chrome: false,
+  sort: false,
+  subfolders: false,
+};
+
+const DESTINATION_CONTROLS: Record<LibraryNav["kind"], DestinationControls> = {
+  inbox: NOT_A_GRID,
+  all: EDITABLE,
+  recentlyAdded: FIXED_ORDER,
+  recents: FIXED_ORDER,
+  random: FIXED_ORDER,
+  uncategorized: EDITABLE,
+  folder: { ...EDITABLE, subfolders: true },
+  tag: EDITABLE,
+  trash: EDITABLE,
+  downloads: NOT_A_GRID,
+  sources: NOT_A_GRID,
+  tags: NOT_A_GRID,
+  untagged: EDITABLE,
+  notes: EDITABLE,
+  splitPosts: NOT_A_GRID,
+  post: FIXED_ORDER,
+};
+
+/** Outside the Library (Settings, a Canvas) no destination limits the controls. */
+const ANYWHERE: DestinationControls = {
+  chrome: true,
+  sort: true,
+  subfolders: true,
+};
+
+/**
+ * The controls a destination supports.
+ * @remarks The view store refuses writes a destination can't show, so a hidden control can't change another destination's view.
+ */
+export function destinationControls(
+  nav: LibraryNav | null,
+): DestinationControls {
+  return nav ? DESTINATION_CONTROLS[nav.kind] : ANYWHERE;
+}
+
 export function pathForLibraryNav(nav: LibraryNav): string {
   switch (nav.kind) {
     case "inbox":

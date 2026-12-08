@@ -1,7 +1,10 @@
+import { PrefsSchema } from "@pond/schema";
+import { RouterProvider } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createLibraryTestRouter } from "@/app/test/library-router";
 import { setLibrarySaveGap } from "@/features/library/components/layouts/save-gap";
 import { libraryHeader } from "@/features/library/state/library-header";
 import {
@@ -12,6 +15,7 @@ import {
   setZoom,
 } from "@/features/library/state/view-store";
 import { setDisplayPref } from "@/features/saves";
+import { bridge } from "@/shared/test/pond-bridge";
 import { ViewMenu } from "./";
 
 function query<T extends Element>(selector: string): T {
@@ -56,8 +60,18 @@ describe("view menu", () => {
   let root: Root;
   let host: HTMLDivElement;
 
+  /** Inside a folder, where every group applies. */
   async function open() {
-    await act(async () => root.render(<ViewMenu />));
+    bridge.use({
+      query: { "settings.getPrefs": () => PrefsSchema.parse({}) },
+    });
+    const router = createLibraryTestRouter("/folders/f1", {
+      component: () => <ViewMenu />,
+    });
+    await act(async () => {
+      await router.load();
+      root.render(<RouterProvider router={router} />);
+    });
     await act(async () =>
       query<HTMLButtonElement>('button[aria-label="View Options"]').click(),
     );

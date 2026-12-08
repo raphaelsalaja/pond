@@ -2,6 +2,7 @@ import { Button } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
 import { useView } from "@/features/library/hooks/use-view";
 import type { SortKey } from "@/features/library/hooks/use-view";
+import { useLibraryNav } from "@/features/library/state/library-chrome";
 import {
   LIST_COLUMN_OPTIONS,
   setListColumn,
@@ -9,6 +10,7 @@ import {
 } from "@/features/saves";
 import type { ListColumnKey } from "@/features/saves";
 import { SpecContextMenu } from "@/shared/components/spec-context-menu";
+import { destinationControls } from "@/shared/lib/library-nav";
 import styles from "./styles.module.css";
 
 function sortKeyFor(column: ListColumnKey): SortKey | null {
@@ -58,6 +60,7 @@ export function buildListColumnItems(
 export function ListHeader() {
   const columns = useListColumns();
   const { state, actions } = useView();
+  const sortable = destinationControls(useLibraryNav()).sort;
   const sort = (key: ListColumnKey) => {
     const sortKey = sortKeyFor(key);
     if (!sortKey) return;
@@ -76,9 +79,8 @@ export function ListHeader() {
         <span className={styles.preview}>Preview</span>
         {LIST_COLUMN_OPTIONS.filter(({ key }) => columns[key]).map(
           ({ key, label }) => {
-            const sortKey = sortKeyFor(key);
-            const sortable = sortKey !== null;
-            return sortable ? (
+            const sortKey = sortable ? sortKeyFor(key) : null;
+            return sortKey !== null ? (
               <Button
                 key={key}
                 className={styles.cell}

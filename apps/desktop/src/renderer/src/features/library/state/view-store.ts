@@ -33,9 +33,11 @@ import {
   defaultPredicateFor,
   predicateIsActive,
 } from "@/features/search/query";
+import { destinationControls } from "@/shared/lib/library-nav";
 import { notify } from "@/shared/lib/toast";
 import { saveFolderPresentation } from "./folder-presentation";
 import type { FolderPresentation } from "./folder-presentation";
+import { getLibraryNav } from "./library-chrome";
 
 export type Combinator = "and" | "or";
 
@@ -384,6 +386,7 @@ export function getOverlays() {
 }
 
 export function setIncludeSubfolders(include: boolean): void {
+  if (!destinationControls(getLibraryNav()).subfolders) return;
   if (!store.state.presentationFolderId) {
     writeViewPref("subfolders", include ? "1" : "0");
   }
@@ -555,6 +558,7 @@ export function cycleLayout(): void {
 }
 
 export function setSort(next: { key: string; dir: SortDir }): void {
+  if (!destinationControls(getLibraryNav()).sort) return;
   if (!store.state.presentationFolderId) {
     writeViewPref("sort", next.key);
     writeViewPref("dir", next.dir);
