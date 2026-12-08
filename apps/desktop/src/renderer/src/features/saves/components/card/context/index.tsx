@@ -44,22 +44,3 @@ export function LibraryGridProvider({
     </CallbacksContext>
   );
 }
-
-/** Which date a Note row shows: when it was last edited, or when it was made. */
-export type NoteRowDate = "edited" | "created";
-
-const NoteRowDateContext = createContext<NoteRowDate>("edited");
-
-export function useNoteRowDate(): NoteRowDate {
-  return use(NoteRowDateContext);
-}
-
-export function NoteRowDateProvider({
-  value,
-  children,
-}: {
-  value: NoteRowDate;
-  children: ReactNode;
-}) {
-  return <NoteRowDateContext value={value}>{children}</NoteRowDateContext>;
-}

@@ -18,7 +18,10 @@ import styles from "./styles.module.css";
 
 type Filter = HealthStatus | "all";
 
-const SAVES = { one: "Save", other: "Saves" };
+const UNLISTED = {
+  one: "more Save isn't listed",
+  other: "more Saves aren't listed",
+};
 
 interface ReviewValue {
   category: HealthCategory;
@@ -209,7 +212,7 @@ function Note() {
   const unlisted = Math.max(0, category.total - category.entries.length);
   return unlisted > 0 ? (
     <p className={styles.note}>
-      {`${formatPlural(unlisted, SAVES)} more aren't listed. Repair or recheck these, then check again to see the rest.`}
+      {`${formatPlural(unlisted, UNLISTED)}. Fix the ones above, then check again to see the rest.`}
     </p>
   ) : null;
 }
@@ -226,7 +229,12 @@ function Actions({
   const bulk = review ? review.actionsFor(review.shown) : [];
   if (!review || bulk.length === 0) return fallback;
   const { busy, running, run } = review;
-  return bulk.map((action) => (
+  /** The primary action sits last, next to Close, where the eye lands. */
+  const ordered = [
+    ...bulk.filter((action) => !action.primary),
+    ...bulk.filter((action) => action.primary),
+  ];
+  return ordered.map((action) => (
     <Button
       key={action.id}
       size={size}
@@ -235,9 +243,7 @@ function Actions({
       disabled={busy !== null || running}
       onClick={() => void run(`bulk:${action.id}`, action)}
     >
-      {action.navigates || action.bulkOnly
-        ? action.label
-        : `${action.label} ${formatPlural(action.count, SAVES)}`}
+      {action.bulkLabel}
     </Button>
   ));
 }

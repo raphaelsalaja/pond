@@ -151,6 +151,16 @@ function input(overrides: Partial<HealthInput> = {}): HealthInput {
   };
 }
 
+function overview(check: LibraryHealthCheck): LibraryHealthOverview {
+  return {
+    check,
+    job: null,
+    media: MEDIA,
+    missingVideos: [],
+    missingMedia: [],
+  };
+}
+
 function category(
   categories: ReadonlyArray<HealthCategory>,
   id: HealthCategoryId,
@@ -471,5 +481,53 @@ describe("Library Health categories", () => {
       ),
     );
     expect(totals).toEqual({ attention: 1, progress: 1 });
+  });
+
+  it("counts a missing Save folder once, under Original Files where it can be trashed", () => {
+    const check: LibraryHealthCheck = {
+      ...CHECK,
+      index: {
+        orphans: [],
+        missing: ["gone", "text-only"],
+        unreadable: [],
+        backupError: null,
+      },
+    };
+    const categories = buildHealthCategories(
+      input({ overview: overview(check), title: (id) => `Title ${id}` }),
+    );
+    const index = category(categories, "index");
+    expect(index.entries.map((entry) => entry.saveId)).toEqual(["text-only"]);
+    expect(index).toMatchObject({ total: 1, attention: 1 });
+    expect(index.entries[0]).toMatchObject({
+      title: "Title text-only",
+      originals: "unusable",
+      reason: null,
+      nextStep:
+        "Restore the folder from a backup, or open the Save and move it to Trash.",
+    });
+    expect(
+      category(categories, "originals").entries.map((entry) => entry.saveId),
+    ).toContain("gone");
+  });
+
+  it("names folders outside the index by the folder Finder shows", () => {
+    const check: LibraryHealthCheck = {
+      ...CHECK,
+      index: {
+        orphans: ["stray"],
+        missing: [],
+        unreadable: ["broken"],
+        backupError: null,
+      },
+    };
+    const index = category(
+      buildHealthCategories(input({ overview: overview(check) })),
+      "index",
+    );
+    expect(index.entries.map((entry) => [entry.title, entry.summary])).toEqual([
+      ["broken.info", "Stored record can't be read"],
+      ["stray.info", "Folder isn't in the library index"],
+    ]);
   });
 });

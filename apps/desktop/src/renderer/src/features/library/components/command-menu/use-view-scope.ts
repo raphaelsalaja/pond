@@ -1,5 +1,5 @@
 import type { LibraryQueryRequest } from "@shared/library-query";
-import { isNotesScopeRow } from "@shared/note-saves";
+import { isNoteSaveRow } from "@shared/note-saves";
 import { recentlyAddedSince } from "@shared/recently-added";
 import { useMemo } from "react";
 import {
@@ -18,7 +18,6 @@ import {
   useRecents,
 } from "@/features/saves";
 import type { Save } from "@/features/saves/types";
-import { usePrefs } from "@/shared/state/prefs";
 import { useOnCollection } from "./use-on-collection";
 
 export interface ViewScope {
@@ -39,7 +38,6 @@ export function useViewScope(pathname: string): ViewScope | null {
   const includeSubfolders = useIncludeSubfolders();
   const recents = useRecents();
   const onCollection = useOnCollection(pathname);
-  const [{ scope: notesScope }] = usePrefs("notesView");
 
   return useMemo(() => {
     if (!onCollection || !nav) return null;
@@ -66,10 +64,8 @@ export function useViewScope(pathname: string): ViewScope | null {
       case "notes":
         return {
           ...base,
-          request:
-            notesScope === "text" ? { textSaves: true } : { notes: true },
-          pick: (saves) =>
-            saves.filter((save) => isNotesScopeRow(save, notesScope)),
+          request: { notes: true },
+          pick: (saves) => saves.filter((save) => isNoteSaveRow(save)),
         };
       case "recentlyAdded": {
         const since = recentlyAddedSince();
@@ -103,13 +99,5 @@ export function useViewScope(pathname: string): ViewScope | null {
       case "uncategorized":
         return { ...base, request: { uncategorized: true }, pick: navPick };
     }
-  }, [
-    onCollection,
-    nav,
-    folderRows,
-    memberships,
-    includeSubfolders,
-    recents,
-    notesScope,
-  ]);
+  }, [onCollection, nav, folderRows, memberships, includeSubfolders, recents]);
 }

@@ -127,7 +127,7 @@ describe("Library integrity repair previews", () => {
   });
 
   const mismatch = expect.objectContaining({
-    summary: "Thumbnail doesn't match this save",
+    summary: "Thumbnail doesn't match this Save",
     action: expect.objectContaining({ kind: "thumbnail", source: "photo.png" }),
   });
 
@@ -242,7 +242,7 @@ describe("Library integrity repair previews", () => {
         row,
         runtime: runtime(root),
       }),
-    ).resolves.toMatchObject({ summary: "Thumbnail doesn't match this save" });
+    ).resolves.toMatchObject({ summary: "Thumbnail doesn't match this Save" });
   });
 
   it("reads payloads before offering metadata recovery", async () => {

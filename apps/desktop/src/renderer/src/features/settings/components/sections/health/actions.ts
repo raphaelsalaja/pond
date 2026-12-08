@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { DownloadHealthRow } from "@/features/downloads/health";
 import { rescanLibrary, runNewAction } from "@/features/library/maintenance";
 import { getAppHistory } from "@/shared/lib/app-router";
+import { formatPlural } from "@/shared/lib/format";
 import { openSettings } from "@/shared/lib/open-settings";
 import type { HealthCategoryId, HealthEntry } from "./categories";
 import {
@@ -18,6 +19,8 @@ import {
 export interface HealthAction {
   id: string;
   label: string;
+  /** The label with its count, for a button that acts on several Saves at once. */
+  bulkLabel: string;
   count: number;
   primary: boolean;
   /** Leaves Settings, so the drill-down closes first. */
@@ -25,6 +28,21 @@ export interface HealthAction {
   /** Acts on the whole library at once, so it never appears on a single Save. */
   bulkOnly: boolean;
   run: () => void | Promise<void>;
+}
+
+const SAVES = { one: "Save", other: "Saves" };
+
+/** Puts the count where the verb reads naturally: "Move 2 Saves to Trash", "Repair 1 Save". */
+function bulkLabel(label: string, count: number): string {
+  const saves = formatPlural(count, SAVES);
+  switch (label) {
+    case "Move to Trash":
+      return `Move ${saves} to Trash`;
+    case "Download Video":
+      return `Download ${count === 1 ? "Video" : "Videos"} for ${saves}`;
+    default:
+      return `${label} ${saves}`;
+  }
 }
 
 function ids(entries: ReadonlyArray<HealthEntry>): Array<string> {
@@ -54,6 +72,10 @@ export function healthActions(
           {
             id,
             label,
+            bulkLabel:
+              options.navigates || options.bulkOnly
+                ? label
+                : bulkLabel(label, ids(targets).length),
             count: ids(targets).length,
             primary: options.primary ?? false,
             navigates: options.navigates ?? false,
