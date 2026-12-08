@@ -170,22 +170,35 @@ function useSidebarNav() {
         ? (railPage ?? "library")
         : panel;
 
+  /** A Canvas or fish route picks its own panel through `follow` when it commits, so the panel never swaps beside the outgoing page while the route loads. */
   function pickSection(next: RailSection) {
-    libraryChrome.setSidebarPanel(next);
     if (next === "canvases") {
-      if (activeCanvasId || canvasIntro) return;
+      if (activeCanvasId || canvasIntro) {
+        libraryChrome.setSidebarPanel(next);
+        return;
+      }
       const id = openable(canvases.snapshot(), lastOpened.canvases);
       if (id) {
         canvases.open(id);
       } else {
         getAppHistory()?.push(CANVASES_PATH);
       }
-    } else if (next === "fish") {
-      if (activeFishId) return;
-      const id = openable(fish.snapshot(), lastOpened.fish);
-      if (id) fish.open(id);
-      else if (canvasIntro) backToLibrary();
-    } else if (railPage) {
+      return;
+    }
+    if (next === "fish") {
+      const id = activeFishId
+        ? null
+        : openable(fish.snapshot(), lastOpened.fish);
+      if (id) {
+        fish.open(id);
+        return;
+      }
+      libraryChrome.setSidebarPanel(next);
+      if (!activeFishId && canvasIntro) backToLibrary();
+      return;
+    }
+    libraryChrome.setSidebarPanel(next);
+    if (railPage) {
       selectLibraryNav({ kind: "all" });
     } else if (activeCanvasId || activeFishId || canvasIntro || settings) {
       backToLibrary();
