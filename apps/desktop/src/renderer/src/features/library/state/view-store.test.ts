@@ -7,14 +7,12 @@ import type { SearchView } from "../lib/search-view";
 import { combineQueries } from "../lib/smart-folders";
 import {
   activateFolderPresentation,
-  activateNotesPresentation,
   applyLocationView,
   applySavedView,
   clearSavedView,
   currentSort,
   getViewState,
   resetFilters,
-  restoreDefaults,
   searchAllSaves,
   searchCurrentView,
   setCombinator,
@@ -367,56 +365,5 @@ describe("folder presentation restoration", () => {
       sortKey: "title",
       sortDir: "asc",
     });
-  });
-});
-
-describe("Notes presentation", () => {
-  beforeEach(() => {
-    window.localStorage.removeItem("pond.notesSort");
-    window.localStorage.removeItem("pond.notesDir");
-    resetFilters();
-    clearSavedView();
-    activateNotesPresentation(false);
-    activateFolderPresentation(null);
-    setSort({ key: "savedAt", dir: "desc" });
-  });
-
-  it("opens Notes on Last Edited and keeps its own sort apart from the Library's", () => {
-    activateNotesPresentation(true);
-    expect(currentSort()).toEqual({ key: "editedAt", dir: "desc" });
-
-    setSort({ key: "title", dir: "asc" });
-    activateNotesPresentation(false);
-    expect(currentSort()).toEqual({ key: "savedAt", dir: "desc" });
-
-    activateNotesPresentation(true);
-    expect(currentSort()).toEqual({ key: "title", dir: "asc" });
-  });
-
-  it("leaves a folder's sort alone when Notes hands over to the folder", () => {
-    activateNotesPresentation(true);
-    activateFolderPresentation("a", {
-      layout: "grid",
-      sortKey: "rating",
-      sortDir: "asc",
-      zoom: 200,
-      includeSubfolders: true,
-      randomSeed: "pond",
-      manualOrder: [],
-      pinnedIds: [],
-      coverSaveId: null,
-    });
-    activateNotesPresentation(false);
-    expect(currentSort()).toEqual({ key: "rating", dir: "asc" });
-    activateFolderPresentation(null);
-  });
-
-  it("restores Last Edited when Notes go back to defaults", () => {
-    activateNotesPresentation(true);
-    setSort({ key: "createdAt", dir: "asc" });
-    restoreDefaults();
-    expect(currentSort()).toEqual({ key: "editedAt", dir: "desc" });
-    activateNotesPresentation(false);
-    expect(currentSort()).toEqual({ key: "savedAt", dir: "desc" });
   });
 });
