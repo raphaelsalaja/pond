@@ -268,6 +268,46 @@ describe.skipIf(!nativeSqliteAvailable())("pond database migrations", () => {
     }
   });
 
+  it("adds document text to an index built before it existed", () => {
+    const db = new Database(":memory:");
+    try {
+      migratePond(db);
+      db.prepare(
+        "INSERT INTO saves (id, source, source_id, url, title) VALUES ('a', 'web', 'a', 'https://example.com/', 'alpha')",
+      ).run();
+      /** The search table and triggers as they were before document text. */
+      db.exec(`
+        DROP TRIGGER saves_ai; DROP TRIGGER saves_ad; DROP TRIGGER saves_au;
+        DROP TRIGGER save_document_text_ai; DROP TRIGGER save_document_text_au; DROP TRIGGER save_document_text_ad;
+        DROP TABLE saves_fts;
+        DROP TABLE save_document_text;
+        CREATE VIRTUAL TABLE saves_fts USING fts5(id UNINDEXED, title, description, author, tag_names, caption, ocr_text, transcript, notes, url);
+        INSERT INTO saves_fts(rowid, id, title) SELECT rowid, id, title FROM saves;
+        CREATE TRIGGER saves_ad AFTER DELETE ON saves BEGIN
+          DELETE FROM saves_fts WHERE rowid = old.rowid AND id = old.id;
+        END;
+      `);
+
+      migratePond(db);
+      db.prepare(
+        "INSERT INTO save_document_text (save_id, source, version, status, body, updated_at) VALUES ('a', 's', 1, 'ok', 'zeppelin manual', 0)",
+      ).run();
+
+      const match = (query: string) =>
+        db
+          .prepare("SELECT id FROM saves_fts WHERE saves_fts MATCH ?")
+          .all(query)
+          .map((row) => z.object({ id: z.string() }).parse(row).id);
+      expect(match("alpha")).toEqual(["a"]);
+      expect(match("document_text : zeppelin")).toEqual(["a"]);
+      db.prepare("DELETE FROM save_document_text WHERE save_id = 'a'").run();
+      expect(match("zeppelin")).toEqual([]);
+      expect(match("alpha")).toEqual(["a"]);
+    } finally {
+      db.close();
+    }
+  });
+
   describe("on a library file", () => {
     let root = "";
     let created: Database.Database | null = null;

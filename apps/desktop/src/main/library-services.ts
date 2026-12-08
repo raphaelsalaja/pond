@@ -8,6 +8,7 @@ let generation = 0;
 let stopDisplacementWatch: (() => void) | null = null;
 let stopMediaWarmer: (() => void) | null = null;
 let stopFingerprintWorker: (() => void) | null = null;
+let stopDocumentTextWorker: (() => void) | null = null;
 let stopLibraryWatch: (() => void) | null = null;
 let fingerprintKickRegistered = false;
 
@@ -42,12 +43,14 @@ export async function startLibraryBackgroundWork(): Promise<void> {
     mediaModule,
     enrichmentModule,
     fingerprintModule,
+    documentTextModule,
     assetModule,
   ] = await Promise.all([
     import("./core/scan"),
     import("./core/media-warm/service"),
     import("./core/enrichment-sidecar"),
     import("./core/duplicates/fingerprint-worker"),
+    import("./core/document-text/document-text-worker"),
     import("./core/duplicates/asset-index"),
   ]);
   if (!live()) {
@@ -55,11 +58,13 @@ export async function startLibraryBackgroundWork(): Promise<void> {
   }
   stopMediaWarmer = mediaModule.stopMediaWarmer;
   stopFingerprintWorker = fingerprintModule.stopFingerprintWorker;
+  stopDocumentTextWorker = documentTextModule.stopDocumentTextWorker;
   if (!fingerprintKickRegistered) {
     fingerprintKickRegistered = true;
     registerSyncActionListener((action) => {
       if (assetModule.changesAssets(action)) {
         fingerprintModule.kickFingerprintWorker();
+        documentTextModule.kickDocumentTextWorker();
       }
     });
   }
@@ -89,6 +94,7 @@ export async function startLibraryBackgroundWork(): Promise<void> {
         return;
       }
       mediaModule.startMediaWarmer();
+      documentTextModule.startDocumentTextWorker();
       void fingerprintModule
         .startFingerprintWorker()
         .catch((cause: unknown) =>
@@ -161,6 +167,7 @@ export function stopLibraryBackgroundWork(): void {
   void import("./core/rules/service").then((module) => module.stopRules());
   stopMediaWarmer?.();
   stopFingerprintWorker?.();
+  stopDocumentTextWorker?.();
   stopDisplacementWatch?.();
   stopDisplacementWatch = null;
   stopLibraryWatch?.();

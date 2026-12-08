@@ -132,6 +132,10 @@ const GrepRowsSchema = z.array(
     ocr: emptySnippet,
     transcript: emptySnippet,
     notes: emptySnippet,
+    document: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? ""),
   }),
 );
 
@@ -175,7 +179,8 @@ export const toolDependencies = {
               snippet(saves_fts, 5, '', '', '…', 24) AS caption,
               snippet(saves_fts, 6, '', '', '…', 24) AS ocr,
               snippet(saves_fts, 7, '', '', '…', 24) AS transcript,
-              snippet(saves_fts, 8, '', '', '…', 24) AS notes
+              snippet(saves_fts, 8, '', '', '…', 24) AS notes,
+              snippet(saves_fts, 10, '', '', '…', 24) AS document
        FROM saves_fts f
        JOIN saves s ON s.id = f.id
        WHERE saves_fts MATCH ? AND s.deleted_at IS NULL ${idClause}
@@ -324,6 +329,7 @@ export async function grepLibrary(
           row.ocr,
           row.transcript,
           row.notes,
+          row.document,
         ].filter((value) => value && !value.includes("\uFFFD")),
       })),
   };

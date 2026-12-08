@@ -52,8 +52,9 @@ export function saveEmbeddingText(save: {
   caption?: string | null;
   ocrText?: string | null;
   transcript?: string | null;
+  documentText?: string | null;
 }): string {
-  const extra = [save.caption, save.ocrText, save.transcript]
+  const extra = [save.caption, save.ocrText, save.transcript, save.documentText]
     .filter((s): s is string => !!s && s.trim().length > 0)
     .join(" \u2014 ")
     .slice(0, SAVE_EMBEDDING_CHAR_LIMIT);

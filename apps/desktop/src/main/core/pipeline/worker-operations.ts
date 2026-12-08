@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { bufferView } from "../../lib/byte-view";
 import { extractFirstFrame } from "../../lib/ffmpeg-frame";
 import { probeImageDims, processImage } from "../../lib/image-process";
+import { extractPdfText } from "../document-text/pdf-text";
 import { audioFingerprint } from "../duplicates/audio-fingerprint";
 import type {
   QueueWorkerRequest,
@@ -75,6 +76,14 @@ export async function executeQueueWorkerRequest(
           ...identity,
           ok: true,
           result: { status, value: value && bufferView(value), error },
+        };
+      }
+      case "pdf_text": {
+        const { status, text } = await extractPdfText(request.sourcePath);
+        return {
+          ...identity,
+          ok: true,
+          result: { kind: "pdf_text", status, text },
         };
       }
     }
