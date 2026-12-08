@@ -16,6 +16,7 @@ import { saveLibraryBridge } from "@/features/saves/lib/library-bridge";
 import type { SaveFolderReference } from "@/features/saves/lib/library-bridge";
 import { bulkMutation } from "@/features/saves/lib/mutate";
 import { loadRelated } from "@/features/saves/lib/related";
+import { isTextOnlySave } from "@/features/saves/lib/text";
 import {
   showInspectorView,
   useInspectorView,
@@ -377,9 +378,17 @@ export function SaveInspector({
       )
     : [];
 
+  /** A text-only Save already shows its description as its body. */
+  const description =
+    single && !isTextOnlySave(single) ? single.description?.trim() : undefined;
+
   const sections = (
     <div className={styles.sections}>
-      {single ? null : (
+      {single ? (
+        description ? (
+          <EnrichedText title="Description" text={description} />
+        ) : null
+      ) : (
         <DetailSection title="Description">
           <InspectorTextField
             className={styles.prose}

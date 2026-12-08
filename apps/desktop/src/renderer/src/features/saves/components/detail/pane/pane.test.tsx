@@ -331,6 +331,34 @@ it("hides Modified when it shows the same date as Added", async () => {
   expect(host.textContent).not.toContain("Modified");
 });
 
+it("shows the full caption a post was saved with", async () => {
+  const caption =
+    "Morning light over the harbour\n\nShot on film. Credit: @studio\n#harbour #film";
+  const current = pool.get("a");
+  if (!current) throw new Error("Missing Save fixture");
+  pool.upsert({
+    ...current,
+    source: "instagram",
+    title: "Morning light over the harbour",
+    description: caption,
+    mediaType: "image",
+    files: [
+      {
+        kind: "original",
+        path: "post.jpg",
+        sha256: "0123456789abcdef",
+        size: 1024,
+        mimeType: "image/jpeg",
+      },
+    ],
+  });
+  await act(async () => root.render(<SaveInspector saveId="a" />));
+
+  expect(host.querySelector('[aria-label="Copy Description"]')).not.toBeNull();
+  expect(host.textContent).toContain("Credit: @studio");
+  expect(host.textContent).toContain("#harbour #film");
+});
+
 it("shows enrichment output and suggested tags", async () => {
   const current = pool.get("a");
   if (!current) throw new Error("Missing Save fixture");
