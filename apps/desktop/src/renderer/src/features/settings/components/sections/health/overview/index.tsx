@@ -27,6 +27,7 @@ const ISSUES = { one: "issue needs", other: "issues need" };
 
 type OverviewState =
   | "loading"
+  | "error"
   | "checking"
   | "attention"
   | "unchecked"
@@ -38,31 +39,40 @@ interface OverviewCopy {
   detail: string;
 }
 
+const SAVES = { one: "Save", other: "Saves" };
+
 function overviewCopy(
   overview: LibraryHealthOverview | null,
   categories: ReadonlyArray<HealthCategory>,
+  failed: boolean,
 ): OverviewCopy {
   if (!overview) {
-    return {
-      state: "loading",
-      title: "Loading library health",
-      detail: "Getting the last check.",
-    };
+    return failed
+      ? {
+          state: "error",
+          title: "Couldn't load library health",
+          detail: "Pond couldn't read the last check. Try again.",
+        }
+      : {
+          state: "loading",
+          title: "Loading library health",
+          detail: "Reading the last check",
+        };
   }
   const { job, check } = overview;
   const { attention, progress } = healthTotals(categories);
   const checked = check
-    ? `Checked ${relativeTimeFromMs(check.checkedAt)}.`
+    ? `Checked ${relativeTimeFromMs(check.checkedAt)} · ${formatPlural(check.saves, SAVES)}`
     : "Check Library reads every file, so it can take a while on a large library.";
   const inProgress =
-    progress > 0 ? ` ${formatNumber(progress)} in progress.` : "";
+    progress > 0 ? ` · ${formatNumber(progress)} in progress` : "";
   if (job?.status === "running") {
     return {
       state: "checking",
       title: "Checking your library",
       detail:
         job.total > 0
-          ? `${formatNumber(job.processed)} of ${formatPlural(job.total, { one: "Save", other: "Saves" })}`
+          ? `${formatNumber(job.processed)} of ${formatPlural(job.total, SAVES)}`
           : "Listing Saves",
     };
   }
@@ -106,6 +116,7 @@ function Indicator({ state }: { state: OverviewState }) {
     case "checking":
       return <Loader.Spinner />;
     case "attention":
+    case "error":
       return <IconCircleWarning />;
     case "unchecked":
       return <IconCircleQuestion />;
@@ -116,25 +127,38 @@ function Indicator({ state }: { state: OverviewState }) {
 
 export function HealthOverview() {
   const qc = useQueryClient();
-  const { categories, overview } = useHealthCategories();
+  const { categories, overview, status, retry } = useHealthCategories();
   usePosterVerification();
-  const copy = overviewCopy(overview, categories);
+  const copy = overviewCopy(overview, categories, status === "error");
   const job = overview?.job ?? null;
   const running = job?.status === "running";
   const check = overview?.check ?? null;
   return (
     <Settings.List className={styles.card} data-state={copy.state}>
-      <div className={styles.row}>
-        <span className={styles.indicator} aria-hidden="true">
-          <Indicator state={copy.state} />
-        </span>
-        <div className={styles.copy}>
-          <div className={styles.summary} aria-live="polite" aria-atomic="true">
-            <Settings.ItemTitle className={styles.title}>
-              {copy.title}
-            </Settings.ItemTitle>
-            <p className={styles.detail}>{copy.detail}</p>
-          </div>
+      <Settings.Item>
+        <Settings.ItemDetails
+          className={styles.summary}
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          <Settings.ItemTitle className={styles.title}>
+            <span className={styles.indicator} aria-hidden="true">
+              <Indicator state={copy.state} />
+            </span>
+            {copy.title}
+          </Settings.ItemTitle>
+          <Settings.ItemDescription className={styles.detail}>
+            {check && !running ? (
+              <time
+                dateTime={new Date(check.checkedAt).toISOString()}
+                title={new Date(check.checkedAt).toLocaleString(systemLocale)}
+              >
+                {copy.detail}
+              </time>
+            ) : (
+              copy.detail
+            )}
+          </Settings.ItemDescription>
           {running ? (
             <progress
               className={styles.progress}
@@ -143,38 +167,32 @@ export function HealthOverview() {
               value={job.processed}
             />
           ) : null}
-          {check ? (
-            <p className={styles.meta}>
-              <time dateTime={new Date(check.checkedAt).toISOString()}>
-                {`Checked At ${new Date(check.checkedAt).toLocaleString(systemLocale)}`}
-              </time>
-              <span>
-                {formatPlural(check.saves, { one: "Save", other: "Saves" })}
-              </span>
-            </p>
-          ) : null}
-        </div>
-        {running ? (
-          <Button
-            className={styles.action}
-            size="sm"
-            variant="secondary"
-            onClick={() => void cancelCheck(qc)}
-          >
-            Cancel
-          </Button>
-        ) : (
-          <Button
-            className={styles.action}
-            size="sm"
-            variant="secondary"
-            disabled={!overview}
-            onClick={() => void startCheck(qc)}
-          >
-            Check Library
-          </Button>
-        )}
-      </div>
+        </Settings.ItemDetails>
+        <Settings.ItemControl>
+          {running ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => void cancelCheck(qc)}
+            >
+              Cancel
+            </Button>
+          ) : copy.state === "error" ? (
+            <Button size="sm" variant="secondary" onClick={retry}>
+              Try Again
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={!overview}
+              onClick={() => void startCheck(qc)}
+            >
+              Check Library
+            </Button>
+          )}
+        </Settings.ItemControl>
+      </Settings.Item>
     </Settings.List>
   );
 }
