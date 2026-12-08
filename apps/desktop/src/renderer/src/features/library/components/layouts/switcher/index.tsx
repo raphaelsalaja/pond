@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { GridView } from "@/features/library/components/layouts/grid-view";
 import { JustifiedView } from "@/features/library/components/layouts/justified";
 import { ListView } from "@/features/library/components/layouts/list-view";
-import { NotesListView } from "@/features/library/components/layouts/notes-list";
 import { WaterfallView } from "@/features/library/components/layouts/waterfall";
 import type { ViewMode } from "@/features/library/types";
 import { LibraryGridProvider } from "@/features/saves";
@@ -11,8 +10,6 @@ import type { Save } from "@/features/saves/types";
 
 interface LayoutSwitcherProps {
   viewMode: ViewMode;
-  /** Notes read as a list of rows whatever the Library's layout. */
-  reading?: boolean;
   saves: ReadonlyArray<Save>;
   /** Packed as their own block above `saves`, in the same collection, with `divider` between the two. */
   lead?: ReadonlyArray<Save>;
@@ -28,7 +25,6 @@ interface LayoutSwitcherProps {
 export function LayoutSwitcher(props: LayoutSwitcherProps) {
   const {
     viewMode,
-    reading,
     saves,
     lead,
     divider,
@@ -51,9 +47,7 @@ export function LayoutSwitcher(props: LayoutSwitcherProps) {
       callbacks={callbacks}
       multiSelectActive={multiSelectActive}
     >
-      {reading ? (
-        <NotesListView saves={saves} onEndReached={onEndReached} />
-      ) : viewMode === "justified" ? (
+      {viewMode === "justified" ? (
         <JustifiedView {...sections} />
       ) : viewMode === "waterfall" ? (
         <WaterfallView {...sections} />

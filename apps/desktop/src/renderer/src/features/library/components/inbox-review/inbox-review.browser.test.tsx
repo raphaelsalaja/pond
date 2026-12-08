@@ -192,7 +192,6 @@ beforeEach(async () => {
         recentlyUsed: 0,
         splitPosts: 0,
         notes: 0,
-        textSaves: 0,
         inbox: 1,
         inboxSnoozed: 0,
         trash: 0,

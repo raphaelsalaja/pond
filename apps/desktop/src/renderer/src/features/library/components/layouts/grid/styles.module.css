@@ -12,8 +12,7 @@
   contain: layout;
   list-style: none;
 
-  &[data-layout="list"],
-  &[data-layout="note"] {
+  &[data-layout="list"] {
     display: block;
   }
 }
