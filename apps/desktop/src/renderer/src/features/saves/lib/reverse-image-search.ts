@@ -1,5 +1,7 @@
+import { isAuxiliaryKind } from "@shared/save-file-names";
 import { z } from "zod";
 import { statusFeed } from "@/features/downloads/status-feed";
+import { isImageFile } from "@/features/saves/lib/media/units";
 import type { Save } from "@/features/saves/types";
 
 export const REVERSE_SEARCH_ENGINES = [
@@ -48,6 +50,13 @@ export const REVERSE_SEARCH_ENGINES = [
   usesImageUrl?: boolean;
 }>;
 
+/** Baidu and Sogou open an upload page, which needs an image file to upload. */
+export function hasUploadableImage(save: Save): boolean {
+  return save.files.some(
+    (file) => !isAuxiliaryKind(file.kind) && isImageFile(file),
+  );
+}
+
 const PublicUrlReplySchema = z
   .object({
     ok: z.boolean().catch(false),
@@ -62,6 +71,13 @@ export async function reverseImageSearch(
   const engine = REVERSE_SEARCH_ENGINES.find((e) => e.key === engineKey);
   if (!engine) return;
   if ("usesImageUrl" in engine && !engine.usesImageUrl) {
+    if (!hasUploadableImage(save)) {
+      statusFeed.error(
+        "Reverse Image Search",
+        "This save has no image to search with.",
+      );
+      return;
+    }
     await window.pond.openExternal(engine.url(""));
     return;
   }

@@ -2,6 +2,7 @@ import { MANUAL_NOT_SENSITIVE_MODEL } from "@pond/schema/content-safety";
 import { Dialog } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
 import type { ConversionJob } from "@shared/conversion-contracts";
+import type { QueryResult } from "@shared/query-contracts";
 import { act, createElement, isValidElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
@@ -42,7 +43,7 @@ import {
 } from "./menu";
 import type { OpenWithApp } from "./menu";
 import { createSaveMenuContext } from "./menu/context";
-import { buildExportItems } from "./menu/export";
+import { buildExportItems, exportWebp } from "./menu/export";
 
 function sectionItems(
   items: Array<MenuItemSpec>,
@@ -156,6 +157,62 @@ function photoSave(id: string): Save {
     ],
   });
 }
+
+function noteSave(): Save {
+  return fileSave({
+    id: "note-save",
+    source: "local",
+    sourceId: "note-save",
+    url: undefined,
+    title: "Note",
+    mediaType: "text",
+    files: [
+      {
+        kind: "text_file",
+        path: "note.md",
+        mimeType: "text/markdown",
+        sha256: "note",
+        size: 6,
+      },
+      {
+        kind: "thumbnail",
+        path: "thumbnail.png",
+        mimeType: "image/png",
+        sha256: "note-thumbnail",
+        size: 1,
+      },
+    ],
+  });
+}
+
+function textSave(): Save {
+  return fileSave({
+    id: "text-save",
+    source: "web",
+    sourceId: "text-save",
+    url: "https://example.test/article",
+    title: "Article",
+    mediaType: "text",
+    files: [
+      {
+        kind: "text_file",
+        path: "article.txt",
+        mimeType: "text/plain",
+        sha256: "text",
+        size: 6,
+      },
+    ],
+  });
+}
+
+const IMAGE_ONLY_EXPORTS = [
+  "Export Converted Files",
+  "Compress Images",
+  "Image Tools",
+  "Export as WebP",
+  "Convert to PNG",
+  "Convert to JPG",
+];
 
 function conversionJob(id: string): ConversionJob {
   return {
@@ -606,8 +663,6 @@ describe("buildSaveMenu", () => {
       "Bing",
       "TinEye",
       "SauceNAO",
-      "Baidu",
-      "Sogou",
     ]);
     const visibleReverseSearchItems = reverseSearchItems.filter(
       (item) => !("hidden" in item) || !item.hidden,
@@ -631,7 +686,6 @@ describe("buildSaveMenu", () => {
       "Export Files",
       "Export Files as ZIP",
       "Export Converted Files",
-      "Export as WebP",
       "Export Eagle Package",
       "Export Pond Package",
       "Export Share Page",
@@ -1213,5 +1267,103 @@ describe("buildViewerMenu", () => {
         preset: expect.objectContaining({ format: "jpeg" }),
       }),
     );
+  });
+});
+
+describe("image actions on text Saves", () => {
+  it.each([
+    ["a Note", noteSave],
+    ["a text Save", textSave],
+  ])("offers no image operations for %s", (_name, make) => {
+    const items = buildSaveMenu(make(), { clipboardEmpty: true });
+    const exports = sectionItems(items, "Export") ?? [];
+    for (const label of IMAGE_ONLY_EXPORTS) {
+      expect(topLevelLabels(exports)).not.toContain(label);
+    }
+    expect(topLevelLabels(items)).not.toContain("Search by Image");
+  });
+
+  it("keeps a Note's Markdown file in place", () => {
+    const items = buildSaveMenu(noteSave(), { clipboardEmpty: true });
+    expect(topLevelLabels(items)).not.toContain("Replace File");
+    expect(visibleLabels(sectionItems(items, "More") ?? [])).not.toContain(
+      "Change Extension",
+    );
+  });
+
+  it("still offers Export as WebP when a selection holds an image", () => {
+    const context = createSaveMenuContext([noteSave(), photoSave("photo")], {
+      clipboardEmpty: true,
+    });
+    if (!context) throw new Error("Missing context");
+    expect(visibleLabels(buildExportItems(context))).toContain(
+      "Export as WebP",
+    );
+  });
+
+  it("offers upload-only engines when the Save has an image file", () => {
+    const items = buildSaveMenu(photoSave("photo"), { clipboardEmpty: true });
+    expect(visibleLabels(sectionItems(items, "Search by Image") ?? [])).toEqual(
+      expect.arrayContaining(["Baidu", "Sogou"]),
+    );
+  });
+});
+
+function hasTitle(detail: unknown): detail is { title: string } {
+  return (
+    typeof detail === "object" &&
+    detail !== null &&
+    "title" in detail &&
+    typeof detail.title === "string"
+  );
+}
+
+async function webpToastTitles(
+  result: QueryResult<"saves.exportWebp">,
+): Promise<Array<string>> {
+  bridge.use({ query: { "saves.exportWebp": () => result } });
+  const titles: Array<string> = [];
+  const listen = (event: Event) => {
+    if ("detail" in event && hasTitle(event.detail)) {
+      titles.push(event.detail.title);
+    }
+  };
+  window.addEventListener("pond:notification", listen);
+  try {
+    await exportWebp(["note-save"]);
+  } finally {
+    window.removeEventListener("pond:notification", listen);
+  }
+  return titles;
+}
+
+describe("exportWebp", () => {
+  it("shows the error when nothing was exported", async () => {
+    expect(
+      await webpToastTitles({
+        ok: false,
+        error: "This Save has no image to export as WebP.",
+      }),
+    ).toEqual(["This Save has no image to export as WebP."]);
+  });
+
+  it("stays quiet when the folder pick is cancelled", async () => {
+    expect(await webpToastTitles({ ok: false, reason: "cancelled" })).toEqual(
+      [],
+    );
+  });
+
+  it("names what was exported, failed and skipped", async () => {
+    expect(
+      await webpToastTitles({
+        ok: true,
+        exported: 2,
+        failed: 1,
+        skipped: 1,
+        dir: "/exports",
+      }),
+    ).toEqual([
+      "Exported 2 images as WebP. Couldn't export 1. Skipped 1 Save with no image.",
+    ]);
   });
 });

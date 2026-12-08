@@ -9,7 +9,10 @@ import {
   trashSaves,
   untrashSaves,
 } from "@/features/saves/lib/mutate";
-import { REVERSE_SEARCH_ENGINES } from "@/features/saves/lib/reverse-image-search";
+import {
+  hasUploadableImage,
+  REVERSE_SEARCH_ENGINES,
+} from "@/features/saves/lib/reverse-image-search";
 import { sourceUrl } from "@/features/saves/lib/url-list";
 import { pool } from "@/features/saves/state/pool";
 import { selection } from "@/features/saves/state/selection";
@@ -453,6 +456,13 @@ export async function reverseImageSearchForSelection(
   const engine = REVERSE_SEARCH_ENGINES.find((e) => e.key === engineKey);
   if (!engine) return;
   if ("usesImageUrl" in engine && !engine.usesImageUrl) {
+    if (!(await resolve(ids)).some(hasUploadableImage)) {
+      statusFeed.error(
+        "Reverse Image Search",
+        "These saves have no image to search with.",
+      );
+      return;
+    }
     await window.pond.openExternal(engine.url(""));
     return;
   }

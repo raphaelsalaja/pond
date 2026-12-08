@@ -5,7 +5,9 @@ import { BrowserWindow, dialog } from "electron";
 import log from "electron-log/main.js";
 import sharp from "sharp";
 import { z } from "zod";
+import { canConvertImageToWebp } from "../../../shared/file-format";
 import type { QueryResult } from "../../../shared/query-contracts";
+import { isAuxiliaryKind } from "../../../shared/save-file-names";
 import { copyExportFile, writeExportFile } from "../../core/export-files";
 import {
   availableExportPath,
@@ -14,6 +16,7 @@ import {
   exportSavesToFolder,
   exportSavesToZip,
 } from "../../core/export-saves";
+import { exportSavesAsWebp } from "../../core/export-webp";
 import { exportPondPackage } from "../../core/pond-package";
 import {
   exportSharePage,
@@ -27,7 +30,7 @@ import { toCsv } from "../../lib/csv";
 import { decodeHeicOnMacIfNeeded } from "../../lib/heic";
 import { showNativeShareMenu } from "../../lib/native-share";
 import { libraryRoot } from "../../paths";
-import { resolveSaveFilePath } from "../helpers";
+import { resolvePickedSaveFilePath, resolveSaveFilePath } from "../helpers";
 import { FileIndexParam, query, StringListParam, StringParam } from "./params";
 import type { QueryHandlerMap } from "./params";
 
@@ -207,35 +210,39 @@ export const savesExportQueries = {
 
   "saves.exportWebp": query(
     IdListParams,
-    async (params): Promise<QueryResult<"saves.exportWebp">> => {
-      const ids = params.ids.filter(Boolean);
-      if (ids.length === 0) {
-        return { ok: false, error: "Choose Saves to export." };
-      }
-      const picked = await dialog.showOpenDialog({
-        properties: ["openDirectory", "createDirectory"],
-      });
-      if (picked.canceled || !picked.filePaths[0]) {
-        return { ok: false, reason: "cancelled" };
-      }
-      const dir = picked.filePaths[0];
-      let exported = 0;
-      for (const id of ids) {
-        const target = await resolveSaveFilePath(id, 0);
-        if (!target.ok) continue;
-        try {
-          const decoded = await decodeHeicOnMacIfNeeded(target.path);
-          const bytes = await sharp(decoded ?? target.path)
+    async (params): Promise<QueryResult<"saves.exportWebp">> =>
+      exportSavesAsWebp(params.ids.filter(Boolean), {
+        async resolveSource(id) {
+          const target = await resolvePickedSaveFilePath(id, (files) =>
+            files.findIndex(
+              (file) =>
+                !isAuxiliaryKind(file.kind) && canConvertImageToWebp(file.path),
+            ),
+          );
+          return target.ok ? target.path : null;
+        },
+        async pickFolder() {
+          const picked = await dialog.showOpenDialog({
+            title: "Export as WebP",
+            message: "Choose where to save the WebP images.",
+            buttonLabel: "Export",
+            properties: ["openDirectory", "createDirectory"],
+          });
+          return picked.canceled ? null : (picked.filePaths[0] ?? null);
+        },
+        async convert(path) {
+          const decoded = await decodeHeicOnMacIfNeeded(path);
+          return sharp(decoded ?? path)
             .webp({ quality: 80 })
             .toBuffer();
-          await writeExportFile(dir, `${id}.webp`, bytes);
-          exported += 1;
-        } catch (error) {
-          log.warn("[pond ipc] exportWebp failed", id, error);
-        }
-      }
-      return { ok: true, exported, dir };
-    },
+        },
+        async write(dir, name, bytes) {
+          await writeExportFile(dir, name, bytes);
+        },
+        onFailure(id, reason) {
+          log.warn("[pond ipc] exportWebp failed", id, reason);
+        },
+      }),
   ),
 
   "saves.exportSharePage": query(

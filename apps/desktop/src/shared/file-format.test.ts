@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EAGLE_SUPPORTED_EXTENSIONS } from "./eagle-formats";
 import {
+  canConvertImageToWebp,
   canDestructivelyEditImage,
   canRequestNativeThumbnail,
   classifyLibraryFile,
@@ -198,5 +199,16 @@ describe("native thumbnails", () => {
     (path) => {
       expect(canRequestNativeThumbnail(path)).toBe(true);
     },
+  );
+});
+
+describe("canConvertImageToWebp", () => {
+  it.each(["photo.jpg", "photo.PNG", "anim.gif", "photo.heic", "icon.svg"])(
+    "converts %s",
+    (path) => expect(canConvertImageToWebp(path)).toBe(true),
+  );
+  it.each(["note.md", "article.txt", "reference.psd", "clip.mp4", "note"])(
+    "leaves %s alone",
+    (path) => expect(canConvertImageToWebp(path)).toBe(false),
   );
 });
