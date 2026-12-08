@@ -44,7 +44,7 @@ function notifyOpenWith(result: {
   }
 }
 
-export function openWith(
+function openWith(
   ids: Array<string>,
   fileIndex: number | null,
   application: string,

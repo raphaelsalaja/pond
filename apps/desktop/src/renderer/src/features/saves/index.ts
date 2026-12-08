@@ -63,7 +63,6 @@ export {
   copyPondLinks,
   loadOpenWithApps,
   type OpenWithApp,
-  openWith,
   openWithKind,
   peekOpenWithApps,
 } from "./lib/menu";

@@ -6,17 +6,10 @@ import {
   IconXmark,
 } from "@pond/icons";
 import { Button, TitleBar, Tooltip } from "@pond/ui";
-import { createContext, use, useEffect, useState } from "react";
+import { createContext, use } from "react";
 import type { ReactNode } from "react";
-import {
-  loadOpenWithApps,
-  openWith,
-  openWithKind,
-  peekOpenWithApps,
-  ViewerHud,
-} from "@/features/saves";
-import type { OpenWithApp, ViewerPosition } from "@/features/saves";
-import type { Save } from "@/features/saves/types";
+import { ViewerHud } from "@/features/saves";
+import type { ViewerPosition } from "@/features/saves";
 import styles from "./styles.module.css";
 
 /** Set by `Floating`, whose controls sit in pills over the media. */
@@ -183,47 +176,4 @@ function Tool({
   );
 }
 
-function OpenWith({ save, fileIndex }: { save: Save; fileIndex: number }) {
-  const kind = openWithKind(save, fileIndex);
-  const [apps, setApps] = useState<Array<OpenWithApp>>(() =>
-    peekOpenWithApps(kind),
-  );
-  const [appsFor, setAppsFor] = useState({ id: save.id, fileIndex, kind });
-  if (
-    appsFor.id !== save.id ||
-    appsFor.fileIndex !== fileIndex ||
-    appsFor.kind !== kind
-  ) {
-    setAppsFor({ id: save.id, fileIndex, kind });
-    setApps(peekOpenWithApps(kind));
-  }
-  useEffect(() => {
-    let current = true;
-    void loadOpenWithApps({
-      ids: [save.id],
-      fileIndex,
-      kind,
-      onApps: (next) => {
-        if (current) setApps(next);
-      },
-    });
-    return () => {
-      current = false;
-    };
-  }, [save.id, fileIndex, kind]);
-  const floating = use(FloatingBar);
-  const app = apps.find((entry) => entry.isDefault) ?? apps[0];
-  if (!app) return null;
-  return (
-    <Button
-      size="sm"
-      variant={floating ? "ghost" : "secondary"}
-      rounding={floating ? "full" : undefined}
-      onClick={() => openWith([save.id], fileIndex, app.path)}
-    >
-      Open with {app.name.replace(/\.app$/i, "")}
-    </Button>
-  );
-}
-
-export const PreviewBar = { Bar, Floating, Tool, OpenWith };
+export const PreviewBar = { Bar, Floating, Tool };
