@@ -48,7 +48,14 @@ export interface SavesExportQueryResults {
     dir: string;
     path: string;
   }>;
-  "saves.exportWebp": CancellableResult<{ exported: number; dir: string }>;
+  "saves.exportWebp": CancellableResult<{
+    exported: number;
+    /** Images that could not be converted or written. */
+    failed: number;
+    /** Saves with no image to convert, such as Notes. */
+    skipped: number;
+    dir: string;
+  }>;
   "saves.exportCsv": CancellableResult<{ count: number; path: string }>;
   "saves.exportSharePage": CancellableResult<{
     exported: number;

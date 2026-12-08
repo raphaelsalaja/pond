@@ -52,6 +52,17 @@ const DESTRUCTIVELY_EDITABLE_IMAGE_EXTENSIONS = new Set([
   "webp",
 ]);
 
+/** Still images `sharp` can read, HEIC through the macOS decoder first. A Note's Markdown is never one. */
+const WEBP_CONVERTIBLE_IMAGE_EXTENSIONS = new Set([
+  ...DESTRUCTIVELY_EDITABLE_IMAGE_EXTENSIONS,
+  "jpe",
+  "jfif",
+  "svg",
+  "heic",
+  "heif",
+  "hif",
+]);
+
 const VIDEOS = new Map<string, string>([
   ["mp4", "video/mp4"],
   ["webm", "video/webm"],
@@ -213,6 +224,10 @@ function extensionFor(path: string): string {
 
 export function canDestructivelyEditImage(path: string): boolean {
   return DESTRUCTIVELY_EDITABLE_IMAGE_EXTENSIONS.has(extensionFor(path));
+}
+
+export function canConvertImageToWebp(path: string): boolean {
+  return WEBP_CONVERTIBLE_IMAGE_EXTENSIONS.has(extensionFor(path));
 }
 
 function format(

@@ -18,6 +18,7 @@ import {
 } from "@pond/icons";
 import { Dialog } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
+import { isAuxiliaryKind } from "@shared/save-file-names";
 import { saveLibraryBridge } from "@/features/saves/lib/library-bridge";
 import {
   exportSelectionCsv,
@@ -32,10 +33,13 @@ import { notify } from "@/shared/lib/toast";
 import { glyph } from "./shared";
 import type { SaveMenuContext } from "./types";
 
+/** A Note's generated `thumbnail.png` is not an image to compress. */
 function compressibleImageCount(context: SaveMenuContext): number {
   return context.saves.filter((save) =>
-    save.files.some((file) =>
-      /\.(gif|jpe?g|jfif|png|svg|webp)$/i.test(file.path),
+    save.files.some(
+      (file) =>
+        !isAuxiliaryKind(file.kind) &&
+        /\.(gif|jpe?g|jfif|png|svg|webp)$/i.test(file.path),
     ),
   ).length;
 }
@@ -214,11 +218,41 @@ async function pollCompression(
   });
 }
 
+export async function exportWebp(ids: Array<string>): Promise<void> {
+  const result = await window.pond.query("saves.exportWebp", { ids });
+  if (!result.ok) {
+    if (result.reason === "cancelled") return;
+    notify({ id: "webp-export", title: result.error });
+    return;
+  }
+  const images = formatPlural(result.exported, {
+    one: "image",
+    other: "images",
+  });
+  const notes = [
+    result.failed > 0 ? `Couldn't export ${result.failed}.` : "",
+    result.skipped > 0
+      ? `Skipped ${formatPlural(result.skipped, { one: "Save", other: "Saves" })} with no image.`
+      : "",
+  ].filter(Boolean);
+  notify({
+    id: "webp-export",
+    title: `Exported ${images} as WebP${notes.length > 0 ? `. ${notes.join(" ")}` : ""}`,
+  });
+}
+
 export function buildExportItems(
   context: SaveMenuContext,
   isMac = IS_MAC,
 ): Array<MenuItemSpec> {
-  const { ids, hasFiles, fileIndex, isWebp } = context;
+  const {
+    ids,
+    hasFiles,
+    hasWebpConvertibleImage,
+    textOnly,
+    fileIndex,
+    isWebp,
+  } = context;
   return [
     {
       id: "export-files",
@@ -245,7 +279,7 @@ export function buildExportItems(
       id: "export-converted",
       label: "Export Converted Files",
       icon: glyph(IconConversion),
-      hidden: !hasFiles,
+      hidden: !hasFiles || textOnly,
       onClick: () => saveLibraryBridge.openConversion(ids, fileIndex ?? 0),
     },
     {
@@ -300,9 +334,9 @@ export function buildExportItems(
     {
       label: "Export as WebP",
       icon: glyph(IconImage),
-      hidden: !hasFiles,
+      hidden: !hasWebpConvertibleImage,
       onClick: () => {
-        void window.pond.query("saves.exportWebp", { ids });
+        void exportWebp(ids);
       },
     },
     {

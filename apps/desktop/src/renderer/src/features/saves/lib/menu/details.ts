@@ -137,6 +137,7 @@ export function buildDetailItems({
   canRemoveVideo,
   fileIndex,
   hasFiles,
+  allNotes,
   canResetThumbnail,
   canViewThumbnail,
   hasUrl,
@@ -310,7 +311,7 @@ export function buildDetailItems({
       {
         label: "Replace File",
         icon: glyph(IconFile),
-        hidden: batch || !hasFiles,
+        hidden: batch || !hasFiles || allNotes,
         onClick: () => {
           void window.pond
             .query("saves.replaceFile", { id: save.id })

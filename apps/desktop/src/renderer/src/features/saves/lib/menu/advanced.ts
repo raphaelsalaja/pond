@@ -69,6 +69,8 @@ export function buildReverseSearchItems({
   ids,
   batch,
   hasHttpUrl,
+  hasImageFile,
+  textOnly,
 }: SaveMenuContext): Array<MenuItemSpec> {
   return [
     {
@@ -94,10 +96,11 @@ export function buildReverseSearchItems({
               draggable: false,
             })
           : glyph(IconImage),
+        /** Baidu and Sogou open an upload page, so they need an image file to upload. */
         hidden:
           "usesImageUrl" in engine && !engine.usesImageUrl
-            ? false
-            : !hasHttpUrl,
+            ? !hasImageFile
+            : textOnly || !hasHttpUrl,
         keywords: engine.key === "saucenao" ? "sauce nao anime" : undefined,
         onClick: () => {
           if (batch) {
@@ -123,7 +126,7 @@ export function buildSupplementalItems(
   context: SaveMenuContext,
   maintenanceItems: Array<MenuItemSpec>,
 ): SupplementalMenuItems {
-  const { save, saves, ids, batch, fontActivated } = context;
+  const { save, saves, ids, batch, fontActivated, allNotes } = context;
   const details = buildDetailItems(context);
 
   return {
@@ -175,7 +178,7 @@ export function buildSupplementalItems(
         type: "submenu",
         label: "Change Extension",
         icon: glyph(IconFile),
-        hidden: !saves.some((item) => item.files.length > 0),
+        hidden: allNotes || !saves.some((item) => item.files.length > 0),
         items: [
           {
             type: "custom",
