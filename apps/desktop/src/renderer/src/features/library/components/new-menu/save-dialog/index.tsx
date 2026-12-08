@@ -7,9 +7,12 @@ import styles from "./styles.module.css";
 
 export function SaveDialog({
   open,
+  folderId,
   onClose,
 }: {
   open: boolean;
+  /** The Folder the links land in; the Library when absent. */
+  folderId?: string;
   onClose: () => void;
 }) {
   const [text, setText] = useState("");
@@ -29,7 +32,7 @@ export function SaveDialog({
     setBusy(true);
     setError(null);
     try {
-      const failed = await importLinks(text);
+      const failed = await importLinks(text, folderId);
       if (failed.length > 0) {
         setText(failed.join("\n"));
         setError(

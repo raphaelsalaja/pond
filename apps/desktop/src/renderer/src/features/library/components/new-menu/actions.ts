@@ -581,14 +581,20 @@ export function createNewActions({
     }
   }
 
-  async function importLinks(text: string): Promise<Array<string>> {
+  async function importLinks(
+    text: string,
+    folderId?: string,
+  ): Promise<Array<string>> {
     const urls = parseImportLinks(text);
     const failed: Array<string> = [];
     const added: Array<string> = [];
     for (const url of urls) {
       try {
         const result = SaveResultSchema.parse(
-          await window.pond.query("saves.quickAdd", { url }),
+          await window.pond.query(
+            "saves.quickAdd",
+            folderId ? { url, folderId } : { url },
+          ),
         );
         if (!result.ok) failed.push(url);
         else if (result.id) added.push(result.id);
