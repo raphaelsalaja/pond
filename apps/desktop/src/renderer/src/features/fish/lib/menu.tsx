@@ -22,6 +22,7 @@ import type {
   FishSummary,
 } from "@shared/fish-contracts";
 import { errorCopy } from "@/shared/lib/error-copy";
+import { formatPlural } from "@/shared/lib/format";
 import { notify } from "@/shared/lib/toast";
 import { fishIntroDialog } from "@/shared/state/fish-intro";
 import { fish } from "../state/fish";
@@ -30,6 +31,7 @@ import {
   LOOSE,
   layoutPlacements,
   moveFish,
+  PINNED,
   shelfOf,
 } from "./layout";
 
@@ -57,6 +59,19 @@ function moveFishTo(id: string, shelf: string): Promise<void> {
   const sections = fish.sections();
   const layout = fishLayout(fish.snapshot(), sections);
   return fish.arrange(layoutPlacements(moveFish(layout, id, shelf), sections));
+}
+
+/** Moves every fish to the end of a shelf in one arrange, keeping their order. */
+function moveAllFishTo(
+  ids: ReadonlyArray<string>,
+  shelf: string,
+): Promise<void> {
+  const sections = fish.sections();
+  const layout = ids.reduce(
+    (current, id) => moveFish(current, id, shelf),
+    fishLayout(fish.snapshot(), sections),
+  );
+  return fish.arrange(layoutPlacements(layout, sections));
 }
 
 function createFish(section?: string): void {
@@ -350,4 +365,80 @@ export function fishItems(target: Fish): Array<MenuItemSpec> {
     },
     ...fishPaneItems(target),
   ];
+}
+
+function fishCount(count: number): string {
+  return formatPlural(count, { one: "Fish", other: "Fish" });
+}
+
+function confirmDeleteAllFish(ids: ReadonlyArray<string>): void {
+  const count = fishCount(ids.length);
+  Dialog.confirm({
+    title: `Delete ${count}`,
+    description: `This deletes their conversations. Your Saves stay in your Library.`,
+    confirmLabel: "Delete",
+    confirmVariant: "destructive",
+    onConfirm: () =>
+      runFishAction(async () => {
+        for (const id of ids) await fish.remove(id);
+      }, `Couldn't delete ${count}`),
+  });
+}
+
+/** Actions for a selection of more than one fish; single-fish actions such as Edit Fish stay out. */
+export function fishSelectionItems(
+  targets: ReadonlyArray<Fish>,
+): Array<MenuItemSpec> {
+  const ids = targets.map((target) => target.id);
+  const count = fishCount(ids.length);
+  const sections = fish.sections();
+  const layout = fishLayout(fish.snapshot(), sections);
+  const shelves = new Set(ids.map((id) => shelfOf(layout, id)));
+  const only = shelves.size === 1 ? [...shelves][0] : null;
+  const move = (to: string) =>
+    void runFishAction(() => moveAllFishTo(ids, to), `Couldn't move ${count}`);
+  const deletable = ids.filter((id) => id !== DEFAULT_FISH_ID);
+  const items: Array<MenuItemSpec> = [
+    {
+      label: `Pin ${count}`,
+      icon: <IconPinTack />,
+      onClick: () => move(PINNED),
+    },
+    {
+      type: "submenu",
+      label: `Move ${count} To`,
+      icon: <IconArrowRight />,
+      items: [
+        {
+          label: "No Section",
+          disabled: only === LOOSE,
+          onClick: () => move(LOOSE),
+        },
+        ...sections.map((section): MenuItemSpec => ({
+          label: section.name,
+          icon: <IconSection />,
+          disabled: only === section.id,
+          onClick: () => move(section.id),
+        })),
+        { type: "separator" },
+        {
+          label: "New Section",
+          icon: <IconPlus />,
+          onClick: () => createSection((section) => move(section.id)),
+        },
+      ],
+    },
+  ];
+  if (deletable.length > 0) {
+    items.push(
+      { type: "separator" },
+      {
+        label: `Delete ${fishCount(deletable.length)}`,
+        icon: <IconTrash />,
+        variant: "destructive",
+        onClick: () => confirmDeleteAllFish(deletable),
+      },
+    );
+  }
+  return items;
 }

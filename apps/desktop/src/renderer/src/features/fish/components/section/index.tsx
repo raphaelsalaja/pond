@@ -24,8 +24,10 @@ import {
 } from "@dnd-kit/sortable";
 import { IconPlus } from "@pond/icons";
 import { Menu, Sidebar } from "@pond/ui";
+import { isElement } from "@pond/ui/dom";
+import { useHotkey } from "@tanstack/react-hotkeys";
 import { useReducedMotionConfig } from "motion/react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   SidebarSectionMenu,
@@ -38,6 +40,7 @@ import {
   SIDEBAR_SORTABLE_SCREEN_READER_INSTRUCTIONS,
   SORTABLE_DROP_ANIMATION,
 } from "@/shared/lib/dnd-kit";
+import { formatNumber } from "@/shared/lib/format";
 import { usePrefs } from "@/shared/state/prefs";
 import {
   fishLayout,
@@ -52,6 +55,7 @@ import {
 import type { FishLayout } from "../../lib/layout";
 import { arrangeFish, newItems, sectionItems } from "../../lib/menu";
 import { useFishList, useFishSections, useHydrateFish } from "../../state/fish";
+import { fishSelection, useFishSelectionSize } from "../../state/selection";
 import { FishRow } from "../row";
 import { SectionGroup } from "../section-group";
 import { Shelf, SortableFish } from "../sortable";
@@ -81,9 +85,34 @@ export function FishSection({ activeId }: { activeId: string | null }) {
     }),
   );
 
+  const selectedCount = useFishSelectionSize();
+  const saved = fishLayout(school, sections);
+  /** Rows top to bottom; pinned tiles stay out of the selection. */
+  const rowIds = shelfKeys(sections)
+    .filter((key) => key !== PINNED)
+    .flatMap((key) => saved[key] ?? []);
+  const rowKey = rowIds.join("\n");
+  useEffect(() => {
+    fishSelection.retain(rowKey ? rowKey.split("\n") : []);
+  }, [rowKey]);
+  /** Leaving the Fish panel drops the selection, like leaving a Finder window. */
+  useEffect(() => () => fishSelection.clear(), []);
+  useHotkey(
+    "Escape",
+    (event) => {
+      if (event.defaultPrevented) return;
+      fishSelection.clear();
+    },
+    {
+      enabled: selectedCount > 0,
+      ignoreInputs: true,
+      preventDefault: false,
+      conflictBehavior: "allow",
+    },
+  );
+
   if (!sidebar.sections.fish) return null;
 
-  const saved = fishLayout(school, sections);
   const layout = draft ?? saved;
   const byId = new Map(school.map((fish) => [fish.id, fish]));
   const ordered = shelfKeys(sections).flatMap((key) => layout[key] ?? []);
@@ -180,6 +209,9 @@ export function FishSection({ activeId }: { activeId: string | null }) {
               fish={fish}
               active={fish.id === activeId}
               dragProps={dragProps}
+              onSelect={(keys) =>
+                fishSelection.click(fish.id, keys, rowIds, activeId)
+              }
             />
           )}
         />
@@ -198,6 +230,11 @@ export function FishSection({ activeId }: { activeId: string | null }) {
       >
         <Sidebar.GroupHeader>
           <Sidebar.GroupLabel>Fish</Sidebar.GroupLabel>
+          {selectedCount > 1 ? (
+            <Sidebar.Count aria-live="polite">
+              {`${formatNumber(selectedCount)} selected`}
+            </Sidebar.Count>
+          ) : null}
           <SpecMenu align="end" buildItems={newItems}>
             <Menu.Trigger icon size="sm" variant="ghost" aria-label="New">
               <IconPlus />
@@ -210,7 +247,18 @@ export function FishSection({ activeId }: { activeId: string | null }) {
           />
         </Sidebar.GroupHeader>
       </SidebarSectionMenu>
-      <Sidebar.GroupContent aria-label="Fish">
+      <Sidebar.GroupContent
+        aria-label="Fish"
+        onClick={(event) => {
+          if (
+            isElement(event.target) &&
+            event.target.closest("[data-fish-row]")
+          ) {
+            return;
+          }
+          fishSelection.clear();
+        }}
+      >
         <DndContext
           accessibility={{
             announcements: createSortableAnnouncements(ordered, labelFor),

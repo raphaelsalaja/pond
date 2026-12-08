@@ -5,24 +5,46 @@ import {
   SpecContextMenu,
   SpecMenu,
 } from "@/shared/components/spec-context-menu";
-import { fishItems } from "../../lib/menu";
+import { IS_MAC } from "@/shared/lib/platform";
+import { fishItems, fishSelectionItems } from "../../lib/menu";
 import { rowPreview, rowTime, rowTimestamp } from "../../lib/row";
+import type { SelectKeys } from "../../lib/selection";
 import { useNow } from "../../lib/use-now";
 import { fish as fishStore } from "../../state/fish";
+import { fishSelection, useFishSelected } from "../../state/selection";
 import { FishMark, fishMood } from "../mark";
 import type { FishDragProps } from "../sortable";
 import styles from "./styles.module.css";
+
+/** Mirrors Library: Cmd toggles on macOS, Ctrl elsewhere. */
+function selectKeys(event: React.MouseEvent): SelectKeys {
+  return {
+    toggle: IS_MAC ? event.metaKey : event.ctrlKey,
+    range: event.shiftKey,
+  };
+}
 
 export function FishRow({
   fish,
   active,
   dragProps,
+  onSelect,
 }: {
   fish: FishSummary;
   active: boolean;
   dragProps?: FishDragProps;
+  /** Applies a click to the selection; returns true when the fish should open. */
+  onSelect?: (keys: SelectKeys) => boolean;
 }) {
-  const items = () => fishItems(fish);
+  const selected = useFishSelected(fish.id);
+  /** A right-click inside a selection of more than one acts on all of it. */
+  const items = () => {
+    const ids = fishSelection.ids();
+    if (ids.length > 1 && ids.includes(fish.id)) {
+      return fishSelectionItems(ids.flatMap((id) => fishStore.find(id) ?? []));
+    }
+    return fishItems(fish);
+  };
   const mood = fishMood(fish);
   const preview = rowPreview(fish);
   const at = fish.activity ? null : rowTimestamp(fish);
@@ -34,36 +56,32 @@ export function FishRow({
       searchLabel="Search Fish operations"
       buildItems={items}
     >
-      <div className={styles.row} data-hover-row="">
+      <div className={styles.row} data-hover-row="" data-fish-row="">
         <Sidebar.Item
           {...dragProps}
           className={styles.item}
-          size="lg"
           data-status={active ? "active" : undefined}
+          data-selected={selected || undefined}
           aria-current={active ? "page" : undefined}
           aria-label={fish.name}
           aria-description={preview.text}
-          onClick={() => fishStore.open(fish.id)}
+          onClick={(event) => {
+            if (onSelect && !onSelect(selectKeys(event))) return;
+            fishStore.open(fish.id);
+          }}
           onDoubleClick={() => fishStore.startEditing(fish.id)}
         >
           <Sidebar.Icon className={styles.icon}>
             <FishMark
+              className={styles.mark}
               color={fish.color}
               species={fish.species}
               activity={fish.activity}
               mood={mood}
-              size={28}
+              size={16}
             />
           </Sidebar.Icon>
-          <Sidebar.ItemText>
-            <Sidebar.ItemLabel>{fish.name}</Sidebar.ItemLabel>
-            <Sidebar.ItemDetail
-              className={styles.preview}
-              data-tone={preview.tone}
-            >
-              {preview.text}
-            </Sidebar.ItemDetail>
-          </Sidebar.ItemText>
+          <Sidebar.ItemLabel>{fish.name}</Sidebar.ItemLabel>
           {at ? (
             <time className={styles.time} dateTime={new Date(at).toISOString()}>
               {rowTime(at, now)}
