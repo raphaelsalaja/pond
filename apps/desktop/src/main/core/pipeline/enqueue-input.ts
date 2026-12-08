@@ -1,12 +1,13 @@
 import type { ListKind, Source } from "@pond/schema/db";
 import { mergeListKinds } from "@pond/schema/list-kinds";
-import { GITHUB_REPO_PATTERN } from "@pond/schema/sources";
 import type { ImportableCookie } from "../refresh/harvest-window/session";
-import { classifyUrlToSource } from "./extractors";
+import { classifyUrl } from "./extractors/classify";
 import { listKindsFromTrigger } from "./list-kinds";
 import type { EnqueueSeed } from "./seed";
 import type { FollowShortLink } from "./short-links";
-import { sourceIdFromUrl } from "./url";
+import { normalizeUrl, sourceIdFromUrl } from "./url";
+
+export { normalizeUrl };
 
 export interface EnqueueItem {
   url: string;
@@ -41,45 +42,12 @@ export interface NormalizedEnqueueItems {
   failed: number;
 }
 
-/** Substack's share links wrap the publication's own post address. */
-const OPEN_SUBSTACK_POST =
-  /^open\.substack\.com\/pub\/([a-z0-9-]+)\/p\/([A-Za-z0-9_-]+)\/?$/i;
-
-/** Twitter's old mobile hosts serve the same posts and profiles. */
-const TWITTER_MOBILE_HOST = /^mobile\.(x\.com|twitter\.com)$/;
-
-export function normalizeUrl(rawUrl: string): string {
-  try {
-    const url = new URL(rawUrl);
-    url.hash = "";
-    url.hostname = url.hostname.replace(TWITTER_MOBILE_HOST, "$1");
-    for (const key of Array.from(url.searchParams.keys())) {
-      if (
-        key.startsWith("utm_") ||
-        key === "fbclid" ||
-        key === "igshid" ||
-        key === "si"
-      ) {
-        url.searchParams.delete(key);
-      }
-    }
-    const repo = GITHUB_REPO_PATTERN.exec(url.href)?.[1];
-    /** GitHub repo names are case-insensitive, so every spelling of a repo lands on one save. */
-    if (repo) return `https://github.com/${repo.toLowerCase()}`;
-    const shared = OPEN_SUBSTACK_POST.exec(`${url.host}${url.pathname}`);
-    if (shared) return `https://${shared[1]}.substack.com/p/${shared[2]}`;
-    return url.toString();
-  } catch {
-    return rawUrl;
-  }
-}
-
 /** The Source identity enqueue matches existing Saves on, or null when no Source takes the URL. */
 export function saveIdentityForUrl(
   rawUrl: string,
 ): Pick<EnqueueCandidate, "url" | "source" | "sourceId"> | null {
   const url = normalizeUrl(rawUrl);
-  const { source } = classifyUrlToSource(url);
+  const source = classifyUrl(url);
   if (!source) return null;
   const sourceId = sourceIdFromUrl(source, url);
   return sourceId ? { url, source, sourceId } : null;

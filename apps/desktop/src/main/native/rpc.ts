@@ -11,6 +11,8 @@ import type {
   SessionRefreshResponse,
 } from "@pond/schema/session";
 import log from "electron-log/main.js";
+import { AppNavigationSchema } from "../../shared/app-navigation";
+import type { AppNavigation } from "../../shared/app-navigation";
 import { UnsupportedError } from "../core/pipeline/extractors/errors";
 import type { LibraryInfo } from "../ops/library";
 
@@ -71,6 +73,7 @@ export interface NativePorts {
     browser?: BrowserAgent,
   ) => Promise<SessionRefreshResponse>;
   importSharedFiles?: (paths: Array<string>) => Promise<{ ids: Array<string> }>;
+  navigate?: (target: AppNavigation) => Promise<void>;
   appVersion: () => string;
 }
 
@@ -85,8 +88,9 @@ export async function dispatchNative(
   raw: JsonValue,
   ports: NativePorts,
 ): Promise<NativeResponse> {
-  lastContactAt = Date.now();
   const parsed = nativeRequestSchema.safeParse(raw);
+  /** The MCP server navigates over this socket too, and it isn't a browser extension. */
+  if (parsed.data?.type !== "app.navigate") lastContactAt = Date.now();
   if (!parsed.success) {
     return { ok: false, error: "invalid" };
   }
@@ -158,6 +162,17 @@ export async function dispatchNative(
           req.browser,
         );
         return { ok: true, data };
+      }
+      case "app.navigate": {
+        if (!ports.navigate) {
+          return { ok: false, error: "navigate_unavailable" };
+        }
+        const target = AppNavigationSchema.safeParse(req.target);
+        if (!target.success) {
+          return { ok: false, error: "invalid" };
+        }
+        await ports.navigate(target.data);
+        return { ok: true, data: null };
       }
       case "files.import": {
         if (!ports.importSharedFiles) {

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Runs Pond's MCP server as plain Node through Pond's background helper, so macOS
+# never adds it to the Dock or sends it Dock clicks.
+contents=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
+# Electron names the helper after the app's executable, the only file in Contents/MacOS.
+app=$(ls "$contents/MacOS")
+ELECTRON_RUN_AS_NODE=1 exec "$contents/Frameworks/$app Helper.app/Contents/MacOS/$app Helper" \
+  "$contents/Resources/app.asar/out/main/mcp-server.js"

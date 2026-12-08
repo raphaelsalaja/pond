@@ -39,7 +39,10 @@ async function unpack(path: string): Promise<string> {
 describe("Claude Desktop bundle", () => {
   it("writes a node bundle that launches Pond in MCP mode", async () => {
     const root = await unpack(
-      await writePondMcpBundle("/Applications/Pond.app/Contents/MacOS/Pond"),
+      await writePondMcpBundle({
+        command: "/Applications/Pond.app/Contents/MacOS/Pond",
+        args: ["--mcp"],
+      }),
     );
     const manifest = ManifestSchema.parse(
       JSON.parse(await readFile(join(root, "manifest.json"), "utf8")),
@@ -60,10 +63,13 @@ describe("Claude Desktop bundle", () => {
 
     beforeAll(async () => {
       const root = await unpack(
-        await writePondMcpBundle(process.execPath, [
-          "-e",
-          "process.exit(process.env.ELECTRON_RUN_AS_NODE ? 1 : 7)",
-        ]),
+        await writePondMcpBundle({
+          command: process.execPath,
+          args: [
+            "-e",
+            "process.exit(process.env.ELECTRON_RUN_AS_NODE ? 1 : 7)",
+          ],
+        }),
       );
       status = spawnSync(process.execPath, [join(root, "server/index.js")], {
         env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },

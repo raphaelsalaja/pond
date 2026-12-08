@@ -11,7 +11,6 @@ import { getPrefs } from "../core/prefs";
 import { getIngestToken } from "../keychain";
 import { labelWork } from "../lib/main-thread-work";
 import { apiTokens } from "./api-tokens";
-import { appNavigateHandler } from "./app-navigate";
 import { createAuthLimiter, createRequireAuth } from "./auth";
 import { enqueueHandler } from "./enqueue";
 import { apiError, handleApiError } from "./errors";
@@ -89,14 +88,12 @@ function buildApp(): Hono {
     remoteAddress: (c) => getConnInfo(c).remote.address,
   });
 
-  api.use("/api/v2/app/navigate", requireAuth);
   api.use("/api/v2/enqueue", requireAuth);
   api.use("/api/v2/saves/*", requireAuth);
   api.use("/api/v2/library/*", requireAuth);
   api.use("/api/v2/operations/*", requireAuth);
   api.use("/api/v2/session/*", requireAuth);
 
-  api.post("/api/v2/app/navigate", appNavigateHandler);
   api.post("/api/v2/enqueue", enqueueHandler);
   api.route("/api/v2/saves", savesRoutes());
   api.route("/api/v2/library", libraryRoutes());

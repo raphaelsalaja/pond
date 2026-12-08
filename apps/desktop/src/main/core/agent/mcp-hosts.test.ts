@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   hostSetupCommands,
@@ -6,7 +7,12 @@ import {
   mcpHostConfigPath,
   pondLaunchLine,
 } from "../../../shared/mcp-hosts";
-import { configListsPond, mcpInstallUrl, pondMcpSnippet } from "./mcp-hosts";
+import {
+  configListsPond,
+  mcpInstallUrl,
+  pondMcpLaunch,
+  pondMcpSnippet,
+} from "./mcp-hosts";
 
 describe("mcp hosts", () => {
   it("builds Claude Code setup commands from the Pond launch", () => {
@@ -49,8 +55,29 @@ describe("mcp hosts", () => {
     expect(mcpInstallUrl("claude-code", "/bin/pond", ["--mcp"])).toBeNull();
   });
 
+  it("starts the macOS launcher when the app ships one", () => {
+    const resources = "/Applications/Pond.app/Contents/Resources";
+    expect(pondMcpLaunch("darwin", resources, () => true)).toEqual({
+      command: join(resources, "pond-mcp"),
+      args: [],
+    });
+  });
+
+  it("starts the app binary in MCP mode without the launcher", () => {
+    const resources = "/Applications/Pond.app/Contents/Resources";
+    expect(pondMcpLaunch("darwin", resources, () => false)).toEqual({
+      command: process.execPath,
+      args: ["--mcp"],
+    });
+    expect(pondMcpLaunch("win32", resources, () => true).args).toEqual([
+      "--mcp",
+    ]);
+  });
+
   it("serializes the Pond stdio snippet", () => {
-    expect(pondMcpSnippet("/bin/pond", ["--mcp"]).json).toContain("--mcp");
+    expect(
+      pondMcpSnippet({ command: "/bin/pond", args: ["--mcp"] }).json,
+    ).toContain("--mcp");
   });
 
   it("builds an OpenCode setup command from the launch", () => {
@@ -66,7 +93,10 @@ describe("mcp hosts", () => {
   });
 
   it("serializes the OpenCode snippet with the launch inside the command array", () => {
-    const snippet = pondMcpSnippet("/bin/pond", ["--mcp"], "opencode");
+    const snippet = pondMcpSnippet(
+      { command: "/bin/pond", args: ["--mcp"] },
+      "opencode",
+    );
     expect(JSON.parse(snippet.json)).toEqual({
       mcp: {
         servers: { pond: { type: "local", command: ["/bin/pond", "--mcp"] } },
@@ -75,7 +105,11 @@ describe("mcp hosts", () => {
   });
 
   it("finds Pond in a client config by name or launch path", () => {
-    expect(configListsPond(pondMcpSnippet("/bin/pond").json)).toBe(true);
+    expect(
+      configListsPond(
+        pondMcpSnippet({ command: "/bin/pond", args: ["--mcp"] }).json,
+      ),
+    ).toBe(true);
     expect(
       configListsPond(
         JSON.stringify({

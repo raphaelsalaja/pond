@@ -6,8 +6,14 @@ import {
   syncConfigFor,
 } from "@pond/schema/sources";
 import { describe, expect, it } from "vitest";
-import { EXTRACTOR_LIST, extractorFor, resolveExtractor } from ".";
+import {
+  classifyUrlToSource,
+  EXTRACTOR_LIST,
+  extractorFor,
+  resolveExtractor,
+} from ".";
 import { sourceIdFromUrl } from "../url";
+import { classifyUrl } from "./classify";
 
 const PROFILE_ROUTES: Array<[string, Source, string]> = [
   ["https://www.instagram.com/nasa/", "instagram", "profile:nasa"],
@@ -147,7 +153,10 @@ describe("extractor registry", () => {
       "https://bsky.app/profile/vercel.com/foobar",
     ]) {
       expect(resolveExtractor(url).source).toBe("web");
+      expect(classifyUrl(url)).toBe("web");
     }
+    expect(classifyUrl("not a url")).toBeNull();
+    expect(classifyUrl("file:///tmp/photo.png")).toBeNull();
     expect(
       sourceIdFromUrl("github", "https://github.com/search?q=react"),
     ).toBeNull();
@@ -202,6 +211,9 @@ for (const extractor of EXTRACTOR_LIST) {
       it(`routes ${sample.url}`, () => {
         expect(extractor.suitable(new URL(sample.url))).toBe(true);
         expect(resolveExtractor(sample.url).id).toBe(extractor.id);
+        expect(classifyUrl(sample.url)).toBe(
+          classifyUrlToSource(sample.url).source,
+        );
       });
 
       if (sample.id !== undefined) {

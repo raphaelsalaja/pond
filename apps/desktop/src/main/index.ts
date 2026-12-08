@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync } from "node:fs";
 import type { Server as NetServer } from "node:net";
-import { join, resolve as resolvePath } from "node:path";
+import { resolve as resolvePath } from "node:path";
 import { SAFARI_APP_GROUP } from "@pond/schema/native";
 import { app, globalShortcut, ipcMain, powerMonitor } from "electron";
 import log from "electron-log/main.js";
@@ -8,6 +8,7 @@ import { DEFAULT_APP_ICON } from "../shared/app-icons";
 import { IPC } from "../shared/constants";
 import type { RecentMenuEntry } from "../shared/constants";
 import type { ShortcutId } from "../shared/shortcuts";
+import { sandboxAppPaths } from "./app-paths";
 import { fishMcp } from "./core/agent/fish-mcp/live";
 import { endMcpProcesses } from "./core/agent/mcp-processes";
 import { createMcpSessionData } from "./core/agent/mcp-session-data";
@@ -156,16 +157,11 @@ limitSharpMemory();
 applyChromiumMemoryLimits(app.commandLine);
 
 if (process.env.POND_SANDBOX) {
-  const sandbox = resolvePath(process.env.POND_SANDBOX);
+  const sandbox = sandboxAppPaths(process.env.POND_SANDBOX);
   /** setPath does not create directories, and Chromium expects sessionData to exist. */
-  for (const [name, dir] of [
-    ["userData", join(sandbox, "app-data")],
-    ["sessionData", join(sandbox, "chromium")],
-    ["logs", join(sandbox, "logs")],
-    ["home", join(sandbox, "home")],
-  ] as const) {
-    mkdirSync(dir, { recursive: true });
-    app.setPath(name, dir);
+  for (const name of ["userData", "sessionData", "logs", "home"] as const) {
+    mkdirSync(sandbox[name], { recursive: true });
+    app.setPath(name, sandbox[name]);
   }
 }
 if (process.platform === "darwin") {
@@ -343,7 +339,7 @@ void app
       }
       try {
         const { startPondMcp } = await import("./core/agent/mcp");
-        await startPondMcp();
+        await startPondMcp(app.getVersion(), () => app.quit());
       } catch (error) {
         log.error("[pond mcp] server failed to start", error);
         app.exit(1);

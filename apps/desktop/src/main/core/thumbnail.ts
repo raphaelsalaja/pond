@@ -8,6 +8,7 @@ import type { Metadata } from "sharp";
 import { eagleFormatGroup } from "../../shared/eagle-formats";
 import { THUMBNAIL_CACHE_VERSION } from "../../shared/media-index";
 import { thumbnailSidecarCandidates } from "../../shared/save-file-names";
+import { electronApi } from "../electron-api";
 import { decodeHeicOnMacIfNeeded } from "../lib/heic";
 import {
   createThumbnailScheduler,
@@ -323,7 +324,8 @@ async function osNativeThumbnail(
   if (process.platform !== "darwin" && process.platform !== "win32") {
     return null;
   }
-  const { nativeImage } = await import("electron");
+  const nativeImage = electronApi.nativeImage;
+  if (!nativeImage?.createThumbnailFromPath) return null;
   const image = await nativeImage.createThumbnailFromPath(sourcePath, {
     width,
     height: width,

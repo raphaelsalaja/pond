@@ -63,6 +63,8 @@ export const nativeRequestSchema = z.discriminatedUnion("type", [
   enqueueRequestSchema.extend({ type: z.literal("enqueue") }),
   sessionImportPayloadSchema.extend({ type: z.literal("session.import") }),
   sessionImportPayloadSchema.extend({ type: z.literal("session.refresh") }),
+  /** Moves the Library window; the desktop app validates `target` against its navigation contract. */
+  z.object({ type: z.literal("app.navigate"), target: z.unknown() }),
   z.object({
     type: z.literal("files.import"),
     paths: z.array(z.string().min(1).max(4096)).min(1).max(50),
