@@ -12,7 +12,7 @@ import {
   needsVideoDownload,
 } from "@/features/saves/lib/media/video-download";
 import { saveCanSplit } from "@/features/saves/lib/split-save";
-import { isHttpUrl } from "@/features/saves/lib/url-list";
+import { isHttpUrl, sourceUrl } from "@/features/saves/lib/url-list";
 import { pool } from "@/features/saves/state/pool";
 import { selection } from "@/features/saves/state/selection";
 import type { Save, SaveFile } from "@/features/saves/types";
@@ -111,6 +111,8 @@ export function createSaveMenuContext(
     hasTags: incomplete || saves.some((item) => item.tags.length > 0),
     allTrashed: saves.every((item) => Boolean(item.deletedAt)),
     hasUrl: incomplete || saves.some((item) => Boolean(item.url)),
+    hasSourceUrl:
+      incomplete || saves.some((item) => sourceUrl(item.url) !== null),
     hasHttpUrl: incomplete || saves.some((item) => isHttpUrl(item.url)),
     targetFile,
     isGif,

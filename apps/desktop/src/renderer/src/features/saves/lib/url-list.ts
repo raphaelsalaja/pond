@@ -1,3 +1,9 @@
+/** The web address a Save came from; Saves without one hold a `pond:local/<id>` placeholder, which is not a source. */
+export function sourceUrl(url: string | null | undefined): string | null {
+  if (!url || url.startsWith("pond:")) return null;
+  return url;
+}
+
 export function isHttpUrl(url: string | null | undefined): boolean {
   if (!url) return false;
   try {

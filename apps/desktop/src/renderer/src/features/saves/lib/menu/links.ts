@@ -4,7 +4,7 @@ import {
   copyUrlsForSelection,
   openInBrowserForSelection,
 } from "@/features/saves/lib/selection";
-import { isHttpUrl } from "@/features/saves/lib/url-list";
+import { isHttpUrl, sourceUrl } from "@/features/saves/lib/url-list";
 import type { Save } from "@/features/saves/types";
 import { shortcutGlyphs } from "@/shared/lib/shortcuts";
 import { notify } from "@/shared/lib/toast";
@@ -40,7 +40,7 @@ export function buildSaveLinkItems(
     {
       label: "Copy URL",
       icon: glyph(IconGlobe),
-      hidden: !saves.some((save) => Boolean(save.url)),
+      hidden: !saves.some((save) => sourceUrl(save.url) !== null),
       shortcut: shortcutGlyphs("save.copy-url"),
       onClick: () => void copyUrlsForSelection(ids).then(notifyCopy),
     },

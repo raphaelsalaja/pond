@@ -27,6 +27,7 @@ import {
   copyTagsForSelection,
   copyUrlsForSelection,
 } from "@/features/saves/lib/selection";
+import { sourceUrl } from "@/features/saves/lib/url-list";
 import { shortcutGlyphs } from "@/shared/lib/shortcuts";
 import { notify } from "@/shared/lib/toast";
 import { copyPondLinks } from "./links";
@@ -40,7 +41,7 @@ export function buildCopyItems({
   copyLabel,
   hasFiles,
   fileIndex,
-  hasUrl,
+  hasSourceUrl,
   hasTags,
   allTrashed,
 }: SaveMenuContext): Array<MenuItemSpec> {
@@ -87,14 +88,15 @@ export function buildCopyItems({
     {
       label: "Copy URL",
       icon: glyph(IconGlobe),
-      hidden: !hasUrl,
+      hidden: !hasSourceUrl,
       shortcut: shortcutGlyphs("save.copy-url"),
       onClick: () => {
         if (batch) {
           void copyUrlsForSelection(ids).then(notifyCopy);
           return;
         }
-        if (save.url) void copyUrl(save.url);
+        const url = sourceUrl(save.url);
+        if (url) void copyUrl(url);
       },
     },
     {

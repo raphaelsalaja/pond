@@ -53,6 +53,7 @@ import {
   skipSave,
   toggleFavorite,
 } from "@/features/saves/lib/triage";
+import { sourceUrl } from "@/features/saves/lib/url-list";
 import { pool } from "@/features/saves/state/pool";
 import { resultNavigation } from "@/features/saves/state/result-navigation";
 import {
@@ -224,7 +225,8 @@ export function SaveHotkeys() {
       {
         hotkey: bindingKeys(shortcuts, "save.copy-url"),
         callback: withSelection((save) => {
-          if (save.url) void copyUrl(save.url);
+          const url = sourceUrl(save.url);
+          if (url) void copyUrl(url);
         }, copyUrlsForSelection),
         options: { enabled: hasPrimary, ignoreInputs: true },
       },
