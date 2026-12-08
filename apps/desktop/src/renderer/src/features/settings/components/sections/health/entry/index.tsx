@@ -129,7 +129,9 @@ export function HealthEntryRow({
             <Fact label="Found">{entry.found}</Fact>
             {entry.reason ? <Fact label="Reason">{entry.reason}</Fact> : null}
             {originals ? <Fact label="Originals">{originals}</Fact> : null}
-            <Fact label="Next Step">{RESOLUTION_LABELS[entry.resolution]}</Fact>
+            <Fact label="Next Step">
+              {entry.nextStep ?? RESOLUTION_LABELS[entry.resolution]}
+            </Fact>
             {entry.nextAttemptAt ? (
               <Fact label="Next Attempt">
                 {new Date(entry.nextAttemptAt).toLocaleString(systemLocale)}

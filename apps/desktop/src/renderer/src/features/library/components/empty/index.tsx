@@ -18,7 +18,6 @@ import type { SaveListMode } from "@/features/saves";
 import { openSources } from "@/features/sources";
 import { ButtonLink } from "@/shared/components/button-link";
 import { formatPlural } from "@/shared/lib/format";
-import { usePrefs } from "@/shared/state/prefs";
 import styles from "./styles.module.css";
 
 export function LibraryEmpty() {
@@ -230,7 +229,6 @@ export function FolderEmpty({
 type LibrarySection = Exclude<SaveListMode, "library" | "trash">;
 
 export function LibrarySectionEmpty({ mode }: { mode: LibrarySection }) {
-  const [{ scope: notesScope }] = usePrefs("notesView");
   const content =
     mode === "untagged"
       ? {
@@ -261,15 +259,8 @@ export function LibrarySectionEmpty({ mode }: { mode: LibrarySection }) {
                 </EmptyPreview.Column>
               </EmptyPreview.Root>
             ),
-            ...(notesScope === "text"
-              ? {
-                  title: "No Text Saves",
-                  description: "Notes, articles and text posts appear here.",
-                }
-              : {
-                  title: "No Notes",
-                  description: "Notes and Markdown files appear here.",
-                }),
+            title: "No Notes",
+            description: "Notes and Markdown files appear here.",
           }
         : mode === "recents"
           ? {

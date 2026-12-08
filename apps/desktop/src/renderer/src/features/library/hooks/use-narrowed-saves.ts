@@ -27,7 +27,6 @@ import type {
 } from "@/features/library/state/query-session";
 import {
   activateFolderPresentation,
-  activateNotesPresentation,
   useEffectiveFilterQuery,
   useIncludeSubfolders,
   useRandomSeed,
@@ -79,7 +78,6 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
   const randomSeed = useRandomSeed();
   const [folderViews, , viewsReady] = usePrefs("folderViews");
   const [searchPrefs] = usePrefs("search");
-  const [{ scope: notesScope }] = usePrefs("notesView");
   const includeSubfolders = useIncludeSubfolders();
   const memberships = useFolderMemberships();
   const folders = useFolders();
@@ -108,8 +106,7 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
         folderId ? folderViews[folderId] : undefined,
       );
     }
-    activateNotesPresentation(mode === "notes");
-  }, [folderId, folderViews, viewsReady, mode]);
+  }, [folderId, folderViews, viewsReady]);
   const request = useMemo<LibraryQueryRequest>(
     () => ({
       query: postKey
@@ -130,9 +127,7 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
         deletedOnly: mode === "trash",
         source: searchEverywhere ? undefined : sourceFilter || undefined,
         untagged: !searchEverywhere && mode === "untagged",
-        notes: !searchEverywhere && mode === "notes" && notesScope === "notes",
-        textSaves:
-          !searchEverywhere && mode === "notes" && notesScope === "text",
+        notes: !searchEverywhere && mode === "notes",
         uncategorized: !searchEverywhere && nav.kind === "uncategorized",
         inbox:
           !searchEverywhere && nav.kind === "inbox"
@@ -165,7 +160,6 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
       folderId,
       ascending,
       mode,
-      notesScope,
       sourceFilter,
       nav,
       includeSubfolders,

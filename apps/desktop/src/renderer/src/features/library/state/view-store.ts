@@ -78,8 +78,6 @@ interface ViewStoreState {
   query: Query;
   inheritedQuery: Query;
   presentationFolderId: string | null;
-  /** Notes keep their own sort, so reading them never reorders the rest of the Library. */
-  notesPresentation: boolean;
   randomSeed: string;
   layout: LayoutValue;
   /** The folder or saved-view presentation, else the global pref; `urlSort` wins over it. */
@@ -152,7 +150,6 @@ export function initialViewState(): ViewStoreState {
     query: EMPTY_QUERY,
     inheritedQuery: EMPTY_QUERY,
     presentationFolderId: null,
-    notesPresentation: false,
     randomSeed: readViewPref("seed") ?? "pond",
     layout: readInitialLayout(),
     sortKey: readViewPref("sort") ?? "savedAt",
@@ -536,46 +533,6 @@ export function activateFolderPresentation(
     randomSeed: presentation?.randomSeed ?? readViewPref("seed") ?? "pond",
   }));
 }
-/** The sort a Note list opens with until you pick another. */
-const NOTES_DEFAULT_SORT: Sort = { key: "editedAt", dir: "desc" };
-
-function readNotesSort(): Sort {
-  const dir = readViewPref("notesDir");
-  return {
-    key: readViewPref("notesSort") ?? NOTES_DEFAULT_SORT.key,
-    dir: dir === "asc" || dir === "desc" ? dir : NOTES_DEFAULT_SORT.dir,
-  };
-}
-
-/**
- * Swaps in the Notes sort on the way into Notes and back to the Library sort
- * on the way out. Runs after `activateFolderPresentation`, so leaving Notes
- * for a folder keeps the folder's own sort.
- */
-export function activateNotesPresentation(active: boolean): void {
-  if (store.state.notesPresentation === active) return;
-  if (active) {
-    const sort = readNotesSort();
-    store.setState((state) => ({
-      ...state,
-      notesPresentation: true,
-      sortKey: sort.key,
-      sortDir: sort.dir,
-    }));
-    return;
-  }
-  store.setState((state) =>
-    state.presentationFolderId
-      ? { ...state, notesPresentation: false }
-      : {
-          ...state,
-          notesPresentation: false,
-          sortKey: readViewPref("sort") ?? "savedAt",
-          sortDir: readViewPref("dir") === "asc" ? "asc" : "desc",
-        },
-  );
-}
-
 export function useRandomSeed(): string {
   return useSelector(store, (state) => state.randomSeed);
 }
@@ -598,10 +555,7 @@ export function cycleLayout(): void {
 }
 
 export function setSort(next: { key: string; dir: SortDir }): void {
-  if (store.state.notesPresentation) {
-    writeViewPref("notesSort", next.key);
-    writeViewPref("notesDir", next.dir);
-  } else if (!store.state.presentationFolderId) {
+  if (!store.state.presentationFolderId) {
     writeViewPref("sort", next.key);
     writeViewPref("dir", next.dir);
   }
@@ -617,6 +571,7 @@ export function setSort(next: { key: string; dir: SortDir }): void {
 const SORT_KEY_CYCLE: ReadonlyArray<string> = [
   "savedAt",
   "createdAt",
+  "editedAt",
   "publishedAt",
   "title",
   "type",
@@ -667,20 +622,10 @@ export function setZoom(zoom: number): void {
 }
 
 export function restoreDefaults(): void {
-  const notes = store.state.notesPresentation;
-  const sort: Sort = notes
-    ? NOTES_DEFAULT_SORT
-    : { key: "savedAt", dir: "desc" };
-  if (notes) {
-    writeViewPref("notesSort", sort.key);
-    writeViewPref("notesDir", sort.dir);
-  }
   if (!store.state.presentationFolderId) {
     writeViewPref("view", "waterfall");
-    if (!notes) {
-      writeViewPref("sort", sort.key);
-      writeViewPref("dir", sort.dir);
-    }
+    writeViewPref("sort", "savedAt");
+    writeViewPref("dir", "desc");
   }
   if (globalThis.window && !store.state.presentationFolderId) {
     try {
@@ -701,8 +646,8 @@ export function restoreDefaults(): void {
     searchInput: "",
     searchAllView: null,
     layout: "waterfall",
-    sortKey: sort.key,
-    sortDir: sort.dir,
+    sortKey: "savedAt",
+    sortDir: "desc",
     urlSort: null,
     zoom: ZOOM_DEFAULT,
     semanticQuery: null,

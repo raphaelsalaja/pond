@@ -12,8 +12,6 @@ import {
   selection,
 } from "@/features/saves/navigation";
 import { pool } from "@/features/saves/pool";
-import { NOTE_ROW_HEIGHT } from "../components/layouts/notes-list";
-import { packList } from "../components/layouts/packing";
 import { useGridHotkeys } from "./use-grid-hotkeys";
 
 const allIds = ["A", "B", "C", "D", "E", "F"];
@@ -22,13 +20,10 @@ function Gallery({
   initialIds = allIds,
   resolveIds,
   loadPages = true,
-  rows = false,
 }: {
   initialIds?: Array<string>;
   resolveIds?: () => Promise<Array<string>>;
   loadPages?: boolean;
-  /** Lays the Saves out as the Notes reading list does: one row each. */
-  rows?: boolean;
 }) {
   const [ids, setIds] = useState(initialIds);
   const loaded = useRef(ids);
@@ -51,17 +46,15 @@ function Gallery({
       },
     });
     return resultNavigation.setLayout(
-      rows
-        ? packList(ids, 600, NOTE_ROW_HEIGHT, NOTE_ROW_HEIGHT).items
-        : ids.map((id, index) => ({
-            id,
-            left: (index % 2) * 100,
-            top: Math.floor(index / 2) * 100,
-            width: 90,
-            height: 90,
-          })),
+      ids.map((id, index) => ({
+        id,
+        left: (index % 2) * 100,
+        top: Math.floor(index / 2) * 100,
+        width: 90,
+        height: 90,
+      })),
     );
-  }, [ids, loadPages, resolveIds, rows]);
+  }, [ids, loadPages, resolveIds]);
   useLayoutEffect(
     () =>
       resultNavigation.registerReveal((id) => {
@@ -157,26 +150,6 @@ describe("gallery keyboard interaction", () => {
     });
     collection().focus();
   }
-  it("steps through Note rows with Up and Down and opens one with Return", async () => {
-    await act(async () => {
-      root.render(
-        <HotkeysProvider>
-          <Gallery rows />
-        </HotkeysProvider>,
-      );
-    });
-    collection().focus();
-    selectOnlySave("B");
-    await press("ArrowDown");
-    expect(selection.snapshot()).toEqual(["C"]);
-    await press("ArrowDown");
-    expect(selection.snapshot()).toEqual(["D"]);
-    await press("ArrowUp");
-    expect(selection.snapshot()).toEqual(["C"]);
-    await press("Enter");
-    expect(primarySelection.get()).toBe("C");
-  });
-
   it("extends into the next loaded page and opens the range endpoint", async () => {
     await mount(["A", "B"]);
     selectOnlySave("B");

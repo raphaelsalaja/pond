@@ -346,13 +346,6 @@ const allTags = z.object({
   sortDirection: z.enum(["asc", "desc"]).catch("asc"),
 });
 
-export const NOTES_VIEW_SCOPES = ["notes", "text"] as const;
-
-const notesView = z.object({
-  /** `notes` lists Notes; `text` adds every other Save that reads as text. */
-  scope: z.enum(NOTES_VIEW_SCOPES).catch("notes"),
-});
-
 const sourcesView = z.object({
   metrics: z.custom<Array<string>>().default(DEFAULT_SOURCE_METRICS),
   metricDisplay: z.custom<Record<string, SourceMetricDisplay>>().default({}),
@@ -560,7 +553,6 @@ const PrefsObject = z.object({
   search: search.catch(search.parse({})),
   allTags: allTags.catch(allTags.parse({})),
   sourcesView: sourcesView.catch(sourcesView.parse({})),
-  notesView: notesView.catch(notesView.parse({})),
   api: api.catch(api.parse({})),
   updates: updates.catch(updates.parse({})),
   setup: setup.catch(setup.parse({})),

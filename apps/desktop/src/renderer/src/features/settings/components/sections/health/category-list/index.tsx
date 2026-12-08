@@ -1,10 +1,8 @@
+import { IconCircleCheck } from "@pond/icons";
 import { Badge, Button, Settings } from "@pond/ui";
-import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import type { DownloadHealthRow } from "@/features/downloads/health";
 import { formatNumber } from "@/shared/lib/format";
 import { THIS_DEVICE } from "@/shared/lib/platform";
-import { healthActions } from "../actions";
 import { categoryFact, STATUS_LABELS, statusBreakdown } from "../categories";
 import type {
   HealthCategory,
@@ -25,7 +23,7 @@ const COUNT_PHRASES = {
   blocked: "blocked",
   failed: "failed",
   terminal: "won't retry",
-  damaged: "to repair",
+  damaged: "to fix",
   unverified: "couldn't be checked",
   unchecked: "not checked",
 } satisfies Record<HealthStatus, string>;
@@ -53,33 +51,17 @@ function categorySummary(category: HealthCategory): string {
   return `${parts.join(", ")}.`;
 }
 
+/** Each row shows a status and, when there is something to see, one Review button; the fixes live in Review, next to the Saves they change. */
 function CategoryRow({
   category,
-  downloads,
   onReview,
 }: {
   category: HealthCategory;
-  downloads: ReadonlyArray<DownloadHealthRow>;
   onReview: () => void;
 }) {
-  const qc = useQueryClient();
   const running = useCategoryRunning(category.id);
-  const [busy, setBusy] = useState(false);
-  const action = healthActions(category.id, category.entries, {
-    qc,
-    downloads,
-  }).find((candidate) => candidate.primary && !candidate.navigates);
-
-  async function run(): Promise<void> {
-    if (!action) return;
-    setBusy(true);
-    try {
-      await action.run();
-    } finally {
-      setBusy(false);
-    }
-  }
-
+  const quiet =
+    category.status === "healthy" || category.status === "unchecked";
   return (
     <Settings.Item disabled={!category.checked}>
       <Settings.ItemDetails>
@@ -88,32 +70,30 @@ function CategoryRow({
           {categorySummary(category)}
         </Settings.ItemDescription>
       </Settings.ItemDetails>
-      <Settings.ItemControl className={styles.control}>
-        <Badge tone={STATUS_TONES[category.status]}>
-          {STATUS_LABELS[category.status]}
-        </Badge>
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={category.entries.length === 0}
-          aria-label={`Review ${category.title}`}
-          onClick={onReview}
-        >
-          Review
-        </Button>
-        {action ? (
-          <Button
-            size="sm"
-            variant="secondary"
-            loading={running || busy}
-            disabled={running || busy}
-            aria-label={`${action.label} ${category.title}`}
-            onClick={() => void run()}
-          >
-            {action.label}
-          </Button>
-        ) : null}
-      </Settings.ItemControl>
+      {category.status === "unchecked" ? null : (
+        <Settings.ItemControl className={styles.control}>
+          {category.status === "healthy" ? (
+            <span className={styles.healthy} role="img" aria-label="Healthy">
+              <IconCircleCheck />
+            </span>
+          ) : (
+            <Badge tone={STATUS_TONES[category.status]}>
+              {STATUS_LABELS[category.status]}
+            </Badge>
+          )}
+          {!quiet && category.entries.length > 0 ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={running}
+              aria-label={`Review ${category.title}`}
+              onClick={onReview}
+            >
+              Review
+            </Button>
+          ) : null}
+        </Settings.ItemControl>
+      )}
     </Settings.Item>
   );
 }
@@ -132,7 +112,6 @@ export function HealthCategoryList({ group }: { group: HealthGroup }) {
           <CategoryRow
             key={category.id}
             category={category}
-            downloads={downloads}
             onReview={() => {
               setSelected(category.id);
               setOpen(true);

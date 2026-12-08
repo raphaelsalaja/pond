@@ -1,9 +1,4 @@
-export type LibraryCardView =
-  | "grid"
-  | "waterfall"
-  | "justified"
-  | "list"
-  | "note";
+export type LibraryCardView = "grid" | "waterfall" | "justified" | "list";
 
 export interface LibraryCardSlot {
   width: number;

@@ -3,8 +3,6 @@ type ViewPrefKey =
   | "view"
   | "sort"
   | "dir"
-  | "notesSort"
-  | "notesDir"
   | "inspector"
   | "sidebar"
   | "filters"
@@ -19,8 +17,6 @@ const STORAGE_KEYS = {
   view: "pond.view",
   sort: "pond.sort",
   dir: "pond.dir",
-  notesSort: "pond.notesSort",
-  notesDir: "pond.notesDir",
   inspector: "pond.inspector",
   sidebar: "pond.sidebar",
   filters: "pond.filters",
