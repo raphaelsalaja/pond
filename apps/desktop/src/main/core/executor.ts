@@ -43,7 +43,7 @@ import { createMutationQueue } from "./mutation-queue";
 import { writeOrganizationBundle } from "./organization-bundle";
 import { copyLibraryMediaFile } from "./storage/library-media-storage";
 import { trimSyncActions } from "./sync-actions-ring";
-import { isTagModel, scheduleTagsDump } from "./tags-bundle";
+import { forgetTagsText, isTagModel, writeTagsBundle } from "./tags-bundle";
 import { setUserTitleLock } from "./user-metadata";
 
 interface ExecuteOptions {
@@ -249,19 +249,24 @@ async function executeSerializedBatch(
         ) {
           writeOrganizationBundle(db, libraryRoot());
         }
+        if (withBatch.some((tx) => isTagModel(tx.model))) {
+          writeTagsBundle(db, libraryRoot());
+        }
         raw
           .prepare("INSERT INTO mutation_commits (batch_id) VALUES (?)")
           .run(batchId);
         return out;
       })(),
   }).catch((cause: unknown) => {
+    if (withBatch.some((tx) => isTagModel(tx.model))) {
+      forgetTagsText(db, root);
+    }
     if (cause instanceof BatchRecoveryError) {
       blockedLibraries.set(root, cause);
     }
     throw cause;
   });
 
-  if (withBatch.some((tx) => isTagModel(tx.model))) scheduleTagsDump();
   if (withBatch.some(removesSave)) syncDeletedSources(db, root);
 
   writesSinceTrim += actions.length;

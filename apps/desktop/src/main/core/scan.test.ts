@@ -127,6 +127,7 @@ async function fixture() {
     db,
     raw,
     root,
+    runtime,
     directory,
     path,
     metadata,
@@ -345,6 +346,154 @@ describe.skipIf(!nativeAvailable())("portable index reconciliation", () => {
     );
     expect(f.actions).toMatchObject([
       { modelName: "save", modelId: "image", action: "U" },
+    ]);
+  });
+
+  it("removes a tag another Mac deleted while Pond runs", async () => {
+    const f = await fixture();
+    f.raw.exec(
+      "insert into tags(id,name) values ('t1','Design'),('t2','junk')",
+    );
+    writeBundleJson(join(f.root, "tags.json"), {
+      tags: [
+        {
+          id: "t1",
+          name: "Design",
+          description: null,
+          starred: false,
+          archived: false,
+          lastUsedAt: null,
+          usageCount: 0,
+          createdAt: 1,
+        },
+      ],
+      groups: [],
+      members: [],
+    });
+    await applyLibraryChanges(f.runtime, {
+      saves: new Set(),
+      organization: false,
+      tags: true,
+    });
+    expect(f.raw.prepare("select id from tags").all()).toEqual([{ id: "t1" }]);
+    expect(f.actions).toMatchObject([
+      { modelName: "tag", modelId: "tags", action: "U", data: null },
+      {
+        modelName: "tag_group_member",
+        modelId: "tags",
+        action: "U",
+        data: null,
+      },
+    ]);
+  });
+
+  it("reloads tags.json during a full Library rescan", async () => {
+    const f = await fixture();
+    f.raw.exec(
+      "insert into tags(id,name) values ('t1','Design'),('t2','junk')",
+    );
+    writeBundleJson(join(f.root, "tags.json"), {
+      tags: [
+        {
+          id: "t1",
+          name: "Design",
+          description: null,
+          starred: false,
+          archived: false,
+          lastUsedAt: null,
+          usageCount: 0,
+          createdAt: 1,
+        },
+      ],
+      groups: [],
+      members: [],
+    });
+    await f.scan();
+    expect(f.raw.prepare("select id from tags").all()).toEqual([{ id: "t1" }]);
+    expect(
+      f.actions.filter(
+        (action) =>
+          action.modelName === "tag" || action.modelName === "tag_group_member",
+      ),
+    ).toMatchObject([
+      { modelName: "tag", modelId: "tags", action: "U", data: null },
+      {
+        modelName: "tag_group_member",
+        modelId: "tags",
+        action: "U",
+        data: null,
+      },
+    ]);
+  });
+
+  it("emits refetch actions when another process already hydrated tags.json into SQLite", async () => {
+    const f = await fixture();
+    f.raw.exec("insert into tags(id,name,created_at) values ('t1','Navy',1)");
+    writeBundleJson(join(f.root, "tags.json"), {
+      tags: [
+        {
+          id: "t1",
+          name: "Navy",
+          description: null,
+          starred: false,
+          archived: false,
+          lastUsedAt: null,
+          usageCount: 0,
+          createdAt: 1,
+        },
+      ],
+      groups: [],
+      members: [],
+    });
+    await applyLibraryChanges(f.runtime, {
+      saves: new Set(),
+      organization: false,
+      tags: true,
+    });
+    expect(f.actions).toMatchObject([
+      { modelName: "tag", modelId: "tags", action: "U", data: null },
+      {
+        modelName: "tag_group_member",
+        modelId: "tags",
+        action: "U",
+        data: null,
+      },
+    ]);
+  });
+
+  it("handles large tag reloads with two refetch actions", async () => {
+    const f = await fixture();
+    const tags = Array.from({ length: 1500 }, (_, i) => ({
+      id: `t${i}`,
+      name: `Tag ${i}`,
+      description: null,
+      starred: false,
+      archived: false,
+      lastUsedAt: null,
+      usageCount: 0,
+      createdAt: 1,
+    }));
+    writeBundleJson(join(f.root, "tags.json"), {
+      tags,
+      groups: [],
+      members: [],
+    });
+    await applyLibraryChanges(f.runtime, {
+      saves: new Set(),
+      organization: false,
+      tags: true,
+    });
+    expect(f.raw.prepare("select count(*) as n from tags").get()).toEqual({
+      n: 1500,
+    });
+    expect(f.actions).toMatchObject([
+      { modelName: "tag", modelId: "tags", action: "U", data: null },
+      {
+        modelName: "tag_group_member",
+        modelId: "tags",
+        action: "U",
+        data: null,
+      },
     ]);
   });
 

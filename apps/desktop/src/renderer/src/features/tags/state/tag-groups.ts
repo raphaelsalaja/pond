@@ -42,6 +42,7 @@ const TagGroupPatchSchema = TagGroupRowSchema.partial().nullish().catch(null);
 
 let inflight: Promise<ReadonlyArray<TagGroupRow>> | null = null;
 let subscribed = false;
+let dirtyWhileLoading = false;
 
 function sortGroups(rows: ReadonlyArray<TagGroupRow>): Array<TagGroupRow> {
   return rows.slice().sort(bySortOrderThenName);
@@ -54,6 +55,7 @@ function setRows(rows: ReadonlyArray<TagGroupRow>): void {
 async function load(): Promise<ReadonlyArray<TagGroupRow>> {
   if (tagGroupsStore.state.loaded) return tagGroupsStore.state.rows;
   if (inflight) return inflight;
+  dirtyWhileLoading = false;
   inflight = (async () => {
     const rows = TagGroupRowsSchema.parse(
       await window.pond.query("tagGroups.list", {}),
@@ -61,6 +63,10 @@ async function load(): Promise<ReadonlyArray<TagGroupRow>> {
     const normalised = rows.filter((r): r is TagGroupRow => r !== null);
     setRows(normalised);
     inflight = null;
+    if (dirtyWhileLoading) {
+      dirtyWhileLoading = false;
+      scheduleRefetch();
+    }
     return tagGroupsStore.state.rows;
   })();
   return inflight;
@@ -91,11 +97,15 @@ function ensureSubscribed(): void {
   subscribed = true;
   window.pond.onSyncAction((event) => {
     if (event.modelName === "tag_group_member") {
-      scheduleRefetch();
+      if (inflight) dirtyWhileLoading = true;
+      else scheduleRefetch();
       return;
     }
     if (event.modelName !== "tag_group") return;
-    if (!tagGroupsStore.state.loaded) return;
+    if (!tagGroupsStore.state.loaded) {
+      if (inflight) dirtyWhileLoading = true;
+      return;
+    }
 
     const cache = tagGroupsStore.state.rows;
 
