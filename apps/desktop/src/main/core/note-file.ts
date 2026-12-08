@@ -32,6 +32,7 @@ import mime from "mime-types";
 import { ulid } from "ulid";
 import { getDb } from "../db";
 import { saveDir, saveFile } from "../paths";
+import { captureNoteVersion, readNoteVersion } from "./note-versions";
 import { persistSave } from "./persist-save";
 import type { WriteFileArgs } from "./pipeline/workers/apply";
 import { readLibraryMedia } from "./storage/library-media-storage";
@@ -181,7 +182,89 @@ export function writeNote(
   id: string,
   write: NoteWrite,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  return serialized(id, () => writeNoteInner(id, write));
+}
+
+async function writeNoteInner(
+  id: string,
+  write: NoteWrite,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const row = await loadRow(id);
+  if (!row || row.deletedAt) {
+    return { ok: false, error: "This Note is no longer in the Library." };
+  }
+  const index = noteFileIndex(row);
+  const file = row.files[index];
+  const existing = file
+    ? await readLibraryMedia(saveFile(id, file.path)).catch(() => null)
+    : null;
+  const current = existing
+    ? splitNoteDocument(decodeTextBytes(existing).text, row.title)
+    : { frontmatter: "", heading: false, body: row.description ?? "" };
+  const text = nextFileText(current, write, row.title);
+  /** Read back the way `readNote` reads it, so the two never disagree about the body. */
+  const description = splitNoteDocument(text, row.title).body.trim() || null;
+  const editedAt = new Date();
+
+  if (file) {
+    if (existing && decodeTextBytes(existing).text !== text) {
+      await captureNoteVersion(id, existing);
+    }
+    const next = await writeInPlace(id, file, text);
+    const updated = await persistSave(
+      id,
+      { description, editedAt, files: replaceFile(row.files, index, next) },
+      { actorReason: "user:edit-note", writeInfo: true },
+    );
+    return updated
+      ? { ok: true }
+      : { ok: false, error: "Couldn't save this Note." };
+  }
+  if (!text.trim()) {
+    const updated = await persistSave(
+      id,
+      { description, editedAt },
+      { actorReason: "user:edit-note" },
+    );
+    return updated
+      ? { ok: true }
+      : { ok: false, error: "Couldn't save this Note." };
+  }
+  const updated = await persistSave(
+    id,
+    { description, editedAt },
+    {
+      actorReason: "user:edit-note",
+      newFiles: [
+        {
+          kind: "text_file",
+          filename: NOTE_FILE,
+          bytes: Buffer.from(text, "utf8"),
+          mimeType: NOTE_MIME_TYPE,
+        },
+      ],
+    },
+  );
+  return updated
+    ? { ok: true }
+    : { ok: false, error: "Couldn't save this Note." };
+}
+
+/**
+ * Puts a version back through the Note's own write path, so the file, the
+ * Save's search text, and its hash never disagree. The text it replaces is
+ * kept as a version first, even inside a settling window: a restore never
+ * loses words either.
+ */
+export function restoreNoteVersion(
+  id: string,
+  name: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
   return serialized(id, async () => {
+    const source = await readNoteVersion(id, name);
+    if (source === null) {
+      return { ok: false, error: "That version is no longer there." };
+    }
     const row = await loadRow(id);
     if (!row || row.deletedAt) {
       return { ok: false, error: "This Note is no longer in the Library." };
@@ -191,53 +274,11 @@ export function writeNote(
     const existing = file
       ? await readLibraryMedia(saveFile(id, file.path)).catch(() => null)
       : null;
-    const current = existing
-      ? splitNoteDocument(decodeTextBytes(existing).text, row.title)
-      : { frontmatter: "", heading: false, body: row.description ?? "" };
-    const text = nextFileText(current, write, row.title);
-    /** Read back the way `readNote` reads it, so the two never disagree about the body. */
-    const description = splitNoteDocument(text, row.title).body.trim() || null;
-    const editedAt = new Date();
-
-    if (file) {
-      const next = await writeInPlace(id, file, text);
-      const updated = await persistSave(
-        id,
-        { description, editedAt, files: replaceFile(row.files, index, next) },
-        { actorReason: "user:edit-note", writeInfo: true },
-      );
-      return updated
-        ? { ok: true }
-        : { ok: false, error: "Couldn't save this Note." };
+    if (existing && decodeTextBytes(existing).text === source) {
+      return { ok: true };
     }
-    if (!text.trim()) {
-      const updated = await persistSave(
-        id,
-        { description, editedAt },
-        { actorReason: "user:edit-note" },
-      );
-      return updated
-        ? { ok: true }
-        : { ok: false, error: "Couldn't save this Note." };
-    }
-    const updated = await persistSave(
-      id,
-      { description, editedAt },
-      {
-        actorReason: "user:edit-note",
-        newFiles: [
-          {
-            kind: "text_file",
-            filename: NOTE_FILE,
-            bytes: Buffer.from(text, "utf8"),
-            mimeType: NOTE_MIME_TYPE,
-          },
-        ],
-      },
-    );
-    return updated
-      ? { ok: true }
-      : { ok: false, error: "Couldn't save this Note." };
+    if (existing) await captureNoteVersion(id, existing, { force: true });
+    return writeNoteInner(id, { kind: "source", source });
   });
 }
 

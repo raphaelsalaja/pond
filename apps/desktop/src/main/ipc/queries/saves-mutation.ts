@@ -350,6 +350,31 @@ export const savesMutationQueries = {
     },
   ),
 
+  "saves.listNoteVersions": query(
+    z.object({ id: StringParam }),
+    async ({ id }) => {
+      const { listNoteVersions } = await import("../../core/note-versions");
+      return { ok: true, versions: await listNoteVersions(id) } as const;
+    },
+  ),
+
+  "saves.readNoteVersion": query(
+    z.object({ id: StringParam, name: StringParam }),
+    async ({ id, name }) => {
+      const { readNoteVersion } = await import("../../core/note-versions");
+      const source = await readNoteVersion(id, name);
+      return source === null
+        ? ({ ok: false, error: "That version is no longer there." } as const)
+        : ({ ok: true, source } as const);
+    },
+  ),
+
+  "saves.restoreNoteVersion": query(
+    z.object({ id: StringParam, name: StringParam }),
+    async ({ id, name }) =>
+      (await import("../../core/note-file")).restoreNoteVersion(id, name),
+  ),
+
   "saves.regeneratePoster": query(
     z.object({ id: StringParam }),
     async ({ id }) => {
