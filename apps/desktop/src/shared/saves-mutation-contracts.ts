@@ -94,6 +94,9 @@ export interface SavesMutationQueryInputs {
   "saves.writeNote": SavesIdInput & NoteWriteInput;
   "saves.retitleNote": SavesIdInput & { previous: string | null };
   "saves.addNoteFiles": SavesIdInput & NoteFilesInput;
+  "saves.listNoteVersions": SavesIdInput;
+  "saves.readNoteVersion": SavesIdInput & { name: string };
+  "saves.restoreNoteVersion": SavesIdInput & { name: string };
   "saves.regeneratePoster": SavesIdInput;
   "saves.downloadVideo": { ids: Array<string> };
   "saves.removeVideo": { ids: Array<string> };
@@ -146,6 +149,11 @@ export interface SavesMutationQueryResults {
   "saves.writeNote": OkResult;
   "saves.retitleNote": OkResult;
   "saves.addNoteFiles": OkResult<{ files: Array<NoteFileLink> }>;
+  "saves.listNoteVersions": OkResult<{
+    versions: Array<{ name: string; createdAt: number; sizeBytes: number }>;
+  }>;
+  "saves.readNoteVersion": OkResult<{ source: string }>;
+  "saves.restoreNoteVersion": OkResult;
   "saves.regeneratePoster": OkResult;
   "saves.downloadVideo": OkResult<{ queued: number }>;
   "saves.removeVideo": OkResult<{ removed: number }>;

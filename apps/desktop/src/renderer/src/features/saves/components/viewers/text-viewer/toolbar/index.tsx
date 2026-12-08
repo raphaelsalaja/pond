@@ -1,4 +1,5 @@
 import {
+  IconArrowAnticlockwiseText,
   IconArrowLeft,
   IconArrowRight,
   IconCode,
@@ -24,6 +25,7 @@ import { usePrefs } from "@/shared/state/prefs";
 import { documentStats } from "../document-stats";
 import { clearMatches, findRanges, paintMatches } from "../find";
 import { printNote } from "../print";
+import { NoteVersionsDialog } from "../versions";
 import styles from "./styles.module.css";
 
 export interface NoteMenuProps {
@@ -41,6 +43,8 @@ export interface NoteMenuProps {
   onOutlineChange: (outline: boolean) => void;
   onFind: () => void;
   documentRef: RefObject<HTMLElement | null>;
+  /** Hands a restored version's text back to the editor, so it starts over from it. */
+  onRestored: (markdown: string, frontmatter: string) => void;
 }
 
 /** Linear-style chrome: everything about the Note in one ••• menu. */
@@ -56,6 +60,7 @@ export function NoteMenu(props: NoteMenuProps) {
     outline,
   } = props;
   const [viewer, patchViewer] = usePrefs("viewer");
+  const [versionsOpen, setVersionsOpen] = useState(false);
   const stats = documentStats(markdown);
   const label = "Note Options";
   return (
@@ -152,6 +157,14 @@ export function NoteMenu(props: NoteMenuProps) {
               </Menu.Group>
               <Menu.Separator />
               <Menu.Group>
+                {editable ? (
+                  <Menu.Item onClick={() => setVersionsOpen(true)}>
+                    <Menu.ItemIcon>
+                      <IconArrowAnticlockwiseText />
+                    </Menu.ItemIcon>
+                    <Menu.ItemLabel>Version History</Menu.ItemLabel>
+                  </Menu.Item>
+                ) : null}
                 <Menu.Item
                   onClick={() => {
                     void navigator.clipboard
@@ -208,6 +221,14 @@ export function NoteMenu(props: NoteMenuProps) {
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>
+      {versionsOpen ? (
+        <NoteVersionsDialog
+          save={save}
+          markdown={markdown}
+          onClose={() => setVersionsOpen(false)}
+          onRestored={props.onRestored}
+        />
+      ) : null}
     </Menu.Root>
   );
 }

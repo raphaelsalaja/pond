@@ -245,6 +245,9 @@ function TextViewerSession({ save }: { save: Save }) {
               onOutlineChange={setOutline}
               onFind={() => setFinding(true)}
               documentRef={documentRef}
+              onRestored={(markdown, frontmatter) =>
+                replaceContent({ markdown, frontmatter })
+              }
             />
           }
         />

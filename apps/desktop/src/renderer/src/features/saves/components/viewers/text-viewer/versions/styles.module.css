@@ -1,0 +1,106 @@
+.content {
+  min-width: 32rem;
+  max-width: 44rem;
+}
+
+.columns {
+  display: flex;
+  gap: var(--ds-space-lg);
+  min-height: 16rem;
+  max-height: 24rem;
+}
+
+.list {
+  display: grid;
+  flex: 0 0 10rem;
+  gap: 1px;
+  align-content: start;
+  padding: 0;
+  margin: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.entry {
+  display: block;
+  width: 100%;
+  padding: var(--ds-space-2xs) var(--ds-space-sm);
+  font: inherit;
+  font-size: var(--ds-text-small);
+  color: var(--ds-foreground-secondary);
+  text-align: left;
+  cursor: var(--ds-cursor-interactive, pointer);
+  background: none;
+  border: 0;
+  border-radius: var(--ds-radius-sm);
+
+  &[aria-current] {
+    color: var(--ds-foreground-primary);
+    background: var(--ds-surface-secondary);
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      color: var(--ds-foreground-primary);
+      background: var(--ds-surface-secondary);
+    }
+  }
+}
+
+.preview {
+  flex: 1;
+  min-width: 0;
+  padding: var(--ds-space-sm);
+  overflow-y: auto;
+  background: var(--ds-surface-secondary);
+  border-radius: var(--ds-radius-md);
+}
+
+.diff {
+  display: grid;
+  margin: 0;
+  font-family: var(--ds-font-mono, monospace);
+  font-size: var(--ds-text-small);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.same {
+  color: var(--ds-foreground-secondary);
+}
+
+.added {
+  color: var(--ds-green);
+  background: color-mix(in srgb, var(--ds-green-tint) 40%, transparent);
+  border-radius: var(--ds-radius-xs, 2px);
+}
+
+.removed {
+  color: var(--ds-red);
+  background: color-mix(in srgb, var(--ds-red-tint) 40%, transparent);
+  border-radius: var(--ds-radius-xs, 2px);
+}
+
+.gap {
+  padding: var(--ds-space-2xs) 0;
+  font-family: inherit;
+  font-size: var(--ds-text-xs, 0.6875rem);
+  color: var(--ds-foreground-tertiary, var(--ds-foreground-secondary));
+  text-align: center;
+}
+
+.empty {
+  padding: var(--ds-space-lg) var(--ds-space-sm);
+  margin: 0;
+  font-size: var(--ds-text-small);
+  color: var(--ds-foreground-secondary);
+  text-align: center;
+}
+
+.loading {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 8rem;
+}
