@@ -10,6 +10,7 @@ import {
   untrashSaves,
 } from "@/features/saves/lib/mutate";
 import { REVERSE_SEARCH_ENGINES } from "@/features/saves/lib/reverse-image-search";
+import { sourceUrl } from "@/features/saves/lib/url-list";
 import { pool } from "@/features/saves/state/pool";
 import { selection } from "@/features/saves/state/selection";
 import type { Save } from "@/features/saves/types";
@@ -187,8 +188,8 @@ export async function copyUrlsForSelection(
   ids: ReadonlyArray<string>,
 ): Promise<SelectionActionResult> {
   const urls = (await resolve(ids))
-    .map((s) => s.url)
-    .filter((u): u is string => Boolean(u));
+    .map((s) => sourceUrl(s.url))
+    .filter((u): u is string => u !== null);
   if (urls.length === 0) {
     return { ok: false, message: "No links in selection" };
   }

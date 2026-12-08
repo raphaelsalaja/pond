@@ -32,6 +32,8 @@ export interface SaveMenuContext {
   hasTags: boolean;
   allTrashed: boolean;
   hasUrl: boolean;
+  /** Some Save came from a web address, so Copy URL has something to copy. */
+  hasSourceUrl: boolean;
   hasHttpUrl: boolean;
   targetFile: SaveFile | null;
   isGif: boolean;

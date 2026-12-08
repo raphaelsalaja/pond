@@ -71,6 +71,7 @@ import {
   moveSavesToTrash,
   moveSelectionToTrash,
 } from "@/features/saves/lib/triage";
+import { sourceUrl } from "@/features/saves/lib/url-list";
 import { inspect } from "@/features/saves/state/inspect";
 import { pool } from "@/features/saves/state/pool";
 import { CONNECTABLE, WATCH_MENU_SOURCES } from "@/features/sources/lib/create";
@@ -428,9 +429,9 @@ export function MenuBridge() {
         }
 
         case "save.copy-url": {
-          const save = currentSave();
-          if (!save?.url) return;
-          void copyUrl(save.url);
+          const url = sourceUrl(currentSave()?.url);
+          if (!url) return;
+          void copyUrl(url);
           return;
         }
 

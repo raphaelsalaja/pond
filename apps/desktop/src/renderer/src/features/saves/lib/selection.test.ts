@@ -114,6 +114,31 @@ it("hydrates cold metadata before copying every selected URL", async () => {
   expect(copied.split("\n")).toHaveLength(301);
   expect(copied.split("\n").at(-1)).toBe("https://example.com/300");
 });
+it("copies only source URLs, never a local Save's pond: placeholder", async () => {
+  const saves = [
+    wireSave({ id: "web", url: "https://example.com/web" }),
+    wireSave({ id: "local" }),
+  ];
+  let copied: string | null = null;
+  bridge.use({
+    query: {
+      "saves.getMany": () => saves,
+      "clipboard.writeText": ({ text }) => {
+        copied = text;
+        return { ok: true };
+      },
+    },
+  });
+  expect((await copyUrlsForSelection(["web", "local"])).ok).toBe(true);
+  expect(copied).toBe("https://example.com/web");
+
+  copied = null;
+  expect(await copyUrlsForSelection(["local"])).toEqual({
+    ok: false,
+    message: "No links in selection",
+  });
+  expect(copied).toBeNull();
+});
 it("keeps the full selection available when a bulk mutation fails", async () => {
   seed();
   selection.set(ids);

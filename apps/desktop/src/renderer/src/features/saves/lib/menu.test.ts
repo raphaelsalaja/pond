@@ -736,6 +736,14 @@ describe("buildSaveMenu", () => {
     );
   });
 
+  it("hides Copy URL for a Save with no source, leaving Copy Pond Link", () => {
+    const save = fileSave({ source: "local", url: "pond:local/file-save" });
+    const labels = visibleLabels(buildSaveMenu(save, { clipboardEmpty: true }));
+
+    expect(labels).not.toContain("Copy URL");
+    expect(labels).toContain("Copy Pond Link");
+  });
+
   it("offers Download Video for a video save without a video file", () => {
     const save = fileSave({
       id: "poster-only",
