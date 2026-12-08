@@ -419,10 +419,7 @@ export function HoverPreview() {
               </Button>
             ) : null}
             {save && !comparing && fileIndex >= 0 ? (
-              <>
-                <PreviewBar.OpenWith save={save} fileIndex={fileIndex} />
-                <KebabMenu save={save} fileIndex={fileIndex} />
-              </>
+              <KebabMenu save={save} fileIndex={fileIndex} />
             ) : null}
           </PreviewBar.Floating>
           <div ref={viewerRef} className={styles.viewer}>
