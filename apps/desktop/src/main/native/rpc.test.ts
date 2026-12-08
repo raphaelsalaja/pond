@@ -2,9 +2,10 @@ import { ExtensionSettingsSchema } from "@pond/schema/browser-extension";
 import type { CaptureReceipt } from "@pond/schema/capture";
 import { nativeRequestSchema } from "@pond/schema/native";
 import { describe, expect, it, vi } from "vitest";
+import type { AppNavigation } from "../../shared/app-navigation";
 import { UnsupportedError } from "../core/pipeline/extractors/errors";
 import type { LibraryInfo } from "../ops/library";
-import { dispatchNative } from "./rpc";
+import { dispatchNative, lastNativeContactAt } from "./rpc";
 import type { EnqueueResult, NativePorts } from "./rpc";
 
 const receipt: CaptureReceipt = {
@@ -361,5 +362,44 @@ describe("files.import", () => {
       }),
     );
     expect(response).toEqual({ ok: false, error: "no_files" });
+  });
+});
+
+describe("app.navigate", () => {
+  it("moves the Library window to a Save", async () => {
+    const targets: Array<AppNavigation> = [];
+    const navigate = async (target: AppNavigation) => {
+      targets.push(target);
+    };
+    await expect(
+      dispatchNative(
+        { type: "app.navigate", target: { kind: "save", id: "s1" } },
+        ports({ navigate }),
+      ),
+    ).resolves.toEqual({ ok: true, data: null });
+    expect(targets).toEqual([{ kind: "save", id: "s1" }]);
+  });
+
+  it("rejects a target outside the navigation contract", async () => {
+    const targets: Array<AppNavigation> = [];
+    const navigate = async (target: AppNavigation) => {
+      targets.push(target);
+    };
+    await expect(
+      dispatchNative(
+        { type: "app.navigate", target: { kind: "save", id: "" } },
+        ports({ navigate }),
+      ),
+    ).resolves.toEqual({ ok: false, error: "invalid" });
+    expect(targets).toEqual([]);
+  });
+
+  it("doesn't count as a browser extension reaching Pond", async () => {
+    const before = lastNativeContactAt();
+    await dispatchNative(
+      { type: "app.navigate", target: { kind: "save", id: "s1" } },
+      ports({ navigate: async () => {} }),
+    );
+    expect(lastNativeContactAt()).toBe(before);
   });
 });

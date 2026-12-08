@@ -6,6 +6,8 @@ import { endMcpProcesses } from "./mcp-processes";
 
 const POND = `/Applications/Pond Test ${process.pid}.app/Contents/MacOS/Pond`;
 const STUCK_POND = `${POND}-stuck`;
+const HELPER = `/Applications/Pond Test ${process.pid}.app/Contents/Frameworks/Pond Helper.app/Contents/MacOS/Pond Helper`;
+const SERVER_SCRIPT = `/Applications/Pond Test ${process.pid}.app/Contents/Resources/app.asar/out/main/mcp-server.js`;
 const IDLE = 'setInterval(() => {}, 1000); console.log("ready");';
 
 async function start(argv0: string, args: Array<string>, script = IDLE) {
@@ -24,8 +26,17 @@ describe.skipIf(process.platform === "win32")("endMcpProcesses", () => {
 
   beforeAll(async () => {
     [servers, others, stuck] = await Promise.all([
-      Promise.all([start(POND, ["--mcp"]), start(POND, ["--mcp"])]),
-      Promise.all([start(POND, []), start(`${POND}-other`, ["--mcp"])]),
+      Promise.all([
+        start(POND, ["--mcp"]),
+        start(POND, ["--mcp"]),
+        start(HELPER, [SERVER_SCRIPT]),
+      ]),
+      Promise.all([
+        start(POND, []),
+        start(`${POND}-other`, ["--mcp"]),
+        start(HELPER, [SERVER_SCRIPT.replace("mcp-server", "queue-worker")]),
+        start("node", [SERVER_SCRIPT]),
+      ]),
       Promise.all([
         start(
           STUCK_POND,
@@ -42,14 +53,20 @@ describe.skipIf(process.platform === "win32")("endMcpProcesses", () => {
     }
   });
 
-  it("ends every MCP process of this app and leaves other processes running", async () => {
-    expect(await endMcpProcesses(POND)).toBe(2);
+  it("ends every MCP process of this app, its launcher's included, and leaves other processes running", async () => {
+    expect(await endMcpProcesses(POND)).toBe(3);
 
     expect(servers.map((child) => child.signalCode)).toEqual([
       "SIGTERM",
       "SIGTERM",
+      "SIGTERM",
     ]);
-    expect(others.map((child) => child.signalCode)).toEqual([null, null]);
+    expect(others.map((child) => child.signalCode)).toEqual([
+      null,
+      null,
+      null,
+      null,
+    ]);
   });
 
   it("kills an MCP process that ignores the request to quit", async () => {

@@ -195,9 +195,10 @@ export const agentQueries = {
   "agent.mcpSnippet": query(
     z.looseObject({ host: z.enum(MCP_HOST_IDS).optional() }),
     async (params) => {
-      const { pondMcpSnippet } = await import("../../core/agent/mcp-hosts");
+      const { pondMcpLaunch, pondMcpSnippet } =
+        await import("../../core/agent/mcp-hosts");
       return {
-        ...pondMcpSnippet(process.execPath, ["--mcp"], params.host ?? "other"),
+        ...pondMcpSnippet(pondMcpLaunch(), params.host ?? "other"),
         app: app.getName(),
       };
     },

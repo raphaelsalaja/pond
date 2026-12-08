@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import JSZip from "jszip";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { invalidatePaths, resolvePaths, thumbnailCacheRoot } from "../paths";
@@ -117,6 +118,29 @@ describe("resolveCardThumbnail", () => {
     });
 
     expect(target).toEqual({ path: source, immutable: false });
+  });
+
+  it("falls through to Office previews when Electron nativeImage is unavailable", async () => {
+    const zip = new JSZip();
+    const preview = await sharp({
+      create: { width: 400, height: 300, channels: 3, background: "#0984e3" },
+    })
+      .png()
+      .toBuffer();
+    zip.file("docProps/thumbnail.png", preview);
+    const source = join(paths.root, "deck.docx");
+    await writeFile(source, await zip.generateAsync({ type: "nodebuffer" }));
+
+    const target = await resolveCardThumbnail({
+      saveId: "card-save",
+      sourcePath: source,
+      width: 160,
+      version: "fixture-v1",
+    });
+
+    expect(target.path).not.toBe(source);
+    const metadata = await sharp(await readFile(target.path)).metadata();
+    expect(metadata).toMatchObject({ format: "webp", width: 160, height: 120 });
   });
 
   it.skipIf(process.platform !== "darwin")(

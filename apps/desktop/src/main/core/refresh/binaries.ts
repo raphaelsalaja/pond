@@ -40,6 +40,15 @@ export function userBinDir(): string {
   return join(app.getPath("userData"), "bin");
 }
 
+/** The ffmpeg electron-builder copies into a packaged app. */
+export function bundledFfmpegPath(): string {
+  return join(process.resourcesPath, "bin", FFMPEG_FILENAME);
+}
+
+export function bundledFfprobePath(): string {
+  return join(process.resourcesPath, "bin", FFPROBE_FILENAME);
+}
+
 let cached: ResolvedBinaries | null = null;
 
 export function binariesAvailable(): ResolvedBinaries {
@@ -142,7 +151,7 @@ function resolveFfmpeg(): string | null {
   }
   const candidates: Array<string> = [];
   if (app?.isPackaged) {
-    candidates.push(join(process.resourcesPath, "bin", FFMPEG_FILENAME));
+    candidates.push(bundledFfmpegPath());
   }
   candidates.push(
     resolve(__dirname, "../../../node_modules/ffmpeg-static", FFMPEG_FILENAME),
@@ -165,7 +174,7 @@ function resolveFfprobe(): string | null {
   if (handed && existsSync(handed)) return handed;
   const candidates: Array<string> = [];
   if (app?.isPackaged) {
-    candidates.push(join(process.resourcesPath, "bin", FFPROBE_FILENAME));
+    candidates.push(bundledFfprobePath());
   }
   /** The vendored Mac build is the true-arch one; ffprobe-static's darwin/arm64 is really x86_64. */
   candidates.push(

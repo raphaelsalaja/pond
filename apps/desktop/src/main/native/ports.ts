@@ -82,6 +82,10 @@ export function liveNativePorts(): NativePorts {
     sessionImport,
     sessionRefresh,
     importSharedFiles: (paths) => importSharedFiles(paths),
+    navigate: async (target) => {
+      const { navigateApp } = await import("../app-navigation");
+      await navigateApp(target);
+    },
     appVersion: () => app.getVersion(),
   };
 }

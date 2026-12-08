@@ -125,6 +125,20 @@ describe("nativeSocketPath", () => {
     ).resolves.toBe("/run/user/1000/pond/native.sock");
   });
 
+  it("finds a running Linux runtime socket when XDG_RUNTIME_DIR is stripped from env", async () => {
+    await expect(
+      nativeSocketPath(
+        "linux",
+        undefined,
+        undefined,
+        { XDG_CONFIG_HOME: "/mnt/config" },
+        "/home/test",
+        1000,
+        (path) => path === "/run/user/1000/pond/native.sock",
+      ),
+    ).resolves.toBe("/run/user/1000/pond/native.sock");
+  });
+
   it("falls back to the XDG config root and then the home directory on Linux", async () => {
     await expect(
       nativeSocketPath(
@@ -133,10 +147,20 @@ describe("nativeSocketPath", () => {
         undefined,
         { XDG_CONFIG_HOME: "/mnt/config" },
         "/home/test",
+        1000,
+        () => false,
       ),
     ).resolves.toBe("/mnt/config/pond/native.sock");
     await expect(
-      nativeSocketPath("linux", undefined, undefined, {}, "/home/test"),
+      nativeSocketPath(
+        "linux",
+        undefined,
+        undefined,
+        {},
+        "/home/test",
+        null,
+        () => false,
+      ),
     ).resolves.toBe("/home/test/.config/pond/native.sock");
   });
 

@@ -46,15 +46,14 @@ function scanDuplicatesIn(
 
 /** Re-derives each URL's source identity the same way capture does, so two captures of one post meet. */
 async function defaultClassifyUrl(): Promise<ClassifyUrl> {
-  const [{ normalizeUrl }, { classifyUrlToSource }, { sourceIdFromUrl }] =
+  const [{ classifyUrl }, { normalizeUrl, sourceIdFromUrl }] =
     await Promise.all([
-      import("../pipeline/enqueue-input"),
-      import("../pipeline/extractors"),
+      import("../pipeline/extractors/classify"),
       import("../pipeline/url"),
     ]);
   return (raw) => {
     const url = normalizeUrl(raw);
-    const { source } = classifyUrlToSource(url);
+    const source = classifyUrl(url);
     if (!source) return null;
     const sourceId = sourceIdFromUrl(source, url);
     return sourceId ? { source, sourceId } : null;

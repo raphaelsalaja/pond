@@ -25,6 +25,7 @@ describe("openAppInstance", () => {
 
     openAppInstance({
       execPath: "/Applications/Pond.app/Contents/MacOS/Pond",
+      env: { PATH: "/usr/bin", ELECTRON_RUN_AS_NODE: "1" },
       spawnProcess,
       onError: () => {},
     });
@@ -32,7 +33,7 @@ describe("openAppInstance", () => {
     expect(spawned).toEqual([
       "open",
       ["-n", "/Applications/Pond.app"],
-      { detached: true, stdio: "ignore" },
+      { detached: true, stdio: "ignore", env: { PATH: "/usr/bin" } },
     ]);
     expect(unrefCalls).toBe(1);
   });

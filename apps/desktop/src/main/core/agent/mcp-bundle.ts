@@ -2,6 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { app } from "electron";
 import JSZip from "jszip";
+import { pondMcpLaunch } from "./mcp-hosts";
 
 /** Claude Desktop runs bundle servers on its own Electron in Node mode, so the flag must not reach Pond. */
 const LAUNCHER = `"use strict";
@@ -43,8 +44,7 @@ async function appIcon(): Promise<Buffer | null> {
 }
 
 export async function writePondMcpBundle(
-  command = process.execPath,
-  args: Array<string> = ["--mcp"],
+  { command, args } = pondMcpLaunch(),
 ): Promise<string> {
   const icon = await appIcon();
   const manifest = {

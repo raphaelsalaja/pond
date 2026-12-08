@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, posix } from "node:path";
 import { promisify } from "node:util";
@@ -99,16 +100,31 @@ export function shareInboxPath(home: string = homedir()): string {
 
 /**
  * Linux has no fixed per-user socket directory. Prefer the session runtime
- * directory, then the XDG config root; `pond-native-host.c` repeats this order.
+ * directory, then an existing `/run/user/<uid>` socket (for stripped MCP stdio
+ * environments), then the XDG config root; `pond-native-host.c` repeats the env order.
  */
 function linuxNativeSocketPath(
   env: NodeJS.ProcessEnv = process.env,
   home: string = homedir(),
+  uid: number | null = process.getuid?.() ?? null,
+  pathExists: (path: string) => boolean = existsSync,
 ): string {
-  for (const root of [env.XDG_RUNTIME_DIR, env.XDG_CONFIG_HOME]) {
-    if (root && posix.isAbsolute(root)) {
-      return posix.join(root, "pond", "native.sock");
+  if (env.XDG_RUNTIME_DIR && posix.isAbsolute(env.XDG_RUNTIME_DIR)) {
+    return posix.join(env.XDG_RUNTIME_DIR, "pond", "native.sock");
+  }
+  if (uid !== null) {
+    const runtimeSocket = posix.join(
+      "/run/user",
+      String(uid),
+      "pond",
+      "native.sock",
+    );
+    if (pathExists(runtimeSocket)) {
+      return runtimeSocket;
     }
+  }
+  if (env.XDG_CONFIG_HOME && posix.isAbsolute(env.XDG_CONFIG_HOME)) {
+    return posix.join(env.XDG_CONFIG_HOME, "pond", "native.sock");
   }
   return posix.join(home, ".config", "pond", "native.sock");
 }
@@ -120,6 +136,8 @@ export async function nativeSocketPath(
   sandbox: string | undefined = process.env.POND_SANDBOX,
   env: NodeJS.ProcessEnv = process.env,
   home: string = homedir(),
+  uid: number | null = process.getuid?.() ?? null,
+  pathExists: (path: string) => boolean = existsSync,
 ): Promise<string> {
   if (platform === "win32") {
     const pipe = windowsNativePipePath(await sidResolver());
@@ -131,6 +149,8 @@ export async function nativeSocketPath(
   if (sandbox) {
     return posix.join(sandbox, "native.sock");
   }
-  if (platform === "linux") return linuxNativeSocketPath(env, home);
+  if (platform === "linux") {
+    return linuxNativeSocketPath(env, home, uid, pathExists);
+  }
   return posix.join(home, "Library/Application Support/Pond", "native.sock");
 }

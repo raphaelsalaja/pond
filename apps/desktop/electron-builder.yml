@@ -151,6 +151,8 @@ mac:
     # Same per-arch pipeline as ffmpeg: ffprobe-static's "arm64" build is really x86_64.
     - from: vendor/ffmpeg/darwin-${arch}/ffprobe
       to: bin/ffprobe
+    - from: packaging/pond-mcp
+      to: pond-mcp
     # Loaded by the main process to open Safari at Pond's extension; Safari answers
     # only the main process of the app that holds the extension.
     - from: resources/SafariExtension/safari-settings.node

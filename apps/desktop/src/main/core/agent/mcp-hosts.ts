@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -12,9 +13,31 @@ const McpConfigSchema = z.object({
   mcpServers: z.record(z.string(), z.unknown()),
 });
 
+export interface PondMcpLaunch {
+  command: string;
+  args: Array<string>;
+}
+
+/**
+ * How MCP clients start Pond's server. Packaged macOS builds ship a launcher that runs it as
+ * plain Node, so macOS never registers a second Pond app with a Dock icon for each client.
+ */
+export function pondMcpLaunch(
+  platform: NodeJS.Platform = process.platform,
+  resourcesPath: string = process.resourcesPath,
+  hasLauncher: (path: string) => boolean = existsSync,
+): PondMcpLaunch {
+  if (platform === "darwin" && resourcesPath) {
+    const launcher = join(resourcesPath, "pond-mcp");
+    if (hasLauncher(launcher)) {
+      return { command: launcher, args: [] };
+    }
+  }
+  return { command: process.execPath, args: ["--mcp"] };
+}
+
 export function pondMcpSnippet(
-  command = process.execPath,
-  args: Array<string> = ["--mcp"],
+  { command, args } = pondMcpLaunch(),
   host: McpHostId = "other",
 ) {
   /**
@@ -61,7 +84,8 @@ export function mcpInstallUrl(
 }
 
 export function mcpDeeplinkUrl(id: "cursor" | "vscode"): string | null {
-  return mcpInstallUrl(id, process.execPath, ["--mcp"]);
+  const { command, args } = pondMcpLaunch();
+  return mcpInstallUrl(id, command, args);
 }
 
 /** People rename the server, so a launch path pointing at Pond counts as connected too. */
