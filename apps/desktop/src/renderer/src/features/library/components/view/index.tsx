@@ -138,11 +138,12 @@ export function LibraryView() {
       void saveFolderPresentation(folderId, { pinnedCollapsed: !collapsed });
     }
   }, [collapsed, folderId]);
+  const importFolder = importFolderFor({ mode: data.mode, nav, folders });
   const actions = useCardActions(
     visibleIds,
     data.mode,
     data.sourceFilter,
-    importFolderFor({ mode: data.mode, nav, folders }),
+    importFolder,
   );
   useGridHotkeys(visibleIds);
 
@@ -213,7 +214,7 @@ export function LibraryView() {
   return (
     <SaveCollectionContextMenu
       acceptsBackground={isLibraryBackgroundTarget}
-      buildBackgroundItems={buildEmptyGalleryMenu}
+      buildBackgroundItems={() => buildEmptyGalleryMenu(importFolder?.id)}
     >
       <LibraryGrid.Root
         data-library-grid=""

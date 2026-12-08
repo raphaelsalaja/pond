@@ -193,9 +193,11 @@ export function createNewActions({
     reportSaved(result.ids);
   }
 
-  async function importClipboard(): Promise<void> {
+  async function importClipboard(folderId?: string): Promise<void> {
     const result = SaveResultSchema.parse(
-      await importClipboardWithDuplicateReview({}),
+      await importClipboardWithDuplicateReview(
+        folderId ? { folderIds: [folderId] } : {},
+      ),
     );
     if (result.reason === "cancelled") return;
     if (!result.ok || !result.ids?.length) {
@@ -203,7 +205,7 @@ export function createNewActions({
         "Copy an image or files first. Use Import from Links for URLs.",
       );
     }
-    reportSaved(result.ids);
+    reportSaved(result.ids, folderId);
   }
 
   async function importBookmarks(): Promise<void> {
