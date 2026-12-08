@@ -97,6 +97,7 @@ export function buildCanvasItems(ids: Array<string>): Array<MenuItemSpec> {
 function buildAddItems(
   ids: Array<string>,
   batch: boolean,
+  allTrashed: boolean,
 ): Array<MenuItemSpec> {
   const lastFolderId = saveLibraryBridge.lastUsedFolderId();
   const lastFolder = lastFolderId
@@ -109,6 +110,7 @@ function buildAddItems(
     {
       label: "Add Tags",
       icon: glyph(IconTagPlus),
+      hidden: allTrashed,
       shortcut: shortcutGlyphs("save.add-tag"),
       onClick: () => openTagPicker(),
     },
@@ -117,7 +119,7 @@ function buildAddItems(
         ? `Add to "${lastFolder.name}"`
         : "Add to Last Used Folder",
       icon: glyph(IconFolderPlus),
-      hidden: !lastFolder,
+      hidden: !lastFolder || allTrashed,
       shortcut: shortcutGlyphs("save.add-to-last-folder"),
       onClick: () => {
         if (lastFolder) void assignSavesToFolder(ids, lastFolder);
@@ -127,24 +129,27 @@ function buildAddItems(
       type: "submenu",
       label: "Add to Folders",
       icon: glyph(IconFolder),
+      hidden: allTrashed,
       items: buildFolderItems(ids, batch),
     },
     {
       label: "Add to Multiple Folders",
       icon: glyph(IconFolderPlus),
+      hidden: allTrashed,
       shortcut: shortcutGlyphs("save.assign-multiple-folders"),
       onClick: () => saveLibraryBridge.openFolderPicker(ids, "multiple"),
     },
     {
       label: `New Folder with ${formatPlural(ids.length, { one: "Save", other: "Saves" })}`,
       icon: glyph(IconFolderPlus),
-      hidden: !batch,
+      hidden: !batch || allTrashed,
       onClick: () => createFolderWithSaves(ids),
     },
     {
       type: "submenu",
       label: "Add to Canvas",
       icon: glyph(IconCanvas),
+      hidden: allTrashed,
       items: buildCanvasItems(ids),
     },
     {
@@ -198,11 +203,12 @@ export function buildOrganizeItems(
 
   const favorited = saves.every((item) => item.favorite === true);
   return {
-    destinations: buildAddItems(ids, batch),
+    destinations: buildAddItems(ids, batch, context.allTrashed),
     editing: [
       {
         label: favorited ? "Unfavorite" : "Favorite",
         icon: glyph(IconHeart),
+        hidden: context.allTrashed,
         shortcut: shortcutGlyphs("save.favorite"),
         onClick: () => void toggleFavorite(ids),
       },
