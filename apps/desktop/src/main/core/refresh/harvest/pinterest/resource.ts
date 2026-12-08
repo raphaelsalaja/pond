@@ -38,6 +38,7 @@ type ResourceResult<T> =
 export function listPinterestBoards(
   partition: string,
   username: string,
+  signal?: AbortSignal,
 ): Promise<BoardListResult> {
   return collectBoards(async (bookmark) => {
     const result = await fetchResource(
@@ -45,6 +46,7 @@ export function listPinterestBoards(
       boardsUrl(username, bookmark),
       BOARDS_HANDLER,
       BoardsResponseSchema,
+      signal,
     );
     return result.ok ? { ok: true, page: boardsPage(result.json) } : result;
   });
@@ -91,10 +93,46 @@ export async function latestPinterestPins(
     : result;
 }
 
+/** Reads every pin on a board, or on all of a person's boards, for a Watch fetching older pins. */
+export async function allPinterestPins(
+  partition: string,
+  handle: string,
+  board: boolean,
+  signal: AbortSignal,
+): Promise<
+  { ok: true; entries: Array<ListEntry> } | Extract<BoardLookup, { ok: false }>
+> {
+  let boards: Array<ImportCollection>;
+  if (board) {
+    const found = await findPinterestBoard(partition, handle, signal);
+    if (!found.ok) return found;
+    boards = [found.board];
+  } else {
+    const listed = await listPinterestBoards(partition, handle, signal);
+    if (!listed.ok) return listed;
+    boards = listed.boards;
+  }
+  const walk = await harvestPinterestBoards(
+    { knownIds: [], earlyStop: false },
+    boards,
+    partition,
+    signal,
+  );
+  if (walk.ok) return { ok: true, entries: walk.entries };
+  return {
+    ok: false,
+    reason:
+      walk.reason === "auth_required" || walk.reason === "rate_limited"
+        ? walk.reason
+        : "unknown",
+  };
+}
+
 export function harvestPinterestBoards(
   args: ListHarvestArgs,
   boards: ReadonlyArray<ImportCollection>,
   partition: string,
+  signal?: AbortSignal,
 ): Promise<ListHarvestResult> {
   return walkBoards(boards, args, async (boardId, bookmark) => {
     const result = await fetchResource(
@@ -102,6 +140,7 @@ export function harvestPinterestBoards(
       boardFeedUrl(boardId, bookmark),
       BOARD_FEED_HANDLER,
       BoardFeedResponseSchema,
+      signal,
     );
     return result.ok ? { ok: true, page: boardPinsPage(result.json) } : result;
   });

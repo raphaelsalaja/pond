@@ -314,6 +314,7 @@ export function buildNewMenuItems(
           label: "New Source",
           icon: <IconUserPlus />,
           keywords: "new account sync auto import connect",
+          layout: "grid",
           items: connectableSourceItems((source) =>
             newSource("connect", source),
           ),
@@ -324,6 +325,7 @@ export function buildNewMenuItems(
           label: "New Watch",
           icon: <IconEye />,
           keywords: "new source public auto import someone watch",
+          layout: "grid",
           items: watchableSourceItems((source) => newSource("watch", source)),
         },
       ],

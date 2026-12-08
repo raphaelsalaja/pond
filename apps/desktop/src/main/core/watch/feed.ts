@@ -41,6 +41,7 @@ const EntrySchema = z.object({
 });
 const ChannelSchema = z.object({
   title: TextSchema.optional(),
+  link: z.array(LinkSchema).default([]),
   item: z.array(EntrySchema).default([]),
   "@base": z.string().optional(),
 });
@@ -49,6 +50,7 @@ const FeedSchema = z.union([
     .object({ rss: z.object({ channel: ChannelSchema }) })
     .transform(({ rss }) => ({
       title: rss.channel.title,
+      links: rss.channel.link,
       entries: rss.channel.item,
       base: rss.channel["@base"],
     })),
@@ -56,12 +58,14 @@ const FeedSchema = z.union([
     .object({
       feed: z.object({
         title: TextSchema.optional(),
+        link: z.array(LinkSchema).default([]),
         entry: z.array(EntrySchema).default([]),
         "@base": z.string().optional(),
       }),
     })
     .transform(({ feed }) => ({
       title: feed.title,
+      links: feed.link,
       entries: feed.entry,
       base: feed["@base"],
     })),
@@ -73,6 +77,16 @@ const DECLARES_ENTITIES = /<!ENTITY/i;
 type FeedResult =
   | (Extract<WatchHarvestResult, { ok: true }> & { title: string | null })
   | Extract<WatchHarvestResult, { ok: false }>;
+
+type FeedPageResult =
+  | (Extract<FeedResult, { ok: true }> & { next: string | null })
+  | Extract<FeedResult, { ok: false }>;
+
+/** Paged and archived feeds (RFC 5005) link their page of older entries as `next` or `prev-archive`. */
+const OLDER_PAGE_RELS = new Set(["next", "prev-archive"]);
+
+/** Bounds a paged feed walk, since the feed's own links decide where it goes. */
+const MAX_FEED_PAGES = 50;
 
 function decodeFeed(body: Uint8Array, contentType: string | null): string {
   const prefix = Buffer.from(body.subarray(0, 4)).toString("hex");
@@ -112,6 +126,44 @@ export async function readFeed(
   fetchPage: FetchWatchPage = fetch,
   signal?: AbortSignal,
 ): Promise<FeedResult> {
+  const page = await readFeedPage(url, fetchPage, signal);
+  if (!page.ok) return page;
+  const { next: _next, ...feed } = page;
+  return feed;
+}
+
+/** Reads a feed, then follows its older-page links when the feed is paged or archived. */
+export async function readFeedHistory(
+  url: string,
+  fetchPage: FetchWatchPage = fetch,
+  signal?: AbortSignal,
+): Promise<FeedResult> {
+  const first = await readFeedPage(url, fetchPage, signal);
+  if (!first.ok) return first;
+  const entries = [...first.entries];
+  const seenUrls = new Set(entries.map((entry) => entry.url));
+  const visited = new Set([normalizeFeedUrl(url) ?? url]);
+  let next = first.next;
+  for (let pages = 1; next && pages < MAX_FEED_PAGES; pages += 1) {
+    if (visited.has(next) || signal?.aborted) break;
+    visited.add(next);
+    const page = await readFeedPage(next, fetchPage, signal);
+    if (!page.ok) break;
+    for (const entry of page.entries) {
+      if (seenUrls.has(entry.url)) continue;
+      seenUrls.add(entry.url);
+      entries.push(entry);
+    }
+    next = page.next;
+  }
+  return { ok: true, title: first.title, entries };
+}
+
+async function readFeedPage(
+  url: string,
+  fetchPage: FetchWatchPage,
+  signal?: AbortSignal,
+): Promise<FeedPageResult> {
   const address = normalizeFeedUrl(url);
   if (!address) return { ok: false, reason: "not_found" };
   const timeout = AbortSignal.timeout(15_000);
@@ -176,8 +228,12 @@ export async function readFeed(
       return href ? [{ url: href }] : [];
     });
     const { candidates } = normalizeEnqueueItems(urls, "watch:web");
+    const older = feed.links.find(
+      (link) => OLDER_PAGE_RELS.has(link.rel) && link.href,
+    );
     return {
       ok: true,
+      next: older?.href ? normalizeFeedUrl(older.href, base) : null,
       title: feed.title?.trim() || null,
       entries: candidates.map(({ url, source, sourceId }) => ({
         url,

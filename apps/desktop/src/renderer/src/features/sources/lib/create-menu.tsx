@@ -53,6 +53,7 @@ export function buildSourceNewMenuItems(handlers: {
       label: "New Source",
       icon: <IconUserPlus />,
       keywords: "connect account sync",
+      layout: "grid",
       items: connectableSourceItems(handlers.onConnect),
     },
     {
@@ -61,6 +62,7 @@ export function buildSourceNewMenuItems(handlers: {
       label: "New Watch",
       icon: <IconEye />,
       keywords: "public account follow",
+      layout: "grid",
       items: watchableSourceItems(handlers.onWatch),
     },
     {

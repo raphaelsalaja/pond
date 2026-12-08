@@ -10,11 +10,13 @@ import {
   navigateWithTimeout,
 } from "../refresh/harvest-window/navigation";
 import { leaseWindow } from "../refresh/harvest-window/pool";
-import type { WatchEntry, WatchHarvestResult } from "./types";
+import { scrollLoopScript, scrollPlan } from "./scroll-plan";
+import type { ScrollPlan } from "./scroll-plan";
+import type { WatchDepth, WatchEntry, WatchHarvestResult } from "./types";
 
 /** Instagram/Twitter watch listing scrolls the profile in a hidden window on a connected account's partition; both platforms auth-wall logged-out visitors. */
 
-const COLLECT_TIMEOUT_MS = 60_000;
+const SCROLL_PAUSE_MS = 1800;
 
 function profileUrl(
   source: Source,
@@ -31,7 +33,7 @@ function profileUrl(
   return null;
 }
 
-function buildCollectorExpression(source: Source): string {
+function buildCollectorExpression(source: Source, plan: ScrollPlan): string {
   const pattern =
     source === "instagram"
       ? String.raw`/^\/(?:[^/]+\/)?(?:p|reel)\/[A-Za-z0-9_-]+/`
@@ -52,13 +54,7 @@ function buildCollectorExpression(source: Source): string {
           links.push(url);
         }
       };
-      await sleep(3000);
-      collect();
-      for (let i = 0; i < 4; i += 1) {
-        window.scrollBy(0, window.innerHeight * 2);
-        await sleep(1800);
-        collect();
-      }
+      ${scrollLoopScript(plan)}
       return { links };
     })()
   `;
@@ -77,8 +73,10 @@ export async function listProfileWatch(
   handle: string,
   partition: string,
   kind?: WatchKind,
+  depth: WatchDepth = "latest",
 ): Promise<WatchHarvestResult> {
   const target = profileUrl(source, handle, kind);
+  const plan = scrollPlan(depth, SCROLL_PAUSE_MS);
   if (!target) return { ok: false, reason: "unknown" };
   const lease = await leaseWindow(source, { partition });
   try {
@@ -95,11 +93,11 @@ export async function listProfileWatch(
     }
     const raw = await Promise.race<unknown>([
       lease.win.webContents.executeJavaScript(
-        buildCollectorExpression(source),
+        buildCollectorExpression(source, plan),
         true,
       ),
       new Promise<string>((resolve) => {
-        setTimeout(() => resolve("__pond_watch_timeout__"), COLLECT_TIMEOUT_MS);
+        setTimeout(() => resolve("__pond_watch_timeout__"), plan.timeoutMs);
       }),
     ]);
     if (raw === "__pond_watch_timeout__") {

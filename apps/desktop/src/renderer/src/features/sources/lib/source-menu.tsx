@@ -247,30 +247,35 @@ function importScopeItem(target: SourceMenuTarget): MenuItemSpec | null {
   };
 }
 
+function olderFetchItem(target: SourceMenuTarget): MenuItemSpec {
+  return {
+    label: "Fetch Older Saves",
+    icon: <IconArchive />,
+    disabled:
+      !target.model.connected ||
+      target.model.tone === "run" ||
+      target.importPending === true,
+    onClick: () => void window.pond.syncRunNow(target.id, { forceFull: true }),
+  };
+}
+
 function fetchItems(target: SourceMenuTarget): Array<MenuItemSpec> {
   const scopeItem = importScopeItem(target);
   const items: Array<MenuItemSpec> = target.importPending
     ? []
     : [primaryFetchItem(target)];
   if (scopeItem) items.push(scopeItem);
-  if (target.type === "account" && target.source === "mymind") {
+  if (target.type === "watch") {
+    items.push(olderFetchItem(target));
+  } else if (target.source === "mymind") {
     items.push({
       label: "Import Older Saves",
       icon: <IconArchive />,
       onClick: () => void importMymindExport(),
     });
-  } else if (target.type === "account") {
+  } else {
     items.push(
-      {
-        label: "Fetch Older Saves",
-        icon: <IconArchive />,
-        disabled:
-          !target.model.connected ||
-          target.model.tone === "run" ||
-          target.importPending === true,
-        onClick: () =>
-          void window.pond.syncRunNow(target.id, { forceFull: true }),
-      },
+      olderFetchItem(target),
       {
         label: "Fetch Save Details",
         icon: <IconNotepad />,
@@ -570,7 +575,27 @@ function fetchRows(target: SourceMenuTarget): Array<SourceActionRow> {
           },
     ],
   });
-  if (target.type !== "account") return rows;
+  const olderRow: SourceActionRow = {
+    id: "older",
+    title: "Fetch Older Saves",
+    description:
+      target.type === "watch"
+        ? "Reads back through older posts instead of only the newest."
+        : "Walks your whole history instead of stopping early.",
+    disabled: pending || !connected || tone === "run",
+    actions: [
+      {
+        label: "Fetch",
+        name: "Fetch Older Saves",
+        onClick: () =>
+          void window.pond.syncRunNow(target.id, { forceFull: true }),
+      },
+    ],
+  };
+  if (target.type !== "account") {
+    rows.push(olderRow);
+    return rows;
+  }
   if (target.source === "mymind") {
     rows.push({
       id: "older",
@@ -587,20 +612,7 @@ function fetchRows(target: SourceMenuTarget): Array<SourceActionRow> {
     return rows;
   }
   rows.push(
-    {
-      id: "older",
-      title: "Fetch Older Saves",
-      description: "Walks your whole history instead of stopping early.",
-      disabled: pending || !connected || tone === "run",
-      actions: [
-        {
-          label: "Fetch",
-          name: "Fetch Older Saves",
-          onClick: () =>
-            void window.pond.syncRunNow(target.id, { forceFull: true }),
-        },
-      ],
-    },
+    olderRow,
     {
       id: "details",
       title: "Fetch Save Details",

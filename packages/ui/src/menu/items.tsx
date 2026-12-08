@@ -39,6 +39,8 @@ interface MenuSubmenuItem {
   disabled?: boolean;
   hidden?: boolean;
   keywords?: string;
+  /** `grid` lays a long run of peers, such as services, out as tiles with the icon above the label. */
+  layout?: "list" | "grid";
   items: Array<MenuItemSpec>;
 }
 
@@ -166,7 +168,10 @@ interface MenuParts {
     sideOffset?: number;
     alignOffset?: number;
   }>;
-  Popup: React.ComponentType<{ children?: ReactNode }>;
+  Popup: React.ComponentType<{
+    children?: ReactNode;
+    "data-layout"?: "grid";
+  }>;
 }
 
 function pruneSpecs(items: Array<MenuItemSpec>): Array<MenuItemSpec> {
@@ -385,7 +390,9 @@ function renderSpec(
             sideOffset={-2}
             alignOffset={-6}
           >
-            <parts.Popup>
+            <parts.Popup
+              data-layout={spec.layout === "grid" ? "grid" : undefined}
+            >
               {pruneSpecs(spec.items).map((child, i) =>
                 renderSpec(child, specKey(child, i), parts),
               )}

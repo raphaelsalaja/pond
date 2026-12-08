@@ -7,9 +7,11 @@ import {
 } from "../refresh/harvest-window/constants";
 import { navigateWithTimeout } from "../refresh/harvest-window/navigation";
 import { leaseWindow } from "../refresh/harvest-window/pool";
-import type { WatchEntry, WatchHarvestResult } from "./types";
+import { scrollLoopScript, scrollPlan } from "./scroll-plan";
+import type { ScrollPlan } from "./scroll-plan";
+import type { WatchDepth, WatchEntry, WatchHarvestResult } from "./types";
 
-const COLLECT_TIMEOUT_MS = 60_000;
+const SCROLL_PAUSE_MS = 1500;
 
 function pageUrl(handle: string): string {
   const segs = handle
@@ -20,7 +22,7 @@ function pageUrl(handle: string): string {
   return `https://www.cosmos.so/${segs}`;
 }
 
-const COLLECTOR = `
+const collector = (plan: ScrollPlan): string => `
   (async () => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     if (/\\/(login|sign-in|signup|auth)/.test(location.pathname)) {
@@ -53,13 +55,7 @@ const COLLECTOR = `
         if (m) push(m[1]);
       }
     };
-    await sleep(3000);
-    collect();
-    for (let i = 0; i < 4; i += 1) {
-      window.scrollBy(0, window.innerHeight * 2);
-      await sleep(1500);
-      collect();
-    }
+    ${scrollLoopScript(plan)}
     return { links };
   })()
 `;
@@ -76,8 +72,10 @@ const CosmosPageSchema = z.object({
 
 export async function listCosmosWatch(
   handle: string,
+  depth: WatchDepth = "latest",
 ): Promise<WatchHarvestResult> {
   const target = pageUrl(handle);
+  const plan = scrollPlan(depth, SCROLL_PAUSE_MS);
   const lease = await leaseWindow("cosmos", { partition: PUBLIC_PARTITION });
   try {
     const navOk = await navigateWithTimeout(lease.win, target, NAV_TIMEOUT_MS);
@@ -89,9 +87,9 @@ export async function listCosmosWatch(
       return { ok: false, reason: "not_found" };
     }
     const raw = await Promise.race<unknown>([
-      lease.win.webContents.executeJavaScript(COLLECTOR, true),
+      lease.win.webContents.executeJavaScript(collector(plan), true),
       new Promise<string>((resolve) => {
-        setTimeout(() => resolve("__pond_watch_timeout__"), COLLECT_TIMEOUT_MS);
+        setTimeout(() => resolve("__pond_watch_timeout__"), plan.timeoutMs);
       }),
     ]);
     if (raw === "__pond_watch_timeout__") {

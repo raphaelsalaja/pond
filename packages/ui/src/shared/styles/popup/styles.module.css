@@ -290,3 +290,33 @@
   background: var(--ds-border-subtle);
   border: 0;
 }
+
+/* A grid popup shows a long run of peers, such as services, as tiles: icon above label, three across. */
+.popup[data-layout="grid"] {
+  --popup-padding-inline: var(--ds-space-sm);
+  --popup-item-inset: 0px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ds-space-2xs);
+  width: auto;
+
+  .item {
+    flex-direction: column;
+    gap: var(--ds-space-sm);
+    justify-content: center;
+    padding: var(--ds-space-md) var(--ds-space-xs) var(--ds-space-sm);
+    text-align: center;
+  }
+
+  /* Zoom keeps the spec's 16px icon, so the same item still fits a list row when search flattens the menu. */
+  .icon {
+    margin: 0;
+    zoom: 1.75;
+  }
+
+  .label {
+    flex: none;
+    max-width: 100%;
+    padding-inline-end: 0;
+  }
+}

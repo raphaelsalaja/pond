@@ -291,9 +291,30 @@ describe("buildSourceActionMenu", () => {
     expect(groups(buildSourceActionMenu(watch()))).toEqual([
       ["Open Twitter List", "Show Saved Items"],
       ["Copy List Link", "Copy List ID", "Copy Connection ID"],
-      ["Fetch New Saves"],
+      ["Fetch New Saves", "Fetch Older Saves"],
       ["Stop Watching"],
     ]);
+  });
+
+  it("asks a watch for its older posts", () => {
+    const older = findItem(buildSourceActionMenu(watch()), "Fetch Older Saves");
+    if (!older || !("onClick" in older)) {
+      throw new Error("Missing Fetch Older Saves");
+    }
+    older.onClick?.();
+    expect(window.pond.syncRunNow).toHaveBeenCalledWith("watch-twitter", {
+      forceFull: true,
+    });
+    expect(
+      buildSourceActionRows(watch()).fetch.map((row) => row.title),
+    ).toEqual(["Fetch New Saves", "Fetch Older Saves"]);
+  });
+
+  it("holds a watch's older fetch while a fetch runs", () => {
+    const running = { ...ready, tone: "run" as const };
+    expect(
+      findItem(buildSourceActionMenu(watch(running)), "Fetch Older Saves"),
+    ).toMatchObject({ disabled: true });
   });
 
   it("hides profile actions without a usable handle", () => {

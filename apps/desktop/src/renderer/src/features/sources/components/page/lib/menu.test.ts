@@ -117,6 +117,7 @@ describe("buildSourceMenu", () => {
       "Copy List ID",
       "Copy Connection ID",
       "Fetch New Saves",
+      "Fetch Older Saves",
       "Stop Watching",
     ]);
   });

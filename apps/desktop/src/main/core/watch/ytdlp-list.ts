@@ -7,10 +7,13 @@ import { sourceIdFromUrl } from "../pipeline/url";
 import { binariesAvailable } from "../refresh/binaries";
 import { runWithTimeout } from "../refresh/yt-dlp-process";
 import { ensureYtDlp } from "../refresh/yt-dlp-updater";
-import type { WatchEntry, WatchHarvestResult } from "./types";
+import type { WatchDepth, WatchEntry, WatchHarvestResult } from "./types";
 
 const LIST_TIMEOUT_MS = 60_000;
 const LIST_CAP = 60;
+/** An older-posts walk lists a whole channel, page by page, so it gets far longer. */
+const OLDER_LIST_TIMEOUT_MS = 8 * 60_000;
+const OLDER_LIST_CAP = 5000;
 
 function listUrl(
   source: Source,
@@ -54,6 +57,7 @@ export async function listYtdlpWatch(
   handle: string,
   kind?: WatchKind,
   signal?: AbortSignal,
+  depth: WatchDepth = "latest",
 ): Promise<WatchHarvestResult> {
   await ensureYtDlp();
   const { ytdlp } = binariesAvailable();
@@ -71,7 +75,7 @@ export async function listYtdlpWatch(
     "--dump-json",
     "--no-warnings",
     "--playlist-end",
-    String(LIST_CAP),
+    String(depth === "older" ? OLDER_LIST_CAP : LIST_CAP),
     "--socket-timeout",
     "20",
     target,
@@ -79,10 +83,13 @@ export async function listYtdlpWatch(
   const { code, stdout, stderr } = await runWithTimeout(
     ytdlp,
     argv,
-    LIST_TIMEOUT_MS,
+    depth === "older" ? OLDER_LIST_TIMEOUT_MS : LIST_TIMEOUT_MS,
     signal,
   );
-  if (code === 124) return { ok: false, reason: "timeout" };
+  /** A long walk that runs out of time still keeps the posts it listed. */
+  if (code === 124 && (depth === "latest" || stdout.trim().length === 0)) {
+    return { ok: false, reason: "timeout" };
+  }
   if (code === 125) return { ok: false, reason: "unknown" };
   if (code !== 0 && stdout.trim().length === 0) {
     const tail = stderr.slice(-300);

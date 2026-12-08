@@ -23,3 +23,6 @@ export type WatchHarvestResult =
         | "unavailable"
         | "unknown";
     };
+
+/** `latest` reads the newest slice of a Watch; `older` walks back as far as the source lets Pond read. */
+export type WatchDepth = "latest" | "older";
