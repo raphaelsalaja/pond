@@ -18,6 +18,11 @@ function findItem(
   return undefined;
 }
 
+function shortcutOf(folderId: string | undefined, label: string) {
+  const item = findItem(buildEmptyGalleryMenu(folderId), label);
+  return item && "shortcut" in item ? item.shortcut : undefined;
+}
+
 describe("empty gallery menu", () => {
   beforeEach(() => {
     bridge.use({
@@ -80,9 +85,42 @@ describe("empty gallery menu", () => {
       "Import Files",
       "Import Folders",
       "Import from Links",
-      "Download Video or Audio",
       "Import from Clipboard",
-      "Import Bookmarks",
     ]);
+  });
+
+  it("imports files picked from a Folder's menu into that Folder", async () => {
+    const imported = Promise.withResolvers<unknown>();
+    bridge.use({
+      query: {
+        "saves.listBlankDocuments": () => ({ kinds: [], icons: {} }),
+        "saves.pickImportPaths": () => ({ paths: ["/tmp/poster.png"] }),
+        "saves.reviewImportDuplicates": () => ({ candidates: [] }),
+        "saves.importFiles": (input) => {
+          imported.resolve(input);
+          return { ok: true, ids: ["one"] };
+        },
+      },
+    });
+    const item = findItem(buildEmptyGalleryMenu("folder-1"), "Import Files");
+    if (!item || !("onClick" in item)) throw new Error("No Import Files item");
+    item.onClick?.();
+    expect(await imported.promise).toEqual({
+      paths: ["/tmp/poster.png"],
+      folderIds: ["folder-1"],
+    });
+  });
+
+  it("shows shortcuts only where the keys do the same thing", () => {
+    for (const label of [
+      "New Folder",
+      "Import Files",
+      "Import Folders",
+      "Import from Links",
+    ]) {
+      expect(shortcutOf(undefined, label)).toBeTruthy();
+      expect(shortcutOf("folder-1", label)).toBeUndefined();
+    }
+    expect(shortcutOf("folder-1", "New Note")).toBeTruthy();
   });
 });

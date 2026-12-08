@@ -3,7 +3,7 @@ import { useSelector } from "@tanstack/react-store";
 import { Store } from "@tanstack/store";
 
 export type NewMenuDialog =
-  | { kind: "links" }
+  | { kind: "links"; folderId?: string }
   | {
       kind: "repair";
       repair: LibraryRepairKind;

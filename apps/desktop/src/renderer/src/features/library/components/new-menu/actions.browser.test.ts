@@ -241,6 +241,19 @@ describe("new menu actions", () => {
     expect(window.pond.query).not.toHaveBeenCalled();
   });
 
+  it("files links for a folder into that folder", async () => {
+    bridge.use({
+      query: { "saves.quickAdd": () => ({ ok: true, id: "one" }) },
+    });
+    await expect(importLinks("https://one.test", "posters")).resolves.toEqual(
+      [],
+    );
+    expect(window.pond.query).toHaveBeenCalledExactlyOnceWith(
+      "saves.quickAdd",
+      { url: "https://one.test", folderId: "posters" },
+    );
+  });
+
   it("keeps only failed links for retry, including rejected queries", async () => {
     bridge.use({
       query: {

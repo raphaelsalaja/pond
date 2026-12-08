@@ -80,6 +80,7 @@ export function NewMenuDialogHost() {
     return (
       <SaveDialog
         open={presentation.open}
+        folderId={kind.folderId}
         onClose={() => newMenuDialog.close()}
       />
     );
