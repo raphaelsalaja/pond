@@ -1,5 +1,5 @@
 import type { IconComponent } from "@pond/icons/types";
-import { useLocation, useRouter } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import type { AnyRouter } from "@tanstack/react-router";
 import { useRouteLocation } from "@/shared/hooks/use-route-location";
 import { getAppRouter } from "@/shared/lib/app-router";
@@ -115,13 +115,6 @@ export function routeMeta(router: AnyRouter, pathname: string): RouteMeta {
 export function useRouteMeta(): RouteMeta {
   const router = useRouter();
   const pathname = useRouteLocation((location) => location.pathname);
-  return routeMeta(router, pathname);
-}
-
-/** Follows the latest location, for chrome that must move before a code-split page loads. */
-export function useLatestRouteMeta(): RouteMeta {
-  const router = useRouter();
-  const pathname = useLocation({ select: (location) => location.pathname });
   return routeMeta(router, pathname);
 }
 

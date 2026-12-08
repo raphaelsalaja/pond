@@ -2,18 +2,18 @@ import {
   useDetailsOpen,
   useSidebarOpen,
 } from "@/features/library/state/library-chrome";
-import { useLatestRouteMeta, useRouteMeta } from "@/shared/lib/route-meta";
+import { useRouteMeta } from "@/shared/lib/route-meta";
 import type { RailPage, ShellDetails } from "@/shared/lib/route-meta";
 
 export type { RailPage, ShellDetails } from "@/shared/lib/route-meta";
 
-/** Reads the latest location, so the Sidebar narrows with the URL instead of after a code-split route loads. */
+/** Reads the committed location, so the Sidebar narrows in the same commit as the page that asks for it, never under the outgoing page while the next one loads. */
 export function useRailOnlySidebar(): boolean {
-  return useLatestRouteMeta().railOnly;
+  return useRouteMeta().railOnly;
 }
 
 export function useHiddenSidebar(): boolean {
-  return useLatestRouteMeta().sidebarHidden;
+  return useRouteMeta().sidebarHidden;
 }
 
 export function useShellDetails(): ShellDetails | null {
