@@ -8,6 +8,7 @@ import {
   IconFileExport,
   IconLock,
   IconMagnifier,
+  IconPinTack,
   IconPrint,
   IconSidebarLeft,
   IconTextA,
@@ -37,6 +38,9 @@ export interface NoteMenuProps {
   editable: boolean;
   locked: boolean;
   onLockedChange: (locked: boolean) => void;
+  /** Whether the Note sits in the pane beside the Library. */
+  docked: boolean;
+  onDockedChange: (docked: boolean) => void;
   source: boolean;
   onSourceChange: (source: boolean) => void;
   outline: boolean;
@@ -56,6 +60,7 @@ export function NoteMenu(props: NoteMenuProps) {
     fileIndex,
     editable,
     locked,
+    docked,
     source,
     outline,
   } = props;
@@ -123,6 +128,16 @@ export function NoteMenu(props: NoteMenuProps) {
                     <Menu.CheckboxItemIndicator />
                   </Menu.CheckboxItem>
                 ) : null}
+                <Menu.CheckboxItem
+                  checked={docked}
+                  onCheckedChange={(next) => props.onDockedChange(next)}
+                >
+                  <Menu.ItemIcon>
+                    <IconPinTack />
+                  </Menu.ItemIcon>
+                  <Menu.ItemLabel>Dock Beside Library</Menu.ItemLabel>
+                  <Menu.CheckboxItemIndicator />
+                </Menu.CheckboxItem>
               </Menu.Group>
               <Menu.Separator />
               <Menu.Group>

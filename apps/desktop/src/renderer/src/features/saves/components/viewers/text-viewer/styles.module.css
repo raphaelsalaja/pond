@@ -366,3 +366,8 @@
   color: var(--ds-accent-contrast);
   background-color: var(--ds-accent);
 }
+
+/* The pane beside the Library is narrower than the viewer, so the page keeps less margin. */
+.root[data-docked] {
+  padding-inline: var(--ds-space-lg);
+}

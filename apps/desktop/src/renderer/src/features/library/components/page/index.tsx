@@ -6,6 +6,7 @@ import {
   LibrarySearchActions,
 } from "@/features/library/components/chrome";
 import { InboxReview } from "@/features/library/components/inbox-review";
+import { NoteDock } from "@/features/library/components/note-dock";
 import { RailPages } from "@/features/library/components/rail-pages";
 import { SaveDetailPage } from "@/features/library/components/save-detail-page";
 import { NotificationBridge } from "@/features/notifications";
@@ -53,25 +54,28 @@ export function Library() {
           <div ref={setPageToolbarHost} />
         )}
       </Window.Header>
-      <Window.Body className={styles.stage}>
-        {surface === "rail" ? null : (
-          <div
-            className={styles.surface}
-            data-suppressed={saveOpen || undefined}
-            inert={covered || undefined}
-            aria-hidden={covered || undefined}
-          >
-            <Outlet />
-          </div>
-        )}
-        {grid ? <InboxReview /> : null}
-        {saveId !== null ? (
-          <div className={styles.overlay}>
-            <SaveDetailPage id={saveId} />
-          </div>
-        ) : null}
-        <RailPages />
-        <NotificationBridge />
+      <Window.Body className={styles.body}>
+        <div className={styles.stage}>
+          {surface === "rail" ? null : (
+            <div
+              className={styles.surface}
+              data-suppressed={saveOpen || undefined}
+              inert={covered || undefined}
+              aria-hidden={covered || undefined}
+            >
+              <Outlet />
+            </div>
+          )}
+          {grid ? <InboxReview /> : null}
+          {saveId !== null ? (
+            <div className={styles.overlay}>
+              <SaveDetailPage id={saveId} />
+            </div>
+          ) : null}
+          <RailPages />
+          <NotificationBridge />
+        </div>
+        <NoteDock />
       </Window.Body>
     </>
   );
