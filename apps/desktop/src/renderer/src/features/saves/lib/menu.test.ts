@@ -1023,6 +1023,42 @@ describe("buildSaveMenu", () => {
     ).not.toContain("Fish");
   });
 
+  it("hides organization actions for trashed saves", () => {
+    const trashed = topLevelLabels(
+      buildSaveMenu(fileSave({ deletedAt: 1 }), { clipboardEmpty: true }),
+    );
+    for (const label of [
+      "Add Tags",
+      "Add to Folders",
+      "Add to Multiple Folders",
+      "Add to Canvas",
+      "Favorite",
+    ]) {
+      expect(trashed).not.toContain(label);
+    }
+    expect(trashed).toEqual(
+      expect.arrayContaining([
+        "Export",
+        "Restore from Trash",
+        "Delete Forever",
+      ]),
+    );
+  });
+
+  it("keeps organization actions for live saves", () => {
+    expect(
+      topLevelLabels(buildSaveMenu(fileSave(), { clipboardEmpty: true })),
+    ).toEqual(
+      expect.arrayContaining([
+        "Add Tags",
+        "Add to Folders",
+        "Add to Multiple Folders",
+        "Add to Canvas",
+        "Favorite",
+      ]),
+    );
+  });
+
   it("shows Rename only for a local save", () => {
     expect(
       visibleLabels(buildSaveMenu(fileSave(), { clipboardEmpty: true })),

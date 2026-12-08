@@ -41,11 +41,12 @@ export async function toggleFavorite(
   }
   const favorite = nextFavorite(ids);
   try {
-    const { undoId } = await bulkMutation(ids, {
+    const { changed, undoId } = await bulkMutation(ids, {
       kind: "favorite",
       favorite,
     });
-    const subject = ids.length === 1 ? "" : ` ${savesLabel(ids.length)}`;
+    if (!changed) return;
+    const subject = changed === 1 ? "" : ` ${savesLabel(changed)}`;
     notifyUndoable({
       id: "favorite",
       title: favorite ? `Favorited${subject}` : `Unfavorited${subject}`,
