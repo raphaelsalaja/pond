@@ -29,6 +29,7 @@ import {
   setSaveFolders,
 } from "../folders";
 import { extractFontFamily, renameWithFamily } from "../font-metadata";
+import { forgetForFish, rememberForFish } from "../memory/active-memory";
 import {
   duplicateMergeReceiptSchema,
   mergeDuplicateSaves,
@@ -42,6 +43,8 @@ import { syncAccount } from "../sync";
 import { createTag, mergeTags, renameTag, setSaveTags } from "../tags";
 import { fishMcp } from "./fish-mcp/live";
 import { isMcpOperation } from "./fish-mcp/operations";
+import { memoryChangePayload, rememberPayload } from "./memory-tools";
+import type { RememberPayload } from "./memory-tools";
 import { applyPondOperation, summarizeOperationResult } from "./operations";
 import { filterGroup } from "./tools";
 
@@ -100,6 +103,8 @@ export const reviewDependencies = {
   undoDuplicateMerge,
   applyPondOperation,
   prepareTools: () => fishMcp.ensure(),
+  rememberMemory: rememberForFish,
+  forgetMemory: forgetForFish,
 };
 type ReviewDependencies = typeof reviewDependencies;
 
@@ -259,6 +264,14 @@ async function writeAction(
   action: "apply" | "undo",
   deps: ReviewDependencies,
 ) {
+  if (change.action === "remember") {
+    change.payload = await writeMemory(
+      rememberPayload.parse(change.payload),
+      action,
+      deps,
+    );
+    return;
+  }
   if (change.action === "runOperation") {
     if (action === "undo") {
       throw new Error("Use Pond's Undo for this operation.");
@@ -444,6 +457,32 @@ async function writeAction(
   /** A JSON round trip, unlike structuredClone, drops the undefined and non-JSON values `z.json()` rejects. */
   const serialized = JSON.stringify(payload);
   change.payload = z.record(z.string(), z.json()).parse(JSON.parse(serialized));
+}
+
+/** Writes the memory a fish proposed, or takes back exactly that write, and returns the payload to keep. */
+async function writeMemory(
+  payload: RememberPayload,
+  action: "apply" | "undo",
+  deps: ReviewDependencies,
+) {
+  const { memoryId, recordedAt, ...proposal } = payload;
+  if (action === "undo") {
+    if (!memoryId) throw new Error("This memory was never written.");
+    const result = await deps.forgetMemory({
+      libraryId: proposal.libraryId,
+      id: memoryId,
+      recordedAt,
+    });
+    if (!result.ok) throw new Error(result.error);
+    return memoryChangePayload(proposal);
+  }
+  const result = await deps.rememberMemory(proposal);
+  if (!result.ok) throw new Error(result.error);
+  return memoryChangePayload({
+    ...proposal,
+    memoryId: result.unit.id,
+    recordedAt: result.unit.recordedAt,
+  });
 }
 
 async function exportToDirectory(

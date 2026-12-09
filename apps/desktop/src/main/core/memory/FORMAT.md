@@ -70,9 +70,15 @@ Frontmatter that isn't YAML, has no closing `---`, misses a required field, has 
 
 Agents outside Pond can't create or change `context` or `directive` units, and can't write at all until the person turns on Write Memory in Settings, Model Context Protocol.
 
+Fish write through the same writer, but only after the person approves. A fish's `remember` tool proposes a memory as a pending change in the chat; Apply writes it with actor `fish:<id>` (`rememberForFish`), and Undo removes exactly that write with `forget`, unless the file changed since. Because the person approves each one, a fish may propose `context` and `directive` units too, and the Write Memory setting doesn't apply to fish.
+
 ## Recall
 
 `recallMemory` ranks units by keyword and, when semantic search is on, by meaning, then packs whole units into a token budget, best first. A unit another match supersedes is left out. If even the best match doesn't fit, its text is cut and marked `truncated`. Each unit lists the live Saves it cites by id, title and URL.
+
+## Fish chats
+
+A fish has the same `recall` as outside agents, with citations limited to Saves inside its scope. Every chat also starts with memory (`chat-memory.ts`): the person's `context` and `directive` units, global first, within 1,500 tokens, then a recall on the chat's opening message among the other kinds within 500. It's built from the opening message, not the latest, so every turn of a chat starts from the same memory.
 
 ## Reconcile
 

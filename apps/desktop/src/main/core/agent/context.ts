@@ -15,13 +15,16 @@ import {
   assistantSource,
 } from "../../../shared/assistant";
 import type { AssistantQuestion } from "../../../shared/assistant";
+import { libraryId } from "../../paths";
 import { folderIdsForSave, listFolders } from "../folders";
 import { normalizeTagList } from "../tags";
 import type { ToolSpec } from "./complete";
+import { memoryTools } from "./memory-tools";
 import { pondOperationTools } from "./operations";
 import { boundedSource } from "./output";
 import { createToolTracker } from "./tool-steps";
 import {
+  admittedSaveIds,
   applyFilter,
   applyFilterInput,
   citeSaves,
@@ -47,6 +50,9 @@ import type { LibraryScope } from "./tools";
 
 export const contextDependencies = {
   pondOperationTools,
+  memoryTools,
+  admittedSaveIds,
+  libraryId,
   folderIdsForSave,
   listFolders,
   searchLibrary,
@@ -84,6 +90,8 @@ export function libraryContext(
     onResults?: (results: Array<AssistantResultSet>) => void;
     onSteps?: (steps: Array<AssistantToolStep>) => void;
     visionEnabled?: () => boolean;
+    /** Who a memory this chat proposes is from, such as `fish:<id>`. */
+    actor?: string;
   },
   deps = contextDependencies,
 ) {
@@ -455,6 +463,22 @@ export function libraryContext(
       },
     },
   ];
+  tools.push(
+    ...deps.memoryTools({
+      signal: input.signal,
+      actor: input.actor ?? "fish",
+      libraryId: deps.libraryId,
+      admit: (ids) => deps.admittedSaveIds(ids, input.scope),
+      read: (id) => sources.has(id),
+      propose: (change) => {
+        if (changes.size >= ASSISTANT_CHANGE_CAP) {
+          throw new Error("There are too many pending changes in this reply.");
+        }
+        changes.set(change.id, change);
+      },
+      onActivity: input.onActivity,
+    }),
+  );
   const proposedOperations = new Map<string, string>();
   tools.push(
     ...deps.pondOperationTools({

@@ -6,11 +6,14 @@ import { getDb } from "../../db";
 import { resolvePaths } from "../../paths";
 import { MCP_ACCESS_OFF, mcpToolAllowed } from "../agent/mcp-access";
 import { encodeQueryEmbeddings } from "../query-embeddings";
+import { chatMemory, chatMemoryContext } from "./chat-memory";
 import type { MemoryKind } from "./format";
 import { embedLibraryMemory } from "./library-memory";
 import { reconcileMemory } from "./memory-index";
 import { createMemoryWriter } from "./memory-writer";
 import type {
+  ForgetInput,
+  ForgetResult,
   MemoryWriter,
   RememberInput,
   RememberResult,
@@ -79,15 +82,71 @@ async function queryVector(query: string): Promise<ArrayLike<number> | null> {
 }
 
 /**
+ * Which of these live Saves a reader may see. A fish limited to some folders
+ * or tags passes this, so a memory never names a Save outside its scope.
+ */
+export type AdmitSaves = (
+  ids: ReadonlyArray<string>,
+) => Promise<ReadonlySet<string>>;
+
+function citer(admit: AdmitSaves | undefined) {
+  if (!admit) return citeSaves;
+  return async (ids: ReadonlyArray<string>) => {
+    const cited = await citeSaves(ids);
+    const admitted = cited.size ? await admit([...cited.keys()]) : new Set();
+    return new Map([...cited].filter(([id]) => admitted.has(id)));
+  };
+}
+
+/**
  * Recalls from the open Library's memory. Reads `memory/` first, so a file
  * written by another process or edited in another app is found even while
  * Pond is closed and nothing watches the folder.
  */
-export async function recallActiveMemory(input: RecallInput): Promise<Recall> {
+export async function recallActiveMemory(
+  input: RecallInput,
+  admit?: AdmitSaves,
+): Promise<Recall> {
   const db = await getDb();
   await reconcileMemory(db.$raw, resolvePaths().libraryRoot);
   const vector = await queryVector(input.query);
-  return recallMemory(db.$raw, input, { citeSaves, vector });
+  return recallMemory(db.$raw, input, { citeSaves: citer(admit), vector });
+}
+
+/**
+ * The open Library's memory for a fish chat, as model context: the person's
+ * context and rules, and a small recall on the chat's opening message.
+ */
+export async function chatMemoryForActiveLibrary(
+  opening: string,
+  admit?: AdmitSaves,
+): Promise<string> {
+  const db = await getDb();
+  await reconcileMemory(db.$raw, resolvePaths().libraryRoot);
+  const query = opening.trim().slice(0, 2000);
+  const vector = query ? await queryVector(query) : null;
+  return chatMemoryContext(
+    await chatMemory(db.$raw, query, { citeSaves: citer(admit), vector }),
+  );
+}
+
+/**
+ * Writes memory a fish proposed, once the person approved it in the chat.
+ * That approval is the gate, so the Write Memory setting, which is for agents
+ * outside Pond, doesn't apply, and a fish may draft context and rules too.
+ */
+export async function rememberForFish(
+  input: RememberInput,
+): Promise<RememberResult> {
+  const writer = await activeMemoryWriter();
+  const result = await writer.remember(input);
+  if (result.ok) embedLibraryMemory(await getDb());
+  return result;
+}
+
+/** Takes back memory a fish wrote, when the person undoes it in the chat. */
+export async function forgetForFish(input: ForgetInput): Promise<ForgetResult> {
+  return (await activeMemoryWriter()).forget(input);
 }
 
 /**

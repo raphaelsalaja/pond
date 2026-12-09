@@ -350,3 +350,130 @@ describe("Pond operation reviews", () => {
     });
   });
 });
+
+describe("memory reviews", () => {
+  const proposal = {
+    kind: "project_status",
+    scope: "project:pond",
+    libraryId: "library-a",
+    actor: "fish:koi",
+    body: "Deploys wait for the native tests to pass.",
+  };
+  const unit = {
+    id: "memory-1",
+    path: "memory-1.md",
+    version: 1,
+    kind: "project_status" as const,
+    scope: "project:pond",
+    occurredAt: null,
+    recordedAt: "2026-12-09T01:00:00.000Z",
+    actor: "fish:koi",
+    saves: [],
+    supersedes: null,
+    title: "memory-1",
+    body: proposal.body,
+    extra: {},
+    managed: true,
+  };
+  function memoryDeps(
+    remembered: Awaited<ReturnType<Dependencies["rememberMemory"]>> = {
+      ok: true,
+      unit,
+    },
+    forgotten: Awaited<ReturnType<Dependencies["forgetMemory"]>> = {
+      ok: true,
+    },
+  ) {
+    const remembered_: Array<Parameters<Dependencies["rememberMemory"]>> = [];
+    const forgotten_: Array<Parameters<Dependencies["forgetMemory"]>> = [];
+    return {
+      remembered: remembered_,
+      forgotten: forgotten_,
+      deps: {
+        ...deps,
+        rememberMemory: async (
+          ...args: Parameters<Dependencies["rememberMemory"]>
+        ) => {
+          remembered_.push(args);
+          return remembered;
+        },
+        forgetMemory: async (
+          ...args: Parameters<Dependencies["forgetMemory"]>
+        ) => {
+          forgotten_.push(args);
+          return forgotten;
+        },
+      },
+    };
+  }
+  beforeEach(() => {
+    mock.changes = [
+      {
+        id: "change",
+        saveId: "",
+        title: "Memory",
+        reason: "",
+        field: "action",
+        action: "remember",
+        before: null,
+        after: "Remember: Deploys wait for the native tests to pass",
+        status: "pending",
+        payload: proposal,
+      },
+    ];
+  });
+
+  it("writes the memory only when the person approves it, and Undo takes back that write", async () => {
+    const memory = memoryDeps();
+    await review({ ...input, action: "dismiss" }, memory.deps);
+    expect(memory.remembered).toEqual([]);
+    expect(mock.changes[0]?.status).toBe("dismissed");
+    mock.changes = mock.changes.map((change) => ({
+      ...change,
+      status: "pending",
+    }));
+    await review(input, memory.deps);
+    expect(memory.remembered).toEqual([[proposal]]);
+    expect(mock.changes[0]).toMatchObject({
+      status: "applied",
+      payload: {
+        ...proposal,
+        memoryId: "memory-1",
+        recordedAt: unit.recordedAt,
+      },
+    });
+    await review({ ...input, action: "undo" }, memory.deps);
+    expect(memory.forgotten).toEqual([
+      [{ libraryId: "library-a", id: "memory-1", recordedAt: unit.recordedAt }],
+    ]);
+    expect(mock.changes[0]).toMatchObject({
+      status: "undone",
+      payload: proposal,
+    });
+  });
+
+  it("keeps a memory the writer refused pending, with its reason", async () => {
+    const memory = memoryDeps({
+      ok: false,
+      error: "That memory is for a different Library.",
+    });
+    await review(input, memory.deps);
+    expect(mock.changes[0]).toMatchObject({
+      status: "pending",
+      error: "That memory is for a different Library.",
+    });
+  });
+
+  it("keeps a memory edited since it was written when Undo can't take it back", async () => {
+    const memory = memoryDeps(undefined, {
+      ok: false,
+      error: "This memory changed since. Your newer edit was kept.",
+    });
+    await review(input, memory.deps);
+    await review({ ...input, action: "undo" }, memory.deps);
+    expect(mock.changes[0]).toMatchObject({
+      status: "applied",
+      error: "This memory changed since. Your newer edit was kept.",
+    });
+  });
+});
