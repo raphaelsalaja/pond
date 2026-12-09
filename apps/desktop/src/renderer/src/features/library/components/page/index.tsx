@@ -1,4 +1,5 @@
 import { Window } from "@pond/ui";
+import { isElement } from "@pond/ui/dom";
 import { Outlet } from "@tanstack/react-router";
 import { useLayoutEffect, useRef } from "react";
 import {
@@ -6,15 +7,14 @@ import {
   LibrarySearchActions,
 } from "@/features/library/components/chrome";
 import { InboxReview } from "@/features/library/components/inbox-review";
-import { NoteDock } from "@/features/library/components/note-dock";
+import {
+  NoteDock,
+  useViewerSaveId,
+} from "@/features/library/components/note-dock";
 import { RailPages } from "@/features/library/components/rail-pages";
 import { SaveDetailPage } from "@/features/library/components/save-detail-page";
 import { NotificationBridge } from "@/features/notifications";
-import {
-  resultNavigation,
-  selection,
-  useOpenSaveId,
-} from "@/features/saves/navigation";
+import { resultNavigation, selection } from "@/features/saves/navigation";
 import { setViewerToolbarHost } from "@/features/saves/viewer-toolbar";
 import { SearchChrome } from "@/shared/components/search-chrome";
 import { useRouteMeta } from "@/shared/lib/route-meta";
@@ -23,19 +23,26 @@ import styles from "./styles.module.css";
 
 export function Library() {
   const { surface, nav } = useRouteMeta();
-  const saveId = useOpenSaveId();
+  const saveId = useViewerSaveId();
   const saveOpen = saveId !== null;
   const grid = surface === "grid";
 
   const reviewing = grid && nav?.kind === "inbox";
   const wasOpen = useRef(saveOpen);
-  /** Focus only lands once this commit lifts `inert` from the grid, not when the URL changes. Inbox review keeps the grid covered and focuses its own deck. */
+  /**
+   * Focus only lands once this commit lifts `inert` from the grid, not when the URL changes. Inbox review keeps the grid covered and focuses its own deck.
+   * Focus already in the docked Note stays there, as when the Note was just docked from the viewer.
+   */
   useLayoutEffect(() => {
     const closed = wasOpen.current && !saveOpen;
     wasOpen.current = saveOpen;
     if (!closed || !grid || reviewing) return;
     const cursor = selection.getCursor();
-    if (cursor) void resultNavigation.reveal(cursor, { focus: true });
+    if (!cursor) return;
+    const writing = isElement(document.activeElement)
+      ? document.activeElement.closest("[data-note-dock]") !== null
+      : false;
+    void resultNavigation.reveal(cursor, { focus: !writing });
   }, [saveOpen, grid, reviewing]);
 
   const covered = saveOpen || reviewing;

@@ -9,6 +9,7 @@ import { isElement } from "@pond/ui/dom";
 import { joinNoteDocument, splitNoteDocument } from "@shared/note-document";
 import { Debouncer } from "@tanstack/pacer";
 import log from "electron-log/renderer";
+import { getNearestEditorFromDOMNode } from "lexical";
 import {
   useCallback,
   useEffect,
@@ -28,7 +29,7 @@ import { ensureTextCover } from "@/features/saves/lib/ensure-text-cover";
 import { mutateSave } from "@/features/saves/lib/mutate";
 import { closeSave, openSaveId } from "@/features/saves/lib/save-nav";
 import { displayTitleForSave, noteFileIndex } from "@/features/saves/lib/text";
-import { noteDock } from "@/features/saves/state/note-dock";
+import { noteDock, useDockedNoteId } from "@/features/saves/state/note-dock";
 import { pool } from "@/features/saves/state/pool";
 import type { Save } from "@/features/saves/types";
 import { stopAppHotkeysFromEditable } from "@/shared/lib/editable-target";
@@ -48,6 +49,7 @@ import { NoteFilesPlugin } from "./note-files-plugin";
 import { NoteFolderContext } from "./note-folder";
 import { NoteOutline } from "./outline";
 import { PreviewChecklistPlugin } from "./preview-checklist";
+import { SaveDropPlugin } from "./save-drop";
 import { NoteShortcuts } from "./shortcuts";
 import { SlashMenu } from "./slash-menu";
 import { TableControls } from "./table-controls";
@@ -81,7 +83,7 @@ export function TextViewer({
   );
 }
 
-/** Docks the Note beside the Library, moving it out of the viewer so only the pane edits it. */
+/** Docks the Note beside the Library, moving it out of the viewer so only the pane edits it, and keeps the writer in it. */
 function setDocked(id: string, docked: boolean): void {
   if (!docked) {
     noteDock.undock(id);
@@ -89,6 +91,23 @@ function setDocked(id: string, docked: boolean): void {
   }
   noteDock.dock(id);
   if (openSaveId() === id) closeSave();
+  noteDock.focus();
+}
+
+/** Puts the caret back in the Note's text, or on its pane when it has no text to edit. */
+function focusNote(root: HTMLElement | null): void {
+  const body = root?.querySelector<HTMLElement>('[contenteditable="true"]');
+  const editor = body ? getNearestEditorFromDOMNode(body) : null;
+  if (editor) {
+    editor.focus();
+    return;
+  }
+  const field = root?.querySelector<HTMLElement>("textarea, input");
+  if (field) {
+    field.focus();
+    return;
+  }
+  root?.closest<HTMLElement>("[data-note-dock]")?.focus();
 }
 
 /**
@@ -106,7 +125,9 @@ export function NotePreview({ save }: { save: Save }) {
   const [viewer] = usePrefs("viewer");
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const [locked] = useLocked(save.id);
-  const tickable = save.source === "local" && !locked;
+  /** The docked Note is written only by its pane, so its preview leaves the checklist alone. */
+  const docked = useDockedNoteId() === save.id;
+  const tickable = save.source === "local" && !locked && !docked;
   return (
     <div
       className={styles.root}
@@ -220,6 +241,12 @@ function TextViewerSession({ save, docked }: { save: Save; docked: boolean }) {
     return () =>
       window.removeEventListener("keydown", onKeyDown, { capture: true });
   }, [docked, source]);
+
+  /** The pane's editor is where focus goes when the Library hands it back. */
+  useLayoutEffect(() => {
+    if (!docked) return;
+    return noteDock.onFocus(save.id, () => focusNote(scrollerRef.current));
+  }, [docked, save.id]);
 
   const setDocument = useCallback((node: HTMLDivElement | null) => {
     documentRef.current = node;
@@ -405,6 +432,7 @@ function NoteEditor({
             <YouTubeEmbed />
             <TableControls />
             <MentionMenu saveId={save.id} />
+            <SaveDropPlugin saveId={save.id} />
             {anchor ? <DraggableBlockPlugin anchor={anchor} /> : null}
             {readsNoteFile(save) ? <NoteFilesPlugin saveId={save.id} /> : null}
           </>

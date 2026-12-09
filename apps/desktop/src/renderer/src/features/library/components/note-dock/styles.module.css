@@ -9,8 +9,9 @@
   overflow: hidden;
   background: var(--ds-background-primary);
   border-left: var(--ds-border-width) solid var(--ds-border-subtle);
-}
 
-.elsewhere {
-  flex: 1;
+  /* Focus lands on the pane itself only for a Note it cannot edit; the editor shows its own caret. */
+  &:focus-visible {
+    outline: none;
+  }
 }

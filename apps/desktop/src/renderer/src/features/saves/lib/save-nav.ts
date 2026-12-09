@@ -1,4 +1,5 @@
 import { ensureSaves } from "@/features/saves/lib/ensure-saves";
+import { noteDock } from "@/features/saves/state/note-dock";
 import { resultNavigation } from "@/features/saves/state/result-navigation";
 import { primarySelection, selection } from "@/features/saves/state/selection";
 import { searchText } from "@/features/search/schemas";
@@ -23,29 +24,43 @@ export function openSaveId(): string | null {
   return saveIdFromSearch(latestSearch());
 }
 
-/** Opens over the current route, so closing returns to exactly what was behind it. */
+/**
+ * Opens over the current route, so closing returns to exactly what was behind it.
+ * The docked Note keeps its one editing session in the pane, so opening it focuses the pane instead.
+ */
 export function openSave(
   id: string,
   options: { replace?: boolean } = {},
 ): void {
+  if (id === noteDock.get()) {
+    noteDock.focus();
+    return;
+  }
   primarySelection.set(id);
   selection.setCursor(id);
   const replace = options.replace ?? openSaveId() !== null;
   writeSearch({ save: id }, { replace });
 }
 
-/** Moves on when the open Save leaves its results, so a move or trash keeps the preview going. */
+/** Moves on when the open Save leaves its results, so a move or trash keeps the preview going. The docked Note stays in its pane. */
 export function followDeparture(id: string): () => void {
   return resultNavigation.watchDeparture(id, (next) => {
     if (selection.getCursor() !== id) return;
-    if (next) openSave(next, { replace: true });
+    if (next && next !== noteDock.get()) openSave(next, { replace: true });
     else closeSave();
   });
 }
 
-/** Drops the step when the viewer has already moved on, so a slow page load cannot jump back. */
+/**
+ * Drops the step when the viewer has already moved on, so a slow page load cannot jump back.
+ * Steps past the docked Note, which stays in its pane.
+ */
 export function stepSave(id: string, delta: number): void {
-  void resultNavigation.next(id, delta).then(async (next) => {
+  void resultNavigation.next(id, delta).then(async (found) => {
+    const next =
+      found !== null && found === noteDock.get()
+        ? await resultNavigation.next(found, delta)
+        : found;
     if (!next || selection.getCursor() !== id) return;
     await ensureSaves([next]);
     if (selection.getCursor() !== id) return;
@@ -53,9 +68,9 @@ export function stepSave(id: string, delta: number): void {
   });
 }
 
-export function closeSave(): void {
+export function closeSave(options: { replace?: boolean } = {}): void {
   primarySelection.set(selection.getCursor());
-  writeSearch({ save: undefined });
+  writeSearch({ save: undefined }, options);
 }
 
 export function syncPrimaryFromSearch(search: SaveSearch): void {

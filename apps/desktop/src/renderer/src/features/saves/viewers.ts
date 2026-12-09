@@ -13,4 +13,3 @@ export {
   setSaveViewerNavigation,
 } from "./state/save-viewer";
 export { viewerEscape } from "./state/viewer-escape";
-export { noteDock, useDockedNoteId } from "./state/note-dock";
