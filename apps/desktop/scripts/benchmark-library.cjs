@@ -161,7 +161,8 @@ async function prepare(ctx) {
       const total = await savesCount(ctx);
       return total === size ? total : null;
     },
-    600_000,
+    /** About 20 Saves a second at worst, so 100,000 get the time they need. */
+    Math.max(600_000, size * 50),
     `indexing ${size} Saves`,
   );
   console.log(`BENCHMARK_PREPARED ${indexed} in ${Date.now() - now} ms`);
