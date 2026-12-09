@@ -18,26 +18,15 @@ import type {
   TrayStatusInput,
 } from "./tray-status";
 
-export async function buildTooltip(): Promise<string> {
-  try {
-    const db = await getDb();
-    const [row] = await db
-      .select({ n: count() })
-      .from(saves)
-      .where(isNull(saves.deletedAt));
-    return trayHeaderLabel({
-      libraryName: await libraryDisplayName(),
-      active: row?.n ?? 0,
-    });
-  } catch {
-    return "Pond";
-  }
-}
-
 export async function buildMenu(
   opts: TrayOptions,
   inflight: number,
-): Promise<{ menu: Menu; ingesting: number; inflight: number }> {
+): Promise<{
+  menu: Menu;
+  tooltip: string;
+  ingesting: number;
+  inflight: number;
+}> {
   const [status, prefs] = await Promise.all([
     loadTrayStatus(inflight),
     getPrefs().catch(() => null),
@@ -57,6 +46,7 @@ export async function buildMenu(
   );
   return {
     menu: Menu.buildFromTemplate(template),
+    tooltip: trayHeaderLabel(status),
     ingesting: status.ingesting,
     inflight: status.inflight,
   };

@@ -28,12 +28,9 @@ import { shouldStayResident } from "./lifecycle";
 import { markStartup } from "./startup-timing";
 import { resolveTheme } from "./theme";
 import { ensureTray, isTrayVisible } from "./tray";
-import type { TrayHandle } from "./tray";
 
 import { mainWindowState } from "./window-state";
 
-let tray: TrayHandle | null = null;
-let trayRefreshQueued = false;
 let closeToTrayEnabled = false;
 let isQuitting = false;
 let nativeThemeListenerAttached = false;
@@ -81,7 +78,7 @@ export function getMainWindow(): BrowserWindow | null {
 
 /** The menu bar icon setting can remove the tray after it was created. */
 export function hasTray(): boolean {
-  return tray !== null && isTrayVisible();
+  return isTrayVisible();
 }
 
 export function beginQuit(): void {
@@ -96,15 +93,6 @@ export function isCloseToTrayEnabled(): boolean {
 
 export function setCloseToTray(enabled: boolean): void {
   closeToTrayEnabled = enabled;
-}
-
-export function queueTrayRefresh(): void {
-  if (!tray || trayRefreshQueued) return;
-  trayRefreshQueued = true;
-  setTimeout(() => {
-    trayRefreshQueued = false;
-    void tray?.refresh();
-  }, 150);
 }
 
 const CLEAR_BACKGROUND = "#00000000";
@@ -436,7 +424,7 @@ export async function runLibraryMenuAction(id: MenuActionId): Promise<void> {
 
 export async function initTray(): Promise<void> {
   try {
-    tray = await ensureTray({
+    await ensureTray({
       onOpenLibrary: openLibraryWindow,
       onOpenSettings: async () => {
         await openLibraryWindow();

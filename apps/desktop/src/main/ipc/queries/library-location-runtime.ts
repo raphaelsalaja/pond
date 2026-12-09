@@ -54,7 +54,8 @@ import {
   watchLibraryFolder,
 } from "../../library-services";
 import { invalidatePaths, resolvePaths } from "../../paths";
-import { getMainWindow, queueTrayRefresh } from "../../window";
+import { queueTrayRefresh } from "../../tray";
+import { getMainWindow } from "../../window";
 
 /** Bounds how long a cancelled sync or agent reply may take to settle before its Library closes. */
 const SETTLE_MS = 5000;
