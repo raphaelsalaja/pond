@@ -19,6 +19,8 @@
   --input-border-hover: transparent;
   --input-edge-focus: 0 0 0 0 transparent;
   /* As the command menu has it: the lens in from the pill's curve, one gap from the text, both one shade. */
+  --input-min-height: 36px;
+  --input-font-size: var(--ds-text-heading);
   --input-icon-inset: 14px;
   --input-icon-padding-start: 38px;
 
