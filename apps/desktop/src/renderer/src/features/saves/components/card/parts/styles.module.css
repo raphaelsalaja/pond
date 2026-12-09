@@ -1,4 +1,11 @@
+/* Corners nest: a surface inset into the picture loses its inset from the
+   card radius, and the ring outside it gains its offset, so every gap stays even. */
 .item {
+  --card-corner: var(--card-radius, var(--ds-radius-xs));
+  --card-ring-offset: 6px;
+  --card-badge-inset: 6px;
+  --card-badge-radius: max(0px, var(--card-corner) - var(--card-badge-inset));
+
   position: relative;
   display: flex;
   flex-direction: column;
@@ -48,12 +55,12 @@
 
 .media::before {
   position: absolute;
-  inset: -6px;
+  inset: calc(-1 * var(--card-ring-offset));
   z-index: 0;
   pointer-events: none;
   content: "";
   border: 2px solid transparent;
-  border-radius: calc(var(--card-radius, var(--ds-radius-xs)) + 2px);
+  border-radius: calc(var(--card-corner) + var(--card-ring-offset));
   transition: border-color var(--ds-duration-medium) var(--ds-easing-standard);
 }
 
@@ -123,7 +130,7 @@
   text-transform: uppercase;
   pointer-events: none;
   background: var(--ds-foreground-secondary);
-  border-radius: var(--ds-radius-xs);
+  border-radius: var(--card-badge-radius);
 }
 
 .type[data-kind="other"],
@@ -168,7 +175,7 @@
   color: var(--ds-background-tertiary);
   pointer-events: none;
   background: var(--ds-foreground-secondary);
-  border-radius: var(--ds-radius-xs);
+  border-radius: var(--card-badge-radius);
 }
 
 .item[data-selected] .title {
@@ -183,7 +190,7 @@
 
 .overlay {
   position: absolute;
-  inset: 6px;
+  inset: var(--card-badge-inset);
   z-index: 3;
   display: flex;
   align-items: center;
