@@ -54,6 +54,14 @@ function hostOf(url: string): string | null {
   }
 }
 
+/** Where a Save came from: its site for a link, its kind for a file. */
+function origin(save: RemoteSave): string {
+  const site = save.siteName ?? hostOf(save.url);
+  if (site) return site;
+  const kind = save.kind ?? "file";
+  return kind.charAt(0).toUpperCase() + kind.slice(1);
+}
+
 const savedAtFormat = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",
 });
@@ -86,9 +94,7 @@ function Card({
           )}
         </span>
         <span className={styles.title}>{saveTitle(save)}</span>
-        <span className={styles.meta}>
-          {save.siteName ?? hostOf(save.url) ?? save.source}
-        </span>
+        <span className={styles.meta}>{origin(save)}</span>
       </Button>
     </li>
   );
@@ -117,7 +123,7 @@ function Details({ api, save }: { api: RemoteLibraryApi; save: RemoteSave }) {
       <h2 className={styles["detail-title"]}>{saveTitle(save)}</h2>
       <p className={styles.meta}>
         {[
-          host ?? save.source,
+          origin(save),
           save.status === "ingesting" ? "Saving" : null,
           savedAtFormat.format(save.savedAt),
         ]
@@ -238,7 +244,7 @@ export function RemoteLibrary({
 
   const saves = listing?.saves ?? [];
   const selected = saves.find((save) => save.id === selectedId) ?? null;
-  const host = hostOf(server.address) ?? server.address;
+  const host = new URL(server.address).host;
 
   return (
     <div className={styles.root}>

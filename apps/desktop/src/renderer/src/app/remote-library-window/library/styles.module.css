@@ -85,6 +85,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--ds-space-xs);
+  align-items: stretch;
   width: 100%;
   padding: 0;
   color: inherit;
@@ -97,6 +98,7 @@
 .preview {
   display: grid;
   place-items: center;
+  width: 100%;
   aspect-ratio: 4 / 3;
   overflow: hidden;
   outline: var(--ds-border-width) solid transparent;
