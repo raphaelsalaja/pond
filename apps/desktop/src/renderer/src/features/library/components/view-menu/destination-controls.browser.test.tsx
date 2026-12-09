@@ -91,16 +91,19 @@ describe("view menu per destination", () => {
     expect(subfoldersControl()).not.toBeNull();
   });
 
-  it.each(["/random", "/recently-added", "/recents", "/split-posts/p1"])(
-    "hides Sort By where %s fixes the order",
-    async (path) => {
-      await openAt(path);
+  it.each([
+    "/random",
+    "/recently-added",
+    "/recents",
+    "/split-posts/p1",
+    "/trash",
+  ])("hides Sort By where %s fixes the order", async (path) => {
+    await openAt(path);
 
-      expect(sortControl()).toBeNull();
-      expect(subfoldersControl()).toBeNull();
-      expect(groups()).toContain("Size");
-    },
-  );
+    expect(sortControl()).toBeNull();
+    expect(subfoldersControl()).toBeNull();
+    expect(groups()).toContain("Size");
+  });
 
   it("leaves the shared sort alone when a fixed destination is asked to sort", async () => {
     await openAt("/random");
@@ -108,6 +111,18 @@ describe("view menu per destination", () => {
     toggleSortDir();
     cycleSortKey();
     setSort({ key: "title", dir: "asc" });
+
+    expect(currentSort()).toEqual({ key: "savedAt", dir: "desc" });
+    expect(window.localStorage.getItem("pond.sort")).not.toBe("title");
+  });
+
+  it("leaves the Library's sort alone when sorting from Trash", async () => {
+    const router = await openAt("/trash");
+
+    toggleSortDir();
+    cycleSortKey();
+    setSort({ key: "title", dir: "asc" });
+    await act(async () => router.navigate({ to: "/" }));
 
     expect(currentSort()).toEqual({ key: "savedAt", dir: "desc" });
     expect(window.localStorage.getItem("pond.sort")).not.toBe("title");
