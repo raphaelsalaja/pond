@@ -1,7 +1,7 @@
 import type { ExploreLayout } from "@shared/explore-layout";
 
 /** World units per grid cell, and the longest side of the card inside it. A camera zoom of 1 draws a card 200 CSS px long. */
-export const CELL = 240;
+const CELL = 240;
 export const CARD = 200;
 
 /**
@@ -73,14 +73,6 @@ export function createCardSet(
   }
   cards.bounds = cellBounds(cards.left, cards.top);
   return cards;
-}
-
-/** Each card's box in world units for a cell on the grid: what `ExploreScene.arrange` takes. */
-export function cellPlaces(cols: Int32Array, rows: Int32Array) {
-  return {
-    left: Float32Array.from(cols, (col) => col * CELL - CARD / 2),
-    top: Float32Array.from(rows, (row) => row * CELL - CARD / 2),
-  };
 }
 
 /** The world box that cards with these cell corners cover. */

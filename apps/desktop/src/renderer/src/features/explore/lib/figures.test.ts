@@ -5,18 +5,12 @@ import {
   colourName,
   groupedSequence,
   pathOrder,
-  pitchFor,
   figureArrangement,
   figurePoints,
 } from "./figures";
 import type { ExploreFigure } from "./figures";
 
-const FIGURES: ReadonlyArray<ExploreFigure> = [
-  "spiral",
-  "circle",
-  "ellipse",
-  "square",
-];
+const FIGURES: ReadonlyArray<ExploreFigure> = ["circle", "ellipse", "square"];
 
 function grid(side: number) {
   const count = side * side;
@@ -89,24 +83,6 @@ describe("figurePoints", () => {
     expect(reach(1)).toBeGreaterThan(reach(0));
   });
 
-  it("starts the spiral near its middle and winds outward", () => {
-    const { x, y } = figurePoints("spiral", 600, 0.25);
-    const out = (i: number) => Math.hypot(x[i] ?? 0, y[i] ?? 0);
-    expect(out(0)).toBeLessThan(out(300));
-    expect(out(300)).toBeLessThan(out(599));
-  });
-
-  it("leaves a clear gap between the spiral's turns", () => {
-    const { x, y } = figurePoints("spiral", 2000, 0);
-    /** Along the positive x axis, cards gather in bands with empty space between them. */
-    const along = Array.from(x, (value, i) => ({ value, y: y[i] ?? 0 }))
-      .filter((p) => p.value > 0 && Math.abs(p.y) < CARD)
-      .map((p) => p.value)
-      .toSorted((a, b) => a - b);
-    const gaps = along.slice(1).map((value, i) => value - (along[i] ?? 0));
-    expect(Math.max(...gaps)).toBeGreaterThan(pitchFor(0) * 2);
-  });
-
   it("makes the ellipse wider than it is tall", () => {
     const { x, y } = figurePoints("ellipse", 400, 0.25);
     const wide = Math.max(...Array.from(x, Math.abs));
@@ -175,5 +151,43 @@ describe("colourGroups", () => {
       { label: "No Color", count: 1 },
     ]);
     expect([...grouping.group]).toEqual([2, 1, 3, 0, 1]);
+  });
+});
+
+describe("custom figures", () => {
+  /** A 32 × 32 mask filled only in its left half. */
+  const half = {
+    size: 32,
+    inside: Uint8Array.from({ length: 32 * 32 }, (_, i) =>
+      i % 32 < 16 ? 1 : 0,
+    ),
+  };
+
+  it("gives every card its own slot inside the silhouette, a pitch apart", () => {
+    const { x, y } = figurePoints("custom", 200, 0.25, half);
+    expect(x).toHaveLength(200);
+    const slots = new Set(
+      Array.from(
+        x,
+        (value, i) => `${Math.round(value)},${Math.round(y[i] ?? 0)}`,
+      ),
+    );
+    expect(slots.size).toBe(200);
+    /** Half as wide as it is tall, as the mask's filled half is. */
+    const width = Math.max(...x) - Math.min(...x);
+    const height = Math.max(...y) - Math.min(...y);
+    expect(width / height).toBeGreaterThan(0.35);
+    expect(width / height).toBeLessThan(0.65);
+  });
+
+  it("falls back to a circle with no silhouette, or an empty one", () => {
+    const circle = figurePoints("circle", 50, 0.25);
+    expect([...figurePoints("custom", 50, 0.25).x]).toEqual([...circle.x]);
+    expect([
+      ...figurePoints("custom", 50, 0.25, {
+        size: 4,
+        inside: new Uint8Array(16),
+      }).x,
+    ]).toEqual([...circle.x]);
   });
 });

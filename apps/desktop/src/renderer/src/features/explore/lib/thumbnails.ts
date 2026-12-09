@@ -40,6 +40,19 @@ function sourceFor(save: Save): Source {
   return (px) => thumbUrlFor(unit.url, px, 1);
 }
 
+/** A Save and its picture at `devicePx` wide, for the card view: null `image` when it has none to show. */
+export async function readCard(
+  id: string,
+  devicePx: number,
+): Promise<{ save: Save; image: string | null } | null> {
+  const rows = SavePatchesSchema.parse(
+    await window.pond.query("saves.getMany", { ids: [id] }),
+  );
+  const save = rows.map((row) => normalise(row)).find(Boolean);
+  if (!save) return null;
+  return { save, image: sourceFor(save)?.(devicePx) ?? null };
+}
+
 /** Fits an image of this aspect inside a square of `side`, rounding to whole pixels. */
 function fit(aspect: number, side: number): [number, number] {
   return aspect >= 1

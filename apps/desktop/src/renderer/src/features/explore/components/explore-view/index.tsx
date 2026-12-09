@@ -1,15 +1,20 @@
+import { IconArrowLeft } from "@pond/icons";
 import { FIELD_DESCRIPTORS } from "@pond/schema/filters/fields";
-import { Loader } from "@pond/ui";
+import { Button, Loader } from "@pond/ui";
 import type { ExploreLayout } from "@shared/explore-layout";
 import log from "electron-log/renderer";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LensLabels } from "@/features/explore/components/lens-labels";
+import { z } from "zod";
+import { CardView } from "@/features/explore/components/card-view";
+import type { OpenCard } from "@/features/explore/components/card-view";
+import { ExploreSearch } from "@/features/explore/components/explore-search";
+import { GroupFrame } from "@/features/explore/components/group-frame";
 import {
   INITIAL_ORGANIZATION,
   Organize,
 } from "@/features/explore/components/organize";
 import type { Organization } from "@/features/explore/components/organize";
-import { cellPlaces } from "@/features/explore/lib/cards";
+import { cellBounds, fitCamera } from "@/features/explore/lib/cards";
 import {
   attachControls,
   prefersReducedMotion,
@@ -24,21 +29,18 @@ import {
   pathOrder,
   figureArrangement,
 } from "@/features/explore/lib/figures";
-import {
-  cardFacets,
-  gatherCells,
-  groupCards,
-} from "@/features/explore/lib/lenses";
-import type {
-  CardFacets,
-  GatheredBlock,
-  Grouping,
-} from "@/features/explore/lib/lenses";
+import { alignGroups, zoomsIn } from "@/features/explore/lib/groups";
+import { cardFacets, groupCards } from "@/features/explore/lib/lenses";
+import type { CardFacets, Grouping } from "@/features/explore/lib/lenses";
 import { createExploreScene } from "@/features/explore/lib/scene";
-import type { ExploreScene } from "@/features/explore/lib/scene";
+import type {
+  ExploreArrangement,
+  ExploreScene,
+} from "@/features/explore/lib/scene";
 import { movedCards, randomCard } from "@/features/explore/lib/serendipity";
 import { useLibrarySaveRadius } from "@/features/library/view-state";
 import { getSourceLabel, openSave } from "@/features/saves";
+import { getAppHistory } from "@/shared/lib/app-router";
 import { onSyncRefetch } from "@/shared/lib/sync-refetch";
 import styles from "./styles.module.css";
 
@@ -76,20 +78,35 @@ interface MapState {
   arranging: boolean;
 }
 
-/** What the Organize panel and Show in Explore ask of the live scene. */
+/** What's gathered on the map instead of the whole of it: a search's matches, or a Save and those like it. */
+interface Found {
+  label: string;
+  /** Save ids, best first. */
+  ids: ReadonlyArray<string>;
+}
+
+/** What the Organize panel, the search and Show in Explore ask of the live scene. */
 interface Explorer {
   organize(next: Organization): void;
+  /** Gathers these Saves in the middle and fades the rest away; null brings the whole map back. */
+  find(found: Found | null): void;
   /** Flies to a Save, once its card is on the settled map. */
   show(saveId: string): void;
 }
 
+const HitsSchema = z.object({
+  hits: z.array(z.object({ id: z.string() })).catch([]),
+});
+/** The most Saves a search or See Similar gathers. */
+const FOUND_LIMIT = 500;
+/** Seconds the cards take to stand out of the map, or sink back into it. */
+const DEPTH_SECONDS = 0.6;
+
 /** CSS px per world unit a jump lands at, at least: cards about 120 px long, big enough to know at a glance. */
 const LANDING_ZOOM = 0.6;
-/** Seconds cards take to travel to a new figure or sort, and to follow the Spacing slider. */
-const ARRANGE_SECONDS = 0.7;
-const SPACING_SECONDS = 0.2;
-/** CSS px a gathered map keeps clear at its top, for the toolbar and the first row of group headings. */
-const HEADINGS_ROOM = 56;
+/** Seconds cards take to all but reach a new figure or sort, and to follow the Spacing slider as it moves. */
+const ARRANGE_SECONDS = 0.25;
+const SPACING_SECONDS = 0.12;
 
 /** Quiet time after the last Save change before the map is read again, so a burst of arrivals lands at once. */
 const REFRESH_MS = 1500;
@@ -120,14 +137,17 @@ const GROUP_NAMES = {
 };
 
 /**
- * The whole Library, or one Folder and its subfolders, as one figure of cards: a spiral by default, or a circle, ellipse
- * or square. Cards run along it in order of meaning, read off the map by a Hilbert walk, so each one sits beside Saves
- * like it. Organize changes the figure and the spacing, and sorts by colour, source, type, month or author first, either
- * as one figure the groups run along or as many labelled blocks; cards glide to their new places. Drag, scroll or the
- * arrow keys pan, with a fling on release; pinch, a modifier scroll or plus and minus zoom. A click, or Enter on the card
- * in the middle, opens the Save's details over the page, and closing them comes back to the same view. R jumps to any
- * Save. Saves that arrive while Explore is open take their place in the order. A scope laid out for the first time opens
- * at once on a stand-in, then settles. With `saveId`, Explore flies to that Save.
+ * The whole Library, or one Folder and its subfolders, as one figure of cards filling the page: a circle by default,
+ * or an ellipse or square, flat or in 3D. Cards run along it in order of meaning, read off the map by a Hilbert walk, so
+ * each one sits beside Saves like it. Organize changes the figure, spacing and depth, and sorts by colour, source, type,
+ * month or author first, either as one figure the groups run along or as many groups, each its own figure, set out in
+ * rings, a grid, a row or a column; cards glide to their new places. Cards under the pointer swell and rise, as under a
+ * lens, and in many groups the group under the pointer is framed and named, and a click zooms in to it. The search
+ * gathers the Saves that match into the middle. Drag, scroll or the arrow keys pan, with a fling on release; pinch, a
+ * modifier scroll or plus and minus zoom. A click, or Enter on the card in the middle, shows the Save on its own, with
+ * See Similar and Open for its details. R jumps to any Save. Saves that arrive while Explore is open take their place in
+ * the order. A scope laid out for the first time opens at once on a stand-in, then settles. With `saveId`, Explore flies
+ * to that Save.
  */
 export function ExploreView({
   folderId,
@@ -146,9 +166,16 @@ export function ExploreView({
     useState<Organization>(INITIAL_ORGANIZATION);
   /** Read when a new scene starts, so a refresh keeps the figure and sort on screen. */
   const organizationRef = useRef(organization);
-  const [blocks, setBlocks] = useState<ReadonlyArray<GatheredBlock> | null>(
+  const [groups, setGroups] = useState<ReadonlyArray<{
+    label: string;
+    count: number;
+  }> | null>(null);
+  const [found, setFound] = useState<{ label: string; count: number } | null>(
     null,
   );
+  const [searching, setSearching] = useState(false);
+  const [opened, setOpened] = useState<OpenCard | null>(null);
+  const openedRef = useRef<{ card: number } | null>(null);
   const sceneRef = useRef<ExploreScene | null>(null);
   const currentScene = useCallback(() => sceneRef.current, []);
 
@@ -172,9 +199,49 @@ export function ExploreView({
     const scope = folderId ? { folderId } : {};
     const seconds = (value: number) => (prefersReducedMotion() ? 0 : value);
 
+    /** The map's last arrangement before a search, which a search leaves the cards it doesn't find in. */
+    let placed: ExploreArrangement | null = null;
+    /** What's gathered on the map, or null for all of it. */
+    let finding: Found | null = null;
+
     function openCard(card: number): void {
-      const saveId = scene?.ids[card];
-      if (saveId) openSave(saveId);
+      const shown = scene;
+      const saveId = shown?.ids[card];
+      if (!shown || !saveId) return;
+      openedRef.current = { card };
+      controlsRef.current?.setEnabled(false);
+      setOpened({
+        id: saveId,
+        from: shown.drawnRect(card),
+        aspect: shown.aspect(card),
+      });
+    }
+
+    /** A click on a small group zooms in to it, rather than opening the card under the pointer. */
+    function clickGroup(px: number, py: number): boolean {
+      const shown = scene;
+      if (!shown || !canvas || finding) return false;
+      const group = shown.groupAt(px, py);
+      const rect = group >= 0 ? shown.groupRect(group) : null;
+      if (!rect || !zoomsIn(rect, canvas.clientWidth, canvas.clientHeight)) {
+        return false;
+      }
+      const x0 = shown.camera.x - canvas.clientWidth / 2 / shown.camera.zoom;
+      const y0 = shown.camera.y - canvas.clientHeight / 2 / shown.camera.zoom;
+      const zoom = shown.camera.zoom;
+      controlsRef.current?.fly(
+        fitCamera(
+          {
+            minX: x0 + rect.left / zoom,
+            minY: y0 + rect.top / zoom,
+            maxX: x0 + (rect.left + rect.width) / zoom,
+            maxY: y0 + (rect.top + rect.height) / zoom,
+          },
+          canvas.clientWidth,
+          canvas.clientHeight,
+        ),
+      );
+      return true;
     }
 
     function flyTo(card: number): void {
@@ -219,38 +286,87 @@ export function ExploreView({
       wanted = next;
       const shown = scene;
       if (!shown || !layout) return;
+      shown.setDepth(next.depth, seconds(DEPTH_SECONDS));
       const grouping = await groupingFor(next);
       if (scene !== shown || wanted !== next) return;
       if (grouping && next.into === "many") {
-        const gathered = gatherCells(grouping, {
-          cols: layout.cols,
-          rows: layout.rows,
-        });
-        shown.arrange(cellPlaces(gathered.cols, gathered.rows), travel);
-        setBlocks(gathered.blocks);
+        const aligned = alignGroups(grouping, sequence, next);
+        placed = aligned.places;
+        shown.setGroups(finding ? null : aligned.boxes);
+        setGroups(aligned.boxes);
       } else {
-        shown.arrange(
-          figureArrangement(
-            next.figure,
-            grouping ? groupedSequence(sequence, grouping) : sequence,
-            next.spacing,
-          ),
-          travel,
+        placed = figureArrangement(
+          next.figure,
+          grouping ? groupedSequence(sequence, grouping) : sequence,
+          next.spacing,
+          sequence.length,
+          next.drawn,
         );
-        setBlocks(null);
+        shown.setGroups(null);
+        setGroups(null);
       }
-      if (!frame) return;
-      const fit = shown.fit();
-      if (grouping && next.into === "many" && canvas) {
-        const zoom = fit.zoom * (1 - HEADINGS_ROOM / canvas.clientHeight);
-        controlsRef.current?.fly({
-          ...fit,
-          zoom,
-          y: fit.y - HEADINGS_ROOM / 2 / zoom,
-        });
-      } else {
-        controlsRef.current?.fly(fit);
+      if (finding) {
+        gather(finding, travel, frame);
+        return;
       }
+      shown.arrange(placed, travel);
+      if (frame) controlsRef.current?.fly(shown.fit());
+    }
+
+    /** Lays the found cards out as the figure, best first, in the middle; the rest stay where they were and fade. */
+    function gather(next: Found, travel: number, frame: boolean): number {
+      const shown = scene;
+      if (!shown || !placed) return 0;
+      const cards = next.ids.flatMap((id) => {
+        const card = index.get(id);
+        return card === undefined ? [] : [card];
+      });
+      const order = Int32Array.from(cards);
+      const figure = figureArrangement(
+        wanted.figure,
+        order,
+        wanted.spacing,
+        shown.ids.length,
+        wanted.drawn,
+      );
+      const left = Float32Array.from(placed.left);
+      const top = Float32Array.from(placed.top);
+      const mask = new Uint8Array(shown.ids.length);
+      for (const card of order) {
+        left[card] = figure.left[card] ?? 0;
+        top[card] = figure.top[card] ?? 0;
+        mask[card] = 1;
+      }
+      shown.setGroups(null);
+      shown.arrange({ left, top }, travel);
+      shown.filter(mask, seconds(ARRANGE_SECONDS));
+      if (frame && canvas && order.length > 0) {
+        controlsRef.current?.fly(
+          fitCamera(
+            cellBounds(
+              Float32Array.from(order, (card) => left[card] ?? 0),
+              Float32Array.from(order, (card) => top[card] ?? 0),
+            ),
+            canvas.clientWidth,
+            canvas.clientHeight,
+          ),
+        );
+      }
+      return order.length;
+    }
+
+    function find(next: Found | null): void {
+      finding = next;
+      const shown = scene;
+      if (!shown) return;
+      if (next) {
+        const count = gather(next, seconds(ARRANGE_SECONDS), true);
+        setFound({ label: next.label, count });
+        return;
+      }
+      setFound(null);
+      shown.filter(null, seconds(ARRANGE_SECONDS));
+      void organize(wanted, seconds(ARRANGE_SECONDS), true);
     }
 
     function command(name: ExploreCommand): boolean {
@@ -275,16 +391,21 @@ export function ExploreView({
     explorerRef.current = {
       organize(next) {
         const before = wanted;
-        const spacingOnly =
+        /** A slider moving: cards follow it closely, and the camera stays put. */
+        const sliding =
           before.figure === next.figure &&
+          before.drawn === next.drawn &&
           before.sort === next.sort &&
-          before.into === next.into;
+          before.into === next.into &&
+          before.align === next.align &&
+          before.order === next.order;
         void organize(
           next,
-          seconds(spacingOnly ? SPACING_SECONDS : ARRANGE_SECONDS),
-          !spacingOnly,
+          seconds(sliding ? SPACING_SECONDS : ARRANGE_SECONDS),
+          !sliding,
         );
       },
+      find,
       show,
     };
 
@@ -321,14 +442,23 @@ export function ExploreView({
           organizationRef.current.figure,
           sequence,
           organizationRef.current.spacing,
+          sequence.length,
+          organizationRef.current.drawn,
         ),
       );
-      if (organizationRef.current.sort !== "meaning") {
-        void organize(organizationRef.current, 0, false);
-      }
+      placed = null;
+      finding = null;
+      setFound(null);
+      void organize(organizationRef.current, 0, false);
       /** A new scene lands where the last one left off; a settled one then flies to show all of it. */
       created.setCamera(camera ?? created.fit());
-      const controls = attachControls(created, target, openCard, command);
+      const controls = attachControls(
+        created,
+        target,
+        openCard,
+        command,
+        clickGroup,
+      );
       controlsRef.current = controls;
       const landing =
         pendingSave && !next.arranging ? index.get(pendingSave) : undefined;
@@ -418,12 +548,47 @@ export function ExploreView({
           aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight + - 0 Enter R"
         />
       )}
-      {blocks ? <LensLabels blocks={blocks} scene={currentScene} /> : null}
+      {groups && !found ? (
+        <GroupFrame groups={groups} scene={currentScene} />
+      ) : null}
+      <Button
+        variant="secondary"
+        rounding="full"
+        className={styles.home}
+        onClick={() => getAppHistory()?.push("/")}
+      >
+        <IconArrowLeft />
+        Library
+      </Button>
       {map?.arranging ? (
         <Loader.Root className={styles.status}>
           <Loader.Spinner />
           Arranging {map.cards.toLocaleString()} Saves by meaning
         </Loader.Root>
+      ) : null}
+      {map && !failed && !map.arranging ? (
+        <ExploreSearch
+          showing={found}
+          busy={searching}
+          onSearch={(query) => {
+            setSearching(true);
+            void window.pond
+              .query("saves.retrieve", {
+                query,
+                folderId,
+                limit: FOUND_LIMIT,
+              })
+              .then((result) => {
+                const ids = HitsSchema.parse(result).hits.map((hit) => hit.id);
+                explorerRef.current?.find({ label: query, ids });
+              })
+              .catch((cause: unknown) => {
+                log.warn("[pond explore] couldn't search the map", cause);
+              })
+              .finally(() => setSearching(false));
+          }}
+          onClear={() => explorerRef.current?.find(null)}
+        />
       ) : null}
       {map && !failed ? (
         <Organize
@@ -433,6 +598,44 @@ export function ExploreView({
             organizationRef.current = next;
             setOrganization(next);
             explorerRef.current?.organize(next);
+          }}
+        />
+      ) : null}
+      {opened ? (
+        <CardView
+          key={opened.id}
+          card={opened}
+          back={() => {
+            const card = openedRef.current?.card;
+            const shown = sceneRef.current;
+            return shown && card !== undefined ? shown.drawnRect(card) : null;
+          }}
+          onClose={() => {
+            setOpened(null);
+            openedRef.current = null;
+            controlsRef.current?.setEnabled(true);
+          }}
+          onOpen={(id) => openSave(id)}
+          onSimilar={(id, title) => {
+            setOpened(null);
+            openedRef.current = null;
+            controlsRef.current?.setEnabled(true);
+            void window.pond
+              .query("saves.retrieve", {
+                visual: { kind: "saveId", id },
+                folderId,
+                limit: FOUND_LIMIT,
+              })
+              .then((result) => {
+                const ids = HitsSchema.parse(result).hits.map((hit) => hit.id);
+                explorerRef.current?.find({
+                  label: `Like ${title}`,
+                  ids: [id, ...ids.filter((other) => other !== id)],
+                });
+              })
+              .catch((cause: unknown) => {
+                log.warn("[pond explore] couldn't find Saves like this", cause);
+              });
           }}
         />
       ) : null}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardFacets, gatherCells, groupCards } from "./lenses";
+import { cardFacets, groupCards } from "./lenses";
 import type { CardFacets } from "./lenses";
 
 const names = {
@@ -45,11 +45,6 @@ function facets(
   };
 }
 
-const home = (count: number) => ({
-  cols: Int32Array.from({ length: count }, (_, i) => i % 10),
-  rows: Int32Array.from({ length: count }, (_, i) => Math.floor(i / 10)),
-});
-
 describe("groupCards", () => {
   it("runs months newest first, with undated Saves last", () => {
     const grouping = groupCards(
@@ -94,59 +89,6 @@ describe("groupCards", () => {
       label: "Other Authors",
       count: 6,
     });
-  });
-});
-
-describe("gatherCells", () => {
-  it("gives every card its own cell, inside its group's block, and keeps blocks apart", () => {
-    const entries = Array.from({ length: 200 }, (_, i) => ({
-      source: ["a", "b", "c", "d"][i % 7 === 0 ? 0 : i % 4],
-    }));
-    const grouping = groupCards("source", facets(entries), names);
-    const gathered = gatherCells(grouping, home(200));
-    const cells = new Set<string>();
-    for (let card = 0; card < 200; card++) {
-      const col = gathered.cols[card] ?? 0;
-      const row = gathered.rows[card] ?? 0;
-      cells.add(`${col},${row}`);
-      const block = gathered.blocks[grouping.group[card] ?? 0];
-      expect(block).toBeDefined();
-      if (!block) continue;
-      expect(col).toBeGreaterThanOrEqual(block.col);
-      expect(col).toBeLessThan(block.col + block.cols);
-      expect(row).toBeGreaterThanOrEqual(block.row);
-      expect(row).toBeLessThan(block.row + block.rows);
-    }
-    expect(cells.size).toBe(200);
-    for (const a of gathered.blocks) {
-      for (const b of gathered.blocks) {
-        if (a === b) continue;
-        /** Each block's label row is part of it, so the label never sits on another block's cards. */
-        const apart =
-          a.col + a.cols <= b.col ||
-          b.col + b.cols <= a.col ||
-          a.row + a.rows <= b.row - 1 ||
-          b.row + b.rows <= a.row - 1;
-        expect(apart).toBe(true);
-      }
-    }
-  });
-
-  it("keeps cards in the order their map cells read in", () => {
-    const grouping = groupCards(
-      "kind",
-      facets(Array.from({ length: 4 }, () => ({ kind: "image" }))),
-      names,
-    );
-    const gathered = gatherCells(grouping, {
-      cols: Int32Array.of(5, 0, 3, 1),
-      rows: Int32Array.of(0, 2, 1, 0),
-    });
-    const slot = (card: number) =>
-      (gathered.rows[card] ?? 0) * 100 + (gathered.cols[card] ?? 0);
-    expect([0, 1, 2, 3].toSorted((a, b) => slot(a) - slot(b))).toEqual([
-      3, 0, 2, 1,
-    ]);
   });
 });
 

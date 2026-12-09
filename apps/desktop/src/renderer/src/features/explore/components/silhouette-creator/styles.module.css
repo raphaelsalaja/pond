@@ -1,0 +1,25 @@
+.creator {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-md);
+}
+
+.pad {
+  width: 100%;
+  aspect-ratio: 1;
+  color: var(--ds-foreground-primary);
+  touch-action: none;
+  cursor: crosshair;
+  image-rendering: pixelated;
+  background: var(--ds-surface-secondary);
+  border-radius: var(--ds-radius-md);
+}
+
+.row {
+  display: flex;
+  gap: var(--ds-space-sm);
+}
+
+.grow {
+  flex: 1;
+}

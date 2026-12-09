@@ -10,7 +10,7 @@ const ExploreSearchSchema = z.object({
 
 /** Opened from Explore in the rail, Open in Explore on a Folder, and Show in Explore on a Save. */
 export const Route = createFileRoute("/_library/explore")({
-  staticData: { details: null, sidebar: "rail" },
+  staticData: { details: null, sidebar: null },
   validateSearch: ExploreSearchSchema,
   component: ExploreRoute,
 });

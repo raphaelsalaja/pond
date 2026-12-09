@@ -2,16 +2,18 @@ import { CARD } from "./cards";
 import type { Grouping } from "./lenses";
 import type { ExploreArrangement } from "./scene";
 
-/** The figures Explore can lay a Library out in. */
-export type ExploreFigure = "spiral" | "circle" | "ellipse" | "square";
+/** The figures Explore can lay a Library out in; custom fills a drawn or uploaded silhouette. */
+export type ExploreFigure = "circle" | "ellipse" | "square" | "custom";
+
+/** A drawn or uploaded figure: a `size` × `size` mask, 1 where cards go. */
+export interface Silhouette {
+  size: number;
+  inside: Uint8Array;
+}
 
 /** How far apart cards sit, as a share of a card's length: the Spacing slider's range and where it starts. */
 export const SPACING = { min: 0, max: 1, initial: 0.25 } as const;
 
-/** Cards laid across the spiral's band, so it reads as a ribbon rather than a thread. */
-const LANES = 3;
-/** Empty space between the spiral's turns, in band widths. */
-const TURN_GAP = 1.6;
 /** How far a card strays from its slot, as a share of the pitch, so a figure looks scattered by hand, not ruled. */
 const SCATTER = 0.1;
 /** The ellipse's width over its height. */
@@ -93,11 +95,59 @@ export interface FigurePoints {
   y: Float32Array;
 }
 
-/** Centres for `count` slots of a figure, the first at its middle or its inner end. */
+/**
+ * Fills a silhouette with an even grid of `count` slots, a pitch apart, nearest its middle first; false when it's
+ * empty.
+ */
+function fillSilhouette(
+  { size, inside }: Silhouette,
+  count: number,
+  pitch: number,
+  put: (i: number, px: number, py: number) => void,
+): boolean {
+  let area = 0;
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0; i < size * size; i++) {
+    if (!inside[i]) continue;
+    area++;
+    cx += (i % size) + 0.5;
+    cy += Math.floor(i / size) + 0.5;
+  }
+  if (area === 0) return false;
+  cx /= area;
+  cy /= area;
+  /** Mask px between slots: about one slot for each card, made finer until every card has one. */
+  let cell = Math.sqrt(area / Math.max(1, count));
+  let slots: Array<[number, number]> = [];
+  for (let attempt = 0; attempt < 24; attempt++) {
+    slots = [];
+    for (let gy = cell / 2; gy < size; gy += cell) {
+      for (let gx = cell / 2; gx < size; gx += cell) {
+        if (inside[Math.floor(gy) * size + Math.floor(gx)])
+          slots.push([gx, gy]);
+      }
+    }
+    if (slots.length >= count) break;
+    cell *= slots.length > 0 ? Math.sqrt(slots.length / count) * 0.98 : 0.5;
+  }
+  slots.sort(
+    (a, b) =>
+      Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy),
+  );
+  for (let i = 0; i < count; i++) {
+    const [gx, gy] = slots[i] ?? slots.at(-1) ?? [cx, cy];
+    put(i, ((gx - cx) / cell) * pitch, ((gy - cy) / cell) * pitch);
+  }
+  return true;
+}
+
+/** Centres for `count` slots of a figure, the first at its middle; custom without a silhouette is a circle. */
 export function figurePoints(
   figure: ExploreFigure,
   count: number,
   spacing: number,
+  drawn: Silhouette | null = null,
 ): FigurePoints {
   const x = new Float32Array(count);
   const y = new Float32Array(count);
@@ -107,23 +157,14 @@ export function figurePoints(
     x[i] = px + stray(i, 0) * jitter;
     y[i] = py + stray(i, 1) * jitter;
   };
-  if (figure === "spiral") {
-    /** An Archimedean spiral: each turn sits a band and a gap further out than the last. */
-    const band = LANES * pitch;
-    const grow = (band * (1 + TURN_GAP)) / (Math.PI * 2);
-    let angle = 0;
-    for (let i = 0; i < count; i += LANES) {
-      const radius = band + grow * angle;
-      const cos = Math.cos(angle);
-      const sin = Math.sin(angle);
-      for (let lane = 0; lane < LANES && i + lane < count; lane++) {
-        const out = radius + (lane - (LANES - 1) / 2) * pitch;
-        put(i + lane, out * cos, out * sin);
-      }
-      /** A pitch along the innermost lane, the tightest, so no lane crowds. */
-      angle += pitch / (radius - ((LANES - 1) / 2) * pitch);
-    }
-  } else if (figure === "square") {
+  if (
+    figure === "custom" &&
+    drawn &&
+    fillSilhouette(drawn, count, pitch, put)
+  ) {
+    return { x, y };
+  }
+  if (figure === "square") {
     /** Ring after ring of a square grid around the middle, each ring walked once round. */
     const side = Math.ceil(Math.sqrt(count)) + 1;
     const cells: Array<[number, number]> = [];
@@ -160,8 +201,9 @@ export function figureArrangement(
   sequence: Int32Array,
   spacing: number,
   count: number = sequence.length,
+  drawn: Silhouette | null = null,
 ): ExploreArrangement {
-  const points = figurePoints(figure, sequence.length, spacing);
+  const points = figurePoints(figure, sequence.length, spacing, drawn);
   const left = new Float32Array(count);
   const top = new Float32Array(count);
   for (const [i, card] of sequence.entries()) {

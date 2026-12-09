@@ -44,3 +44,10 @@
   box-shadow: var(--ds-shadow-overlay);
   transform: translateX(-50%);
 }
+
+.home {
+  position: absolute;
+  top: var(--ds-space-xl);
+  left: var(--ds-space-xl);
+  box-shadow: var(--ds-shadow-overlay);
+}

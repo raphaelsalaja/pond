@@ -14,6 +14,7 @@ import {
 } from "./camera";
 import type { Sample } from "./camera";
 import type { Camera } from "./cards";
+import { follow } from "./lens";
 import type { ExploreScene } from "./scene";
 
 /** The app's Reduce Motion setting, or the system's when the app follows it. */
@@ -26,6 +27,8 @@ export function prefersReducedMotion(): boolean {
 
 /** A press that moves less than this, in CSS px, is a click rather than a drag. */
 const CLICK_SLOP = 4;
+/** Per second: how fast a pinch or modifier scroll's zoom catches up with where the gesture has taken it. */
+const ZOOM_RATE = 10;
 
 /** Map-wide commands the keyboard can give: R jumps to a random card, S shuffles, Escape goes back to the map. */
 export type ExploreCommand = "random" | "shuffle" | "home";
@@ -41,10 +44,11 @@ export interface ExploreControls {
 }
 
 /**
- * Pointer, wheel and keyboard input for an Explore map. Dragging pans and flings on release; the wheel pans, as a
- * trackpad's two-finger scroll does, and pinch or a modifier wheel zooms about the pointer. Arrow keys pan a fifth of the
- * view, plus and minus zoom about the centre, 0 shows the whole map, and Enter or Space focuses the card nearest the
- * centre. `onFocusCard` receives that card, or the one clicked. R, S and Escape go to `onCommand`.
+ * Pointer, wheel and keyboard input for an Explore map. The pointer moves the scene's lens. Dragging pans and flings on
+ * release; the wheel pans, as a trackpad's two-finger scroll does, and pinch or a modifier wheel zooms about the
+ * pointer, easing after the gesture rather than jumping with it. Arrow keys pan a fifth of the view, plus and minus
+ * zoom about the centre, 0 shows the whole map, and Enter or Space focuses the card nearest the centre. `onFocusCard`
+ * receives that card, or the one clicked unless `onClick` takes the click first. R, S and Escape go to `onCommand`.
  */
 export function attachControls(
   scene: ExploreScene,
@@ -52,9 +56,18 @@ export function attachControls(
   onFocusCard: (card: number) => void,
   /** Returns whether it acted, so an unhandled Escape still reaches the rest of the app. */
   onCommand: (command: ExploreCommand) => boolean = () => false,
+  /** Sees a click, at a point in CSS px, before it focuses a card; returns whether it acted, as a group zooming in. */
+  onClick: (px: number, py: number) => boolean = () => false,
 ): ExploreControls {
   let enabled = true;
   let cancel: (() => void) | null = null;
+  /** Where a pinch is taking the zoom, and the point in CSS px from the view's centre it zooms about. */
+  let zooming: {
+    zoom: number;
+    px: number;
+    py: number;
+    cancel: () => void;
+  } | null = null;
   let drag: {
     id: number;
     x: number;
@@ -69,9 +82,50 @@ export function attachControls(
     height: canvas.clientHeight || 1,
   });
 
+  function stopZoom(): void {
+    zooming?.cancel();
+    zooming = null;
+  }
+
   function stop(): void {
     cancel?.();
     cancel = null;
+    stopZoom();
+  }
+
+  /** Takes the zoom towards `zoom` about a point `px`, `py` CSS px from the view's centre, a little each frame. */
+  function zoomTowards(zoom: number, px: number, py: number): void {
+    if (prefersReducedMotion()) {
+      move(zoomAbout(scene.camera, zoom, px, py));
+      return;
+    }
+    if (zooming) {
+      zooming.zoom = zoom;
+      zooming.px = px;
+      zooming.py = py;
+      return;
+    }
+    let last = -1;
+    const glide = {
+      zoom,
+      px,
+      py,
+      cancel: scene.animate((now) => {
+        const seconds = last < 0 ? 1 / 60 : Math.min(0.1, (now - last) / 1000);
+        last = now;
+        const camera = scene.camera;
+        const gap = Math.log(glide.zoom / camera.zoom);
+        const done = Math.abs(gap) < 0.002;
+        const next = done
+          ? glide.zoom
+          : camera.zoom * Math.exp(gap * follow(ZOOM_RATE, seconds));
+        move(zoomAbout(camera, next, glide.px, glide.py));
+        if (!done) return true;
+        zooming = null;
+        return false;
+      }),
+    };
+    zooming = glide;
   }
 
   function clamp(camera: Camera): Camera {
@@ -142,8 +196,9 @@ export function attachControls(
   }
 
   function onPointerMove(event: PointerEvent): void {
-    if (!drag || event.pointerId !== drag.id) return;
     const { x, y } = local(event);
+    if (enabled && event.pointerType !== "touch") scene.pointer(x, y);
+    if (!drag || event.pointerId !== drag.id) return;
     const last = drag.samples.at(-1) ?? { x, y, t: event.timeStamp };
     if (!drag.moved && Math.hypot(x - drag.x, y - drag.y) < CLICK_SLOP) return;
     if (!drag.moved) canvas.dataset.dragging = "";
@@ -162,6 +217,7 @@ export function attachControls(
       canvas.releasePointerCapture(event.pointerId);
     }
     if (!ended.moved) {
+      if (onClick(ended.x, ended.y)) return;
       const card = scene.cardAt(ended.x, ended.y);
       if (card >= 0) onFocusCard(card);
       return;
@@ -177,19 +233,25 @@ export function attachControls(
     delete canvas.dataset.dragging;
   }
 
+  function onPointerLeave(): void {
+    if (!drag) scene.pointerLeft();
+  }
+
   function onWheel(event: WheelEvent): void {
     event.preventDefault();
     if (!enabled) return;
-    stop();
+    cancel?.();
+    cancel = null;
     const camera = scene.camera;
     if (event.ctrlKey || event.metaKey) {
       const { x, y } = local(event);
       const { width, height } = viewSize();
+      /** Each tick adds to where the gesture is heading, not to where the eased zoom has got to. */
       const zoom = clampZoom(
-        camera.zoom * Math.exp(-event.deltaY * 0.01),
+        (zooming?.zoom ?? camera.zoom) * Math.exp(-event.deltaY * 0.01),
         limits(),
       );
-      move(zoomAbout(camera, zoom, x - width / 2, y - height / 2));
+      zoomTowards(zoom, x - width / 2, y - height / 2);
       return;
     }
     /** Line and page deltas come from mouse wheels; turn them into pixels so a notch moves a sensible distance. */
@@ -266,6 +328,7 @@ export function attachControls(
   canvas.addEventListener("pointermove", onPointerMove);
   canvas.addEventListener("pointerup", onPointerUp);
   canvas.addEventListener("pointercancel", onPointerCancel);
+  canvas.addEventListener("pointerleave", onPointerLeave);
   canvas.addEventListener("wheel", onWheel, { passive: false });
   canvas.addEventListener("keydown", onKeyDown);
 
@@ -278,6 +341,7 @@ export function attachControls(
         stop();
         drag = null;
         delete canvas.dataset.dragging;
+        scene.pointerLeft();
       }
     },
     detach() {
@@ -286,6 +350,7 @@ export function attachControls(
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerup", onPointerUp);
       canvas.removeEventListener("pointercancel", onPointerCancel);
+      canvas.removeEventListener("pointerleave", onPointerLeave);
       canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("keydown", onKeyDown);
     },

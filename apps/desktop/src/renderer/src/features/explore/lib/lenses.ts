@@ -10,23 +10,6 @@ export interface Grouping {
   groups: Array<{ label: string; count: number }>;
 }
 
-/** One gathered group's block, in cells: its label sits in the row above `row`. */
-export interface GatheredBlock {
-  label: string;
-  count: number;
-  col: number;
-  row: number;
-  cols: number;
-  rows: number;
-}
-
-/** Each card's cell in its group's block, and the blocks. */
-export interface Gathered {
-  cols: Int32Array;
-  rows: Int32Array;
-  blocks: Array<GatheredBlock>;
-}
-
 /** Facet values per card in the scene's order, -1 where a Save has none or arrived after the facets were read. */
 export interface CardFacets {
   savedAt: Float64Array;
@@ -144,78 +127,4 @@ export function groupCards(
       count: sizes.get(key) ?? 0,
     })),
   };
-}
-
-/** Empty cells between blocks, across and down, besides the row each block's label takes. */
-const GAP = 1;
-
-/**
- * Packs each group into a block about as wide as it is tall and sets the blocks in rows, left to right in the groups'
- * order, as a page of labelled sections centred on the origin. Inside a block cards keep the order their map cells read
- * in, row by row, so neighbours on the map stay near each other.
- */
-export function gatherCells(
-  grouping: Grouping,
-  home: { cols: Int32Array; rows: Int32Array },
-): Gathered {
-  const count = grouping.group.length;
-  const members = grouping.groups.map(() => new Array<number>());
-  for (let card = 0; card < count; card++)
-    members[grouping.group[card] ?? 0]?.push(card);
-  const sizes = members.map((list) => {
-    const cols = Math.max(2, Math.ceil(Math.sqrt(list.length)));
-    return { cols, rows: Math.max(1, Math.ceil(list.length / cols)) };
-  });
-  const area = sizes.reduce(
-    (sum, size) => sum + (size.cols + GAP) * (size.rows + 1 + GAP),
-    0,
-  );
-  const width = Math.max(
-    Math.ceil(Math.sqrt(area) * 1.25),
-    ...sizes.map((size) => size.cols),
-  );
-  const blocks: Array<GatheredBlock> = [];
-  let x = 0;
-  let y = 0;
-  let shelf = 0;
-  for (const [g, size] of sizes.entries()) {
-    if (x > 0 && x + size.cols > width) {
-      x = 0;
-      y += shelf + GAP;
-      shelf = 0;
-    }
-    const group = grouping.groups[g];
-    blocks.push({
-      label: group?.label ?? "",
-      count: group?.count ?? 0,
-      col: x,
-      row: y + 1,
-      cols: size.cols,
-      rows: size.rows,
-    });
-    x += size.cols + GAP;
-    shelf = Math.max(shelf, size.rows + 1);
-  }
-  const spanX = Math.max(...blocks.map((b) => b.col + b.cols), 1);
-  const spanY = y + shelf;
-  const dx = -Math.floor(spanX / 2);
-  const dy = -Math.floor(spanY / 2);
-  const cols = new Int32Array(count);
-  const rows = new Int32Array(count);
-  for (const [g, list] of members.entries()) {
-    const block = blocks[g];
-    if (!block) continue;
-    block.col += dx;
-    block.row += dy;
-    list.sort(
-      (a, b) =>
-        (home.rows[a] ?? 0) - (home.rows[b] ?? 0) ||
-        (home.cols[a] ?? 0) - (home.cols[b] ?? 0),
-    );
-    for (const [slot, card] of list.entries()) {
-      cols[card] = block.col + (slot % block.cols);
-      rows[card] = block.row + Math.floor(slot / block.cols);
-    }
-  }
-  return { cols, rows, blocks };
 }

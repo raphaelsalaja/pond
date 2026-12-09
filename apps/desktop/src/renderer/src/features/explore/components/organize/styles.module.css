@@ -6,18 +6,45 @@
   box-shadow: var(--ds-shadow-overlay);
 }
 
+.menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-sm);
+  align-items: flex-end;
+  padding: 0;
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+
+.menu > * {
+  border-radius: var(--ds-radius-full);
+  box-shadow: var(--ds-shadow-overlay);
+}
+
 .panel {
   display: flex;
   flex-direction: column;
   gap: var(--ds-space-lg);
-  width: 300px;
+  width: 320px;
   padding: var(--ds-space-lg);
 }
 
 .section {
   display: flex;
   flex-direction: column;
-  gap: var(--ds-space-md);
+  gap: var(--ds-space-sm);
+}
+
+.label {
+  margin: 0;
+  font-size: var(--ds-text-small);
+  font-weight: var(--ds-weight-regular);
+  color: var(--ds-foreground-secondary);
+}
+
+.back {
+  width: 100%;
 }
 
 .title {
