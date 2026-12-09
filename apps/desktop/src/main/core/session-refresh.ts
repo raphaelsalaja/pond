@@ -72,7 +72,9 @@ export function createSessionRefresh(deps: SessionRefreshDeps) {
     }
     const own = cookies.filter((cookie) => {
       const host = cookie.domain.replace(/^\./, "").toLowerCase();
-      return host === rotating.domain || host.endsWith(`.${rotating.domain}`);
+      return rotating.domains.some(
+        (domain) => host === domain || host.endsWith(`.${domain}`),
+      );
     });
     const sessionId = own.find(
       (cookie) => cookie.name === rotating.sessionId && cookie.value,

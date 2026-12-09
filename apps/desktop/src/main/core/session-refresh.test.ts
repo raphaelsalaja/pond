@@ -107,7 +107,7 @@ describe("createSessionRefresh", () => {
     });
   });
 
-  it("writes a rotation into the Account holding the same session", async () => {
+  it("writes YouTube and Google cookies into the Account holding the same session", async () => {
     const account = youtubeAccount("a", "raphael");
     const { refresh, writes, signedIn, probes } = setup({
       accounts: [account],
@@ -119,9 +119,28 @@ describe("createSessionRefresh", () => {
       tracked: true,
       refreshed: true,
     });
-    expect(writes).toContainEqual([account, rotated.slice(0, 3)]);
+    expect(writes).toContainEqual([account, rotated]);
     expect(signedIn).toEqual([]);
     expect(probes).toEqual([]);
+  });
+
+  it("reads the YouTube session id from Google's domain", async () => {
+    const account = youtubeAccount("a", "raphael");
+    const { refresh, writes } = setup({
+      accounts: [account],
+      held: new Map([["a", "session-a"]]),
+      connected: new Set(["a"]),
+    });
+    const cookies = [
+      cookie("SID", "session-a", ".google.com"),
+      cookie("LOGIN_INFO", "login"),
+    ];
+
+    await expect(refresh("youtube", cookies)).resolves.toEqual({
+      tracked: true,
+      refreshed: true,
+    });
+    expect(writes).toContainEqual([account, cookies]);
   });
 
   it("signs a signed-out Account back in when the handle matches", async () => {
@@ -135,7 +154,7 @@ describe("createSessionRefresh", () => {
       tracked: true,
       refreshed: true,
     });
-    expect(writes).toContainEqual([account, rotated.slice(0, 3)]);
+    expect(writes).toContainEqual([account, rotated]);
     expect(signedIn).toContainEqual(account);
   });
 
@@ -166,10 +185,7 @@ describe("createSessionRefresh", () => {
       refreshed: true,
     });
     expect(patches).toContainEqual([account, "raphael"]);
-    expect(writes).toContainEqual([
-      { ...account, handle: "raphael" },
-      rotated.slice(0, 3),
-    ]);
+    expect(writes).toContainEqual([{ ...account, handle: "raphael" }, rotated]);
     expect(signedIn).toContainEqual({
       ...account,
       handle: "raphael",

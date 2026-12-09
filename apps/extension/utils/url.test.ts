@@ -23,14 +23,16 @@ describe("rotatedSessionSource", () => {
     ["auth_token", ".x.com.example.org"],
     ["user_session", ".notgithub.com"],
     ["user_session", ".github.com.example.org"],
+    ["__Secure-1PSIDTS", ".notgoogle.com"],
+    ["__Secure-1PSIDTS", ".google.com.example.org"],
   ])("ignores %s on another host %s", (name, domain) => {
     expect(rotatedSessionSource({ name, domain })).toBeNull();
   });
 
-  it("ignores the same cookie on Google's own domain", () => {
+  it("reads a YouTube session rotation on Google's own domain", () => {
     expect(
       rotatedSessionSource({ name: "__Secure-1PSIDTS", domain: ".google.com" }),
-    ).toBeNull();
+    ).toBe("youtube");
   });
 
   it("ignores cookies that change on every request", () => {

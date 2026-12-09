@@ -10,7 +10,11 @@ export function rotatedSessionSource(cookie: {
   const host = cookie.domain.replace(/^\./, "").toLowerCase();
   for (const [source, session] of ROTATING_SESSIONS) {
     if (!session.rotates.includes(cookie.name)) continue;
-    if (host === session.domain || host.endsWith(`.${session.domain}`)) {
+    if (
+      session.domains.some(
+        (domain) => host === domain || host.endsWith(`.${domain}`),
+      )
+    ) {
       return source;
     }
   }

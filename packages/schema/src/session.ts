@@ -3,7 +3,7 @@ import { SOURCES } from "./source-ids";
 import type { Source } from "./source-ids";
 
 interface RotatingSession {
-  domain: string;
+  domains: ReadonlyArray<string>;
   /** Cookies the browser reissues each time it rotates the session. */
   rotates: ReadonlyArray<string>;
   /** Stays the same across rotations, so Pond can tell which Account holds the session. */
@@ -15,7 +15,7 @@ export const ROTATING_SESSIONS: ReadonlyMap<Source, RotatingSession> = new Map([
   [
     "twitter",
     {
-      domain: "x.com",
+      domains: ["x.com"],
       rotates: ["auth_token", "ct0"],
       sessionId: "twid",
     },
@@ -23,7 +23,7 @@ export const ROTATING_SESSIONS: ReadonlyMap<Source, RotatingSession> = new Map([
   [
     "github",
     {
-      domain: "github.com",
+      domains: ["github.com"],
       rotates: ["user_session"],
       sessionId: "dotcom_user",
     },
@@ -31,7 +31,7 @@ export const ROTATING_SESSIONS: ReadonlyMap<Source, RotatingSession> = new Map([
   [
     "youtube",
     {
-      domain: "youtube.com",
+      domains: ["youtube.com", "google.com"],
       rotates: ["__Secure-1PSIDTS", "__Secure-3PSIDTS"],
       sessionId: "SID",
     },
