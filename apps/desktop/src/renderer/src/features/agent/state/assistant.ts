@@ -206,6 +206,22 @@ export const assistant = {
   requestFocus() {
     patch({ focusRequest: store.state.focusRequest + 1 });
   },
+  /** Opens a new chat in which this fish drafts your memory files with you. */
+  async startMemorySetup() {
+    if (isBusy() || store.state.loading) return;
+    try {
+      const chat = ChatSchema.parse(
+        await window.pond.query("agent.startMemorySetup", {
+          fishId: store.state.fishId,
+        }),
+      );
+      await refreshChats();
+      await assistant.openChat(chat.id);
+      assistant.requestFocus();
+    } catch {
+      patch({ error: "Could not start memory setup. Try again." });
+    }
+  },
   appendDraft(content: string) {
     const draft = [store.state.draft, content].filter(Boolean).join("\n\n");
     if (draft.length > 32_000) {

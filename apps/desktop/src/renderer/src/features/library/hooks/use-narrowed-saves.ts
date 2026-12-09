@@ -87,8 +87,11 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
   const postKey = !searchEverywhere && nav.kind === "post" ? nav.key : null;
   /** Random shuffles on its own seed, so entering it never rewrites the sort every other destination shares. */
   const shuffled = !searchEverywhere && nav.kind === "random";
+  /** Trash lists the last Save deleted first, so a Save saved long ago is still on top right after it goes. */
+  const trash = mode === "trash";
   const ascending =
-    postKey !== null || shuffled || (!recentlyAdded && sortDir === "asc");
+    !trash &&
+    (postKey !== null || shuffled || (!recentlyAdded && sortDir === "asc"));
   /** A visit rewrites recents for every collection. Only Recents queries by those ids. */
   const recentSaveIds = useMemo(
     () => (mode === "recents" ? recents.map((entry) => entry.saveId) : null),
@@ -120,20 +123,22 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
         : query,
       keywords,
       keywordScopes: keywordScopesFromPrefs(searchPrefs.scopes),
-      sortKey: recentlyAdded
-        ? "savedAt"
-        : postKey
-          ? "post"
-          : shuffled
-            ? "random"
-            : sortKey,
+      sortKey: trash
+        ? "deletedAt"
+        : recentlyAdded
+          ? "savedAt"
+          : postKey
+            ? "post"
+            : shuffled
+              ? "random"
+              : sortKey,
       randomSeed,
       orderFolderId: searchEverywhere ? undefined : (folderId ?? undefined),
       sortDir: ascending ? "asc" : "desc",
       scope: {
         savedSince:
           recentlyAdded && addedSince !== null ? addedSince : undefined,
-        deletedOnly: mode === "trash",
+        deletedOnly: trash,
         source: searchEverywhere ? undefined : sourceFilter || undefined,
         untagged: !searchEverywhere && mode === "untagged",
         notes: !searchEverywhere && mode === "notes",
@@ -162,6 +167,7 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
       keywords,
       searchPrefs.scopes,
       searchEverywhere,
+      trash,
       recentlyAdded,
       postKey,
       shuffled,

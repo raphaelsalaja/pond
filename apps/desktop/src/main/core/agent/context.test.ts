@@ -289,7 +289,7 @@ describe("memory", () => {
     maxTokens: 1000,
     omitted: 0,
   };
-  function memoryContext(scope = {}) {
+  function memoryContext(scope = {}, imports: Array<string> = []) {
     const recalls: Array<Parameters<typeof recallActiveMemory>> = [];
     const admitted: Array<Parameters<typeof admittedSaveIds>> = [];
     const recallActiveMemory = async (
@@ -311,6 +311,7 @@ describe("memory", () => {
         onActivity: vi.fn(),
         onSources: vi.fn(),
         actor: "fish:koi",
+        imports: () => imports,
       },
       {
         ...dependencies,
@@ -390,5 +391,30 @@ describe("memory", () => {
       }),
     ).rejects.toThrow(/Only Saves read in this chat/);
     expect(context.changes()).toEqual([]);
+  });
+
+  it("drafts a memory file from an imported export without copying it", async () => {
+    const exported =
+      "Saved memory: the user runs a small design studio in Lisbon, writes in plain British English, and wants every agent to ask before deleting anything.";
+    const { context, tool } = memoryContext({}, [exported]);
+    await expect(
+      tool("remember").execute({
+        text: `# Context\n\n${exported}`,
+        kind: "context",
+        path: "Context.md",
+      }),
+    ).rejects.toThrow(/copies an imported export word for word/);
+    expect(context.changes()).toEqual([]);
+    await tool("remember").execute({
+      text: "# Context\n\nRuns a small design studio in Lisbon.",
+      kind: "context",
+      path: "Context.md",
+    });
+    expect(context.changes()).toMatchObject([
+      {
+        after: "Write Context.md: Runs a small design studio in Lisbon",
+        payload: { path: "Context.md", kind: "context" },
+      },
+    ]);
   });
 });

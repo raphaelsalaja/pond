@@ -372,6 +372,7 @@ export interface QueryInputs
   "agent.listAvailableModels": EmptyInput;
   "agent.chats": { fishId?: string };
   "agent.newChat": { fishId?: string };
+  "agent.startMemorySetup": { fishId?: string };
   "agent.mcpSnippet": { host?: McpHostId };
   "agent.mcpClients": EmptyInput;
   "agent.openMcpInstall": { id: McpInstallHost };
