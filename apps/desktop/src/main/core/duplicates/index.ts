@@ -1,9 +1,11 @@
 import type Database from "better-sqlite3";
-import type {
-  DuplicateDismissal,
-  DuplicateScan,
-} from "../../../shared/duplicate-contracts";
+import type { DuplicateScan } from "../../../shared/duplicate-contracts";
 import { mediaEmbeddingVersion } from "../../../shared/embeddings";
+import {
+  recordDuplicatePairs,
+  separateRelations,
+  syncSeparateRelations,
+} from "../relations/save-relations";
 import { knnVec } from "../vec-index";
 import { matchLibrary } from "./engine";
 import { fingerprintIndexStatus, loadFingerprints } from "./fingerprints";
@@ -15,12 +17,12 @@ export { fingerprintIndexStatus } from "./fingerprints";
 
 export interface ScanOptions {
   ids?: ReadonlyArray<string>;
-  dismissed?: ReadonlyArray<DuplicateDismissal>;
   classifyUrl: ClassifyUrl;
   semantic?: boolean;
 }
 
-function scanDuplicatesIn(
+/** Scans with the Keep Separate pairs in `save_relations`, and keeps the pairs found there. */
+export function scanDuplicatesIn(
   sqlite: Database.Database,
   options: ScanOptions,
 ): DuplicateScan {
@@ -39,8 +41,9 @@ function scanDuplicatesIn(
         }
       : undefined,
     scope,
-    dismissed: options.dismissed,
+    dismissed: separateRelations(sqlite),
   });
+  recordDuplicatePairs(sqlite, pairs, scope);
   return { pairs, groups, index: fingerprintIndexStatus(sqlite) };
 }
 
@@ -68,9 +71,10 @@ export async function scanDuplicates(input: {
     import("./dismissals"),
   ]);
   const db = await getDb();
+  /** `dismissed.json` stays the record of Keep Separate; the index is refreshed from it before each scan. */
+  syncSeparateRelations(db.$raw, readDismissals());
   return scanDuplicatesIn(db.$raw, {
     ids: input.ids,
-    dismissed: readDismissals(),
     classifyUrl: await defaultClassifyUrl(),
   });
 }
