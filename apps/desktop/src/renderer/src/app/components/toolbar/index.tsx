@@ -32,6 +32,7 @@ import { useViewFilteredCount } from "@/features/saves/state/view-context";
 import { useSourceDetailName } from "@/features/sources/state/source-detail";
 import { SpecContextMenu } from "@/shared/components/spec-context-menu";
 import { useRouteLocation } from "@/shared/hooks/use-route-location";
+import { EXPLORE_PATH } from "@/shared/lib/open-explore";
 import { useRouteMeta } from "@/shared/lib/route-meta";
 import { usePrefs } from "@/shared/state/prefs";
 import { buildBreadcrumbs } from "./breadcrumbs";
@@ -262,11 +263,14 @@ function Leading() {
   );
 }
 
+/** A Fish's profile and the Explore map are whole pages of their own, so the bar names no place. */
 function Bar() {
-  const viewingFish = useRouteLocation(
-    (location) => fishIdFromPath(location.pathname) !== null,
+  const ownPage = useRouteLocation(
+    (location) =>
+      fishIdFromPath(location.pathname) !== null ||
+      location.pathname === EXPLORE_PATH,
   );
-  return <Window.Bar>{viewingFish ? null : <Breadcrumbs />}</Window.Bar>;
+  return <Window.Bar>{ownPage ? null : <Breadcrumbs />}</Window.Bar>;
 }
 
 function Trailing() {

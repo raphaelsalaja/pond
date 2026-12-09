@@ -1,0 +1,62 @@
+.frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--ds-foreground-primary) 3%, transparent);
+  border: var(--ds-border-width) solid var(--ds-border-strong);
+  border-radius: var(--ds-radius-2xl);
+  opacity: 0;
+  transition: opacity var(--ds-duration-fast) var(--ds-easing-standard);
+}
+
+.frame[data-open] {
+  opacity: 1;
+}
+
+/* The group's name sits just above its frame, so it never covers a card. */
+.pill {
+  position: absolute;
+  top: calc(-1 * var(--ds-space-sm));
+  left: 50%;
+  display: flex;
+  gap: var(--ds-space-sm);
+  align-items: center;
+  width: max-content;
+  max-width: 480px;
+  padding: var(--ds-space-xs) var(--ds-space-xs) var(--ds-space-xs)
+    var(--ds-space-md);
+  overflow: hidden;
+  font-size: var(--ds-text-small);
+  line-height: var(--ds-leading-small);
+  color: var(--ds-foreground-primary);
+  white-space: nowrap;
+  background: var(--ds-background-elevated);
+  border-radius: var(--ds-radius-full);
+  box-shadow: var(--ds-shadow-overlay);
+  transform: translate(-50%, -100%);
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: var(--ds-weight-medium);
+}
+
+.count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--ds-foreground-tertiary);
+}
+
+.hint {
+  flex: none;
+  padding: 0 var(--ds-space-sm);
+  color: var(--ds-foreground-secondary);
+  background: var(--ds-surface-secondary);
+  border-radius: var(--ds-radius-full);
+}
+
+.count:has(+ .hint[hidden]) {
+  padding-right: var(--ds-space-sm);
+}

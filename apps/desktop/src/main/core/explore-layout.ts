@@ -60,7 +60,10 @@ const StoredSchema = z.object({
 });
 const CountSchema = z.object({ n: z.number().int() });
 
-/** Where every Save of the scope sits on the stored map, and which of them wait in the ring with a vector now ready. */
+/**
+ * Where every Save of the scope sits on the stored map, and which of them wait in the ring with a vector now ready.
+ * Models compare with `IS`, not `=`: a vector stored without a model name would make `=` NULL, and the row unreadable.
+ */
 function readStored(
   sqlite: Database.Database,
   scope: string,
@@ -73,8 +76,8 @@ function readStored(
         `SELECT p.save_id AS id, p.col AS col, p.row AS row,
                 (p.reduced IS NULL) AS waiting,
                 (p.reduced IS NULL AND s.id IS NOT NULL AND (
-                  (s.embedding IS NOT NULL AND s.embedding_model = ?) OR
-                  (s.clip_embedding IS NOT NULL AND s.clip_model = ?))) AS ready
+                  (s.embedding IS NOT NULL AND s.embedding_model IS ?) OR
+                  (s.clip_embedding IS NOT NULL AND s.clip_model IS ?))) AS ready
            FROM explore_positions p LEFT JOIN saves s ON s.id = p.save_id
           WHERE p.scope = ? AND p.version = ?`,
       )

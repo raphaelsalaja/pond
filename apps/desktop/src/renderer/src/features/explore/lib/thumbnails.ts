@@ -1,4 +1,5 @@
 import {
+  buildOriginalMediaUnits,
   cardThumbnailUrl,
   pickCardUnit,
   previewThumbUrlFor,
@@ -16,17 +17,16 @@ const RESOLVE_BATCH = 250;
 /** How to ask for a card's image at a given width in device px, or null when the card stays a swatch. */
 type Source = ((devicePx: number) => string) | null;
 
-function sourceFor(save: Save): Source {
+function blurred(save: Save): boolean {
   const ai = getPrefsSnapshot()?.ai;
-  if (
-    shouldBlurSensitiveThumbnail(
-      Boolean(ai?.enableSensitiveContent && ai.blurSensitiveThumbnails),
-      save.sensitiveScore,
-    ) ||
-    cardThumbnailUrl(save) === null
-  ) {
-    return null;
-  }
+  return shouldBlurSensitiveThumbnail(
+    Boolean(ai?.enableSensitiveContent && ai.blurSensitiveThumbnails),
+    save.sensitiveScore,
+  );
+}
+
+function sourceFor(save: Save): Source {
+  if (blurred(save) || cardThumbnailUrl(save) === null) return null;
   const unit = pickCardUnit(save);
   if (!unit) return null;
   if (unit.isVideo) {
@@ -38,6 +38,41 @@ function sourceFor(save: Save): Source {
       previewThumbUrlFor(unit.url, px / (globalThis.devicePixelRatio || 1));
   }
   return (px) => thumbUrlFor(unit.url, px, 1);
+}
+
+/** The video the card plays: the card's own when it is one, else the Save's first, as the Library plays on hover. */
+function videoFor(save: Save): string | null {
+  if (blurred(save)) return null;
+  const card = pickCardUnit(save);
+  if (card?.isVideo) return card.url;
+  return (
+    buildOriginalMediaUnits(save).find((unit) => unit.isVideo)?.url ?? null
+  );
+}
+
+interface ReadCard {
+  save: Save;
+  /** Null when the Save has no picture to show. */
+  image: string | null;
+  /** The Save's video, or null when it has none to play. */
+  video: string | null;
+}
+
+/** A Save, its picture at `devicePx` wide and its video, for the card view. */
+export async function readCard(
+  id: string,
+  devicePx: number,
+): Promise<ReadCard | null> {
+  const rows = SavePatchesSchema.parse(
+    await window.pond.query("saves.getMany", { ids: [id] }),
+  );
+  const save = rows.map((row) => normalise(row)).find(Boolean);
+  if (!save) return null;
+  return {
+    save,
+    image: sourceFor(save)?.(devicePx) ?? null,
+    video: videoFor(save),
+  };
 }
 
 /** Fits an image of this aspect inside a square of `side`, rounding to whole pixels. */

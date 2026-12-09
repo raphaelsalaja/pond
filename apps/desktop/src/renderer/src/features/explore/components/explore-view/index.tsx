@@ -1,47 +1,52 @@
+import { IconFilterPlus, IconXmark } from "@pond/icons";
 import { FIELD_DESCRIPTORS } from "@pond/schema/filters/fields";
-import { Loader } from "@pond/ui";
+import { Button, Loader, Tooltip } from "@pond/ui";
 import type { ExploreLayout } from "@shared/explore-layout";
 import log from "electron-log/renderer";
+import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ExploreTools } from "@/features/explore/components/explore-tools";
-import type {
-  ExploreArrangementName,
-  FilterChoices,
-} from "@/features/explore/components/explore-tools";
-import { FocusCard } from "@/features/explore/components/focus-card";
-import { LensLabels } from "@/features/explore/components/lens-labels";
+import { z } from "zod";
+import { CardView } from "@/features/explore/components/card-view";
+import type { OpenCard } from "@/features/explore/components/card-view";
+import { ExploreSearch } from "@/features/explore/components/explore-search";
+import { GroupFrame } from "@/features/explore/components/group-frame";
+import {
+  INITIAL_ORGANIZATION,
+  Organize,
+} from "@/features/explore/components/organize";
+import type { Organization } from "@/features/explore/components/organize";
+import { cellBounds, fitCamera } from "@/features/explore/lib/cards";
 import {
   attachControls,
   prefersReducedMotion,
 } from "@/features/explore/lib/controls";
 import type {
+  LassoInput,
   ExploreCommand,
   ExploreControls,
 } from "@/features/explore/lib/controls";
-import { focusRect } from "@/features/explore/lib/focus-rect";
 import {
-  cardFacets,
-  facetChoices,
-  gatherCells,
-  groupCards,
-  NO_FILTER,
-  shownBy,
-} from "@/features/explore/lib/lenses";
-import type {
-  CardFacets,
-  ExploreFilter,
-  ExploreLens,
-  GatheredBlock,
-} from "@/features/explore/lib/lenses";
+  colourGroups,
+  groupedSequence,
+  pathOrder,
+  figureArrangement,
+} from "@/features/explore/lib/figures";
+import { alignGroups, zoomsIn } from "@/features/explore/lib/groups";
+import { LASSO_STEP } from "@/features/explore/lib/lasso";
+import type { LoopPoint } from "@/features/explore/lib/lasso";
+import { lensSetting } from "@/features/explore/lib/lens";
+import { cardFacets, groupCards } from "@/features/explore/lib/lenses";
+import type { CardFacets, Grouping } from "@/features/explore/lib/lenses";
 import { createExploreScene } from "@/features/explore/lib/scene";
-import type { ExploreScene, ScreenRect } from "@/features/explore/lib/scene";
-import {
-  movedCards,
-  randomCard,
-  shuffledCells,
-} from "@/features/explore/lib/serendipity";
+import type {
+  ExploreArrangement,
+  ExploreScene,
+} from "@/features/explore/lib/scene";
+import { movedCards, randomCard } from "@/features/explore/lib/serendipity";
 import { useLibrarySaveRadius } from "@/features/library/view-state";
-import { getSourceLabel } from "@/features/saves";
+import { getSourceLabel, SaveSelectionBar } from "@/features/saves";
+import { SelectionBar } from "@/shared/components/selection-bar";
+import { getAppHistory } from "@/shared/lib/app-router";
 import { onSyncRefetch } from "@/shared/lib/sync-refetch";
 import styles from "./styles.module.css";
 
@@ -58,27 +63,39 @@ declare global {
  * translucent, so they're painted over the opaque background first, or their alpha would be dropped and read as black.
  */
 export function placeholderColor(element: Element): [number, number, number] {
+  return tokenColor(
+    element,
+    ["--ds-background-primary", "--ds-surface-secondary"],
+    [238, 238, 238],
+  );
+}
+
+/** The ring colour of cards the lasso caught: the theme's accent, 0–1. */
+function accentColor(element: Element): [number, number, number] {
+  const [r, g, b] = tokenColor(element, ["--ds-accent"], [0, 120, 214]);
+  return [r / 255, g / 255, b / 255];
+}
+
+/** A colour token as RGB 0–255, each later token painted over the one before. */
+function tokenColor(
+  element: Element,
+  tokens: ReadonlyArray<string>,
+  fallback: [number, number, number],
+): [number, number, number] {
   const style = getComputedStyle(element);
   const probe = new OffscreenCanvas(1, 1).getContext("2d", {
     willReadFrequently: true,
   });
-  if (!probe) return [238, 238, 238];
-  for (const token of ["--ds-background-primary", "--ds-surface-secondary"]) {
+  if (!probe) return fallback;
+  for (const token of tokens) {
     const value = style.getPropertyValue(token).trim();
     if (!value) continue;
     probe.fillStyle = value;
     probe.fillRect(0, 0, 1, 1);
   }
-  const [r = 238, g = 238, b = 238] = probe.getImageData(0, 0, 1, 1).data;
+  const [r = fallback[0], g = fallback[1], b = fallback[2]] =
+    probe.getImageData(0, 0, 1, 1).data;
   return [r, g, b];
-}
-
-interface Focus {
-  saveId: string;
-  origin: ScreenRect;
-  rect: ScreenRect;
-  neighbours: ReadonlyArray<string>;
-  closing: boolean;
 }
 
 interface MapState {
@@ -87,26 +104,42 @@ interface MapState {
   arranging: boolean;
 }
 
-/** What the map's own buttons and the focused card ask of the live scene. */
-interface Explorer {
-  command(command: ExploreCommand): boolean;
-  gather(lens: ExploreLens | null): void;
-  filter(filter: ExploreFilter): void;
-  /** Flies to a Save and previews it, once its card is on the settled map. */
-  show(saveId: string): void;
-  hop(saveId: string): void;
-  mapPress(x: number, y: number): void;
-  close(): void;
-  closed(): void;
+/** What's gathered on the map instead of the whole of it: a search's matches, or a Save and those like it. */
+interface Found {
+  label: string;
+  /** Save ids, best first. */
+  ids: ReadonlyArray<string>;
+  /** A selection already names its size, so its label stands alone. */
+  uncounted?: true;
 }
 
-/** CSS px per world unit a hop or jump lands at, at least: cards about 120 px long, big enough to know at a glance. */
+/** What the Organize panel, the search and Show in Explore ask of the live scene. */
+interface Explorer {
+  organize(next: Organization): void;
+  /** Gathers these Saves in the middle and fades the rest away; null brings the whole map back. */
+  find(found: Found | null): void;
+  /** Flies to a Save, once its card is on the settled map. */
+  show(saveId: string): void;
+  /** Lets go of every card the lasso caught. */
+  clearSelection(): void;
+}
+
+/** The search and the selection bar take turns at the bottom of the map, each growing out of the other. */
+const DOCK = "explore-dock";
+
+const HitsSchema = z.object({
+  hits: z.array(z.object({ id: z.string() })).catch([]),
+});
+/** The most Saves a search or See Similar gathers. */
+const FOUND_LIMIT = 500;
+/** Seconds the cards take to stand out of the map, or sink back into it. */
+const DEPTH_SECONDS = 0.6;
+
+/** CSS px per world unit a jump lands at, at least: cards about 120 px long, big enough to know at a glance. */
 const LANDING_ZOOM = 0.6;
-/** Seconds the map takes to dim around a focus, and cards take to travel when they're shuffled or go home. */
-const DIM_SECONDS = 0.25;
-const ARRANGE_SECONDS = 0.7;
-/** CSS px a gathered map keeps clear at its top, for the toolbar and the first row of group headings. */
-const HEADINGS_ROOM = 56;
+/** Seconds cards take to all but reach a new figure or sort, and to follow the Spacing slider as it moves. */
+const ARRANGE_SECONDS = 0.25;
+const SPACING_SECONDS = 0.12;
 
 /** Quiet time after the last Save change before the map is read again, so a burst of arrivals lands at once. */
 const REFRESH_MS = 1500;
@@ -136,52 +169,54 @@ const GROUP_NAMES = {
   otherAuthors: "Other Authors",
 };
 
-function choicesOf(facets: CardFacets): FilterChoices {
-  return {
-    kinds: facetChoices(facets.kind).map((choice) => ({
-      ...choice,
-      label: kindLabel(choice.value),
-    })),
-    sources: facetChoices(facets.source).map((choice) => ({
-      ...choice,
-      label: getSourceLabel(choice.value),
-    })),
-  };
-}
-
 /**
- * The Explore map for the whole Library, or one Folder and its subfolders. Drag, scroll or the arrow keys pan, with a
- * fling on release; pinch, a modifier scroll or plus and minus zoom. A click, or Enter on the card in the middle, previews
- * the card where it sits and dims the map around its nearest neighbours in meaning; a click on one of them, or on one in
- * the row under the preview, flies there and focuses it. Random Jump (R) flies to any Save, and Shuffle (S) deals the
- * whole map out in a random order. Gather by moves every card into labelled groups by month, source, author or kind; Back
- * to Map (Escape) brings them home. Filters fade the Saves they leave out without moving anything. Saves that arrive
- * while the map is open take their place beside their neighbours, and nothing else moves. A scope laid out for the first
- * time opens at once on a stand-in, then settles into the map. With `saveId`, the map flies to that Save and previews it.
+ * The whole Library, or one Folder and its subfolders, as one figure of cards filling the page: a circle by default,
+ * or an ellipse or square, flat or in 3D. Cards run along it in order of meaning, read off the map by a Hilbert walk, so
+ * each one sits beside Saves like it. Organize changes the figure, spacing and depth, and sorts by colour, source, type,
+ * month or author first, either as one figure the groups run along or as many groups, each its own figure, set out in
+ * rings, a grid, a row or a column; cards glide to their new places. Cards under the pointer swell and rise, as under a
+ * lens, and in many groups the group under the pointer is framed and named, and a click zooms in to it. The search
+ * gathers the Saves that match into the middle. Drag, scroll or the arrow keys pan, with a fling on release; pinch, a
+ * modifier scroll or plus and minus zoom. A click, or Enter on the card in the middle, shows the Save on its own, with
+ * See Similar and Open for its details. R jumps to any Save. Saves that arrive while Explore is open take their place in
+ * the order. A scope laid out for the first time opens at once on a stand-in, then settles. With `saveId`, Explore flies
+ * to that Save.
  */
 export function ExploreView({
   folderId,
   saveId,
+  details,
 }: {
   folderId?: string;
   saveId?: string;
+  /** A Save's Details pane, shown beside a card opened on its own. */
+  details?: (id: string) => ReactNode;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const controlsRef = useRef<ExploreControls | null>(null);
   const explorerRef = useRef<Explorer | null>(null);
-  /** Read when a settled map replaces the stand-in, so its controls stay off under an open card. */
-  const focusedRef = useRef(false);
   const radius = useLibrarySaveRadius();
   const [map, setMap] = useState<MapState | null>(null);
   const [failed, setFailed] = useState(false);
-  const [focus, setFocus] = useState<Focus | null>(null);
-  const [arrangement, setArrangementName] =
-    useState<ExploreArrangementName>("map");
-  const [blocks, setBlocks] = useState<ReadonlyArray<GatheredBlock> | null>(
-    null,
-  );
-  const [filter, setFilterState] = useState<ExploreFilter>(NO_FILTER);
-  const [choices, setChoices] = useState<FilterChoices | null>(null);
+  const [organization, setOrganization] =
+    useState<Organization>(INITIAL_ORGANIZATION);
+  /** Read when a new scene starts, so a refresh keeps the figure and sort on screen. */
+  const organizationRef = useRef(organization);
+  const [groups, setGroups] = useState<ReadonlyArray<{
+    label: string;
+    count: number;
+  }> | null>(null);
+  const [found, setFound] = useState<{
+    label: string;
+    count: number | null;
+  } | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [opened, setOpened] = useState<OpenCard | null>(null);
+  /** The Saves the lasso caught, in the order they were caught. */
+  const [selected, setSelected] = useState<ReadonlyArray<string>>([]);
+  /** The lasso's stroke while a Shift-drag draws it. */
+  const lassoRef = useRef<SVGPathElement>(null);
+  const openedRef = useRef<{ card: number } | null>(null);
   const sceneRef = useRef<ExploreScene | null>(null);
   const currentScene = useCallback(() => sceneRef.current, []);
 
@@ -193,92 +228,131 @@ export function ExploreView({
     let index = new Map<string, number>();
     let detach = () => {};
     let current = true;
-    /** Bumped by every focus change, so a neighbourhood that answers late for a card no longer focused is dropped. */
-    let focusToken = 0;
-    let focusedCard = -1;
-    let lit = new Set<number>();
-    let arranged: ExploreArrangementName = "map";
-    /** The scene's facets once read, and the cards the filter keeps, or null for all. */
+    /** The scene's facets once read. */
     let facets: { of: ExploreScene; value: Promise<CardFacets | null> } | null =
       null;
-    let kept: Uint8Array | null = null;
-    let wanted: ExploreFilter = NO_FILTER;
+    /** The cards in order of meaning, for the layout on screen. */
+    let sequence: Int32Array = new Int32Array(0);
+    /** The last organization asked for, so one that answers late for an older ask is dropped. */
+    let wanted = organizationRef.current;
     /** A Save to fly to once its card is on the settled map. */
     let pendingSave: string | null = null;
-    /** A refresh that came while a card was focused or the map rearranged, run once it's back. */
-    let refreshWaiting = false;
     const scope = folderId ? { folderId } : {};
     const seconds = (value: number) => (prefersReducedMotion() ? 0 : value);
 
-    function focusCard(card: number): void {
+    /** The map's last arrangement before a search, which a search leaves the cards it doesn't find in. */
+    let placed: ExploreArrangement | null = null;
+    /** What's gathered on the map, or null for all of it. */
+    let finding: Found | null = null;
+    /** The cards the lasso caught, and the loop a Shift-drag is drawing, if one is. */
+    let caught = new Set<number>();
+    let loop: Array<LoopPoint> | null = null;
+
+    /** Rings the caught cards, plus `extra` while a lasso is still being drawn, and tells the page which Saves. */
+    function ring(extra: ReadonlyArray<number> = []): void {
       const shown = scene;
-      if (!shown || !canvas) return;
-      const saveId = shown.ids[card];
-      if (!saveId) return;
-      const origin = shown.cardRect(card);
-      const rect = focusRect(origin, shown.aspect(card), {
-        width: canvas.clientWidth,
-        height: canvas.clientHeight,
-      });
-      const token = ++focusToken;
-      focusedCard = card;
-      lit = new Set();
-      focusedRef.current = true;
-      controlsRef.current?.setEnabled(false);
-      setFocus({ saveId, origin, rect, neighbours: [], closing: false });
-      shown.highlight([card], seconds(DIM_SECONDS));
-      window.pond
-        .query("explore.neighbours", { saveId, ...scope })
-        .then(({ ids }) => {
-          if (token !== focusToken || scene !== shown) return;
-          const near = ids.filter((id) => {
-            const at = index.get(id);
-            return at !== undefined && (!kept || kept[at] === 1);
-          });
-          lit = new Set(near.map((id) => index.get(id) ?? -1));
-          shown.highlight([card, ...lit]);
-          setFocus((open) =>
-            open?.saveId === saveId ? { ...open, neighbours: near } : open,
-          );
-        })
-        .catch((cause: unknown) => {
-          log.warn("[pond explore] couldn't find neighbours", cause);
-        });
+      if (!shown) return;
+      const all = new Set([...caught, ...extra]);
+      shown.select([...all]);
+      setSelected(
+        [...all].flatMap((card) => {
+          const id = shown.ids[card];
+          return id ? [id] : [];
+        }),
+      );
     }
 
-    /** Drops the focus at once, leaving the map as dim as it is: a hop or jump is about to light another card. */
-    function dropFocus(): void {
-      focusToken++;
-      focusedCard = -1;
-      lit = new Set();
-      setFocus(null);
+    function clearSelection(): boolean {
+      if (caught.size === 0 && !loop) return false;
+      caught = new Set();
+      loop = null;
+      lassoRef.current?.setAttribute("d", "");
+      ring();
+      return true;
+    }
+
+    /** Shift-drag draws a lasso that adds what it surrounds; Shift-click adds a card or takes it out. */
+    const lasso: LassoInput = {
+      begin(px, py) {
+        loop = [{ x: px, y: py }];
+      },
+      extend(px, py) {
+        if (!loop) return;
+        const last = loop.at(-1);
+        if (last && Math.hypot(px - last.x, py - last.y) < LASSO_STEP) return;
+        loop.push({ x: px, y: py });
+        lassoRef.current?.setAttribute(
+          "d",
+          `M${loop.map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join("L")}Z`,
+        );
+        ring(scene?.cardsIn(loop) ?? []);
+      },
+      finish() {
+        const drawn = loop;
+        loop = null;
+        lassoRef.current?.setAttribute("d", "");
+        if (!drawn || !scene) return;
+        for (const card of scene.cardsIn(drawn)) caught.add(card);
+        ring();
+      },
+      toggle(px, py) {
+        const card = scene?.cardAt(px, py) ?? -1;
+        if (card < 0) return false;
+        if (caught.has(card)) caught.delete(card);
+        else caught.add(card);
+        ring();
+        return true;
+      },
+    };
+
+    function openCard(card: number): void {
+      const shown = scene;
+      const saveId = shown?.ids[card];
+      if (!shown || !saveId) return;
+      openedRef.current = { card };
+      controlsRef.current?.setEnabled(false);
+      setOpened({
+        id: saveId,
+        from: shown.drawnRect(card),
+        aspect: shown.aspect(card),
+      });
+    }
+
+    /** A click on a small group zooms in to it, rather than opening the card under the pointer. */
+    function clickGroup(px: number, py: number): boolean {
+      const shown = scene;
+      /** A click on the empty map lets the lasso's catch go first. */
+      if (shown && caught.size > 0 && shown.cardAt(px, py) < 0)
+        return clearSelection();
+      if (!shown || !canvas || finding) return false;
+      const group = shown.groupAt(px, py);
+      const rect = group >= 0 ? shown.groupRect(group) : null;
+      if (!rect || !zoomsIn(rect, canvas.clientWidth, canvas.clientHeight)) {
+        return false;
+      }
+      const x0 = shown.camera.x - canvas.clientWidth / 2 / shown.camera.zoom;
+      const y0 = shown.camera.y - canvas.clientHeight / 2 / shown.camera.zoom;
+      const zoom = shown.camera.zoom;
+      controlsRef.current?.fly(
+        fitCamera(
+          {
+            minX: x0 + rect.left / zoom,
+            minY: y0 + rect.top / zoom,
+            maxX: x0 + (rect.left + rect.width) / zoom,
+            maxY: y0 + (rect.top + rect.height) / zoom,
+          },
+          canvas.clientWidth,
+          canvas.clientHeight,
+        ),
+      );
+      return true;
     }
 
     function flyTo(card: number): void {
       const shown = scene;
       if (!shown) return;
-      focusedRef.current = true;
-      controlsRef.current?.setEnabled(false);
       const zoom = Math.max(shown.camera.zoom, LANDING_ZOOM);
-      controlsRef.current?.fly(shown.cameraOn(card, zoom), () => {
-        if (scene === shown) focusCard(card);
-      });
-    }
-
-    function closeFocus(): void {
-      focusToken++;
-      lit = new Set();
-      scene?.highlight(null, seconds(DIM_SECONDS));
-      setFocus((open) => (open ? { ...open, closing: true } : open));
-    }
-
-    function closedFocus(): void {
-      focusedCard = -1;
-      setFocus(null);
-      focusedRef.current = false;
-      controlsRef.current?.setEnabled(true);
-      canvas?.focus({ preventScroll: true });
-      if (refreshWaiting) void refresh();
+      controlsRef.current?.fly(shown.cameraOn(card, zoom));
     }
 
     /** The facets for the scene on screen, read once per scene. */
@@ -288,99 +362,125 @@ export function ExploreView({
       if (facets?.of === shown) return facets.value;
       const value = window.pond
         .query("explore.facets", scope)
-        .then((read) => {
-          const lined = cardFacets(shown.ids, read);
-          if (scene === shown) setChoices(choicesOf(lined));
-          return lined;
-        })
+        .then((read) => cardFacets(shown.ids, read))
         .catch((cause: unknown) => {
-          log.warn("[pond explore] couldn't read what to gather by", cause);
+          log.warn("[pond explore] couldn't read what to sort by", cause);
           return null;
         });
       facets = { of: shown, value };
       return value;
     }
 
-    function closeNow(shown: ExploreScene): void {
-      if (focusedCard < 0 && !focusedRef.current) return;
-      dropFocus();
-      shown.highlight(null, seconds(DIM_SECONDS));
-      closedFocus();
+    async function groupingFor(next: Organization): Promise<Grouping | null> {
+      if (next.sort === "meaning" || !layout) return null;
+      if (next.sort === "color") return colourGroups(layout.colors, "No Color");
+      const lined = await readFacets();
+      return lined ? groupCards(next.sort, lined, GROUP_NAMES) : null;
     }
 
-    async function arrange(next: ExploreArrangementName): Promise<void> {
-      const shown = scene;
-      if (!shown || !layout || layout.arranging) return;
-      const home = { cols: layout.cols, rows: layout.rows };
-      let gathered: ReturnType<typeof gatherCells> | null = null;
-      if (next !== "map" && next !== "shuffle") {
-        const lined = await readFacets();
-        if (!lined || scene !== shown) return;
-        gathered = gatherCells(groupCards(next, lined, GROUP_NAMES), home);
-      }
-      closeNow(shown);
-      arranged = next;
-      setArrangementName(next);
-      setBlocks(gathered?.blocks ?? null);
-      shown.arrange(
-        next === "shuffle"
-          ? shuffledCells(shown.ids.length, Math.random)
-          : gathered,
-        seconds(ARRANGE_SECONDS),
-      );
-      const fit = shown.fit();
-      if (gathered && canvas) {
-        const zoom = fit.zoom * (1 - HEADINGS_ROOM / canvas.clientHeight);
-        controlsRef.current?.fly({
-          ...fit,
-          zoom,
-          y: fit.y - HEADINGS_ROOM / 2 / zoom,
-        });
-      } else {
-        controlsRef.current?.fly(fit);
-      }
-      if (next === "map" && refreshWaiting) void refresh();
-    }
-
-    async function applyFilter(
-      next: ExploreFilter,
-      fade: number,
+    /**
+     * Lays the cards out as `next` asks, gliding there over `travel` seconds, then frames the result unless `frame` is
+     * false.
+     */
+    async function organize(
+      next: Organization,
+      travel: number,
+      frame: boolean,
     ): Promise<void> {
       wanted = next;
       const shown = scene;
-      if (!shown) return;
-      const lined = next === NO_FILTER ? null : await readFacets();
+      if (!shown || !layout) return;
+      shown.setDepth(next.depth, seconds(DEPTH_SECONDS));
+      shown.setLens(lensSetting(next.lensSize, next.lensPower));
+      const grouping = await groupingFor(next);
       if (scene !== shown || wanted !== next) return;
-      kept = lined ? shownBy(lined, next) : null;
-      shown.filter(kept, fade);
-      if (kept && focusedCard >= 0 && kept[focusedCard] !== 1) closeFocus();
+      if (grouping && next.into === "many") {
+        const aligned = alignGroups(grouping, sequence, next);
+        placed = aligned.places;
+        shown.setGroups(finding ? null : aligned.boxes);
+        setGroups(aligned.boxes);
+      } else {
+        placed = figureArrangement(
+          next.figure,
+          grouping ? groupedSequence(sequence, grouping) : sequence,
+          next.spacing,
+          sequence.length,
+          next.drawn,
+        );
+        shown.setGroups(null);
+        setGroups(null);
+      }
+      if (finding) {
+        gather(finding, travel, frame);
+        return;
+      }
+      shown.arrange(placed, travel);
+      if (frame) controlsRef.current?.fly(shown.fit());
+    }
+
+    /** Lays the found cards out as the figure, best first, in the middle; the rest stay where they were and fade. */
+    function gather(next: Found, travel: number, frame: boolean): number {
+      const shown = scene;
+      if (!shown || !placed) return 0;
+      const cards = next.ids.flatMap((id) => {
+        const card = index.get(id);
+        return card === undefined ? [] : [card];
+      });
+      const order = Int32Array.from(cards);
+      const figure = figureArrangement(
+        wanted.figure,
+        order,
+        wanted.spacing,
+        shown.ids.length,
+        wanted.drawn,
+      );
+      const left = Float32Array.from(placed.left);
+      const top = Float32Array.from(placed.top);
+      const mask = new Uint8Array(shown.ids.length);
+      for (const card of order) {
+        left[card] = figure.left[card] ?? 0;
+        top[card] = figure.top[card] ?? 0;
+        mask[card] = 1;
+      }
+      shown.setGroups(null);
+      shown.arrange({ left, top }, travel);
+      shown.filter(mask, seconds(ARRANGE_SECONDS));
+      if (frame && canvas && order.length > 0) {
+        controlsRef.current?.fly(
+          fitCamera(
+            cellBounds(
+              Float32Array.from(order, (card) => left[card] ?? 0),
+              Float32Array.from(order, (card) => top[card] ?? 0),
+            ),
+            canvas.clientWidth,
+            canvas.clientHeight,
+          ),
+        );
+      }
+      return order.length;
+    }
+
+    function find(next: Found | null): void {
+      finding = next;
+      const shown = scene;
+      if (!shown) return;
+      if (next) {
+        const count = gather(next, seconds(ARRANGE_SECONDS), true);
+        setFound({ label: next.label, count: next.uncounted ? null : count });
+        return;
+      }
+      setFound(null);
+      shown.filter(null, seconds(ARRANGE_SECONDS));
+      void organize(wanted, seconds(ARRANGE_SECONDS), true);
     }
 
     function command(name: ExploreCommand): boolean {
+      if (name === "home" && clearSelection()) return true;
       const shown = scene;
-      if (!shown) return false;
-      if (name === "random") {
-        const pool = kept;
-        const candidates = pool
-          ? [...pool.keys()].filter((card) => pool[card] === 1)
-          : null;
-        const pick = randomCard(
-          candidates?.length ?? shown.ids.length,
-          Math.random,
-          candidates ? candidates.indexOf(focusedCard) : focusedCard,
-        );
-        const card = candidates ? (candidates[pick] ?? -1) : pick;
-        if (card < 0) return false;
-        if (focusedCard >= 0) dropFocus();
-        flyTo(card);
-        return true;
-      }
-      if (name === "shuffle") {
-        void arrange("shuffle");
-        return true;
-      }
-      if (arranged === "map") return false;
-      void arrange("map");
+      if (!shown || name !== "random") return false;
+      const card = randomCard(shown.ids.length, Math.random);
+      if (card < 0) return false;
+      flyTo(card);
       return true;
     }
 
@@ -391,32 +491,49 @@ export function ExploreView({
         return;
       }
       pendingSave = null;
-      if (focusedCard >= 0) dropFocus();
       flyTo(card);
     }
 
     explorerRef.current = {
-      command,
-      gather: (lens) => void arrange(lens ?? "map"),
-      filter: (next) => void applyFilter(next, seconds(DIM_SECONDS)),
-      show,
-      hop(saveId) {
-        const card = index.get(saveId);
-        if (card === undefined) return;
-        dropFocus();
-        flyTo(card);
-      },
-      mapPress(x, y) {
-        const card = scene?.cardAt(x, y) ?? -1;
-        if (card >= 0 && lit.has(card)) {
-          dropFocus();
-          flyTo(card);
-        } else {
-          closeFocus();
+      organize(next) {
+        const before = wanted;
+        /** Only the lens changed: the cards stay where they are. */
+        if (
+          before.lensSize !== next.lensSize ||
+          before.lensPower !== next.lensPower
+        ) {
+          wanted = next;
+          scene?.setLens(lensSetting(next.lensSize, next.lensPower));
+          if (
+            before.figure === next.figure &&
+            before.drawn === next.drawn &&
+            before.spacing === next.spacing &&
+            before.depth === next.depth &&
+            before.sort === next.sort &&
+            before.into === next.into &&
+            before.align === next.align &&
+            before.order === next.order &&
+            before.gap === next.gap
+          )
+            return;
         }
+        /** A slider moving: cards follow it closely, and the camera stays put. */
+        const sliding =
+          before.figure === next.figure &&
+          before.drawn === next.drawn &&
+          before.sort === next.sort &&
+          before.into === next.into &&
+          before.align === next.align &&
+          before.order === next.order;
+        void organize(
+          next,
+          seconds(sliding ? SPACING_SECONDS : ARRANGE_SECONDS),
+          !sliding,
+        );
       },
-      close: closeFocus,
-      closed: closedFocus,
+      find,
+      show,
+      clearSelection: () => void clearSelection(),
     };
 
     function start(
@@ -428,18 +545,19 @@ export function ExploreView({
       const camera = previous?.camera;
       detach();
       previous?.destroy();
+      caught = new Set();
+      loop = null;
+      setSelected([]);
       const created = createExploreScene(target, next, {
         placeholder: placeholderColor(target),
+        accent: accentColor(target),
         radius,
       });
       scene = created;
       sceneRef.current = created;
       layout = next;
       index = new Map(next.ids.map((id, i) => [id, i]));
-      arranged = "map";
-      kept = null;
-      setArrangementName("map");
-      setBlocks(null);
+      sequence = pathOrder(next.cols, next.rows);
       const fit = () =>
         created.resize(
           target.clientWidth,
@@ -449,14 +567,34 @@ export function ExploreView({
       const observer = new ResizeObserver(fit);
       observer.observe(target);
       fit();
-      /** A new map lands where the last one left off; a settled map then flies to show all of it. */
+      /** Cards start on the map's grid; the figure on screen takes them at once, and facets catch up for a sort. */
+      created.arrange(
+        figureArrangement(
+          organizationRef.current.figure,
+          sequence,
+          organizationRef.current.spacing,
+          sequence.length,
+          organizationRef.current.drawn,
+        ),
+      );
+      placed = null;
+      finding = null;
+      setFound(null);
+      void organize(organizationRef.current, 0, false);
+      /** A new scene lands where the last one left off; a settled one then flies to show all of it. */
       created.setCamera(camera ?? created.fit());
-      const controls = attachControls(created, target, focusCard, command);
+      const controls = attachControls(
+        created,
+        target,
+        openCard,
+        command,
+        clickGroup,
+        lasso,
+      );
       controlsRef.current = controls;
       const landing =
         pendingSave && !next.arranging ? index.get(pendingSave) : undefined;
       if (landing !== undefined) show(pendingSave ?? "");
-      else if (focusedRef.current) controls.setEnabled(false);
       else if (camera && settle === "fit") controls.fly(created.fit());
       window.pondExplore = created;
       detach = () => {
@@ -465,22 +603,11 @@ export function ExploreView({
         observer.disconnect();
       };
       setMap({ cards: next.ids.length, arranging: next.arranging });
-      if (next.arranging) return;
-      /** The menus list what's on the map, and a filter set on the last map carries over to this one. */
-      void readFacets().then(() => {
-        if (scene === created && wanted !== NO_FILTER)
-          void applyFilter(wanted, 0);
-      });
     }
 
     /** Reads the map again after Saves changed: arrivals take free cells beside their neighbours and the rest stay put. */
     async function refresh(): Promise<void> {
       if (!current || !canvas || !layout || layout.arranging) return;
-      if (focusedCard >= 0 || focusedRef.current || arranged !== "map") {
-        refreshWaiting = true;
-        return;
-      }
-      refreshWaiting = false;
       const before = layout;
       const next = await window.pond.query("explore.layout", scope);
       if (!current || layout !== before) return;
@@ -489,7 +616,13 @@ export function ExploreView({
         moved === 0 &&
         next.ids.length === before.ids.length &&
         next.ids.every((id, i) => id === before.ids[i]);
-      if (same) return;
+      if (same) {
+        /** The same cards in the same cells: only colours can have come in, which a Color sort reads from here. */
+        layout = next;
+        if (wanted.sort === "color")
+          void organize(wanted, seconds(ARRANGE_SECONDS), false);
+        return;
+      }
       /** Only a new embedding model lays a map out again; then show all of it rather than a place that changed. */
       start(canvas, next, moved > 0 ? "fit" : "stay");
     }
@@ -503,7 +636,8 @@ export function ExploreView({
         const settled = await window.pond.query("explore.layout", scope);
         if (current) start(canvas, settled, "fit");
       })
-      .catch(() => {
+      .catch((cause: unknown) => {
+        log.error("[pond explore] couldn't draw the map", cause);
         if (current) setFailed(true);
       });
     const stopRefresh = onSyncRefetch({
@@ -541,52 +675,108 @@ export function ExploreView({
           data-explore-canvas=""
           data-explore-ready={map && !map.arranging ? "" : undefined}
           aria-label={
-            map
-              ? `Explore map of ${map.cards.toLocaleString()} Saves`
-              : "Explore map"
+            map ? `Explore, ${map.cards.toLocaleString()} Saves` : "Explore"
           }
-          aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight + - 0 Enter R S Escape"
+          aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight + - 0 Enter R"
         />
       )}
-      {blocks ? <LensLabels blocks={blocks} scene={currentScene} /> : null}
-      {map && !failed ? (
-        <ExploreTools
-          arrangement={arrangement}
-          filter={filter}
-          choices={map.arranging ? null : choices}
-          onGather={(lens) => explorerRef.current?.gather(lens)}
-          onFilter={(next) => {
-            setFilterState(next);
-            explorerRef.current?.filter(
-              next.kinds.size + next.sources.size ? next : NO_FILTER,
-            );
-          }}
-          onCommand={(name) => explorerRef.current?.command(name)}
-          onEscape={() => {
-            if (!explorerRef.current?.command("home")) return false;
-            canvasRef.current?.focus({ preventScroll: true });
-            return true;
-          }}
-        />
+      {groups && !found ? (
+        <GroupFrame groups={groups} scene={currentScene} />
       ) : null}
+      <svg className={styles.lasso} aria-hidden="true">
+        <path ref={lassoRef} d="" />
+      </svg>
+      <Tooltip label="Close Explore" side="left">
+        <Button
+          icon
+          variant="secondary"
+          className={styles.close}
+          aria-label="Close Explore"
+          onClick={() => getAppHistory()?.push("/")}
+        >
+          <IconXmark />
+        </Button>
+      </Tooltip>
       {map?.arranging ? (
         <Loader.Root className={styles.status}>
           <Loader.Spinner />
           Arranging {map.cards.toLocaleString()} Saves by meaning
         </Loader.Root>
       ) : null}
-      {focus ? (
-        <FocusCard
-          key={focus.saveId}
-          saveId={focus.saveId}
-          origin={focus.origin}
-          rect={focus.rect}
-          neighbours={focus.neighbours}
-          closing={focus.closing}
-          onClose={() => explorerRef.current?.close()}
-          onClosed={() => explorerRef.current?.closed()}
-          onHop={(saveId) => explorerRef.current?.hop(saveId)}
-          onMapPress={(x, y) => explorerRef.current?.mapPress(x, y)}
+      {map && !failed && !map.arranging && selected.length > 0 && !opened ? (
+        <SaveSelectionBar
+          layoutId={DOCK}
+          saves={selected}
+          onClear={() => explorerRef.current?.clearSelection()}
+          leading={
+            <SelectionBar.Action
+              label="Show Only These"
+              onClick={() => {
+                const explorer = explorerRef.current;
+                explorer?.find({
+                  label: `${selected.length.toLocaleString()} Selected`,
+                  ids: selected,
+                  uncounted: true,
+                });
+                explorer?.clearSelection();
+              }}
+            >
+              <IconFilterPlus />
+            </SelectionBar.Action>
+          }
+        />
+      ) : null}
+      {map && !failed && !map.arranging && selected.length === 0 ? (
+        <ExploreSearch
+          layoutId={DOCK}
+          showing={found}
+          busy={searching}
+          onSearch={(query) => {
+            setSearching(true);
+            void window.pond
+              .query("saves.retrieve", {
+                query,
+                folderId,
+                limit: FOUND_LIMIT,
+              })
+              .then((result) => {
+                const ids = HitsSchema.parse(result).hits.map((hit) => hit.id);
+                explorerRef.current?.find({ label: query, ids });
+              })
+              .catch((cause: unknown) => {
+                log.warn("[pond explore] couldn't search the map", cause);
+              })
+              .finally(() => setSearching(false));
+          }}
+          onClear={() => explorerRef.current?.find(null)}
+        />
+      ) : null}
+      {map && !failed ? (
+        <Organize
+          value={organization}
+          disabled={map.arranging}
+          onChange={(next) => {
+            organizationRef.current = next;
+            setOrganization(next);
+            explorerRef.current?.organize(next);
+          }}
+        />
+      ) : null}
+      {opened ? (
+        <CardView
+          key={opened.id}
+          card={opened}
+          back={() => {
+            const card = openedRef.current?.card;
+            const shown = sceneRef.current;
+            return shown && card !== undefined ? shown.drawnRect(card) : null;
+          }}
+          onClose={() => {
+            setOpened(null);
+            openedRef.current = null;
+            controlsRef.current?.setEnabled(true);
+          }}
+          details={details}
         />
       ) : null}
     </div>

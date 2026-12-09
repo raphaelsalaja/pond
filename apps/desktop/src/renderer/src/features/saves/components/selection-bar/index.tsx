@@ -12,7 +12,9 @@ import {
 } from "@pond/icons";
 import { Dialog } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
-import { useState } from "react";
+import log from "electron-log/renderer";
+import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { openTagPicker } from "@/features/saves/lib/actions";
 import { saveLibraryBridge } from "@/features/saves/lib/library-bridge";
 import { buildSaveMenu } from "@/features/saves/lib/menu";
@@ -34,6 +36,7 @@ import {
   restoreSelection,
 } from "@/features/saves/lib/selection";
 import { moveSelectionToTrash } from "@/features/saves/lib/triage";
+import { ensureSaves, useRetainedSaves } from "@/features/saves/pool";
 import { pool } from "@/features/saves/state/pool";
 import {
   useSelectedIds,
@@ -97,13 +100,37 @@ function confirmDeleteForever(ids: ReadonlyArray<string>): void {
   });
 }
 
-/** Batch actions for the Library selection, shown once circles or a second Save make the selection deliberate. */
-export function SaveSelectionBar() {
+/**
+ * Batch actions for the Library selection, shown once circles or a second Save make the selection deliberate. Another
+ * surface with its own selection, as Explore's lasso, passes `saves` and `onClear`, and any actions of its own go first
+ * as `leading`; those Saves are loaded so every menu can act on them.
+ */
+export function SaveSelectionBar({
+  saves,
+  onClear,
+  leading,
+  layoutId,
+}: {
+  saves?: ReadonlyArray<string>;
+  onClear?: () => void;
+  leading?: ReactNode;
+  /** Shared with the control the bar replaces, so it grows out of it. */
+  layoutId?: string;
+} = {}) {
   const active = useSelectionActive();
-  const ids = useSelectedIds();
-  const inTrash = useViewMode() === "trash";
+  const selected = useSelectedIds();
+  const ids = saves ?? selected;
+  const inTrash = useViewMode() === "trash" && !saves;
   const [openWithApps, setOpenWithApps] = useState<Array<OpenWithApp>>([]);
-  const count = active ? ids.length : 0;
+  const count = saves ? saves.length : active ? ids.length : 0;
+  useRetainedSaves(saves ?? []);
+  const key = saves?.join("\n") ?? "";
+  useEffect(() => {
+    if (!key) return;
+    void ensureSaves(key.split("\n")).catch((cause: unknown) => {
+      log.warn("[pond selection] loading the selected saves failed", cause);
+    });
+  }, [key]);
 
   const exportItems = () => {
     const context = createSaveMenuContext(loadedSaves(ids), menuOptions());
@@ -133,15 +160,19 @@ export function SaveSelectionBar() {
     <SelectionBar.Root
       label="Selected Saves"
       count={count}
-      onClear={clearSaveSelection}
+      onClear={onClear ?? clearSaveSelection}
+      layoutId={layoutId}
     >
-      <SelectionBar.Action
-        label="Select All"
-        shortcut={shortcutGlyphs("grid.select-all")}
-        onClick={() => void selectResults("all")}
-      >
-        <IconCheckboxChecked />
-      </SelectionBar.Action>
+      {leading}
+      {saves ? null : (
+        <SelectionBar.Action
+          label="Select All"
+          shortcut={shortcutGlyphs("grid.select-all")}
+          onClick={() => void selectResults("all")}
+        >
+          <IconCheckboxChecked />
+        </SelectionBar.Action>
+      )}
       {inTrash ? null : (
         <>
           <SelectionBar.Action
@@ -154,7 +185,7 @@ export function SaveSelectionBar() {
           <SelectionBar.Action
             label="Add Tags"
             shortcut={shortcutGlyphs("save.add-tag")}
-            onClick={() => openTagPicker()}
+            onClick={() => openTagPicker(ids)}
           >
             <IconTagPlus />
           </SelectionBar.Action>

@@ -1,7 +1,7 @@
 import type { ExploreLayout } from "@shared/explore-layout";
 
 /** World units per grid cell, and the longest side of the card inside it. A camera zoom of 1 draws a card 200 CSS px long. */
-export const CELL = 240;
+const CELL = 240;
 export const CARD = 200;
 
 /**

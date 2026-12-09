@@ -26,22 +26,34 @@ const STATS: ExploreStats = {
 };
 
 /** A map 1,000 world units wide around the origin, in an 800 × 500 view that fits it at zoom 0.5. */
-function stubScene(): ExploreScene & { asked: Array<Array<number>> } {
+function stubScene(): ExploreScene & {
+  asked: Array<Array<number>>;
+  pointed: Array<Array<number> | null>;
+} {
   let camera: Camera = { x: 0, y: 0, zoom: 0.5 };
   const asked: Array<Array<number>> = [];
+  const pointed: Array<Array<number> | null> = [];
   return {
     asked,
+    pointed,
     get camera() {
       return camera;
     },
     ids: [],
     bounds: { minX: -500, minY: -300, maxX: 500, maxY: 300 },
     cardAt: () => -1,
+    pointer(px, py) {
+      pointed.push([px, py]);
+    },
+    pointerLeft() {
+      pointed.push(null);
+    },
     nearestCard(px, py, reach) {
       asked.push([px, py, reach]);
       return 7;
     },
     cardRect: () => ({ left: 0, top: 0, width: 0, height: 0 }),
+    drawnRect: () => ({ left: 0, top: 0, width: 0, height: 0 }),
     cameraOn: () => camera,
     aspect: () => 1,
     setCamera(next) {
@@ -52,6 +64,14 @@ function stubScene(): ExploreScene & { asked: Array<Array<number>> } {
     highlight() {},
     filter() {},
     arrange() {},
+    setDepth() {},
+    setLens() {},
+    select() {},
+    cardsIn: () => [],
+    setGroups() {},
+    hoveredGroup: () => -1,
+    groupRect: () => null,
+    groupAt: () => -1,
     resize() {},
     stats: () => STATS,
     destroy() {},
@@ -184,6 +204,14 @@ describe("Explore controls", () => {
     expect(landed).toHaveBeenCalledOnce();
   });
 
+  it("moves the lens with the pointer and closes it when the pointer leaves", () => {
+    canvas.dispatchEvent(
+      new PointerEvent("pointermove", { clientX: 120, clientY: 80 }),
+    );
+    canvas.dispatchEvent(new PointerEvent("pointerleave"));
+    expect(scene.pointed).toEqual([[120, 80], null]);
+  });
+
   it("leaves the map still while a card is focused", () => {
     controls.setEnabled(false);
     press(canvas, "ArrowRight");
@@ -193,6 +221,7 @@ describe("Explore controls", () => {
     );
     expect(scene.camera).toEqual({ x: 0, y: 0, zoom: 0.5 });
     expect(onFocusCard).not.toHaveBeenCalled();
+    expect(scene.pointed.at(-1)).toBeNull();
     controls.setEnabled(true);
     press(canvas, "ArrowRight");
     expect(scene.camera.x).toBe(320);

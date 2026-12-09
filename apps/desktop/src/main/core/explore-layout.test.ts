@@ -474,6 +474,21 @@ describe.skipIf(!nativeAvailable())("Explore semantic layout", () => {
     );
   });
 
+  it("draws the map when a waiting Save has a vector stored without a model name", async () => {
+    const lib = library();
+    seed(lib, topics(4), 4, 30);
+    lib.add(["unnamed"]);
+    await loadExploreLayout(lib.db);
+    lib.raw
+      .prepare(
+        "UPDATE saves SET embedding = '[0]', embedding_model = NULL WHERE id = ?",
+      )
+      .run("unnamed");
+    const again = await loadExploreLayout(lib.db);
+    expect(again.ids).toContain("unnamed");
+    expect(again.waiting).toBe(1);
+  });
+
   it("lays out again on a new embedding model, aligned to where neighbourhoods were", () => {
     const lib = library();
     const fixture = topics(6, 11);

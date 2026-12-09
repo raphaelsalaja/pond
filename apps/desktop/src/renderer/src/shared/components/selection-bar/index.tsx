@@ -12,11 +12,24 @@ interface RootProps {
   count: number;
   onClear: () => void;
   children: ReactNode;
+  /**
+   * Shared with the control the bar takes the place of, as Explore's search: the bar grows out of that control's shape
+   * and shrinks back into it, its count and actions fading in once it is there.
+   */
+  layoutId?: string;
 }
 
-/** Floats over the bottom of the nearest positioned ancestor while rows are selected. */
-function Root({ label, count, onClear, children }: RootProps) {
+/** Floats over the bottom of the nearest positioned ancestor while rows are selected, the count just above it. */
+function Root({ label, count, onClear, children, layoutId }: RootProps) {
   const reduceMotion = useReducedMotion();
+  const morph = layoutId !== undefined && !reduceMotion;
+  const settle = morph
+    ? {
+        initial: { opacity: 0 },
+        animate: { opacity: 1 },
+        transition: { delay: 0.12, duration: 0.16 },
+      }
+    : {};
   return (
     <Tooltip.Group>
       <div className={styles.dock}>
@@ -24,40 +37,55 @@ function Root({ label, count, onClear, children }: RootProps) {
           {count > 0 ? (
             <motion.div
               key="selection"
-              role="toolbar"
-              aria-label={label}
-              className={styles.bar}
-              initial={{ opacity: 0, y: 16 }}
+              className={styles.stack}
+              initial={morph ? false : { opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{
                 opacity: 0,
-                y: 8,
+                y: morph ? 0 : 8,
                 pointerEvents: "none",
-                transition: { duration: reduceMotion ? 0 : 0.12 },
+                transition: { duration: reduceMotion || morph ? 0 : 0.12 },
               }}
               transition={reduceMotion ? { duration: 0 } : gentleSpring}
             >
-              <span className={styles.count} aria-live="polite">
-                <span className={styles.number}>{count}</span> selected
-              </span>
-              <div className={styles.actions} data-scroll-fade="horizontal">
-                {children}
-              </div>
-              <Tooltip
-                label="Clear Selection"
-                shortcut={<Keyboard.Cluster keys={["Esc"]} />}
-                side="top"
+              <motion.span
+                className={styles.count}
+                aria-live="polite"
+                {...settle}
               >
-                <Button
-                  icon
-                  size="sm"
-                  variant="ghost"
-                  aria-label="Clear Selection"
-                  onClick={onClear}
+                {count.toLocaleString()} Selected
+              </motion.span>
+              <motion.div
+                role="toolbar"
+                aria-label={label}
+                className={styles.bar}
+                layoutId={morph ? layoutId : undefined}
+                style={morph ? { borderRadius: 999 } : undefined}
+                transition={gentleSpring}
+              >
+                <motion.div
+                  className={styles.actions}
+                  data-scroll-fade="horizontal"
+                  {...settle}
                 >
-                  <IconXmark size={12} />
-                </Button>
-              </Tooltip>
+                  {children}
+                </motion.div>
+                <Tooltip
+                  label="Clear Selection"
+                  shortcut={<Keyboard.Cluster keys={["Esc"]} />}
+                  side="top"
+                >
+                  <Button
+                    icon
+                    size="sm"
+                    variant="ghost"
+                    aria-label="Clear Selection"
+                    onClick={onClear}
+                  >
+                    <IconXmark size={12} />
+                  </Button>
+                </Tooltip>
+              </motion.div>
             </motion.div>
           ) : null}
         </AnimatePresence>

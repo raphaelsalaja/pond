@@ -1,0 +1,38 @@
+.view {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--ds-background-primary) 72%, transparent);
+  backdrop-filter: blur(28px) saturate(1.2);
+}
+
+.picture {
+  position: absolute;
+  overflow: hidden;
+  background: var(--ds-surface-secondary);
+  border-radius: var(--ds-radius-lg);
+  box-shadow: var(--ds-shadow-dialog);
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The Save's Details pane, floating over the right of the map. */
+.pane {
+  position: absolute;
+  top: var(--ds-space-lg);
+  right: var(--ds-space-lg);
+  bottom: var(--ds-space-lg);
+  width: 360px;
+  overflow: hidden auto;
+  background: var(--ds-background-primary);
+  border-radius: var(--ds-radius-xl);
+  box-shadow: var(--ds-shadow-dialog);
+}

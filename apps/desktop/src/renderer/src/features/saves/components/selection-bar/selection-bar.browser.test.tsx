@@ -59,6 +59,15 @@ describe("Library selection toolbar", () => {
     return host.querySelector('[role="toolbar"][aria-label="Selected Saves"]');
   }
 
+  /** The count above the bar: only the number shows, and it names itself "N selected". */
+  function count(): string | null {
+    return (
+      [...host.querySelectorAll('[aria-live="polite"]')]
+        .map((node) => node.textContent ?? "")
+        .find((text) => text.endsWith(" Selected")) ?? null
+    );
+  }
+
   function action(label: string): HTMLButtonElement {
     const button = toolbar()?.querySelector<HTMLButtonElement>(
       `button[aria-label="${label}"]`,
@@ -108,13 +117,13 @@ describe("Library selection toolbar", () => {
     expect(toolbar()).toBeNull();
 
     await act(async () => clickSave("b", { meta: true, shift: false }, IDS));
-    expect(toolbar()?.textContent).toContain("2 selected");
+    expect(count()).toBe("2 Selected");
   });
 
   it("appears for one Save picked with its circle and offers the batch actions", async () => {
     await act(async () => pickSave("a", { shift: false }, IDS));
 
-    expect(toolbar()?.textContent).toContain("1 selected");
+    expect(count()).toBe("1 Selected");
     for (const label of [
       "Select All",
       "Add to Folders",
@@ -136,7 +145,7 @@ describe("Library selection toolbar", () => {
     await settle();
 
     expect(selection.size()).toBe(3);
-    expect(toolbar()?.textContent).toContain("3 selected");
+    expect(count()).toBe("3 Selected");
   });
 
   it("rates every selected Save from the Rate menu", async () => {
