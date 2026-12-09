@@ -53,6 +53,7 @@ export interface SavesReadQueryInputs {
   "saves.rawJson": SavesIdInput;
   "saves.filePath": SavesFileInput;
   "saves.getEmbedding": SavesIdInput;
+  "saves.documentExcerpt": SavesIdInput;
   "saves.publicImageUrl": SavesIdInput;
   "saves.fontStatus": SavesIdInput;
   "saves.embeddings": EmptyInput;
@@ -107,6 +108,7 @@ export interface SavesReadQueryResults {
     embedding: Array<number> | null;
     embeddingModel: string | null;
   };
+  "saves.documentExcerpt": { id: string; text: string | null };
   "saves.publicImageUrl": OkResult<{ url: string | null }>;
   "saves.fontStatus": { activated: boolean; path?: string };
   "saves.embeddings": Array<{

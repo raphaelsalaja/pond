@@ -22,6 +22,20 @@ describe("QueueWorkerResponseSchema", () => {
     expect(parsed.ok && parsed.result).toEqual(result);
   });
 
+  it("keeps the text of a PDF text result", () => {
+    const result = {
+      kind: "pdf_text" as const,
+      status: "ok" as const,
+      text: "Chapter one",
+    };
+    const parsed = QueueWorkerResponseSchema.parse({
+      ...identity,
+      ok: true,
+      result,
+    });
+    expect(parsed.ok && parsed.result).toEqual(result);
+  });
+
   it("keeps the bytes of a processed image that carries dims", () => {
     const result = {
       bytes,

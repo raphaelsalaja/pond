@@ -13,7 +13,8 @@
         "scripts/spikes/*/{run.mjs,main.cjs,page/app.mjs}",
         "src/main/core/media-warm/service.ts",
         "src/main/core/enrichment-sidecar.ts",
-        "src/main/core/duplicates/fingerprint-worker.ts"
+        "src/main/core/duplicates/fingerprint-worker.ts",
+        "src/main/core/document-text/document-text-worker.ts"
       ],
       "project": ["src/**/*.{ts,tsx}", "scripts/**/*.{mjs,cjs,ts}"],
       "ignoreDependencies": [

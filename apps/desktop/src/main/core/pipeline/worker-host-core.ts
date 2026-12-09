@@ -213,7 +213,9 @@ export function createQueueWorkerHost(deps: QueueWorkerHostDependencies) {
   ): Promise<QueueWorkerResult> {
     if (disposed) throw new Error("Queue worker host is disposed.");
     if (
-      (job.operation === "build_poster" || job.operation === "audio_print") &&
+      (job.operation === "build_poster" ||
+        job.operation === "audio_print" ||
+        job.operation === "pdf_text") &&
       !(await deps.validateSourcePath(job.sourcePath))
     ) {
       throw new Error("Queue worker source path must be an absolute file.");

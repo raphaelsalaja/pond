@@ -21,4 +21,16 @@ describe("save embedding text", () => {
     expect(extra.length).toBe(SAVE_EMBEDDING_CHAR_LIMIT);
     expect(extra.length).toBeLessThan(ocrText.length);
   });
+
+  it("embeds a PDF's document text after the Save's own text", () => {
+    const text = saveEmbeddingText({
+      description: "a manual",
+      notes: null,
+      author: null,
+      tags: [],
+      caption: "cover page",
+      documentText: "Chapter one",
+    });
+    expect(text).toBe("a manual \u2014 cover page \u2014 Chapter one");
+  });
 });
