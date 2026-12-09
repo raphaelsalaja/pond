@@ -133,7 +133,7 @@ const PAGE = String.raw`(() => {
     "pan-wide": () => pan(7, near(0.5, 0.5)),
     "zoom-out": () => fly({ ...near(0.4, 0.55), zoom: 500 / CARD }, fit, 3),
     "zoom-in": () => fly(fit, { ...near(0.62, 0.38), zoom: 500 / CARD }, 3.5),
-    /** Every card travels to a shuffled cell and back while the whole map is in view: the most a frame rewrites. */
+    /** Every card travels to a shuffled cell and across again while all of them are in view: the most a frame rewrites. */
     shuffle: () => {
       const count = scene.ids.length;
       const order = Array.from({ length: count }, (_, i) => i);
@@ -141,22 +141,29 @@ const PAGE = String.raw`(() => {
         const j = Math.floor(Math.random() * (i + 1));
         [order[i], order[j]] = [order[j], order[i]];
       }
+      /** Every card's box in a random slot of a square grid. */
       const side = Math.ceil(Math.sqrt(count));
-      const cols = new Int32Array(count);
-      const rows = new Int32Array(count);
+      const pitch = 240;
+      const left = new Float32Array(count);
+      const top = new Float32Array(count);
       for (const [slot, card] of order.entries()) {
-        cols[card] = (slot % side) - Math.floor(side / 2);
-        rows[card] = Math.floor(slot / side) - Math.floor(side / 2);
+        left[card] = ((slot % side) - Math.floor(side / 2)) * pitch;
+        top[card] = (Math.floor(slot / side) - Math.floor(side / 2)) * pitch;
       }
+      /** The same grid turned half round, so every card crosses it on the way back. */
+      const home = {
+        left: left.map((x) => -x),
+        top: top.map((y) => -y),
+      };
       let back = false;
       return {
         seconds: 5,
         start: fit,
-        begin: () => scene.arrange({ cols, rows }, 2.4),
+        begin: () => scene.arrange({ left, top }, 2.4),
         at: (t) => {
           if (t >= 2.5 && !back) {
             back = true;
-            scene.arrange(null, 2.4);
+            scene.arrange(home, 2.4);
           }
           return fit;
         },

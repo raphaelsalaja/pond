@@ -1,4 +1,7 @@
-/** Opens Explore from the Library, then pans with a fling, zooms, steps with the keys and previews a card in place. */
+/**
+ * Opens Explore from the rail on a spiral of Saves, zooms in, changes the figure through Organize, sorts by colour into
+ * one spiral and then into many groups, and opens a Save's details with a click.
+ */
 const theme =
   process.argv.find((arg) => arg.startsWith("--theme="))?.slice(8) ?? "light";
 
@@ -19,8 +22,9 @@ const SIZES = [
   [1600, 900],
   [900, 1400],
 ];
+const SAVES = 240;
 
-/** The window point at the centre of the card nearest the middle of the map. */
+/** The window point at the centre of the card nearest the middle of Explore. */
 async function middleCard(ctx) {
   return ctx.eval(`(() => {
     const scene = window.pondExplore;
@@ -32,24 +36,18 @@ async function middleCard(ctx) {
   })()`);
 }
 
-async function mapCentre(ctx) {
-  return ctx.eval(`(() => {
-    const bounds = document.querySelector("[data-explore-canvas]").getBoundingClientRect();
-    return { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
+/** Clicks the button whose text is `text`, with real input. */
+async function press(ctx, text) {
+  const at = await ctx.eval(`(() => {
+    const button = [...document.querySelectorAll("button")].find(
+      (el) => el.textContent.trim() === ${JSON.stringify(text)},
+    );
+    if (!button) return null;
+    const r = button.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   })()`);
-}
-
-async function drag(ctx, from, by, ms) {
-  const steps = Math.max(2, Math.round(ms / 16));
-  await ctx.mouse(from.x, from.y, "move");
-  await ctx.mouse(from.x, from.y, "down");
-  for (let i = 1; i <= steps; i++) {
-    const k = i / steps;
-    await ctx.mouse(from.x + by.x * k, from.y + by.y * k, "move", {
-      modifiers: ["leftButtonDown"],
-    });
-  }
-  await ctx.mouse(from.x + by.x, from.y + by.y, "up");
+  if (!at) throw new Error(`No button reads ${text}`);
+  await ctx.mouse(at.x, at.y, "click");
 }
 
 async function pinch(ctx, at, ticks, deltaY) {
@@ -66,64 +64,105 @@ async function pinch(ctx, at, ticks, deltaY) {
   }
 }
 
+const fitAll = "window.pondExplore.setCamera(window.pondExplore.fit()); true";
+
 exports.run = async (ctx) => {
-  for (let i = 0; i < 72; i++) {
+  for (let i = 0; i < SAVES; i++) {
     await ctx.seed.image({
       title: `Study ${i + 1}`,
       size: SIZES[i % SIZES.length],
-      colors: PALETTES[(i * 3) % PALETTES.length],
+      colors: PALETTES[(i * 3 + Math.floor(i / 7)) % PALETTES.length],
     });
   }
   await ctx.navigate("/");
-  await ctx.waitFor('button[aria-label="Explore Library"]', 30_000);
+  await ctx.waitFor('nav button[aria-label="Explore"]', 30_000);
+  /** Each Save's colour comes from its blurhash, which the pipeline writes but a manual Save skips. */
+  await ctx.eval('window.pond.query("saves.backfillColors").then(() => true)');
   await ctx.wait(800);
 
   const open = async () => {
-    await ctx.click('button[aria-label="Explore Library"]');
+    await ctx.click('nav button[aria-label="Explore"]');
     await ctx.waitFor("[data-explore-ready]", 60_000);
-    await ctx.wait(1200);
+    await ctx.wait(1500);
+  };
+  const organize = async () => {
+    await ctx.click('button[aria-label="Organize"]');
+    await ctx.wait(700);
+  };
+  const close = async () => {
+    await ctx.key("Escape");
+    await ctx.wait(500);
   };
 
   if (theme === "light") {
     await ctx.record("explore", async () => {
       await ctx.wait(500);
       await open();
-      const centre = await mapCentre(ctx);
-      await drag(ctx, centre, { x: -150, y: -60 }, 320);
-      await ctx.wait(1300);
-      const target = await middleCard(ctx);
-      await pinch(ctx, target, 14, 6);
-      await ctx.wait(800);
-      await ctx.key("=");
-      await ctx.wait(900);
-      await ctx.key("Right");
-      await ctx.wait(800);
       const card = await middleCard(ctx);
-      await ctx.mouse(card.x, card.y, "click");
-      await ctx.wait(1800);
-      await ctx.key("Escape");
+      await pinch(ctx, card, 12, -6);
       await ctx.wait(900);
       await ctx.key("0");
-      await ctx.wait(1400);
+      await ctx.wait(1000);
+      await organize();
+      for (const figure of ["Circle", "Square", "Ellipse", "Spiral"]) {
+        await press(ctx, figure);
+        await ctx.wait(1300);
+      }
+      await press(ctx, "Color");
+      await ctx.wait(1500);
+      await press(ctx, "Many Groups");
+      await ctx.wait(1700);
+      await press(ctx, "One Group");
+      await ctx.wait(1300);
+      await press(ctx, "Meaning");
+      await ctx.wait(1300);
+      await close();
+      const pick = await middleCard(ctx);
+      await ctx.mouse(pick.x, pick.y, "click");
+      await ctx.wait(2000);
+      await ctx.key("Escape");
+      await ctx.wait(1200);
     });
   } else {
     await open();
   }
 
+  await ctx.eval(fitAll);
+  await ctx.wait(1500);
+  await ctx.shot("spiral");
+
+  await organize();
+  await ctx.shot("organize");
+  for (const figure of ["Circle", "Square"]) {
+    await press(ctx, figure);
+    await ctx.wait(1400);
+    await ctx.shot(figure.toLowerCase());
+  }
+  await press(ctx, "Spiral");
+  await press(ctx, "Color");
+  await ctx.wait(1400);
+  await close();
+  await ctx.eval(fitAll);
+  await ctx.wait(1200);
+  await ctx.shot("color-spiral");
+  await organize();
+  await press(ctx, "Many Groups");
+  await ctx.wait(1600);
+  await close();
+  await ctx.wait(800);
+  await ctx.shot("color-groups");
+  await organize();
+  await press(ctx, "One Group");
+  await press(ctx, "Meaning");
+  await ctx.wait(1400);
+  await close();
+
   await ctx.eval(
-    "window.pondExplore.setCamera(window.pondExplore.fit()); true",
+    "(() => { const s = window.pondExplore; const f = s.fit(); s.setCamera({ ...f, zoom: f.zoom * 3 }); return true; })()",
   );
   await ctx.wait(1500);
-  await ctx.shot("explore");
-  await ctx.eval(
-    "(() => { const s = window.pondExplore; const f = s.fit(); s.setCamera({ ...f, zoom: f.zoom * 2.5 }); return true; })()",
-  );
-  await ctx.wait(1500);
-  const card = await middleCard(ctx);
-  await ctx.mouse(card.x, card.y, "click");
-  await ctx
-    .waitFor("[data-explore-focus] img, [data-explore-focus] canvas", 10_000)
-    .catch(() => undefined);
-  await ctx.wait(1500);
-  await ctx.shot("focus");
+  const pick = await middleCard(ctx);
+  await ctx.mouse(pick.x, pick.y, "click");
+  await ctx.wait(2000);
+  await ctx.shot("detail");
 };

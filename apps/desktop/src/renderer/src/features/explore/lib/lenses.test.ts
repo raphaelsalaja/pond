@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  cardFacets,
-  facetChoices,
-  gatherCells,
-  groupCards,
-  shownBy,
-} from "./lenses";
+import { cardFacets, gatherCells, groupCards } from "./lenses";
 import type { CardFacets } from "./lenses";
 
 const names = {
@@ -168,38 +162,5 @@ describe("cardFacets", () => {
     expect([...lined.savedAt]).toEqual([2, Number.NaN, 1]);
     expect([...lined.source.of]).toEqual([-1, -1, 0]);
     expect([...lined.kind.of]).toEqual([0, -1, 1]);
-  });
-});
-
-describe("shownBy", () => {
-  const lined = facets([
-    { kind: "image", source: "web" },
-    { kind: "video", source: "web" },
-    { kind: "image", source: "x" },
-    {},
-  ]);
-
-  it("keeps everything with no filter", () => {
-    expect(shownBy(lined, { kinds: new Set(), sources: new Set() })).toBeNull();
-  });
-
-  it("keeps cards matching any chosen kind and any chosen source", () => {
-    expect([
-      ...(shownBy(lined, { kinds: new Set(["image"]), sources: new Set() }) ??
-        []),
-    ]).toEqual([1, 0, 1, 0]);
-    expect([
-      ...(shownBy(lined, {
-        kinds: new Set(["image", "video"]),
-        sources: new Set(["web"]),
-      }) ?? []),
-    ]).toEqual([1, 1, 0, 0]);
-  });
-
-  it("counts each choice, most first", () => {
-    expect(facetChoices(lined.kind)).toEqual([
-      { value: "image", count: 2 },
-      { value: "video", count: 1 },
-    ]);
   });
 });

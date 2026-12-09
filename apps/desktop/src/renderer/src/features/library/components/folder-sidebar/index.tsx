@@ -51,6 +51,7 @@ import {
   lazyWithPreload,
   preloadWhenIdle,
 } from "@/shared/lib/lazy-with-preload";
+import { EXPLORE_PATH } from "@/shared/lib/open-explore";
 import { usePrefs } from "@/shared/state/prefs";
 import { LibraryDestinations } from "./destinations";
 import { FolderTree } from "./folder-tree";
@@ -127,6 +128,7 @@ function useSidebarNav() {
   const activeFishId = fishIdFromPath(pathname);
   const sourceDetail = parseSourceDetailPath(pathname, detailPage);
   const settings = pathname.startsWith("/settings");
+  const exploring = pathname === EXPLORE_PATH;
   const destination: LibraryNav | null = settings
     ? null
     : sourceDetail
@@ -166,9 +168,11 @@ function useSidebarNav() {
   const railValue: RailItem | null =
     panel === "settings"
       ? null
-      : panel === "library"
-        ? (railPage ?? "library")
-        : panel;
+      : exploring
+        ? "explore"
+        : panel === "library"
+          ? (railPage ?? "library")
+          : panel;
 
   /** A Canvas or fish route picks its own panel through `follow` when it commits, so the panel never swaps beside the outgoing page while the route loads. */
   function pickSection(next: RailSection) {

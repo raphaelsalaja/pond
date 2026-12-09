@@ -1,32 +1,4 @@
 import type { ExploreLayout } from "@shared/explore-layout";
-import type { ExploreArrangement } from "./scene";
-
-/**
- * Every card in a random order, packed into a square grid centred on the map's origin. Shuffle lays the map out this way
- * for a while, so Saves that never sit together meet.
- */
-export function shuffledCells(
-  count: number,
-  random: () => number,
-): ExploreArrangement {
-  const order = Array.from({ length: count }, (_, i) => i);
-  /** Fisher–Yates. */
-  for (let i = count - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1));
-    const swap = order[i] ?? i;
-    order[i] = order[j] ?? j;
-    order[j] = swap;
-  }
-  const side = Math.max(1, Math.ceil(Math.sqrt(count)));
-  const offset = Math.floor(side / 2);
-  const cols = new Int32Array(count);
-  const rows = new Int32Array(count);
-  for (const [slot, card] of order.entries()) {
-    cols[card] = (slot % side) - offset;
-    rows[card] = Math.floor(slot / side) - offset;
-  }
-  return { cols, rows };
-}
 
 /** A card picked at random, other than `not` when there is any other. -1 for an empty map. */
 export function randomCard(

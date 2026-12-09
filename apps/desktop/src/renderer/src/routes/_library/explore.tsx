@@ -8,7 +8,7 @@ const ExploreSearchSchema = z.object({
   focus: z.string().min(1).optional().catch(undefined),
 });
 
-/** Opened from the Explore button in the Library and Folders, a Folder's menu, and Show in Explore on a Save. */
+/** Opened from Explore in the rail, Open in Explore on a Folder, and Show in Explore on a Save. */
 export const Route = createFileRoute("/_library/explore")({
   staticData: { details: null, sidebar: "rail" },
   validateSearch: ExploreSearchSchema,

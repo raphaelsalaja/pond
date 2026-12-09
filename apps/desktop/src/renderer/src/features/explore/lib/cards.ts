@@ -75,6 +75,14 @@ export function createCardSet(
   return cards;
 }
 
+/** Each card's box in world units for a cell on the grid: what `ExploreScene.arrange` takes. */
+export function cellPlaces(cols: Int32Array, rows: Int32Array) {
+  return {
+    left: Float32Array.from(cols, (col) => col * CELL - CARD / 2),
+    top: Float32Array.from(rows, (row) => row * CELL - CARD / 2),
+  };
+}
+
 /** The world box that cards with these cell corners cover. */
 export function cellBounds(
   left: Float32Array,

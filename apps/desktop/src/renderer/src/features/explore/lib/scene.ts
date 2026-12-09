@@ -3,14 +3,7 @@ import { createAtlas } from "./atlas";
 import type { Atlas } from "./atlas";
 import { decelerate } from "./camera";
 import type { MapBounds } from "./camera";
-import {
-  CARD,
-  CELL,
-  cellBounds,
-  createCardSet,
-  fitCamera,
-  setAspect,
-} from "./cards";
+import { CARD, cellBounds, createCardSet, fitCamera, setAspect } from "./cards";
 import type { Camera } from "./cards";
 import { createGl, FLOATS, PAGE_SIZE } from "./gl";
 import type { DrawGroup, Gl, View } from "./gl";
@@ -55,10 +48,10 @@ export interface ScreenRect {
   height: number;
 }
 
-/** Cells for a rearrangement, one per card in the layout's order. */
+/** Where each card's box goes in a rearrangement, its top-left corner in world units, one per card in the layout's order. */
 export interface ExploreArrangement {
-  cols: Int32Array;
-  rows: Int32Array;
+  left: Float32Array;
+  top: Float32Array;
 }
 
 /** How far a card outside the focus neighbourhood fades: enough to read as background, not enough to vanish. */
@@ -101,10 +94,10 @@ export interface ExploreScene {
    */
   filter(shown: Uint8Array | null, seconds?: number): void;
   /**
-   * Moves every card to another cell over `seconds`, card `i` to `cols[i]`, `rows[i]`; null moves them home to the map.
-   * Cards keep their pictures on the way, and `bounds` and `fit` describe the new arrangement from the start.
+   * Moves every card's box over `seconds`, card `i` to `left[i]`, `top[i]`. Cards keep their pictures on the way, and
+   * `bounds` and `fit` describe the new arrangement from the start.
    */
-  arrange(cells: ExploreArrangement | null, seconds?: number): void;
+  arrange(places: ExploreArrangement, seconds?: number): void;
   resize(width: number, height: number, dpr: number): void;
   stats(): ExploreStats;
   destroy(): void;
@@ -134,9 +127,6 @@ export function createExploreScene(
 ): ExploreScene {
   const cards = createCardSet(layout, placeholder);
   let tree = buildQuadtree(cards.left, cards.top, CARD);
-  /** Each card's cell on the map, where `arrange(null)` sends it back. */
-  const homeLeft = Float32Array.from(cards.left);
-  const homeTop = Float32Array.from(cards.top);
   /**
    * Per card, how far it has faded, 0 to 1, and how far it's heading: `DIMMED` outside a focus neighbourhood, `FILTERED`
    * when a filter leaves it out, whichever is further.
@@ -608,19 +598,13 @@ export function createExploreScene(
       shown = next;
       refade(seconds);
     },
-    arrange(cells, seconds = 0) {
+    arrange(places, seconds = 0) {
       cancelMove?.();
       cancelMove = null;
       const fromLeft = Float32Array.from(cards.left);
       const fromTop = Float32Array.from(cards.top);
-      const toLeft = cells ? new Float32Array(cards.count) : homeLeft;
-      const toTop = cells ? new Float32Array(cards.count) : homeTop;
-      if (cells) {
-        for (let card = 0; card < cards.count; card++) {
-          toLeft[card] = (cells.cols[card] ?? 0) * CELL - CARD / 2;
-          toTop[card] = (cells.rows[card] ?? 0) * CELL - CARD / 2;
-        }
-      }
+      const toLeft = Float32Array.from(places.left);
+      const toTop = Float32Array.from(places.top);
       cards.bounds = cellBounds(toLeft, toTop);
       const settle = () => {
         cards.left.set(toLeft);

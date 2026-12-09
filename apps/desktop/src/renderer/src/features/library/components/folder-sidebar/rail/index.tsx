@@ -2,6 +2,7 @@ import {
   IconCanvas,
   IconInbox,
   IconLibrary,
+  IconMap,
   IconNodes3,
   IconTag,
   IconWindowDownload,
@@ -18,6 +19,7 @@ import { useSidebarCounts } from "@/features/library/hooks/use-sidebar-counts";
 import { useInboxSignal } from "@/features/notifications";
 import { UpdateButton } from "@/features/settings";
 import { preloadWhenIdle } from "@/shared/lib/lazy-with-preload";
+import { openExplore } from "@/shared/lib/open-explore";
 import type { ShortcutId } from "@/shared/lib/shortcuts";
 import { usePrefs } from "@/shared/state/prefs";
 import { preloadLibraryNav, selectLibraryNav } from "../navigation";
@@ -28,7 +30,8 @@ import styles from "./styles.module.css";
 
 export type RailSection = "library" | "fish" | "canvases";
 export type RailPage = "inbox" | "tags" | "sources" | "downloads";
-export type RailItem = RailSection | RailPage;
+/** Explore is a page of its own, not a section with a panel, and the rail always shows it. */
+export type RailItem = RailSection | RailPage | "explore";
 
 const SECTIONS: Array<RailSection> = ["fish", "library", "canvases"];
 const PAGES: Array<RailPage> = ["inbox", "tags", "sources", "downloads"];
@@ -37,6 +40,7 @@ const LABELS = {
   library: "Library",
   fish: "Fish",
   canvases: "Canvases",
+  explore: "Explore",
   inbox: "Inbox",
   tags: "Tags",
   sources: "Sources",
@@ -81,6 +85,8 @@ function icon(item: RailItem, active: boolean): ReactNode {
       return <LeadFish active={active} />;
     case "canvases":
       return <IconCanvas />;
+    case "explore":
+      return <IconMap />;
     case "inbox":
       return <IconInbox />;
     case "tags":
@@ -163,6 +169,13 @@ export function Rail({ value, sections, onSectionChange }: RailProps) {
                 ]
               : [],
           )}
+          <Item
+            value="explore"
+            label={LABELS.explore}
+            icon={icon("explore", value === "explore")}
+            current={value === "explore"}
+            onSelect={() => openExplore()}
+          />
           {PAGES.flatMap((kind) =>
             sidebar.destinations[kind] ? [page(kind)] : [],
           )}

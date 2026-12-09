@@ -1,5 +1,4 @@
 import type { ExploreFacets } from "@shared/explore-layout";
-import type { ExploreArrangement } from "./scene";
 
 /** The axes Explore can gather the map along, as the Gather by menu offers them. */
 export type ExploreLens = "month" | "source" | "author" | "kind";
@@ -21,7 +20,10 @@ export interface GatheredBlock {
   rows: number;
 }
 
-export interface Gathered extends ExploreArrangement {
+/** Each card's cell in its group's block, and the blocks. */
+export interface Gathered {
+  cols: Int32Array;
+  rows: Int32Array;
   blocks: Array<GatheredBlock>;
 }
 
@@ -216,51 +218,4 @@ export function gatherCells(
     }
   }
   return { cols, rows, blocks };
-}
-
-/** What the Filter menu narrows the map to: Saves of any of `kinds` from any of `sources`; an empty set allows all. */
-export interface ExploreFilter {
-  kinds: ReadonlySet<string>;
-  sources: ReadonlySet<string>;
-}
-
-export const NO_FILTER: ExploreFilter = {
-  kinds: new Set(),
-  sources: new Set(),
-};
-
-/** 1 for each card the filter keeps, or null when it keeps everything. */
-export function shownBy(
-  facets: CardFacets,
-  filter: ExploreFilter,
-): Uint8Array | null {
-  if (filter.kinds.size === 0 && filter.sources.size === 0) return null;
-  const count = facets.savedAt.length;
-  const shown = new Uint8Array(count);
-  const keeps = (
-    allowed: ReadonlySet<string>,
-    facet: CardFacets["kind"],
-    card: number,
-  ) =>
-    allowed.size === 0 || allowed.has(facet.labels[facet.of[card] ?? -1] ?? "");
-  for (let card = 0; card < count; card++) {
-    shown[card] =
-      keeps(filter.kinds, facets.kind, card) &&
-      keeps(filter.sources, facets.source, card)
-        ? 1
-        : 0;
-  }
-  return shown;
-}
-
-/** A facet's values with how many cards have each, most first. */
-export function facetChoices(
-  facet: CardFacets["kind"],
-): Array<{ value: string; count: number }> {
-  const counts = new Array<number>(facet.labels.length).fill(0);
-  for (const at of facet.of) if (at >= 0) counts[at] = (counts[at] ?? 0) + 1;
-  return facet.labels
-    .map((value, i) => ({ value, count: counts[i] ?? 0 }))
-    .filter((choice) => choice.count > 0)
-    .toSorted((a, b) => b.count - a.count || a.value.localeCompare(b.value));
 }
