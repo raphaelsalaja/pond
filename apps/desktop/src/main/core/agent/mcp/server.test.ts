@@ -86,6 +86,7 @@ describe("pond mcp server", () => {
         "conversion_status",
         "cancel_conversion",
         "recall",
+        "reflect",
         "remember",
       ]),
     );
@@ -95,6 +96,9 @@ describe("pond mcp server", () => {
     const tools = await listTools();
     const recall = tools.find((tool) => tool.name === "recall");
     expect(recall?.annotations?.readOnlyHint).toBe(true);
+    expect(
+      tools.find((tool) => tool.name === "reflect")?.annotations?.readOnlyHint,
+    ).toBe(true);
     const remember = tools.find((tool) => tool.name === "remember");
     expect(remember?.annotations).toMatchObject({
       readOnlyHint: false,

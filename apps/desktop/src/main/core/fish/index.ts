@@ -3,6 +3,8 @@ import { z } from "zod";
 import { schedule } from "../../lib/scheduler";
 
 const CHECK_EVERY_MS = 5 * 60 * 1000;
+/** Learning reads in small runs, so turning it on never sends a whole Library to a model at once. */
+const LEARN_EVERY_MS = 30 * 60 * 1000;
 /** Sources import in bursts and tag Saves after insert, so routines wait for a batch to settle. */
 const NEW_SAVE_SETTLE_MS = 90_000;
 /** A Save enters review on capture, when its snooze ends, or when someone adds it to the Inbox. */
@@ -16,6 +18,12 @@ export function startFishRoutines(runtime: {
     every: CHECK_EVERY_MS,
     initialDelay: 60_000,
     fn: async () => (await import("./routines")).runDueRoutines(),
+  });
+  schedule({
+    name: "fish-learning",
+    every: LEARN_EVERY_MS,
+    initialDelay: 5 * 60_000,
+    fn: async () => (await import("./learn")).runFishLearning(),
   });
   const created = new Set<string>();
   const reviewing = new Set<string>();

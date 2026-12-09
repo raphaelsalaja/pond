@@ -89,6 +89,7 @@ function folderExportLabels(): Array<string> {
         onCreateShareLink: noop,
         onCopyToLibrary: noop,
         onCreateCanvas: noop,
+        onOpenInExplore: noop,
         canvasItems: [],
         onToggleSubfolders: noop,
         onCustomize: noop,

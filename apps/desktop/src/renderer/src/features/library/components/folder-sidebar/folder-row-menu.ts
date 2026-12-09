@@ -12,6 +12,7 @@ import {
 } from "@pond/icons";
 import type { Folder } from "@pond/schema/db";
 import { createElement } from "react";
+import { openExplore } from "@/features/explore";
 import {
   buildFolderCanvasItems,
   buildFolderMenuItems,
@@ -178,6 +179,7 @@ export function buildFolderRowMenuItems(input: FolderRowMenuInput) {
     onCreateCanvas: () =>
       void createCanvasFromFolderSaves(folder.name, input.exportIds),
     canvasItems: buildFolderCanvasItems(input.exportIds),
+    onOpenInExplore: () => openExplore(folder.id),
     onCopyLink: () => copyFolderLink(folder.id),
     onToggleSubfolders: (next) => {
       if (input.viewing) {

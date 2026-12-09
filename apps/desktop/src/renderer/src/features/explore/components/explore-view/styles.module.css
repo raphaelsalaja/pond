@@ -19,3 +19,28 @@
   margin: auto;
   color: var(--ds-foreground-secondary);
 }
+
+.canvas:focus-visible {
+  outline: var(--ds-focus-width) solid var(--ds-focus-outline);
+  outline-offset: calc(var(--ds-focus-width) * -1);
+}
+
+.canvas[data-dragging] {
+  cursor: grabbing;
+}
+
+.status {
+  position: absolute;
+  bottom: var(--ds-space-xl);
+  left: 50%;
+  display: flex;
+  gap: var(--ds-space-md);
+  align-items: center;
+  padding: var(--ds-space-sm) var(--ds-space-lg);
+  color: var(--ds-foreground-secondary);
+  pointer-events: none;
+  background: var(--ds-background-primary);
+  border-radius: var(--ds-radius-full);
+  box-shadow: var(--ds-shadow-overlay);
+  transform: translateX(-50%);
+}

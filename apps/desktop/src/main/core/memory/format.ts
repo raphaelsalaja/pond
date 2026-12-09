@@ -74,6 +74,26 @@ export interface MemoryUnit {
   managed: boolean;
 }
 
+const EvidenceSchema = z.object({
+  chats: z.array(z.string().min(1)).catch([]),
+  contradicts: z.array(MemoryIdSchema).catch([]),
+});
+
+/**
+ * The evidence a unit names besides `saves`: the fish chats it comes from and
+ * the units it disagrees with. Both are optional frontmatter lists, kept with
+ * the file's other keys, so an older Pond keeps them untouched.
+ */
+export function memoryEvidence(unit: Pick<MemoryUnit, "extra">): {
+  chats: Array<string>;
+  contradicts: Array<string>;
+} {
+  return EvidenceSchema.parse({
+    chats: unit.extra["chats"] ?? [],
+    contradicts: unit.extra["contradicts"] ?? [],
+  });
+}
+
 /** A unit as it crosses a process boundary, such as Pond's reply to a `Pond --mcp` write. */
 export const MemoryUnitSchema = z.object({
   id: MemoryIdSchema,
