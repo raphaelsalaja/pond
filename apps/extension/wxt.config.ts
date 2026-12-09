@@ -58,7 +58,7 @@ export default defineConfig({
   },
   manifest: ({ browser }) => ({
     name: "Pond",
-    version: "2.9.3",
+    version: "2.10.0",
     ...(browser === "firefox"
       ? {
           browser_specific_settings: {
