@@ -22,6 +22,12 @@ export interface WindowHandleOptions {
   width?: number;
   defaultWidth?: number;
   controls?: string;
+  /**
+   * The custom property that carries the width. Set, the handle writes it on
+   * the pane it controls instead of the window, for a pane laid out outside
+   * the Window's columns.
+   */
+  track?: string;
   onWidthChange?: (width: number, details: ChangeDetails<ResizeReason>) => void;
   onCollapse?: () => void;
 }
@@ -90,6 +96,7 @@ export const windowHandle = definePrimitive({
     width: "number",
     defaultWidth: "number",
     controls: "string",
+    track: "string",
     onWidthChange: "callback",
     onCollapse: "callback",
   },
@@ -128,19 +135,32 @@ export const windowHandle = definePrimitive({
 
     const elements = () => {
       const handle = context.element("root");
+      const { controls, edge } = store.get();
+      const controlled = controls
+        ? handle?.ownerDocument.getElementById(controls)
+        : null;
       return {
         root: handle?.closest<HTMLElement>('[data-slot="window"]') ?? undefined,
         pane:
-          handle?.closest<HTMLElement>(`[data-slot="${store.get().edge}"]`) ??
+          controlled ??
+          handle?.closest<HTMLElement>(`[data-slot="${edge}"]`) ??
           undefined,
       };
     };
 
+    /** Where the width is written: the window's column track, or the pane's own `track`. */
+    const trackTarget = () => {
+      const { track } = context.options();
+      const { root, pane } = elements();
+      return track
+        ? { element: pane, name: track }
+        : { element: root, name: trackOf(store.get().edge) };
+    };
+
     const writeTrack = (value: string) => {
-      const { root } = elements();
-      const name = trackOf(store.get().edge);
-      if (value) root?.style.setProperty(name, value);
-      else root?.style.removeProperty(name);
+      const { element, name } = trackTarget();
+      if (value) element?.style.setProperty(name, value);
+      else element?.style.removeProperty(name);
     };
 
     const commit = (
@@ -232,12 +252,13 @@ export const windowHandle = definePrimitive({
       setWidth: (width: number) => commit(width, { reason: "imperative" }),
       pointerdown(event: PointerEvent, el: HTMLElement) {
         if (event.button !== 0) return;
-        const { root, pane } = elements();
+        const { pane } = elements();
+        const target = trackTarget();
         pointer = true;
         press = {
           x: event.clientX,
           time: event.timeStamp,
-          track: root?.style.getPropertyValue(trackOf(store.get().edge)) ?? "",
+          track: target.element?.style.getPropertyValue(target.name) ?? "",
           dragged: false,
           collapsed: false,
           committed: false,
