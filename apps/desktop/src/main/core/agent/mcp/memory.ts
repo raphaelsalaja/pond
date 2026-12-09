@@ -14,7 +14,7 @@ import {
   recallActiveMemory,
   reflectActiveMemory,
 } from "../../memory/active-memory";
-import { MEMORY_KINDS, MemoryIdSchema } from "../../memory/format";
+import { MEMORY_KINDS, MemoryIdSchema, memoryMarks } from "../../memory/format";
 import type { MemoryKind, MemoryUnit } from "../../memory/format";
 import {
   getMemoryUnit,
@@ -353,7 +353,10 @@ export function registerMemoryResources(server: McpServer): void {
       const db = await getDb();
       await reconcileMemory(db.$raw, resolvePaths().libraryRoot);
       const unit = getMemoryUnit(db.$raw, id);
-      if (!unit) throw new Error("No memory has that id.");
+      /** A forgotten unit stays on disk only so extraction doesn't learn it again. */
+      if (!unit || memoryMarks(unit).forgottenAt) {
+        throw new Error("No memory has that id.");
+      }
       return json(uri, unitJson(unit));
     },
   );

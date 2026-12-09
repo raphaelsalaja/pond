@@ -22,7 +22,7 @@ declare global {
  * The placeholder for cards with no colour yet: the Library's card surface as the page shows it. Surface tokens are
  * translucent, so they're painted over the opaque background first, or their alpha would be dropped and read as black.
  */
-function placeholderColor(element: Element): [number, number, number] {
+export function placeholderColor(element: Element): [number, number, number] {
   const style = getComputedStyle(element);
   const probe = new OffscreenCanvas(1, 1).getContext("2d", {
     willReadFrequently: true,

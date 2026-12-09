@@ -33,6 +33,7 @@ import { libraryHealthQueries } from "./library-health";
 import { libraryRepairQueries } from "./library-repairs";
 import { mediaProcessingQueries } from "./media-processing";
 import { mediaUnderstandingQueries } from "./media-understanding";
+import { memoryQueries } from "./memory";
 import { notificationQueries } from "./notifications";
 import { openWithQueries } from "./open-with";
 import type { QueryHandlerMap, QueryParams } from "./params";
@@ -61,6 +62,7 @@ const queryRegistry = {
   ...openWithQueries,
   ...canvasesQueries,
   ...exploreQueries,
+  ...memoryQueries,
   ...fishQueries,
   ...rulesQueries,
   ...fishMcpQueries,

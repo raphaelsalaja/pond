@@ -19,8 +19,18 @@ export const MEMORY_KINDS = [
   "world",
   "experience",
   "observation",
+  "entity",
 ] as const;
 export type MemoryKind = (typeof MEMORY_KINDS)[number];
+
+/** Kinds that hold something to know. An `entity` unit only names a person, project, place or tool that facts link to. */
+export const FACT_KINDS = MEMORY_KINDS.filter(
+  (kind): kind is Exclude<MemoryKind, "entity"> => kind !== "entity",
+);
+
+/** What an `entity` unit names. Kept small, so the same thing is rarely split across types. */
+export const ENTITY_TYPES = ["person", "project", "place", "tool"] as const;
+export type EntityType = (typeof ENTITY_TYPES)[number];
 
 /** Letters, digits, `_` and `-`, so an id is safe in a filename and a URI. */
 export const MemoryIdSchema = z
@@ -77,21 +87,90 @@ export interface MemoryUnit {
 const EvidenceSchema = z.object({
   chats: z.array(z.string().min(1)).catch([]),
   contradicts: z.array(MemoryIdSchema).catch([]),
+  entities: z.array(MemoryIdSchema).catch([]),
 });
 
 /**
- * The evidence a unit names besides `saves`: the fish chats it comes from and
- * the units it disagrees with. Both are optional frontmatter lists, kept with
- * the file's other keys, so an older Pond keeps them untouched.
+ * The evidence a unit names besides `saves`: the fish chats it comes from,
+ * the units it disagrees with, and the `entity` units it's about. Each is an
+ * optional frontmatter list, kept with the file's other keys, so an older
+ * Pond keeps them untouched.
  */
 export function memoryEvidence(unit: Pick<MemoryUnit, "extra">): {
   chats: Array<string>;
   contradicts: Array<string>;
+  entities: Array<string>;
 } {
   return EvidenceSchema.parse({
     chats: unit.extra["chats"] ?? [],
     contradicts: unit.extra["contradicts"] ?? [],
+    entities: unit.extra["entities"] ?? [],
   });
+}
+
+const EntitySchema = z.object({
+  type: z.enum(ENTITY_TYPES).nullable().catch(null),
+  aliases: z.array(z.string().trim().min(1)).catch([]),
+});
+
+/** What an `entity` unit names (`entityType`) and the other names it goes by (`aliases`). */
+export function memoryEntity(unit: Pick<MemoryUnit, "extra">): {
+  type: EntityType | null;
+  aliases: Array<string>;
+} {
+  return EntitySchema.parse({
+    type: unit.extra["entityType"] ?? null,
+    aliases: unit.extra["aliases"] ?? [],
+  });
+}
+
+/** An entity's name as matched: case, spacing and punctuation at the ends don't count. */
+export function entityKey(name: string): string {
+  return name
+    .normalize("NFKC")
+    .toLowerCase()
+    .replaceAll(/\s+/g, " ")
+    .replaceAll(/^[\s"'“”‘’.,:;!?()]+|[\s"'“”‘’.,:;!?()]+$/g, "");
+}
+
+const MarksSchema = z.object({
+  confirmedAt: DateSchema.nullable().catch(null),
+  staleAt: DateSchema.nullable().catch(null),
+  forgottenAt: DateSchema.nullable().catch(null),
+  mergedInto: MemoryIdSchema.nullable().catch(null),
+});
+
+/** The person's corrections to a unit, kept as frontmatter keys beside its evidence. */
+export type MemoryMarks = z.infer<typeof MarksSchema>;
+export const MEMORY_MARK_KEYS = [
+  "confirmedAt",
+  "staleAt",
+  "forgottenAt",
+  "mergedInto",
+] as const satisfies ReadonlyArray<keyof MemoryMarks>;
+
+/**
+ * What the person said about a unit: confirmed it, marked it stale, forgot it
+ * or merged it into another. Like the evidence keys they're optional and kept
+ * with the file's other keys, so an older Pond keeps them untouched.
+ */
+export function memoryMarks(unit: Pick<MemoryUnit, "extra">): MemoryMarks {
+  return MarksSchema.parse({
+    confirmedAt: unit.extra["confirmedAt"] ?? null,
+    staleAt: unit.extra["staleAt"] ?? null,
+    forgottenAt: unit.extra["forgottenAt"] ?? null,
+    mergedInto: unit.extra["mergedInto"] ?? null,
+  });
+}
+
+/**
+ * A unit the person marked stale, forgot or merged away. Its file stays, so
+ * extraction finds it and doesn't learn the same fact again, but recall and
+ * chats leave it out.
+ */
+export function isRetired(unit: Pick<MemoryUnit, "extra">): boolean {
+  const marks = memoryMarks(unit);
+  return Boolean(marks.staleAt || marks.forgottenAt || marks.mergedInto);
 }
 
 /** A unit as it crosses a process boundary, such as Pond's reply to a `Pond --mcp` write. */
