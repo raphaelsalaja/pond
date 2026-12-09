@@ -12,6 +12,15 @@
   }
 }
 
+/* The stage, and the docked Note beside it when there is one. */
+.body[data-slot="body"] {
+  display: flex;
+  flex: 1;
+  flex-direction: row;
+  min-width: 0;
+  min-height: 0;
+}
+
 .stage {
   position: relative;
   display: flex;

@@ -118,13 +118,16 @@ function useLiftTopSlot(
 export function ViewerChrome({
   children,
   enabled = true,
+  lift = true,
 }: {
   children: ReactNode;
   enabled?: boolean;
+  /** Off for a viewer hosted beside the open Save, like a docked Note, so it keeps its bar to itself. */
+  lift?: boolean;
 }) {
   const [{ top, bottom }, attachSlots] = useSlots();
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
-  const lifted = useLiftTopSlot(root, top, enabled);
+  const lifted = useLiftTopSlot(root, top, enabled && lift);
 
   return (
     <ChromeContext value={{ enabled, root, top, bottom }}>

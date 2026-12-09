@@ -5,6 +5,7 @@ import { LexicalExtensionComposer } from "@lexical/react/LexicalExtensionCompose
 import { useExtensionDependency } from "@lexical/react/useExtensionComponent";
 import { useSignalValue } from "@lexical/react/useExtensionSignalValue";
 import { Input } from "@pond/ui";
+import { isElement } from "@pond/ui/dom";
 import { joinNoteDocument, splitNoteDocument } from "@shared/note-document";
 import { Debouncer } from "@tanstack/pacer";
 import log from "electron-log/renderer";
@@ -25,7 +26,9 @@ import {
 import { ViewerSaveNav } from "@/features/saves/components/viewers/viewer-save-nav";
 import { ensureTextCover } from "@/features/saves/lib/ensure-text-cover";
 import { mutateSave } from "@/features/saves/lib/mutate";
+import { closeSave, openSaveId } from "@/features/saves/lib/save-nav";
 import { displayTitleForSave, noteFileIndex } from "@/features/saves/lib/text";
+import { noteDock } from "@/features/saves/state/note-dock";
 import { pool } from "@/features/saves/state/pool";
 import type { Save } from "@/features/saves/types";
 import { stopAppHotkeysFromEditable } from "@/shared/lib/editable-target";
@@ -55,15 +58,37 @@ import styles from "./styles.module.css";
 export const NOTE_TITLE_PLACEHOLDER = "Untitled";
 export const NOTE_BODY_PLACEHOLDER = "Write anything, or type / for commands";
 
-export function TextViewer({ save }: { save: Save }) {
+/**
+ * The Note's one editing session. `docked` hosts it in the pane beside the
+ * Library, where it keeps its own bar instead of lifting it into the window
+ * toolbar.
+ */
+export function TextViewer({
+  save,
+  docked = false,
+}: {
+  save: Save;
+  docked?: boolean;
+}) {
   return (
-    <ViewerChrome>
+    <ViewerChrome lift={!docked}>
       <TextViewerSession
         key={`${save.id}:${save.source === "local" ? "edit" : "read"}`}
         save={save}
+        docked={docked}
       />
     </ViewerChrome>
   );
+}
+
+/** Docks the Note beside the Library, moving it out of the viewer so only the pane edits it. */
+function setDocked(id: string, docked: boolean): void {
+  if (!docked) {
+    noteDock.undock(id);
+    return;
+  }
+  noteDock.dock(id);
+  if (openSaveId() === id) closeSave();
 }
 
 /**
@@ -139,7 +164,7 @@ function useLocked(id: string): [boolean, (locked: boolean) => void] {
   return [locked, update];
 }
 
-function TextViewerSession({ save }: { save: Save }) {
+function TextViewerSession({ save, docked }: { save: Save; docked: boolean }) {
   const editable = save.source === "local";
   const touchedRef = useRef(false);
   const touched = useCallback(() => touchedRef.current, []);
@@ -179,6 +204,11 @@ function TextViewerSession({ save }: { save: Save }) {
     if (source) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== "f") return;
+      /** With a Note docked beside another open Save, Find goes to the side that has focus. */
+      const inDock =
+        isElement(event.target) &&
+        event.target.closest("[data-note-dock]") !== null;
+      if (inDock !== docked) return;
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) {
         return;
       }
@@ -189,7 +219,7 @@ function TextViewerSession({ save }: { save: Save }) {
     window.addEventListener("keydown", onKeyDown, { capture: true });
     return () =>
       window.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, [source]);
+  }, [docked, source]);
 
   const setDocument = useCallback((node: HTMLDivElement | null) => {
     documentRef.current = node;
@@ -206,6 +236,7 @@ function TextViewerSession({ save }: { save: Save }) {
       className={styles.root}
       ref={scrollerRef}
       data-scroll-fade="vertical"
+      data-docked={docked || undefined}
       data-typeface={viewer.noteTypeface}
       data-text-size={viewer.noteTextSize}
       data-width={viewer.noteWidth}
@@ -213,7 +244,7 @@ function TextViewerSession({ save }: { save: Save }) {
       <ChromePortal slot="top">
         <ViewerHud.Bar
           label="Text"
-          start={<ViewerSaveNav saveId={save.id} />}
+          start={docked ? null : <ViewerSaveNav saveId={save.id} />}
           center={
             finding && !source ? (
               <NoteFind
@@ -232,6 +263,8 @@ function TextViewerSession({ save }: { save: Save }) {
               editable={editable}
               locked={locked}
               onLockedChange={setLocked}
+              docked={docked}
+              onDockedChange={(next) => setDocked(save.id, next)}
               source={source}
               onSourceChange={(next) => {
                 if (next) {
