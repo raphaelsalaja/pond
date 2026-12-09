@@ -44,11 +44,3 @@
   box-shadow: var(--ds-shadow-overlay);
   transform: translateX(-50%);
 }
-
-.tools {
-  position: absolute;
-  top: var(--ds-space-lg);
-  right: var(--ds-space-lg);
-  display: flex;
-  gap: var(--ds-space-sm);
-}

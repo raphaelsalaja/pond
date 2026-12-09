@@ -1,6 +1,6 @@
 import { IconMap } from "@pond/icons";
 import { Button, Tooltip } from "@pond/ui";
-import { openExplore } from "@/features/explore/lib/open-explore";
+import { openExplore } from "@/shared/lib/open-explore";
 
 /** Opens the map of what the Library is showing: all of it, or the current Folder. */
 export function ExploreButton({ folderId }: { folderId?: string }) {

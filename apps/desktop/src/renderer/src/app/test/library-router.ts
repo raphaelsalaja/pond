@@ -24,6 +24,7 @@ import { Route as UncategorizedRoute } from "@/routes/_library/_grid/uncategoriz
 import { Route as UntaggedRoute } from "@/routes/_library/_grid/untagged";
 import { Route as ViewRoute } from "@/routes/_library/_grid/views.$viewId";
 import { Route as DownloadsRoute } from "@/routes/_library/downloads";
+import { Route as ExploreRoute } from "@/routes/_library/explore";
 import { Route as SourcesRoute } from "@/routes/_library/sources";
 import { Route as TagsRoute } from "@/routes/_library/tags";
 import { setAppRouter } from "@/shared/lib/app-router";
@@ -48,6 +49,7 @@ const RAIL_ROUTES = [
   ["tags", TagsRoute],
   ["sources", SourcesRoute],
   ["downloads", DownloadsRoute],
+  ["explore", ExploreRoute],
 ] as const;
 
 export interface LibraryTestRouterOptions {

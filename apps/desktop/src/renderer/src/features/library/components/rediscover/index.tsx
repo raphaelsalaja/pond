@@ -15,6 +15,7 @@ import {
 import type { ViewerNav, ViewerPosition } from "@/features/saves";
 import { pickPrimaryFile } from "@/features/saves/media";
 import { useSave } from "@/features/saves/pool";
+import { openExplore } from "@/shared/lib/open-explore";
 import { RediscoverFiling } from "./filing";
 import styles from "./styles.module.css";
 
@@ -82,6 +83,16 @@ export function RediscoverDialog() {
               onClick={() => rediscover.openRelated(save.id)}
             >
               Related
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                rediscover.close();
+                openExplore(undefined, { saveId: save.id });
+              }}
+            >
+              Show in Explore
             </Button>
           </PreviewBar.Bar>
           <div key={save.id} className={styles.viewer}>

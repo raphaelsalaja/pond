@@ -13,9 +13,10 @@ import {
   exploreScope,
   spiralCell,
 } from "../../shared/explore-layout";
-import type { ExploreLayout } from "../../shared/explore-layout";
+import type { ExploreFacets, ExploreLayout } from "../../shared/explore-layout";
 import type { Db } from "../db";
 import type { ExploreWorkerRequest } from "./explore/contract";
+import { exploreFacets } from "./explore/facets";
 import {
   exploreLayoutVersion,
   MIN_LAYOUT,
@@ -266,4 +267,16 @@ export function loadExploreNeighbours(
     saveId,
     count,
   );
+}
+
+/** What every Save on a scope's current map can be gathered and filtered by in Explore. */
+export function loadExploreFacets(
+  db: Db,
+  { folderId }: { folderId?: string } = {},
+): ExploreFacets {
+  const version = exploreLayoutVersion({
+    text: textEmbeddingVersion(),
+    clip: mediaEmbeddingVersion(),
+  });
+  return exploreFacets(db, exploreScope(folderId), version);
 }
