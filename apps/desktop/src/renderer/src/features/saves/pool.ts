@@ -14,6 +14,7 @@ export {
   reloadSaves,
 } from "./lib/ensure-saves";
 export { bulkMutation, mutateSave, trashSaves } from "./lib/mutate";
+export { normalise, SavePatchesSchema } from "./lib/reconcile";
 export {
   onPoolDirty,
   pool,

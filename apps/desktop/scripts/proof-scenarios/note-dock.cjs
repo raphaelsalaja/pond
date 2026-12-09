@@ -3,8 +3,12 @@
  * Folder, Quick Preview, Full View and a Canvas open next to the same editing
  * session, a Save dragged from the grid lands in the Note as a mention, and
  * Esc or opening the docked Note hands focus back to the pane. Throws when the
- * pane's editor remounts or focus goes elsewhere.
+ * pane's editor remounts or focus goes elsewhere. Then drags the pane's edge
+ * wider and reopens the window (#1093): the same Note comes back docked at the
+ * same width, and the Library's settings file holds both.
  */
+const { readFileSync } = require("node:fs");
+const path = require("node:path");
 const BODY = [
   "## Moodboard notes",
   "",
@@ -169,4 +173,80 @@ exports.run = async (ctx) => {
   await ctx.wait(2000);
   await expectPane("canvas");
   await ctx.shot("06-canvas");
+
+  const pane = () =>
+    ctx.eval(`(() => {
+      const pane = document.querySelector("[data-note-dock]");
+      const edge = pane?.querySelector('[role="separator"]');
+      const box = pane?.getBoundingClientRect();
+      const row = pane?.parentElement.getBoundingClientRect();
+      const title = pane?.querySelector('input[aria-label="Title"]')?.value;
+      return pane ? { width: Math.round(box.width), row: Math.round(row.width), title, valuenow: edge?.getAttribute("aria-valuenow") } : null;
+    })()`);
+  await ctx.navigate(`/folders/${folder.id}`);
+  await ctx.waitFor(`[data-save-id="${ctx.seed.saves[0]}"]`);
+  await ctx.wait(1000);
+  const before = await pane();
+  const edge = await ctx.eval(`(() => {
+    const box = document.querySelector('[data-note-dock] [role="separator"]').getBoundingClientRect();
+    return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+  })()`);
+  await ctx.record("07-resize", async () => {
+    await ctx.wait(500);
+    await ctx.mouse(edge.x, edge.y, "move");
+    await ctx.wait(300);
+    await ctx.mouse(edge.x, edge.y, "down");
+    const steps = 24;
+    for (let i = 1; i <= steps; i++) {
+      await ctx.mouse(edge.x - Math.round((140 * i) / steps), edge.y, "move", {
+        modifiers: ["leftButtonDown"],
+      });
+      await ctx.wait(16);
+    }
+    await ctx.mouse(edge.x - 140, edge.y, "up");
+    await ctx.wait(1200);
+  });
+  const resized = await pane();
+  if (resized.width <= before.width) {
+    throw new Error(
+      `resize: the pane stayed ${resized.width}px (was ${before.width}px)`,
+    );
+  }
+  if (resized.width > resized.row / 2) {
+    throw new Error(
+      `resize: ${resized.width}px is past half of ${resized.row}px`,
+    );
+  }
+  console.log("note-dock: resize ok", JSON.stringify({ before, resized }));
+  await ctx.shot("07-resized");
+
+  await ctx.wait(800);
+  const info = await ctx.eval(`window.pond.query("library.info", {})`);
+  /** The Library's own settings file, inside its bundle envelope. */
+  const settings = JSON.parse(
+    readFileSync(path.join(info.path, "settings.json"), "utf8"),
+  ).data;
+  if (
+    settings.noteDock?.noteId !== noteId ||
+    settings.noteDock?.width !== resized.width
+  ) {
+    throw new Error(
+      `remember: settings.json holds ${JSON.stringify(settings.noteDock)}`,
+    );
+  }
+  console.log("note-dock: settings.json", JSON.stringify(settings.noteDock));
+
+  await ctx.eval(`(setTimeout(() => location.reload(), 50), true)`);
+  await ctx.wait(2500);
+  await ctx.waitFor(EDITOR, 20_000);
+  await ctx.waitFor(`[data-save-id="${ctx.seed.saves[0]}"]`, 20_000);
+  await ctx.wait(1500);
+  const reopened = await pane();
+  if (reopened.title !== "Harbour series" || reopened.width !== resized.width) {
+    throw new Error(
+      `reopen: the pane came back as ${JSON.stringify(reopened)}`,
+    );
+  }
+  console.log("note-dock: reopen ok", JSON.stringify(reopened));
+  await ctx.shot("08-reopened");
 };
