@@ -10,9 +10,52 @@
   transform: translateX(-50%);
 }
 
-.field {
-  width: 100%;
-  box-shadow: var(--ds-shadow-overlay);
+/*
+ * A frosted pill over the map rather than a boxed field: no outline of its own, a hairline ring and a soft shadow. It
+ * starts narrow and widens while it has focus or a search.
+ */
+.field.field {
+  --input-border: transparent;
+  --input-border-hover: transparent;
+  --input-edge-focus: 0 0 0 0 transparent;
+  /* As the command menu has it: the lens in from the pill's curve, one gap from the text, both one shade. */
+  --input-icon-inset: 14px;
+  --input-icon-padding-start: 38px;
+
+  & [data-slot="icon"] {
+    translate: 0 -0.25px;
+  }
+
+  & input::placeholder {
+    color: var(--ds-foreground-tertiary);
+  }
+
+  width: min(200px, 100%);
+  background: color-mix(
+    in srgb,
+    var(--ds-background-elevated) 72%,
+    transparent
+  );
+  border-radius: var(--ds-radius-full);
+  box-shadow:
+    var(--ds-shadow-overlay),
+    0 0 0 var(--ds-border-width) var(--ds-border-subtle);
+  backdrop-filter: blur(24px) saturate(1.4);
+  transition:
+    width var(--ds-duration-medium) var(--ds-easing-standard),
+    box-shadow var(--ds-duration-snap) var(--ds-easing-standard);
+
+  &:focus-within,
+  &[data-showing] {
+    width: 100%;
+    box-shadow:
+      var(--ds-shadow-overlay),
+      0 0 0 var(--ds-border-width) var(--ds-border-strong);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
 }
 
 .showing {

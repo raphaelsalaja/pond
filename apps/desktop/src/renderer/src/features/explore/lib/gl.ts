@@ -1,16 +1,10 @@
-import {
-  HOVER_GROW,
-  LENS_GROW,
-  LENS_PUSH,
-  LENS_RADIUS,
-  LIFT_ORDER,
-  NEAREST,
-  PASSING,
-  Z_ORDER,
-} from "./lens";
+import { HOVER_GROW, LIFT_ORDER, NEAREST, PASSING, Z_ORDER } from "./lens";
+import type { LensSetting } from "./lens";
 
 /** CSS px of the white frame round the hovered card. */
 const HOVER_FRAME = 2.5;
+/** CSS px of the accent ring round a card the lasso caught. */
+const SELECTED_FRAME = 3;
 
 /**
  * The WebGL2 side of Explore: one program, two instance buffers and one texture per atlas page. Instances are in world
@@ -20,9 +14,10 @@ const HOVER_FRAME = 2.5;
 
 /**
  * Floats per instance: rect (x, y, w, h in world units), uv (u0, v0, u1, v1), r, g and b, how far the card has faded,
- * 0 bright to 1 gone (around a focus, or when a filter leaves it out), then its height out of the map, -1 to 1.
+ * 0 bright to 1 gone (around a focus, or when a filter leaves it out), its height out of the map, -1 to 1, and 1 when
+ * the lasso has caught it.
  */
-export const FLOATS = 13;
+export const FLOATS = 14;
 
 /** A float GLSL accepts, from a constant this file shares with the hit tests. */
 function glsl(value: number): string {
@@ -36,11 +31,14 @@ layout(location = 2) in vec4 a_uv;
 layout(location = 3) in vec3 a_rgb;
 layout(location = 4) in float a_fade;
 layout(location = 5) in float a_z;
+layout(location = 6) in float a_selected;
 uniform vec2 u_view;
 uniform vec2 u_origin;
 uniform float u_zoom;
 // x, y: the lens's centre in CSS px; z: its strength, 0–1.
 uniform vec3 u_lens;
+// The lens's radius in CSS px, how much a card at its centre grows, and how far cards lean out.
+uniform vec3 u_lensSetting;
 // x, y: the hovered card's corner in world units; z: how far it has risen, 0–1.
 uniform vec3 u_hover;
 // The world box the lens works in, min x, min y, max x, max y.
@@ -54,6 +52,7 @@ flat out vec2 v_size;
 flat out vec3 v_rgb;
 flat out float v_fade;
 flat out float v_hover;
+flat out float v_selected;
 const float PI = 3.14159265;
 void main() {
   vec2 size = a_rect.zw * u_zoom;
@@ -70,14 +69,14 @@ void main() {
   float lift = 0.0;
   // The lens: the same falloffs as bulge() in lens.ts, on the cards in its box.
   vec2 d = centre - u_lens.xy;
-  float k = length(d) / ${glsl(LENS_RADIUS)};
+  float k = length(d) / u_lensSetting.x;
   vec2 mid = a_rect.xy + a_rect.zw * 0.5;
   bool boxed = all(greaterThanEqual(mid, u_lensBox.xy)) && all(lessThanEqual(mid, u_lensBox.zw));
-  if (u_lens.z > 0.0 && k < 1.0 && boxed) {
+  if (u_lens.z > 0.0 && u_lensSetting.y > 0.0 && k < 1.0 && boxed) {
     float move = (cos(k * k * PI) + 1.0) * 0.5;
     float grow = (cos(k * k * k * PI) + 1.0) * 0.5;
-    centre += d * move * ${glsl(LENS_PUSH)} * u_lens.z;
-    scale = 1.0 + grow * ${glsl(LENS_GROW)} * u_lens.z;
+    centre += d * move * u_lensSetting.z * u_lens.z;
+    scale = 1.0 + grow * u_lensSetting.y * u_lens.z;
     lift = grow * u_lens.z;
   }
   float hovered = all(lessThan(abs(a_rect.xy - u_hover.xy), vec2(0.001))) ? u_hover.z : 0.0;
@@ -95,6 +94,7 @@ void main() {
   v_rgb = a_rgb;
   v_fade = 1.0 - (1.0 - a_fade) * (1.0 - passing);
   v_hover = hovered;
+  v_selected = a_selected;
 }`;
 
 const FRAGMENT = `#version 300 es
@@ -109,6 +109,8 @@ flat in vec2 v_size;
 flat in vec3 v_rgb;
 flat in float v_fade;
 flat in float v_hover;
+flat in float v_selected;
+uniform vec3 u_accent;
 out vec4 color;
 void main() {
   vec4 fill = u_textured ? texture(u_page, v_uv) : vec4(v_rgb, 1.0);
@@ -116,6 +118,8 @@ void main() {
   float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - u_radius;
   // The hovered card's white frame, inside its edge.
   if (v_hover > 0.0 && d > -${glsl(HOVER_FRAME)}) fill = mix(fill, vec4(1.0), v_hover);
+  // A caught card's accent ring, inside its edge.
+  if (v_selected > 0.0 && d > -${glsl(SELECTED_FRAME)}) fill = vec4(u_accent, 1.0);
   float cover = clamp(0.5 - d * u_dpr, 0.0, 1.0);
   color = fill * cover * (1.0 - v_fade);
   // An edge pixel mostly outside the card, or a card mostly faded, mustn't hide a lower card's picture behind it.
@@ -173,6 +177,9 @@ export interface View {
   hoverY: number;
   hover: number;
   lensBox: [number, number, number, number];
+  lensSetting: LensSetting;
+  /** The ring colour of cards the lasso caught, 0–1. */
+  accent: readonly [number, number, number];
   depth: number;
   focal: number;
 }
@@ -199,6 +206,8 @@ export function createGl(canvas: HTMLCanvasElement) {
   const uLens = gl.getUniformLocation(program, "u_lens");
   const uHover = gl.getUniformLocation(program, "u_hover");
   const uLensBox = gl.getUniformLocation(program, "u_lensBox");
+  const uLensSetting = gl.getUniformLocation(program, "u_lensSetting");
+  const uAccent = gl.getUniformLocation(program, "u_accent");
   const uDepth = gl.getUniformLocation(program, "u_depth");
   const uFocal = gl.getUniformLocation(program, "u_focal");
   gl.uniform1i(gl.getUniformLocation(program, "u_page"), 0);
@@ -220,7 +229,7 @@ export function createGl(canvas: HTMLCanvasElement) {
   );
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-  for (const location of [1, 2, 3, 4, 5]) {
+  for (const location of [1, 2, 3, 4, 5, 6]) {
     gl.enableVertexAttribArray(location);
     gl.vertexAttribDivisor(location, 1);
   }
@@ -242,6 +251,7 @@ export function createGl(canvas: HTMLCanvasElement) {
       [3, 3, 32],
       [4, 1, 44],
       [5, 1, 48],
+      [6, 1, 52],
     ] as const) {
       gl.vertexAttribPointer(
         location,
@@ -268,6 +278,13 @@ export function createGl(canvas: HTMLCanvasElement) {
     gl.uniform1f(uRadius, view.radius);
     gl.uniform1f(uDpr, view.dpr);
     gl.uniform3f(uLens, view.lensX, view.lensY, view.lens);
+    gl.uniform3f(uAccent, view.accent[0], view.accent[1], view.accent[2]);
+    gl.uniform3f(
+      uLensSetting,
+      view.lensSetting.radius,
+      view.lensSetting.grow,
+      view.lensSetting.push,
+    );
     gl.uniform3f(uHover, view.hoverX, view.hoverY, view.hover);
     gl.uniform4f(
       uLensBox,

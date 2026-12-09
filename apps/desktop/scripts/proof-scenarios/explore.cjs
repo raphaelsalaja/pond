@@ -1,8 +1,8 @@
 /**
  * Opens Explore from the rail, full page, on a circle of Saves. Sweeps the pointer so the lens swells the cards under
- * it, zooms in to show the cards standing out in 3D, then works Organize's panels: Change the Shape (figures, Flat and
- * 3D), Sort Images (Color into Many Groups) and Align Groups (Grid, Rings, by Title). Hovers a group to frame it, clicks
- * to zoom in to it, searches the map, and opens a Save on its own page with See Similar and Open.
+ * it, zooms in to show the cards standing out in 3D, then works the Organize panel: Shape (figures, Flat and
+ * 3D), Group By Color with Separate Groups, and the group Layout (Grid, Rings, Horizontal). Hovers a group to frame it, clicks
+ * to zoom in to it, Shift-drags a lasso round some cards, searches the map, and opens a card beside its Details.
  */
 const theme =
   process.argv.find((arg) => arg.startsWith("--theme="))?.slice(8) ?? "light";
@@ -71,6 +71,37 @@ async function press(ctx, text) {
   await ctx.mouse(at.x, at.y, "click");
 }
 
+/** Opens the dropdown labelled `label` and picks `option` from it. */
+async function choose(ctx, label, option) {
+  await ctx.click(`:not(fieldset)[aria-label="${label}"]`);
+  await ctx.wait(250);
+  const at = await ctx.eval(`(() => {
+    const item = [...document.querySelectorAll('[role="option"]')].find(
+      (el) => el.textContent.trim() === ${JSON.stringify(option)},
+    );
+    if (!item) return null;
+    const r = item.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`);
+  if (!at) throw new Error(`No ${label} option reads ${option}`);
+  await ctx.mouse(at.x, at.y, "click");
+  await ctx.wait(250);
+}
+
+/** Sets the switch labelled `label` on or off with real clicks, trying again until it shows the state. */
+async function setSwitch(ctx, label, on) {
+  const selector = `[role="switch"][aria-label="${label}"]`;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const state = await ctx.eval(
+      `document.querySelector(${JSON.stringify(selector)})?.getAttribute("aria-checked")`,
+    );
+    if (state === String(on)) return;
+    await ctx.click(selector);
+    await ctx.wait(400);
+  }
+  throw new Error(`${label} would not turn ${on ? "on" : "off"}`);
+}
+
 async function pinch(ctx, at, ticks, deltaY) {
   for (let i = 0; i < ticks; i++) {
     ctx.main.webContents.sendInputEvent({
@@ -115,13 +146,9 @@ exports.run = async (ctx) => {
     await ctx.waitFor("[data-explore-ready]", 60_000);
     await ctx.wait(1500);
   };
-  const organize = async (panel) => {
+  const organize = async () => {
     await ctx.click('button[aria-label="Organize"]');
     await ctx.wait(600);
-    if (panel) {
-      await press(ctx, panel);
-      await ctx.wait(500);
-    }
   };
   const close = async () => {
     await ctx.key("Escape");
@@ -152,23 +179,19 @@ exports.run = async (ctx) => {
       await ctx.wait(400);
       await ctx.key("0");
       await ctx.wait(1000);
-      await organize("Change the Shape");
+      await organize();
       for (const figure of ["Square", "Ellipse", "Circle"]) {
-        await press(ctx, figure);
+        await choose(ctx, "Shape", figure);
         await ctx.wait(1100);
       }
-      await press(ctx, "Back");
-      await press(ctx, "Sort Images");
       await ctx.wait(400);
-      await press(ctx, "Color");
+      await choose(ctx, "Group By", "Color");
       await ctx.wait(1200);
-      await press(ctx, "Many Groups");
+      await setSwitch(ctx, "Separate Groups", true);
       await ctx.wait(1500);
-      await press(ctx, "Back");
-      await press(ctx, "Align Groups");
       await ctx.wait(400);
       for (const layout of ["Grid", "Rings", "Horizontal"]) {
-        await press(ctx, layout);
+        await choose(ctx, "Layout", layout);
         await ctx.wait(1300);
       }
       await close();
@@ -179,8 +202,8 @@ exports.run = async (ctx) => {
       await ctx.wait(1500);
       await ctx.key("0");
       await ctx.wait(900);
-      await organize("Sort Images");
-      await press(ctx, "Meaning");
+      await organize();
+      await choose(ctx, "Group By", "Meaning");
       await ctx.wait(1200);
       await close();
       await ctx.click('input[aria-label="Search the map"]');
@@ -192,7 +215,7 @@ exports.run = async (ctx) => {
       await ctx.wait(400);
       await ctx.mouse(found.x, found.y, "click");
       await ctx.wait(1600);
-      await press(ctx, "Back");
+      await ctx.key("Escape");
       await ctx.wait(900);
       await ctx.click('button[aria-label="Show Every Save"]');
       await ctx.wait(1500);
@@ -217,24 +240,19 @@ exports.run = async (ctx) => {
   await ctx.eval(fitAll);
 
   await organize();
-  await ctx.shot("organize-menu", { frame: false });
-  await press(ctx, "Change the Shape");
-  await ctx.wait(500);
   await ctx.shot("organize-shape", { frame: false });
-  await press(ctx, "Square");
+  await choose(ctx, "Shape", "Square");
   await ctx.wait(1400);
   await close();
   await ctx.shot("square");
-  await organize("Sort Images");
-  await press(ctx, "Color");
+  await organize();
+  await choose(ctx, "Group By", "Color");
   await ctx.wait(400);
-  await press(ctx, "Many Groups");
+  await setSwitch(ctx, "Separate Groups", true);
   await ctx.wait(1400);
   await ctx.shot("organize-sort", { frame: false });
-  await press(ctx, "Back");
-  await press(ctx, "Align Groups");
   await ctx.wait(500);
-  await press(ctx, "Grid");
+  await choose(ctx, "Layout", "Grid");
   await ctx.wait(1500);
   await ctx.shot("organize-align", { frame: false });
   await close();
@@ -244,17 +262,12 @@ exports.run = async (ctx) => {
   await sweep(ctx, await canvasPoint(ctx, 0.5, 0.95), group, 20);
   await ctx.wait(900);
   await ctx.shot("group-hover", { frame: false });
-  await organize("Change the Shape");
-  await press(ctx, "Circle");
-  await press(ctx, "Back");
-  await press(ctx, "Sort Images");
-  await press(ctx, "One Group");
-  await press(ctx, "Meaning");
+  await organize();
+  await choose(ctx, "Shape", "Circle");
+  await setSwitch(ctx, "Separate Groups", false);
+  await choose(ctx, "Group By", "Meaning");
   await ctx.wait(1400);
-  await close();
-
-  await organize("Change the Shape");
-  await press(ctx, "Custom");
+  await choose(ctx, "Shape", "Custom");
   await ctx.wait(500);
   const pad = await ctx.eval(`(() => {
     const r = document.querySelector('canvas[aria-label="Draw a shape"]').getBoundingClientRect();
@@ -299,10 +312,38 @@ exports.run = async (ctx) => {
   await ctx.eval(fitAll);
   await ctx.wait(1200);
   await ctx.shot("custom");
-  await organize("Change the Shape");
-  await press(ctx, "Circle");
+  await organize();
+  await choose(ctx, "Shape", "Circle");
   await ctx.wait(1200);
   await close();
+
+  /** Shift-drags a loop round the middle of the map, shoots it mid-stroke, then shoots the catch it leaves. */
+  const view = await ctx.eval(`(() => {
+    const r = document.querySelector("[data-explore-canvas]").getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, rx: r.width / 7, ry: r.height / 6 };
+  })()`);
+  const shift = { modifiers: ["shift"] };
+  const around = (turn) => ({
+    x: Math.round(view.x + view.rx * Math.cos(turn)),
+    y: Math.round(view.y + view.ry * Math.sin(turn)),
+  });
+  const start = around(0);
+  await ctx.mouse(start.x, start.y, "move", shift);
+  await ctx.mouse(start.x, start.y, "down", shift);
+  for (let step = 1; step <= 40; step++) {
+    const at = around((step / 40) * Math.PI * 1.85);
+    await ctx.mouse(at.x, at.y, "move", shift);
+  }
+  await ctx.wait(300);
+  await ctx.shot("lasso", { frame: false });
+  const end = around(Math.PI * 1.85);
+  await ctx.mouse(end.x, end.y, "up", shift);
+  await ctx.waitFor('[role="toolbar"][aria-label="Selection"]');
+  await ctx.mouse(4, 4);
+  await ctx.wait(500);
+  await ctx.shot("selection", { frame: false });
+  await ctx.key("Escape");
+  await ctx.wait(400);
 
   await ctx.click('input[aria-label="Search the map"]');
   await ctx.type("Study 2");
@@ -316,7 +357,4 @@ exports.run = async (ctx) => {
   await ctx.mouse(pick.x, pick.y, "click");
   await ctx.wait(1500);
   await ctx.shot("card");
-  await press(ctx, "Open");
-  await ctx.wait(1800);
-  await ctx.shot("detail");
 };

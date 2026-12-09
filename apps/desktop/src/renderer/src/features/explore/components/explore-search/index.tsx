@@ -40,7 +40,12 @@ export function ExploreSearch({
           </span>
         </p>
       ) : null}
-      <Input.Root size="md" rounding="full" className={styles.field}>
+      <Input.Root
+        size="md"
+        rounding="full"
+        className={styles.field}
+        data-showing={showing ? "" : undefined}
+      >
         <Input.Icon>
           <IconMagnifier />
         </Input.Icon>

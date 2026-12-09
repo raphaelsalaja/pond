@@ -58,8 +58,13 @@ function useInspectorSaveIds(): Array<string> {
   );
 }
 
-export function SaveDetails() {
-  const currentIds = useInspectorSaveIds();
+/** The Details pane for the open Save or the selection, or for `saveId` alone when given, as Explore's card view does. */
+export function SaveDetails({ saveId: only }: { saveId?: string } = {}) {
+  const followed = useInspectorSaveIds();
+  const currentIds = useMemo(
+    () => (only ? [only] : followed),
+    [only, followed],
+  );
   /** The inspector renders after the selection paints, and a held arrow key skips the saves it passes. */
   const deferredIds = useDeferredValue(currentIds);
   /** Deferring only helps between two selections, so neither a first selection nor "Nothing Selected" waits behind the other. */

@@ -5,12 +5,30 @@
  * tests use these same functions, so a click lands on the card drawn under it.
  */
 
-/** CSS px from the lens's centre to its edge. */
-export const LENS_RADIUS = 160;
-/** How much a card at the centre grows: 1 doubles it. */
-export const LENS_GROW = 1;
-/** How far a card at the centre leans out, as a share of its distance from the pointer. */
-export const LENS_PUSH = 0.35;
+/** The Lens Size setting: CSS px from the lens's centre to its edge. */
+export const LENS_SIZE = { min: 40, max: 480, initial: 160 } as const;
+/** The Lens Strength setting: how much a card at the centre grows, 1 doubling it; 0 turns the lens off. */
+export const LENS_POWER = { min: 0, max: 4, initial: 1 } as const;
+/** How far a card at the centre leans out at full strength, as a share of its distance from the pointer. */
+const LENS_PUSH = 0.35;
+
+/** A lens's reach and pull: its radius in CSS px, how much a card at its centre grows, and how far cards lean out. */
+export interface LensSetting {
+  radius: number;
+  grow: number;
+  push: number;
+}
+
+/** The lens for a Size and a Strength: cards lean out as far as at full strength once they grow by at least half. */
+export function lensSetting(size: number, power: number): LensSetting {
+  return {
+    radius: Math.max(1, size),
+    grow: Math.max(0, power),
+    push: LENS_PUSH * Math.min(1, Math.max(0, power) * 2),
+  };
+}
+
+export const DEFAULT_LENS = lensSetting(LENS_SIZE.initial, LENS_POWER.initial);
 /** How much the card under the pointer grows on top of the lens. */
 export const HOVER_GROW = 0.15;
 
@@ -49,9 +67,10 @@ export function bulge(
   dy: number,
   strength: number,
   out: Bulge,
+  setting: LensSetting = DEFAULT_LENS,
 ): Bulge {
-  const k = Math.hypot(dx, dy) / LENS_RADIUS;
-  if (strength <= 0 || k >= 1) {
+  const k = Math.hypot(dx, dy) / setting.radius;
+  if (strength <= 0 || setting.grow <= 0 || k >= 1) {
     out.dx = 0;
     out.dy = 0;
     out.scale = 1;
@@ -60,9 +79,9 @@ export function bulge(
   }
   const move = (Math.cos(k * k * Math.PI) + 1) / 2;
   const grow = (Math.cos(k * k * k * Math.PI) + 1) / 2;
-  out.dx = dx * move * LENS_PUSH * strength;
-  out.dy = dy * move * LENS_PUSH * strength;
-  out.scale = 1 + grow * LENS_GROW * strength;
+  out.dx = dx * move * setting.push * strength;
+  out.dy = dy * move * setting.push * strength;
+  out.scale = 1 + grow * setting.grow * strength;
   out.lift = grow * strength;
   return out;
 }

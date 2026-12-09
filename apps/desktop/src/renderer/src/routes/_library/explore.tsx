@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
+import { SaveDetails } from "@/app/components/save-details";
 import { ExploreView } from "@/features/explore";
 
 const ExploreSearchSchema = z.object({
@@ -18,6 +19,11 @@ export const Route = createFileRoute("/_library/explore")({
 function ExploreRoute() {
   const { folder, focus } = Route.useSearch();
   return (
-    <ExploreView key={folder ?? "library"} folderId={folder} saveId={focus} />
+    <ExploreView
+      key={folder ?? "library"}
+      folderId={folder}
+      saveId={focus}
+      details={(id) => <SaveDetails saveId={id} />}
+    />
   );
 }

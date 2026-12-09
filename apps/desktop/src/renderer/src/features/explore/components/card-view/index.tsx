@@ -1,5 +1,4 @@
-import { IconArrowLeft, IconSparkle } from "@pond/icons";
-import { Button } from "@pond/ui";
+import type { ReactNode } from "react";
 import {
   useEffect,
   useEffectEvent,
@@ -11,12 +10,14 @@ import { prefersReducedMotion } from "@/features/explore/lib/controls";
 import type { ScreenRect } from "@/features/explore/lib/scene";
 import { readCard } from "@/features/explore/lib/thumbnails";
 import type { Save } from "@/features/saves/types";
+import { isEditableTarget } from "@/shared/lib/editable-target";
 import styles from "./styles.module.css";
 
-/** The picture's largest share of the view, across and down. */
-const FILL_WIDTH = 0.62;
-const FILL_HEIGHT = 0.56;
-/** How long the picture takes to fly from its card to the middle, and back. */
+/** The floating Details pane's width, and the room kept round it and the picture. */
+const PANE = 360;
+const EDGE = 16;
+const GAP = 40;
+/** How long the picture takes to fly from its card to its place, and back. */
 const FLY_MS = 420;
 const EASE = "cubic-bezier(0.2, 0, 0, 1)";
 
@@ -27,15 +28,15 @@ export interface OpenCard {
   aspect: number;
 }
 
-/** The picture's box in the middle of a `width` × `height` view, a little above centre to leave room for its title. */
-function stage(aspect: number, width: number, height: number): ScreenRect {
-  const maxW = width * FILL_WIDTH;
-  const maxH = height * FILL_HEIGHT;
-  const w = Math.min(maxW, maxH * aspect);
+/** The picture's place in a `width` × `height` view: as large as fits left of the Details pane. */
+function place(aspect: number, width: number, height: number): ScreenRect {
+  const roomW = Math.max(160, width - PANE - EDGE * 2 - GAP * 2);
+  const roomH = Math.max(160, height - GAP * 2);
+  const w = Math.min(roomW, roomH * aspect);
   const h = w / aspect;
   return {
-    left: (width - w) / 2,
-    top: Math.max(24, height * 0.44 - h / 2),
+    left: GAP + (roomW - w) / 2,
+    top: GAP + (roomH - h) / 2,
     width: w,
     height: h,
   };
@@ -58,25 +59,25 @@ function hostOf(url: string | null | undefined): string | null {
 }
 
 /**
- * A clicked card on its own, over the whole map: its picture flies from where it sat to the middle, with its title and
- * where it came from beneath, then Back, See Similar and Open. Back or Escape flies it home again.
+ * A clicked card on its own, over the blurred map: its picture flies from where it sat to the middle, with its Details
+ * pane floating on the right. A click anywhere but the pane, or Escape, flies it home again.
  */
 export function CardView({
   card,
   back,
   onClose,
-  onOpen,
-  onSimilar,
+  details,
 }: {
   card: OpenCard;
   /** Where the card is on screen now, for the flight home. */
   back: () => ScreenRect | null;
   onClose: () => void;
-  onOpen: (id: string) => void;
-  onSimilar: (id: string, title: string) => void;
+  /** The Save's Details pane, floated on the right. */
+  details?: (id: string) => ReactNode;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const pictureRef = useRef<HTMLDivElement>(null);
+  const paneRef = useRef<HTMLElement>(null);
   const [save, setSave] = useState<Save | null>(null);
   const [image, setImage] = useState<string | null>(null);
   const [target, setTarget] = useState<ScreenRect | null>(null);
@@ -99,7 +100,7 @@ export function CardView({
     const root = rootRef.current;
     if (!root) return;
     const measure = () =>
-      setTarget(stage(card.aspect, root.clientWidth, root.clientHeight));
+      setTarget(place(card.aspect, root.clientWidth, root.clientHeight));
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(root);
@@ -121,6 +122,20 @@ export function CardView({
       duration: FLY_MS / 2,
       easing: EASE,
     });
+    for (const part of rootRef.current?.querySelectorAll("[data-rise]") ?? []) {
+      part.animate(
+        [
+          { opacity: 0, transform: "translateY(8px)" },
+          { opacity: 1, transform: "none" },
+        ],
+        {
+          duration: FLY_MS,
+          delay: FLY_MS / 3,
+          easing: EASE,
+          fill: "backwards",
+        },
+      );
+    }
   }, [card.from, target]);
 
   function close(): void {
@@ -146,6 +161,8 @@ export function CardView({
 
   const onEscape = useEffectEvent((event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
+    /** Escape in a field of the Details pane leaves the field, not the card. */
+    if (isEditableTarget(event.target)) return;
     event.preventDefault();
     event.stopPropagation();
     close();
@@ -155,8 +172,20 @@ export function CardView({
     return () => window.removeEventListener("keydown", onEscape, true);
   }, []);
 
+  /** A click anywhere but the Details pane flies the card home. */
+  const onPress = useEffectEvent((event: MouseEvent) => {
+    const pane = paneRef.current;
+    if (event.button !== 0) return;
+    if (pane && event.composedPath().includes(pane)) return;
+    close();
+  });
+  useEffect(() => {
+    const root = rootRef.current;
+    root?.addEventListener("click", onPress);
+    return () => root?.removeEventListener("click", onPress);
+  }, []);
+
   const title = save?.title?.trim() || hostOf(save?.url) || "Untitled";
-  const host = hostOf(save?.url);
   return (
     <div
       ref={rootRef}
@@ -166,48 +195,31 @@ export function CardView({
       aria-label={title}
     >
       {target ? (
-        <div
-          ref={pictureRef}
-          className={styles.picture}
-          style={{
-            left: target.left,
-            top: target.top,
-            width: target.width,
-            height: target.height,
-          }}
-        >
-          {image ? <img src={image} alt="" className={styles.image} /> : null}
-        </div>
-      ) : null}
-      <div
-        className={styles.caption}
-        style={target ? { top: target.top + target.height + 24 } : undefined}
-      >
-        <h2 className={styles.title}>{title}</h2>
-        {host && save?.url ? (
-          <a
-            className={styles.source}
-            href={save.url}
-            target="_blank"
-            rel="noreferrer"
+        <>
+          <div
+            ref={pictureRef}
+            className={styles.picture}
+            style={{
+              left: target.left,
+              top: target.top,
+              width: target.width,
+              height: target.height,
+            }}
           >
-            {host}
-          </a>
-        ) : null}
-        <div className={styles.actions}>
-          <Button variant="secondary" onClick={close}>
-            <IconArrowLeft />
-            Back
-          </Button>
-          <Button variant="secondary" onClick={() => onSimilar(card.id, title)}>
-            <IconSparkle />
-            See Similar
-          </Button>
-          <Button variant="primary" onClick={() => onOpen(card.id)}>
-            Open
-          </Button>
-        </div>
-      </div>
+            {image ? <img src={image} alt="" className={styles.image} /> : null}
+          </div>
+        </>
+      ) : null}
+      {details ? (
+        <aside
+          ref={paneRef}
+          data-rise
+          className={styles.pane}
+          aria-label="Details"
+        >
+          {details(card.id)}
+        </aside>
+      ) : null}
     </div>
   );
 }

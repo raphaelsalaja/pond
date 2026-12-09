@@ -1,8 +1,9 @@
-import { IconArrowLeft } from "@pond/icons";
+import { IconXmark } from "@pond/icons";
 import { FIELD_DESCRIPTORS } from "@pond/schema/filters/fields";
-import { Button, Loader } from "@pond/ui";
+import { Button, Loader, Tooltip } from "@pond/ui";
 import type { ExploreLayout } from "@shared/explore-layout";
 import log from "electron-log/renderer";
+import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { CardView } from "@/features/explore/components/card-view";
@@ -14,12 +15,14 @@ import {
   Organize,
 } from "@/features/explore/components/organize";
 import type { Organization } from "@/features/explore/components/organize";
+import { SelectionBar } from "@/features/explore/components/selection-bar";
 import { cellBounds, fitCamera } from "@/features/explore/lib/cards";
 import {
   attachControls,
   prefersReducedMotion,
 } from "@/features/explore/lib/controls";
 import type {
+  LassoInput,
   ExploreCommand,
   ExploreControls,
 } from "@/features/explore/lib/controls";
@@ -30,6 +33,9 @@ import {
   figureArrangement,
 } from "@/features/explore/lib/figures";
 import { alignGroups, zoomsIn } from "@/features/explore/lib/groups";
+import { LASSO_STEP } from "@/features/explore/lib/lasso";
+import type { LoopPoint } from "@/features/explore/lib/lasso";
+import { lensSetting } from "@/features/explore/lib/lens";
 import { cardFacets, groupCards } from "@/features/explore/lib/lenses";
 import type { CardFacets, Grouping } from "@/features/explore/lib/lenses";
 import { createExploreScene } from "@/features/explore/lib/scene";
@@ -39,7 +45,7 @@ import type {
 } from "@/features/explore/lib/scene";
 import { movedCards, randomCard } from "@/features/explore/lib/serendipity";
 import { useLibrarySaveRadius } from "@/features/library/view-state";
-import { getSourceLabel, openSave } from "@/features/saves";
+import { getSourceLabel } from "@/features/saves";
 import { getAppHistory } from "@/shared/lib/app-router";
 import { onSyncRefetch } from "@/shared/lib/sync-refetch";
 import styles from "./styles.module.css";
@@ -57,18 +63,38 @@ declare global {
  * translucent, so they're painted over the opaque background first, or their alpha would be dropped and read as black.
  */
 export function placeholderColor(element: Element): [number, number, number] {
+  return tokenColor(
+    element,
+    ["--ds-background-primary", "--ds-surface-secondary"],
+    [238, 238, 238],
+  );
+}
+
+/** The ring colour of cards the lasso caught: the theme's accent, 0–1. */
+function accentColor(element: Element): [number, number, number] {
+  const [r, g, b] = tokenColor(element, ["--ds-accent"], [0, 120, 214]);
+  return [r / 255, g / 255, b / 255];
+}
+
+/** A colour token as RGB 0–255, each later token painted over the one before. */
+function tokenColor(
+  element: Element,
+  tokens: ReadonlyArray<string>,
+  fallback: [number, number, number],
+): [number, number, number] {
   const style = getComputedStyle(element);
   const probe = new OffscreenCanvas(1, 1).getContext("2d", {
     willReadFrequently: true,
   });
-  if (!probe) return [238, 238, 238];
-  for (const token of ["--ds-background-primary", "--ds-surface-secondary"]) {
+  if (!probe) return fallback;
+  for (const token of tokens) {
     const value = style.getPropertyValue(token).trim();
     if (!value) continue;
     probe.fillStyle = value;
     probe.fillRect(0, 0, 1, 1);
   }
-  const [r = 238, g = 238, b = 238] = probe.getImageData(0, 0, 1, 1).data;
+  const [r = fallback[0], g = fallback[1], b = fallback[2]] =
+    probe.getImageData(0, 0, 1, 1).data;
   return [r, g, b];
 }
 
@@ -92,6 +118,8 @@ interface Explorer {
   find(found: Found | null): void;
   /** Flies to a Save, once its card is on the settled map. */
   show(saveId: string): void;
+  /** Lets go of every card the lasso caught. */
+  clearSelection(): void;
 }
 
 const HitsSchema = z.object({
@@ -152,9 +180,12 @@ const GROUP_NAMES = {
 export function ExploreView({
   folderId,
   saveId,
+  details,
 }: {
   folderId?: string;
   saveId?: string;
+  /** A Save's Details pane, shown beside a card opened on its own. */
+  details?: (id: string) => ReactNode;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const controlsRef = useRef<ExploreControls | null>(null);
@@ -175,6 +206,10 @@ export function ExploreView({
   );
   const [searching, setSearching] = useState(false);
   const [opened, setOpened] = useState<OpenCard | null>(null);
+  /** The Saves the lasso caught, in the order they were caught. */
+  const [selected, setSelected] = useState<ReadonlyArray<string>>([]);
+  /** The lasso's stroke while a Shift-drag draws it. */
+  const lassoRef = useRef<SVGPathElement>(null);
   const openedRef = useRef<{ card: number } | null>(null);
   const sceneRef = useRef<ExploreScene | null>(null);
   const currentScene = useCallback(() => sceneRef.current, []);
@@ -203,6 +238,66 @@ export function ExploreView({
     let placed: ExploreArrangement | null = null;
     /** What's gathered on the map, or null for all of it. */
     let finding: Found | null = null;
+    /** The cards the lasso caught, and the loop a Shift-drag is drawing, if one is. */
+    let caught = new Set<number>();
+    let loop: Array<LoopPoint> | null = null;
+
+    /** Rings the caught cards, plus `extra` while a lasso is still being drawn, and tells the page which Saves. */
+    function ring(extra: ReadonlyArray<number> = []): void {
+      const shown = scene;
+      if (!shown) return;
+      const all = new Set([...caught, ...extra]);
+      shown.select([...all]);
+      setSelected(
+        [...all].flatMap((card) => {
+          const id = shown.ids[card];
+          return id ? [id] : [];
+        }),
+      );
+    }
+
+    function clearSelection(): boolean {
+      if (caught.size === 0 && !loop) return false;
+      caught = new Set();
+      loop = null;
+      lassoRef.current?.setAttribute("d", "");
+      ring();
+      return true;
+    }
+
+    /** Shift-drag draws a lasso that adds what it surrounds; Shift-click adds a card or takes it out. */
+    const lasso: LassoInput = {
+      begin(px, py) {
+        loop = [{ x: px, y: py }];
+      },
+      extend(px, py) {
+        if (!loop) return;
+        const last = loop.at(-1);
+        if (last && Math.hypot(px - last.x, py - last.y) < LASSO_STEP) return;
+        loop.push({ x: px, y: py });
+        lassoRef.current?.setAttribute(
+          "d",
+          `M${loop.map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join("L")}Z`,
+        );
+        ring(scene?.cardsIn(loop) ?? []);
+      },
+      finish() {
+        const drawn = loop;
+        loop = null;
+        lassoRef.current?.setAttribute("d", "");
+        if (!drawn || !scene) return;
+        for (const card of scene.cardsIn(drawn)) caught.add(card);
+        ring();
+      },
+      toggle(px, py) {
+        const card = scene?.cardAt(px, py) ?? -1;
+        if (card < 0) return false;
+        if (caught.has(card)) caught.delete(card);
+        else caught.add(card);
+        ring();
+        return true;
+      },
+    };
 
     function openCard(card: number): void {
       const shown = scene;
@@ -220,6 +315,9 @@ export function ExploreView({
     /** A click on a small group zooms in to it, rather than opening the card under the pointer. */
     function clickGroup(px: number, py: number): boolean {
       const shown = scene;
+      /** A click on the empty map lets the lasso's catch go first. */
+      if (shown && caught.size > 0 && shown.cardAt(px, py) < 0)
+        return clearSelection();
       if (!shown || !canvas || finding) return false;
       const group = shown.groupAt(px, py);
       const rect = group >= 0 ? shown.groupRect(group) : null;
@@ -287,6 +385,7 @@ export function ExploreView({
       const shown = scene;
       if (!shown || !layout) return;
       shown.setDepth(next.depth, seconds(DEPTH_SECONDS));
+      shown.setLens(lensSetting(next.lensSize, next.lensPower));
       const grouping = await groupingFor(next);
       if (scene !== shown || wanted !== next) return;
       if (grouping && next.into === "many") {
@@ -370,6 +469,7 @@ export function ExploreView({
     }
 
     function command(name: ExploreCommand): boolean {
+      if (name === "home" && clearSelection()) return true;
       const shown = scene;
       if (!shown || name !== "random") return false;
       const card = randomCard(shown.ids.length, Math.random);
@@ -391,6 +491,26 @@ export function ExploreView({
     explorerRef.current = {
       organize(next) {
         const before = wanted;
+        /** Only the lens changed: the cards stay where they are. */
+        if (
+          before.lensSize !== next.lensSize ||
+          before.lensPower !== next.lensPower
+        ) {
+          wanted = next;
+          scene?.setLens(lensSetting(next.lensSize, next.lensPower));
+          if (
+            before.figure === next.figure &&
+            before.drawn === next.drawn &&
+            before.spacing === next.spacing &&
+            before.depth === next.depth &&
+            before.sort === next.sort &&
+            before.into === next.into &&
+            before.align === next.align &&
+            before.order === next.order &&
+            before.gap === next.gap
+          )
+            return;
+        }
         /** A slider moving: cards follow it closely, and the camera stays put. */
         const sliding =
           before.figure === next.figure &&
@@ -407,6 +527,7 @@ export function ExploreView({
       },
       find,
       show,
+      clearSelection: () => void clearSelection(),
     };
 
     function start(
@@ -418,8 +539,12 @@ export function ExploreView({
       const camera = previous?.camera;
       detach();
       previous?.destroy();
+      caught = new Set();
+      loop = null;
+      setSelected([]);
       const created = createExploreScene(target, next, {
         placeholder: placeholderColor(target),
+        accent: accentColor(target),
         radius,
       });
       scene = created;
@@ -458,6 +583,7 @@ export function ExploreView({
         openCard,
         command,
         clickGroup,
+        lasso,
       );
       controlsRef.current = controls;
       const landing =
@@ -551,15 +677,32 @@ export function ExploreView({
       {groups && !found ? (
         <GroupFrame groups={groups} scene={currentScene} />
       ) : null}
-      <Button
-        variant="secondary"
-        rounding="full"
-        className={styles.home}
-        onClick={() => getAppHistory()?.push("/")}
-      >
-        <IconArrowLeft />
-        Library
-      </Button>
+      <svg className={styles.lasso} aria-hidden="true">
+        <path ref={lassoRef} d="" />
+      </svg>
+      {selected.length > 0 && !opened ? (
+        <SelectionBar
+          count={selected.length}
+          onShowOnly={() =>
+            explorerRef.current?.find({
+              label: `${selected.length.toLocaleString()} Selected`,
+              ids: selected,
+            })
+          }
+          onClear={() => explorerRef.current?.clearSelection()}
+        />
+      ) : null}
+      <Tooltip label="Close Explore" side="left">
+        <Button
+          icon
+          variant="secondary"
+          className={styles.close}
+          aria-label="Close Explore"
+          onClick={() => getAppHistory()?.push("/")}
+        >
+          <IconXmark />
+        </Button>
+      </Tooltip>
       {map?.arranging ? (
         <Loader.Root className={styles.status}>
           <Loader.Spinner />
@@ -615,28 +758,7 @@ export function ExploreView({
             openedRef.current = null;
             controlsRef.current?.setEnabled(true);
           }}
-          onOpen={(id) => openSave(id)}
-          onSimilar={(id, title) => {
-            setOpened(null);
-            openedRef.current = null;
-            controlsRef.current?.setEnabled(true);
-            void window.pond
-              .query("saves.retrieve", {
-                visual: { kind: "saveId", id },
-                folderId,
-                limit: FOUND_LIMIT,
-              })
-              .then((result) => {
-                const ids = HitsSchema.parse(result).hits.map((hit) => hit.id);
-                explorerRef.current?.find({
-                  label: `Like ${title}`,
-                  ids: [id, ...ids.filter((other) => other !== id)],
-                });
-              })
-              .catch((cause: unknown) => {
-                log.warn("[pond explore] couldn't find Saves like this", cause);
-              });
-          }}
+          details={details}
         />
       ) : null}
     </div>

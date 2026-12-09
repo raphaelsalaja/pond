@@ -33,6 +33,17 @@ const ZOOM_RATE = 10;
 /** Map-wide commands the keyboard can give: R jumps to a random card, S shuffles, Escape goes back to the map. */
 export type ExploreCommand = "random" | "shuffle" | "home";
 
+/** What a Shift-drag or Shift-click on the map does: draws a lasso, or adds a card to its catch or takes it out. */
+export interface LassoInput {
+  /** A Shift-drag set off from this point, in CSS px. */
+  begin(px: number, py: number): void;
+  /** The drag reached this point. */
+  extend(px: number, py: number): void;
+  finish(): void;
+  /** A Shift-click here; returns whether it hit a card. */
+  toggle(px: number, py: number): boolean;
+}
+
 export interface ExploreControls {
   /** Flies the camera to `to`, or jumps there when motion is reduced. `onDone` runs once it lands, unless stopped first. */
   fly(to: Camera, onDone?: () => void): void;
@@ -49,6 +60,7 @@ export interface ExploreControls {
  * pointer, easing after the gesture rather than jumping with it. Arrow keys pan a fifth of the view, plus and minus
  * zoom about the centre, 0 shows the whole map, and Enter or Space focuses the card nearest the centre. `onFocusCard`
  * receives that card, or the one clicked unless `onClick` takes the click first. R, S and Escape go to `onCommand`.
+ * With `lasso`, Shift-dragging draws a lasso instead of panning, and Shift-clicking a card goes to it.
  */
 export function attachControls(
   scene: ExploreScene,
@@ -58,6 +70,7 @@ export function attachControls(
   onCommand: (command: ExploreCommand) => boolean = () => false,
   /** Sees a click, at a point in CSS px, before it focuses a card; returns whether it acted, as a group zooming in. */
   onClick: (px: number, py: number) => boolean = () => false,
+  lasso?: LassoInput,
 ): ExploreControls {
   let enabled = true;
   let cancel: (() => void) | null = null;
@@ -74,6 +87,8 @@ export function attachControls(
     y: number;
     moved: boolean;
     samples: Array<Sample>;
+    /** Set when Shift held at the press makes the drag a lasso. */
+    lasso: boolean;
   } | null = null;
 
   const limits = () => zoomLimits(scene.fit());
@@ -192,6 +207,7 @@ export function attachControls(
       y,
       moved: false,
       samples: [{ x, y, t: event.timeStamp }],
+      lasso: event.shiftKey && lasso !== undefined,
     };
   }
 
@@ -201,6 +217,12 @@ export function attachControls(
     if (!drag || event.pointerId !== drag.id) return;
     const last = drag.samples.at(-1) ?? { x, y, t: event.timeStamp };
     if (!drag.moved && Math.hypot(x - drag.x, y - drag.y) < CLICK_SLOP) return;
+    if (drag.lasso) {
+      if (!drag.moved) lasso?.begin(drag.x, drag.y);
+      drag.moved = true;
+      lasso?.extend(x, y);
+      return;
+    }
     if (!drag.moved) canvas.dataset.dragging = "";
     drag.moved = true;
     move(panBy(scene.camera, x - last.x, y - last.y));
@@ -216,6 +238,11 @@ export function attachControls(
     if (canvas.hasPointerCapture(event.pointerId)) {
       canvas.releasePointerCapture(event.pointerId);
     }
+    if (ended.lasso) {
+      if (ended.moved) lasso?.finish();
+      else lasso?.toggle(ended.x, ended.y);
+      return;
+    }
     if (!ended.moved) {
       if (onClick(ended.x, ended.y)) return;
       const card = scene.cardAt(ended.x, ended.y);
@@ -229,6 +256,7 @@ export function attachControls(
   }
 
   function onPointerCancel(): void {
+    if (drag?.lasso && drag.moved) lasso?.finish();
     drag = null;
     delete canvas.dataset.dragging;
   }

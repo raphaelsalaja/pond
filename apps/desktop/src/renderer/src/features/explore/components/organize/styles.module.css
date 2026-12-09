@@ -6,23 +6,18 @@
   box-shadow: var(--ds-shadow-overlay);
 }
 
-.menu {
+.panel {
+  --ds-popup-width: 300px;
+  --control-width: 128px;
+
   display: flex;
   flex-direction: column;
-  gap: var(--ds-space-sm);
-  align-items: flex-end;
+  max-height: var(--available-height);
   padding: 0;
-  background: none;
-  border: none;
-  box-shadow: none;
+  overflow: hidden auto;
 }
 
-.menu > * {
-  border-radius: var(--ds-radius-full);
-  box-shadow: var(--ds-shadow-overlay);
-}
-
-.panel {
+.creator {
   display: flex;
   flex-direction: column;
   gap: var(--ds-space-lg);
@@ -33,33 +28,79 @@
 .section {
   display: flex;
   flex-direction: column;
-  gap: var(--ds-space-sm);
+  min-width: 0;
+  padding: var(--ds-space-md) var(--ds-space-xl);
+  margin: 0;
+  border: 0;
+
+  &:first-child {
+    padding-top: var(--ds-space-xl);
+  }
+
+  &:last-child {
+    padding-bottom: var(--ds-space-lg);
+  }
+
+  & + & {
+    border-top: var(--ds-border-width) solid var(--ds-border-subtle);
+  }
+}
+
+/* Outranks the group's own flex display so Flat and 3D share the row. */
+.panel .styles[data-variant] {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.row {
+  display: flex;
+  gap: var(--ds-space-lg);
+  align-items: center;
+  justify-content: space-between;
+  height: var(--ds-size-md);
 }
 
 .label {
-  margin: 0;
+  min-width: 0;
   font-size: var(--ds-text-small);
-  font-weight: var(--ds-weight-regular);
-  color: var(--ds-foreground-secondary);
+  font-weight: var(--ds-weight-medium);
+  color: var(--ds-foreground-tertiary);
+  white-space: nowrap;
 }
 
-.back {
-  width: 100%;
+.control {
+  display: flex;
+  flex: none;
+  gap: var(--ds-space-sm);
+  justify-content: flex-end;
+  width: var(--control-width);
+
+  & > :not([role="switch"]) {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+
+.row[data-disabled] .label,
+.title[data-disabled] {
+  opacity: var(--ds-opacity-disabled);
+}
+
+/* The pencil sits left of the Shape dropdown, which keeps the width of every other control. */
+.control:has(> .edit) {
+  width: calc(var(--control-width) + var(--ds-size-sm) + var(--ds-space-sm));
+}
+
+.control > .edit {
+  flex: none;
 }
 
 .title {
+  display: flex;
+  align-items: center;
+  height: var(--ds-size-sm);
   margin: 0;
-  font-size: var(--ds-text-body);
+  font-size: var(--ds-text-small);
   font-weight: var(--ds-weight-medium);
   color: var(--ds-foreground-primary);
-}
-
-.picture {
-  width: 100%;
-  height: 48px;
-  fill: currentcolor;
-}
-
-.sorts {
-  flex-wrap: wrap;
 }

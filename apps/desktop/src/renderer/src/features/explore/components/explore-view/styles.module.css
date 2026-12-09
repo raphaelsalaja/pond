@@ -20,11 +20,6 @@
   color: var(--ds-foreground-secondary);
 }
 
-.canvas:focus-visible {
-  outline: var(--ds-focus-width) solid var(--ds-focus-outline);
-  outline-offset: calc(var(--ds-focus-width) * -1);
-}
-
 .canvas[data-dragging] {
   cursor: grabbing;
 }
@@ -45,9 +40,28 @@
   transform: translateX(-50%);
 }
 
-.home {
+.close {
   position: absolute;
   top: var(--ds-space-xl);
-  left: var(--ds-space-xl);
+  right: var(--ds-space-xl);
+  border-radius: var(--ds-radius-full);
   box-shadow: var(--ds-shadow-overlay);
+}
+
+/* The lasso's stroke while a Shift-drag draws it, over the map and under its controls. */
+.lasso {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+
+  & path {
+    fill: color-mix(in srgb, var(--ds-accent) 8%, transparent);
+    stroke: var(--ds-accent);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+    stroke-dasharray: 6 4;
+  }
 }

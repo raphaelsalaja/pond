@@ -8,18 +8,21 @@ import type { Camera } from "./cards";
 import { prefersReducedMotion } from "./controls";
 import { createGl, FLOATS, PAGE_SIZE } from "./gl";
 import type { DrawGroup, Gl, View } from "./gl";
+import { loopCatches, loopReach } from "./lasso";
+import type { LoopPoint } from "./lasso";
 import {
   bulge,
   cardHeight,
   DEPTH,
   FOCAL,
   follow,
+  DEFAULT_LENS,
   HOVER_GROW,
-  LENS_RADIUS,
   lensStrength,
   perspective,
   stacking,
 } from "./lens";
+import type { LensSetting } from "./lens";
 import type { Bulge } from "./lens";
 import { cornerRadius, TIERS, tierFor } from "./lod";
 import { buildQuadtree } from "./quadtree";
@@ -144,6 +147,12 @@ export interface ExploreScene {
   arrange(places: ExploreArrangement, seconds?: number): void;
   /** How far, in card lengths, cards stand out of the map in 3D, eased over `seconds`; 0 is flat. */
   setDepth(depth: number, seconds?: number): void;
+  /** The lens's size in CSS px and how much it grows the card at its centre; a strength of 0 turns it off. */
+  setLens(setting: LensSetting): void;
+  /** Rings `cards` as the lasso's catch, or clears the ring with null. */
+  select(cards: ReadonlyArray<number> | null): void;
+  /** The shown cards a closed loop of screen points catches, by where each is drawn. */
+  cardsIn(loop: ReadonlyArray<LoopPoint>): Array<number>;
   /**
    * The groups the map is set out in, or null for one figure. While there are groups, the lens works only in the group
    * under the pointer.
@@ -179,11 +188,14 @@ export function createExploreScene(
   layout: ExploreLayout,
   {
     placeholder,
+    accent = [0, 0.47, 0.84],
     radius,
     decoders = 16,
   }: {
     /** RGB 0–255 for cards with no colour yet. */
     placeholder: readonly [number, number, number];
+    /** RGB 0–1 for the ring round cards the lasso caught. */
+    accent?: readonly [number, number, number];
     /** The Library's card corner radius in CSS px. */
     radius: number;
     decoders?: number;
@@ -226,6 +238,8 @@ export function createExploreScene(
       maxPages,
     });
   let atlas: Atlas = newAtlas();
+  /** 1 for each card the lasso caught. */
+  const caught = new Uint8Array(cards.count);
   /** Every card as a swatch in world units, the source of the GPU's all-cards buffer. */
   const all = new Float32Array(cards.count * FLOATS);
   for (let card = 0; card < cards.count; card++) write(all, card, card);
@@ -326,6 +340,7 @@ export function createExploreScene(
     out[o + 10] = cards.rgb[card * 3 + 2] ?? 0;
     out[o + 11] = fade[card] ?? 0;
     out[o + 12] = heights[card] ?? 0;
+    out[o + 13] = caught[card] ?? 0;
   }
 
   /** Rewrites every card's instance, after a change that touches them all. */
@@ -417,6 +432,8 @@ export function createExploreScene(
     hoverY: 0,
     hover: 0,
     lensBox: EVERYWHERE,
+    lensSetting: DEFAULT_LENS,
+    accent,
     depth: 0,
     focal: 1,
   };
@@ -486,7 +503,13 @@ export function createExploreScene(
     const mx = (cards.left[card] ?? 0) + CARD / 2;
     const my = (cards.top[card] ?? 0) + CARD / 2;
     const boxed = mx >= box[0] && my >= box[1] && mx <= box[2] && my <= box[3];
-    bulge(px - lensAt.x, py - lensAt.y, boxed ? lens : 0, shift);
+    bulge(
+      px - lensAt.x,
+      py - lensAt.y,
+      boxed ? lens : 0,
+      shift,
+      view.lensSetting,
+    );
     shift.dx += px - cx;
     shift.dy += py - cy;
     shift.scale *= s;
@@ -723,7 +746,7 @@ export function createExploreScene(
       if (lens > 0) {
         /** Cards the lens grows past the swatch size get their pictures, drawn over their swatches. */
         const near = (moving ? scan : tree.query)(
-          ...reachBox(lensAt.x, lensAt.y, LENS_RADIUS),
+          ...reachBox(lensAt.x, lensAt.y, view.lensSetting.radius),
           lensCards,
         );
         let picked = 0;
@@ -847,7 +870,7 @@ export function createExploreScene(
       const found = near(
         px,
         py,
-        lens > 0 ? LENS_RADIUS : CARD * camera.zoom * HOVER_GROW,
+        lens > 0 ? view.lensSetting.radius : CARD * camera.zoom * HOVER_GROW,
       );
       let best = -1;
       let bestHeight = -1;
@@ -904,6 +927,29 @@ export function createExploreScene(
     },
     aspect(card) {
       return cards.aspect[card] ?? 1;
+    },
+    select(list) {
+      caught.fill(0);
+      for (const card of list ?? [])
+        if (card >= 0 && card < cards.count) caught[card] = 1;
+      rewriteAll();
+      invalidate();
+    },
+    cardsIn(loop) {
+      if (loop.length < 3) return [];
+      const { x, y, reach } = loopReach(loop);
+      const found = near(x, y, reach + view.lensSetting.radius);
+      const out: Array<number> = [];
+      for (let k = 0; k < found; k++) {
+        const card = probe[k] ?? 0;
+        if (shown && !shown[card]) continue;
+        if (loopCatches(loop, drawnRect(card))) out.push(card);
+      }
+      return out;
+    },
+    setLens(setting) {
+      view.lensSetting = setting;
+      invalidate();
     },
     setDepth(next, seconds = 0) {
       depthTo = Math.min(DEPTH.max, Math.max(DEPTH.min, next));

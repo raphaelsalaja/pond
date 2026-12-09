@@ -3,8 +3,8 @@ import {
   bulge,
   cardHeight,
   follow,
-  LENS_GROW,
-  LENS_RADIUS,
+  DEFAULT_LENS,
+  lensSetting,
   lensStrength,
   perspective,
   stacking,
@@ -16,9 +16,25 @@ const at = (dx: number, dy: number, strength = 1): Bulge =>
 
 describe("Explore lens", () => {
   it("grows the card under the pointer most and leaves cards past its edge alone", () => {
-    expect(at(0, 0).scale).toBeCloseTo(1 + LENS_GROW);
-    expect(at(LENS_RADIUS * 0.5, 0).scale).toBeLessThan(at(10, 0).scale);
-    expect(at(LENS_RADIUS, 0)).toEqual({ dx: 0, dy: 0, scale: 1, lift: 0 });
+    const { grow, radius } = DEFAULT_LENS;
+    expect(at(0, 0).scale).toBeCloseTo(1 + grow);
+    expect(at(radius * 0.5, 0).scale).toBeLessThan(at(10, 0).scale);
+    expect(at(radius, 0)).toEqual({ dx: 0, dy: 0, scale: 1, lift: 0 });
+  });
+
+  it("follows the Lens Size and Strength settings, and does nothing at no strength", () => {
+    const out = { dx: 0, dy: 0, scale: 1, lift: 0 };
+    const wide = lensSetting(320, 2);
+    expect(bulge(0, 0, 1, out, wide).scale).toBeCloseTo(3);
+    expect(bulge(240, 0, 1, out, wide).scale).toBeGreaterThan(1);
+    expect(bulge(240, 0, 1, out).scale).toBe(1);
+    const off = lensSetting(160, 0);
+    expect(bulge(10, 0, 1, out, off)).toEqual({
+      dx: 0,
+      dy: 0,
+      scale: 1,
+      lift: 0,
+    });
   });
 
   it("leans cards away from the pointer and raises the nearest highest", () => {
