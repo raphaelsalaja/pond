@@ -27,7 +27,15 @@ export function canonicalCaptureUrl(url: string): string {
       const shortcode = /^\/(?:p|reels?|tv)\/([^/]+)/.exec(parsed.pathname);
       if (shortcode?.[1]) return `instagram.com/p/${shortcode[1]}`;
     }
-    return `${host}${parsed.pathname.replace(/\/+$/, "")}`;
+    const path = parsed.pathname.replace(/\/+$/, "");
+    if (
+      (host === "youtube.com" || host === "m.youtube.com") &&
+      path === "/watch"
+    ) {
+      const video = parsed.searchParams.get("v");
+      if (video) return `${host}${path}?v=${video}`;
+    }
+    return `${host}${path}`;
   } catch {
     return url;
   }
