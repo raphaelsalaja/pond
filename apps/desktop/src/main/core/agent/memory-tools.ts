@@ -110,8 +110,44 @@ export function memoryChangePayload(payload: RememberPayload): JsonObject {
 }
 
 /** The proposal as the fish says it: "I'll remember: …". */
-function rememberSummary(text: string): string {
-  return `Remember: ${text.replaceAll(/\s+/g, " ").replace(/[.!]$/, "")}`;
+/** What the review card says a proposal does; a memory file is named, without its heading. */
+export function rememberSummary(text: string, path?: string): string {
+  const body = (path ? text.replace(/^\s*#[^\n]*\n/, "") : text)
+    .replaceAll(/\s+/g, " ")
+    .trim()
+    .replace(/[.!]$/, "");
+  return path ? `Write ${path}: ${body}` : `Remember: ${body}`;
+}
+
+/** Words in a row a memory may share with an imported export before it counts as copied. */
+const COPIED_WORDS = 20;
+
+function words(text: string): Array<string> {
+  return text.toLocaleLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [];
+}
+
+/**
+ * Whether `text` repeats a run of `COPIED_WORDS` words from any source, such
+ * as a pasted or attached memory export. A memory distills what it learned;
+ * it never carries another assistant's export over word for word.
+ */
+export function copiesFrom(
+  text: string,
+  sources: ReadonlyArray<string>,
+): boolean {
+  const own = words(text);
+  if (own.length < COPIED_WORDS || !sources.length) return false;
+  const runs = new Set<string>();
+  for (let i = 0; i + COPIED_WORDS <= own.length; i += 1) {
+    runs.add(own.slice(i, i + COPIED_WORDS).join(" "));
+  }
+  return sources.some((source) => {
+    const theirs = words(source);
+    for (let i = 0; i + COPIED_WORDS <= theirs.length; i += 1) {
+      if (runs.has(theirs.slice(i, i + COPIED_WORDS).join(" "))) return true;
+    }
+    return false;
+  });
 }
 
 export const memoryToolDependencies = { recallActiveMemory };
@@ -132,6 +168,8 @@ export function memoryTools(
     /** Whether a Save was read in this chat, so a memory only cites evidence the fish saw. */
     read: (id: string) => boolean;
     propose: (change: AssistantChange) => void;
+    /** Memory exports the person pasted or attached, which a memory may draw on but never copy. */
+    imports?: () => ReadonlyArray<string>;
     onActivity?: (activity: "reading" | "preparing") => void;
   },
   deps = memoryToolDependencies,
@@ -172,6 +210,11 @@ export function memoryTools(
         if (saves.some((id) => !input.read(id))) {
           throw new Error("Only Saves read in this chat can be cited.");
         }
+        if (copiesFrom(text, input.imports?.() ?? [])) {
+          throw new Error(
+            "This copies an imported export word for word. Write the memory in your own words.",
+          );
+        }
         const payload: RememberPayload = {
           ...fields,
           saves: saves.length ? saves : undefined,
@@ -191,7 +234,7 @@ export function memoryTools(
             field: "action",
             action: "remember",
             before: null,
-            after: rememberSummary(text),
+            after: rememberSummary(text, fields.path),
             payload: json,
           });
           proposed.add(key);

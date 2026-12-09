@@ -1,4 +1,10 @@
-import { IconBroom, IconCopy, IconDots, IconDownload } from "@pond/icons";
+import {
+  IconBroom,
+  IconCopy,
+  IconDots,
+  IconDownload,
+  IconNotebook,
+} from "@pond/icons";
 import { Dialog, Menu, Tooltip } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
 import type { AssistantMessage } from "@shared/assistant";
@@ -19,6 +25,7 @@ export function FishChatActions() {
       messages={state.messages}
       disabled={state.busy || state.loading}
       items={target ? fishPaneItems(target) : undefined}
+      onSetUpMemory={() => void assistant.startMemorySetup()}
     />
   );
 }
@@ -29,12 +36,15 @@ export function ChatActions({
   messages,
   disabled,
   items = [],
+  onSetUpMemory,
 }: {
   chatId: string | null;
   title: string | null;
   messages: Array<AssistantMessage>;
   disabled: boolean;
   items?: Array<MenuItemSpec>;
+  /** Fish chats only: starts a chat that drafts your memory files. */
+  onSetUpMemory?: () => void;
 }) {
   async function transfer(kind: "copy" | "export") {
     if (!chatId) return;
@@ -77,6 +87,17 @@ export function ChatActions({
           <Menu.Popup>
             <Menu.Items
               items={[
+                ...(onSetUpMemory
+                  ? [
+                      {
+                        label: "Set Up Memory",
+                        icon: <IconNotebook />,
+                        disabled,
+                        onClick: onSetUpMemory,
+                      },
+                      { type: "separator" } as const,
+                    ]
+                  : []),
                 {
                   label: "Copy Conversation",
                   icon: <IconCopy />,

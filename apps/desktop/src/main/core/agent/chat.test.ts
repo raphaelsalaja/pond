@@ -27,6 +27,9 @@ interface ChatTestState {
   presence: Array<[string, FishPresence]>;
   scopes: Array<LibraryScope>;
   memory: string | Error;
+  setup: string;
+  setupCalls: number;
+  imports: (() => ReadonlyArray<string>) | undefined;
   memoryOpenings: Array<string>;
   admitted: Array<LibraryScope | undefined>;
 }
@@ -53,6 +56,9 @@ const mock: ChatTestState = {
   presence: [],
   scopes: [],
   memory: "",
+  setup: "",
+  setupCalls: 0,
+  imports: undefined,
   memoryOpenings: [],
   admitted: [],
   prefs: structuredClone(DEFAULT_PREFS),
@@ -122,7 +128,12 @@ const dependencies: ChatDependencies = {
   listProviderModels: async () => ({ ok: true, models: [] }),
   libraryContext: (input) => {
     mock.scopes.push(input.scope);
+    mock.imports = input.imports;
     return libraryContextFake();
+  },
+  memorySetupContext: async () => {
+    mock.setupCalls += 1;
+    return mock.setup;
   },
   chatMemory: async (opening, admit) => {
     mock.memoryOpenings.push(opening);
@@ -291,6 +302,9 @@ beforeEach(() => {
   mock.presence = [];
   mock.scopes = [];
   mock.memory = "";
+  mock.setup = "";
+  mock.setupCalls = 0;
+  mock.imports = undefined;
   mock.memoryOpenings = [];
   mock.admitted = [];
   mock.prefs.agent = {
@@ -741,6 +755,87 @@ describe("memory", () => {
     expect(mock.memoryOpenings).toEqual(["Question"]);
     expect(result.error).toBeUndefined();
     expect(spy.complete).toHaveBeenCalled();
+  });
+});
+
+describe("memory setup", () => {
+  const setupDirective =
+    "Memory setup: draft Context.md, Voice.md and Rules-for-Agents.md.";
+
+  it("runs every turn of a Set Up Memory chat under the setup directive", async () => {
+    mock.setup = setupDirective;
+    mock.history = [
+      {
+        id: "opening",
+        chatId: "chat",
+        role: "assistant",
+        content: "Let's set up your memory.",
+        metadata: { memorySetup: true },
+      },
+      {
+        id: "answer",
+        chatId: "chat",
+        role: "user",
+        content: "I design and build Pond.",
+        metadata: null,
+      },
+      {
+        id: "question",
+        chatId: "chat",
+        role: "assistant",
+        content: "How do you like replies written?",
+        metadata: null,
+      },
+    ];
+    await sendMessage({ ...request, content: "Short and plain." });
+    expect(mock.setupCalls).toBe(1);
+    expect(spy.complete.mock.calls.at(-1)?.[0].context).toContain(
+      setupDirective,
+    );
+  });
+
+  it("leaves the directive out of ordinary chats", async () => {
+    mock.setup = setupDirective;
+    await sendMessage(request);
+    expect(mock.setupCalls).toBe(0);
+    expect(spy.complete.mock.calls.at(-1)?.[0].context).not.toContain(
+      setupDirective,
+    );
+  });
+
+  it("hands a pasted or attached export to the memory tools, but not ordinary messages", async () => {
+    const pasted = `Here is my ChatGPT memory:\n${"- Prefers short answers.\n".repeat(80)}`;
+    mock.files = [
+      {
+        id: "export",
+        name: "claude-memory.md",
+        mediaType: "text/markdown",
+        size: 24,
+        data: Buffer.from("- Works on Pond, a Mac app."),
+      },
+      {
+        id: "contract",
+        name: "contract.pdf",
+        mediaType: "application/pdf",
+        size: 8,
+        data: Buffer.from("%PDF-1.7"),
+      },
+    ];
+    mock.history = [
+      {
+        id: "short",
+        chatId: "chat",
+        role: "user",
+        content: "Set up my memory.",
+        metadata: null,
+      },
+    ];
+    await sendMessage({
+      ...request,
+      content: pasted,
+      fileAttachmentIds: ["export", "contract"],
+    });
+    expect(mock.imports?.()).toEqual([pasted, "- Works on Pond, a Mac app."]);
   });
 });
 

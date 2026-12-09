@@ -96,6 +96,15 @@ export const agentQueries = {
     },
   ),
 
+  "agent.startMemorySetup": query(
+    z.object({ fishId: FishIdSchema.optional() }),
+    async ({ fishId }) => {
+      const { startMemorySetup } =
+        await import("../../core/agent/memory-setup");
+      return await startMemorySetup(fishId);
+    },
+  ),
+
   "agent.renameChat": query(
     z.object({
       chatId: z.string().min(1),

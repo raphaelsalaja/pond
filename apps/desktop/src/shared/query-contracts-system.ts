@@ -209,6 +209,9 @@ export interface SystemQueryResults {
   >;
   "agent.messages": Array<AgentMessage>;
   "agent.newChat": Omit<AgentChat, "canonicalTranscript"> & { fishId: string };
+  "agent.startMemorySetup": Omit<AgentChat, "canonicalTranscript"> & {
+    fishId: string;
+  };
   "agent.deleteChat": OkResult;
   "agent.renameChat": OkResult;
   "agent.exportChat": CancellableResult;

@@ -19,6 +19,7 @@ import {
   APPLE_SYSTEM,
   compactTools,
 } from "./apple-profile";
+import { attachedText, isTextAttachment } from "./attached-text";
 import type { AgentProviderId } from "./keys";
 import { localRuntimeCoordinator } from "./local-runtime-coordinator";
 import type { LocalRuntimeCoordinator } from "./local-runtime-coordinator";
@@ -252,20 +253,7 @@ function toModelMessages(
             image: Buffer.from(image.data, "base64"),
             mediaType: image.mimeType,
           })),
-          ...files.map((file) =>
-            file.mediaType.startsWith("image/")
-              ? ({
-                  type: "image",
-                  image: file.data,
-                  mediaType: file.mediaType,
-                } as const)
-              : ({
-                  type: "file",
-                  data: file.data,
-                  mediaType: file.mediaType,
-                  filename: file.name,
-                } as const),
-          ),
+          ...files.map(filePart),
           { type: "text" as const, text: message.content },
         ],
       };
@@ -275,6 +263,25 @@ function toModelMessages(
       content: message.content,
     };
   });
+}
+
+function filePart(file: { name: string; mediaType: string; data: Buffer }) {
+  if (file.mediaType.startsWith("image/")) {
+    return {
+      type: "image",
+      image: file.data,
+      mediaType: file.mediaType,
+    } as const;
+  }
+  if (isTextAttachment(file)) {
+    return { type: "text", text: attachedText(file) } as const;
+  }
+  return {
+    type: "file",
+    data: file.data,
+    mediaType: file.mediaType,
+    filename: file.name,
+  } as const;
 }
 
 function attachFilesToLatestUserMessage(
@@ -298,20 +305,7 @@ function attachFilesToLatestUserMessage(
       image: Buffer.from(image.data, "base64"),
       mediaType: image.mimeType,
     })),
-    ...files.map((file) =>
-      file.mediaType.startsWith("image/")
-        ? ({
-            type: "image",
-            image: file.data,
-            mediaType: file.mediaType,
-          } as const)
-        : ({
-            type: "file",
-            data: file.data,
-            mediaType: file.mediaType,
-            filename: file.name,
-          } as const),
-    ),
+    ...files.map(filePart),
   );
   const next = [...messages];
   next[index] = { ...message, content };

@@ -46,7 +46,7 @@ export async function listChats(fishId?: string): Promise<Array<ChatListing>> {
     .orderBy(desc(agentChats.updatedAt));
 }
 
-async function createChat(
+export async function createChat(
   fishId: string = DEFAULT_FISH_ID,
   title: string | null = null,
 ): Promise<ChatListing> {

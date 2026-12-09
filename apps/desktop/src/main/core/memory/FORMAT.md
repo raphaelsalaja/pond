@@ -80,6 +80,12 @@ Fish write through the same writer, but only after the person approves. A fish's
 
 A fish has the same `recall` as outside agents, with citations limited to Saves inside its scope. Every chat also starts with memory (`chat-memory.ts`): the person's `context` and `directive` units, global first, within 1,500 tokens, then a recall on the chat's opening message among the other kinds within 500. It's built from the opening message, not the latest, so every turn of a chat starts from the same memory.
 
+## Set Up Memory
+
+Set Up Memory, in a fish chat's actions menu, opens a new chat (`agent/memory-setup.ts`) whose opening fish message carries `memorySetup`. While a chat has that message, every turn runs under a setup directive: look through Folders and a sample of Saves within the fish's scope, ask at most three questions, then propose `Context.md` and `Voice.md` (`context`) and `Rules-for-Agents.md` (`directive`), plus `projects/<name>.md` (`directive`, scope `project:<name>`) for a project with rules of its own. Each file is a `remember` with `path`, so it goes through the Approve card (named "Write Context.md: …") and nothing is written before approval. Where sources disagree, the reply lists each point under **Contradictions** with both sides and leaves it out of the files until the person answers. Files that already exist are named in the directive so the fish doesn't propose them again; `remember` only creates.
+
+A memory export from another assistant comes in as a pasted message (1,500 characters or longer) or an attached text or Markdown file, which the model reads as text. It's evidence for the draft, never a memory itself: `remember` refuses a body that repeats 20 words in a row from it.
+
 ## Reconcile
 
 `reconcileMemory` walks `memory/` and compares each file's mtime, ctime and size with the index, the way the Saves scan does with `library_scan`. Unchanged files are skipped, changed files are read and indexed, and rows whose file is gone are dropped. It runs:
