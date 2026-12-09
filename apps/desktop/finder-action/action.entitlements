@@ -5,5 +5,11 @@
   <!-- macOS refuses to load an app extension that is not sandboxed. -->
   <key>com.apple.security.app-sandbox</key>
   <true/>
+  <!-- Launch Services refuses to open files for a sandboxed caller that can't read
+       them, and Finder can select anything. Read-only, so the action never writes. -->
+  <key>com.apple.security.temporary-exception.files.absolute-path.read-only</key>
+  <array>
+    <string>/</string>
+  </array>
 </dict>
 </plist>

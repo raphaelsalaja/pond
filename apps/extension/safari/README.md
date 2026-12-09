@@ -163,6 +163,15 @@ Dock icon: duplicate review applies and a folder keeps its nested folders. Pond 
 `Alternate` handler for `public.item`, so it never becomes the default app for a file
 type.
 
+Launch Services opens a file for a sandboxed caller only when that caller can read it,
+so `action.entitlements` grants read-only access to `/`. Without it, every open fails
+with `permErr` (-54). When the open fails, the action logs the cause and returns the
+error to Finder instead of finishing quietly:
+
+```bash
+log show --last 5m --predicate 'subsystem BEGINSWITH "so.pond"' | rg "Save to Pond"
+```
+
 Turn it on or off in **System Settings → General → Login Items & Extensions → Finder**.
 To check whether macOS registered it, run:
 
