@@ -1,8 +1,12 @@
 import AppKit
+import OSLog
 import UniformTypeIdentifiers
+
+private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "so.pond.FinderAction", category: "save")
 
 /// Principal class named in Info.plist as `PondFinderAction.ActionRequestHandler`.
 /// Opens the selection with Pond through Launch Services, so a closed Pond launches and imports it as `open-file`.
+/// Launch Services only opens files the sandboxed caller can read, which `action.entitlements` grants read-only.
 final class ActionRequestHandler: NSObject, NSExtensionRequestHandling {
     func beginRequest(with context: NSExtensionContext) {
         let providers = (context.inputItems as? [NSExtensionItem] ?? [])
@@ -12,8 +16,15 @@ final class ActionRequestHandler: NSObject, NSExtensionRequestHandling {
             for provider in providers {
                 if let url = await loadFileURL(provider) { urls.append(url) }
             }
-            if !urls.isEmpty { await openInPond(urls) }
-            context.completeRequest(returningItems: nil)
+            do {
+                guard !urls.isEmpty else { throw saveError(nil) }
+                try await openInPond(urls)
+                context.completeRequest(returningItems: nil)
+            } catch {
+                /// Finder gets the error instead of a silent success, and Console keeps the cause.
+                log.error("Save to Pond failed for \(urls.count) item(s): \(String(describing: error), privacy: .public)")
+                context.cancelRequest(withError: saveError(error))
+            }
         }
     }
 
@@ -34,13 +45,19 @@ final class ActionRequestHandler: NSObject, NSExtensionRequestHandling {
         return nil
     }
 
-    private func openInPond(_ urls: [URL]) async {
+    private func openInPond(_ urls: [URL]) async throws {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
-        _ = try? await NSWorkspace.shared.open(
+        _ = try await NSWorkspace.shared.open(
             urls,
             withApplicationAt: pondApp,
             configuration: configuration
         )
+    }
+
+    private func saveError(_ underlying: Error?) -> NSError {
+        var info: [String: Any] = [NSLocalizedDescriptionKey: "Pond couldn't save the selected items."]
+        if let underlying { info[NSUnderlyingErrorKey] = underlying }
+        return NSError(domain: "so.pond.FinderAction", code: 1, userInfo: info)
     }
 }
