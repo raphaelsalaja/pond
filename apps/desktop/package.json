@@ -59,6 +59,7 @@
     "sample:memory": "node ./scripts/sample-live-memory.cjs",
     "bench:libraries": "node ./scripts/benchmark-libraries.mjs",
     "spike:explore-renderer": "node ./scripts/spikes/explore-renderer/run.mjs",
+    "spike:gpui-grid": "node ./scripts/spikes/gpui-grid/run.mjs",
     "smoke:safari-extension": "electron ./scripts/smoke-safari-extension.cjs",
     "smoke:folder-tags": "electron ./scripts/smoke-folder-tags.cjs",
     "smoke:library-trust": "electron ./scripts/smoke-library-trust.cjs",

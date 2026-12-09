@@ -1,0 +1,23 @@
+[package]
+name = "pond-gpui-grid-spike"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Throwaway GPUI window that shows a Pond Library's grid read-only, for #1041."
+
+[[bin]]
+name = "gpui-grid"
+path = "src/main.rs"
+
+[dependencies]
+gpui = "=0.2.2"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+libc = "0.2"
+objc = "0.2"
+raw-window-handle = "0.6"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+debug = false
