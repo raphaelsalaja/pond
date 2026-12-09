@@ -12,7 +12,7 @@ import {
   posterAspectMismatch,
   posterFilename,
   posterRepairIndexes,
-  remotePosterUrl,
+  remotePosterTargets,
   usesPlatformPoster,
   platformPosterUrl,
   videoPosterSlots,
@@ -279,26 +279,79 @@ export async function ensureRemotePoster(
   force: boolean,
   runtime: RemotePosterRuntime = defaultRemotePosterRuntime,
 ): Promise<void> {
-  if (!force && videoPosterSlots(save.files ?? []).posters.length > 0) return;
-  const url = remotePosterUrl(save.rawJson, save.mediaUrl);
-  const poster = await loadPoster(
-    save.rawJson,
-    url,
-    0,
-    runtime.fetchAvatarToTxFile,
+  const targets = remotePosterTargets(save.rawJson, save.mediaUrl);
+  if (targets.length === 0) return;
+
+  const posterFiles = (save.files ?? []).filter(
+    (file) => file.kind === "poster",
   );
-  if (!poster) return;
-  const updated = await runtime.persistSave(
-    saveId,
-    {},
-    {
-      actorReason: "pipeline:ensure-poster",
-      replaceFilesWithKind: "poster",
-      newFiles: [poster],
-    },
+  const existing = new Map<number, SaveFile>();
+  for (const file of posterFiles) {
+    const index = posterFileIndex(file);
+    if (index !== null) existing.set(index, file);
+  }
+
+  const planned = targets.filter(
+    (target) => force || !existing.has(target.index),
   );
+  if (planned.length === 0) return;
+
+  const fetched = new Map<number, PosterWrite>();
+  for (const target of planned) {
+    const poster = await loadPoster(
+      save.rawJson,
+      target.url,
+      target.index,
+      runtime.fetchAvatarToTxFile,
+    );
+    if (poster) fetched.set(target.index, poster);
+  }
+  if (fetched.size === 0) return;
+
+  let newFiles = [...fetched.values()];
+  const options: Parameters<typeof persistSave>[2] = {
+    actorReason: "pipeline:ensure-poster",
+    newFiles,
+  };
+
+  if (!force && posterFiles.length === 0) {
+    options.replaceFilesWithKind = "poster";
+  }
+
+  if (force) {
+    const indexes = new Set<number>([
+      ...existing.keys(),
+      ...targets.map((target) => target.index),
+    ]);
+    newFiles = [];
+    for (const index of [...indexes].sort((a, b) => a - b)) {
+      const fresh = fetched.get(index);
+      if (fresh) {
+        newFiles.push(fresh);
+        continue;
+      }
+      const kept = await readExistingPoster(saveId, existing.get(index), index);
+      if (kept) newFiles.push(kept);
+    }
+    options.newFiles = newFiles;
+    options.replaceFilesWithKind = "poster";
+  }
+
+  const updated = await runtime.persistSave(saveId, {}, options);
   await runtime.ensureSaveThumbnail(saveId, updated, { force: true });
-  log.info("[pond pipeline:ensure-poster] wrote remote poster", saveId);
+  log.info(
+    "[pond pipeline:ensure-poster] wrote remote posters",
+    saveId,
+    fetched.size,
+  );
+}
+
+function posterFileIndex(file: SaveFile): number | null {
+  if (file.kind !== "poster") return null;
+  const match = /^poster-(\d+)\.[^.]+$/i.exec(file.path);
+  if (!match) return null;
+  const index = Number(match[1]) - 1;
+  return Number.isSafeInteger(index) && index >= 0 ? index : null;
 }
 
 async function platformPosterFromSave(
