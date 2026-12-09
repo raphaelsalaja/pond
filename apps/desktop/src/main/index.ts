@@ -133,6 +133,7 @@ import {
   markStartup,
   watchMainThreadStalls,
 } from "./startup-timing";
+import { queueTrayRefresh } from "./tray";
 import { setUpdateInstallPreparation } from "./update-restart";
 import { registerAutoUpdater, updateInstallsOnQuit } from "./updater";
 import {
@@ -145,7 +146,6 @@ import {
   initTray,
   isCloseToTrayEnabled,
   openLibraryWindow,
-  queueTrayRefresh,
   setCloseToTray,
   summonMainWindow,
 } from "./window";
