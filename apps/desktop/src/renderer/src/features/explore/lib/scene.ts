@@ -63,6 +63,8 @@ export interface ExploreArrangement {
 
 /** How far a card outside the focus neighbourhood fades: enough to read as background, not enough to vanish. */
 const DIMMED = 0.78;
+/** How far a card a filter leaves out fades: a trace of where it sits, so the map keeps its shape. */
+const FILTERED = 0.93;
 
 export interface ExploreScene {
   readonly camera: Camera;
@@ -93,6 +95,11 @@ export interface ExploreScene {
    * neighbourhood uses this.
    */
   highlight(cards: ReadonlyArray<number> | null, seconds?: number): void;
+  /**
+   * Fades every card whose entry in `shown` is 0 almost away, over `seconds`, without moving anything; null shows every
+   * card. Faded cards don't answer `cardAt` or `nearestCard`.
+   */
+  filter(shown: Uint8Array | null, seconds?: number): void;
   /**
    * Moves every card to another cell over `seconds`, card `i` to `cols[i]`, `rows[i]`; null moves them home to the map.
    * Cards keep their pictures on the way, and `bounds` and `fit` describe the new arrangement from the start.
@@ -130,10 +137,14 @@ export function createExploreScene(
   /** Each card's cell on the map, where `arrange(null)` sends it back. */
   const homeLeft = Float32Array.from(cards.left);
   const homeTop = Float32Array.from(cards.top);
-  /** Per card, how far it fades while the map is dimmed; `dim` is how far the dimming has come, 0 to 1. */
+  /**
+   * Per card, how far it has faded, 0 to 1, and how far it's heading: `DIMMED` outside a focus neighbourhood, `FILTERED`
+   * when a filter leaves it out, whichever is further.
+   */
   const fade = new Float32Array(cards.count);
-  let dim = 0;
-  let cancelDim: (() => void) | null = null;
+  let lit: Uint8Array | null = null;
+  let shown: Uint8Array | null = null;
+  let cancelFade: (() => void) | null = null;
   /** Set while cards travel between arrangements: the tree is stale, so culling scans every card. */
   let moving = false;
   let cancelMove: (() => void) | null = null;
@@ -319,7 +330,6 @@ export function createExploreScene(
     y0: 0,
     zoom: 1,
     radius: 0,
-    dim: 0,
   };
 
   function render(now: number): void {
@@ -347,7 +357,6 @@ export function createExploreScene(
     view.y0 = y0;
     view.zoom = zoom;
     view.radius = cornerRadius(longest, radius);
-    view.dim = dim;
     const shown = (moving ? scan : tree.query)(
       x0,
       y0,
@@ -484,6 +493,38 @@ export function createExploreScene(
     };
   }
 
+  /** Fades every card towards where the focus and the filter leave it, over `seconds`. */
+  function refade(seconds: number): void {
+    cancelFade?.();
+    cancelFade = null;
+    const from = Float32Array.from(fade);
+    const to = new Float32Array(cards.count);
+    for (let card = 0; card < cards.count; card++) {
+      const dimmed = lit && !lit[card] ? DIMMED : 0;
+      to[card] = shown && !shown[card] ? FILTERED : dimmed;
+    }
+    if (seconds <= 0) {
+      fade.set(to);
+      rewriteAll();
+      invalidate();
+      return;
+    }
+    let began = -1;
+    cancelFade = scene.animate((now) => {
+      if (began < 0) began = now;
+      const t = Math.min(1, (now - began) / 1000 / seconds);
+      const e = decelerate(t);
+      for (let card = 0; card < cards.count; card++) {
+        const f = from[card] ?? 0;
+        fade[card] = f + ((to[card] ?? 0) - f) * e;
+      }
+      rewriteAll();
+      if (t < 1) return true;
+      cancelFade = null;
+      return false;
+    });
+  }
+
   const scene: ExploreScene = {
     get camera() {
       return camera;
@@ -496,6 +537,7 @@ export function createExploreScene(
       const found = near(px, py, 0);
       for (let k = 0; k < found; k++) {
         const card = probe[k] ?? 0;
+        if (shown && !shown[card]) continue;
         const rect = cardRect(card);
         if (
           px >= rect.left &&
@@ -514,6 +556,7 @@ export function createExploreScene(
       let bestDistance = Number.POSITIVE_INFINITY;
       for (let k = 0; k < found; k++) {
         const card = probe[k] ?? 0;
+        if (shown && !shown[card]) continue;
         const rect = cardRect(card);
         const distance = Math.hypot(
           rect.left + rect.width / 2 - px,
@@ -552,37 +595,18 @@ export function createExploreScene(
       };
     },
     highlight(list, seconds = 0) {
-      cancelDim?.();
-      cancelDim = null;
-      const from = dim;
-      const to = list ? 1 : 0;
       if (list) {
-        fade.fill(DIMMED);
-        for (const card of list) if (card >= 0) fade[card] = 0;
-        rewriteAll();
+        lit = new Uint8Array(cards.count);
+        for (const card of list)
+          if (card >= 0 && card < cards.count) lit[card] = 1;
+      } else {
+        lit = null;
       }
-      const settle = () => {
-        dim = to;
-        if (!list) {
-          fade.fill(0);
-          rewriteAll();
-        }
-        invalidate();
-      };
-      if (seconds <= 0 || from === to) {
-        settle();
-        return;
-      }
-      let began = -1;
-      cancelDim = scene.animate((now) => {
-        if (began < 0) began = now;
-        const t = Math.min(1, (now - began) / 1000 / seconds);
-        dim = from + (to - from) * decelerate(t);
-        if (t < 1) return true;
-        cancelDim = null;
-        settle();
-        return false;
-      });
+      refade(seconds);
+    },
+    filter(next, seconds = 0) {
+      shown = next;
+      refade(seconds);
     },
     arrange(cells, seconds = 0) {
       cancelMove?.();

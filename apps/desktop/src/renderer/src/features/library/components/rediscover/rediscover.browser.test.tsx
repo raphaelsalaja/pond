@@ -234,6 +234,20 @@ it("takes a page without Details over to the Library to show Related", async () 
   expect(currentLocation(router).pathname).toBe("/");
 });
 
+it("takes the shown Save to its place on the Explore map", async () => {
+  picks = ["first"];
+  await runCommand();
+  const show = [...(dialog()?.querySelectorAll("button") ?? [])].find(
+    (button) => button.textContent === "Show in Explore",
+  );
+  if (!show) throw new Error("Missing Show in Explore");
+  await act(async () => userEvent.click(show));
+  await vi.waitFor(() => expect(dialog()).toBeNull());
+  expect(currentLocation(router).pathname).toBe("/explore");
+  /** `save` would open the Save's details over the map; Explore has its own `focus`. */
+  expect(currentLocation(router).search).toEqual({ focus: "first" });
+});
+
 function control(label: string): HTMLElement {
   const found = dialog()?.querySelector<HTMLElement>(`[aria-label="${label}"]`);
   if (!found) throw new Error(`Missing ${label}`);

@@ -7,7 +7,11 @@ import {
 } from "../../shared/embeddings";
 import { wrapSqlite } from "../database/client";
 import { initializePondSchema } from "../db";
-import { loadExploreLayout, loadExploreNeighbours } from "./explore-layout";
+import {
+  loadExploreFacets,
+  loadExploreLayout,
+  loadExploreNeighbours,
+} from "./explore-layout";
 import { mulberry32 } from "./explore/layout-math";
 import { placeExploreLayout } from "./explore/layout-store";
 import type { ExploreModels } from "./explore/layout-store";
@@ -358,6 +362,63 @@ describe.skipIf(!nativeAvailable())("Explore semantic layout", () => {
     expect(
       near.every((other) => (topicOf.get(other) ?? later.get(other)) === topic),
     ).toBe(true);
+  });
+
+  it("tells Explore each Save's month, source, author and kind, as the Library's filters see them", async () => {
+    const lib = library();
+    lib.add(["photo", "page", "shop", "clip", "loose"]);
+    lib.trash("loose");
+    const set = lib.raw.prepare(
+      "UPDATE saves SET source = ?, author = ?, media_type = ?, raw_json = ?, saved_at = ? WHERE id = ?",
+    );
+    set.run(
+      "local",
+      "Ada Lovelace",
+      "image",
+      null,
+      Date.UTC(2026, 2, 4),
+      "photo",
+    );
+    set.run("web", "ada lovelace ", null, null, Date.UTC(2026, 3, 1), "page");
+    set.run(
+      "web",
+      null,
+      null,
+      JSON.stringify({ capture: { extras: { product: true } } }),
+      0,
+      "shop",
+    );
+    set.run("x", "Grace Hopper", "video", null, 0, "clip");
+    await loadExploreLayout(lib.db);
+    const facets = loadExploreFacets(lib.db);
+    expect(facets.ids.toSorted()).toEqual(["clip", "page", "photo", "shop"]);
+    const of = (id: string) => {
+      const i = facets.ids.indexOf(id);
+      const label = (f: typeof facets.kind) => f.labels[f.of[i] ?? -1] ?? null;
+      return {
+        savedAt: facets.savedAt[i],
+        source: label(facets.source),
+        author: label(facets.author),
+        kind: label(facets.kind),
+      };
+    };
+    expect(of("photo")).toEqual({
+      savedAt: Date.UTC(2026, 2, 4),
+      source: "local",
+      author: "Ada Lovelace",
+      kind: "image",
+    });
+    expect(of("page")).toMatchObject({
+      source: "web",
+      author: "Ada Lovelace",
+      kind: "link",
+    });
+    expect(of("shop")).toMatchObject({ author: null, kind: "product" });
+    expect(of("clip")).toMatchObject({
+      source: "x",
+      author: "Grace Hopper",
+      kind: "video",
+    });
   });
 
   it("has no neighbourhood for a Save still waiting for its vector", async () => {

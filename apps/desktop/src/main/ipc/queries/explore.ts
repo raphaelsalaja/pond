@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   loadExploreLayout,
+  loadExploreFacets,
   loadExploreNeighbours,
 } from "../../core/explore-layout";
 import { placeInWorker } from "../../core/explore/host";
@@ -29,5 +30,9 @@ export const exploreQueries = {
     async ({ saveId, folderId, count }) => ({
       ids: loadExploreNeighbours(await getDb(), saveId, { folderId, count }),
     }),
+  ),
+  "explore.facets": query(
+    z.object({ folderId: z.string().min(1).max(200).optional() }),
+    async ({ folderId }) => loadExploreFacets(await getDb(), { folderId }),
   ),
 } satisfies QueryHandlerMap;

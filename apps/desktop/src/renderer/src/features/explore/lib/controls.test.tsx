@@ -50,6 +50,7 @@ function stubScene(): ExploreScene & { asked: Array<Array<number>> } {
     fit: () => ({ x: 0, y: 0, zoom: 0.5 }),
     animate: () => () => {},
     highlight() {},
+    filter() {},
     arrange() {},
     resize() {},
     stats: () => STATS,

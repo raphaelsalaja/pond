@@ -34,16 +34,37 @@ export interface ExploreLayout {
   arranging: boolean;
 }
 
+/** One value per Save, packed: `labels` holds each distinct value once and `of[i]` indexes it, or is -1 for none. */
+export interface ExploreFacet {
+  labels: Array<string>;
+  of: Int32Array;
+}
+
+/**
+ * What a scope's map can be gathered and filtered by, one entry per Save on it in no set order: when it was saved (ms
+ * since the epoch), its source id, its author and its kind (the Library's Type key, such as `image` or `link`).
+ */
+export interface ExploreFacets {
+  ids: Array<string>;
+  savedAt: Float64Array;
+  source: ExploreFacet;
+  author: ExploreFacet;
+  kind: ExploreFacet;
+}
+
 export interface ExploreQueryInputs {
   /** `quick` answers at once with a stand-in while a first map is laid out; see `ExploreLayout.arranging`. */
   "explore.layout": { folderId?: string; quick?: boolean };
   /** The Saves nearest in meaning to `saveId` on the scope's map, closest first. */
   "explore.neighbours": { saveId: string; folderId?: string; count?: number };
+  /** Every Save on the scope's map with what Explore can gather and filter it by. */
+  "explore.facets": { folderId?: string };
 }
 
 export interface ExploreQueryResults {
   "explore.layout": ExploreLayout;
   "explore.neighbours": { ids: Array<string> };
+  "explore.facets": ExploreFacets;
 }
 
 export function exploreScope(folderId?: string): string {

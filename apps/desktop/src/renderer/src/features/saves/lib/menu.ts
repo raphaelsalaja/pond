@@ -3,11 +3,13 @@ import {
   IconFileExport,
   IconImagePlus,
   IconMagnifier,
+  IconMap,
   IconMediaPlay,
 } from "@pond/icons";
 import type { MenuItemSpec } from "@pond/ui";
 import { saveLibraryBridge } from "@/features/saves/lib/library-bridge";
 import type { Save } from "@/features/saves/types";
+import { openExplore } from "@/shared/lib/open-explore";
 import { REVEAL_LABEL } from "@/shared/lib/platform";
 import {
   buildReverseSearchItems,
@@ -187,6 +189,13 @@ export function buildSaveDetailMenu(
 
   return [
     ...detailOpenItems(openItems, defaultAppPath),
+    {
+      /** The Save's place on the Library's Explore map, beside its nearest Saves in meaning. */
+      label: "Show in Explore",
+      icon: glyph(IconMap),
+      hidden: context.batch,
+      onClick: () => openExplore(undefined, { saveId: save.id }),
+    },
     viewThumbnail,
     { type: "separator" },
     replaceFile,

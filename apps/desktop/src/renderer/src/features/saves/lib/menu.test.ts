@@ -305,6 +305,7 @@ describe("buildSaveMenu", () => {
       "Open in New Window",
       "Open With",
       REVEAL_LABEL,
+      "Show in Explore",
       "View Thumbnail",
       "Replace File",
       "Export",

@@ -5,8 +5,8 @@
  */
 
 /**
- * Floats per instance: rect (x, y, w, h in world units), uv (u0, v0, u1, v1), r, g and b, then how far the card fades
- * while the map is dimmed around a focus (0 stays bright).
+ * Floats per instance: rect (x, y, w, h in world units), uv (u0, v0, u1, v1), r, g and b, then how far the card has
+ * faded, 0 bright to 1 gone: around a focus, or when a filter leaves it out.
  */
 export const FLOATS = 12;
 
@@ -42,7 +42,6 @@ uniform bool u_textured;
 uniform sampler2D u_page;
 uniform float u_dpr;
 uniform float u_radius;
-uniform float u_dim;
 in vec2 v_uv;
 in vec2 v_local;
 flat in vec2 v_size;
@@ -56,7 +55,7 @@ void main() {
     float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - u_radius;
     fill *= clamp(0.5 - d * u_dpr, 0.0, 1.0);
   }
-  color = fill * (1.0 - u_dim * v_fade);
+  color = fill * (1.0 - v_fade);
 }`;
 
 export const PAGE_SIZE = 2048;
@@ -91,8 +90,7 @@ export interface DrawGroup {
 }
 
 /**
- * What a frame shows: the view in CSS px, the world point at its top-left, CSS px per world unit, the card corner, and how
- * far dimmed cards have faded, 0 to 1.
+ * What a frame shows: the view in CSS px, the world point at its top-left, CSS px per world unit and the card corner.
  */
 export interface View {
   width: number;
@@ -102,7 +100,6 @@ export interface View {
   y0: number;
   zoom: number;
   radius: number;
-  dim: number;
 }
 
 export function createGl(canvas: HTMLCanvasElement) {
@@ -124,7 +121,6 @@ export function createGl(canvas: HTMLCanvasElement) {
   const uRadius = gl.getUniformLocation(program, "u_radius");
   const uTextured = gl.getUniformLocation(program, "u_textured");
   const uDpr = gl.getUniformLocation(program, "u_dpr");
-  const uDim = gl.getUniformLocation(program, "u_dim");
   gl.uniform1i(gl.getUniformLocation(program, "u_page"), 0);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -183,7 +179,6 @@ export function createGl(canvas: HTMLCanvasElement) {
     gl.uniform1f(uZoom, view.zoom);
     gl.uniform1f(uRadius, view.radius);
     gl.uniform1f(uDpr, view.dpr);
-    gl.uniform1f(uDim, view.dim);
     gl.bindVertexArray(vao);
   }
 

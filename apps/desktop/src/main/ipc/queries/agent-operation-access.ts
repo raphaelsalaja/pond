@@ -78,6 +78,7 @@ export const queryOperationAccess = {
   "downloads.history": "read",
   "downloads.ingestingOrFailed": "read",
   "explore.layout": "hidden",
+  "explore.facets": "hidden",
   "explore.neighbours": "hidden",
   "memory.correct": "hidden",
   "memory.view": "hidden",

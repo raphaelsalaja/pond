@@ -162,6 +162,24 @@ const PAGE = String.raw`(() => {
         },
       };
     },
+    /** Every other card fades out under a filter and back while the whole map is in view: every fade rewritten each frame. */
+    filter: () => {
+      const shown = new Uint8Array(scene.ids.length);
+      for (let i = 0; i < shown.length; i += 2) shown[i] = 1;
+      let back = false;
+      return {
+        seconds: 3,
+        start: fit,
+        begin: () => scene.filter(shown, 0.6),
+        at: (t) => {
+          if (t >= 1.5 && !back) {
+            back = true;
+            scene.filter(null, 0.6);
+          }
+          return fit;
+        },
+      };
+    },
   };
   const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
   async function settle(limitMs) {
@@ -382,6 +400,22 @@ async function main() {
     return { cold: Math.round(cold), warmP50: Math.round(warm[15] * 10) / 10, warmP95: Math.round(warm[28] * 10) / 10 };
   })()`,
   );
+  onStep("facets");
+  /** What Gather by and Filter read: each Save's month, source, author and kind, once per open map. */
+  const facets = await evalIn(
+    win,
+    `(async () => {
+    const times = [];
+    for (let k = 0; k < 6; k++) {
+      const began = performance.now();
+      const read = await window.pond.query("explore.facets", {});
+      if (read.ids.length === 0) throw new Error("no facets");
+      times.push(performance.now() - began);
+    }
+    const warm = times.slice(1).sort((a, b) => a - b);
+    return { first: Math.round(times[0]), warmP50: Math.round(warm[2]) };
+  })()`,
+  );
   const layoutMs = {
     moved,
     worker: placements,
@@ -397,6 +431,7 @@ async function main() {
     cachedAfterArrivals: arrivals.times[1],
     waitingAfterArrivals: arrivals.waiting,
     neighbours,
+    facets,
   };
   /** Cards with a blurhash colour; the rest wait as the placeholder surface until their picture loads. */
   const coloured = await evalIn(
@@ -421,6 +456,7 @@ async function main() {
     "zoom-out",
     "zoom-in",
     "shuffle",
+    "filter",
   ]) {
     onStep(name);
     const result = await evalIn(
