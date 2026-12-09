@@ -3,10 +3,11 @@
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
-  width: clamp(360px, 40%, 50%);
+
+  /* The dragged width, kept between a writing measure and half the row as the window resizes. */
+  width: clamp(360px, var(--note-dock-track, 40%), 50%);
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
   background: var(--ds-background-primary);
   border-left: var(--ds-border-width) solid var(--ds-border-subtle);
 
@@ -14,4 +15,19 @@
   &:focus-visible {
     outline: none;
   }
+}
+
+/* The edge straddles the pane's border, so the pane doesn't clip and its body does. */
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The pane sits below the Library's header, so its edge runs its full height. */
+.dock > .handle {
+  top: 0;
 }

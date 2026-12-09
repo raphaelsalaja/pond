@@ -1,19 +1,46 @@
-import { useEffect } from "react";
+import { cssVars, Window } from "@pond/ui";
+import { useEffect, useId, useLayoutEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { isNoteSave } from "@/features/saves";
 import {
   closeSave,
   noteDock,
   useDockedNoteId,
+  useNoteDockWidth,
   useOpenSaveId,
 } from "@/features/saves/navigation";
 import { useSave } from "@/features/saves/pool";
 import { TextViewer } from "@/features/saves/viewers";
 import styles from "./styles.module.css";
 
+export { useNoteDockMemory } from "./memory";
+
+/** The narrowest the pane gets, a comfortable measure for writing. */
+export const NOTE_DOCK_MIN_WIDTH = 360;
+/** The pane's share of the row until its edge is dragged. */
+const DEFAULT_SHARE = 0.4;
+/** The widest the pane gets, as a share of the row it sits in. */
+const MAX_SHARE = 0.5;
+
+/** The width of the row the pane shares with the Library, kept current as the window resizes. */
+function useRowWidth(pane: HTMLElement | null): number {
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const row = pane?.parentElement;
+    if (!row) return;
+    const measure = () => setWidth(row.getBoundingClientRect().width);
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    measure();
+    return () => observer.disconnect();
+  }, [pane]);
+  return width;
+}
+
 /**
  * The pane beside the Library that holds the docked Note. It hosts the same
  * `TextViewer` the viewer does, and is absent, not collapsed, while nothing
- * is docked.
+ * is docked. Its edge resizes it between a writing measure and half the row.
  */
 export function NoteDock() {
   const id = useDockedNoteId();
@@ -27,13 +54,48 @@ export function NoteDock() {
 
   if (!save || gone) return null;
   return (
+    <Pane>
+      <TextViewer key={save.id} save={save} docked />
+    </Pane>
+  );
+}
+
+function Pane({ children }: { children: ReactNode }) {
+  const paneId = useId();
+  const [pane, setPane] = useState<HTMLElement | null>(null);
+  const stored = useNoteDockWidth();
+  const row = useRowWidth(pane);
+  const max = Math.max(NOTE_DOCK_MIN_WIDTH, Math.floor(row * MAX_SHARE));
+  const clamp = (width: number) =>
+    Math.round(Math.min(max, Math.max(NOTE_DOCK_MIN_WIDTH, width)));
+  const width = clamp(stored ?? row * DEFAULT_SHARE);
+
+  return (
     <aside
+      ref={setPane}
+      id={paneId}
       className={styles.dock}
       aria-label="Docked Note"
       tabIndex={-1}
       data-note-dock=""
+      style={
+        stored === null
+          ? undefined
+          : cssVars({ "--note-dock-track": `${stored}px` })
+      }
     >
-      <TextViewer key={save.id} save={save} docked />
+      <Window.Handle
+        edge="right"
+        controls={paneId}
+        track="--note-dock-track"
+        className={styles.handle}
+        minWidth={NOTE_DOCK_MIN_WIDTH}
+        maxWidth={max}
+        width={width}
+        resizeLabel="Resize Note"
+        onResize={(next) => noteDock.setWidth(next)}
+      />
+      <div className={styles.body}>{children}</div>
     </aside>
   );
 }

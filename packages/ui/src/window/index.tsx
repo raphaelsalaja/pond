@@ -220,6 +220,9 @@ interface HandleProps {
   maxWidth: number;
   defaultWidth?: number;
   width?: number;
+  /** The custom property for the width, written on the `controls` pane instead of the window's column track. */
+  track?: string;
+  className?: string;
   resizeLabel?: string;
   collapseShortcut?: ReactNode;
   onResize?: (width: number) => void;
@@ -228,6 +231,7 @@ interface HandleProps {
 
 function Handle({
   edge,
+  className,
   resizeLabel,
   collapseShortcut,
   onResize,
@@ -238,7 +242,7 @@ function Handle({
     <HandleRoot
       {...options}
       edge={edge}
-      className={styles.handle}
+      className={cn(styles.handle, className)}
       aria-label={
         resizeLabel ?? (edge === "left" ? "Resize Sidebar" : "Resize Panel")
       }
@@ -297,6 +301,7 @@ export const Window = {
   Bar,
   Header,
   Body,
+  Handle,
 };
 export { useWindow, type WindowContextValue } from "./context";
 export type { WindowSide } from "./handle";
