@@ -30,6 +30,8 @@ const FILL = 0.35;
 /** Empty rings between the map and the ring of Saves still waiting for a vector. */
 const PENDING_GAP = 2;
 const SEED = 1;
+/** UMAP's starting step when it starts from an older map: enough to regroup by the new model, not to rearrange islands. */
+const REFINE_RATE = 0.25;
 
 export interface ExploreModels {
   text: string;
@@ -463,8 +465,10 @@ function fullLayout(
           .map((position) => [position.id, position])
       : [],
   );
+  const init = seedFromOld(landmarks, ids, old, landmarkReduced, k, rng);
   const map = umap(landmarkReduced, landmarks.length, k, rng, {
-    init: seedFromOld(landmarks, ids, old, landmarkReduced, k, rng),
+    init,
+    rate: init ? REFINE_RATE : 1,
   });
 
   /** Every other Save goes to the distance-weighted mean of its nearest landmarks on the map. */

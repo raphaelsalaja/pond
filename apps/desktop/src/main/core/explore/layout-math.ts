@@ -284,11 +284,14 @@ export function umap(
     epochs = n > 2000 ? 200 : 400,
     negatives = 5,
     init,
+    rate = 1,
   }: {
     neighbours?: number;
     epochs?: number;
     negatives?: number;
     init?: Float64Array;
+    /** Starting step size; below 1 refines `init` rather than laying the points out afresh. */
+    rate?: number;
   } = {},
 ): Float64Array {
   const k = Math.min(neighbours, n - 1);
@@ -377,7 +380,7 @@ export function umap(
   const nextSample = Float64Array.from(perSample);
   const at = (i: number) => pos[i] ?? 0;
   for (let epoch = 0; epoch < epochs; epoch++) {
-    const alpha = 1 - epoch / epochs;
+    const alpha = rate * (1 - epoch / epochs);
     for (const [e, i] of heads.entries()) {
       if ((nextSample[e] ?? 0) > epoch) continue;
       const j = tails[e] ?? 0;
@@ -494,6 +497,12 @@ const cellKey = (col: number, row: number) =>
 /** Which grid cells hold a card. A cell is one card plus its gap; every card owns exactly one. */
 export class Occupancy {
   private readonly taken = new Set<number>();
+  /**
+   * For a centre cell, how many rings around it were full when last searched. Cells are only taken between releases, so
+   * those rings stay full and the next search from that centre starts past them. Cards in a dense neighbourhood share
+   * centres, and without this each one would walk every full ring again.
+   */
+  private readonly full = new Map<number, number>();
 
   has(col: number, row: number): boolean {
     return this.taken.has(cellKey(col, row));
@@ -505,6 +514,7 @@ export class Occupancy {
 
   release(col: number, row: number): void {
     this.taken.delete(cellKey(col, row));
+    this.full.clear();
   }
 
   /**
@@ -515,16 +525,19 @@ export class Occupancy {
     /** Adding 0 turns -0 into 0, so a cell always reads back the same. */
     const cx = Math.round(x) + 0;
     const cy = Math.round(y) + 0;
+    const centre = cellKey(cx, cy);
     let best: [number, number] | null = null;
     let bestDistance = Number.POSITIVE_INFINITY;
     let lastRing = Number.POSITIVE_INFINITY;
-    for (let ring = 0; ring <= lastRing; ring++) {
+    let firstFree = -1;
+    for (let ring = this.full.get(centre) ?? 0; ring <= lastRing; ring++) {
       for (let dx = -ring; dx <= ring; dx++) {
         const edge = dx === -ring || dx === ring;
         for (let dy = -ring; dy <= ring; dy += edge ? 1 : 2 * ring) {
           const col = cx + dx;
           const row = cy + dy;
           if (this.has(col, row)) continue;
+          if (firstFree < 0) firstFree = ring;
           const distance = (col - x) ** 2 + (row - y) ** 2;
           if (distance < bestDistance) {
             bestDistance = distance;
@@ -534,6 +547,7 @@ export class Occupancy {
       }
       if (best && lastRing === Number.POSITIVE_INFINITY) lastRing = ring + 1;
     }
+    if (firstFree > 0) this.full.set(centre, firstFree);
     const [col, row] = best ?? [cx, cy];
     this.take(col, row);
     return [col, row];
