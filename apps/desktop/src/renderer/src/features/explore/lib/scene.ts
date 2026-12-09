@@ -1,6 +1,7 @@
 import type { ExploreLayout } from "@shared/explore-layout";
 import { createAtlas } from "./atlas";
 import type { Atlas } from "./atlas";
+import type { MapBounds } from "./camera";
 import { CARD, createCardSet, fitCamera, setAspect } from "./cards";
 import type { Camera } from "./cards";
 import { createGl, FLOATS, PAGE_SIZE } from "./gl";
@@ -38,8 +39,30 @@ export interface ExploreStats {
   settled: boolean;
 }
 
+/** A card's picture on screen, in CSS px from the canvas's top-left corner. */
+export interface ScreenRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 export interface ExploreScene {
   readonly camera: Camera;
+  /** Save ids, one per card, in the layout's order. */
+  readonly ids: ReadonlyArray<string>;
+  /** The world box the cards span. */
+  readonly bounds: MapBounds;
+  /** The card whose picture is under a point in CSS px from the canvas's top-left, or -1. */
+  cardAt(px: number, py: number): number;
+  /** The card nearest a point in CSS px, among those whose cell is within `reach` px of it, or -1. */
+  nearestCard(px: number, py: number, reach: number): number;
+  /** Where a card's picture is drawn for the current camera. */
+  cardRect(card: number): ScreenRect;
+  /** The camera centred on a card at the given zoom. */
+  cameraOn(card: number, zoom: number): Camera;
+  /** Each card's width over height as drawn, once its thumbnail has said. */
+  aspect(card: number): number;
   setCamera(camera: Camera): void;
   /** The camera that shows the whole map. */
   fit(): Camera;
@@ -372,9 +395,80 @@ export function createExploreScene(
   canvas.addEventListener("webglcontextlost", onContextLost);
   canvas.addEventListener("webglcontextrestored", onContextRestored);
 
+  /** Hit tests use their own buffer: a query near the whole map can match every card. */
+  const probe = new Int32Array(Math.max(1, cards.count));
+
+  /** Cards whose cell box overlaps a square of `reach` CSS px around a point. */
+  function near(px: number, py: number, reach: number): number {
+    const wx = camera.x + (px - width / 2) / camera.zoom;
+    const wy = camera.y + (py - height / 2) / camera.zoom;
+    const r = reach / camera.zoom;
+    return tree.query(wx - r, wy - r, wx + r, wy + r, probe);
+  }
+
+  function cardRect(card: number): ScreenRect {
+    const x0 = camera.x - width / 2 / camera.zoom;
+    const y0 = camera.y - height / 2 / camera.zoom;
+    return {
+      left: ((cards.left[card] ?? 0) + (cards.x[card] ?? 0) - x0) * camera.zoom,
+      top: ((cards.top[card] ?? 0) + (cards.y[card] ?? 0) - y0) * camera.zoom,
+      width: (cards.w[card] ?? 0) * camera.zoom,
+      height: (cards.h[card] ?? 0) * camera.zoom,
+    };
+  }
+
   const scene: ExploreScene = {
     get camera() {
       return camera;
+    },
+    ids: cards.ids,
+    get bounds() {
+      return cards.bounds;
+    },
+    cardAt(px, py) {
+      const found = near(px, py, 0);
+      for (let k = 0; k < found; k++) {
+        const card = probe[k] ?? 0;
+        const rect = cardRect(card);
+        if (
+          px >= rect.left &&
+          px <= rect.left + rect.width &&
+          py >= rect.top &&
+          py <= rect.top + rect.height
+        ) {
+          return card;
+        }
+      }
+      return -1;
+    },
+    nearestCard(px, py, reach) {
+      const found = near(px, py, reach);
+      let best = -1;
+      let bestDistance = Number.POSITIVE_INFINITY;
+      for (let k = 0; k < found; k++) {
+        const card = probe[k] ?? 0;
+        const rect = cardRect(card);
+        const distance = Math.hypot(
+          rect.left + rect.width / 2 - px,
+          rect.top + rect.height / 2 - py,
+        );
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          best = card;
+        }
+      }
+      return best;
+    },
+    cardRect,
+    cameraOn(card, zoom) {
+      return {
+        x: (cards.left[card] ?? 0) + CARD / 2,
+        y: (cards.top[card] ?? 0) + CARD / 2,
+        zoom,
+      };
+    },
+    aspect(card) {
+      return cards.aspect[card] ?? 1;
     },
     setCamera(next) {
       camera = { ...next };

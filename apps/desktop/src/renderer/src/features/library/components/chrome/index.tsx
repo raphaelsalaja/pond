@@ -1,4 +1,5 @@
 import { Input } from "@pond/ui";
+import { ExploreButton } from "@/features/explore";
 import { FilterToggle } from "@/features/library/components/filter-menu";
 import { ViewMenu } from "@/features/library/components/view-menu";
 import { useLibraryNav } from "@/features/library/state/library-chrome";
@@ -30,6 +31,8 @@ export function LibrarySearchActions() {
           <ViewMenu />
         </>
       ) : null}
+      {nav?.kind === "all" ? <ExploreButton /> : null}
+      {nav?.kind === "folder" ? <ExploreButton folderId={nav.id} /> : null}
     </SearchChrome.Actions>
   );
 }
