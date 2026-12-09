@@ -136,3 +136,38 @@ export function remotePosterUrl(
   }
   return isImageUrl(mediaUrl) ? mediaUrl : null;
 }
+
+export interface RemotePosterTarget {
+  index: number;
+  url: string;
+}
+
+export function remotePosterTargets(
+  rawJson: RawJson | null | undefined,
+  mediaUrl: string | null | undefined,
+): Array<RemotePosterTarget> {
+  const videos = walkCaptureMedia(rawJson?.capture)
+    .map((media, index) => ({ media, index }))
+    .filter(({ media }) => media.type === "video");
+  if (videos.length === 0) return [];
+  if (videos.length === 1) {
+    const url = remotePosterUrl(rawJson, mediaUrl);
+    const index = videos[0]?.index ?? 0;
+    return url ? [{ index, url }] : [];
+  }
+
+  const targets: Array<RemotePosterTarget> = [];
+  for (const { media, index } of videos) {
+    const url = media.posterUrl ?? (isImageUrl(media.url) ? media.url : null);
+    if (url) targets.push({ index, url });
+  }
+
+  const firstIndex = videos[0]?.index ?? 0;
+  if (!targets.some((target) => target.index === firstIndex)) {
+    const primary = rawJson?.ytdlp?.thumbnail ?? mediaUrl;
+    if (isImageUrl(primary)) {
+      targets.unshift({ index: firstIndex, url: primary });
+    }
+  }
+  return targets;
+}

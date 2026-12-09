@@ -6,6 +6,7 @@ import {
   posterFilename,
   platformPosterUrl,
   posterRepairIndexes,
+  remotePosterTargets,
   remotePosterUrl,
   usesPlatformPoster,
   videoFilename,
@@ -296,5 +297,63 @@ describe("remotePosterUrl", () => {
     });
     expect(remotePosterUrl(rawJson, "https://cdn.test/a.jpg")).toBeNull();
     expect(remotePosterUrl(null, "https://cdn.test/a.jpg")).toBeNull();
+  });
+});
+
+describe("remotePosterTargets", () => {
+  it("returns every captured poster in post-media order", () => {
+    const rawJson = storedAsRawJson({
+      capture: {
+        media: [1, 2, 3].map((index) => ({
+          type: "video" as const,
+          url: `https://cdn.test/v${index}.mp4`,
+          posterUrl: `https://cdn.test/p${index}.jpg`,
+        })),
+      },
+    });
+
+    expect(remotePosterTargets(rawJson, null)).toEqual([
+      { index: 0, url: "https://cdn.test/p1.jpg" },
+      { index: 1, url: "https://cdn.test/p2.jpg" },
+      { index: 2, url: "https://cdn.test/p3.jpg" },
+    ]);
+  });
+
+  it("uses post-media positions for mixed image and video carousels", () => {
+    const rawJson = storedAsRawJson({
+      capture: {
+        media: [
+          { type: "image", url: "https://cdn.test/image.jpg" },
+          {
+            type: "video",
+            url: "https://cdn.test/v2.mp4",
+            posterUrl: "https://cdn.test/p2.jpg",
+          },
+          {
+            type: "video",
+            url: "https://cdn.test/v3.mp4",
+            posterUrl: "https://cdn.test/p3.jpg",
+          },
+        ],
+      },
+    });
+
+    expect(remotePosterTargets(rawJson, null)).toEqual([
+      { index: 1, url: "https://cdn.test/p2.jpg" },
+      { index: 2, url: "https://cdn.test/p3.jpg" },
+    ]);
+  });
+
+  it("keeps single-video fallback behavior", () => {
+    const rawJson = storedAsRawJson({
+      ytdlp: { thumbnail: "https://i.ytimg.com/vi/x/hqdefault.jpg" },
+      capture: {
+        media: [{ type: "video", url: "https://cdn.test/v.mp4" }],
+      },
+    });
+
+    expect(remotePosterTargets(rawJson, null)).toEqual([
+      { index: 0, url: "https://i.ytimg.com/vi/x/hqdefault.jpg" },
+    ]);
   });
 });

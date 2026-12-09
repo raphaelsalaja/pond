@@ -113,6 +113,100 @@ describe("ensureRemotePoster", () => {
     expect(thumbnails).toEqual([["s1", null, { force: true }]]);
   });
 
+  it("writes every captured poster for a multi-video post", async () => {
+    const urls = [
+      "https://cdn.test/poster-1.jpg",
+      "https://cdn.test/poster-2.jpg",
+      "https://cdn.test/poster-3.jpg",
+    ];
+    const { runtime, fetched, persisted } = await setup();
+
+    await ensureRemotePoster(
+      "s1",
+      save({
+        rawJson: storedAsRawJson({
+          capture: {
+            media: urls.map((posterUrl, index) => ({
+              type: "video" as const,
+              url: `https://cdn.test/video-${index + 1}.mp4`,
+              posterUrl,
+            })),
+          },
+        }),
+      }),
+      false,
+      runtime,
+    );
+
+    expect(fetched).toEqual(urls);
+    expect(persisted).toEqual([
+      [
+        "s1",
+        {},
+        expect.objectContaining({
+          newFiles: [
+            expect.objectContaining({
+              filename: "poster-1.jpg",
+              sourceUrl: urls[0],
+            }),
+            expect.objectContaining({
+              filename: "poster-2.jpg",
+              sourceUrl: urls[1],
+            }),
+            expect.objectContaining({
+              filename: "poster-3.jpg",
+              sourceUrl: urls[2],
+            }),
+          ],
+        }),
+      ],
+    ]);
+  });
+
+  it("backfills only missing positional posters", async () => {
+    const urls = [
+      "https://cdn.test/poster-1.jpg",
+      "https://cdn.test/poster-2.jpg",
+      "https://cdn.test/poster-3.jpg",
+    ];
+    const { runtime, fetched, persisted } = await setup();
+
+    await ensureRemotePoster(
+      "s1",
+      save({
+        files: [existingPoster],
+        rawJson: storedAsRawJson({
+          capture: {
+            media: urls.map((posterUrl, index) => ({
+              type: "video" as const,
+              url: `https://cdn.test/video-${index + 1}.mp4`,
+              posterUrl,
+            })),
+          },
+        }),
+      }),
+      false,
+      runtime,
+    );
+
+    expect(fetched).toEqual(urls.slice(1));
+    expect(persisted[0]?.[2]).not.toHaveProperty("replaceFilesWithKind");
+    expect(persisted[0]?.[2]).toEqual(
+      expect.objectContaining({
+        newFiles: [
+          expect.objectContaining({
+            filename: "poster-2.jpg",
+            sourceUrl: urls[1],
+          }),
+          expect.objectContaining({
+            filename: "poster-3.jpg",
+            sourceUrl: urls[2],
+          }),
+        ],
+      }),
+    );
+  });
+
   it("does nothing when no poster URL is known", async () => {
     const { runtime, fetched, persisted } = await setup();
 
