@@ -151,6 +151,10 @@ export default defineConfig({
             __dirname,
             "src/main/core/render-post/worker.ts",
           ),
+          "explore-layout-worker": resolve(
+            __dirname,
+            "src/main/core/explore/worker.ts",
+          ),
           "mcp-server": resolve(__dirname, "src/main/mcp-server.ts"),
         },
         /** Native modules resolve their platform .node binaries at runtime; `re2` isn't built here, so external lets url-regex-safe fall back to plain RegExp. */

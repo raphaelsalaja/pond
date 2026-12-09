@@ -122,8 +122,17 @@ console.log(
 );
 for (const result of runs) {
   console.log(
-    `${result.saves.toLocaleString("en-US")} Saves: layout ${result.layoutMs.join(" / ")} ms (first, then cached) · ${result.coloured.toLocaleString("en-US")} with a blurhash colour · before scenarios renderer ${result.baseline.rendererMB} MB, GPU ${result.baseline.gpuMB} MB`,
+    `${result.saves.toLocaleString("en-US")} Saves: ${result.coloured.toLocaleString("en-US")} with a blurhash colour · before scenarios renderer ${result.baseline.rendererMB} MB, GPU ${result.baseline.gpuMB} MB`,
   );
+  const l = result.layoutMs;
+  console.log(
+    `  layout: unembedded ${l.unembedded} ms (${l.unembeddedWaiting.toLocaleString("en-US")} in the ring) · by meaning first ${l.first} ms, cached ${l.cached.join(" / ")} ms · ${l.arrivals.toLocaleString("en-US")} arrivals ${l.withArrivals} ms, then ${l.cachedAfterArrivals} ms · ${l.waitingAfterArrivals} still waiting`,
+  );
+  for (const w of l.worker) {
+    console.log(
+      `  worker: ${w.full ? "full" : "arrivals"} · placed ${w.placed.toLocaleString("en-US")}, ring ${w.pending.toLocaleString("en-US")} · read ${w.readMs} ms, compute ${w.computeMs} ms, write ${w.writeMs} ms, wall ${w.wallMs} ms`,
+    );
+  }
 }
 console.log("");
 console.log(`| ${header.join(" | ")} |`);
