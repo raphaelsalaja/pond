@@ -540,7 +540,18 @@ export interface MemoryFilter {
   /** Exact scopes, such as `global` or `project:pond`. Empty or missing means every scope. */
   scopes?: ReadonlyArray<string>;
   kinds?: ReadonlyArray<MemoryKind>;
+  /**
+   * Also units the person marked stale, forgot or merged away. Off by
+   * default, so recall and chats never read them; extraction turns it on, so
+   * a forgotten fact isn't learned again.
+   */
+  includeRetired?: boolean;
 }
+
+/** Matches `isRetired` in the frontmatter, from the keys the index keeps in `extra`. */
+const LIVE_SQL = `json_extract(u.extra, '$.staleAt') IS NULL
+  AND json_extract(u.extra, '$.forgottenAt') IS NULL
+  AND json_extract(u.extra, '$.mergedInto') IS NULL`;
 
 interface FilterClause {
   where: string;
@@ -550,6 +561,7 @@ interface FilterClause {
 function filterSql(filter: MemoryFilter): FilterClause {
   const clauses: Array<string> = [];
   const params: Array<string> = [];
+  if (!filter.includeRetired) clauses.push(LIVE_SQL);
   if (filter.scopes?.length) {
     clauses.push(`u.scope IN (${filter.scopes.map(() => "?").join(", ")})`);
     params.push(...filter.scopes);

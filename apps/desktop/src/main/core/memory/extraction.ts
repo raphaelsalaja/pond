@@ -243,6 +243,8 @@ async function write(
   const candidates = searchMemory(sqlite, {
     query: fact.text,
     limit: CANDIDATES,
+    /** A fact the person forgot or marked stale reads as known, so it isn't learned again. */
+    includeRetired: true,
   })
     .map((hit) => hit.unit)
     .filter((unit) => !superseded.has(unit.id));

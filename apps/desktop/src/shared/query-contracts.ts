@@ -64,6 +64,10 @@ import type {
   MediaProcessingQueryResults,
 } from "./media-processing-contracts";
 import type {
+  MemoryViewQueryInputs,
+  MemoryViewQueryResults,
+} from "./memory-view";
+import type {
   NotificationQueryInputs,
   NotificationQueryResults,
 } from "./notification-contracts";
@@ -172,6 +176,7 @@ export interface QueryInputs
     InspectQueryInputs,
     CanvasQueryInputs,
     ExploreQueryInputs,
+    MemoryViewQueryInputs,
     FishQueryInputs,
     RuleQueryInputs,
     FishMcpQueryInputs,
@@ -441,6 +446,7 @@ export interface QueryResults
     InspectQueryResults,
     CanvasQueryResults,
     ExploreQueryResults,
+    MemoryViewQueryResults,
     FishQueryResults,
     RuleQueryResults,
     FishMcpQueryResults,

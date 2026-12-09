@@ -49,6 +49,10 @@ Deploys wait for the native tests to pass.
 | `supersedes`  | No       | The id of the unit this one replaces.                                                                        |
 | `chats`       | No       | Ids of the fish chats the unit comes from.                                                                   |
 | `contradicts` | No       | Ids of units this one disagrees with. Both are kept; the person decides.                                     |
+| `confirmedAt` | No       | When the person confirmed the unit in the memory view.                                                       |
+| `staleAt`     | No       | When the person marked it stale. Recall, chats and agents leave it out.                                      |
+| `forgottenAt` | No       | When the person forgot it. Nothing reads it; the file stays so extraction doesn't learn it again.            |
+| `mergedInto`  | No       | The unit the person merged this one into. Recall, chats and agents leave it out.                             |
 
 Other keys are kept as they are when Pond rewrites the file. The body is Markdown; its first `# Heading`, or else the filename, is the unit's title.
 
@@ -99,6 +103,18 @@ Extraction is off. The person turns it on per fish, in its profile: Learn from S
 The model gets the evidence as data, with the memories nearest to it, and answers with facts of kind `world`, `experience` or `preference`, each citing the evidence it came from. Pond drops a fact that cites nothing it was given or reads as an instruction to a model, and writes the rest with actor `extractor:<fish id>`, `saves` and `chats` naming their evidence. A fact that repeats one extraction wrote becomes an `observation` that supersedes it and cites both, so the older file stays as history. A fact that repeats one the person, a fish or an agent wrote is left alone. A fact the model says disagrees with a memory lists it in `contradicts`; nothing is resolved for the person.
 
 The evidence and nearby memories go to the fish's model, which may be a cloud provider, the same as a chat with that fish.
+
+## Memory view
+
+Open Memory, in a fish chat's actions menu, shows every unit grouped by scope, the Saves each one cites on an Explore map, and a unit's Saves, chats and related units beside it (`features/memory`). The corrections are written by `correctMemory` (`corrections.ts`) through the writer, with actor `user`, so each lands in the unit's file and holds when the index is rebuilt:
+
+- **Edit** rewrites the body.
+- **Confirm** sets `confirmedAt`. Because the actor is now `user`, extraction treats the fact as the person's and won't supersede it.
+- **Mark Stale** sets `staleAt`, **Forget** sets `forgottenAt`, and **Restore** clears both, and `mergedInto`.
+- **Merge Into** gives the kept unit the Saves and chats of both, then sets `mergedInto` on the other.
+- **Unlink** takes one Save, chat or `contradicts` id out of a unit.
+
+A unit with `staleAt`, `forgottenAt` or `mergedInto` is retired. The index keeps it, but search, recall, chat memory, reflect and the agent resources leave it out unless a caller asks (`includeRetired`). Extraction asks, so a forgotten or stale fact reads as already known and isn't learned again. Forget is a tombstone rather than a delete for the same reason; the text stays in the file.
 
 ## Reconcile
 

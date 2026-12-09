@@ -94,6 +94,46 @@ export function memoryEvidence(unit: Pick<MemoryUnit, "extra">): {
   });
 }
 
+const MarksSchema = z.object({
+  confirmedAt: DateSchema.nullable().catch(null),
+  staleAt: DateSchema.nullable().catch(null),
+  forgottenAt: DateSchema.nullable().catch(null),
+  mergedInto: MemoryIdSchema.nullable().catch(null),
+});
+
+/** The person's corrections to a unit, kept as frontmatter keys beside its evidence. */
+export type MemoryMarks = z.infer<typeof MarksSchema>;
+export const MEMORY_MARK_KEYS = [
+  "confirmedAt",
+  "staleAt",
+  "forgottenAt",
+  "mergedInto",
+] as const satisfies ReadonlyArray<keyof MemoryMarks>;
+
+/**
+ * What the person said about a unit: confirmed it, marked it stale, forgot it
+ * or merged it into another. Like the evidence keys they're optional and kept
+ * with the file's other keys, so an older Pond keeps them untouched.
+ */
+export function memoryMarks(unit: Pick<MemoryUnit, "extra">): MemoryMarks {
+  return MarksSchema.parse({
+    confirmedAt: unit.extra["confirmedAt"] ?? null,
+    staleAt: unit.extra["staleAt"] ?? null,
+    forgottenAt: unit.extra["forgottenAt"] ?? null,
+    mergedInto: unit.extra["mergedInto"] ?? null,
+  });
+}
+
+/**
+ * A unit the person marked stale, forgot or merged away. Its file stays, so
+ * extraction finds it and doesn't learn the same fact again, but recall and
+ * chats leave it out.
+ */
+export function isRetired(unit: Pick<MemoryUnit, "extra">): boolean {
+  const marks = memoryMarks(unit);
+  return Boolean(marks.staleAt || marks.forgottenAt || marks.mergedInto);
+}
+
 /** A unit as it crosses a process boundary, such as Pond's reply to a `Pond --mcp` write. */
 export const MemoryUnitSchema = z.object({
   id: MemoryIdSchema,
