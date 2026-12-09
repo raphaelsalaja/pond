@@ -126,7 +126,7 @@ for (const result of runs) {
   );
   const l = result.layoutMs;
   console.log(
-    `  layout: unembedded ${l.unembedded} ms (${l.unembeddedWaiting.toLocaleString("en-US")} in the ring) · by meaning first ${l.first} ms, cached ${l.cached.join(" / ")} ms · ${l.arrivals.toLocaleString("en-US")} arrivals ${l.withArrivals} ms, then ${l.cachedAfterArrivals} ms · ${l.waitingAfterArrivals} still waiting`,
+    `  layout: unembedded ${l.unembedded} ms (${l.unembeddedWaiting.toLocaleString("en-US")} in the ring) · by meaning first ${l.first} ms, cached ${l.cached.join(" / ")} ms · ${l.arrivals.toLocaleString("en-US")} arrivals ${l.withArrivals} ms (${l.moved.toLocaleString("en-US")} cards moved), then ${l.cachedAfterArrivals} ms · ${l.waitingAfterArrivals} still waiting`,
   );
   for (const w of l.worker) {
     console.log(

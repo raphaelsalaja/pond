@@ -235,6 +235,8 @@ async function measureLayout(win, count) {
       times.push(Math.round(performance.now() - began));
       if (layout.ids.length !== ${size}) throw new Error("layout has " + layout.ids.length + " cards");
     }
+    window.__previousLayout = window.__lastLayout;
+    window.__lastLayout = layout;
     return { times, version: layout.version, waiting: layout.waiting };
   })()`,
     900_000,
@@ -371,7 +373,26 @@ async function main() {
   const arriving = seedVectors(unembedded.version, () => true);
   /** One open that places the held-back 1% beside their neighbours, then one that reads them back. */
   const arrivals = await measureLayout(win, 2);
+  /** Cards that moved between the map before the arrivals and after: only the held-back Saves leaving the ring may. */
+  const moved = await evalIn(
+    win,
+    `(() => {
+    const before = window.__previousLayout;
+    const after = window.__lastLayout;
+    const index = new Map(after.ids.map((id, i) => [id, i]));
+    let moved = 0;
+    for (const [i, id] of before.ids.entries()) {
+      const j = index.get(id);
+      if (before.cols[i] !== after.cols[j] || before.rows[i] !== after.rows[j]) moved++;
+    }
+    return moved;
+  })()`,
+  );
+  if (moved > arriving.seeded) {
+    throw new Error(`${moved} cards moved when ${arriving.seeded} arrived`);
+  }
   const layoutMs = {
+    moved,
     worker: placements,
     unembedded: unembedded.times[0],
     unembeddedWaiting: unembedded.waiting,
