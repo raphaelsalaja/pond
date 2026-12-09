@@ -61,7 +61,9 @@ export const memorySetupDependencies = {
   async memoryPaths(): Promise<Array<string>> {
     const db = await getDb();
     await reconcileMemory(db.$raw, resolvePaths().libraryRoot);
-    return listMemoryUnits(db.$raw).map((unit) => unit.path);
+    return listMemoryUnits(db.$raw, { includeRetired: true }).map(
+      (unit) => unit.path,
+    );
   },
   createChat,
   appendMessage,

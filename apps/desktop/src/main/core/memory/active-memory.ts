@@ -1,15 +1,27 @@
-import { saves } from "@pond/schema/db";
+import { agentChatFish, agentChats, saves } from "@pond/schema/db";
 import type Database from "better-sqlite3";
-import { and, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import log from "electron-log/main.js";
+import { DEFAULT_FISH_ID } from "../../../shared/fish-contracts";
+import type {
+  MemoryCorrectionResult,
+  MemoryView,
+} from "../../../shared/memory-view";
 import { getDb } from "../../db";
 import { resolvePaths } from "../../paths";
 import { MCP_ACCESS_OFF, mcpToolAllowed } from "../agent/mcp-access";
 import { encodeQueryEmbeddings } from "../query-embeddings";
 import { chatMemory, chatMemoryContext } from "./chat-memory";
+import { correctMemory } from "./corrections";
+import type { MemoryCorrection } from "./corrections";
+import { memoryEvidence, memoryMarks } from "./format";
 import type { MemoryKind } from "./format";
 import { embedLibraryMemory } from "./library-memory";
-import { reconcileMemory } from "./memory-index";
+import {
+  listMemoryIssues,
+  listMemoryUnits,
+  reconcileMemory,
+} from "./memory-index";
 import { createMemoryWriter } from "./memory-writer";
 import type {
   ForgetInput,
@@ -198,4 +210,81 @@ export async function rememberForAgent(
   });
   if (result.ok && embed) embedLibraryMemory(await getDb());
   return result;
+}
+
+/**
+ * Every memory unit in the open Library, retired ones too, with the live
+ * Saves and the fish chats they cite, for the memory view.
+ */
+export async function activeMemoryView(): Promise<MemoryView> {
+  const db = await getDb();
+  await reconcileMemory(db.$raw, resolvePaths().libraryRoot);
+  const units = listMemoryUnits(db.$raw, { includeRetired: true }).map(
+    (unit) => {
+      const evidence = memoryEvidence(unit);
+      const marks = memoryMarks(unit);
+      return {
+        id: unit.id,
+        path: unit.path,
+        kind: unit.kind,
+        scope: unit.scope,
+        title: unit.title,
+        body: unit.body,
+        actor: unit.actor,
+        recordedAt: unit.recordedAt,
+        occurredAt: unit.occurredAt,
+        saves: unit.saves,
+        chats: evidence.chats,
+        contradicts: evidence.contradicts,
+        supersedes: unit.supersedes,
+        ...marks,
+      };
+    },
+  );
+  const saveIds = [...new Set(units.flatMap((unit) => unit.saves))];
+  const chatIds = [...new Set(units.flatMap((unit) => unit.chats))];
+  const cited = await citeSaves(saveIds);
+  const chats = chatIds.length
+    ? await db
+        .select({
+          id: agentChats.id,
+          title: agentChats.title,
+          fishId: agentChatFish.fishId,
+        })
+        .from(agentChats)
+        .leftJoin(agentChatFish, eq(agentChatFish.chatId, agentChats.id))
+        .where(inArray(agentChats.id, chatIds))
+    : [];
+  return {
+    units,
+    saves: saveIds.flatMap((id) => {
+      const save = cited.get(id);
+      return save ? [save] : [];
+    }),
+    chats: chats.map((chat) => ({
+      ...chat,
+      fishId: chat.fishId ?? DEFAULT_FISH_ID,
+    })),
+    issues: listMemoryIssues(db.$raw).length,
+  };
+}
+
+/**
+ * A correction the person made in the memory view, written to the unit's
+ * file. Like a fish's approved memory, it's the person's own act, so the
+ * Write Memory setting for outside agents doesn't apply.
+ */
+export async function correctActiveMemory(
+  correction: MemoryCorrection,
+): Promise<MemoryCorrectionResult> {
+  const writer = await activeMemoryWriter();
+  const db = await getDb();
+  const result = await correctMemory(
+    writer,
+    { sqlite: db.$raw, root: resolvePaths().libraryRoot },
+    correction,
+  );
+  if (!result.ok) return result;
+  embedLibraryMemory(db);
+  return { ok: true };
 }

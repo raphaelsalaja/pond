@@ -3,7 +3,7 @@ import type Database from "better-sqlite3";
 import { z } from "zod";
 import { walkRelations } from "../relations/walk";
 import type { RelationLink } from "../relations/walk";
-import { memoryEvidence } from "./format";
+import { isRetired, memoryEvidence } from "./format";
 import { getMemoryUnit, listMemoryUnits } from "./memory-index";
 import { recallMemory, RECALL_MAX_TOKENS, RECALL_MIN_TOKENS } from "./recall";
 import type { RecallDeps, RecalledMemory, RecalledSave } from "./recall";
@@ -107,7 +107,7 @@ function contradictionsAmong(
   const found = new Map<string, Contradiction>();
   const add = (id: string, other: string) => {
     const unit = getMemoryUnit(sqlite, id);
-    if (!unit || found.has(`${id}>${other}`)) return;
+    if (!unit || isRetired(unit) || found.has(`${id}>${other}`)) return;
     found.set(`${id}>${other}`, {
       id,
       contradicts: other,

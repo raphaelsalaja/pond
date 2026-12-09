@@ -28,6 +28,7 @@ async function render(
   disabled = false,
   chatId: string | null = "chat",
   onSetUpMemory?: () => void,
+  onOpenMemory?: () => void,
 ) {
   await act(async () =>
     root.render(
@@ -37,6 +38,7 @@ async function render(
           title="Notes"
           disabled={disabled}
           onSetUpMemory={onSetUpMemory}
+          onOpenMemory={onOpenMemory}
           messages={
             chatId
               ? [
@@ -99,6 +101,25 @@ it("offers Set Up Memory first in a fish chat's menu", async () => {
   ]);
   await act(async () => menuItem("Set Up Memory")?.click());
   expect(setUps).toBe(1);
+});
+it("opens the memory view from a fish chat's menu", async () => {
+  let opened = 0;
+  await render(
+    false,
+    "chat",
+    () => {},
+    () => {
+      opened += 1;
+    },
+  );
+  await openMenu();
+  expect(
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      .map((element) => element.textContent)
+      .slice(0, 2),
+  ).toEqual(["Set Up Memory", "Open Memory"]);
+  await act(async () => menuItem("Open Memory")?.click());
+  expect(opened).toBe(1);
 });
 it("copies Markdown through the desktop clipboard operation", async () => {
   await render();
