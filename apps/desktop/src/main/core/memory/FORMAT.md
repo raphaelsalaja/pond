@@ -61,7 +61,7 @@ Frontmatter that isn't YAML, has no closing `---`, misses a required field, has 
 `createMemoryWriter` is the only writer. It's bound to one Library's root, id and index, and every write:
 
 1. Checks the caller's `libraryId` against the bound Library.
-2. Waits for the writes before it to the same Library, in this process and, through a lock file beside the index (`<index>.db.memory-lock`), in every other Pond process.
+2. Waits for the writes before it to the same Library, in this process and, through a lock file beside the index (`<index>.db.memory-lock`), in every other Pond process. A lock whose process exited, or that is older than 30 seconds, is taken over by one process at a time: it holds `<index>.db.memory-lock.takeover` while it checks the old lock and removes it.
 3. Reads the unit's file from disk, not the index, so an edit made in another app is kept.
 4. Writes the file atomically: a new file is linked into place only if nothing is at its path; an update replaces the file by rename.
 5. Reconciles, so the index reflects the file just written.
