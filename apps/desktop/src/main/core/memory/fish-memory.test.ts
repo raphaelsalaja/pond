@@ -22,6 +22,7 @@ import { getMemoryUnit, listMemoryUnits } from "./memory-index";
 import { createMemoryWriter } from "./memory-writer";
 import { recallMemory } from "./recall";
 import type { RecallDeps } from "./recall";
+import { reflectMemory } from "./reflect";
 
 /** better-sqlite3 is built for Electron's ABI; `test:native` runs this file under Electron. */
 function nativeAvailable(): boolean {
@@ -244,7 +245,10 @@ describe.runIf(nativeAvailable())("a fish's recall and remember", () => {
         read: () => false,
         propose: (change) => changes.push(change),
       },
-      { recallActiveMemory: (input) => recallMemory(sqlite, input, deps) },
+      {
+        recallActiveMemory: (input) => recallMemory(sqlite, input, deps),
+        reflectActiveMemory: (input) => reflectMemory(sqlite, input, deps),
+      },
     );
     const tool = (name: string) => {
       const found = tools.find((entry) => entry.name === name);

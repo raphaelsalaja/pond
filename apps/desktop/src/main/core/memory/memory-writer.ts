@@ -21,7 +21,7 @@ import {
   parseMemoryFile,
   serializeMemoryUnit,
 } from "./format";
-import type { MemoryKind } from "./format";
+import type { MemoryKind, MemoryUnit } from "./format";
 import { getMemoryUnit, reconcileMemory } from "./memory-index";
 import { withMemoryLock } from "./memory-lock";
 
@@ -47,6 +47,10 @@ export const RememberInputSchema = z.object({
   occurredAt: DateSchema.nullable().optional(),
   saves: z.array(z.string().min(1)).optional(),
   supersedes: MemoryIdSchema.nullable().optional(),
+  /** Fish chats the unit comes from, as `chats` in the frontmatter. */
+  chats: z.array(z.string().min(1)).optional(),
+  /** Units this one disagrees with, as `contradicts`. Both stay; the person decides. */
+  contradicts: z.array(MemoryIdSchema).optional(),
 });
 export type RememberInput = z.input<typeof RememberInputSchema>;
 
@@ -153,6 +157,16 @@ async function createFile(target: string, text: string): Promise<boolean> {
   }
 }
 
+/** The evidence keys this write names, for the frontmatter beside `saves`. */
+function evidenceKeys(
+  input: z.output<typeof RememberInputSchema>,
+): MemoryUnit["extra"] {
+  const keys: MemoryUnit["extra"] = {};
+  if (input.chats) keys["chats"] = input.chats;
+  if (input.contradicts) keys["contradicts"] = input.contradicts;
+  return keys;
+}
+
 function refusedKind(
   kind: MemoryKind,
   options: RememberOptions,
@@ -214,6 +228,7 @@ async function update(
       supersedes:
         input.supersedes === undefined ? unit.supersedes : input.supersedes,
       body: input.body,
+      extra: { ...unit.extra, ...evidenceKeys(input) },
     }),
   );
   return { ok: true, id: indexed.id };
@@ -248,7 +263,7 @@ async function create(
       saves: input.saves ?? [],
       supersedes: input.supersedes ?? null,
       body: input.body,
-      extra: {},
+      extra: evidenceKeys(input),
     }),
   );
   if (!created) {

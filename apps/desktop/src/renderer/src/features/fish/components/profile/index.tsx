@@ -1,6 +1,10 @@
 import { IconPlus, IconTag } from "@pond/icons";
-import { Button } from "@pond/ui";
-import type { FishRoutine, FishSummary } from "@shared/fish-contracts";
+import { Button, Switch } from "@pond/ui";
+import type {
+  FishLearn,
+  FishRoutine,
+  FishSummary,
+} from "@shared/fish-contracts";
 import { useEffect, useId, useRef, useState } from "react";
 import { InspectorTextField } from "@/shared/components/inspector-text-field";
 import type { InspectorDrafts } from "@/shared/components/inspector-text-field";
@@ -84,6 +88,7 @@ export function FishProfile({
           onEditRoutine={onEditRoutine}
         />
         <Scope fish={target} folders={folders} tagNames={tagNames} />
+        <Learning fish={target} />
       </FishPane.Body>
     </section>
   );
@@ -189,5 +194,74 @@ function Scope({
         }
       />
     </>
+  );
+}
+
+function LearnSwitch({
+  label,
+  description,
+  checked,
+  disabled,
+  onCheckedChange,
+}: {
+  label: string;
+  description: string;
+  checked: boolean;
+  disabled?: boolean;
+  onCheckedChange: (checked: boolean) => void;
+}) {
+  const id = useId();
+  const descriptionId = useId();
+  return (
+    <div className={styles["learn-row"]}>
+      <label className={styles["learn-text"]} htmlFor={id}>
+        <span className={styles["learn-label"]}>{label}</span>
+        <span id={descriptionId} className={styles["learn-description"]}>
+          {description}
+        </span>
+      </label>
+      <Switch.Root
+        id={id}
+        aria-describedby={descriptionId}
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={onCheckedChange}
+      />
+    </div>
+  );
+}
+
+/** Off until the person turns it on. Learning from Saves needs a folder or tag, so it never reads the whole Library. */
+function Learning({ fish }: { fish: FishSummary }) {
+  const id = useId();
+  const learn: FishLearn = fish.learn ?? { saves: false, chats: false };
+  const scoped = fish.scope.folderIds.length > 0 || fish.scope.tags.length > 0;
+  const set = (next: Partial<FishLearn>) =>
+    updateFish(fish, { learn: { ...learn, ...next } });
+  return (
+    <section className={styles.note} aria-labelledby={id}>
+      <h3 id={id} className={styles["note-title"]}>
+        Memory
+      </h3>
+      <div className={styles.learn}>
+        <LearnSwitch
+          label="Learn from Saves"
+          description={
+            scoped
+              ? "Keeps facts from Saves in its folders and tags."
+              : "Choose a folder or tag first."
+          }
+          checked={learn.saves && scoped}
+          disabled={!scoped}
+          onCheckedChange={(saves) => set({ saves })}
+        />
+        <LearnSwitch
+          label="Learn from Chats"
+          description="Keeps facts from what you tell it."
+          checked={learn.chats}
+          onCheckedChange={(chats) => set({ chats })}
+        />
+      </div>
+    </section>
   );
 }

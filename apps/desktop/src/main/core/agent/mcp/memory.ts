@@ -12,6 +12,7 @@ import { libraryId, resolvePaths } from "../../../paths";
 import {
   AGENT_REFUSED_KINDS,
   recallActiveMemory,
+  reflectActiveMemory,
 } from "../../memory/active-memory";
 import { MEMORY_KINDS, MemoryIdSchema } from "../../memory/format";
 import type { MemoryKind, MemoryUnit } from "../../memory/format";
@@ -25,6 +26,7 @@ import {
   RECALL_MAX_TOKENS,
   RECALL_MIN_TOKENS,
 } from "../../memory/recall";
+import { REFLECT_DEFAULT_TOKENS } from "../../memory/reflect";
 import { rememberThroughPond } from "./memory-client";
 import type { MemoryRoute } from "./memory-client";
 import {
@@ -85,6 +87,31 @@ const recallInput = z.object({
     .array(z.enum(MEMORY_KINDS))
     .optional()
     .describe("Only these kinds. Omit for every kind."),
+});
+
+const reflectInput = z.object({
+  question: z
+    .string()
+    .trim()
+    .min(1)
+    .max(2000)
+    .describe("The question to answer from memory and Saves, in plain words."),
+  maxTokens: z
+    .number()
+    .int()
+    .min(RECALL_MIN_TOKENS)
+    .max(RECALL_MAX_TOKENS)
+    .optional()
+    .describe(
+      `The most tokens of memory to gather. Defaults to ${REFLECT_DEFAULT_TOKENS}.`,
+    ),
+  scopes: z
+    .array(z.string().trim().min(1))
+    .max(20)
+    .optional()
+    .describe(
+      "Only these scopes, such as global and project:pond. Omit for every scope.",
+    ),
 });
 
 const rememberInput = z.object({
@@ -232,6 +259,23 @@ export function registerMemoryTools(
         omitted: recall.omitted,
       });
     }),
+  );
+  server.registerTool(
+    "reflect",
+    {
+      title: "Reflect",
+      description:
+        "Gather everything Pond holds to answer a question that needs more than one memory: the memories recall finds, an excerpt of each Save they cite, Saves related to those, and memories that contradict each other. Answer from it yourself, cite memory ids and Saves, and when memories contradict, say both and when each was recorded instead of picking one.",
+      inputSchema: reflectInput,
+      annotations: {
+        readOnlyHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    withAccess("search", async (args) =>
+      structuredResult(await reflectActiveMemory(args)),
+    ),
   );
   server.registerTool(
     "remember",
