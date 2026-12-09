@@ -4,6 +4,8 @@ import {
   SkillsExtension,
 } from "@modelcontextprotocol/server/ext/skills";
 import type { SkillCatalog } from "@modelcontextprotocol/server/ext/skills";
+import { registerMemoryResources, registerMemoryTools } from "./memory";
+import type { MemoryRoute } from "./memory-client";
 import { registerPondPrompts } from "./prompts";
 import { registerPondResources } from "./resources";
 import { POND_INSTRUCTIONS, POND_SKILL, POND_SKILL_NAME } from "./skill";
@@ -18,13 +20,17 @@ export function loadPondSkills(): Promise<SkillCatalog> {
 export function createPondServer(
   version: string,
   skills?: SkillCatalog,
+  /** Where `remember` sends writes; tests pass their own instead of Pond's socket. */
+  memoryRoute?: MemoryRoute,
 ): McpServer {
   const server = new McpServer(
     { name: "pond", title: "Pond", version },
     { instructions: POND_INSTRUCTIONS },
   );
   registerPondTools(server);
+  registerMemoryTools(server, memoryRoute);
   registerPondResources(server);
+  registerMemoryResources(server);
   registerPondPrompts(server);
   skills?.attach(server);
   return server;

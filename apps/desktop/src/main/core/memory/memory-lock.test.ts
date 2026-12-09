@@ -1,0 +1,101 @@
+import { spawnSync } from "node:child_process";
+import { mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { withMemoryLock } from "./memory-lock";
+
+const dirs: Array<string> = [];
+
+afterEach(async () => {
+  await Promise.all(
+    dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })),
+  );
+});
+
+async function lockPath(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "pond-memory-lock-"));
+  dirs.push(dir);
+  return join(dir, "index.db.memory-lock");
+}
+
+/** The pid of a process that has already exited. */
+function deadPid(): number {
+  const child = spawnSync(process.execPath, ["-e", ""], {
+    env: { ELECTRON_RUN_AS_NODE: "1" },
+  });
+  if (!child.pid) throw new Error("couldn't start a child process");
+  return child.pid;
+}
+
+describe("memory lock", () => {
+  let exited = 0;
+  beforeAll(() => {
+    exited = deadPid();
+  });
+
+  it("runs one holder at a time and removes the lock after", async () => {
+    const path = await lockPath();
+    const order: Array<string> = [];
+    const hold = (name: string) =>
+      withMemoryLock(path, async () => {
+        order.push(`${name} in`);
+        await sleep(30);
+        order.push(`${name} out`);
+      });
+    await Promise.all([hold("a"), hold("b")]);
+    /** Either may win the first open; the other only starts after it leaves. */
+    const first = order[0]?.charAt(0) ?? "";
+    const second = first === "a" ? "b" : "a";
+    expect(order).toEqual([
+      `${first} in`,
+      `${first} out`,
+      `${second} in`,
+      `${second} out`,
+    ]);
+    await expect(readFile(path)).rejects.toThrow();
+  });
+
+  it("releases the lock when the holder throws", async () => {
+    const path = await lockPath();
+    await expect(
+      withMemoryLock(path, async () => {
+        throw new Error("boom");
+      }),
+    ).rejects.toThrow("boom");
+    expect(await withMemoryLock(path, async () => "next")).toEqual({
+      locked: true,
+      value: "next",
+    });
+  });
+
+  it("takes over a lock left by a process that exited", async () => {
+    const path = await lockPath();
+    await writeFile(path, `${exited} left-behind`);
+    expect(await withMemoryLock(path, async () => "mine", 500)).toEqual({
+      locked: true,
+      value: "mine",
+    });
+  });
+
+  it("takes over a lock older than any real write", async () => {
+    const path = await lockPath();
+    await writeFile(path, `${process.ppid} stuck`);
+    const old = new Date(Date.now() - 60_000);
+    await utimes(path, old, old);
+    expect(await withMemoryLock(path, async () => "mine", 500)).toEqual({
+      locked: true,
+      value: "mine",
+    });
+  });
+
+  it("gives up when a live process keeps the lock", async () => {
+    const path = await lockPath();
+    await writeFile(path, `${process.ppid} busy`);
+    expect(await withMemoryLock(path, async () => "never", 100)).toEqual({
+      locked: false,
+    });
+    expect(await readFile(path, "utf8")).toBe(`${process.ppid} busy`);
+  });
+});

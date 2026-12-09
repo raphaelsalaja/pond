@@ -8,7 +8,7 @@ import type { MemoryReconcileReport } from "./memory-index";
 let embedding: Promise<void> | null = null;
 
 /** Fills missing memory vectors one batch at a time, once per Library at a time. */
-function embedMemory(db: Db): void {
+export function embedLibraryMemory(db: Db): void {
   embedding ??= (async () => {
     const embedder = await memoryEmbedder();
     if (!embedder) return;
@@ -45,6 +45,6 @@ export async function reconcileLibraryMemory(
       unreadable: report.issues.length,
     });
   }
-  embedMemory(db);
+  embedLibraryMemory(db);
   return report;
 }

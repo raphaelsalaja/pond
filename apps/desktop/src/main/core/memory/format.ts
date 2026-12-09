@@ -74,6 +74,24 @@ export interface MemoryUnit {
   managed: boolean;
 }
 
+/** A unit as it crosses a process boundary, such as Pond's reply to a `Pond --mcp` write. */
+export const MemoryUnitSchema = z.object({
+  id: MemoryIdSchema,
+  path: z.string(),
+  version: z.number(),
+  kind: z.enum(MEMORY_KINDS),
+  scope: z.string(),
+  occurredAt: z.string().nullable(),
+  recordedAt: z.string(),
+  actor: z.string(),
+  saves: z.array(z.string()),
+  supersedes: z.string().nullable(),
+  title: z.string(),
+  body: z.string(),
+  extra: z.record(z.string(), z.custom<JsonValue>(isJsonValue)),
+  managed: z.boolean(),
+}) satisfies z.ZodType<MemoryUnit>;
+
 export type MemoryIssueReason = "frontmatter" | "fields" | "version";
 
 export type MemoryParse =
