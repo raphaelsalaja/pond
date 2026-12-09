@@ -4,72 +4,25 @@ import type Database from "better-sqlite3";
 import { asc } from "drizzle-orm";
 import { z } from "zod";
 import {
-  blurhashColor,
-  exploreScope,
-  placeArrivals,
-} from "../../shared/explore-layout";
-import type { ExploreCell, ExploreLayout } from "../../shared/explore-layout";
+  mediaEmbeddingVersion,
+  textEmbeddingVersion,
+} from "../../shared/embeddings";
+import { blurhashColor, exploreScope } from "../../shared/explore-layout";
+import type { ExploreLayout } from "../../shared/explore-layout";
 import type { Db } from "../db";
+import type { ExploreWorkerRequest } from "./explore/contract";
+import {
+  exploreLayoutVersion,
+  MIN_LAYOUT,
+  placeExploreLayout,
+} from "./explore/layout-store";
+import type { PlaceResult } from "./explore/layout-store";
 import { libraryQueryWhere } from "./library-query";
 
-/**
- * Explore cells are derived index data: they never touch a Save's folder on disk. There is no foreign key to `saves`,
- * so a Library rebuild that rewrites Save rows keeps every map, and a Save that returns from the Trash keeps its cell.
- */
-export function ensureExploreTables(sqlite: Database.Database): void {
-  sqlite.exec(`
-    CREATE TABLE IF NOT EXISTS explore_cells (
-      scope TEXT NOT NULL,
-      save_id TEXT NOT NULL,
-      col INTEGER NOT NULL,
-      row INTEGER NOT NULL,
-      PRIMARY KEY (scope, save_id)
-    ) WITHOUT ROWID;
-    CREATE UNIQUE INDEX IF NOT EXISTS explore_cells_cell_idx
-      ON explore_cells(scope, col, row);
-  `);
-}
-
-const CellRowSchema = z.object({
-  saveId: z.string(),
-  col: z.number().int(),
-  row: z.number().int(),
-});
-
-/**
- * Cells for these Saves, oldest first, in one transaction: Saves with a cell keep it, and the rest are placed past the
- * scope's outermost cell and stored. Returns one cell per id, in order.
- */
-export function syncExploreCells(
-  sqlite: Database.Database,
-  scope: string,
-  ids: ReadonlyArray<string>,
-): Array<ExploreCell> {
-  return sqlite.transaction(() => {
-    const known = new Map<string, ExploreCell>();
-    for (const raw of sqlite
-      .prepare(
-        "SELECT save_id AS saveId, col, row FROM explore_cells WHERE scope = ?",
-      )
-      .all(scope)) {
-      const { saveId, col, row } = CellRowSchema.parse(raw);
-      known.set(saveId, { col, row });
-    }
-    const arrivals = ids.filter((id) => !known.has(id));
-    if (arrivals.length > 0) {
-      const insert = sqlite.prepare(
-        "INSERT INTO explore_cells (scope, save_id, col, row) VALUES (?, ?, ?, ?)",
-      );
-      const cells = placeArrivals(known.values(), arrivals.length);
-      for (const [index, cell] of cells.entries()) {
-        const id = arrivals[index] ?? "";
-        insert.run(scope, id, cell.col, cell.row);
-        known.set(id, cell);
-      }
-    }
-    return ids.map((id) => known.get(id) ?? { col: 0, row: 0 });
-  })();
-}
+/** Lays a scope out and stores it. Main passes the utility-process worker. */
+export type ExplorePlacer = (
+  request: ExploreWorkerRequest,
+) => Promise<PlaceResult>;
 
 /** The folder and every folder under it. */
 function folderTree(
@@ -91,13 +44,47 @@ function folderTree(
   return [...tree];
 }
 
+const StoredSchema = z.object({
+  id: z.string(),
+  col: z.number().int(),
+  row: z.number().int(),
+  waiting: z.number().int(),
+  ready: z.number().int(),
+});
+const CountSchema = z.object({ n: z.number().int() });
+
+/** Where every Save of the scope sits on the stored map, and which of them wait in the ring with a vector now ready. */
+function readStored(
+  sqlite: Database.Database,
+  scope: string,
+  version: string,
+  models: { text: string; clip: string },
+) {
+  return z.array(StoredSchema).parse(
+    sqlite
+      .prepare(
+        `SELECT p.save_id AS id, p.col AS col, p.row AS row,
+                (p.reduced IS NULL) AS waiting,
+                (p.reduced IS NULL AND s.id IS NOT NULL AND (
+                  (s.embedding IS NOT NULL AND s.embedding_model = ?) OR
+                  (s.clip_embedding IS NOT NULL AND s.clip_model = ?))) AS ready
+           FROM explore_positions p LEFT JOIN saves s ON s.id = p.save_id
+          WHERE p.scope = ? AND p.version = ?`,
+      )
+      .all(models.text, models.clip, scope, version),
+  );
+}
+
 /**
  * The Explore map for the whole Library, or for one Folder and its subfolders: the live Saves the Library grid shows for
- * that scope, each with its cell, media aspect and average colour.
+ * that scope, each with its cell, media aspect and average colour. Saves are placed by meaning. Opening a scope whose map
+ * is already stored only reads it; new Saves, Saves whose vector just arrived, and a new embedding model send the work to
+ * `place`, which main runs in a utility process.
  */
 export async function loadExploreLayout(
   db: Db,
   folderId?: string,
+  place?: ExplorePlacer,
 ): Promise<ExploreLayout> {
   const scope = exploreScope(folderId);
   const folderIds = folderId
@@ -124,19 +111,53 @@ export async function loadExploreLayout(
     )
     .orderBy(asc(saves.savedAt), asc(saves.id));
   const ids = rows.map((row) => row.id);
-  const cells = syncExploreCells(db.$raw, scope, ids);
+  const models = {
+    text: textEmbeddingVersion(),
+    clip: mediaEmbeddingVersion(),
+  };
+  const version = exploreLayoutVersion(models);
+  const sqlite = db.$raw;
+
+  let stored = readStored(sqlite, scope, version, models);
+  const hasLayout =
+    CountSchema.parse(
+      sqlite
+        .prepare(
+          "SELECT count(*) AS n FROM explore_layouts WHERE scope = ? AND version = ?",
+        )
+        .get(scope, version),
+    ).n > 0;
+  const placedIds = new Set(stored.map((row) => row.id));
+  const live = new Set(ids);
+  const arrivals = ids.some((id) => !placedIds.has(id));
+  const ready = stored.filter(
+    (row) => row.ready === 1 && live.has(row.id),
+  ).length;
+  /** Without a map yet, a few ready vectors aren't worth a run: the worker would leave them in the ring anyway. */
+  if (arrivals || (hasLayout ? ready > 0 : ready >= MIN_LAYOUT)) {
+    const request = { dbPath: sqlite.name, scope, models, ids };
+    /** Without a worker (tests, scripts) the placement runs here, on this connection. */
+    if (place) await place(request);
+    else placeExploreLayout(sqlite, request);
+    stored = readStored(sqlite, scope, version, models);
+  }
+
+  const cells = new Map(stored.map((row) => [row.id, row]));
   const layout: ExploreLayout = {
     scope,
+    version,
     ids,
     cols: new Int32Array(ids.length),
     rows: new Int32Array(ids.length),
     aspects: new Float32Array(ids.length),
     colors: new Int32Array(ids.length),
+    waiting: 0,
   };
   for (const [index, row] of rows.entries()) {
-    const cell = cells[index] ?? { col: 0, row: 0 };
-    layout.cols[index] = cell.col;
-    layout.rows[index] = cell.row;
+    const cell = cells.get(row.id);
+    layout.cols[index] = cell?.col ?? 0;
+    layout.rows[index] = cell?.row ?? 0;
+    if (!cell || cell.waiting === 1) layout.waiting++;
     layout.aspects[index] =
       row.width && row.height ? row.width / row.height : 0;
     layout.colors[index] = blurhashColor(row.blurhash);

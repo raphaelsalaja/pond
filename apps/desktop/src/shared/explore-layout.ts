@@ -1,7 +1,8 @@
 /**
- * Explore's grid layout. Every Save in a scope owns one cell of a square spiral around the origin, oldest at the centre.
- * A cell, once given, is never taken back while its row exists, so new Saves only ever add cells and nothing already on
- * the map moves. Cells live in the Library index as derived data, keyed by scope.
+ * Explore's grid. Every Save in a scope owns one cell, placed by meaning so related Saves sit together with whitespace
+ * between neighbourhoods. A cell, once given, never moves: new Saves take free cells beside their nearest neighbours.
+ * Saves with no vector yet wait in a square ring around the map and move in once, when their vector arrives. Cells live in
+ * the Library index as derived data, keyed by scope and by the embedding models that placed them.
  */
 
 export interface ExploreCell {
@@ -15,6 +16,8 @@ export interface ExploreCell {
  */
 export interface ExploreLayout {
   scope: string;
+  /** The layout method and both embedding models that placed these cells. */
+  version: string;
   ids: Array<string>;
   cols: Int32Array;
   rows: Int32Array;
@@ -22,6 +25,8 @@ export interface ExploreLayout {
   aspects: Float32Array;
   /** Average colour as 0xRRGGBB, or -1 when the Save has no blurhash yet. */
   colors: Int32Array;
+  /** Saves in the ring around the map, waiting for a vector before they can be placed by meaning. */
+  waiting: number;
 }
 
 export interface ExploreQueryInputs {
@@ -60,24 +65,6 @@ export function spiralIndex({ col, row }: ExploreCell): number {
   if (row === ring) return start + side + ring - 1 - col;
   if (col === -ring) return start + 2 * side + ring - 1 - row;
   return start + 3 * side + col + ring - 1;
-}
-
-/**
- * Cells for Saves that have none yet, in the order given, past the outermost cell already taken. Taken cells include those
- * of Saves that left the scope, so a Save that comes back from the Trash lands where it was, and its gap stays whitespace
- * rather than pulling a stranger into a neighbourhood people remember.
- */
-export function placeArrivals(
-  taken: Iterable<ExploreCell>,
-  count: number,
-): Array<ExploreCell> {
-  let frontier = 0;
-  for (const cell of taken) {
-    frontier = Math.max(frontier, spiralIndex(cell) + 1);
-  }
-  return Array.from({ length: count }, (_, offset) =>
-    spiralCell(frontier + offset),
-  );
 }
 
 const BASE83 =

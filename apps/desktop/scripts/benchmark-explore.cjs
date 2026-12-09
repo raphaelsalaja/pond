@@ -3,8 +3,8 @@
  * on the whole Library and drives its camera along fixed paths from the renderer spike (#1066), reading frame times from
  * `requestAnimationFrame` and process memory after each path.
  */
-const { app } = require("electron");
-const { writeFileSync } = require("node:fs");
+const { app, utilityProcess } = require("electron");
+const { readdirSync, writeFileSync } = require("node:fs");
 const nodePath = require("node:path");
 const { footprintTotals, snapshot } = require("./benchmark/metrics.cjs");
 const {
@@ -28,6 +28,31 @@ if (!(size > 0) || !sandbox || !output) {
   );
   process.exit(1);
 }
+
+/** Listens to the Explore layout worker's answers, which carry how long it spent reading, computing and writing. */
+const placements = [];
+const fork = utilityProcess.fork.bind(utilityProcess);
+utilityProcess.fork = (modulePath, ...rest) => {
+  const child = fork(modulePath, ...rest);
+  if (String(modulePath).includes("explore-layout-worker")) {
+    const began = performance.now();
+    child.on("message", (message) => {
+      if (!message?.ok) return;
+      const { full, placed, pending, readMs, computeMs, writeMs } =
+        message.result;
+      placements.push({
+        full,
+        placed,
+        pending,
+        readMs: Math.round(readMs),
+        computeMs: Math.round(computeMs),
+        writeMs: Math.round(writeMs),
+        wallMs: Math.round(performance.now() - began),
+      });
+    });
+  }
+  return child;
+};
 
 keepPainting();
 app.on("browser-window-created", (_, win) => keepOffscreen(win));
@@ -194,22 +219,107 @@ const PAGE = String.raw`(() => {
   return { refresh, run, settle, fit, cards: scene.stats().cards };
 })()`;
 
-async function measureLayout(win) {
-  /** The first query places every Save and stores its cell; later ones read the cache. */
+/** Every hundredth Save waits for its vector until the map exists, so its placement times the arrival path. */
+const held = (index) => index % 100 === 37;
+
+/** Times `count` opens of the whole Library's map in the page, and returns them with the last map's version and ring. */
+async function measureLayout(win, count) {
   return evalIn(
     win,
     `(async () => {
     const times = [];
-    for (let k = 0; k < 3; k++) {
+    let layout = null;
+    for (let k = 0; k < ${count}; k++) {
       const began = performance.now();
-      const layout = await window.pond.query("explore.layout", {});
+      layout = await window.pond.query("explore.layout", {});
       times.push(Math.round(performance.now() - began));
       if (layout.ids.length !== ${size}) throw new Error("layout has " + layout.ids.length + " cards");
     }
-    return times;
+    window.__previousLayout = window.__lastLayout;
+    window.__lastLayout = layout;
+    return { times, version: layout.version, waiting: layout.waiting };
   })()`,
-    120_000,
+    900_000,
   );
+}
+
+/**
+ * Bench Libraries are built without the embedding models, so no Save has a vector. This writes made-up ones straight into
+ * the sandbox index, the way the pipeline stores them: 768-d text and image vectors around 80 random topics, under the
+ * models the map is keyed by. Saves already given one are skipped, so a second theme's run finds everything in place.
+ * `share` picks which Saves get theirs now: holding some back times the path that places arrivals.
+ */
+function seedVectors(version, share) {
+  const Database = require("better-sqlite3");
+  const { load } = require("sqlite-vec");
+  const [, textModel, clipModel] = version.split("|");
+  const folder = nodePath.join(app.getPath("userData"), "indexes");
+  const file = readdirSync(folder).find((name) => name.endsWith(".db"));
+  if (!file) throw new Error(`no index in ${folder}`);
+  const sqlite = new Database(nodePath.join(folder, file));
+  sqlite.pragma("busy_timeout = 30000");
+  load(sqlite);
+  let state = 1;
+  const rng = () => {
+    state = (state + 0x6d_2b_79_f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  };
+  const gaussian = () =>
+    Math.sqrt(-2 * Math.log(rng() || 1e-12)) * Math.cos(2 * Math.PI * rng());
+  const DIMS = 768;
+  const TOPICS = 80;
+  const centres = Array.from({ length: TOPICS * 2 }, () =>
+    Float32Array.from({ length: DIMS }, gaussian),
+  );
+  const vector = (centre) => {
+    const out = new Float32Array(DIMS);
+    for (let j = 0; j < DIMS; j++) out[j] = centre[j] + gaussian() * 1.2;
+    return Buffer.from(out.buffer);
+  };
+  const ids = sqlite
+    .prepare(
+      "SELECT id FROM saves WHERE deleted_at IS NULL AND (embedding_model IS NOT ? OR embedding IS NULL) ORDER BY id",
+    )
+    .all(textModel)
+    .map((row) => row.id);
+  const chosen = ids.filter((_, index) => share(index, ids.length));
+  const began = performance.now();
+  const textVec = sqlite.prepare(
+    "INSERT INTO save_text_vec(save_id, embedding) VALUES (?, ?)",
+  );
+  const clipVec = sqlite.prepare(
+    "INSERT INTO save_clip_vec(save_id, embedding) VALUES (?, ?)",
+  );
+  const dropText = sqlite.prepare(
+    "DELETE FROM save_text_vec WHERE save_id = ?",
+  );
+  const dropClip = sqlite.prepare(
+    "DELETE FROM save_clip_vec WHERE save_id = ?",
+  );
+  const mark = sqlite.prepare(
+    "UPDATE saves SET embedding = '[0]', embedding_model = ?, clip_embedding = '[0]', clip_model = ? WHERE id = ?",
+  );
+  for (let start = 0; start < chosen.length; start += 5000) {
+    sqlite.transaction(() => {
+      for (const id of chosen.slice(start, start + 5000)) {
+        /** Topic by a hash of the id, so a Save's topic doesn't follow the order it was saved in. */
+        let hash = 0;
+        for (const char of id)
+          hash = (Math.imul(hash, 31) + char.charCodeAt(0)) | 0;
+        const topic = Math.abs(hash) % TOPICS;
+        dropText.run(id);
+        dropClip.run(id);
+        textVec.run(id, vector(centres[topic * 2]));
+        clipVec.run(id, vector(centres[topic * 2 + 1]));
+        mark.run(textModel, clipModel, id);
+      }
+    })();
+  }
+  sqlite.close();
+  return { seeded: chosen.length, ms: Math.round(performance.now() - began) };
 }
 
 async function memory() {
@@ -252,7 +362,49 @@ async function main() {
   if (total !== size) throw new Error(`Library holds ${total} of ${size}`);
 
   onStep("layout");
-  const layoutMs = await measureLayout(win);
+  /** With no vectors yet every Save waits in the ring: the map a Library has before indexing finishes. */
+  const unembedded = await measureLayout(win, 1);
+  onStep("seed vectors");
+  const seeded = seedVectors(unembedded.version, (index) => !held(index));
+  onStep("layout by meaning");
+  /** The first open lays the Library out in the worker; the next two read the stored map. */
+  const layout = await measureLayout(win, 3);
+  onStep("arrivals");
+  const arriving = seedVectors(unembedded.version, () => true);
+  /** One open that places the held-back 1% beside their neighbours, then one that reads them back. */
+  const arrivals = await measureLayout(win, 2);
+  /** Cards that moved between the map before the arrivals and after: only the held-back Saves leaving the ring may. */
+  const moved = await evalIn(
+    win,
+    `(() => {
+    const before = window.__previousLayout;
+    const after = window.__lastLayout;
+    const index = new Map(after.ids.map((id, i) => [id, i]));
+    let moved = 0;
+    for (const [i, id] of before.ids.entries()) {
+      const j = index.get(id);
+      if (before.cols[i] !== after.cols[j] || before.rows[i] !== after.rows[j]) moved++;
+    }
+    return moved;
+  })()`,
+  );
+  if (moved > arriving.seeded) {
+    throw new Error(`${moved} cards moved when ${arriving.seeded} arrived`);
+  }
+  const layoutMs = {
+    moved,
+    worker: placements,
+    unembedded: unembedded.times[0],
+    unembeddedWaiting: unembedded.waiting,
+    seeded,
+    first: layout.times[0],
+    cached: layout.times.slice(1),
+    waitingAfterFirst: layout.waiting,
+    arrivals: arriving.seeded,
+    withArrivals: arrivals.times[0],
+    cachedAfterArrivals: arrivals.times[1],
+    waitingAfterArrivals: arrivals.waiting,
+  };
   /** Cards with a blurhash colour; the rest wait as the placeholder surface until their picture loads. */
   const coloured = await evalIn(
     win,

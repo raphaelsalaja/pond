@@ -5,7 +5,7 @@ import type Database from "better-sqlite3";
 import { z } from "zod";
 import { seededOrderKey } from "../../shared/order-key";
 import { ensureAssetIndex } from "../core/duplicates/asset-index";
-import { ensureExploreTables } from "../core/explore-layout";
+import { ensureExploreTables } from "../core/explore/layout-store";
 import { ensureMemoryTables } from "../core/memory/memory-index";
 import { ensureSaveRelations } from "../core/relations/save-relations";
 import { ensureRuleTables } from "../core/rules/ledger";
