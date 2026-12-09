@@ -1,6 +1,3 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -37,13 +34,25 @@ const RowSchema = z.object({
 
 const opened: Array<Database.Database> = [];
 afterEach(() => {
-  for (const db of opened.splice(0)) db.close();
+  for (const db of opened.splice(0)) if (db.open) db.close();
 });
 
 function open(): Database.Database {
   const db = new Database(":memory:");
   opened.push(db);
   initializePondSchema(db, () => false);
+  return db;
+}
+
+/**
+ * A new connection to a copy of `from`, which closes. It starts with none of
+ * Pond's functions registered, as a new process would. A copy in memory skips
+ * the per-commit fsyncs a file costs, which take seconds on Windows runners.
+ */
+function reopen(from: Database.Database): Database.Database {
+  const db = new Database(from.serialize());
+  opened.push(db);
+  from.close();
   return db;
 }
 
@@ -195,49 +204,27 @@ describe.skipIf(!nativeSqliteAvailable())("save relations", () => {
   });
 
   it("lets a connection without Pond's functions write Saves, and catches up on the next open", () => {
-    const directory = mkdtempSync(join(tmpdir(), "pond-relations-"));
-    const file = join(directory, "index.db");
-    /** Every connection closes before the folder goes, or Windows refuses to delete the open file. */
-    const connections: Array<Database.Database> = [];
-    const connect = () => {
-      const db = new Database(file);
-      connections.push(db);
-      return db;
-    };
-    try {
-      const first = connect();
-      initializePondSchema(first, () => false);
-      insert(first, "a");
-      first.close();
+    const first = open();
+    insert(first, "a");
 
-      /** An older Pond or the sqlite3 shell: none of Pond's SQL functions are registered. */
-      const bare = connect();
-      insert(bare, "note", { description: "[A](pond://item/a)" });
-      insert(bare, "split1", {
-        source: "instagram",
-        rawSlim: { capture: {}, split: { sourceId: "P", media: [0] } },
-      });
-      bare
-        .prepare("UPDATE saves SET description = ?, title = 't' WHERE id = 'a'")
-        .run("[N](pond://item/note)");
-      bare.prepare("DELETE FROM saves WHERE id = 'split1'").run();
-      expect(rows(bare, false)).toEqual([]);
-      expect(dirty(bare)).toEqual(["a", "note"]);
-      bare.close();
+    /** An older Pond or the sqlite3 shell: none of Pond's SQL functions are registered. */
+    const bare = reopen(first);
+    insert(bare, "note", { description: "[A](pond://item/a)" });
+    insert(bare, "split1", {
+      source: "instagram",
+      rawSlim: { capture: {}, split: { sourceId: "P", media: [0] } },
+    });
+    bare
+      .prepare("UPDATE saves SET description = ?, title = 't' WHERE id = 'a'")
+      .run("[N](pond://item/note)");
+    bare.prepare("DELETE FROM saves WHERE id = 'split1'").run();
+    expect(rows(bare, false)).toEqual([]);
+    expect(dirty(bare)).toEqual(["a", "note"]);
 
-      const next = connect();
-      initializePondSchema(next, () => false);
-      expect(dirty(next)).toEqual([]);
-      expect(rows(next, false)).toEqual(["mention a note", "mention note a"]);
-    } finally {
-      for (const db of connections) if (db.open) db.close();
-      rmSync(directory, {
-        recursive: true,
-        force: true,
-        maxRetries: 5,
-        retryDelay: 100,
-      });
-    }
+    const next = reopen(bare);
+    initializePondSchema(next, () => false);
+    expect(dirty(next)).toEqual([]);
+    expect(rows(next, false)).toEqual(["mention a note", "mention note a"]);
   });
 
   it("rebuilds the same rows from zero", () => {
