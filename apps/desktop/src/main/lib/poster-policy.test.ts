@@ -319,28 +319,48 @@ describe("remotePosterTargets", () => {
     ]);
   });
 
-  it("uses post-media positions for mixed image and video carousels", () => {
+  it("numbers mixed image and video carousels by video position", () => {
     const rawJson = storedAsRawJson({
       capture: {
         media: [
-          { type: "image", url: "https://cdn.test/image.jpg" },
+          { type: "image", url: "https://cdn.test/i1.jpg" },
+          {
+            type: "video",
+            url: "https://cdn.test/v1.mp4",
+            posterUrl: "https://cdn.test/p1.jpg",
+          },
+          { type: "image", url: "https://cdn.test/i2.jpg" },
           {
             type: "video",
             url: "https://cdn.test/v2.mp4",
             posterUrl: "https://cdn.test/p2.jpg",
-          },
-          {
-            type: "video",
-            url: "https://cdn.test/v3.mp4",
-            posterUrl: "https://cdn.test/p3.jpg",
           },
         ],
       },
     });
 
     expect(remotePosterTargets(rawJson, null)).toEqual([
+      { index: 0, url: "https://cdn.test/p1.jpg" },
       { index: 1, url: "https://cdn.test/p2.jpg" },
-      { index: 2, url: "https://cdn.test/p3.jpg" },
+    ]);
+  });
+
+  it("keeps a lone video after an image at the first poster slot", () => {
+    const rawJson = storedAsRawJson({
+      capture: {
+        media: [
+          { type: "image", url: "https://cdn.test/i1.jpg" },
+          {
+            type: "video",
+            url: "https://cdn.test/v1.mp4",
+            posterUrl: "https://cdn.test/p1.jpg",
+          },
+        ],
+      },
+    });
+
+    expect(remotePosterTargets(rawJson, null)).toEqual([
+      { index: 0, url: "https://cdn.test/p1.jpg" },
     ]);
   });
 

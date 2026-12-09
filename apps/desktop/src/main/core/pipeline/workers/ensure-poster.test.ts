@@ -163,6 +163,77 @@ describe("ensureRemotePoster", () => {
     ]);
   });
 
+  it("names mixed carousel posters by video position", async () => {
+    const { runtime, fetched, persisted } = await setup();
+
+    await ensureRemotePoster(
+      "s1",
+      save({
+        rawJson: storedAsRawJson({
+          capture: {
+            media: [
+              { type: "image", url: "https://cdn.test/i1.jpg" },
+              {
+                type: "video",
+                url: "https://cdn.test/v1.mp4",
+                posterUrl: "https://cdn.test/p1.jpg",
+              },
+              { type: "image", url: "https://cdn.test/i2.jpg" },
+              {
+                type: "video",
+                url: "https://cdn.test/v2.mp4",
+                posterUrl: "https://cdn.test/p2.jpg",
+              },
+            ],
+          },
+        }),
+      }),
+      false,
+      runtime,
+    );
+
+    expect(fetched).toEqual([
+      "https://cdn.test/p1.jpg",
+      "https://cdn.test/p2.jpg",
+    ]);
+    expect(persisted[0]?.[2]).toEqual(
+      expect.objectContaining({
+        newFiles: [
+          expect.objectContaining({ filename: "poster-1.jpg" }),
+          expect.objectContaining({ filename: "poster-2.jpg" }),
+        ],
+      }),
+    );
+  });
+
+  it("skips a lone video's existing poster when an image comes first", async () => {
+    const { runtime, fetched, persisted } = await setup();
+
+    await ensureRemotePoster(
+      "s1",
+      save({
+        files: [existingPoster],
+        rawJson: storedAsRawJson({
+          capture: {
+            media: [
+              { type: "image", url: "https://cdn.test/i1.jpg" },
+              {
+                type: "video",
+                url: "https://cdn.test/v1.mp4",
+                posterUrl: POSTER_URL,
+              },
+            ],
+          },
+        }),
+      }),
+      false,
+      runtime,
+    );
+
+    expect(fetched).toEqual([]);
+    expect(persisted).toEqual([]);
+  });
+
   it("backfills only missing positional posters", async () => {
     const urls = [
       "https://cdn.test/poster-1.jpg",

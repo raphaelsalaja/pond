@@ -142,18 +142,22 @@ export interface RemotePosterTarget {
   url: string;
 }
 
+/**
+ * One poster per captured video, numbered by its place among the videos (not
+ * among all post media), the same slots `platformPosterUrl`,
+ * `posterRepairIndexes` and the viewer use.
+ */
 export function remotePosterTargets(
   rawJson: RawJson | null | undefined,
   mediaUrl: string | null | undefined,
 ): Array<RemotePosterTarget> {
   const videos = walkCaptureMedia(rawJson?.capture)
-    .map((media, index) => ({ media, index }))
-    .filter(({ media }) => media.type === "video");
+    .filter((media) => media.type === "video")
+    .map((media, index) => ({ media, index }));
   if (videos.length === 0) return [];
   if (videos.length === 1) {
     const url = remotePosterUrl(rawJson, mediaUrl);
-    const index = videos[0]?.index ?? 0;
-    return url ? [{ index, url }] : [];
+    return url ? [{ index: 0, url }] : [];
   }
 
   const targets: Array<RemotePosterTarget> = [];
@@ -162,12 +166,9 @@ export function remotePosterTargets(
     if (url) targets.push({ index, url });
   }
 
-  const firstIndex = videos[0]?.index ?? 0;
-  if (!targets.some((target) => target.index === firstIndex)) {
+  if (!targets.some((target) => target.index === 0)) {
     const primary = rawJson?.ytdlp?.thumbnail ?? mediaUrl;
-    if (isImageUrl(primary)) {
-      targets.unshift({ index: firstIndex, url: primary });
-    }
+    if (isImageUrl(primary)) targets.unshift({ index: 0, url: primary });
   }
   return targets;
 }
