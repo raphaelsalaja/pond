@@ -27,6 +27,19 @@ describe("canonicalCaptureUrl", () => {
       "https://www.reddit.com/r/a/comments/b1/c/",
       "reddit.com/r/a/comments/b1/c",
     ],
+    [
+      "https://www.youtube.com/watch?v=AAAAAAAAAAA",
+      "youtube.com/watch?v=AAAAAAAAAAA",
+    ],
+    [
+      "https://www.youtube.com/watch?t=42s&v=AAAAAAAAAAA#chapter",
+      "youtube.com/watch?v=AAAAAAAAAAA",
+    ],
+    [
+      "https://m.youtube.com/watch?v=AAAAAAAAAAA",
+      "m.youtube.com/watch?v=AAAAAAAAAAA",
+    ],
+    ["https://www.youtube.com/watch?t=42s", "youtube.com/watch"],
   ])("maps %s to %s", (url, key) => {
     expect(canonicalCaptureUrl(url)).toBe(key);
   });
@@ -62,6 +75,43 @@ describe("capture", () => {
     capture("https://www.threads.com/t/AGAIN", "threads:save", 1000, send);
     capture("https://www.threads.com/t/AGAIN", "threads:save", 6000, send);
     expect(urls).toHaveLength(2);
+  });
+
+  it("saves distinct YouTube videos inside the repeat window", () => {
+    const { urls, send } = recorder();
+    capture(
+      "https://www.youtube.com/watch?v=AAAAAAAAAAA",
+      "youtube:save",
+      1000,
+      send,
+    );
+    capture(
+      "https://www.youtube.com/watch?v=BBBBBBBBBBB",
+      "youtube:save",
+      1100,
+      send,
+    );
+    expect(urls).toEqual([
+      "https://www.youtube.com/watch?v=AAAAAAAAAAA",
+      "https://www.youtube.com/watch?v=BBBBBBBBBBB",
+    ]);
+  });
+
+  it("deduplicates repeat reports of one YouTube video", () => {
+    const { urls, send } = recorder();
+    capture(
+      "https://www.youtube.com/watch?v=CCCCCCCCCCC",
+      "youtube:save",
+      1000,
+      send,
+    );
+    capture(
+      "https://www.youtube.com/watch?utm_source=feed&v=CCCCCCCCCCC",
+      "youtube:save",
+      1100,
+      send,
+    );
+    expect(urls).toEqual(["https://www.youtube.com/watch?v=CCCCCCCCCCC"]);
   });
 });
 
