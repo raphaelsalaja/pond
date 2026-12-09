@@ -34,7 +34,7 @@ import {
   withAccess,
 } from "./results";
 
-export const MEMORY_OVERVIEW_URI = "pond://memory/overview";
+const MEMORY_OVERVIEW_URI = "pond://memory/overview";
 const MEMORY_UNIT_TEMPLATE = "pond://memory/unit/{id}";
 const JSON_TYPE = "application/json";
 /** Units the overview lists by title; their text is one `recall` or resource read away. */
@@ -128,7 +128,7 @@ const REMEMBER: ToolAnnotations = {
 };
 
 /** `mcp:<client>`, from the name the host gave when it connected. */
-export function agentActor(clientName: string | undefined): string {
+function agentActor(clientName: string | undefined): string {
   const slug = (clientName ?? "")
     .toLowerCase()
     .replaceAll(/[^a-z0-9._-]+/g, "-")
@@ -184,7 +184,7 @@ async function currentUnits(): Promise<Array<MemoryUnit>> {
  * The start-here map: the person's context and rules in full, since every
  * session needs them, then each scope and the newest units in it by title.
  */
-export function memoryOverview(units: ReadonlyArray<MemoryUnit>): JsonObject {
+function memoryOverview(units: ReadonlyArray<MemoryUnit>): JsonObject {
   const always = units.filter((unit) =>
     AGENT_REFUSED_KINDS.includes(unit.kind),
   );

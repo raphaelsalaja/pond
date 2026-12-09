@@ -27,8 +27,7 @@ const ACCESS = [
   {
     key: "mcpRemember",
     title: "Write Memory",
-    description:
-      "Let connected apps add to your memory and update it. Your context and rules stay yours to edit.",
+    description: "Let connected apps add to and update your memory.",
   },
 ] as const;
 

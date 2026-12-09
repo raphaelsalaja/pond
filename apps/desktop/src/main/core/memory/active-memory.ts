@@ -25,7 +25,7 @@ export const AGENT_REFUSED_KINDS: ReadonlyArray<MemoryKind> = [
 ];
 
 /** Beside the index, not in the Library, so a synced Library never carries a lock to another Mac. */
-export function memoryLockPath(indexDb: string): string {
+function memoryLockPath(indexDb: string): string {
   return `${indexDb}.memory-lock`;
 }
 
@@ -41,7 +41,7 @@ let bound: {
  * switch to another Library binds a new writer and a caller still holding the
  * old Library's id is refused.
  */
-export async function activeMemoryWriter(): Promise<MemoryWriter> {
+async function activeMemoryWriter(): Promise<MemoryWriter> {
   const db = await getDb();
   const paths = resolvePaths();
   if (bound?.sqlite === db.$raw && bound.root === paths.libraryRoot) {

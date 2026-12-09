@@ -61,12 +61,18 @@ Frontmatter that isn't YAML, has no closing `---`, misses a required field, has 
 `createMemoryWriter` is the only writer. It's bound to one Library's root, id and index, and every write:
 
 1. Checks the caller's `libraryId` against the bound Library.
-2. Waits for the writes before it to the same Library.
+2. Waits for the writes before it to the same Library, in this process and, through a lock file beside the index (`<index>.db.memory-lock`), in every other Pond process.
 3. Reads the unit's file from disk, not the index, so an edit made in another app is kept.
 4. Writes the file atomically: a new file is linked into place only if nothing is at its path; an update replaces the file by rename.
 5. Reconciles, so the index reflects the file just written.
 
-Writes from another process, such as a `Pond --mcp` server while Pond is closed, go through the same files; the app picks them up through the Library watcher or on its next launch.
+`activeMemoryWriter` binds a writer to the Library open in the process. A `Pond --mcp` server hands its writes to the running app over Pond's per-user socket (`memory.remember`), so the app is the one writer and embeds the result with the text model it already holds. When Pond is closed, the server writes the files itself under the same lock, indexes them for keyword recall, and leaves the vectors for the app to fill on its next launch.
+
+Agents outside Pond can't create or change `context` or `directive` units, and can't write at all until the person turns on Write Memory in Settings, Model Context Protocol.
+
+## Recall
+
+`recallMemory` ranks units by keyword and, when semantic search is on, by meaning, then packs whole units into a token budget, best first. A unit another match supersedes is left out. If even the best match doesn't fit, its text is cut and marked `truncated`. Each unit lists the live Saves it cites by id, title and URL.
 
 ## Reconcile
 
