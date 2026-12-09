@@ -6,6 +6,7 @@ import { z } from "zod";
 import { seededOrderKey } from "../../shared/order-key";
 import { ensureAssetIndex } from "../core/duplicates/asset-index";
 import { ensureMemoryTables } from "../core/memory/memory-index";
+import { ensureSaveRelations } from "../core/relations/save-relations";
 import { ensureRuleTables } from "../core/rules/ledger";
 import {
   ensureVecDeleteTrigger,
@@ -65,6 +66,7 @@ export function initializePondSchema(
   if (vectorEnabled) ensureVecTables(sqlite);
   migratePond(sqlite);
   ensureAssetIndex(sqlite);
+  ensureSaveRelations(sqlite);
   ensureRuleTables(sqlite);
   ensureMemoryTables(sqlite);
   sqlite.exec(

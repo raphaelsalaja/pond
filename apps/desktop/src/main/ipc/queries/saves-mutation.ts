@@ -463,9 +463,14 @@ export const savesMutationQueries = {
         .max(10_000),
     }),
     async ({ pairs }) => {
-      const { addDismissals } =
-        await import("../../core/duplicates/dismissals");
-      return { ok: true as const, dismissed: addDismissals(pairs) };
+      const [{ addDismissals, readDismissals }, { syncSeparateRelations }] =
+        await Promise.all([
+          import("../../core/duplicates/dismissals"),
+          import("../../core/relations/save-relations"),
+        ]);
+      const dismissed = addDismissals(pairs);
+      syncSeparateRelations((await getDb()).$raw, readDismissals());
+      return { ok: true as const, dismissed };
     },
   ),
 

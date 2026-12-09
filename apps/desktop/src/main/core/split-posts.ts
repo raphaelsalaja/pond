@@ -1,7 +1,6 @@
 import { saves } from "@pond/schema/db";
 import { EMPTY_QUERY } from "@pond/schema/filters";
-import { splitPostSourceIdSql } from "@pond/schema/filters/fields";
-import { and, isNotNull, sql } from "drizzle-orm";
+import { and, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { SplitPostSummary } from "../../shared/split-posts";
 import type { Db } from "../db";
@@ -10,16 +9,19 @@ import { libraryQueryWhere, librarySortColumn } from "./library-query";
 const MemberRowSchema = z.object({
   id: z.string(),
   source: z.string(),
-  post: z.string(),
+  key: z.string(),
   title: z.string().nullable(),
   savedAt: z.number(),
 });
 const CountRowSchema = z.object({ n: z.number() });
 
+/** Each Save split from a post has one `post` row naming it as `<source>:<sourceId>`. */
+const members = sql`save_relations r join ${saves} on ${saves.id} = r.save_id`;
+
 function splitMembersWhere(hiddenFolderIds: ReadonlyArray<string>) {
   return and(
+    sql`r.kind = 'post'`,
     libraryQueryWhere({ query: EMPTY_QUERY }, hiddenFolderIds),
-    isNotNull(splitPostSourceIdSql()),
   );
 }
 
@@ -30,20 +32,19 @@ export function querySplitPosts(
 ): Array<SplitPostSummary> {
   const rows = z.array(MemberRowSchema).parse(
     db.all(
-      sql`select ${saves.id} as id, ${saves.source} as source, ${splitPostSourceIdSql()} as post,
+      sql`select ${saves.id} as id, ${saves.source} as source, r.target as key,
         ${saves.title} as title, ${saves.savedAt} as savedAt
-        from ${saves}
+        from ${members}
         where ${splitMembersWhere(hiddenFolderIds)}
-        order by source, post, ${librarySortColumn("post")}, ${saves.id} desc`,
+        order by r.target, ${librarySortColumn("post")}, ${saves.id} desc`,
     ),
   );
   const posts = new Map<string, SplitPostSummary>();
   for (const row of rows) {
-    const key = `${row.source}:${row.post}`;
-    const post = posts.get(key);
+    const post = posts.get(row.key);
     if (!post) {
-      posts.set(key, {
-        key,
+      posts.set(row.key, {
+        key: row.key,
         source: row.source,
         title: row.title,
         saveIds: [row.id],
@@ -67,9 +68,9 @@ export function countSplitPosts(
   return CountRowSchema.parse(
     db.get(
       sql`select count(*) as n from (
-        select 1 from ${saves}
+        select 1 from ${members}
         where ${splitMembersWhere(hiddenFolderIds)}
-        group by ${saves.source}, ${splitPostSourceIdSql()}
+        group by r.target
         having count(*) > 1
       )`,
     ),

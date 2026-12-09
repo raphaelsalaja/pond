@@ -3,8 +3,10 @@ import type Database from "better-sqlite3";
 import log from "electron-log/main.js";
 import { recoverBatchJournal } from "../core/batch-journal";
 import { syncDeletedSources } from "../core/deleted-sources-bundle";
+import { dismissalsFile, readDismissals } from "../core/duplicates/dismissals";
 import { backfillFontActivationIndex } from "../core/font-activation";
 import { hydrateOrganizationBundle } from "../core/organization-bundle";
+import { syncSeparateRelations } from "../core/relations/save-relations";
 import { backfillVecBatch, pruneStaleVecRows } from "../core/vec-index";
 import { readOrCreateLibraryId } from "../lib/library-id";
 import { pinOpenLibrary } from "../lib/library-placement";
@@ -76,6 +78,15 @@ async function openPondDb(): Promise<Db> {
   } catch (error) {
     sqlite.close();
     throw error;
+  }
+  try {
+    syncSeparateRelations(
+      sqlite,
+      readDismissals(dismissalsFile(paths.libraryRoot)),
+    );
+  } catch (error) {
+    /** Only Duplicates reads these rows, and it refreshes them before each scan. */
+    log.warn("[pond db] indexing Keep Separate pairs failed", error);
   }
   cachedPond = opened;
   markStartup("index-open");
