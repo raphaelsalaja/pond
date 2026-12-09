@@ -1,8 +1,16 @@
 import type { ExploreLayout } from "@shared/explore-layout";
 import { createAtlas } from "./atlas";
 import type { Atlas } from "./atlas";
+import { decelerate } from "./camera";
 import type { MapBounds } from "./camera";
-import { CARD, createCardSet, fitCamera, setAspect } from "./cards";
+import {
+  CARD,
+  CELL,
+  cellBounds,
+  createCardSet,
+  fitCamera,
+  setAspect,
+} from "./cards";
 import type { Camera } from "./cards";
 import { createGl, FLOATS, PAGE_SIZE } from "./gl";
 import type { DrawGroup, Gl, View } from "./gl";
@@ -47,6 +55,15 @@ export interface ScreenRect {
   height: number;
 }
 
+/** Cells for a rearrangement, one per card in the layout's order. */
+export interface ExploreArrangement {
+  cols: Int32Array;
+  rows: Int32Array;
+}
+
+/** How far a card outside the focus neighbourhood fades: enough to read as background, not enough to vanish. */
+const DIMMED = 0.78;
+
 export interface ExploreScene {
   readonly camera: Camera;
   /** Save ids, one per card, in the layout's order. */
@@ -71,6 +88,16 @@ export interface ExploreScene {
    * runs. Pan, zoom and fly animations drive the camera from here.
    */
   animate(step: (now: number) => boolean): () => void;
+  /**
+   * Keeps `cards` bright and fades every other card, over `seconds`; null brings the whole map back. The focus
+   * neighbourhood uses this.
+   */
+  highlight(cards: ReadonlyArray<number> | null, seconds?: number): void;
+  /**
+   * Moves every card to another cell over `seconds`, card `i` to `cols[i]`, `rows[i]`; null moves them home to the map.
+   * Cards keep their pictures on the way, and `bounds` and `fit` describe the new arrangement from the start.
+   */
+  arrange(cells: ExploreArrangement | null, seconds?: number): void;
   resize(width: number, height: number, dpr: number): void;
   stats(): ExploreStats;
   destroy(): void;
@@ -99,7 +126,17 @@ export function createExploreScene(
   },
 ): ExploreScene {
   const cards = createCardSet(layout, placeholder);
-  const tree = buildQuadtree(cards.left, cards.top, CARD);
+  let tree = buildQuadtree(cards.left, cards.top, CARD);
+  /** Each card's cell on the map, where `arrange(null)` sends it back. */
+  const homeLeft = Float32Array.from(cards.left);
+  const homeTop = Float32Array.from(cards.top);
+  /** Per card, how far it fades while the map is dimmed; `dim` is how far the dimming has come, 0 to 1. */
+  const fade = new Float32Array(cards.count);
+  let dim = 0;
+  let cancelDim: (() => void) | null = null;
+  /** Set while cards travel between arrangements: the tree is stale, so culling scans every card. */
+  let moving = false;
+  let cancelMove: (() => void) | null = null;
   const maxPages = Math.max(
     TIERS.length,
     Math.floor(BUDGET_BYTES / (PAGE_SIZE * PAGE_SIZE * 4)),
@@ -197,6 +234,34 @@ export function createExploreScene(
     out[o + 8] = cards.rgb[card * 3] ?? 0;
     out[o + 9] = cards.rgb[card * 3 + 1] ?? 0;
     out[o + 10] = cards.rgb[card * 3 + 2] ?? 0;
+    out[o + 11] = fade[card] ?? 0;
+  }
+
+  /** Rewrites every card's instance, after a change that touches them all. */
+  function rewriteAll(): void {
+    for (let card = 0; card < cards.count; card++) write(all, card, card);
+    dirtyLo = 0;
+    dirtyHi = cards.count;
+  }
+
+  /** The cards whose cell overlaps a world box, by scanning them all: for frames where the tree is out of date. */
+  function scan(
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    out: Int32Array,
+  ): number {
+    let found = 0;
+    for (let card = 0; card < cards.count; card++) {
+      const left = cards.left[card] ?? 0;
+      const top = cards.top[card] ?? 0;
+      if (left + CARD < x0 || left > x1 || top + CARD < y0 || top > y1) {
+        continue;
+      }
+      out[found++] = card;
+    }
+    return found;
   }
 
   function grow(needed: number): void {
@@ -254,6 +319,7 @@ export function createExploreScene(
     y0: 0,
     zoom: 1,
     radius: 0,
+    dim: 0,
   };
 
   function render(now: number): void {
@@ -281,7 +347,8 @@ export function createExploreScene(
     view.y0 = y0;
     view.zoom = zoom;
     view.radius = cornerRadius(longest, radius);
-    const shown = tree.query(
+    view.dim = dim;
+    const shown = (moving ? scan : tree.query)(
       x0,
       y0,
       camera.x + width / 2 / zoom,
@@ -403,7 +470,7 @@ export function createExploreScene(
     const wx = camera.x + (px - width / 2) / camera.zoom;
     const wy = camera.y + (py - height / 2) / camera.zoom;
     const r = reach / camera.zoom;
-    return tree.query(wx - r, wy - r, wx + r, wy + r, probe);
+    return (moving ? scan : tree.query)(wx - r, wy - r, wx + r, wy + r, probe);
   }
 
   function cardRect(card: number): ScreenRect {
@@ -483,6 +550,86 @@ export function createExploreScene(
       return () => {
         steps.delete(step);
       };
+    },
+    highlight(list, seconds = 0) {
+      cancelDim?.();
+      cancelDim = null;
+      const from = dim;
+      const to = list ? 1 : 0;
+      if (list) {
+        fade.fill(DIMMED);
+        for (const card of list) if (card >= 0) fade[card] = 0;
+        rewriteAll();
+      }
+      const settle = () => {
+        dim = to;
+        if (!list) {
+          fade.fill(0);
+          rewriteAll();
+        }
+        invalidate();
+      };
+      if (seconds <= 0 || from === to) {
+        settle();
+        return;
+      }
+      let began = -1;
+      cancelDim = scene.animate((now) => {
+        if (began < 0) began = now;
+        const t = Math.min(1, (now - began) / 1000 / seconds);
+        dim = from + (to - from) * decelerate(t);
+        if (t < 1) return true;
+        cancelDim = null;
+        settle();
+        return false;
+      });
+    },
+    arrange(cells, seconds = 0) {
+      cancelMove?.();
+      cancelMove = null;
+      const fromLeft = Float32Array.from(cards.left);
+      const fromTop = Float32Array.from(cards.top);
+      const toLeft = cells ? new Float32Array(cards.count) : homeLeft;
+      const toTop = cells ? new Float32Array(cards.count) : homeTop;
+      if (cells) {
+        for (let card = 0; card < cards.count; card++) {
+          toLeft[card] = (cells.cols[card] ?? 0) * CELL - CARD / 2;
+          toTop[card] = (cells.rows[card] ?? 0) * CELL - CARD / 2;
+        }
+      }
+      cards.bounds = cellBounds(toLeft, toTop);
+      const settle = () => {
+        cards.left.set(toLeft);
+        cards.top.set(toTop);
+        tree = buildQuadtree(cards.left, cards.top, CARD);
+        moving = false;
+        rewriteAll();
+        invalidate();
+      };
+      if (seconds <= 0) {
+        settle();
+        return;
+      }
+      moving = true;
+      let began = -1;
+      cancelMove = scene.animate((now) => {
+        if (began < 0) began = now;
+        const t = Math.min(1, (now - began) / 1000 / seconds);
+        if (t >= 1) {
+          cancelMove = null;
+          settle();
+          return false;
+        }
+        const e = decelerate(t);
+        for (let card = 0; card < cards.count; card++) {
+          const fl = fromLeft[card] ?? 0;
+          const ft = fromTop[card] ?? 0;
+          cards.left[card] = fl + ((toLeft[card] ?? 0) - fl) * e;
+          cards.top[card] = ft + ((toTop[card] ?? 0) - ft) * e;
+        }
+        rewriteAll();
+        return true;
+      });
     },
     resize(nextWidth, nextHeight, nextDpr) {
       width = Math.max(1, nextWidth);

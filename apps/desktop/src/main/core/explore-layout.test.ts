@@ -7,7 +7,7 @@ import {
 } from "../../shared/embeddings";
 import { wrapSqlite } from "../database/client";
 import { initializePondSchema } from "../db";
-import { loadExploreLayout } from "./explore-layout";
+import { loadExploreLayout, loadExploreNeighbours } from "./explore-layout";
 import { mulberry32 } from "./explore/layout-math";
 import { placeExploreLayout } from "./explore/layout-store";
 import type { ExploreModels } from "./explore/layout-store";
@@ -328,6 +328,44 @@ describe.skipIf(!nativeAvailable())("Explore semantic layout", () => {
         topicOf.get(nearestCard(after.get(id) ?? [0, 0], old)) === topic,
     ).length;
     expect(agree / later.size).toBeGreaterThan(0.95);
+  });
+
+  it("names a Save's neighbours from its own topic, closest first", async () => {
+    const lib = library();
+    const topicOf = seed(lib, topics(6), 6, 30);
+    await loadExploreLayout(lib.db);
+    for (const [id, topic] of [...topicOf].slice(0, 12)) {
+      const near = loadExploreNeighbours(lib.db, id, { count: 10 });
+      expect(near).toHaveLength(10);
+      expect(near).not.toContain(id);
+      const same = near.filter((other) => topicOf.get(other) === topic);
+      expect(same.length).toBeGreaterThanOrEqual(9);
+    }
+  });
+
+  it("finds neighbours among Saves that arrived after the map was cached", async () => {
+    const lib = library();
+    const fixture = topics(4);
+    const topicOf = seed(lib, fixture, 4, 20);
+    await loadExploreLayout(lib.db);
+    const [first] = [...topicOf.keys()];
+    loadExploreNeighbours(lib.db, first ?? "");
+    const later = seed(lib, fixture, 4, 3, "later");
+    await loadExploreLayout(lib.db);
+    const [arrival, topic] = [...later][0] ?? ["", -1];
+    const near = loadExploreNeighbours(lib.db, arrival, { count: 5 });
+    expect(near).toHaveLength(5);
+    expect(
+      near.every((other) => (topicOf.get(other) ?? later.get(other)) === topic),
+    ).toBe(true);
+  });
+
+  it("has no neighbourhood for a Save still waiting for its vector", async () => {
+    const lib = library();
+    seed(lib, topics(4), 4, 10);
+    lib.add(ids(1, "bare"));
+    await loadExploreLayout(lib.db);
+    expect(loadExploreNeighbours(lib.db, ids(1, "bare")[0] ?? "")).toEqual([]);
   });
 
   /** 5,000, as #1129 settled, keeps this well inside the default timeout on CI; `bench:explore` checks 100,000. */

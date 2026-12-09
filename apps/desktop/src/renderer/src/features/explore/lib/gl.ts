@@ -4,14 +4,18 @@
  * draw with no work per card. Closer in, the scene stages only the cards in view, grouped by page, one draw per group.
  */
 
-/** Floats per instance: rect (x, y, w, h in world units), uv (u0, v0, u1, v1), then r, g and b. */
-export const FLOATS = 11;
+/**
+ * Floats per instance: rect (x, y, w, h in world units), uv (u0, v0, u1, v1), r, g and b, then how far the card fades
+ * while the map is dimmed around a focus (0 stays bright).
+ */
+export const FLOATS = 12;
 
 const VERTEX = `#version 300 es
 layout(location = 0) in vec2 a_corner;
 layout(location = 1) in vec4 a_rect;
 layout(location = 2) in vec4 a_uv;
 layout(location = 3) in vec3 a_rgb;
+layout(location = 4) in float a_fade;
 uniform vec2 u_view;
 uniform vec2 u_origin;
 uniform float u_zoom;
@@ -19,6 +23,7 @@ out vec2 v_uv;
 out vec2 v_local;
 flat out vec2 v_size;
 flat out vec3 v_rgb;
+flat out float v_fade;
 void main() {
   vec2 size = a_rect.zw * u_zoom;
   vec2 p = (a_rect.xy - u_origin) * u_zoom + a_corner * size;
@@ -28,6 +33,7 @@ void main() {
   v_local = a_corner * size;
   v_size = size;
   v_rgb = a_rgb;
+  v_fade = a_fade;
 }`;
 
 const FRAGMENT = `#version 300 es
@@ -36,10 +42,12 @@ uniform bool u_textured;
 uniform sampler2D u_page;
 uniform float u_dpr;
 uniform float u_radius;
+uniform float u_dim;
 in vec2 v_uv;
 in vec2 v_local;
 flat in vec2 v_size;
 flat in vec3 v_rgb;
+flat in float v_fade;
 out vec4 color;
 void main() {
   vec4 fill = u_textured ? texture(u_page, v_uv) : vec4(v_rgb, 1.0);
@@ -48,7 +56,7 @@ void main() {
     float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - u_radius;
     fill *= clamp(0.5 - d * u_dpr, 0.0, 1.0);
   }
-  color = fill;
+  color = fill * (1.0 - u_dim * v_fade);
 }`;
 
 export const PAGE_SIZE = 2048;
@@ -82,7 +90,10 @@ export interface DrawGroup {
   count: number;
 }
 
-/** What a frame shows: the view in CSS px, the world point at its top-left, CSS px per world unit and the card corner. */
+/**
+ * What a frame shows: the view in CSS px, the world point at its top-left, CSS px per world unit, the card corner, and how
+ * far dimmed cards have faded, 0 to 1.
+ */
 export interface View {
   width: number;
   height: number;
@@ -91,6 +102,7 @@ export interface View {
   y0: number;
   zoom: number;
   radius: number;
+  dim: number;
 }
 
 export function createGl(canvas: HTMLCanvasElement) {
@@ -112,6 +124,7 @@ export function createGl(canvas: HTMLCanvasElement) {
   const uRadius = gl.getUniformLocation(program, "u_radius");
   const uTextured = gl.getUniformLocation(program, "u_textured");
   const uDpr = gl.getUniformLocation(program, "u_dpr");
+  const uDim = gl.getUniformLocation(program, "u_dim");
   gl.uniform1i(gl.getUniformLocation(program, "u_page"), 0);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -128,7 +141,7 @@ export function createGl(canvas: HTMLCanvasElement) {
   );
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-  for (const location of [1, 2, 3]) {
+  for (const location of [1, 2, 3, 4]) {
     gl.enableVertexAttribArray(location);
     gl.vertexAttribDivisor(location, 1);
   }
@@ -148,6 +161,7 @@ export function createGl(canvas: HTMLCanvasElement) {
       [1, 4, 0],
       [2, 4, 16],
       [3, 3, 32],
+      [4, 1, 44],
     ] as const) {
       gl.vertexAttribPointer(
         location,
@@ -169,6 +183,7 @@ export function createGl(canvas: HTMLCanvasElement) {
     gl.uniform1f(uZoom, view.zoom);
     gl.uniform1f(uRadius, view.radius);
     gl.uniform1f(uDpr, view.dpr);
+    gl.uniform1f(uDim, view.dim);
     gl.bindVertexArray(vao);
   }
 

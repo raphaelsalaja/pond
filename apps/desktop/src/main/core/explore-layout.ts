@@ -22,6 +22,7 @@ import {
   placeExploreLayout,
 } from "./explore/layout-store";
 import type { PlaceResult } from "./explore/layout-store";
+import { exploreNeighbours, forgetNeighbours } from "./explore/neighbours";
 import { libraryQueryWhere } from "./library-query";
 
 /** Lays a scope out and stores it. Main passes the utility-process worker. */
@@ -190,6 +191,7 @@ export async function loadExploreLayout(
           : Promise.resolve(placeExploreLayout(sqlite, request))
       ).finally(() => {
         if (inFlight.get(key) === work) inFlight.delete(key);
+        forgetNeighbours(sqlite.name, scope);
       });
       inFlight.set(key, work);
       work.catch((cause: unknown) => {
@@ -207,6 +209,7 @@ export async function loadExploreLayout(
       await work;
     } finally {
       if (inFlight.get(key) === work) inFlight.delete(key);
+      forgetNeighbours(sqlite.name, scope);
     }
     stored = readStored(sqlite, scope, version, models);
   }
@@ -238,4 +241,29 @@ export async function loadExploreLayout(
     layout.colors[index] = blurhashColor(row.blurhash);
   }
   return layout;
+}
+
+/** How many neighbours a focused card lights up on the map. */
+const NEIGHBOURS = 12;
+
+/**
+ * The Saves nearest in meaning to one Save on a scope's map, closest first. They come from the reduced vectors the map
+ * was placed with, so a neighbourhood agrees with the map and costs no embedding reads.
+ */
+export function loadExploreNeighbours(
+  db: Db,
+  saveId: string,
+  { folderId, count = NEIGHBOURS }: { folderId?: string; count?: number } = {},
+): Array<string> {
+  const version = exploreLayoutVersion({
+    text: textEmbeddingVersion(),
+    clip: mediaEmbeddingVersion(),
+  });
+  return exploreNeighbours(
+    db.$raw,
+    exploreScope(folderId),
+    version,
+    saveId,
+    count,
+  );
 }
