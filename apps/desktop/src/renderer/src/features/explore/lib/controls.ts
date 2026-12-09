@@ -27,9 +27,12 @@ export function prefersReducedMotion(): boolean {
 /** A press that moves less than this, in CSS px, is a click rather than a drag. */
 const CLICK_SLOP = 4;
 
+/** Map-wide commands the keyboard can give: R jumps to a random card, S shuffles, Escape goes back to the map. */
+export type ExploreCommand = "random" | "shuffle" | "home";
+
 export interface ExploreControls {
-  /** Flies the camera to `to`, or jumps there when motion is reduced. */
-  fly(to: Camera): void;
+  /** Flies the camera to `to`, or jumps there when motion is reduced. `onDone` runs once it lands, unless stopped first. */
+  fly(to: Camera, onDone?: () => void): void;
   /** Stops any glide or flight where it is. */
   stop(): void;
   /** While false, the map ignores pointer, wheel and keys: a focused card has them. */
@@ -41,12 +44,14 @@ export interface ExploreControls {
  * Pointer, wheel and keyboard input for an Explore map. Dragging pans and flings on release; the wheel pans, as a
  * trackpad's two-finger scroll does, and pinch or a modifier wheel zooms about the pointer. Arrow keys pan a fifth of the
  * view, plus and minus zoom about the centre, 0 shows the whole map, and Enter or Space focuses the card nearest the
- * centre. `onFocusCard` receives that card, or the one clicked.
+ * centre. `onFocusCard` receives that card, or the one clicked. R, S and Escape go to `onCommand`.
  */
 export function attachControls(
   scene: ExploreScene,
   canvas: HTMLCanvasElement,
   onFocusCard: (card: number) => void,
+  /** Returns whether it acted, so an unhandled Escape still reaches the rest of the app. */
+  onCommand: (command: ExploreCommand) => boolean = () => false,
 ): ExploreControls {
   let enabled = true;
   let cancel: (() => void) | null = null;
@@ -83,11 +88,12 @@ export function attachControls(
     return held.x === camera.x && held.y === camera.y;
   }
 
-  function fly(target: Camera): void {
+  function fly(target: Camera, onDone?: () => void): void {
     stop();
     const to = clamp(target);
     if (prefersReducedMotion()) {
       scene.setCamera(to);
+      onDone?.();
       return;
     }
     const from = scene.camera;
@@ -97,7 +103,10 @@ export function attachControls(
       if (began < 0) began = now;
       const t = Math.min(1, (now - began) / 1000 / seconds);
       scene.setCamera(flightAt(from, to, decelerate(t)));
-      return t < 1;
+      if (t < 1) return true;
+      cancel = null;
+      onDone?.();
+      return false;
     });
   }
 
@@ -222,6 +231,17 @@ export function attachControls(
         break;
       case "0":
         fly(scene.fit());
+        break;
+      case "r":
+      case "R":
+        if (!onCommand("random")) return;
+        break;
+      case "s":
+      case "S":
+        if (!onCommand("shuffle")) return;
+        break;
+      case "Escape":
+        if (!onCommand("home")) return;
         break;
       case "Enter":
       case " ": {

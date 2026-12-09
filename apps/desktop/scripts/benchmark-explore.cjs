@@ -4,7 +4,7 @@
  * `requestAnimationFrame` and process memory after each path.
  */
 const { app, utilityProcess } = require("electron");
-const { readdirSync, writeFileSync } = require("node:fs");
+const { writeFileSync } = require("node:fs");
 const nodePath = require("node:path");
 const { footprintTotals, snapshot } = require("./benchmark/metrics.cjs");
 const {
@@ -14,6 +14,7 @@ const {
   keepPainting,
   openLibrary,
 } = require("./harness/driver.cjs");
+const { seedVectors } = require("./harness/vectors.cjs");
 
 const size = Number(process.env.POND_BENCH_SAVES);
 const sandbox = process.env.POND_SANDBOX;
@@ -132,6 +133,35 @@ const PAGE = String.raw`(() => {
     "pan-wide": () => pan(7, near(0.5, 0.5)),
     "zoom-out": () => fly({ ...near(0.4, 0.55), zoom: 500 / CARD }, fit, 3),
     "zoom-in": () => fly(fit, { ...near(0.62, 0.38), zoom: 500 / CARD }, 3.5),
+    /** Every card travels to a shuffled cell and back while the whole map is in view: the most a frame rewrites. */
+    shuffle: () => {
+      const count = scene.ids.length;
+      const order = Array.from({ length: count }, (_, i) => i);
+      for (let i = count - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+      const side = Math.ceil(Math.sqrt(count));
+      const cols = new Int32Array(count);
+      const rows = new Int32Array(count);
+      for (const [slot, card] of order.entries()) {
+        cols[card] = (slot % side) - Math.floor(side / 2);
+        rows[card] = Math.floor(slot / side) - Math.floor(side / 2);
+      }
+      let back = false;
+      return {
+        seconds: 5,
+        start: fit,
+        begin: () => scene.arrange({ cols, rows }, 2.4),
+        at: (t) => {
+          if (t >= 2.5 && !back) {
+            back = true;
+            scene.arrange(null, 2.4);
+          }
+          return fit;
+        },
+      };
+    },
   };
   const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
   async function settle(limitMs) {
@@ -164,6 +194,7 @@ const PAGE = String.raw`(() => {
     let last = null;
     let began = null;
     let end = before;
+    scenario.begin?.();
     await new Promise((resolve) => {
       scene.animate((now) => {
         if (began === null) began = now;
@@ -243,85 +274,6 @@ async function measureLayout(win, count) {
   );
 }
 
-/**
- * Bench Libraries are built without the embedding models, so no Save has a vector. This writes made-up ones straight into
- * the sandbox index, the way the pipeline stores them: 768-d text and image vectors around 80 random topics, under the
- * models the map is keyed by. Saves already given one are skipped, so a second theme's run finds everything in place.
- * `share` picks which Saves get theirs now: holding some back times the path that places arrivals.
- */
-function seedVectors(version, share) {
-  const Database = require("better-sqlite3");
-  const { load } = require("sqlite-vec");
-  const [, textModel, clipModel] = version.split("|");
-  const folder = nodePath.join(app.getPath("userData"), "indexes");
-  const file = readdirSync(folder).find((name) => name.endsWith(".db"));
-  if (!file) throw new Error(`no index in ${folder}`);
-  const sqlite = new Database(nodePath.join(folder, file));
-  sqlite.pragma("busy_timeout = 30000");
-  load(sqlite);
-  let state = 1;
-  const rng = () => {
-    state = (state + 0x6d_2b_79_f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
-  };
-  const gaussian = () =>
-    Math.sqrt(-2 * Math.log(rng() || 1e-12)) * Math.cos(2 * Math.PI * rng());
-  const DIMS = 768;
-  const TOPICS = 80;
-  const centres = Array.from({ length: TOPICS * 2 }, () =>
-    Float32Array.from({ length: DIMS }, gaussian),
-  );
-  const vector = (centre) => {
-    const out = new Float32Array(DIMS);
-    for (let j = 0; j < DIMS; j++) out[j] = centre[j] + gaussian() * 1.2;
-    return Buffer.from(out.buffer);
-  };
-  const ids = sqlite
-    .prepare(
-      "SELECT id FROM saves WHERE deleted_at IS NULL AND (embedding_model IS NOT ? OR embedding IS NULL) ORDER BY id",
-    )
-    .all(textModel)
-    .map((row) => row.id);
-  const chosen = ids.filter((_, index) => share(index, ids.length));
-  const began = performance.now();
-  const textVec = sqlite.prepare(
-    "INSERT INTO save_text_vec(save_id, embedding) VALUES (?, ?)",
-  );
-  const clipVec = sqlite.prepare(
-    "INSERT INTO save_clip_vec(save_id, embedding) VALUES (?, ?)",
-  );
-  const dropText = sqlite.prepare(
-    "DELETE FROM save_text_vec WHERE save_id = ?",
-  );
-  const dropClip = sqlite.prepare(
-    "DELETE FROM save_clip_vec WHERE save_id = ?",
-  );
-  const mark = sqlite.prepare(
-    "UPDATE saves SET embedding = '[0]', embedding_model = ?, clip_embedding = '[0]', clip_model = ? WHERE id = ?",
-  );
-  for (let start = 0; start < chosen.length; start += 5000) {
-    sqlite.transaction(() => {
-      for (const id of chosen.slice(start, start + 5000)) {
-        /** Topic by a hash of the id, so a Save's topic doesn't follow the order it was saved in. */
-        let hash = 0;
-        for (const char of id)
-          hash = (Math.imul(hash, 31) + char.charCodeAt(0)) | 0;
-        const topic = Math.abs(hash) % TOPICS;
-        dropText.run(id);
-        dropClip.run(id);
-        textVec.run(id, vector(centres[topic * 2]));
-        clipVec.run(id, vector(centres[topic * 2 + 1]));
-        mark.run(textModel, clipModel, id);
-      }
-    })();
-  }
-  sqlite.close();
-  return { seeded: chosen.length, ms: Math.round(performance.now() - began) };
-}
-
 async function memory() {
   const { processes } = snapshot();
   const footprint = await footprintTotals(processes, sandbox);
@@ -365,7 +317,11 @@ async function main() {
   /** With no vectors yet every Save waits in the ring: the map a Library has before indexing finishes. */
   const unembedded = await measureLayout(win, 1);
   onStep("seed vectors");
-  const seeded = seedVectors(unembedded.version, (index) => !held(index));
+  const seeded = seedVectors(
+    app.getPath("userData"),
+    unembedded.version,
+    (index) => !held(index),
+  );
   onStep("first answer");
   /** What Explore asks first: a stand-in at once, while the worker lays out a scope it has never placed. */
   const quick = await evalIn(
@@ -381,7 +337,11 @@ async function main() {
   /** The first open waits for that run in the worker; the next two read the stored map. */
   const layout = await measureLayout(win, 3);
   onStep("arrivals");
-  const arriving = seedVectors(unembedded.version, () => true);
+  const arriving = seedVectors(
+    app.getPath("userData"),
+    unembedded.version,
+    () => true,
+  );
   /** One open that places the held-back 1% beside their neighbours, then one that reads them back. */
   const arrivals = await measureLayout(win, 2);
   /** Cards that moved between the map before the arrivals and after: only the held-back Saves leaving the ring may. */
@@ -402,6 +362,26 @@ async function main() {
   if (moved > arriving.seeded) {
     throw new Error(`${moved} cards moved when ${arriving.seeded} arrived`);
   }
+  onStep("neighbours");
+  /** A focused card's neighbourhood: the first read after arrivals loads every reduced vector, the rest reuse them. */
+  const neighbours = await evalIn(
+    win,
+    `(async () => {
+    const ids = window.__lastLayout.ids;
+    const pick = (k) => ids[Math.floor((k * 7919) % ids.length)];
+    const time = async (saveId) => {
+      const began = performance.now();
+      const { ids: near } = await window.pond.query("explore.neighbours", { saveId });
+      if (near.length === 0) throw new Error("no neighbours for " + saveId);
+      return performance.now() - began;
+    };
+    const cold = await time(pick(1));
+    const warm = [];
+    for (let k = 2; k < 32; k++) warm.push(await time(pick(k)));
+    warm.sort((a, b) => a - b);
+    return { cold: Math.round(cold), warmP50: Math.round(warm[15] * 10) / 10, warmP95: Math.round(warm[28] * 10) / 10 };
+  })()`,
+  );
   const layoutMs = {
     moved,
     worker: placements,
@@ -416,6 +396,7 @@ async function main() {
     withArrivals: arrivals.times[0],
     cachedAfterArrivals: arrivals.times[1],
     waitingAfterArrivals: arrivals.waiting,
+    neighbours,
   };
   /** Cards with a blurhash colour; the rest wait as the placeholder surface until their picture loads. */
   const coloured = await evalIn(
@@ -433,7 +414,14 @@ async function main() {
     `(() => { const gl = document.createElement("canvas").getContext("webgl2"); const info = gl && gl.getExtension("WEBGL_debug_renderer_info"); return gl ? (info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) : "unavailable"; })()`,
   );
   const scenarios = [];
-  for (const name of ["pan", "pan-dense", "pan-wide", "zoom-out", "zoom-in"]) {
+  for (const name of [
+    "pan",
+    "pan-dense",
+    "pan-wide",
+    "zoom-out",
+    "zoom-in",
+    "shuffle",
+  ]) {
     onStep(name);
     const result = await evalIn(
       win,

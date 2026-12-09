@@ -1,10 +1,13 @@
 import type { ExploreLayout } from "@shared/explore-layout";
 
 /** World units per grid cell, and the longest side of the card inside it. A camera zoom of 1 draws a card 200 CSS px long. */
-const CELL = 240;
+export const CELL = 240;
 export const CARD = 200;
 
-/** Typed arrays so the frame loop allocates nothing. `left` and `top` are the card's cell box, which never moves. */
+/**
+ * Typed arrays so the frame loop allocates nothing. `left` and `top` are the card's cell box: its place on the map, or
+ * where a rearrangement such as Shuffle has moved it for now.
+ */
 export interface CardSet {
   count: number;
   ids: ReadonlyArray<string>;
@@ -53,10 +56,6 @@ export function createCardSet(
     rgb: new Float32Array(count * 3),
     bounds: { minX: 0, minY: 0, maxX: 0, maxY: 0 },
   };
-  let minX = Number.POSITIVE_INFINITY;
-  let minY = Number.POSITIVE_INFINITY;
-  let maxX = Number.NEGATIVE_INFINITY;
-  let maxY = Number.NEGATIVE_INFINITY;
   for (let card = 0; card < count; card++) {
     const left = (layout.cols[card] ?? 0) * CELL - CARD / 2;
     const top = (layout.rows[card] ?? 0) * CELL - CARD / 2;
@@ -71,16 +70,30 @@ export function createCardSet(
     cards.rgb[card * 3] = r / 255;
     cards.rgb[card * 3 + 1] = g / 255;
     cards.rgb[card * 3 + 2] = b / 255;
-    minX = Math.min(minX, left);
-    minY = Math.min(minY, top);
-    maxX = Math.max(maxX, left + CARD);
-    maxY = Math.max(maxY, top + CARD);
   }
-  cards.bounds =
-    count > 0
-      ? { minX, minY, maxX, maxY }
-      : { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+  cards.bounds = cellBounds(cards.left, cards.top);
   return cards;
+}
+
+/** The world box that cards with these cell corners cover. */
+export function cellBounds(
+  left: Float32Array,
+  top: Float32Array,
+): CardSet["bounds"] {
+  if (left.length === 0) return { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  for (let card = 0; card < left.length; card++) {
+    const x = left[card] ?? 0;
+    const y = top[card] ?? 0;
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x + CARD);
+    maxY = Math.max(maxY, y + CARD);
+  }
+  return { minX, minY, maxX, maxY };
 }
 
 /** The world point at the centre of the view, and CSS px per world unit. */

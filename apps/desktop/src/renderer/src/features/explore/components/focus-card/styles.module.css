@@ -1,7 +1,7 @@
-.scrim {
+/* The map dims itself around the neighbourhood; this only takes presses on it while a card is focused. */
+.backdrop {
   position: absolute;
   inset: 0;
-  background: var(--ds-scrim);
 }
 
 .card {
@@ -44,4 +44,32 @@
   position: relative;
   flex: 1;
   min-height: 0;
+}
+
+.nearby {
+  display: flex;
+  flex: none;
+  gap: var(--ds-space-md);
+  align-items: center;
+  height: 72px;
+  padding: 0 var(--ds-space-lg);
+  overflow: hidden;
+}
+
+.neighbour {
+  position: relative;
+  flex: none;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  overflow: hidden;
+  cursor: pointer;
+  background: var(--ds-surface-secondary);
+  border: none;
+  border-radius: var(--ds-radius-md);
+
+  &:focus-visible {
+    outline: var(--ds-focus-width) solid var(--ds-focus-outline);
+    outline-offset: var(--ds-focus-offset);
+  }
 }

@@ -37,10 +37,13 @@ export interface ExploreLayout {
 export interface ExploreQueryInputs {
   /** `quick` answers at once with a stand-in while a first map is laid out; see `ExploreLayout.arranging`. */
   "explore.layout": { folderId?: string; quick?: boolean };
+  /** The Saves nearest in meaning to `saveId` on the scope's map, closest first. */
+  "explore.neighbours": { saveId: string; folderId?: string; count?: number };
 }
 
 export interface ExploreQueryResults {
   "explore.layout": ExploreLayout;
+  "explore.neighbours": { ids: Array<string> };
 }
 
 export function exploreScope(folderId?: string): string {

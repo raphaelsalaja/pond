@@ -49,6 +49,8 @@ function stubScene(): ExploreScene & { asked: Array<Array<number>> } {
     },
     fit: () => ({ x: 0, y: 0, zoom: 0.5 }),
     animate: () => () => {},
+    highlight() {},
+    arrange() {},
     resize() {},
     stats: () => STATS,
     destroy() {},
@@ -70,6 +72,8 @@ describe("Explore controls", () => {
   let scene: ReturnType<typeof stubScene>;
   let onFocusCard: ReturnType<typeof vi.fn<(card: number) => void>>;
   let controls: ExploreControls;
+  let commands: Array<string>;
+  let shuffled: boolean;
 
   beforeEach(() => {
     /** Reduced motion makes every flight a jump, so each key's result is there at once. */
@@ -80,7 +84,17 @@ describe("Explore controls", () => {
     document.body.append(canvas);
     scene = stubScene();
     onFocusCard = vi.fn<(card: number) => void>();
-    controls = attachControls(scene, canvas, onFocusCard);
+    commands = [];
+    shuffled = false;
+    controls = attachControls(scene, canvas, onFocusCard, (command) => {
+      commands.push(command);
+      if (command === "shuffle") shuffled = true;
+      if (command === "home") {
+        if (!shuffled) return false;
+        shuffled = false;
+      }
+      return true;
+    });
   });
 
   afterEach(() => {
@@ -144,6 +158,29 @@ describe("Explore controls", () => {
     expect(scene.camera.zoom).toBeCloseTo(0.5 * Math.E, 9);
     expect(scene.camera.x + 200 / scene.camera.zoom).toBeCloseTo(600, 6);
     expect(scene.camera.y).toBeCloseTo(100, 6);
+  });
+
+  it("jumps on R, shuffles on S and goes back to the map on Escape", () => {
+    expect(press(canvas, "r").defaultPrevented).toBe(true);
+    expect(press(canvas, "S").defaultPrevented).toBe(true);
+    expect(press(canvas, "Escape").defaultPrevented).toBe(true);
+    expect(commands).toEqual(["random", "shuffle", "home"]);
+  });
+
+  it("lets Escape through to the app when the map isn't shuffled", () => {
+    const app = vi.fn();
+    window.addEventListener("keydown", app);
+    const event = press(canvas, "Escape");
+    window.removeEventListener("keydown", app);
+    expect(event.defaultPrevented).toBe(false);
+    expect(app).toHaveBeenCalledOnce();
+  });
+
+  it("lands a flight before going on to what comes next", () => {
+    const landed = vi.fn();
+    controls.fly({ x: 100, y: 50, zoom: 1 }, landed);
+    expect(scene.camera).toEqual({ x: 100, y: 50, zoom: 1 });
+    expect(landed).toHaveBeenCalledOnce();
   });
 
   it("leaves the map still while a card is focused", () => {
