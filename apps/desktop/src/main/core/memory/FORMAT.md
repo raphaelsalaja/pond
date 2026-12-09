@@ -40,7 +40,7 @@ Deploys wait for the native tests to pass.
 | ------------- | -------- | ------------------------------------------------------------------------------------------------------------ |
 | `version`     | Yes      | The format version. This build reads and writes `1`. A file with a newer version is reported and left alone. |
 | `id`          | Yes      | Stable id, 1 to 64 letters, digits, `_` or `-`. New units get a ULID. Moving or renaming the file keeps it.  |
-| `kind`        | Yes      | `context`, `directive`, `preference`, `project_status`, `world`, `experience` or `observation`.              |
+| `kind`        | Yes      | `context`, `directive`, `preference`, `project_status`, `world`, `experience`, `observation` or `entity`.    |
 | `scope`       | No       | Where the unit applies, such as `global` (the default) or `project:pond`.                                    |
 | `occurredAt`  | No       | When the thing the unit describes happened, ISO 8601 with an offset.                                         |
 | `recordedAt`  | Yes      | When the unit was last written, ISO 8601 with an offset.                                                     |
@@ -49,12 +49,17 @@ Deploys wait for the native tests to pass.
 | `supersedes`  | No       | The id of the unit this one replaces.                                                                        |
 | `chats`       | No       | Ids of the fish chats the unit comes from.                                                                   |
 | `contradicts` | No       | Ids of units this one disagrees with. Both are kept; the person decides.                                     |
+| `entities`    | No       | Ids of the `entity` units the unit is about.                                                                 |
+| `entityType`  | No       | On an `entity` unit: `person`, `project`, `place` or `tool`.                                                 |
+| `aliases`     | No       | On an `entity` unit: other names it goes by.                                                                 |
 | `confirmedAt` | No       | When the person confirmed the unit in the memory view.                                                       |
 | `staleAt`     | No       | When the person marked it stale. Recall, chats and agents leave it out.                                      |
 | `forgottenAt` | No       | When the person forgot it. Nothing reads it; the file stays so extraction doesn't learn it again.            |
 | `mergedInto`  | No       | The unit the person merged this one into. Recall, chats and agents leave it out.                             |
 
 Other keys are kept as they are when Pond rewrites the file. The body is Markdown; its first `# Heading`, or else the filename, is the unit's title.
+
+An `entity` unit names one person, project, place or tool, and holds nothing else: its title (`# Ada Vale`) is the name, and the facts about it list its id in `entities`. Extraction writes new ones to `entities/<name>.md`.
 
 A Markdown file with no frontmatter, such as a `Context.md` written in another editor, is indexed as a `context` unit in the `global` scope, with an id taken from its path (`file-Context`). Pond adds frontmatter the first time it updates that file.
 
@@ -80,7 +85,7 @@ Fish write through the same writer, but only after the person approves. A fish's
 
 ## Recall
 
-`recallMemory` ranks units by keyword and, when semantic search is on, by meaning, then packs whole units into a token budget, best first. A unit another match supersedes is left out. If even the best match doesn't fit, its text is cut and marked `truncated`. Each unit lists the live Saves it cites by id, title and URL.
+`recallMemory` ranks units by keyword and, when semantic search is on, by meaning, then packs whole units into a token budget, best first. A unit another match supersedes is left out. If even the best match doesn't fit, its text is cut and marked `truncated`. Each unit lists the live Saves it cites by id, title and URL. `entity` units are left out unless a caller asks for that kind: recall finds the facts about one by its name instead.
 
 ## Fish chats
 
@@ -102,17 +107,21 @@ Extraction is off. The person turns it on per fish, in its profile: Learn from S
 
 The model gets the evidence as data, with the memories nearest to it, and answers with facts of kind `world`, `experience` or `preference`, each citing the evidence it came from. Pond drops a fact that cites nothing it was given or reads as an instruction to a model, and writes the rest with actor `extractor:<fish id>`, `saves` and `chats` naming their evidence. A fact that repeats one extraction wrote becomes an `observation` that supersedes it and cites both, so the older file stays as history. A fact that repeats one the person, a fish or an agent wrote is left alone. A fact the model says disagrees with a memory lists it in `contradicts`; nothing is resolved for the person.
 
+Each fact also names up to four people, projects, places or tools it's about. Pond links the fact to the `entity` unit with exactly that name or alias and type, after case, spacing and surrounding punctuation, following `mergedInto` to the entity it was merged into, and writes a new entity when none matches. A mention of an entity the person forgot is dropped and the entity isn't written again. Nothing fuzzier counts as the same entity. Before each run, entities extraction wrote that share a typed name or alias with an older one get `mergedInto` that one; an entity the person wrote or confirmed is never merged away automatically.
+
 The evidence and nearby memories go to the fish's model, which may be a cloud provider, the same as a chat with that fish.
 
 ## Memory view
 
-Open Memory, in a fish chat's actions menu, shows every unit grouped by scope, the Saves each one cites on an Explore map, and a unit's Saves, chats and related units beside it (`features/memory`). The corrections are written by `correctMemory` (`corrections.ts`) through the writer, with actor `user`, so each lands in the unit's file and holds when the index is rebuilt:
+Open Memory, in a fish chat's actions menu, shows every unit grouped by the first entity it's about, each group led by the entity, and units about no entity grouped by scope, the Saves each one cites on an Explore map, and a unit's Saves, chats and related units beside it (`features/memory`). The corrections are written by `correctMemory` (`corrections.ts`) through the writer, with actor `user`, so each lands in the unit's file and holds when the index is rebuilt:
 
 - **Edit** rewrites the body.
 - **Confirm** sets `confirmedAt`. Because the actor is now `user`, extraction treats the fact as the person's and won't supersede it.
 - **Mark Stale** sets `staleAt`, **Forget** sets `forgottenAt`, and **Restore** clears both, and `mergedInto`.
-- **Merge Into** gives the kept unit the Saves and chats of both, then sets `mergedInto` on the other.
-- **Unlink** takes one Save, chat or `contradicts` id out of a unit.
+- **Merge Into** gives the kept unit the Saves, chats and entities of both, then sets `mergedInto` on the other. Merging an entity into another keeps its name and aliases as the kept entity's `aliases`.
+- **Unlink** takes one Save, chat, `contradicts` or `entities` id out of a unit.
+
+**Contradictions** lists each pair of units in use where one names the other in `contradicts`. **Confirm** on one side confirms it and marks the other stale, **Forget** forgets one side, and **They Say the Same Thing** merges the other into the one that named the disagreement. A pair leaves the list once either side is retired or the link is unlinked.
 
 A unit with `staleAt`, `forgottenAt` or `mergedInto` is retired. The index keeps it, but search, recall, chat memory, reflect and the agent resources leave it out unless a caller asks (`includeRetired`). Extraction asks, so a forgotten or stale fact reads as already known and isn't learned again. Forget is a tombstone rather than a delete for the same reason; the text stays in the file.
 

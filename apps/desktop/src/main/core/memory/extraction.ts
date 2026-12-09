@@ -9,6 +9,11 @@ import type { Db } from "../../database/client";
 import { fishScopeFilter } from "../fish/scope";
 import { libraryScopeClauses } from "../library-retrieval";
 import {
+  EntityIndex,
+  mergeDuplicateEntities,
+  resolveEntities,
+} from "./entities";
+import {
   consolidate,
   EXTRACTOR_VERSION,
   extractionPrompt,
@@ -20,7 +25,8 @@ import type {
   ExtractionPrompt,
   KnownMemory,
 } from "./extract";
-import { memoryEvidence } from "./format";
+import { FACT_KINDS, memoryEvidence, memoryMarks } from "./format";
+import type { MemoryUnit } from "./format";
 import { searchMemory } from "./memory-index";
 import type { RememberInput, RememberResult } from "./memory-writer";
 import { saveExcerpts } from "./reflect";
@@ -222,10 +228,16 @@ function union(...lists: ReadonlyArray<ReadonlyArray<string>>): Array<string> {
 
 type Outcome = "added" | "observed" | "known" | "failed";
 
+/** Written by extraction and not since confirmed by the person, so extraction may merge it away. */
+function learnedByExtraction(unit: MemoryUnit): boolean {
+  return isExtractor(unit.actor) && !memoryMarks(unit).confirmedAt;
+}
+
 async function write(
   deps: ExtractionDependencies,
   fish: Fish,
   fact: ExtractedFact,
+  entities: EntityIndex,
 ): Promise<Outcome> {
   const sqlite = deps.db.$raw;
   const superseded = new Set(
@@ -243,6 +255,7 @@ async function write(
   const candidates = searchMemory(sqlite, {
     query: fact.text,
     limit: CANDIDATES,
+    kinds: FACT_KINDS,
     /** A fact the person forgot or marked stale reads as known, so it isn't learned again. */
     includeRetired: true,
   })
@@ -251,7 +264,14 @@ async function write(
   const decision = consolidate(fact, candidates, isExtractor);
   if (decision.action === "known") return "known";
   const actor = extractorActor(fish.id);
+  const linkEntities = () =>
+    resolveEntities(entities, fact.entities, {
+      libraryId: deps.libraryId,
+      actor,
+      remember: (input) => deps.remember(input),
+    });
   if (decision.action === "add") {
+    const about = await linkEntities();
     const result = await deps.remember({
       libraryId: deps.libraryId,
       kind: fact.kind,
@@ -260,6 +280,7 @@ async function write(
       saves: fact.saves,
       chats: fact.chats,
       contradicts: fact.contradicts.length ? fact.contradicts : undefined,
+      entities: about.length ? about : undefined,
     });
     return result.ok ? "added" : "failed";
   }
@@ -275,6 +296,7 @@ async function write(
     return "known";
   }
   const contradicts = union(held.contradicts, fact.contradicts);
+  const linked = union(held.entities, await linkEntities());
   const result = await deps.remember({
     libraryId: deps.libraryId,
     kind: "observation",
@@ -284,6 +306,7 @@ async function write(
     saves: saveIds,
     chats: chats.length ? chats : undefined,
     contradicts: contradicts.length ? contradicts : undefined,
+    entities: linked.length ? linked : undefined,
     supersedes: unit.id,
   });
   return result.ok ? "observed" : "failed";
@@ -295,6 +318,8 @@ export interface ExtractionReport {
   observed: number;
   known: number;
   failed: number;
+  /** Entities extraction wrote twice, merged into one. */
+  mergedEntities: number;
 }
 
 /**
@@ -312,6 +337,7 @@ export async function runMemoryExtraction(
     observed: 0,
     known: 0,
     failed: 0,
+    mergedEntities: 0,
   };
   const learning = deps
     .listFish()
@@ -319,6 +345,16 @@ export async function runMemoryExtraction(
   if (learning.length === 0) return report;
   const sqlite = deps.db.$raw;
   ensureLedger(sqlite);
+  const entities = new EntityIndex(sqlite);
+  report.mergedEntities = await mergeDuplicateEntities(
+    entities,
+    learnedByExtraction,
+    {
+      libraryId: deps.libraryId,
+      actor: "extractor",
+      remember: (input) => deps.remember(input),
+    },
+  );
 
   const read = async (
     fish: Fish,
@@ -329,7 +365,7 @@ export async function runMemoryExtraction(
     if (reply === null) return false;
     report.calls += 1;
     for (const fact of parseExtraction(reply, evidence, known)) {
-      report[await write(deps, fish, fact)] += 1;
+      report[await write(deps, fish, fact, entities)] += 1;
     }
     return true;
   };

@@ -1,12 +1,17 @@
 import {
   Badge,
+  Button,
   ContentRow,
+  Dialog,
   Empty,
   Loader,
   Toggle,
   ToggleGroup,
 } from "@pond/ui";
-import type { MemoryCorrectionInput } from "@shared/memory-view";
+import type {
+  MemoryCorrectionInput,
+  MemoryViewUnit,
+} from "@shared/memory-view";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -19,17 +24,20 @@ import { useLibrarySaveRadius } from "@/features/library/view-state";
 import { MemoryDetail } from "@/features/memory/components/memory-detail";
 import {
   isRetiredMemory,
+  memoryActorLabel,
+  memoryGroups,
   memoryKindLabel,
+  memoryLabel,
   memoryMap,
   memoryStatus,
-  scopeGroups,
-  scopeLabel,
+  openContradictions,
 } from "@/features/memory/lib/memory-map";
+import type { Contradiction } from "@/features/memory/lib/memory-map";
 import { errorCopy } from "@/shared/lib/error-copy";
 import { notify } from "@/shared/lib/toast";
 import styles from "./styles.module.css";
 
-type Filter = "active" | "retired";
+type Filter = "active" | "conflicts" | "retired";
 
 /** The closest a selected memory's Saves are shown: a card 120 CSS px long. */
 const FOCUS_ZOOM = 0.6;
@@ -65,6 +73,10 @@ export function MemoryView() {
   const controlsRef = useRef<ExploreControls | null>(null);
   const radius = useLibrarySaveRadius();
 
+  const conflicts = useMemo(
+    () => openContradictions(view?.units ?? []),
+    [view],
+  );
   const units = useMemo(
     () =>
       (view?.units ?? []).filter(
@@ -72,10 +84,16 @@ export function MemoryView() {
       ),
     [view, filter],
   );
-  const groups = useMemo(() => scopeGroups(units), [units]);
+  const groups = useMemo(
+    () => memoryGroups(units, view?.units ?? []),
+    [units, view],
+  );
   const ordered = useMemo(
-    () => groups.flatMap((group) => group.units),
-    [groups],
+    () =>
+      filter === "conflicts"
+        ? conflicts.flatMap((pair) => [pair.claim, pair.other])
+        : groups.flatMap((group) => group.units),
+    [filter, conflicts, groups],
   );
   const map = useMemo(
     () => memoryMap(view ?? { saves: [] }, ordered),
@@ -179,24 +197,43 @@ export function MemoryView() {
             value={[filter]}
             onValueChange={(value) => {
               const next = value[0];
-              if (next === "active" || next === "retired") setFilter(next);
+              if (
+                next === "active" ||
+                next === "conflicts" ||
+                next === "retired"
+              ) {
+                setFilter(next);
+              }
             }}
           >
             <Toggle type="button" size="sm" value="active">
               In Use
+            </Toggle>
+            <Toggle type="button" size="sm" value="conflicts">
+              Contradictions
+              {conflicts.length ? (
+                <Badge.Root className={styles.count} tone="accent">
+                  {conflicts.length}
+                </Badge.Root>
+              ) : null}
             </Toggle>
             <Toggle type="button" size="sm" value="retired">
               Retired
             </Toggle>
           </ToggleGroup>
         </header>
-        {groups.length ? (
+        {filter === "conflicts" ? (
+          <Contradictions
+            pairs={conflicts}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+            onCorrect={correct}
+          />
+        ) : groups.length ? (
           <div className={styles.groups} data-scroll-fade="vertical">
             {groups.map((group) => (
-              <section key={group.scope} className={styles.group}>
-                <h3 className={styles["group-title"]}>
-                  {scopeLabel(group.scope)}
-                </h3>
+              <section key={group.key} className={styles.group}>
+                <h3 className={styles["group-title"]}>{group.label}</h3>
                 <ul className={styles.units}>
                   {group.units.map((unit) => {
                     const status = memoryStatus(unit);
@@ -209,9 +246,11 @@ export function MemoryView() {
                             onClick={() => setSelectedId(unit.id)}
                           >
                             <ContentRow.Content>
-                              <ContentRow.Title>{unit.title}</ContentRow.Title>
+                              <ContentRow.Title>
+                                {memoryLabel(unit)}
+                              </ContentRow.Title>
                               <ContentRow.Description>
-                                {memoryKindLabel(unit.kind)}
+                                {memoryKindLabel(unit)}
                                 {unit.saves.length
                                   ? ` · ${unit.saves.length} ${unit.saves.length === 1 ? "Save" : "Saves"}`
                                   : ""}
@@ -282,6 +321,120 @@ export function MemoryView() {
           onClose={() => setSelectedId(null)}
         />
       ) : null}
+    </div>
+  );
+}
+
+function dateLabel(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+/**
+ * Memories that disagree, a pair at a time. Pond never picks one: Confirm
+ * keeps the one the person says is right and marks the other stale, Forget
+ * drops one, and Merge keeps the newer wording when both say the same thing.
+ */
+function Contradictions({
+  pairs,
+  selectedId,
+  onSelect,
+  onCorrect,
+}: {
+  pairs: ReadonlyArray<Contradiction<MemoryViewUnit>>;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onCorrect: (correction: MemoryCorrectionInput) => Promise<void>;
+}) {
+  if (!pairs.length) {
+    return (
+      <Empty.Root role="status" className={styles.empty}>
+        <Empty.Title>No Contradictions</Empty.Title>
+        <Empty.Description>
+          When a fish learns something that disagrees with a memory, both show
+          here for you to settle.
+        </Empty.Description>
+      </Empty.Root>
+    );
+  }
+  const side = (unit: MemoryViewUnit, other: MemoryViewUnit) => (
+    <div className={styles.side}>
+      <ContentRow.Root className={styles.row}>
+        <ContentRow.Trigger
+          className={styles.unit}
+          aria-current={unit.id === selectedId || undefined}
+          onClick={() => onSelect(unit.id)}
+        >
+          <ContentRow.Content>
+            <ContentRow.Title className={styles["side-text"]}>
+              {unit.body}
+            </ContentRow.Title>
+            <ContentRow.Description>
+              {memoryActorLabel(unit.actor)}, {dateLabel(unit.recordedAt)}
+            </ContentRow.Description>
+          </ContentRow.Content>
+        </ContentRow.Trigger>
+      </ContentRow.Root>
+      <div className={styles.actions}>
+        <Button
+          size="xs"
+          variant="secondary"
+          onClick={async () => {
+            await onCorrect({ action: "confirm", id: unit.id });
+            await onCorrect({ action: "stale", id: other.id });
+          }}
+        >
+          Confirm
+        </Button>
+        <Button
+          size="xs"
+          variant="ghost"
+          onClick={() =>
+            Dialog.confirm({
+              title: "Forget This Memory",
+              description:
+                "Fish and agents stop reading it, and fish won't learn it again. Its file stays in your Library's memory folder.",
+              confirmLabel: "Forget",
+              confirmVariant: "destructive",
+              onConfirm: () => onCorrect({ action: "forget", id: unit.id }),
+            })
+          }
+        >
+          Forget
+        </Button>
+      </div>
+    </div>
+  );
+  return (
+    <div className={styles.groups} data-scroll-fade="vertical">
+      <p className={styles.hint}>
+        Confirm keeps one and marks the other stale.
+      </p>
+      <ul className={styles.pairs}>
+        {pairs.map((pair) => (
+          <li key={pair.key} className={styles.pair}>
+            {side(pair.claim, pair.other)}
+            {side(pair.other, pair.claim)}
+            <Button
+              className={styles.merge}
+              size="xs"
+              variant="ghost"
+              onClick={() =>
+                void onCorrect({
+                  action: "merge",
+                  id: pair.claim.id,
+                  from: pair.other.id,
+                })
+              }
+            >
+              They Say the Same Thing
+            </Button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

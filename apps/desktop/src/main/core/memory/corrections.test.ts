@@ -154,6 +154,7 @@ describe.runIf(nativeAvailable())("memory corrections", () => {
     expect(kept.evidence).toEqual({
       chats: ["chat-1", "chat-2"],
       contradicts: [],
+      entities: [],
     });
     expect(read(repeat).marks.mergedInto).toBe(posters);
 

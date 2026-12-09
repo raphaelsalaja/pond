@@ -19,6 +19,7 @@ import {
   isRetiredMemory,
   memoryActorLabel,
   memoryKindLabel,
+  memoryLabel,
   memoryStatus,
   scopeLabel,
 } from "@/features/memory/lib/memory-map";
@@ -44,6 +45,10 @@ const STATUS_COPY = {
     "Forgotten. Its file stays so a fish never learns it again; nothing reads it.",
 } as const;
 
+function titled(unit: MemoryViewUnit | undefined): string | undefined {
+  return unit ? memoryLabel(unit) : undefined;
+}
+
 function dateLabel(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, {
     year: "numeric",
@@ -67,12 +72,23 @@ export function MemoryDetail({
   const status = memoryStatus(unit);
   const retired = isRetiredMemory(unit);
   const titleOf = (id: string) =>
-    view.units.find((other) => other.id === id)?.title ?? "A deleted memory";
+    titled(view.units.find((other) => other.id === id)) ?? "A deleted memory";
   const live = new Map(view.saves.map((save) => [save.id, save]));
   const chats = new Map(view.chats.map((chat) => [chat.id, chat]));
+  /** An entity merges into another entity, a memory into another memory. */
   const mergeTargets = view.units.filter(
-    (other) => other.id !== unit.id && !isRetiredMemory(other),
+    (other) =>
+      other.id !== unit.id &&
+      !isRetiredMemory(other) &&
+      (other.kind === "entity") === (unit.kind === "entity"),
   );
+  const mentions =
+    unit.kind === "entity"
+      ? view.units.filter(
+          (other) =>
+            other.entities.includes(unit.id) && !isRetiredMemory(other),
+        )
+      : [];
 
   const actions: Array<MenuItemSpec> = retired
     ? [
@@ -100,7 +116,7 @@ export function MemoryDetail({
           icon: <IconMerge />,
           disabled: !mergeTargets.length,
           items: mergeTargets.map((target) => ({
-            label: target.title,
+            label: memoryLabel(target),
             onClick: () =>
               void onCorrect({ action: "merge", id: target.id, from: unit.id }),
           })),
@@ -122,12 +138,14 @@ export function MemoryDetail({
         },
       ];
 
-  const unlink = (link: "save" | "chat" | "contradicts", target: string) =>
-    void onCorrect({ action: "unlink", id: unit.id, link, target });
+  const unlink = (
+    link: "save" | "chat" | "contradicts" | "entity",
+    target: string,
+  ) => void onCorrect({ action: "unlink", id: unit.id, link, target });
 
   return (
     <aside className={styles.detail} aria-label="Memory Details">
-      <Pane.Header className={styles.header} title={unit.title}>
+      <Pane.Header className={styles.header} title={memoryLabel(unit)}>
         <Menu.Root>
           <Tooltip label="Memory Actions" side="bottom">
             <Menu.Trigger
@@ -159,7 +177,7 @@ export function MemoryDetail({
       </Pane.Header>
       <Pane.Body className={styles.body} data-scroll-fade="vertical">
         <p className={styles.meta}>
-          {memoryKindLabel(unit.kind)} · {scopeLabel(unit.scope)} ·{" "}
+          {memoryKindLabel(unit)} · {scopeLabel(unit.scope)} ·{" "}
           {memoryActorLabel(unit.actor)}, {dateLabel(unit.recordedAt)}
         </p>
         {STATUS_COPY[status] ? (
@@ -253,7 +271,21 @@ export function MemoryDetail({
           )}
         </section>
 
-        {unit.contradicts.length || unit.supersedes || unit.mergedInto ? (
+        {unit.kind === "entity" ? (
+          <p className={styles.meta}>
+            {unit.aliases.length
+              ? `Also called ${unit.aliases.join(", ")}.`
+              : null}{" "}
+            {mentions.length === 1
+              ? "1 memory is about it."
+              : `${mentions.length} memories are about it.`}
+          </p>
+        ) : null}
+
+        {unit.contradicts.length ||
+        unit.entities.length ||
+        unit.supersedes ||
+        unit.mergedInto ? (
           <section className={styles.section} aria-labelledby={linksId}>
             <h3 id={linksId} className={styles["section-title"]}>
               Related Memories
@@ -273,6 +305,18 @@ export function MemoryDetail({
                   onOpen={() => unit.supersedes && onSelect(unit.supersedes)}
                 />
               ) : null}
+              {unit.entities.map((id) => {
+                const entity = view.units.find((other) => other.id === id);
+                return (
+                  <RelatedLink
+                    key={id}
+                    label={entity ? memoryKindLabel(entity) : "Entity"}
+                    title={titleOf(id)}
+                    onOpen={() => onSelect(id)}
+                    onUnlink={() => unlink("entity", id)}
+                  />
+                );
+              })}
               {unit.contradicts.map((id) => (
                 <RelatedLink
                   key={id}
