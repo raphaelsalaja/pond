@@ -73,10 +73,53 @@ describe("memory lock", () => {
   it("takes over a lock left by a process that exited", async () => {
     const path = await lockPath();
     await writeFile(path, `${exited} left-behind`);
-    expect(await withMemoryLock(path, async () => "mine", 500)).toEqual({
+    expect(
+      await withMemoryLock(path, async () => "mine", { waitMs: 500 }),
+    ).toEqual({
       locked: true,
       value: "mine",
     });
+  });
+
+  it("lets only one of two processes take over a dead owner's lock", async () => {
+    const path = await lockPath();
+    await writeFile(path, `${exited} left-behind`);
+    /** Each removal lands 10ms later than the one before, so a takeover that checks, then removes, deletes the other's new lock. */
+    let removals = 0;
+    const removeFile = async (file: string) => {
+      removals += 1;
+      await sleep(10 * removals);
+      await rm(file, { force: true });
+    };
+    let holders = 0;
+    let most = 0;
+    const hold = () =>
+      withMemoryLock(
+        path,
+        async () => {
+          holders += 1;
+          most = Math.max(most, holders);
+          await sleep(50);
+          holders -= 1;
+        },
+        { removeFile },
+      );
+    await Promise.all([hold(), hold()]);
+    expect(most).toBe(1);
+    await expect(readFile(path)).rejects.toThrow();
+  });
+
+  it("clears a takeover left by a process that exited mid-takeover", async () => {
+    const path = await lockPath();
+    await writeFile(path, `${exited} left-behind`);
+    await writeFile(`${path}.takeover`, `${exited} taking-over`);
+    expect(
+      await withMemoryLock(path, async () => "mine", { waitMs: 500 }),
+    ).toEqual({
+      locked: true,
+      value: "mine",
+    });
+    await expect(readFile(`${path}.takeover`)).rejects.toThrow();
   });
 
   it("takes over a lock older than any real write", async () => {
@@ -84,7 +127,9 @@ describe("memory lock", () => {
     await writeFile(path, `${process.ppid} stuck`);
     const old = new Date(Date.now() - 60_000);
     await utimes(path, old, old);
-    expect(await withMemoryLock(path, async () => "mine", 500)).toEqual({
+    expect(
+      await withMemoryLock(path, async () => "mine", { waitMs: 500 }),
+    ).toEqual({
       locked: true,
       value: "mine",
     });
@@ -93,7 +138,9 @@ describe("memory lock", () => {
   it("gives up when a live process keeps the lock", async () => {
     const path = await lockPath();
     await writeFile(path, `${process.ppid} busy`);
-    expect(await withMemoryLock(path, async () => "never", 100)).toEqual({
+    expect(
+      await withMemoryLock(path, async () => "never", { waitMs: 100 }),
+    ).toEqual({
       locked: false,
     });
     expect(await readFile(path, "utf8")).toBe(`${process.ppid} busy`);
