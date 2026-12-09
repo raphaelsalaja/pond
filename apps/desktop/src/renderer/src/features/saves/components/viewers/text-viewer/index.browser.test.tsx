@@ -6,11 +6,13 @@ import {
   $getSelection,
   $isRangeSelection,
   $isTextNode,
+  COMMAND_PRIORITY_LOW,
   FORMAT_TEXT_COMMAND,
   getNearestEditorFromDOMNode,
   KEY_DOWN_COMMAND,
   KEY_ENTER_COMMAND,
 } from "lexical";
+import type { LexicalEditor } from "lexical";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -59,6 +61,37 @@ function editorFromHost(root: HTMLElement) {
     throw new Error("Missing editor");
   }
   return editor;
+}
+
+/**
+ * Presses Enter once an open typeahead takes it. Lexical's menu shows its first option as selected straight away but
+ * listens for Enter only after React's passive effects run, so an Enter pressed in between would reach the editor.
+ * Until the menu takes it, each press is held back here so the editor never sees it.
+ */
+async function pressEnterInMenu(editor: LexicalEditor) {
+  let missed = false;
+  const unregister = editor.registerCommand(
+    KEY_ENTER_COMMAND,
+    () => {
+      missed = true;
+      return true;
+    },
+    COMMAND_PRIORITY_LOW,
+  );
+  try {
+    await vi.waitFor(async () => {
+      missed = false;
+      await act(async () => {
+        editor.dispatchCommand(
+          KEY_ENTER_COMMAND,
+          new KeyboardEvent("keydown", { key: "Enter" }),
+        );
+      });
+      expect(missed).toBe(false);
+    });
+  } finally {
+    unregister();
+  }
 }
 
 function checklistItem(root: HTMLElement, text: string): HTMLElement {
@@ -649,12 +682,7 @@ describe("text viewer", () => {
         )?.textContent,
       ).toBe("Moodboard");
     });
-    await act(async () => {
-      editor.dispatchCommand(
-        KEY_ENTER_COMMAND,
-        new KeyboardEvent("keydown", { key: "Enter" }),
-      );
-    });
+    await pressEnterInMenu(editor);
     expect(markdownFromEditor(editor)).toBe(
       '[Moodboard](pond://item/pic "embed")',
     );
