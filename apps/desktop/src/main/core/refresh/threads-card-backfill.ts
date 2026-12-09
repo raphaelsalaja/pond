@@ -23,7 +23,7 @@ import { postCardFilePlausible } from "./harvest-window/screenshot-plausibility"
 const PAGE_SIZE = 200;
 const MAX_INFLIGHT = 1;
 /** Bump when structured renderer support changes enough to reopen repairs that already failed. */
-const POST_CARD_REPAIR_VERSION = 1;
+const POST_CARD_REPAIR_VERSION = 2;
 /**
  * Each Save renders a light and a dark card, so a large Library would otherwise
  * render for many minutes after every launch. The rest waits for later launches.
@@ -79,14 +79,32 @@ export function needsPostCardStructuredRepair(
   if ((rawJson.postCardRepair?.version ?? 0) >= POST_CARD_REPAIR_VERSION) {
     return false;
   }
+  const mediaPending = (rawJson.postCardMediaPending?.urls.length ?? 0) > 0;
   return files.some((file) => {
     const scheme = postCardScheme(file.kind);
     if (!scheme) return false;
     const renderer = rawJson.postCardProvenance?.[scheme]?.renderer;
     if (renderer === "screenshot") return true;
-    if (renderer) return false;
+    if (renderer) {
+      return (
+        mediaPending ||
+        (rawJson.capture?.source === "threads" &&
+          hasPostCardMedia(rawJson.capture))
+      );
+    }
     return !postCardFilePlausible(file);
   });
+}
+
+function hasPostCardMedia(capture: RawJson["capture"]): boolean {
+  const media = [...(capture?.media ?? []), ...(capture?.quoted?.media ?? [])];
+  return (
+    media.some(
+      (item) =>
+        (item.type === "image" && item.url) ||
+        (item.type === "video" && item.posterUrl),
+    ) || Boolean(capture?.card?.imageUrl || capture?.quoted?.card?.imageUrl)
+  );
 }
 
 export function withPostCardRepairAttempt(
@@ -192,18 +210,17 @@ export async function startThreadsCardBackfill(
               row.id,
               captureOptions,
             );
+            if (repair) {
+              await persistPostCardRepairAttempt(db, row.id, runtime);
+            }
             if (result.captured > 0) {
               recaptured += 1;
-            } else {
-              if (repair)
-                await persistPostCardRepairAttempt(db, row.id, runtime);
-              if (
-                stale &&
-                source !== "bluesky" &&
-                needsLiveReplyRecapture(row.rawJson)
-              ) {
-                liveReplies.push({ id: row.id, source });
-              }
+            } else if (
+              stale &&
+              source !== "bluesky" &&
+              needsLiveReplyRecapture(row.rawJson)
+            ) {
+              liveReplies.push({ id: row.id, source });
             }
           } catch (error) {
             log.warn("[pond post-card-backfill] failed", row.id, error);

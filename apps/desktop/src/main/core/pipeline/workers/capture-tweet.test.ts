@@ -66,10 +66,12 @@ function makePorts(
     structuredCardMisses = false,
     renderers = {},
     tweetScreenshotForArgs,
+    unresolvedCardMedia,
   }: {
     structuredCardMisses?: boolean;
     renderers?: Partial<Record<"light" | "dark", StructuredRenderer>>;
     tweetScreenshotForArgs?: (args: TweetShotArgs) => TweetDualResult;
+    unresolvedCardMedia?: Array<string>;
   } = {},
 ) {
   let stored = initial;
@@ -133,7 +135,15 @@ function makePorts(
       renders.bluesky += 1;
       return cardFor(scheme);
     },
-    inlineCaptureAvatars: async (capture: Capture) => ({ capture }),
+    inlineCaptureAvatars: async (capture: Capture) => {
+      const inlined: Awaited<ReturnType<TestPorts["inlineCaptureAvatars"]>> = {
+        capture,
+      };
+      if (unresolvedCardMedia && unresolvedCardMedia.length > 0) {
+        inlined.unresolvedCardMedia = unresolvedCardMedia;
+      }
+      return inlined;
+    },
   } satisfies TestPorts;
 
   return {
@@ -379,6 +389,53 @@ describe("post card renderer provenance", () => {
     ).toBe(true);
   });
 
+  it("records card media that could not be inlined for the post-render repair", async () => {
+    const harness = makePorts(
+      save(postRaw()),
+      {
+        light: { ok: true, png: rendered },
+        dark: { ok: true, png: rendered },
+      },
+      { unresolvedCardMedia: ["https://cdn.example.test/image-1.jpg"] },
+    );
+
+    await harness.runCaptureTweet("save-1");
+
+    expect(harness.getStored().rawJson?.postCardMediaPending).toMatchObject({
+      urls: ["https://cdn.example.test/image-1.jpg"],
+    });
+    expect(harness.getStored().rawJson?.postCardProvenance?.light).toEqual({
+      renderer: "xeet",
+      captureTweetVersion: 13,
+    });
+  });
+
+  it("clears the pending media marker when a forced structured re-render inlines everything", async () => {
+    const raw: RawJson = {
+      ...postRaw(),
+      captureTweetVersion: 13,
+      postCardProvenance: {
+        light: { renderer: "xeet", captureTweetVersion: 13 },
+        dark: { renderer: "xeet", captureTweetVersion: 13 },
+      },
+      postCardMediaPending: {
+        at: "2026-12-07T22:41:10.000Z",
+        urls: ["https://cdn.example.test/image-1.jpg"],
+      },
+    };
+    const harness = makePorts(save(raw), {
+      light: { ok: true, png: rendered },
+      dark: { ok: true, png: rendered },
+    });
+
+    await harness.runCaptureTweet("save-1", { force: true });
+
+    expect(harness.getStored().rawJson?.postCardMediaPending).toBeUndefined();
+    expect(
+      harness.persisted.some((options) => options.writeInfo === true),
+    ).toBe(true);
+  });
+
   it("replaces screenshot provenance and clears the repair marker after a structured render", async () => {
     const raw: RawJson = {
       ...postRaw(),
@@ -411,11 +468,18 @@ describe("post card renderer provenance", () => {
         dark: { renderer: "screenshot", captureTweetVersion: 13 },
       },
       postCardRepair: { version: 1, attemptedAt: "2026-11-16T00:00:00.000Z" },
+      postCardMediaPending: {
+        at: "2026-12-07T22:41:10.000Z",
+        urls: ["https://cdn.example.test/image-1.jpg"],
+      },
     });
 
     expect(parsed.postCardProvenance?.light?.renderer).toBe("xeet");
     expect(parsed.postCardProvenance?.dark?.renderer).toBe("screenshot");
     expect(parsed.postCardRepair?.version).toBe(1);
+    expect(parsed.postCardMediaPending?.urls).toEqual([
+      "https://cdn.example.test/image-1.jpg",
+    ]);
   });
 });
 
