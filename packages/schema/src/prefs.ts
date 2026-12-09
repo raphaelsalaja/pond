@@ -483,6 +483,8 @@ const agent = z.object({
   mcpSearch: z.boolean().catch(true),
   mcpOpen: z.boolean().catch(true),
   mcpExport: z.boolean().catch(true),
+  /** Off until the person turns it on: an agent that writes memory shapes what every other agent reads. */
+  mcpRemember: z.boolean().catch(false),
 });
 
 const ai = z.object({

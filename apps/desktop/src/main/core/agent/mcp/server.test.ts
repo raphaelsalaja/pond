@@ -85,8 +85,39 @@ describe("pond mcp server", () => {
         "compress_videos",
         "conversion_status",
         "cancel_conversion",
+        "recall",
+        "remember",
       ]),
     );
+  });
+
+  it("marks recall as read-only and remember as a write that changes nothing else", async () => {
+    const tools = await listTools();
+    const recall = tools.find((tool) => tool.name === "recall");
+    expect(recall?.annotations?.readOnlyHint).toBe(true);
+    const remember = tools.find((tool) => tool.name === "remember");
+    expect(remember?.annotations).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: false,
+    });
+  });
+
+  it("publishes the memory overview and memory template", async () => {
+    const { call } = await connect();
+    const resources = z
+      .object({ resources: z.array(z.object({ uri: z.string() })) })
+      .parse(await call("resources/list"));
+    expect(resources.resources.map((entry) => entry.uri)).toContain(
+      "pond://memory/overview",
+    );
+    const templates = z
+      .object({
+        resourceTemplates: z.array(z.object({ uriTemplate: z.string() })),
+      })
+      .parse(await call("resources/templates/list"));
+    expect(
+      templates.resourceTemplates.map((entry) => entry.uriTemplate),
+    ).toContain("pond://memory/unit/{id}");
   });
 
   it("marks only the compress tools as destructive", async () => {
@@ -146,6 +177,7 @@ describe("pond mcp server", () => {
         "summarize_folder",
         "recent_saves",
         "tidy_library",
+        "wrap_up",
       ]),
     );
     const recent = await call("prompts/get", {
@@ -153,5 +185,13 @@ describe("pond mcp server", () => {
       arguments: { days: "3" },
     });
     expect(JSON.stringify(recent)).toContain("last 3 days");
+    const wrapUp = JSON.stringify(
+      await call("prompts/get", {
+        name: "wrap_up",
+        arguments: { scope: "project:pond" },
+      }),
+    );
+    expect(wrapUp).toContain("recall");
+    expect(wrapUp).toContain(String.raw`scope \"project:pond\"`);
   });
 });
