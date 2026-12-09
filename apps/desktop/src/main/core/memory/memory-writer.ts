@@ -14,7 +14,9 @@ import { z } from "zod";
 import {
   isMemoryPath,
   MEMORY_DIR,
+  MEMORY_MARK_KEYS,
   MEMORY_FORMAT_VERSION,
+  ENTITY_TYPES,
   MEMORY_KINDS,
   MemoryIdSchema,
   MemoryUnitSchema,
@@ -51,6 +53,24 @@ export const RememberInputSchema = z.object({
   chats: z.array(z.string().min(1)).optional(),
   /** Units this one disagrees with, as `contradicts`. Both stay; the person decides. */
   contradicts: z.array(MemoryIdSchema).optional(),
+  /** The `entity` units this unit is about, as `entities`. */
+  entities: z.array(MemoryIdSchema).optional(),
+  /** For an `entity` unit: what it names, as `entityType`, and its other names, as `aliases`. */
+  entity: z
+    .object({
+      type: z.enum(ENTITY_TYPES),
+      aliases: z.array(z.string().trim().min(1).max(120)).max(20),
+    })
+    .optional(),
+  /** The person's corrections. A date or id sets the key; null removes it. */
+  marks: z
+    .object({
+      confirmedAt: DateSchema.nullable().optional(),
+      staleAt: DateSchema.nullable().optional(),
+      forgottenAt: DateSchema.nullable().optional(),
+      mergedInto: MemoryIdSchema.nullable().optional(),
+    })
+    .optional(),
 });
 export type RememberInput = z.input<typeof RememberInputSchema>;
 
@@ -164,7 +184,31 @@ function evidenceKeys(
   const keys: MemoryUnit["extra"] = {};
   if (input.chats) keys["chats"] = input.chats;
   if (input.contradicts) keys["contradicts"] = input.contradicts;
+  if (input.entities) keys["entities"] = input.entities;
+  if (input.entity) {
+    keys["entityType"] = input.entity.type;
+    keys["aliases"] = input.entity.aliases;
+  }
+  for (const key of MEMORY_MARK_KEYS) {
+    const value = input.marks?.[key];
+    if (value) keys[key] = value;
+  }
   return keys;
+}
+
+/** The file's other keys, without the marks this write removes. */
+function keptKeys(
+  extra: MemoryUnit["extra"],
+  input: z.output<typeof RememberInputSchema>,
+): MemoryUnit["extra"] {
+  return Object.fromEntries(
+    Object.entries(extra).filter(
+      ([key]) =>
+        !MEMORY_MARK_KEYS.some(
+          (mark) => mark === key && input.marks?.[mark] === null,
+        ),
+    ),
+  );
 }
 
 function refusedKind(
@@ -228,7 +272,7 @@ async function update(
       supersedes:
         input.supersedes === undefined ? unit.supersedes : input.supersedes,
       body: input.body,
-      extra: { ...unit.extra, ...evidenceKeys(input) },
+      extra: { ...keptKeys(unit.extra, input), ...evidenceKeys(input) },
     }),
   );
   return { ok: true, id: indexed.id };

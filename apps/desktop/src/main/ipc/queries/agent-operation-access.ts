@@ -79,6 +79,8 @@ export const queryOperationAccess = {
   "downloads.ingestingOrFailed": "read",
   "explore.layout": "hidden",
   "explore.neighbours": "hidden",
+  "memory.correct": "hidden",
+  "memory.view": "hidden",
   "feedback.emit": "hidden",
   "fish.arrange": "hidden",
   "fish.create": "review",

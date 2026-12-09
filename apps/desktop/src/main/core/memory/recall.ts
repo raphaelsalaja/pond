@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 import { z } from "zod";
-import { MEMORY_KINDS } from "./format";
+import { FACT_KINDS, MEMORY_KINDS } from "./format";
 import type { MemoryKind, MemoryUnit } from "./format";
 import { searchMemory } from "./memory-index";
 import type { MemorySearchInput } from "./memory-index";
@@ -135,7 +135,8 @@ export async function recallMemory(
   const input = RecallInputSchema.parse(raw);
   const search: MemorySearchInput = { query: input.query, limit: CANDIDATES };
   if (input.scopes) search.scopes = input.scopes;
-  if (input.kinds) search.kinds = input.kinds;
+  /** An `entity` unit is only a name; recall finds the facts about it instead. */
+  search.kinds = input.kinds ?? FACT_KINDS;
   if (deps.vector) search.vector = deps.vector;
   const hits = searchMemory(sqlite, search);
   const replaced = new Set(
