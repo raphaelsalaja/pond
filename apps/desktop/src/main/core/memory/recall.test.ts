@@ -89,6 +89,9 @@ describe.runIf(nativeAvailable())("recall", () => {
     expect(recall.memories.length).toBeLessThan(12);
     expect(recall.omitted).toBe(12 - recall.memories.length);
     expect(recall.tokens).toBeLessThanOrEqual(600);
+    /** No heading, no Saves: nothing spent on empty fields or a title that repeats the id. */
+    expect(recall.memories[0]).not.toHaveProperty("title");
+    expect(recall.memories[0]).not.toHaveProperty("saves");
     expect(countTokens(JSON.stringify(recall.memories))).toBeLessThanOrEqual(
       600 + recall.memories.length + 2,
     );

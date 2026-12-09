@@ -32,16 +32,18 @@ export type RecalledSave = {
   url: string;
 };
 
+/** Empty fields are left out: every token here counts against the agent's budget. */
 export type RecalledMemory = {
   id: string;
   kind: MemoryKind;
   scope: string;
-  title: string;
+  /** Only when the file has a heading or a name of its own, not when it's just the id. */
+  title?: string;
   text: string;
-  occurredAt: string | null;
+  occurredAt?: string;
   recordedAt: string;
   actor: string;
-  saves: Array<RecalledSave>;
+  saves?: Array<RecalledSave>;
   /** True when the text was cut to fit the budget; read the unit for all of it. */
   truncated?: true;
 };
@@ -68,17 +70,19 @@ function recalled(
   unit: MemoryUnit,
   cited: ReadonlyMap<string, RecalledSave>,
 ): RecalledMemory {
-  return {
+  const memory: RecalledMemory = {
     id: unit.id,
     kind: unit.kind,
     scope: unit.scope,
-    title: unit.title,
     text: unit.body,
-    occurredAt: unit.occurredAt,
     recordedAt: unit.recordedAt,
     actor: unit.actor,
-    saves: unit.saves.flatMap((id) => cited.get(id) ?? []),
   };
+  if (unit.title !== unit.id) memory.title = unit.title;
+  if (unit.occurredAt) memory.occurredAt = unit.occurredAt;
+  const saves = unit.saves.flatMap((id) => cited.get(id) ?? []);
+  if (saves.length) memory.saves = saves;
+  return memory;
 }
 
 /** The parts of gpt-tokenizer recall uses, loaded on the first recall. */

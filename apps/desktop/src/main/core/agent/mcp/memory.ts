@@ -215,7 +215,7 @@ export function registerMemoryTools(
     {
       title: "Recall",
       description:
-        "Recall what Pond remembers about the person, their preferences and their projects, packed to fit maxTokens, best match first, with the Saves each memory cites. Call this before you say you don't know their context, and before you open Saves. A truncated memory has more text at its uri.",
+        "Recall what Pond remembers about the person, their preferences and their projects, packed to fit maxTokens, best match first, with the Saves each memory cites. Call this before you say you don't know their context, and before you open Saves. A truncated memory's full text is at pond://memory/unit/{id}.",
       inputSchema: recallInput,
       annotations: {
         readOnlyHint: true,
@@ -226,10 +226,7 @@ export function registerMemoryTools(
     withAccess("search", async (args) => {
       const recall = await recallActiveMemory(args);
       return structuredResult({
-        memories: recall.memories.map((memory) => ({
-          ...memory,
-          uri: unitUri(memory.id),
-        })),
+        memories: recall.memories,
         tokens: recall.tokens,
         maxTokens: recall.maxTokens,
         omitted: recall.omitted,
