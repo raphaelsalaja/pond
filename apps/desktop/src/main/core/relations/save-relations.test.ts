@@ -196,15 +196,22 @@ describe.skipIf(!nativeSqliteAvailable())("save relations", () => {
 
   it("lets a connection without Pond's functions write Saves, and catches up on the next open", () => {
     const directory = mkdtempSync(join(tmpdir(), "pond-relations-"));
+    const file = join(directory, "index.db");
+    /** Every connection closes before the folder goes, or Windows refuses to delete the open file. */
+    const connections: Array<Database.Database> = [];
+    const connect = () => {
+      const db = new Database(file);
+      connections.push(db);
+      return db;
+    };
     try {
-      const file = join(directory, "index.db");
-      const first = new Database(file);
+      const first = connect();
       initializePondSchema(first, () => false);
       insert(first, "a");
       first.close();
 
       /** An older Pond or the sqlite3 shell: none of Pond's SQL functions are registered. */
-      const bare = new Database(file);
+      const bare = connect();
       insert(bare, "note", { description: "[A](pond://item/a)" });
       insert(bare, "split1", {
         source: "instagram",
@@ -218,13 +225,18 @@ describe.skipIf(!nativeSqliteAvailable())("save relations", () => {
       expect(dirty(bare)).toEqual(["a", "note"]);
       bare.close();
 
-      const next = new Database(file);
-      opened.push(next);
+      const next = connect();
       initializePondSchema(next, () => false);
       expect(dirty(next)).toEqual([]);
       expect(rows(next, false)).toEqual(["mention a note", "mention note a"]);
     } finally {
-      rmSync(directory, { recursive: true, force: true });
+      for (const db of connections) if (db.open) db.close();
+      rmSync(directory, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 100,
+      });
     }
   });
 
