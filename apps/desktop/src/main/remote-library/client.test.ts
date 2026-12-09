@@ -1,0 +1,236 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { saves } from "@pond/schema/db";
+import Database from "better-sqlite3";
+import { app } from "electron";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { closeDb, getDb } from "../db";
+import type { EnqueueDependencies } from "../http/enqueue";
+import { createRemoteGuard } from "../http/remote-guard";
+import { buildApiApp, listenApi } from "../http/server";
+import type { RunningServer } from "../http/server";
+import { invalidatePaths, resolvePaths } from "../paths";
+import {
+  createRemoteLibraryClient,
+  normalizeServerAddress,
+  RemoteLibraryError,
+} from "./client";
+
+const SERVER_TOKEN = "server-token-0123456789abcdef0123456789";
+
+function nativeSqliteAvailable(): boolean {
+  try {
+    new Database(":memory:").close();
+    return true;
+  } catch (error) {
+    if (process.versions.electron) throw error;
+    return false;
+  }
+}
+
+async function seed(id: string, title: string, savedAt: number) {
+  (await getDb())
+    .insert(saves)
+    .values({
+      id,
+      source: "web",
+      sourceId: id,
+      url: `https://example.com/${id}`,
+      title,
+      notes: `A note on ${title}`,
+      mediaType: "link",
+      savedAt: new Date(savedAt),
+    })
+    .run();
+}
+
+/** Stands in for the ingest pipeline, writing the Save row the way enqueue does. */
+const enqueue: EnqueueDependencies = {
+  getDb,
+  async enqueue(url) {
+    const id = "save-enqueued";
+    (await getDb())
+      .insert(saves)
+      .values({
+        id,
+        source: "web",
+        sourceId: id,
+        url,
+        status: "ingesting",
+        savedAt: new Date(3000),
+      })
+      .run();
+    return { id, created: true };
+  },
+  setSaveTags: async () => {},
+  addSavesToFolder: async () => {},
+};
+
+describe("normalizeServerAddress", () => {
+  it("adds http and the server port to a bare host", () => {
+    expect(normalizeServerAddress("100.64.0.2")).toBe(
+      "http://100.64.0.2:41620",
+    );
+    expect(normalizeServerAddress(" pond.local:9000 ")).toBe(
+      "http://pond.local:9000",
+    );
+  });
+
+  it("keeps the port a scheme implies, so a proxy on 443 works", () => {
+    expect(normalizeServerAddress("https://pond.example.com/")).toBe(
+      "https://pond.example.com",
+    );
+    expect(normalizeServerAddress("https://example.com/pond/api/v2/")).toBe(
+      "https://example.com/pond",
+    );
+  });
+
+  it("refuses other schemes and credentials in the address", () => {
+    expect(() => normalizeServerAddress("ftp://pond.example.com")).toThrow(
+      RemoteLibraryError,
+    );
+    expect(() =>
+      normalizeServerAddress("https://user:secret@pond.example.com"),
+    ).toThrow("Token field");
+  });
+});
+
+describe.skipIf(!nativeSqliteAvailable())("remote Library client", () => {
+  let directory = "";
+  let server: RunningServer;
+  let address = "";
+  let closed = false;
+
+  beforeEach(async () => {
+    directory = mkdtempSync(join(tmpdir(), "pond-remote-client-"));
+    app.setPath("userData", directory);
+    invalidatePaths();
+    resolvePaths(join(directory, "Studio.pond"));
+    await seed("save-1", "Harbour lights", 1000);
+    await seed("save-2", "Granite steps", 2000);
+    const hono = buildApiApp({
+      version: "9.9.9",
+      guard: createRemoteGuard({ allowedHosts: [], allowedOrigins: [] }),
+      token: async () => SERVER_TOKEN,
+      scopedToken: async () => null,
+      libraryLocations: false,
+      mcpSnippet: false,
+      enqueue,
+    });
+    server = await listenApi(hono, "127.0.0.1", 0);
+    closed = false;
+    address = normalizeServerAddress(`127.0.0.1:${server.port}`);
+  });
+
+  afterEach(async () => {
+    if (!closed) await server.close();
+    closeDb();
+    invalidatePaths();
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  it("reads the served Library's name and size", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    expect(await client.info()).toEqual({
+      address,
+      libraryName: "My Pond",
+      libraryId: expect.any(String),
+      version: "9.9.9",
+      saveCount: 2,
+    });
+  });
+
+  it("lists, searches and reads Saves", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const page = await client.list(0);
+    expect(page.hasMore).toBe(false);
+    expect(page.saves.map((save) => save.id)).toEqual(["save-2", "save-1"]);
+    expect(page.saves[1]).toMatchObject({
+      title: "Harbour lights",
+      url: "https://example.com/save-1",
+    });
+
+    const found = await client.search("harbour");
+    expect(found.saves.map((save) => save.id)).toEqual(["save-1"]);
+
+    expect(await client.text("save-1")).toMatchObject({
+      id: "save-1",
+      note: "A note on Harbour lights",
+    });
+    expect(await client.thumbnail("save-1", "small")).toBeNull();
+  });
+
+  it("saves a link to the served Library", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    expect(await client.enqueue("https://example.com/new")).toEqual({
+      id: "save-enqueued",
+      created: true,
+    });
+    const page = await client.list(0);
+    expect(page.saves[0]).toMatchObject({
+      id: "save-enqueued",
+      url: "https://example.com/new",
+      status: "ingesting",
+    });
+  });
+
+  it("says plainly when the token is wrong", async () => {
+    const client = createRemoteLibraryClient({ address, token: "wrong" });
+    const failure = await client.info().catch((cause: unknown) => cause);
+    expect(failure).toBeInstanceOf(RemoteLibraryError);
+    expect(failure).toMatchObject({ kind: "token", code: "unauthorized" });
+    expect(String(failure)).toContain("server-token file");
+  });
+
+  it("says plainly when nothing answers", async () => {
+    await server.close();
+    closed = true;
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    await expect(client.list(0)).rejects.toMatchObject({
+      kind: "unreachable",
+      message: expect.stringContaining(`127.0.0.1:${server.port}`),
+    });
+  });
+});
+
+function reply(status: number, body: string): typeof fetch {
+  return async () =>
+    new Response(body, {
+      status,
+      headers: { "content-type": "application/json" },
+    });
+}
+
+describe("remote Library client responses", () => {
+  it("passes on what the server's guard says to change", async () => {
+    const client = createRemoteLibraryClient({
+      address: "http://pond.example.com:41620",
+      token: SERVER_TOKEN,
+      fetch: reply(
+        403,
+        JSON.stringify({
+          status: "error",
+          error: {
+            code: "forbidden",
+            message:
+              "This server doesn't answer to that host name. Start it with --allow-host for each name clients use.",
+          },
+        }),
+      ),
+    });
+    await expect(client.list(0)).rejects.toMatchObject({
+      kind: "refused",
+      message: expect.stringContaining("--allow-host"),
+    });
+  });
+
+  it("tells a web page apart from a Pond server", async () => {
+    const client = createRemoteLibraryClient({
+      address: "https://example.com",
+      token: SERVER_TOKEN,
+      fetch: reply(200, "<html></html>"),
+    });
+    await expect(client.info()).rejects.toMatchObject({ kind: "not-pond" });
+  });
+});

@@ -1,10 +1,11 @@
 import { expect, it } from "vitest";
 import { libraryMenuLabels } from "./library-menu";
 
-it("exposes create, switch, backup, restore, merge, and verify", () => {
+it("exposes create, switch, connect, backup, restore, merge, and verify", () => {
   expect(libraryMenuLabels(true)).toEqual([
     "New Library",
     "Open Library",
+    "Connect to Server",
     "Reveal Library in Finder",
     "Move Library",
     "Rescan Library",
@@ -19,5 +20,5 @@ it("exposes create, switch, backup, restore, merge, and verify", () => {
 });
 
 it("uses File Explorer language on Windows", () => {
-  expect(libraryMenuLabels(false)[2]).toBe("Reveal Library in File Explorer");
+  expect(libraryMenuLabels(false)[3]).toBe("Reveal Library in File Explorer");
 });

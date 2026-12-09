@@ -1,0 +1,29 @@
+import { contextBridge, ipcRenderer } from "electron";
+import type { RemoteLibraryApi } from "../shared/remote-library-contracts";
+
+/** Sandboxed preloads can't require sibling chunks, so channels are inlined instead of imported from the shared contract. */
+const REMOTE_LIBRARY_IPC = {
+  state: "pond:remote-library-state",
+  connect: "pond:remote-library-connect",
+  disconnect: "pond:remote-library-disconnect",
+  list: "pond:remote-library-list",
+  search: "pond:remote-library-search",
+  thumbnail: "pond:remote-library-thumbnail",
+  text: "pond:remote-library-text",
+  save: "pond:remote-library-save",
+  openUrl: "pond:remote-library-open-url",
+} as const;
+
+const api: RemoteLibraryApi = {
+  state: () => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.state),
+  connect: (input) => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.connect, input),
+  disconnect: () => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.disconnect),
+  list: (offset) => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.list, { offset }),
+  search: (query) => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.search, { query }),
+  thumbnail: (id) => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.thumbnail, { id }),
+  text: (id) => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.text, { id }),
+  save: (url) => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.save, { url }),
+  openUrl: (url) => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.openUrl, { url }),
+};
+
+contextBridge.exposeInMainWorld("pondRemoteLibrary", api);

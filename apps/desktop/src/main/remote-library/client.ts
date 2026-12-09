@@ -1,0 +1,263 @@
+import {
+  ApiAppInfoSchema,
+  ApiEnqueueResultSchema,
+  ApiErrorBodySchema,
+  ApiErrorSchema,
+  ApiJsonSchema,
+  ApiLibraryInfoSchema,
+  ApiSaveSchema,
+  ApiSaveTextSchema,
+  ApiSearchResultSchema,
+  apiSuccessSchema,
+} from "@pond/schema/api";
+import type { ApiSaveText, ApiThumbnailSize } from "@pond/schema/api";
+import { z } from "zod";
+import {
+  REMOTE_LIBRARY_PAGE_SIZE,
+  REMOTE_SERVER_DEFAULT_PORT,
+} from "../../shared/remote-library-contracts";
+import type {
+  RemoteSavesPage,
+  RemoteServer,
+} from "../../shared/remote-library-contracts";
+
+const REQUEST_TIMEOUT_MS = 15_000;
+const SEARCH_LIMIT = 100;
+
+export type RemoteFailure =
+  | "address"
+  | "unreachable"
+  | "not-pond"
+  | "token"
+  | "refused"
+  | "response";
+
+export class RemoteLibraryError extends Error {
+  readonly kind: RemoteFailure;
+  readonly code?: string;
+
+  constructor(message: string, kind: RemoteFailure, code?: string) {
+    super(message);
+    this.name = "RemoteLibraryError";
+    this.kind = kind;
+    this.code = code;
+  }
+}
+
+/**
+ * Turns what someone typed into the server's origin and path.
+ * A bare host gets `http://` and the server's default port; an address with a scheme keeps its own
+ * port, so `https://pond.example.com` reaches a proxy on 443.
+ */
+export function normalizeServerAddress(input: string): string {
+  const typed = input.trim();
+  const hasScheme = /^[a-z][a-z\d+.-]*:\/\//i.test(typed);
+  let url: URL;
+  try {
+    url = new URL(hasScheme ? typed : `http://${typed}`);
+  } catch {
+    throw new RemoteLibraryError(
+      "Enter the server's address, such as 100.64.0.2 or https://pond.example.com.",
+      "address",
+    );
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new RemoteLibraryError(
+      "The server's address must start with http:// or https://.",
+      "address",
+    );
+  }
+  if (url.username || url.password) {
+    throw new RemoteLibraryError(
+      "Put the token in the Token field, not in the address.",
+      "address",
+    );
+  }
+  if (!hasScheme && !url.port) url.port = String(REMOTE_SERVER_DEFAULT_PORT);
+  const path = url.pathname.replace(/\/+$/, "").replace(/\/api\/v2$/, "");
+  return `${url.protocol}//${url.host}${path}`;
+}
+
+export interface RemoteLibraryClientOptions {
+  /** An address from `normalizeServerAddress`. */
+  address: string;
+  token: string;
+  fetch?: typeof fetch;
+  timeoutMs?: number;
+}
+
+export interface RemoteThumbnail {
+  type: string;
+  bytes: Uint8Array;
+}
+
+const SaveListSchema = z.array(ApiSaveSchema);
+const SaveListMetaSchema = z.object({ hasMore: z.boolean() });
+
+function failureMessage(status: number, code: string | undefined): string {
+  if (status === 401 || code === "unauthorized") {
+    return "The server didn't accept that token. Copy it again from the server-token file on the server.";
+  }
+  if (code === "rate_limited" || status === 429) {
+    return "The server refused too many wrong tokens. Wait a minute, then try again.";
+  }
+  return `The server answered with an error (${status}).`;
+}
+
+function failureKind(status: number, code: string | undefined): RemoteFailure {
+  if (status === 401 || code === "unauthorized" || code === "rate_limited") {
+    return "token";
+  }
+  if (status === 403) return "refused";
+  return "response";
+}
+
+/** Talks to a Pond server's `/api/v2` from the main process, which sends no `Origin`, so the server's browser guard lets it through. */
+export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
+  const fetcher = options.fetch ?? fetch;
+  const base = `${options.address}/api/v2`;
+  const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
+  const host = new URL(options.address).host;
+
+  async function send(
+    path: string,
+    init: { method?: "GET" | "POST"; body?: object; auth?: boolean } = {},
+  ): Promise<Response> {
+    const headers: Record<string, string> = {};
+    if (init.auth !== false) headers.authorization = `Bearer ${options.token}`;
+    if (init.body) headers["content-type"] = "application/json";
+    let response: Response;
+    try {
+      response = await fetcher(`${base}${path}`, {
+        method: init.method ?? "GET",
+        headers,
+        body: init.body ? JSON.stringify(init.body) : undefined,
+        redirect: "error",
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch {
+      throw new RemoteLibraryError(
+        `Pond couldn't reach ${host}. Check the address and that the server is running.`,
+        "unreachable",
+      );
+    }
+    if (response.ok) return response;
+    const envelope = ApiErrorSchema.safeParse(
+      await response.json().catch(() => null),
+    );
+    const error = ApiErrorBodySchema.safeParse(
+      envelope.success ? envelope.data.error : null,
+    );
+    const code = error.success ? error.data.code : undefined;
+    /** Forbidden and mismatch messages tell the person which server flag to add, so they're shown as sent. */
+    const message =
+      error.success && response.status !== 401 && code !== "rate_limited"
+        ? error.data.message
+        : failureMessage(response.status, code);
+    throw new RemoteLibraryError(
+      message,
+      failureKind(response.status, code),
+      code,
+    );
+  }
+
+  async function json<Schema extends z.ZodType>(
+    path: string,
+    schema: Schema,
+    init?: Parameters<typeof send>[1],
+  ) {
+    const response = await send(path, init);
+    const envelope = apiSuccessSchema(ApiJsonSchema).safeParse(
+      await response.json().catch(() => null),
+    );
+    const parsed = envelope.success
+      ? schema.safeParse(envelope.data.data)
+      : null;
+    if (!envelope.success || !parsed?.success) {
+      throw new RemoteLibraryError(
+        `${host} answered, but not the way a Pond server does.`,
+        "not-pond",
+      );
+    }
+    return { data: parsed.data, meta: envelope.data.meta };
+  }
+
+  async function info(): Promise<RemoteServer> {
+    const app = await json("/app/info", ApiAppInfoSchema, { auth: false });
+    const library = await json("/library/info", ApiLibraryInfoSchema);
+    return {
+      address: options.address,
+      libraryName: library.data.name,
+      libraryId: library.data.libraryId,
+      version: app.data.version,
+      saveCount: library.data.counts.active,
+    };
+  }
+
+  async function list(offset: number): Promise<RemoteSavesPage> {
+    const search = new URLSearchParams({
+      limit: String(REMOTE_LIBRARY_PAGE_SIZE),
+      offset: String(offset),
+    });
+    const { data, meta } = await json(`/saves/get?${search}`, SaveListSchema);
+    const more = SaveListMetaSchema.safeParse(meta);
+    return {
+      saves: data,
+      hasMore: more.success
+        ? more.data.hasMore
+        : data.length === REMOTE_LIBRARY_PAGE_SIZE,
+    };
+  }
+
+  async function search(query: string): Promise<RemoteSavesPage> {
+    const { data } = await json("/library/search", ApiSearchResultSchema, {
+      method: "POST",
+      body: { query, limit: SEARCH_LIMIT },
+    });
+    return { saves: data.saves, hasMore: false };
+  }
+
+  async function text(id: string): Promise<ApiSaveText> {
+    const { data } = await json(
+      `/saves/text?${new URLSearchParams({ id })}`,
+      ApiSaveTextSchema,
+    );
+    return data;
+  }
+
+  /** Resolves `null` when the Save has no preview image. */
+  async function thumbnail(
+    id: string,
+    size: ApiThumbnailSize,
+  ): Promise<RemoteThumbnail | null> {
+    let response: Response;
+    try {
+      response = await send(
+        `/saves/thumb?${new URLSearchParams({ id, size })}`,
+      );
+    } catch (error) {
+      if (
+        error instanceof RemoteLibraryError &&
+        (error.code === "no_thumbnail" || error.code === "save_not_found")
+      ) {
+        return null;
+      }
+      throw error;
+    }
+    const type = response.headers.get("content-type") ?? "";
+    if (!type.startsWith("image/")) return null;
+    return { type, bytes: new Uint8Array(await response.arrayBuffer()) };
+  }
+
+  async function enqueue(url: string) {
+    const { data } = await json("/enqueue", ApiEnqueueResultSchema, {
+      method: "POST",
+      body: { url },
+    });
+    return { id: data.id, created: data.created };
+  }
+
+  return { info, list, search, text, thumbnail, enqueue };
+}
+
+export type RemoteLibraryClient = ReturnType<typeof createRemoteLibraryClient>;

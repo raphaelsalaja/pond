@@ -29,6 +29,7 @@ function createContext({
   return {
     accelerator: (id) => id,
     appName: "Pond",
+    connectToServer: noOp,
     developer: {
       toggleReactScan: noOp,
     },

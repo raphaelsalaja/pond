@@ -179,6 +179,7 @@ export default defineConfig({
             __dirname,
             "src/preload/missing-library.ts",
           ),
+          "remote-library": resolve(__dirname, "src/preload/remote-library.ts"),
           preview: resolve(__dirname, "src/preload/preview.ts"),
           scrape: resolve(__dirname, "src/preload/scrape.cjs.ts"),
         },
@@ -290,6 +291,10 @@ export default defineConfig({
           "missing-library": resolve(
             __dirname,
             "src/renderer/missing-library.html",
+          ),
+          "remote-library": resolve(
+            __dirname,
+            "src/renderer/remote-library.html",
           ),
           preview: resolve(__dirname, "src/renderer/preview.html"),
         },

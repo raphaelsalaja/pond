@@ -2,6 +2,7 @@ export function libraryMenuLabels(isMac: boolean) {
   return [
     "New Library",
     "Open Library",
+    "Connect to Server",
     isMac ? "Reveal Library in Finder" : "Reveal Library in File Explorer",
     "Move Library",
     "Rescan Library",

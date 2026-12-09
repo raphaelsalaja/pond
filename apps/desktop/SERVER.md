@@ -84,6 +84,20 @@ The server speaks plain HTTP, so don't expose its port to the internet directly.
 
 The server answers only to loopback names and the hosts you name, so a web page can't rebind its own name to your server. It refuses any request that carries a browser `Origin` unless you named that origin with `--allow-origin`.
 
+## Connect from the desktop app
+
+Pond on another computer can browse the server's Library and save links to it:
+
+1. Choose **Library > Connect to Server**.
+2. Enter the server's address and its token. A bare address such as `100.64.0.2` uses `http://` and port `41620`; `https://pond.example.com` goes through your proxy on its own port.
+3. Choose **Connect**.
+
+The Remote Library window lists the server's Saves, newest first, searches them, shows each Save's preview, note and text, and saves any link you paste. The server fetches the link itself.
+
+Pond keeps the address and token in its encrypted secrets file, not in a Library's settings, and reconnects the next time you open the window. **Disconnect** forgets them. Your own Library stays open in its window as before.
+
+Organizing, editing, Notes and files stay on the server: use Pond there, or the API above, to change them. The window needs the server to be reachable; it keeps no copy for offline use.
+
 ## Beside the desktop app
 
 The server is Pond itself, so it can't run while Pond is open with the same app data. To run both on one computer, give the server its own data folder:

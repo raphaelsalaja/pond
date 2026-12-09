@@ -1,0 +1,155 @@
+import type { ApiSaveText } from "@pond/schema/api";
+import log from "electron-log/main.js";
+import type { OkFailure, OkResult } from "../../shared/query-contracts-shared";
+import type {
+  RemoteConnectInput,
+  RemoteLibraryState,
+  RemoteSavesPage,
+  RemoteServer,
+} from "../../shared/remote-library-contracts";
+import {
+  createRemoteLibraryClient,
+  normalizeServerAddress,
+  RemoteLibraryError,
+} from "./client";
+import type { RemoteLibraryClient, RemoteLibraryClientOptions } from "./client";
+import type { ServerStore } from "./connection";
+
+interface RemoteSessionOptions {
+  store: ServerStore;
+  createClient?: (options: RemoteLibraryClientOptions) => RemoteLibraryClient;
+}
+
+const NOT_CONNECTED = "Connect to a server first.";
+
+function failure(cause: unknown) {
+  if (cause instanceof RemoteLibraryError) {
+    return { ok: false, error: cause.message } satisfies OkFailure;
+  }
+  log.warn("[pond remote] request failed", cause);
+  return {
+    ok: false,
+    error: "Something went wrong talking to the server.",
+  } satisfies OkFailure;
+}
+
+/** A link typed without a scheme, such as `example.com/post`, is read as https. */
+export function linkToSave(input: string): string | null {
+  const typed = input.trim();
+  const withScheme = /^[a-z][a-z\d+.-]*:/i.test(typed)
+    ? typed
+    : `https://${typed}`;
+  try {
+    const url = new URL(withScheme);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return url.hostname ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The one server this app is connected to, shared by every Remote Library window. */
+export function createRemoteSession({
+  store,
+  createClient = createRemoteLibraryClient,
+}: RemoteSessionOptions) {
+  let client: RemoteLibraryClient | null = null;
+  let server: RemoteServer | null = null;
+
+  async function run<Data extends object>(
+    request: (client: RemoteLibraryClient) => Promise<Data>,
+  ): Promise<OkResult<Data>> {
+    if (!client) return { ok: false, error: NOT_CONNECTED };
+    try {
+      return { ok: true, ...(await request(client)) };
+    } catch (error) {
+      return failure(error);
+    }
+  }
+
+  async function state(): Promise<RemoteLibraryState> {
+    if (client && server) return { status: "connected", server };
+    const stored = await store.read();
+    if (!stored) return { status: "disconnected" };
+    const next = createClient(stored);
+    try {
+      server = await next.info();
+      client = next;
+      return { status: "connected", server };
+    } catch (error) {
+      return {
+        status: "unreachable",
+        address: stored.address,
+        message: failure(error).error,
+      };
+    }
+  }
+
+  async function connect(
+    input: RemoteConnectInput,
+  ): Promise<OkResult<{ server: RemoteServer }>> {
+    let address: string;
+    try {
+      address = normalizeServerAddress(input.address);
+    } catch (error) {
+      return failure(error);
+    }
+    const next = createClient({ address, token: input.token });
+    try {
+      const reached = await next.info();
+      await store.write({ address, token: input.token });
+      client = next;
+      server = reached;
+      return { ok: true, server: reached };
+    } catch (error) {
+      return failure(error);
+    }
+  }
+
+  async function disconnect(): Promise<void> {
+    client = null;
+    server = null;
+    await store.forget();
+  }
+
+  function list(offset: number): Promise<OkResult<RemoteSavesPage>> {
+    return run((remote) => remote.list(offset));
+  }
+
+  function search(query: string): Promise<OkResult<RemoteSavesPage>> {
+    return run((remote) => remote.search(query));
+  }
+
+  function text(id: string): Promise<OkResult<{ text: ApiSaveText }>> {
+    return run(async (remote) => ({ text: await remote.text(id) }));
+  }
+
+  async function thumbnail(id: string): Promise<string | null> {
+    if (!client) return null;
+    try {
+      const image = await client.thumbnail(id, "small");
+      if (!image) return null;
+      return `data:${image.type};base64,${Buffer.from(image.bytes).toString("base64")}`;
+    } catch (error) {
+      if (!(error instanceof RemoteLibraryError)) {
+        log.warn("[pond remote] thumbnail failed", error);
+      }
+      return null;
+    }
+  }
+
+  async function save(
+    input: string,
+  ): Promise<OkResult<{ id: string; created: boolean }>> {
+    const url = linkToSave(input);
+    if (!url) {
+      return {
+        ok: false,
+        error: "Enter a web link, such as example.com/post.",
+      };
+    }
+    return run((remote) => remote.enqueue(url));
+  }
+
+  return { state, connect, disconnect, list, search, text, thumbnail, save };
+}

@@ -1,0 +1,351 @@
+import type { ApiSaveText } from "@pond/schema/api";
+import { Button, Empty, Input } from "@pond/ui";
+import type {
+  RemoteLibraryApi,
+  RemoteSave,
+  RemoteServer,
+} from "@shared/remote-library-contracts";
+import { useCallback, useEffect, useState } from "react";
+import type { FormEvent } from "react";
+import styles from "./styles.module.css";
+
+interface RemoteLibraryProps {
+  api: RemoteLibraryApi;
+  server: RemoteServer;
+  onDisconnect: () => Promise<void>;
+}
+
+interface Listing {
+  saves: Array<RemoteSave>;
+  hasMore: boolean;
+  /** The search these results answer, or null for the newest Saves. */
+  query: string | null;
+}
+
+const thumbnails = new Map<string, Promise<string | null>>();
+
+function useThumbnail(api: RemoteLibraryApi, save: RemoteSave) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    if (!save.thumbnail) return;
+    let active = true;
+    const pending = thumbnails.get(save.id) ?? api.thumbnail(save.id);
+    thumbnails.set(save.id, pending);
+    void pending.then((url) => {
+      if (active) setSrc(url);
+    });
+    return () => {
+      active = false;
+    };
+  }, [api, save.id, save.thumbnail]);
+  return src;
+}
+
+function saveTitle(save: RemoteSave): string {
+  return save.title?.trim() || save.siteName || hostOf(save.url) || "Untitled";
+}
+
+function hostOf(url: string): string | null {
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === "http:" || protocol === "https:" ? hostname : null;
+  } catch {
+    return null;
+  }
+}
+
+const savedAtFormat = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+});
+
+function Card({
+  api,
+  save,
+  selected,
+  onSelect,
+}: {
+  api: RemoteLibraryApi;
+  save: RemoteSave;
+  selected: boolean;
+  onSelect: (id: string) => void;
+}) {
+  const src = useThumbnail(api, save);
+  return (
+    <li>
+      <Button
+        variant="bare"
+        className={styles.card}
+        aria-pressed={selected}
+        onClick={() => onSelect(save.id)}
+      >
+        <span className={styles.preview}>
+          {src ? (
+            <img src={src} alt="" className={styles.image} />
+          ) : (
+            <span className={styles.kind}>{save.kind ?? "link"}</span>
+          )}
+        </span>
+        <span className={styles.title}>{saveTitle(save)}</span>
+        <span className={styles.meta}>
+          {save.siteName ?? hostOf(save.url) ?? save.source}
+        </span>
+      </Button>
+    </li>
+  );
+}
+
+function Details({ api, save }: { api: RemoteLibraryApi; save: RemoteSave }) {
+  const src = useThumbnail(api, save);
+  const [text, setText] = useState<ApiSaveText | null>(null);
+  useEffect(() => {
+    let active = true;
+    void api.text(save.id).then((result) => {
+      if (active && result.ok) setText(result.text);
+    });
+    return () => {
+      active = false;
+    };
+  }, [api, save.id]);
+  const host = hostOf(save.url);
+  const body = [text?.caption, text?.ocr, text?.transcript]
+    .filter(Boolean)
+    .join("\n\n");
+
+  return (
+    <aside className={styles.details} aria-label="Save Details">
+      {src ? <img src={src} alt="" className={styles["detail-image"]} /> : null}
+      <h2 className={styles["detail-title"]}>{saveTitle(save)}</h2>
+      <p className={styles.meta}>
+        {[
+          host ?? save.source,
+          save.status === "ingesting" ? "Saving" : null,
+          savedAtFormat.format(save.savedAt),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+      {host ? (
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => void api.openUrl(save.url)}
+        >
+          Open Link
+        </Button>
+      ) : null}
+      {save.description ? (
+        <p className={styles.text}>{save.description}</p>
+      ) : null}
+      {save.note ? (
+        <section>
+          <h3 className={styles.label}>Note</h3>
+          <p className={styles.text}>{save.note}</p>
+        </section>
+      ) : null}
+      {save.tags.length > 0 ? (
+        <section>
+          <h3 className={styles.label}>Tags</h3>
+          <p className={styles.text}>{save.tags.join(", ")}</p>
+        </section>
+      ) : null}
+      {body ? (
+        <section>
+          <h3 className={styles.label}>Text</h3>
+          <p className={styles.text}>{body}</p>
+        </section>
+      ) : null}
+    </aside>
+  );
+}
+
+export function RemoteLibrary({
+  api,
+  server,
+  onDisconnect,
+}: RemoteLibraryProps) {
+  const [listing, setListing] = useState<Listing | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState("");
+  const [link, setLink] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const apply = useCallback(
+    (
+      result: Awaited<ReturnType<RemoteLibraryApi["list"]>>,
+      query: string | null,
+      append: Listing | null,
+    ) => {
+      setLoading(false);
+      setError(result.ok ? null : result.error);
+      if (!result.ok) return;
+      setListing({
+        saves: append ? [...append.saves, ...result.saves] : result.saves,
+        hasMore: result.hasMore,
+        query,
+      });
+    },
+    [],
+  );
+
+  const load = async (query: string | null, append: Listing | null) => {
+    setLoading(true);
+    const result = query
+      ? await api.search(query)
+      : await api.list(append?.saves.length ?? 0);
+    apply(result, query, append);
+  };
+
+  useEffect(() => {
+    let active = true;
+    void api.list(0).then((result) => {
+      if (active) apply(result, null, null);
+    });
+    return () => {
+      active = false;
+    };
+  }, [api, apply]);
+
+  const submitSearch = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSelectedId(null);
+    void load(search.trim() || null, null);
+  };
+
+  const submitLink = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (saving || !link.trim()) return;
+    setSaving(true);
+    setSaveStatus(null);
+    const result = await api.save(link);
+    setSaving(false);
+    if (!result.ok) {
+      setSaveStatus(result.error);
+      return;
+    }
+    setLink("");
+    setSaveStatus(
+      result.created
+        ? "Saved. The server is fetching it now."
+        : "Already in this Library.",
+    );
+    setSearch("");
+    setSelectedId(result.id);
+    await load(null, null);
+  };
+
+  const saves = listing?.saves ?? [];
+  const selected = saves.find((save) => save.id === selectedId) ?? null;
+  const host = hostOf(server.address) ?? server.address;
+
+  return (
+    <div className={styles.root}>
+      <header className={styles.header}>
+        <div className={styles.heading}>
+          <h1 className={styles.name}>{server.libraryName}</h1>
+          <p className={styles.meta}>
+            {host} · Pond {server.version}
+          </p>
+        </div>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => void onDisconnect()}
+        >
+          Disconnect
+        </Button>
+      </header>
+      <div className={styles.bar}>
+        <form className={styles.search} onSubmit={submitSearch} role="search">
+          <Input.Root size="sm">
+            <Input.Field
+              type="search"
+              aria-label="Search"
+              placeholder="Search…"
+              value={search}
+              onValueChange={setSearch}
+            />
+          </Input.Root>
+        </form>
+        <form className={styles.save} onSubmit={submitLink} noValidate>
+          <Input.Root size="sm">
+            <Input.Field
+              type="url"
+              aria-label="Link to Save"
+              placeholder="Paste a link to save"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={link}
+              onValueChange={setLink}
+              disabled={saving}
+            />
+          </Input.Root>
+          <Button type="submit" size="sm" loading={saving} disabled={saving}>
+            Save
+          </Button>
+        </form>
+      </div>
+      <p className={styles.notice} role="status">
+        {saveStatus ??
+          "Browse, search and save links here. Organizing and editing Saves happens in Pond on the server."}
+      </p>
+      <div className={styles.body}>
+        <div className={styles.list}>
+          {error ? (
+            <Empty.Root>
+              <Empty.Title>Can&apos;t Load Saves</Empty.Title>
+              <Empty.Description>{error}</Empty.Description>
+              <Empty.Action>
+                <Button onClick={() => void load(listing?.query ?? null, null)}>
+                  Try Again
+                </Button>
+              </Empty.Action>
+            </Empty.Root>
+          ) : null}
+          {!error && listing && saves.length === 0 ? (
+            <Empty.Root>
+              <Empty.Title>
+                {listing.query ? "No Matches" : "No Saves Yet"}
+              </Empty.Title>
+              <Empty.Description>
+                {listing.query
+                  ? "Nothing in this Library matches that search."
+                  : "Paste a link above to save it to this Library."}
+              </Empty.Description>
+            </Empty.Root>
+          ) : null}
+          {saves.length > 0 ? (
+            <ul className={styles.grid} aria-label="Saves">
+              {saves.map((save) => (
+                <Card
+                  key={save.id}
+                  api={api}
+                  save={save}
+                  selected={save.id === selectedId}
+                  onSelect={setSelectedId}
+                />
+              ))}
+            </ul>
+          ) : null}
+          {listing?.hasMore && !error ? (
+            <div className={styles.more}>
+              <Button
+                variant="secondary"
+                loading={loading}
+                disabled={loading}
+                onClick={() => void load(null, listing)}
+              >
+                Load More
+              </Button>
+            </div>
+          ) : null}
+        </div>
+        {selected ? (
+          <Details key={selected.id} api={api} save={selected} />
+        ) : null}
+      </div>
+    </div>
+  );
+}
