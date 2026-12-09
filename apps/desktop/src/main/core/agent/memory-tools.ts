@@ -12,7 +12,7 @@ import type { ToolSpec } from "./complete";
 const FISH_RECALL_TOKENS = 1000;
 const FISH_RECALL_MAX_TOKENS = 4000;
 
-export const recallToolInput = z.object({
+const recallToolInput = z.object({
   query: z
     .string()
     .trim()
@@ -41,7 +41,7 @@ export const recallToolInput = z.object({
     .describe("Only these kinds. Omit for every kind."),
 });
 
-export const rememberToolInput = z.object({
+const rememberToolInput = z.object({
   text: z
     .string()
     .trim()

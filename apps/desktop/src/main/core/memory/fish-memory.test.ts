@@ -3,8 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
+import type {
+  AssistantChange,
+  AssistantMetadata,
+} from "../../../shared/assistant";
 import { openSqlite } from "../../database/client";
 import { initializePondSchema } from "../../db";
+import { memoryTools } from "../agent/memory-tools";
+import { reviewChanges, reviewDependencies } from "../agent/review";
 import { loadSqliteVec } from "../vec-index";
 import {
   CHAT_RECALL_TOKENS,
@@ -12,8 +18,9 @@ import {
   chatMemory,
   chatMemoryContext,
 } from "./chat-memory";
-import { getMemoryUnit } from "./memory-index";
+import { getMemoryUnit, listMemoryUnits } from "./memory-index";
 import { createMemoryWriter } from "./memory-writer";
+import { recallMemory } from "./recall";
 import type { RecallDeps } from "./recall";
 
 /** better-sqlite3 is built for Electron's ABI; `test:native` runs this file under Electron. */
@@ -213,5 +220,91 @@ describe.runIf(nativeAvailable())("taking back a fish's memory", () => {
       }),
     ).resolves.toEqual({ ok: true });
     expect(await readdir(join(root, "memory"))).toEqual([path]);
+  });
+});
+
+describe.runIf(nativeAvailable())("a fish's recall and remember", () => {
+  it("answers from memory, and writes a memory only once the person approves it", async () => {
+    const { sqlite, writer } = await library();
+    const seeded = await writer.remember({
+      libraryId: LIBRARY_ID,
+      actor: "user",
+      kind: "project_status",
+      scope: "project:pond",
+      body: "Deploys wait for the native tests to pass.",
+    });
+    if (!seeded.ok) throw new Error(seeded.error);
+    const changes: Array<AssistantChange> = [];
+    const tools = memoryTools(
+      {
+        signal: new AbortController().signal,
+        actor: "fish:koi",
+        libraryId: () => LIBRARY_ID,
+        admit: async (ids) => new Set(ids),
+        read: () => false,
+        propose: (change) => changes.push(change),
+      },
+      { recallActiveMemory: (input) => recallMemory(sqlite, input, deps) },
+    );
+    const tool = (name: string) => {
+      const found = tools.find((entry) => entry.name === name);
+      if (!found) throw new Error(`Missing ${name}`);
+      return found;
+    };
+
+    await expect(
+      tool("recall").execute({ query: "when do deploys go out" }),
+    ).resolves.toMatchObject({
+      memories: [{ text: "Deploys wait for the native tests to pass." }],
+    });
+
+    await tool("remember").execute({
+      text: "Windows builds ship a day after the Mac build.",
+      kind: "project_status",
+      scope: "project:pond",
+    });
+    expect(listMemoryUnits(sqlite)).toHaveLength(1);
+
+    let metadata: AssistantMetadata = { changes };
+    const review = (action: "apply" | "undo" | "dismiss") =>
+      reviewChanges(
+        {
+          messageId: "reply",
+          changeIds: changes.map((change) => change.id),
+          action,
+        },
+        {
+          ...reviewDependencies,
+          message: async () => ({ role: "assistant", metadata }),
+          saveMetadata: async (_id, next) => {
+            metadata = structuredClone(next);
+          },
+          rememberMemory: (input) => writer.remember(input),
+          forgetMemory: (input) => writer.forget(input),
+        },
+      );
+
+    await review("apply");
+    const [applied] = metadata.changes ?? [];
+    expect(applied).toMatchObject({ status: "applied" });
+    const written = listMemoryUnits(sqlite).find(
+      (unit) => unit.actor === "fish:koi",
+    );
+    expect(written).toMatchObject({
+      kind: "project_status",
+      scope: "project:pond",
+      body: "Windows builds ship a day after the Mac build.",
+    });
+    await expect(
+      tool("recall").execute({ query: "Windows builds" }),
+    ).resolves.toMatchObject({
+      memories: [{ text: "Windows builds ship a day after the Mac build." }],
+    });
+
+    await review("undo");
+    expect(metadata.changes?.[0]).toMatchObject({ status: "undone" });
+    expect(listMemoryUnits(sqlite).map((unit) => unit.id)).toEqual([
+      seeded.unit.id,
+    ]);
   });
 });
