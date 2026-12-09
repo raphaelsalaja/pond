@@ -109,9 +109,10 @@ describe.skipIf(!nativeAvailable())("Explore layout cache", () => {
     expect(lib.rows()).toEqual({ n: 40 });
   });
 
-  it("never moves any of 100,000 cards when Saves arrive", async () => {
+  /** 5,000 cards reach the spiral's 35th ring, and the 250 arrivals finish it and start the 36th. */
+  it("never moves any of 5,000 cards when Saves arrive", async () => {
     const lib = library();
-    lib.add(ids(100_000));
+    lib.add(ids(5000));
     const before = cellsOf(await loadExploreLayout(lib.db));
     lib.add(ids(250, "later"));
     const after = cellsOf(await loadExploreLayout(lib.db));
@@ -120,7 +121,7 @@ describe.skipIf(!nativeAvailable())("Explore layout cache", () => {
     for (const id of ids(250, "later")) {
       expect(taken.has(after.get(id) ?? "")).toBe(false);
     }
-    expect(new Set(after.values()).size).toBe(100_250);
+    expect(new Set(after.values()).size).toBe(5250);
   });
 
   it("keeps a trashed Save's cell empty and gives it back on restore", async () => {
