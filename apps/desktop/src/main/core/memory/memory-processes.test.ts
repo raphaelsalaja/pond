@@ -119,6 +119,15 @@ function note(body: string, extra: Partial<RememberInput> = {}): RememberInput {
   };
 }
 
+/** An update that names only `fields`, so it keeps every other field of the memory. */
+function change(
+  id: string,
+  body: string,
+  fields: Pick<RememberInput, "saves" | "scope">,
+): RememberInput {
+  return { libraryId: LIBRARY_ID, id, body, actor: "mcp:test", ...fields };
+}
+
 const unusedPorts: NativePorts = {
   enqueue: async () => ({ id: "", created: false }),
   libraryInfo: async () => {
@@ -152,20 +161,29 @@ describe.runIf(nativeAvailable())(
         result.ok ? [result.unit.id] : [],
       );
 
-      /** Each process changes a different field of the same memories at once; without the shared lock one change is lost. */
+      /**
+       * Each process changes a different field of the same memories at once;
+       * without the shared lock one change is lost. Either change may land
+       * first, so for half the memories the move is made to land first.
+       */
+      const cite = (id: string) =>
+        rememberThroughPond(
+          change(id, "Cited.", { saves: ["save-1"] }),
+          routes[0],
+        );
+      const move = (id: string) =>
+        rememberThroughPond(
+          change(id, "Moved.", { scope: "project:x" }),
+          routes[1],
+        );
       const changes = await Promise.all(
-        ids.flatMap((id) => [
-          rememberThroughPond(
-            note("Cited.", { id, saves: ["save-1"] }),
-            routes[0],
-          ),
-          rememberThroughPond(
-            note("Moved.", { id, scope: "project:x" }),
-            routes[1],
-          ),
-        ]),
+        ids.map((id, index) =>
+          index % 2 === 0
+            ? Promise.all([cite(id), move(id)])
+            : move(id).then(async (moved) => [moved, await cite(id)]),
+        ),
       );
-      expect(changes.every((result) => result.ok)).toBe(true);
+      expect(changes.flat().every((result) => result.ok)).toBe(true);
 
       const reader = openSqlite(library.indexFile);
       opened.push(reader);
