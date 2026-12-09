@@ -12,26 +12,10 @@
 
 /*
  * A frosted pill over the map rather than a boxed field: no outline of its own, only the overlay shadow's hairline,
- * the same edge as the map's round buttons. It starts narrow and widens while it has focus or a search.
+ * the same edge as the map's round buttons. It starts narrow and widens while it has focus or a search, and it is the
+ * shape the selection bar grows out of and back into.
  */
-.field.field {
-  --input-border: transparent;
-  --input-border-hover: transparent;
-  --input-edge-focus: 0 0 0 0 transparent;
-  /* As the command menu has it: the lens in from the pill's curve, one gap from the text, both one shade. */
-  --input-min-height: 36px;
-  --input-font-size: var(--ds-text-heading);
-  --input-icon-inset: 14px;
-  --input-icon-padding-start: 38px;
-
-  & [data-slot="icon"] {
-    translate: 0 -0.25px;
-  }
-
-  & input::placeholder {
-    color: var(--ds-foreground-tertiary);
-  }
-
+.pill {
   width: min(200px, 100%);
   background: color-mix(
     in srgb,
@@ -53,21 +37,50 @@
   }
 }
 
+.content {
+  display: flex;
+}
+
+.field.field {
+  --input-border: transparent;
+  --input-border-hover: transparent;
+  --input-edge-focus: 0 0 0 0 transparent;
+  --input-min-height: 36px;
+  --input-font-size: var(--ds-text-heading);
+  --input-padding-inline: var(--ds-space-xl);
+
+  width: 100%;
+  background: none;
+
+  & input::placeholder {
+    color: var(--ds-foreground-tertiary);
+  }
+}
+
 .showing {
+  display: flex;
+  gap: var(--ds-space-xs);
+  align-items: center;
+  max-width: 100%;
+  padding: var(--ds-space-2xs) var(--ds-space-2xs) var(--ds-space-2xs)
+    var(--ds-space-md);
+  overflow: hidden;
+  background: var(--ds-background-primary);
+  border-radius: var(--ds-radius-full);
+  box-shadow: var(--ds-shadow-raised);
+}
+
+.summary {
   display: flex;
   gap: var(--ds-space-sm);
   align-items: baseline;
-  max-width: 100%;
-  padding: var(--ds-space-xs) var(--ds-space-md);
+  min-width: 0;
   margin: 0;
   overflow: hidden;
   font-size: var(--ds-text-body);
   font-weight: var(--ds-weight-medium);
   color: var(--ds-foreground-primary);
   white-space: nowrap;
-  background: var(--ds-background-primary);
-  border-radius: var(--ds-radius-full);
-  box-shadow: var(--ds-shadow-overlay);
 }
 
 .label {

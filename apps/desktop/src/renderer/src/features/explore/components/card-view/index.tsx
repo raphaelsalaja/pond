@@ -9,6 +9,7 @@ import {
 import { prefersReducedMotion } from "@/features/explore/lib/controls";
 import type { ScreenRect } from "@/features/explore/lib/scene";
 import { readCard } from "@/features/explore/lib/thumbnails";
+import { MediaViewer } from "@/features/saves";
 import type { Save } from "@/features/saves/types";
 import { isEditableTarget } from "@/shared/lib/editable-target";
 import styles from "./styles.module.css";
@@ -80,6 +81,7 @@ export function CardView({
   const paneRef = useRef<HTMLElement>(null);
   const [save, setSave] = useState<Save | null>(null);
   const [image, setImage] = useState<string | null>(null);
+  const [video, setVideo] = useState(false);
   const [target, setTarget] = useState<ScreenRect | null>(null);
   const closing = useRef(false);
 
@@ -90,6 +92,7 @@ export function CardView({
       if (!current || !read) return;
       setSave(read.save);
       setImage(read.image);
+      setVideo(read.video !== null);
     });
     return () => {
       current = false;
@@ -172,11 +175,14 @@ export function CardView({
     return () => window.removeEventListener("keydown", onEscape, true);
   }, []);
 
-  /** A click anywhere but the Details pane flies the card home. */
+  /** A click anywhere but the Details pane, or a video and its controls, flies the card home. */
   const onPress = useEffectEvent((event: MouseEvent) => {
     const pane = paneRef.current;
+    const picture = pictureRef.current;
     if (event.button !== 0) return;
-    if (pane && event.composedPath().includes(pane)) return;
+    const path = event.composedPath();
+    if (pane && path.includes(pane)) return;
+    if (video && picture && path.includes(picture)) return;
     close();
   });
   useEffect(() => {
@@ -206,7 +212,12 @@ export function CardView({
               height: target.height,
             }}
           >
-            {image ? <img src={image} alt="" className={styles.image} /> : null}
+            {video && save ? (
+              /** The same player as the Library's preview, with its play, scrubber, time and mute controls. */
+              <MediaViewer save={save} showControls={false} />
+            ) : image ? (
+              <img src={image} alt="" className={styles.image} />
+            ) : null}
           </div>
         </>
       ) : null}

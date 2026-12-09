@@ -9,6 +9,15 @@
   pointer-events: none;
 }
 
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-sm);
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .bar {
   display: flex;
   gap: var(--ds-space-xs);
@@ -18,23 +27,24 @@
   padding: var(--ds-space-xs);
   pointer-events: auto;
   background: var(--ds-background-primary);
-  border-radius: var(--ds-radius-lg);
+  border-radius: var(--ds-radius-full);
   box-shadow: var(--ds-shadow-overlay);
   -webkit-app-region: no-drag;
 }
 
+/* A small label above the bar, on its own pill so it reads over whatever is behind it. */
 .count {
   flex: none;
-  padding-inline: var(--ds-space-md) var(--ds-space-xs);
+  padding: var(--ds-space-2xs) var(--ds-space-md);
   font-size: var(--ds-text-small);
-  font-weight: var(--ds-weight-regular);
-  color: var(--ds-foreground-secondary);
-  white-space: nowrap;
-}
-
-.number {
+  font-weight: var(--ds-weight-medium);
   font-variant-numeric: tabular-nums;
   color: var(--ds-foreground-primary);
+  white-space: nowrap;
+  pointer-events: auto;
+  background: var(--ds-background-primary);
+  border-radius: var(--ds-radius-full);
+  box-shadow: var(--ds-shadow-raised);
 }
 
 .actions {

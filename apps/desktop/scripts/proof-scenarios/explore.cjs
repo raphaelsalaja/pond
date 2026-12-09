@@ -338,12 +338,17 @@ exports.run = async (ctx) => {
   await ctx.shot("lasso", { frame: false });
   const end = around(Math.PI * 1.85);
   await ctx.mouse(end.x, end.y, "up", shift);
-  await ctx.waitFor('[role="toolbar"][aria-label="Selection"]');
+  await ctx.waitFor('[role="toolbar"][aria-label="Selected Saves"]');
   await ctx.mouse(4, 4);
   await ctx.wait(500);
   await ctx.shot("selection", { frame: false });
-  await ctx.key("Escape");
-  await ctx.wait(400);
+  await ctx.click('button[aria-label="Show Only These"]');
+  await ctx.wait(2000);
+  await ctx.mouse(4, 4);
+  await ctx.wait(600);
+  await ctx.shot("selected-only", { frame: false });
+  await ctx.click('button[aria-label="Show Every Save"]');
+  await ctx.wait(1500);
 
   await ctx.click('input[aria-label="Search the map"]');
   await ctx.type("Study 2");

@@ -252,7 +252,11 @@ describe("Sources page selection", () => {
         rowWith(handle).querySelector<HTMLElement>('[role="checkbox"]');
       await act(async () => checkbox?.click());
     }
-    expect(toolbar()?.textContent).toContain("2 selected");
+    expect(
+      [...host.querySelectorAll('[aria-live="polite"]')]
+        .map((node) => node.textContent ?? "")
+        .find((text) => text.endsWith(" Selected")),
+    ).toBe("2 Selected");
 
     const fetch = toolbar()?.querySelector<HTMLButtonElement>(
       'button[aria-label="Fetch New Saves"]',

@@ -406,7 +406,11 @@ it("selects and clears every download from the header checkbox", async () => {
   await act(async () => header.click());
   expect(downloadsSelection.size()).toBe(3);
   expect(header.getAttribute("aria-checked")).toBe("true");
-  expect(selectionBar()?.textContent).toContain("3 selected");
+  expect(
+    [...host.querySelectorAll('[aria-live="polite"]')]
+      .map((node) => node.textContent ?? "")
+      .find((text) => text.endsWith(" Selected")),
+  ).toBe("3 Selected");
 
   await act(async () => header.click());
   expect(downloadsSelection.size()).toBe(0);
@@ -418,7 +422,11 @@ it("shows bulk actions for the selection and cancels it in one request", async (
 
   await click('[title="Running video"]');
   await click('[title="Waiting video"]', { metaKey: true });
-  expect(selectionBar()?.textContent).toContain("2 selected");
+  expect(
+    [...host.querySelectorAll('[aria-live="polite"]')]
+      .map((node) => node.textContent ?? "")
+      .find((text) => text.endsWith(" Selected")),
+  ).toBe("2 Selected");
   expect(barButton("Retry").hasAttribute("data-disabled")).toBe(true);
   expect(barButton("Cancel").hasAttribute("data-disabled")).toBe(false);
 

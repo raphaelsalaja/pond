@@ -1,4 +1,4 @@
-import { IconXmark } from "@pond/icons";
+import { IconFilterPlus, IconXmark } from "@pond/icons";
 import { FIELD_DESCRIPTORS } from "@pond/schema/filters/fields";
 import { Button, Loader, Tooltip } from "@pond/ui";
 import type { ExploreLayout } from "@shared/explore-layout";
@@ -15,7 +15,6 @@ import {
   Organize,
 } from "@/features/explore/components/organize";
 import type { Organization } from "@/features/explore/components/organize";
-import { SelectionBar } from "@/features/explore/components/selection-bar";
 import { cellBounds, fitCamera } from "@/features/explore/lib/cards";
 import {
   attachControls,
@@ -45,7 +44,8 @@ import type {
 } from "@/features/explore/lib/scene";
 import { movedCards, randomCard } from "@/features/explore/lib/serendipity";
 import { useLibrarySaveRadius } from "@/features/library/view-state";
-import { getSourceLabel } from "@/features/saves";
+import { getSourceLabel, SaveSelectionBar } from "@/features/saves";
+import { SelectionBar } from "@/shared/components/selection-bar";
 import { getAppHistory } from "@/shared/lib/app-router";
 import { onSyncRefetch } from "@/shared/lib/sync-refetch";
 import styles from "./styles.module.css";
@@ -109,6 +109,8 @@ interface Found {
   label: string;
   /** Save ids, best first. */
   ids: ReadonlyArray<string>;
+  /** A selection already names its size, so its label stands alone. */
+  uncounted?: true;
 }
 
 /** What the Organize panel, the search and Show in Explore ask of the live scene. */
@@ -121,6 +123,9 @@ interface Explorer {
   /** Lets go of every card the lasso caught. */
   clearSelection(): void;
 }
+
+/** The search and the selection bar take turns at the bottom of the map, each growing out of the other. */
+const DOCK = "explore-dock";
 
 const HitsSchema = z.object({
   hits: z.array(z.object({ id: z.string() })).catch([]),
@@ -201,9 +206,10 @@ export function ExploreView({
     label: string;
     count: number;
   }> | null>(null);
-  const [found, setFound] = useState<{ label: string; count: number } | null>(
-    null,
-  );
+  const [found, setFound] = useState<{
+    label: string;
+    count: number | null;
+  } | null>(null);
   const [searching, setSearching] = useState(false);
   const [opened, setOpened] = useState<OpenCard | null>(null);
   /** The Saves the lasso caught, in the order they were caught. */
@@ -460,7 +466,7 @@ export function ExploreView({
       if (!shown) return;
       if (next) {
         const count = gather(next, seconds(ARRANGE_SECONDS), true);
-        setFound({ label: next.label, count });
+        setFound({ label: next.label, count: next.uncounted ? null : count });
         return;
       }
       setFound(null);
@@ -680,18 +686,6 @@ export function ExploreView({
       <svg className={styles.lasso} aria-hidden="true">
         <path ref={lassoRef} d="" />
       </svg>
-      {selected.length > 0 && !opened ? (
-        <SelectionBar
-          count={selected.length}
-          onShowOnly={() =>
-            explorerRef.current?.find({
-              label: `${selected.length.toLocaleString()} Selected`,
-              ids: selected,
-            })
-          }
-          onClear={() => explorerRef.current?.clearSelection()}
-        />
-      ) : null}
       <Tooltip label="Close Explore" side="left">
         <Button
           icon
@@ -709,8 +703,32 @@ export function ExploreView({
           Arranging {map.cards.toLocaleString()} Saves by meaning
         </Loader.Root>
       ) : null}
-      {map && !failed && !map.arranging ? (
+      {map && !failed && !map.arranging && selected.length > 0 && !opened ? (
+        <SaveSelectionBar
+          layoutId={DOCK}
+          saves={selected}
+          onClear={() => explorerRef.current?.clearSelection()}
+          leading={
+            <SelectionBar.Action
+              label="Show Only These"
+              onClick={() => {
+                const explorer = explorerRef.current;
+                explorer?.find({
+                  label: `${selected.length.toLocaleString()} Selected`,
+                  ids: selected,
+                  uncounted: true,
+                });
+                explorer?.clearSelection();
+              }}
+            >
+              <IconFilterPlus />
+            </SelectionBar.Action>
+          }
+        />
+      ) : null}
+      {map && !failed && !map.arranging && selected.length === 0 ? (
         <ExploreSearch
+          layoutId={DOCK}
           showing={found}
           busy={searching}
           onSearch={(query) => {
