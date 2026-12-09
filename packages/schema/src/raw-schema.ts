@@ -161,6 +161,11 @@ const PostCardRepairSchema = z.object({
   attemptedAt: z.string(),
 });
 
+const PostCardMediaPendingSchema = z.object({
+  at: z.string(),
+  urls: z.array(z.string()),
+});
+
 export const RawJsonSchema = z.object({
   capture: CaptureSchema,
   extractorId: z.string(),
@@ -170,6 +175,7 @@ export const RawJsonSchema = z.object({
   renderTextCoverVersion: z.number().optional(),
   postCardProvenance: PostCardProvenanceSchema.optional().catch(undefined),
   postCardRepair: PostCardRepairSchema.optional().catch(undefined),
+  postCardMediaPending: PostCardMediaPendingSchema.optional().catch(undefined),
   importFilter: z.enum(["list", "media", "since"]).optional().catch(undefined),
   split: RawSplitSchema.optional().catch(undefined),
 });
@@ -187,6 +193,7 @@ export const StoredRawJsonSchema = z.object({
   renderTextCoverVersion: z.number().optional(),
   postCardProvenance: PostCardProvenanceSchema.optional().catch(undefined),
   postCardRepair: PostCardRepairSchema.optional().catch(undefined),
+  postCardMediaPending: PostCardMediaPendingSchema.optional().catch(undefined),
   importFilter: z.enum(["list", "media", "since"]).optional().catch(undefined),
   split: RawSplitSchema.optional().catch(undefined),
 });

@@ -214,6 +214,11 @@ export interface PostCardRepair {
   attemptedAt: string;
 }
 
+export interface PostCardMediaPending {
+  at: string;
+  urls: Array<string>;
+}
+
 export interface RawJson {
   capture: Capture;
   extractorId: string;
@@ -223,6 +228,7 @@ export interface RawJson {
   renderTextCoverVersion?: number;
   postCardProvenance?: PostCardProvenance;
   postCardRepair?: PostCardRepair;
+  postCardMediaPending?: PostCardMediaPending;
   /** Set when the Account's import filters skipped this save, so a scope change can release it. */
   importFilter?: "list" | "media" | "since";
   split?: RawSplit;

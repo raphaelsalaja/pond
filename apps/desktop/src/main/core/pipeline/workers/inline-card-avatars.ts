@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { extname } from "node:path";
-import type { Save, SaveFile } from "@pond/schema/db";
+import type { SaveFile } from "@pond/schema/db";
 import type { Capture, CaptureMedia } from "@pond/schema/raw";
 import type { TxSaveFile } from "@pond/schema/tx";
 import sharp from "sharp";
@@ -14,20 +14,26 @@ export interface InlinedAvatars {
   capture: Capture;
   avatarFile?: TxSaveFile;
   avatarSourceUrl?: string;
+  unresolvedCardMedia?: Array<string>;
 }
 
 const CARD_IMAGE_LONG_EDGE = 1100;
 const CARD_FETCH_MAX_BYTES = 8 * 1024 * 1024;
 const CARD_FETCH_TIMEOUT_MS = 30_000;
 
+type CardMediaSave = {
+  id: string;
+  files?: ReadonlyArray<SaveFile> | null;
+};
+
 export async function inlineCaptureAvatars(
   capture: Capture,
-  save: Save,
+  save: CardMediaSave,
 ): Promise<InlinedAvatars> {
   const next = structuredClone(capture);
   const sourceUrl = next.author?.avatarUrl;
 
-  const [avatarFile] = await Promise.all([
+  const [avatarFile, , unresolvedCardMedia] = await Promise.all([
     inlineAuthorAvatar(next, save),
     inlineQuotedAvatar(next),
     inlineCardMedia(next, save),
@@ -36,6 +42,9 @@ export async function inlineCaptureAvatars(
   const inlined: InlinedAvatars = { capture: next };
   if (avatarFile) inlined.avatarFile = avatarFile;
   if (sourceUrl && avatarFile) inlined.avatarSourceUrl = sourceUrl;
+  if (unresolvedCardMedia.length > 0) {
+    inlined.unresolvedCardMedia = unresolvedCardMedia;
+  }
   return inlined;
 }
 
@@ -58,7 +67,7 @@ export async function inlineAvatarForCard(
 
 async function inlineAuthorAvatar(
   capture: Capture,
-  save: Save,
+  save: CardMediaSave,
 ): Promise<TxSaveFile | undefined> {
   const author = capture.author;
   if (!author?.avatarUrl) return undefined;
@@ -84,9 +93,12 @@ function quotedAuthor(capture: Capture): { avatarUrl?: string } | undefined {
   return capture.quoted?.author;
 }
 
-async function inlineCardMedia(capture: Capture, save: Save): Promise<void> {
+async function inlineCardMedia(
+  capture: Capture,
+  save: CardMediaSave,
+): Promise<Array<string>> {
   const urls = collectCardImageUrls(capture);
-  if (urls.length === 0) return;
+  if (urls.length === 0) return [];
 
   const byPosition = mediaFilesByUrl(capture, save.files ?? []);
   const rewritten = new Map<string, string>();
@@ -96,7 +108,8 @@ async function inlineCardMedia(capture: Capture, save: Save): Promise<void> {
       if (dataUrl) rewritten.set(url, dataUrl);
     }),
   );
-  if (rewritten.size === 0) return;
+  const unresolved = urls.filter((url) => !rewritten.has(url));
+  if (rewritten.size === 0) return unresolved;
 
   const swap = (url: string | undefined): string | undefined =>
     url ? (rewritten.get(url) ?? url) : undefined;
@@ -115,6 +128,7 @@ async function inlineCardMedia(capture: Capture, save: Save): Promise<void> {
     const next = swap(card?.imageUrl);
     if (card && next) card.imageUrl = next;
   }
+  return unresolved;
 }
 
 function collectCardImageUrls(capture: Capture): Array<string> {
@@ -152,7 +166,7 @@ function rewriteMedia(
 
 async function resolveCardImage(
   url: string,
-  save: Save,
+  save: CardMediaSave,
   positional: SaveFile | undefined,
 ): Promise<string | null> {
   const fromDisk =
@@ -234,7 +248,7 @@ async function bytesToCardDataUrl(
 }
 
 async function readDiskBySourceUrl(
-  save: Save,
+  save: CardMediaSave,
   url: string,
 ): Promise<{ bytes: Buffer; mime: string } | null> {
   const file = (save.files ?? []).find((f) => f.sourceUrl === url);
@@ -242,7 +256,7 @@ async function readDiskBySourceUrl(
   return readSaveFileBytes(save, file);
 }
 
-async function readDiskAvatar(save: Save): Promise<string | null> {
+async function readDiskAvatar(save: CardMediaSave): Promise<string | null> {
   const file = (save.files ?? []).find((f) => f.kind === "avatar");
   if (!file) return null;
   const read = await readSaveFileBytes(save, file);

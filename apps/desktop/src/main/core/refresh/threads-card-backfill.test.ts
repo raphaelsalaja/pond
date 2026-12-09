@@ -187,6 +187,69 @@ describe("post card structured repair selection", () => {
     );
   });
 
+  it("opens one repair pass for structured Threads cards with post media", () => {
+    const raw = postRaw();
+    if (!raw.capture) throw new Error("capture missing");
+    raw.capture.source = "threads";
+    raw.capture.media = [
+      { type: "image", url: "https://cdn.example.test/image-1.jpg" },
+    ];
+    const structured = {
+      ...raw,
+      postCardProvenance: {
+        light: { renderer: "xeet" as const, captureTweetVersion: 16 },
+        dark: { renderer: "xeet" as const, captureTweetVersion: 16 },
+      },
+    };
+
+    expect(needsPostCardStructuredRepair(structured, POST_CARD_FILES)).toBe(
+      true,
+    );
+    expect(
+      needsPostCardStructuredRepair(
+        {
+          ...structured,
+          postCardRepair: {
+            version: 2,
+            attemptedAt: "2026-12-09T00:00:00.000Z",
+          },
+        },
+        POST_CARD_FILES,
+      ),
+    ).toBe(false);
+  });
+
+  it("leaves structured X cards without a pending-media marker to their stable provenance", () => {
+    const raw = postRaw();
+    if (!raw.capture) throw new Error("capture missing");
+    raw.capture.media = [
+      { type: "image", url: "https://pbs.twimg.com/media/image-1.jpg" },
+    ];
+    const structured = {
+      ...raw,
+      postCardProvenance: {
+        light: { renderer: "xeet" as const, captureTweetVersion: 13 },
+        dark: { renderer: "react" as const, captureTweetVersion: 13 },
+      },
+    };
+
+    expect(needsPostCardStructuredRepair(structured, POST_CARD_FILES)).toBe(
+      false,
+    );
+    expect(
+      needsPostCardStructuredRepair(
+        {
+          ...structured,
+          postCardMediaPending: {
+            at: "2026-12-09T00:00:00.000Z",
+            urls: ["https://pbs.twimg.com/media/image-1.jpg"],
+          },
+        },
+        POST_CARD_FILES,
+      ),
+    ).toBe(true);
+  });
+
   it("leaves unprovenanced, structured and repaired cards alone", () => {
     expect(needsPostCardStructuredRepair(postRaw(), POST_CARD_FILES)).toBe(
       false,
@@ -208,7 +271,7 @@ describe("post card structured repair selection", () => {
       "2026-11-16T01:00:00.000Z",
     );
     expect(repaired?.postCardRepair).toEqual({
-      version: 1,
+      version: 2,
       attemptedAt: "2026-11-16T01:00:00.000Z",
     });
     expect(needsPostCardStructuredRepair(repaired, POST_CARD_FILES)).toBe(
@@ -327,7 +390,7 @@ describe.skipIf(!nativeSqliteAvailable())(
       ]);
       const row = db.select().from(saves).where(eq(saves.id, "shot")).get();
       expect(row?.rawJson?.postCardRepair).toEqual({
-        version: 1,
+        version: 2,
         attemptedAt: "2026-11-16T01:00:00.000Z",
       });
 
@@ -362,7 +425,7 @@ describe.skipIf(!nativeSqliteAvailable())(
 
       expect(captureCalls).toHaveLength(1);
       const row = db.select().from(saves).where(eq(saves.id, "shot")).get();
-      expect(row?.rawJson?.postCardRepair?.version).toBe(1);
+      expect(row?.rawJson?.postCardRepair?.version).toBe(2);
     });
 
     it("preserves rawJson updates made during a failed repair", async () => {
@@ -394,10 +457,10 @@ describe.skipIf(!nativeSqliteAvailable())(
 
       const row = db.select().from(saves).where(eq(saves.id, "legacy")).get();
       expect(row?.rawJson?.extractedAt).toBe("2026-11-16T02:00:00.000Z");
-      expect(row?.rawJson?.postCardRepair?.version).toBe(1);
+      expect(row?.rawJson?.postCardRepair?.version).toBe(2);
     });
 
-    it("does not write a repair marker when the structured render succeeds", async () => {
+    it("records the repair attempt when the structured render succeeds", async () => {
       const { db, runtime, captureCalls } = setup({
         captured: 2,
         authWall: false,
@@ -414,7 +477,13 @@ describe.skipIf(!nativeSqliteAvailable())(
         { id: "legacy", opts: { nativeOnly: true, force: true } },
       ]);
       const row = db.select().from(saves).where(eq(saves.id, "legacy")).get();
-      expect(row?.rawJson?.postCardRepair).toBeUndefined();
+      expect(row?.rawJson?.postCardRepair).toEqual({
+        version: 2,
+        attemptedAt: "2026-11-16T01:00:00.000Z",
+      });
+
+      await startThreadsCardBackfill(runtime);
+      expect(captureCalls).toHaveLength(1);
     });
 
     it("does not re-render current cards already proven to be structured", async () => {
