@@ -1,5 +1,5 @@
 import type Database from "better-sqlite3";
-import { MEMORY_KINDS } from "./format";
+import { FACT_KINDS } from "./format";
 import type { MemoryKind, MemoryUnit } from "./format";
 import { listMemoryUnits } from "./memory-index";
 import { packMemory, recallMemory } from "./recall";
@@ -12,7 +12,7 @@ export const CHAT_RECALL_TOKENS = 500;
 
 /** Kinds every chat starts with, whatever it's about: who the person is and how they want agents to work. */
 const STANDING_KINDS: ReadonlyArray<MemoryKind> = ["context", "directive"];
-const RECALLED_KINDS = MEMORY_KINDS.filter(
+const RECALLED_KINDS = FACT_KINDS.filter(
   (kind) => !STANDING_KINDS.includes(kind),
 );
 

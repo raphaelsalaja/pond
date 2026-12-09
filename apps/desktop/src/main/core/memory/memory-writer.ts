@@ -16,6 +16,7 @@ import {
   MEMORY_DIR,
   MEMORY_MARK_KEYS,
   MEMORY_FORMAT_VERSION,
+  ENTITY_TYPES,
   MEMORY_KINDS,
   MemoryIdSchema,
   MemoryUnitSchema,
@@ -52,6 +53,15 @@ export const RememberInputSchema = z.object({
   chats: z.array(z.string().min(1)).optional(),
   /** Units this one disagrees with, as `contradicts`. Both stay; the person decides. */
   contradicts: z.array(MemoryIdSchema).optional(),
+  /** The `entity` units this unit is about, as `entities`. */
+  entities: z.array(MemoryIdSchema).optional(),
+  /** For an `entity` unit: what it names, as `entityType`, and its other names, as `aliases`. */
+  entity: z
+    .object({
+      type: z.enum(ENTITY_TYPES),
+      aliases: z.array(z.string().trim().min(1).max(120)).max(20),
+    })
+    .optional(),
   /** The person's corrections. A date or id sets the key; null removes it. */
   marks: z
     .object({
@@ -174,6 +184,11 @@ function evidenceKeys(
   const keys: MemoryUnit["extra"] = {};
   if (input.chats) keys["chats"] = input.chats;
   if (input.contradicts) keys["contradicts"] = input.contradicts;
+  if (input.entities) keys["entities"] = input.entities;
+  if (input.entity) {
+    keys["entityType"] = input.entity.type;
+    keys["aliases"] = input.entity.aliases;
+  }
   for (const key of MEMORY_MARK_KEYS) {
     const value = input.marks?.[key];
     if (value) keys[key] = value;

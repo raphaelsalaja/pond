@@ -26,6 +26,9 @@ function unit(
     saves: [],
     chats: [],
     contradicts: [],
+    entities: [],
+    entityType: null,
+    aliases: [],
     supersedes: null,
     confirmedAt: null,
     staleAt: null,
@@ -94,6 +97,17 @@ describe("memory view", () => {
           scope: "project:studio",
         }),
         unit({
+          id: "ada",
+          kind: "entity",
+          entityType: "person",
+          title: "Ada Vale",
+        }),
+        unit({
+          id: "ada-prints",
+          title: "Ada Vale prints the launch posters",
+          entities: ["ada"],
+        }),
+        unit({
           id: "old",
           title: "Book ships in March",
           staleAt: "2026-12-09T01:00:00.000Z",
@@ -136,9 +150,16 @@ describe("memory view", () => {
     document.body.replaceChildren();
   });
 
-  it("lists memories in use by scope and keeps retired ones apart", async () => {
+  it("lists memories in use by scope or entity and keeps retired ones apart", async () => {
     const groups = [...host.querySelectorAll("h3")].map((h) => h.textContent);
-    expect(groups).toEqual(["Everywhere", "Project: studio"]);
+    expect(groups).toEqual(["Everywhere", "Project: studio", "Ada Vale"]);
+    const adaGroup = [...host.querySelectorAll("section")].find(
+      (section) => section.querySelector("h3")?.textContent === "Ada Vale",
+    );
+    expect(adaGroup?.textContent).toContain("Person");
+    expect(adaGroup?.textContent).toContain(
+      "Ada Vale prints the launch posters",
+    );
     expect(host.textContent).not.toContain("Book ships in March");
     await click("Retired");
     expect(host.textContent).toContain("Book ships in March");
@@ -172,6 +193,27 @@ describe("memory view", () => {
       { action: "unlink", id: "posters", link: "chat", target: "chat-1" },
       { action: "confirm", id: "posters" },
       { action: "forget", id: "posters" },
+    ]);
+  });
+
+  it("lists contradictions and settles one with Confirm, which marks the other stale", async () => {
+    await click("Contradictions");
+    expect(host.textContent).toContain("Collects Swiss railway posters");
+    expect(host.textContent).toContain("Studio is in Lisbon");
+    await click("Confirm");
+    await corrected(2);
+    expect(corrections).toEqual([
+      { action: "confirm", id: "posters" },
+      { action: "stale", id: "lisbon" },
+    ]);
+  });
+
+  it("merges a pair that says the same thing", async () => {
+    await click("Contradictions");
+    await click("They Say the Same Thing");
+    await corrected(1);
+    expect(corrections).toEqual([
+      { action: "merge", id: "posters", from: "lisbon" },
     ]);
   });
 

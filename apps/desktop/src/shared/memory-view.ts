@@ -13,7 +13,11 @@ export type MemoryViewKind =
   | "project_status"
   | "world"
   | "experience"
-  | "observation";
+  | "observation"
+  | "entity";
+
+/** What an `entity` unit names. */
+export type MemoryViewEntityType = "person" | "project" | "place" | "tool";
 
 export interface MemoryViewUnit {
   id: string;
@@ -30,6 +34,12 @@ export interface MemoryViewUnit {
   saves: Array<string>;
   chats: Array<string>;
   contradicts: Array<string>;
+  /** The `entity` units this unit is about. */
+  entities: Array<string>;
+  /** For an `entity` unit: what it names, or null when its file doesn't say. */
+  entityType: MemoryViewEntityType | null;
+  /** For an `entity` unit: its other names. */
+  aliases: Array<string>;
   supersedes: string | null;
   confirmedAt: string | null;
   staleAt: string | null;
@@ -65,7 +75,7 @@ export type MemoryCorrectionInput =
   | {
       action: "unlink";
       id: string;
-      link: "save" | "chat" | "contradicts";
+      link: "save" | "chat" | "contradicts" | "entity";
       target: string;
     };
 

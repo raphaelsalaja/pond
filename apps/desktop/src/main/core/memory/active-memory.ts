@@ -14,7 +14,7 @@ import { encodeQueryEmbeddings } from "../query-embeddings";
 import { chatMemory, chatMemoryContext } from "./chat-memory";
 import { correctMemory } from "./corrections";
 import type { MemoryCorrection } from "./corrections";
-import { memoryEvidence, memoryMarks } from "./format";
+import { memoryEntity, memoryEvidence, memoryMarks } from "./format";
 import type { MemoryKind } from "./format";
 import { embedLibraryMemory } from "./library-memory";
 import {
@@ -223,6 +223,7 @@ export async function activeMemoryView(): Promise<MemoryView> {
     (unit) => {
       const evidence = memoryEvidence(unit);
       const marks = memoryMarks(unit);
+      const entity = memoryEntity(unit);
       return {
         id: unit.id,
         path: unit.path,
@@ -236,6 +237,9 @@ export async function activeMemoryView(): Promise<MemoryView> {
         saves: unit.saves,
         chats: evidence.chats,
         contradicts: evidence.contradicts,
+        entities: evidence.entities,
+        entityType: unit.kind === "entity" ? entity.type : null,
+        aliases: unit.kind === "entity" ? entity.aliases : [],
         supersedes: unit.supersedes,
         ...marks,
       };

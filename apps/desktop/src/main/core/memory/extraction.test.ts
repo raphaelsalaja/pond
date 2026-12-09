@@ -75,6 +75,7 @@ describe("reading a model's facts", () => {
         saves: ["save-a", "save-b"],
         chats: [],
         contradicts: [],
+        entities: [],
       },
       {
         text: "The person prints their posters on a risograph.",
@@ -82,6 +83,7 @@ describe("reading a model's facts", () => {
         saves: [],
         chats: ["chat-a"],
         contradicts: ["unit-old"],
+        entities: [],
       },
     ]);
   });
@@ -418,6 +420,7 @@ describe.runIf(nativeAvailable())(
       expect(fact && memoryEvidence(fact)).toEqual({
         chats: ["chat-a"],
         contradicts: [held.unit.id],
+        entities: [],
       });
       expect(getMemoryUnit(sqlite, held.unit.id)?.body).toBe(
         "The person prints posters on a laser printer.",

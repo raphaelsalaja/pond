@@ -1,6 +1,11 @@
 import type Database from "better-sqlite3";
 import { z } from "zod";
-import { MemoryIdSchema, memoryEvidence } from "./format";
+import {
+  entityKey,
+  MemoryIdSchema,
+  memoryEntity,
+  memoryEvidence,
+} from "./format";
 import type { MemoryUnit } from "./format";
 import { getMemoryUnit, reconcileMemory } from "./memory-index";
 import type {
@@ -38,7 +43,7 @@ export const MemoryCorrectionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("unlink"),
     id: MemoryIdSchema,
-    link: z.enum(["save", "chat", "contradicts"]),
+    link: z.enum(["save", "chat", "contradicts", "entity"]),
     target: z.string().min(1),
   }),
 ]);
@@ -59,6 +64,28 @@ function rewrite(
     body: unit.body,
     ...change,
   };
+}
+
+/**
+ * Merging one entity into another keeps the absorbed one's name and aliases
+ * as aliases of the kept one, so extraction finds it under every name.
+ */
+function mergedEntity(
+  unit: MemoryUnit,
+  from: MemoryUnit,
+): Pick<RememberInput, "entity"> {
+  if (unit.kind !== "entity" || from.kind !== "entity") return {};
+  const kept = memoryEntity(unit);
+  const absorbed = memoryEntity(from);
+  const type = kept.type ?? absorbed.type;
+  if (!type) return {};
+  const own = entityKey(unit.title);
+  const aliases = new Map<string, string>();
+  for (const name of [...kept.aliases, from.title, ...absorbed.aliases]) {
+    const key = entityKey(name);
+    if (key && key !== own && !aliases.has(key)) aliases.set(key, name);
+  }
+  return { entity: { type, aliases: [...aliases.values()].slice(0, 20) } };
 }
 
 /** Applies one correction through `writer`, reading the unit from the index the writer keeps. */
@@ -116,12 +143,17 @@ export async function correctMemory(
       const contradicts = [
         ...new Set([...kept.contradicts, ...absorbed.contradicts]),
       ].filter((id) => id !== unit.id && id !== from.id);
+      const entities = [
+        ...new Set([...kept.entities, ...absorbed.entities]),
+      ].filter((id) => id !== unit.id && id !== from.id);
       /** The kept unit takes the evidence first, so a failure leaves two live units rather than one with less evidence. */
       const merged = await writer.remember(
         rewrite(unit, libraryId, {
           saves: [...new Set([...unit.saves, ...from.saves])],
           chats,
           contradicts,
+          entities,
+          ...mergedEntity(unit, from),
         }),
       );
       if (!merged.ok) return merged;
@@ -142,7 +174,9 @@ export async function correctMemory(
             ? { saves: drop(unit.saves) }
             : correction.link === "chat"
               ? { chats: drop(evidence.chats) }
-              : { contradicts: drop(evidence.contradicts) },
+              : correction.link === "entity"
+                ? { entities: drop(evidence.entities) }
+                : { contradicts: drop(evidence.contradicts) },
         ),
       );
     }
