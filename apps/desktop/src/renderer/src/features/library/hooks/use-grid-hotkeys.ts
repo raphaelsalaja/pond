@@ -9,6 +9,7 @@ import {
   selectResults,
 } from "@/features/saves";
 import {
+  noteDock,
   openSave,
   openSaveId,
   primarySelection,
@@ -258,10 +259,12 @@ export function useGridHotkeys(filteredIds: ReadonlyArray<string>): void {
       },
       {
         hotkey: bindingKeys(shortcuts, "grid.clear"),
+        /** With a Note docked, Esc also hands focus back to it, so writing picks up where it left off. */
         callback: (event) => {
           if (!canNavigate(event)) return;
           event.preventDefault();
           clearSaveSelection();
+          noteDock.focus();
         },
       },
     ],

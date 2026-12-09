@@ -1,13 +1,13 @@
-import { Button, Empty } from "@pond/ui";
 import { useEffect } from "react";
 import { isNoteSave } from "@/features/saves";
-import { useSave } from "@/features/saves/pool";
-import type { Save } from "@/features/saves/types";
 import {
+  closeSave,
   noteDock,
-  TextViewer,
   useDockedNoteId,
-} from "@/features/saves/viewers";
+  useOpenSaveId,
+} from "@/features/saves/navigation";
+import { useSave } from "@/features/saves/pool";
+import { TextViewer } from "@/features/saves/viewers";
 import styles from "./styles.module.css";
 
 /**
@@ -27,31 +27,30 @@ export function NoteDock() {
 
   if (!save || gone) return null;
   return (
-    <aside className={styles.dock} aria-label="Docked Note" data-note-dock="">
+    <aside
+      className={styles.dock}
+      aria-label="Docked Note"
+      tabIndex={-1}
+      data-note-dock=""
+    >
       <TextViewer key={save.id} save={save} docked />
     </aside>
   );
 }
 
-/** The viewer's Note. A docked Note keeps its one editing session in the pane, so the viewer points there instead of opening a second. */
-export function NoteViewer({ save }: { save: Save }) {
-  const docked = useDockedNoteId() === save.id;
-  if (!docked) return <TextViewer key={save.id} save={save} />;
-  return (
-    <Empty.Root role="status" className={styles.elsewhere}>
-      <Empty.Title>Docked Beside Library</Empty.Title>
-      <Empty.Description>
-        This Note is open in the pane beside the Library.
-      </Empty.Description>
-      <Empty.Action>
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={() => noteDock.undock(save.id)}
-        >
-          Open Here
-        </Button>
-      </Empty.Action>
-    </Empty.Root>
-  );
+/**
+ * The Save the viewer shows. The docked Note keeps its one editing session in
+ * the pane, so a link or history entry that opens it in the viewer focuses
+ * the pane instead.
+ */
+export function useViewerSaveId(): string | null {
+  const open = useOpenSaveId();
+  const docked = useDockedNoteId();
+  const toDock = open !== null && open === docked;
+  useEffect(() => {
+    if (!toDock) return;
+    closeSave({ replace: true });
+    noteDock.focus();
+  }, [toDock]);
+  return toDock ? null : open;
 }

@@ -2,7 +2,6 @@ import { isElement } from "@pond/ui/dom";
 import { useHotkeys } from "@tanstack/react-hotkeys";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
-import { NoteViewer } from "@/features/library/components/note-dock";
 import { AppShell } from "@/features/library/components/workspace-shell";
 import type { PreviewStepBinding, ViewerNav } from "@/features/saves";
 import {
@@ -34,6 +33,7 @@ import {
   SaveViewer,
   setSaveViewerFileIndex,
   setSaveViewerNavigation,
+  TextViewer,
   viewerEscape,
 } from "@/features/saves/viewers";
 import type { ViewerNavigation } from "@/features/saves/viewers";
@@ -256,7 +256,7 @@ function SaveDetailSession({
             {hasArchive(save) ? (
               <SaveArchiveViewer key={save.id} save={save} />
             ) : isNoteSave(save) ? (
-              <NoteViewer save={save} />
+              <TextViewer key={save.id} save={save} />
             ) : (
               <SaveViewer
                 save={save}

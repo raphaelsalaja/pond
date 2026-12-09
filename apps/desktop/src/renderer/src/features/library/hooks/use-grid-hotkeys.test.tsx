@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { selectOnlySave } from "@/features/saves";
 import { normalise, SavePatchSchema } from "@/features/saves/lib/reconcile";
 import {
+  noteDock,
   primarySelection,
   resultNavigation,
   selection,
@@ -240,6 +241,33 @@ describe("gallery keyboard interaction", () => {
     await press("Enter");
     expect(selection.getCursor()).toBe("A");
     expect(primarySelection.get()).toBe("A");
+  });
+
+  it("hands focus back to the docked Note on Esc", async () => {
+    await mount();
+    selectOnlySave("A");
+    const editor = document.createElement("div");
+    editor.tabIndex = -1;
+    host.append(editor);
+    noteDock.dock("note");
+    const stop = noteDock.onFocus("note", () => editor.focus());
+    try {
+      collection().focus();
+      await press("Escape");
+      expect(selection.snapshot()).toEqual([]);
+      expect(document.activeElement).toBe(editor);
+    } finally {
+      stop();
+      noteDock.undock();
+    }
+  });
+
+  it("keeps Esc in the grid when no Note is docked", async () => {
+    await mount();
+    selectOnlySave("A");
+    await press("Escape");
+    expect(selection.snapshot()).toEqual([]);
+    expect(document.activeElement).toBe(collection());
   });
 
   it("selects every matching result from a partially loaded gallery", async () => {
