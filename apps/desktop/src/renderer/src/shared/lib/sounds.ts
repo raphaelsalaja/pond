@@ -4,6 +4,7 @@ import type { FeedbackEvent } from "@shared/feedback";
 import { ensureReady } from "@web-kits/audio";
 import log from "electron-log/renderer";
 import { getPrefsSnapshot } from "@/shared/state/prefs";
+import { afterOutputOpens, openAudioOutput, silentWav } from "./audio-output";
 
 type SoundKind = UiSoundName | "toggle";
 
@@ -33,8 +34,17 @@ function park(context: AudioContext, delay: number): void {
   }, delay);
 }
 
+function openOutput(): Promise<void> {
+  const url = URL.createObjectURL(silentWav());
+  const element = new Audio(url);
+  element.volume = 0;
+  return openAudioOutput(element).finally(() => URL.revokeObjectURL(url));
+}
+
+const openContext = afterOutputOpens(openOutput, () => ensureReady());
+
 function ready(): Promise<AudioContext> {
-  return parking ? parking.then(() => ensureReady()) : ensureReady();
+  return parking ? parking.then(openContext) : openContext();
 }
 
 function readyToPlay(): Promise<[AudioContext, PlayUiSound]> {
@@ -72,7 +82,7 @@ function play(kind: SoundKind, name: UiSoundName, interfaceSound = true): void {
     .catch(warnSoundFailed);
 }
 
-/** Opening the audio device blocks for about 100 ms and the recordings load in their own chunk, so do both before the first click needs a sound. */
+/** Opening the audio device takes about 130 ms and the recordings load in their own chunk, so do both before the first click needs a sound. */
 export function warmUiSounds(): void {
   if (reduceMotion() || !soundsEnabled(true)) return;
   void readyToPlay()
