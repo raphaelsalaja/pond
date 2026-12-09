@@ -2,7 +2,10 @@ import type { JsonObject } from "@pond/schema/json";
 import { ulid } from "ulid";
 import { z } from "zod";
 import type { AssistantChange } from "../../../shared/assistant";
-import { recallActiveMemory } from "../memory/active-memory";
+import {
+  recallActiveMemory,
+  reflectActiveMemory,
+} from "../memory/active-memory";
 import type { AdmitSaves } from "../memory/active-memory";
 import { isMemoryPath, MEMORY_KINDS, MemoryIdSchema } from "../memory/format";
 import { RECALL_MIN_TOKENS } from "../memory/recall";
@@ -11,6 +14,7 @@ import type { ToolSpec } from "./complete";
 /** A fish recalls less than an outside agent may: its context window also holds the chat and the Saves it reads. */
 const FISH_RECALL_TOKENS = 1000;
 const FISH_RECALL_MAX_TOKENS = 4000;
+const FISH_REFLECT_TOKENS = 2000;
 
 const recallToolInput = z.object({
   query: z
@@ -39,6 +43,16 @@ const recallToolInput = z.object({
     .array(z.enum(MEMORY_KINDS))
     .optional()
     .describe("Only these kinds. Omit for every kind."),
+});
+
+const reflectToolInput = z.object({
+  question: z
+    .string()
+    .trim()
+    .min(1)
+    .max(2000)
+    .describe("The question to answer from memory and Saves, in plain words."),
+  scopes: recallToolInput.shape.scopes,
 });
 
 const rememberToolInput = z.object({
@@ -114,7 +128,10 @@ function rememberSummary(text: string): string {
   return `Remember: ${text.replaceAll(/\s+/g, " ").replace(/[.!]$/, "")}`;
 }
 
-export const memoryToolDependencies = { recallActiveMemory };
+export const memoryToolDependencies = {
+  recallActiveMemory,
+  reflectActiveMemory,
+};
 
 /**
  * A fish's `recall` and `remember`. Recall reads memory straight away;
@@ -157,6 +174,23 @@ export function memoryTools(
           tokens: recall.tokens,
           omitted: recall.omitted,
         };
+      },
+    },
+    {
+      name: "reflect",
+      description:
+        "For a question that needs several memories, such as how something changed or what the person thinks across projects: returns the memories recall finds, an excerpt of each Save they cite, related Saves, and memories that contradict each other. Answer from it and cite the Saves. When memories contradict, say both and when each was recorded; never pick one yourself.",
+      schema: reflectToolInput,
+      execute: async (args) => {
+        input.signal.throwIfAborted();
+        input.onActivity?.("reading");
+        const parsed = reflectToolInput.parse(args);
+        const reflection = await deps.reflectActiveMemory(
+          { ...parsed, maxTokens: FISH_REFLECT_TOKENS },
+          input.admit,
+        );
+        input.signal.throwIfAborted();
+        return reflection;
       },
     },
     {

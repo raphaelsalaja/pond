@@ -20,6 +20,8 @@ import type {
 } from "./memory-writer";
 import { recallMemory } from "./recall";
 import type { Recall, RecallInput, RecalledSave } from "./recall";
+import { reflectMemory } from "./reflect";
+import type { Reflection, ReflectInput } from "./reflect";
 
 /** Kinds only the person, or Pond on their behalf, may write. Agents read them as the person's own words. */
 export const AGENT_REFUSED_KINDS: ReadonlyArray<MemoryKind> = [
@@ -114,6 +116,21 @@ export async function recallActiveMemory(
 }
 
 /**
+ * What an answer to a question needs from the open Library's memory: recall,
+ * the text of the Saves it cites, related Saves and contradictions. `admit`
+ * limits every Save named to the ones a fish may see.
+ */
+export async function reflectActiveMemory(
+  input: ReflectInput,
+  admit?: AdmitSaves,
+): Promise<Reflection> {
+  const db = await getDb();
+  await reconcileMemory(db.$raw, resolvePaths().libraryRoot);
+  const vector = await queryVector(input.question);
+  return reflectMemory(db.$raw, input, { citeSaves: citer(admit), vector });
+}
+
+/**
  * The open Library's memory for a fish chat, as model context: the person's
  * context and rules, and a small recall on the chat's opening message.
  */
@@ -142,6 +159,18 @@ export async function rememberForFish(
   const result = await writer.remember(input);
   if (result.ok) embedLibraryMemory(await getDb());
   return result;
+}
+
+/**
+ * Writes a fact extraction found, for a fish the person let learn. Like an
+ * agent outside Pond, it can't write the person's context or rules.
+ */
+export async function rememberForExtractor(
+  input: RememberInput,
+): Promise<RememberResult> {
+  return (await activeMemoryWriter()).remember(input, {
+    refuseKinds: AGENT_REFUSED_KINDS,
+  });
 }
 
 /** Takes back memory a fish wrote, when the person undoes it in the chat. */

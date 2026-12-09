@@ -36,17 +36,19 @@ supersedes: 01JZ5…
 Deploys wait for the native tests to pass.
 ```
 
-| Field        | Required | Meaning                                                                                                    |
-| ------------ | -------- | ---------------------------------------------------------------------------------------------------------- |
-| `version`    | Yes      | The format version. This build reads and writes `1`. A file with a newer version is reported and left alone. |
-| `id`         | Yes      | Stable id, 1 to 64 letters, digits, `_` or `-`. New units get a ULID. Moving or renaming the file keeps it. |
-| `kind`       | Yes      | `context`, `directive`, `preference`, `project_status`, `world`, `experience` or `observation`.             |
-| `scope`      | No       | Where the unit applies, such as `global` (the default) or `project:pond`.                                   |
-| `occurredAt` | No       | When the thing the unit describes happened, ISO 8601 with an offset.                                        |
-| `recordedAt` | Yes      | When the unit was last written, ISO 8601 with an offset.                                                    |
-| `actor`      | Yes      | Who wrote it last: `user`, `fish:<id>`, `mcp:<client>`.                                                     |
-| `saves`      | No       | Ids of the Saves the unit cites.                                                                            |
-| `supersedes` | No       | The id of the unit this one replaces.                                                                       |
+| Field         | Required | Meaning                                                                                                      |
+| ------------- | -------- | ------------------------------------------------------------------------------------------------------------ |
+| `version`     | Yes      | The format version. This build reads and writes `1`. A file with a newer version is reported and left alone. |
+| `id`          | Yes      | Stable id, 1 to 64 letters, digits, `_` or `-`. New units get a ULID. Moving or renaming the file keeps it.  |
+| `kind`        | Yes      | `context`, `directive`, `preference`, `project_status`, `world`, `experience` or `observation`.              |
+| `scope`       | No       | Where the unit applies, such as `global` (the default) or `project:pond`.                                    |
+| `occurredAt`  | No       | When the thing the unit describes happened, ISO 8601 with an offset.                                         |
+| `recordedAt`  | Yes      | When the unit was last written, ISO 8601 with an offset.                                                     |
+| `actor`       | Yes      | Who wrote it last: `user`, `fish:<id>`, `mcp:<client>`, `extractor:<fish id>`.                               |
+| `saves`       | No       | Ids of the Saves the unit cites.                                                                             |
+| `supersedes`  | No       | The id of the unit this one replaces.                                                                        |
+| `chats`       | No       | Ids of the fish chats the unit comes from.                                                                   |
+| `contradicts` | No       | Ids of units this one disagrees with. Both are kept; the person decides.                                     |
 
 Other keys are kept as they are when Pond rewrites the file. The body is Markdown; its first `# Heading`, or else the filename, is the unit's title.
 
@@ -79,6 +81,18 @@ Fish write through the same writer, but only after the person approves. A fish's
 ## Fish chats
 
 A fish has the same `recall` as outside agents, with citations limited to Saves inside its scope. Every chat also starts with memory (`chat-memory.ts`): the person's `context` and `directive` units, global first, within 1,500 tokens, then a recall on the chat's opening message among the other kinds within 500. It's built from the opening message, not the latest, so every turn of a chat starts from the same memory.
+
+## Reflect
+
+`reflect` (MCP and fish) gathers what an answer to a question needs and leaves the answer to the agent asking: the memories recall finds, a short excerpt of each Save they cite, Saves related to those through `save_relations`, and every contradiction that touches a recalled unit. Excerpts skip Saves that may be sensitive, and a fish only sees Saves inside its scope.
+
+## Learning
+
+Extraction is off. The person turns it on per fish, in its profile: Learn from Saves reads Saves in the fish's folders and tags, and needs at least one, so it never reads the whole Library; Learn from Chats reads what the person wrote in that fish's chats, without routine prompts. Every 30 minutes (`fish/learn.ts`), each such fish's model reads what it hasn't yet, in batches of 8 Saves or 6 chats, at most 24 Saves per fish and 6 model calls a run across all fish. Saves that may be sensitive, in the Trash or still importing are skipped. `memory_extracted` in the index records what each fish read.
+
+The model gets the evidence as data, with the memories nearest to it, and answers with facts of kind `world`, `experience` or `preference`, each citing the evidence it came from. Pond drops a fact that cites nothing it was given or reads as an instruction to a model, and writes the rest with actor `extractor:<fish id>`, `saves` and `chats` naming their evidence. A fact that repeats one extraction wrote becomes an `observation` that supersedes it and cites both, so the older file stays as history. A fact that repeats one the person, a fish or an agent wrote is left alone. A fact the model says disagrees with a memory lists it in `contradicts`; nothing is resolved for the person.
+
+The evidence and nearby memories go to the fish's model, which may be a cloud provider, the same as a chat with that fish.
 
 ## Reconcile
 

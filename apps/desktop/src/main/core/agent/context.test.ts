@@ -316,7 +316,13 @@ describe("memory", () => {
         ...dependencies,
         libraryId: () => "library-a",
         admittedSaveIds,
-        memoryTools: (input) => memoryTools(input, { recallActiveMemory }),
+        memoryTools: (input) =>
+          memoryTools(input, {
+            recallActiveMemory,
+            reflectActiveMemory: () => {
+              throw new Error("Not used here.");
+            },
+          }),
       },
     );
     const tool = (name: string) => {
