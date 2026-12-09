@@ -1,4 +1,7 @@
-import type { DownloadRequest } from "@shared/downloader-contracts";
+import type {
+  DownloadRequest,
+  DownloaderQueryInputs,
+} from "@shared/downloader-contracts";
 import { getAppHistory } from "@/shared/lib/app-router";
 import {
   notify,
@@ -19,25 +22,38 @@ interface StartInput {
   files: Array<string>;
   request: DownloadRequest;
   label: string | null;
+  /** The Folder new Saves join; the Library when null. */
+  folderId?: string | null;
 }
 
-async function savePost(url: string): Promise<boolean> {
+async function savePost(
+  url: string,
+  folderId: string | null,
+): Promise<boolean> {
   try {
-    const result = await window.pond.query("saves.quickAdd", { url });
+    const result = await window.pond.query(
+      "saves.quickAdd",
+      folderId ? { url, folderId } : { url },
+    );
     return result.ok;
   } catch {
     return false;
   }
 }
 
-async function saveFile(url: string): Promise<boolean> {
+async function saveFile(
+  url: string,
+  folderId: string | null,
+): Promise<boolean> {
   try {
-    const result = await window.pond.query("downloader.exportFiles", {
+    const input: DownloaderQueryInputs["downloader.exportFiles"] = {
       url,
       title: null,
       files: [url],
       destination: "library",
-    });
+    };
+    if (folderId) input.folderId = folderId;
+    const result = await window.pond.query("downloader.exportFiles", input);
     return result.ok;
   } catch {
     return false;
@@ -47,13 +63,13 @@ async function saveFile(url: string): Promise<boolean> {
 async function startMedia(
   urls: Array<string>,
   request: DownloadRequest,
+  folderId: string | null,
 ): Promise<{ started: number; failed: number }> {
   if (urls.length === 0) return { started: 0, failed: 0 };
   try {
-    const { ids, failed } = await window.pond.query("downloader.start", {
-      urls,
-      request,
-    });
+    const input: DownloaderQueryInputs["downloader.start"] = { urls, request };
+    if (folderId) input.folderId = folderId;
+    const { ids, failed } = await window.pond.query("downloader.start", input);
     return { started: ids.length, failed: failed.length };
   } catch {
     return { started: 0, failed: urls.length };
@@ -67,10 +83,14 @@ export async function startLinks({
   files,
   request,
   label,
+  folderId = null,
 }: StartInput) {
   const [mediaResult, saved] = await Promise.all([
-    startMedia(media, request),
-    Promise.all([...posts.map(savePost), ...files.map(saveFile)]),
+    startMedia(media, request, folderId),
+    Promise.all([
+      ...posts.map((url) => savePost(url, folderId)),
+      ...files.map((url) => saveFile(url, folderId)),
+    ]),
   ]);
   const started = mediaResult.started + saved.filter(Boolean).length;
   const failed = mediaResult.failed + saved.filter((ok) => !ok).length;
@@ -110,6 +130,8 @@ interface ExportFilesInput {
   files: Array<string>;
   destination: ExportDestination;
   label: string;
+  /** With a "library" destination, the Folder the new Save joins. */
+  folderId?: string | null;
 }
 
 /** Downloads files to a save, a folder or the clipboard, with progress in one toast. */
@@ -119,6 +141,7 @@ export async function exportFiles({
   files,
   destination,
   label,
+  folderId = null,
 }: ExportFilesInput) {
   const id = notify({
     id: "download-export",
@@ -126,8 +149,15 @@ export async function exportFiles({
     description: label,
     timeout: 0,
   });
+  const input: DownloaderQueryInputs["downloader.exportFiles"] = {
+    url,
+    title,
+    files,
+    destination,
+  };
+  if (folderId && destination === "library") input.folderId = folderId;
   const result = await window.pond
-    .query("downloader.exportFiles", { url, title, files, destination })
+    .query("downloader.exportFiles", input)
     .catch(() => ({ ok: false as const, message: EXPORT_FAILED }));
   if (!result.ok) {
     updateNotification({

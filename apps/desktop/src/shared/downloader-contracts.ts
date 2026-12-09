@@ -196,9 +196,13 @@ export const DownloadFramesInputSchema = z.object({
   count: z.number().int().min(2).max(24).default(12),
 });
 
+/** A Folder new Saves join, for downloads started from inside one. */
+const DownloadFolderSchema = z.string().trim().min(1).max(200).nullish();
+
 export const DownloadStartInputSchema = z.object({
   urls: z.array(z.string().trim().min(1).max(4096)).min(1).max(500),
   request: DownloadRequestSchema,
+  folderId: DownloadFolderSchema,
 });
 
 export interface DownloadStartResult {
@@ -238,6 +242,8 @@ export const DownloadExportFilesInputSchema = z.object({
   title: z.string().max(500).nullable(),
   files: z.array(z.string().trim().url().max(4096)).min(1).max(50),
   destination: z.enum(["library", "file", "clipboard"]),
+  /** Only a "library" destination files the new Save into it. */
+  folderId: DownloadFolderSchema,
 });
 
 export type DownloadExportFilesResult =

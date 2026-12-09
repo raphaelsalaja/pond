@@ -208,8 +208,11 @@ export function createNewActions({
     reportSaved(result.ids, folderId);
   }
 
-  async function importBookmarks(): Promise<void> {
-    const result = await window.pond.query("saves.importBookmarks", {});
+  async function importBookmarks(folderId?: string): Promise<void> {
+    const result = await window.pond.query(
+      "saves.importBookmarks",
+      folderId ? { folderId } : {},
+    );
     if (!result.ok) {
       if (result.reason === "cancelled") return;
       throw new Error(result.error);
@@ -581,14 +584,20 @@ export function createNewActions({
     }
   }
 
-  async function importLinks(text: string): Promise<Array<string>> {
+  async function importLinks(
+    text: string,
+    folderId?: string,
+  ): Promise<Array<string>> {
     const urls = parseImportLinks(text);
     const failed: Array<string> = [];
     const added: Array<string> = [];
     for (const url of urls) {
       try {
         const result = SaveResultSchema.parse(
-          await window.pond.query("saves.quickAdd", { url }),
+          await window.pond.query(
+            "saves.quickAdd",
+            folderId ? { url, folderId } : { url },
+          ),
         );
         if (!result.ok) failed.push(url);
         else if (result.id) added.push(result.id);

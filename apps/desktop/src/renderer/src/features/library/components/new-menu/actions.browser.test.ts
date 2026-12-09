@@ -53,6 +53,7 @@ const {
   createBlankDocument,
   findDuplicates,
   reviewOrganization,
+  importBookmarks,
   importClipboard,
   importDataExport,
   importEagle,
@@ -239,6 +240,32 @@ describe("new menu actions", () => {
       "Enter valid website links",
     );
     expect(window.pond.query).not.toHaveBeenCalled();
+  });
+
+  it("imports bookmarks for a folder into that folder", async () => {
+    bridge.use({
+      query: {
+        "saves.importBookmarks": () => ({ ok: true, imported: 1, skipped: 0 }),
+      },
+    });
+    await importBookmarks("posters");
+    expect(window.pond.query).toHaveBeenCalledExactlyOnceWith(
+      "saves.importBookmarks",
+      { folderId: "posters" },
+    );
+  });
+
+  it("files links for a folder into that folder", async () => {
+    bridge.use({
+      query: { "saves.quickAdd": () => ({ ok: true, id: "one" }) },
+    });
+    await expect(importLinks("https://one.test", "posters")).resolves.toEqual(
+      [],
+    );
+    expect(window.pond.query).toHaveBeenCalledExactlyOnceWith(
+      "saves.quickAdd",
+      { url: "https://one.test", folderId: "posters" },
+    );
   });
 
   it("keeps only failed links for retry, including rejected queries", async () => {

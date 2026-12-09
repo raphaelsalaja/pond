@@ -656,6 +656,8 @@ export async function importFolderTree(
     sortOrder?: number;
   }>,
   mergeExisting = false,
+  /** An existing Folder the tree's top-level nodes go under; the Library root when null. */
+  rootParentId: string | null = null,
 ): Promise<Map<string, string>> {
   const mapped = new Map<string, string>();
   const existing: Array<Pick<Folder, "id" | "name" | "parentId">> =
@@ -676,7 +678,9 @@ export async function importFolderTree(
     }
     const node = pending.splice(index, 1)[0];
     if (!node) throw new Error("A folder is missing.");
-    const parentId = node.parentId ? (mapped.get(node.parentId) ?? null) : null;
+    const parentId = node.parentId
+      ? (mapped.get(node.parentId) ?? null)
+      : rootParentId;
     const match = mergeExisting
       ? existing.find(
           (folder) =>
@@ -697,7 +701,9 @@ export async function importFolderTree(
     createdIds.add(id);
     const data: NewFolder = {
       id,
-      parentId: node.parentId ? (mapped.get(node.parentId) ?? null) : null,
+      parentId: node.parentId
+        ? (mapped.get(node.parentId) ?? null)
+        : rootParentId,
       name: node.name,
       color: node.color ?? null,
       sortOrder: node.sortOrder ?? 0,

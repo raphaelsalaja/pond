@@ -91,6 +91,9 @@ export function buildNewMenuItems(
   const inFolder = folderId !== undefined;
   const libraryOnly = (items: Array<MenuItemSpec>): Array<MenuItemSpec> =>
     inFolder ? [] : items;
+  /** The keys act on the whole Library, so a Folder's menu doesn't show them. */
+  const libraryShortcut = (id: Parameters<typeof shortcutGlyphs>[0]) =>
+    inFolder ? undefined : shortcutGlyphs(id);
   const documents: Array<MenuItemSpec> = [
     {
       id: "note",
@@ -132,7 +135,7 @@ export function buildNewMenuItems(
           label: "New Folder",
           icon: <IconFolder />,
           keywords: "organize directory",
-          shortcut: shortcutGlyphs("library.new-folder"),
+          shortcut: libraryShortcut("library.new-folder"),
           onClick: () => {
             void newFolder(folderId);
           },
@@ -195,7 +198,7 @@ export function buildNewMenuItems(
           label: "Import Files",
           icon: <IconFile />,
           keywords: "from image video audio pdf font document text file media",
-          shortcut: shortcutGlyphs("library.import-files"),
+          shortcut: libraryShortcut("library.import-files"),
           onClick: () =>
             void runNewAction(() => importPaths("files", folderId)),
         },
@@ -204,7 +207,7 @@ export function buildNewMenuItems(
           label: "Import Folders",
           icon: <IconFolderOpen />,
           keywords: "from directory media",
-          shortcut: shortcutGlyphs("library.import-folders"),
+          shortcut: libraryShortcut("library.import-folders"),
           onClick: () =>
             void runNewAction(() => importPaths("folders", folderId)),
         },
@@ -213,16 +216,16 @@ export function buildNewMenuItems(
           label: "Import from Links",
           icon: <IconLink2 />,
           keywords: "url website bookmark save",
-          shortcut: shortcutGlyphs("library.import-links"),
-          onClick: () => newMenuDialog.open({ kind: "links" }),
+          shortcut: libraryShortcut("library.import-links"),
+          onClick: () => newMenuDialog.open({ kind: "links", folderId }),
         },
         {
           id: "download",
           label: "Download Video or Audio",
           icon: <IconArchiveDownload />,
           keywords: "youtube yt-dlp clip trim mp3 m4a transcript playlist",
-          shortcut: shortcutGlyphs("library.download"),
-          onClick: () => downloadDialog.open(),
+          shortcut: libraryShortcut("library.download"),
+          onClick: () => downloadDialog.open([], folderId ?? null),
         },
         {
           id: "clipboard",
@@ -236,7 +239,7 @@ export function buildNewMenuItems(
           label: "Import Bookmarks",
           icon: <IconGlobe />,
           keywords: "netscape chrome safari html bookmark file",
-          onClick: () => void runNewAction(importBookmarks),
+          onClick: () => void runNewAction(() => importBookmarks(folderId)),
         },
         ...libraryOnly([
           {
