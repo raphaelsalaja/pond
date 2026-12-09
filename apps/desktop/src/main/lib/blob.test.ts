@@ -243,3 +243,47 @@ it("writes each batch file to the staging folder with the hash of its bytes", as
     });
   }
 });
+
+const carouselImage = (name: string) => ({
+  url: `https://cdn.example/${name}.jpg`,
+});
+const carouselVideo = { url: "https://cdn.example/clip.mp4" };
+const carouselFetcher: MediaFetcher = async (url) =>
+  new Response(new Uint8Array(Buffer.from(url)), {
+    headers: {
+      "content-type": url.endsWith(".mp4") ? "video/mp4" : "image/jpeg",
+    },
+  });
+
+describe("mixed carousel names", () => {
+  it("numbers images among images when videos join the batch", async () => {
+    const entries = await fetchMediaBatch(
+      [carouselImage("a"), carouselVideo, carouselImage("b")],
+      {
+        stagingDir,
+        fetcher: carouselFetcher,
+      },
+    );
+
+    expect(entries.map((entry) => entry.file?.filename)).toEqual([
+      "media-1.jpg",
+      "video-1.mp4",
+      "media-2.jpg",
+    ]);
+  });
+
+  it("numbers images the same way when videos stay out", async () => {
+    const entries = await fetchMediaBatch(
+      [carouselImage("a"), carouselImage("b")],
+      {
+        stagingDir,
+        fetcher: carouselFetcher,
+      },
+    );
+
+    expect(entries.map((entry) => entry.file?.filename)).toEqual([
+      "media-1.jpg",
+      "media-2.jpg",
+    ]);
+  });
+});
