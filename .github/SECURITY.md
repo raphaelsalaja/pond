@@ -25,6 +25,8 @@ The extension talks to Pond through Chrome native messaging (`so.pond.host`). Th
 
 The [Local API](https://github.com/raphaelsalaja/pond/wiki/Local-API) listens on `127.0.0.1:41610` unless you turn on LAN access. Every route except `/app/info` requires a token.
 
+The [headless server](../apps/desktop/SERVER.md) (`--server`) listens on `127.0.0.1:41620` unless started with `--host`. It accepts only its own server token, answers only to loopback names and hosts named with `--allow-host`, and refuses browser `Origin`s unless named with `--allow-origin`.
+
 ### IPC
 
 Renderer ↔ main IPC handlers validate the sending frame. Untrusted web content cannot invoke privileged channels.

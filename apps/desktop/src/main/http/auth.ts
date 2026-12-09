@@ -49,6 +49,7 @@ interface RequireAuthOptions {
   scopedToken: (presented: string) => Promise<ApiTokenInfo | null>;
   limiter: ReturnType<typeof createAuthLimiter>;
   remoteAddress: (c: Context) => string | undefined;
+  unauthorizedMessage?: string;
 }
 
 /**
@@ -60,6 +61,7 @@ export function createRequireAuth({
   scopedToken,
   limiter,
   remoteAddress,
+  unauthorizedMessage = "The token is missing, wrong, or revoked. Copy the Local API Token from Settings > General, or create one in Settings > Local API.",
 }: RequireAuthOptions): MiddlewareHandler {
   return async (c, next) => {
     const ip = remoteAddress(c) || "unknown";
@@ -84,11 +86,7 @@ export function createRequireAuth({
       if (limiter.recordFailure(ip)) {
         log.warn("[pond http] rate limited after repeated auth failures", ip);
       }
-      return apiError(
-        c,
-        "unauthorized",
-        "The token is missing, wrong, or revoked. Copy the Local API Token from Settings > General, or create one in Settings > Local API.",
-      );
+      return apiError(c, "unauthorized", unauthorizedMessage);
     }
     const access = routeAccess(c.req.method, c.req.path);
     if (access === "internal") {

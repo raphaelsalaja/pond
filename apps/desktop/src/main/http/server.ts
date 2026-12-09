@@ -2,17 +2,22 @@ import { serve } from "@hono/node-server";
 import type { ServerType } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { API_VERSION } from "@pond/schema/api";
+import type { ApiTokenInfo } from "@pond/schema/api";
 import { app as electronApp } from "electron";
 import log from "electron-log/main.js";
 import { Hono } from "hono";
+import type { MiddlewareHandler } from "hono";
+import { z } from "zod";
 import { DEFAULT_INGEST_PORT } from "../../shared/constants";
 import { pondMcpSnippet } from "../core/agent/mcp-hosts";
 import { getPrefs } from "../core/prefs";
 import { getIngestToken } from "../keychain";
 import { labelWork } from "../lib/main-thread-work";
+import type { ApiRuntime } from "./api-runtime";
 import { apiTokens } from "./api-tokens";
 import { createAuthLimiter, createRequireAuth } from "./auth";
-import { enqueueHandler } from "./enqueue";
+import { createEnqueueHandler } from "./enqueue";
+import type { EnqueueDependencies } from "./enqueue";
 import { apiError, handleApiError } from "./errors";
 import { libraryRoutes } from "./library";
 import { libraryLocationRoutes } from "./library-locations";
@@ -41,28 +46,46 @@ export function isAllowedOrigin(
   return false;
 }
 
-const authLimiter = createAuthLimiter();
+/** Answers CORS for browser extensions and the pages named in `prefs.api.allowedOrigins`. */
+const desktopCors: MiddlewareHandler = async (c, next) => {
+  const origin = c.req.header("origin");
+  const prefs = await getPrefs();
+  if (origin && isAllowedOrigin(origin, prefs.api.allowedOrigins)) {
+    c.res.headers.set("Access-Control-Allow-Origin", origin);
+    c.res.headers.set("Vary", "Origin");
+    c.res.headers.set(
+      "Access-Control-Allow-Headers",
+      "authorization, content-type",
+    );
+    c.res.headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  }
+  if (c.req.method === "OPTIONS") {
+    return c.body(null, 204);
+  }
+  await next();
+};
 
-function buildApp(): Hono {
+export interface ApiAppOptions {
+  version: string;
+  /** Runs before every route, so it also answers preflight requests. */
+  guard: MiddlewareHandler;
+  /** The token that reaches every route. */
+  token: () => Promise<string | null>;
+  scopedToken: (presented: string) => Promise<ApiTokenInfo | null>;
+  unauthorizedMessage?: string;
+  limiter?: ReturnType<typeof createAuthLimiter>;
+  /** Off for the headless server, which stays on the Library it was started with. */
+  libraryLocations: boolean;
+  /** The desktop app tells loopback callers how to start its MCP server. */
+  mcpSnippet: boolean;
+  runtime?: ApiRuntime;
+  enqueue?: EnqueueDependencies;
+}
+
+export function buildApiApp(options: ApiAppOptions): Hono {
   const api = new Hono();
 
-  api.use("*", async (c, next) => {
-    const origin = c.req.header("origin");
-    const prefs = await getPrefs();
-    if (origin && isAllowedOrigin(origin, prefs.api.allowedOrigins)) {
-      c.res.headers.set("Access-Control-Allow-Origin", origin);
-      c.res.headers.set("Vary", "Origin");
-      c.res.headers.set(
-        "Access-Control-Allow-Headers",
-        "authorization, content-type",
-      );
-      c.res.headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    }
-    if (c.req.method === "OPTIONS") {
-      return c.body(null, 204);
-    }
-    await next();
-  });
+  api.use("*", options.guard);
 
   api.get("/api/v2/app/info", async (c) => {
     const { command, args } = pondMcpSnippet();
@@ -70,22 +93,24 @@ function buildApp(): Hono {
       status: "success",
       data: {
         name: "pond",
-        version: electronApp.getVersion(),
+        version: options.version,
         platform: process.platform,
         arch: process.arch,
         apiVersion: API_VERSION,
-        ...(isLoopback(getConnInfo(c).remote.address) && {
-          mcp: { command, args },
-        }),
+        ...(options.mcpSnippet &&
+          isLoopback(getConnInfo(c).remote.address) && {
+            mcp: { command, args },
+          }),
       },
     });
   });
 
   const requireAuth = createRequireAuth({
-    localToken: getIngestToken,
-    scopedToken: apiTokens.authenticate,
-    limiter: authLimiter,
+    localToken: options.token,
+    scopedToken: options.scopedToken,
+    limiter: options.limiter ?? createAuthLimiter(),
     remoteAddress: (c) => getConnInfo(c).remote.address,
+    unauthorizedMessage: options.unauthorizedMessage,
   });
 
   api.use("/api/v2/enqueue", requireAuth);
@@ -94,10 +119,12 @@ function buildApp(): Hono {
   api.use("/api/v2/operations/*", requireAuth);
   api.use("/api/v2/session/*", requireAuth);
 
-  api.post("/api/v2/enqueue", enqueueHandler);
-  api.route("/api/v2/saves", savesRoutes());
-  api.route("/api/v2/library", libraryRoutes());
-  api.route("/api/v2/library", libraryLocationRoutes());
+  api.post("/api/v2/enqueue", createEnqueueHandler(options.enqueue));
+  api.route("/api/v2/saves", savesRoutes(options.runtime));
+  api.route("/api/v2/library", libraryRoutes(options.runtime));
+  if (options.libraryLocations) {
+    api.route("/api/v2/library", libraryLocationRoutes());
+  }
   api.route("/api/v2/operations", operationRoutes());
   api.post("/api/v2/session/import", sessionImportHandler);
   api.get("/api/v2/session/pending", sessionPendingHandler);
@@ -110,6 +137,20 @@ function buildApp(): Hono {
   return api;
 }
 
+const authLimiter = createAuthLimiter();
+
+function buildApp(): Hono {
+  return buildApiApp({
+    version: electronApp.getVersion(),
+    guard: desktopCors,
+    token: getIngestToken,
+    scopedToken: apiTokens.authenticate,
+    limiter: authLimiter,
+    libraryLocations: true,
+    mcpSnippet: true,
+  });
+}
+
 export interface RunningServer {
   server: ServerType;
   port: number;
@@ -117,31 +158,32 @@ export interface RunningServer {
   close: () => Promise<void>;
 }
 
-export async function startHttpServer(
-  preferredPort = DEFAULT_INGEST_PORT,
-  bind: "loopback" | "lan" = "loopback",
-): Promise<RunningServer> {
-  const hono = buildApp();
-  const host = bind === "lan" ? "0.0.0.0" : "127.0.0.1";
+const BoundAddressSchema = z.object({ port: z.number() });
 
+/** Serves `hono` on `host`, resolving once the port is bound. */
+export async function listenApi(
+  hono: Hono,
+  host: string,
+  port: number,
+): Promise<RunningServer> {
   const nodeServer = await new Promise<ServerType>((resolve, reject) => {
     const server = serve(
       {
         fetch: (request, env) =>
           labelWork("http", () => hono.fetch(request, env)),
         hostname: host,
-        port: preferredPort,
+        port,
       },
       () => resolve(server),
     );
     server.once("error", reject);
   });
 
-  log.info(`[pond http] listening on http://${host}:${preferredPort}/api/v2/`);
-
+  /** Port 0 asks the system for a free port, so report the one it gave. */
+  const bound = BoundAddressSchema.safeParse(nodeServer.address());
   return {
     server: nodeServer,
-    port: preferredPort,
+    port: bound.success ? bound.data.port : port,
     host,
     close: () =>
       new Promise<void>((resolve, reject) => {
@@ -152,4 +194,14 @@ export async function startHttpServer(
         }
       }),
   };
+}
+
+export async function startHttpServer(
+  preferredPort = DEFAULT_INGEST_PORT,
+  bind: "loopback" | "lan" = "loopback",
+): Promise<RunningServer> {
+  const host = bind === "lan" ? "0.0.0.0" : "127.0.0.1";
+  const running = await listenApi(buildApp(), host, preferredPort);
+  log.info(`[pond http] listening on http://${host}:${preferredPort}/api/v2/`);
+  return running;
 }
