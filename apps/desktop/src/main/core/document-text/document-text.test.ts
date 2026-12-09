@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { saves } from "@pond/schema/db";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { migratePond } from "../../database/migrations";
 import { ensureAssetIndex } from "../duplicates/asset-index";
@@ -68,6 +68,18 @@ const StatusSchema = z.object({
 describe.skipIf(!nativeSqliteAvailable())("PDF document text", () => {
   let root: string;
   let sqlite: Database.Database;
+
+  /** pdf.js is a large module; loading it once up front keeps slow CI runners inside each test's timeout. */
+  beforeAll(async () => {
+    const warm = mkdtempSync(join(tmpdir(), "pond-document-text-warm-"));
+    try {
+      const path = join(warm, "warm.pdf");
+      writeFileSync(path, pdfWith(["warm"]));
+      await extractPdfText(path);
+    } finally {
+      rmSync(warm, { recursive: true, force: true });
+    }
+  }, 120_000);
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "pond-document-text-"));
