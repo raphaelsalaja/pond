@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import type { Server } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openSqlite } from "../../database/client";
@@ -54,7 +54,12 @@ async function fixture() {
     root,
     indexFile,
     lockPath: `${indexFile}.memory-lock`,
-    socket: join(base, "native.sock"),
+    /** Windows listens on a named pipe; a path under the temp folder only works for Unix sockets. */
+    socket:
+      process.platform === "win32"
+        ? String.raw`\\.\pipe\pond-memory-test-` +
+          `${process.pid}-${basename(base)}`
+        : join(base, "native.sock"),
   };
 }
 
