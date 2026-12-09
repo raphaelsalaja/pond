@@ -7,6 +7,25 @@ import type { SessionApi } from "./session";
 
 type CookieListener = Parameters<SessionApi["onCookieChanged"]>[0];
 
+function browserCookie(
+  domain: string,
+  name: string,
+  value = "value",
+): chrome.cookies.Cookie {
+  return {
+    domain,
+    name,
+    value,
+    path: "/",
+    hostOnly: false,
+    httpOnly: true,
+    secure: true,
+    sameSite: "unspecified",
+    session: false,
+    storeId: "0",
+  };
+}
+
 afterEach(() => {
   vi.useRealTimers();
   fakeBrowser.reset();
@@ -65,6 +84,122 @@ it("keeps every missed Source when a cookie changes during startup", async () =>
     sessionFollow: { missed: ["twitter", "github", "youtube"], untracked: [] },
   });
   expect(requests).toEqual(["twitter", "github", "github", "youtube"]);
+});
+
+it("forwards a YouTube rotation that lands on Google's domain", async () => {
+  vi.useFakeTimers();
+  let cookieListener: CookieListener | undefined;
+  const refreshes: Array<Source> = [];
+  const api: SessionApi = {
+    getCookies: async () => [],
+    onCookieChanged: (listener) => {
+      cookieListener = listener;
+    },
+    nativeCall: async (request) => {
+      if (request.type !== "session.refresh") {
+        throw new Error("Unexpected native request");
+      }
+      refreshes.push(request.source);
+      return { ok: true, data: { tracked: true, refreshed: true } };
+    },
+  };
+
+  startSessionFollow(api);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(refreshes).toEqual(["twitter", "github", "youtube"]);
+  refreshes.length = 0;
+  if (!cookieListener) throw new Error("Cookie listener was not registered");
+
+  cookieListener({
+    removed: false,
+    cause: "explicit",
+    cookie: browserCookie(".google.com", "__Secure-1PSIDTS"),
+  });
+  await vi.advanceTimersByTimeAsync(5000);
+
+  expect(refreshes).toEqual(["youtube"]);
+});
+
+it("refreshes YouTube with cookies from YouTube and Google domains", async () => {
+  vi.useFakeTimers();
+  const requests: Array<NativeRequest> = [];
+  const api: SessionApi = {
+    getCookies: async ({ domain }) => {
+      if (domain === "youtube.com") {
+        return [browserCookie(".youtube.com", "SID", "session-a")];
+      }
+      if (domain === "google.com") {
+        return [browserCookie(".google.com", "__Secure-1PSIDTS", "rotated")];
+      }
+      return [];
+    },
+    onCookieChanged: () => {},
+    nativeCall: async (request) => {
+      if (request.type !== "session.refresh") {
+        throw new Error("Unexpected native request");
+      }
+      requests.push(request);
+      return { ok: true, data: { tracked: true, refreshed: true } };
+    },
+  };
+
+  startSessionFollow(api);
+  await vi.advanceTimersByTimeAsync(0);
+
+  const refresh = requests.find(
+    (request) =>
+      request.type === "session.refresh" && request.source === "youtube",
+  );
+  if (refresh?.type !== "session.refresh") {
+    throw new Error("YouTube refresh was not sent");
+  }
+  expect(refresh.cookies).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ name: "SID", domain: ".youtube.com" }),
+      expect.objectContaining({
+        name: "__Secure-1PSIDTS",
+        domain: ".google.com",
+      }),
+    ]),
+  );
+});
+
+it("caps a multi-domain YouTube refresh at 500 cookies", async () => {
+  vi.useFakeTimers();
+  const requests: Array<NativeRequest> = [];
+  const api: SessionApi = {
+    getCookies: async ({ domain }) => {
+      if (domain === "youtube.com" || domain === "google.com") {
+        return Array.from({ length: 300 }, (_, index) =>
+          browserCookie(`.${domain}`, `cookie-${index}`),
+        );
+      }
+      return [];
+    },
+    onCookieChanged: () => {},
+    nativeCall: async (request) => {
+      if (request.type !== "session.refresh") {
+        throw new Error("Unexpected native request");
+      }
+      requests.push(request);
+      return { ok: true, data: { tracked: true, refreshed: true } };
+    },
+  };
+
+  startSessionFollow(api);
+  await vi.advanceTimersByTimeAsync(0);
+
+  const refresh = requests.find(
+    (request) =>
+      request.type === "session.refresh" && request.source === "youtube",
+  );
+  if (refresh?.type !== "session.refresh") {
+    throw new Error("YouTube refresh was not sent");
+  }
+  expect(refresh.cookies).toHaveLength(500);
+  expect(
+    refresh.cookies.some((cookie) => cookie.domain === ".google.com"),
+  ).toBe(true);
 });
 
 it("keeps a newly connected Source tracked during a pending refresh", async () => {

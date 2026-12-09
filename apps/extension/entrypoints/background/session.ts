@@ -230,11 +230,22 @@ async function refreshSession(source: Source, api: SessionApi): Promise<void> {
   const state = await readFollowState();
   if (!session || state.untracked.includes(source)) return;
 
-  const cookies = await api.getCookies({ domain: session.domain });
+  const batches = await Promise.all(
+    session.domains.map((domain) => api.getCookies({ domain })),
+  );
+  const seen = new Set<string>();
+  const cookies: Array<chrome.cookies.Cookie> = [];
+  for (const cookie of batches.flat()) {
+    const key = `${cookie.name}\0${cookie.domain}\0${cookie.path}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cookies.push(cookie);
+    if (cookies.length >= 500) break;
+  }
   const result = await api.nativeCall({
     type: "session.refresh",
     source,
-    cookies: cookies.slice(0, 500).map(cookieFromBrowser),
+    cookies: cookies.map(cookieFromBrowser),
     browser: api.browserAgent?.(),
   });
   const missed = state.missed.filter((s) => s !== source);
