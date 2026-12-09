@@ -2,11 +2,14 @@ import { useSelector } from "@tanstack/react-store";
 import { Store } from "@tanstack/store";
 
 /**
- * The one Note docked beside the Library. It lives with the window, so
- * closing the window undocks it. Docking another Note replaces it: the old
- * pane unmounts first, and its editor flushes its pending write as it goes.
+ * The one Note docked beside the Library. Docking another Note replaces it:
+ * the old pane unmounts first, and its editor flushes its pending write as it
+ * goes. The Library remembers it, with the pane's width, across restarts.
  */
 const store = new Store<string | null>(null);
+
+/** The pane's width in pixels, or `null` for its default share of the window. */
+const widthStore = new Store<number | null>(null);
 
 /** Each docked editor by Note id, which takes focus when the Library hands it back. */
 const focusers = new Map<string, () => void>();
@@ -26,6 +29,22 @@ export const noteDock = {
       id === undefined || current === id ? null : current,
     );
     if (store.state === null) pendingFocus = null;
+  },
+  width(): number | null {
+    return widthStore.state;
+  },
+  setWidth(width: number | null): void {
+    const next = width === null ? null : Math.round(width);
+    widthStore.setState(() => next);
+  },
+  /** Calls `listener` after the docked Note or the pane's width changes. */
+  subscribe(listener: () => void): () => void {
+    const docked = store.subscribe(listener);
+    const width = widthStore.subscribe(listener);
+    return () => {
+      docked.unsubscribe();
+      width.unsubscribe();
+    };
   },
   /** Moves focus into the docked Note, or as soon as its pane mounts. Returns false when nothing is docked. */
   focus(): boolean {
@@ -51,4 +70,8 @@ export const noteDock = {
 
 export function useDockedNoteId(): string | null {
   return useSelector(store, (state) => state);
+}
+
+export function useNoteDockWidth(): number | null {
+  return useSelector(widthStore, (state) => state);
 }

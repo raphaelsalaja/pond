@@ -150,6 +150,22 @@ describe("splitPrefsPatch", () => {
     ]);
   });
 
+  it("keeps the docked Note and its width with the library, since Note IDs belong to one library", () => {
+    expect(PrefsSchema.parse({}).noteDock).toEqual({
+      noteId: null,
+      width: null,
+    });
+    const { app, pond } = splitPrefsPatch({
+      noteDock: { noteId: "note-1", width: 480 },
+    });
+    expect(app).toEqual({});
+    const stored = mergePondSlice({}, pond);
+    expect(stored.noteDock).toEqual({ noteId: "note-1", width: 480 });
+    expect(
+      mergePondSlice(stored, { noteDock: { noteId: null } }).noteDock,
+    ).toEqual({ noteId: null, width: 480 });
+  });
+
   it("keeps the drag to file ring with the library, since folder IDs belong to one library", () => {
     expect(PrefsSchema.parse({}).fileRing.items).toBeNull();
     const items = [{ kind: "folder" as const, folderId: "moodboard" }];
