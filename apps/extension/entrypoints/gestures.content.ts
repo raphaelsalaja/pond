@@ -1,6 +1,7 @@
 import { isElement, isHTMLTag } from "@pond/ui/dom";
-import { sendMessage } from "@/utils/messaging";
+import { onMessage, sendMessage } from "@/utils/messaging";
 import type { PageItem } from "@/utils/messaging";
+import { isXHost, xPostAt } from "@/utils/post-target";
 import { getSettings, watchSettings } from "@/utils/settings";
 import type { PondSettings } from "@/utils/types";
 
@@ -30,7 +31,8 @@ function itemAt(target: EventTarget | null): PageItem | null {
     const title = link.textContent?.trim().slice(0, 200);
     if (url) return { kind: "link", url, title: title || undefined };
   }
-  return null;
+  const post = xPostAt(target, location.href);
+  return post ? { kind: "link", url: post } : null;
 }
 
 /** A content script left behind by an extension reload can't reach the background, and the page has nowhere to show it. */
@@ -49,10 +51,19 @@ export default defineContentScript({
     });
     ctx.onInvalidated(stop);
 
+    /** The post the last right-click landed on, for the menu's Save Post. */
+    let menuPost: string | null = null;
+    if (isXHost(location.hostname)) {
+      ctx.onInvalidated(onMessage("menuPost", () => menuPost));
+    }
+
     ctx.addEventListener(
       window,
       "contextmenu",
       (event) => {
+        menuPost = isElement(event.target)
+          ? xPostAt(event.target, location.href)
+          : null;
         if (!event.altKey || !settings?.altClick) return;
         const item = itemAt(event.target);
         if (!item) return;
