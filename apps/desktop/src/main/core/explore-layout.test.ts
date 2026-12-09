@@ -287,18 +287,18 @@ describe.skipIf(!nativeAvailable())("Explore semantic layout", () => {
     expect(agree / later.size).toBeGreaterThan(0.95);
   });
 
-  /** 10,000 keeps this well inside the default timeout on CI; `bench:explore` checks the same at 100,000. */
-  it("never moves any of 10,000 cards when Saves arrive", async () => {
+  /** 5,000, as #1129 settled, keeps this well inside the default timeout on CI; `bench:explore` checks 100,000. */
+  it("never moves any of 5,000 cards when Saves arrive", async () => {
     const lib = library();
-    lib.add(ids(10_000));
+    lib.add(ids(5000));
     const before = cellsOf(await loadExploreLayout(lib.db));
     lib.add(ids(250, "later"));
     const after = cellsOf(await loadExploreLayout(lib.db));
-    expect([...after].slice(0, 10_000)).toEqual([...before]);
+    expect([...after].slice(0, 5000)).toEqual([...before]);
     const taken = new Set([...before.values()].map(key));
     const arrived = ids(250, "later").map((id) => key(after.get(id) ?? [0, 0]));
     expect(arrived.filter((cell) => taken.has(cell))).toEqual([]);
-    expect(new Set([...after.values()].map(key)).size).toBe(10_250);
+    expect(new Set([...after.values()].map(key)).size).toBe(5250);
   });
 
   it("keeps unembedded Saves in a ring around the map and moves each in once its vector arrives", async () => {
