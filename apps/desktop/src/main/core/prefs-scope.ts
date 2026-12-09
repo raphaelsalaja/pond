@@ -30,6 +30,7 @@ const POND_PREF_KEYS = [
   "allTags",
   "saveRecents",
   "notices",
+  "noteDock",
 ] as const satisfies ReadonlyArray<keyof Prefs>;
 
 type PondPrefKey = (typeof POND_PREF_KEYS)[number];
@@ -166,6 +167,7 @@ function mergeAll(base: Prefs, patch: DeepPartial<Prefs>): Prefs {
     agent: { ...base.agent, ...patch.agent },
     saveRecents: { ...base.saveRecents, ...patch.saveRecents },
     notices: { ...base.notices, ...patch.notices },
+    noteDock: { ...base.noteDock, ...patch.noteDock },
     extension: {
       ...base.extension,
       ...patch.extension,

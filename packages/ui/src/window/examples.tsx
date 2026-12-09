@@ -134,6 +134,11 @@ export const docs: ComponentDocs = {
         "The top row of a column, `--window-header-height` tall in every column. Collapses when it has no content.",
     },
     { name: "Body", description: "The rest of the column." },
+    {
+      name: "Handle",
+      description:
+        "The resizable edge Left and Right use, for a pane the page lays out itself. Point `controls` at the pane and name the custom property for its width with `track`, which the handle writes on that pane.",
+    },
   ],
   keyboard: [
     {
