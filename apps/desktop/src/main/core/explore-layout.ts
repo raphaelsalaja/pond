@@ -2,12 +2,17 @@ import { folders, saves } from "@pond/schema/db";
 import { EMPTY_QUERY } from "@pond/schema/filters";
 import type Database from "better-sqlite3";
 import { asc } from "drizzle-orm";
+import log from "electron-log/main.js";
 import { z } from "zod";
 import {
   mediaEmbeddingVersion,
   textEmbeddingVersion,
 } from "../../shared/embeddings";
-import { blurhashColor, exploreScope } from "../../shared/explore-layout";
+import {
+  blurhashColor,
+  exploreScope,
+  spiralCell,
+} from "../../shared/explore-layout";
 import type { ExploreLayout } from "../../shared/explore-layout";
 import type { Db } from "../db";
 import type { ExploreWorkerRequest } from "./explore/contract";
@@ -75,6 +80,41 @@ function readStored(
   );
 }
 
+/** Placements running per index and scope, so a second open waits for the first instead of starting another. */
+const inFlight = new Map<string, Promise<unknown>>();
+
+/**
+ * Cells for a map still being laid out: stored cells where there are any, and the rest in a square spiral around them,
+ * oldest first. Nothing here is stored; the real map replaces it when the worker answers.
+ */
+function provisionalCells(
+  ids: ReadonlyArray<string>,
+  stored: ReadonlyMap<string, { col: number; row: number }>,
+): Map<string, { col: number; row: number }> {
+  const cells = new Map(stored);
+  const taken = new Set(
+    [...stored.values()].map(({ col, row }) => `${col},${row}`),
+  );
+  let index = 0;
+  for (const id of ids) {
+    if (cells.has(id)) continue;
+    let cell = spiralCell(index++);
+    while (taken.has(`${cell.col},${cell.row}`)) cell = spiralCell(index++);
+    cells.set(id, cell);
+  }
+  return cells;
+}
+
+export interface ExploreLoadOptions {
+  /** Main's utility-process worker; without it the placement runs here, on the same connection. */
+  place?: ExplorePlacer;
+  /**
+   * Answer at once when the scope has no map for these models yet: Saves wait in a spiral while the map is laid out in
+   * the background, and `arranging` says so. Without it the call waits for the map.
+   */
+  quick?: boolean;
+}
+
 /**
  * The Explore map for the whole Library, or for one Folder and its subfolders: the live Saves the Library grid shows for
  * that scope, each with its cell, media aspect and average colour. Saves are placed by meaning. Opening a scope whose map
@@ -84,7 +124,7 @@ function readStored(
 export async function loadExploreLayout(
   db: Db,
   folderId?: string,
-  place?: ExplorePlacer,
+  { place, quick = false }: ExploreLoadOptions = {},
 ): Promise<ExploreLayout> {
   const scope = exploreScope(folderId);
   const folderIds = folderId
@@ -117,6 +157,9 @@ export async function loadExploreLayout(
   };
   const version = exploreLayoutVersion(models);
   const sqlite = db.$raw;
+  const key = `${sqlite.name}|${scope}`;
+  const running = inFlight.get(key);
+  if (running && !quick) await running.catch(() => undefined);
 
   let stored = readStored(sqlite, scope, version, models);
   const hasLayout =
@@ -134,15 +177,46 @@ export async function loadExploreLayout(
     (row) => row.ready === 1 && live.has(row.id),
   ).length;
   /** Without a map yet, a few ready vectors aren't worth a run: the worker would leave them in the ring anyway. */
-  if (arrivals || (hasLayout ? ready > 0 : ready >= MIN_LAYOUT)) {
+  const needed = arrivals || (hasLayout ? ready > 0 : ready >= MIN_LAYOUT);
+  let arranging = false;
+  if (quick && !hasLayout && (needed || running)) {
+    /** A first map takes seconds at 100,000 Saves: show the Saves now and lay them out behind. */
+    arranging = true;
+    if (!running) {
+      const request = { dbPath: sqlite.name, scope, models, ids };
+      const work = (
+        place
+          ? place(request)
+          : Promise.resolve(placeExploreLayout(sqlite, request))
+      ).finally(() => {
+        if (inFlight.get(key) === work) inFlight.delete(key);
+      });
+      inFlight.set(key, work);
+      work.catch((cause: unknown) => {
+        log.warn(`[pond explore] couldn't lay out ${scope}`, cause);
+      });
+    }
+  } else if (needed) {
     const request = { dbPath: sqlite.name, scope, models, ids };
     /** Without a worker (tests, scripts) the placement runs here, on this connection. */
-    if (place) await place(request);
-    else placeExploreLayout(sqlite, request);
+    const work = place
+      ? place(request)
+      : Promise.resolve(placeExploreLayout(sqlite, request));
+    inFlight.set(key, work);
+    try {
+      await work;
+    } finally {
+      if (inFlight.get(key) === work) inFlight.delete(key);
+    }
     stored = readStored(sqlite, scope, version, models);
   }
 
-  const cells = new Map(stored.map((row) => [row.id, row]));
+  const cells = arranging
+    ? provisionalCells(ids, new Map(stored.map((row) => [row.id, row])))
+    : new Map(stored.map((row) => [row.id, row]));
+  const waitingIds = new Set(
+    stored.filter((row) => row.waiting === 1).map((row) => row.id),
+  );
   const layout: ExploreLayout = {
     scope,
     version,
@@ -152,12 +226,13 @@ export async function loadExploreLayout(
     aspects: new Float32Array(ids.length),
     colors: new Int32Array(ids.length),
     waiting: 0,
+    arranging,
   };
   for (const [index, row] of rows.entries()) {
     const cell = cells.get(row.id);
     layout.cols[index] = cell?.col ?? 0;
     layout.rows[index] = cell?.row ?? 0;
-    if (!cell || cell.waiting === 1) layout.waiting++;
+    if (arranging || !cell || waitingIds.has(row.id)) layout.waiting++;
     layout.aspects[index] =
       row.width && row.height ? row.width / row.height : 0;
     layout.colors[index] = blurhashColor(row.blurhash);

@@ -262,11 +262,54 @@ describe.skipIf(!nativeAvailable())("Explore semantic layout", () => {
       return Promise.reject(new Error("the stored map should be enough"));
     };
     const first = await loadExploreLayout(lib.db);
-    const again = await loadExploreLayout(lib.db, undefined, counting);
+    const again = await loadExploreLayout(lib.db, undefined, {
+      place: counting,
+    });
     expect(runs).toBe(0);
     expect(again).toEqual(first);
     expect(first.waiting).toBe(0);
     expect(first.version).toContain(textEmbeddingVersion());
+  });
+
+  it("answers at once with a stand-in while a first map is laid out, then with the map", async () => {
+    const lib = library();
+    seed(lib, topics(4), 4, 10);
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+    let runs = 0;
+    const deferred = async (
+      request: Parameters<typeof placeExploreLayout>[1],
+    ) => {
+      runs++;
+      await gate;
+      return placeExploreLayout(lib.raw, request);
+    };
+    const quick = await loadExploreLayout(lib.db, undefined, {
+      place: deferred,
+      quick: true,
+    });
+    expect(quick.arranging).toBe(true);
+    expect(quick.waiting).toBe(40);
+    expect(new Set([...cellsOf(quick).values()].map(key)).size).toBe(40);
+    /** Asking again while it runs neither starts a second run nor blocks. */
+    const again = await loadExploreLayout(lib.db, undefined, {
+      place: deferred,
+      quick: true,
+    });
+    expect(again.arranging).toBe(true);
+    expect(runs).toBe(1);
+
+    const settled = loadExploreLayout(lib.db, undefined, { place: deferred });
+    release();
+    const map = await settled;
+    expect(runs).toBe(1);
+    expect(map.arranging).toBe(false);
+    expect(map.waiting).toBe(0);
+    expect(
+      await loadExploreLayout(lib.db, undefined, {
+        place: deferred,
+        quick: true,
+      }),
+    ).toEqual(map);
   });
 
   it("places new Saves beside their neighbours without moving any card already on the map", async () => {

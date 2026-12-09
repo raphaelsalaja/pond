@@ -6,7 +6,7 @@ const ExploreSearchSchema = z.object({
   folder: z.string().min(1).optional().catch(undefined),
 });
 
-/** Not linked from the Library yet: #1097 adds the way in. */
+/** Opened from the Explore button in the Library and Folders, and from a Folder's menu. */
 export const Route = createFileRoute("/_library/explore")({
   staticData: { details: null, sidebar: "rail" },
   validateSearch: ExploreSearchSchema,

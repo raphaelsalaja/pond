@@ -1,0 +1,47 @@
+.scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--ds-scrim);
+}
+
+.card {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  outline: none;
+  background: var(--ds-background-primary);
+  border-radius: var(--ds-radius-xl);
+  box-shadow: var(--ds-shadow-overlay);
+  transform-origin: 0 0;
+
+  &:focus-visible {
+    box-shadow:
+      var(--ds-shadow-overlay),
+      0 0 0 var(--ds-focus-width) var(--ds-focus-outline);
+  }
+}
+
+.bar {
+  display: flex;
+  flex: none;
+  gap: var(--ds-space-xs);
+  align-items: center;
+  height: 44px;
+  padding: 0 var(--ds-space-md) 0 var(--ds-space-xl);
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ds-foreground-primary);
+  white-space: nowrap;
+}
+
+.viewer {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
