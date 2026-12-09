@@ -12,7 +12,7 @@ export interface Silhouette {
 }
 
 /** How far apart cards sit, as a share of a card's length: the Spacing slider's range and where it starts. */
-export const SPACING = { min: 0, max: 1, initial: 0.25 } as const;
+export const SPACING = { min: 0, max: 3, initial: 0.25 } as const;
 
 /** How far a card strays from its slot, as a share of the pitch, so a figure looks scattered by hand, not ruled. */
 const SCATTER = 0.1;

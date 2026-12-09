@@ -9,6 +9,8 @@ import {
 } from "@pond/ui";
 import { useMemo, useState } from "react";
 import { SilhouetteCreator } from "@/features/explore/components/silhouette-creator";
+import type { Dial } from "@/features/explore/lib/dial";
+import { DIAL_STEPS, fromDial, toDial } from "@/features/explore/lib/dial";
 import { figurePoints, SPACING } from "@/features/explore/lib/figures";
 import type { ExploreFigure, Silhouette } from "@/features/explore/lib/figures";
 import { GROUP_SPACING } from "@/features/explore/lib/groups";
@@ -191,30 +193,26 @@ function FigurePicture({
 
 function SliderRow({
   label,
-  min,
-  max,
-  step,
+  dial,
   value,
   onValue,
 }: {
   label: string;
-  min: number;
-  max: number;
-  step: number;
+  dial: Dial;
   value: number;
   onValue: (value: number) => void;
 }) {
   return (
     <Slider.Root
-      min={min}
-      max={max}
-      step={step}
-      value={value}
+      min={0}
+      max={DIAL_STEPS}
+      step={1}
+      value={toDial(dial, value)}
       onValueChange={(next: number | ReadonlyArray<number>) => {
         const one = single(next);
-        if (one !== undefined) onValue(one);
+        if (one !== undefined) onValue(fromDial(dial, one));
       }}
-      format={{ minimumFractionDigits: 1, maximumFractionDigits: 2 }}
+      format={{ maximumFractionDigits: 0 }}
     >
       <Slider.Label>{label}</Slider.Label>
       <Slider.Control>
@@ -342,17 +340,13 @@ export function Organize({
               </ToggleGroup>
               <SliderRow
                 label="Spacing"
-                min={SPACING.min}
-                max={SPACING.max}
-                step={0.05}
+                dial={SPACING}
                 value={value.spacing}
                 onValue={(spacing) => onChange({ ...value, spacing })}
               />
               <SliderRow
                 label="Depth"
-                min={DEPTH.min}
-                max={DEPTH.max}
-                step={0.1}
+                dial={DEPTH}
                 value={value.depth}
                 onValue={(depth) => {
                   if (depth > 0) setLastDepth(depth);
@@ -460,9 +454,7 @@ export function Organize({
               </section>
               <SliderRow
                 label="Spacing"
-                min={GROUP_SPACING.min}
-                max={GROUP_SPACING.max}
-                step={0.1}
+                dial={GROUP_SPACING}
                 value={value.gap}
                 onValue={(gap) => onChange({ ...value, gap })}
               />

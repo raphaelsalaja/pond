@@ -11,7 +11,7 @@ export type GroupAlignment = "rings" | "grid" | "horizontal" | "vertical";
 export type GroupOrder = "size" | "title";
 
 /** The Align Groups spacing: a multiple of the usual gap between groups. */
-export const GROUP_SPACING = { min: 0.5, max: 3, initial: 1 } as const;
+export const GROUP_SPACING = { min: 0.25, max: 8, initial: 1 } as const;
 
 export interface GroupOptions {
   figure: ExploreFigure;

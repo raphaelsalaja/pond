@@ -77,7 +77,7 @@ export function follow(rate: number, seconds: number): number {
  * and the map is seen in perspective from an eye `FOCAL` view heights away. From afar the map looks flat; closer in,
  * near cards grow and slide past far ones as it pans.
  */
-export const DEPTH = { min: 0, max: 5, initial: 2.5 } as const;
+export const DEPTH = { min: 0, max: 15, initial: 2.5 } as const;
 /** The eye's distance from the map, as a share of the view's height. */
 export const FOCAL = 1.1;
 /** The least share of the eye's distance a card keeps, so one that reaches the eye never grows without end. */
