@@ -92,6 +92,8 @@ export function libraryContext(
     visionEnabled?: () => boolean;
     /** Who a memory this chat proposes is from, such as `fish:<id>`. */
     actor?: string;
+    /** Memory exports the person pasted or attached, which memory may distill but never copy. */
+    imports?: () => ReadonlyArray<string>;
   },
   deps = contextDependencies,
 ) {
@@ -476,6 +478,7 @@ export function libraryContext(
         }
         changes.set(change.id, change);
       },
+      imports: input.imports,
       onActivity: input.onActivity,
     }),
   );

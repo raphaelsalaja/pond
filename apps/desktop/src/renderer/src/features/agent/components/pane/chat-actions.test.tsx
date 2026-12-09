@@ -23,7 +23,12 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
 });
-async function render(disabled = false, chatId: string | null = "chat") {
+let setUps = 0;
+async function render(
+  disabled = false,
+  chatId: string | null = "chat",
+  onSetUpMemory?: () => void,
+) {
   await act(async () =>
     root.render(
       <>
@@ -31,6 +36,7 @@ async function render(disabled = false, chatId: string | null = "chat") {
           chatId={chatId}
           title="Notes"
           disabled={disabled}
+          onSetUpMemory={onSetUpMemory}
           messages={
             chatId
               ? [
@@ -74,6 +80,25 @@ it("places every chat action in one menu", async () => {
       (element) => element.textContent,
     ),
   ).toEqual(["Copy Conversation", "Export Markdown", "Clear Conversation"]);
+});
+it("offers Set Up Memory first in a fish chat's menu", async () => {
+  setUps = 0;
+  await render(false, null, () => {
+    setUps += 1;
+  });
+  await openMenu();
+  expect(
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(
+      (element) => element.textContent,
+    ),
+  ).toEqual([
+    "Set Up Memory",
+    "Copy Conversation",
+    "Export Markdown",
+    "Clear Conversation",
+  ]);
+  await act(async () => menuItem("Set Up Memory")?.click());
+  expect(setUps).toBe(1);
 });
 it("copies Markdown through the desktop clipboard operation", async () => {
   await render();

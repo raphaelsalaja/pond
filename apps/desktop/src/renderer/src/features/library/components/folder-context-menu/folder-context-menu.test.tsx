@@ -35,6 +35,7 @@ function actions(
     onCreateShareLink: vi.fn(),
     onCopyToLibrary: vi.fn(),
     onCreateCanvas: vi.fn(),
+    onOpenInExplore: vi.fn(),
     canvasItems: [{ label: "Moodboard", icon: <span />, onClick: vi.fn() }],
     onToggleSubfolders: vi.fn(),
     onCustomize: vi.fn(),
@@ -65,6 +66,7 @@ describe("folder context menu", () => {
       "Expand/Collapse All Folders",
       "Duplicate",
       "Save as Template",
+      "Open in Explore",
       "Create Canvas from Folder",
       "Add Folder Saves to Canvas",
       "Moodboard",
@@ -89,6 +91,16 @@ describe("folder context menu", () => {
     expect(menuLabels.join(" ")).not.toContain("ArtStation");
     expect(menuLabels.join(" ")).not.toContain("Huaban");
     expect(menuLabels.join(" ")).not.toContain("Sketch");
+  });
+
+  it("opens the Folder in Explore", () => {
+    const onOpenInExplore = vi.fn();
+    const item = buildFolderMenuItems(actions({ onOpenInExplore })).find(
+      (entry) => "label" in entry && entry.label === "Open in Explore",
+    );
+    if (!item || !("onClick" in item)) throw new Error("no Open in Explore");
+    item.onClick?.();
+    expect(onOpenInExplore).toHaveBeenCalledOnce();
   });
 
   it("disables expand actions when the folder has no children", () => {

@@ -23,6 +23,7 @@ export const queryOperationAccess = {
   "agent.mcpSnippet": "read",
   "agent.messages": "read",
   "agent.newChat": "hidden",
+  "agent.startMemorySetup": "hidden",
   "agent.openMcpInstall": "hidden",
   "agent.pickAttachments": "hidden",
   "agent.regenerate": "hidden",

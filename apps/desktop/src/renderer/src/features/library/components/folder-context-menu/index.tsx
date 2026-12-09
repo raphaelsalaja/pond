@@ -16,6 +16,7 @@ import {
   IconGridPlus,
   IconLayers,
   IconLink2,
+  IconMap,
   IconRename,
 } from "@pond/icons";
 import { EMPTY_QUERY } from "@pond/schema/filters/types";
@@ -65,6 +66,7 @@ export interface FolderMenuActions extends ExportMenuActions {
   onCopyToLibrary: () => void;
   onCreateCanvas: () => void;
   canvasItems: Array<MenuItemSpec>;
+  onOpenInExplore: () => void;
   onCopyLink?: () => void;
   onToggleSubfolders: (next: boolean) => void;
   onCustomize: () => void;
@@ -147,6 +149,12 @@ export function buildFolderMenuItems(
       onClick: a.onSaveAsTemplate,
     },
     { type: "separator" },
+    {
+      label: "Open in Explore",
+      icon: <IconMap />,
+      keywords: "explore map wander",
+      onClick: a.onOpenInExplore,
+    },
     {
       label: "Create Canvas from Folder",
       icon: <IconCanvas />,

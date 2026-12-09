@@ -366,8 +366,19 @@ async function main() {
   const unembedded = await measureLayout(win, 1);
   onStep("seed vectors");
   const seeded = seedVectors(unembedded.version, (index) => !held(index));
+  onStep("first answer");
+  /** What Explore asks first: a stand-in at once, while the worker lays out a scope it has never placed. */
+  const quick = await evalIn(
+    win,
+    `(async () => {
+    const began = performance.now();
+    const layout = await window.pond.query("explore.layout", { quick: true });
+    return { ms: Math.round(performance.now() - began), arranging: layout.arranging };
+  })()`,
+  );
+  if (!quick.arranging) throw new Error("the first answer wasn't a stand-in");
   onStep("layout by meaning");
-  /** The first open lays the Library out in the worker; the next two read the stored map. */
+  /** The first open waits for that run in the worker; the next two read the stored map. */
   const layout = await measureLayout(win, 3);
   onStep("arrivals");
   const arriving = seedVectors(unembedded.version, () => true);
@@ -397,6 +408,7 @@ async function main() {
     unembedded: unembedded.times[0],
     unembeddedWaiting: unembedded.waiting,
     seeded,
+    quick: quick.ms,
     first: layout.times[0],
     cached: layout.times.slice(1),
     waitingAfterFirst: layout.waiting,

@@ -27,10 +27,16 @@ export interface ExploreLayout {
   colors: Int32Array;
   /** Saves in the ring around the map, waiting for a vector before they can be placed by meaning. */
   waiting: number;
+  /**
+   * The scope's map is being laid out for the first time: these cells are a stand-in spiral, and asking again without
+   * `quick` returns the real map once it is ready.
+   */
+  arranging: boolean;
 }
 
 export interface ExploreQueryInputs {
-  "explore.layout": { folderId?: string };
+  /** `quick` answers at once with a stand-in while a first map is laid out; see `ExploreLayout.arranging`. */
+  "explore.layout": { folderId?: string; quick?: boolean };
 }
 
 export interface ExploreQueryResults {

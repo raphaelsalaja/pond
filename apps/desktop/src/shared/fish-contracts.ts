@@ -57,6 +57,18 @@ export const FishScopeSchema = z.object({
 });
 export type FishScope = z.infer<typeof FishScopeSchema>;
 
+/**
+ * What a fish turns into memory with its model, in the background. Both are
+ * off until the person turns them on, since the text goes to the fish's model.
+ */
+export const FishLearnSchema = z.object({
+  /** Facts from the enrichment of Saves in the fish's Folders and Tags. */
+  saves: z.boolean(),
+  /** Facts the person states about themselves in this fish's chats. */
+  chats: z.boolean(),
+});
+export type FishLearn = z.infer<typeof FishLearnSchema>;
+
 const FishModelSchema = z.object({
   provider: assistantProvider,
   modelId: z.string().trim().min(1).max(300),
@@ -121,6 +133,8 @@ const FishFieldsSchema = z.object({
   model: FishModelSchema.nullable(),
   /** Pinned fish sit in the grid above the Fish list. */
   pinned: z.boolean().optional(),
+  /** Missing for fish made before memory learning: it's off. */
+  learn: FishLearnSchema.optional(),
 });
 export const FishSchema = FishFieldsSchema.extend({
   species: FishSpeciesSchema.default("koi"),

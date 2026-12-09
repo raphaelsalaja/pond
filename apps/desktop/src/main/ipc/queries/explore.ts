@@ -7,8 +7,14 @@ import type { QueryHandlerMap } from "./params";
 
 export const exploreQueries = {
   "explore.layout": query(
-    z.object({ folderId: z.string().min(1).max(200).optional() }),
-    async ({ folderId }) =>
-      loadExploreLayout(await getDb(), folderId, placeInWorker),
+    z.object({
+      folderId: z.string().min(1).max(200).optional(),
+      quick: z.boolean().optional(),
+    }),
+    async ({ folderId, quick }) =>
+      loadExploreLayout(await getDb(), folderId, {
+        place: placeInWorker,
+        quick,
+      }),
   ),
 } satisfies QueryHandlerMap;
