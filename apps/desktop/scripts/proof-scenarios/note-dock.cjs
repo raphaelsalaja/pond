@@ -222,9 +222,10 @@ exports.run = async (ctx) => {
 
   await ctx.wait(800);
   const info = await ctx.eval(`window.pond.query("library.info", {})`);
+  /** The Library's own settings file, inside its bundle envelope. */
   const settings = JSON.parse(
     readFileSync(path.join(info.path, "settings.json"), "utf8"),
-  );
+  ).data;
   if (
     settings.noteDock?.noteId !== noteId ||
     settings.noteDock?.width !== resized.width
