@@ -7,6 +7,8 @@ export type AppMenuItem = MenuItemConstructorOptions;
 export interface AppMenuContext {
   accelerator: (id: ShortcutId) => string | undefined;
   appName: string;
+  /** Opens the Remote Library window, which browses a Pond server. */
+  connectToServer: () => void;
   developer: {
     toggleReactScan: () => void;
   };

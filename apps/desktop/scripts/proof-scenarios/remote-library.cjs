@@ -1,0 +1,129 @@
+/** Starts `Pond --server` over the proof Library in its own app data, then connects to it from Library > Connect to Server, browses and saves a link. */
+const { spawn } = require("node:child_process");
+const { mkdtempSync, rmSync } = require("node:fs");
+const { tmpdir } = require("node:os");
+const path = require("node:path");
+const { Menu, nativeTheme } = require("electron");
+
+const TOKEN = "proof-server-token-0123456789abcdef0123456789";
+
+function startServer(library, port) {
+  const data = mkdtempSync(path.join(tmpdir(), "pond-proof-server-"));
+  const child = spawn(
+    process.execPath,
+    [
+      path.join(__dirname, "../.."),
+      "--server",
+      "--library",
+      library,
+      "--port",
+      String(port),
+    ],
+    {
+      env: { ...process.env, POND_SANDBOX: data, POND_SERVER_TOKEN: TOKEN },
+      stdio: ["ignore", "inherit", "inherit"],
+    },
+  );
+  process.once("exit", () => {
+    child.kill();
+    rmSync(data, { recursive: true, force: true });
+  });
+  return child;
+}
+
+async function serverSaves(port) {
+  try {
+    const response = await fetch(
+      `http://127.0.0.1:${port}/api/v2/saves/get?limit=50`,
+      { headers: { authorization: `Bearer ${TOKEN}` } },
+    );
+    if (!response.ok) return 0;
+    const body = await response.json();
+    return body.data.filter((save) => save.thumbnail).length;
+  } catch {
+    return 0;
+  }
+}
+
+function connectItem() {
+  const library = Menu.getApplicationMenu()?.items.find(
+    (item) => item.label === "Library",
+  );
+  return library?.submenu?.items.find(
+    (item) => item.label === "Connect to Server",
+  );
+}
+
+exports.run = async (ctx) => {
+  nativeTheme.themeSource = ctx.theme;
+  const { path: library } = await ctx.query("library.info", {});
+  const port = 42_000 + Math.floor(Math.random() * 2000);
+  startServer(library, port);
+  await ctx.waitFor(
+    async () => (await serverSaves(port)) >= ctx.seed.saves.length,
+    90_000,
+  );
+
+  connectItem().click();
+  const win = await ctx.waitFor(() =>
+    ctx
+      .windows()
+      .find((w) => w.webContents.getURL().includes("remote-library.html")),
+  );
+  win.setContentSize(1040, 720);
+  const on = { window: win };
+  await ctx.waitFor("form", 20_000, on);
+  await ctx.wait(400);
+
+  const fill = (label, value) =>
+    ctx.eval(
+      `(() => {
+        const label = [...document.querySelectorAll("label")].find((l) => l.textContent.trim() === ${JSON.stringify(label)});
+        const input = document.getElementById(label.htmlFor);
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, ${JSON.stringify(value)});
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      })()`,
+      on,
+    );
+  await fill("Address", `127.0.0.1:${port}`);
+  await fill("Token", TOKEN);
+  await ctx.wait(200);
+  await ctx.shot("01-connect", on);
+
+  await ctx.eval(`document.querySelector("form").requestSubmit()`, on);
+  await ctx.waitFor(
+    () =>
+      ctx.eval(
+        `[...document.querySelectorAll("ul img")].filter((img) => img.complete && img.naturalWidth > 0).length >= ${ctx.seed.saves.length}`,
+        on,
+      ),
+    30_000,
+  );
+  await ctx.wait(400);
+  await ctx.shot("02-library", on);
+
+  await ctx.eval(`document.querySelector("ul button").click()`, on);
+  await ctx.waitFor('[aria-label="Save Details"] img', 10_000, on);
+  await ctx.wait(400);
+  await ctx.shot("03-details", on);
+
+  await ctx.eval(
+    `(() => {
+      const input = document.querySelector('input[aria-label="Link to Save"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "example.com");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.form.requestSubmit();
+    })()`,
+    on,
+  );
+  await ctx.waitFor(
+    () =>
+      ctx.eval(
+        `document.body.innerText.includes("The server is fetching it now")`,
+        on,
+      ),
+    20_000,
+  );
+  await ctx.wait(600);
+  await ctx.shot("04-saved", on);
+};

@@ -9,6 +9,7 @@ import { routeCombineImagesZoom } from "../core/combine-images-window";
 import { reconcileLibrary } from "../core/scan";
 import { menuAccelerator } from "../lib/menu-accelerator";
 import { libraryRoot } from "../paths";
+import { openRemoteLibraryWindow } from "../remote-library/window";
 import {
   menuActionSourceFromClick,
   shouldOpenLibraryForMenuAction,
@@ -59,6 +60,7 @@ export function createAppMenuContext(deps: AppMenuRuntimeDeps): AppMenuContext {
   return {
     accelerator,
     appName: app.name,
+    connectToServer: openRemoteLibraryWindow,
     developer: {
       toggleReactScan: withFocusedWebContents((contents) =>
         contents.send(IPC.devReactScan),

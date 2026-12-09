@@ -11,6 +11,8 @@ export const KEYCHAIN_SERVICE = "so.pond.desktop";
 
 export const KEYCHAIN_INGEST_TOKEN = "ingest-token";
 export const KEYCHAIN_API_TOKENS = "api-tokens";
+/** The address and token of the Pond server Connect to Server last reached. */
+export const KEYCHAIN_REMOTE_SERVER = "remote-server";
 
 export const KEYCHAIN_AGENT_PREFIX = "agent";
 
