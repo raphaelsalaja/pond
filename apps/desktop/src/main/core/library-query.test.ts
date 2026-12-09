@@ -366,6 +366,37 @@ describe.skipIf(!nativeAvailable())("authoritative library query", () => {
     expect(ids.indexOf("0004")).toBe(ids.indexOf("0900") + 1);
   });
 
+  it("lists Trash by when each Save was deleted, newest first", async () => {
+    const { db, sqlite } = setup();
+    sqlite.exec(`
+      update saves set deleted_at = 100 where id = '0005';
+      update saves set deleted_at = 50 where id in ('1100', '1150');
+      update saves set deleted_at = 200 where id = '0001';
+    `);
+    const request: LibraryQueryRequest = {
+      query: EMPTY_QUERY,
+      sortKey: "deletedAt",
+      sortDir: "desc",
+      limit: 2,
+      scope: { deletedOnly: true },
+    };
+    const first = await queryLibraryPage(db, "library", request);
+    /** Saved first of all, 0001 was deleted last, so it leads the Trash. */
+    expect(first.ids).toEqual(["0001", "0005"]);
+    const second = await queryLibraryPage(db, "library", {
+      ...request,
+      cursor: first.nextCursor,
+    });
+    expect(second.ids).toEqual(["1150", "1100"]);
+    expect(second.nextCursor).toBeNull();
+    expect((await queryLibraryIds(db, "library", request)).ids).toEqual([
+      "0001",
+      "0005",
+      "1150",
+      "1100",
+    ]);
+  });
+
   it("groups split posts and pages one post in post order", async () => {
     const { db, sqlite } = setup();
     const split = sqlite.prepare(

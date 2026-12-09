@@ -49,7 +49,7 @@ const DESTINATION_CONTROLS: Record<LibraryNav["kind"], DestinationControls> = {
   uncategorized: EDITABLE,
   folder: { ...EDITABLE, subfolders: true },
   tag: EDITABLE,
-  trash: EDITABLE,
+  trash: FIXED_ORDER,
   downloads: NOT_A_GRID,
   sources: NOT_A_GRID,
   tags: NOT_A_GRID,

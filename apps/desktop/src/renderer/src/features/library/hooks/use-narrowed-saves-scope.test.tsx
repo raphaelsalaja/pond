@@ -15,6 +15,7 @@ import { bridge } from "@/shared/test/pond-bridge";
 import { getLibraryNav } from "../state/library-chrome";
 import {
   resetFilters,
+  restoreDefaults,
   searchAllSaves,
   searchCurrentView,
   setSearchDraft,
@@ -134,10 +135,30 @@ describe("library search scope", () => {
     expect(scope()?.deletedOnly).toBe(true);
   });
 
+  it("lists Trash newest deleted first, whatever the Library's sort", async () => {
+    await render("notes", { kind: "notes" });
+    await act(async () => setSort({ key: "title", dir: "asc" }));
+    try {
+      await render("trash", { kind: "trash" });
+      expect(request()).toMatchObject({
+        sortKey: "deletedAt",
+        sortDir: "desc",
+      });
+      await act(async () => setSearchDraft("poster"));
+      await act(async () => searchAllSaves({ kind: "trash" }));
+      expect(request()).toMatchObject({
+        sortKey: "deletedAt",
+        sortDir: "desc",
+      });
+    } finally {
+      restoreDefaults();
+    }
+  });
+
   it("lists Notes as the Library filtered to Notes, in the Library's own sort", async () => {
-    setSort({ key: "title", dir: "asc" });
     try {
       await render("notes", { kind: "notes" });
+      await act(async () => setSort({ key: "title", dir: "asc" }));
       expect(scope()?.notes).toBe(true);
       expect(request()).toMatchObject({ sortKey: "title", sortDir: "asc" });
     } finally {
