@@ -8,7 +8,6 @@ import { buildTweetCardData } from "@shared/tweet-card";
 import type { TweetCardData } from "@shared/tweet-card";
 import { BrowserWindow, nativeImage } from "electron";
 import log from "electron-log/main.js";
-import sharp from "sharp";
 import { z } from "zod";
 import { resolveMainOut } from "../../lib/resolve-preload";
 import {
@@ -16,7 +15,9 @@ import {
   renderThreadsPostPng,
   renderXPostPng,
 } from "../render-post";
+import { POST_WIDTH } from "../render-post/options";
 import { captureDocumentTarget } from "./capture-target";
+import { frameCard, frameNativePost } from "./frame";
 import {
   clearRenderCardPayloads,
   releaseRenderCardPayload,
@@ -39,7 +40,7 @@ export interface RenderedPostCard extends RenderedCard {
 type CaptureKind = "tweet" | "text" | "search" | "profile" | "threads";
 type CardData = TweetCardData | TextCardData | SearchCardData | ProfileCardData;
 
-const CARD_WIDTH = 550;
+const CARD_WIDTH = POST_WIDTH;
 const INITIAL_HEIGHT = 1400;
 const MAX_HEIGHT = 8192;
 const SCALE = 2;
@@ -240,59 +241,24 @@ async function captureAtScale(
   }
 }
 
-async function roundCorners(bytes: Buffer, radiusPx: number): Promise<Buffer> {
-  if (radiusPx <= 0) return bytes;
-  const meta = await sharp(bytes).metadata();
-  const width = meta.width ?? 0;
-  const height = meta.height ?? 0;
-  if (width < 2 || height < 2) return bytes;
-  const r = Math.min(radiusPx, Math.floor(Math.min(width, height) / 2));
-  const mask = Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="${width}" height="${height}" rx="${r}" ry="${r}" fill="#fff"/></svg>`,
-  );
-  return sharp(bytes)
-    .ensureAlpha()
-    .composite([{ input: mask, blend: "dest-in" }])
-    .png()
-    .toBuffer();
-}
-
-async function pad(
+function pad(
   bytes: Buffer,
   scheme: "light" | "dark",
   padCss: number,
   radiusCss: number,
 ): Promise<RenderedCard> {
-  const background =
-    scheme === "light"
-      ? { r: 255, g: 255, b: 255, alpha: 1 }
-      : { r: 0, g: 0, b: 0, alpha: 1 };
-  let pipeline = sharp(bytes);
-  if (padCss > 0) {
-    const p = padCss * SCALE;
-    pipeline = pipeline.extend({
-      top: p,
-      bottom: p,
-      left: p,
-      right: p,
-      background,
-    });
-  }
-  const out = await pipeline.png().toBuffer({ resolveWithObject: true });
-  if (radiusCss <= 0) {
-    return {
-      bytes: out.data,
-      width: out.info.width,
-      height: out.info.height,
-    };
-  }
-  const rounded = await roundCorners(out.data, radiusCss * SCALE);
-  const meta = await sharp(rounded).metadata();
-  return {
-    bytes: rounded,
-    width: meta.width ?? out.info.width,
-    height: meta.height ?? out.info.height,
-  };
+  return frameCard(bytes, scheme, { padCss, radiusCss, scale: SCALE });
+}
+
+function frameNative(
+  png: Buffer,
+  scheme: "light" | "dark",
+): Promise<RenderedCard> {
+  return frameNativePost(png, scheme, {
+    padCss: TWEET_PAD_CSS,
+    radiusCss: TWEET_RADIUS_CSS,
+    scale: SCALE,
+  });
 }
 
 async function renderOne(
@@ -367,12 +333,7 @@ export async function renderTweetCardPng(
   }
   const native = await renderXPostPng(capture, fallbackAuthor, scheme);
   if (native) {
-    const rendered = await pad(
-      native.png,
-      scheme,
-      TWEET_PAD_CSS,
-      TWEET_RADIUS_CSS,
-    );
+    const rendered = await frameNative(native.png, scheme);
     return { ...rendered, renderer: "xeet" };
   }
   const rendered = await enqueueRender(
@@ -396,12 +357,7 @@ export async function renderThreadsCardPng(
   }
   const native = await renderThreadsPostPng(data, scheme);
   if (native) {
-    const rendered = await pad(
-      native.png,
-      scheme,
-      TWEET_PAD_CSS,
-      TWEET_RADIUS_CSS,
-    );
+    const rendered = await frameNative(native.png, scheme);
     return { ...rendered, renderer: "xeet" };
   }
   const rendered = await enqueueRender(
@@ -422,12 +378,7 @@ export async function renderBlueskyCardPng(
 ): Promise<RenderedPostCard | null> {
   const native = await renderBlueskyPostPng(capture, fallbackAuthor, scheme);
   if (!native) return null;
-  const rendered = await pad(
-    native.png,
-    scheme,
-    TWEET_PAD_CSS,
-    TWEET_RADIUS_CSS,
-  );
+  const rendered = await frameNative(native.png, scheme);
   return { ...rendered, renderer: "xeet" };
 }
 

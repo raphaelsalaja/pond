@@ -34,7 +34,7 @@ const CASES = [
   {
     source: "threads",
     post: THREADS_POST,
-    options: { width: 640, dpr: DPR },
+    options: { width: 550, dpr: DPR },
   } satisfies Case<"threads">,
   {
     source: "bluesky",

@@ -61,10 +61,10 @@ function quoteScreenshotKind(depth: number, scheme: "light" | "dark"): string {
 const CAPTURE_TWEET_VERSION = 13;
 /** A reply image is the reply itself, so a crop that leads with the parent post is stale. */
 const REPLY_CAPTURE_TWEET_VERSION = 14;
-/** 16: Threads cards follow threads.com's post page and shrink to their content. */
-const THREADS_CAPTURE_TWEET_VERSION = 16;
 /** 17: long posts are cut behind an ellipsis instead of drawn as one tall strip. */
 const LONG_POST_CAPTURE_TWEET_VERSION = 17;
+/** 18: Threads cards draw at X's width and are framed in their own surface, not a black halo. */
+const THREADS_CAPTURE_TWEET_VERSION = 18;
 
 export interface CaptureTweetResult {
   captured: number;
@@ -122,15 +122,15 @@ function readCaptureTweetVersion(rawJson: RawJson | null): number {
 
 function targetCaptureTweetVersion(rawJson: RawJson | null): number {
   const capture = rawJson?.capture;
-  /** Only Saves whose card changes re-render, not the whole Library. */
+  /** Only Saves whose card changes re-render, not the whole Library. Threads is newest, so it comes first. */
+  if (capture?.source === "threads") {
+    return THREADS_CAPTURE_TWEET_VERSION;
+  }
   if (
     isPostTextClamped(capture?.description) ||
     isPostTextClamped(capture?.quoted?.description)
   ) {
     return LONG_POST_CAPTURE_TWEET_VERSION;
-  }
-  if (capture?.source === "threads") {
-    return THREADS_CAPTURE_TWEET_VERSION;
   }
   return capture?.replyTo ? REPLY_CAPTURE_TWEET_VERSION : CAPTURE_TWEET_VERSION;
 }

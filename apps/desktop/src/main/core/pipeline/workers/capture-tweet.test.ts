@@ -510,23 +510,30 @@ describe("isCaptureTweetStale", () => {
     ).toBe(true);
   });
 
-  it("renders only Threads cards again for the threads.com layout", () => {
+  it("renders only Threads cards again for the X-width, surface-framed card", () => {
     const { replyTo: _, ...post } = replyRaw().capture;
     const threads = { ...post, source: "threads" as const };
     expect(
       isCaptureTweetStale({
         ...replyRaw(),
         capture: threads,
-        captureTweetVersion: 15,
+        captureTweetVersion: 17,
       }),
     ).toBe(true);
     expect(
       isCaptureTweetStale({
         ...replyRaw(),
         capture: threads,
-        captureTweetVersion: 16,
+        captureTweetVersion: 18,
       }),
     ).toBe(false);
+    expect(
+      isCaptureTweetStale({
+        ...replyRaw(),
+        capture: { ...threads, description: "word ".repeat(400) },
+        captureTweetVersion: 17,
+      }),
+    ).toBe(true);
     expect(
       isCaptureTweetStale({
         ...replyRaw(),

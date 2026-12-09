@@ -11,14 +11,9 @@ import { captureToBlueskyPost } from "./bluesky-post";
 import { PostRenderResponseSchema } from "./contract";
 import { createPostRenderHost } from "./host-core";
 import type { PostRenderHost, PostRenderProcess } from "./host-core";
+import { postRenderOptions } from "./options";
 import { cardDataToThreadsPost } from "./threads-post";
 import { captureToXPost } from "./x-post";
-
-/** Matches the React card, so thumbnails keep their size whichever renderer drew them. */
-const POST_WIDTH = 550;
-/** threads.com's post column, so media sizes and the carousel's cut-off tile match the site. */
-const THREADS_WIDTH = 640;
-const DPR = 2;
 
 let reportedMissing = false;
 
@@ -153,12 +148,7 @@ export async function renderXPostPng(
   return renderHost.render({
     source: "twitter",
     post,
-    options: {
-      surface: "web-detail",
-      theme: scheme,
-      width: POST_WIDTH,
-      dpr: DPR,
-    },
+    options: postRenderOptions("twitter", scheme),
   });
 }
 
@@ -173,7 +163,7 @@ export async function renderThreadsPostPng(
     getHost()?.render({
       source: "threads",
       post,
-      options: { theme: scheme, width: THREADS_WIDTH, dpr: DPR },
+      options: postRenderOptions("threads", scheme),
     }) ?? null
   );
 }
@@ -190,7 +180,7 @@ export async function renderBlueskyPostPng(
     getHost()?.render({
       source: "bluesky",
       post,
-      options: { theme: scheme, width: POST_WIDTH, dpr: DPR },
+      options: postRenderOptions("bluesky", scheme),
     }) ?? null
   );
 }
