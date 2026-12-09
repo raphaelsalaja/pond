@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { saves } from "@pond/schema/db";
 import Database from "better-sqlite3";
 import { app } from "electron";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeDb, getDb } from "../db";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { closeDb, getDb, getGlobalDb } from "../db";
 import type { EnqueueDependencies } from "../http/enqueue";
 import { createRemoteGuard } from "../http/remote-guard";
 import { buildApiApp, listenApi } from "../http/server";
@@ -67,6 +67,18 @@ const enqueue: EnqueueDependencies = {
   addSavesToFolder: async () => {},
 };
 
+function serverApp() {
+  return buildApiApp({
+    version: "9.9.9",
+    guard: createRemoteGuard({ allowedHosts: [], allowedOrigins: [] }),
+    token: async () => SERVER_TOKEN,
+    scopedToken: async () => null,
+    libraryLocations: false,
+    mcpSnippet: false,
+    enqueue,
+  });
+}
+
 describe("normalizeServerAddress", () => {
   it("adds http and the server port to a bare host", () => {
     expect(normalizeServerAddress("100.64.0.2")).toBe(
@@ -100,34 +112,31 @@ describe.skipIf(!nativeSqliteAvailable())("remote Library client", () => {
   let directory = "";
   let server: RunningServer;
   let address = "";
-  let closed = false;
 
-  beforeEach(async () => {
+  /** One Library for the suite: prefs open Pond's global database, which stays cached until it is closed here. */
+  beforeAll(async () => {
     directory = mkdtempSync(join(tmpdir(), "pond-remote-client-"));
     app.setPath("userData", directory);
     invalidatePaths();
     resolvePaths(join(directory, "Studio.pond"));
     await seed("save-1", "Harbour lights", 1000);
     await seed("save-2", "Granite steps", 2000);
-    const hono = buildApiApp({
-      version: "9.9.9",
-      guard: createRemoteGuard({ allowedHosts: [], allowedOrigins: [] }),
-      token: async () => SERVER_TOKEN,
-      scopedToken: async () => null,
-      libraryLocations: false,
-      mcpSnippet: false,
-      enqueue,
-    });
-    server = await listenApi(hono, "127.0.0.1", 0);
-    closed = false;
+    server = await listenApi(serverApp(), "127.0.0.1", 0);
     address = normalizeServerAddress(`127.0.0.1:${server.port}`);
   });
 
-  afterEach(async () => {
-    if (!closed) await server.close();
+  /** Windows can't remove a folder while SQLite still holds a file in it, so both databases close first. */
+  afterAll(async () => {
+    await server.close();
     closeDb();
+    (await getGlobalDb()).$raw.close();
     invalidatePaths();
-    rmSync(directory, { recursive: true, force: true });
+    rmSync(directory, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 100,
+    });
   });
 
   it("reads the served Library's name and size", async () => {
@@ -161,6 +170,28 @@ describe.skipIf(!nativeSqliteAvailable())("remote Library client", () => {
     expect(await client.thumbnail("save-1", "small")).toBeNull();
   });
 
+  it("says plainly when the token is wrong", async () => {
+    const client = createRemoteLibraryClient({ address, token: "wrong" });
+    const failure = await client.info().catch((cause: unknown) => cause);
+    expect(failure).toBeInstanceOf(RemoteLibraryError);
+    expect(failure).toMatchObject({ kind: "token", code: "unauthorized" });
+    expect(String(failure)).toContain("server-token file");
+  });
+
+  it("says plainly when nothing answers", async () => {
+    const stopped = await listenApi(serverApp(), "127.0.0.1", 0);
+    await stopped.close();
+    const client = createRemoteLibraryClient({
+      address: normalizeServerAddress(`127.0.0.1:${stopped.port}`),
+      token: SERVER_TOKEN,
+    });
+    await expect(client.list(0)).rejects.toMatchObject({
+      kind: "unreachable",
+      message: expect.stringContaining(`127.0.0.1:${stopped.port}`),
+    });
+  });
+
+  /** Last, since it adds a Save the other tests don't expect. */
   it("saves a link to the served Library", async () => {
     const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
     expect(await client.enqueue("https://example.com/new")).toEqual({
@@ -172,24 +203,6 @@ describe.skipIf(!nativeSqliteAvailable())("remote Library client", () => {
       id: "save-enqueued",
       url: "https://example.com/new",
       status: "ingesting",
-    });
-  });
-
-  it("says plainly when the token is wrong", async () => {
-    const client = createRemoteLibraryClient({ address, token: "wrong" });
-    const failure = await client.info().catch((cause: unknown) => cause);
-    expect(failure).toBeInstanceOf(RemoteLibraryError);
-    expect(failure).toMatchObject({ kind: "token", code: "unauthorized" });
-    expect(String(failure)).toContain("server-token file");
-  });
-
-  it("says plainly when nothing answers", async () => {
-    await server.close();
-    closed = true;
-    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
-    await expect(client.list(0)).rejects.toMatchObject({
-      kind: "unreachable",
-      message: expect.stringContaining(`127.0.0.1:${server.port}`),
     });
   });
 });
