@@ -65,6 +65,8 @@ export const nativeRequestSchema = z.discriminatedUnion("type", [
   sessionImportPayloadSchema.extend({ type: z.literal("session.refresh") }),
   /** Moves the Library window; the desktop app validates `target` against its navigation contract. */
   z.object({ type: z.literal("app.navigate"), target: z.unknown() }),
+  /** A `Pond --mcp` server hands a memory write to the running app, its one writer; the app validates `input`. */
+  z.object({ type: z.literal("memory.remember"), input: z.unknown() }),
   z.object({
     type: z.literal("files.import"),
     paths: z.array(z.string().min(1).max(4096)).min(1).max(50),

@@ -483,6 +483,8 @@ const agent = z.object({
   mcpSearch: z.boolean().catch(true),
   mcpOpen: z.boolean().catch(true),
   mcpExport: z.boolean().catch(true),
+  /** Off until the person turns it on: an agent that writes memory shapes what every other agent reads. */
+  mcpRemember: z.boolean().catch(false),
 });
 
 const ai = z.object({
@@ -514,6 +516,13 @@ export type RecentSaveVisit = z.infer<typeof recentSaveVisit>;
 
 const saveRecents = z.object({
   entries: z.array(recentSaveVisit).catch([]),
+});
+
+/** The Note docked beside the Library and the pane's width, which come back with the Library. */
+const noteDock = z.object({
+  noteId: z.string().min(1).nullable().catch(null),
+  /** In pixels; `null` keeps the pane's default share of the window. */
+  width: z.number().int().positive().nullable().catch(null),
 });
 
 const notices = z.object({
@@ -562,6 +571,7 @@ const PrefsObject = z.object({
   agent: agent.catch(agent.parse({})),
   saveRecents: saveRecents.catch(saveRecents.parse({})),
   notices: notices.catch(notices.parse({})),
+  noteDock: noteDock.catch(noteDock.parse({})),
   extension: ExtensionSettingsSchema.catch(ExtensionSettingsSchema.parse({})),
 });
 

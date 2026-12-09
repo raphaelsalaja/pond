@@ -24,6 +24,11 @@ const ACCESS = [
     description:
       "Let connected apps export converted copies and compress images.",
   },
+  {
+    key: "mcpRemember",
+    title: "Write Memory",
+    description: "Let connected apps add to and update your memory.",
+  },
 ] as const;
 
 export function McpSection() {

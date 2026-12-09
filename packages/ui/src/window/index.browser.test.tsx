@@ -83,3 +83,80 @@ describe("Window resize handle", () => {
       .toBeGreaterThan(240);
   });
 });
+
+/** A pane the page lays out itself, beside the Window's columns, sized by its own track. */
+function DockedPane() {
+  const [width, setWidth] = useState(300);
+  return (
+    <Window.Root style={{ height: 240 }}>
+      <Window.Panes>
+        <Window.Center>
+          <div style={{ display: "flex", height: 200 }}>
+            <div style={{ flex: 1 }}>Library</div>
+            <aside
+              id="docked"
+              aria-label="Docked"
+              data-testid="docked"
+              style={{
+                ...cssVars({ "--docked-track": `${width}px` }),
+                position: "relative",
+                flex: "none",
+                width: "var(--docked-track)",
+              }}
+            >
+              <Window.Handle
+                edge="right"
+                controls="docked"
+                track="--docked-track"
+                minWidth={240}
+                maxWidth={360}
+                width={width}
+                resizeLabel="Resize Docked"
+                onResize={setWidth}
+              />
+              Docked
+            </aside>
+          </div>
+        </Window.Center>
+      </Window.Panes>
+    </Window.Root>
+  );
+}
+
+describe("Window.Handle on a pane of its own", () => {
+  it("resizes the pane it controls from the keyboard", async () => {
+    const screen = await render(<DockedPane />);
+    const separator = screen.getByRole("separator", { name: "Resize Docked" });
+
+    await userEvent.tab();
+    await expect.element(separator).toHaveFocus();
+    await expect.element(separator).toHaveAttribute("aria-controls", "docked");
+    await userEvent.keyboard("{ArrowLeft}");
+    await expect.element(separator).toHaveAttribute("aria-valuenow", "310");
+    await userEvent.keyboard("{End}");
+    await expect.element(separator).toHaveAttribute("aria-valuenow", "360");
+    await expect
+      .poll(
+        () =>
+          screen.getByTestId("docked").element().getBoundingClientRect().width,
+      )
+      .toBe(360);
+  });
+
+  it("writes its track on the pane, never the Window's columns", async () => {
+    const screen = await render(<DockedPane />);
+    const separator = screen.getByRole("separator", { name: "Resize Docked" });
+
+    await userEvent.dragAndDrop(separator, screen.getByText("Library"), {
+      targetPosition: { x: 10, y: 20 },
+    });
+    await expect
+      .poll(() => Number(separator.element().getAttribute("aria-valuenow")))
+      .toBeGreaterThan(300);
+    const root = document.querySelector<HTMLElement>('[data-slot="window"]');
+    expect(root?.style.getPropertyValue("--window-right-track")).toBe("");
+    expect(
+      screen.getByTestId("docked").element().getBoundingClientRect().width,
+    ).toBeGreaterThan(300);
+  });
+});

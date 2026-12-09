@@ -8,7 +8,7 @@ export {
   useOpenSaveId,
 } from "./lib/save-nav";
 export { reviewDuplicates } from "./lib/library-links";
-export { noteDock, useDockedNoteId } from "./state/note-dock";
+export { noteDock, useDockedNoteId, useNoteDockWidth } from "./state/note-dock";
 export { resultNavigation, useResultTotal } from "./state/result-navigation";
 export {
   primarySelection,

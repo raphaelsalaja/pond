@@ -9,6 +9,7 @@ import {
 import { InboxReview } from "@/features/library/components/inbox-review";
 import {
   NoteDock,
+  useNoteDockMemory,
   useViewerSaveId,
 } from "@/features/library/components/note-dock";
 import { RailPages } from "@/features/library/components/rail-pages";
@@ -24,6 +25,7 @@ import styles from "./styles.module.css";
 export function Library() {
   const { surface, nav } = useRouteMeta();
   const saveId = useViewerSaveId();
+  useNoteDockMemory();
   const saveOpen = saveId !== null;
   const grid = surface === "grid";
 

@@ -17,11 +17,13 @@ import {
   MEMORY_FORMAT_VERSION,
   MEMORY_KINDS,
   MemoryIdSchema,
+  MemoryUnitSchema,
   parseMemoryFile,
   serializeMemoryUnit,
 } from "./format";
-import type { MemoryUnit } from "./format";
+import type { MemoryKind } from "./format";
 import { getMemoryUnit, reconcileMemory } from "./memory-index";
+import { withMemoryLock } from "./memory-lock";
 
 const DateSchema = z.iso.datetime({ offset: true });
 
@@ -48,9 +50,11 @@ export const RememberInputSchema = z.object({
 });
 export type RememberInput = z.input<typeof RememberInputSchema>;
 
-export type RememberResult =
-  | { ok: true; unit: MemoryUnit }
-  | { ok: false; error: string };
+export const RememberResultSchema = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true), unit: MemoryUnitSchema }),
+  z.object({ ok: z.literal(false), error: z.string() }),
+]);
+export type RememberResult = z.infer<typeof RememberResultSchema>;
 
 type Written = { ok: true; id: string } | { ok: false; error: string };
 
@@ -58,12 +62,30 @@ export interface MemoryWriterBinding {
   root: string;
   libraryId: string;
   sqlite: Database.Database;
+  /**
+   * A lock file every process writing this Library's memory shares, beside
+   * the index rather than in the Library so it never syncs. Without one, writes
+   * only wait for writes in this process.
+   */
+  lockPath?: string;
   now?: () => Date;
+}
+
+export interface RememberOptions {
+  /**
+   * Kinds this caller may neither create nor change, checked against the file
+   * on disk. Agents outside Pond can't rewrite `context` or `directive` units,
+   * which every other agent reads as the person's own words.
+   */
+  refuseKinds?: ReadonlyArray<MemoryKind>;
 }
 
 export interface MemoryWriter {
   readonly libraryId: string;
-  remember(input: RememberInput): Promise<RememberResult>;
+  remember(
+    input: RememberInput,
+    options?: RememberOptions,
+  ): Promise<RememberResult>;
 }
 
 /** Writes to one Library's `memory/` run one at a time, whichever writer asked. */
@@ -116,10 +138,20 @@ async function createFile(target: string, text: string): Promise<boolean> {
   }
 }
 
+function refusedKind(
+  kind: MemoryKind,
+  options: RememberOptions,
+): string | null {
+  return options.refuseKinds?.includes(kind)
+    ? `Only the person can write ${kind} memory. Ask them to edit it in Pond.`
+    : null;
+}
+
 async function update(
   binding: MemoryWriterBinding,
   input: z.output<typeof RememberInputSchema> & { id: string },
   now: Date,
+  options: RememberOptions,
 ): Promise<Written> {
   const indexed = getMemoryUnit(binding.sqlite, input.id);
   if (!indexed) {
@@ -148,6 +180,10 @@ async function update(
     return { ok: false, error: "That memory's file changed; try again." };
   }
   const unit = current.unit;
+  const refused =
+    refusedKind(unit.kind, options) ??
+    (input.kind ? refusedKind(input.kind, options) : null);
+  if (refused) return { ok: false, error: refused };
   await replaceFile(
     target,
     serializeMemoryUnit({
@@ -172,10 +208,13 @@ async function create(
   binding: MemoryWriterBinding,
   input: z.output<typeof RememberInputSchema>,
   now: Date,
+  options: RememberOptions,
 ): Promise<Written> {
   if (!input.kind) {
     return { ok: false, error: "A new memory needs a kind." };
   }
+  const refused = refusedKind(input.kind, options);
+  if (refused) return { ok: false, error: refused };
   if (!input.body.trim()) {
     return { ok: false, error: "A new memory needs some text." };
   }
@@ -209,42 +248,60 @@ async function create(
 /**
  * The one way Pond writes memory. Bound to a Library's root, id and index:
  * every write checks the caller's `libraryId`, runs after the writes before
- * it, lands in the file first, and is read back into the index from the file,
- * so the index never holds anything the file doesn't.
+ * it, in this process and, through the lock, in every other, lands in the
+ * file first, and is read back into the index from the file, so the index
+ * never holds anything the file doesn't.
  */
 export function createMemoryWriter(binding: MemoryWriterBinding): MemoryWriter {
+  const locked = async (
+    run: () => Promise<RememberResult>,
+  ): Promise<RememberResult> => {
+    if (!binding.lockPath) return run();
+    const held = await withMemoryLock(binding.lockPath, run);
+    return held.locked
+      ? held.value
+      : { ok: false, error: "Another process kept memory locked; try again." };
+  };
   return {
     libraryId: binding.libraryId,
-    remember(raw) {
-      return serialized(binding.root, async (): Promise<RememberResult> => {
-        const input = RememberInputSchema.safeParse(raw);
-        if (!input.success) {
-          return {
-            ok: false,
-            error: input.error.issues[0]?.message ?? "That memory isn't valid.",
-          };
-        }
-        if (input.data.libraryId !== binding.libraryId) {
-          return {
-            ok: false,
-            error: "That memory is for a different Library.",
-          };
-        }
-        await reconcileMemory(binding.sqlite, binding.root);
-        const now = binding.now?.() ?? new Date();
-        const written = input.data.id
-          ? await update(binding, { ...input.data, id: input.data.id }, now)
-          : await create(binding, input.data, now);
-        if (!written.ok) return written;
-        await reconcileMemory(binding.sqlite, binding.root);
-        const unit = getMemoryUnit(binding.sqlite, written.id);
-        return unit
-          ? { ok: true, unit }
-          : {
+    remember(raw, options = {}) {
+      return serialized(binding.root, () =>
+        locked(async (): Promise<RememberResult> => {
+          const input = RememberInputSchema.safeParse(raw);
+          if (!input.success) {
+            return {
               ok: false,
-              error: "Pond wrote the memory but couldn't index it.",
+              error:
+                input.error.issues[0]?.message ?? "That memory isn't valid.",
             };
-      });
+          }
+          if (input.data.libraryId !== binding.libraryId) {
+            return {
+              ok: false,
+              error: "That memory is for a different Library.",
+            };
+          }
+          await reconcileMemory(binding.sqlite, binding.root);
+          const now = binding.now?.() ?? new Date();
+          const written = input.data.id
+            ? await update(
+                binding,
+                { ...input.data, id: input.data.id },
+                now,
+                options,
+              )
+            : await create(binding, input.data, now, options);
+          if (!written.ok) return written;
+          await reconcileMemory(binding.sqlite, binding.root);
+          const unit = getMemoryUnit(binding.sqlite, written.id);
+          return unit
+            ? { ok: true, unit }
+            : {
+                ok: false,
+                error: "Pond wrote the memory but couldn't index it.",
+              };
+        }),
+      );
     },
   };
 }

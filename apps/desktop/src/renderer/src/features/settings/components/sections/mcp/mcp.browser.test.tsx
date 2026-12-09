@@ -34,6 +34,12 @@ it("shows all setup hosts without detecting installs or expanding a disclosure",
       ),
     );
     expect(host.textContent).toContain("Search Saves");
+    /** Agents can't write memory until the person turns it on. */
+    expect(
+      host
+        .querySelector('[aria-label="Write Memory"]')
+        ?.getAttribute("aria-checked"),
+    ).toBe("false");
     expect(host.textContent).toContain("Cursor");
     expect(host.textContent).toContain("Claude Code");
     expect(host.textContent).toContain("OpenAI Codex");

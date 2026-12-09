@@ -8,6 +8,15 @@ describe("mcp access", () => {
     expect(mcpAccessAllowed(DEFAULT_PREFS, "export")).toBe(true);
   });
 
+  it("keeps memory writes off until the person turns them on", () => {
+    expect(mcpAccessAllowed(DEFAULT_PREFS, "remember")).toBe(false);
+    const prefs = {
+      ...DEFAULT_PREFS,
+      agent: { ...DEFAULT_PREFS.agent, mcpRemember: true },
+    };
+    expect(mcpAccessAllowed(prefs, "remember")).toBe(true);
+  });
+
   it("turns a group off from prefs", () => {
     const prefs = {
       ...DEFAULT_PREFS,

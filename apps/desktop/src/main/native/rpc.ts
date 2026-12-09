@@ -13,6 +13,11 @@ import type {
 import log from "electron-log/main.js";
 import { AppNavigationSchema } from "../../shared/app-navigation";
 import type { AppNavigation } from "../../shared/app-navigation";
+import { RememberInputSchema } from "../core/memory/memory-writer";
+import type {
+  RememberInput,
+  RememberResult,
+} from "../core/memory/memory-writer";
 import { UnsupportedError } from "../core/pipeline/extractors/errors";
 import type { LibraryInfo } from "../ops/library";
 
@@ -74,6 +79,8 @@ export interface NativePorts {
   ) => Promise<SessionRefreshResponse>;
   importSharedFiles?: (paths: Array<string>) => Promise<{ ids: Array<string> }>;
   navigate?: (target: AppNavigation) => Promise<void>;
+  /** Writes memory for a `Pond --mcp` server, checking the person's setting first. */
+  rememberMemory?: (input: RememberInput) => Promise<RememberResult>;
   appVersion: () => string;
 }
 
@@ -89,8 +96,13 @@ export async function dispatchNative(
   ports: NativePorts,
 ): Promise<NativeResponse> {
   const parsed = nativeRequestSchema.safeParse(raw);
-  /** The MCP server navigates over this socket too, and it isn't a browser extension. */
-  if (parsed.data?.type !== "app.navigate") lastContactAt = Date.now();
+  /** The MCP server navigates and writes memory over this socket too, and it isn't a browser extension. */
+  if (
+    parsed.data?.type !== "app.navigate" &&
+    parsed.data?.type !== "memory.remember"
+  ) {
+    lastContactAt = Date.now();
+  }
   if (!parsed.success) {
     return { ok: false, error: "invalid" };
   }
@@ -173,6 +185,19 @@ export async function dispatchNative(
         }
         await ports.navigate(target.data);
         return { ok: true, data: null };
+      }
+      case "memory.remember": {
+        if (!ports.rememberMemory) {
+          return { ok: false, error: "memory_unavailable" };
+        }
+        const input = RememberInputSchema.safeParse(req.input);
+        /** A bad write is the writer's answer, not a malformed request, so the MCP server doesn't retry it on disk. */
+        if (!input.success) {
+          const error =
+            input.error.issues[0]?.message ?? "That memory isn't valid.";
+          return { ok: true, data: { ok: false, error } };
+        }
+        return { ok: true, data: await ports.rememberMemory(input.data) };
       }
       case "files.import": {
         if (!ports.importSharedFiles) {

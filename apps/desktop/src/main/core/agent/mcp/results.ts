@@ -59,6 +59,8 @@ export async function accessError(
   group: McpAccessGroup,
 ): Promise<string | null> {
   followActiveLibrary();
+  /** This process caches settings, and the person turns Write Memory on in Pond while it runs, so a write reads them again. */
+  if (group === "remember") invalidatePrefs();
   return (await mcpToolAllowed(group)) ? null : MCP_ACCESS_OFF[group];
 }
 
