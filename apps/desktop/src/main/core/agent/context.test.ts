@@ -1,12 +1,14 @@
 import { isStepCount, simulateReadableStream, ToolLoopAgent, tool } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   contextDependencies,
   emptySearchNote,
   libraryContext,
 } from "./context";
+import { memoryTools } from "./memory-tools";
+import type { memoryToolDependencies } from "./memory-tools";
 import { textChunks, toolCallChunks } from "./mock-model";
 
 const dependencies = {
@@ -269,4 +271,118 @@ it("names the filters that emptied a search", () => {
     'No Saves matched source "local", folderId "Library", untagged. Remove any filter the request did not ask for and search again.',
   );
   expect(emptySearchNote({ query: "dog", media: [] })).toBeUndefined();
+});
+
+describe("memory", () => {
+  const recalled = {
+    memories: [
+      {
+        id: "deploys",
+        kind: "project_status" as const,
+        scope: "project:pond",
+        text: "Deploys wait for the native tests to pass.",
+        recordedAt: "2026-12-08T10:00:00.000Z",
+        actor: "user",
+      },
+    ],
+    tokens: 30,
+    maxTokens: 1000,
+    omitted: 0,
+  };
+  function memoryContext(scope = {}) {
+    const recalls: Array<Parameters<typeof recallActiveMemory>> = [];
+    const admitted: Array<Parameters<typeof admittedSaveIds>> = [];
+    const recallActiveMemory = async (
+      ...args: Parameters<typeof memoryToolDependencies.recallActiveMemory>
+    ) => {
+      recalls.push(args);
+      return recalled;
+    };
+    const admittedSaveIds = async (
+      ...args: Parameters<typeof contextDependencies.admittedSaveIds>
+    ) => {
+      admitted.push(args);
+      return new Set(args[0]);
+    };
+    const context = libraryContext(
+      {
+        scope,
+        signal: new AbortController().signal,
+        onActivity: vi.fn(),
+        onSources: vi.fn(),
+        actor: "fish:koi",
+      },
+      {
+        ...dependencies,
+        libraryId: () => "library-a",
+        admittedSaveIds,
+        memoryTools: (input) => memoryTools(input, { recallActiveMemory }),
+      },
+    );
+    const tool = (name: string) => {
+      const found = context.tools.find((entry) => entry.name === name);
+      if (!found) throw new Error(`Missing ${name}`);
+      return found;
+    };
+    return { context, tool, recalls, admitted };
+  }
+
+  it("answers from memory, citing only Saves inside the fish's scope", async () => {
+    const scope = { folderId: "posters" };
+    const { tool, recalls, admitted } = memoryContext(scope);
+    await expect(tool("recall").execute({ query: "deploys" })).resolves.toEqual(
+      { memories: recalled.memories, tokens: 30, omitted: 0 },
+    );
+    expect(recalls[0]?.[0]).toEqual({ query: "deploys", maxTokens: 1000 });
+    await recalls[0]?.[1]?.(["save-1"]);
+    expect(admitted).toEqual([[["save-1"], scope]]);
+  });
+
+  it("proposes a memory for review instead of writing it", async () => {
+    const { context, tool } = memoryContext();
+    await tool("searchLibrary").execute({ query: "film" });
+    const proposal = {
+      text: "Deploys wait for the native tests to pass.",
+      kind: "project_status",
+      scope: "project:pond",
+      saves: ["known"],
+    };
+    await expect(tool("remember").execute(proposal)).resolves.toMatchObject({
+      status: "pending-review",
+    });
+    await tool("remember").execute(proposal);
+    expect(context.changes()).toEqual([
+      {
+        id: expect.any(String),
+        saveId: "",
+        title: "Memory",
+        reason: "",
+        status: "pending",
+        field: "action",
+        action: "remember",
+        before: null,
+        after: "Remember: Deploys wait for the native tests to pass",
+        payload: {
+          kind: "project_status",
+          scope: "project:pond",
+          saves: ["known"],
+          libraryId: "library-a",
+          actor: "fish:koi",
+          body: "Deploys wait for the native tests to pass.",
+        },
+      },
+    ]);
+  });
+
+  it("refuses to cite a Save the fish hasn't read in this chat", async () => {
+    const { context, tool } = memoryContext();
+    await expect(
+      tool("remember").execute({
+        text: "The person prefers serif posters.",
+        kind: "preference",
+        saves: ["never-read"],
+      }),
+    ).rejects.toThrow(/Only Saves read in this chat/);
+    expect(context.changes()).toEqual([]);
+  });
 });

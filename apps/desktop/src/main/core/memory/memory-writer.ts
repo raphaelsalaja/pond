@@ -56,6 +56,20 @@ export const RememberResultSchema = z.discriminatedUnion("ok", [
 ]);
 export type RememberResult = z.infer<typeof RememberResultSchema>;
 
+/**
+ * Takes back one unit, such as a memory a fish wrote that the person undid.
+ * With `recordedAt`, only while the file still holds that write, so an edit
+ * made since is kept.
+ */
+export const ForgetInputSchema = z.object({
+  libraryId: z.string().min(1),
+  id: MemoryIdSchema,
+  recordedAt: DateSchema.optional(),
+});
+export type ForgetInput = z.input<typeof ForgetInputSchema>;
+
+export type ForgetResult = { ok: true } | { ok: false; error: string };
+
 type Written = { ok: true; id: string } | { ok: false; error: string };
 
 export interface MemoryWriterBinding {
@@ -86,6 +100,7 @@ export interface MemoryWriter {
     input: RememberInput,
     options?: RememberOptions,
   ): Promise<RememberResult>;
+  forget(input: ForgetInput): Promise<ForgetResult>;
 }
 
 /** Writes to one Library's `memory/` run one at a time, whichever writer asked. */
@@ -245,6 +260,33 @@ async function create(
   return { ok: true, id };
 }
 
+async function remove(
+  binding: MemoryWriterBinding,
+  input: z.output<typeof ForgetInputSchema>,
+): Promise<ForgetResult> {
+  const indexed = getMemoryUnit(binding.sqlite, input.id);
+  /** Already gone, by another app or an earlier Undo: nothing is left to take back. */
+  if (!indexed) return { ok: true };
+  const target = absolutePath(binding.root, indexed.path);
+  const [text, stamp] = await Promise.all([
+    readFile(target, "utf8").catch(() => null),
+    stat(target).catch(() => null),
+  ]);
+  if (text === null || !stamp) return { ok: true };
+  const current = parseMemoryFile(indexed.path, text, stamp.mtime);
+  if (!current.ok || current.unit.id !== input.id) {
+    return { ok: false, error: "That memory's file changed; it was kept." };
+  }
+  if (input.recordedAt && current.unit.recordedAt !== input.recordedAt) {
+    return {
+      ok: false,
+      error: "This memory changed since. Your newer edit was kept.",
+    };
+  }
+  await rm(target, { force: true });
+  return { ok: true };
+}
+
 /**
  * The one way Pond writes memory. Bound to a Library's root, id and index:
  * every write checks the caller's `libraryId`, runs after the writes before
@@ -253,9 +295,9 @@ async function create(
  * never holds anything the file doesn't.
  */
 export function createMemoryWriter(binding: MemoryWriterBinding): MemoryWriter {
-  const locked = async (
-    run: () => Promise<RememberResult>,
-  ): Promise<RememberResult> => {
+  const locked = async <T extends RememberResult | ForgetResult>(
+    run: () => Promise<T>,
+  ): Promise<T | { ok: false; error: string }> => {
     if (!binding.lockPath) return run();
     const held = await withMemoryLock(binding.lockPath, run);
     return held.locked
@@ -300,6 +342,26 @@ export function createMemoryWriter(binding: MemoryWriterBinding): MemoryWriter {
                 ok: false,
                 error: "Pond wrote the memory but couldn't index it.",
               };
+        }),
+      );
+    },
+    forget(raw) {
+      return serialized(binding.root, () =>
+        locked(async (): Promise<ForgetResult> => {
+          const input = ForgetInputSchema.safeParse(raw);
+          if (!input.success) {
+            return { ok: false, error: "That memory id isn't valid." };
+          }
+          if (input.data.libraryId !== binding.libraryId) {
+            return {
+              ok: false,
+              error: "That memory is for a different Library.",
+            };
+          }
+          await reconcileMemory(binding.sqlite, binding.root);
+          const removed = await remove(binding, input.data);
+          await reconcileMemory(binding.sqlite, binding.root);
+          return removed;
         }),
       );
     },

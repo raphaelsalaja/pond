@@ -26,6 +26,9 @@ interface ChatTestState {
   fish: Fish;
   presence: Array<[string, FishPresence]>;
   scopes: Array<LibraryScope>;
+  memory: string | Error;
+  memoryOpenings: Array<string>;
+  admitted: Array<LibraryScope | undefined>;
 }
 const replyWithText: ChatDependencies["completeWithTools"] = async (input) => {
   input.onText("Reply");
@@ -49,6 +52,9 @@ const mock: ChatTestState = {
   fish: koi,
   presence: [],
   scopes: [],
+  memory: "",
+  memoryOpenings: [],
+  admitted: [],
   prefs: structuredClone(DEFAULT_PREFS),
   reply: replyWithText,
   key: "test-key",
@@ -117,6 +123,16 @@ const dependencies: ChatDependencies = {
   libraryContext: (input) => {
     mock.scopes.push(input.scope);
     return libraryContextFake();
+  },
+  chatMemory: async (opening, admit) => {
+    mock.memoryOpenings.push(opening);
+    await admit?.(["save-1"]);
+    if (mock.memory instanceof Error) throw mock.memory;
+    return mock.memory;
+  },
+  admittedSaveIds: async (ids, scope) => {
+    mock.admitted.push(scope);
+    return new Set(ids);
   },
   routineTools: (input) =>
     routineTools(input, {
@@ -274,6 +290,9 @@ beforeEach(() => {
   mock.fish = koi;
   mock.presence = [];
   mock.scopes = [];
+  mock.memory = "";
+  mock.memoryOpenings = [];
+  mock.admitted = [];
   mock.prefs.agent = {
     ...DEFAULT_PREFS.agent,
     enabledKeys: {},
@@ -685,6 +704,44 @@ it("gives the next reply the current review outcome and created IDs", async () =
       context: expect.stringContaining('"id":"created-folder"'),
     }),
   );
+});
+
+describe("memory", () => {
+  it("starts the chat with memory recalled for its opening message, cited only within the fish's scope", async () => {
+    mock.fish = { ...koi, scope: { folderIds: [], tags: ["poster"] } };
+    mock.history = [
+      {
+        id: "opening",
+        chatId: "chat",
+        role: "user",
+        content: "How do I ship Pond?",
+        metadata: null,
+      },
+      {
+        id: "answer",
+        chatId: "chat",
+        role: "assistant",
+        content: "Like this.",
+        metadata: null,
+      },
+    ];
+    mock.memory =
+      "The person's own context and rules from Pond memory: deploys wait for native tests.";
+    await sendMessage({ ...request, content: "And on Windows?" });
+    expect(mock.memoryOpenings).toEqual(["How do I ship Pond?"]);
+    expect(mock.admitted[0]?.filter).toBeDefined();
+    expect(spy.complete.mock.calls.at(-1)?.[0].context).toContain(
+      "deploys wait for native tests.",
+    );
+  });
+
+  it("still replies when memory can't be read", async () => {
+    mock.memory = new Error("Index locked");
+    const result = await sendMessage(request);
+    expect(mock.memoryOpenings).toEqual(["Question"]);
+    expect(result.error).toBeUndefined();
+    expect(spy.complete).toHaveBeenCalled();
+  });
 });
 
 describe("separate messages", () => {

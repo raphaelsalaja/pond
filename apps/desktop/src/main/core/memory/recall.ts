@@ -133,8 +133,6 @@ export async function recallMemory(
   deps: RecallDeps,
 ): Promise<Recall> {
   const input = RecallInputSchema.parse(raw);
-  /** The encoding tables are large, so they load on the first recall rather than at startup. */
-  const tokenizer = await import("gpt-tokenizer");
   const search: MemorySearchInput = { query: input.query, limit: CANDIDATES };
   if (input.scopes) search.scopes = input.scopes;
   if (input.kinds) search.kinds = input.kinds;
@@ -146,6 +144,22 @@ export async function recallMemory(
   const units = hits
     .map((hit) => hit.unit)
     .filter((unit) => !replaced.has(unit.id));
+  return packMemory(units, input.maxTokens, deps);
+}
+
+/**
+ * Packs units, in the order given, into `maxTokens`: whole units while they
+ * fit, then smaller ones further down that still do. If not even the first
+ * fits, its text is cut. Shared by `recallMemory` and the memory a chat
+ * starts with.
+ */
+export async function packMemory(
+  units: ReadonlyArray<MemoryUnit>,
+  maxTokens: number,
+  deps: Pick<RecallDeps, "citeSaves">,
+): Promise<Recall> {
+  /** The encoding tables are large, so they load on the first recall rather than at startup. */
+  const tokenizer = await import("gpt-tokenizer");
   const cited = await deps.citeSaves([
     ...new Set(units.flatMap((unit) => unit.saves)),
   ]);
@@ -155,7 +169,7 @@ export async function recallMemory(
   let omitted = 0;
   for (const unit of units) {
     const memory = recalled(unit, cited);
-    const left = input.maxTokens - tokens;
+    const left = maxTokens - tokens;
     const whole = cost(tokenizer, memory);
     if (whole <= left) {
       memories.push(memory);
@@ -171,5 +185,5 @@ export async function recallMemory(
     }
     omitted += 1;
   }
-  return { memories, tokens, maxTokens: input.maxTokens, omitted };
+  return { memories, tokens, maxTokens, omitted };
 }

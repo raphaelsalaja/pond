@@ -1,7 +1,17 @@
 import { saves, tags } from "@pond/schema/db";
 import { tagsEmpty } from "@pond/schema/filters/fields";
 import { FIELD_IDS } from "@pond/schema/filters/meta";
-import { and, count, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 import { IPC } from "../../../shared/constants";
@@ -333,6 +343,19 @@ export async function grepLibrary(
         ].filter((value) => value && !value.includes("\uFFFD")),
       })),
   };
+}
+
+/** Which of these Saves are live and inside `scope`. */
+export async function admittedSaveIds(
+  ids: ReadonlyArray<string>,
+  scope: LibraryScope = {},
+  deps = toolDependencies,
+): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const rows = await deps.admittedIds(
+    and(...libraryScopeClauses(scope), inArray(saves.id, [...ids])),
+  );
+  return new Set(rows.map((row) => row.id));
 }
 
 function countOf(row?: { n?: unknown }) {

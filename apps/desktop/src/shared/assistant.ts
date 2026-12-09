@@ -550,7 +550,7 @@ export const assistantChange = z.intersection(
     }),
     z.object({
       field: z.literal("action"),
-      action: assistantLibraryAction.or(z.literal("runOperation")),
+      action: assistantLibraryAction.or(z.enum(["runOperation", "remember"])),
       before: z.string().nullable(),
       after: z.string(),
       payload: z.record(z.string(), z.json()).optional(),
