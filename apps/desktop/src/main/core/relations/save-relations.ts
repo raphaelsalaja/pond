@@ -8,24 +8,36 @@ import type {
 } from "../../../shared/duplicate-contracts";
 
 /** Raised when what the triggers write changes, so an older index rebuilds once. */
-const RELATIONS_VERSION = 1;
+const RELATIONS_VERSION = 2;
 const VERSION_MARK = `pond relations v${RELATIONS_VERSION}`;
 
-/** Kinds read from a Save's own fields; the triggers keep these current. */
+/** Every trigger name this table has used, so an upgrade drops the old ones. */
+const TRIGGERS = [
+  "save_relations_ai",
+  "save_relations_au",
+  "save_relations_au_text",
+  "save_relations_ad",
+];
+
+/** Kinds read from a Save's own fields. */
 const DERIVED_KINDS = "('mention', 'post', 'quote', 'card')";
+/** Kinds the triggers write themselves; Note mentions need the app's parser, so they're queued instead. */
+const CAPTURE_KINDS = "('post', 'quote', 'card')";
 
 const INSERT =
   "INSERT OR IGNORE INTO save_relations (kind, save_id, target, detail)";
 
+/** Text that might hold a `pond://item/` link; the app's parser decides which do. */
+const mightLink = (row: string) => `${row}.description LIKE '%pond://item/%'`;
+
 /**
- * Rows a Save states about others, read from `row`'s columns: `new` in a
- * trigger, or `saves` in a rebuild, which passes the table as `table`.
+ * Split, quote and link-card rows a Save states, read from `row`'s columns:
+ * `new` in a trigger, or `saves` in a rebuild, which passes the table as
+ * `table`. Only built-in SQL, so any SQLite that opens the index, an older
+ * Pond or the `sqlite3` shell included, can still write Saves.
  */
-function derivedRows(row: string, table?: string): string {
-  const from = (...sources: Array<string>) => {
-    const all = [table, ...sources].filter(Boolean);
-    return all.length ? `FROM ${all.join(", ")}` : "";
-  };
+function captureRows(row: string, table?: string): string {
+  const from = table ? `FROM ${table}` : "";
   /** `json_extract` throws on malformed JSON, which would fail the write that fired the trigger. */
   const read = (column: string, path: string) =>
     `json_extract(CASE WHEN json_valid(${row}.${column}) THEN ${row}.${column} END, '${path}')`;
@@ -33,44 +45,50 @@ function derivedRows(row: string, table?: string): string {
   const quotedSource = read("raw_json", "$.capture.quoted.source");
   const quotedId = read("raw_json", "$.capture.quoted.id");
   const card = read("raw_json", "$.capture.card.url");
-  /** Most text has no links, so the parser only sees text that might. */
-  const linkText = `CASE WHEN ${row}.description LIKE '%pond://item/%' THEN ${row}.description END`;
   return [
-    `SELECT 'mention', ${row}.id, link.value, NULL
-      ${from(`json_each(pond_note_links(${linkText})) AS link`)}
-      WHERE link.value <> ${row}.id`,
-    `SELECT 'post', ${row}.id, ${row}.source || ':' || ${splitId}, NULL ${from()}
+    `SELECT 'post', ${row}.id, ${row}.source || ':' || ${splitId}, NULL ${from}
       WHERE ${splitId} IS NOT NULL`,
-    `SELECT 'quote', ${row}.id, ${quotedSource} || ':' || ${quotedId}, NULL ${from()}
+    `SELECT 'quote', ${row}.id, ${quotedSource} || ':' || ${quotedId}, NULL ${from}
       WHERE typeof(${quotedSource}) = 'text' AND ${quotedId} IS NOT NULL`,
-    `SELECT 'card', ${row}.id, ${card}, NULL ${from()}
+    `SELECT 'card', ${row}.id, ${card}, NULL ${from}
       WHERE typeof(${card}) = 'text' AND ${card} <> ''`,
   ]
     .map((select) => `${INSERT} ${select};`)
     .join("\n");
 }
 
+const QUEUE = "INSERT OR IGNORE INTO save_relations_dirty (save_id)";
+
 function triggerSql(): string {
   return `
     CREATE TRIGGER save_relations_ai AFTER INSERT ON saves BEGIN
       -- ${VERSION_MARK}
-      ${derivedRows("new")}
+      ${captureRows("new")}
+      ${QUEUE} SELECT new.id WHERE ${mightLink("new")};
     END;
 
     CREATE TRIGGER save_relations_au
-    AFTER UPDATE OF description, raw_json, raw_slim, source ON saves
-    WHEN old.description IS NOT new.description
-      OR old.raw_json IS NOT new.raw_json
+    AFTER UPDATE OF raw_json, raw_slim, source ON saves
+    WHEN old.raw_json IS NOT new.raw_json
       OR old.raw_slim IS NOT new.raw_slim
       OR old.source IS NOT new.source
     BEGIN
-      DELETE FROM save_relations WHERE save_id = old.id AND kind IN ${DERIVED_KINDS};
-      ${derivedRows("new")}
+      DELETE FROM save_relations WHERE save_id = old.id AND kind IN ${CAPTURE_KINDS};
+      ${captureRows("new")}
+    END;
+
+    CREATE TRIGGER save_relations_au_text
+    AFTER UPDATE OF description ON saves
+    WHEN old.description IS NOT new.description
+    BEGIN
+      DELETE FROM save_relations WHERE save_id = old.id AND kind = 'mention';
+      ${QUEUE} SELECT new.id WHERE ${mightLink("new")};
     END;
 
     CREATE TRIGGER save_relations_ad AFTER DELETE ON saves BEGIN
       DELETE FROM save_relations WHERE save_id = old.id AND kind <> 'separate';
       DELETE FROM save_relations WHERE target = old.id AND kind = 'duplicate';
+      DELETE FROM save_relations_dirty WHERE save_id = old.id;
     END;
   `;
 }
@@ -102,17 +120,15 @@ function currentTriggers(sqlite: Database.Database): boolean {
  * - `duplicate`: the last Duplicates scan paired the Save with `target`; `detail` is the relation.
  * - `separate`: Keep Separate was chosen for the Save and `target`; `detail` is the relation.
  *
- * Creates the table and its triggers, and fills it from every Save the first
- * time, or when the triggers change.
+ * Triggers write the split, quote and card rows. A Save whose text changes is
+ * queued in `save_relations_dirty`, and `drainSaveRelations` reads its links
+ * before anything reads mentions.
+ *
+ * Creates the tables and triggers, fills them from every Save the first time
+ * or when the triggers change, and drains what an older Pond or another tool
+ * queued while this one was closed.
  */
 export function ensureSaveRelations(sqlite: Database.Database): void {
-  /** The same parser the editor and Details use, so a link counts here exactly when it counts there. */
-  sqlite.function("pond_note_links", { deterministic: true }, (text) => {
-    const markdown = z.string().safeParse(text);
-    return JSON.stringify(
-      markdown.success ? [...linkedSaveIds(markdown.data)] : [],
-    );
-  });
   sqlite.exec(`
     CREATE TABLE IF NOT EXISTS save_relations (
       kind TEXT NOT NULL,
@@ -123,16 +139,57 @@ export function ensureSaveRelations(sqlite: Database.Database): void {
     ) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS save_relations_target_idx ON save_relations(kind, target);
     CREATE INDEX IF NOT EXISTS save_relations_save_idx ON save_relations(save_id);
+    CREATE TABLE IF NOT EXISTS save_relations_dirty (save_id TEXT PRIMARY KEY) WITHOUT ROWID;
   `);
-  if (currentTriggers(sqlite)) return;
+  if (currentTriggers(sqlite)) {
+    drainSaveRelations(sqlite);
+    return;
+  }
   sqlite.transaction(() => {
-    sqlite.exec(`
-      DROP TRIGGER IF EXISTS save_relations_ai;
-      DROP TRIGGER IF EXISTS save_relations_au;
-      DROP TRIGGER IF EXISTS save_relations_ad;
-      ${triggerSql()}
-    `);
+    sqlite.exec(
+      `${TRIGGERS.map((name) => `DROP TRIGGER IF EXISTS ${name};`).join("\n")}
+      ${triggerSql()}`,
+    );
     rebuildSaveRelations(sqlite);
+  })();
+}
+
+const DirtyRowSchema = z.object({
+  save_id: z.string(),
+  description: z.string().nullable(),
+});
+
+/**
+ * Rereads the Note links of every queued Save with the same parser the editor
+ * uses, so a link counts here exactly when it counts there. Cheap when the
+ * queue is empty, so readers call it first. Returns the Saves read.
+ */
+export function drainSaveRelations(sqlite: Database.Database): number {
+  /** Checked first so a reader with nothing queued never takes the write lock. */
+  if (!sqlite.prepare("SELECT 1 FROM save_relations_dirty LIMIT 1").get()) {
+    return 0;
+  }
+  const queued = sqlite.prepare(
+    `SELECT d.save_id, s.description FROM save_relations_dirty d
+      LEFT JOIN saves s ON s.id = d.save_id`,
+  );
+  const clear = sqlite.prepare(
+    "DELETE FROM save_relations WHERE save_id = ? AND kind = 'mention'",
+  );
+  const insert = sqlite.prepare(`${INSERT} VALUES ('mention', ?, ?, NULL)`);
+  const done = sqlite.prepare(
+    "DELETE FROM save_relations_dirty WHERE save_id = ?",
+  );
+  return sqlite.transaction(() => {
+    const rows = z.array(DirtyRowSchema).parse(queued.all());
+    for (const row of rows) {
+      clear.run(row.save_id);
+      for (const target of linkedSaveIds(row.description ?? "")) {
+        if (target !== row.save_id) insert.run(row.save_id, target);
+      }
+      done.run(row.save_id);
+    }
+    return rows.length;
   })();
 }
 
@@ -143,8 +200,11 @@ export function rebuildSaveRelations(sqlite: Database.Database): number {
   return sqlite.transaction(() => {
     sqlite.exec(
       `DELETE FROM save_relations WHERE kind IN ${DERIVED_KINDS};
-      ${derivedRows("saves", "saves")}`,
+      DELETE FROM save_relations_dirty;
+      ${captureRows("saves", "saves")}
+      ${QUEUE} SELECT id FROM saves WHERE ${mightLink("saves")};`,
     );
+    drainSaveRelations(sqlite);
     return CountSchema.parse(
       sqlite
         .prepare(

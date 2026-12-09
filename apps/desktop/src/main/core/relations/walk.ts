@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
 import { z } from "zod";
+import { drainSaveRelations } from "./save-relations";
 
 /**
  * The ways one Save leads to another through `save_relations`, each read in
@@ -97,6 +98,8 @@ export function walkRelations(
   const depth = options.depth ?? 1;
   const limit = options.limit ?? 200;
   if (links.length === 0 || seeds.length === 0 || limit <= 0) return [];
+  /** Note text edited since the last read has its links queued, not yet indexed. */
+  drainSaveRelations(sqlite);
   const statement = sqlite.prepare(`
     WITH seed(id) AS (SELECT value FROM json_each(?)),
     step(link, from_id, to_id) AS MATERIALIZED (${links.map((link) => LINK_SQL[link]).join("\nUNION ALL\n")})

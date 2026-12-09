@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -5,6 +8,7 @@ import { migratePond } from "../../database/migrations";
 import { initializePondSchema } from "../../db";
 import { scanDuplicatesIn } from "../duplicates";
 import {
+  drainSaveRelations,
   ensureSaveRelations,
   rebuildSaveRelations,
   recordDuplicatePairs,
@@ -71,7 +75,8 @@ function insert(db: Database.Database, id: string, save: SaveInput = {}) {
   );
 }
 
-function rows(db: Database.Database) {
+function rows(db: Database.Database, drain = true) {
+  if (drain) drainSaveRelations(db);
   return z
     .array(RowSchema)
     .parse(
@@ -136,6 +141,17 @@ function seedLibrary(db: Database.Database) {
   ).run();
 }
 
+function dirty(db: Database.Database) {
+  return z
+    .array(z.object({ save_id: z.string() }))
+    .parse(
+      db
+        .prepare("SELECT save_id FROM save_relations_dirty ORDER BY save_id")
+        .all(),
+    )
+    .map((row) => row.save_id);
+}
+
 const SEEDED = [
   "card quoter https://example.com/post",
   "mention note a",
@@ -159,6 +175,57 @@ describe.skipIf(!nativeSqliteAvailable())("save relations", () => {
     seedLibrary(db);
     ensureSaveRelations(db);
     expect(rows(db)).toEqual(SEEDED);
+  });
+
+  it("queues Note text for the app's parser and leaves the rest to built-in SQL", () => {
+    const db = open();
+    seedLibrary(db);
+    db.exec("DELETE FROM save_relations WHERE kind = 'mention'");
+    db.exec(
+      "UPDATE saves SET description = description || ' ' WHERE id = 'note'",
+    );
+    expect(dirty(db)).toEqual(["note"]);
+    expect(rows(db, false).filter((row) => row.startsWith("mention"))).toEqual(
+      [],
+    );
+    expect(drainSaveRelations(db)).toBe(1);
+    expect(dirty(db)).toEqual([]);
+    expect(rows(db, false)).toEqual(SEEDED);
+    expect(drainSaveRelations(db)).toBe(0);
+  });
+
+  it("lets a connection without Pond's functions write Saves, and catches up on the next open", () => {
+    const directory = mkdtempSync(join(tmpdir(), "pond-relations-"));
+    try {
+      const file = join(directory, "index.db");
+      const first = new Database(file);
+      initializePondSchema(first, () => false);
+      insert(first, "a");
+      first.close();
+
+      /** An older Pond or the sqlite3 shell: none of Pond's SQL functions are registered. */
+      const bare = new Database(file);
+      insert(bare, "note", { description: "[A](pond://item/a)" });
+      insert(bare, "split1", {
+        source: "instagram",
+        rawSlim: { capture: {}, split: { sourceId: "P", media: [0] } },
+      });
+      bare
+        .prepare("UPDATE saves SET description = ?, title = 't' WHERE id = 'a'")
+        .run("[N](pond://item/note)");
+      bare.prepare("DELETE FROM saves WHERE id = 'split1'").run();
+      expect(rows(bare, false)).toEqual([]);
+      expect(dirty(bare)).toEqual(["a", "note"]);
+      bare.close();
+
+      const next = new Database(file);
+      opened.push(next);
+      initializePondSchema(next, () => false);
+      expect(dirty(next)).toEqual([]);
+      expect(rows(next, false)).toEqual(["mention a note", "mention note a"]);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it("rebuilds the same rows from zero", () => {
