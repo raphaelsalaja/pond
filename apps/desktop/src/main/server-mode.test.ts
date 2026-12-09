@@ -6,7 +6,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { hostName, isAllowedHost } from "./http/remote-guard";
 import {
@@ -54,7 +54,7 @@ describe("parseServerArgs", () => {
     ).toEqual({
       ok: true,
       options: {
-        library: "/home/me/Pond/My Pond.pond",
+        library: resolve("/home/me", "Pond/My Pond.pond"),
         host: "100.64.0.2",
         port: 8080,
         allowedHosts: ["100.64.0.2", "pond.example.com"],
