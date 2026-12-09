@@ -67,6 +67,29 @@ function cjsShimPlugin(): Plugin {
   };
 }
 
+const PDFJS_CANVAS_REQUIRE = 'require("@napi-rs/canvas")';
+
+/**
+ * pdf.js's Node build loads `@napi-rs/canvas` to render pages and to polyfill DOMMatrix.
+ * Main only reads text, so the load is replaced with a throw that pdf.js already catches,
+ * and app.asar never needs the native canvas package.
+ */
+function pdfjsWithoutCanvasPlugin(): Plugin {
+  return {
+    name: "pond:pdfjs-without-canvas",
+    apply: "build",
+    transform(code: string, id: string) {
+      if (!id.includes("pdfjs-dist") || !code.includes(PDFJS_CANVAS_REQUIRE)) {
+        return null;
+      }
+      return code.replaceAll(
+        PDFJS_CANVAS_REQUIRE,
+        '(() => { throw new Error("@napi-rs/canvas is not bundled with Pond."); })()',
+      );
+    },
+  };
+}
+
 const FONT_PRELOAD_CROSSORIGIN_RE =
   /(<link\s+rel="preload"[^>]*?as="font"[^>]*?)\s+crossorigin="anonymous"/g;
 
@@ -104,7 +127,7 @@ function reactScanHookPlugin(): Plugin {
 
 export default defineConfig({
   main: {
-    plugins: [cjsShimPlugin()],
+    plugins: [cjsShimPlugin(), pdfjsWithoutCanvasPlugin()],
     resolve: {
       alias: {
         "@main": resolve(__dirname, "src/main"),
