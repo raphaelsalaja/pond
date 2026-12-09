@@ -11,8 +11,8 @@
 }
 
 /*
- * A frosted pill over the map rather than a boxed field: no outline of its own, a hairline ring and a soft shadow. It
- * starts narrow and widens while it has focus or a search.
+ * A frosted pill over the map rather than a boxed field: no outline of its own, only the overlay shadow's hairline,
+ * the same edge as the map's round buttons. It starts narrow and widens while it has focus or a search.
  */
 .field.field {
   --input-border: transparent;
@@ -39,20 +39,13 @@
     transparent
   );
   border-radius: var(--ds-radius-full);
-  box-shadow:
-    var(--ds-shadow-overlay),
-    0 0 0 var(--ds-border-width) var(--ds-border-subtle);
+  box-shadow: var(--ds-shadow-overlay);
   backdrop-filter: blur(24px) saturate(1.4);
-  transition:
-    width var(--ds-duration-medium) var(--ds-easing-standard),
-    box-shadow var(--ds-duration-snap) var(--ds-easing-standard);
+  transition: width var(--ds-duration-medium) var(--ds-easing-standard);
 
   &:focus-within,
   &[data-showing] {
     width: 100%;
-    box-shadow:
-      var(--ds-shadow-overlay),
-      0 0 0 var(--ds-border-width) var(--ds-border-strong);
   }
 
   @media (prefers-reduced-motion: reduce) {
