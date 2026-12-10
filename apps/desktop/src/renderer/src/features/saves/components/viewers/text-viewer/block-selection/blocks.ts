@@ -24,7 +24,7 @@ function $isAtomicBlock(node: LexicalNode): boolean {
   return $isCalloutNode(node) || $isCollapsibleContainerNode(node);
 }
 
-function $isNestedListWrapper(node: LexicalNode): boolean {
+export function $isNestedListWrapper(node: LexicalNode): boolean {
   if (!$isListItemNode(node)) return false;
   const children = node.getChildren();
   return children.length === 1 && $isListNode(children[0]);
