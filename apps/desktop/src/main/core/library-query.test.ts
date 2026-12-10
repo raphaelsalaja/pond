@@ -849,6 +849,26 @@ describe.skipIf(!nativeAvailable())("authoritative library query", () => {
     }
   });
 
+  it("matches the annotation keyword scope through indexed notes", async () => {
+    const { db, sqlite } = setup();
+    sqlite
+      .prepare("update saves set notes=? where id='0001'")
+      .run("annotationneedle");
+
+    const inline = await queryLibraryPage(db, "library", {
+      query: EMPTY_QUERY,
+      keywords: "annotation:annotationneedle",
+    });
+    expect(inline.ids).toEqual(["0001"]);
+
+    const scoped = await queryLibraryPage(db, "library", {
+      query: EMPTY_QUERY,
+      keywords: "annotationneedle",
+      keywordScopes: ["annotation"],
+    });
+    expect(scoped.ids).toEqual(["0001"]);
+  });
+
   it("filters by canonical source identity from site name and url", async () => {
     const { db, sqlite } = setup();
     sqlite
