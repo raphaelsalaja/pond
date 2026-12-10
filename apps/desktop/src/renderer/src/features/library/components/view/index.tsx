@@ -34,6 +34,7 @@ import { resultNavigation } from "@/features/saves/navigation";
 import { useSavePaging } from "@/features/saves/pool";
 import type { Save } from "@/features/saves/types";
 import { MatchesEmpty } from "@/shared/components/matches-empty";
+import { SelectionMarquee } from "@/shared/components/selection-marquee";
 import type { LibraryNav } from "@/shared/lib/library-nav";
 import { usePrefs } from "@/shared/state/prefs";
 import { buildEmptyGalleryMenu } from "./empty-gallery-menu";
@@ -290,18 +291,7 @@ export function LibraryView() {
           />
         )}
         {marquee.rectangle ? (
-          <div
-            aria-hidden="true"
-            style={{
-              position: "fixed",
-              pointerEvents: "none",
-              zIndex: 10,
-              border: "1px solid var(--ds-accent)",
-              background:
-                "color-mix(in srgb, var(--ds-accent) 15%, transparent)",
-              ...marquee.rectangle,
-            }}
-          />
+          <SelectionMarquee rectangle={marquee.rectangle} />
         ) : null}
         <HoverPreview />
       </LibraryGrid.Root>

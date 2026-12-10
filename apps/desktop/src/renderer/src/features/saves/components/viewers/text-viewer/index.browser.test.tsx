@@ -811,7 +811,7 @@ describe("text viewer", () => {
     });
     await vi.waitFor(() =>
       expect(
-        document.querySelectorAll("[data-note-block-marquee]"),
+        document.querySelectorAll("[data-selection-marquee]"),
       ).toHaveLength(1),
     );
     expect(document.querySelectorAll("[data-note-block-halo]")).toHaveLength(2);
@@ -820,7 +820,7 @@ describe("text viewer", () => {
     });
     await vi.waitFor(() => {
       expect(
-        document.querySelectorAll("[data-note-block-marquee]"),
+        document.querySelectorAll("[data-selection-marquee]"),
       ).toHaveLength(0);
       expect(document.querySelectorAll("[data-note-block-halo]")).toHaveLength(
         2,

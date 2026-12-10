@@ -17,6 +17,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { SelectionMarquee } from "@/shared/components/selection-marquee";
 import { findScrollParent } from "@/shared/lib/dom";
 import { edgeScrollStep } from "@/shared/lib/edge-scroll";
 import {
@@ -355,17 +356,7 @@ export function BlockSelectionPlugin({ anchor }: { anchor: HTMLElement }) {
       )}
       {marquee
         ? createPortal(
-            <div
-              aria-hidden="true"
-              data-note-block-marquee=""
-              className={styles.marquee}
-              style={{
-                left: marquee.left,
-                top: marquee.top,
-                width: marquee.width,
-                height: marquee.height,
-              }}
-            />,
+            <SelectionMarquee rectangle={marquee} zIndex={20} />,
             document.body,
           )
         : null}
