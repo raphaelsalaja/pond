@@ -32,6 +32,11 @@ import type { DragEvent as ReactDragEvent } from "react";
 import { createPortal } from "react-dom";
 import { platformGlyphs } from "@/shared/lib/shortcuts";
 import {
+  $canonicalBlockOf,
+  $selectCanonicalBlockKeys,
+  $selectedCanonicalBlockKeys,
+} from "../block-selection/blocks";
+import {
   $isCollapsibleContainerNode,
   $isCollapsibleContentNode,
 } from "../collapsible";
@@ -111,7 +116,10 @@ function $blockOf(node: LexicalNode | null | undefined): LexicalNode | null {
 function $selectedBlock(): LexicalNode | null {
   const selection = $getSelection();
   if ($isRangeSelection(selection)) return $blockOf(selection.anchor.getNode());
-  if ($isNodeSelection(selection)) return $blockOf(selection.getNodes()[0]);
+  if ($isNodeSelection(selection)) {
+    if ($selectedCanonicalBlockKeys().length !== 1) return null;
+    return $blockOf(selection.getNodes()[0]);
+  }
   return null;
 }
 
@@ -138,6 +146,7 @@ const MOVE_DOWN_SHORTCUT = ["⌘", "⇧", "↓"];
 
 interface BlockMenu {
   key: string;
+  count: number;
   canMoveUp: boolean;
   canMoveDown: boolean;
 }
@@ -391,16 +400,25 @@ export function DraggableBlockPlugin({ anchor }: { anchor: HTMLElement }) {
 
   function openMenu() {
     if (!block) return;
-    editor.getEditorState().read(() => {
-      const node = $getNearestNodeFromDOMNode(block);
+    let nextMenu: BlockMenu | null = null;
+    editor.update(() => {
+      const node = $canonicalBlockOf($getNearestNodeFromDOMNode(block));
       if (!node) return;
-      setMenu({
-        key: node.getKey(),
+      const key = node.getKey();
+      const selection = $getSelection();
+      if (!$isNodeSelection(selection) || !selection.has(key)) {
+        $selectCanonicalBlockKeys([key]);
+      }
+      nextMenu = {
+        key,
+        count: $selectedCanonicalBlockKeys().length || 1,
         canMoveUp: $neighbor(node, -1) !== null,
         canMoveDown: $neighbor(node, 1) !== null,
-      });
-      setOpen(true);
+      };
     });
+    if (!nextMenu) return;
+    setMenu(nextMenu);
+    setOpen(true);
   }
 
   function moveFromMenu(direction: Direction) {
@@ -410,6 +428,20 @@ export function DraggableBlockPlugin({ anchor }: { anchor: HTMLElement }) {
       const node = $getNodeByKey(key);
       if (node && $moveBy(node, direction)) setAnnouncement($movedLabel(node));
     });
+  }
+
+  function deleteFromMenu() {
+    let count = 0;
+    editor.update(() => {
+      const selection = $getSelection();
+      if (!$isNodeSelection(selection)) return;
+      count =
+        $selectedCanonicalBlockKeys().length || selection.getNodes().length;
+      selection.deleteNodes();
+    });
+    if (count > 0) {
+      setAnnouncement(`Deleted ${count} ${count === 1 ? "block" : "blocks"}.`);
+    }
   }
 
   function onDragStart(event: ReactDragEvent<HTMLButtonElement>) {
@@ -469,24 +501,39 @@ export function DraggableBlockPlugin({ anchor }: { anchor: HTMLElement }) {
         <Menu.Portal>
           <Menu.Positioner anchor={handleRef} side="bottom" align="start">
             <Menu.Popup finalFocus={handleRef}>
-              <Menu.Item
-                disabled={!menu?.canMoveUp}
-                onClick={() => moveFromMenu(-1)}
-              >
-                <Menu.ItemLabel>Move Up</Menu.ItemLabel>
-                <Menu.ItemKeyboard>
-                  {platformGlyphs(MOVE_UP_SHORTCUT)}
-                </Menu.ItemKeyboard>
-              </Menu.Item>
-              <Menu.Item
-                disabled={!menu?.canMoveDown}
-                onClick={() => moveFromMenu(1)}
-              >
-                <Menu.ItemLabel>Move Down</Menu.ItemLabel>
-                <Menu.ItemKeyboard>
-                  {platformGlyphs(MOVE_DOWN_SHORTCUT)}
-                </Menu.ItemKeyboard>
-              </Menu.Item>
+              {menu && menu.count > 1 ? (
+                <Menu.Group>
+                  <Menu.GroupLabel>{menu.count} blocks</Menu.GroupLabel>
+                  <Menu.Item variant="destructive" onClick={deleteFromMenu}>
+                    <Menu.ItemLabel>Delete</Menu.ItemLabel>
+                  </Menu.Item>
+                </Menu.Group>
+              ) : (
+                <>
+                  <Menu.Item
+                    disabled={!menu?.canMoveUp}
+                    onClick={() => moveFromMenu(-1)}
+                  >
+                    <Menu.ItemLabel>Move Up</Menu.ItemLabel>
+                    <Menu.ItemKeyboard>
+                      {platformGlyphs(MOVE_UP_SHORTCUT)}
+                    </Menu.ItemKeyboard>
+                  </Menu.Item>
+                  <Menu.Item
+                    disabled={!menu?.canMoveDown}
+                    onClick={() => moveFromMenu(1)}
+                  >
+                    <Menu.ItemLabel>Move Down</Menu.ItemLabel>
+                    <Menu.ItemKeyboard>
+                      {platformGlyphs(MOVE_DOWN_SHORTCUT)}
+                    </Menu.ItemKeyboard>
+                  </Menu.Item>
+                  <Menu.Separator />
+                  <Menu.Item variant="destructive" onClick={deleteFromMenu}>
+                    <Menu.ItemLabel>Delete</Menu.ItemLabel>
+                  </Menu.Item>
+                </>
+              )}
             </Menu.Popup>
           </Menu.Positioner>
         </Menu.Portal>

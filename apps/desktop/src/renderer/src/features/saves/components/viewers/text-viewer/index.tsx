@@ -37,6 +37,7 @@ import { formatAbsolute } from "@/shared/lib/format";
 import { relativeTimeFromMs } from "@/shared/lib/relative-time";
 import { notify } from "@/shared/lib/toast";
 import { usePrefs } from "@/shared/state/prefs";
+import { BlockSelectionPlugin } from "./block-selection";
 import { CollapsiblePlugin } from "./collapsible";
 import { DraggableBlockPlugin } from "./draggable-block";
 import { FormatToolbar } from "./format-toolbar";
@@ -433,7 +434,12 @@ function NoteEditor({
             <TableControls />
             <MentionMenu saveId={save.id} />
             <SaveDropPlugin saveId={save.id} />
-            {anchor ? <DraggableBlockPlugin anchor={anchor} /> : null}
+            {anchor ? (
+              <>
+                <BlockSelectionPlugin anchor={anchor} />
+                <DraggableBlockPlugin anchor={anchor} />
+              </>
+            ) : null}
             {readsNoteFile(save) ? <NoteFilesPlugin saveId={save.id} /> : null}
           </>
         ) : null}

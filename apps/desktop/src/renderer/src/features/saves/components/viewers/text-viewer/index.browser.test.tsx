@@ -1,16 +1,20 @@
 import { $createHeadingNode } from "@lexical/rich-text";
+import { isElement } from "@pond/ui/dom";
 import {
   $createParagraphNode,
   $createTextNode,
   $getRoot,
   $getSelection,
+  $isNodeSelection,
   $isRangeSelection,
   $isTextNode,
   COMMAND_PRIORITY_LOW,
   FORMAT_TEXT_COMMAND,
   getNearestEditorFromDOMNode,
+  KEY_BACKSPACE_COMMAND,
   KEY_DOWN_COMMAND,
   KEY_ENTER_COMMAND,
+  KEY_ESCAPE_COMMAND,
 } from "lexical";
 import type { LexicalEditor } from "lexical";
 import { act } from "react";
@@ -127,6 +131,18 @@ async function clickChecklistItem(
       }),
     );
   });
+}
+
+function pointerEvent(type: string, x: number, y: number): MouseEvent {
+  const event = new MouseEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    button: 0,
+    clientX: x,
+    clientY: y,
+  });
+  Object.defineProperty(event, "pointerId", { value: 1 });
+  return event;
 }
 
 /** Opens the ••• menu above a Note and picks an item by its label. */
@@ -702,6 +718,153 @@ describe("text viewer", () => {
     });
     await act(async () => root.render(<CardThumb save={save} />));
     expect(host.querySelector("[data-note-embed]")).not.toBeNull();
+  });
+  it("selects a block from its grip and deletes it from the menu", async () => {
+    const save = noteSave({ description: "First\n\nSecond" });
+    pool.upsert(save);
+    await act(async () => root.render(<TextViewer save={save} />));
+    await vi.waitFor(() => expect(host.textContent).toContain("Second"));
+    const editor = editorFromHost(host);
+    const note = host.querySelector<HTMLElement>('[aria-label="Note"]');
+    const first = note?.children[0];
+    if (!isElement(first)) throw new Error("Missing first block");
+    const rect = first.getBoundingClientRect();
+    await act(async () => {
+      first.dispatchEvent(
+        new MouseEvent("mousemove", {
+          bubbles: true,
+          clientX: rect.left + Math.min(20, rect.width / 2),
+          clientY: rect.top + Math.min(8, rect.height / 2),
+        }),
+      );
+    });
+    const grip = host.querySelector<HTMLButtonElement>(
+      '[aria-label="Move Block"]',
+    );
+    if (!grip) throw new Error("Missing block grip");
+    await act(async () => grip.click());
+    await vi.waitFor(() => {
+      expect(document.querySelectorAll("[data-note-block-halo]")).toHaveLength(
+        1,
+      );
+      expect(document.body.textContent).toContain("Delete");
+    });
+    editor.read(() => {
+      expect($isNodeSelection($getSelection())).toBe(true);
+    });
+    expect(
+      [...document.querySelectorAll("button")].map((button) =>
+        button.getAttribute("aria-label"),
+      ),
+    ).not.toContain("Bold");
+    const deleteItem = [
+      ...document.querySelectorAll<HTMLElement>('[role^="menuitem"]'),
+    ].find((element) => element.textContent?.includes("Delete"));
+    if (!deleteItem) throw new Error("Missing Delete item");
+    await act(async () => deleteItem.click());
+    await vi.waitFor(() => {
+      expect(markdownFromEditor(editor)).not.toContain("First");
+      expect(markdownFromEditor(editor)).toContain("Second");
+    });
+  });
+
+  it("marquee-selects blocks, deletes them natively, and clears with Escape", async () => {
+    const save = noteSave({ description: "First\n\nSecond\n\nThird" });
+    pool.upsert(save);
+    await act(async () => root.render(<TextViewer save={save} />));
+    await vi.waitFor(() => expect(host.textContent).toContain("Third"));
+    const editor = editorFromHost(host);
+    const note = host.querySelector<HTMLElement>('[aria-label="Note"]');
+    const body = note?.parentElement;
+    const documentElement = body?.parentElement;
+    const first = note?.children[0];
+    const second = note?.children[1];
+    if (
+      !note ||
+      !body ||
+      !documentElement ||
+      !isElement(first) ||
+      !isElement(second)
+    ) {
+      throw new Error("Missing note blocks");
+    }
+    const noteRect = note.getBoundingClientRect();
+    const firstRect = first.getBoundingClientRect();
+    const secondRect = second.getBoundingClientRect();
+    const startX = noteRect.left - 8;
+    const startY = firstRect.top + 1;
+    const endX = noteRect.right - 1;
+    const endY = secondRect.bottom - 1;
+    await act(async () => {
+      documentElement.dispatchEvent(
+        pointerEvent("pointerdown", startX, startY),
+      );
+      window.dispatchEvent(pointerEvent("pointermove", endX, endY));
+    });
+    await vi.waitFor(() =>
+      expect(
+        document.querySelectorAll("[data-note-block-marquee]"),
+      ).toHaveLength(1),
+    );
+    expect(document.querySelectorAll("[data-note-block-halo]")).toHaveLength(2);
+    await act(async () => {
+      window.dispatchEvent(pointerEvent("pointerup", endX, endY));
+    });
+    await vi.waitFor(() => {
+      expect(
+        document.querySelectorAll("[data-note-block-marquee]"),
+      ).toHaveLength(0);
+      expect(document.querySelectorAll("[data-note-block-halo]")).toHaveLength(
+        2,
+      );
+    });
+    const selectedCount = editor.read(() => {
+      const selection = $getSelection();
+      return $isNodeSelection(selection) ? selection.getNodes().length : 0;
+    });
+    expect(selectedCount).toBe(2);
+    await act(async () => {
+      editor.dispatchCommand(
+        KEY_BACKSPACE_COMMAND,
+        new KeyboardEvent("keydown", { key: "Backspace" }),
+      );
+    });
+    await vi.waitFor(() => {
+      expect(markdownFromEditor(editor)).not.toContain("First");
+      expect(markdownFromEditor(editor)).not.toContain("Second");
+      expect(markdownFromEditor(editor)).toContain("Third");
+    });
+
+    await act(async () => {
+      documentElement.dispatchEvent(
+        pointerEvent("pointerdown", startX, startY),
+      );
+      window.dispatchEvent(
+        pointerEvent("pointermove", endX, firstRect.bottom - 1),
+      );
+      window.dispatchEvent(
+        pointerEvent("pointerup", endX, firstRect.bottom - 1),
+      );
+    });
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll("[data-note-block-halo]")).toHaveLength(
+        1,
+      ),
+    );
+    await act(async () => {
+      editor.dispatchCommand(
+        KEY_ESCAPE_COMMAND,
+        new KeyboardEvent("keydown", { key: "Escape" }),
+      );
+    });
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll("[data-note-block-halo]")).toHaveLength(
+        0,
+      ),
+    );
+    editor.read(() => {
+      expect($getSelection()).toBeNull();
+    });
   });
 });
 
