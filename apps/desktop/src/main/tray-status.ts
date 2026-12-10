@@ -77,8 +77,11 @@ export function traySavingLabel(
   return `Saving ${inflight} of ${ingesting} items`;
 }
 
-export function trayBadge(input: Pick<TrayStatusInput, "inflight">): string {
-  return input.inflight > 0 ? String(input.inflight) : "";
+/** The menu bar icon shows a dot while Saves are running, not while they only wait in the queue. */
+export function trayShowsDot(
+  input: Pick<TrayStatusInput, "inflight">,
+): boolean {
+  return input.inflight > 0;
 }
 
 export function trayVersionLabel(version: string): string {
