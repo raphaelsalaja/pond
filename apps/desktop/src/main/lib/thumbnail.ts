@@ -1,7 +1,7 @@
 import { canRequestNativeThumbnail } from "../../shared/file-format";
 import { isThumbnailFileExtension } from "../../shared/media-index";
 
-const MIN_WIDTH = 32;
+const MIN_WIDTH = 16;
 const MAX_WIDTH = 2048;
 
 /** `foreground` is one item the user opened, `visible` an on-screen card, `background` work nobody waits on. */

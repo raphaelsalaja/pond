@@ -10,7 +10,8 @@ import {
 
 describe("thumbnail formats", () => {
   it("clamps requested widths into the thumbnail range", () => {
-    expect(clampThumbWidth(32)).toBe(32);
+    expect(clampThumbWidth(8)).toBe(16);
+    expect(clampThumbWidth(16)).toBe(16);
     expect(clampThumbWidth(320)).toBe(320);
   });
 

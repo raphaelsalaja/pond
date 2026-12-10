@@ -12,8 +12,10 @@ export {
 } from "./lib/media/units";
 export {
   buildPondUrl,
+  exactThumbUrlFor,
   pickSourceIconUrl,
   previewThumbUrlFor,
+  previewUrlFor,
   thumbUrlFor,
 } from "./lib/media/url";
 export { shouldBlurSensitiveThumbnail } from "./lib/sensitive-content";
