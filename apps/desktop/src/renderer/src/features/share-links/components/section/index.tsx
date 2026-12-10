@@ -65,6 +65,7 @@ export function ShareLinksSection() {
           <HostRow
             host={host.data ?? null}
             loading={host.isPending}
+            failed={host.isError && host.data === undefined}
             onEdit={() => setEditing(true)}
             onRemoved={refresh}
           />
@@ -84,6 +85,8 @@ export function ShareLinksSection() {
                 onChanged={refresh}
               />
             ))
+          ) : links.isError && links.data === undefined ? (
+            <LoadFailedRow what="Share Links" onRetry={refresh} />
           ) : (
             <Settings.Item>
               <Settings.ItemDetails>
@@ -110,17 +113,45 @@ export function ShareLinksSection() {
   );
 }
 
+/** A failed read is not an empty list: saying so keeps you from setting up a host you already have. */
+function LoadFailedRow({
+  what,
+  onRetry,
+}: {
+  what: string;
+  onRetry: () => Promise<void>;
+}) {
+  return (
+    <Settings.Item>
+      <Settings.ItemDetails>
+        <Settings.ItemTitle>{`Couldn't Load ${what}`}</Settings.ItemTitle>
+        <Settings.ItemDescription>
+          Try again, or reopen Share Links.
+        </Settings.ItemDescription>
+      </Settings.ItemDetails>
+      <Settings.ItemControl>
+        <Button size="sm" variant="secondary" onClick={() => void onRetry()}>
+          Try Again
+        </Button>
+      </Settings.ItemControl>
+    </Settings.Item>
+  );
+}
+
 function HostRow({
   host,
   loading,
+  failed,
   onEdit,
   onRemoved,
 }: {
   host: ShareHostSummary | null;
   loading: boolean;
+  failed: boolean;
   onEdit: () => void;
   onRemoved: () => Promise<void>;
 }) {
+  if (failed) return <LoadFailedRow what="Share Host" onRetry={onRemoved} />;
   if (!host) {
     return (
       <Settings.Item>
@@ -214,10 +245,18 @@ function LinkRow({
 
   async function update() {
     setBusy(true);
-    const result = await window.pond.query("shareLinks.update", {
-      id: link.id,
-    });
-    setBusy(false);
+    const result = await window.pond
+      .query("shareLinks.update", { id: link.id })
+      .catch(() => {
+        notify({
+          id: "share-link",
+          title: "Couldn't Update the Share Link",
+          description: "Check your connection and try again.",
+        });
+        return null;
+      })
+      .finally(() => setBusy(false));
+    if (!result) return;
     await onChanged();
     if (!result.ok && !("reason" in result)) {
       notify({

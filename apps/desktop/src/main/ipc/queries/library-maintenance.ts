@@ -32,6 +32,7 @@ import {
 import { closeDb, getDb } from "../../db";
 import { showDock } from "../../dock";
 import { appDataRoot, libraryRoot, thumbnailCacheRoot } from "../../paths";
+import { proxyConfig } from "../../proxy";
 import { runtimeControls } from "../../runtime";
 import { query } from "./params";
 import type { QueryHandlerMap } from "./params";
@@ -266,11 +267,7 @@ export const libraryMaintenanceQueries = {
   async "system.applyPrefs"() {
     invalidatePrefs();
     const prefs = (await getPrefs()).system;
-    await session.defaultSession.setProxy(
-      prefs.proxyMode === "manual" && prefs.proxyUrl
-        ? { mode: "fixed_servers", proxyRules: prefs.proxyUrl }
-        : { mode: prefs.proxyMode === "direct" ? "direct" : "system" },
-    );
+    await session.defaultSession.setProxy(proxyConfig(prefs));
     if (prefs.dockVisibility === "always") await showDock();
     return { ok: true as const, restartRequired: true };
   },

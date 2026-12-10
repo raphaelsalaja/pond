@@ -76,13 +76,15 @@ export function patchPrefsSection<K extends keyof Prefs>(
   section: K,
   delta: Partial<Prefs[K]>,
 ): Promise<void> {
-  return savePrefsSection(section, delta).catch(() => {
-    notify({
-      id: "settings-save-error",
-      title: "Couldn't save this setting",
-      description: "Your previous setting is unchanged. Try again.",
-      timeout: 8000,
-    });
+  return savePrefsSection(section, delta).catch(notifyPrefsSaveFailed);
+}
+
+export function notifyPrefsSaveFailed(): void {
+  notify({
+    id: "settings-save-error",
+    title: "Couldn't save this setting",
+    description: "Your previous setting is unchanged. Try again.",
+    timeout: 8000,
   });
 }
 

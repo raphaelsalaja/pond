@@ -37,6 +37,14 @@ describe("settings search index", () => {
     }
   });
 
+  it("omits rows the page no longer shows", () => {
+    expect(
+      SETTINGS_SEARCH_INDEX.some(
+        (candidate) => candidate.id === "mcp:advanced",
+      ),
+    ).toBe(false);
+  });
+
   it("indexes setting tooltips with their row", () => {
     expect(entry("extension:altClick").description).toContain("Option");
     expect(entry("videos:maxHeight").description).toContain("bigger files");

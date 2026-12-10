@@ -140,3 +140,54 @@ it("records keys for the unbound ring shortcut and clears it back to unbound", a
     host.remove();
   }
 });
+
+it("lets Tab leave a shortcut field without recording it", async () => {
+  const writes: Array<unknown> = [];
+  bridge.use({
+    query: {
+      "settings.getPrefs": () => DEFAULT_PREFS,
+      "settings.globalShortcutStatus": () => ({ enabled: true, errors: [] }),
+      "settings.setPrefs": (input) => {
+        writes.push(input);
+        return { ok: true, prefs: DEFAULT_PREFS };
+      },
+    },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<ShortcutSettings />));
+    const control = host.querySelector<HTMLInputElement>(
+      'input[aria-label="Change Show Pond shortcut"]',
+    );
+    if (!control) throw Error("Missing summon shortcut control");
+    const before = control.value;
+    await act(async () => control.focus());
+    expect(control.value).toBe("Press keys");
+
+    for (const shiftKey of [false, true]) {
+      await act(async () => control.click());
+      const tab = new KeyboardEvent("keydown", {
+        key: "Tab",
+        code: "Tab",
+        shiftKey,
+        bubbles: true,
+        cancelable: true,
+      });
+      await act(async () => control.dispatchEvent(tab));
+      expect(tab.defaultPrevented).toBe(false);
+      expect(control.value).toBe(before);
+    }
+
+    await act(async () => control.click());
+    expect(control.value).toBe("Press keys");
+    await act(async () => control.blur());
+    expect(control.value).toBe(before);
+    await settle();
+    expect(writes).toEqual([]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

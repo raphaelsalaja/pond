@@ -147,7 +147,7 @@ describe("library Tags page", () => {
 
   it("filters tags using the existing manager", async () => {
     await mount();
-    const search = host.querySelector('input[placeholder="Search…"]');
+    const search = host.querySelector('input[aria-label="Search Tags"]');
     if (!isHTMLTag(search, "input")) {
       throw new Error("Missing search");
     }

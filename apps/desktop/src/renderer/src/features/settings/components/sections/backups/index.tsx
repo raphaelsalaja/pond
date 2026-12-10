@@ -1,5 +1,5 @@
 import { Button, Settings } from "@pond/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { z } from "zod";
 import { TransferJobsPanel } from "@/features/downloads/transfers";
@@ -36,7 +36,6 @@ function backupError(failure: { reason?: string; error?: string }): string {
 }
 
 export function BackupSettings() {
-  const client = useQueryClient();
   const [note, setNote] = useState<string | null>(null);
   const [celebrate, setCelebrate] = useState(false);
 
@@ -56,7 +55,6 @@ export function BackupSettings() {
     },
     onSuccess: (result) => {
       if (!result) return;
-      void client.invalidateQueries({ queryKey: ["storage-backup"] });
       const first =
         "localStorage" in globalThis &&
         localStorage.getItem(FIRST_BACKUP_KEY) !== "1";

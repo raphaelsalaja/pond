@@ -45,7 +45,11 @@ import {
 } from "@/features/settings/lib/file-ring-items";
 import { createSortableAnnouncements } from "@/shared/lib/dnd-kit";
 import { FolderIcon } from "@/shared/lib/folder-icons";
-import { usePrefs } from "@/shared/state/prefs";
+import {
+  notifyPrefsSaveFailed,
+  savePrefsSection,
+  usePrefs,
+} from "@/shared/state/prefs";
 import styles from "./styles.module.css";
 
 const VERTICAL_SORT_MODIFIERS = [restrictToVerticalAxis];
@@ -274,7 +278,10 @@ function FileRingDialog({
 
   const save = (next: Array<FileRingItem>) => {
     setOrder(next);
-    void patch({ items: next });
+    void savePrefsSection("fileRing", { items: next }).catch(() => {
+      setOrder(items);
+      notifyPrefsSaveFailed();
+    });
   };
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
