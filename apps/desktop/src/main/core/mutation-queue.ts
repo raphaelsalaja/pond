@@ -35,7 +35,9 @@ export function createMutationQueue() {
     resume(): void {
       suspended = false;
     },
+    /** Resolves once every queued mutation has finished; inside one, at once, since it would otherwise wait on itself. */
     async idle(): Promise<void> {
+      if (scope.getStore()?.active) return;
       await tail;
     },
   };

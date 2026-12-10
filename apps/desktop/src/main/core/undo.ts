@@ -3,7 +3,7 @@ import { inverse } from "@pond/schema/tx";
 import type { Transaction } from "@pond/schema/tx";
 import type { UndoLatestResult, UndoStepOutcome } from "@shared/wire";
 import log from "electron-log/main.js";
-import { executeBatch } from "./executor";
+import { executeBatch, mutationsSettled } from "./executor";
 
 const MAX_HISTORY = 200;
 
@@ -33,13 +33,15 @@ async function runEffect(
 export function createUndoHistory(
   commit: (transactions: Array<Transaction>) => Promise<void>,
   createId: () => string = randomUUID,
+  /** Resolves once changes already in flight have recorded their steps, so Undo never reverses the step before the latest. */
+  settled: () => Promise<void> = async () => {},
 ) {
   const undoStack: Array<UndoStep> = [];
   const redoStack: Array<UndoStep> = [];
   let epoch = 0;
   let commandTail = Promise.resolve();
   function serialize<T>(operation: () => Promise<T>): Promise<T> {
-    const result = commandTail.then(operation);
+    const result = commandTail.then(settled).then(operation);
     commandTail = result.then(
       () => {},
       () => {},
@@ -156,9 +158,13 @@ export function createUndoHistory(
     canRedo: (): boolean => redoStack.length > 0,
   };
 }
-const history = createUndoHistory(async (transactions) => {
-  await executeBatch(transactions);
-});
+const history = createUndoHistory(
+  async (transactions) => {
+    await executeBatch(transactions);
+  },
+  randomUUID,
+  mutationsSettled,
+);
 export function recordForUndo(transaction: Transaction): string | null {
   return history.record([transaction]);
 }
