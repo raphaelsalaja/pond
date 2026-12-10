@@ -34,7 +34,7 @@ import { useClientHeight } from "@/shared/hooks/use-client-height";
 import { formatPlural } from "@/shared/lib/format";
 import { notify, updateNotification } from "@/shared/lib/toast";
 import { sourcesColumns } from "./columns";
-import { SourcesContextMenu } from "./context-menu";
+import { SourcesContextMenu, useSourcesCommandContext } from "./context-menu";
 import {
   matchesSourceFilters,
   SOURCE_STATUS_OPTIONS,
@@ -85,6 +85,7 @@ export function SourcesPage() {
   const [fetchingAll, setFetchingAll] = useState(false);
   const fetchingAllRef = useRef(false);
   const { ref: tableRef, height: tableHeight } = useClientHeight();
+  useSourcesCommandContext();
 
   const rows = useMemo(
     () => tableRows.filter((row) => matchesSourceFilters(row, filters)),
