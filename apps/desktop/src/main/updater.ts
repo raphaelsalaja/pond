@@ -12,6 +12,10 @@ import {
   runUpdateRestart,
   UPDATE_RESTART_EXIT_MS,
 } from "./update-restart";
+import {
+  cleanupStaleUpdaterCache,
+  resolveUpdaterCacheDir,
+} from "./updater-cache";
 
 let wired = false;
 let installHandoff: Promise<void> | null = null;
@@ -89,6 +93,23 @@ async function loadUpdater(): Promise<UpdaterPort> {
   };
 }
 
+async function removeStaleUpdaterCache(): Promise<void> {
+  const cacheDir = await resolveUpdaterCacheDir({
+    resourcesPath: process.resourcesPath,
+  });
+  if (!cacheDir) return;
+  const result = await cleanupStaleUpdaterCache({
+    cacheDir,
+    currentVersion: app.getVersion(),
+  });
+  if (!result.action.startsWith("removed")) return;
+  const version = result.version ? ` ${result.version}` : "";
+  log.info(
+    `[pond updater] removed${version} installer residue`,
+    `${result.removedBytes} bytes`,
+  );
+}
+
 const updater = createUpdaterCoordinator({
   isPackaged: () => app.isPackaged,
   loadUpdater,
@@ -114,10 +135,15 @@ export function registerAutoUpdater(): void {
     return;
   }
   wired = true;
-  void updater.start().catch((cause: unknown) => {
-    wired = false;
-    log.warn("[pond updater] setup failed", cause);
-  });
+  void removeStaleUpdaterCache()
+    .catch((cause: unknown) => {
+      log.warn("[pond updater] installer cache cleanup failed", cause);
+    })
+    .then(() => updater.start())
+    .catch((cause: unknown) => {
+      wired = false;
+      log.warn("[pond updater] setup failed", cause);
+    });
 }
 
 export function applyUpdaterPrefs(): Promise<void> {
