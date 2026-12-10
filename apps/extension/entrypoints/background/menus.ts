@@ -1,5 +1,8 @@
+import { matches as X_PAGES } from "@/sources/twitter/matches";
 import { contextMenus } from "@/utils/menus-api";
+import { sendMessage } from "@/utils/messaging";
 import type { CaptureTool } from "@/utils/messaging";
+import { xPostUrl } from "@/utils/post-target";
 import { linkDraft, mediaDraft, offerDraft } from "./capture";
 import { runTool } from "./tools";
 
@@ -34,6 +37,12 @@ const COMMAND_TOOLS = new Map<string, CaptureTool>([
 export function createMenus(): void {
   void contextMenus.removeAll().then(() => {
     contextMenus.create({
+      id: "pond-save-post",
+      title: "Save Post",
+      contexts: PAGE_CONTEXTS,
+      documentUrlPatterns: X_PAGES,
+    });
+    contextMenus.create({
       id: "pond-save",
       title: "Save Page",
       contexts: ["page", "selection"],
@@ -64,6 +73,22 @@ export function createMenus(): void {
   });
 }
 
+/** The post the right-click landed on, or the one the page is open on. */
+async function savePost(
+  info: chrome.contextMenus.OnClickData,
+  tab: chrome.tabs.Tab | undefined,
+): Promise<void> {
+  const tabId = tab?.id;
+  if (tabId === undefined) return;
+  /** A page open since before the extension reloaded has no script to ask. */
+  const clicked = await sendMessage("menuPost", undefined, {
+    tabId,
+    frameId: info.frameId ?? 0,
+  }).catch(() => null);
+  const url = clicked ?? xPostUrl(tab?.url) ?? undefined;
+  await offerDraft(linkDraft(url, undefined, "context-menu"), tabId);
+}
+
 export function handleMenuClick(
   info: chrome.contextMenus.OnClickData,
   tab: chrome.tabs.Tab | undefined,
@@ -72,6 +97,10 @@ export function handleMenuClick(
   const menu = TOOL_MENUS.get(id);
   if (menu && tab) {
     void runTool(tab, menu.tool);
+    return;
+  }
+  if (id === "pond-save-post") {
+    void savePost(info, tab);
     return;
   }
   if (id === "pond-save-link") {

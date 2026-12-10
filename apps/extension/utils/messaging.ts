@@ -101,6 +101,8 @@ interface PondProtocol {
   runTool(input: { tabId: number; tool: CaptureTool }): ToolResult;
   overlayResult(result: OverlayResult): void;
   gesture(gesture: Gesture): void;
+  /** Asks a page which post its last right-click landed on. */
+  menuPost(): string | null;
   openPond(path: string | undefined): boolean;
   log(entry: PondLogEntry): void;
   probe(): ProbeResult;
