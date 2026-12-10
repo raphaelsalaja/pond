@@ -19,7 +19,6 @@ import type {
 } from "@huggingface/transformers";
 import type { JsonValue } from "@pond/schema/json";
 import {
-  embeddingClassificationLabel,
   embeddingDimensions,
   normalizedEmbeddingVector,
   tokenizeEmbeddingTexts,
@@ -33,6 +32,7 @@ import { z } from "zod";
 import { pickDevice } from "@/features/enrichment/lib/inference-device";
 import { fetchModelFile } from "@/features/enrichment/lib/model-cache";
 import { unitCosine } from "@/shared/lib/vector";
+import { createClassificationLabelCache } from "./classification-label-cache";
 import { createEmbeddingProfileCache } from "./embedding-profile";
 import type {
   EmbeddingProfile,
@@ -230,6 +230,7 @@ async function loadEmbeddingBundle(
 }
 
 const embeddingProfiles = createEmbeddingProfileCache(loadEmbeddingBundle);
+const classificationLabels = createClassificationLabelCache(coreEmbedTexts);
 
 const EmbeddingRowsSchema = z.array(z.array(z.number()));
 
@@ -298,7 +299,7 @@ export async function coreClipAesthetic(
 ): Promise<Array<string>> {
   const [imageVector, labelVectors] = await Promise.all([
     coreClipImage(image),
-    coreEmbedTexts(labels.map(embeddingClassificationLabel)),
+    classificationLabels.embed(labels),
   ]);
   return labels
     .flatMap((label, index) => {
@@ -442,6 +443,7 @@ export async function coreTranscribe(audio: Float32Array): Promise<string> {
 
 export async function disposeInferenceModels(): Promise<void> {
   await embeddingProfiles.dispose();
+  classificationLabels.clear();
   for (const bundle of florenceCache.values()) {
     await (await bundle).model.dispose();
   }
