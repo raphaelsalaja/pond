@@ -31,7 +31,13 @@ function NameCell({ row }: { row: SourceTableRow }) {
 
 const RING = 100;
 
-function StatusGlyph({ status }: { status: SourceStatusId }) {
+function StatusGlyph({
+  status,
+  label,
+}: {
+  status: SourceStatusId;
+  label: string;
+}) {
   return (
     <svg
       className={styles.glyph}
@@ -40,7 +46,7 @@ function StatusGlyph({ status }: { status: SourceStatusId }) {
       viewBox="0 0 16 16"
       aria-hidden
     >
-      <title>{status}</title>
+      <title>{label}</title>
       <circle
         cx="8"
         cy="8"
@@ -98,7 +104,7 @@ function StatusMark({ row }: { row: SourceTableRow }) {
   return (
     <span className={styles.status}>
       <span className={styles.mark} data-status={row.statusId}>
-        <StatusGlyph status={row.statusId} />
+        <StatusGlyph status={row.statusId} label={row.statusLabel} />
       </span>
       <span className={styles.label}>{row.statusLabel}</span>
     </span>

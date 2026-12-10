@@ -29,6 +29,9 @@ const EMPTY: Omit<SyncAccountStatus, "source"> = {
 const store = new Store<SyncMonitorState>({ byAccount: {} });
 
 export const syncMonitor = {
+  get(accountId: string): SyncAccountStatus | undefined {
+    return store.state.byAccount[accountId];
+  },
   ingest(update: WireSyncStatusUpdate): void {
     const source = update.source;
     store.setState((s) => {

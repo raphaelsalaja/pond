@@ -356,6 +356,32 @@ describe("buildSourceActionMenu", () => {
     ]);
   });
 
+  it("leaves sources waiting for an import choice out of a batch fetch", () => {
+    const fetched: Array<string> = [];
+    bridge.use({
+      syncRunNow: async (id) => {
+        fetched.push(id);
+        return { ok: true };
+      },
+    });
+    const pending = { ...account(), importPending: true };
+    const batch = buildSourceActionMenu([pending, watch()]);
+    const fetch = findItem(batch, "Fetch New Saves");
+    if (!fetch || !("onClick" in fetch)) {
+      throw new Error("Missing Fetch New Saves");
+    }
+    fetch.onClick?.();
+    expect(fetched).toEqual(["watch-twitter"]);
+
+    const onlyPending = findItem(
+      buildSourceActionMenu([pending, { ...pending, id: "acc-other" }]),
+      "Fetch New Saves",
+    );
+    expect(
+      onlyPending && "disabled" in onlyPending ? onlyPending.disabled : null,
+    ).toBe(true);
+  });
+
   it("offers the import choice for X instead of a Likes toggle", () => {
     const row: AccountRow = {
       id: "acc-twitter",

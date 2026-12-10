@@ -701,12 +701,21 @@ export function buildSourceActionRows(
   };
 }
 
+/** Whether Fetch New Saves would start a run: an account still waiting for its import choice skips it. */
+export function canFetchNewSaves(
+  target: Pick<SourceMenuTarget, "model" | "importPending">,
+): boolean {
+  return (
+    target.model.connected &&
+    target.model.tone !== "run" &&
+    target.importPending !== true
+  );
+}
+
 function batchSourceMenu(
   targets: ReadonlyArray<SourceMenuTarget>,
 ): Array<MenuItemSpec> {
-  const fetchable = targets.filter(
-    (target) => target.model.connected && target.model.tone !== "run",
-  );
+  const fetchable = targets.filter(canFetchNewSaves);
   return [
     {
       type: "group",

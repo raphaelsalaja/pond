@@ -421,6 +421,39 @@ describe("Sources page selection", () => {
     expect(selectedRows()).toHaveLength(1);
   });
 
+  it("skips a source waiting for its import choice in the selection bar", async () => {
+    const fetched: Array<string> = [];
+    bridge.use({
+      query: sourceQueries(
+        accounts.map((row) =>
+          row.id === "ig"
+            ? { ...row, sync: { ...row.sync, importPending: true } }
+            : row,
+        ),
+      ),
+      syncRunNow: async (id) => {
+        fetched.push(id);
+        return { ok: true };
+      },
+    });
+    await render();
+
+    const pending =
+      rowWith("@oluwa.rafa").querySelector<HTMLElement>('[role="checkbox"]');
+    await act(async () => pending?.click());
+    const fetch = toolbar()?.querySelector<HTMLButtonElement>(
+      'button[aria-label="Fetch New Saves"]',
+    );
+    expect(fetch?.getAttribute("aria-disabled")).toBe("true");
+
+    const ready =
+      rowWith("@pond").querySelector<HTMLElement>('[role="checkbox"]');
+    await act(async () => ready?.click());
+    expect(fetch?.getAttribute("aria-disabled")).not.toBe("true");
+    await act(async () => fetch?.click());
+    expect(fetched).toEqual(["yt"]);
+  });
+
   it("keeps the selection when clicking a column header", async () => {
     await render();
     await click(rowWith("@oluwa.rafa"));

@@ -1,5 +1,6 @@
 import { IconGrid, IconRefresh } from "@pond/icons";
 import { viewAccountItems } from "@/features/library";
+import { canFetchNewSaves } from "@/features/sources/lib/source-menu";
 import { sourcesSelection } from "@/features/sources/state/sources-selection";
 import { SelectionBar } from "@/shared/components/selection-bar";
 import type { SourceTableRow } from "../lib/helpers";
@@ -9,7 +10,12 @@ function isRemote(row: SourceTableRow): boolean {
 }
 
 function canFetch(row: SourceTableRow): boolean {
-  return isRemote(row) && row.model.connected && row.model.tone !== "run";
+  if (row.entry.kind === "folder") return false;
+  return canFetchNewSaves({
+    model: row.model,
+    importPending:
+      row.entry.kind === "account" ? row.entry.row.sync.importPending : false,
+  });
 }
 
 export function SourceSelectionBar() {
