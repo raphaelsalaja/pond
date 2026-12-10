@@ -12,6 +12,7 @@ function label(notice: UpdateNotice): string {
       ? "Downloading Update"
       : `Downloading Update ${Math.round(notice.progress * 100)}%`;
   }
+  if (notice.error) return "Couldn't Download Update";
   return `Update to ${notice.version}`;
 }
 

@@ -4,6 +4,7 @@ import { UpdateNoticeSchema } from "@shared/update-notice";
 import type { UpdateNotice } from "@shared/update-notice";
 import log from "electron-log/renderer";
 import { useEffect, useRef, useState } from "react";
+import { announceUpdateOutcome } from "./outcome";
 import { updateScreen } from "./screen";
 import {
   dismissUpdateDialog,
@@ -41,7 +42,7 @@ const FALLBACK_ERRORS = {
 
 function noticeKey(notice: UpdateNotice): string {
   if (notice.phase === "downloaded") return `downloaded:${notice.version}`;
-  return `available:${notice.version}:${notice.downloading}:${notice.progress ?? ""}`;
+  return `available:${notice.version}:${notice.downloading}:${notice.progress ?? ""}:${notice.error ?? ""}`;
 }
 
 /** Leaves out download state: a failed download's notice and its error reply arrive in either order. */
@@ -75,6 +76,9 @@ export function UpdateDialog() {
   }
 
   useEffect(() => subscribeToUpdateNotices(presentUpdateNotice), []);
+  useEffect(() => {
+    void announceUpdateOutcome();
+  }, []);
 
   const screen = model.view ? updateScreen(model.view) : null;
   const step = stepKey(model.view);
@@ -82,7 +86,15 @@ export function UpdateDialog() {
   const startingDownload =
     busy &&
     model.view?.kind === "update" &&
-    model.view.notice.phase === "available";
+    model.view.notice.phase === "available" &&
+    !model.view.notice.downloading;
+  /** A failed download's notice already says why, whichever of it and the reply arrives first. */
+  const shownError =
+    model.view?.kind === "update" &&
+    model.view.notice.phase === "available" &&
+    model.view.notice.error
+      ? null
+      : error;
 
   useEffect(() => {
     if (step === "none") return;
@@ -165,13 +177,13 @@ export function UpdateDialog() {
                   {screen.meter.label}
                 </Progress.Label>
               </Progress.Root>
-              {error ? (
+              {shownError ? (
                 <Dialog.Description
                   role="alert"
                   className={styles.error}
                   data-error
                 >
-                  {error}
+                  {shownError}
                 </Dialog.Description>
               ) : null}
               <div

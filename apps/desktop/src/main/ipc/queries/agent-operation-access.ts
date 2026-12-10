@@ -386,6 +386,7 @@ export const queryOperationAccess = {
   "transferJobs.reveal": "hidden",
   "updates.applyPrefs": "review",
   "updates.currentNotice": "hidden",
+  "updates.lastInstall": "hidden",
   "updates.checkNow": "read",
   "updates.download": "review",
   "updates.install": "review",

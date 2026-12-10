@@ -9,6 +9,11 @@ export const updateQueries = {
     return currentUpdateNotice();
   },
 
+  async "updates.lastInstall"(): Promise<QueryResult<"updates.lastInstall">> {
+    const { takeUpdateOutcome } = await import("../../updater");
+    return takeUpdateOutcome();
+  },
+
   async "updates.applyPrefs"(): Promise<QueryResult<"updates.applyPrefs">> {
     try {
       const { applyUpdaterPrefs } = await import("../../updater");

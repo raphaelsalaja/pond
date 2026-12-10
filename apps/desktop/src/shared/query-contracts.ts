@@ -415,6 +415,7 @@ export interface QueryInputs
   "api.restart": EmptyInput;
   "updates.applyPrefs": EmptyInput;
   "updates.currentNotice": EmptyInput;
+  "updates.lastInstall": EmptyInput;
   "updates.checkNow": EmptyInput;
   "updates.download": EmptyInput;
   "updates.install": EmptyInput;

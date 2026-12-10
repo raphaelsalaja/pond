@@ -3,6 +3,7 @@ import type {
   ReasonFailure,
 } from "../../shared/query-contracts-shared";
 import type { UpdateNotice } from "../../shared/update-notice";
+import { describeUpdateError } from "./update-errors";
 
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
 
@@ -19,7 +20,8 @@ export interface UpdaterPort {
   onError(listener: (error: Error) => void): void;
   onDownloaded(listener: (version: string) => void): void;
   onProgress(listener: (percent: number) => void): void;
-  check(): Promise<{ version?: string } | null>;
+  /** `download` is the background download a check starts when automatic downloads are on. */
+  check(): Promise<{ version?: string; download?: Promise<unknown> } | null>;
   download(): Promise<void>;
   /** May resolve before `quitAndInstall` runs, so the caller can reply first. */
   install(): void | Promise<void>;
@@ -30,32 +32,66 @@ export interface UpdaterDependencies {
   loadUpdater(): Promise<UpdaterPort>;
   loadPreferences(): Promise<UpdatePreferences>;
   publish(notice: UpdateNotice): void;
+  /** Remembers a finished download so the next launch can say whether it installed. */
+  recordDownloaded(version: string): void;
   scheduleTimeout(callback: () => void, delay: number): void;
   scheduleInterval(callback: () => void, delay: number): void;
   info(message: string, value?: string): void;
   warn(message: string, error: Error): void;
 }
 
-function message(error: Error | null, fallback: string): string {
-  return error?.message ?? fallback;
+function asError(cause: unknown): Error {
+  return cause instanceof Error ? cause : new Error("Unknown updater error");
 }
 
 export function createUpdaterCoordinator(dependencies: UpdaterDependencies) {
   let latestNotice: UpdateNotice | null = null;
   let publishedPercent = -1;
   /** Never cleared: a later check that finds nothing does not withdraw an update that is already staged. */
-  let downloaded = false;
+  let downloadedVersion: string | null = null;
 
   function publish(notice: UpdateNotice): void {
     latestNotice = notice;
     dependencies.publish(notice);
   }
 
-  function publishDownloading(downloading: boolean): void {
+  function publishDownloading(): void {
     if (latestNotice?.phase !== "available") return;
-    if (latestNotice.downloading === downloading) return;
+    if (latestNotice.downloading) return;
     publishedPercent = -1;
-    publish({ phase: "available", version: latestNotice.version, downloading });
+    publish({
+      phase: "available",
+      version: latestNotice.version,
+      downloading: true,
+    });
+  }
+
+  /** electron-updater only emits `error` when a download fails, so without this the notice stays on Downloading. */
+  function publishDownloadFailed(error: string): void {
+    if (latestNotice?.phase !== "available") return;
+    publishedPercent = -1;
+    publish({
+      phase: "available",
+      version: latestNotice.version,
+      downloading: false,
+      error,
+    });
+  }
+
+  function watchDownload(pending: Promise<unknown> | undefined): void {
+    pending?.catch((cause: unknown) => {
+      const error = asError(cause);
+      dependencies.warn("[pond updater] download failed", error);
+      publishDownloadFailed(describeUpdateError(error, "download"));
+    });
+  }
+
+  async function runCheck(
+    updater: UpdaterPort,
+  ): Promise<{ version?: string } | null> {
+    const result = await updater.check();
+    watchDownload(result?.download);
+    return result ? { version: result.version } : null;
   }
 
   /** electron-updater reports many times a second; broadcast only whole-percent steps. */
@@ -97,6 +133,15 @@ export function createUpdaterCoordinator(dependencies: UpdaterDependencies) {
 
     updater.onAvailable((version) => {
       dependencies.info("[pond updater] update available", version);
+      /** Every check emits this again, even for a build that is already downloaded or downloading. */
+      if (downloadedVersion === version) return;
+      if (
+        latestNotice?.phase === "available" &&
+        latestNotice.version === version &&
+        latestNotice.downloading
+      ) {
+        return;
+      }
       publishedPercent = -1;
       publish({
         phase: "available",
@@ -105,32 +150,34 @@ export function createUpdaterCoordinator(dependencies: UpdaterDependencies) {
       });
     });
     updater.onNotAvailable(() => {
-      latestNotice = null;
+      if (latestNotice?.phase !== "downloaded") latestNotice = null;
       dependencies.info("[pond updater] no update");
     });
     updater.onError((error) => {
       dependencies.warn("[pond updater] error", error);
     });
     updater.onDownloaded((version) => {
-      downloaded = true;
+      const first = downloadedVersion !== version;
+      downloadedVersion = version;
       dependencies.info("[pond updater] downloaded", version);
+      if (first) dependencies.recordDownloaded(version);
       publish({ phase: "downloaded", version });
     });
     updater.onProgress(publishProgress);
 
     dependencies.scheduleTimeout(() => {
-      void updater.check().catch((cause: unknown) => {
+      void runCheck(updater).catch((cause: unknown) => {
         dependencies.warn(
           "[pond updater] startup check failed",
-          cause instanceof Error ? cause : new Error("Unknown updater error"),
+          asError(cause),
         );
       });
     }, 2000);
     dependencies.scheduleInterval(() => {
-      void updater.check().catch((cause: unknown) => {
+      void runCheck(updater).catch((cause: unknown) => {
         dependencies.warn(
           "[pond updater] scheduled check failed",
-          cause instanceof Error ? cause : new Error("Unknown updater error"),
+          asError(cause),
         );
       });
     }, SIX_HOURS_MS);
@@ -141,25 +188,22 @@ export function createUpdaterCoordinator(dependencies: UpdaterDependencies) {
   }
 
   function installsOnQuit(): boolean {
-    return downloaded;
+    return downloadedVersion !== null;
   }
 
   async function download(): Promise<OkResult | ReasonFailure<"dev_build">> {
     if (!dependencies.isPackaged()) return { ok: false, reason: "dev_build" };
     try {
       const updater = await dependencies.loadUpdater();
-      publishDownloading(true);
+      publishDownloading();
       await updater.download();
       return { ok: true };
-    } catch (error) {
-      publishDownloading(false);
-      return {
-        ok: false,
-        error: message(
-          error instanceof Error ? error : null,
-          "Couldn't download the update.",
-        ),
-      };
+    } catch (cause) {
+      const failure = asError(cause);
+      dependencies.warn("[pond updater] download failed", failure);
+      const error = describeUpdateError(failure, "download");
+      publishDownloadFailed(error);
+      return { ok: false, error };
     }
   }
 
@@ -169,14 +213,10 @@ export function createUpdaterCoordinator(dependencies: UpdaterDependencies) {
       const updater = await dependencies.loadUpdater();
       await updater.install();
       return { ok: true };
-    } catch (error) {
-      return {
-        ok: false,
-        error: message(
-          error instanceof Error ? error : null,
-          "Couldn't install the update.",
-        ),
-      };
+    } catch (cause) {
+      const failure = asError(cause);
+      dependencies.warn("[pond updater] install failed", failure);
+      return { ok: false, error: describeUpdateError(failure, "install") };
     }
   }
 
@@ -186,16 +226,12 @@ export function createUpdaterCoordinator(dependencies: UpdaterDependencies) {
     if (!dependencies.isPackaged()) return { ok: false, reason: "dev_build" };
     try {
       const updater = await dependencies.loadUpdater();
-      const result = await updater.check();
+      const result = await runCheck(updater);
       return { ok: true, version: result?.version };
-    } catch (error) {
-      return {
-        ok: false,
-        error: message(
-          error instanceof Error ? error : null,
-          "Couldn't check for updates.",
-        ),
-      };
+    } catch (cause) {
+      const failure = asError(cause);
+      dependencies.warn("[pond updater] check failed", failure);
+      return { ok: false, error: describeUpdateError(failure, "check") };
     }
   }
 

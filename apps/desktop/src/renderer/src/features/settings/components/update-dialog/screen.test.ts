@@ -35,7 +35,7 @@ describe("updateScreen", () => {
     });
   });
 
-  it("fills the bar with nothing to press as the download arrives", () => {
+  it("fills the bar as the download arrives and lets you hide it", () => {
     expect(
       updateScreen({
         kind: "update",
@@ -45,7 +45,7 @@ describe("updateScreen", () => {
       title: "Downloading Update",
       meter: { value: null, label: "Starting download" },
       action: null,
-      dismiss: null,
+      dismiss: "Hide",
     });
     expect(
       updateScreen({
@@ -60,7 +60,27 @@ describe("updateScreen", () => {
     ).toEqual({ value: 0.46, label: "46%" });
   });
 
-  it("offers only Restart to Update once downloaded", () => {
+  it("says why a download stopped and offers to try again", () => {
+    expect(
+      updateScreen({
+        kind: "update",
+        notice: {
+          phase: "available",
+          version: "2.0.0",
+          downloading: false,
+          error: "Couldn't download the update. Try again.",
+        },
+      }),
+    ).toEqual({
+      title: "Couldn't Download Update",
+      description: "Couldn't download the update. Try again.",
+      meter: { value: 0, label: "Download stopped" },
+      action: "Try Again",
+      dismiss: "Later",
+    });
+  });
+
+  it("offers Restart to Update or Later once downloaded", () => {
     expect(
       updateScreen({
         kind: "update",
@@ -70,7 +90,7 @@ describe("updateScreen", () => {
       title: "Update Ready",
       meter: { value: 1, label: "Ready to install" },
       action: "Restart to Update",
-      dismiss: null,
+      dismiss: "Later",
     });
   });
 

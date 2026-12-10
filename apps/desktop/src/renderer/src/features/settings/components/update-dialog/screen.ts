@@ -22,7 +22,7 @@ function noticeScreen(notice: UpdateNotice): UpdateScreen {
       description: "Restart now, or Pond installs it when you quit.",
       meter: { value: 1, label: "Ready to install" },
       action: "Restart to Update",
-      dismiss: null,
+      dismiss: "Later",
     };
   }
   if (notice.downloading) {
@@ -35,7 +35,16 @@ function noticeScreen(notice: UpdateNotice): UpdateScreen {
           ? { value: null, label: "Starting download" }
           : { value: progress, label: `${Math.round(progress * 100)}%` },
       action: null,
-      dismiss: null,
+      dismiss: "Hide",
+    };
+  }
+  if (notice.error) {
+    return {
+      title: "Couldn't Download Update",
+      description: notice.error,
+      meter: { value: 0, label: "Download stopped" },
+      action: "Try Again",
+      dismiss: "Later",
     };
   }
   return {
