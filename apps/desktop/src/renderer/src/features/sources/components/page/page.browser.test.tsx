@@ -1,13 +1,16 @@
 import { DEFAULT_SOURCE_SYNC_PREFS } from "@pond/schema/db";
 import type { Source } from "@pond/schema/db";
 import { Tooltip } from "@pond/ui";
+import type { MenuItemSpec } from "@pond/ui";
 import { isHTMLTag } from "@pond/ui/dom";
 import type { QueryResult } from "@shared/query-contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, Activity } from "react";
+import { act, Activity, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useCommandContexts } from "@/features/library/state/command-context";
+import type { CommandContext } from "@/features/library/state/command-context";
 import { refetchAccounts } from "@/features/sources/hooks/use-accounts";
 import { sourceFlow } from "@/features/sources/state/source-flow";
 import { sourcesColumnsLayout } from "@/features/sources/state/sources-columns";
@@ -102,6 +105,37 @@ async function press(key: string, init?: KeyboardEventInit) {
   });
 }
 
+let contexts: ReadonlyArray<CommandContext> = [];
+
+function CommandContexts() {
+  const current = useCommandContexts();
+  useLayoutEffect(() => {
+    contexts = current;
+  }, [current]);
+  return null;
+}
+
+function selectedSourcesItems(): Array<MenuItemSpec> | null {
+  return (
+    contexts.find((context) => context.group === "Selected Sources")?.items() ??
+    null
+  );
+}
+
+function actions(items: ReadonlyArray<MenuItemSpec>): Array<MenuItemSpec> {
+  return items.flatMap((item) =>
+    item.type === "group" || item.type === "submenu"
+      ? actions(item.items)
+      : [item],
+  );
+}
+
+function labels(items: ReadonlyArray<MenuItemSpec> | null): Array<string> {
+  return actions(items ?? []).flatMap((item) =>
+    "label" in item ? [String(item.label)] : [],
+  );
+}
+
 describe("Sources page selection", () => {
   let host: HTMLDivElement;
   let root: Root;
@@ -159,6 +193,7 @@ describe("Sources page selection", () => {
         <QueryClientProvider client={client}>
           <Tooltip.Provider>
             <SourcesPage />
+            <CommandContexts />
           </Tooltip.Provider>
         </QueryClientProvider>,
       );
@@ -291,6 +326,45 @@ describe("Sources page selection", () => {
 
     await act(async () => run.resolve({ ok: true }));
     expect(fetch.disabled).toBe(false);
+  });
+
+  it("offers the selected sources' actions in the command menu", async () => {
+    const fetched: Array<string> = [];
+    bridge.use({
+      syncRunNow: async (id) => {
+        fetched.push(id);
+        return { ok: true };
+      },
+    });
+    await render();
+    expect(selectedSourcesItems()).toBeNull();
+
+    await click(rowWith("@oluwa.rafa"));
+    expect(labels(selectedSourcesItems())).toEqual(
+      expect.arrayContaining([
+        "Open Instagram Profile",
+        "Fetch New Saves",
+        "Copy Connection ID",
+      ]),
+    );
+
+    await click(rowWith("@pond"), { metaKey: true });
+    const batch = actions(selectedSourcesItems() ?? []);
+    expect(labels(batch)).toEqual(["Show Saved Items", "Fetch New Saves"]);
+    const fetch = batch.find(
+      (item) => "label" in item && item.label === "Fetch New Saves",
+    );
+    if (!fetch || !("onClick" in fetch)) {
+      throw new Error("Missing Fetch New Saves");
+    }
+    await act(async () => fetch.onClick?.());
+    expect(fetched.toSorted()).toEqual(["ig", "yt"]);
+
+    const clear = toolbar()?.querySelector<HTMLButtonElement>(
+      'button[aria-label="Clear Selection"]',
+    );
+    await act(async () => clear?.click());
+    expect(selectedSourcesItems()).toBeNull();
   });
 
   it("extends and toggles with Shift and Cmd click", async () => {
@@ -429,5 +503,8 @@ describe("Sources page selection", () => {
 
     await click(folder);
     expect(selectedIds()).toEqual(["folder:/Users/raphael/Inbox"]);
+    expect(labels(selectedSourcesItems())).toEqual(
+      expect.arrayContaining(["Change Folder", "Resume Watching"]),
+    );
   });
 });
