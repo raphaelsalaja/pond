@@ -11,6 +11,7 @@ import {
 import { IconGripDotsVertical } from "@pond/icons";
 import { Button, Menu } from "@pond/ui";
 import {
+  $createNodeSelection,
   $getNearestNodeFromDOMNode,
   $getNodeByKey,
   $getRoot,
@@ -20,6 +21,7 @@ import {
   $isParagraphNode,
   $isRangeSelection,
   $isRootNode,
+  $setSelection,
   COMMAND_PRIORITY_HIGH,
   COMMAND_PRIORITY_LOW,
   DRAGOVER_COMMAND,
@@ -33,7 +35,6 @@ import { createPortal } from "react-dom";
 import { platformGlyphs } from "@/shared/lib/shortcuts";
 import {
   $canonicalBlockOf,
-  $selectCanonicalBlockKeys,
   $selectedCanonicalBlockKeys,
 } from "../block-selection/blocks";
 import {
@@ -117,8 +118,8 @@ function $selectedBlock(): LexicalNode | null {
   const selection = $getSelection();
   if ($isRangeSelection(selection)) return $blockOf(selection.anchor.getNode());
   if ($isNodeSelection(selection)) {
-    if ($selectedCanonicalBlockKeys().length !== 1) return null;
-    return $blockOf(selection.getNodes()[0]);
+    const nodes = selection.getNodes();
+    return nodes.length === 1 ? $blockOf(nodes[0]) : null;
   }
   return null;
 }
@@ -402,16 +403,27 @@ export function DraggableBlockPlugin({ anchor }: { anchor: HTMLElement }) {
     if (!block) return;
     let nextMenu: BlockMenu | null = null;
     editor.update(() => {
-      const node = $canonicalBlockOf($getNearestNodeFromDOMNode(block));
+      const node = $getNearestNodeFromDOMNode(block);
       if (!node) return;
       const key = node.getKey();
-      const selection = $getSelection();
-      if (!$isNodeSelection(selection) || !selection.has(key)) {
-        $selectCanonicalBlockKeys([key]);
+      const group = $selectedCanonicalBlockKeys();
+      const unit = $canonicalBlockOf(node)?.getKey();
+      if (group.length > 1 && unit && group.includes(unit)) {
+        nextMenu = {
+          key,
+          count: group.length,
+          canMoveUp: false,
+          canMoveDown: false,
+        };
+        return;
       }
+      /** A single-block menu acts on the grip's own block, which can sit inside a collapsible. */
+      const selection = $createNodeSelection();
+      selection.add(key);
+      $setSelection(selection);
       nextMenu = {
         key,
-        count: $selectedCanonicalBlockKeys().length || 1,
+        count: 1,
         canMoveUp: $neighbor(node, -1) !== null,
         canMoveDown: $neighbor(node, 1) !== null,
       };

@@ -1,10 +1,13 @@
 import { $createHeadingNode } from "@lexical/rich-text";
 import { isElement } from "@pond/ui/dom";
 import {
+  $createNodeSelection,
   $createParagraphNode,
   $createTextNode,
+  $getNodeByKey,
   $getRoot,
   $getSelection,
+  $isElementNode,
   $isNodeSelection,
   $isRangeSelection,
   $isTextNode,
@@ -15,6 +18,7 @@ import {
   KEY_DOWN_COMMAND,
   KEY_ENTER_COMMAND,
   KEY_ESCAPE_COMMAND,
+  $setSelection,
 } from "lexical";
 import type { LexicalEditor } from "lexical";
 import { act } from "react";
@@ -26,6 +30,12 @@ import { normalise, SavePatchSchema } from "@/features/saves/lib/reconcile";
 import { pool } from "@/features/saves/state/pool";
 import type { Save } from "@/features/saves/types";
 import { bridge } from "@/shared/test/pond-bridge";
+import {
+  $createCollapsibleContainerNode,
+  $createCollapsibleContentNode,
+  $createCollapsibleTitleNode,
+} from "./collapsible";
+import { $createImageNode } from "./image-node";
 import {
   NOTE_BODY_PLACEHOLDER,
   NOTE_TITLE_PLACEHOLDER,
@@ -873,6 +883,102 @@ describe("text viewer", () => {
     editor.read(() => {
       expect($getSelection()).toBeNull();
     });
+  });
+
+  it("moves a block inside a collapsible from its own grip", async () => {
+    const save = noteSave({
+      description:
+        "Before\n\n:::collapse\nTitle\n\nInner one\n\nInner two\n:::\n\nAfter",
+    });
+    pool.upsert(save);
+    await act(async () => root.render(<TextViewer save={save} />));
+    await vi.waitFor(() => expect(host.textContent).toContain("Inner two"));
+    const editor = editorFromHost(host);
+    const inner = [
+      ...host.querySelectorAll<HTMLElement>('[aria-label="Note"] p'),
+    ].find((element) => element.textContent === "Inner two");
+    if (!inner) throw new Error("Missing inner block");
+    const rect = inner.getBoundingClientRect();
+    await act(async () => {
+      inner.dispatchEvent(
+        new MouseEvent("mousemove", {
+          bubbles: true,
+          clientX: rect.left + Math.min(20, rect.width / 2),
+          clientY: rect.top + Math.min(8, rect.height / 2),
+        }),
+      );
+    });
+    const grip = host.querySelector<HTMLButtonElement>(
+      '[aria-label="Move Block"]',
+    );
+    if (!grip) throw new Error("Missing block grip");
+    await act(async () => grip.click());
+    const moveUp = await vi.waitFor(() => {
+      const item = [
+        ...document.querySelectorAll<HTMLElement>('[role^="menuitem"]'),
+      ].find((element) => element.textContent?.includes("Move Up"));
+      if (!item) throw new Error("Missing Move Up item");
+      return item;
+    });
+    await act(async () => moveUp.click());
+    await vi.waitFor(() => {
+      expect(markdownFromEditor(editor)).toContain(
+        ":::collapse\nTitle\n\nInner two\n\nInner one\n:::",
+      );
+    });
+    expect(markdownFromEditor(editor).startsWith("Before")).toBe(true);
+  });
+
+  it("moves a selected image inside a collapsible with the keyboard", async () => {
+    const save = noteSave();
+    pool.upsert(save);
+    await act(async () => root.render(<TextViewer save={save} />));
+    const editor = editorFromHost(host);
+    let contentKey = "";
+    await act(async () => {
+      editor.update(() => {
+        const image = $createImageNode({
+          src: "data:image/gif;base64,R0lGODlhAQABAAAAACw=",
+          alt: "Pixel",
+        });
+        const content = $createCollapsibleContentNode().append(
+          $createParagraphNode().append($createTextNode("Text")),
+          image,
+        );
+        contentKey = content.getKey();
+        $getRoot().clear();
+        $getRoot().append(
+          $createParagraphNode().append($createTextNode("Before")),
+          $createCollapsibleContainerNode(true).append(
+            $createCollapsibleTitleNode().append(
+              $createParagraphNode().append($createTextNode("Title")),
+            ),
+            content,
+          ),
+        );
+        const selection = $createNodeSelection();
+        selection.add(image.getKey());
+        $setSelection(selection);
+      });
+    });
+    await act(async () => {
+      editor.dispatchCommand(
+        KEY_DOWN_COMMAND,
+        new KeyboardEvent("keydown", {
+          key: "ArrowUp",
+          metaKey: true,
+          shiftKey: true,
+          cancelable: true,
+        }),
+      );
+    });
+    const order = editor.read(() => {
+      const content = $getNodeByKey(contentKey);
+      return $isElementNode(content)
+        ? content.getChildren().map((node) => node.getType())
+        : [];
+    });
+    expect(order).toEqual(["image", "paragraph"]);
   });
 });
 
