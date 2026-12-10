@@ -47,6 +47,26 @@ it("keeps Saving to Pond when the result arrives after the UI subscribes", () =>
   expect(seen).toEqual(["add:Saving to Pond", "update:Saved to Pond"]);
 });
 
+it("does not let a stale sending update replace an offline result", () => {
+  const store = createOverlayStore();
+  const seen: Array<string> = [];
+  store.show(capture("offline"), appearance);
+  store.show(capture("sending"), appearance);
+  store.toasts[" subscribe"]((event) => {
+    const title =
+      event.action === "update"
+        ? event.options.updates?.title
+        : event.options.title;
+    const timeout =
+      event.action === "update"
+        ? event.options.updates?.timeout
+        : event.options.timeout;
+    seen.push(`${event.action}:${title ?? ""}:${timeout ?? ""}`);
+  });
+
+  expect(seen).toEqual(["add:Pond isn't running:2500"]);
+});
+
 it("does not restore a toast cleared before the UI subscribes", () => {
   const store = createOverlayStore();
   const seen: Array<string> = [];
