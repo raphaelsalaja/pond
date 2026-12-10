@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   buildTrayTemplate,
-  trayBadge,
   trayHeaderLabel,
   traySavingLabel,
+  trayShowsDot,
   trayVersionLabel,
 } from "./tray-status";
 
@@ -39,10 +39,11 @@ function findByLabel(
   }
 }
 
-describe("trayBadge", () => {
-  it("shows running work, not the ingest queue", () => {
-    expect(trayBadge({ inflight: 4 })).toBe("4");
-    expect(trayBadge({ inflight: 0 })).toBe("");
+describe("trayShowsDot", () => {
+  it("marks running work, not the ingest queue", () => {
+    expect(trayShowsDot({ inflight: 4 })).toBe(true);
+    expect(trayShowsDot({ inflight: 1 })).toBe(true);
+    expect(trayShowsDot({ inflight: 0 })).toBe(false);
   });
 });
 

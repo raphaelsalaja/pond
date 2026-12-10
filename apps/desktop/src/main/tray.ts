@@ -6,7 +6,7 @@ import { createTrayController } from "./tray-controller";
 import type { TraySurface } from "./tray-controller";
 import { loadTrayIcon } from "./tray-icon";
 import { buildMenu } from "./tray-menu";
-import { trayBadge } from "./tray-status";
+import { trayShowsDot } from "./tray-status";
 
 export interface TrayOptions {
   onOpenLibrary: () => void | Promise<void>;
@@ -50,8 +50,10 @@ function createTray(opts: TrayOptions): TraySurface<TrayContents> {
   }
   tray.setToolTip("Pond");
   log.info("[pond tray] created");
+  /** Only the macOS template icon carries the running-Saves dot. */
+  let dot = false;
 
-  const onThemeUpdated = () => tray.setImage(loadTrayIcon());
+  const onThemeUpdated = () => tray.setImage(loadTrayIcon(dot));
   /**
    * Windows and most Linux trays show the context menu on right-click, so a
    * plain click opens Pond. AppIndicator desktops may not emit `click`; the
@@ -67,20 +69,17 @@ function createTray(opts: TrayOptions): TraySurface<TrayContents> {
     apply({ menu, tooltip, ingesting, inflight }) {
       tray.setContextMenu(menu);
       tray.setToolTip(tooltip);
-      setTrayCount(tray, inflight);
+      const showDot =
+        process.platform === "darwin" && trayShowsDot({ inflight });
+      if (showDot !== dot) {
+        dot = showDot;
+        tray.setImage(loadTrayIcon(dot));
+      }
       return ingesting > 0 || inflight > 0;
     },
     destroy() {
       nativeTheme.off("updated", onThemeUpdated);
-      if (process.platform === "darwin") tray.setTitle("");
       tray.destroy();
     },
   };
-}
-
-function setTrayCount(tray: Tray, inflight: number): void {
-  if (process.platform !== "darwin") return;
-  tray.setTitle(trayBadge({ inflight }), {
-    fontType: "monospacedDigit",
-  });
 }
