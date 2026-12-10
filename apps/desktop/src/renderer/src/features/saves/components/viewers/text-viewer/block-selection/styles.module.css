@@ -1,0 +1,9 @@
+.halo {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--ds-accent) 15%, transparent);
+  border-radius: var(--ds-radius-xs);
+}
