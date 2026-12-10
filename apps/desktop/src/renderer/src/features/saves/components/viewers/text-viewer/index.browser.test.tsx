@@ -726,7 +726,8 @@ describe("text viewer", () => {
     await vi.waitFor(() => expect(host.textContent).toContain("Second"));
     const editor = editorFromHost(host);
     const note = host.querySelector<HTMLElement>('[aria-label="Note"]');
-    const first = note?.children[0];
+    if (!note) throw new Error("Missing note editor");
+    const first = note.children[0];
     if (!isElement(first)) throw new Error("Missing first block");
     const rect = first.getBoundingClientRect();
     await act(async () => {
@@ -752,6 +753,13 @@ describe("text viewer", () => {
     editor.read(() => {
       expect($isNodeSelection($getSelection())).toBe(true);
     });
+    const halo = document.querySelector<HTMLElement>("[data-note-block-halo]");
+    if (!halo) throw new Error("Missing block halo");
+    const haloRect = halo.getBoundingClientRect();
+    const noteRect = note.getBoundingClientRect();
+    expect(Math.abs(haloRect.left - rect.left)).toBeLessThan(2);
+    expect(Math.abs(haloRect.top - rect.top)).toBeLessThan(2);
+    expect(Math.abs(haloRect.width - noteRect.width)).toBeLessThan(2);
     expect(
       [...document.querySelectorAll("button")].map((button) =>
         button.getAttribute("aria-label"),

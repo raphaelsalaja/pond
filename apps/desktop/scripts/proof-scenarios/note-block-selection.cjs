@@ -44,8 +44,9 @@ exports.run = async (ctx) => {
   })()`);
   if (!geometry) throw new Error("block-selection: missing note geometry");
 
-  const drag = async () => {
+  const drag = async (proofPace = false) => {
     const steps = 18;
+    const stepPause = proofPace ? 120 : 24;
     await ctx.mouse(geometry.startX, geometry.startY, "move");
     await ctx.mouse(geometry.startX, geometry.startY, "down");
     for (let index = 1; index <= steps; index += 1) {
@@ -59,15 +60,17 @@ exports.run = async (ctx) => {
         "move",
         { modifiers: ["leftButtonDown"] },
       );
-      await ctx.wait(24);
+      await ctx.wait(stepPause);
     }
-    await ctx.wait(700);
+    await ctx.wait(proofPace ? 1000 : 700);
     await ctx.mouse(geometry.endX, geometry.endY, "up");
-    await ctx.wait(900);
+    await ctx.wait(proofPace ? 1200 : 900);
   };
 
   if (ctx.theme === "light") {
-    await ctx.record("03-marquee", drag);
+    await ctx.record("03-marquee", () => drag(true), {
+      crop: { selector: EDITOR, padding: 96 },
+    });
   } else {
     await drag();
   }
