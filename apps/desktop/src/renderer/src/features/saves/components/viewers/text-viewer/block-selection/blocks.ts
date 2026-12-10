@@ -1,6 +1,7 @@
 import { $isCodeNode } from "@lexical/code";
 import { $isHorizontalRuleNode } from "@lexical/extension";
 import { $isListItemNode, $isListNode } from "@lexical/list";
+import type { ListItemNode } from "@lexical/list";
 import { $isHeadingNode, $isQuoteNode } from "@lexical/rich-text";
 import { $isTableNode } from "@lexical/table";
 import {
@@ -24,8 +25,10 @@ function $isAtomicBlock(node: LexicalNode): boolean {
   return $isCalloutNode(node) || $isCollapsibleContainerNode(node);
 }
 
-function $isNestedListWrapper(node: LexicalNode): boolean {
-  if (!$isListItemNode(node)) return false;
+export function $isNestedListWrapper(
+  node: LexicalNode | null | undefined,
+): node is ListItemNode {
+  if (!node || !$isListItemNode(node)) return false;
   const children = node.getChildren();
   return children.length === 1 && $isListNode(children[0]);
 }

@@ -35,6 +35,7 @@ import { createPortal } from "react-dom";
 import { platformGlyphs } from "@/shared/lib/shortcuts";
 import {
   $canonicalBlockOf,
+  $isNestedListWrapper,
   $selectedCanonicalBlockKeys,
 } from "../block-selection/blocks";
 import {
@@ -43,6 +44,13 @@ import {
 } from "../collapsible";
 import { $isImageNode } from "../image-node";
 import { $isYouTubeNode } from "../youtube-node";
+import {
+  $canMoveBlock,
+  $moveBlock,
+  $moveBy,
+  $moveNeighbor,
+  $visibleSiblingPosition,
+} from "./movement";
 import styles from "./styles.module.css";
 
 const GUTTER = 32;
@@ -56,7 +64,7 @@ function $isDraggable(node: LexicalNode): boolean {
     $isHeadingNode(node) ||
     $isQuoteNode(node) ||
     $isCodeNode(node) ||
-    $isListItemNode(node) ||
+    ($isListItemNode(node) && !$isNestedListWrapper(node)) ||
     $isHorizontalRuleNode(node) ||
     $isImageNode(node) ||
     $isYouTubeNode(node) ||
@@ -83,19 +91,6 @@ function $draggableKeys(): Array<string> {
   };
   walk($getRoot());
   return keys;
-}
-
-function $moveBlock(
-  dragged: LexicalNode,
-  target: LexicalNode,
-  after: boolean,
-): void {
-  if (dragged === target) return;
-  if (dragged.getParent() !== target.getParent()) {
-    if (!($isListItemNode(dragged) && $isListItemNode(target))) return;
-  }
-  if (after) target.insertAfter(dragged);
-  else target.insertBefore(dragged);
 }
 
 function $blockOf(node: LexicalNode | null | undefined): LexicalNode | null {
@@ -126,20 +121,9 @@ function $selectedBlock(): LexicalNode | null {
 
 type Direction = -1 | 1;
 
-function $neighbor(block: LexicalNode, direction: Direction) {
-  return direction < 0 ? block.getPreviousSibling() : block.getNextSibling();
-}
-
-function $moveBy(block: LexicalNode, direction: Direction): boolean {
-  const neighbor = $neighbor(block, direction);
-  if (!neighbor) return false;
-  $moveBlock(block, neighbor, direction > 0);
-  return true;
-}
-
 function $movedLabel(block: LexicalNode): string {
-  const total = block.getParent()?.getChildrenSize() ?? 0;
-  return `Moved block to position ${block.getIndexWithinParent() + 1} of ${total}.`;
+  const position = $visibleSiblingPosition(block);
+  return `Moved block to position ${position.index + 1} of ${position.total}.`;
 }
 
 const MOVE_UP_SHORTCUT = ["⌘", "⇧", "↑"];
@@ -283,6 +267,7 @@ export function DraggableBlockPlugin({ anchor }: { anchor: HTMLElement }) {
   const handleRef = useRef<HTMLButtonElement>(null);
   const lineRef = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
+  const draggedKey = useRef<string | null>(null);
   const [block, setBlock] = useState<HTMLElement | null>(null);
   const [menu, setMenu] = useState<BlockMenu | null>(null);
   const [open, setOpen] = useState(false);
@@ -342,9 +327,20 @@ export function DraggableBlockPlugin({ anchor }: { anchor: HTMLElement }) {
           const [files] = eventFiles(event);
           if (files) return false;
           if (!isHTMLElement(event.target)) return false;
+          const key = draggedKey.current;
+          const dragged = key ? $getNodeByKey(key) : null;
           const target = blockAtPoint(editor, anchor, event, true);
           const line = lineRef.current;
-          if (!target || !line) return false;
+          if (!line) return false;
+          if (!dragged || !target) {
+            line.style.opacity = "0";
+            return false;
+          }
+          const targetNode = $getNearestNodeFromDOMNode(target);
+          if (!targetNode || !$canMoveBlock(dragged, targetNode)) {
+            line.style.opacity = "0";
+            return false;
+          }
           setLine(line, target, event.clientY, anchor);
           event.preventDefault();
           return true;
@@ -424,8 +420,8 @@ export function DraggableBlockPlugin({ anchor }: { anchor: HTMLElement }) {
       nextMenu = {
         key,
         count: 1,
-        canMoveUp: $neighbor(node, -1) !== null,
-        canMoveDown: $neighbor(node, 1) !== null,
+        canMoveUp: $moveNeighbor(node, -1) !== null,
+        canMoveDown: $moveNeighbor(node, 1) !== null,
       };
     });
     if (!nextMenu) return;
@@ -466,16 +462,18 @@ export function DraggableBlockPlugin({ anchor }: { anchor: HTMLElement }) {
       styleBlock(block, { transform });
     });
     let key = "";
-    editor.update(() => {
+    editor.read(() => {
       key = $getNearestNodeFromDOMNode(block)?.getKey() ?? "";
     });
     dragging.current = true;
+    draggedKey.current = key;
     transfer.effectAllowed = "move";
     transfer.setData(FORMAT, key);
   }
 
   function onDragEnd() {
     dragging.current = false;
+    draggedKey.current = null;
     if (block) {
       styleBlock(block, { opacity: "" });
     }
