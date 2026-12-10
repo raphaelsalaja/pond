@@ -33,6 +33,7 @@ import {
   IconVideo,
 } from "@pond/icons";
 import type { IconComponent, IconProps } from "@pond/icons/types";
+import { contrastOnHex } from "@pond/theme/tokens";
 import { LOGO_PATH, LOGO_VIEW_BOX } from "@pond/ui";
 import { FOLDER_ICONS } from "@/shared/lib/folder-icons";
 import type { FolderIconId } from "@/shared/lib/folder-icons";
@@ -141,33 +142,88 @@ const HUES = [
 ] as const;
 
 export interface LibrarySwatch {
+  /** A hue id such as `gold-bright`, or a custom `#rrggbb`. */
   id: string;
   label: string;
   fill: string;
   contrast: string;
+  /** The theme's dark contrast ink for this fill, even where the automatic contrast is white. */
+  ink: string;
+}
+
+function swatch(id: string, label: string, fill: string, contrast: string) {
+  return {
+    id,
+    label,
+    fill,
+    contrast,
+    ink: `oklch(from ${fill} 0.25 max(calc(c * 0.08), 0.04) h)`,
+  };
 }
 
 /** Step 9 is identical in light and dark themes, so saved logos look the same in both. */
-export const LIBRARY_SWATCHES: ReadonlyArray<LibrarySwatch> = [
-  ...HUES.map(([hue, label]) => ({
-    id: hue,
-    label,
-    fill: `var(--ds-${hue})`,
-    contrast: `var(--ds-${hue}-contrast)`,
-  })),
-  ...HUES.map(([hue, label]) => ({
-    id: `${hue}-bright`,
-    label: `Bright ${label}`,
-    fill: `oklch(from var(--ds-${hue}) calc(l + 0.12) calc(c * 1.1) h)`,
-    contrast: `var(--ds-${hue}-contrast)`,
-  })),
+const LIBRARY_SWATCHES: ReadonlyArray<LibrarySwatch> = [
+  ...HUES.map(([hue, label]) =>
+    swatch(hue, label, `var(--ds-${hue})`, `var(--ds-${hue}-contrast)`),
+  ),
+  ...HUES.map(([hue, label]) =>
+    swatch(
+      `${hue}-bright`,
+      `Bright ${label}`,
+      `oklch(from var(--ds-${hue}) calc(l + 0.12) calc(c * 1.1) h)`,
+      `var(--ds-${hue}-contrast)`,
+    ),
+  ),
 ];
 
-export const LIBRARY_HUE_COUNT = HUES.length;
+/** The short row the dialog offers; older Libraries may still use any swatch above. */
+const PRESET_HUES = new Set([
+  "red",
+  "orange",
+  "gold",
+  "green",
+  "blue",
+  "purple",
+  "pink",
+]);
 
-export const DEFAULT_LIBRARY_SWATCH: LibrarySwatch = {
-  id: "blue",
-  label: "Blue",
-  fill: "var(--ds-blue)",
-  contrast: "var(--ds-blue-contrast)",
-};
+export const LIBRARY_SWATCH_PRESETS = LIBRARY_SWATCHES.filter((entry) =>
+  PRESET_HUES.has(entry.id),
+);
+
+export function isHexColor(value: string | undefined): value is string {
+  return value !== undefined && /^#[0-9a-f]{6}$/i.test(value);
+}
+
+/** A swatch id, or a custom hex whose automatic contrast follows the theme's 4.5:1 rule. */
+export function librarySwatch(id: string | undefined): LibrarySwatch | null {
+  const known = LIBRARY_SWATCHES.find((entry) => entry.id === id);
+  if (known) return known;
+  if (!isHexColor(id)) return null;
+  const hex = id.toLowerCase();
+  return swatch(hex, "Custom", hex, contrastOnHex(hex) ?? "white");
+}
+
+export const DEFAULT_LIBRARY_SWATCH: LibrarySwatch = swatch(
+  "blue",
+  "Blue",
+  "var(--ds-blue)",
+  "var(--ds-blue-contrast)",
+);
+
+/** Auto keeps the tile's contrast color: white, or dark ink where white doesn't read. */
+export const AUTO_GLYPH_COLOR = "auto";
+
+export const LIBRARY_GLYPH_PRESETS = [
+  { id: AUTO_GLYPH_COLOR, label: "Auto" },
+  { id: "white", label: "White" },
+  { id: "black", label: "Black" },
+] as const;
+
+/** The color a glyph is drawn in on a tile: a preset id or a custom hex. */
+export function glyphCss(glyph: string, tile: LibrarySwatch): string {
+  if (glyph === "white") return "white";
+  if (glyph === "black") return tile.ink;
+  if (isHexColor(glyph)) return glyph;
+  return tile.contrast;
+}

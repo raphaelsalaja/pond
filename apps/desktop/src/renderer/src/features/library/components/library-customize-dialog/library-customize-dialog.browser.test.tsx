@@ -89,6 +89,40 @@ function save(): Promise<void> {
   );
 }
 
+function radio(group: string, label: string): HTMLButtonElement | null {
+  return document.querySelector<HTMLButtonElement>(
+    `[role="radiogroup"][aria-label="${group}"] [role="radio"][aria-label="${label}"]`,
+  );
+}
+
+function hexField(label: string): HTMLInputElement {
+  const input = document.querySelector<HTMLInputElement>(
+    `input[aria-label="${label} hex"]`,
+  );
+  if (!input) {
+    throw new Error(`Missing ${label}`);
+  }
+  return input;
+}
+
+function typeInto(input: HTMLInputElement, value: string): Promise<void> {
+  return act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(input, value);
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  });
+}
+
+function glyphColor(): string {
+  const tile = document.querySelector<HTMLElement>("[data-tinted]");
+  if (!tile) {
+    throw new Error("Missing logo tile");
+  }
+  return getComputedStyle(tile).color;
+}
+
 it("offers emoji, icon, and image logos", async () => {
   await render();
   await openLogoMenu();
@@ -173,28 +207,41 @@ it("shows colors only for emoji and icon logos", async () => {
   await openLogoMenu();
   await act(async () => menuItem("Choose Icon").click());
   await vi.waitFor(() =>
-    expect(
-      document
-        .querySelector('[role="radio"][aria-label="Blue"]')
-        ?.getAttribute("aria-checked"),
-    ).toBe("true"),
+    expect(radio("Color", "Blue")?.getAttribute("aria-checked")).toBe("true"),
   );
-  expect(
-    document.querySelectorAll('[role="radiogroup"] [role="radio"]').length,
-  ).toBeGreaterThanOrEqual(30);
-  expect(
-    document.querySelector('[role="radio"][aria-label="Bright Blue"]'),
-  ).not.toBeNull();
+  const presets = document.querySelectorAll(
+    '[role="radiogroup"][aria-label="Color"] [role="radio"]',
+  );
+  expect(presets.length).toBeGreaterThanOrEqual(5);
+  expect(presets.length).toBeLessThanOrEqual(8);
+  expect(hexField("Custom Color").value).toBe("");
 });
 
-it("reopens a saved icon logo with its color", async () => {
+it("reopens a saved preset color", async () => {
+  await render({ kind: "icon", icon: "rocket", color: "gold" });
+  expect(radio("Color", "Gold")?.getAttribute("aria-checked")).toBe("true");
+  expect(document.querySelector('[data-mark="icon:rocket"]')).not.toBeNull();
+});
+
+it("reopens a retired swatch as its custom color, unchanged on save", async () => {
   await render({ kind: "icon", icon: "rocket", color: "teal-bright" });
   expect(
-    document
-      .querySelector('[role="radio"][aria-label="Bright Teal"]')
-      ?.getAttribute("aria-checked"),
-  ).toBe("true");
-  expect(document.querySelector('[data-mark="icon:rocket"]')).not.toBeNull();
+    document.querySelector(
+      '[role="radiogroup"][aria-label="Color"] [aria-checked="true"]',
+    ),
+  ).toBeNull();
+  expect(hexField("Custom Color").value).toMatch(/^#[0-9a-f]{6}$/i);
+  await act(async () => radio("Icon Color", "White")?.click());
+  await save();
+  expect(window.pond.query).toHaveBeenCalledWith("library.identity.update", {
+    icon: expect.stringMatching(/^data:image\/png;base64,/),
+    mark: {
+      kind: "icon",
+      icon: "rocket",
+      color: "teal-bright",
+      glyph: "white",
+    },
+  });
 });
 
 it("reopens a mark with a retired shade on its hue", async () => {
@@ -204,6 +251,102 @@ it("reopens a mark with a retired shade on its hue", async () => {
       .querySelector('[role="radio"][aria-label="Blue"]')
       ?.getAttribute("aria-checked"),
   ).toBe("true");
+});
+
+it("offers an icon color only for icon logos, starting on Auto", async () => {
+  await render({ kind: "emoji", emoji: "🐳", color: "gold" });
+  expect(radio("Color", "Gold")).not.toBeNull();
+  expect(
+    document.querySelector('[role="radiogroup"][aria-label="Icon Color"]'),
+  ).toBeNull();
+  await openLogoMenu();
+  await act(async () => menuItem("Choose Icon").click());
+  await vi.waitFor(() =>
+    expect(radio("Icon Color", "Auto")?.getAttribute("aria-checked")).toBe(
+      "true",
+    ),
+  );
+  expect(radio("Icon Color", "White")).not.toBeNull();
+  expect(radio("Icon Color", "Black")).not.toBeNull();
+  expect(hexField("Custom Icon Color").value).toBe("");
+});
+
+it("draws and saves an icon logo in the chosen icon color", async () => {
+  await render({ kind: "icon", icon: "rocket", color: "gold-bright" });
+  expect(glyphColor()).not.toBe("rgb(255, 255, 255)");
+  await act(async () => radio("Icon Color", "White")?.click());
+  expect(radio("Icon Color", "White")?.getAttribute("aria-checked")).toBe(
+    "true",
+  );
+  await vi.waitFor(() => expect(glyphColor()).toBe("rgb(255, 255, 255)"));
+  await save();
+  expect(window.pond.query).toHaveBeenCalledWith("library.identity.update", {
+    icon: expect.stringMatching(/^data:image\/png;base64,/),
+    mark: {
+      kind: "icon",
+      icon: "rocket",
+      color: "gold-bright",
+      glyph: "white",
+    },
+  });
+});
+
+it("saves a custom tile and icon color typed as hex", async () => {
+  await render({ kind: "icon", icon: "rocket", color: "gold" });
+  await typeInto(hexField("Custom Color"), "#1d3a8a");
+  expect(
+    document.querySelector(
+      '[role="radiogroup"][aria-label="Color"] [aria-checked="true"]',
+    ),
+  ).toBeNull();
+  await vi.waitFor(() => expect(glyphColor()).toBe("rgb(255, 255, 255)"));
+  await typeInto(hexField("Custom Icon Color"), "#ffcc00");
+  expect(
+    document.querySelector(
+      '[role="radiogroup"][aria-label="Icon Color"] [aria-checked="true"]',
+    ),
+  ).toBeNull();
+  await vi.waitFor(() => expect(glyphColor()).toBe("rgb(255, 204, 0)"));
+  await save();
+  expect(window.pond.query).toHaveBeenCalledWith("library.identity.update", {
+    icon: expect.stringMatching(/^data:image\/png;base64,/),
+    mark: { kind: "icon", icon: "rocket", color: "#1d3a8a", glyph: "#ffcc00" },
+  });
+});
+
+it("picks dark ink for Auto on a light custom tile", async () => {
+  await render({ kind: "icon", icon: "rocket", color: "#fde68a" });
+  expect(hexField("Custom Color").value.toLowerCase()).toBe("#fde68a");
+  expect(glyphColor()).not.toBe("rgb(255, 255, 255)");
+});
+
+it("reopens a saved icon logo with its icon color", async () => {
+  await render({
+    kind: "icon",
+    icon: "rocket",
+    color: "gold",
+    glyph: "#8b5cf6",
+  });
+  expect(hexField("Custom Icon Color").value.toLowerCase()).toBe("#8b5cf6");
+  expect(radio("Icon Color", "Auto")?.getAttribute("aria-checked")).toBe(
+    "false",
+  );
+  expect(glyphColor()).toBe("rgb(139, 92, 246)");
+});
+
+it("saves Auto without an icon color, as before", async () => {
+  await render({
+    kind: "icon",
+    icon: "rocket",
+    color: "gold-bright",
+    glyph: "white",
+  });
+  await act(async () => radio("Icon Color", "Auto")?.click());
+  await save();
+  expect(window.pond.query).toHaveBeenCalledWith("library.identity.update", {
+    icon: expect.stringMatching(/^data:image\/png;base64,/),
+    mark: { kind: "icon", icon: "rocket", color: "gold-bright" },
+  });
 });
 
 function cropDialog(): HTMLElement {

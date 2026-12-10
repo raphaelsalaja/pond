@@ -79,13 +79,30 @@ export async function markToLogo(
 }
 
 /** Custom properties keep relative-color syntax unresolved; a probe's computed `color` is concrete. */
-function resolveColor(host: HTMLElement, property: string): string {
+function computedColor(host: HTMLElement, css: string): string {
   const probe = document.createElement("span");
-  probe.style.color = `var(${property})`;
+  probe.style.color = css;
   host.append(probe);
   const color = getComputedStyle(probe).color;
   probe.remove();
   return color;
+}
+
+function resolveColor(host: HTMLElement, property: string): string {
+  return computedColor(host, `var(${property})`);
+}
+
+/** Any CSS color as sRGB `#rrggbb`, read back from a painted pixel so relative colors resolve too. */
+export function cssHex(host: HTMLElement, css: string): string {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) return "";
+  context.fillStyle = computedColor(host, css);
+  context.fillRect(0, 0, 1, 1);
+  const [r = 0, g = 0, b = 0] = context.getImageData(0, 0, 1, 1).data;
+  return `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 }
 
 function isSvgRoot(node: Node): node is SVGSVGElement {

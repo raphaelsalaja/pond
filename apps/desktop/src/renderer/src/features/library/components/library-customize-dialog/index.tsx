@@ -8,6 +8,7 @@ import {
 import {
   Button,
   Chip,
+  ColorField,
   cssVars,
   Dialog,
   Field,
@@ -20,7 +21,7 @@ import type { LibraryMarkSource } from "@shared/library-mark";
 import type { LogoSource } from "@shared/logo-crop";
 import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { listAppIconPreviews } from "@/features/settings";
 import defaultAppIcon from "@/generated/app-icon-previews/aqua.png";
@@ -29,14 +30,19 @@ import { errorCopy } from "@/shared/lib/error-copy";
 import { gentleSpring } from "@/shared/lib/motion";
 import { LIBRARY_EMOJI } from "./emoji";
 import {
+  AUTO_GLYPH_COLOR,
   DEFAULT_LIBRARY_SWATCH,
-  LIBRARY_HUE_COUNT,
+  glyphCss,
+  isHexColor,
+  LIBRARY_GLYPH_PRESETS,
   LIBRARY_ICONS,
-  LIBRARY_SWATCHES,
+  LIBRARY_SWATCH_PRESETS,
   LibraryIcon,
+  librarySwatch,
 } from "./icons";
 import type { LibrarySwatch } from "./icons";
 import {
+  cssHex,
   isDefaultMark,
   markKey,
   markToLogo,
@@ -69,6 +75,8 @@ interface LibraryCustomizeDialogProps {
 interface MarkSelection {
   mark: LibraryMark;
   swatch: LibrarySwatch;
+  /** `auto`, `white`, `black`, or a custom hex. */
+  glyph: string;
 }
 
 const RETIRED_HUES = new Map([
@@ -81,31 +89,40 @@ function restoreMark(
 ): MarkSelection {
   const source = library.mark;
   const image = { kind: "image", src: library.icon } as const;
-  if (!source) return { mark: image, swatch: DEFAULT_LIBRARY_SWATCH };
+  const glyph = AUTO_GLYPH_COLOR;
+  if (!source) return { mark: image, swatch: DEFAULT_LIBRARY_SWATCH, glyph };
   if (source.kind === "pond") {
     return {
       mark: { kind: "pond", tint: source.tint },
       swatch: DEFAULT_LIBRARY_SWATCH,
+      glyph,
     };
   }
   const base = source.color.split("-")[0] ?? "";
   const hue = RETIRED_HUES.get(base) ?? base;
   /** A retired shade keeps its hue so the mark still reopens as an emoji or icon. */
   const swatch =
-    LIBRARY_SWATCHES.find((entry) => entry.id === source.color) ??
-    LIBRARY_SWATCHES.find((entry) => entry.id === hue) ??
-    DEFAULT_LIBRARY_SWATCH;
+    librarySwatch(source.color) ?? librarySwatch(hue) ?? DEFAULT_LIBRARY_SWATCH;
   if (source.kind === "emoji") {
-    return { mark: { kind: "emoji", emoji: source.emoji }, swatch };
+    return { mark: { kind: "emoji", emoji: source.emoji }, swatch, glyph };
   }
   const icon = LIBRARY_ICONS.find((entry) => entry.id === source.icon);
-  if (!icon) return { mark: image, swatch: DEFAULT_LIBRARY_SWATCH };
-  return { mark: { kind: "icon", icon: icon.id }, swatch };
+  if (!icon) return { mark: image, swatch: DEFAULT_LIBRARY_SWATCH, glyph };
+  return {
+    mark: { kind: "icon", icon: icon.id },
+    swatch,
+    glyph:
+      LIBRARY_GLYPH_PRESETS.some((entry) => entry.id === source.glyph) ||
+      isHexColor(source.glyph)
+        ? (source.glyph ?? glyph)
+        : glyph,
+  };
 }
 
 function markSource(
   mark: LibraryMark,
   swatch: LibrarySwatch,
+  glyph: string,
 ): LibraryMarkSource | null {
   if (isDefaultMark(mark)) return null;
   if (mark.kind === "pond") return { kind: "pond", tint: mark.tint };
@@ -113,7 +130,9 @@ function markSource(
     return { kind: "emoji", emoji: mark.emoji, color: swatch.id };
   }
   if (mark.kind === "icon") {
-    return { kind: "icon", icon: mark.icon, color: swatch.id };
+    return glyph === AUTO_GLYPH_COLOR
+      ? { kind: "icon", icon: mark.icon, color: swatch.id }
+      : { kind: "icon", icon: mark.icon, color: swatch.id, glyph };
   }
   return null;
 }
@@ -138,6 +157,7 @@ export function LibraryCustomizeDialog({
   const [restored] = useState(() => restoreMark(library));
   const [mark, setMark] = useState<LibraryMark>(restored.mark);
   const [swatch, setSwatch] = useState(restored.swatch);
+  const [glyph, setGlyph] = useState(restored.glyph);
   const [markChanged, setMarkChanged] = useState(false);
   const [picker, setPicker] = useState<Picker>("emoji");
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -149,6 +169,14 @@ export function LibraryCustomizeDialog({
   const nameChanged = nextName !== library.name;
   const changed = nameChanged || markChanged;
   const tinted = mark.kind === "emoji" || mark.kind === "icon";
+  /** A retired swatch has no preset, so the custom field shows it as hex. */
+  const customTile = useMemo(() => {
+    if (isHexColor(swatch.id)) return swatch.id;
+    if (LIBRARY_SWATCH_PRESETS.some((entry) => entry.id === swatch.id)) {
+      return "";
+    }
+    return cssHex(document.body, swatch.fill);
+  }, [swatch]);
 
   function changeMark(next: LibraryMark) {
     setMark(next);
@@ -186,7 +214,7 @@ export function LibraryCustomizeDialog({
       const logo = markChanged
         ? {
             icon: await markToLogo(mark, tileRef.current),
-            mark: markSource(mark, swatch),
+            mark: markSource(mark, swatch, glyph),
           }
         : {};
       const result =
@@ -243,7 +271,10 @@ export function LibraryCustomizeDialog({
                     tinted
                       ? cssVars({
                           "--tile-color": swatch.fill,
-                          "--glyph-color": swatch.contrast,
+                          "--glyph-color":
+                            mark.kind === "icon"
+                              ? glyphCss(glyph, swatch)
+                              : swatch.contrast,
                         })
                       : undefined
                   }
@@ -298,11 +329,42 @@ export function LibraryCustomizeDialog({
               </Field.Root>
               <AnimatePresence initial={false}>
                 {tinted ? (
-                  <ColorField
-                    value={swatch}
+                  <ColorRow
+                    key="color"
+                    label="Color"
+                    options={LIBRARY_SWATCH_PRESETS.map((entry) => ({
+                      id: entry.id,
+                      label: entry.label,
+                      color: entry.fill,
+                    }))}
+                    value={swatch.id}
+                    custom={customTile}
                     disabled={busy}
-                    onChange={(next) => {
+                    onChange={(id) => {
+                      const next = librarySwatch(id);
+                      if (!next) return;
                       setSwatch(next);
+                      setMarkChanged(true);
+                    }}
+                  />
+                ) : null}
+                {mark.kind === "icon" ? (
+                  <ColorRow
+                    key="icon-color"
+                    label="Icon Color"
+                    options={LIBRARY_GLYPH_PRESETS.map((entry) => ({
+                      id: entry.id,
+                      label: entry.label,
+                      color: glyphCss(entry.id, swatch),
+                      split:
+                        entry.id === AUTO_GLYPH_COLOR ? swatch.ink : undefined,
+                      outlined: entry.id !== AUTO_GLYPH_COLOR,
+                    }))}
+                    value={glyph}
+                    custom={isHexColor(glyph) ? glyph : ""}
+                    disabled={busy}
+                    onChange={(id) => {
+                      setGlyph(id);
                       setMarkChanged(true);
                     }}
                   />
@@ -341,19 +403,35 @@ export function LibraryCustomizeDialog({
   );
 }
 
-interface ColorFieldProps {
-  value: LibrarySwatch;
+interface ColorOption {
+  id: string;
+  label: string;
+  color: string;
+  /** Draws the swatch half white, half this ink, for a choice between the two. */
+  split?: string;
+  /** Keeps white and black swatches visible on a dialog of the same color. */
+  outlined?: boolean;
+}
+
+interface ColorRowProps {
+  label: string;
+  options: ReadonlyArray<ColorOption>;
+  value: string;
+  /** The custom hex, or empty while a preset is chosen. */
+  custom: string;
   disabled: boolean;
-  onChange: (swatch: LibrarySwatch) => void;
+  onChange: (id: string) => void;
 }
 
-function swatchDelay(index: number): number {
-  const column = index % LIBRARY_HUE_COUNT;
-  const row = Math.floor(index / LIBRARY_HUE_COUNT);
-  return (column + row) * 0.015;
-}
-
-function ColorField({ value, disabled, onChange }: ColorFieldProps) {
+/** A short row of presets, then a custom color with a picker and a hex field. */
+function ColorRow({
+  label,
+  options,
+  value,
+  custom,
+  disabled,
+  onChange,
+}: ColorRowProps) {
   const reduceMotion = useReducedMotion();
   return (
     <motion.div
@@ -364,43 +442,52 @@ function ColorField({ value, disabled, onChange }: ColorFieldProps) {
       transition={reduceMotion ? { duration: 0 } : gentleSpring}
     >
       <Field.Root>
-        <Field.Label>Color</Field.Label>
-        <div
-          className={styles.swatches}
-          role="radiogroup"
-          aria-label="Color"
-          style={cssVars({ "--swatch-columns": String(LIBRARY_HUE_COUNT) })}
-        >
-          {LIBRARY_SWATCHES.map((swatch, index) => (
-            <motion.span
-              key={swatch.id}
-              className={styles.cell}
-              initial={{ opacity: 0, scale: 0.4 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={
-                reduceMotion
-                  ? { duration: 0 }
-                  : { ...gentleSpring, delay: swatchDelay(index) }
-              }
-            >
-              <Button
-                type="button"
-                icon
-                size="xs"
-                variant="ghost"
-                role="radio"
-                aria-label={swatch.label}
-                aria-checked={value.id === swatch.id}
-                disabled={disabled}
-                onClick={() => onChange(swatch)}
+        <Field.Label>{label}</Field.Label>
+        <div className={styles.row}>
+          <div className={styles.swatches} role="radiogroup" aria-label={label}>
+            {options.map((option, index) => (
+              <motion.span
+                key={option.id}
+                className={styles.cell}
+                initial={{ opacity: 0, scale: 0.4 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={
+                  reduceMotion
+                    ? { duration: 0 }
+                    : { ...gentleSpring, delay: index * 0.015 }
+                }
               >
-                <Chip.Swatch
-                  color={swatch.fill}
-                  selected={value.id === swatch.id}
-                />
-              </Button>
-            </motion.span>
-          ))}
+                <Button
+                  type="button"
+                  icon
+                  size="xs"
+                  variant="ghost"
+                  role="radio"
+                  aria-label={option.label}
+                  aria-checked={value === option.id}
+                  disabled={disabled}
+                  onClick={() => onChange(option.id)}
+                >
+                  <Chip.Swatch
+                    className={option.outlined ? styles.outlined : undefined}
+                    data-split={option.split ? "" : undefined}
+                    style={
+                      option.split
+                        ? cssVars({ "--split-ink": option.split })
+                        : undefined
+                    }
+                    color={option.color}
+                    selected={value === option.id}
+                  />
+                </Button>
+              </motion.span>
+            ))}
+          </div>
+          <ColorField.Root
+            aria-label={`Custom ${label}`}
+            value={custom}
+            onChange={onChange}
+          />
         </div>
       </Field.Root>
     </motion.div>

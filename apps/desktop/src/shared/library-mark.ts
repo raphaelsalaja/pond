@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-const ColorSchema = z.string().regex(/^[a-z]+(-[a-z]+)?$/);
+/** A swatch id such as `gold-bright`, or a custom `#rrggbb`. */
+const ColorSchema = z.string().regex(/^(?:[a-z]+(?:-[a-z]+)?|#[0-9a-f]{6})$/);
 
 /** An app icon tint folder name under `packages/icons/brand/tints`. */
 export const PondTintSchema = z
@@ -23,6 +24,8 @@ export const LibraryMarkSourceSchema = z.discriminatedUnion("kind", [
       .regex(/^[a-z0-9-]+$/)
       .max(40),
     color: ColorSchema,
+    /** The icon's own color (`white`, `black` or a hex); omitted means the tile color's automatic contrast. */
+    glyph: ColorSchema.optional(),
   }),
 ]);
 
