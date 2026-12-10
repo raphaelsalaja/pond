@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BlurHash } from "@/features/saves/components/card/media/blur-hash";
+import { HOVER_PREVIEW_DELAY_MS } from "@/features/saves/components/card/media/lib/hover-preview";
 import { useImageReady } from "@/features/saves/components/card/media/lib/use-image-ready";
 import type { MediaUnit } from "@/features/saves/lib/media/units";
 import { thumbUrlFor } from "@/features/saves/lib/media/url";
@@ -11,8 +12,6 @@ import styles from "./styles.module.css";
 
 /** Grace after leave so a quick re-hover reuses the decoder instead of refetching. */
 const RELEASE_DELAY_MS = 400;
-/** A pointer passing over a card on its way elsewhere should not open a decoder. */
-const HOVER_DELAY_MS = 450;
 
 function seekToStart(el: HTMLVideoElement) {
   try {
@@ -167,7 +166,7 @@ export function HoverVideo({
     hoverTimer.current = window.setTimeout(() => {
       hoverTimer.current = undefined;
       activate();
-    }, HOVER_DELAY_MS);
+    }, HOVER_PREVIEW_DELAY_MS);
   }, [activate, hoverEnabled]);
 
   /** Chromium does not fire mouseenter for an element inserted under a stationary pointer. */

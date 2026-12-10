@@ -2,6 +2,7 @@ import { classifyLibraryFile } from "@shared/file-format";
 import { motion } from "motion/react";
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { useLibraryCardCallbacks } from "@/features/saves/components/card/context";
+import { HOVER_PREVIEW_DELAY_MS } from "@/features/saves/components/card/media/lib/hover-preview";
 import { useSaveCardModel } from "@/features/saves/components/card/model";
 import { Card } from "@/features/saves/components/card/parts";
 import type {
@@ -69,6 +70,7 @@ export const SaveCard = memo(function SaveCard({
   const departing = useIsDepartingSave(id);
   const tumbling = useIsTumbling(id);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioHoverTimer = useRef<number | undefined>(undefined);
   const audioUrl = useMemo(() => {
     const file = save?.files.find(
       (entry) =>
@@ -78,6 +80,7 @@ export const SaveCard = memo(function SaveCard({
   }, [save]);
   useEffect(
     () => () => {
+      window.clearTimeout(audioHoverTimer.current);
       audioRef.current?.pause();
       audioRef.current = null;
     },
@@ -93,9 +96,19 @@ export const SaveCard = memo(function SaveCard({
     audio.preload = "metadata";
     audio.volume = 0.7;
     audioRef.current = audio;
-    void audio.play().catch(ignoreInterruptedPreview);
+    audio.play()?.catch(ignoreInterruptedPreview);
   }, [audioUrl]);
+  const armAudioPreview = useCallback(() => {
+    if (!audioUrl) return;
+    window.clearTimeout(audioHoverTimer.current);
+    audioHoverTimer.current = window.setTimeout(() => {
+      audioHoverTimer.current = undefined;
+      startAudioPreview();
+    }, HOVER_PREVIEW_DELAY_MS);
+  }, [audioUrl, startAudioPreview]);
   const stopAudioPreview = useCallback(() => {
+    window.clearTimeout(audioHoverTimer.current);
+    audioHoverTimer.current = undefined;
     const audio = audioRef.current;
     if (!audio) return;
     audio.pause();
@@ -192,7 +205,7 @@ export const SaveCard = memo(function SaveCard({
     draggable: true,
     onNativeDragStart: onDragStart,
     onNativeDragEnd: endSaveDrag,
-    onMouseEnter: startAudioPreview,
+    onMouseEnter: armAudioPreview,
     onMouseLeave: stopAudioPreview,
     children,
   };
