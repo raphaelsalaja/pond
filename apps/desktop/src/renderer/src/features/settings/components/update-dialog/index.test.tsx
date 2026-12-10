@@ -83,4 +83,29 @@ describe("subscribeToUpdateNotices", () => {
     stop();
     expect(unsubscribe).toHaveBeenCalledOnce();
   });
+
+  it("presents a failed download even when it matches the notice before it", () => {
+    const present = vi.fn();
+    let listener: ((value: UpdateNotice) => void) | undefined;
+    const stop = subscribeToUpdateNotices(present, {
+      current: async () => null,
+      subscribe: (next) => {
+        listener = next;
+        return vi.fn();
+      },
+      warn: vi.fn(),
+    });
+    const idle = {
+      phase: "available" as const,
+      version: "1.0.2",
+      downloading: false,
+    };
+
+    listener?.(idle);
+    listener?.({ ...idle, error: "Couldn't download the update. Try again." });
+    listener?.(idle);
+
+    expect(present).toHaveBeenCalledTimes(3);
+    stop();
+  });
 });

@@ -14,6 +14,7 @@ interface UpdaterListeners {
 interface UpdaterControls {
   download: () => Promise<void>;
   install: () => void | Promise<void>;
+  check: () => Promise<{ version?: string; download?: Promise<unknown> }>;
 }
 
 function noop() {}
@@ -23,9 +24,11 @@ function setup() {
   const autoDownloads: Array<boolean> = [];
   const published: Array<UpdateNotice> = [];
   const calls = { checks: 0 };
+  const recorded: Array<string> = [];
   const controls: UpdaterControls = {
     download: async () => {},
     install: noop,
+    check: async () => ({ version: "2.0.0" }),
   };
   let autoDownload = false;
   const updater: UpdaterPort = {
@@ -50,9 +53,9 @@ function setup() {
     onProgress: (listener) => {
       listeners.progress = listener;
     },
-    check: async () => {
+    check: () => {
       calls.checks += 1;
-      return { version: "2.0.0" };
+      return controls.check();
     },
     download: () => controls.download(),
     install: () => controls.install(),
@@ -63,6 +66,9 @@ function setup() {
     loadPreferences: async () => ({ autoInstall: false }),
     publish: (notice) => {
       published.push(notice);
+    },
+    recordDownloaded: (version) => {
+      recorded.push(version);
     },
     scheduleTimeout: noop,
     scheduleInterval: noop,
@@ -77,6 +83,7 @@ function setup() {
     autoDownloads,
     published,
     calls,
+    recorded,
   };
 }
 
@@ -170,13 +177,98 @@ describe("updater coordinator", () => {
       }),
     );
 
-    fail(new Error("offline"));
-    await expect(pending).resolves.toEqual({ ok: false, error: "offline" });
+    fail(new Error("net::ERR_INTERNET_DISCONNECTED"));
+    const offline =
+      "Pond couldn't reach the update server. Check your internet connection and try again.";
+    await expect(pending).resolves.toEqual({ ok: false, error: offline });
     expect(published.at(-1)).toEqual({
       phase: "available",
       version: "1.2.0",
       downloading: false,
+      error: offline,
     });
+  });
+
+  it("stops showing a background download once it fails", async () => {
+    const { coordinator, dependencies, listeners, controls } = setup();
+    dependencies.loadPreferences = async () => ({ autoInstall: true });
+    await coordinator.start();
+    let fail: (error: Error) => void = noop;
+    const download = new Promise<void>((_resolve, reject) => {
+      fail = reject;
+    });
+    controls.check = async () => {
+      listeners.available?.("1.2.0");
+      return { version: "1.2.0", download };
+    };
+
+    await coordinator.checkNow();
+    listeners.progress?.(43);
+    expect(coordinator.currentNotice()).toMatchObject({ downloading: true });
+
+    fail(new Error("HttpError: 502 Bad Gateway"));
+    await vi.waitFor(() =>
+      expect(coordinator.currentNotice()).toEqual({
+        phase: "available",
+        version: "1.2.0",
+        downloading: false,
+        error: "Couldn't download the update. Try again.",
+      }),
+    );
+  });
+
+  it("keeps Restart to Update when a later check finds the same build", async () => {
+    const { coordinator, listeners } = setup();
+    await coordinator.start();
+    listeners.available?.("1.2.0");
+    listeners.downloaded?.("1.2.0");
+
+    listeners.available?.("1.2.0");
+    expect(coordinator.currentNotice()).toEqual({
+      phase: "downloaded",
+      version: "1.2.0",
+    });
+    listeners.notAvailable?.();
+    expect(coordinator.currentNotice()).toEqual({
+      phase: "downloaded",
+      version: "1.2.0",
+    });
+
+    listeners.available?.("1.3.0");
+    expect(coordinator.currentNotice()).toEqual({
+      phase: "available",
+      version: "1.3.0",
+      downloading: false,
+    });
+  });
+
+  it("keeps a running download when a later check finds the same build", async () => {
+    const { coordinator, listeners } = setup();
+    await coordinator.start();
+    listeners.available?.("1.2.0");
+    void coordinator.download();
+    await vi.waitFor(() =>
+      expect(coordinator.currentNotice()).toMatchObject({ downloading: true }),
+    );
+    listeners.progress?.(60);
+
+    listeners.available?.("1.2.0");
+    expect(coordinator.currentNotice()).toEqual({
+      phase: "available",
+      version: "1.2.0",
+      downloading: true,
+      progress: 0.6,
+    });
+  });
+
+  it("records each downloaded build once for the next launch", async () => {
+    const { coordinator, listeners, recorded } = setup();
+    await coordinator.start();
+    listeners.downloaded?.("1.2.0");
+    listeners.downloaded?.("1.2.0");
+    listeners.downloaded?.("1.3.0");
+
+    expect(recorded).toEqual(["1.2.0", "1.3.0"]);
   });
 
   it("clears replay state when no update is available", async () => {
@@ -231,11 +323,11 @@ describe("updater coordinator", () => {
 
     await expect(coordinator.download()).resolves.toEqual({
       ok: false,
-      error: "download failed",
+      error: "Couldn't download the update. Try again.",
     });
     await expect(coordinator.install()).resolves.toEqual({
       ok: false,
-      error: "install failed",
+      error: "Couldn't install the update. Try again.",
     });
   });
 
