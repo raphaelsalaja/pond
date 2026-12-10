@@ -4,6 +4,7 @@ import {
   matchesSourceFilters,
   sourceFiltersActive,
   sourceStatusId,
+  sourceStatusLabel,
 } from "./filters";
 import type { FilterableSource } from "./filters";
 
@@ -24,6 +25,10 @@ function row(
 describe("sourceStatusId", () => {
   it("maps a running sync to syncing", () => {
     expect(sourceStatusId("run", true)).toBe("syncing");
+  });
+
+  it("calls a running source Fetching, like the rest of the page", () => {
+    expect(sourceStatusLabel("syncing")).toBe("Fetching");
   });
 
   it("maps a disconnected idle source to offline", () => {

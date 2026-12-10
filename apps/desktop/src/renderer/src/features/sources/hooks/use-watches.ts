@@ -68,7 +68,7 @@ interface WatchesResult {
   refetch: () => Promise<Array<WatchRow>>;
 }
 
-async function refetchWatches(): Promise<Array<WatchRow>> {
+export async function refetchWatches(): Promise<Array<WatchRow>> {
   try {
     const rows = WatchesReplySchema.parse(
       await window.pond.query("watches.list", {}),

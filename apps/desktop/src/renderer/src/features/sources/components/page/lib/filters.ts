@@ -41,7 +41,7 @@ export const SOURCE_STATUS_OPTIONS: ReadonlyArray<{
   label: string;
 }> = [
   { id: "active", label: "Active" },
-  { id: "syncing", label: "Syncing" },
+  { id: "syncing", label: "Fetching" },
   { id: "failed", label: "Failed" },
   { id: "paused", label: "Paused" },
   { id: "offline", label: "Offline" },
