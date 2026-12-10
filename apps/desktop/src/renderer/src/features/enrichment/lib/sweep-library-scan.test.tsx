@@ -1,0 +1,85 @@
+import { DEFAULT_PREFS } from "@pond/schema";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { enrichmentMonitor } from "@/features/enrichment/state/enrichment-monitor";
+import { normalise } from "@/features/saves/lib/reconcile";
+import { bulkUpsertSaves, pool } from "@/features/saves/state/pool";
+import type { Save } from "@/features/saves/types";
+import { loadPrefs } from "@/shared/state/prefs";
+import { bridge } from "@/shared/test/pond-bridge";
+import { wireSave } from "@/shared/test/wire-save";
+import { startEnrichmentSweep } from "./sweep";
+
+const LIBRARY_SIZE = 600;
+/** What the renderer pool holds after boot: its first page. */
+const POOL_FIRST_PAGE = 250;
+
+const library = Array.from({ length: LIBRARY_SIZE }, (_, index) =>
+  wireSave({
+    id: `save-${String(index).padStart(4, "0")}`,
+    title: `Save ${index}`,
+    status: "complete",
+    savedAt: LIBRARY_SIZE - index,
+  }),
+);
+
+let pageSizes: Array<number> = [];
+let stop: () => void = () => {};
+
+beforeEach(async () => {
+  vi.useFakeTimers();
+  pool.clear();
+  pageSizes = [];
+  bridge.use({
+    machinePace: async () => ({ thermal: "nominal", onBattery: false }),
+    query: {
+      "settings.getPrefs": () => ({
+        ...DEFAULT_PREFS,
+        ai: { ...DEFAULT_PREFS.ai, semanticSearch: true },
+      }),
+      "library.rescan": () => ({ updated: 0, total: 0, missingFiles: [] }),
+      "saves.listPage": (params) => {
+        const size = params?.limit ?? 250;
+        const cursor = params?.cursor;
+        pageSizes.push(size);
+        const start = cursor
+          ? library.findIndex((row) => row.id === cursor.id) + 1
+          : 0;
+        const rows = library.slice(start, start + size);
+        const last = rows.at(-1);
+        const more = start + size < library.length;
+        return {
+          rows,
+          nextCursor:
+            more && last ? { savedAt: last.savedAt, id: last.id } : null,
+          total: cursor ? null : library.length,
+        };
+      },
+      /** Holds the drain at its first page, so the backlog still shows everything the scan found. */
+      "saves.getMany": () => new Promise(() => {}),
+    },
+  });
+  await loadPrefs();
+  bulkUpsertSaves(
+    library
+      .slice(0, POOL_FIRST_PAGE)
+      .map((row) => normalise(row))
+      .filter((save): save is Save => save !== null),
+  );
+});
+
+afterEach(() => {
+  stop();
+  pool.clear();
+  vi.useRealTimers();
+});
+
+it("finds every Save in the Library, not only the rows the pool has paged in", async () => {
+  stop = startEnrichmentSweep();
+  await vi.advanceTimersByTimeAsync(1000);
+
+  const queued = enrichmentMonitor.snapshot().activeKeys;
+  expect(queued.size).toBe(LIBRARY_SIZE);
+  expect(queued.has(`textEmbedding:${library.at(-1)?.id}`)).toBe(true);
+  expect([...pool.ids()].length).toBe(POOL_FIRST_PAGE);
+  expect(Math.max(...pageSizes)).toBeLessThanOrEqual(POOL_FIRST_PAGE);
+});

@@ -1,17 +1,8 @@
-import { z } from "zod";
+import { SavePageSchema } from "../lib/library-pages";
 import { SavePatchesSchema } from "../lib/reconcile";
 import { readSnapshot, scheduleSnapshotWrite } from "../lib/snapshot";
 import { applyActionCoalesced } from "../lib/sync-coalesce";
 import { createSaveBootstrap } from "./save-bootstrap";
-
-const Page = z.object({
-  rows: SavePatchesSchema.catch([]),
-  nextCursor: z
-    .object({ savedAt: z.number(), id: z.string() })
-    .nullish()
-    .catch(null),
-  total: z.number().nullish().catch(null),
-});
 
 export function createPoolBootstrap() {
   return createSaveBootstrap({
@@ -23,7 +14,7 @@ export function createPoolBootstrap() {
     loadAll: async () =>
       SavePatchesSchema.parse(await window.pond.query("saves.list", {})),
     loadPage: async (params) =>
-      Page.parse(await window.pond.query("saves.listPage", params)),
+      SavePageSchema.parse(await window.pond.query("saves.listPage", params)),
   });
 }
 
