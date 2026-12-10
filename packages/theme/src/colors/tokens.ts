@@ -288,6 +288,15 @@ function onColor(solid: Lch, gamut: Gamut): Lch {
   return white >= dark ? WHITE : ink;
 }
 
+/** The `-contrast` color for any hex fill, by the same rule the hue tokens use. Null when `fill` isn't hex. */
+export function contrastOnHex(fill: string): string | null {
+  const rgb = parseHex(fill);
+  if (!rgb) return null;
+  const [r, g, b] = rgb;
+  const solid = labToLch(linearToLab([toLinear(r), toLinear(g), toLinear(b)]));
+  return hex(linearOf(onColor(solid, "srgb"), "srgb"));
+}
+
 /** Darkens the accent at constant hue until white text reaches 4.5:1, or null if that would drift too far. */
 function whiteFill(seed: Lch, gamut: Gamut): Lch | null {
   const white = linearOf(WHITE, gamut);

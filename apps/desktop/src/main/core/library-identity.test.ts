@@ -85,6 +85,18 @@ it("remembers a Pond logo tint with its rendered logo", async () => {
   await expect(readLibraryIdentity(root)).resolves.toMatchObject({ mark });
 });
 
+it("remembers an icon logo's custom colors", async () => {
+  const root = await createLibrary();
+  const mark = {
+    kind: "icon",
+    icon: "rocket",
+    color: "#1d3a8a",
+    glyph: "#ffcc00",
+  } as const;
+  updateLibraryIdentity(root, { icon: "data:image/png;base64,aWNvbg==", mark });
+  await expect(readLibraryIdentity(root)).resolves.toMatchObject({ mark });
+});
+
 it("keeps the logo mark until the icon changes without one", async () => {
   const root = await createLibrary();
   const mark = { kind: "icon", icon: "pond", color: "red-bright" } as const;

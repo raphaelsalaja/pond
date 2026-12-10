@@ -5,7 +5,12 @@ import {
 } from "@pond/schema/db";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_THEMES } from "./ramps";
-import { buildThemeTokens, solveScales } from "./tokens";
+import {
+  buildThemeTokens,
+  contrastOnHex,
+  HUE_NAMES,
+  solveScales,
+} from "./tokens";
 import type { Gamut, ThemeTokens } from "./tokens";
 
 type Rgb = [number, number, number];
@@ -361,5 +366,22 @@ describe("buildThemeTokens", () => {
     for (const value of Object.values(t.tokens)) {
       expect(value).not.toContain("NaN");
     }
+  });
+});
+
+describe("contrastOnHex", () => {
+  const { tokens } = buildThemeTokens(DEFAULT_THEMES.light, "srgb");
+
+  it.each(HUE_NAMES)("picks white or ink as the %s token does", (hue) => {
+    const ink = contrastOnHex(tokens[`--ds-${hue}`] ?? "");
+    expect(ink === "#ffffff").toBe(
+      tokens[`--ds-${hue}-contrast`] === "#ffffff",
+    );
+  });
+
+  it("puts white on a dark fill and dark ink on a light one", () => {
+    expect(contrastOnHex("#1d4ed8")).toBe("#ffffff");
+    expect(contrastOnHex("#fde047")).not.toBe("#ffffff");
+    expect(contrastOnHex("blue")).toBeNull();
   });
 });

@@ -96,16 +96,38 @@
   overflow-clip-margin: 6px;
 }
 
+.row {
+  display: flex;
+  gap: var(--ds-space-md);
+  align-items: center;
+  justify-content: space-between;
+}
+
 .swatches {
-  display: grid;
-  grid-template-columns: repeat(var(--swatch-columns), 1fr);
-  row-gap: var(--ds-space-2xs);
-  justify-items: center;
-  margin-inline: calc(var(--ds-space-xs) * -1);
+  display: flex;
+  gap: var(--ds-space-2xs);
+  margin-inline-start: calc(var(--ds-space-xs) * -1);
 }
 
 .cell {
   display: flex;
+}
+
+/* Auto picks white or dark ink per tile color, so its swatch shows both. */
+.swatches [data-split] {
+  background-image: linear-gradient(135deg, white 50%, var(--split-ink) 50%);
+}
+
+/* White and black swatches would vanish into a dialog of the same color. */
+.outlined[data-swatch][data-selectable] {
+  box-shadow: inset 0 0 0 var(--ds-border-width) var(--ds-border-strong);
+}
+
+.outlined[data-swatch][data-selectable][data-selected] {
+  box-shadow:
+    inset 0 0 0 2px var(--swatch-color),
+    inset 0 0 0 3px var(--ds-border-strong),
+    0 0 0 var(--ds-border-width) var(--ds-border-strong);
 }
 
 .error {
