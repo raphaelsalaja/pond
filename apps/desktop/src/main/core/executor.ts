@@ -156,6 +156,10 @@ export function withMutationScope<T>(operation: () => Promise<T>): Promise<T> {
     return operation();
   });
 }
+/** Resolves once the mutations already queued have finished, including what each records after its commit. */
+export function mutationsSettled(): Promise<void> {
+  return mutationQueue.idle();
+}
 export async function suspendMutations(): Promise<void> {
   await mutationQueue.suspend();
 }

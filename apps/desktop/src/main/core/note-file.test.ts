@@ -5,7 +5,7 @@ import { saves } from "@pond/schema/db";
 import Database from "better-sqlite3";
 import { eq } from "drizzle-orm";
 import { app } from "electron";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeDb, getDb } from "../db";
 import { invalidatePaths, resolvePaths, saveDir } from "../paths";
 import { addNoteFiles, readNote, retitleNote, writeNote } from "./note-file";
@@ -49,31 +49,41 @@ function noteText(id: string): string {
 
 describe.skipIf(!nativeSqliteAvailable())("Note files", () => {
   let directory = "";
+  let notes = 0;
+  /** Each test seeds its own Note, so they share one Library. */
+  let id = "";
 
-  beforeEach(() => {
+  /** Creating a Library index on disk is most of this file's work, and a busy Windows CI runner stretches it to seconds, so it happens once. */
+  beforeAll(async () => {
     directory = mkdtempSync(join(tmpdir(), "pond-note-file-"));
     app.setPath("userData", directory);
     invalidatePaths();
     resolvePaths(join(directory, "Files.pond"));
+    await getDb();
+  }, 30_000);
+
+  beforeEach(() => {
+    notes += 1;
+    id = `note-${notes}`;
   });
 
-  afterEach(() => {
+  afterAll(() => {
     closeDb();
     invalidatePaths();
     rmSync(directory, { recursive: true, force: true });
   });
 
   it("gives a Note a Markdown file on its first edit and mirrors the text for search", async () => {
-    await seedNote("note");
-    expect(await writeNote("note", { kind: "body", markdown: "" })).toEqual({
+    await seedNote(id);
+    expect(await writeNote(id, { kind: "body", markdown: "" })).toEqual({
       ok: true,
     });
-    expect((await row("note"))?.files).toEqual([]);
+    expect((await row(id))?.files).toEqual([]);
 
-    await writeNote("note", { kind: "body", markdown: "# Plan\n\n- [ ] Ship" });
+    await writeNote(id, { kind: "body", markdown: "# Plan\n\n- [ ] Ship" });
 
-    expect(noteText("note")).toBe("# Plan\n\n- [ ] Ship\n");
-    const saved = await row("note");
+    expect(noteText(id)).toBe("# Plan\n\n- [ ] Ship\n");
+    const saved = await row(id);
     expect(saved?.description).toBe("# Plan\n\n- [ ] Ship");
     expect(saved?.files).toMatchObject([
       { kind: "text_file", path: "note.md", mimeType: "text/markdown" },
@@ -81,17 +91,17 @@ describe.skipIf(!nativeSqliteAvailable())("Note files", () => {
   });
 
   it("keeps frontmatter in the file when the body is edited", async () => {
-    await seedNote("note");
-    await writeNote("note", {
+    await seedNote(id);
+    await writeNote(id, {
       kind: "source",
       source: "---\ntags: [pond]\n---\n\nFirst",
     });
-    expect((await row("note"))?.description).toBe("First");
+    expect((await row(id))?.description).toBe("First");
 
-    await writeNote("note", { kind: "body", markdown: "Edited" });
+    await writeNote(id, { kind: "body", markdown: "Edited" });
 
-    expect(noteText("note")).toBe("---\ntags: [pond]\n---\n\nEdited\n");
-    expect(await readNote("note")).toEqual({
+    expect(noteText(id)).toBe("---\ntags: [pond]\n---\n\nEdited\n");
+    expect(await readNote(id)).toEqual({
       markdown: "Edited",
       frontmatter: "---\ntags: [pond]\n---\n\n",
       path: "note.md",
@@ -99,75 +109,75 @@ describe.skipIf(!nativeSqliteAvailable())("Note files", () => {
   });
 
   it("takes an edit made in another app and updates the Save", async () => {
-    await seedNote("note");
-    await writeNote("note", { kind: "body", markdown: "Inside Pond" });
-    writeFileSync(join(saveDir("note"), "note.md"), "Outside Pond\n");
+    await seedNote(id);
+    await writeNote(id, { kind: "body", markdown: "Inside Pond" });
+    writeFileSync(join(saveDir(id), "note.md"), "Outside Pond\n");
 
-    expect((await readNote("note"))?.markdown).toBe("Outside Pond");
-    const saved = await row("note");
+    expect((await readNote(id))?.markdown).toBe("Outside Pond");
+    const saved = await row(id);
     expect(saved?.description).toBe("Outside Pond");
     expect(saved?.files[0]?.size).toBe("Outside Pond\n".length);
   });
 
   it("stamps when a Note was last edited, in Pond or in another app, and not when it is only read", async () => {
-    await seedNote("note");
-    expect((await row("note"))?.editedAt).toBeNull();
+    await seedNote(id);
+    expect((await row(id))?.editedAt).toBeNull();
 
-    await writeNote("note", { kind: "body", markdown: "First" });
-    const first = (await row("note"))?.editedAt?.getTime() ?? 0;
+    await writeNote(id, { kind: "body", markdown: "First" });
+    const first = (await row(id))?.editedAt?.getTime() ?? 0;
     expect(first).toBeGreaterThan(0);
 
     const db = await getDb();
     db.update(saves)
       .set({ editedAt: new Date(1) })
-      .where(eq(saves.id, "note"))
+      .where(eq(saves.id, id))
       .run();
-    await readNote("note");
-    expect((await row("note"))?.editedAt?.getTime()).toBe(1);
+    await readNote(id);
+    expect((await row(id))?.editedAt?.getTime()).toBe(1);
 
-    writeFileSync(join(saveDir("note"), "note.md"), "Outside Pond\n");
-    await readNote("note");
-    expect((await row("note"))?.editedAt?.getTime()).toBeGreaterThan(1);
+    writeFileSync(join(saveDir(id), "note.md"), "Outside Pond\n");
+    await readNote(id);
+    expect((await row(id))?.editedAt?.getTime()).toBeGreaterThan(1);
   });
 
   it("brings an imported file's description in line with the file without rewriting it", async () => {
-    await seedNote("note", { title: "Spec" });
-    await writeNote("note", {
+    await seedNote(id, { title: "Spec" });
+    await writeNote(id, {
       kind: "source",
       source: "---\nstatus: draft\n---\n# Spec\n\nBody",
     });
-    const before = noteText("note");
+    const before = noteText(id);
     const db = await getDb();
     db.update(saves)
       .set({ description: "---\nstatus: draft\n---\n# Spec\n\nBody" })
-      .where(eq(saves.id, "note"))
+      .where(eq(saves.id, id))
       .run();
 
-    expect((await readNote("note"))?.markdown).toBe("Body");
-    expect((await row("note"))?.description).toBe("Body");
-    expect(noteText("note")).toBe(before);
+    expect((await readNote(id))?.markdown).toBe("Body");
+    expect((await row(id))?.description).toBe("Body");
+    expect(noteText(id)).toBe(before);
   });
 
   it("moves a heading that repeated the title along with a rename", async () => {
-    await seedNote("note", { title: "Old" });
-    await writeNote("note", { kind: "source", source: "# Old\n\nBody" });
-    expect((await readNote("note"))?.markdown).toBe("Body");
+    await seedNote(id, { title: "Old" });
+    await writeNote(id, { kind: "source", source: "# Old\n\nBody" });
+    expect((await readNote(id))?.markdown).toBe("Body");
 
     const db = await getDb();
-    db.update(saves).set({ title: "New" }).where(eq(saves.id, "note")).run();
-    await retitleNote("note", "Old");
+    db.update(saves).set({ title: "New" }).where(eq(saves.id, id)).run();
+    await retitleNote(id, "Old");
 
-    expect(noteText("note")).toBe("# New\n\nBody\n");
+    expect(noteText(id)).toBe("# New\n\nBody\n");
   });
 
   it("stores a pasted image beside the Note and links the same file again instead of copying it twice", async () => {
-    await seedNote("note");
+    await seedNote(id);
     const image = Buffer.from("not really a png");
 
-    const first = await addNoteFiles("note", [
+    const first = await addNoteFiles(id, [
       { bytes: image, filename: "Pasted Image.png" },
     ]);
-    const second = await addNoteFiles("note", [
+    const second = await addNoteFiles(id, [
       { bytes: image, filename: "Pasted Image.png" },
     ]);
 
@@ -178,10 +188,8 @@ describe.skipIf(!nativeSqliteAvailable())("Note files", () => {
       ],
     });
     expect(second).toEqual(first);
-    expect(readFileSync(join(saveDir("note"), "Pasted Image.png"))).toEqual(
-      image,
-    );
-    const saved = await row("note");
+    expect(readFileSync(join(saveDir(id), "Pasted Image.png"))).toEqual(image);
+    const saved = await row(id);
     expect(saved?.mediaType).toBe("text");
     expect(saved?.files).toHaveLength(1);
   });

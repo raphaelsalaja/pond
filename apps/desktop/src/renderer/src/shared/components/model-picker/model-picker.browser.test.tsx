@@ -131,6 +131,17 @@ async function openPicker(expectedLabel = "GPT-5.6 Sol") {
   );
 }
 
+/**
+ * Chooses an item and waits for the menu it closes to leave the page.
+ * @remarks Reopening before then keeps the closed submenu mounted, so its choices would still read as on screen.
+ */
+async function choose(label: string) {
+  await act(async () => menuItem(label)?.click());
+  await vi.waitFor(() =>
+    expect(document.querySelector('[role="menu"], [role="dialog"]')).toBeNull(),
+  );
+}
+
 it("splits provider and model choices into separate submenus", async () => {
   const { onChange, onManageModels } = await renderPicker();
   await openPicker();
@@ -149,7 +160,7 @@ it("splits provider and model choices into separate submenus", async () => {
   expect(document.body.textContent).toContain("Ollama");
   expect(document.body.textContent).toContain("OpenCode Go");
   expect(document.body.textContent).not.toContain("Claude Test");
-  await act(async () => menuItem("Anthropic")?.click());
+  await choose("Anthropic");
   expect(onChange).toHaveBeenCalledWith({
     provider: "anthropic",
     modelId: "claude-test",
@@ -157,7 +168,7 @@ it("splits provider and model choices into separate submenus", async () => {
 
   await openPicker();
   await act(async () => menuItem("Provider")?.click());
-  await act(async () => menuItem("OpenCode Go")?.click());
+  await choose("OpenCode Go");
   expect(onChange).toHaveBeenCalledWith({
     provider: "opencode-go",
     modelId: "kimi-k2.6",
@@ -216,7 +227,7 @@ it("splits provider and model choices into separate submenus", async () => {
   expect(document.body.textContent).not.toContain("Claude Test");
   expect(document.body.textContent).toContain("Manage Models");
 
-  await act(async () => menuItem("GPT-5.6 Sol")?.click());
+  await choose("GPT-5.6 Sol");
   expect(onChange).toHaveBeenCalledWith({
     provider: "openai",
     modelId: "gpt-5.6-sol",

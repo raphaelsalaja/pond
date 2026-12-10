@@ -3,7 +3,16 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DownloadActivityUpdate } from "@shared/download-activity";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { DownloadSizeError, fetchDownload } from "./download-transfer";
 
 /** Captured before any test fakes timers, so `advance` can wait for real file writes. */
@@ -303,41 +312,58 @@ describe("observed download transfers", () => {
     expect(await readdir(dir)).toEqual([]);
   });
 
-  it("streams a large body to disk without holding it in memory", async () => {
+  describe("a large body", () => {
     const chunkBytes = 1024 * 1024;
     const chunks = 192;
-    const baseline = process.memoryUsage().arrayBuffers;
+    let largeDir = "";
     let peak = 0;
-    let sent = 0;
-    const result = await fetchDownload({
-      destination,
-      url: "https://media.example/video.mp4",
-      fileIndex: 1,
-      fileCount: 1,
-      maxBytes: chunkBytes * chunks,
-      fetcher: async () =>
-        new Response(
-          new ReadableStream({
-            pull(controller) {
-              peak = Math.max(
-                peak,
-                process.memoryUsage().arrayBuffers - baseline,
-              );
-              if (sent === chunks) {
-                controller.close();
-                return;
-              }
-              sent++;
-              controller.enqueue(new Uint8Array(chunkBytes).fill(sent % 256));
-            },
-          }),
-          { headers: { "content-type": "video/mp4" } },
-        ),
+    let size: number | undefined;
+
+    /**
+     * Writing 192 MB takes a Windows CI runner seconds, so it happens once here.
+     * A smaller body can't stand in: chunks awaiting collection reach 68 MB, so only a large one tells streaming from buffering.
+     */
+    beforeAll(async () => {
+      largeDir = await mkdtemp(join(tmpdir(), "pond-download-large-"));
+      const baseline = process.memoryUsage().arrayBuffers;
+      let sent = 0;
+      const result = await fetchDownload({
+        destination: join(largeDir, "download"),
+        url: "https://media.example/video.mp4",
+        fileIndex: 1,
+        fileCount: 1,
+        maxBytes: chunkBytes * chunks,
+        fetcher: async () =>
+          new Response(
+            new ReadableStream({
+              pull(controller) {
+                peak = Math.max(
+                  peak,
+                  process.memoryUsage().arrayBuffers - baseline,
+                );
+                if (sent === chunks) {
+                  controller.close();
+                  return;
+                }
+                sent++;
+                controller.enqueue(new Uint8Array(chunkBytes).fill(sent % 256));
+              },
+            }),
+            { headers: { "content-type": "video/mp4" } },
+          ),
+      });
+      size = result.file?.size;
+    }, 30_000);
+
+    afterAll(async () => {
+      await rm(largeDir, { recursive: true, force: true });
     });
 
-    expect(result.file?.size).toBe(chunkBytes * chunks);
-    /** Buffering would keep all 192 MB live; streaming leaves only chunks awaiting collection. */
-    expect(peak).toBeLessThan(128 * 1024 * 1024);
+    it("streams it to disk without holding it in memory", () => {
+      expect(size).toBe(chunkBytes * chunks);
+      /** Buffering would keep all 192 MB live; streaming leaves only chunks awaiting collection. */
+      expect(peak).toBeLessThan(128 * 1024 * 1024);
+    });
   });
 });
 

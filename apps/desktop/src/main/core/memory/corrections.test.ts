@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { openSqlite } from "../../database/client";
 import { initializePondSchema } from "../../db";
 import { loadSqliteVec } from "../vec-index";
@@ -85,94 +85,117 @@ async function library() {
 const recallDeps = { vector: null, citeSaves: async () => new Map() };
 
 describe.runIf(nativeAvailable())("memory corrections", () => {
-  it("keeps every correction in the files, so a rebuilt index has them all", async () => {
-    const { root, writer, correct, rebuilt } = await library();
-    const write = async (
-      body: string,
-      fields: {
-        saves?: Array<string>;
-        chats?: Array<string>;
-        contradicts?: Array<string>;
-      } = {},
-    ) => {
-      const result = await writer.remember({
-        libraryId: LIBRARY_ID,
-        kind: "world",
-        actor: "extractor:koi",
-        body,
-        ...fields,
+  describe("after every kind of correction", () => {
+    let root = "";
+    let fresh: Database.Database;
+    const ids = {
+      posters: "",
+      repeat: "",
+      studio: "",
+      deadline: "",
+      wrong: "",
+    };
+
+    /** Writes a file per memory and correction, then builds a second index from them; a busy Windows CI runner stretches that past 5 s, so it runs once here. */
+    beforeAll(async () => {
+      const made = await library();
+      root = made.root;
+      const { writer, correct, rebuilt } = made;
+      const write = async (
+        body: string,
+        fields: {
+          saves?: Array<string>;
+          chats?: Array<string>;
+          contradicts?: Array<string>;
+        } = {},
+      ) => {
+        const result = await writer.remember({
+          libraryId: LIBRARY_ID,
+          kind: "world",
+          actor: "extractor:koi",
+          body,
+          ...fields,
+        });
+        if (!result.ok) throw new Error(result.error);
+        return result.unit.id;
+      };
+      ids.posters = await write("The person collects Swiss railway posters.", {
+        saves: ["save-a", "save-b"],
+        chats: ["chat-1"],
       });
-      if (!result.ok) throw new Error(result.error);
-      return result.unit.id;
-    };
-    const posters = await write("The person collects Swiss railway posters.", {
-      saves: ["save-a", "save-b"],
-      chats: ["chat-1"],
+      ids.repeat = await write("Swiss railway posters are what they collect.", {
+        saves: ["save-c"],
+        chats: ["chat-2"],
+        contradicts: [ids.posters],
+      });
+      ids.studio = await write("Their studio is in Lisbon.");
+      ids.deadline = await write("The poster book ships in March.");
+      ids.wrong = await write("They dislike serif type.");
+
+      await correct({
+        action: "edit",
+        id: ids.studio,
+        body: "Their studio moved to Porto in 2026.",
+      });
+      await correct({ action: "confirm", id: ids.studio });
+      await correct({ action: "stale", id: ids.deadline });
+      await correct({ action: "forget", id: ids.wrong });
+      await correct({ action: "merge", id: ids.posters, from: ids.repeat });
+      await correct({
+        action: "unlink",
+        id: ids.posters,
+        link: "save",
+        target: "save-b",
+      });
+
+      fresh = await rebuilt();
+    }, 30_000);
+
+    it("keeps every correction in the files, so a rebuilt index has them all", async () => {
+      const { posters, repeat, studio, deadline, wrong } = ids;
+      const read = (id: string) => {
+        const unit = getMemoryUnit(fresh, id);
+        if (!unit) throw new Error(`${id} isn't in the rebuilt index`);
+        return {
+          unit,
+          marks: memoryMarks(unit),
+          evidence: memoryEvidence(unit),
+        };
+      };
+
+      const edited = read(studio);
+      expect(edited.unit.body).toBe("Their studio moved to Porto in 2026.");
+      expect(edited.unit.actor).toBe("user");
+      expect(edited.marks.confirmedAt).not.toBeNull();
+
+      expect(read(deadline).marks.staleAt).not.toBeNull();
+      expect(read(wrong).marks.forgottenAt).not.toBeNull();
+
+      const kept = read(posters);
+      expect(kept.unit.saves).toEqual(["save-a", "save-c"]);
+      expect(kept.evidence).toEqual({
+        chats: ["chat-1", "chat-2"],
+        contradicts: [],
+        entities: [],
+      });
+      expect(read(repeat).marks.mergedInto).toBe(posters);
+
+      /** Recall and listings leave out what the person retired; the files still hold it. */
+      expect(
+        listMemoryUnits(fresh)
+          .map((unit) => unit.id)
+          .toSorted(),
+      ).toEqual([posters, studio].toSorted());
+      const recalled = await recallMemory(
+        fresh,
+        { query: "poster book serif railway", maxTokens: 2000 },
+        recallDeps,
+      );
+      expect(recalled.memories.map((memory) => memory.id)).toEqual([posters]);
+      expect(
+        await readFile(join(root, "memory", `${wrong}.md`), "utf8"),
+      ).toContain("forgottenAt:");
     });
-    const repeat = await write("Swiss railway posters are what they collect.", {
-      saves: ["save-c"],
-      chats: ["chat-2"],
-      contradicts: [posters],
-    });
-    const studio = await write("Their studio is in Lisbon.");
-    const deadline = await write("The poster book ships in March.");
-    const wrong = await write("They dislike serif type.");
-
-    await correct({
-      action: "edit",
-      id: studio,
-      body: "Their studio moved to Porto in 2026.",
-    });
-    await correct({ action: "confirm", id: studio });
-    await correct({ action: "stale", id: deadline });
-    await correct({ action: "forget", id: wrong });
-    await correct({ action: "merge", id: posters, from: repeat });
-    await correct({
-      action: "unlink",
-      id: posters,
-      link: "save",
-      target: "save-b",
-    });
-
-    const fresh = await rebuilt();
-    const read = (id: string) => {
-      const unit = getMemoryUnit(fresh, id);
-      if (!unit) throw new Error(`${id} isn't in the rebuilt index`);
-      return { unit, marks: memoryMarks(unit), evidence: memoryEvidence(unit) };
-    };
-
-    const edited = read(studio);
-    expect(edited.unit.body).toBe("Their studio moved to Porto in 2026.");
-    expect(edited.unit.actor).toBe("user");
-    expect(edited.marks.confirmedAt).not.toBeNull();
-
-    expect(read(deadline).marks.staleAt).not.toBeNull();
-    expect(read(wrong).marks.forgottenAt).not.toBeNull();
-
-    const kept = read(posters);
-    expect(kept.unit.saves).toEqual(["save-a", "save-c"]);
-    expect(kept.evidence).toEqual({
-      chats: ["chat-1", "chat-2"],
-      contradicts: [],
-      entities: [],
-    });
-    expect(read(repeat).marks.mergedInto).toBe(posters);
-
-    /** Recall and listings leave out what the person retired; the files still hold it. */
-    expect(
-      listMemoryUnits(fresh)
-        .map((unit) => unit.id)
-        .toSorted(),
-    ).toEqual([posters, studio].toSorted());
-    const recalled = await recallMemory(
-      fresh,
-      { query: "poster book serif railway", maxTokens: 2000 },
-      recallDeps,
-    );
-    expect(recalled.memories.map((memory) => memory.id)).toEqual([posters]);
-    expect(
-      await readFile(join(root, "memory", `${wrong}.md`), "utf8"),
-    ).toContain("forgottenAt:");
   });
 
   it("doesn't learn a forgotten fact again", async () => {

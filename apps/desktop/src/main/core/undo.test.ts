@@ -1,5 +1,6 @@
 import type { Transaction } from "@pond/schema/tx";
 import { expect, it } from "vitest";
+import { createMutationQueue } from "./mutation-queue";
 import { createUndoHistory } from "./undo";
 
 it("undoes and redoes an entire rating batch in one command", async () => {
@@ -218,5 +219,37 @@ it("reports which step the latest Undo and Redo reversed", async () => {
   expect(await history.redoLatest()).toEqual({ ok: true, step: "step-2" });
   failing = true;
   expect(await history.undoLatest()).toEqual({ ok: false, step: "step-2" });
+  expect(history.canUndo()).toBe(true);
+});
+
+it("waits for a change still committing before choosing which step Undo reverses", async () => {
+  const queue = createMutationQueue();
+  const committed: Array<string> = [];
+  const history = createUndoHistory(
+    async (transactions) => {
+      for (const transaction of transactions) {
+        if (transaction.kind === "update" && transaction.model === "save") {
+          committed.push(`${transaction.id}:${transaction.patch.rating}`);
+        }
+      }
+    },
+    undefined,
+    () => queue.idle(),
+  );
+  history.record([ratingChange("earlier", 5)]);
+  const indexed = Promise.withResolvers<void>();
+  const change = queue.run(async () => {
+    await indexed.promise;
+    history.record([ratingChange("latest", 5)]);
+  });
+  const undone = history.undoLatest();
+  /** Every pending callback runs first, so an Undo that doesn't wait would already have taken "earlier". */
+  await new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
+  indexed.resolve();
+  await change;
+  expect(await undone).toMatchObject({ ok: true });
+  expect(committed).toEqual(["latest:0"]);
   expect(history.canUndo()).toBe(true);
 });

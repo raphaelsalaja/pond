@@ -61,3 +61,20 @@ it("keeps nested metadata writes in their admitted scope while shutdown waits", 
     "stopped",
   ]);
 });
+
+it("waits for queued writes when idle, except from inside one", async () => {
+  const queue = createMutationQueue();
+  const release = Promise.withResolvers<void>();
+  const order: Array<string> = [];
+  const write = queue.run(async () => {
+    await queue.idle();
+    order.push("idle inside");
+    await release.promise;
+    order.push("write");
+  });
+  const idle = queue.idle().then(() => order.push("idle"));
+  await Promise.resolve();
+  release.resolve();
+  await Promise.all([write, idle]);
+  expect(order).toEqual(["idle inside", "write", "idle"]);
+});

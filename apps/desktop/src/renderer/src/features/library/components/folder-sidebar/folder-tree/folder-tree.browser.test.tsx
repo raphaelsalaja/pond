@@ -218,6 +218,20 @@ function pauseFolderMotion(): void {
   }
 }
 
+/**
+ * Stops the page's animation clock, so an animation a toggle starts holds its first frame until the test steps it.
+ * @remarks Pausing once `act` returns is too late on a slow machine: the rows have already moved, and a list that shrinks past a whole pixel clamps the scroll by 1px.
+ */
+async function holdAnimationClock(): Promise<void> {
+  await cdp().send("Animation.enable");
+  await cdp().send("Animation.setPlaybackRate", { playbackRate: 0 });
+}
+
+async function releaseAnimationClock(): Promise<void> {
+  await cdp().send("Animation.setPlaybackRate", { playbackRate: 1 });
+  await cdp().send("Animation.disable");
+}
+
 /** Long enough that a slow machine never finishes an animation before the test steps it. */
 const HELD_DURATION_MS = 60_000;
 
@@ -1189,24 +1203,29 @@ describe("folder sidebar tree", () => {
     it("continues from the painted rows when toggled again mid-animation", async () => {
       await mountOverflowing(harness, 20, 0);
       const ids = ["Above 19", "Travel", "Work", "Below 5"];
-      for (const label of [
-        "Collapse Travel",
-        "Collapse Work",
-        "Expand Travel",
-        "Expand Work",
-      ]) {
-        const before = ids.map(rowTop);
-        await act(async () => harness.iconButton(label).click());
-        pauseFolderMotion();
-        await framePainted();
-        for (const [index, id] of ids.entries()) {
-          expect(
-            Math.abs(rowTop(id) - (before[index] ?? Number.NaN)),
-            `${id} after ${label}`,
-          ).toBeLessThan(1);
+      await holdAnimationClock();
+      try {
+        for (const label of [
+          "Collapse Travel",
+          "Collapse Work",
+          "Expand Travel",
+          "Expand Work",
+        ]) {
+          const before = ids.map(rowTop);
+          await act(async () => harness.iconButton(label).click());
+          pauseFolderMotion();
+          await framePainted();
+          for (const [index, id] of ids.entries()) {
+            expect(
+              Math.abs(rowTop(id) - (before[index] ?? Number.NaN)),
+              `${id} after ${label}`,
+            ).toBeLessThan(1);
+          }
+          advanceFolderMotion(0.4 * HELD_DURATION_MS);
+          await framePainted();
         }
-        advanceFolderMotion(0.4 * HELD_DURATION_MS);
-        await framePainted();
+      } finally {
+        await releaseAnimationClock();
       }
     });
 
