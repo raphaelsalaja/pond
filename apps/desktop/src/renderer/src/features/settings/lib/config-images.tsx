@@ -128,7 +128,7 @@ export function imageDownloadGroups(
           key: "splitMinMedia",
           disabled: followsGlobal,
           title: "Split Posts With",
-          description: "Posts with fewer images or videos stay as one save.",
+          description: "Posts with fewer images or videos stay as one Save.",
           options: [
             { value: 2, label: "2 or More" },
             { value: 3, label: "3 or More" },

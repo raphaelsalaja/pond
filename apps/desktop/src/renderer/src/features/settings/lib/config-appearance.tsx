@@ -15,8 +15,9 @@ import { IS_MAC } from "@/shared/lib/platform";
 
 export const appearanceSection = defineCustomSection({
   title: "Appearance",
-  description:
-    "App icon, theme, window, colors, font, sounds, and accessibility.",
+  description: IS_MAC
+    ? "Theme, window, font, app icon, cards, sounds, and accessibility."
+    : "Theme, font, app icon, cards, sounds, and accessibility.",
   groups: [
     group.prefs("preferences", {
       title: "Theme",

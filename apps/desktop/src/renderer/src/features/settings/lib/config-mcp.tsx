@@ -51,13 +51,6 @@ export const mcpSection = defineCustomSection({
           ],
           render: () => null,
         },
-        {
-          control: "custom",
-          key: "advanced",
-          title: "Advanced",
-          keywords: ["config", "command", "binary", "--mcp", "copy"],
-          render: () => null,
-        },
       ],
     }),
   ],

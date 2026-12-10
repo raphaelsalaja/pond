@@ -21,6 +21,14 @@ import { notify } from "@/shared/lib/toast";
 const IS_MAC = SHORTCUT_PLATFORM === "mac";
 const IS_WINDOWS = SHORTCUT_PLATFORM === "windows";
 
+function applyFailed(): void {
+  notify({
+    id: "settings-apply-error",
+    title: "Couldn't apply this setting",
+    description: "Try again or restart Pond.",
+  });
+}
+
 function runApply(
   channel:
     | "quickCapture.applyPrefs"
@@ -28,13 +36,10 @@ function runApply(
     | "window.applyPrefs"
     | "updates.applyPrefs",
 ): void {
-  void window.pond.query(channel, {}).catch(() =>
-    notify({
-      id: "settings-apply-error",
-      title: "Couldn't apply this setting",
-      description: "Try again or restart Pond.",
-    }),
-  );
+  /** Main reports a failed apply as a result, not a rejection. */
+  void window.pond.query(channel, {}).then((result) => {
+    if (!result.ok) applyFailed();
+  }, applyFailed);
 }
 
 export const generalSection = defineCustomSection({

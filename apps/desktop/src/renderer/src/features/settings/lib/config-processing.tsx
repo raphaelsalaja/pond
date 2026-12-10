@@ -50,7 +50,7 @@ function MediaModelIdControl({ binding }: { binding: Binding }) {
 
 export const processingSection = defineSection("ai", {
   title: "Processing",
-  description: "Choose which on-device details Pond adds to your saves.",
+  description: "Choose which on-device details Pond adds to your Saves.",
   keywords: [
     "processing",
     "caption",

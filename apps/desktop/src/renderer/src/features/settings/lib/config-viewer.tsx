@@ -12,16 +12,6 @@ export const viewerSection = defineCustomSection({
       items: [
         {
           control: "select",
-          key: "spaceBehavior",
-          title: "Spacebar Preview",
-          description: "How the preview opens and closes.",
-          options: [
-            { value: "toggle", label: "Press to Open or Close" },
-            { value: "hold", label: "Hold to Preview" },
-          ],
-        },
-        {
-          control: "select",
           key: "spaceAction",
           title: "Space Action",
           description: IS_MAC
@@ -36,6 +26,17 @@ export const viewerSection = defineCustomSection({
             { value: "detached", label: "Detached Window" },
             { value: "open", label: "Save Details" },
             { value: "none", label: "Do Nothing" },
+          ],
+        },
+        {
+          control: "select",
+          key: "spaceBehavior",
+          title: "Spacebar Preview",
+          description: "How Quick Preview opens and closes with Space.",
+          disabled: (v) => v.spaceAction !== "preview",
+          options: [
+            { value: "toggle", label: "Press to Open or Close" },
+            { value: "hold", label: "Hold to Preview" },
           ],
         },
         {
@@ -203,6 +204,7 @@ export const viewerSection = defineCustomSection({
           key: "thumbnailSpeed",
           title: "Thumbnail Scrub Speed",
           description: "How fast pointer movement advances frames.",
+          disabled: (v) => v.thumbnailBehavior !== "scrub",
           options: [
             { value: "slow", label: "Slow" },
             { value: "normal", label: "Normal" },

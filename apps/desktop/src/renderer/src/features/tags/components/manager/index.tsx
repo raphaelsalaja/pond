@@ -98,6 +98,7 @@ export function TagsSection() {
                 <Magnifier size={12} />
               </Input.Icon>
               <Input.Field
+                aria-label="Search Tags"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 spellCheck={false}

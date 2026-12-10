@@ -18,7 +18,7 @@ export function sourceDownloadsSection(source: ExternalSource): SectionConfig {
   const useCustom = () => useSourceCustomBinding(source);
   return {
     title: label,
-    description: `${downloadKinds(images, videos)} downloads for saves from ${label}.`,
+    description: `${downloadKinds(images, videos)} downloads for Saves from ${label}.`,
     keywords: [
       "downloads",
       "harvesting",

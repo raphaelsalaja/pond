@@ -129,8 +129,21 @@ export function ShortcutSettings({
                 setRecording(id);
                 setError("");
               }}
+              onBlur={() => {
+                setRecording((active) => (active === id ? null : active));
+              }}
               onKeyDown={(event) => {
                 if (recording !== id || pendingRef.current) return;
+                /** Tab and Shift-Tab leave the field, so keyboard users can move past it. */
+                if (
+                  event.key === "Tab" &&
+                  !event.metaKey &&
+                  !event.ctrlKey &&
+                  !event.altKey
+                ) {
+                  setRecording(null);
+                  return;
+                }
                 event.preventDefault();
                 event.stopPropagation();
                 if (event.key === "Escape") {

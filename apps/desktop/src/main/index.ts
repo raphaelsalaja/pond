@@ -2,7 +2,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import type { Server as NetServer } from "node:net";
 import { resolve as resolvePath } from "node:path";
 import { SAFARI_APP_GROUP } from "@pond/schema/native";
-import { app, globalShortcut, ipcMain, powerMonitor } from "electron";
+import { app, globalShortcut, ipcMain, powerMonitor, session } from "electron";
 import log from "electron-log/main.js";
 import { DEFAULT_APP_ICON } from "../shared/app-icons";
 import { IPC } from "../shared/constants";
@@ -71,6 +71,10 @@ import {
 } from "./deep-link";
 import { markSaveLinksReady } from "./deep-link-save";
 import { settleDockAfterClose } from "./dock";
+import {
+  hardwareAccelerationOff,
+  syncHardwareAcceleration,
+} from "./hardware-acceleration";
 import type { RunningServer } from "./http/server";
 import { registerIpc } from "./ipc";
 import {
@@ -120,6 +124,7 @@ import { flushOpenFiles, queueOpenFile } from "./open-files";
 import { libraryRoot, resolvePaths } from "./paths";
 import type { PondPaths } from "./paths";
 import { registerProtocol, registerScheme } from "./protocol";
+import { applySavedProxy } from "./proxy";
 import { LOGIN_LAUNCH_ARG, runtimeControls } from "./runtime";
 import { parseServerArgs } from "./server-mode";
 import { configureSessionDefaults } from "./session-config";
@@ -211,6 +216,8 @@ if (wantsMcp) {
 if (wantsMcp || serverMode) {
   app.disableHardwareAcceleration();
   app.dock?.hide();
+} else if (hardwareAccelerationOff(app.getPath("userData"))) {
+  app.disableHardwareAcceleration();
 }
 const initialDeepLink = deepLinkArg(process.argv);
 
@@ -390,6 +397,17 @@ void app
       registerAutoUpdater();
     }
     subscribePrefs((prefs) => broadcast(IPC.prefsChanged, prefs));
+    syncHardwareAcceleration({
+      userData: app.getPath("userData"),
+      getPrefs,
+      subscribePrefs,
+    });
+    void applySavedProxy({
+      getPrefs,
+      setProxy: (config) => session.defaultSession.setProxy(config),
+    }).catch((cause: unknown) => {
+      log.warn("[pond] couldn't apply the saved proxy", cause);
+    });
     registerCombineImagesWindowIpc();
     registerFileRingOverlayIpc();
     registerQuickCaptureIpc();
