@@ -75,6 +75,7 @@ export function createOverlayStore() {
     };
     const current = held.get(input.id);
     if (current) {
+      if (current.data?.status !== "sending") return;
       const next = { ...current, ...options };
       held.set(input.id, next);
       if (subscribers > 0) toasts.update(input.id, options);
