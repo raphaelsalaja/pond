@@ -1,5 +1,5 @@
 import type { CaptureSeed } from "@pond/schema/capture";
-import type { JsonObject, JsonValue } from "@pond/schema/json";
+import { isJsonObject } from "@pond/schema/json";
 import { sourceIdFromUrl } from "@pond/schema/sources";
 import { normalizeUrl } from "../pipeline/enqueue-input";
 import { classifyUrlToSource } from "../pipeline/extractors";
@@ -20,10 +20,6 @@ import { redditSeedFromPost } from "./reddit-seed";
 import { substackSeedFromPost } from "./substack-seed";
 import { tiktokSeedFromItem } from "./tiktok-seed";
 import { youtubeSeedFromPlayer } from "./youtube-seed";
-
-function isJsonObject(value: JsonValue): value is JsonObject {
-  return Object(value) === value && !Array.isArray(value);
-}
 
 /** A node the site trimmed (a tombstone, a stub without its author) reads as an empty post; harvesting is better than seeding that. */
 function hasContent(rich: RichTweet | RichThread): boolean {

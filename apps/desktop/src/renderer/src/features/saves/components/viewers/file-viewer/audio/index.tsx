@@ -15,6 +15,7 @@ import { ViewerFallback } from "@/features/saves/components/viewers/viewer-fallb
 import { estimateBpm } from "@/features/saves/lib/media/audio-bpm";
 import { downsamplePeaks } from "@/features/saves/lib/media/audio-peaks";
 import { formatBytes } from "@/shared/lib/format";
+import { isValueList } from "@/shared/lib/slider-value";
 import { FileBar } from "../file-bar";
 import { FileMark } from "../file-card";
 import type { ViewerProps } from "../types";
@@ -284,12 +285,6 @@ export function AudioViewer(props: ViewerProps & { url: string }) {
 }
 
 const WAVEFORM_SEEK_SECONDS = 5;
-
-function isValueList(
-  value: number | ReadonlyArray<number>,
-): value is ReadonlyArray<number> {
-  return Array.isArray(value);
-}
 
 function waveformSeekTarget(
   key: string,

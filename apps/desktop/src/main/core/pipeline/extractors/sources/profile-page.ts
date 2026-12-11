@@ -134,7 +134,7 @@ function followCounts(
     .filter((count): count is number => count !== undefined);
 }
 
-function parseJson(text: string) {
+export function parseJson(text: string) {
   try {
     const parsed = z.json().safeParse(JSON.parse(text));
     return parsed.success ? parsed.data : undefined;

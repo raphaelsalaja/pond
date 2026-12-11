@@ -25,6 +25,7 @@ import type {
 import { getDb } from "../db";
 import { canonicalSourceId } from "../lib/duplicate-source-id";
 import { libraryRoot, saveDirIn } from "../paths";
+import { throwIfAborted } from "./repair-abort";
 import {
   renderThumbnail,
   thumbnailLooksLikeSource,
@@ -723,10 +724,6 @@ function issue(input: {
     evidence: input.evidence,
     action: input.action,
   };
-}
-
-function throwIfAborted(signal: AbortSignal | undefined): void {
-  if (signal?.aborted) throw new DOMException("Repair canceled.", "AbortError");
 }
 
 export const libraryIntegrityRuntime = defaultRuntime;

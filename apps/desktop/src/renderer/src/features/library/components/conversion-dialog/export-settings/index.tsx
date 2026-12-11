@@ -4,6 +4,7 @@ import type {
   ConversionPreset,
 } from "@shared/conversion-contracts";
 import type { Dispatch, SetStateAction } from "react";
+import { isValueList } from "@/shared/lib/slider-value";
 import {
   boxForMode,
   formatLabel,
@@ -23,12 +24,6 @@ interface ExportSettingsProps {
   capabilities: ReadonlyArray<ConversionCapability>;
   disabled: boolean;
   showErrors: boolean;
-}
-
-function isNumberList(
-  value: number | ReadonlyArray<number>,
-): value is ReadonlyArray<number> {
-  return Array.isArray(value);
 }
 
 export function ExportSettings({
@@ -104,7 +99,7 @@ export function ExportSettings({
         onValueChange={(quality) =>
           onPresetChange((current) => ({
             ...current,
-            quality: isNumberList(quality)
+            quality: isValueList(quality)
               ? (quality[0] ?? current.quality)
               : quality,
           }))

@@ -1,13 +1,10 @@
 import type { JsonObject, JsonValue } from "@pond/schema/json";
+import { isJsonObject } from "@pond/schema/json";
 import { majorityMediaType } from "@pond/schema/media-type";
 import type { RawJson } from "@pond/schema/raw";
 import { z } from "zod";
 import type { EnqueueSeed } from "../pipeline/seed";
 import { captureFromPin } from "../refresh/harvest/pinterest/api";
-
-function isJsonObject(value: JsonValue | undefined): value is JsonObject {
-  return Object(value) === value && !Array.isArray(value);
-}
 
 const Text = z.string().min(1);
 const Count = z.number();

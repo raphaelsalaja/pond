@@ -1,13 +1,8 @@
+import { startOfDay } from "@/shared/lib/start-of-day";
 import { systemLocale } from "@/shared/lib/system-locale";
 
 /** A quiet stretch this long starts a new block of the conversation. */
 const SESSION_GAP = 30 * 60_000;
-
-function startOfDay(date: Date): number {
-  const day = new Date(date);
-  day.setHours(0, 0, 0, 0);
-  return day.getTime();
-}
 
 export function timeLabel(at: Date, now: Date): string {
   const time = at.toLocaleTimeString(systemLocale, {

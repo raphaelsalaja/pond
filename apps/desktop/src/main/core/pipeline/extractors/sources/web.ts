@@ -12,6 +12,7 @@ import { renderPageHtml } from "../../../refresh/web-page-renderer";
 import { RateLimitedError, TerminalError, TransientError } from "../errors";
 import type { Capture, ExtractInput, Extractor } from "../types";
 import { parseProfileHtml } from "./profile-page";
+import { parseJson } from "./profile-page";
 import { searchPageQuery } from "./search-page";
 import { faviconRules } from "./web-favicon";
 import type { FaviconRequest } from "./web-favicon";
@@ -148,15 +149,6 @@ function productsFromJsonLd(
     const types = [product.data["@type"]].flat();
     return types.some((type) => PRODUCT_TYPES.has(type)) ? [product.data] : [];
   });
-}
-
-function parseJson(text: string) {
-  try {
-    const parsed = z.json().safeParse(JSON.parse(text));
-    return parsed.success ? parsed.data : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 function createScrape(request: FaviconRequest) {

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Hex } from "./sha256";
 
 /**
  * The `info.json` text the index last reflected, by file path, as a SHA-256.
@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 const indexed = new Map<string, string>();
 
 export function hashInfoText(text: string): string {
-  return createHash("sha256").update(text).digest("hex");
+  return sha256Hex(text);
 }
 
 export function rememberIndexedInfo(path: string, hash: string): void {

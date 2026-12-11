@@ -12,13 +12,8 @@ import type { LogoCrop, LogoSource } from "@shared/logo-crop";
 import { useId, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { errorCopy } from "@/shared/lib/error-copy";
+import { isValueList } from "@/shared/lib/slider-value";
 import styles from "./styles.module.css";
-
-function isValueList(
-  value: number | ReadonlyArray<number>,
-): value is ReadonlyArray<number> {
-  return Array.isArray(value);
-}
 
 const VIEWPORT = 224;
 const PREVIEWS = [88, 28] as const;

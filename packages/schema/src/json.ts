@@ -12,6 +12,12 @@ export interface JsonObject {
   [key: string]: JsonValue;
 }
 
+export function isJsonObject(
+  value: JsonValue | undefined,
+): value is JsonObject {
+  return Object(value) === value && !Array.isArray(value);
+}
+
 const PRIMITIVE_TAGS = new Set([
   "[object String]",
   "[object Number]",

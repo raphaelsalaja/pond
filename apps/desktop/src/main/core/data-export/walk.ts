@@ -1,4 +1,5 @@
 import type { JsonObject, JsonValue } from "@pond/schema/json";
+import { isJsonObject } from "@pond/schema/json";
 import { z } from "zod";
 
 const JsonText = z.string().transform((text, context) => {
@@ -13,10 +14,6 @@ const JsonText = z.string().transform((text, context) => {
 export function parseJsonText(text: string): JsonValue | null {
   const parsed = JsonText.safeParse(text);
   return parsed.success ? parsed.data : null;
-}
-
-function isJsonObject(value: JsonValue): value is JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function walkJson(

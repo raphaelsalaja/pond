@@ -1,13 +1,10 @@
 import log from "electron-log/renderer";
 import { useEffect, useState } from "react";
 import { ensureSaves } from "@/features/saves/lib/ensure-saves";
+import { sameIds } from "@/shared/lib/same-ids";
 import { onSyncRefetch } from "@/shared/lib/sync-refetch";
 
 const NONE: ReadonlyArray<string> = [];
-
-function sameIds(a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean {
-  return a.length === b.length && a.every((id, index) => id === b[index]);
-}
 
 /**
  * The Notes that link to this Save, newest first. Any Save write can add or

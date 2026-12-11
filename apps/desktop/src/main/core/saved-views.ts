@@ -14,6 +14,7 @@ import { ulid } from "ulid";
 import { z } from "zod";
 import type { Db } from "../db";
 import { getDb } from "../db";
+import { isObject } from "../lib/is-object";
 import { executeBatch } from "./executor";
 import { recordBatchForUndo } from "./undo";
 
@@ -30,12 +31,6 @@ const defaultRuntime: SavedViewRuntime = {
   },
   recordUndo: recordBatchForUndo,
 };
-
-function isObject(value: unknown): value is object {
-  return (
-    (typeof value === "object" && value !== null) || typeof value === "function"
-  );
-}
 
 const StoredQuerySchema = z.custom<Query>(
   (value) => isObject(value) && !Array.isArray(value),

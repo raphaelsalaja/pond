@@ -2,18 +2,13 @@ import { IconArrowsExpandDiagonal, IconMinus, IconPlus } from "@pond/icons";
 import { Button, Menu, Slider } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
 import { platformGlyphs } from "@/shared/lib/shortcuts";
+import { isValueList } from "@/shared/lib/slider-value";
 import styles from "./styles.module.css";
 
 const PRESETS = [0.05, 0.1, 0.25, 0.5, 1, 1.25, 1.5, 2, 3, 4, 8] as const;
 const ZOOM_MIN = 0.05;
 const ZOOM_MAX = 8;
 const SLIDER_MAX = 1000;
-
-function isValueList(
-  value: number | ReadonlyArray<number>,
-): value is ReadonlyArray<number> {
-  return Array.isArray(value);
-}
 
 export function clampZoom(scale: number): number {
   return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, scale));
