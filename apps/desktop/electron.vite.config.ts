@@ -142,7 +142,7 @@ export default defineConfig({
       externalizeDeps: { exclude: ["@pond/schema"] },
       rollupOptions: {
         input: {
-          index: resolve(__dirname, "src/main/index.ts"),
+          index: resolve(__dirname, "src/main/entry.ts"),
           "queue-worker": resolve(
             __dirname,
             "src/main/core/pipeline/queue-worker.ts",

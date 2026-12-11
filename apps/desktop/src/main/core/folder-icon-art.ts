@@ -1,4 +1,4 @@
-import sharp from "sharp";
+import { loadSharp } from "../lib/sharp";
 
 const SIZE = 1024;
 /** Pond's app icon blue, sampled from the middle of `build/icon.png`. */
@@ -93,6 +93,7 @@ export async function renderLibraryFolderIcon(
   folderPng: Buffer,
   markSvg: string,
 ): Promise<Buffer> {
+  const sharp = await loadSharp();
   const { data, info } = await sharp(folderPng)
     .resize(SIZE, SIZE)
     .ensureAlpha()

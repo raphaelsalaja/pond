@@ -3,7 +3,6 @@ import { saves } from "@pond/schema/db";
 import { desc, eq, inArray, isNull } from "drizzle-orm";
 import { BrowserWindow, dialog } from "electron";
 import log from "electron-log/main.js";
-import sharp from "sharp";
 import { z } from "zod";
 import { canConvertImageToWebp } from "../../../shared/file-format";
 import type { QueryResult } from "../../../shared/query-contracts";
@@ -29,6 +28,7 @@ import { getDb } from "../../db";
 import { toCsv } from "../../lib/csv";
 import { decodeHeicOnMacIfNeeded } from "../../lib/heic";
 import { showNativeShareMenu } from "../../lib/native-share";
+import { loadSharp } from "../../lib/sharp";
 import { libraryRoot } from "../../paths";
 import { resolvePickedSaveFilePath, resolveSaveFilePath } from "../helpers";
 import { FileIndexParam, query, StringListParam, StringParam } from "./params";
@@ -231,6 +231,7 @@ export const savesExportQueries = {
           return picked.canceled ? null : (picked.filePaths[0] ?? null);
         },
         async convert(path) {
+          const sharp = await loadSharp();
           const decoded = await decodeHeicOnMacIfNeeded(path);
           return sharp(decoded ?? path)
             .webp({ quality: 80 })

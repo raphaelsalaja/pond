@@ -2,6 +2,7 @@ import { nativeTheme, Tray } from "electron";
 import log from "electron-log/main.js";
 import type { MenuActionId } from "../shared/constants";
 import { pipelineSnapshot } from "./core/pipeline/reconciler";
+import { markStartup } from "./startup-timing";
 import { createTrayController } from "./tray-controller";
 import type { TraySurface } from "./tray-controller";
 import { loadTrayIcon } from "./tray-icon";
@@ -49,6 +50,7 @@ function createTray(opts: TrayOptions): TraySurface<TrayContents> {
     throw error;
   }
   tray.setToolTip("Pond");
+  markStartup("tray-shown");
   log.info("[pond tray] created");
   /** Only the macOS template icon carries the running-Saves dot. */
   let dot = false;

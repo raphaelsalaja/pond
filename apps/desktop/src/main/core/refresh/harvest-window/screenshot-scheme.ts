@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 
-import sharp from "sharp";
 import { z } from "zod";
+import { loadSharp } from "../../../lib/sharp";
 
 export type CaptureColorScheme = "light" | "dark";
 type SchemeAssessment = CaptureColorScheme | "unknown" | "conflict";
@@ -293,6 +293,7 @@ async function assessScreenshotPixels(args: {
   cssHeight: number;
   mediaRects: Array<CaptureSchemeRect>;
 }): Promise<CaptureColorScheme | "unknown"> {
+  const sharp = await loadSharp();
   const scale = Math.min(
     1,
     Math.sqrt(PIXEL_SAMPLE_CAP / Math.max(1, args.width * args.height)),
@@ -390,6 +391,7 @@ function combineSchemeAssessments(
 async function assessCapturedScheme(
   sample: CapturedSchemeSample,
 ): Promise<SchemeAssessment> {
+  const sharp = await loadSharp();
   const dom = assessDomSchemeEvidence(sample.evidence);
   let width = sample.width;
   let height = sample.height;

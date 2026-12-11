@@ -2,8 +2,8 @@ import { execFile } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import log from "electron-log/main.js";
-import sharp from "sharp";
 import { decodeHeicOnMacIfNeeded } from "../../lib/heic";
+import { loadSharp } from "../../lib/sharp";
 import { saveDirIn } from "../../paths";
 import type { MediaJob, StagedMedia, StagedSize } from "./plan";
 
@@ -73,6 +73,7 @@ async function stageStill(
   to: string,
   job: MediaJob,
 ): Promise<StagedSize> {
+  const sharp = await loadSharp();
   const decoded = await decodeHeicOnMacIfNeeded(from);
   let image = sharp(decoded ?? (await readFile(from)), {
     animated: true,

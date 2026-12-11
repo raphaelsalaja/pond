@@ -3,13 +3,14 @@ import { existsSync } from "node:fs";
 import { mkdir, stat } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
 import log from "electron-log/main.js";
-import sharp from "sharp";
+import type sharp from "sharp";
 import type { Metadata } from "sharp";
 import { eagleFormatGroup } from "../../shared/eagle-formats";
 import { THUMBNAIL_CACHE_VERSION } from "../../shared/media-index";
 import { thumbnailSidecarCandidates } from "../../shared/save-file-names";
 import { electronApi } from "../electron-api";
 import { decodeHeicOnMacIfNeeded } from "../lib/heic";
+import { loadSharp } from "../lib/sharp";
 import {
   createThumbnailScheduler,
   isIsoBaseMediaHeader,
@@ -183,6 +184,7 @@ async function thumbnailPipeline(
   pipeline: ReturnType<typeof sharp>;
   metadata: Metadata;
 } | null> {
+  const sharp = await loadSharp();
   if (kind === "native") {
     const imported = await importedThumbnailSidecarPipeline(sourcePath);
     if (imported) return imported;
@@ -251,6 +253,7 @@ async function nativeThumbnailPipeline(
   pipeline: ReturnType<typeof sharp>;
   metadata: Metadata;
 } | null> {
+  const sharp = await loadSharp();
   const imported = await importedThumbnailSidecarPipeline(sourcePath);
   if (imported) return imported;
   const heic = await decodeHeicOnMacIfNeeded(sourcePath, width);
@@ -269,6 +272,7 @@ async function importedThumbnailSidecarPipeline(sourcePath: string): Promise<{
   pipeline: ReturnType<typeof sharp>;
   metadata: Metadata;
 } | null> {
+  const sharp = await loadSharp();
   for (const name of thumbnailSidecarCandidates(sourcePath)) {
     const sidecarPath = join(dirname(sourcePath), name);
     if (!existsSync(sidecarPath)) continue;
@@ -288,6 +292,7 @@ async function rawThumbnailPipeline(sourcePath: string): Promise<{
   pipeline: ReturnType<typeof sharp>;
   metadata: Metadata;
 } | null> {
+  const sharp = await loadSharp();
   const extension = extname(sourcePath).toLowerCase().replace(/^\./, "");
   if (eagleFormatGroup(extension) !== "rawImage") return null;
   try {
@@ -304,6 +309,7 @@ async function officeThumbnailPipeline(sourcePath: string): Promise<{
   pipeline: ReturnType<typeof sharp>;
   metadata: Metadata;
 } | null> {
+  const sharp = await loadSharp();
   const preview = await extractOfficePreview(sourcePath);
   if (!preview) return null;
   try {
@@ -321,6 +327,7 @@ async function osNativeThumbnail(
   pipeline: ReturnType<typeof sharp>;
   metadata: Metadata;
 } | null> {
+  const sharp = await loadSharp();
   if (process.platform !== "darwin" && process.platform !== "win32") {
     return null;
   }

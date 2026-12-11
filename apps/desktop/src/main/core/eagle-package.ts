@@ -28,7 +28,6 @@ import type { Folder, Save } from "@pond/schema/db";
 import { saves } from "@pond/schema/db";
 import { isAuxiliaryKind, isThumbnailKind } from "@shared/save-file-names";
 import { and, eq, inArray } from "drizzle-orm";
-import sharp from "sharp";
 import { ulid } from "ulid";
 import { z } from "zod";
 import { getDb } from "../db";
@@ -37,6 +36,7 @@ import {
   EagleVideoNotesSchema,
   foldAnnotationsIntoNotes,
 } from "../lib/eagle-annotations";
+import { loadSharp } from "../lib/sharp";
 import { isThumbnailSidecar } from "./eagle-import";
 import { EaglePaletteSchema, eaglePaletteColor } from "./eagle-metadata";
 import { executeBatch } from "./executor";
@@ -902,6 +902,7 @@ async function exportDirectory(
   input: EaglePackageExportInput,
   destination: string,
 ): Promise<{ exported: number }> {
+  const sharp = await loadSharp();
   const root = await realpath(destination);
   if (input.items.length === 0) throw new Error("Select Saves to export.");
   const folders = input.folders ?? [];

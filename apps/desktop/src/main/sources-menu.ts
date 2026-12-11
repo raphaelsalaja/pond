@@ -2,7 +2,9 @@ import { SOURCES, sourceLabel } from "@pond/schema";
 import log from "electron-log/main.js";
 import type { MenuActionId } from "../shared/constants";
 import type { ShortcutId } from "../shared/shortcuts";
-import { syncAllSources, syncSource } from "./core/sync";
+
+/** Sync pulls in every source's client, so it loads on the first click rather than with the menu at launch. */
+const loadSync = () => import("./core/sync");
 
 interface SourcesMenuOptions {
   accelerator: (id: ShortcutId) => string | undefined;
@@ -20,9 +22,11 @@ export function sourcesSubmenu({
   ).map((source) => ({
     label: `Sync ${sourceLabel(source)}`,
     click: () => {
-      void syncSource(source, { trigger: "manual" }).catch((cause: unknown) =>
-        log.warn(`[pond menu] sync ${source} failed`, cause),
-      );
+      void loadSync()
+        .then(({ syncSource }) => syncSource(source, { trigger: "manual" }))
+        .catch((cause: unknown) =>
+          log.warn(`[pond menu] sync ${source} failed`, cause),
+        );
     },
   }));
   return [
@@ -30,7 +34,12 @@ export function sourcesSubmenu({
       label: "Sync All",
       accelerator: accelerator("sources.sync-all"),
       registerAccelerator: false,
-      click: () => void syncAllSources({ trigger: "manual" }),
+      click: () =>
+        void loadSync()
+          .then(({ syncAllSources }) => syncAllSources({ trigger: "manual" }))
+          .catch((cause: unknown) =>
+            log.warn("[pond menu] sync all failed", cause),
+          ),
     },
     ...syncItems,
     { type: "separator" },

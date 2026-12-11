@@ -5,8 +5,8 @@ import type { Capture, CaptureMedia } from "@pond/schema/raw";
 import { app, session } from "electron";
 import type { BrowserWindow } from "electron";
 import log from "electron-log/main.js";
-import sharp from "sharp";
 import { z } from "zod";
+import { loadSharp } from "../../../lib/sharp";
 import { partitionForIngest } from "../../sync/accounts";
 import {
   adapt as adaptThreads,
@@ -674,6 +674,7 @@ async function padScreenshot(
   raw: { width: number; height: number },
   scheme: "light" | "dark",
 ): Promise<{ bytes: Buffer; width: number; height: number }> {
+  const sharp = await loadSharp();
   const pad = SCREENSHOT_PADDING_CSS * CAPTURE_DEVICE_SCALE_FACTOR;
   const background =
     scheme === "light"

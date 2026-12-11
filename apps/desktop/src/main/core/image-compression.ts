@@ -5,13 +5,13 @@ import type { Transaction, TxSaveFile } from "@pond/schema/tx";
 import { THUMBNAIL_KIND, webpThumbnailFilename } from "@shared/save-file-names";
 import { inArray } from "drizzle-orm";
 import pLimit from "p-limit";
-import sharp from "sharp";
 import type { ImageCompressionRequest } from "../../shared/conversion-contracts";
 import { getDb } from "../db";
 import { encodeBlurhash } from "../lib/blurhash";
 import { decodeHeicOnMacIfNeeded } from "../lib/heic";
 import { extractPalette } from "../lib/palette";
 import { sha256Hex } from "../lib/sha256";
+import { loadSharp } from "../lib/sharp";
 import { resolvePaths, saveDirIn } from "../paths";
 import { executeBatch } from "./executor";
 import { renderThumbnail } from "./save-thumbnail-file";
@@ -161,6 +161,7 @@ export async function encodeCompressedImage(
   mode: ImageCompressionRequest["mode"],
   quality: number,
 ): Promise<Buffer | null> {
+  const sharp = await loadSharp();
   const extension = extname(path).slice(1).toLowerCase();
   const input = (await decodeHeicOnMacIfNeeded(source)) ?? source;
   if (mode === "upscale") {
@@ -266,6 +267,7 @@ async function compressionTransaction(
   compressed: Buffer,
   mode: ImageCompressionRequest["mode"],
 ): Promise<Transaction> {
+  const sharp = await loadSharp();
   const metadata = await sharp(compressed, {
     animated: candidate.file.path.toLowerCase().endsWith(".gif"),
   }).metadata();

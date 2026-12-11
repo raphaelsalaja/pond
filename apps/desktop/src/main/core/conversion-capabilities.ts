@@ -1,10 +1,11 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import sharp from "sharp";
+import type sharp from "sharp";
 import type {
   ConversionCapability,
   ConversionFormat,
 } from "../../shared/conversion-contracts";
+import { loadSharp } from "../lib/sharp";
 import { binariesAvailable } from "./refresh/binaries";
 
 interface FormatDefinition {
@@ -320,16 +321,20 @@ export function conversionCapabilities(input?: {
   return value;
 }
 
-function isSharpFormat(format: string): format is keyof typeof sharp.format {
-  return Object.hasOwn(sharp.format, format);
+function isSharpFormat(
+  formats: typeof sharp.format,
+  format: string,
+): format is keyof typeof sharp.format {
+  return Object.hasOwn(formats, format);
 }
 
 async function loadConversionCapabilities(
   ffmpegPath: string | null,
 ): Promise<Array<ConversionCapability>> {
+  const sharp = await loadSharp();
   const sharpOutputs = new Set(
     Object.keys(sharp.format).filter((format) => {
-      if (!isSharpFormat(format)) {
+      if (!isSharpFormat(sharp.format, format)) {
         return false;
       }
       const { output } = sharp.format[format];
@@ -393,6 +398,7 @@ async function readFfmpegList(
 }
 
 async function probeSharpAdapter(format: ConversionFormat): Promise<boolean> {
+  const sharp = await loadSharp();
   try {
     const image = sharp({
       create: {

@@ -1,5 +1,8 @@
 /** Pure decisions for app start and shutdown, kept separate so they can be tested per platform. */
 
+/** Windows and Linux have no wasOpenedAtLogin, so the login item passes this flag instead. */
+export const LOGIN_LAUNCH_ARG = "--hidden";
+
 /**
  * Whether Pond keeps running after its last window closes. macOS always does;
  * Windows only when the user asked to keep running in the tray, because the

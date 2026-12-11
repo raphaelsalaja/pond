@@ -1,4 +1,3 @@
-import sharp from "sharp";
 import {
   DHASH_HEIGHT,
   DHASH_WIDTH,
@@ -6,10 +5,12 @@ import {
   hashToHex,
 } from "./fingerprint/dhash";
 import { decodeHeicOnMacIfNeeded } from "./heic";
+import { loadSharp } from "./sharp";
 
 export async function encodePhash(
   source: string | Buffer,
 ): Promise<string | null> {
+  const sharp = await loadSharp();
   try {
     const decoded = await decodeHeicOnMacIfNeeded(source, 64);
     const pixels = await sharp(decoded ?? source)

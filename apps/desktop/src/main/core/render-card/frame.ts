@@ -1,4 +1,4 @@
-import sharp from "sharp";
+import { loadSharp } from "../../lib/sharp";
 
 export interface FrameColor {
   r: number;
@@ -30,6 +30,7 @@ const PAGE: Record<"light" | "dark", FrameColor> = {
  * so its top-left pixel is that surface: black for X, #181818 for Threads in dark.
  */
 export async function surfaceOf(png: Buffer): Promise<FrameColor | null> {
+  const sharp = await loadSharp();
   try {
     const { data, info } = await sharp(png)
       .ensureAlpha()
@@ -47,6 +48,7 @@ export async function surfaceOf(png: Buffer): Promise<FrameColor | null> {
 }
 
 async function roundCorners(bytes: Buffer, radiusPx: number): Promise<Buffer> {
+  const sharp = await loadSharp();
   if (radiusPx <= 0) return bytes;
   const meta = await sharp(bytes).metadata();
   const width = meta.width ?? 0;
@@ -69,6 +71,7 @@ export async function frameCard(
   scheme: "light" | "dark",
   { padCss, radiusCss, scale, surface }: FrameOptions,
 ): Promise<FramedCard> {
+  const sharp = await loadSharp();
   const color = surface ?? PAGE[scheme];
   let pipeline = sharp(bytes);
   if (padCss > 0) {

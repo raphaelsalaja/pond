@@ -8,7 +8,6 @@ import {
 } from "@shared/save-file-names";
 import log from "electron-log/main.js";
 import pLimit from "p-limit";
-import sharp from "sharp";
 import {
   DownloadSizeError,
   fetchDownload,
@@ -20,6 +19,7 @@ import type {
   MediaFetcher,
   TransferOptions,
 } from "./download-transfer";
+import { loadSharp } from "./sharp";
 
 const MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024;
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
@@ -300,6 +300,7 @@ const ICO_ENTRY_BYTES = 16;
 
 /** Sites serve broken bytes under an image content type, so decode the pixels instead of trusting the header. */
 export async function isReadableImage(buf: Buffer): Promise<boolean> {
+  const sharp = await loadSharp();
   if (buf.subarray(0, 4).equals(ICO_HEADER)) return isReadableIco(buf);
   try {
     await sharp(buf).stats();

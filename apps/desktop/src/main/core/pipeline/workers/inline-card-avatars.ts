@@ -3,9 +3,9 @@ import { extname } from "node:path";
 import type { SaveFile } from "@pond/schema/db";
 import type { Capture, CaptureMedia } from "@pond/schema/raw";
 import type { TxSaveFile } from "@pond/schema/tx";
-import sharp from "sharp";
 import { fetchAvatarToTxFile } from "../../../lib/blob";
 import { decodeHeicOnMacIfNeeded } from "../../../lib/heic";
+import { loadSharp } from "../../../lib/sharp";
 import { saveFile } from "../../../paths";
 import { readLibraryMedia } from "../../storage/library-media-storage";
 import { mediaFilesByUrl } from "./card-media-files";
@@ -224,6 +224,7 @@ async function bytesToCardDataUrl(
   bytes: Buffer,
   mime: string,
 ): Promise<string | null> {
+  const sharp = await loadSharp();
   try {
     const decoded = await decodeHeicOnMacIfNeeded(bytes, CARD_IMAGE_LONG_EDGE);
     const pipeline = sharp(decoded ?? bytes, { failOn: "none" });
