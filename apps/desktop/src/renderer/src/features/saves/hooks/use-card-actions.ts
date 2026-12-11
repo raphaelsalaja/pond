@@ -1,5 +1,5 @@
 import { isHTMLElement } from "@pond/ui/dom";
-import { useCallback, useEffect, useLayoutEffect } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { canImportDrop } from "@/features/saves/lib/import-feedback";
 import type { SaveListMode } from "@/features/saves/lib/list";
 import {
@@ -17,14 +17,10 @@ import {
 import { isLibrarySaveDrag } from "@/features/saves/lib/start-drag";
 import { runViewerAction } from "@/features/saves/lib/viewer-actions";
 import { requestQuickPreview } from "@/features/saves/state/quick-preview";
-import {
-  useSelectionActive,
-  useSelectionSize,
-} from "@/features/saves/state/selection";
+import { useSelectionActive } from "@/features/saves/state/selection";
 import { usePrefs } from "@/shared/state/prefs";
 
 interface CardActions {
-  selectionSize: number;
   multiSelectActive: boolean;
   handleCardClick: (id: string, e: React.MouseEvent) => void;
   handleCardPick: (id: string, e: React.MouseEvent) => void;
@@ -41,8 +37,12 @@ export function useCardActions(
   importFolder?: PasteImportTarget,
 ): CardActions {
   const [viewer] = usePrefs("viewer");
-  const selectionSize = useSelectionSize();
   const multiSelectActive = useSelectionActive();
+  /** Cards read these callbacks through context, so a new id list must not make new callbacks and re-render every card. */
+  const idsRef = useRef(filteredIds);
+  useLayoutEffect(() => {
+    idsRef.current = filteredIds;
+  });
 
   const focus = useCallback(
     (id: string) => {
@@ -70,17 +70,14 @@ export function useCardActions(
       const meta = e.metaKey || e.ctrlKey;
       const shift = e.shiftKey;
       if (meta || shift) e.preventDefault();
-      clickSave(id, { meta, shift }, filteredIds);
+      clickSave(id, { meta, shift }, idsRef.current);
     },
-    [filteredIds, viewer.peekClick],
+    [viewer.peekClick],
   );
 
-  const handleCardPick = useCallback(
-    (id: string, e: React.MouseEvent) => {
-      pickSave(id, { shift: e.shiftKey }, filteredIds);
-    },
-    [filteredIds],
-  );
+  const handleCardPick = useCallback((id: string, e: React.MouseEvent) => {
+    pickSave(id, { shift: e.shiftKey }, idsRef.current);
+  }, []);
 
   /** Before paint, so a grid that just mounted never shows beside the Save another page left selected. */
   useLayoutEffect(() => {
@@ -138,7 +135,6 @@ export function useCardActions(
   );
 
   return {
-    selectionSize,
     multiSelectActive,
     handleCardClick,
     handleCardPick,

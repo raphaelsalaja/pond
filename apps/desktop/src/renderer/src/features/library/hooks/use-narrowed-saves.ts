@@ -113,6 +113,22 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
       );
     }
   }, [folderId, folderViews, viewsReady]);
+  /**
+   * Keyed by the ids, not the folder list: any folder or membership change makes a new list,
+   * which would cancel the page in flight and reload every loaded page.
+   */
+  const folderScopeKey =
+    !searchEverywhere && nav.kind === "folder"
+      ? [
+          ...(includeSubfolders
+            ? descendantFolderIds(nav.id, folders)
+            : [nav.id]),
+        ].join("\n")
+      : null;
+  const folderScope = useMemo(
+    () => (folderScopeKey === null ? undefined : folderScopeKey.split("\n")),
+    [folderScopeKey],
+  );
   const request = useMemo<LibraryQueryRequest>(
     () => ({
       query: postKey
@@ -147,14 +163,7 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
           !searchEverywhere && nav.kind === "inbox"
             ? inboxScope(nav)
             : undefined,
-        folderIds:
-          !searchEverywhere && nav.kind === "folder"
-            ? [
-                ...(includeSubfolders
-                  ? descendantFolderIds(nav.id, folders)
-                  : [nav.id]),
-              ]
-            : undefined,
+        folderIds: folderScope,
         tag: !searchEverywhere && nav.kind === "tag" ? nav.name : undefined,
         saveIds:
           !searchEverywhere && mode === "recents"
@@ -178,8 +187,7 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
       mode,
       sourceFilter,
       nav,
-      includeSubfolders,
-      folders,
+      folderScope,
       recentSaveIds,
       addedSince,
     ],
