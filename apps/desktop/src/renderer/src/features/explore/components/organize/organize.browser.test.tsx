@@ -103,7 +103,7 @@ describe("organize panel", () => {
     expect(style()?.textContent).toBe("3D");
   });
 
-  it("heads the Shape Creator with Back, its title, Undo and Clear, with nothing to undo or clear yet", async () => {
+  it("heads the Shape Creator with its title, Undo, Clear and Close, with nothing to undo or clear yet", async () => {
     await open(INITIAL_ORGANIZATION);
     await act(async () =>
       document
@@ -133,7 +133,7 @@ describe("organize panel", () => {
       "Draw a shape, or upload an image.",
     );
 
-    await click("Back");
+    await click("Close Shape Creator");
     expect(style()).not.toBe(null);
     expect(value.figure).toBe("circle");
   });

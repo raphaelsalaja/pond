@@ -1,4 +1,4 @@
-import { IconArrowLeft, IconTrash, IconUndo, IconUpload } from "@pond/icons";
+import { IconTrash, IconUndo, IconUpload, IconXmark } from "@pond/icons";
 import { Button, Input, Toolbar, Tooltip } from "@pond/ui";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -94,8 +94,8 @@ function silhouetteOf(
 
 /**
  * The custom figure's editor: draw a silhouette with the pointer, or upload a picture whose see-through or dark parts
- * become one, then Use Shape. Undo takes back the last stroke and Clear starts over. `title` sits in the header between
- * Back and those two, a row like the ones in the Organize panel it takes over.
+ * become one, then Use Shape. Undo takes back the last stroke and Clear starts over. `title` heads the view, with
+ * those two and Close at the end of a row like the ones in the Organize panel it takes over.
  */
 export function SilhouetteCreator({
   title,
@@ -145,18 +145,6 @@ export function SilhouetteCreator({
     <>
       <div className={styles.body}>
         <div className={styles.header}>
-          <Tooltip label="Back">
-            <Button
-              icon
-              size="sm"
-              variant="ghost"
-              aria-label="Back"
-              className={styles.back}
-              onClick={onBack}
-            >
-              <IconArrowLeft />
-            </Button>
-          </Tooltip>
           {title}
           <Toolbar.Root aria-label="Shape" className={styles.edits}>
             <Tooltip label="Undo">
@@ -186,6 +174,18 @@ export function SilhouetteCreator({
               </Toolbar.Button>
             </Tooltip>
           </Toolbar.Root>
+          <Tooltip label="Close">
+            <Button
+              icon
+              size="sm"
+              variant="ghost"
+              aria-label="Close Shape Creator"
+              className={styles.close}
+              onClick={onBack}
+            >
+              <IconXmark />
+            </Button>
+          </Tooltip>
         </div>
         <div className={styles.frame}>
           <canvas

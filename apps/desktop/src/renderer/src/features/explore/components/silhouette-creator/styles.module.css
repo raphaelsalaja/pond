@@ -6,24 +6,24 @@
   padding: var(--ds-space-xl) var(--ds-space-xl) var(--ds-space-md);
 }
 
-/* One row as tall as the panel's: Back, the title, then Undo and Clear at the end. */
+/* One row as tall as the panel's: the title, then Undo, Clear and Close at the end. */
 .header {
   display: flex;
-  gap: var(--ds-space-xs);
+  gap: var(--ds-space-2xs);
   align-items: center;
   height: var(--ds-size-md);
-}
-
-/* The arrow lines up with the pad's edge rather than its button's. */
-.back {
-  margin-inline-start: calc(var(--ds-space-sm) * -1);
 }
 
 .header .edits {
   flex-direction: row;
   gap: var(--ds-space-2xs);
   width: auto;
-  margin-inline: auto calc(var(--ds-space-sm) * -1);
+  margin-inline-start: auto;
+}
+
+/* The cross lines up with the pad's edge rather than its button's. */
+.close {
+  margin-inline-end: calc(var(--ds-space-sm) * -1);
 }
 
 .frame {
