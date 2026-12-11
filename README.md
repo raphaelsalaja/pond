@@ -2,6 +2,15 @@
 
 Pond keeps what you save from the web in a library folder on your computer: posts, images, videos, links, and pages. There's no Pond account and no Pond cloud.
 
+![The Pond Library: a grid of saved images and videos, with one Save open beside it](.github/assets/library.webp)
+
+- **Sources** bring in what you've liked, bookmarked, or saved on X, Instagram, Pinterest, Reddit, YouTube, Are.na, GitHub, and [more](https://github.com/raphaelsalaja/pond/wiki/Supported-Sources), through your own signed-in browser.
+- **The browser extension** saves the page, image, or video you're looking at.
+- **Every Save is a folder** with the original files and a JSON file beside them. Web pages are archived as WARC. Back the Library up, move it, or keep it in iCloud Drive.
+- **Search** by text, tag, Source, or meaning, or ask in a sentence like "night scenes with one warm light". Captions, text in images, and transcripts are made on your computer.
+- **Duplicates** are found by what's in the file, not its name.
+- **Your own tools** reach the Library through a Local API, an MCP server, a CLI, and Raycast and Alfred extensions.
+
 The [wiki](https://github.com/raphaelsalaja/pond/wiki) covers every feature, from [Sources](https://github.com/raphaelsalaja/pond/wiki/Sources) and [Fish](https://github.com/raphaelsalaja/pond/wiki/Fish) to the [Model Context Protocol](https://github.com/raphaelsalaja/pond/wiki/Model-Context-Protocol), the [Local API](https://github.com/raphaelsalaja/pond/wiki/Local-API), and [Troubleshooting](https://github.com/raphaelsalaja/pond/wiki/Troubleshooting).
 
 ## Install
