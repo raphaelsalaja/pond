@@ -7,7 +7,7 @@ export interface Rgb {
   b: number;
 }
 
-export function parseHex(hex: string): Rgb | null {
+function parseHex(hex: string): Rgb | null {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
   if (!m?.[1]) return null;
   const n = Number.parseInt(m[1], 16);

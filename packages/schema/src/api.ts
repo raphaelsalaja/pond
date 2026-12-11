@@ -92,7 +92,7 @@ export const API_THUMBNAIL_SIZES = [
   "original",
 ] as const;
 
-export const ApiCursorSchema = z.object({
+const ApiCursorSchema = z.object({
   value: z.union([z.string(), z.number(), z.null()]),
   id: z.string(),
   /** Pin position of the last row. Absent when it isn't pinned. */
@@ -155,7 +155,7 @@ export const API_SAVE_STATUSES = [
 ] as const;
 
 /** Which extracted text exists. Read it with `/saves/text`. */
-export const ApiSaveTextFlagsSchema = z.object({
+const ApiSaveTextFlagsSchema = z.object({
   caption: z.boolean(),
   ocr: z.boolean(),
   transcript: z.boolean(),

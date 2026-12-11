@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import {
   mkdir,
@@ -42,6 +41,7 @@ import type {
 } from "./library-format";
 import { libraryWriteBlock } from "./library-placement";
 import { isSaveFolderName } from "./library-sidecars";
+import { sha256Hex } from "./sha256";
 
 interface SaveMetadata {
   id: string;
@@ -75,10 +75,6 @@ interface SaveMetadata {
     mediaType?: MediaType | null;
     coverIndex?: number;
   };
-}
-
-function sha256(bytes: Buffer): string {
-  return createHash("sha256").update(bytes).digest("hex");
 }
 
 function decodeFile(file: TxSaveFile) {
@@ -125,7 +121,7 @@ export function mergeWrittenFiles(
       kind: inferKindFromFilename(file.filename),
       ...entries.get(file.filename),
       path: file.filename,
-      sha256: sha256(file.buf),
+      sha256: sha256Hex(file.buf),
       size: file.buf.length,
     });
   }

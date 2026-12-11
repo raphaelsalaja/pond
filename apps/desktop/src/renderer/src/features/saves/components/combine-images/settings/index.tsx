@@ -22,9 +22,9 @@ import {
 } from "@pond/ui";
 import type { CombineImagesOptions } from "@shared/combine-images-contracts";
 import type { CombineLayout } from "@shared/combine-images-layout";
+import { clamp } from "@shared/math";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
-import { clamp } from "@/shared/lib/math";
 import {
   LIMITS,
   QUALITIES,

@@ -41,23 +41,11 @@ import { transcript } from "./transcript";
 import { typeField } from "./type";
 import { url } from "./url";
 
-export type { FieldDescriptor, FieldGroup, FieldPreset } from "./descriptor";
+export type { FieldDescriptor } from "./descriptor";
 export { aspectFromDims, orientationFromDims } from "./dims";
 export { fileExtension } from "./format";
-export {
-  parseSplitPostKey,
-  type SplitPostRef,
-  splitPostKey,
-  splitPostPredicate,
-  splitPostSourceIdSql,
-} from "./post";
-export {
-  durationProjection,
-  folderExists,
-  tagsDistinctCount,
-  tagsEmpty,
-  tagsExists,
-} from "./sql";
+export { splitPostKey, splitPostPredicate } from "./post";
+export { durationProjection, tagsEmpty } from "./sql";
 
 const orientationFieldId = "shape";
 

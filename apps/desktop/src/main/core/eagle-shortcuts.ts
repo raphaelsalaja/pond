@@ -7,6 +7,7 @@ import {
   shortcutPlatformFromName,
 } from "../../shared/shortcuts";
 import type { ShortcutId } from "../../shared/shortcuts";
+import { errnoCode } from "../lib/errno";
 
 const EagleSettingsSchema = z.object({
   preferences: z.object({
@@ -222,10 +223,6 @@ export function parseEagleShortcuts(
       platform,
     ),
   };
-}
-
-function errnoCode(cause: unknown): string | null {
-  return cause instanceof Error && "code" in cause ? String(cause.code) : null;
 }
 
 export async function readEagleShortcuts(

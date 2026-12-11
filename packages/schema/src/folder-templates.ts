@@ -5,7 +5,7 @@ import {
   FolderPresentationSchema,
 } from "./folder-presentation";
 
-export const FOLDER_TEMPLATE_NODE_LIMIT = 200;
+const FOLDER_TEMPLATE_NODE_LIMIT = 200;
 
 /** The folder view settings a template carries; Save-specific ones (pins, manual order, cover, random seed) stay with the Library. */
 export const FolderTemplateViewSchema = FolderPresentationSchema.pick({

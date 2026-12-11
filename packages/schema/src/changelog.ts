@@ -59,7 +59,6 @@ export const ChangelogEntrySchema = z
   );
 
 export type ChangelogEntry = z.infer<typeof ChangelogEntrySchema>;
-export type ChangelogSection = ChangelogEntry["sections"][number];
 
 const FRONTMATTER = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/;
 

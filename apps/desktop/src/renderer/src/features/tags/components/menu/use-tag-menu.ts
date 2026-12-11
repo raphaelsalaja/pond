@@ -6,6 +6,7 @@ import type { TagGroupRow } from "@/features/tags/state/tag-groups";
 import type { TagRow } from "@/features/tags/state/tags";
 import { errorCopy } from "@/shared/lib/error-copy";
 import { placeCreateOptionLast } from "@/shared/lib/picker-order";
+import { byName } from "@/shared/lib/sort";
 import { parseTagBatch, partitionPickerTags } from "./lib";
 import type { CreateInfo, TagPickerRow, TagSection } from "./types";
 
@@ -28,10 +29,6 @@ interface TagMenuOptions {
 
 function rowId(row: TagPickerRow) {
   return row.id;
-}
-
-function byName(a: TagRow, b: TagRow) {
-  return a.name.localeCompare(b.name);
 }
 
 function gridColumns(size: "sm" | "md" | "lg") {

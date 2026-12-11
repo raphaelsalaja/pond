@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { extname, join } from "node:path";
 import { saves } from "@pond/schema/db";
 import type { Save, SaveFile } from "@pond/schema/db";
@@ -12,6 +11,7 @@ import { getDb } from "../db";
 import { encodeBlurhash } from "../lib/blurhash";
 import { decodeHeicOnMacIfNeeded } from "../lib/heic";
 import { extractPalette } from "../lib/palette";
+import { sha256Hex } from "../lib/sha256";
 import { resolvePaths, saveDirIn } from "../paths";
 import { executeBatch } from "./executor";
 import { renderThumbnail } from "./save-thumbnail-file";
@@ -286,7 +286,7 @@ async function compressionTransaction(
       mode === "webp" || mode === "remove-background"
         ? "image/webp"
         : candidate.file.mimeType,
-    sha256: digest(compressed),
+    sha256: sha256Hex(compressed),
     size: compressed.length,
     width: metadata.width ?? candidate.file.width,
     height: metadata.pageHeight ?? metadata.height ?? candidate.file.height,
@@ -312,7 +312,7 @@ async function compressionTransaction(
       const updatedThumbnail: SaveFile = {
         ...candidate.thumbnail.file,
         path: thumbnailPath,
-        sha256: digest(thumbnailBytes),
+        sha256: sha256Hex(thumbnailBytes),
         size: thumbnailBytes.length,
         mimeType: "image/webp",
         width: thumbnailMetadata.width ?? null,
@@ -385,10 +385,6 @@ function renameList(
     ...(thumbnailRename ? [thumbnailRename] : []),
   ];
   return renames.length > 0 ? renames : undefined;
-}
-
-function digest(bytes: Buffer): string {
-  return createHash("sha256").update(bytes).digest("hex");
 }
 
 function optimizeSvg(source: Buffer): Buffer {

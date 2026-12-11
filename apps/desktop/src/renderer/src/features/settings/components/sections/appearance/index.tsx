@@ -15,11 +15,11 @@ import {
 } from "@pond/schema/db";
 import type { Prefs, ThemeAppearance, ThemeDef } from "@pond/schema/db";
 import { ColorField, Select, Settings, Slider } from "@pond/ui";
+import { clamp as clampNum } from "@shared/math";
 import { z } from "zod";
 import type { Binding } from "@/features/settings/components/engine";
 import { RangeValue } from "@/features/settings/components/range-value";
 import { PresetSelect } from "@/features/settings/components/sections/theme";
-import { clamp as clampNum } from "@/shared/lib/math";
 
 const DEFAULTS = DEFAULT_PREFS.preferences;
 

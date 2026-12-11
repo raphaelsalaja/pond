@@ -1,3 +1,4 @@
+import { clamp } from "../../../shared/math";
 interface Point {
   x: number;
   y: number;
@@ -17,10 +18,6 @@ function gap(area: Rect, point: Point): number {
   const dx = Math.max(area.x - point.x, 0, point.x - (area.x + area.width));
   const dy = Math.max(area.y - point.y, 0, point.y - (area.y + area.height));
   return Math.hypot(dx, dy);
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(Math.max(value, min), max);
 }
 
 /** Centers on the pointer and slides inward at screen edges, on the display under the pointer or the nearest one. */

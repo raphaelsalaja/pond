@@ -22,7 +22,7 @@ export const EXTENSION_KEY =
   "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3Zo8eCTaDeFH3Cc8yLtm6FiH3ALU8SMbH+oTFnjzBbD1+zUy1chc0P4c62tYvW4rBiO3CKt2Ycn3u1PmbkBPzuu/65YA7AZMA9+Oyp3QHhsjC1lED4EdCKQJK2WuyLv0k4kG22HQGUN83n9vdx/fPYRk3IL4yFplWUrcsApFOVAIVvhoMizpYfnBvey64aY9FTAFSKd+iYyA7J/yVzRh4AyjYRJFlmdA8K9aMaGZ/Ta4UvUrqoGBkgyGGH+hoVsPvgxW/+w5+JWAThT9ApAVEeuuZp9LeNwmnI2zUFxS0JRf6LHIDy7kbtTOVW5g9eOaS9G3Gs13j2VPC1Yyu7zxTQIDAQAB";
 
 /** The Chrome Web Store assigns its own ID because it rejects `manifest.key` on a new listing. */
-export const CHROME_WEB_STORE_ID = "ghigndnldiagchoaifgndleogpkendbc";
+const CHROME_WEB_STORE_ID = "ghigndnldiagchoaifgndleogpkendbc";
 
 /** Firefox rejects `manifest.key`, so the gecko id is pinned here for `allowed_extensions`. */
 export const FIREFOX_EXTENSION_ID = "desktop@pond.so";
@@ -80,12 +80,12 @@ export const saveLookupSchema = z.object({ id: z.string().nullable() });
 
 export type SaveLookup = z.infer<typeof saveLookupSchema>;
 
-export const nativeSuccessSchema = z.object({
+const nativeSuccessSchema = z.object({
   ok: z.literal(true),
   data: z.unknown(),
 });
 
-export const nativeErrorSchema = z.object({
+const nativeErrorSchema = z.object({
   ok: z.literal(false),
   error: z.string(),
 });

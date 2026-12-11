@@ -59,14 +59,7 @@ import { docs as video } from "./video/examples";
 import { docs as windowDocs } from "./window/examples";
 import { docs as wordmark } from "./wordmark/examples";
 
-export type {
-  ComponentDocs,
-  ComponentTier,
-  Example,
-  KeyBinding,
-  Part,
-} from "./shared/docs";
-export { TIER_LABELS } from "./shared/docs";
+export type { ComponentDocs } from "./shared/docs";
 
 export const COMPONENT_DOCS: ReadonlyArray<ComponentDocs> = [
   accordion,
@@ -129,7 +122,3 @@ export const COMPONENT_DOCS: ReadonlyArray<ComponentDocs> = [
   windowDocs,
   wordmark,
 ];
-
-export function docsFor(slug: string): ComponentDocs | undefined {
-  return COMPONENT_DOCS.find((docs) => docs.slug === slug);
-}
