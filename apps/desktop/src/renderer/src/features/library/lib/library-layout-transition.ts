@@ -62,8 +62,12 @@ const SETTLE = springEasing(0.72);
 const GLIDE = springEasing(0.88);
 
 const layoutMarks = new WeakMap<HTMLElement, number>();
+const layoutMarkedAt = new WeakMap<HTMLElement, number>();
 
-/** Pane toggles are discrete layout changes, so settled resize observers should measure them on the next frame. */
+/**
+ * Pane toggles are discrete layout changes: settled resize observers measure them on the next frame, and the grid
+ * re-pack they cause glides. Every other re-pack, such as a sort, a filter or a window resize, snaps.
+ */
 export function markLibraryLayoutTransition(): void {
   const viewport = document.querySelector<HTMLElement>(
     "[data-library-grid-viewport]",
@@ -71,6 +75,7 @@ export function markLibraryLayoutTransition(): void {
   const root = viewport?.closest<HTMLElement>("[data-slot=window]");
   if (!root) return;
   root.dataset.layoutTransition = "";
+  layoutMarkedAt.set(root, performance.now());
   const existing = layoutMarks.get(root);
   if (existing !== undefined) window.clearTimeout(existing);
   layoutMarks.set(
@@ -80,6 +85,13 @@ export function markLibraryLayoutTransition(): void {
       layoutMarks.delete(root);
     }, LAYOUT_MARK_MS),
   );
+}
+
+/** Whether a pane toggle marked the window holding this grid within the last `LAYOUT_MARK_MS`. */
+export function libraryLayoutMarked(container: HTMLElement): boolean {
+  const root = container.closest<HTMLElement>("[data-slot=window]");
+  const at = root ? layoutMarkedAt.get(root) : undefined;
+  return at !== undefined && performance.now() - at <= LAYOUT_MARK_MS;
 }
 
 /** The mounted cards of Saves that just arrived, top to bottom in their final layout positions. */

@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 import type { RefObject } from "react";
 import {
   itemIntersectsViewport,
+  libraryLayoutMarked,
   mountedLibraryArrivals,
   playLibraryArrivals,
   playLibraryLayoutTransition,
@@ -40,9 +41,10 @@ function mountedSaveIds(container: HTMLElement): Set<string> {
 }
 
 /**
- * Animates grid re-packs from the last committed layout rather than from a DOM snapshot taken when sync first
- * announces a Save. The query page can therefore land hundreds of milliseconds later without losing the transition,
- * and cards inserted above a scrolled viewport hold the user's scroll position instead of animating underneath them.
+ * Animates grid re-packs that an arrival or a pane toggle caused, from the last committed layout rather than from a
+ * DOM snapshot taken when sync first announces a Save. The query page can therefore land hundreds of milliseconds
+ * later without losing the transition, and cards inserted above a scrolled viewport hold the user's scroll position
+ * instead of animating underneath them.
  */
 export function useLibraryLayoutTransition(
   ref: RefObject<HTMLElement | null>,
@@ -99,7 +101,9 @@ export function useLibraryLayoutTransition(
 
     const arrivalOffscreen =
       arrivalInserted && landing.length === 0 && viewportTop > 1;
-    if (continuous && !burst && !arrivalOffscreen) {
+    /** Only an arrival or a pane toggle glides the grid; a sort, filter, edit or window resize re-packs in place. */
+    const deliberate = arrivedIds.length > 0 || libraryLayoutMarked(container);
+    if (continuous && deliberate && !burst && !arrivalOffscreen) {
       playLibraryLayoutTransition(container, {
         before: previous.byId,
         after: byId,
