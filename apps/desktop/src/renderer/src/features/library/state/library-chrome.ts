@@ -1,6 +1,6 @@
 import { useSelector } from "@tanstack/react-store";
 import { Store } from "@tanstack/store";
-import { beginLibraryLayoutTransition } from "@/features/library/lib/library-layout-transition";
+import { markLibraryLayoutTransition } from "@/features/library/lib/library-layout-transition";
 import type { LibraryNav } from "@/shared/lib/library-nav";
 import { currentRouteMeta, useRouteMeta } from "@/shared/lib/route-meta";
 
@@ -101,7 +101,7 @@ export const libraryChrome = {
     );
   },
   toggleSidebar(): void {
-    beginLibraryLayoutTransition();
+    markLibraryLayoutTransition();
     store.setState((s) => {
       const sidebarOpen = !s.sidebarOpen;
       try {
@@ -124,7 +124,7 @@ export const libraryChrome = {
   },
   setDetailsOpen(detailsOpen: boolean): void {
     if (store.state.detailsOpen === detailsOpen) return;
-    beginLibraryLayoutTransition();
+    markLibraryLayoutTransition();
     try {
       window.localStorage.setItem("pond.details", detailsOpen ? "1" : "0");
     } catch {

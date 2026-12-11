@@ -1,28 +1,126 @@
-import { useEffect, useLayoutEffect } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { RefObject } from "react";
 import {
-  beginLibraryLayoutTransition,
-  completeLibraryLayoutTransition,
+  itemIntersectsViewport,
+  libraryLayoutMarked,
+  mountedLibraryArrivals,
   playLibraryArrivals,
-  takeLibraryArrivals,
+  playLibraryLayoutTransition,
+  scrollAnchorShift,
 } from "@/features/library/lib/library-layout-transition";
-import { onArrivals, takeArrival } from "@/features/saves";
+import type { LayoutGeometry } from "@/features/library/lib/library-layout-transition";
+import { arrivalBurstActive, takeArrival } from "@/features/saves";
 
-export function useLibraryLayoutTransition<Version>(
+interface CommittedLayout {
+  byId: Map<string, LayoutGeometry>;
+  byTop: Array<LayoutGeometry>;
+  mountedIds: Set<string>;
+  parent: HTMLElement | null;
+}
+
+interface LibraryLayoutTransitionOptions {
+  getScrollElement: () => HTMLElement | null;
+  scrollMargin: number;
+}
+
+function geometry(items: ReadonlyArray<LayoutGeometry>) {
+  return {
+    byId: new Map(items.map((item) => [item.id, item])),
+    byTop: [...items].sort((a, b) => a.top - b.top || a.left - b.left),
+  };
+}
+
+function mountedSaveIds(container: HTMLElement): Set<string> {
+  const ids = new Set<string>();
+  for (const card of container.querySelectorAll<HTMLElement>(
+    "[data-library-card]",
+  )) {
+    if (card.dataset.saveId) ids.add(card.dataset.saveId);
+  }
+  return ids;
+}
+
+/**
+ * Animates grid re-packs that an arrival or a pane toggle caused, from the last committed layout rather than from a
+ * DOM snapshot taken when sync first announces a Save. The query page can therefore land hundreds of milliseconds
+ * later without losing the transition, and cards inserted above a scrolled viewport hold the user's scroll position
+ * instead of animating underneath them.
+ */
+export function useLibraryLayoutTransition(
   ref: RefObject<HTMLElement | null>,
-  layoutVersion: Version,
+  items: Array<LayoutGeometry>,
+  options: LibraryLayoutTransitionOptions,
 ): void {
-  /** Measures the grid before arriving Saves re-pack it, so the cards they push aside glide instead of jumping. */
-  useEffect(
-    () => onArrivals(() => beginLibraryLayoutTransition("arrival")),
-    [],
-  );
+  const committed = useRef<CommittedLayout | null>(null);
+  const { getScrollElement, scrollMargin } = options;
+
   useLayoutEffect(() => {
-    void layoutVersion;
     const container = ref.current;
     if (!container) return;
-    const landing = takeLibraryArrivals(container, takeArrival);
-    completeLibraryLayoutTransition(container, landing);
-    playLibraryArrivals(landing);
-  }, [ref, layoutVersion]);
+    const parent = getScrollElement();
+    const { byId, byTop } = geometry(items);
+    const previous = committed.current;
+    let shared = 0;
+    const inserted: Array<LayoutGeometry> = [];
+    if (previous) {
+      for (const item of items) {
+        if (previous.byId.has(item.id)) shared += 1;
+        else inserted.push(item);
+      }
+    }
+    const continuous =
+      previous !== null &&
+      shared > 0 &&
+      shared * 2 >= Math.min(previous.byId.size, items.length) &&
+      previous.parent === parent;
+    const arrivedIds = items.flatMap((item) =>
+      takeArrival(item.id) ? [item.id] : [],
+    );
+    const burst = arrivalBurstActive();
+    const arrived = new Set(arrivedIds);
+    const arrivalInserted = inserted.some((item) => arrived.has(item.id));
+
+    const scrollTop = parent?.scrollTop ?? 0;
+    const viewportTop = Math.max(0, scrollTop - scrollMargin);
+    const viewportBottom =
+      viewportTop + (parent?.clientHeight ?? Number.POSITIVE_INFINITY);
+    const landing = mountedLibraryArrivals(container, arrivedIds, byId).filter(
+      ({ item }) => itemIntersectsViewport(item, viewportTop, viewportBottom),
+    );
+
+    if (
+      continuous &&
+      parent &&
+      arrivalInserted &&
+      landing.length === 0 &&
+      viewportTop > 1
+    ) {
+      const shift = scrollAnchorShift(previous.byTop, byId, viewportTop);
+      if (shift !== null && Math.abs(shift) >= 0.5) parent.scrollTop += shift;
+    }
+
+    const arrivalOffscreen =
+      arrivalInserted && landing.length === 0 && viewportTop > 1;
+    /** Only an arrival or a pane toggle glides the grid; a sort, filter, edit or window resize re-packs in place. */
+    const deliberate = arrivedIds.length > 0 || libraryLayoutMarked(container);
+    if (continuous && deliberate && !burst && !arrivalOffscreen) {
+      playLibraryLayoutTransition(container, {
+        before: previous.byId,
+        after: byId,
+        landing,
+        viewportTop,
+        viewportBottom,
+        wave: arrivedIds.length > 0,
+        previouslyMounted: previous.mountedIds,
+      });
+    }
+    if (continuous) playLibraryArrivals(landing, { subdued: burst });
+
+    committed.current = {
+      byId,
+      byTop,
+      mountedIds: mountedSaveIds(container),
+      parent,
+    };
+  }, [ref, items, getScrollElement, scrollMargin]);
 }
