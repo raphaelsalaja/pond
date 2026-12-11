@@ -28,7 +28,10 @@ function recorder() {
   return {
     lines,
     pauses,
-    log: { warn: (line) => lines.push(line) },
+    log: {
+      warn: (line) => lines.push(line),
+      error: (line) => lines.push(line),
+    },
     pause: (seconds) => pauses.push(seconds),
   };
 }
@@ -84,7 +87,11 @@ void test("a transient failure is retried and the layout is baked", async () => 
   const io = recorder();
   const { bake, calls } = bakeThatFails(NO_FILE_SYSTEM, FINDER_CANT_GET);
 
-  const baked = await styleDmg("/dist/Pond-arm64.dmg", { bake, ...io });
+  const baked = await styleDmg("/dist/Pond-arm64.dmg", {
+    bake,
+    signed: false,
+    ...io,
+  });
 
   assert.equal(baked, true);
   assert.equal(calls.length, 3);
@@ -95,7 +102,7 @@ void test("a transient failure is retried and the layout is baked", async () => 
   );
 });
 
-void test("when every try fails transiently the DMG ships unstyled with a loud warning", async () => {
+void test("when every try of an unsigned build fails transiently the DMG ships unstyled with a loud warning", async () => {
   const io = recorder();
   const { bake, calls } = bakeThatFails(
     FINDER_CANT_SET,
@@ -105,7 +112,11 @@ void test("when every try fails transiently the DMG ships unstyled with a loud w
   const actions = process.env.GITHUB_ACTIONS;
   process.env.GITHUB_ACTIONS = "true";
   try {
-    const baked = await styleDmg("/dist/Pond-x64.dmg", { bake, ...io });
+    const baked = await styleDmg("/dist/Pond-x64.dmg", {
+      bake,
+      signed: false,
+      ...io,
+    });
 
     assert.equal(baked, false);
     assert.equal(calls.length, 3);
@@ -133,4 +144,48 @@ void test("any other failure still fails the build without retrying", async () =
   await assert.rejects(styleDmg("/dist/Pond-arm64.dmg", { bake, ...io }), disk);
   assert.equal(calls.length, 1);
   assert.deepEqual(io.pauses, []);
+});
+
+void test("a signed build fails once the tries run out instead of shipping unstyled", async () => {
+  const io = recorder();
+  const { bake, calls } = bakeThatFails(
+    FINDER_CANT_GET,
+    NO_FILE_SYSTEM,
+    FINDER_CANT_SET,
+  );
+
+  await assert.rejects(
+    styleDmg("/dist/Pond-arm64.dmg", { bake, signed: true, ...io }),
+    FINDER_CANT_SET,
+  );
+  assert.equal(calls.length, 3);
+  assert.deepEqual(io.pauses, [5, 10]);
+  assert.match(
+    io.lines.at(-1),
+    /Finder layout not baked into Pond-arm64\.dmg after 3 tries; failing the signed build/,
+  );
+  assert.equal(
+    io.lines.some((line) => line.startsWith("::warning")),
+    false,
+  );
+});
+
+void test("a build is treated as signed when CSC_LINK is set", async () => {
+  const io = recorder();
+  const { bake } = bakeThatFails(
+    FINDER_CANT_GET,
+    FINDER_CANT_GET,
+    FINDER_CANT_GET,
+  );
+  const link = process.env.CSC_LINK;
+  process.env.CSC_LINK = "certificate.p12";
+  try {
+    await assert.rejects(
+      styleDmg("/dist/Pond-arm64.dmg", { bake, ...io }),
+      FINDER_CANT_GET,
+    );
+  } finally {
+    if (link === undefined) delete process.env.CSC_LINK;
+    else process.env.CSC_LINK = link;
+  }
 });

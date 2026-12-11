@@ -31,9 +31,10 @@ exports.default = async function fixDmgWindows(buildResult) {
 };
 
 /**
- * The layout is cosmetic and every attempt starts again from the untouched DMG, so a transient
- * failure is retried and, once the tries run out, the DMG ships unstyled with a warning rather
- * than failing the build. Any other error still fails it.
+ * Every attempt starts again from the untouched DMG, so a transient failure is retried. Once the
+ * tries run out, an unsigned reviewer build ships unstyled with a warning, since the layout is
+ * cosmetic there. A signed build (CSC_LINK set, as in release.yml) fails instead, so a release
+ * never goes out without its layout. Any other error fails the build at once.
  */
 async function styleDmg(
   dmgPath,
@@ -42,6 +43,7 @@ async function styleDmg(
     pause = (seconds) => execFileSync("sleep", [String(seconds)]),
     log = console,
     attempts = ATTEMPTS,
+    signed = Boolean(process.env.CSC_LINK),
   } = {},
 ) {
   const name = path.basename(dmgPath);
@@ -53,6 +55,12 @@ async function styleDmg(
       if (!isTransientDmgError(error)) throw error;
       const reason = describe(error);
       if (attempt >= attempts) {
+        if (signed) {
+          log.error(
+            `[pond dmg] Finder layout not baked into ${name} after ${attempts} tries; failing the signed build. Last error: ${reason}`,
+          );
+          throw error;
+        }
         const message = `Finder layout not baked into ${name} after ${attempts} tries; it ships with electron-builder's layout. Last error: ${reason}`;
         log.warn(`[pond dmg] WARNING: ${message}`);
         if (process.env.GITHUB_ACTIONS === "true") {
