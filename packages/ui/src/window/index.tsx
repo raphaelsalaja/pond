@@ -303,5 +303,3 @@ export const Window = {
   Body,
   Handle,
 };
-export { useWindow, type WindowContextValue } from "./context";
-export type { WindowSide } from "./handle";

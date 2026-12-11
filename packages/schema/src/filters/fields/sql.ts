@@ -35,16 +35,8 @@ export function folderExists(folderIds: Array<string>): SQL {
   )`;
 }
 
-export function tagsExists(needle: SQL): SQL {
-  return jsonArrayExists(saves.tags, needle);
-}
-
 export function tagsEmpty(): SQL {
   return jsonArrayEmpty(saves.tags);
-}
-
-export function tagsDistinctCount(needle: SQL): SQL {
-  return jsonArrayDistinctCount(saves.tags, needle);
 }
 
 export function durationProjection(): SQL {

@@ -15,6 +15,7 @@ import { and, eq, inArray, like } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { ulid } from "ulid";
 import { getDb } from "../../db";
+import { chunk } from "../../lib/chunk";
 import {
   canonicalSourceId,
   DUPLICATE_SOURCE_ID_PATTERN,
@@ -53,14 +54,6 @@ export interface EnqueuePersistence {
 
 /** A Save the index holds apart because another Save keeps its post's Source ID; see `duplicateSourceId`. */
 const indexedAsDuplicate = like(saves.sourceId, DUPLICATE_SOURCE_ID_PATTERN);
-
-function chunk<T>(rows: Array<T>, size: number): Array<Array<T>> {
-  const groups: Array<Array<T>> = [];
-  for (let index = 0; index < rows.length; index += size) {
-    groups.push(rows.slice(index, index + size));
-  }
-  return groups;
-}
 
 /** One transaction, so a crash can't leave a half-ingested Save and a lost race leaves no tasks behind. */
 function insertNewBundles(

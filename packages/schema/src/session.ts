@@ -79,7 +79,6 @@ export const sessionImportPayloadSchema = z.object({
   /** Sources such as LinkedIn sign out every copy of a session used under another browser's user agent. */
   browser: browserAgentSchema.optional().catch(undefined),
 });
-export type SessionImportPayload = z.infer<typeof sessionImportPayloadSchema>;
 
 export const sessionImportResponseSchema = z.object({
   ok: z.boolean(),

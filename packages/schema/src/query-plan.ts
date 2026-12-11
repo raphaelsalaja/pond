@@ -4,11 +4,6 @@
  */
 
 import { z } from "zod";
-import type { Query } from "./filters/types";
-
-export interface QueryPlan {
-  filter: Query;
-}
 
 /**
  * Lenient parse of untrusted model output: `filter` passes through as unknown and is re-validated by the
@@ -19,10 +14,3 @@ export const rawQueryPlanSchema = z.object({
 });
 
 export type RawQueryPlan = z.infer<typeof rawQueryPlanSchema>;
-
-export function parseQueryPlan(
-  raw: z.input<typeof rawQueryPlanSchema>,
-): RawQueryPlan | null {
-  const res = rawQueryPlanSchema.safeParse(raw);
-  return res.success ? res.data : null;
-}

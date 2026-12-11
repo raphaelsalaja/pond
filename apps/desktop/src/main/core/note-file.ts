@@ -1,5 +1,4 @@
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,6 +30,7 @@ import { eq } from "drizzle-orm";
 import mime from "mime-types";
 import { ulid } from "ulid";
 import { getDb } from "../db";
+import { sha256Hex } from "../lib/sha256";
 import { saveDir, saveFile } from "../paths";
 import { captureNoteVersion, readNoteVersion } from "./note-versions";
 import { persistSave } from "./persist-save";
@@ -53,10 +53,6 @@ function noteFileIndex(row: Pick<Save, "files">): number {
   return row.files.findIndex(
     (file) => !isAuxiliaryKind(file.kind) && isMarkdownPath(file.path),
   );
-}
-
-function sha256(bytes: Buffer): string {
-  return createHash("sha256").update(bytes).digest("hex");
 }
 
 const queues = new Map<string, Promise<unknown>>();
@@ -94,7 +90,7 @@ async function writeInPlace(
   } finally {
     await rm(temp, { force: true });
   }
-  return { ...file, size: bytes.byteLength, sha256: sha256(bytes) };
+  return { ...file, size: bytes.byteLength, sha256: sha256Hex(bytes) };
 }
 
 function replaceFile(
@@ -135,7 +131,7 @@ export function readNote(id: string): Promise<NoteRead | null> {
       };
     }
     const document = splitNoteDocument(decodeTextBytes(bytes).text, row.title);
-    const hash = sha256(bytes);
+    const hash = sha256Hex(bytes);
     const changedOutside = file.sha256 !== hash;
     if (changedOutside || !sameText(row.description, document.body)) {
       const patch: Partial<Save> = { description: document.body || null };
@@ -360,7 +356,7 @@ export function addNoteFiles(
     const results: Array<AddedNoteFile | { pending: number }> = [];
     const newFiles: Array<WriteFileArgs> = [];
     for (const item of readable) {
-      const hash = sha256(item.bytes);
+      const hash = sha256Hex(item.bytes);
       const format = classifyLibraryFile(
         item.name,
         mime.lookup(item.name) || null,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_SHA256, encodeKey, sha256Hex, signRequest } from "./sigv4";
+import { sha256Hex } from "../../lib/sha256";
+import { EMPTY_SHA256, encodeKey, signRequest } from "./sigv4";
 
 /** The credentials and requests from AWS's "Signature Calculations for the Authorization Header" examples. */
 const KEY = {

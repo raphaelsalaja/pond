@@ -45,4 +45,3 @@ function Actions({ className, ...props }: ComponentProps<"div">) {
 }
 
 export const NavBar = { Root, Brand, List, Link, Actions };
-export type { RootProps as NavBarProps };

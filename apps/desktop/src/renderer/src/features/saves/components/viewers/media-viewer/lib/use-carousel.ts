@@ -1,5 +1,5 @@
+import { clamp } from "@shared/math";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { clamp } from "@/shared/lib/math";
 
 const SLIDE_SELECTOR = "[data-blossom-slide]";
 

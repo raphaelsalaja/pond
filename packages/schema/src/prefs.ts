@@ -31,7 +31,7 @@ import { ViewerPrefsSchema } from "./viewer-prefs";
 export * from "./prefs.types";
 
 /** The default accent before #0090FF. Nobody could pick it apart from the default, so a theme still holding it moves to the new one. */
-export const LEGACY_DEFAULT_ACCENT = "#5e6ad2";
+const LEGACY_DEFAULT_ACCENT = "#5e6ad2";
 
 const themeDefSchema = (fallback: typeof DEFAULT_LIGHT_THEME) =>
   z
@@ -86,7 +86,7 @@ export const SIDEBAR_DESTINATIONS = [
 
 export type SidebarDestination = (typeof SIDEBAR_DESTINATIONS)[number];
 
-export const LOCKED_SIDEBAR_DESTINATIONS = [
+const LOCKED_SIDEBAR_DESTINATIONS = [
   "all",
   "trash",
 ] as const satisfies ReadonlyArray<SidebarDestination>;
@@ -230,7 +230,6 @@ const feedback = z.object({
 
 const trash = z.object({
   autoEmptyDays: z.number().nullable().catch(null),
-  confirmBeforeEmpty: z.boolean().catch(true),
 });
 
 const inbox = z.object({
@@ -581,10 +580,6 @@ export const DEFAULT_PREFS: Prefs = PrefsObject.parse({});
 
 export const PrefsSchema = PrefsObject.catch(DEFAULT_PREFS);
 
-export const PrefsPatchSchema = PrefsObject.partial();
-
-export type PrefsPatch = z.infer<typeof PrefsPatchSchema>;
-
 export type PrefsPatchDeep = DeepPartial<Prefs>;
 
 export type DeepPartial<T> = T extends object
@@ -596,5 +591,3 @@ export interface StoredPrefsEnvelope {
   app: PrefsPatchDeep;
   pending: PrefsPatchDeep | null;
 }
-
-export type PrefsParsed = z.infer<typeof PrefsSchema>;

@@ -13,6 +13,7 @@ import {
   Switch,
   Tooltip,
 } from "@pond/ui";
+import { clamp } from "@shared/math";
 import { useId } from "react";
 import type { ReactNode } from "react";
 import { z } from "zod";
@@ -26,7 +27,6 @@ import type {
   SelectOption,
 } from "@/features/settings/lib/engine-types";
 import { EnumSelect } from "@/shared/components/enum-select";
-import { clamp } from "@/shared/lib/math";
 import styles from "./styles.module.css";
 
 const ControlValueSchema = z

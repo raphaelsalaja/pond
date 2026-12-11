@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { ShareHostProvider } from "../../../shared/share-link-contracts";
-import { EMPTY_SHA256, encodeKey, sha256Hex, signRequest } from "./sigv4";
+import { sha256Hex } from "../../lib/sha256";
+import { EMPTY_SHA256, encodeKey, signRequest } from "./sigv4";
 
 const SHARE_HOST_PROVIDERS = [
   "r2",

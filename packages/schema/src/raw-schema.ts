@@ -47,7 +47,7 @@ const CaptureLinkCardSchema = z.object({
   large: z.boolean().optional(),
 });
 
-export const CaptureSchema = z.object({
+const CaptureSchema = z.object({
   id: z.string(),
   source: z.enum(SOURCES),
   url: z.string(),
@@ -166,20 +166,6 @@ const PostCardMediaPendingSchema = z.object({
   urls: z.array(z.string()),
 });
 
-export const RawJsonSchema = z.object({
-  capture: CaptureSchema,
-  extractorId: z.string(),
-  extractedAt: z.string(),
-  ytdlp: z.looseObject({}).optional(),
-  captureTweetVersion: z.number().optional(),
-  renderTextCoverVersion: z.number().optional(),
-  postCardProvenance: PostCardProvenanceSchema.optional().catch(undefined),
-  postCardRepair: PostCardRepairSchema.optional().catch(undefined),
-  postCardMediaPending: PostCardMediaPendingSchema.optional().catch(undefined),
-  importFilter: z.enum(["list", "media", "since"]).optional().catch(undefined),
-  split: RawSplitSchema.optional().catch(undefined),
-});
-
 /**
  * What `raw_json` and `source.json` hold at rest: every part is optional.
  * @remarks yt-dlp records a video before any capture exists, so a full `RawJson` is not guaranteed.
@@ -198,7 +184,6 @@ export const StoredRawJsonSchema = z.object({
   split: RawSplitSchema.optional().catch(undefined),
 });
 
-export type StoredRawJson = z.infer<typeof StoredRawJsonSchema>;
 export type StoredRawJsonInput = z.input<typeof StoredRawJsonSchema>;
 
 export function storedAsRawJson(stored: StoredRawJsonInput): RawJson {

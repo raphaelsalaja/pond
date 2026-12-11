@@ -12,8 +12,6 @@ import { Menu } from "../menu";
 import { Action, Clear, Item, Link } from "./item";
 import styles from "./styles.module.css";
 
-export type { ChipTone } from "./item";
-
 type RootProps = ComponentPropsWithoutRef<"div">;
 
 function Root({ className, ...props }: RootProps) {

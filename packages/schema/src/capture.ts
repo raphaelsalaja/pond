@@ -11,7 +11,7 @@ export const CaptureMetadataSchema = z.object({
   folderIds: z.array(z.string().min(1)).max(200).default([]),
 });
 /** A relay Seed stays well under the Native host's 8 MB frame, even beside other items. */
-export const MAX_CAPTURE_SEED_CHARS = 256_000;
+const MAX_CAPTURE_SEED_CHARS = 256_000;
 
 /**
  * A Seed a relay builds from the post the site's own API already returned to the page.

@@ -4,8 +4,6 @@ import { progressiveBlur } from "./core";
 import type { ProgressiveBlurOptions } from "./core";
 import styles from "./styles.module.css";
 
-export type { ProgressiveBlurOptions, Side, Technique } from "./core";
-
 interface ProgressiveBlurProps
   extends
     ProgressiveBlurOptions,
