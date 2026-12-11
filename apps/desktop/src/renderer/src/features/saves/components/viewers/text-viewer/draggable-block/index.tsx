@@ -40,6 +40,7 @@ import {
   $selectedCanonicalBlockKeys,
 } from "../block-selection/blocks";
 import { markdownFragmentFromBlocks } from "../block-selection/copy-markdown";
+import { $duplicateBlocks } from "../block-selection/duplicate";
 import {
   $isCollapsibleContainerNode,
   $isCollapsibleContentNode,
@@ -121,6 +122,16 @@ function $selectedBlock(): LexicalNode | null {
   return null;
 }
 
+function $selectedDuplicationKeys(): Array<string> {
+  const canonical = $selectedCanonicalBlockKeys();
+  if (canonical.length > 0) return canonical;
+  const selection = $getSelection();
+  if (!$isNodeSelection(selection)) return [];
+  const nodes = selection.getNodes();
+  const node = nodes.length === 1 ? nodes[0] : null;
+  return node && $isDraggable(node) ? [node.getKey()] : [];
+}
+
 type Direction = -1 | 1;
 
 function $movedLabel(block: LexicalNode): string {
@@ -130,6 +141,7 @@ function $movedLabel(block: LexicalNode): string {
 
 const MOVE_UP_SHORTCUT = ["⌘", "⇧", "↑"];
 const MOVE_DOWN_SHORTCUT = ["⌘", "⇧", "↓"];
+const DUPLICATE_SHORTCUT = ["⌘", "D"];
 
 interface BlockMenu {
   key: string;
@@ -375,11 +387,20 @@ export function DraggableBlockPlugin({ anchor }: { anchor: HTMLElement }) {
       editor.registerCommand(
         KEY_DOWN_COMMAND,
         (event) => {
-          if (!(event.metaKey || event.ctrlKey) || !event.shiftKey) {
+          if (!(event.metaKey || event.ctrlKey) || event.altKey) {
             return false;
           }
-          if (event.altKey) {
-            return false;
+          if (!event.shiftKey) {
+            if (event.key.toLowerCase() !== "d") return false;
+            const keys = $selectedDuplicationKeys();
+            if (keys.length === 0) return false;
+            const count = $duplicateBlocks(keys);
+            if (count === 0) return false;
+            event.preventDefault();
+            setAnnouncement(
+              `Duplicated ${count} ${count === 1 ? "block" : "blocks"}.`,
+            );
+            return true;
           }
           const direction: Direction | null =
             event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : null;
@@ -468,6 +489,20 @@ export function DraggableBlockPlugin({ anchor }: { anchor: HTMLElement }) {
     );
   }
 
+  function duplicateFromMenu() {
+    if (!menu) return;
+    let count = 0;
+    editor.update(() => {
+      const keys = menu.count > 1 ? $selectedCanonicalBlockKeys() : [menu.key];
+      count = $duplicateBlocks(keys);
+    });
+    if (count > 0) {
+      setAnnouncement(
+        `Duplicated ${count} ${count === 1 ? "block" : "blocks"}.`,
+      );
+    }
+  }
+
   function onDragStart(event: ReactDragEvent<HTMLButtonElement>) {
     const transfer = event.dataTransfer;
     if (!transfer || !block) return;
@@ -530,6 +565,12 @@ export function DraggableBlockPlugin({ anchor }: { anchor: HTMLElement }) {
               {menu && menu.count > 1 ? (
                 <Menu.Group>
                   <Menu.GroupLabel>{menu.count} blocks</Menu.GroupLabel>
+                  <Menu.Item onClick={duplicateFromMenu}>
+                    <Menu.ItemLabel>Duplicate</Menu.ItemLabel>
+                    <Menu.ItemKeyboard>
+                      {platformGlyphs(DUPLICATE_SHORTCUT)}
+                    </Menu.ItemKeyboard>
+                  </Menu.Item>
                   <Menu.Item onClick={copyMarkdownFromMenu}>
                     <Menu.ItemLabel>Copy Markdown</Menu.ItemLabel>
                   </Menu.Item>
@@ -558,6 +599,12 @@ export function DraggableBlockPlugin({ anchor }: { anchor: HTMLElement }) {
                     </Menu.ItemKeyboard>
                   </Menu.Item>
                   <Menu.Separator />
+                  <Menu.Item onClick={duplicateFromMenu}>
+                    <Menu.ItemLabel>Duplicate</Menu.ItemLabel>
+                    <Menu.ItemKeyboard>
+                      {platformGlyphs(DUPLICATE_SHORTCUT)}
+                    </Menu.ItemKeyboard>
+                  </Menu.Item>
                   <Menu.Item onClick={copyMarkdownFromMenu}>
                     <Menu.ItemLabel>Copy Markdown</Menu.ItemLabel>
                   </Menu.Item>

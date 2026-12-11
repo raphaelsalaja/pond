@@ -41,6 +41,7 @@ import { bridge } from "@/shared/test/pond-bridge";
 import {
   $canonicalBlockKeys,
   $selectCanonicalBlockKeys,
+  $selectedCanonicalBlockKeys,
 } from "./block-selection/blocks";
 import {
   $createCollapsibleContainerNode,
@@ -917,6 +918,147 @@ describe("text viewer", () => {
     await expectClipboardWrite(writeText, "- one\n  - nested\n\nAfter");
     expect(markdownFromEditor(editor)).toBe(
       "- one\n  - nested\n- two\n\nAfter",
+    );
+  });
+
+  it("duplicates one block from its grip menu", async () => {
+    const save = noteSave({ description: "First\n\nSecond" });
+    pool.upsert(save);
+    await act(async () => root.render(<TextViewer save={save} />));
+    await vi.waitFor(() => expect(host.textContent).toContain("Second"));
+    const editor = editorFromHost(host);
+    const first = host.querySelector<HTMLElement>('[aria-label="Note"] p');
+    if (!first) throw new Error("Missing first block");
+    await openBlockMenu(host, first);
+    await chooseMenuItem("Duplicate");
+    await vi.waitFor(() => {
+      expect(markdownFromEditor(editor)).toBe("First\n\nFirst\n\nSecond");
+      expect(host.querySelector('[role="status"]')?.textContent).toBe(
+        "Duplicated 1 block.",
+      );
+    });
+  });
+
+  it("duplicates canonical selected blocks from the group menu", async () => {
+    const save = noteSave({ description: "First\n\nSecond\n\nThird" });
+    pool.upsert(save);
+    await act(async () => root.render(<TextViewer save={save} />));
+    await vi.waitFor(() => expect(host.textContent).toContain("Third"));
+    const editor = editorFromHost(host);
+    const keys = editor.read(() =>
+      $canonicalBlockKeys().filter((key) => {
+        const text = $getNodeByKey(key)?.getTextContent();
+        return text === "First" || text === "Second";
+      }),
+    );
+    expect(keys).toHaveLength(2);
+    await act(async () => {
+      editor.update(() => {
+        $selectCanonicalBlockKeys(keys);
+      });
+    });
+    const first = host.querySelector<HTMLElement>('[aria-label="Note"] p');
+    if (!first) throw new Error("Missing selected block");
+    await openBlockMenu(host, first);
+    expect(document.body.textContent).toContain("2 blocks");
+    await chooseMenuItem("Duplicate");
+    await vi.waitFor(() => {
+      expect(markdownFromEditor(editor)).toBe(
+        "First\n\nSecond\n\nFirst\n\nSecond\n\nThird",
+      );
+      expect(host.querySelector('[role="status"]')?.textContent).toBe(
+        "Duplicated 2 blocks.",
+      );
+    });
+    editor.read(() => {
+      expect($isNodeSelection($getSelection())).toBe(true);
+      const selected = $selectedCanonicalBlockKeys();
+      expect(selected).toHaveLength(2);
+      expect(selected.some((key) => keys.includes(key))).toBe(false);
+    });
+  });
+
+  it("duplicates a selected nested block with Cmd+D and undoes it in one step", async () => {
+    const source = "- one\n  - nested\n    - deep\n- two";
+    const save = noteSave({ description: source });
+    pool.upsert(save);
+    await act(async () => root.render(<TextViewer save={save} />));
+    await vi.waitFor(() => expect(host.textContent).toContain("nested"));
+    const editor = editorFromHost(host);
+    const nested = editor.read(() =>
+      $canonicalBlockKeys().find(
+        (key) => $getNodeByKey(key)?.getTextContent() === "nested",
+      ),
+    );
+    if (!nested) throw new Error("Missing nested block");
+    await act(async () => {
+      editor.update(() => {
+        $selectCanonicalBlockKeys([nested]);
+      });
+    });
+    await act(async () => {
+      editor.dispatchCommand(
+        KEY_DOWN_COMMAND,
+        new KeyboardEvent("keydown", {
+          key: "d",
+          metaKey: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(markdownFromEditor(editor)).toBe(
+      "- one\n  - nested\n    - deep\n  - nested\n    - deep\n- two",
+    );
+    await act(async () => {
+      editor.dispatchCommand(
+        KEY_DOWN_COMMAND,
+        new KeyboardEvent("keydown", {
+          key: "z",
+          metaKey: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await vi.waitFor(() => {
+      expect(markdownFromEditor(editor)).toBe(source);
+    });
+  });
+
+  it("duplicates a physical single block inside a collapsible with Cmd+D", async () => {
+    const save = noteSave({
+      description: ":::collapse\nTitle\n\nInner one\n\nInner two\n:::",
+    });
+    pool.upsert(save);
+    await act(async () => root.render(<TextViewer save={save} />));
+    await vi.waitFor(() => expect(host.textContent).toContain("Inner one"));
+    const editor = editorFromHost(host);
+    const inner = editor.read(() => {
+      const text = $getRoot()
+        .getAllTextNodes()
+        .find((node) => node.getTextContent() === "Inner one");
+      const parent = $isTextNode(text) ? text.getParent() : null;
+      return parent?.getKey();
+    });
+    if (!inner) throw new Error("Missing inner block");
+    await act(async () => {
+      editor.update(() => {
+        const selection = $createNodeSelection();
+        selection.add(inner);
+        $setSelection(selection);
+      });
+    });
+    await act(async () => {
+      editor.dispatchCommand(
+        KEY_DOWN_COMMAND,
+        new KeyboardEvent("keydown", {
+          key: "d",
+          metaKey: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(markdownFromEditor(editor)).toBe(
+      ":::collapse\nTitle\n\nInner one\n\nInner one\n\nInner two\n:::",
     );
   });
 
