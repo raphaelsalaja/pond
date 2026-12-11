@@ -19,11 +19,7 @@ import type {
 import { pickSourceIconUrl } from "@/features/saves/lib/media/url";
 import { getSourceLabel } from "@/features/saves/lib/source-labels";
 import { displayTitleForSave, isNoteSave } from "@/features/saves/lib/text";
-import {
-  aspectDimsFor,
-  aspectFor,
-  useAspectVersion,
-} from "@/features/saves/state/aspect";
+import { aspectDimsFor, useCardAspect } from "@/features/saves/state/aspect";
 import {
   useDisplayPrefs,
   useItemInfo,
@@ -161,16 +157,10 @@ export function useSaveCardModel(
   const pickOptions = useMediaPickOptions();
   const display = useDisplayPrefs();
   const itemInfo = useItemInfo();
-  const aspectVersion = useAspectVersion(observeAspect);
+  const aspect = useCardAspect(save, pickOptions, observeAspect);
 
-  return useMemo(() => {
-    void aspectVersion;
-    return buildSaveCardModel(
-      save,
-      pickOptions,
-      display,
-      aspectFor(save, pickOptions),
-      itemInfo,
-    );
-  }, [aspectVersion, display, itemInfo, pickOptions, save]);
+  return useMemo(
+    () => buildSaveCardModel(save, pickOptions, display, aspect, itemInfo),
+    [aspect, display, itemInfo, pickOptions, save],
+  );
 }

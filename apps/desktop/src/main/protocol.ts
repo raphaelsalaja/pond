@@ -6,10 +6,7 @@ import log from "electron-log/main.js";
 import mime from "mime-types";
 import { POND_PROTOCOL, RENDER_CARD_PAYLOAD_HOST } from "../shared/constants";
 import { renderCardPayloadResponse } from "./core/render-card/payload-store";
-import {
-  libraryMediaMetadata,
-  readLibraryMediaRange,
-} from "./core/storage/library-media-storage";
+import { readLibraryMediaRange } from "./core/storage/library-media-storage";
 import { getOrCreateThumbnail, resolveCardThumbnail } from "./core/thumbnail";
 import { VIDEO_CACHE_HOST } from "./core/video-preview-proxy";
 import { labelWork } from "./lib/main-thread-work";
@@ -122,7 +119,8 @@ async function servePondUrl(request: Request): Promise<Response> {
       return new Response("not found", { status: 404 });
     }
 
-    const total = (await libraryMediaMetadata(target)).originalSize;
+    /** Library media is stored as plain files, so this one stat gives the size too. */
+    const total = info.size;
     const ext = extname(target).toLowerCase();
     const contentType = mime.contentType(ext) || "application/octet-stream";
 
@@ -165,16 +163,19 @@ async function servePondUrl(request: Request): Promise<Response> {
       headers.set("content-range", `bytes ${start}-${end}/${total}`);
       headers.set("content-length", String(length));
       return new Response(
-        request.method === "HEAD" ? null : fileBody(target, { start, end }),
+        request.method === "HEAD" ? null : fileBody(target, start, end),
         { status: 206, headers },
       );
     }
 
     headers.set("content-length", String(total));
-    return new Response(request.method === "HEAD" ? null : fileBody(target), {
-      status: 200,
-      headers,
-    });
+    return new Response(
+      request.method === "HEAD" ? null : fileBody(target, 0, total - 1),
+      {
+        status: 200,
+        headers,
+      },
+    );
   } catch (error) {
     const isMissing =
       error instanceof Error && /ENOENT/.test(error.message ?? "");
@@ -187,22 +188,10 @@ async function servePondUrl(request: Request): Promise<Response> {
   }
 }
 
-function fileBody(path: string, range?: { start: number; end: number }) {
-  const bounded = range
-    ? readLibraryMediaRange({
-        path,
-        start: range.start,
-        endExclusive: range.end + 1,
-      })
-    : (async function* () {
-        const metadata = await libraryMediaMetadata(path);
-        yield* readLibraryMediaRange({
-          path,
-          start: 0,
-          endExclusive: metadata.originalSize,
-        });
-      })();
-  return webByteStream(bounded);
+function fileBody(path: string, start: number, end: number) {
+  return webByteStream(
+    readLibraryMediaRange({ path, start, endExclusive: end + 1 }),
+  );
 }
 
 interface ProtocolTarget {

@@ -21,6 +21,13 @@ interface Rectangle {
 
 export { edgeScrollStep };
 
+function sameOrder(
+  a: ReadonlyArray<string>,
+  b: ReadonlyArray<string> | null,
+): boolean {
+  return b !== null && a.length === b.length && a.every((id, i) => id === b[i]);
+}
+
 export function useRectangleSelection() {
   const [rectangle, setRectangle] = useState<Rectangle | null>(null);
   const cancelRef = useRef<(() => void) | null>(null);
@@ -51,6 +58,7 @@ export function useRectangleSelection() {
     };
     let pointer = { x: event.clientX, y: event.clientY };
     let dragging = false;
+    let lastHits: ReadonlyArray<string> | null = null;
     let stopped = false;
     let frame = 0;
     let lastFrame = performance.now();
@@ -74,11 +82,15 @@ export function useRectangleSelection() {
         height: Math.abs(end.y - start.y),
       };
       const hits = resultNavigation.intersecting(area);
-      selection.set(additive ? new Set([...original, ...hits]) : hits);
-      const cursor = hits.at(-1) ?? (additive ? originalCursor : null);
-      selection.setCursor(cursor);
-      primarySelection.set(cursor);
-      if (hits[0]) selection.setAnchor(hits[0]);
+      /** Most pointer moves cross no card edge; the selection stores only change when the hit set does. */
+      if (!sameOrder(hits, lastHits)) {
+        lastHits = hits;
+        selection.set(additive ? new Set([...original, ...hits]) : hits);
+        const cursor = hits.at(-1) ?? (additive ? originalCursor : null);
+        selection.setCursor(cursor);
+        primarySelection.set(cursor);
+        if (hits[0]) selection.setAnchor(hits[0]);
+      }
       const viewportBounds = parent.getBoundingClientRect();
       const top = Math.max(viewportBounds.top, area.top + rect.top);
       const bottom = Math.min(

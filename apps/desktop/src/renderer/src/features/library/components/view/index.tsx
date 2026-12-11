@@ -97,9 +97,14 @@ function LibraryEmptyState({
   );
 }
 
+/** Owns the marquee rectangle so each pointer move re-renders only the marquee, not the grid. */
+function LibraryMarquee() {
+  const { rectangle } = useRectangleSelection();
+  return rectangle ? <SelectionMarquee rectangle={rectangle} /> : null;
+}
+
 export function LibraryView() {
   const data = useLibraryState();
-  const marquee = useRectangleSelection();
   const nav = useLibraryNav() ?? ALL;
   const folders = useFolders();
   const paging = useSavePaging();
@@ -290,9 +295,7 @@ export function LibraryView() {
             onEndReached={canLoadAnotherPage ? onEndReached : undefined}
           />
         )}
-        {marquee.rectangle ? (
-          <SelectionMarquee rectangle={marquee.rectangle} />
-        ) : null}
+        <LibraryMarquee />
         <HoverPreview />
       </LibraryGrid.Root>
     </SaveCollectionContextMenu>
