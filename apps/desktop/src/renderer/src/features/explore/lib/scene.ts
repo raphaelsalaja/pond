@@ -1,6 +1,7 @@
 import type { ExploreLayout } from "@shared/explore-layout";
 import { createAtlas } from "./atlas";
 import type { Atlas } from "./atlas";
+import type { BitmapLease } from "./bitmap-cache";
 import { decelerate } from "./camera";
 import type { MapBounds } from "./camera";
 import { CARD, cellBounds, createCardSet, fitCamera, setAspect } from "./cards";
@@ -53,6 +54,9 @@ export interface ExploreStats {
   peakTextureBytes: number;
   evictions: number;
   rejected: number;
+  /** Decoded bitmaps retained for the next Explore open, and their bytes. */
+  bitmapCacheEntries: number;
+  bitmapCacheBytes: number;
   /** No decode, upload, Save lookup or frame is pending: the map shows all it can for this camera. */
   settled: boolean;
 }
@@ -179,7 +183,7 @@ interface Tally {
 interface Upload {
   card: number;
   tier: number;
-  image: ImageBitmap;
+  image: BitmapLease;
 }
 
 /** Draws an Explore map on a canvas. It renders only when something changed, so an idle map costs no frames. */
@@ -248,11 +252,15 @@ export function createExploreScene(
   let dirtyHi = 0;
   let gl: Gl | null = openGl();
   const uploads: Array<Upload> = [];
+  const uploadQueued = new Set<number>();
   const loader = createThumbnailLoader({
     ids: cards.ids,
     aspects: cards.aspect,
     maxInFlight: decoders,
-    onDecoded: (card, tier, image) => uploads.push({ card, tier, image }),
+    onDecoded: (card, tier, image) => {
+      uploadQueued.add(card * 8 + tier);
+      uploads.push({ card, tier, image });
+    },
     onChange: () => invalidate(),
   });
 
@@ -305,6 +313,8 @@ export function createExploreScene(
     peakTextureBytes: 0,
     evictions: 0,
     rejected: 0,
+    bitmapCacheEntries: 0,
+    bitmapCacheBytes: 0,
     settled: false,
   };
 
@@ -388,32 +398,37 @@ export function createExploreScene(
     while (uploads.length > 0 && budget > 0) {
       const next = uploads.shift();
       if (!next) break;
-      const { card, tier, image } = next;
-      if (!atlas.has(card, tier)) {
-        const placed = atlas.place(
-          card,
-          tier,
-          image.width,
-          image.height,
-          frame,
-        );
-        if (placed) {
-          gl.ensurePage(placed.slot.page);
-          gl.upload(placed.slot.page, placed.slot.x, placed.slot.y, image);
-          const bytes = image.width * image.height * 4;
-          budget -= bytes;
-          stats.uploadBytes += bytes;
-          /** The decoded image is the truth about the card's shape; the cell stays where it is. */
-          const aspect = image.width / image.height;
-          if (Math.abs(aspect - (cards.aspect[card] ?? 0)) > 0.02 * aspect) {
-            setAspect(cards, card, aspect);
-            write(all, card, card);
-            dirtyLo = Math.min(dirtyLo, card);
-            dirtyHi = Math.max(dirtyHi, card + 1);
+      const { card, tier, image: lease } = next;
+      uploadQueued.delete(card * 8 + tier);
+      try {
+        const image = lease.image;
+        if (!atlas.has(card, tier)) {
+          const placed = atlas.place(
+            card,
+            tier,
+            image.width,
+            image.height,
+            frame,
+          );
+          if (placed) {
+            gl.ensurePage(placed.slot.page);
+            gl.upload(placed.slot.page, placed.slot.x, placed.slot.y, image);
+            const bytes = image.width * image.height * 4;
+            budget -= bytes;
+            stats.uploadBytes += bytes;
+            /** The decoded image is the truth about the card's shape; the cell stays where it is. */
+            const aspect = image.width / image.height;
+            if (Math.abs(aspect - (cards.aspect[card] ?? 0)) > 0.02 * aspect) {
+              setAspect(cards, card, aspect);
+              write(all, card, card);
+              dirtyLo = Math.min(dirtyLo, card);
+              dirtyHi = Math.max(dirtyHi, card + 1);
+            }
           }
         }
+      } finally {
+        lease.release();
       }
-      image.close();
     }
   }
 
@@ -652,10 +667,12 @@ export function createExploreScene(
       wanting++;
       if (!slot || slot.tier < tier) {
         behind++;
-        /** Distance from the view's centre to the card's cell centre, in CSS px. */
-        const sx = ((cards.left[card] ?? 0) - x0) * zoom + longest / 2;
-        const sy = ((cards.top[card] ?? 0) - y0) * zoom + longest / 2;
-        loader.want(card, tier, Math.abs(sx - cx) + Math.abs(sy - cy));
+        if (!uploadQueued.has(card * 8 + tier)) {
+          /** Distance from the view's centre to the card's cell centre, in CSS px. */
+          const sx = ((cards.left[card] ?? 0) - x0) * zoom + longest / 2;
+          const sy = ((cards.top[card] ?? 0) - y0) * zoom + longest / 2;
+          loader.want(card, tier, Math.abs(sx - cx) + Math.abs(sy - cy));
+        }
       }
     }
 
@@ -778,8 +795,9 @@ export function createExploreScene(
     if (scheduled) cancelAnimationFrame(scheduled);
     scheduled = 0;
     gl = null;
-    for (const pending of uploads) pending.image.close();
+    for (const pending of uploads) pending.image.release();
     uploads.length = 0;
+    uploadQueued.clear();
   }
 
   /** The GPU process restarted: every texture is gone, so start an empty atlas and decode again. */
@@ -1078,6 +1096,8 @@ export function createExploreScene(
         peakTextureBytes: atlas.stats.peakBytes,
         evictions: atlas.stats.evictions,
         rejected: atlas.stats.rejected,
+        bitmapCacheEntries: loader.cacheStats().entries,
+        bitmapCacheBytes: loader.cacheStats().bytes,
         settled: loader.idle() && uploads.length === 0 && scheduled === 0,
       };
     },
@@ -1087,8 +1107,9 @@ export function createExploreScene(
       scheduled = 0;
       steps.clear();
       loader.destroy();
-      for (const pending of uploads) pending.image.close();
+      for (const pending of uploads) pending.image.release();
       uploads.length = 0;
+      uploadQueued.clear();
       canvas.removeEventListener("webglcontextlost", onContextLost);
       canvas.removeEventListener("webglcontextrestored", onContextRestored);
       gl?.destroy();

@@ -22,6 +22,8 @@ const STATS: ExploreStats = {
   peakTextureBytes: 0,
   evictions: 0,
   rejected: 0,
+  bitmapCacheEntries: 0,
+  bitmapCacheBytes: 0,
   settled: true,
 };
 

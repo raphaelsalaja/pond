@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { SaveFile } from "@/features/saves/types";
 import {
   buildPondUrl,
+  exactThumbUrlFor,
   pondFileUrl,
   sharperThumbUrlFor,
   thumbUrlFor,
@@ -77,5 +78,11 @@ describe("thumbnail widths", () => {
   it("never asks for more than the largest thumbnail main renders", () => {
     expect(widthOf(sharperThumbUrlFor(original, 1600, 2))).toBe("2048");
     expect(sharperThumbUrlFor(original, 1600, 2)).not.toBe(original);
+  });
+
+  it("can ask for an exact texture width below the card buckets", () => {
+    expect(exactThumbUrlFor(original, 32)).toBe(
+      `${original}&tw=32&tv=${THUMBNAIL_CACHE_VERSION}`,
+    );
   });
 });

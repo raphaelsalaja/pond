@@ -32,6 +32,12 @@ export function thumbUrlFor(
   return width ? withThumbWidth(url, width) : url;
 }
 
+/** A thumbnail at exactly this many device px, for renderers with fixed texture tiers rather than card buckets. */
+export function exactThumbUrlFor(url: string, devicePx: number): string {
+  const width = Math.round(devicePx);
+  return width > 0 ? withThumbWidth(url, width) : url;
+}
+
 /** One bucket above `thumbUrlFor`, so Quality sharpens a card without decoding its original. */
 export function sharperThumbUrlFor(
   url: string,

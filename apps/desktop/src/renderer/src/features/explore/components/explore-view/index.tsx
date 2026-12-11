@@ -390,7 +390,7 @@ export function ExploreView({
       wanted = next;
       const shown = scene;
       if (!shown || !layout) return;
-      shown.setDepth(next.depth, seconds(DEPTH_SECONDS));
+      shown.setDepth(next.depth, travel === 0 ? 0 : seconds(DEPTH_SECONDS));
       shown.setLens(lensSetting(next.lensSize, next.lensPower));
       const grouping = await groupingFor(next);
       if (scene !== shown || wanted !== next) return;
