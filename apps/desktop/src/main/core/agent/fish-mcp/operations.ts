@@ -26,7 +26,8 @@ function convert(tool: McpTool): z.ZodType {
     z.toJSONSchema(schema, { io: "input", unrepresentable: "any" });
     return schema;
   } catch {
-    return z.record(z.string(), z.json());
+    /** `z.json()` would describe itself as a recursive schema the model reads back; the arguments are checked as JSON on the way in. */
+    return z.record(z.string(), z.unknown());
   }
 }
 
