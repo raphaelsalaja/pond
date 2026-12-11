@@ -1,5 +1,5 @@
 import { cssVars, Window } from "@pond/ui";
-import { useEffect, useId, useLayoutEffect, useState } from "react";
+import { Suspense, useEffect, useId, useLayoutEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { isNoteSave } from "@/features/saves";
 import {
@@ -10,10 +10,18 @@ import {
   useOpenSaveId,
 } from "@/features/saves/navigation";
 import { useSave } from "@/features/saves/pool";
-import { TextViewer } from "@/features/saves/viewers";
+import { lazyWithPreload } from "@/shared/lib/lazy-with-preload";
 import styles from "./styles.module.css";
 
+const TextViewer = lazyWithPreload(async () => {
+  const module = await import("@/features/saves/viewers");
+  return module.TextViewer;
+});
+
 export { useNoteDockMemory } from "./memory";
+
+/** Loaded with the Save page, so a Note docked from the viewer moves into a ready pane in the same frame. */
+export const preloadDockedNote = TextViewer.preload;
 
 /** The narrowest the pane gets, a comfortable measure for writing. */
 export const NOTE_DOCK_MIN_WIDTH = 360;
@@ -55,7 +63,9 @@ export function NoteDock() {
   if (!save || gone) return null;
   return (
     <Pane>
-      <TextViewer key={save.id} save={save} docked />
+      <Suspense fallback={null}>
+        <TextViewer key={save.id} save={save} docked />
+      </Suspense>
     </Pane>
   );
 }
