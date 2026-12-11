@@ -7,7 +7,8 @@ export type StartupMark =
   | "window-created"
   | "index-open"
   | "window-shown"
-  | "renderer-ready";
+  | "renderer-ready"
+  | "tray-shown";
 
 const marks: Partial<Record<StartupMark, number>> = {};
 let logged = false;
@@ -15,7 +16,12 @@ let logged = false;
 /** Node's `performance.now()` counts from process start, so each mark reads as time-to-X. */
 export function markStartup(mark: StartupMark): void {
   if (marks[mark] !== undefined) return;
-  marks[mark] = Math.round(performance.now());
+  const ms = Math.round(performance.now());
+  marks[mark] = ms;
+  /** A mark that lands after the summary line gets a line of its own. */
+  if (logged) {
+    log.info("[pond startup] ms since process start", { [mark]: ms });
+  }
 }
 
 export function logStartupTiming(): void {

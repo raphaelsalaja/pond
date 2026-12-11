@@ -598,6 +598,8 @@ async function postLaunchInit(): Promise<void> {
   );
 
   await initTray();
+  /** A launch to the menu bar has no renderer to report its marks. */
+  if (!getMainWindow()) logStartupTiming();
   registerSyncActionListener(() => queueTrayRefresh());
   startFishRoutines({ onSyncAction: registerSyncActionListener });
 
