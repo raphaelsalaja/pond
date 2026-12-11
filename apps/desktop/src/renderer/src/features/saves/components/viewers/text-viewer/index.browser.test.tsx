@@ -587,6 +587,79 @@ describe("text viewer", () => {
     );
   });
 
+  it("moves a nested-list parent with its children using the keyboard", async () => {
+    const save = noteSave({ description: "- one\n  - nested\n- two" });
+    pool.upsert(save);
+    await act(async () => root.render(<TextViewer save={save} />));
+    const editor = editorFromHost(host);
+    await act(async () => {
+      editor.update(() => {
+        const text = $getRoot()
+          .getAllTextNodes()
+          .find((node) => node.getTextContent() === "one");
+        if (!text) throw new Error("Missing nested-list parent");
+        text.selectEnd();
+      });
+    });
+    await act(async () => {
+      editor.dispatchCommand(
+        KEY_DOWN_COMMAND,
+        new KeyboardEvent("keydown", {
+          key: "ArrowDown",
+          metaKey: true,
+          shiftKey: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(markdownFromEditor(editor)).toBe("- two\n- one\n  - nested");
+    expect(host.querySelector('[role="status"]')?.textContent).toBe(
+      "Moved block to position 2 of 2.",
+    );
+  });
+
+  it("moves a visible nested list item from its own grip", async () => {
+    const save = noteSave({
+      description: "- parent\n  - a\n  - b\n- after",
+    });
+    pool.upsert(save);
+    await act(async () => root.render(<TextViewer save={save} />));
+    await vi.waitFor(() => expect(host.textContent).toContain("b"));
+    const editor = editorFromHost(host);
+    const nested = [...host.querySelectorAll<HTMLElement>("li")].find(
+      (element) => element.textContent === "b",
+    );
+    if (!nested) throw new Error("Missing nested list item");
+    const rect = nested.getBoundingClientRect();
+    await act(async () => {
+      nested.dispatchEvent(
+        new MouseEvent("mousemove", {
+          bubbles: true,
+          clientX: rect.left + Math.min(20, rect.width / 2),
+          clientY: rect.top + Math.min(8, rect.height / 2),
+        }),
+      );
+    });
+    const grip = host.querySelector<HTMLButtonElement>(
+      '[aria-label="Move Block"]',
+    );
+    if (!grip) throw new Error("Missing block grip");
+    await act(async () => grip.click());
+    const moveUp = await vi.waitFor(() => {
+      const item = [
+        ...document.querySelectorAll<HTMLElement>('[role^="menuitem"]'),
+      ].find((element) => element.textContent?.includes("Move Up"));
+      if (!item) throw new Error("Missing Move Up item");
+      return item;
+    });
+    await act(async () => moveUp.click());
+    await vi.waitFor(() => {
+      expect(markdownFromEditor(editor)).toBe(
+        "- parent\n  - b\n  - a\n- after",
+      );
+    });
+  });
+
   it("renders imported text without editor chrome", async () => {
     const save = noteSave({
       source: "web",

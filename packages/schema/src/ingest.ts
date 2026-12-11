@@ -13,10 +13,3 @@ export const enqueueRequestSchema = z.object({
 });
 
 export type EnqueueRequest = z.infer<typeof enqueueRequestSchema>;
-
-export const enqueueResponseSchema = z.object({
-  id: z.string().min(1),
-  created: z.boolean(),
-});
-
-export type EnqueueResponse = z.infer<typeof enqueueResponseSchema>;

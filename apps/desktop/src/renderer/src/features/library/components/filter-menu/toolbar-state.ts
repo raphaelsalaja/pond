@@ -4,6 +4,7 @@ import { useSelector } from "@tanstack/react-store";
 import { Store } from "@tanstack/store";
 import { z } from "zod";
 import { readViewPref, writeViewPref } from "@/features/library/lib/view-prefs";
+import { sameIds } from "@/shared/lib/same-ids";
 
 const OverlayIdSchema = z.enum(["semantic", "visual"]);
 
@@ -66,13 +67,6 @@ const PREVIOUS_DEFAULT_FILTER_FIELDS: ReadonlyArray<FieldId> = [
   "savedAt",
   "modifiedAt",
 ];
-
-function sameIds(
-  left: ReadonlyArray<string>,
-  right: ReadonlyArray<string>,
-): boolean {
-  return left.length === right.length && left.every((id, i) => id === right[i]);
-}
 
 const StoredList = z.array(z.json());
 const Field = z.custom<FieldId>(

@@ -292,28 +292,46 @@ it("captures a direct file as downloadable media without rendering", async () =>
   expect(renders).toEqual([]);
 });
 
-it("titles a search results page with its query instead of the engine's favicon", async () => {
-  const capture = await extractFrom(
-    "https://www.google.com/search?q=malaga",
-    `<html><head><title>Google Search</title><meta name="description" content="Search the world's information"><link rel="icon" href="/favicon.ico"></head></html>`,
-    {
-      "https://www.google.com/favicon.ico": {
-        type: "image/x-icon",
-        body: ICO_BYTES,
-      },
+it("captures a search results page from its URL without fetching or rendering it", async () => {
+  let fetches = 0;
+  let renders = 0;
+  let favicons = 0;
+  const extractor = new WebPageExtractor({
+    fetchHtml: async () => {
+      fetches += 1;
+      return null;
     },
-  );
+    renderHtml: async () => {
+      renders += 1;
+      return renderedHtml;
+    },
+    fetchFavicon: async () => {
+      favicons += 1;
+      return new Response(null);
+    },
+  });
+  const url =
+    "https://search.brave.com/search?q=geofence&conversation=09e771a281e61a5f0463ed115db940116cdc";
+
+  const capture = await extractor.extract({ url: new URL(url) });
 
   expect(capture).toMatchObject({
-    title: "malaga",
+    id: url,
+    url,
+    title: "geofence",
     media: [],
     extras: {
-      publisher: "Google Search",
-      faviconUrl: "https://www.google.com/favicon.ico",
-      search: { engine: "Google Search", query: "malaga" },
+      publisher: "Brave Search",
+      search: { engine: "Brave Search", query: "geofence" },
     },
   });
   expect(capture.description).toBeUndefined();
+  expect(capture.extras?.faviconUrl).toBeUndefined();
+  expect({ fetches, renders, favicons }).toEqual({
+    fetches: 0,
+    renders: 0,
+    favicons: 0,
+  });
 });
 
 it("turns a public profile page into an identity capture instead of a generic web cover", async () => {

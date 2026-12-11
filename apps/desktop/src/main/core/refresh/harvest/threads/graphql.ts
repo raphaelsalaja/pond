@@ -1,5 +1,6 @@
 import { isJsonValue } from "@pond/schema/json";
 import type { JsonObject, JsonValue } from "@pond/schema/json";
+import { isJsonObject } from "@pond/schema/json";
 import log from "electron-log/main.js";
 import { z } from "zod";
 import { isThreadsLandingMedia } from "./normalize";
@@ -254,10 +255,6 @@ function collectThreadPosts(json: JsonValue): Array<JsonObject> {
     out.push(node);
   });
   return out;
-}
-
-function isJsonObject(value: JsonValue): value is JsonObject {
-  return Object(value) === value && !Array.isArray(value);
 }
 
 function walk(

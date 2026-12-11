@@ -12,7 +12,7 @@ export interface SplitPostRef {
 }
 
 /** Matches the `saves_split_post_idx` expression so post lookups stay on the index. */
-export function splitPostSourceIdSql(): SQL<string | null> {
+function splitPostSourceIdSql(): SQL<string | null> {
   return sql<string | null>`json_extract(${saves.rawSlim}, '$.split.sourceId')`;
 }
 
@@ -24,7 +24,7 @@ export function splitPostKey(
   return save.source && sourceId ? `${save.source}:${sourceId}` : null;
 }
 
-export function parseSplitPostKey(key: string): SplitPostRef | null {
+function parseSplitPostKey(key: string): SplitPostRef | null {
   const at = key.indexOf(":");
   if (at <= 0 || at === key.length - 1) return null;
   return { source: key.slice(0, at), sourceId: key.slice(at + 1) };

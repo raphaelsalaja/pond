@@ -17,14 +17,6 @@
   overflow: hidden auto;
 }
 
-.creator {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ds-space-lg);
-  width: 320px;
-  padding: var(--ds-space-lg);
-}
-
 .section {
   display: flex;
   flex-direction: column;
@@ -44,12 +36,6 @@
   & + & {
     border-top: var(--ds-border-width) solid var(--ds-border-subtle);
   }
-}
-
-/* Outranks the group's own flex display so Flat and 3D share the row. */
-.panel .styles[data-variant] {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
 }
 
 .row {

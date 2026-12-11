@@ -34,13 +34,3 @@ export interface ComponentDocs {
   accessibility: ReadonlyArray<string>;
   examples: ReadonlyArray<Example>;
 }
-
-export const TIER_LABELS = {
-  form: "Form Controls",
-  overlay: "Overlays",
-  navigation: "Navigation and Layout",
-  content: "Content",
-  motion: "Motion",
-  composite: "Composites",
-  brand: "Brand",
-} satisfies Record<ComponentTier, string>;

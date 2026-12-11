@@ -28,6 +28,9 @@ describe("keyword grammar", () => {
     expect(toFtsMatchQuery('title:"cat food" tags:design creator:ada')).toBe(
       'title : "cat food" AND tag_names : "design"* AND author : "ada"*',
     );
+    expect(toFtsMatchQuery("annotation:reference")).toBe(
+      'notes : "reference"*',
+    );
     expect(() => toFtsMatchQuery("folder:reference")).toThrow(
       "full-library keyword query",
     );

@@ -12,7 +12,6 @@ import {
 import { DataTableProvider } from "./provider";
 
 export type { RowData as DataTableRow } from "@tanstack/react-table";
-export type { DataTableProviderProps } from "./provider";
 export type { RenderRowArgs, TableColumn } from "./types";
 
 export const DataTable = {

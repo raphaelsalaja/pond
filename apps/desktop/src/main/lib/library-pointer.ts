@@ -9,6 +9,7 @@ import {
 import { dirname, isAbsolute, join, resolve, win32 } from "node:path";
 import { z } from "zod";
 import { appPath } from "../app-paths";
+import { errnoCode } from "./errno";
 
 const POINTER_FILE = "library-location.json";
 
@@ -104,8 +105,4 @@ export function checkPointerSafety(target: string): PointerSafetyReport {
     }
     return { ok: false, reason: "unknown_error" };
   }
-}
-
-function errnoCode(cause: unknown): string | null {
-  return cause instanceof Error && "code" in cause ? String(cause.code) : null;
 }

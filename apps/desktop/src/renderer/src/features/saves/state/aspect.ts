@@ -1,3 +1,4 @@
+import { clamp } from "@shared/math";
 import { debounce } from "@tanstack/pacer";
 import { useSelector } from "@tanstack/react-store";
 import { Store } from "@tanstack/store";
@@ -11,7 +12,6 @@ import type {
 import { isNoteSave } from "@/features/saves/lib/text";
 import type { Save } from "@/features/saves/types";
 import { libraryScopedKey } from "@/shared/lib/library-scope";
-import { clamp } from "@/shared/lib/math";
 
 const MIN_RATIO = 0.4;
 const MAX_RATIO = 2.5;

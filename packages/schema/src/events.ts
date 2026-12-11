@@ -189,4 +189,3 @@ export const pipelineEvents = sqliteTable(
 );
 
 export type PipelineEventRow = typeof pipelineEvents.$inferSelect;
-export type NewPipelineEventRow = typeof pipelineEvents.$inferInsert;

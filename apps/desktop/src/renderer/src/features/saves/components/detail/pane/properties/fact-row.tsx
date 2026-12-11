@@ -1,11 +1,11 @@
 import type { IconComponent } from "@pond/icons/types";
 import { BrandTile, Button } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
+import { initials } from "@shared/initials";
 import { useState } from "react";
 import { pickAuthorColor } from "@/features/saves/lib/presentation";
 import { PropertyList } from "@/shared/components/property-list";
 import { SpecContextMenu } from "@/shared/components/spec-context-menu";
-import { initials } from "@/shared/lib/initials";
 import styles from "./styles.module.css";
 
 interface FactRowProps {

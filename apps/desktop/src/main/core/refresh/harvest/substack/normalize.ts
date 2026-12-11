@@ -1,5 +1,6 @@
 import type { Capture, CaptureArticle, CaptureAuthor } from "@pond/schema/raw";
 import { z } from "zod";
+import { escapeText } from "../../../../lib/escape-html";
 import type { ListEntry } from "../list-types";
 
 /** Long enough to read and search a post, short enough to keep the save row small. */
@@ -190,7 +191,7 @@ function articleFromPost(
   const html = post.body_html?.trim()
     ? post.body_html
     : post.truncated_body_text?.trim()
-      ? `<p>${escapeHtml(post.truncated_body_text.trim())}</p>`
+      ? `<p>${escapeText(post.truncated_body_text.trim())}</p>`
       : "";
   if (!html) return null;
   const article: CaptureArticle = { html };
@@ -209,13 +210,6 @@ function articleFromPost(
     article.preview = true;
   }
   return article;
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
 }
 
 export interface FeedItem {

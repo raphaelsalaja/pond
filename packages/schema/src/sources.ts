@@ -1,8 +1,6 @@
 import { SOURCES } from "./source-ids";
 import type { Source } from "./source-ids";
 import { descriptorFor } from "./sources/registry";
-
-export { canonicalHost, domainFromUrl, sourceIdentity } from "./domain";
 export { hostToSource, sourceLabel } from "./source-ids";
 export {
   DEFAULT_RATE_PROFILE,
@@ -15,14 +13,7 @@ export {
   SOURCE_DESCRIPTORS,
   syncConfigFor,
 } from "./sources/registry";
-export type {
-  RateProfile,
-  SourceDescriptor,
-  SourceDownloads,
-  SourceSyncConfig,
-  SourceSyncOverride,
-  SyncStrategy,
-} from "./sources/types";
+export type { RateProfile, SourceDownloads } from "./sources/types";
 
 const SOURCE_SET: ReadonlySet<string> = new Set(SOURCES);
 

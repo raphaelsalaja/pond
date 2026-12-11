@@ -5,7 +5,6 @@ import type {
   NewTag,
   NewTagGroup,
   NewTagGroupMember,
-  SyncAction,
 } from "./db";
 
 export type ActorKind = "user" | "system" | "agent";
@@ -188,14 +187,6 @@ export type SyncActionPayload =
   | Extract<Transaction, { patch: unknown }>["patch"]
   | { deletedAt: Date | null }
   | null;
-
-export type TransactionKind = Transaction["kind"];
-export type TransactionModel = Transaction["model"];
-
-export interface TransactionResult {
-  tx: Transaction;
-  action: SyncAction;
-}
 
 export function inverse(tx: Transaction): Transaction {
   switch (tx.kind) {

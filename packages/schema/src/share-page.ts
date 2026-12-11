@@ -11,7 +11,7 @@ export const SHARE_PAGE_VERSION = 1;
 export const SHARE_PAGE_MANIFEST_ID = "pond-share-page";
 
 /** A file next to `index.html`. Only plain names under `media/`, so a manifest can't point outside its page. */
-export const SharePageFilePathSchema = z
+const SharePageFilePathSchema = z
   .string()
   .regex(
     /^media\/[A-Za-z0-9_-]+\.(?:webp|jpg|jpeg|png|gif|svg|mp4|webm|mov|m4v)$/,

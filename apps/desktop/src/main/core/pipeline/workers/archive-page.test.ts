@@ -146,6 +146,49 @@ describe("archive_page automatic archive", () => {
     expect(calls.persists).toBe(0);
   });
 
+  it("skips the browser crawl for a search results page", async () => {
+    const { save, runtime, calls } = setup(true, {
+      source: "web",
+      url: "https://search.brave.com/search?q=geofence",
+    });
+    save.rawJson = storedAsRawJson({
+      capture: {
+        id: save.url,
+        source: "web",
+        url: save.url,
+        extras: {
+          search: { engine: "Brave Search", query: "geofence" },
+        },
+      },
+    });
+
+    await runArchivePage("save-1", {}, ctx, runtime);
+
+    expect(calls.crawls).toEqual([]);
+    expect(calls.persists).toBe(0);
+  });
+
+  it("still archives a search results site when explicitly asked", async () => {
+    const { save, runtime, calls } = setup(true, {
+      source: "web",
+      url: "https://search.brave.com/search?q=geofence",
+    });
+    save.rawJson = storedAsRawJson({
+      capture: {
+        id: save.url,
+        source: "web",
+        url: save.url,
+        extras: {
+          search: { engine: "Brave Search", query: "geofence" },
+        },
+      },
+    });
+
+    await runArchivePage("save-1", { scope: "site" }, ctx, runtime);
+
+    expect(calls.crawls).toHaveLength(1);
+  });
+
   it("skips the browser crawl for a direct file", async () => {
     const { save, runtime, calls } = setup(true);
     save.rawJson = storedAsRawJson({

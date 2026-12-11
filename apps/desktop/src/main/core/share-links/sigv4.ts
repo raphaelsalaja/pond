@@ -1,4 +1,5 @@
-import { createHash, createHmac } from "node:crypto";
+import { createHmac } from "node:crypto";
+import { sha256Hex } from "../../lib/sha256";
 
 /** The SHA-256 of an empty body, which S3 requests without one sign. */
 export const EMPTY_SHA256 =
@@ -72,10 +73,6 @@ export function signRequest(input: SignInput) {
     ...headers,
     authorization: `AWS4-HMAC-SHA256 Credential=${input.key.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
   };
-}
-
-export function sha256Hex(value: string | Uint8Array): string {
-  return createHash("sha256").update(value).digest("hex");
 }
 
 /** RFC 3986 encoding, which SigV4 requires: everything but unreserved characters is escaped. */

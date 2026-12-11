@@ -1,7 +1,7 @@
 import { IconTweetVerified } from "@pond/icons";
+import { initials } from "@shared/initials";
 import { useState } from "react";
 import type { TweetCardAuthor } from "@/features/captures/components/tweet/card/lib/data";
-import { initials } from "@/shared/lib/initials";
 import styles from "./styles.module.css";
 
 export function Header({ author }: { author: TweetCardAuthor }) {

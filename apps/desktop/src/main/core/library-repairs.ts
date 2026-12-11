@@ -26,6 +26,7 @@ import type {
   RepairSave,
 } from "./library-integrity";
 import { currentLibraryId } from "./prefs-scope";
+import { throwIfAborted } from "./repair-abort";
 import { renderThumbnail } from "./save-thumbnail-file";
 import { readLibraryMedia } from "./storage/library-media-storage";
 import { recordBatchForUndo } from "./undo";
@@ -391,10 +392,6 @@ function isRepairThumbnail(kind: string): boolean {
     "text_cover_light",
     "text_cover_dark",
   ].includes(kind);
-}
-
-function throwIfAborted(signal: AbortSignal | undefined): void {
-  if (signal?.aborted) throw new DOMException("Repair canceled.", "AbortError");
 }
 
 const defaultDependencies: LibraryRepairServiceDependencies = {

@@ -1,4 +1,5 @@
 import { marked } from "marked";
+import { escapeText } from "../../../../lib/escape-html";
 
 export interface TextDocument {
   format: "markdown" | "plain";
@@ -65,13 +66,6 @@ function documentTitle(
   } catch {
     return undefined;
   }
-}
-
-function escapeText(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
 }
 
 function decodeEntities(text: string): string {

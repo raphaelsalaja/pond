@@ -10,6 +10,7 @@ import {
   EagleVideoNotesSchema,
   foldAnnotationsIntoNotes,
 } from "../lib/eagle-annotations";
+import { errnoCode } from "../lib/errno";
 import {
   approximateEagleRules,
   EaglePaletteSchema,
@@ -212,10 +213,6 @@ async function readJson<T>(
   } catch {
     return null;
   }
-}
-
-function errnoCode(cause: unknown): string | null {
-  return cause instanceof Error && "code" in cause ? String(cause.code) : null;
 }
 
 async function resolveImagesDir(libraryPath: string): Promise<string | null> {

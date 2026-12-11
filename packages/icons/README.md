@@ -59,8 +59,8 @@ helpers in `helpers.mjs` from the measurements in `style.json`.
 
 ## Brand marks
 
-Social and brand marks live under `social-media/custom/`. The X, GitHub, and
-Google Chrome paths come from [Simple Icons](https://simpleicons.org/) (CC0).
+Social and brand marks live under `social-media/custom/`. The X and GitHub
+paths come from [Simple Icons](https://simpleicons.org/) (CC0).
 Provider logos are documented in `social-media/custom/provider-logos.md`. The
 marks remain their owners' trademarks.
 

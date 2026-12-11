@@ -8,11 +8,7 @@ import { stopPageHotkeys } from "../stop-page-hotkeys";
 import { Item, ItemIcon, ItemLabel, ItemMeta, SelectionMark } from "./item";
 import styles from "./styles.module.css";
 
-export {
-  nextPickerIndex,
-  type PickerCursorOptions,
-  usePickerCursor,
-} from "./cursor";
+export { nextPickerIndex, usePickerCursor } from "./cursor";
 export type { PickerSelectionState } from "./item";
 
 function Positioner({

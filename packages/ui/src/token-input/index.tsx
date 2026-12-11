@@ -7,11 +7,7 @@ import {
   TokenInputTokenRemove,
   toText,
 } from "@ui-sdk/react/token-input";
-import type {
-  Token,
-  TokenCodec,
-  TokenInputValue,
-} from "@ui-sdk/react/token-input";
+import type { TokenCodec, TokenInputValue } from "@ui-sdk/react/token-input";
 import {
   createTriggerMenuController,
   TriggerMenu,
@@ -24,7 +20,6 @@ import {
   TriggerMenuList,
   TriggerMenuStatus,
 } from "@ui-sdk/react/trigger-menu";
-import type { TriggerDefinition } from "@ui-sdk/react/trigger-menu";
 import { clsx as cn } from "clsx";
 import type { ComponentProps, ComponentPropsWithoutRef } from "react";
 import { withClass } from "../shared/state-class";
@@ -164,4 +159,4 @@ export const TokenInput = {
   fromText,
 };
 
-export type { Token, TokenCodec, TokenInputValue, TriggerDefinition };
+export type { TokenCodec, TokenInputValue };

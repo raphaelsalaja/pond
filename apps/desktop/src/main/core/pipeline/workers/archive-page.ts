@@ -169,11 +169,21 @@ export async function runArchivePage(
     return;
   }
 
+  /** Automatic archiving would crawl a volatile, bot-walled results page; the URL already carries the query the save preserves. */
+  if (scope !== "site" && save.rawJson?.capture?.extras?.search) {
+    log.debug("[pond pipeline:archive-page] search results save, skipping", {
+      saveId,
+    });
+    dropPageCookies(saveId);
+    return;
+  }
+
   const capture = save.rawJson?.capture;
+  const captureUrl = capture?.url;
   /** A direct file is already stored by the blob fetch; the browser would only download its bytes again. */
   if (
-    capture?.media.some(
-      (media) => media.type === "file" && media.url === capture.url,
+    (capture?.media ?? []).some(
+      (media) => media.type === "file" && media.url === captureUrl,
     )
   ) {
     log.debug("[pond pipeline:archive-page] direct file save, skipping", {

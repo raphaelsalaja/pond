@@ -2,19 +2,12 @@ import { deletedSourceIds } from "@pond/schema/db";
 import type { Source } from "@pond/schema/db";
 import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "../../db";
+import { chunk } from "../../lib/chunk";
 import { enqueueCandidateKey } from "../pipeline/enqueue-input";
 import type { WatchEntry } from "./types";
 
 /** SQLite binds a limited number of variables in one statement. */
 const SOURCE_ID_CHUNK = 400;
-
-function chunk(ids: ReadonlyArray<string>, size: number): Array<Array<string>> {
-  const out: Array<Array<string>> = [];
-  for (let index = 0; index < ids.length; index += size) {
-    out.push(ids.slice(index, index + size));
-  }
-  return out;
-}
 
 /**
  * Emptying Trash deletes the Save row.

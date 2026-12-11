@@ -39,7 +39,7 @@ function srgbToLinear(channel: number): number {
  * sRGB hex to OKLCH.
  * @see https://bottosson.github.io/posts/oklab/
  */
-export function hexToOklch(hex: string): Oklch | null {
+function hexToOklch(hex: string): Oklch | null {
   const rgb = parseHex(hex);
   if (!rgb) return null;
   const r = srgbToLinear(rgb[0]);

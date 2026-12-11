@@ -1,3 +1,4 @@
+import { clamp } from "./math";
 export const LOGO_SIZE = 256;
 export const MAX_LOGO_ZOOM = 4;
 
@@ -23,10 +24,6 @@ export interface LogoCrop {
   x: number;
   y: number;
   size: number;
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
 }
 
 function side(image: ImageSize, zoom: number): number {

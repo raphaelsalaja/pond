@@ -7,6 +7,7 @@ import {
 } from "@pond/schema/list-kinds";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { getDb } from "../../db";
+import { chunk } from "../../lib/chunk";
 import { persistSave } from "../persist-save";
 import { releaseListFilteredSaves } from "./import-filter";
 
@@ -44,14 +45,6 @@ export function listKindsFromTrigger(
 
 /** A slide split from a post answers to the post's Source ID, which is what a list walk reports. */
 const postSourceId = sql<string>`coalesce(json_extract(${saves.rawSlim}, '$.split.sourceId'), ${saves.sourceId})`;
-
-function chunk<T>(rows: Array<T>, size: number): Array<Array<T>> {
-  const out: Array<Array<T>> = [];
-  for (let i = 0; i < rows.length; i += size) {
-    out.push(rows.slice(i, size + i));
-  }
-  return out;
-}
 
 /** Returns the source ids of list-filtered saves found on another list; they're purged so the run queues them as new. */
 export async function mergeListKindsOntoExisting(
