@@ -170,7 +170,22 @@ export interface ExploreScene {
   groupAt(px: number, py: number): number;
   resize(width: number, height: number, dpr: number): void;
   stats(): ExploreStats;
+  /**
+   * Ends the scene like `destroy`, but keeps its GL context and the textures it uploaded for the next scene on the same
+   * canvas, given as `from`: cards still on the new map keep their pictures rather than starting again as swatches.
+   */
+  handOff(): SceneHandOff;
   destroy(): void;
+}
+
+/** What a scene leaves the next one on its canvas: its GL context, its textures and which Save each belongs to. */
+export interface SceneHandOff {
+  gl: Gl | null;
+  atlas: Atlas;
+  ids: ReadonlyArray<string>;
+  /** Each card's aspect as its decoded picture showed it, which the textures are drawn at. */
+  aspect: Float32Array;
+  frame: number;
 }
 
 /** What one staged pass drew: cards with a picture, cards that want one, and those still below the tier they want. */
@@ -195,6 +210,8 @@ export function createExploreScene(
     accent = [0, 0.47, 0.84],
     radius,
     decoders = 16,
+    from,
+    thumbnails = createThumbnailLoader,
   }: {
     /** RGB 0–255 for cards with no colour yet. */
     placeholder: readonly [number, number, number];
@@ -203,9 +220,22 @@ export function createExploreScene(
     /** The Library's card corner radius in CSS px. */
     radius: number;
     decoders?: number;
+    /** The last scene on this canvas, whose textures the cards still on the map keep. */
+    from?: SceneHandOff;
+    /** Where cards get their pictures: Saves' own thumbnails, unless a test draws its own. */
+    thumbnails?: typeof createThumbnailLoader;
   },
 ): ExploreScene {
   const cards = createCardSet(layout, placeholder);
+  /** Each card the last scene drew, by its number there, and its number here or -1. */
+  const kept = from?.gl ? renumbering(from.ids, cards.ids) : null;
+  if (from && kept) {
+    /** A textured card keeps the shape its picture gave it, since no upload will come to set it again. */
+    for (const [card, to] of kept.entries()) {
+      if (to >= 0 && TIERS.some((_, tier) => from.atlas.has(card, tier)))
+        setAspect(cards, to, from.aspect[card] ?? 0);
+    }
+  }
   /** Each card's height out of the map, -1 to 1. */
   const heights = Float32Array.from({ length: cards.count }, (_, card) =>
     cardHeight(card),
@@ -241,7 +271,8 @@ export function createExploreScene(
       pageSize: PAGE_SIZE,
       maxPages,
     });
-  let atlas: Atlas = newAtlas();
+  if (from && kept) from.atlas.renumber(kept, cards.count);
+  let atlas: Atlas = from && kept ? from.atlas : newAtlas();
   /** 1 for each card the lasso caught. */
   const caught = new Uint8Array(cards.count);
   /** Every card as a swatch in world units, the source of the GPU's all-cards buffer. */
@@ -250,10 +281,10 @@ export function createExploreScene(
   /** Cards whose shape changed since the all-cards buffer was last written. */
   let dirtyLo = cards.count;
   let dirtyHi = 0;
-  let gl: Gl | null = openGl();
+  let gl: Gl | null = openGl(from?.gl ?? undefined);
   const uploads: Array<Upload> = [];
   const uploadQueued = new Set<number>();
-  const loader = createThumbnailLoader({
+  const loader = thumbnails({
     ids: cards.ids,
     aspects: cards.aspect,
     maxInFlight: decoders,
@@ -291,7 +322,8 @@ export function createExploreScene(
   let hoverRise = 0;
   let lastFrame = -1;
   const shift: Bulge = { dx: 0, dy: 0, scale: 1, lift: 0 };
-  let frame = 0;
+  /** Carried over with the atlas, which marks slots with the frame that last drew them. */
+  let frame = from?.gl ? from.frame : 0;
   let scheduled = 0;
   let destroyed = false;
   const steps = new Set<(now: number) => boolean>();
@@ -318,8 +350,7 @@ export function createExploreScene(
     settled: false,
   };
 
-  function openGl(): Gl {
-    const next = createGl(canvas);
+  function openGl(next: Gl = createGl(canvas)): Gl {
     next.setCards(all);
     dirtyLo = cards.count;
     dirtyHi = 0;
@@ -1101,6 +1132,12 @@ export function createExploreScene(
         settled: loader.idle() && uploads.length === 0 && scheduled === 0,
       };
     },
+    handOff() {
+      const kept = gl;
+      gl = null;
+      scene.destroy();
+      return { gl: kept, atlas, ids: cards.ids, aspect: cards.aspect, frame };
+    },
     destroy() {
       destroyed = true;
       if (scheduled) cancelAnimationFrame(scheduled);
@@ -1118,4 +1155,13 @@ export function createExploreScene(
   };
   scene.resize(width, height, dpr);
   return scene;
+}
+
+/** For each Save the last map drew, by its card number there, its card number on this map, or -1 once it has left. */
+function renumbering(
+  before: ReadonlyArray<string>,
+  after: ReadonlyArray<string>,
+): Int32Array {
+  const now = new Map(after.map((id, card) => [id, card]));
+  return Int32Array.from(before, (id) => now.get(id) ?? -1);
 }
