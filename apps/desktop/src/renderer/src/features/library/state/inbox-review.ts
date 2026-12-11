@@ -13,6 +13,7 @@ import type {
   ReviewQueue,
 } from "@/features/library/lib/review-queue";
 import { pool } from "@/features/saves/pool";
+import { sameIds } from "@/shared/lib/same-ids";
 
 export type InboxScope = "review" | "snoozed";
 
@@ -42,10 +43,6 @@ export function queuedIds(
     const save = pool.get(id);
     return save !== undefined && !save.deletedAt && save.inboxState === scope;
   });
-}
-
-function sameIds(a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean {
-  return a.length === b.length && a.every((id, index) => id === b[index]);
 }
 
 function update(next: (queue: ReviewQueue) => ReviewQueue): void {

@@ -1,6 +1,7 @@
 import { ASSISTANT_ACTIVITY_LABELS } from "@shared/assistant";
 import type { FishSummary } from "@shared/fish-contracts";
 import { formatPlural } from "@/shared/lib/format";
+import { startOfDay } from "@/shared/lib/start-of-day";
 import { systemLocale } from "@/shared/lib/system-locale";
 
 export interface RowPreview {
@@ -37,12 +38,6 @@ export function rowPreview(
     return { text: `You: ${latest.text}`, tone: undefined };
   }
   return { text: latest.text || "Replied", tone: undefined };
-}
-
-function startOfDay(date: Date): number {
-  const day = new Date(date);
-  day.setHours(0, 0, 0, 0);
-  return day.getTime();
 }
 
 export function rowTime(at: number, now: Date): string {

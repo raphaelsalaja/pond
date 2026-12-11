@@ -16,6 +16,7 @@ import { ViewerSaveNav } from "@/features/saves/components/viewers/viewer-save-n
 import { ViewerToolbarGroups } from "@/features/saves/components/viewers/viewer-toolbar-groups";
 import { InlineNameEditor } from "@/shared/components/inline-name-editor";
 import { formatBytes } from "@/shared/lib/format";
+import { isValueList } from "@/shared/lib/slider-value";
 import { FileActions } from "../file-bar";
 import type { ViewerProps } from "../types";
 import styles from "./styles.module.css";
@@ -35,12 +36,6 @@ const FONT_MODES = [
 ] as const;
 
 type FontMode = (typeof FONT_MODES)[number]["value"];
-
-function isValueList(
-  value: number | ReadonlyArray<number>,
-): value is ReadonlyArray<number> {
-  return Array.isArray(value);
-}
 
 export function FontViewer(props: ViewerProps & { url: string }) {
   const [specimen, setSpecimen] = useState(DEFAULT_SPECIMEN);

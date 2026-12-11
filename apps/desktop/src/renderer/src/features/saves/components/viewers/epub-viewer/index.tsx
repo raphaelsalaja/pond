@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { ViewerHud } from "@/features/saves/components/viewers/hud";
 import { ChromePortal } from "@/features/saves/components/viewers/media-viewer/chrome";
 import { ViewerToolbarGroups } from "@/features/saves/components/viewers/viewer-toolbar-groups";
+import { isValueList } from "@/shared/lib/slider-value";
 import styles from "./styles.module.css";
 
 interface EpubViewerProps {
@@ -13,12 +14,6 @@ interface EpubViewerProps {
   onUnavailable: () => void;
   toolbarStart?: ReactNode;
   toolbarActions?: ReactNode;
-}
-
-function isValueList(
-  value: number | ReadonlyArray<number>,
-): value is ReadonlyArray<number> {
-  return Array.isArray(value);
 }
 
 function flattenNavigation(

@@ -1,5 +1,6 @@
 import type { Capture, CaptureArticle } from "@pond/schema/raw";
 import { ARTICLE_FILE, ARTICLE_KIND } from "@shared/save-file-names";
+import { escapeText } from "../../../lib/escape-html";
 import type { WriteFileArgs } from "./apply";
 
 interface ArticleWrite {
@@ -67,13 +68,6 @@ function articleDocument(capture: Capture, article: CaptureArticle): string {
     article.html,
     "</body></html>",
   ].join("\n");
-}
-
-function escapeText(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
 }
 
 function escapeAttribute(text: string): string {

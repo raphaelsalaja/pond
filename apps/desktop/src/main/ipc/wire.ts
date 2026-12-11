@@ -10,6 +10,7 @@ import type {
 } from "@shared/wire";
 import { z } from "zod";
 import { isInteractiveTask } from "../core/pipeline/priority";
+import { isObject } from "../lib/is-object";
 import { slimRawJson } from "../lib/raw-slim";
 
 export type { WireSaveRow as SaveListRow } from "@shared/wire";
@@ -63,12 +64,6 @@ function toWireTask(task: Task): WireTask {
     updatedAt: toMs(task.updatedAt) ?? 0,
     interactive: isInteractiveTask(task) || undefined,
   };
-}
-
-function isObject(value: unknown): value is object {
-  return (
-    (typeof value === "object" && value !== null) || typeof value === "function"
-  );
 }
 
 const WireRowSchema = z.custom<WireRow>(

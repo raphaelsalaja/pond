@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 
 import type { JsonObject, JsonValue } from "@pond/schema/json";
+import { isJsonObject } from "@pond/schema/json";
 import { captureFromPageDom } from "../from-page";
 import type { HarvestAdaptCtx } from "../from-page";
 import { buildItemExpression } from "../lib/expression";
@@ -34,10 +35,6 @@ async function inPagePinterestHarvest(
     });
   }
   return norm.extractPinPageMeta();
-}
-
-function isJsonObject(value: JsonValue): value is JsonObject {
-  return Object(value) === value && !Array.isArray(value);
 }
 
 function withCarouselMedia(raw: JsonValue): JsonValue {
