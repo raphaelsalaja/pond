@@ -199,6 +199,20 @@ const defaultDependencies: WebPageExtractorDependencies = {
   fetchFavicon: fetch,
 };
 
+function searchCapture(
+  url: URL,
+  search: { engine: string; query: string },
+): Capture {
+  return {
+    id: url.href,
+    source: "web",
+    url: url.href,
+    title: search.query,
+    media: [],
+    extras: { publisher: search.engine, search },
+  };
+}
+
 export class WebPageExtractor implements Extractor {
   readonly id = "web-page";
   readonly source = "web" as const;
@@ -218,6 +232,9 @@ export class WebPageExtractor implements Extractor {
   }
 
   async extract(input: ExtractInput): Promise<Capture> {
+    const search = searchPageQuery(input.url);
+    if (search) return searchCapture(input.url, search);
+
     const fetched = await this.dependencies.fetchHtml(input.url.href);
     if (fetched?.kind === "file") {
       return directFileCapture(input.url.href, fetched);
@@ -230,14 +247,12 @@ export class WebPageExtractor implements Extractor {
 
     const canonical = pickString(meta.url) ?? input.url.href;
 
-    const search = searchPageQuery(input.url);
-    const profile = search
-      ? null
-      : parseProfileHtml({ url: input.url.href, html });
+    const profile = parseProfileHtml({ url: input.url.href, html });
     const faviconUrl = pickString(meta.logo);
-    /** Search and profile pages render a generated card as their visual; original media would replace it as the thumbnail. */
-    const coverUrl =
-      search || profile ? undefined : (pickString(meta.image) ?? faviconUrl);
+    /** Profile pages render a generated card as their visual; original media would replace it as the thumbnail. */
+    const coverUrl = profile
+      ? undefined
+      : (pickString(meta.image) ?? faviconUrl);
     const media: Array<CaptureMedia> = coverUrl
       ? [{ url: coverUrl, type: "image" }]
       : [];
@@ -256,14 +271,12 @@ export class WebPageExtractor implements Extractor {
         : undefined;
 
     const publishedAt = profile ? undefined : pickString(meta.date);
-    const publisher =
-      profile?.platform ?? search?.engine ?? pickString(meta.publisher);
+    const publisher = profile?.platform ?? pickString(meta.publisher);
 
     const extras: WebExtras = {};
     if (publisher) extras.publisher = publisher;
     if (faviconUrl) extras.faviconUrl = faviconUrl;
     if (meta.product === PRODUCT_FLAG) extras.product = true;
-    if (search) extras.search = search;
     if (profile) {
       extras.profile = {
         followers: profile.followers,
@@ -273,17 +286,11 @@ export class WebPageExtractor implements Extractor {
     }
     if (fetched?.document) extras.textDocument = true;
 
-    const title =
-      search?.query ??
-      profile?.name ??
-      profile?.handle ??
-      pickString(meta.title);
-    /** Results and profile pages put platform boilerplate in descriptions; profiles keep only bio-like text. */
-    const description = search
-      ? undefined
-      : profile
-        ? profile.description
-        : pickString(meta.description);
+    const title = profile?.name ?? profile?.handle ?? pickString(meta.title);
+    /** Profile pages put platform boilerplate in descriptions; profiles keep only bio-like text. */
+    const description = profile
+      ? profile.description
+      : pickString(meta.description);
     const capture: Capture = {
       id: canonical,
       source: "web",
