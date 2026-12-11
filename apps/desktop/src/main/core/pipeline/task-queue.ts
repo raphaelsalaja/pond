@@ -170,6 +170,10 @@ export async function claimDueTasks(
         admissions.set(source, admission);
         return admission;
       };
+      /* A Source with one request left would otherwise take a harvest slot per
+         candidate, and every claim past its budget waits out its pace before
+         deferring while other Sources' work sits idle. */
+      const sourceClaims = new Map<Source, number>();
       const claimed: Array<string> = [];
       let claimedInteractive = 0;
       let claimedBackground = 0;
@@ -217,6 +221,9 @@ export async function claimDueTasks(
                 WHERE id = ? AND status IN ('pending', 'deferred')`,
               )
               .run(admission.reason, admission.nextRunAt, at, candidate.id);
+            continue;
+          }
+          if ((sourceClaims.get(candidate.source) ?? 0) >= admission.permits) {
             continue;
           }
         }
@@ -281,6 +288,12 @@ export async function claimDueTasks(
               .run(leaseExpiresAt, at, candidate.id, leaseToken);
             continue;
           }
+        }
+        if (isSourceTask(op)) {
+          sourceClaims.set(
+            candidate.source,
+            (sourceClaims.get(candidate.source) ?? 0) + 1,
+          );
         }
         available[op] = room - 1;
         hostSlots.occupy(candidate);

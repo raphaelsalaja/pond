@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Source } from "@pond/schema/db";
+import { syncConfigFor } from "@pond/schema/sources";
 import Database from "better-sqlite3";
 import { app } from "electron";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -58,7 +59,18 @@ async function spendBudget(source: Source, at: number): Promise<void> {
     .run(source, at - HOUR_MS);
 }
 
-describe.skipIf(!nativeSqliteAvailable())("claims under a spent budget", () => {
+/** Leaves the Source one request in its hourly budget. */
+async function leaveOnePermit(source: Source, at: number): Promise<void> {
+  const { $raw } = await getDb();
+  $raw
+    .prepare(
+      `INSERT INTO source_request_ledger (source, requested_at, permits)
+      VALUES (?, ?, ?)`,
+    )
+    .run(source, at - 60_000, syncConfigFor(source).rate.maxPerHour - 1);
+}
+
+describe.skipIf(!nativeSqliteAvailable())("claims under source budgets", () => {
   let directory = "";
 
   beforeEach(() => {
@@ -99,5 +111,37 @@ describe.skipIf(!nativeSqliteAvailable())("claims under a spent budget", () => {
         .get(at),
     );
     expect(parked.nextRunAt).toBe(at - HOUR_MS + 24 * HOUR_MS);
+  });
+
+  it("gives a Source with one permit left one harvest slot", async () => {
+    const at = Date.now();
+    await leaveOnePermit("arena", at);
+    await seedHarvests("arena", 5, at - 2 * HOUR_MS);
+    await seedHarvests("cosmos", 3, at - HOUR_MS);
+
+    const claimed = await claimDueTasks({
+      owner: "test",
+      limit: 4,
+      availableInteractive: 0,
+      availableBackground: 4,
+      availableByOp: { harvest_metadata: 4 },
+    });
+
+    expect(claimed.map((task) => task.saveId).sort()).toEqual([
+      "arena-0",
+      "cosmos-0",
+      "cosmos-1",
+      "cosmos-2",
+    ]);
+    const { $raw } = await getDb();
+    const waiting = z.object({ count: z.number() }).parse(
+      $raw
+        .prepare(
+          `SELECT COUNT(*) AS count FROM tasks
+            WHERE source = 'arena' AND status = 'deferred' AND next_run_at = ?`,
+        )
+        .get(at - 2 * HOUR_MS),
+    );
+    expect(waiting.count).toBe(4);
   });
 });

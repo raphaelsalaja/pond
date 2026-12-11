@@ -33,6 +33,8 @@ export interface SourceAdmission {
     | "auth_required"
     | null;
   needsProbe: boolean;
+  /** Requests the Source can still make before its hourly or daily budget runs out. */
+  permits: number;
 }
 
 const HOUR_MS = 60 * 60_000;
@@ -80,6 +82,7 @@ export function inspectSourceAdmission(
       nextRunAt: Number.MAX_SAFE_INTEGER,
       reason: "source_paused",
       needsProbe: false,
+      permits: 0,
     };
   }
   if (gate?.state === "open" && (gate.retryAt ?? 0) > at) {
@@ -89,6 +92,7 @@ export function inspectSourceAdmission(
       reason:
         gate.reason === "auth_required" ? "auth_required" : "breaker_open",
       needsProbe: false,
+      permits: 0,
     };
   }
   if (
@@ -101,6 +105,7 @@ export function inspectSourceAdmission(
       nextRunAt: gate.probeLeaseExpiresAt ?? at,
       reason: "breaker_open",
       needsProbe: false,
+      permits: 0,
     };
   }
 
@@ -137,6 +142,7 @@ export function inspectSourceAdmission(
       nextRunAt: budgetRelease,
       reason: "source_budget",
       needsProbe: false,
+      permits: 0,
     };
   }
   return {
@@ -144,6 +150,10 @@ export function inspectSourceAdmission(
     nextRunAt: at,
     reason: null,
     needsProbe: gate?.state === "open" || gate?.state === "half_open",
+    permits: Math.max(
+      0,
+      Math.min(profile.maxPerHour - hourCount, profile.maxPerDay - dayCount),
+    ),
   };
 }
 
