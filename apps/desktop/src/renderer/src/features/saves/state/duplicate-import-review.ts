@@ -4,6 +4,10 @@ import type {
 } from "@shared/saves-import-contracts";
 import { useSelector } from "@tanstack/react-store";
 import { Store } from "@tanstack/store";
+import {
+  clearBulkArrivalExpectation,
+  expectBulkArrivals,
+} from "@/features/saves/lib/arrivals";
 
 interface DuplicateImportReviewRequest {
   id: string;
@@ -51,32 +55,37 @@ interface FilesImportInput {
 }
 
 async function importReviewed(input: FilesImportInput) {
-  const review = await window.pond.query("saves.reviewImportDuplicates", {
-    paths: input.paths,
-  });
-  if (review.candidates.length === 0) {
+  const bulk = expectBulkArrivals(input.paths.length);
+  try {
+    const review = await window.pond.query("saves.reviewImportDuplicates", {
+      paths: input.paths,
+    });
+    if (review.candidates.length === 0) {
+      return {
+        result: await window.pond.query("saves.importFiles", input),
+        notImported: [],
+      };
+    }
+    const decisions = await promptForDuplicateImport(review.candidates);
+    if (!decisions) {
+      return {
+        result: { ok: false as const, reason: "cancelled" as const },
+        notImported: input.paths,
+      };
+    }
     return {
-      result: await window.pond.query("saves.importFiles", input),
-      notImported: [],
+      result: await window.pond.query("saves.importFiles", {
+        ...input,
+        duplicatePolicy: "keep-both",
+        duplicateDecisions: decisions,
+      }),
+      notImported: Object.keys(decisions).filter(
+        (path) => decisions[path] !== "keep-both",
+      ),
     };
+  } finally {
+    clearBulkArrivalExpectation(bulk);
   }
-  const decisions = await promptForDuplicateImport(review.candidates);
-  if (!decisions) {
-    return {
-      result: { ok: false as const, reason: "cancelled" as const },
-      notImported: input.paths,
-    };
-  }
-  return {
-    result: await window.pond.query("saves.importFiles", {
-      ...input,
-      duplicatePolicy: "keep-both",
-      duplicateDecisions: decisions,
-    }),
-    notImported: Object.keys(decisions).filter(
-      (path) => decisions[path] !== "keep-both",
-    ),
-  };
 }
 
 export async function importFilesWithDuplicateReview(input: FilesImportInput) {

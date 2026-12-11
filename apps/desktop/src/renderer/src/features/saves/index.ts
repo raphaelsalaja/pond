@@ -28,7 +28,12 @@ export {
   type ViewerNav,
   type ViewerPosition,
 } from "./components/viewers/media-viewer";
-export { onArrivals, takeArrival } from "./lib/arrivals";
+export {
+  arrivalBurstActive,
+  clearBulkArrivalExpectation,
+  expectBulkArrivals,
+  takeArrival,
+} from "./lib/arrivals";
 export { useCardActions } from "./hooks/use-card-actions";
 export { useMediaPickOptions } from "./hooks/use-media-pick-options";
 export { createNoteSave } from "./lib/create-note";

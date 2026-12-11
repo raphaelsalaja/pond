@@ -134,7 +134,6 @@ export function PackedGrid({
     ? cursor
     : undefined;
   useLayoutEffect(() => resultNavigation.setLayout(items), [items]);
-  useLibraryLayoutTransition(ref, items);
   const restoration = useContext(ScrollRestorationContext);
   const restorationKey = restoration?.key ?? null;
   const initializedRestorationKey = useRef<string | null | undefined>(
@@ -184,6 +183,7 @@ export function PackedGrid({
     [restoration],
   );
   const [scrollMargin, setScrollMargin] = useState(0);
+  useLibraryLayoutTransition(ref, items, { getScrollElement, scrollMargin });
 
   useLayoutEffect(() => {
     if (document.activeElement !== ref.current) return;
