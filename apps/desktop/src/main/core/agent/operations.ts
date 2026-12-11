@@ -116,8 +116,9 @@ export function summarizeOperationResult(result: JsonValue): JsonValue {
       };
 }
 
+/** Gemini rejects the recursive schema `z.json()` sends, so the model sees any values and `runArguments` checks them as JSON. */
 const runInput = describeInput.extend({
-  arguments: z.record(z.string(), z.json()).default({}),
+  arguments: z.record(z.string(), z.unknown()).default({}),
   reason: z
     .string()
     .trim()
@@ -127,6 +128,7 @@ const runInput = describeInput.extend({
       "Short, plain-language summary of the requested action, shown on its review card.",
     ),
 });
+const runArguments = z.record(z.string(), z.json());
 
 export function pondOperationTools(
   input: {
@@ -215,10 +217,11 @@ export function pondOperationTools(
         }
         const parsed = runInput.parse(args);
         const operation = findOperation(parsed.operation, current());
-        operation.inputSchema.parse(parsed.arguments);
+        const operationArguments = runArguments.parse(parsed.arguments);
+        operation.inputSchema.parse(operationArguments);
         const request = {
           operation: operation.name,
-          arguments: parsed.arguments,
+          arguments: operationArguments,
           libraryId: origin,
         };
         if (operation.access === "review") {
