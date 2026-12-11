@@ -1,11 +1,7 @@
 import { connectsByHandle, isSource } from "@pond/schema/sources";
 import log from "electron-log/main.js";
 import { IPC } from "../../../shared/constants";
-import {
-  isSourceConnected,
-  refreshSave,
-  signInToSource,
-} from "../../core/refresh";
+import { isSourceConnected, refreshSave } from "../../core/refresh";
 import {
   archiveSiteForSave,
   startArchiveBackfill,
@@ -14,6 +10,7 @@ import {
   cancelRefreshBackfill,
   startRefreshBackfill,
 } from "../../core/refresh/backfill";
+import { signInToSourceInApp } from "../../core/source-sign-in";
 import {
   clearPendingSessionSource,
   setPendingSessionSource,
@@ -84,7 +81,7 @@ export function registerRefreshHandlers(): void {
         return { ok: true as const, mode: "external" as const };
       }
       setPendingSessionSource(source);
-      return await signInToSource(source);
+      return await signInToSourceInApp(source);
     } catch (error) {
       log.warn("[pond ipc] sourceConnect failed", error);
       return { ok: false as const, mode: "external" };

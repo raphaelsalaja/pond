@@ -234,4 +234,4 @@ async function requeueSave(
   }
 }
 
-export { isSourceConnected, signInToSource } from "./harvest-window";
+export { isSourceConnected } from "./harvest-window";

@@ -16,11 +16,7 @@ import {
   cancelSaveIngest,
   setReconcilerPaused,
 } from "../core/pipeline/reconciler-client";
-import {
-  isSourceConnected,
-  refreshSave,
-  signInToSource,
-} from "../core/refresh";
+import { isSourceConnected, refreshSave } from "../core/refresh";
 import {
   archiveSiteForSave,
   startArchiveBackfill,
@@ -29,6 +25,7 @@ import {
   cancelRefreshBackfill,
   startRefreshBackfill,
 } from "../core/refresh/backfill";
+import { signInToSourceInApp } from "../core/source-sign-in";
 import {
   cancelSync,
   getAccountSync,
@@ -293,7 +290,7 @@ export const agentControlOperations: Array<PondOperation> = [
     sourceInput,
     async ({ source }) => {
       setPendingSessionSource(source);
-      return signInToSource(source);
+      return signInToSourceInApp(source);
     },
   ),
   operation(
