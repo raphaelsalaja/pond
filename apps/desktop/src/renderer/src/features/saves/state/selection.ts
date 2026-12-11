@@ -35,8 +35,17 @@ function withIds(
   };
 }
 
+function sameIds(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  if (a.size !== b.size) return false;
+  for (const id of a) if (!b.has(id)) return false;
+  return true;
+}
+
 function setSelection(ids: Iterable<string>): void {
-  selectionStore.setState((s) => withIds(s, new Set(ids)));
+  selectionStore.setState((s) => {
+    const next = new Set(ids);
+    return sameIds(next, s.ids) ? s : withIds(s, next);
+  });
 }
 
 function addToSelection(id: string): void {

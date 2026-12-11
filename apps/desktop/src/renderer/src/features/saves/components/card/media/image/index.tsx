@@ -14,6 +14,7 @@ import {
 import {
   aspectCoverKey,
   aspectDimsFor,
+  clampRatio,
   recordAspect,
 } from "@/features/saves/state/aspect";
 import { rememberCardThumbnail } from "@/features/saves/state/card-thumbnails";
@@ -57,11 +58,12 @@ export function CardImage({
     (image: HTMLImageElement) => {
       recordAspect(save.id, image.naturalWidth, image.naturalHeight, {
         coverKey: aspectCoverKey(unit),
+        stored: w && h ? clampRatio(w, h) : undefined,
       });
       rememberCardThumbnail(unit.url, image.currentSrc || image.src);
       onReady?.();
     },
-    [onReady, save.id, unit],
+    [h, onReady, save.id, unit, w],
   );
   const {
     ref: imageRef,

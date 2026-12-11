@@ -20,6 +20,8 @@ const BURST_DEBOUNCE_MS = 120;
 const BURST_WINDOW_MS = 50;
 const SOFT_MIN_DELTA = 0.03;
 const HARD_MIN_DELTA = 0.001;
+/** A thumbnail's rounded pixel box drifts from the Save's stored dims by about this much, which no card shows. */
+const STORED_MATCH_DELTA = 0.01;
 
 const MASONRY_ASPECT_CACHE_KEY = libraryScopedKey("pond:aspects:v4");
 const PERSIST_DEBOUNCE_MS = 800;
@@ -147,15 +149,24 @@ function hydrateFromStorage(): void {
   }
 }
 
+function writeMeasured(): void {
+  if (!("localStorage" in globalThis)) return;
+  try {
+    const obj: Record<string, number> = {};
+    for (const [id, ratio] of measuredAspects) obj[id] = ratio;
+    localStorage.setItem(MASONRY_ASPECT_CACHE_KEY, JSON.stringify(obj));
+  } catch {
+    /** Storage can be full or blocked; measured aspects still apply for this session. */
+  }
+}
+
+/** Serialising up to 5,000 entries waits for an idle moment, so it never lands inside a scroll frame. */
 const persistSoon = debounce(
   () => {
-    if (!("localStorage" in globalThis)) return;
-    try {
-      const obj: Record<string, number> = {};
-      for (const [id, ratio] of measuredAspects) obj[id] = ratio;
-      localStorage.setItem(MASONRY_ASPECT_CACHE_KEY, JSON.stringify(obj));
-    } catch {
-      /** Storage can be full or blocked; measured aspects still apply for this session. */
+    if ("requestIdleCallback" in globalThis) {
+      requestIdleCallback(writeMeasured, { timeout: PERSIST_DEBOUNCE_MS * 4 });
+    } else {
+      writeMeasured();
     }
   },
   { wait: PERSIST_DEBOUNCE_MS },
@@ -236,16 +247,25 @@ function schedule() {
   rafScheduled = requestAnimationFrame(flush);
 }
 
+/** `stored` is the ratio of the Save's stored dims, which the card already uses until a measurement lands. */
 export function recordAspect(
   saveId: string,
   w: number,
   h: number,
-  opts: { soft?: boolean; coverKey?: string } = {},
+  opts: { soft?: boolean; coverKey?: string; stored?: number } = {},
 ): void {
   if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return;
   const ratio = clampRatio(w, h);
   const key = measuredKey(saveId, opts.coverKey ?? "");
   const prev = measuredAspects.get(key);
+  /** A first measurement that matches the stored dims would re-lay out every card for no visible change. */
+  if (
+    prev === undefined &&
+    opts.stored !== undefined &&
+    Math.abs(opts.stored - ratio) < STORED_MATCH_DELTA
+  ) {
+    return;
+  }
   const minDelta = opts.soft ? SOFT_MIN_DELTA : HARD_MIN_DELTA;
   if (prev !== undefined && Math.abs(prev - ratio) < minDelta) return;
   touchMeasured(key, ratio);
@@ -255,4 +275,16 @@ export function recordAspect(
 
 export function useAspectVersion(enabled = true): number {
   return useSelector(versionStore, (version) => (enabled ? version : 0));
+}
+
+/** One card's aspect, so a measurement re-renders only the card it changes rather than every mounted card. */
+export function useCardAspect(
+  save: Save,
+  opts: MediaPickOptions,
+  enabled = true,
+): number {
+  const observed = useSelector(versionStore, () =>
+    enabled ? aspectFor(save, opts) : 0,
+  );
+  return enabled ? observed : aspectFor(save, opts);
 }

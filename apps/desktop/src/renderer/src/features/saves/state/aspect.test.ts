@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Save } from "@/features/saves/types";
 import {
   aspectDimsFor,
+  aspectFor,
   clampRatio,
   layoutAspectFor,
   recordAspect,
@@ -159,6 +160,20 @@ describe("layoutAspectFor", () => {
         }),
       ),
     ).toBeCloseTo(0.5);
+  });
+});
+
+describe("recordAspect", () => {
+  it("keeps the stored aspect when a first thumbnail measures within 0.01 of it", () => {
+    const square = save({ id: "stored-match", width: 1000, height: 1000 });
+    recordAspect("stored-match", 400, 401, { stored: 1 });
+    expect(aspectFor(square)).toBe(1);
+  });
+
+  it("takes a thumbnail that differs from the stored aspect", () => {
+    const square = save({ id: "stored-differs", width: 1000, height: 1000 });
+    recordAspect("stored-differs", 400, 300, { stored: 1 });
+    expect(aspectFor(square)).toBeCloseTo(4 / 3);
   });
 });
 
