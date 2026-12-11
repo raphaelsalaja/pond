@@ -87,6 +87,32 @@ function registerOpenExternal(editor: LexicalEditor): () => void {
   );
 }
 
+function noteNodes() {
+  return [
+    ...COLLAPSE_NODES,
+    CalloutNode,
+    ImageNode,
+    FileNode,
+    YouTubeNode,
+    SaveMentionNode,
+    SaveEmbedNode,
+  ];
+}
+
+const noteSerializationExtension = defineExtension({
+  name: "@pond/note-serialization",
+  namespace: "note-serialization",
+  theme: NOTE_THEME,
+  editable: false,
+  nodes: noteNodes,
+  dependencies: [markdownEditorExtension, pondMdastExtension],
+});
+
+/** A detached editor with the Note nodes and Markdown rules needed for fragment serialization. */
+export function createNoteSerializationEditor() {
+  return buildEditorFromExtensions(noteSerializationExtension);
+}
+
 export function createNoteExtension(opts: {
   markdown: string;
   editable: boolean;
@@ -96,15 +122,7 @@ export function createNoteExtension(opts: {
     namespace: "note",
     theme: NOTE_THEME,
     editable: opts.editable,
-    nodes: () => [
-      ...COLLAPSE_NODES,
-      CalloutNode,
-      ImageNode,
-      FileNode,
-      YouTubeNode,
-      SaveMentionNode,
-      SaveEmbedNode,
-    ],
+    nodes: noteNodes,
     $initialEditorState: () => {
       $writeMarkdown(opts.markdown);
     },

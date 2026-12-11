@@ -33,11 +33,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DragEvent as ReactDragEvent } from "react";
 import { createPortal } from "react-dom";
 import { platformGlyphs } from "@/shared/lib/shortcuts";
+import { notify } from "@/shared/lib/toast";
 import {
   $canonicalBlockOf,
   $isNestedListWrapper,
   $selectedCanonicalBlockKeys,
 } from "../block-selection/blocks";
+import { markdownFragmentFromBlocks } from "../block-selection/copy-markdown";
 import {
   $isCollapsibleContainerNode,
   $isCollapsibleContentNode,
@@ -452,6 +454,20 @@ export function DraggableBlockPlugin({ anchor }: { anchor: HTMLElement }) {
     }
   }
 
+  function copyMarkdownFromMenu() {
+    if (!menu) return;
+    const keys = editor.read(() =>
+      menu.count > 1 ? $selectedCanonicalBlockKeys() : [menu.key],
+    );
+    const markdown = markdownFragmentFromBlocks(editor, keys);
+    if (!markdown) return;
+    void navigator.clipboard.writeText(markdown).then(
+      () => notify({ id: "note-block-copy", title: "Copied Markdown" }),
+      () =>
+        notify({ id: "note-block-copy", title: "Couldn't copy. Try again." }),
+    );
+  }
+
   function onDragStart(event: ReactDragEvent<HTMLButtonElement>) {
     const transfer = event.dataTransfer;
     if (!transfer || !block) return;
@@ -514,6 +530,9 @@ export function DraggableBlockPlugin({ anchor }: { anchor: HTMLElement }) {
               {menu && menu.count > 1 ? (
                 <Menu.Group>
                   <Menu.GroupLabel>{menu.count} blocks</Menu.GroupLabel>
+                  <Menu.Item onClick={copyMarkdownFromMenu}>
+                    <Menu.ItemLabel>Copy Markdown</Menu.ItemLabel>
+                  </Menu.Item>
                   <Menu.Item variant="destructive" onClick={deleteFromMenu}>
                     <Menu.ItemLabel>Delete</Menu.ItemLabel>
                   </Menu.Item>
@@ -537,6 +556,10 @@ export function DraggableBlockPlugin({ anchor }: { anchor: HTMLElement }) {
                     <Menu.ItemKeyboard>
                       {platformGlyphs(MOVE_DOWN_SHORTCUT)}
                     </Menu.ItemKeyboard>
+                  </Menu.Item>
+                  <Menu.Separator />
+                  <Menu.Item onClick={copyMarkdownFromMenu}>
+                    <Menu.ItemLabel>Copy Markdown</Menu.ItemLabel>
                   </Menu.Item>
                   <Menu.Separator />
                   <Menu.Item variant="destructive" onClick={deleteFromMenu}>

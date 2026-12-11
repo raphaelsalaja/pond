@@ -24,12 +24,24 @@ import type { LexicalEditor } from "lexical";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { CardThumb } from "@/features/saves/components/card/media";
 import { normalise, SavePatchSchema } from "@/features/saves/lib/reconcile";
 import { pool } from "@/features/saves/state/pool";
 import type { Save } from "@/features/saves/types";
 import { bridge } from "@/shared/test/pond-bridge";
+import {
+  $canonicalBlockKeys,
+  $selectCanonicalBlockKeys,
+} from "./block-selection/blocks";
 import {
   $createCollapsibleContainerNode,
   $createCollapsibleContentNode,
@@ -153,6 +165,59 @@ function pointerEvent(type: string, x: number, y: number): MouseEvent {
   });
   Object.defineProperty(event, "pointerId", { value: 1 });
   return event;
+}
+
+async function openBlockMenu(
+  host: HTMLElement,
+  block: HTMLElement,
+): Promise<void> {
+  const rect = block.getBoundingClientRect();
+  await act(async () => {
+    block.dispatchEvent(
+      new MouseEvent("mousemove", {
+        bubbles: true,
+        clientX: rect.left + Math.min(20, rect.width / 2),
+        clientY: rect.top + Math.min(8, rect.height / 2),
+      }),
+    );
+  });
+  const grip = await vi.waitFor(() => {
+    const element = host.querySelector<HTMLButtonElement>(
+      '[aria-label="Move Block"]',
+    );
+    if (!element) throw new Error("Missing block grip");
+    return element;
+  });
+  await act(async () => grip.click());
+}
+
+async function chooseMenuItem(label: string): Promise<void> {
+  const item = await vi.waitFor(() => {
+    const element = [
+      ...document.querySelectorAll<HTMLElement>('[role^="menuitem"]'),
+    ].find((candidate) => candidate.textContent?.includes(label));
+    if (!element) throw new Error(`Missing ${label} item`);
+    return element;
+  });
+  await act(async () => item.click());
+}
+
+function clipboardWriteSpy() {
+  const writeText = vi.spyOn(navigator.clipboard, "writeText");
+  onTestFinished(() => writeText.mockRestore());
+  return writeText;
+}
+
+async function expectClipboardWrite(
+  writeText: ReturnType<typeof clipboardWriteSpy>,
+  markdown: string,
+): Promise<void> {
+  expect(writeText).toHaveBeenCalledWith(markdown);
+  const result = writeText.mock.results.at(-1);
+  if (result?.type !== "return") {
+    throw new Error("Clipboard write did not return");
+  }
+  await expect(result.value).resolves.toBeUndefined();
 }
 
 /** Opens the ••• menu above a Note and picks an item by its label. */
@@ -802,6 +867,59 @@ describe("text viewer", () => {
     await act(async () => root.render(<CardThumb save={save} />));
     expect(host.querySelector("[data-note-embed]")).not.toBeNull();
   });
+
+  it("copies one block's Markdown from its grip menu", async () => {
+    const save = noteSave({ description: "First\n\nSecond" });
+    pool.upsert(save);
+    await act(async () => root.render(<TextViewer save={save} />));
+    await vi.waitFor(() => expect(host.textContent).toContain("Second"));
+    const editor = editorFromHost(host);
+    const first = host.querySelector<HTMLElement>('[aria-label="Note"] p');
+    if (!first) throw new Error("Missing first block");
+    const writeText = clipboardWriteSpy();
+    await openBlockMenu(host, first);
+    await chooseMenuItem("Copy Markdown");
+    await expectClipboardWrite(writeText, "First");
+    expect(markdownFromEditor(editor)).toBe("First\n\nSecond");
+  });
+
+  it("copies canonical selected blocks from the group menu", async () => {
+    const save = noteSave({
+      description: "- one\n  - nested\n- two\n\nAfter",
+    });
+    pool.upsert(save);
+    await act(async () => root.render(<TextViewer save={save} />));
+    await vi.waitFor(() => expect(host.textContent).toContain("After"));
+    const editor = editorFromHost(host);
+    const keys = editor.read(() =>
+      $canonicalBlockKeys().filter((key) => {
+        const text = $getNodeByKey(key)?.getTextContent();
+        return text === "one" || text === "After";
+      }),
+    );
+    expect(keys).toHaveLength(2);
+    await act(async () => {
+      editor.update(() => {
+        $selectCanonicalBlockKeys(keys);
+      });
+    });
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll("[data-note-block-halo]")).toHaveLength(
+        2,
+      ),
+    );
+    const item = host.querySelector<HTMLElement>('[aria-label="Note"] ul > li');
+    if (!item) throw new Error("Missing selected list item");
+    const writeText = clipboardWriteSpy();
+    await openBlockMenu(host, item);
+    expect(document.body.textContent).toContain("2 blocks");
+    await chooseMenuItem("Copy Markdown");
+    await expectClipboardWrite(writeText, "- one\n  - nested\n\nAfter");
+    expect(markdownFromEditor(editor)).toBe(
+      "- one\n  - nested\n- two\n\nAfter",
+    );
+  });
+
   it("selects a block from its grip and deletes it from the menu", async () => {
     const save = noteSave({ description: "First\n\nSecond" });
     pool.upsert(save);
