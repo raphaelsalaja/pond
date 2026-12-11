@@ -222,6 +222,35 @@ describe.skipIf(!nativeSqliteAvailable())("pond database migrations", () => {
     }
   });
 
+  it("checks a Save's tasks by status without scanning every task in that status", () => {
+    const db = new Database(":memory:");
+    try {
+      migratePond(db);
+      /** Older indexes have the save-only index, which leaves the planner free to scan by status. */
+      db.exec("CREATE INDEX tasks_save_idx ON tasks(save_id)");
+      migratePond(db);
+      const plan = db
+        .prepare(
+          `EXPLAIN QUERY PLAN SELECT id FROM saves WHERE status = ?
+            AND EXISTS (SELECT 1 FROM tasks WHERE tasks.save_id = saves.id AND tasks.status IN (?))`,
+        )
+        .all("ingesting", "done")
+        .map((row) => z.object({ detail: z.string() }).parse(row).detail);
+      expect(plan.join("\n")).toContain(
+        "tasks_save_status_idx (save_id=? AND status=?)",
+      );
+      const indexes = db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'tasks'",
+        )
+        .all()
+        .map((row) => z.object({ name: z.string() }).parse(row).name);
+      expect(indexes).not.toContain("tasks_save_idx");
+    } finally {
+      db.close();
+    }
+  });
+
   it("rebuilds search rows on Save rowids so edits and deletes touch one row", () => {
     const db = new Database(":memory:");
     try {

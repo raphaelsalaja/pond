@@ -188,7 +188,7 @@ export function migratePond(sqlite: Database.Database): void {
 					UNIQUE(save_id, op)
 				);
 				CREATE INDEX IF NOT EXISTS tasks_next_run_idx ON tasks(status, next_run_at);
-				CREATE INDEX IF NOT EXISTS tasks_save_idx ON tasks(save_id);
+				CREATE INDEX IF NOT EXISTS tasks_save_status_idx ON tasks(save_id, status);
 
 				CREATE TABLE IF NOT EXISTS tags (
 					id TEXT PRIMARY KEY,
@@ -339,6 +339,8 @@ export function migratePond(sqlite: Database.Database): void {
 					ON tasks(generation_id, status);
 				CREATE INDEX IF NOT EXISTS tasks_lease_recovery_idx
 					ON tasks(status, lease_expires_at);
+				-- tasks_save_status_idx covers save_id lookups and lets per-Save status checks seek instead of scan.
+				DROP INDEX IF EXISTS tasks_save_idx;
 				CREATE INDEX IF NOT EXISTS tasks_claim_idx
 					ON tasks(source, op, next_run_at, created_at)
 					WHERE status IN ('pending', 'deferred');

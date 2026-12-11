@@ -13,19 +13,14 @@ import type { SaveFileFailure } from "../../shared/saves-contracts-shared";
 import { getDb } from "../db";
 import { labelWork } from "../lib/main-thread-work";
 import { canonicalPondSaveId } from "../lib/pond-url";
+import { isPondPageUrl } from "../lib/trusted-url";
 import { saveFile, savesRoot } from "../paths";
 import { toWireSave } from "./wire";
 
 export function isTrustedSender(event: {
   senderFrame?: { url: string } | null;
 }): boolean {
-  const url = event.senderFrame?.url ?? "";
-  if (!url) return false;
-  const devUrl = process.env.ELECTRON_RENDERER_URL;
-  if (devUrl && url.startsWith(devUrl)) return true;
-  if (url.startsWith("file://")) return true;
-  if (url.startsWith("pond://")) return true;
-  return false;
+  return isPondPageUrl(event.senderFrame?.url ?? "");
 }
 
 function isInsideLibrary(absolute: string): boolean {

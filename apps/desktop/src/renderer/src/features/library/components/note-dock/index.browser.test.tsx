@@ -19,7 +19,7 @@ import { pool } from "@/features/saves/state/pool";
 import type { Save } from "@/features/saves/types";
 import { NotePreview, TextViewer } from "@/features/saves/viewers";
 import { bridge } from "@/shared/test/pond-bridge";
-import { NoteDock, useViewerSaveId } from "./index";
+import { NoteDock, preloadDockedNote, useViewerSaveId } from "./index";
 
 function noteSave(id: string, title: string, body = `${title} body`): Save {
   const save = normalise(
@@ -144,6 +144,8 @@ describe("note dock", () => {
 
   async function renderLibrary(path: string): Promise<LibraryTestRouter> {
     const router = createLibraryTestRouter(path, { component: Library });
+    /** The Library page loads the dock's viewer with the Save page. */
+    await preloadDockedNote();
     await act(async () => {
       await router.load();
       root.render(<RouterProvider router={router} />);

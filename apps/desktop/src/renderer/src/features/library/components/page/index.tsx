@@ -1,7 +1,7 @@
 import { Window } from "@pond/ui";
 import { isElement } from "@pond/ui/dom";
 import { Outlet } from "@tanstack/react-router";
-import { useLayoutEffect, useRef } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef } from "react";
 import {
   LibrarySearch,
   LibrarySearchActions,
@@ -9,23 +9,37 @@ import {
 import { InboxReview } from "@/features/library/components/inbox-review";
 import {
   NoteDock,
+  preloadDockedNote,
   useNoteDockMemory,
   useViewerSaveId,
 } from "@/features/library/components/note-dock";
 import { RailPages } from "@/features/library/components/rail-pages";
-import { SaveDetailPage } from "@/features/library/components/save-detail-page";
 import { NotificationBridge } from "@/features/notifications";
 import { resultNavigation, selection } from "@/features/saves/navigation";
 import { setViewerToolbarHost } from "@/features/saves/viewer-toolbar";
 import { SearchChrome } from "@/shared/components/search-chrome";
+import {
+  lazyWithPreload,
+  preloadWhenIdle,
+} from "@/shared/lib/lazy-with-preload";
 import { useRouteMeta } from "@/shared/lib/route-meta";
 import { setPageToolbarHost } from "@/shared/state/page-toolbar";
 import styles from "./styles.module.css";
+
+/** The viewers bring the editor, Markdown and code highlighting, which the grid's first paint does not need. */
+const SaveDetailPage = lazyWithPreload(async () => {
+  const [module] = await Promise.all([
+    import("@/features/library/components/save-detail-page"),
+    preloadDockedNote(),
+  ]);
+  return module.SaveDetailPage;
+});
 
 export function Library() {
   const { surface, nav } = useRouteMeta();
   const saveId = useViewerSaveId();
   useNoteDockMemory();
+  useEffect(() => preloadWhenIdle(SaveDetailPage.preload), []);
   const saveOpen = saveId !== null;
   const grid = surface === "grid";
 
@@ -78,7 +92,9 @@ export function Library() {
           {grid ? <InboxReview /> : null}
           {saveId !== null ? (
             <div className={styles.overlay}>
-              <SaveDetailPage id={saveId} />
+              <Suspense fallback={null}>
+                <SaveDetailPage id={saveId} />
+              </Suspense>
             </div>
           ) : null}
           <RailPages />

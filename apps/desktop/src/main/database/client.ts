@@ -26,6 +26,13 @@ export function openSqlite(
   sqlite.pragma("busy_timeout = 5000");
   sqlite.pragma(`cache_size = -${cacheKiB}`);
   sqlite.pragma("wal_autocheckpoint = 2000");
+  /**
+   * Without statistics the planner can pick a `status` index for a per-Save lookup and scan every
+   * task once per Save, which froze the main thread for 24 s at 150,000 tasks. This analyzes only
+   * tables that changed enough, reading at most 400 rows per index, so it costs milliseconds.
+   */
+  sqlite.pragma("analysis_limit = 400");
+  sqlite.pragma("optimize = 0x10002");
   return sqlite;
 }
 

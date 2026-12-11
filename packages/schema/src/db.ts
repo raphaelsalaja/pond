@@ -403,7 +403,7 @@ export const tasks = sqliteTable(
   (t) => ({
     saveOpUnique: unique("tasks_save_op_unique").on(t.saveId, t.op),
     nextRunIdx: index("tasks_next_run_idx").on(t.status, t.nextRunAt),
-    saveIdx: index("tasks_save_idx").on(t.saveId),
+    saveStatusIdx: index("tasks_save_status_idx").on(t.saveId, t.status),
     sourceOpIdx: index("tasks_source_op_idx").on(
       t.source,
       t.op,

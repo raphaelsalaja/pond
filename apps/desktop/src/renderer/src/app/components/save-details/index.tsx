@@ -88,6 +88,13 @@ export function SaveDetails({ saveId: only }: { saveId?: string } = {}) {
         </Suspense>
       );
     }
+    /** One pass over the selection; counting per folder was folders × Saves on every selection change. */
+    const counts = new Map<string, number>();
+    for (const id of saveIds) {
+      for (const folderId of memberships[id] ?? []) {
+        counts.set(folderId, (counts.get(folderId) ?? 0) + 1);
+      }
+    }
     return (
       <Suspense fallback={null}>
         <SaveInspector
@@ -99,11 +106,7 @@ export function SaveDetails({ saveId: only }: { saveId?: string } = {}) {
             parentId: folder.parentId,
             icon: folderViews[folder.id]?.icon,
             color: folder.color,
-            count: saveIds.reduce(
-              (total, id) =>
-                total + ((memberships[id] ?? []).includes(folder.id) ? 1 : 0),
-              0,
-            ),
+            count: counts.get(folder.id) ?? 0,
           }))}
         />
       </Suspense>

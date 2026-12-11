@@ -12,7 +12,12 @@ import { pool } from "@/features/saves/state/pool";
 import { savePrefsSection } from "@/shared/state/prefs";
 import { bridge } from "@/shared/test/pond-bridge";
 import { wireSave } from "@/shared/test/wire-save";
-import { NOTE_DOCK_MIN_WIDTH, NoteDock, useNoteDockMemory } from "./index";
+import {
+  NOTE_DOCK_MIN_WIDTH,
+  NoteDock,
+  preloadDockedNote,
+  useNoteDockMemory,
+} from "./index";
 
 /** The row the pane shares with the Library, so half of it is 500 pixels. */
 const ROW_WIDTH = 1000;
@@ -92,6 +97,8 @@ describe("note dock memory", () => {
   let writes: number;
 
   async function mount(): Promise<void> {
+    /** The editor loads on demand; a cold first import outlasts the default wait on CI. */
+    await preloadDockedNote();
     root = createRoot(host);
     await act(async () => root.render(<Library />));
   }
