@@ -1,12 +1,13 @@
 import type { ImageCrop } from "@pond/schema/db";
-import sharp from "sharp";
 import { decodeHeicOnMacIfNeeded } from "./heic";
+import { loadSharp } from "./sharp";
 
 export async function cropImage(
   source: string | Buffer,
   crop: ImageCrop,
   frameIndex = 0,
 ): Promise<Buffer> {
+  const sharp = await loadSharp();
   if (
     ![crop.x, crop.y, crop.w, crop.h].every(Number.isFinite) ||
     crop.x < 0 ||

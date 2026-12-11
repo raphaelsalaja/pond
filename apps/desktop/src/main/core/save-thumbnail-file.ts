@@ -7,14 +7,15 @@ import {
   THUMBNAIL_DARK_KIND,
   THUMBNAIL_KIND,
 } from "@shared/save-file-names";
-import sharp from "sharp";
 import { decodeHeicOnMacIfNeeded } from "../lib/heic";
+import { loadSharp } from "../lib/sharp";
 
 const MAX_EDGE = 1024;
 
 export async function renderThumbnail(
   input: string | Buffer,
 ): Promise<Buffer | null> {
+  const sharp = await loadSharp();
   try {
     const decoded = await decodeHeicOnMacIfNeeded(input, MAX_EDGE);
     return await sharp(decoded ?? input, { failOn: "none", pages: 1 })
@@ -54,6 +55,7 @@ export function thumbnailSource(
 const THUMBNAIL_MISMATCH_BITS = 20;
 
 async function differenceHash(input: string | Buffer): Promise<bigint | null> {
+  const sharp = await loadSharp();
   try {
     const decoded = await decodeHeicOnMacIfNeeded(input, 64);
     const pixels = await sharp(decoded ?? input, { failOn: "none", pages: 1 })

@@ -3,7 +3,7 @@ import { mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import sharp from "sharp";
+import { loadSharp } from "./sharp";
 
 const execFileAsync = promisify(execFile);
 const MAX_META_BOX_BYTES = 8 * 1024 * 1024;
@@ -77,6 +77,7 @@ async function downscaleEdge(
   source: string | Buffer,
   width: number | undefined,
 ): Promise<number | null> {
+  const sharp = await loadSharp();
   if (!width || width <= 0) return null;
   const metadata = await sharp(source)
     .metadata()
@@ -103,6 +104,7 @@ async function applyDisplayOperations(
   decoded: Buffer,
   operations: ReadonlyArray<HeicDisplayOperation>,
 ): Promise<Buffer> {
+  const sharp = await loadSharp();
   let bytes = decoded;
   for (const operation of operations) {
     let image = sharp(bytes);

@@ -1,4 +1,4 @@
-import sharp from "sharp";
+import { loadSharp } from "../lib/sharp";
 
 export interface ImageMetadata {
   width?: number;
@@ -270,6 +270,7 @@ export function parseIptcKeywords(iptc: Buffer | undefined): Array<string> {
 export async function extractImageKeywords(
   source: string | Buffer,
 ): Promise<Array<string>> {
+  const sharp = await loadSharp();
   try {
     const { iptc } = await sharp(source, {
       failOn: "none",
@@ -284,6 +285,7 @@ export async function extractImageKeywords(
 export async function extractImageMetadata(
   source: string | Buffer,
 ): Promise<ImageMetadata> {
+  const sharp = await loadSharp();
   try {
     const metadata = await sharp(source, {
       failOn: "none",

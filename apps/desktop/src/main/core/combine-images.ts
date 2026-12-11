@@ -11,10 +11,10 @@ import { layoutCombinedImages } from "@shared/combine-images-layout";
 import type { OkResult } from "@shared/query-contracts-shared";
 import { inArray } from "drizzle-orm";
 import pLimit from "p-limit";
-import sharp from "sharp";
 import type { OverlayOptions } from "sharp";
 import { getDb } from "../db";
 import { resolveSaveFilePath } from "../ipc/helpers";
+import { loadSharp } from "../lib/sharp";
 import { executeBatch } from "./executor";
 import { addSavesToFolder } from "./folders";
 import { createManualSave } from "./manual-import";
@@ -25,11 +25,13 @@ export async function joinRasterImages(
   paths: Array<string | Buffer>,
   input: Partial<CombineImagesOptions> = {},
 ): Promise<Buffer> {
+  const sharp = await loadSharp();
   if (paths.length < 2) throw new Error("Select at least two images.");
   const options = CombineImagesOptionsSchema.parse(input);
   const ordered = options.order === "reverse" ? [...paths].reverse() : paths;
   const sources = await Promise.all(
     ordered.map(async (path) => {
+      const sharp = await loadSharp();
       const image = sharp(path, { pages: 1 }).rotate();
       const meta = await image.metadata();
       return { input: path, width: meta.width ?? 1, height: meta.height ?? 1 };
@@ -38,6 +40,7 @@ export async function joinRasterImages(
   const layout = layoutCombinedImages(sources, options);
   const composites: Array<OverlayOptions> = await Promise.all(
     sources.map(async (source, index) => {
+      const sharp = await loadSharp();
       const { left, top, width, height } = layout.items[index] ?? {
         left: 0,
         top: 0,

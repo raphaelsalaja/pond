@@ -2,11 +2,11 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
-import sharp from "sharp";
 import type { Sharp } from "sharp";
 import type { ConversionPreset } from "../../shared/conversion-contracts";
 import { decodeHeicOnMacIfNeeded } from "../lib/heic";
 import { killProcessTree, trackChildProcess } from "../lib/process-tree";
+import { loadSharp } from "../lib/sharp";
 import { requireConversionCapability } from "./conversion-capabilities";
 import { copyExportFile, writeExportFile } from "./export-files";
 import { binariesAvailable } from "./refresh/binaries";
@@ -19,6 +19,7 @@ export async function convertMedia(input: {
   ffmpegPath?: string;
   onProgress?: (progress: number) => void;
 }): Promise<string> {
+  const sharp = await loadSharp();
   const { source, directory, preset, signal } = input;
   signal.throwIfAborted();
   const ffmpegPath =

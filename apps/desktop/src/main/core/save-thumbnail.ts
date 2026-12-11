@@ -12,8 +12,8 @@ import {
 } from "@shared/save-file-names";
 import { eq } from "drizzle-orm";
 import log from "electron-log/main.js";
-import sharp from "sharp";
 import { getDb } from "../db";
+import { loadSharp } from "../lib/sharp";
 import { saveFile } from "../paths";
 import { persistSave } from "./persist-save";
 import type { WriteFileArgs } from "./pipeline/workers/apply";
@@ -59,6 +59,7 @@ export async function persistSaveThumbnail(
   bytes: Buffer,
   actorReason: string,
 ): Promise<boolean> {
+  const sharp = await loadSharp();
   const db = await getDb();
   const row = db.select().from(saves).where(eq(saves.id, saveId)).all()[0];
   if (!row) return false;
@@ -130,6 +131,7 @@ export async function ensureSaveThumbnail(
   save?: Pick<Save, "files"> | null,
   options: { force?: boolean } = {},
 ): Promise<void> {
+  const sharp = await loadSharp();
   const files = save?.files;
   if (!files?.length) return;
   const primary = thumbnailToRender(files, options.force === true);

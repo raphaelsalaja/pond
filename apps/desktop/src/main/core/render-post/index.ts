@@ -5,8 +5,8 @@ import type { Capture } from "@pond/schema/raw";
 import type { TweetCardData } from "@shared/tweet-card";
 import { app, utilityProcess } from "electron";
 import log from "electron-log/main.js";
-import sharp from "sharp";
 import { resolveMainOut } from "../../lib/resolve-preload";
+import { loadSharp } from "../../lib/sharp";
 import { captureToBlueskyPost } from "./bluesky-post";
 import { PostRenderResponseSchema } from "./contract";
 import { createPostRenderHost } from "./host-core";
@@ -93,6 +93,7 @@ export function disposePostRenderHost(): void {
 async function sizeOf(
   data: string,
 ): Promise<{ width: number; height: number } | null> {
+  const sharp = await loadSharp();
   const comma = data.indexOf(",");
   if (comma < 0) return null;
   try {

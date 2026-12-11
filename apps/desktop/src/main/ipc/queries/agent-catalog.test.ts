@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { pondOperations } from "./index";
+import { pondOperations } from "./registry";
 
 it("describes the production catalog without loading credentials or executing operations", () => {
   const operations = pondOperations();

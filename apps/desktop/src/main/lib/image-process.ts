@@ -1,9 +1,9 @@
 import { extname } from "node:path";
 import type { ImageDownloadSettings, ImageFormat } from "@pond/schema/db";
 import log from "electron-log/main.js";
-import sharp from "sharp";
 import type { Sharp } from "sharp";
 import { decodeHeicOnMacIfNeeded, isHeicInput } from "./heic";
+import { loadSharp } from "./sharp";
 
 type ImageEncodeSettings = Omit<
   ImageDownloadSettings,
@@ -38,6 +38,7 @@ export async function processImage(
   mimeType: string | undefined,
   prefs: ImageEncodeSettings,
 ): Promise<ProcessedImage | null> {
+  const sharp = await loadSharp();
   if (mimeType && !mimeType.startsWith("image/")) return null;
 
   const nothingToDo =
@@ -101,6 +102,7 @@ export async function processImage(
 export async function probeImageDims(
   bytes: Buffer,
 ): Promise<{ width: number; height: number } | null> {
+  const sharp = await loadSharp();
   if (bytes.subarray(0, 4).equals(ICO_HEADER)) return icoDims(bytes);
   const meta = await sharp(bytes, { failOn: "none" }).metadata();
   const dims = dimsFromMeta(meta);

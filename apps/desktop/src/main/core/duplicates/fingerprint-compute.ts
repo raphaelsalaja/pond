@@ -1,4 +1,3 @@
-import sharp from "sharp";
 import { probeMediaDuration, sampleGrayFrames } from "../../lib/ffmpeg-frame";
 import {
   DHASH_HEIGHT,
@@ -17,6 +16,7 @@ import {
   videoSampleTimes,
 } from "../../lib/fingerprint/video-print";
 import { decodeHeicOnMacIfNeeded } from "../../lib/heic";
+import { loadSharp } from "../../lib/sharp";
 import { QueueWorkerAudioPrintResultSchema } from "../pipeline/worker-contract";
 import { runQueueWorkerJob } from "../pipeline/worker-host";
 import { binariesAvailable } from "../refresh/binaries";
@@ -34,6 +34,7 @@ const MIN_DETAILED_FRAMES = 5;
 export async function imageFingerprint(
   source: string | Buffer,
 ): Promise<FingerprintOutcome> {
+  const sharp = await loadSharp();
   const decoded = await decodeHeicOnMacIfNeeded(
     source,
     IMAGE_PRINT_DECODE_SIZE,

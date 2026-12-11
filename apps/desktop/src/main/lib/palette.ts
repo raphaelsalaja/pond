@@ -1,5 +1,5 @@
-import sharp from "sharp";
 import { decodeHeicOnMacIfNeeded } from "./heic";
+import { loadSharp } from "./sharp";
 
 interface Bucket {
   count: number;
@@ -21,6 +21,7 @@ export async function extractPalette(
   input: string | Buffer,
   count = 5,
 ): Promise<Array<string>> {
+  const sharp = await loadSharp();
   try {
     const size = 64;
     const read = (source: string | Buffer) =>

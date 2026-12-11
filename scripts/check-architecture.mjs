@@ -10,6 +10,7 @@ export function runtimeImports(
   source,
   filename = "module.ts",
   includeTypes = false,
+  includeDynamic = true,
 ) {
   const parsed = parseSync(filename, source);
   if (parsed.errors.length) {
@@ -44,6 +45,7 @@ export function runtimeImports(
       }
     },
     ImportExpression(node) {
+      if (!includeDynamic) return;
       if (node.source.type === "Literal" && node.source.raw?.startsWith('"')) {
         imports.push(node.source.value);
       } else if (
@@ -194,6 +196,44 @@ export function dependencyCycles(graph) {
   return cycles;
 }
 
+/** The first window must not wait for these, so the startup entry loads them with `import()`. */
+const STARTUP_DEFERRED = new Set([
+  "main/background-services.ts",
+  "main/http/server.ts",
+  "main/ipc/queries/registry.ts",
+  "hono",
+  "sharp",
+]);
+
+/** `staticGraph` maps each module to the modules and packages its static imports load. */
+export function startupImportErrors(staticGraph, entry = "main/index.ts") {
+  const parent = new Map([[entry, null]]);
+  const queue = [entry];
+  const errors = [];
+  while (queue.length > 0) {
+    const node = queue.shift();
+    for (const next of staticGraph.get(node) ?? []) {
+      if (parent.has(next)) continue;
+      parent.set(next, node);
+      if (!STARTUP_DEFERRED.has(next)) {
+        queue.push(next);
+        continue;
+      }
+      const chain = [];
+      for (let at = next; at; at = parent.get(at)) chain.unshift(at);
+      errors.push(
+        `Startup loads ${next} before the first window:\n  ${chain.join("\n  -> ")}`,
+      );
+    }
+  }
+  return errors;
+}
+
+function packageName(specifier) {
+  const parts = specifier.split("/");
+  return specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+}
+
 export function rendererOwnershipError(from, to) {
   if (
     from.startsWith("renderer/src/features/saves/") &&
@@ -231,6 +271,7 @@ export function rootRouteError(content) {
 function main() {
   const files = sourceFiles(desktop);
   const graph = new Map();
+  const staticGraph = new Map();
   const errors = declaredWorkspaceDependencyErrors(workspacePackages());
   const rootError = rootRouteError(
     readFileSync(join(desktop, "renderer/src/routes/__root.tsx"), "utf8"),
@@ -243,6 +284,13 @@ function main() {
       .filter(Boolean);
     graph.set(source, dependencies);
     const from = relative(desktop, source);
+    staticGraph.set(
+      from,
+      runtimeImports(content, source, false, false).map((specifier) => {
+        const target = resolveImport(source, specifier);
+        return target ? relative(desktop, target) : packageName(specifier);
+      }),
+    );
     const sandboxError = windowSandboxError(from, content);
     if (sandboxError) errors.push(sandboxError);
     const allDependencies = runtimeImports(content, source, true)
@@ -273,6 +321,7 @@ function main() {
       }
     }
   }
+  errors.push(...startupImportErrors(staticGraph));
   for (const cycle of dependencyCycles(graph)) {
     errors.push(
       `Runtime dependency cycle:\n  ${cycle.map((path) => relative(desktop, path)).join("\n  ")}`,

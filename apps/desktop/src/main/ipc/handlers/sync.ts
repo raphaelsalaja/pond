@@ -6,27 +6,23 @@ import {
   resumeAll,
   resumeSource,
 } from "../../core/pipeline/rate-governor";
-import {
-  cancelSync,
-  getAccountSync,
-  isSyncAllSourcesRunning,
-  isSyncing,
-  syncAccount,
-  syncAllSources,
-} from "../../core/sync";
-import { getWatch, getWatchSync } from "../../core/sync/watches";
-import { watchNow } from "../../core/watch/run";
 import { safeHandle } from "../helpers";
+
+/** Sync reaches every source's client, so it loads on the first call instead of at launch. */
+const loadSync = () => import("../../core/sync");
+const loadWatches = () => import("../../core/sync/watches");
 
 export function registerSyncHandlers(): void {
   safeHandle(
     IPC.syncRunNow,
     async (_, accountId: string, opts?: { forceFull?: boolean }) => {
       const id = String(accountId);
+      const { isSyncing, syncAccount } = await loadSync();
       if (isSyncing(id)) {
         return { ok: false as const, reason: "already_running" as const };
       }
-      if (await getWatch(id)) {
+      if (await (await loadWatches()).getWatch(id)) {
+        const { watchNow } = await import("../../core/watch/run");
         void watchNow(id, {
           trigger: "manual",
           depth: opts?.forceFull ? "older" : "latest",
@@ -43,6 +39,8 @@ export function registerSyncHandlers(): void {
 
   safeHandle(IPC.syncStatus, async (_, accountId: string) => {
     const id = String(accountId);
+    const { getAccountSync, isSyncing } = await loadSync();
+    const { getWatch, getWatchSync } = await loadWatches();
     const cfg = (await getWatch(id))
       ? await getWatchSync(id)
       : await getAccountSync(id);
@@ -55,6 +53,7 @@ export function registerSyncHandlers(): void {
   });
 
   safeHandle(IPC.syncRunAll, async (_, opts?: { forceFull?: boolean }) => {
+    const { isSyncAllSourcesRunning, syncAllSources } = await loadSync();
     if (isSyncAllSourcesRunning()) {
       return { ok: false as const, reason: "already_running" as const };
     }
@@ -67,6 +66,7 @@ export function registerSyncHandlers(): void {
 
   safeHandle(IPC.syncCancel, async (_, accountId: string) => {
     const id = String(accountId);
+    const { cancelSync, isSyncing } = await loadSync();
     const running = isSyncing(id);
     cancelSync(id);
     return { ok: true as const, running };

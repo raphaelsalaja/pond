@@ -1,5 +1,5 @@
-import sharp from "sharp";
 import { decodeHeicOnMacIfNeeded } from "../../lib/heic";
+import { loadSharp } from "../../lib/sharp";
 
 const ICON_WIDTH = 96;
 const ICON_HEIGHT = 76;
@@ -39,6 +39,7 @@ export function saveDragIconSvg(
 }
 
 async function previewDataUrl(path: string | null): Promise<string | null> {
+  const sharp = await loadSharp();
   if (!path) return null;
   try {
     const decoded = await decodeHeicOnMacIfNeeded(path, 60 * ICON_SCALE);
@@ -58,6 +59,7 @@ export async function renderSaveDragIcon(
   previews: ReadonlyArray<string | null>,
   count: number,
 ): Promise<Buffer | null> {
+  const sharp = await loadSharp();
   const dataUrls = await Promise.all(previews.slice(0, 3).map(previewDataUrl));
   if (count <= 1 && !dataUrls[0]) return null;
   try {
