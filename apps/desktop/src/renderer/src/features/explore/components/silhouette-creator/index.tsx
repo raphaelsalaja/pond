@@ -1,5 +1,7 @@
-import { Button, Input } from "@pond/ui";
+import { IconTrash, IconUndo, IconUpload } from "@pond/icons";
+import { Button, Input, Toolbar, Tooltip } from "@pond/ui";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import type { Silhouette } from "@/features/explore/lib/figures";
 import styles from "./styles.module.css";
 
@@ -92,13 +94,16 @@ function silhouetteOf(
 
 /**
  * The custom figure's editor: draw a silhouette with the pointer, or upload a picture whose see-through or dark parts
- * become one, then Use Shape. Undo takes back the last stroke and Clear starts over.
+ * become one, then Use Shape. Undo takes back the last stroke and Clear starts over. `title` heads the pad, spaced
+ * like the headers of the Organize panel it takes over.
  */
 export function SilhouetteCreator({
+  title,
   initial,
   onUse,
   onBack,
 }: {
+  title: ReactNode;
   initial: Silhouette | null;
   onUse: (drawn: Silhouette) => void;
   onBack: () => void;
@@ -137,76 +142,98 @@ export function SilhouetteCreator({
 
   const empty = !mask.some(Boolean);
   return (
-    <div className={styles.creator}>
-      <canvas
-        ref={canvasRef}
-        width={SIZE}
-        height={SIZE}
-        className={styles.pad}
-        aria-label="Draw a shape"
-        onPointerDown={(event) => {
-          event.currentTarget.setPointerCapture(event.pointerId);
-          drawing.current = [at(event)];
-          show();
-        }}
-        onPointerMove={(event) => {
-          if (!drawing.current) return;
-          drawing.current.push(at(event));
-          show();
-        }}
-        onPointerUp={() => {
-          const stroke = drawing.current;
-          drawing.current = null;
-          if (stroke) setStrokes((list) => [...list, stroke]);
-        }}
-      />
-      <Input.Field
-        ref={inputRef}
-        type="file"
-        accept="image/*"
-        hidden
-        aria-label="Upload Image"
-        onChange={(event) => {
-          const file = event.currentTarget.files?.[0];
-          event.currentTarget.value = "";
-          if (!file) return;
-          void createImageBitmap(file).then((bitmap) => {
-            setPicture(bitmap);
-            setBase(null);
-            setStrokes([]);
-          });
-        }}
-      />
-      <div className={styles.row}>
-        <Button variant="secondary" onClick={() => inputRef.current?.click()}>
-          Upload Image
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={strokes.length === 0}
-          onClick={() => setStrokes((list) => list.slice(0, -1))}
-        >
-          Undo
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={empty}
-          onClick={() => {
-            setStrokes([]);
-            setPicture(null);
-            setBase(null);
+    <>
+      <div className={styles.body}>
+        {title}
+        <canvas
+          ref={canvasRef}
+          width={SIZE}
+          height={SIZE}
+          className={styles.pad}
+          aria-label="Draw a shape"
+          onPointerDown={(event) => {
+            event.currentTarget.setPointerCapture(event.pointerId);
+            drawing.current = [at(event)];
+            show();
           }}
-        >
-          Clear
-        </Button>
+          onPointerMove={(event) => {
+            if (!drawing.current) return;
+            drawing.current.push(at(event));
+            show();
+          }}
+          onPointerUp={() => {
+            const stroke = drawing.current;
+            drawing.current = null;
+            if (stroke) setStrokes((list) => [...list, stroke]);
+          }}
+        />
+        <Input.Field
+          ref={inputRef}
+          type="file"
+          accept="image/*"
+          hidden
+          aria-label="Upload Image"
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            if (!file) return;
+            void createImageBitmap(file).then((bitmap) => {
+              setPicture(bitmap);
+              setBase(null);
+              setStrokes([]);
+            });
+          }}
+        />
+        <Toolbar.Root aria-label="Shape">
+          <Toolbar.Row>
+            <Toolbar.Group>
+              <Toolbar.Button
+                render={<Button size="sm" variant="secondary" />}
+                onClick={() => inputRef.current?.click()}
+              >
+                <IconUpload size={12} />
+                Upload Image
+              </Toolbar.Button>
+            </Toolbar.Group>
+            <Toolbar.Group fill align="end" className={styles.edits}>
+              <Tooltip label="Undo">
+                <Toolbar.Button
+                  render={
+                    <Button icon size="sm" variant="ghost" aria-label="Undo" />
+                  }
+                  disabled={strokes.length === 0}
+                  onClick={() => setStrokes((list) => list.slice(0, -1))}
+                >
+                  <IconUndo />
+                </Toolbar.Button>
+              </Tooltip>
+              <Tooltip label="Clear">
+                <Toolbar.Button
+                  render={
+                    <Button icon size="sm" variant="ghost" aria-label="Clear" />
+                  }
+                  disabled={empty}
+                  onClick={() => {
+                    setStrokes([]);
+                    setPicture(null);
+                    setBase(null);
+                  }}
+                >
+                  <IconTrash />
+                </Toolbar.Button>
+              </Tooltip>
+            </Toolbar.Group>
+          </Toolbar.Row>
+        </Toolbar.Root>
       </div>
-      <div className={styles.row}>
-        <Button variant="secondary" className={styles.grow} onClick={onBack}>
+      <div className={styles.footer}>
+        <Button size="sm" variant="secondary" width="full" onClick={onBack}>
           Back
         </Button>
         <Button
+          size="sm"
           variant="primary"
-          className={styles.grow}
+          width="full"
           disabled={empty}
           onClick={() => {
             onUse({ size: SIZE, inside: mask });
@@ -215,6 +242,6 @@ export function SilhouetteCreator({
           Use Shape
         </Button>
       </div>
-    </div>
+    </>
   );
 }

@@ -245,14 +245,13 @@ export function Organize({
       <Popover.Portal>
         <Popover.Positioner side="top" align="end" sideOffset={12}>
           {panel === "creator" ? (
-            <Popover.Popup
-              className={styles.creator}
-              aria-label="Shape Creator"
-            >
-              <Popover.Title className={styles.title}>
-                Shape Creator
-              </Popover.Title>
+            <Popover.Popup className={styles.panel} aria-label="Shape Creator">
               <SilhouetteCreator
+                title={
+                  <Popover.Title className={styles.title}>
+                    Shape Creator
+                  </Popover.Title>
+                }
                 initial={value.drawn}
                 onBack={() => setPanel("settings")}
                 onUse={(drawn) => {

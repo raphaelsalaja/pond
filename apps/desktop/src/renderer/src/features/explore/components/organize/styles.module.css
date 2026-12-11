@@ -17,14 +17,6 @@
   overflow: hidden auto;
 }
 
-.creator {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ds-space-lg);
-  width: 320px;
-  padding: var(--ds-space-lg);
-}
-
 .section {
   display: flex;
   flex-direction: column;

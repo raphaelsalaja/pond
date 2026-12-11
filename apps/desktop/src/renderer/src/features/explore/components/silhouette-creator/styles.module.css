@@ -1,7 +1,9 @@
-.creator {
+/* Padded like the Organize panel's sections, so the view keeps the panel's edges when it takes over. */
+.body {
   display: flex;
   flex-direction: column;
   gap: var(--ds-space-md);
+  padding: var(--ds-space-xl) var(--ds-space-xl) var(--ds-space-md);
 }
 
 .pad {
@@ -15,11 +17,14 @@
   border-radius: var(--ds-radius-md);
 }
 
-.row {
-  display: flex;
-  gap: var(--ds-space-sm);
+.edits {
+  gap: var(--ds-space-2xs);
 }
 
-.grow {
-  flex: 1;
+.footer {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--ds-space-sm);
+  padding: var(--ds-space-md) var(--ds-space-xl) var(--ds-space-lg);
+  border-top: var(--ds-border-width) solid var(--ds-border-subtle);
 }
