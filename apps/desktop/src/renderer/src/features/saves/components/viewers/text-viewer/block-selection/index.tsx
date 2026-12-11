@@ -1,11 +1,18 @@
+import { AriaLiveRegionExtension } from "@lexical/a11y";
+import { $getExtensionOutput } from "@lexical/extension";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
-import { calculateZoomLevel } from "@lexical/utils";
+import { calculateZoomLevel, mergeRegister } from "@lexical/utils";
 import { isElement } from "@pond/ui/dom";
 import {
+  $getNodeByKey,
   $getSelection,
   $isNodeSelection,
   $setSelection,
   COMMAND_PRIORITY_LOW,
+  KEY_ARROW_DOWN_COMMAND,
+  KEY_ARROW_UP_COMMAND,
+  KEY_DOWN_COMMAND,
+  KEY_ENTER_COMMAND,
   KEY_ESCAPE_COMMAND,
 } from "lexical";
 import type { LexicalEditor } from "lexical";
@@ -20,11 +27,14 @@ import { createPortal } from "react-dom";
 import { SelectionMarquee } from "@/shared/components/selection-marquee";
 import { findScrollParent } from "@/shared/lib/dom";
 import { edgeScrollStep } from "@/shared/lib/edge-scroll";
+import { $isCollapsibleContainerNode } from "../collapsible";
 import {
   $canonicalBlockKeys,
   $selectCanonicalBlockKeys,
   $selectedCanonicalBlockKeys,
 } from "./blocks";
+import { expandCanonicalBlockSelection } from "./expansion";
+import type { CanonicalBlockRange } from "./expansion";
 import {
   clipRectangle,
   normalizeRectangle,
@@ -40,6 +50,10 @@ interface HaloFrame {
   top: number;
   width: number;
   height: number;
+}
+
+interface ActiveCanonicalRange extends CanonicalBlockRange {
+  keys: Array<string>;
 }
 
 function sameFrames(a: ReadonlyArray<HaloFrame>, b: ReadonlyArray<HaloFrame>) {
@@ -90,29 +104,31 @@ export function BlockSelectionPlugin({ anchor }: { anchor: HTMLElement }) {
   const [marquee, setMarquee] = useState<Rectangle | null>(null);
   const [frames, setFrames] = useState<Array<HaloFrame>>([]);
   const cancelRef = useRef<(() => void) | null>(null);
+  const activeRangeRef = useRef<ActiveCanonicalRange | null>(null);
   const visibleKeys = previewKeys ?? settledKeys;
 
   useEffect(() => {
     let active = true;
+    const apply = (next: Array<string>) => {
+      const activeRange = activeRangeRef.current;
+      if (activeRange && !sameStrings(activeRange.keys, next)) {
+        activeRangeRef.current = null;
+      }
+      if (active) {
+        setSettledKeys((previous) =>
+          sameStrings(previous, next) ? previous : next,
+        );
+      }
+    };
     const sync = () => {
       editor.getEditorState().read(() => {
-        const next = $selectedCanonicalBlockKeys();
-        if (active) {
-          setSettledKeys((previous) =>
-            sameStrings(previous, next) ? previous : next,
-          );
-        }
+        apply($selectedCanonicalBlockKeys());
       });
     };
     sync();
     const unregister = editor.registerUpdateListener(({ editorState }) => {
       editorState.read(() => {
-        const next = $selectedCanonicalBlockKeys();
-        if (active) {
-          setSettledKeys((previous) =>
-            sameStrings(previous, next) ? previous : next,
-          );
-        }
+        apply($selectedCanonicalBlockKeys());
       });
     });
     return () => {
@@ -165,16 +181,109 @@ export function BlockSelectionPlugin({ anchor }: { anchor: HTMLElement }) {
   }, [anchor, editor, syncFrames, visibleKeys]);
 
   useEffect(() => {
-    return editor.registerCommand(
-      KEY_ESCAPE_COMMAND,
-      (event) => {
-        const selection = $getSelection();
-        if (!$isNodeSelection(selection)) return false;
-        event.preventDefault();
-        $setSelection(null);
-        return true;
-      },
-      COMMAND_PRIORITY_LOW,
+    function announce(message: string) {
+      $getExtensionOutput(AriaLiveRegionExtension).announce(message);
+    }
+
+    function expandSelection(event: KeyboardEvent, direction: -1 | 1) {
+      if (!event.shiftKey) return false;
+      const selected = $selectedCanonicalBlockKeys();
+      if (selected.length === 0) return false;
+      event.preventDefault();
+      if (event.metaKey || event.ctrlKey || event.altKey) return true;
+
+      const next = expandCanonicalBlockSelection(
+        $canonicalBlockKeys(),
+        selected,
+        direction,
+        activeRangeRef.current,
+      );
+      activeRangeRef.current = next.range
+        ? { ...next.range, keys: next.keys }
+        : null;
+      if (next.changed) {
+        $selectCanonicalBlockKeys(next.keys);
+        announce(
+          `Selected ${next.keys.length} ${
+            next.keys.length === 1 ? "block" : "blocks"
+          }.`,
+        );
+      } else if (next.reason === "boundary") {
+        announce(
+          direction === -1
+            ? "No block above the selection."
+            : "No block below the selection.",
+        );
+      } else if (next.reason === "non-contiguous") {
+        announce("Non-contiguous blocks can't be expanded.");
+      }
+      return true;
+    }
+
+    function enterEditing(event: KeyboardEvent | null) {
+      const keys = $selectedCanonicalBlockKeys();
+      const firstKey = keys.at(0);
+      if (!firstKey) return false;
+      event?.preventDefault();
+      const activeRange = activeRangeRef.current;
+      const activeKey =
+        activeRange && sameStrings(activeRange.keys, keys)
+          ? activeRange.focusKey
+          : firstKey;
+      const node = $getNodeByKey(activeKey);
+      if (!node) return true;
+      const title =
+        $isCollapsibleContainerNode(node) && !node.getOpen()
+          ? node.getFirstChild()
+          : null;
+      (title ?? node).selectEnd();
+      activeRangeRef.current = null;
+      return true;
+    }
+
+    return mergeRegister(
+      editor.registerCommand(
+        KEY_DOWN_COMMAND,
+        (event) => {
+          if (!(event.metaKey || event.ctrlKey) || !event.shiftKey) {
+            return false;
+          }
+          if (event.key !== "ArrowUp" && event.key !== "ArrowDown") {
+            return false;
+          }
+          if ($selectedCanonicalBlockKeys().length <= 1) return false;
+          event.preventDefault();
+          return true;
+        },
+        COMMAND_PRIORITY_LOW,
+      ),
+      editor.registerCommand(
+        KEY_ARROW_UP_COMMAND,
+        (event) => expandSelection(event, -1),
+        COMMAND_PRIORITY_LOW,
+      ),
+      editor.registerCommand(
+        KEY_ARROW_DOWN_COMMAND,
+        (event) => expandSelection(event, 1),
+        COMMAND_PRIORITY_LOW,
+      ),
+      editor.registerCommand(
+        KEY_ENTER_COMMAND,
+        enterEditing,
+        COMMAND_PRIORITY_LOW,
+      ),
+      editor.registerCommand(
+        KEY_ESCAPE_COMMAND,
+        (event) => {
+          const selection = $getSelection();
+          if (!$isNodeSelection(selection)) return false;
+          event.preventDefault();
+          activeRangeRef.current = null;
+          $setSelection(null);
+          return true;
+        },
+        COMMAND_PRIORITY_LOW,
+      ),
     );
   }, [editor]);
 
