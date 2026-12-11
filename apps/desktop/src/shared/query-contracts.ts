@@ -451,7 +451,7 @@ export interface QueryInputs
   "tagGroups.list": EmptyInput;
   "library.pickFolder": EmptyInput;
   "library.pickExisting": EmptyInput;
-  "tags.list": EmptyInput;
+  "tags.list": { limit?: number };
 }
 
 export interface QueryResults

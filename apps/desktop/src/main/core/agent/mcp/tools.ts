@@ -38,6 +38,7 @@ import {
 } from "../tools";
 import { navigatePond } from "./app-client";
 import { listSavedViews, listTags, saveCards } from "./library";
+import { registerOperationTools } from "./operation-tools";
 import { savePreview } from "./previews";
 import type { PreviewSize } from "./previews";
 import {
@@ -567,4 +568,5 @@ export function registerPondTools(server: McpServer): void {
   registerSearchTools(server);
   registerOpenTools(server);
   registerExportTools(server);
+  registerOperationTools(server);
 }

@@ -12,10 +12,14 @@ const NameParams = z.object({ name: StringParam });
 const RenameParams = z.object({ from: StringParam, to: StringParam });
 
 export const tagsQueries = {
-  async "tags.list"() {
-    const { listTags } = await import("../../core/tags");
-    return await listTags();
-  },
+  "tags.list": query(
+    z.object({ limit: z.number().int().nonnegative().optional() }),
+    async ({ limit }) => {
+      const { listTags } = await import("../../core/tags");
+      const tags = await listTags();
+      return limit === undefined ? tags : tags.slice(0, limit);
+    },
+  ),
 
   "tags.create": query(NameParams, async (params) => {
     const { createTag } = await import("../../core/tags");

@@ -41,6 +41,11 @@ Pond keeps every Save on the person's own computer. Nothing you read leaves it u
 - \`start_conversion\` writes converted copies and never touches originals. \`compress_images\` replaces originals, with Undo in Pond. \`compress_videos\` replaces originals with no Undo, so confirm first.
 - Poll \`conversion_status\` with \`waitSeconds\` instead of calling it in a loop.
 
+## Change the Library
+
+- \`list_operations\` finds the operations Pond's interface uses, such as renaming, merging or deleting tags, moving Saves to Trash, or filing them into folders. Read an operation's schema with \`operation\` before you run it. Run \`read\` operations with \`run_read_operation\`.
+- \`run_operation\` runs reversible edits. Check the Library in \`library_overview\` first. For 100 or more Saves, show the selection count and ask the person before sending \`expectedCount\` and \`effectsDigest\`. Use \`dryRun: true\` to preview any edit. Permanent deletion is unavailable.
+
 ## Rules
 
 - Cite Saves by title and id so the person can open them.
@@ -49,4 +54,4 @@ Pond keeps every Save on the person's own computer. Nothing you read leaves it u
 `;
 
 export const POND_INSTRUCTIONS =
-  "Pond is the person's local library of saved posts, images, videos, articles and files, stored on their computer. Start with library_overview. Use search_library for requests by meaning, query_library for exact filters and paging, grep_library for exact words, and read_save for a Save's text. Use view_saves to look at images and show_saves to show results. open_save and apply_filter move the Pond window. Read pond://memory/overview at the start of a session, call recall before you say you don't know the person's preferences or a project's state, and save distilled facts and decisions with remember. A tool group that's off in Settings returns an error naming the setting.";
+  "Pond is the person's local library of saved posts, images, videos, articles and files, stored on their computer. Start with library_overview. Use search_library for requests by meaning, query_library for exact filters and paging, grep_library for exact words, and read_save for a Save's text. Use view_saves to look at images and show_saves to show results. open_save and apply_filter move the Pond window. Read pond://memory/overview at the start of a session, call recall before you say you don't know the person's preferences or a project's state, and save distilled facts and decisions with remember. list_operations, run_read_operation and run_operation reach the operations Pond makes available to connected apps, including changes to the Library. A tool group that's off in Settings returns an error naming the setting.";

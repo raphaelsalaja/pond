@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { UndoableChange } from "./query-contracts-shared";
 
-export const BulkEditSchema = z.object({
+export const ReversibleBulkEditSchema = z.object({
   ids: z.array(z.string().min(1)).min(1).max(100_000),
   actorReason: z.string().optional(),
   operation: z.discriminatedUnion("kind", [
@@ -30,6 +30,11 @@ export const BulkEditSchema = z.object({
     z.object({ kind: z.literal("suggested-tags") }),
     z.object({ kind: z.literal("trash") }),
     z.object({ kind: z.literal("untrash") }),
+  ]),
+});
+export const BulkEditSchema = ReversibleBulkEditSchema.extend({
+  operation: z.discriminatedUnion("kind", [
+    ...ReversibleBulkEditSchema.shape.operation.options,
     z.object({ kind: z.literal("purge") }),
   ]),
 });

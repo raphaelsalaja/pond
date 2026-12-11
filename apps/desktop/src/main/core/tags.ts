@@ -8,6 +8,7 @@ import { ulid } from "ulid";
 import type { Db } from "../db";
 import { getDb } from "../db";
 import { executeBatch, executeTransaction } from "./executor";
+import { recordBatchForUndo } from "./undo";
 
 interface CreateTagInput {
   name: string;
@@ -29,6 +30,11 @@ async function savesWithTag(
     .from(savesTable)
     .where(sql`${savesTable.tags} != '[]'`);
   return rows.filter((row) => row.tags?.some((tag) => labelKey(tag) === key));
+}
+
+export async function tagSaveIds(name: string) {
+  const rows = await savesWithTag(await getDb(), labelKey(name));
+  return rows.map((row) => row.id).sort();
 }
 
 export async function listTags() {
@@ -111,6 +117,7 @@ export async function renameTag(
 
   if (txs.length === 0) return { ok: true, affected: 0 };
   await executeBatch(txs);
+  recordBatchForUndo(txs);
   return { ok: true, affected: txs.length };
 }
 
@@ -171,6 +178,7 @@ export async function mergeTags(
 
   if (txs.length === 0) return { ok: true, affected: 0 };
   await executeBatch(txs);
+  recordBatchForUndo(txs);
   return { ok: true, affected: txs.length };
 }
 
@@ -238,6 +246,7 @@ export async function deleteTag(
   }
   if (txs.length === 0) return { ok: true, affected: 0 };
   await executeBatch(txs);
+  recordBatchForUndo(txs);
   return { ok: true, affected: txs.length };
 }
 

@@ -43,9 +43,16 @@ const ACCESS = [
     verb: "write memory",
     description: "Let connected apps add to and update your memory.",
   },
+  {
+    key: "mcpEdit",
+    title: "Edit Library",
+    verb: "edit your library",
+    description:
+      "Let connected apps edit tags, file saves and move them to the Trash.",
+  },
 ] as const;
 
-/** Turn On brings back the access Pond starts with; Write Memory stays the person's own choice. */
+/** Turn On brings back the access Pond starts with; Write Memory and Edit Library stay opt-in. */
 const TURN_ON = { mcpSearch: true, mcpOpen: true, mcpExport: true };
 
 const listFormat = new Intl.ListFormat("en", {
@@ -111,8 +118,8 @@ function AccessSection() {
       <Settings.SectionDetails>
         <Settings.SectionTitle>Settings</Settings.SectionTitle>
         <Settings.SectionDescription>
-          Apps pick up changes the next time they connect. Write Memory changes
-          apply right away.
+          Apps pick up changes the next time they connect. Changes to Write
+          Memory and Edit Library apply right away.
         </Settings.SectionDescription>
       </Settings.SectionDetails>
       <Settings.List>

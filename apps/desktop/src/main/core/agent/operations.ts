@@ -4,7 +4,16 @@ import type { AgentOperationRequest } from "../../../shared/agent-operations";
 import { PondError } from "../../lib/pond-error";
 import type { ToolSpec } from "./complete";
 
+export type LibraryEffect =
+  | "libraryRead"
+  | "tagSource"
+  | "tagName"
+  | "saveIds"
+  | "bulkEdit"
+  | "permanent";
+
 export interface PondOperation {
+  libraryEffect?: LibraryEffect;
   name: string;
   description: string;
   access: "read" | "review";

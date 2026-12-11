@@ -163,7 +163,10 @@ export function agentOperationsForQueries(
       {
         name,
         description: describe(queryName),
-        access,
+        access:
+          access === "read" || access === "libraryRead" ? "read" : "review",
+        ...(access !== "read" &&
+          access !== "review" && { libraryEffect: access }),
         inputSchema: handler.inputSchema ?? z.object({}),
         execute: async (args) => {
           const note = NoteIdArgs.safeParse(args);

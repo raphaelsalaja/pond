@@ -124,7 +124,7 @@ describe("pond mcp server", () => {
     ).toContain("pond://memory/unit/{id}");
   });
 
-  it("marks only the compress tools as destructive", async () => {
+  it("marks only the compress tools and run_operation as destructive", async () => {
     const tools = await listTools();
     for (const tool of tools) {
       expect(tool.title, tool.name).toBeTruthy();
@@ -133,7 +133,11 @@ describe("pond mcp server", () => {
     const destructive = tools
       .filter((tool) => tool.annotations?.destructiveHint === true)
       .map((tool) => tool.name);
-    expect(destructive).toEqual(["compress_images", "compress_videos"]);
+    expect(destructive).toEqual([
+      "compress_images",
+      "compress_videos",
+      "run_operation",
+    ]);
     const search = tools.find((tool) => tool.name === "search_library");
     expect(search?.annotations?.readOnlyHint).toBe(true);
   });

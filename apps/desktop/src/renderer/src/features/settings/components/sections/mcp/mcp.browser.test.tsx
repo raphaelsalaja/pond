@@ -39,9 +39,9 @@ it("keeps the access switches off limits until settings load", async () => {
       [...host.querySelectorAll('[role="switch"]')].map((toggle) =>
         toggle.hasAttribute("data-disabled"),
       );
-    expect(switches()).toEqual([true, true, true, true]);
+    expect(switches()).toEqual([true, true, true, true, true]);
     await act(async () => prefs.resolve(DEFAULT_PREFS));
-    expect(switches()).toEqual([false, false, false, false]);
+    expect(switches()).toEqual([false, false, false, false, false]);
   } finally {
     await act(async () => root.unmount());
     host.remove();
@@ -76,12 +76,13 @@ it("shows all setup hosts without detecting installs or expanding a disclosure",
       ),
     );
     expect(host.textContent).toContain("Search Saves");
-    /** Agents can't write memory until the person turns it on. */
-    expect(
-      host
-        .querySelector('[aria-label="Write Memory"]')
-        ?.getAttribute("aria-checked"),
-    ).toBe("false");
+    for (const permission of ["Write Memory", "Edit Library"]) {
+      expect(
+        host
+          .querySelector(`[aria-label="${permission}"]`)
+          ?.getAttribute("aria-checked"),
+      ).toBe("false");
+    }
     expect(host.textContent).toContain("Cursor");
     expect(host.textContent).toContain("Claude Code");
     expect(host.textContent).toContain("OpenAI Codex");
