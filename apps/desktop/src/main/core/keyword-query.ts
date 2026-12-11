@@ -184,7 +184,7 @@ function termQuery(term: Extract<Keyword, { kind: "term" }>): string {
     tags: "tag_names",
     notes: "notes",
     url: "url",
-    annotation: "annotations",
+    annotation: "notes",
   } satisfies Record<IndexedKeywordScope, string>;
   if (
     !term.scope ||
