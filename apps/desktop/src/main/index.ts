@@ -114,6 +114,7 @@ import {
   shouldStayResident,
 } from "./lifecycle";
 import { resolveLogFile } from "./logging";
+import { handOffMcpToLauncher } from "./mcp-handoff";
 import { installAppMenu, setMenuRecents } from "./menu";
 import { closeMissingLibraryWindow } from "./missing-library-window";
 import { openAppGroupContainer } from "./native/app-group";
@@ -154,6 +155,9 @@ import {
   setCloseToTray,
   summonMainWindow,
 } from "./window";
+
+/** Before any Electron setup: a legacy `Pond --mcp` config becomes the plain Node `pond-mcp` server here. */
+handOffMcpToLauncher(app.isPackaged);
 
 markStartup("modules-loaded");
 
