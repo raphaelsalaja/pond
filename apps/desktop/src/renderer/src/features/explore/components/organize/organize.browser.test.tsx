@@ -103,7 +103,7 @@ describe("organize panel", () => {
     expect(style()?.textContent).toBe("3D");
   });
 
-  it("lays the Shape Creator's tools out in one toolbar, with nothing to undo or clear yet", async () => {
+  it("heads the Shape Creator with Back, its title, Undo and Clear, with nothing to undo or clear yet", async () => {
     await open(INITIAL_ORGANIZATION);
     await act(async () =>
       document
@@ -123,10 +123,15 @@ describe("organize panel", () => {
       [...(toolbar?.querySelectorAll("button") ?? [])].map(
         (node) => node.getAttribute("aria-label") ?? node.textContent?.trim(),
       ),
-    ).toEqual(["Upload Image", "Undo", "Clear"]);
+    ).toEqual(["Undo", "Clear"]);
+    expect(toolbar?.parentElement?.textContent).toContain("Shape Creator");
     expect(inert("Undo")).toBe(true);
     expect(inert("Clear")).toBe(true);
     expect(inert("Use Shape")).toBe(true);
+    expect(inert("Upload Image")).toBe(false);
+    expect(document.body.textContent).toContain(
+      "Draw a shape, or upload an image.",
+    );
 
     await click("Back");
     expect(style()).not.toBe(null);
@@ -138,6 +143,7 @@ describe("organize panel", () => {
     await click("Edit Custom Shape");
     expect(inert("Clear")).toBe(false);
     expect(inert("Use Shape")).toBe(false);
+    expect(document.body.textContent).not.toContain("Draw a shape");
 
     await click("Use Shape");
     expect(value.drawn?.inside.every(Boolean)).toBe(true);

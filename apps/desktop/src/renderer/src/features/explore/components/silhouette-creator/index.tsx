@@ -1,4 +1,4 @@
-import { IconTrash, IconUndo, IconUpload } from "@pond/icons";
+import { IconArrowLeft, IconTrash, IconUndo, IconUpload } from "@pond/icons";
 import { Button, Input, Toolbar, Tooltip } from "@pond/ui";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -94,8 +94,8 @@ function silhouetteOf(
 
 /**
  * The custom figure's editor: draw a silhouette with the pointer, or upload a picture whose see-through or dark parts
- * become one, then Use Shape. Undo takes back the last stroke and Clear starts over. `title` heads the pad, spaced
- * like the headers of the Organize panel it takes over.
+ * become one, then Use Shape. Undo takes back the last stroke and Clear starts over. `title` sits in the header between
+ * Back and those two, a row like the ones in the Organize panel it takes over.
  */
 export function SilhouetteCreator({
   title,
@@ -144,29 +144,76 @@ export function SilhouetteCreator({
   return (
     <>
       <div className={styles.body}>
-        {title}
-        <canvas
-          ref={canvasRef}
-          width={SIZE}
-          height={SIZE}
-          className={styles.pad}
-          aria-label="Draw a shape"
-          onPointerDown={(event) => {
-            event.currentTarget.setPointerCapture(event.pointerId);
-            drawing.current = [at(event)];
-            show();
-          }}
-          onPointerMove={(event) => {
-            if (!drawing.current) return;
-            drawing.current.push(at(event));
-            show();
-          }}
-          onPointerUp={() => {
-            const stroke = drawing.current;
-            drawing.current = null;
-            if (stroke) setStrokes((list) => [...list, stroke]);
-          }}
-        />
+        <div className={styles.header}>
+          <Tooltip label="Back">
+            <Button
+              icon
+              size="sm"
+              variant="ghost"
+              aria-label="Back"
+              className={styles.back}
+              onClick={onBack}
+            >
+              <IconArrowLeft />
+            </Button>
+          </Tooltip>
+          {title}
+          <Toolbar.Root aria-label="Shape" className={styles.edits}>
+            <Tooltip label="Undo">
+              <Toolbar.Button
+                render={
+                  <Button icon size="sm" variant="ghost" aria-label="Undo" />
+                }
+                disabled={strokes.length === 0}
+                onClick={() => setStrokes((list) => list.slice(0, -1))}
+              >
+                <IconUndo />
+              </Toolbar.Button>
+            </Tooltip>
+            <Tooltip label="Clear">
+              <Toolbar.Button
+                render={
+                  <Button icon size="sm" variant="ghost" aria-label="Clear" />
+                }
+                disabled={empty}
+                onClick={() => {
+                  setStrokes([]);
+                  setPicture(null);
+                  setBase(null);
+                }}
+              >
+                <IconTrash />
+              </Toolbar.Button>
+            </Tooltip>
+          </Toolbar.Root>
+        </div>
+        <div className={styles.frame}>
+          <canvas
+            ref={canvasRef}
+            width={SIZE}
+            height={SIZE}
+            className={styles.pad}
+            aria-label="Draw a shape"
+            onPointerDown={(event) => {
+              event.currentTarget.setPointerCapture(event.pointerId);
+              drawing.current = [at(event)];
+              show();
+            }}
+            onPointerMove={(event) => {
+              if (!drawing.current) return;
+              drawing.current.push(at(event));
+              show();
+            }}
+            onPointerUp={() => {
+              const stroke = drawing.current;
+              drawing.current = null;
+              if (stroke) setStrokes((list) => [...list, stroke]);
+            }}
+          />
+          {empty ? (
+            <p className={styles.hint}>Draw a shape, or upload an image.</p>
+          ) : null}
+        </div>
         <Input.Field
           ref={inputRef}
           type="file"
@@ -184,51 +231,16 @@ export function SilhouetteCreator({
             });
           }}
         />
-        <Toolbar.Root aria-label="Shape">
-          <Toolbar.Row>
-            <Toolbar.Group>
-              <Toolbar.Button
-                render={<Button size="sm" variant="secondary" />}
-                onClick={() => inputRef.current?.click()}
-              >
-                <IconUpload size={12} />
-                Upload Image
-              </Toolbar.Button>
-            </Toolbar.Group>
-            <Toolbar.Group fill align="end" className={styles.edits}>
-              <Tooltip label="Undo">
-                <Toolbar.Button
-                  render={
-                    <Button icon size="sm" variant="ghost" aria-label="Undo" />
-                  }
-                  disabled={strokes.length === 0}
-                  onClick={() => setStrokes((list) => list.slice(0, -1))}
-                >
-                  <IconUndo />
-                </Toolbar.Button>
-              </Tooltip>
-              <Tooltip label="Clear">
-                <Toolbar.Button
-                  render={
-                    <Button icon size="sm" variant="ghost" aria-label="Clear" />
-                  }
-                  disabled={empty}
-                  onClick={() => {
-                    setStrokes([]);
-                    setPicture(null);
-                    setBase(null);
-                  }}
-                >
-                  <IconTrash />
-                </Toolbar.Button>
-              </Tooltip>
-            </Toolbar.Group>
-          </Toolbar.Row>
-        </Toolbar.Root>
       </div>
       <div className={styles.footer}>
-        <Button size="sm" variant="secondary" width="full" onClick={onBack}>
-          Back
+        <Button
+          size="sm"
+          variant="secondary"
+          width="full"
+          onClick={() => inputRef.current?.click()}
+        >
+          <IconUpload size={12} />
+          Upload Image
         </Button>
         <Button
           size="sm"

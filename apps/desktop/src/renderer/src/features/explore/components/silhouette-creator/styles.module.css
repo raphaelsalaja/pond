@@ -6,7 +6,44 @@
   padding: var(--ds-space-xl) var(--ds-space-xl) var(--ds-space-md);
 }
 
+/* One row as tall as the panel's: Back, the title, then Undo and Clear at the end. */
+.header {
+  display: flex;
+  gap: var(--ds-space-xs);
+  align-items: center;
+  height: var(--ds-size-md);
+}
+
+/* The arrow lines up with the pad's edge rather than its button's. */
+.back {
+  margin-inline-start: calc(var(--ds-space-sm) * -1);
+}
+
+.header .edits {
+  flex-direction: row;
+  gap: var(--ds-space-2xs);
+  width: auto;
+  margin-inline: auto calc(var(--ds-space-sm) * -1);
+}
+
+.frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--ds-radius-md);
+
+  /* Drawn over the canvas, so the pad keeps its edge in dark mode where its fill nearly meets the panel's. */
+  &::after {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    content: "";
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 var(--ds-border-width) var(--ds-border-subtle);
+  }
+}
+
 .pad {
+  display: block;
   width: 100%;
   aspect-ratio: 1;
   color: var(--ds-foreground-primary);
@@ -14,11 +51,24 @@
   cursor: crosshair;
   image-rendering: pixelated;
   background: var(--ds-surface-secondary);
-  border-radius: var(--ds-radius-md);
 }
 
-.edits {
-  gap: var(--ds-space-2xs);
+.hint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--ds-space-xl);
+  margin: 0;
+  font-size: var(--ds-text-small);
+  color: var(--ds-foreground-tertiary);
+  text-align: center;
+  pointer-events: none;
+}
+
+/* Out of the way of the first stroke. */
+.frame:active .hint {
+  opacity: 0;
 }
 
 .footer {
