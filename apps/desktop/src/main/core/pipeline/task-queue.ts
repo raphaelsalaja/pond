@@ -1,5 +1,5 @@
 import { OPS, queueGenerations, SOURCES, saves, tasks } from "@pond/schema/db";
-import type { NewTask } from "@pond/schema/db";
+import type { NewTask, Source } from "@pond/schema/db";
 import type Database from "better-sqlite3";
 import { and, eq, inArray, isNull, lte, ne, notExists, or } from "drizzle-orm";
 import log from "electron-log/main.js";
@@ -12,6 +12,7 @@ import { completeQueueGenerationIfSettled } from "./queue-generations";
 import { POLL_INTERVAL_MS, TaskLeaseExpiredError } from "./reconciler-config";
 import type { DueTask } from "./reconciler-config";
 import { claimSourceProbe, inspectSourceAdmission } from "./source-admission";
+import type { SourceAdmission } from "./source-admission";
 import { isSourceTask } from "./source-tasks";
 import { maxAttemptsFor, planOps } from "./specs";
 import { handleFailure } from "./task-settlement";
@@ -37,6 +38,8 @@ const RunningHostTaskSchema = z.object({
 });
 
 const CLAIM_CANDIDATE_LIMIT = 500;
+/** The most candidates one source and op may hold in a claim window. */
+const CLAIM_LANE_LIMIT = 64;
 export const TASK_LEASE_MS = 20 * 60_000;
 
 export interface ClaimDueTasksOptions {
@@ -60,7 +63,8 @@ export async function claimDueTasks(
       const candidates = z.array(ClaimCandidateSchema).parse(
         db.$raw
           .prepare(
-            `SELECT
+            `SELECT * FROM (
+            SELECT
               tasks.id,
               tasks.save_id AS saveId,
               tasks.source,
@@ -69,7 +73,28 @@ export async function claimDueTasks(
               tasks.cancellation_fence AS cancellationFence,
               tasks.generation_id AS generationId,
               saves.source AS saveSource,
-              saves.url AS url
+              saves.url AS url,
+              tasks.attempts,
+              tasks.next_run_at AS nextRunAt,
+              tasks.created_at AS createdAt,
+              CASE json_extract(tasks.payload, '$.priority')
+                WHEN 'interactive' THEN 0
+                ELSE 1
+              END AS priorityRank,
+              /* Never-attempted work first: retry backoff would otherwise let a
+                 few repeatedly failing tasks win every claim and starve the
+                 rest of the queue. */
+              ROW_NUMBER() OVER (
+                PARTITION BY tasks.source, tasks.op
+                ORDER BY
+                  CASE json_extract(tasks.payload, '$.priority')
+                    WHEN 'interactive' THEN 0
+                    ELSE 1
+                  END,
+                  tasks.attempts ASC,
+                  tasks.next_run_at ASC,
+                  tasks.created_at ASC
+              ) AS laneRank
             FROM tasks
             INNER JOIN saves ON saves.id = tasks.save_id
             LEFT JOIN queue_generations
@@ -117,28 +142,34 @@ export async function claimDueTasks(
                     WHEN 'finalize' THEN 8
                   END
               )
-            ORDER BY
-              CASE json_extract(tasks.payload, '$.priority')
-                WHEN 'interactive' THEN 0
-                ELSE 1
-              END,
-              /* Never-attempted work first: retry backoff would otherwise let a
-                 few repeatedly failing tasks win every claim and starve the
-                 rest of the queue. */
-              tasks.attempts ASC,
-              tasks.next_run_at ASC,
-              tasks.created_at ASC
+            )
+            /* A source that can't send yet would otherwise fill the whole
+               window with its backlog, and sources with budget left would
+               wait behind it. */
+            WHERE laneRank <= ?
+            ORDER BY priorityRank, attempts ASC, nextRunAt ASC, createdAt ASC
             LIMIT ?`,
           )
           .all(
             at,
             JSON.stringify(options.busySaveIds ?? []),
+            CLAIM_LANE_LIMIT,
             CLAIM_CANDIDATE_LIMIT,
           ),
       );
       const ordered = fairCandidates(candidates);
       const hostSlots = createWebHostSlots(runningWebHostTasks(db.$raw));
       const available = { ...options.availableByOp };
+      /* Nothing in this pass writes the request ledger, so one read per source
+         answers for every candidate until a recovery probe changes the gate. */
+      const admissions = new Map<Source, SourceAdmission>();
+      const admissionFor = (source: Source): SourceAdmission => {
+        const known = admissions.get(source);
+        if (known) return known;
+        const admission = inspectSourceAdmission(db.$raw, source, at);
+        admissions.set(source, admission);
+        return admission;
+      };
       const claimed: Array<string> = [];
       let claimedInteractive = 0;
       let claimedBackground = 0;
@@ -173,11 +204,7 @@ export async function claimDueTasks(
         }
         const leaseToken = ulid();
         if (isSourceTask(op)) {
-          const admission = inspectSourceAdmission(
-            db.$raw,
-            candidate.source,
-            at,
-          );
+          const admission = admissionFor(candidate.source);
           if (!admission.admitted) {
             db.$raw
               .prepare(
@@ -224,11 +251,8 @@ export async function claimDueTasks(
           );
         if (result.changes !== 1) continue;
         if (isSourceTask(op)) {
-          const admission = inspectSourceAdmission(
-            db.$raw,
-            candidate.source,
-            at,
-          );
+          const admission = admissionFor(candidate.source);
+          if (admission.needsProbe) admissions.delete(candidate.source);
           if (
             admission.needsProbe &&
             !claimSourceProbe(
