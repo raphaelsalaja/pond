@@ -60,7 +60,7 @@ export function createAtlas({
   const pages: Array<Page> = [];
   const entries = new Map<number, Entry>();
   /** Bit t is set when card has tier t loaded. */
-  const loaded = new Uint8Array(cards);
+  let loaded = new Uint8Array(cards);
   const stats: AtlasStats = {
     pages: 0,
     bytes: 0,
@@ -216,6 +216,31 @@ export function createAtlas({
       stats.bytes += slotBytes(tier);
       stats.peakBytes = Math.max(stats.peakBytes, stats.bytes);
       return { slot: entry, created: spot.created };
+    },
+    /**
+     * Renumbers the cards after the map changed under them, keeping every texture where it is: `next[card]` is the
+     * card's new number, or -1 for one that left the map, whose slots go free. `cards` is the new card count.
+     */
+    renumber(next: Int32Array, cards: number): void {
+      const kept = [...entries.values()];
+      entries.clear();
+      loaded = new Uint8Array(cards);
+      for (const entry of kept) {
+        const page = pages[entry.page];
+        const key = page?.keys[entry.index] ?? -1;
+        if (!page || key < 0) continue;
+        const to = next[key >> TIER_BITS] ?? -1;
+        if (to < 0 || to >= cards) {
+          page.keys[entry.index] = -1;
+          page.free.push(entry.index);
+          stats.bytes -= slotBytes(page.tier);
+          continue;
+        }
+        const moved = (to << TIER_BITS) | entry.tier;
+        page.keys[entry.index] = moved;
+        entries.set(moved, entry);
+        loaded[to] = (loaded[to] ?? 0) | (1 << entry.tier);
+      }
     },
   };
 }

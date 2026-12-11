@@ -544,7 +544,8 @@ export function ExploreView({
       const previous = scene;
       const camera = previous?.camera;
       detach();
-      previous?.destroy();
+      /** The new scene keeps the pictures already uploaded, so cards still on the map never flash back to swatches. */
+      const from = previous?.handOff();
       caught = new Set();
       loop = null;
       setSelected([]);
@@ -552,6 +553,7 @@ export function ExploreView({
         placeholder: placeholderColor(target),
         accent: accentColor(target),
         radius,
+        from,
       });
       scene = created;
       sceneRef.current = created;

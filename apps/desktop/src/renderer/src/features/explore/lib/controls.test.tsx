@@ -76,6 +76,9 @@ function stubScene(): ExploreScene & {
     groupAt: () => -1,
     resize() {},
     stats: () => STATS,
+    handOff() {
+      throw new Error("The stub scene has nothing to hand off");
+    },
     destroy() {},
   };
 }
