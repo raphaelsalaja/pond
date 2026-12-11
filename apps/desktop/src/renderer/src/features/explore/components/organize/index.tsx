@@ -1,12 +1,10 @@
-import { IconLayers, IconPencil, IconSliders, IconSquare } from "@pond/icons";
+import { IconPencil, IconSliders } from "@pond/icons";
 import {
   Button,
   NumberField,
   Popover,
   Select,
   Switch,
-  Toggle,
-  ToggleGroup,
   Tooltip,
 } from "@pond/ui";
 import { useState } from "react";
@@ -62,6 +60,13 @@ interface Option<Value extends string> {
   value: Value;
   label: string;
 }
+
+type Style = "flat" | "3d";
+
+const STYLES: Array<Option<Style>> = [
+  { value: "flat", label: "Flat" },
+  { value: "3d", label: "3D" },
+];
 
 const FIGURES: Array<Option<ExploreFigure>> = [
   { value: "circle", label: "Circle" },
@@ -195,7 +200,7 @@ function Amount({
 }
 
 /**
- * Explore's one control, a round button in the map's bottom-right corner. Its panel sets Flat or 3D, then rows for the
+ * Explore's one control, a round button in the map's bottom-right corner. Its panel has rows for Flat or 3D, the
  * shape, its spacing and depth, the lens under the pointer, what the Saves are grouped by and whether each group is its own figure, and how
  * separate groups are laid out, which comes first and how far apart. Every row always shows; one that can't apply yet,
  * like Depth while flat, is greyed out. Drawing a custom shape takes the panel
@@ -259,25 +264,19 @@ export function Organize({
           ) : (
             <Popover.Popup className={styles.panel} aria-label="Organize">
               <Section label="Style">
-                <ToggleGroup
-                  variant="pills"
-                  aria-label="Style"
-                  className={styles.styles}
-                  value={[value.depth > 0 ? "3d" : "flat"]}
-                  onValueChange={([next]) => {
-                    if (next === "flat") onChange({ ...value, depth: 0 });
-                    if (next === "3d") onChange({ ...value, depth: lastDepth });
-                  }}
-                >
-                  <Toggle type="button" value="flat">
-                    <IconSquare size={16} />
-                    Flat
-                  </Toggle>
-                  <Toggle type="button" value="3d">
-                    <IconLayers size={16} />
-                    3D
-                  </Toggle>
-                </ToggleGroup>
+                <Row label="Style">
+                  <Choice
+                    label="Style"
+                    items={STYLES}
+                    value={flat ? "flat" : "3d"}
+                    onValueChange={(style) =>
+                      onChange({
+                        ...value,
+                        depth: style === "flat" ? 0 : lastDepth,
+                      })
+                    }
+                  />
+                </Row>
               </Section>
               <Section label="Shape">
                 <Row label="Shape">
