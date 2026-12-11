@@ -3,6 +3,7 @@ import type {
   LibraryQueryRequest,
 } from "@shared/library-query";
 import { dequal } from "dequal/lite";
+import log from "electron-log/renderer";
 import { errorCopy } from "@/shared/lib/error-copy";
 export interface QuerySessionState {
   page: LibraryQueryPage | null;
@@ -103,9 +104,17 @@ export function createQuerySession(
         if (!current()) return;
         result = { ...next, ids: [...result.ids, ...next.ids] };
       }
-      if (background) await runtime.ensure(result.ids);
-      else await runtime.refresh(result.ids);
+      /**
+       * Rows the pool already holds paint at once; a scope change refreshes them after,
+       * instead of holding the grid behind a fetch and parse of every row.
+       */
+      await runtime.ensure(result.ids);
       if (!current()) return;
+      if (!background) {
+        void runtime.refresh(result.ids).catch((cause: unknown) => {
+          log.warn("[pond library] refreshing page rows failed", cause);
+        });
+      }
       const page = {
         ...result,
         ids:

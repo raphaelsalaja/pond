@@ -230,7 +230,29 @@ describe("query session", () => {
     await session.reload();
     expect(session.snapshot().page?.ids).toEqual(["c", "a", "b"]);
     expect(refreshed).toEqual([["a", "b"]]);
-    expect(ensured).toEqual([["c", "a", "b"]]);
+    expect(ensured).toEqual([
+      ["a", "b"],
+      ["c", "a", "b"],
+    ]);
     expect(states).toEqual([false]);
+  });
+  it("shows a new scope's results without waiting for its rows to refresh", async () => {
+    const refresh = deferred<void>();
+    const session = createQuerySession(
+      {
+        page: async () => page(["a", "b"]),
+        ids: async () => ({ ids: [] }),
+        refresh: () => refresh.promise,
+        ensure: async () => {},
+      },
+      () => {},
+    );
+    session.setRequest({ query: EMPTY_QUERY });
+    await session.load();
+    expect(session.snapshot()).toMatchObject({
+      loading: false,
+      page: { ids: ["a", "b"] },
+    });
+    refresh.resolve();
   });
 });
