@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync } from "node:fs";
+import { flushCompileCache } from "node:module";
 import { resolve as resolvePath } from "node:path";
 import { app, ipcMain, session } from "electron";
 import log from "electron-log/main.js";
@@ -415,6 +416,8 @@ void app
       .then(({ startBackgroundServices }) =>
         startBackgroundServices(rendererReady),
       )
+      /** Electron exits without the flush Node does at exit, so launch writes what it compiled once its modules have loaded. */
+      .then(() => flushCompileCache())
       .catch((cause: unknown) =>
         log.error("[pond] post-launch init failed", cause),
       );

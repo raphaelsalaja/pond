@@ -316,7 +316,7 @@ function main() {
       ) {
         errors.push(`Process implementation import: ${from} -> ${to}`);
       }
-      if (to === "main/index.ts" && from !== to) {
+      if (to === "main/index.ts" && from !== to && from !== "main/entry.ts") {
         errors.push(`Startup entrypoint imported: ${from}`);
       }
     }
