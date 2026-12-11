@@ -10,12 +10,89 @@ const SECTORS_PER_MB = 2048;
 /** LZFSE, readable on macOS 10.11 and later; about a tenth smaller than zlib UDZO for Pond. Matches dmg.format. */
 const FORMAT = "ULFO";
 
+/** Tries per DMG before it ships with the layout electron-builder gave it. */
+const ATTEMPTS = 3;
+/**
+ * What a runner throws at random while the volume is fresh: Finder can't get the disk (-1728),
+ * won't let it be written (-10006), times out (-1712) or isn't up yet (-600, -609), and hdiutil
+ * finds no file system on a just-converted image or the device still busy.
+ */
+const TRANSIENT = [
+  /\((-1728|-10006|-1712|-600|-609)\)/,
+  /no mountable file systems/i,
+  /resource (busy|temporarily unavailable)/i,
+];
+
 exports.default = async function fixDmgWindows(buildResult) {
   if (process.platform !== "darwin") return;
   for (const file of buildResult.artifactPaths) {
-    if (file.endsWith(".dmg")) await bakeFinderLayout(file);
+    if (file.endsWith(".dmg")) await styleDmg(file);
   }
 };
+
+/**
+ * Every attempt starts again from the untouched DMG, so a transient failure is retried. Once the
+ * tries run out, an unsigned reviewer build ships unstyled with a warning, since the layout is
+ * cosmetic there. A signed build (CSC_LINK set, as in release.yml) fails instead, so a release
+ * never goes out without its layout. Any other error fails the build at once.
+ */
+async function styleDmg(
+  dmgPath,
+  {
+    bake = bakeFinderLayout,
+    pause = (seconds) => execFileSync("sleep", [String(seconds)]),
+    log = console,
+    attempts = ATTEMPTS,
+    signed = Boolean(process.env.CSC_LINK),
+  } = {},
+) {
+  const name = path.basename(dmgPath);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await bake(dmgPath);
+      return true;
+    } catch (error) {
+      if (!isTransientDmgError(error)) throw error;
+      const reason = describe(error);
+      if (attempt >= attempts) {
+        if (signed) {
+          log.error(
+            `[pond dmg] Finder layout not baked into ${name} after ${attempts} tries; failing the signed build. Last error: ${reason}`,
+          );
+          throw error;
+        }
+        const message = `Finder layout not baked into ${name} after ${attempts} tries; it ships with electron-builder's layout. Last error: ${reason}`;
+        log.warn(`[pond dmg] WARNING: ${message}`);
+        if (process.env.GITHUB_ACTIONS === "true") {
+          log.warn(`::warning title=DMG layout skipped::${message}`);
+        }
+        return false;
+      }
+      log.warn(
+        `[pond dmg] ${name}: try ${attempt} of ${attempts} failed, retrying: ${reason}`,
+      );
+      pause(attempt * 5);
+    }
+  }
+}
+
+function isTransientDmgError(error) {
+  if (error?.transient === true) return true;
+  const text = `${error?.message ?? ""}\n${error?.stderr ?? ""}`;
+  return TRANSIENT.some((pattern) => pattern.test(text));
+}
+
+function describe(error) {
+  const text = `${error?.stderr ?? ""}`.trim() || `${error?.message ?? error}`;
+  return text.split("\n").filter(Boolean).at(-1) ?? "unknown error";
+}
+
+function transient(message) {
+  return Object.assign(new Error(message), { transient: true });
+}
+
+exports.styleDmg = styleDmg;
+exports.isTransientDmgError = isTransientDmgError;
 
 async function bakeFinderLayout(dmgPath) {
   waitUntilUnmounted();
@@ -29,7 +106,9 @@ async function bakeFinderLayout(dmgPath) {
     growScratchSpace(rw);
     const device = attachRw(rw);
     try {
-      layoutVolume(waitForVolume());
+      const volume = waitForVolume();
+      waitForFinder();
+      layoutVolume(volume);
     } finally {
       detach(device);
       waitUntilUnmounted();
@@ -117,7 +196,25 @@ function waitForVolume() {
     if (existsSync("/Volumes/Pond")) return "/Volumes/Pond";
     execFileSync("sleep", ["0.25"]);
   }
-  throw new Error("Pond volume did not appear after attach");
+  throw transient("Pond volume did not appear after attach");
+}
+
+/** The volume can exist on disk before Finder knows the disk, which fails the layout with -1728. */
+function waitForFinder() {
+  for (let i = 0; i < 40; i++) {
+    try {
+      const seen = execFileSync(
+        "osascript",
+        ["-e", 'tell application "Finder" to return exists disk "Pond"'],
+        { encoding: "utf8", stdio: "pipe" },
+      );
+      if (seen.trim() === "true") return;
+    } catch {
+      /** Finder may not answer Apple events yet. */
+    }
+    execFileSync("sleep", ["0.25"]);
+  }
+  throw transient("Finder did not see the Pond disk after it mounted");
 }
 
 function layoutVolume(volume) {
