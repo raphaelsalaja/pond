@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { posix } from "node:path";
 
 export interface McpHandoffInput {
   argv: ReadonlyArray<string>;
@@ -24,7 +24,8 @@ export function mcpHandoffTarget(input: McpHandoffInput): string | null {
     return null;
   }
   if (!input.resourcesPath) return null;
-  const launcher = join(input.resourcesPath, "pond-mcp");
+  /** macOS paths, even when the decision is tested on Windows. */
+  const launcher = posix.join(input.resourcesPath, "pond-mcp");
   return input.hasLauncher(launcher) ? launcher : null;
 }
 
