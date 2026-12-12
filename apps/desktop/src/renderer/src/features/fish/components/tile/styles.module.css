@@ -1,3 +1,16 @@
+/* Pins show a large fish over its name, sized by the column rather than kept square. */
+button.tile {
+  gap: var(--ds-space-sm);
+  aspect-ratio: auto;
+  padding: var(--ds-space-sm) var(--ds-space-md) var(--ds-space-xs);
+  border-radius: var(--ds-radius-xl);
+}
+
+button.tile .icon {
+  width: 48px;
+  height: 48px;
+}
+
 .dot,
 .failed {
   position: absolute;

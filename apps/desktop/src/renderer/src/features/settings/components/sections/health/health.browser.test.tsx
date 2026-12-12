@@ -308,7 +308,7 @@ it("says when it can't load the last check and lets you try again", async () => 
   });
   await render(<HealthOverview />);
 
-  expect(document.body.textContent).toContain("Couldn't load library health");
+  expect(document.body.textContent).toContain("Couldn't Load Library Health");
   await click("Try Again");
   expect(loads).toBe(2);
 });
@@ -348,6 +348,22 @@ it("asks before moving duplicate Eagle previews to Trash", async () => {
     "1 Save holding only an Eagle preview moves to Trash.",
   );
   expect(repairPreviews).toBe(0);
+});
+
+it("says there is nothing left once every entry is fixed", async () => {
+  const fixed = categoryFor("originals", {
+    ...CHECK,
+    counts: { ...CHECK.counts, "invalid-content": 0, unverified: 0 },
+    issues: [],
+    unverified: [],
+  });
+
+  await render(<Drilldown category={fixed} />);
+
+  expect(fixed.entries).toHaveLength(0);
+  const empty = document.querySelector('[role="status"]');
+  expect(empty?.textContent).toContain("Nothing Left to Review");
+  expect(footerLabels()).toEqual(["Close"]);
 });
 
 function categoryFor(

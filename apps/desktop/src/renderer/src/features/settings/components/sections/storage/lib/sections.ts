@@ -2,6 +2,7 @@ import type { Breakdown } from "../breakdown/storage-segments";
 
 export const INSIGHTS_SECTION_ID = "storage-insights";
 export const CACHES_SECTION_ID = "storage-caches";
+export const BACKUPS_SECTION_ID = "storage-backups";
 
 type StorageSectionId = typeof INSIGHTS_SECTION_ID | typeof CACHES_SECTION_ID;
 

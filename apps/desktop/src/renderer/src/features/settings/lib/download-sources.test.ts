@@ -7,6 +7,7 @@ import {
   missingVideosDescription,
   queuedVideosTitle,
   sourceDownloadControls,
+  sourceDownloadSummary,
   sourceSectionId,
   videoDownloadValues,
 } from "./download-sources";
@@ -177,5 +178,60 @@ describe("source download controls", () => {
     expect(
       EXTERNAL_SOURCE_IDS.filter((s) => !DOWNLOAD_SOURCE_IDS.includes(s)),
     ).toEqual(["mymind"]);
+  });
+});
+
+function summary(
+  source: ExternalSource,
+  video: DownloadSettings["videoDownloadSources"] = {},
+  image: DownloadSettings["imageDownloadSources"] = {},
+) {
+  return sourceDownloadSummary(
+    {
+      videoDownload: DEFAULT_VIDEO_DOWNLOAD,
+      imageDownload: DEFAULT_IMAGE_DOWNLOAD,
+      videoDownloadSources: video,
+      imageDownloadSources: image,
+    },
+    source,
+  );
+}
+
+describe("source download summary", () => {
+  it("says when a source follows global", () => {
+    expect(summary("reddit")).toBe("Uses global settings");
+  });
+
+  it("names the video quality a custom source downloads", () => {
+    expect(
+      summary("youtube", { youtube: { autoDownload: true, maxHeight: 720 } }),
+    ).toBe("Custom · videos up to 720p");
+    expect(
+      summary("youtube", { youtube: { autoDownload: true, maxHeight: null } }),
+    ).toBe("Custom · videos at best quality");
+    expect(summary("pinterest", { pinterest: { autoDownload: true } })).toBe(
+      "Custom · downloads videos",
+    );
+  });
+
+  it("falls back to images when a custom source downloads no videos", () => {
+    expect(summary("youtube", { youtube: { autoDownload: false } })).toBe(
+      "Custom · videos off",
+    );
+    expect(summary("twitter", {}, { twitter: { maxLongEdge: 4096 } })).toBe(
+      "Custom · images only, up to 4096px",
+    );
+    expect(summary("twitter", {}, { twitter: { maxLongEdge: null } })).toBe(
+      "Custom · images only, full size",
+    );
+  });
+
+  it("leaves videos out where a source holds none", () => {
+    expect(summary("github", {}, { github: { maxLongEdge: 1024 } })).toBe(
+      "Custom · images up to 1024px",
+    );
+    expect(summary("github", {}, { github: { maxLongEdge: null } })).toBe(
+      "Custom · full-size images",
+    );
   });
 });

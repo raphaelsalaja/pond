@@ -391,11 +391,36 @@ export function createThumbnailLoader({
     );
   }
 
+  /** The card's resolved media choice, reading the session cache when the batch lookup hasn't reached it yet. */
+  function resolvedSource(card: number, sourceKey: string): Source | undefined {
+    const source = sources[card];
+    if (source !== undefined) return source;
+    const cached = readSourceCache(ids[card] ?? "", sourceKey);
+    if (cached === undefined) return undefined;
+    sources[card] = cached;
+    return cached;
+  }
+
   return {
     stats,
     /** False once the card is known to have no image, so the scene draws it as a settled swatch. */
     drawable(card: number): boolean {
       return sources[card] !== null && failed[card] === 0;
+    },
+    /**
+     * A lease for the card's tier bitmap when it is already decoded in the cache, or null without starting any work.
+     * The scene asks on its draw pass, so a warm card is textured in the frame that first wants it.
+     */
+    leaseCached(card: number, tier: number): BitmapLease | null {
+      if (failed[card] === 1) return null;
+      /** The draw pass asks every frame, so the settings key is only built when resolution is still missing. */
+      let source = sources[card];
+      if (source === undefined) {
+        source = resolvedSource(card, sourceSettingsKey());
+      }
+      if (!source) return null;
+      const side = TIERS[tier] ?? TIERS[0];
+      return cachedBitmap(source(side), side);
     },
     want(card: number, tier: number, distance: number): void {
       if (wanted >= count || failed[card] === 1) return;
@@ -414,14 +439,7 @@ export function createThumbnailLoader({
       let cacheHits = false;
       for (let k = 0; k < wanted; k++) {
         const card = wantCard[k] ?? 0;
-        let source = sources[card];
-        if (source === undefined) {
-          const cached = readSourceCache(ids[card] ?? "", sourceKey);
-          if (cached !== undefined) {
-            sources[card] = cached;
-            source = cached;
-          }
-        }
+        const source = resolvedSource(card, sourceKey);
         if (source === undefined) {
           if (room > 0 && !unresolved.has(card)) {
             resolves = keepNearest(pickResolve, resolves, room, k);

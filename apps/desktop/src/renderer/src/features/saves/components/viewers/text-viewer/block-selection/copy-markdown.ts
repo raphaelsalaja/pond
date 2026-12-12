@@ -13,7 +13,8 @@ import type {
 } from "lexical";
 import { markdownFromEditor } from "../markdown";
 import { createNoteSerializationEditor } from "../note-extension";
-import { $isNestedListWrapper } from "./blocks";
+import { $isNestedListWrapper, $semanticListParent } from "./blocks";
+import { serializeNode } from "./serialize";
 
 type ListCopyTree = {
   node: ListItemNode;
@@ -23,15 +24,6 @@ type ListCopyTree = {
 type FragmentUnit =
   | { kind: "list"; item: ListCopyTree }
   | { kind: "node"; node: LexicalNode };
-
-function serializeNode(node: LexicalNode): SerializedLexicalNode {
-  if ($isElementNode(node)) {
-    const json = node.exportJSON();
-    json.children = node.getChildren().map(serializeNode);
-    return json;
-  }
-  return node.exportJSON();
-}
 
 function $listItems(): Array<ListItemNode> {
   const items: Array<ListItemNode> = [];
@@ -44,21 +36,6 @@ function $listItems(): Array<ListItemNode> {
   };
   walk($getRoot());
   return items;
-}
-
-/** The list item whose nested-list wrapper contains `item`'s list. */
-function $semanticListParent(item: ListItemNode): ListItemNode | null {
-  const list = item.getParent();
-  if (!$isListNode(list)) return null;
-  const wrapper = list.getParent();
-  if (!$isListItemNode(wrapper) || !$isNestedListWrapper(wrapper)) {
-    return null;
-  }
-  let candidate = wrapper.getPreviousSibling();
-  while ($isListItemNode(candidate) && $isNestedListWrapper(candidate)) {
-    candidate = candidate.getPreviousSibling();
-  }
-  return $isListItemNode(candidate) ? candidate : null;
 }
 
 function parentGroupKey(item: ListCopyTree): string {

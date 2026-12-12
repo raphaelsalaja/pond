@@ -165,7 +165,6 @@ describe("breadcrumb toolbar", () => {
     ["/recents", "Recently Used"],
     ["/downloads", "Downloads"],
     ["/trash", "Trash"],
-    ["/settings", "Settings"],
   ] as const)("shows %s as a root location", async (path, label) => {
     await mount(path);
     expect(host.querySelector('[aria-current="page"]')?.textContent).toBe(

@@ -1,3 +1,4 @@
+import { DOWNLOAD_SOURCE_IDS } from "@pond/schema/sources";
 import type { ExternalSource } from "@pond/schema/sources";
 import type { QueryResult } from "@shared/query-contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -11,6 +12,7 @@ import {
   DEFAULT_IMAGE_DOWNLOAD,
   DEFAULT_VIDEO_DOWNLOAD,
 } from "@/features/settings/lib/section-types";
+import { settingsDialog } from "@/shared/state/settings-dialog";
 import { bridge } from "@/shared/test/pond-bridge";
 import { DownloadSources, MissingVideos } from ".";
 
@@ -71,8 +73,9 @@ function row(key: string, source = "twitter") {
 }
 
 function item(label: string) {
-  return host.querySelector(`[aria-label="Edit ${label}"]`)?.parentElement
-    ?.parentElement;
+  return [...host.querySelectorAll("button")].find(
+    (button) => button.querySelector("h3")?.textContent === label,
+  );
 }
 
 beforeEach(() => {
@@ -84,6 +87,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  settingsDialog.close();
 });
 
 it("shows global values on a source page and locks them while it follows global", async () => {
@@ -179,14 +183,35 @@ it("drops every video setting where saves never hold a video", async () => {
   expect(host.textContent).not.toContain("Download Missing Videos");
 });
 
-it("marks only sources with custom settings", async () => {
-  stubPond({ videoDownloadSources: { youtube: {} } });
+it("counts the sources and sums up each one's downloads", async () => {
+  stubPond({
+    videoDownloadSources: {
+      youtube: { autoDownload: true, maxHeight: 2160 },
+      pinterest: { autoDownload: false },
+    },
+  });
   await render(<DownloadSources />);
 
-  expect(item("YouTube")?.textContent).toContain("Custom");
-  expect(item("Reddit")?.textContent).not.toContain("Custom");
-  expect(item("Reddit")?.textContent).not.toContain("Global");
+  expect(host.textContent).toContain(`${DOWNLOAD_SOURCE_IDS.length} Sources`);
+  expect(item("YouTube")?.textContent).toContain("Custom · videos up to 2160p");
+  expect(item("Pinterest")?.textContent).toContain(
+    "Custom · images only, up to 2048px",
+  );
+  expect(item("Reddit")?.textContent).toContain("Uses global settings");
   expect(item("mymind")).toBeUndefined();
+  expect(host.querySelector('[aria-label^="Edit "]')).toBeNull();
+});
+
+it("opens a source's page from its row", async () => {
+  stubPond();
+  await render(<DownloadSources />);
+
+  await act(async () => item("YouTube")?.click());
+
+  expect(settingsDialog.get()).toMatchObject({
+    open: true,
+    section: "sources-youtube",
+  });
 });
 
 it("downloads missing videos for one source", async () => {

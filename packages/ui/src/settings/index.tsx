@@ -1,3 +1,4 @@
+import { IconChevronRight } from "@pond/icons";
 import { clsx as cn } from "clsx";
 import {
   Card,
@@ -145,6 +146,29 @@ function ItemDescription({ className, ...props }: ItemDescriptionProps) {
   return <p className={cn(styles["item-description"], className)} {...props} />;
 }
 
+type ItemButtonProps = React.ComponentPropsWithoutRef<"button">;
+
+/** A whole row that opens more detail, with a chevron at its end. */
+function ItemButton({ className, children, ...props }: ItemButtonProps) {
+  return (
+    <button
+      type="button"
+      className={cn(styles.item, styles["item-button"], className)}
+      {...props}
+    >
+      {children}
+      <IconChevronRight className={styles.chevron} aria-hidden />
+    </button>
+  );
+}
+
+type ListHeaderProps = React.ComponentPropsWithoutRef<"div">;
+
+/** The first row of a list that counts what follows, like "4 Providers". */
+function ListHeader({ className, ...props }: ListHeaderProps) {
+  return <div className={cn(styles["list-header"], className)} {...props} />;
+}
+
 type ItemControlProps = React.ComponentPropsWithoutRef<"div">;
 
 function ItemControl({ className, ...props }: ItemControlProps) {
@@ -164,7 +188,9 @@ export const Settings = {
   SectionDescription,
   SectionAction,
   List,
+  ListHeader,
   Item,
+  ItemButton,
   ItemDetails,
   ItemTitle,
   ItemDescription,

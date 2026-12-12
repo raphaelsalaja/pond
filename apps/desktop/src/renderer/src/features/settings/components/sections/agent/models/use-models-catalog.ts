@@ -1,9 +1,17 @@
 import { ASSISTANT_MODELS } from "@shared/assistant";
-import { modelsForChooser } from "@shared/provider-models";
+import { defaultVisibleIds, modelsForChooser } from "@shared/provider-models";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { keyRowsSchema } from "../types";
 import type { AgentPrefs } from "../types";
+import { connectionsQuery, providerModelsQuery } from "./queries";
 import type { CatalogModel } from "./types";
+
+/** The models a provider shows in pickers: its saved list, or its current models before one is saved. */
+export function selectedIds(
+  models: Array<CatalogModel>,
+  visibleIds: Array<string> | undefined,
+) {
+  return new Set(visibleIds ?? defaultVisibleIds(models));
+}
 
 function uniqueErrors(rows: Array<{ error?: string }>) {
   return [...new Set(rows.flatMap((row) => (row.error ? [row.error] : [])))];
@@ -15,21 +23,13 @@ function catalogLoadError(
   errors: Array<string>,
 ) {
   if (models.length) return null;
-  if (isError) return "Could not load models. Try again.";
+  if (isError) return "Couldn't load models. Try again.";
   if (!errors.length) return null;
-  return errors.length === 1 ? errors[0] : "Could not load models. Try again.";
+  return errors.length === 1 ? errors[0] : "Couldn't load models. Try again.";
 }
 
 export function useModelsCatalog(agent: AgentPrefs) {
-  const connections = useQuery({
-    queryKey: ["agent-provider-connections"],
-    queryFn: async () =>
-      keyRowsSchema.parse(await window.pond.query("agent.keys", {})),
-    staleTime: 15 * 60_000,
-    gcTime: Infinity,
-    refetchOnWindowFocus: false,
-    retry: false,
-  });
+  const connections = useQuery(connectionsQuery);
   const connected = ASSISTANT_MODELS.filter(
     (entry) =>
       !connections.isError &&
@@ -38,15 +38,7 @@ export function useModelsCatalog(agent: AgentPrefs) {
       ),
   );
   const queries = useQueries({
-    queries: connected.map((entry) => ({
-      queryKey: ["all-provider-models", entry.id],
-      queryFn: async () =>
-        window.pond.query("agent.listModels", { provider: entry.id }),
-      staleTime: 15 * 60_000,
-      gcTime: Infinity,
-      refetchOnWindowFocus: false,
-      retry: false,
-    })),
+    queries: connected.map((entry) => providerModelsQuery(entry.id)),
   });
   const pending = queries.some((query) => query.isPending);
   const rows = connected.flatMap((entry, index) => {
@@ -58,7 +50,7 @@ export function useModelsCatalog(agent: AgentPrefs) {
         providerName: entry.provider,
         models: query?.data?.models ?? [],
         error: query?.isError
-          ? `Could not load models from ${entry.provider}. Try again.`
+          ? `Couldn't load models from ${entry.provider}. Try again.`
           : query.data &&
             (query.data.ok ? query.data.warning : query.data.error),
       },
@@ -86,7 +78,7 @@ export function useModelsCatalog(agent: AgentPrefs) {
     );
   const errors = uniqueErrors(rows);
   const loadError = connections.isError
-    ? "Could not load providers. Try again."
+    ? "Couldn't load providers. Try again."
     : catalogLoadError(
         queries.length > 0 && queries.every((query) => query.isError),
         models,

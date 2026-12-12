@@ -50,7 +50,7 @@ it("shows editable shortcuts without profile controls or explanatory copy", asyn
     expect(globalHeading?.parentElement?.textContent).toContain("Show Pond");
     expect(host.textContent).toContain("Navigate (");
     const control = host.querySelector<HTMLInputElement>(
-      'input[aria-label="Change Show Pond shortcut"]',
+      'input[aria-label="Change Show Pond Shortcut"]',
     );
     if (!control) throw Error("Missing summon shortcut control");
     await act(async () => control.click());
@@ -97,11 +97,11 @@ it("records keys for the unbound ring shortcut and clears it back to unbound", a
   const root = createRoot(host);
   const field = () =>
     host.querySelector<HTMLInputElement>(
-      'input[aria-label="Change Open File To Ring shortcut"]',
+      'input[aria-label="Change Open File To Ring Shortcut"]',
     );
   const clear = () =>
     host.querySelector<HTMLButtonElement>(
-      'button[aria-label="Clear Open File To Ring shortcut"]',
+      'button[aria-label="Clear Open File To Ring Shortcut"]',
     );
   try {
     await act(async () => root.render(<ShortcutSettings />));
@@ -128,7 +128,7 @@ it("records keys for the unbound ring shortcut and clears it back to unbound", a
     expect(field()?.value).not.toBe("");
     expect(clear()?.textContent).toBe("Clear");
     expect(
-      host.querySelector('button[aria-label="Reset Show Pond shortcut"]'),
+      host.querySelector('button[aria-label="Reset Show Pond Shortcut"]'),
     ).toBeNull();
     await act(async () => clear()?.click());
     await settle();
@@ -159,7 +159,7 @@ it("lets Tab leave a shortcut field without recording it", async () => {
   try {
     await act(async () => root.render(<ShortcutSettings />));
     const control = host.querySelector<HTMLInputElement>(
-      'input[aria-label="Change Show Pond shortcut"]',
+      'input[aria-label="Change Show Pond Shortcut"]',
     );
     if (!control) throw Error("Missing summon shortcut control");
     const before = control.value;

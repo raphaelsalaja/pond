@@ -3,4 +3,16 @@
   height: 100%;
   pointer-events: none;
   opacity: 0.55;
+
+  /* A row is the full sidebar width, so its tile takes one grid column, centered on the row. */
+  &[data-from="row"] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    & > * {
+      flex: none;
+      width: calc((100% - 2 * var(--ds-space-xs)) / 3);
+    }
+  }
 }

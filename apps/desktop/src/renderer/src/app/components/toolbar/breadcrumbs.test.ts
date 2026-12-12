@@ -100,49 +100,6 @@ describe("library breadcrumbs", () => {
     expect(crumbs[2]?.nav).toEqual({ kind: "folder", id: "child" });
   });
 
-  it.each([
-    ["mcp", ["Settings", "Model Context Protocol"]],
-    ["agent-models", ["Settings", "Models"]],
-    ["models", ["Settings", "Providers"]],
-    ["library", ["Settings", "Library"]],
-    ["storage", ["Settings", "Storage"]],
-    ["backups", ["Settings", "Backups"]],
-    ["processing", ["Settings", "Processing"]],
-    ["schedule", ["Settings", "Schedule"]],
-    ["sources", ["Settings", "Sources"]],
-    ["images", ["Settings", "Images"]],
-    ["videos", ["Settings", "Videos"]],
-  ] as const)("labels the settings section %s", (section, expected) => {
-    expect(
-      labels(
-        page("/_library/settings/$section", { section }),
-        `/settings/${section}`,
-      ),
-    ).toEqual(expected);
-  });
-
-  it("keeps Settings as its own root", () => {
-    expect(labels(page("/_library/settings/"), "/settings")).toEqual([
-      "Settings",
-    ]);
-  });
-
-  it("nests a source download page under Sources", () => {
-    expect(
-      buildBreadcrumbs({
-        meta: page("/_library/settings/$section", {
-          section: "sources-youtube",
-        }),
-        pathname: "/settings/sources-youtube",
-        folders,
-      }).map(({ label, path }) => ({ label, path })),
-    ).toEqual([
-      { label: "Settings", path: "/settings" },
-      { label: "Sources", path: "/settings/sources" },
-      { label: "YouTube", path: "/settings/sources-youtube" },
-    ]);
-  });
-
   it("nests a source detail page under Sources", () => {
     expect(
       buildBreadcrumbs({

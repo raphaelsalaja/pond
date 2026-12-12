@@ -56,7 +56,7 @@ import { flushOpenFiles, queueOpenFile } from "./open-files";
 import { resolvePaths } from "./paths";
 import type { PondPaths } from "./paths";
 import { registerProtocol, registerScheme } from "./protocol";
-import { applySavedProxy } from "./proxy";
+import { applySavedProxy, proxySessions } from "./proxy";
 import { parseServerArgs } from "./server-mode";
 import { configureSessionDefaults } from "./session-config";
 import {
@@ -228,6 +228,9 @@ void singleInstanceLock.then((acquired) => {
   }
 });
 
+/** Account and scraper partitions need the saved proxy too, including those opened later. */
+app.on("session-created", (ses) => proxySessions.track(ses));
+
 app.on("open-url", (event, url) => {
   event.preventDefault();
   if (serverMode) return;
@@ -343,7 +346,10 @@ void app
     });
     void applySavedProxy({
       getPrefs,
-      setProxy: (config) => session.defaultSession.setProxy(config),
+      setProxy: (config) => {
+        proxySessions.track(session.defaultSession);
+        return proxySessions.apply(config);
+      },
     }).catch((cause: unknown) => {
       log.warn("[pond] couldn't apply the saved proxy", cause);
     });

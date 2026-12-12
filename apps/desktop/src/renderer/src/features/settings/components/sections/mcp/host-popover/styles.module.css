@@ -24,9 +24,3 @@
   line-height: 1.4;
   color: var(--ds-foreground-secondary);
 }
-
-.error {
-  margin: 0;
-  font-size: var(--ds-text-small);
-  color: var(--ds-danger-foreground);
-}

@@ -88,6 +88,7 @@ export function carousel(overrides: Partial<Save> = {}): Save {
     fontActivated: false,
     embedding: [0.1],
     embeddingModel: "text-1",
+    embeddingInput: null,
     caption: "A coat",
     captionModel: "caption-1",
     ocrText: null,

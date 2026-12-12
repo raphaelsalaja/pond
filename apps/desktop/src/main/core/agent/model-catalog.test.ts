@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { catalogModelsForProvider, createModelCatalog } from "./model-catalog";
+import snapshot from "./model-catalog-snapshot.json";
 
 const entries = [
   {
@@ -159,4 +160,29 @@ it("rejects malformed catalogs without caching the failure", async () => {
     error: expect.stringContaining("Could not load"),
   });
   expect((await load()).models).toHaveLength(4);
+});
+
+it("falls back to the shipped catalog until a download lands", async () => {
+  let fail = true;
+  const shipped = [
+    { id: "openai/shipped", name: "Shipped Name", type: "language", tags: [] },
+  ];
+  const load = createModelCatalog(
+    async () =>
+      fail
+        ? new Response(null, { status: 503 })
+        : Response.json({ data: entries }),
+    () => 0,
+    () => shipped,
+  );
+  expect(await load()).toEqual({ models: shipped });
+  fail = false;
+  expect((await load()).models).toHaveLength(4);
+});
+
+it("ships a catalog that still parses", async () => {
+  const load = createModelCatalog(async () => Response.json(snapshot));
+  const loaded = await load();
+  expect(loaded.error).toBeUndefined();
+  expect(loaded.models.length).toBeGreaterThan(100);
 });

@@ -1,5 +1,6 @@
 import { Button } from "@pond/ui";
 import { useState } from "react";
+import { copySetupText } from "../copy-text";
 import styles from "./styles.module.css";
 
 export function JsonBlock({ json }: { json: string }) {
@@ -19,15 +20,9 @@ export function JsonBlock({ json }: { json: string }) {
           void (async () => {
             setCopying(true);
             setCopied(false);
-            try {
-              const result = await window.pond.query("clipboard.writeText", {
-                text: json,
-              });
-              if (!result.ok) throw new Error("Clipboard write failed");
-              setCopied(true);
-            } finally {
-              setCopying(false);
-            }
+            const done = await copySetupText(json, "Couldn't Copy the Config");
+            setCopied(done);
+            setCopying(false);
           })();
         }}
       >

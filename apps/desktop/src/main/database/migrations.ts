@@ -63,6 +63,7 @@ export function migratePond(sqlite: Database.Database): void {
 					blurhash TEXT,
 					embedding TEXT,
 					embedding_model TEXT,
+					embedding_input TEXT,
 					caption TEXT,
 					caption_model TEXT,
 					ocr_text TEXT,
@@ -363,6 +364,7 @@ export function migratePond(sqlite: Database.Database): void {
   ensureFavorite(sqlite);
   ensureInboxColumns(sqlite);
   ensureEditedAt(sqlite);
+  ensureEmbeddingInput(sqlite);
   ensureLiveSaveIndexes(sqlite);
   ensureSavesFts(sqlite);
 }
@@ -425,6 +427,12 @@ function ensureLibraryScanFingerprint(sqlite: Database.Database): void {
 function ensureEditedAt(sqlite: Database.Database): void {
   if (savesColumns(sqlite).includes("edited_at")) return;
   sqlite.exec("ALTER TABLE saves ADD COLUMN edited_at INTEGER");
+}
+
+/** Older vectors have no recorded input, so each Save is embedded once more and its input recorded. */
+function ensureEmbeddingInput(sqlite: Database.Database): void {
+  if (savesColumns(sqlite).includes("embedding_input")) return;
+  sqlite.exec("ALTER TABLE saves ADD COLUMN embedding_input TEXT");
 }
 
 function ensureFavorite(sqlite: Database.Database): void {

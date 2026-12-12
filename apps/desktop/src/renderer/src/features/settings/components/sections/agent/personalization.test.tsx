@@ -56,7 +56,7 @@ it("saves on blur, retains edits after a failed save, and retries", async () => 
     });
     await vi.waitFor(() => {
       expect(host.querySelector('[role="alert"]')?.textContent).toContain(
-        "Could not save",
+        "Couldn't save",
       );
     });
     expect(saved).toEqual([]);
@@ -77,4 +77,74 @@ it("saves on blur, retains edits after a failed save, and retries", async () => 
     host.remove();
     vi.unstubAllGlobals();
   }
+});
+
+it("follows outside changes until you edit, then keeps your draft", async () => {
+  const saved: Array<Partial<AgentPrefs>> = [];
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const show = (value: Partial<AgentPrefs>) =>
+    act(async () =>
+      root.render(
+        <PersonalizationForm
+          value={value}
+          onSave={async (patch) => {
+            saved.push(patch);
+          }}
+        />,
+      ),
+    );
+  try {
+    await show({ userProfile: "Designer", responseInstructions: "Brief" });
+    const profile = host.querySelector<HTMLTextAreaElement>("#agent-profile");
+    if (!profile) throw new Error("Missing profile field");
+    await show({ userProfile: "Engineer", responseInstructions: "Brief" });
+    expect(profile.value).toBe("Engineer");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )?.set?.call(profile, "Engineer and writer");
+      profile.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await show({ userProfile: "Manager", responseInstructions: "Brief" });
+    expect(profile.value).toBe("Engineer and writer");
+    await act(async () => {
+      profile.focus();
+      profile.blur();
+    });
+    expect(saved).toEqual([
+      { userProfile: "Engineer and writer", responseInstructions: "Brief" },
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("does not write an outside change back when it unmounts", async () => {
+  const saved: Array<Partial<AgentPrefs>> = [];
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const show = (value: Partial<AgentPrefs>) =>
+    act(async () =>
+      root.render(
+        <PersonalizationForm
+          value={value}
+          onSave={async (patch) => {
+            saved.push(patch);
+          }}
+        />,
+      ),
+    );
+  try {
+    await show({ userProfile: "Designer", responseInstructions: "Brief" });
+    await show({ userProfile: "Engineer", responseInstructions: "Long" });
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+  expect(saved).toEqual([]);
 });

@@ -1,4 +1,4 @@
-import { Dialog } from "@pond/ui";
+import { Button, Dialog, Empty } from "@pond/ui";
 import type { Rule, RuleRunEntry } from "@shared/rule-contracts";
 import { useLayoutEffect, useState } from "react";
 import { openSave } from "@/features/saves/navigation";
@@ -32,7 +32,7 @@ export function RuleActivity({
   onClose: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const { runs, loaded } = useRuleActivity(rule.id);
+  const { runs, loaded, error, retry } = useRuleActivity(rule.id);
   useLayoutEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- The dialog mounts closed and opens before paint so its enter transition runs.
     setOpen(true);
@@ -52,7 +52,19 @@ export function RuleActivity({
             <Dialog.Title>{rule.name} Activity</Dialog.Title>
           </Dialog.Header>
           <div className={styles.body} data-scroll-fade="vertical">
-            {loaded && !runs.length ? (
+            {error ? (
+              <Empty.Root role="alert">
+                <Empty.Title>Couldn’t Load Activity</Empty.Title>
+                <Empty.Description>
+                  Pond couldn’t read this Rule’s history. Try again.
+                </Empty.Description>
+                <Empty.Action>
+                  <Button size="sm" variant="secondary" onClick={retry}>
+                    Try Again
+                  </Button>
+                </Empty.Action>
+              </Empty.Root>
+            ) : loaded && !runs.length ? (
               <p className={styles.empty}>
                 This Rule hasn’t matched a Save yet.
               </p>

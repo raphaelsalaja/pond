@@ -15,7 +15,10 @@ const EMPTY: RuleList = { rules: [], unreadable: 0, autoTags: [] };
 export interface RuleListState {
   list: RuleList;
   loaded: boolean;
+  /** Nothing has loaded yet, so there is no list to show. */
   error: boolean;
+  /** A background refresh failed; `list` is the last one that loaded. */
+  stale: boolean;
 }
 
 export function useRuleList(): RuleListState {
@@ -24,16 +27,21 @@ export function useRuleList(): RuleListState {
     queryFn: () => window.pond.query("rules.list", {}),
     refetchInterval: 5000,
   });
+  const failed = query.isError;
   return {
     list: query.data ?? EMPTY,
     loaded: query.isFetched,
-    error: query.isError,
+    error: failed && query.data === undefined,
+    stale: failed && query.data !== undefined,
   };
 }
 
 export interface RuleActivityState {
   runs: Array<RuleRunEntry>;
   loaded: boolean;
+  /** Nothing has loaded yet, so an empty list would mislead. */
+  error: boolean;
+  retry: () => void;
 }
 
 export function useRuleActivity(id: string | null): RuleActivityState {
@@ -44,7 +52,14 @@ export function useRuleActivity(id: string | null): RuleActivityState {
     enabled: id !== null,
     refetchInterval: 5000,
   });
-  return { runs: query.data ?? [], loaded: query.isFetched };
+  const { refetch } = query;
+  const retry = useCallback(() => void refetch(), [refetch]);
+  return {
+    runs: query.data ?? [],
+    loaded: query.isFetched,
+    error: query.isError && query.data === undefined,
+    retry,
+  };
 }
 
 export function useApplyState(): RuleApplyState {

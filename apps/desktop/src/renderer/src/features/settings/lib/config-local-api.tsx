@@ -16,6 +16,9 @@ export const localApiSection = defineCustomSection({
     "integrations",
     "developer",
     "revoke",
+    "port",
+    "status",
+    "running",
   ],
   groups: [
     group.plain({

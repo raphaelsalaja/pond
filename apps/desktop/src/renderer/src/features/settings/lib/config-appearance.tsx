@@ -5,6 +5,7 @@ import {
   ThemeContrastRow,
   ThemePresetRow,
 } from "@/features/settings/components/sections/appearance";
+import { AppearancePreview } from "@/features/settings/components/sections/appearance-preview";
 import { AppIconRow } from "@/features/settings/components/sections/appearance/app-icon";
 import { SoundPreferences } from "@/features/settings/components/sections/general/feedback";
 import {
@@ -181,6 +182,13 @@ export const appearanceSection = defineCustomSection({
           min: 14,
           max: 32,
           step: 1,
+        },
+        {
+          control: "custom",
+          key: "appearance-preview",
+          title: "Preview",
+          standalone: true,
+          render: () => <AppearancePreview />,
         },
       ],
     }),

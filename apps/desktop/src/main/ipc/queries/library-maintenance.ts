@@ -32,7 +32,7 @@ import {
 import { closeDb, getDb } from "../../db";
 import { showDock } from "../../dock";
 import { appDataRoot, libraryRoot, thumbnailCacheRoot } from "../../paths";
-import { proxyConfig } from "../../proxy";
+import { proxyConfig, proxySessions } from "../../proxy";
 import { runtimeControls } from "../../runtime";
 import { query } from "./params";
 import type { QueryHandlerMap } from "./params";
@@ -220,14 +220,20 @@ export const libraryMaintenanceQueries = {
       const result = await runtimeControls.restartHttpServer();
       return { ok: true as const, ...result };
     } catch (error) {
+      const status = runtimeControls.httpServerStatus();
       return {
         ok: false as const,
         error:
-          error instanceof Error
+          (status.running ? null : status.error) ??
+          (error instanceof Error
             ? error.message
-            : "Something went wrong. Try again.",
+            : "Something went wrong. Try again."),
       };
     }
+  },
+
+  async "api.status"(): Promise<QueryResult<"api.status">> {
+    return runtimeControls.httpServerStatus();
   },
 
   async "quickCapture.applyPrefs"(): Promise<
@@ -267,7 +273,8 @@ export const libraryMaintenanceQueries = {
   async "system.applyPrefs"() {
     invalidatePrefs();
     const prefs = (await getPrefs()).system;
-    await session.defaultSession.setProxy(proxyConfig(prefs));
+    proxySessions.track(session.defaultSession);
+    await proxySessions.apply(proxyConfig(prefs));
     if (prefs.dockVisibility === "always") await showDock();
     return { ok: true as const, restartRequired: true };
   },

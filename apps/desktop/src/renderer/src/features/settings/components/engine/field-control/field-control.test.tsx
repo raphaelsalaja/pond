@@ -18,14 +18,6 @@ it("associates setting titles and descriptions with controls rather than their v
       options: [{ value: "last", label: "Last screen" }],
     },
     {
-      key: "parallel",
-      title: "Parallel downloads",
-      description: "Maximum active downloads",
-      control: "number",
-      min: 1,
-      max: 10,
-    },
-    {
       key: "enabled",
       title: "Show navigator",
       description: "Show image overview",
@@ -51,7 +43,6 @@ it("associates setting titles and descriptions with controls rather than their v
                 loaded: true,
                 values: {
                   startup: "last",
-                  parallel: 3,
                   enabled: true,
                   size: 4,
                 },

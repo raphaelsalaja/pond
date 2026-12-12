@@ -6,9 +6,10 @@
   animation: appear var(--ds-duration-fast) var(--ds-easing-standard);
 }
 
-.item {
+.row .item {
   flex: 1;
   min-width: 0;
+  border-radius: var(--ds-radius-xl);
 }
 
 .item[data-selected] {
@@ -17,15 +18,19 @@
   color: var(--ds-foreground-primary);
 }
 
-/* The fish swims past its 16px box; the row still clips it at its own edge. */
-.row .item .icon {
+/* A large fish beside two lines of text, like a messages list. The fish swims past its box. */
+.row .item[data-size] .icon {
+  width: 36px;
+  height: 36px;
+  margin-right: var(--ds-space-md);
   overflow: visible;
 }
 
-/* Sidebar shrinks row glyphs to 14px; the fish keeps its own box. */
-.row .item:not([data-size="lg"]) .icon .mark svg {
-  width: 100%;
-  height: 100%;
+.line {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  color: var(--ds-foreground-primary);
 }
 
 .time {
@@ -37,14 +42,29 @@
   color: var(--ds-foreground-tertiary);
 }
 
+.row .preview {
+  font-weight: var(--ds-weight-regular);
+  color: var(--ds-foreground-secondary);
+
+  &[data-tone="quiet"] {
+    color: var(--ds-foreground-tertiary);
+  }
+
+  &[data-tone="alert"] {
+    color: var(--ds-danger);
+  }
+}
+
+/* Unseen results sit on the fish's shoulder. */
 .status {
+  position: absolute;
+  top: -2px;
+  right: -2px;
   display: flex;
-  flex: none;
   align-items: center;
   justify-content: center;
   width: 12px;
   height: 12px;
-  margin-left: var(--ds-space-sm);
   animation: pop var(--ds-duration-medium) var(--ds-easing-snap);
 }
 
@@ -52,13 +72,13 @@
   color: var(--ds-danger);
 }
 
+/* Sits on the name line, where the time was. */
 .more {
   position: absolute;
-  top: 50%;
-  right: 4px;
+  top: var(--ds-space-md);
+  right: var(--ds-space-xs);
   pointer-events: none;
   opacity: 0;
-  translate: 0 -50%;
   transition: opacity var(--ds-duration-fast) var(--ds-easing-standard);
 }
 
@@ -69,8 +89,8 @@
   opacity: 1;
 }
 
-.row:hover :is(.time, .status),
-.row:focus-within :is(.time, .status) {
+.row:hover .time,
+.row:focus-within .time {
   visibility: hidden;
 }
 

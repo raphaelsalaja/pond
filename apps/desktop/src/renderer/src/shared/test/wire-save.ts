@@ -45,6 +45,7 @@ export function wireSave(fields: Partial<WireSave> = {}): WireSave {
     blurhash: null,
     fontActivated: false,
     embeddingModel: null,
+    embeddingInput: null,
     caption: null,
     captionModel: null,
     ocrText: null,

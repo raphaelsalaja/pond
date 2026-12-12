@@ -5,6 +5,7 @@ import { gatewayCreator } from "../../../shared/assistant";
 import { modelCapabilities } from "../../../shared/provider-models";
 import type { ProviderModel } from "../../../shared/provider-models";
 import type { AgentProviderId } from "./keys";
+import snapshot from "./model-catalog-snapshot.json";
 
 const CATALOG_URL = "https://ai-gateway.vercel.sh/v1/models";
 const CACHE_MS = 5 * 60_000;
@@ -43,11 +44,20 @@ const catalogSchema = z.object({
 type CatalogEntry = z.infer<typeof catalogSchema>["data"][number];
 type CatalogResult = { models: Array<CatalogEntry>; error?: string };
 
+/** The catalog as it was at build time, refreshed with `pnpm models:snapshot`. */
+function shippedCatalog(): Array<CatalogEntry> {
+  const parsed = catalogSchema.safeParse(snapshot);
+  return parsed.success ? parsed.data.data : [];
+}
+
 export function createModelCatalog(
   fetcher: typeof fetch = fetch,
   now: () => number = Date.now,
+  /** Used until the first download lands, so first run and offline still have names and sizes. */
+  fallback: () => Array<CatalogEntry> = () => [],
 ) {
   let cached: Array<CatalogEntry> = [];
+  let downloaded = false;
   let expires = 0;
   let pending: Promise<CatalogResult> | undefined;
   return async (): Promise<CatalogResult> => {
@@ -61,9 +71,14 @@ export function createModelCatalog(
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const parsed = catalogSchema.parse(await response.json());
         cached = parsed.data.filter((model) => model.type === "language");
+        downloaded = true;
         expires = now() + CACHE_MS;
         return { models: cached };
       } catch {
+        if (!downloaded) {
+          const shipped = fallback();
+          if (shipped.length) return { models: shipped };
+        }
         return {
           models: cached,
           error: cached.length
@@ -78,7 +93,11 @@ export function createModelCatalog(
   };
 }
 
-export const loadModelCatalog = createModelCatalog();
+export const loadModelCatalog = createModelCatalog(
+  fetch,
+  Date.now,
+  shippedCatalog,
+);
 
 function creator(provider: AgentProviderId): string | undefined {
   return gatewayCreator(provider);

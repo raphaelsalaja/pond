@@ -8,6 +8,7 @@ function setup(isPackaged = false) {
   let prefs = structuredClone(DEFAULT_PREFS);
   let readError: Error | null = null;
   let closeError: Error | null = null;
+  let startError: Error | null = null;
   const controls = createRuntimeControls({
     async getPrefs() {
       events.push("read");
@@ -19,6 +20,7 @@ function setup(isPackaged = false) {
     },
     async startHttpServer(port, bind) {
       events.push(`start:${port}:${bind}`);
+      if (startError) throw startError;
       return {
         port,
         host: bind === "lan" ? "0.0.0.0" : "127.0.0.1",
@@ -57,6 +59,9 @@ function setup(isPackaged = false) {
     failClose() {
       closeError = new Error("close failed");
     },
+    failStart(error: Error | null) {
+      startError = error;
+    },
   };
 }
 
@@ -81,6 +86,51 @@ describe("runtime controls", () => {
     ]);
     await run.controls.closeHttpServer();
     expect(run.events.at(-1)).toBe("close");
+  });
+
+  it("reports whether the Local API is listening", async () => {
+    const run = setup();
+    expect(run.controls.httpServerStatus()).toEqual({
+      running: false,
+      error: null,
+    });
+    await run.controls.startHttpServer();
+    expect(run.controls.httpServerStatus()).toEqual({
+      running: true,
+      port: DEFAULT_PREFS.api.port,
+      host: "127.0.0.1",
+    });
+    await run.controls.closeHttpServer();
+    expect(run.controls.httpServerStatus()).toEqual({
+      running: false,
+      error: null,
+    });
+  });
+
+  it("says why the Local API couldn't start, then clears it once it does", async () => {
+    const run = setup();
+    run.failStart(
+      Object.assign(new Error("listen EADDRINUSE"), { code: "EADDRINUSE" }),
+    );
+    await expect(run.controls.startHttpServer()).rejects.toThrow("EADDRINUSE");
+    expect(run.controls.httpServerStatus()).toEqual({
+      running: false,
+      error: `Another app is using port ${DEFAULT_PREFS.api.port}.`,
+    });
+    run.failStart(null);
+    await run.controls.restartHttpServer();
+    expect(run.controls.httpServerStatus()).toMatchObject({ running: true });
+  });
+
+  it("stops reporting the old server once a restart fails", async () => {
+    const run = setup();
+    await run.controls.startHttpServer();
+    run.failStart(new Error("boom"));
+    await expect(run.controls.restartHttpServer()).rejects.toThrow("boom");
+    expect(run.controls.httpServerStatus()).toEqual({
+      running: false,
+      error: "Pond couldn't start the Local API.",
+    });
   });
 
   it("keeps the current server running when preferences cannot be read", async () => {

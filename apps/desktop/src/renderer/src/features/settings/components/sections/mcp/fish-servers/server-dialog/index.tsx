@@ -254,7 +254,7 @@ export function ServerDialog({ initial, onClose, onSaved }: ServerDialogProps) {
                   <div key={row.key} className={styles.secret}>
                     <Input.Root size="md">
                       <Input.Field
-                        aria-label="Secret name"
+                        aria-label="Secret Name"
                         value={row.name}
                         onValueChange={(value) =>
                           editSecret(row.key, { name: value })
@@ -264,7 +264,7 @@ export function ServerDialog({ initial, onClose, onSaved }: ServerDialogProps) {
                     </Input.Root>
                     <Input.Root size="md">
                       <Input.Field
-                        aria-label={`${row.name || "Secret"} value`}
+                        aria-label={`${row.name || "Secret"} Value`}
                         type="password"
                         autoComplete="off"
                         value={row.value}

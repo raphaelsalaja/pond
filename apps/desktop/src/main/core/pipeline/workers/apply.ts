@@ -14,6 +14,7 @@ import { isReservedSaveFileName } from "../../../lib/library-format";
 import { libraryWriteBlock } from "../../../lib/library-placement";
 import { withRawSlim } from "../../../lib/raw-slim";
 import { libraryRoot, saveDir } from "../../../paths";
+import { withEmbeddingInputCheck } from "../../embedding-input";
 import { broadcastSyncAction, withMutationScope } from "../../executor";
 import {
   copyLibraryMediaFile,
@@ -199,12 +200,13 @@ export async function applySavePatch(
           )
         : current.files;
 
-    const fullPatch: Partial<NewSave> = { ...patch };
+    let fullPatch: Partial<NewSave> = { ...patch };
     if (written.length > 0 || replaceKinds) fullPatch.files = nextFiles;
 
     if (fullPatch.title !== undefined && hasUserTitle(saveId)) {
       delete fullPatch.title;
     }
+    fullPatch = withEmbeddingInputCheck(current, fullPatch);
     db.update(saves)
       .set(withRawSlim(fullPatch))
       .where(eq(saves.id, saveId))

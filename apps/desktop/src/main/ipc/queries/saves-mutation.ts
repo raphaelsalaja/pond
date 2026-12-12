@@ -12,6 +12,10 @@ import { z } from "zod";
 import { DUPLICATE_RELATIONS } from "../../../shared/duplicate-contracts";
 import type { QueryResult } from "../../../shared/query-contracts";
 import type { OkFailure } from "../../../shared/query-contracts-shared";
+import {
+  embeddingInputFingerprint,
+  readEmbeddingInputSave,
+} from "../../core/embedding-input";
 import { executeBatch } from "../../core/executor";
 import { extractImageMetadata } from "../../core/image-metadata";
 import { extractMediaMetadata } from "../../core/media-metadata";
@@ -172,15 +176,25 @@ export const savesMutationQueries = {
         .nullable()
         .catch(null),
       embeddingModel: NullableStringParam,
+      embeddingInput: NullableStringParam,
     }),
     async (params): Promise<QueryResult<"saves.setEmbedding">> => {
       if (!params.id) return SAVE_NOT_FOUND;
       const db = await getDb();
+      const current = readEmbeddingInputSave(db, params.id);
+      /** Text that changed while the vector was built leaves no input recorded, so the Save is embedded again. */
+      const embeddingInput =
+        current &&
+        params.embeddingModel !== null &&
+        params.embeddingInput === embeddingInputFingerprint(current)
+          ? params.embeddingInput
+          : null;
       await db
         .update(saves)
         .set({
           embedding: params.embedding,
           embeddingModel: params.embeddingModel,
+          embeddingInput,
         })
         .where(eq(saves.id, params.id));
       syncVec(
@@ -190,7 +204,7 @@ export const savesMutationQueries = {
         parseJsonVector(params.embedding),
         params.embeddingModel,
       );
-      return { ok: true };
+      return { ok: true, embeddingInput };
     },
   ),
 

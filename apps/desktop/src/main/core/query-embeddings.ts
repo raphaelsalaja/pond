@@ -1,3 +1,4 @@
+import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type {
   PreTrainedModel,
@@ -16,8 +17,10 @@ import {
   tokenizeEmbeddingTexts,
 } from "../../shared/embeddings";
 import { EMBEDDING_MODEL } from "../../shared/on-device-models";
+import type { OnDeviceModel } from "../../shared/on-device-models";
 import { createIdleResource } from "../lib/idle-resource";
 import { appDataRoot } from "../paths";
+import { withFileLock } from "./file-lock";
 import type { MemoryEmbedder } from "./memory/memory-index";
 import { getPrefs } from "./prefs";
 
@@ -66,6 +69,83 @@ export function modelCacheDir(userData: string): string {
   return join(userData, "models");
 }
 
+export function modelRevisionCacheDir(
+  cacheDir: string,
+  model: OnDeviceModel,
+): string {
+  return join(cacheDir, ...model.id.split("/"), model.revision);
+}
+
+export function modelCacheLockPath(
+  cacheDir: string,
+  model: OnDeviceModel,
+): string {
+  return join(
+    cacheDir,
+    `${model.id.replaceAll("/", "-")}-${model.revision}.lock`,
+  );
+}
+
+const TEMPORARY_MODEL_FILE = /\.tmp\.[^.]+\.[^.]+$/;
+const EMBEDDING_MODEL_DTYPE = "q4";
+const MODEL_CACHE_LOCK_WAIT_MS = 5 * 60_000;
+const MODEL_CACHE_LOCK_HEARTBEAT_MS = 5000;
+
+async function temporaryModelFiles(
+  cacheDir: string,
+  model: OnDeviceModel,
+): Promise<Array<string>> {
+  const files: Array<string> = [];
+  async function visit(dir: string): Promise<void> {
+    const entries = await readdir(dir, { withFileTypes: true }).catch(
+      () => null,
+    );
+    if (!entries) return;
+    for (const entry of entries) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        await visit(path);
+      } else if (entry.isFile() && TEMPORARY_MODEL_FILE.test(entry.name)) {
+        files.push(path);
+      }
+    }
+  }
+  await visit(modelRevisionCacheDir(cacheDir, model));
+  return files;
+}
+
+export async function pruneTemporaryModelFiles(
+  cacheDir: string,
+  model: OnDeviceModel,
+): Promise<number> {
+  let removed = 0;
+  for (const path of await temporaryModelFiles(cacheDir, model)) {
+    const removedFile = await rm(path, { force: true })
+      .then(() => true)
+      .catch(() => false);
+    if (removedFile) removed += 1;
+  }
+  return removed;
+}
+
+const EMBEDDING_MODEL_CACHE_FILES = [
+  "config.json",
+  "tokenizer.json",
+  "tokenizer_config.json",
+  `onnx/model_${EMBEDDING_MODEL_DTYPE}.onnx`,
+  `onnx/model_${EMBEDDING_MODEL_DTYPE}.onnx_data`,
+] as const;
+
+async function embeddingModelCacheComplete(cacheDir: string): Promise<boolean> {
+  const root = modelRevisionCacheDir(cacheDir, EMBEDDING_MODEL);
+  const files = await Promise.all(
+    EMBEDDING_MODEL_CACHE_FILES.map((file) =>
+      stat(join(root, file)).catch(() => null),
+    ),
+  );
+  return files.every(Boolean);
+}
+
 const embeddingText = createIdleResource<EmbeddingTextBundle>({
   load: loadEmbeddingTextBundle,
   idleMs: EMBEDDING_IDLE_MS,
@@ -77,9 +157,40 @@ const embeddingText = createIdleResource<EmbeddingTextBundle>({
 });
 
 async function loadEmbeddingTextBundle(): Promise<EmbeddingTextBundle> {
+  const cacheDir = modelCacheDir(appDataRoot());
+  await mkdir(cacheDir, { recursive: true });
+  const [complete, temporary] = await Promise.all([
+    embeddingModelCacheComplete(cacheDir),
+    temporaryModelFiles(cacheDir, EMBEDDING_MODEL),
+  ]);
+  if (complete && temporary.length === 0) {
+    return loadEmbeddingTextBundleUnlocked(cacheDir);
+  }
+  const held = await withFileLock(
+    modelCacheLockPath(cacheDir, EMBEDDING_MODEL),
+    async () => {
+      await pruneTemporaryModelFiles(cacheDir, EMBEDDING_MODEL);
+      return loadEmbeddingTextBundleUnlocked(cacheDir);
+    },
+    {
+      waitMs: MODEL_CACHE_LOCK_WAIT_MS,
+      heartbeatMs: MODEL_CACHE_LOCK_HEARTBEAT_MS,
+    },
+  );
+  if (!held.locked) {
+    throw new Error(
+      "[embedding-gemma] timed out waiting for another Pond process to load the model",
+    );
+  }
+  return held.value;
+}
+
+async function loadEmbeddingTextBundleUnlocked(
+  cacheDir: string,
+): Promise<EmbeddingTextBundle> {
   const transformers = await import("@huggingface/transformers");
   transformers.env.allowLocalModels = false;
-  transformers.env.cacheDir = modelCacheDir(appDataRoot());
+  transformers.env.cacheDir = cacheDir;
   const options = { revision: EMBEDDING_MODEL.revision };
   const config = await transformers.AutoConfig.from_pretrained(
     EMBEDDING_MODEL.id,
@@ -92,7 +203,7 @@ async function loadEmbeddingTextBundle(): Promise<EmbeddingTextBundle> {
       ...options,
       config,
       device: "cpu",
-      dtype: "q4",
+      dtype: EMBEDDING_MODEL_DTYPE,
     }),
   ]);
   return {

@@ -28,6 +28,7 @@ export function FishTile({
     >
       <Sidebar.Tile
         {...dragProps}
+        className={styles.tile}
         data-status={active ? "active" : undefined}
         aria-current={active ? "page" : undefined}
         aria-label={fish.name}
@@ -35,13 +36,13 @@ export function FishTile({
         onClick={() => fishStore.open(fish.id)}
         onDoubleClick={() => fishStore.startEditing(fish.id)}
       >
-        <Sidebar.Icon>
+        <Sidebar.Icon className={styles.icon}>
           <FishMark
             color={fish.color}
             species={fish.species}
             activity={fish.activity}
             mood={mood}
-            size={40}
+            size={48}
           />
           {mood === "worried" ? (
             <IconCircleWarning className={styles.failed} size={12} />
