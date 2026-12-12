@@ -105,6 +105,30 @@ export function imageDownloadValues(
   };
 }
 
+/** One line for a source's row on the Sources page: whether it follows global, and what a custom source downloads. */
+export function sourceDownloadSummary(
+  settings: DownloadSettings,
+  source: ExternalSource,
+): string {
+  if (!hasSourceOverrides(settings, source)) return "Uses global settings";
+  const controls = sourceDownloadControls(source);
+  const video = videoDownloadValues(settings, source);
+  const image = imageDownloadValues(settings, source);
+  if (controls.videos && video.autoDownload) {
+    if (!controls.ytDlp) return "Custom · downloads videos";
+    return video.maxHeight === null
+      ? "Custom · videos at best quality"
+      : `Custom · videos up to ${video.maxHeight}p`;
+  }
+  if (!controls.images) return "Custom · videos off";
+  const size =
+    image.maxLongEdge === null ? null : `up to ${image.maxLongEdge}px`;
+  if (controls.videos) {
+    return `Custom · images only, ${size ?? "full size"}`;
+  }
+  return size ? `Custom · images ${size}` : "Custom · full-size images";
+}
+
 export function missingVideosDescription(count: number): string {
   if (count === 0) return "All video saves have a video file.";
   if (count === 1) return "1 video save doesn't have a video file.";

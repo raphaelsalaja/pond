@@ -1,24 +1,22 @@
+.connection {
+  min-width: 0;
+}
 .form {
   display: flex;
   flex-direction: column;
 }
-.status {
-  display: flex;
-  flex: none;
-  grid-area: description;
-  align-items: center;
-  justify-self: start;
-  color: var(--ds-accent-foreground);
-}
 .setup {
-  grid-column: 1 / -1;
   min-width: 0;
   overflow-clip-margin: 8px;
 }
+
+/* Lines up with the row's title, past the 28px logo tile and the gap after it. */
 .content {
   display: flex;
   flex-direction: column;
   gap: var(--ds-space-lg);
+  padding-inline: calc(var(--settings-padding) * 2 + 28px)
+    var(--settings-padding);
 }
 .input {
   width: 100%;
@@ -34,8 +32,10 @@
   color: var(--ds-danger-foreground);
 }
 .footer {
+  display: flex;
   gap: var(--ds-space-md);
-  padding-top: var(--ds-space-xl);
+  justify-content: flex-end;
+  padding: var(--ds-space-xl) var(--settings-padding) var(--settings-padding);
   margin-top: var(--ds-space-xl);
-  border-top: var(--ds-border-width) solid var(--ds-border-strong);
+  border-top: var(--ds-border-width) solid var(--ds-border-subtle);
 }

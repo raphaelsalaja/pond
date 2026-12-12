@@ -10,13 +10,10 @@ function Entry({ segment }: { segment: StorageSegment }) {
   return (
     <>
       <span className={styles.swatch} data-category={segment.key} />
-      <span>{segment.label}</span>
-      <span className={styles.size}>
-        {formatBytes(segment.bytes)} ·{" "}
-        {segment.percent > 0 && segment.percent < 1
-          ? "<1"
-          : Math.round(segment.percent)}
-        %
+      <span className={styles.label}>{segment.label}</span>
+      <span className={styles.size}>{formatBytes(segment.bytes)}</span>
+      <span className={styles.percent}>
+        {segment.percent < 1 ? "<1" : Math.round(segment.percent)}%
       </span>
     </>
   );
@@ -24,32 +21,38 @@ function Entry({ segment }: { segment: StorageSegment }) {
 
 export function StorageBreakdown({ breakdown }: { breakdown: Breakdown }) {
   const reduceMotion = useReducedMotion();
-  const segments = storageSegments(breakdown);
+  /** Largest first, and only what takes space, so the bar and the list read in the same order. */
+  const segments = storageSegments(breakdown)
+    .filter((segment) => segment.bytes > 0)
+    .sort((a, b) => b.bytes - a.bytes);
   if (!segments.length) return null;
 
+  /** Focus follows the scroll, so keyboard and screen reader users land on the list they picked. */
   function reveal(id: string) {
-    document.getElementById(id)?.scrollIntoView({
+    const target = document.getElementById(id);
+    if (!target) return;
+    target.scrollIntoView({
       block: "start",
       behavior: reduceMotion ? "auto" : "smooth",
     });
+    if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+    target.focus({ preventScroll: true });
   }
 
   return (
     <Settings.Item>
       <div className={styles.breakdown}>
         <div className={styles.bar} aria-hidden>
-          {segments
-            .filter((segment) => segment.bytes > 0)
-            .map((segment) => (
-              <span
-                key={segment.key}
-                className={styles.segment}
-                data-category={segment.key}
-                style={{ flexGrow: segment.percent }}
-              />
-            ))}
+          {segments.map((segment) => (
+            <span
+              key={segment.key}
+              className={styles.segment}
+              data-category={segment.key}
+              style={{ flexGrow: segment.percent }}
+            />
+          ))}
         </div>
-        <ul className={styles.legend} aria-label="Library storage by category">
+        <ul className={styles.legend} aria-label="Library Storage by Category">
           {segments.map((segment) => {
             const target = sectionForCategory(segment.key);
             return (

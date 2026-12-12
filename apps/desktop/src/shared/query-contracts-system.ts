@@ -352,6 +352,10 @@ export interface SystemQueryResults {
     appliedAt: string;
   };
   "api.restart": OkResult<{ port?: number }>;
+  /** Whether the Local API is listening, or why it couldn't start. */
+  "api.status":
+    | { running: true; port: number; host: string }
+    | { running: false; error: string | null };
   "updates.applyPrefs": OkResult;
   "updates.currentNotice": UpdateNotice | null;
   "updates.lastInstall": UpdateOutcome | null;

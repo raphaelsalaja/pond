@@ -71,9 +71,19 @@ export const docs: ComponentDocs = {
       description: "The rounded surface that stacks rows with dividers.",
     },
     {
+      name: "Settings.ListHeader",
+      description:
+        'The first row of a list that counts what follows, like "4 Providers".',
+    },
+    {
       name: "Settings.Item",
       description:
         "One setting row. `disabled` dims it; disable its control too.",
+    },
+    {
+      name: "Settings.ItemButton",
+      description:
+        "A summary row that opens more detail. The whole row is one button, with a chevron at its end.",
     },
     {
       name: "Settings.ItemDetails",
@@ -117,6 +127,50 @@ export const docs: ComponentDocs = {
       render: () => (
         <Settings.Page density="compact">
           <SyncSection />
+        </Settings.Page>
+      ),
+    },
+    {
+      name: "Connections",
+      render: () => (
+        <Settings.Page>
+          <Settings.Section>
+            <Settings.List>
+              <Settings.ListHeader>2 Providers</Settings.ListHeader>
+              <Settings.Item>
+                <Settings.ItemDetails>
+                  <Settings.ItemTitle>OpenAI</Settings.ItemTitle>
+                  <Settings.ItemDescription>
+                    Connected with an API key
+                  </Settings.ItemDescription>
+                </Settings.ItemDetails>
+                <Settings.ItemControl>
+                  <Switch.Root aria-label="OpenAI" defaultChecked />
+                </Settings.ItemControl>
+              </Settings.Item>
+              <Settings.Item>
+                <Settings.ItemDetails>
+                  <Settings.ItemTitle>Anthropic</Settings.ItemTitle>
+                  <Settings.ItemDescription>
+                    Not connected
+                  </Settings.ItemDescription>
+                </Settings.ItemDetails>
+                <Settings.ItemControl>
+                  <Button size="sm" variant="secondary">
+                    Connect
+                  </Button>
+                </Settings.ItemControl>
+              </Settings.Item>
+              <Settings.ItemButton>
+                <Settings.ItemDetails>
+                  <Settings.ItemTitle>YouTube</Settings.ItemTitle>
+                  <Settings.ItemDescription>
+                    Custom downloads, up to 1080p
+                  </Settings.ItemDescription>
+                </Settings.ItemDetails>
+              </Settings.ItemButton>
+            </Settings.List>
+          </Settings.Section>
         </Settings.Page>
       ),
     },

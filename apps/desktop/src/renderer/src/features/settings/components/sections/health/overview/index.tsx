@@ -50,7 +50,7 @@ function overviewCopy(
     return failed
       ? {
           state: "error",
-          title: "Couldn't load library health",
+          title: "Couldn't Load Library Health",
           detail: "Pond couldn't read the last check. Try again.",
         }
       : {
@@ -79,7 +79,7 @@ function overviewCopy(
   if (job?.status === "failed") {
     return {
       state: "attention",
-      title: "Couldn't check your library",
+      title: "Couldn't Check Your Library",
       detail: `${job.error ?? "Something went wrong."} Try again.`,
     };
   }
@@ -162,7 +162,7 @@ export function HealthOverview() {
           {running ? (
             <progress
               className={styles.progress}
-              aria-label="Check progress"
+              aria-label="Check Progress"
               max={Math.max(job.total, 1)}
               value={job.processed}
             />

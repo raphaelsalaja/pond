@@ -413,6 +413,7 @@ export interface QueryInputs
   "storage.applyGuardPrefs": EmptyInput;
   "storage.guardState": EmptyInput;
   "api.restart": EmptyInput;
+  "api.status": EmptyInput;
   "updates.applyPrefs": EmptyInput;
   "updates.currentNotice": EmptyInput;
   "updates.lastInstall": EmptyInput;

@@ -1,12 +1,5 @@
-import {
-  IconAlbum2,
-  IconCanvas,
-  IconLayers,
-  IconNodes3,
-  IconNut,
-} from "@pond/icons";
+import { IconAlbum2, IconCanvas, IconLayers, IconNodes3 } from "@pond/icons";
 import type { IconComponent } from "@pond/icons/types";
-import { SETTINGS_SECTIONS } from "@pond/schema";
 import type { Folder } from "@pond/schema/db";
 import { pathForLibraryNav } from "@/shared/lib/library-nav";
 import type { LibraryNav } from "@/shared/lib/library-nav";
@@ -35,30 +28,6 @@ interface BreadcrumbInput {
   saveOpen?: boolean;
   labels?: BreadcrumbLabels;
   searchResultCount?: number;
-}
-
-const SETTINGS_BY_PATH = new Map(
-  SETTINGS_SECTIONS.map((section) => [section.path, section]),
-);
-const SETTINGS_BY_ID = new Map(
-  SETTINGS_SECTIONS.map((section) => [section.id, section]),
-);
-
-function settingsCrumbs(section: string | undefined): Array<Breadcrumb> {
-  const crumbs: Array<Breadcrumb> = [
-    { label: "Settings", path: "/settings", icon: IconNut },
-  ];
-  if (!section) return crumbs;
-  const entry = SETTINGS_BY_PATH.get(section);
-  const parent = entry?.parent ? SETTINGS_BY_ID.get(entry.parent) : null;
-  if (parent) {
-    crumbs.push({ label: parent.label, path: `/settings/${parent.path}` });
-  }
-  crumbs.push({
-    label: entry?.label ?? "Settings",
-    path: `/settings/${section}`,
-  });
-  return crumbs;
 }
 
 function crumbFor(nav: LibraryNav, label: string): Breadcrumb {
@@ -128,9 +97,6 @@ function navCrumbs(
 function routeCrumbs(input: BreadcrumbInput): Array<Breadcrumb> {
   const { meta, pathname, labels = {} } = input;
   const routeId = meta.routeId ?? "";
-  if (routeId.startsWith("/_library/settings")) {
-    return settingsCrumbs(meta.params.section);
-  }
   if (routeId === "/_library/canvas/$id") {
     return [
       { label: labels.canvas || "Canvas", path: pathname, icon: IconCanvas },

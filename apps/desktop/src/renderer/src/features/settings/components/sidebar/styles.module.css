@@ -1,0 +1,10 @@
+/* Search stays put above the list, outside the scroll area that would clip its outline. */
+.search {
+  flex: none;
+  margin: 0 var(--ds-space-xl) var(--ds-space-lg);
+}
+
+.scroll {
+  min-width: 0;
+  padding-inline: var(--ds-space-xl);
+}

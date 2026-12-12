@@ -7,3 +7,7 @@
   font-size: var(--ds-text-small);
   color: var(--ds-foreground-secondary);
 }
+
+.field span[data-error] {
+  color: var(--ds-danger-foreground);
+}

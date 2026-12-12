@@ -115,7 +115,7 @@ export function ShortcutSettings({
               readOnly
               placeholder="Record Shortcut"
               disabled={!loaded || pending || disabled}
-              aria-label={`Change ${bindings[id].label} shortcut`}
+              aria-label={`Change ${bindings[id].label} Shortcut`}
               value={
                 recording === id
                   ? "Press keys"
@@ -193,7 +193,7 @@ export function ShortcutSettings({
             <Button
               variant="ghost"
               size="sm"
-              aria-label={`${defaults[id].keys ? "Reset" : "Clear"} ${bindings[id].label} shortcut`}
+              aria-label={`${defaults[id].keys ? "Reset" : "Clear"} ${bindings[id].label} Shortcut`}
               disabled={pending || disabled}
               onClick={() => {
                 const overrides = { ...current.overrides };
@@ -216,7 +216,7 @@ export function ShortcutSettings({
             <IconMagnifier size={12} />
           </Input.Icon>
           <Input.Field
-            aria-label="Search shortcuts"
+            aria-label="Search Shortcuts"
             placeholder="Search…"
             value={search}
             onValueChange={setSearch}

@@ -8,9 +8,6 @@
 .search {
   width: 200px;
 }
-.spacer {
-  flex: 1;
-}
 .list {
   display: flex;
   flex-direction: column;
@@ -53,17 +50,11 @@
   gap: var(--ds-space-sm);
   align-items: center;
 }
-.starters {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ds-space-md);
-}
 .starter-list {
   display: flex;
   flex-wrap: wrap;
   gap: var(--ds-space-sm);
 }
-.empty,
 .note {
   max-width: 60ch;
   margin: 0;
@@ -84,4 +75,7 @@
   font-size: var(--ds-text-body);
   background: var(--ds-background-secondary);
   border-radius: var(--ds-radius-md);
+}
+.note[data-error] {
+  color: var(--ds-danger-foreground);
 }

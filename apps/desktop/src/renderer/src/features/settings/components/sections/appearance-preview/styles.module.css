@@ -1,0 +1,128 @@
+/* Mirrors the root rules in styles.css, fed by the live prefs instead of the root variables. */
+.preview {
+  padding: var(--settings-padding);
+  font-variation-settings: "ROND" var(--preview-roundness);
+  pointer-events: none;
+  user-select: none;
+
+  &[data-optical-size="fixed"] {
+    font-variation-settings:
+      "ROND" var(--preview-roundness),
+      "opsz" var(--preview-optical-size);
+  }
+}
+
+/* The gradients stand in for the desktop that a translucent window shows through its sidebar. */
+.window {
+  display: grid;
+  grid-template-columns: 30% 1fr;
+  min-height: 200px;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 15% 20%, var(--ds-blue-tint), transparent 55%),
+    radial-gradient(circle at 10% 90%, var(--ds-pink-tint), transparent 50%),
+    var(--ds-background-primary);
+  border-radius: var(--ds-radius-lg);
+  box-shadow: var(--ds-shadow-raised);
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2xs);
+  padding: var(--ds-space-lg);
+  background-color: var(--ds-background-secondary);
+  transition: background-color var(--ds-duration-snap) var(--ds-easing-standard);
+}
+
+/* Same mix as the window shell: tint covers the material with the theme's sidebar color. */
+.preview[data-translucent] .sidebar {
+  background-color: color-mix(
+    in oklab,
+    var(--ds-background-secondary) var(--preview-tint),
+    transparent
+  );
+}
+
+:global(html[data-reduce-motion="true"]) .sidebar {
+  transition: none;
+}
+
+.heading {
+  padding: var(--ds-space-xs) var(--ds-space-sm);
+  font-size: var(--ds-text-small);
+  font-weight: var(--ds-weight-medium);
+  color: var(--ds-foreground-tertiary);
+}
+
+.row {
+  padding: var(--ds-space-xs) var(--ds-space-sm);
+  font-size: var(--ds-text-body);
+  color: var(--ds-foreground-secondary);
+  border-radius: var(--ds-radius-sm);
+
+  &[data-active] {
+    color: var(--ds-foreground-primary);
+    background-color: var(--ds-surface-primary);
+  }
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-lg);
+  padding: var(--ds-space-lg);
+  background-color: var(--ds-background-primary);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2xs);
+}
+
+.title {
+  font-size: var(--ds-text-display);
+  font-weight: var(--ds-weight-strong);
+  color: var(--ds-foreground-primary);
+}
+
+.body {
+  font-size: var(--ds-text-body);
+  color: var(--ds-foreground-secondary);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: var(--ds-space-sm);
+  align-items: end;
+}
+
+.tile {
+  border-radius: var(--ds-radius-md);
+
+  &[data-tile="dune"] {
+    background-color: var(--ds-gold-tint);
+  }
+
+  &[data-tile="kelp"] {
+    background-color: var(--ds-jade-tint);
+  }
+
+  &[data-tile="reef"] {
+    background-color: var(--ds-orange-tint);
+  }
+
+  &[data-tile="tide"] {
+    background-color: var(--ds-blue-tint);
+  }
+
+  &[data-tile="foam"] {
+    background-color: var(--ds-violet-tint);
+  }
+
+  &[data-tile="salt"] {
+    background-color: var(--ds-pink-tint);
+  }
+}

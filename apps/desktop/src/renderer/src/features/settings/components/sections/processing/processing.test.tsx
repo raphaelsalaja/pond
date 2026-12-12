@@ -2,7 +2,7 @@ import { MotionConfig } from "motion/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
-import { ProcessingStatusCard } from "./";
+import { checkLibrary, ProcessingStatusCard } from "./";
 import styles from "./styles.module.css";
 
 function styleClass(name: string | undefined): string {
@@ -166,7 +166,7 @@ it("prevents duplicate checks and recovers when starting a check fails", async (
     await act(async () => check?.click());
     expect(calls).toBe(1);
     await act(async () => failCheck(new Error("Unavailable")));
-    expect(host.textContent).toContain("Couldn't check your library");
+    expect(host.textContent).toContain("Couldn't Check Your Library");
     await act(async () => button(host, "Retry")?.click());
     expect(calls).toBe(2);
     expect(host.textContent).toContain("Ready for new items");
@@ -297,4 +297,40 @@ it("keeps the check unavailable until preferences load and processing is enabled
   } finally {
     await act(async () => root.unmount());
   }
+});
+
+it("reports a check the sweep refuses to start", async () => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => {
+      root.render(
+        <ProcessingStatusCard
+          enabled
+          status={{ inflight: 0, activeKeys: new Set(), failedKeys: new Set() }}
+          onCheck={() =>
+            checkLibrary(async () => ({
+              ok: false,
+              message: "Enrichment is unavailable.",
+            }))
+          }
+          onRepair={() => {}}
+        />,
+      );
+    });
+    await act(async () => button(host, "Check Library")?.click());
+    expect(host.textContent).toContain("Couldn't Check Your Library");
+    expect(button(host, "Retry")).toBeDefined();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("reports a check whose sweep fails to load", async () => {
+  await expect(
+    checkLibrary(() => Promise.reject(new Error("Chunk failed to load"))),
+  ).rejects.toThrow("Chunk failed to load");
+  await expect(
+    checkLibrary(async () => ({ ok: true, message: "Started." })),
+  ).resolves.toBeUndefined();
 });

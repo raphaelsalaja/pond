@@ -1,0 +1,37 @@
+/* Like the main window: a recessed background with the page as an inset island. */
+.popup {
+  --width: 1080px;
+  --height: min(820px, calc(100dvh - 64px));
+
+  flex-direction: row;
+  background: var(--ds-background-secondary);
+}
+
+.sidebar {
+  flex: none;
+  /* Room above search like Linear's, clear of the dialog's top edge. */
+  padding-top: calc(var(--ds-space-2xl) + var(--ds-space-lg));
+  background: none;
+}
+
+/* The page sits inset on the recessed background; its scroll fade stays inside the border. */
+.island {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  margin: var(--ds-space-md) var(--ds-space-md) var(--ds-space-md) 0;
+  overflow: hidden;
+  background: var(--ds-background-primary);
+  border: var(--ds-border-width) solid var(--ds-border-subtle);
+  border-radius: var(--ds-radius-xl);
+}
+
+.page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}

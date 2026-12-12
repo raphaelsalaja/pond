@@ -171,7 +171,7 @@ export async function startCheck(qc: QueryClient): Promise<void> {
   } catch (error) {
     notify({
       id: "library-health",
-      title: "Couldn't check your library",
+      title: "Couldn't Check Your Library",
       description: errorCopy(error, "Try again."),
     });
   }
@@ -203,7 +203,7 @@ export async function recheckSaves(
   } catch (error) {
     notify({
       id: "library-health",
-      title: "Couldn't recheck these Saves",
+      title: "Couldn't Recheck These Saves",
       description: errorCopy(error, "Try again."),
     });
   }
@@ -230,7 +230,7 @@ export async function downloadVideos(
   } catch (error) {
     notify({
       id: "library-health",
-      title: "Couldn't download video",
+      title: "Couldn't Download Video",
       description: errorCopy(error, "Try again."),
     });
     return;
@@ -250,7 +250,7 @@ export async function refreshSaves(
   if (failed > 0) {
     notify({
       id: "library-health",
-      title: `Couldn't refresh ${formatPlural(failed, SAVES)}`,
+      title: `Couldn't Refresh ${formatPlural(failed, SAVES)}`,
       description: "Try again.",
     });
   }
@@ -387,7 +387,7 @@ async function repairInBackground(
   } catch (error) {
     updateNotification({
       id,
-      title: trash ? "Couldn't move Saves to Trash" : `Couldn't repair ${noun}`,
+      title: trash ? "Couldn't Move Saves to Trash" : `Couldn't Repair ${noun}`,
       description: errorCopy(error, "Try again."),
       timeout: 5000,
     });
@@ -415,7 +415,7 @@ export function retryPosters(
       } catch (error) {
         notify({
           id: "library-health",
-          title: "Couldn't retry posters",
+          title: "Couldn't Retry Posters",
           description: errorCopy(error, "Try again."),
         });
       }
@@ -438,5 +438,5 @@ export async function retryDownloads(
 
 export async function retryProcessing(): Promise<void> {
   const { runEnrichment } = await import("@/features/enrichment");
-  runEnrichment();
+  await runEnrichment();
 }

@@ -2,7 +2,7 @@ import { DEFAULT_PREFS } from "@pond/schema/db";
 import type { Prefs } from "@pond/schema/db";
 import type { ProxyConfig } from "electron";
 import { expect, it } from "vitest";
-import { applySavedProxy, proxyConfig } from "./proxy";
+import { applySavedProxy, createProxySessions, proxyConfig } from "./proxy";
 
 function withProxy(system: Partial<Prefs["system"]>): Prefs {
   return { ...DEFAULT_PREFS, system: { ...DEFAULT_PREFS.system, ...system } };
@@ -45,4 +45,41 @@ it("applies a saved manual or direct proxy at launch", async () => {
     { mode: "fixed_servers", proxyRules: "http://proxy:8080" },
     { mode: "direct" },
   ]);
+});
+
+function fakeSession() {
+  const applied: Array<ProxyConfig> = [];
+  return {
+    applied,
+    setProxy: async (config: ProxyConfig) => {
+      applied.push(config);
+    },
+  };
+}
+
+it("applies the proxy to every session, including ones opened later", async () => {
+  const sessions = createProxySessions();
+  const fallback = fakeSession();
+  const accounts = fakeSession();
+  sessions.track(fallback);
+  sessions.track(accounts);
+  sessions.track(accounts);
+  const manual: ProxyConfig = {
+    mode: "fixed_servers",
+    proxyRules: "http://proxy:8080",
+  };
+  await sessions.apply(manual);
+  const scrapers = fakeSession();
+  sessions.track(scrapers);
+  await sessions.apply({ mode: "direct" });
+  expect(fallback.applied).toEqual([manual, { mode: "direct" }]);
+  expect(accounts.applied).toEqual([manual, { mode: "direct" }]);
+  expect(scrapers.applied).toEqual([manual, { mode: "direct" }]);
+});
+
+it("leaves a new session on the system proxy until another is chosen", () => {
+  const sessions = createProxySessions();
+  const later = fakeSession();
+  sessions.track(later);
+  expect(later.applied).toEqual([]);
 });

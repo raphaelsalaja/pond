@@ -24,6 +24,7 @@
     "dev": "node ../../scripts/run-dev-singleton.mjs -- electron-vite dev --watch",
     "build": "node ./scripts/prepare-icon-previews.mjs && node ./scripts/prepare-dock-icons.mjs && electron-vite build",
     "preview": "electron-vite preview",
+    "models:snapshot": "node ./scripts/update-model-catalog.mjs",
     "start": "electron-vite preview",
     "postinstall": "node ./scripts/postinstall.mjs",
     "rebuild": "node ./scripts/rebuild-native.mjs",

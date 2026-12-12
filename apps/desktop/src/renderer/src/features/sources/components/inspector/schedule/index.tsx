@@ -135,7 +135,7 @@ export function SourceSchedule({
               size="sm"
               variant="secondary"
               aria-label="Open Schedule Settings"
-              onClick={() => openSettings("schedule")}
+              onClick={() => openSettings("sources", "schedule")}
             >
               Open
             </Button>

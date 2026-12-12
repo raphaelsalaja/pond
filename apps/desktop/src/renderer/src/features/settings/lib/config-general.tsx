@@ -24,7 +24,7 @@ const IS_WINDOWS = SHORTCUT_PLATFORM === "windows";
 function applyFailed(): void {
   notify({
     id: "settings-apply-error",
-    title: "Couldn't apply this setting",
+    title: "Couldn't Apply This Setting",
     description: "Try again or restart Pond.",
   });
 }

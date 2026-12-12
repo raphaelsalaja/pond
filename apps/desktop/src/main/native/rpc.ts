@@ -86,7 +86,14 @@ export interface NativePorts {
 
 let lastContactAt: number | null = null;
 
-/** When any browser extension last reached Pond, so Connect can tell a silent extension from a slow sign-in. */
+/** The MCP server navigates and writes memory, and the share extension imports files, over this socket too; neither is a browser extension. */
+const NOT_THE_EXTENSION: ReadonlySet<string> = new Set([
+  "app.navigate",
+  "memory.remember",
+  "files.import",
+]);
+
+/** When any browser extension last reached Pond, so Connect can tell a silent extension from a slow sign-in and Settings can say whether it is connected. */
 export function lastNativeContactAt(): number | null {
   return lastContactAt;
 }
@@ -96,11 +103,7 @@ export async function dispatchNative(
   ports: NativePorts,
 ): Promise<NativeResponse> {
   const parsed = nativeRequestSchema.safeParse(raw);
-  /** The MCP server navigates and writes memory over this socket too, and it isn't a browser extension. */
-  if (
-    parsed.data?.type !== "app.navigate" &&
-    parsed.data?.type !== "memory.remember"
-  ) {
+  if (!NOT_THE_EXTENSION.has(parsed.data?.type ?? "")) {
     lastContactAt = Date.now();
   }
   if (!parsed.success) {

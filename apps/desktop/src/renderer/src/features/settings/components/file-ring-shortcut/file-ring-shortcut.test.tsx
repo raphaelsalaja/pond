@@ -1,17 +1,12 @@
-import {
-  createMemoryHistory,
-  createRootRoute,
-  createRouter,
-} from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
-import { setAppRouter } from "@/shared/lib/app-router";
 import {
   DEFAULT_SETTINGS_SECTION,
   rememberSettingsSection,
 } from "@/shared/lib/open-settings";
 import { configureShortcuts } from "@/shared/lib/shortcuts";
+import { settingsDialog } from "@/shared/state/settings-dialog";
 import { bridge } from "@/shared/test/pond-bridge";
 import { FileRingShortcutSetting } from "./";
 
@@ -41,18 +36,15 @@ async function render() {
 
 it("offers setting a shortcut while the ring is unbound and still opens it", async () => {
   bridge.use({ openFileRing: async () => {} });
-  const router = createRouter({
-    routeTree: createRootRoute(),
-    history: createMemoryHistory(),
-  });
-  setAppRouter(router);
   const view = await render();
   try {
     expect(view.host.textContent).toContain("No shortcut yet.");
     await act(async () => view.button("Set Shortcut")?.click());
-    expect(router.history.location.href).toBe(
-      "/settings/shortcuts#setting-shortcuts-app.file-ring",
-    );
+    expect(settingsDialog.get()).toMatchObject({
+      open: true,
+      section: "shortcuts",
+      hash: "setting-shortcuts-app.file-ring",
+    });
     await act(async () => view.button("Open Ring")?.click());
     expect(window.pond.openFileRing).toHaveBeenCalledOnce();
   } finally {
