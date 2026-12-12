@@ -384,6 +384,11 @@ function NoteEditor({
   const [extension] = useState(() =>
     createNoteExtension({ markdown, editable: writable }),
   );
+  const flushRef = useRef<(() => Promise<boolean>) | null>(null);
+  const flush = useCallback(
+    () => flushRef.current?.() ?? Promise.resolve(false),
+    [],
+  );
   const { id, files } = save;
   const folder = useMemo(() => ({ id, files }), [id, files]);
   return (
@@ -437,7 +442,10 @@ function NoteEditor({
             {anchor ? (
               <>
                 <BlockSelectionPlugin anchor={anchor} />
-                <DraggableBlockPlugin anchor={anchor} />
+                <DraggableBlockPlugin
+                  anchor={anchor}
+                  extract={editable ? { saveId: save.id, flush } : null}
+                />
               </>
             ) : null}
             {readsNoteFile(save) ? <NoteFilesPlugin saveId={save.id} /> : null}
@@ -446,7 +454,9 @@ function NoteEditor({
         {!writable && onTick ? (
           <PreviewChecklistPlugin onToggle={onTick} />
         ) : null}
-        {editable ? <PersistPlugin save={save} onChange={onChange} /> : null}
+        {editable ? (
+          <PersistPlugin save={save} onChange={onChange} flushRef={flushRef} />
+        ) : null}
       </LexicalExtensionComposer>
     </NoteFolderContext>
   );
@@ -613,18 +623,23 @@ function TitleField({
   );
 }
 
-/** Writes the Note's file as it is edited, and mirrors its text into the Save for search and cards. */
-async function writeNoteBody(save: Save, markdown: string): Promise<void> {
+/** Writes the Note's file as it is edited, and mirrors its text into the Save for search and cards. Says whether the text was kept. */
+async function writeNoteBody(save: Save, markdown: string): Promise<boolean> {
   const description = markdown.trim() || null;
   const prev = pool.get(save.id) ?? save;
   pool.upsert({ ...prev, description });
   if (!readsNoteFile(save)) {
-    await mutateSave(
+    return mutateSave(
       save.id,
       { description },
-      { actorReason: "user:edit-description" },
+      { actorReason: "user:edit-description", throwOnError: true },
+    ).then(
+      () => true,
+      (cause: unknown) => {
+        log.warn("[pond note] couldn't save the note's text", cause);
+        return false;
+      },
     );
-    return;
   }
   const result = await window.pond
     .query("saves.writeNote", { id: save.id, markdown })
@@ -638,15 +653,20 @@ async function writeNoteBody(save: Save, markdown: string): Promise<void> {
       title: "Couldn't save this Note",
       description: "Your text is still here. Pond will try again as you type.",
     });
+    return false;
   }
+  return true;
 }
 
 function PersistPlugin({
   save,
   onChange,
+  flushRef,
 }: {
   save: Save;
   onChange: (markdown: string) => void;
+  /** Writes the live text now, for an edit that must know it reached the file. */
+  flushRef: RefObject<(() => Promise<boolean>) | null>;
 }) {
   const [editor] = useLexicalComposerContext();
   const saveRef = useRef(save);
@@ -661,25 +681,38 @@ function PersistPlugin({
   const persistRef = useRef<Debouncer<(markdown: string) => void> | null>(null);
 
   useEffect(() => {
+    const commit = async (markdown: string): Promise<boolean> => {
+      const current = saveRef.current;
+      const next = markdown.trim() || null;
+      const prev = pool.get(current.id)?.description?.trim() || null;
+      if (next === prev && !readsNoteFile(current)) return true;
+      const written = await writeNoteBody(current, markdown);
+      const latest = pool.get(current.id) ?? current;
+      ensureTextCover({ ...latest, description: next }, { force: true });
+      return written;
+    };
     const persist = new Debouncer(
       (markdown: string) => {
-        const current = saveRef.current;
-        const next = markdown.trim() || null;
-        const prev = pool.get(current.id)?.description?.trim() || null;
-        if (next === prev && !readsNoteFile(current)) return;
-        void writeNoteBody(current, markdown).then(() => {
-          const latest = pool.get(current.id) ?? current;
-          ensureTextCover({ ...latest, description: next }, { force: true });
-        });
+        void commit(markdown);
       },
       { wait: 400 },
     );
     persistRef.current = persist;
+    flushRef.current = () => {
+      persist.cancel();
+      const markdown = markdownFromEditor(editor);
+      if (markdown !== last.current) {
+        last.current = markdown;
+        onChangeRef.current(markdown);
+      }
+      return commit(markdown);
+    };
     return () => {
       persist.flush();
       persistRef.current = null;
+      flushRef.current = null;
     };
-  }, []);
+  }, [editor, flushRef]);
 
   useEffect(() => {
     if (!editorState) {

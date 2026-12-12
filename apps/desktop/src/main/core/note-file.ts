@@ -278,6 +278,21 @@ export function restoreNoteVersion(
   });
 }
 
+/**
+ * Keeps the Note's file as it stands now as a version, inside a settling
+ * window too, before an edit Pond makes for the user takes text out of it.
+ * A Note with no file has nothing to keep.
+ */
+export function captureNoteFile(id: string): Promise<void> {
+  return serialized(id, async () => {
+    const row = await loadRow(id);
+    const file = row?.files[noteFileIndex(row)];
+    if (!file) return;
+    const bytes = await readLibraryMedia(saveFile(id, file.path));
+    await captureNoteVersion(id, bytes, { force: true });
+  });
+}
+
 /** Moves a Note's leading `# Title` along with a rename, when it repeated the old title. */
 export function retitleNote(
   id: string,

@@ -46,6 +46,23 @@ export type NoteFilesInput =
   | { clipboard: true }
   | { screenshot: true };
 
+/**
+ * A note-relative file the extracted Markdown links to. `token` stands in for
+ * the link in `markdown` until the file has its path in the new Note's folder.
+ */
+export interface NoteExtractAsset {
+  token: string;
+  href: string;
+  path: string;
+}
+
+/** Blocks moved out of a Note into a new one, as Markdown and the files it links to. */
+export interface NoteExtractInput {
+  sourceId: string;
+  markdown: string;
+  assets: Array<NoteExtractAsset>;
+}
+
 export interface SavesMutationQueryInputs {
   "saves.emptyTrash": EmptyInput;
   "saves.restoreAll": EmptyInput;
@@ -95,6 +112,7 @@ export interface SavesMutationQueryInputs {
   "saves.writeNote": SavesIdInput & NoteWriteInput;
   "saves.retitleNote": SavesIdInput & { previous: string | null };
   "saves.addNoteFiles": SavesIdInput & NoteFilesInput;
+  "saves.extractNote": NoteExtractInput;
   "saves.listNoteVersions": SavesIdInput;
   "saves.readNoteVersion": SavesIdInput & { name: string };
   "saves.restoreNoteVersion": SavesIdInput & { name: string };
@@ -150,6 +168,7 @@ export interface SavesMutationQueryResults {
   "saves.writeNote": OkResult;
   "saves.retitleNote": OkResult;
   "saves.addNoteFiles": OkResult<{ files: Array<NoteFileLink> }>;
+  "saves.extractNote": OkResult<{ id: string }>;
   "saves.listNoteVersions": OkResult<{
     versions: Array<{ name: string; createdAt: number; sizeBytes: number }>;
   }>;

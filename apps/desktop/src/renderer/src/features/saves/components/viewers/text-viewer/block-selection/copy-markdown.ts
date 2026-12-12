@@ -4,7 +4,7 @@ import type {
   SerializedListItemNode,
   SerializedListNode,
 } from "@lexical/list";
-import { $getNodeByKey, $getRoot, $isElementNode } from "lexical";
+import { $getRoot, $isElementNode } from "lexical";
 import type {
   LexicalEditor,
   LexicalNode,
@@ -13,7 +13,11 @@ import type {
 } from "lexical";
 import { markdownFromEditor } from "../markdown";
 import { createNoteSerializationEditor } from "../note-extension";
-import { $isNestedListWrapper, $semanticListParent } from "./blocks";
+import {
+  $fragmentRoots,
+  $isNestedListWrapper,
+  $semanticListParent,
+} from "./blocks";
 import { serializeNode } from "./serialize";
 
 type ListCopyTree = {
@@ -136,45 +140,20 @@ function serializeUnits(
  * nested descendants, while an independently copied nested item is outdented
  * into a valid top-level list. Must be called inside an editor read or update.
  */
-function $serializeBlockFragment(
+export function $serializeBlockFragment(
   keys: Iterable<string>,
 ): Array<SerializedLexicalNode> {
-  const seen = new Set<string>();
-  const nodes: Array<LexicalNode> = [];
-  for (const key of keys) {
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const node = $getNodeByKey(key);
-    if (node) nodes.push(node);
-  }
-  nodes.sort((a, b) => (a === b ? 0 : a.isBefore(b) ? -1 : 1));
-  if (nodes.length === 0) return [];
+  const roots = $fragmentRoots(keys);
+  if (roots.length === 0) return [];
 
-  const parentByKey = new Map<string, ListItemNode>();
   const childrenByParent = new Map<string, Array<ListItemNode>>();
   for (const item of $listItems()) {
     const parent = $semanticListParent(item);
     if (!parent) continue;
-    parentByKey.set(item.getKey(), parent);
     const siblings = childrenByParent.get(parent.getKey()) ?? [];
     siblings.push(item);
     childrenByParent.set(parent.getKey(), siblings);
   }
-
-  const selectedKeys = new Set(nodes.map((node) => node.getKey()));
-  const roots = nodes.filter((node) => {
-    for (let parent = node.getParent(); parent; parent = parent.getParent()) {
-      if (selectedKeys.has(parent.getKey())) return false;
-    }
-    if ($isListItemNode(node)) {
-      let parent = parentByKey.get(node.getKey()) ?? null;
-      while (parent) {
-        if (selectedKeys.has(parent.getKey())) return false;
-        parent = parentByKey.get(parent.getKey()) ?? null;
-      }
-    }
-    return true;
-  });
 
   function treeFor(item: ListItemNode): ListCopyTree {
     return {
@@ -192,12 +171,14 @@ function $serializeBlockFragment(
   return serializeUnits(units);
 }
 
-/** Converts blocks in `editor` to Markdown without mutating the note or its selection. */
-export function markdownFragmentFromBlocks(
-  editor: LexicalEditor,
-  keys: Iterable<string>,
+/**
+ * Converts a detached fragment to Markdown in an editor of its own.
+ * `$prepare` may change the fragment's copy first; the note never sees it.
+ */
+export function markdownFromFragment(
+  children: Array<SerializedLexicalNode>,
+  $prepare?: () => void,
 ): string {
-  const children = editor.read(() => $serializeBlockFragment(keys));
   if (children.length === 0) return "";
   const fragmentEditor = createNoteSerializationEditor();
   const serialized: SerializedEditorState = {
@@ -212,8 +193,17 @@ export function markdownFragmentFromBlocks(
   };
   try {
     fragmentEditor.setEditorState(fragmentEditor.parseEditorState(serialized));
+    if ($prepare) fragmentEditor.update($prepare, { discrete: true });
     return markdownFromEditor(fragmentEditor);
   } finally {
     fragmentEditor.dispose();
   }
+}
+
+/** Converts blocks in `editor` to Markdown without mutating the note or its selection. */
+export function markdownFragmentFromBlocks(
+  editor: LexicalEditor,
+  keys: Iterable<string>,
+): string {
+  return markdownFromFragment(editor.read(() => $serializeBlockFragment(keys)));
 }

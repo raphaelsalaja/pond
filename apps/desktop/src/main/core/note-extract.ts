@@ -1,0 +1,182 @@
+import { resolve, sep } from "node:path";
+import type { Save } from "@pond/schema/db";
+import {
+  classifyLibraryFile,
+  libraryFilename,
+  storageKindForFormat,
+} from "@shared/file-format";
+import type { QueryResult } from "@shared/query-contracts";
+import type { NoteExtractInput } from "@shared/saves-mutation-contracts";
+import log from "electron-log/main.js";
+import mime from "mime-types";
+import { saveDir } from "../paths";
+import { executeBatch } from "./executor";
+import { createManualSave } from "./manual-import";
+import { captureNoteFile, writeNote } from "./note-file";
+import { persistSave } from "./persist-save";
+import { readSave } from "./pipeline/workers/apply";
+import type { WriteFileArgs } from "./pipeline/workers/apply";
+import { readLibraryMedia } from "./storage/library-media-storage";
+
+const FAILED = "Couldn't make the new Note. Nothing was moved.";
+
+interface SourceAsset {
+  path: string;
+  bytes: Buffer;
+}
+
+/** The steps that make the target Note, apart so a test can fail one. */
+export interface ExtractSteps {
+  create(): Promise<string | null>;
+  write(id: string, markdown: string): Promise<boolean>;
+  discard(id: string): Promise<void>;
+}
+
+export const extractSteps: ExtractSteps = {
+  async create() {
+    /** The same untitled text Save New Note makes. */
+    const result = await createManualSave({
+      title: null,
+      note: null,
+      mediaType: "text",
+      inboxChannel: "captures",
+    });
+    return result.ok ? result.id : null;
+  },
+  async write(id, markdown) {
+    return (await writeNote(id, { kind: "body", markdown })).ok;
+  },
+  async discard(id) {
+    const row = await readSave(id);
+    if (!row) return;
+    await executeBatch([
+      {
+        kind: "purge",
+        model: "save",
+        id,
+        before: row,
+        meta: { actor: "system", actorReason: "note-extract:rollback" },
+      },
+    ]);
+  },
+};
+
+/** A path inside the Note's own folder, never one that climbs out of it. */
+function insideSave(id: string, path: string): string | null {
+  const dir = resolve(saveDir(id));
+  const full = resolve(dir, path);
+  return full.startsWith(`${dir}${sep}`) ? full : null;
+}
+
+async function readAssets(
+  source: Save,
+  paths: ReadonlyArray<string>,
+): Promise<Array<SourceAsset> | { error: string }> {
+  const assets: Array<SourceAsset> = [];
+  for (const path of new Set(paths)) {
+    const full = insideSave(source.id, path);
+    const bytes = full ? await readLibraryMedia(full).catch(() => null) : null;
+    if (!bytes) {
+      return {
+        error: `Pond couldn't read ${libraryFilename(path)}. Nothing was moved.`,
+      };
+    }
+    assets.push({ path, bytes });
+  }
+  return assets;
+}
+
+/** Copies each file into the new Note's folder and says where each one landed. */
+async function copyAssets(
+  id: string,
+  assets: ReadonlyArray<SourceAsset>,
+): Promise<Map<string, string>> {
+  const landed = new Map<string, string>();
+  if (assets.length === 0) return landed;
+  const newFiles: Array<WriteFileArgs> = assets.map((asset) => {
+    const filename = libraryFilename(asset.path);
+    const format = classifyLibraryFile(filename, mime.lookup(filename) || null);
+    return {
+      kind: storageKindForFormat(format),
+      filename,
+      bytes: asset.bytes,
+      mimeType: format.mimeType,
+    };
+  });
+  const before = new Set((await readSave(id))?.files.map((file) => file.path));
+  const updated = await persistSave(
+    id,
+    {},
+    { actorReason: "note:extract-files", newFiles },
+  );
+  const written = updated?.files.filter((file) => !before.has(file.path));
+  if (!written || written.length !== assets.length) {
+    throw new Error("The new Note's files weren't all written.");
+  }
+  assets.forEach((asset, index) => {
+    const file = written[index];
+    if (file) landed.set(asset.path, file.path);
+  });
+  return landed;
+}
+
+/** Puts each file's link back, pointing where its copy landed when that moved. */
+function linkAssets(
+  input: NoteExtractInput,
+  landed: ReadonlyMap<string, string>,
+): string {
+  let markdown = input.markdown;
+  for (const asset of input.assets) {
+    const path = landed.get(asset.path) ?? asset.path;
+    const href = path === asset.path ? asset.href : encodeURI(path);
+    markdown = markdown.replaceAll(asset.token, href);
+  }
+  return markdown;
+}
+
+async function discard(run: ExtractSteps, id: string): Promise<void> {
+  await run.discard(id).catch((cause: unknown) => {
+    log.warn("[pond note] couldn't remove the unfinished Note", cause);
+  });
+}
+
+/**
+ * Makes a new untitled Note from blocks taken out of another: copies the
+ * files they link to into the new Note's folder, then writes its `note.md`.
+ * The source keeps its own files and is never edited here. Its file is kept
+ * as a version first, since the blocks leave it next. Success means the new
+ * Note is whole; any failure purges it, so the source is safe to leave alone.
+ */
+export async function extractNote(
+  input: NoteExtractInput,
+  run: ExtractSteps = extractSteps,
+): Promise<QueryResult<"saves.extractNote">> {
+  const source = await readSave(input.sourceId);
+  if (!source || source.deletedAt || source.source !== "local") {
+    return { ok: false, error: "This Note can't be changed." };
+  }
+  const assets = await readAssets(
+    source,
+    input.assets.map((asset) => asset.path),
+  );
+  if ("error" in assets) return { ok: false, error: assets.error };
+  try {
+    await captureNoteFile(source.id);
+  } catch (cause) {
+    log.warn("[pond note] couldn't keep a version before extracting", cause);
+    return { ok: false, error: FAILED };
+  }
+  const id = await run.create().catch(() => null);
+  if (!id) return { ok: false, error: FAILED };
+  try {
+    const landed = await copyAssets(id, assets);
+    if (!(await run.write(id, linkAssets(input, landed)))) {
+      throw new Error("The new Note's file wasn't written.");
+    }
+  } catch (cause) {
+    log.warn("[pond note] couldn't make the extracted Note", cause);
+    await discard(run, id);
+    return { ok: false, error: FAILED };
+  }
+  return { ok: true, id };
+}

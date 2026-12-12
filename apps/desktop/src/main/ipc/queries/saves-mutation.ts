@@ -364,6 +364,24 @@ export const savesMutationQueries = {
     },
   ),
 
+  "saves.extractNote": query(
+    z.object({
+      sourceId: StringParam,
+      markdown: z.string().min(1),
+      assets: z
+        .array(
+          z.object({
+            token: z.string().regex(/^pond-extract-[a-z0-9]+-\d+$/),
+            href: z.string().min(1),
+            path: z.string().min(1),
+          }),
+        )
+        .max(500),
+    }),
+    async (params) =>
+      (await import("../../core/note-extract")).extractNote(params),
+  ),
+
   "saves.listNoteVersions": query(
     z.object({ id: StringParam }),
     async ({ id }) => {
