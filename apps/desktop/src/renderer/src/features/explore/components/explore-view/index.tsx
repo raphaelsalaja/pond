@@ -45,12 +45,13 @@ import { layoutCache } from "@/features/explore/lib/layout-cache";
 import { lensSetting } from "@/features/explore/lib/lens";
 import { cardFacets, groupCards } from "@/features/explore/lib/lenses";
 import type { CardFacets, Grouping } from "@/features/explore/lib/lenses";
+import { provisional, reconcile } from "@/features/explore/lib/reconcile";
 import { createExploreScene } from "@/features/explore/lib/scene";
 import type {
   ExploreArrangement,
   ExploreScene,
 } from "@/features/explore/lib/scene";
-import { movedCards, randomCard } from "@/features/explore/lib/serendipity";
+import { randomCard } from "@/features/explore/lib/serendipity";
 import { useLibrarySaveRadius } from "@/features/library/view-state";
 import { getSourceLabel, SaveSelectionBar } from "@/features/saves";
 import { SelectionBar } from "@/shared/components/selection-bar";
@@ -110,6 +111,8 @@ interface MapState {
   cards: number;
   /** Set while the map shown is a stand-in and the real one is still being laid out. */
   arranging: boolean;
+  /** Set while the map shown is real but Saves that arrived since stand in a spiral until they are placed. */
+  placing: boolean;
 }
 
 /** What's gathered on the map instead of the whole of it: a search's matches, or a Save and those like it. */
@@ -249,6 +252,11 @@ export function ExploreView({
     let wanted = organizationRef.current;
     /** A Save to fly to once its card is on the settled map. */
     let pendingSave: string | null = null;
+    /** The last map on screen whose cells were all real, which a placing map's correction is measured from. */
+    let real: ExploreLayout | null = null;
+    /** Map reads asked so far, and the latest one taken: a read asked before it is older than the map on screen. */
+    let asked = 0;
+    let taken = 0;
     const scope = folderId ? { folderId } : {};
     const seconds = (value: number) => (prefersReducedMotion() ? 0 : value);
 
@@ -498,7 +506,7 @@ export function ExploreView({
 
     function show(id: string): void {
       const card = index.get(id);
-      if (!scene || !layout || layout.arranging || card === undefined) {
+      if (!scene || !layout || provisional(layout) || card === undefined) {
         pendingSave = id;
         return;
       }
@@ -569,6 +577,7 @@ export function ExploreView({
       sceneRef.current = created;
       layoutCache.write(next);
       layout = next;
+      if (!provisional(next)) real = next;
       index = new Map(next.ids.map((id, i) => [id, i]));
       sequence = pathOrder(next.cols, next.rows);
       const fit = () =>
@@ -606,7 +615,7 @@ export function ExploreView({
       );
       controlsRef.current = controls;
       const landing =
-        pendingSave && !next.arranging ? index.get(pendingSave) : undefined;
+        pendingSave && !provisional(next) ? index.get(pendingSave) : undefined;
       if (landing !== undefined) show(pendingSave ?? "");
       else if (camera && settle === "fit") controls.fly(created.fit());
       window.pondExplore = created;
@@ -615,64 +624,73 @@ export function ExploreView({
         if (controlsRef.current === controls) controlsRef.current = null;
         observer.disconnect();
       };
-      setMap({ cards: next.ids.length, arranging: next.arranging });
+      setMap({
+        cards: next.ids.length,
+        arranging: next.arranging,
+        placing: next.placing,
+      });
+    }
+
+    /**
+     * Takes a read of the map against the one on screen: kept when only colours can have come in, drawn again when
+     * Saves came, left or moved. Reads answer out of order, so one asked before the map on screen was taken is older
+     * than it and is dropped. Says whether the read was taken.
+     */
+    function take(ask: number, next: ExploreLayout): boolean {
+      if (!current || !canvas || ask < taken) return false;
+      taken = ask;
+      /** A stand-in spiral, or an answer that is one, is replaced wholesale. */
+      if (!layout || layout.arranging || next.arranging) {
+        start(canvas, next, "fit");
+        return true;
+      }
+      /** Arrivals on a placing map stand in a spiral; measured from the last real map, their real cells aren't moves. */
+      const how = reconcile(
+        layout,
+        next,
+        layout.placing && real ? real : layout,
+      );
+      if (how !== "same") {
+        start(canvas, next, how);
+        return true;
+      }
+      /** The same cards in the same cells: only colours can have come in, which a Color sort reads from here. */
+      layout = next;
+      layoutCache.write(next);
+      if (!provisional(next)) real = next;
+      setMap({
+        cards: next.ids.length,
+        arranging: next.arranging,
+        placing: next.placing,
+      });
+      if (pendingSave && !provisional(next)) show(pendingSave);
+      if (wanted.sort === "color")
+        void organize(wanted, seconds(ARRANGE_SECONDS), false);
+      return true;
     }
 
     /** Reads the map again after Saves changed: arrivals take free cells beside their neighbours and the rest stay put. */
     async function refresh(): Promise<void> {
       if (!current || !canvas || !layout || layout.arranging) return;
-      const before = layout;
-      const next = await window.pond.query("explore.layout", scope);
-      if (!current || layout !== before) return;
-      const moved = movedCards(before, next);
-      const same =
-        moved === 0 &&
-        next.ids.length === before.ids.length &&
-        next.ids.every((id, i) => id === before.ids[i]);
-      if (same) {
-        /** The same cards in the same cells: only colours can have come in, which a Color sort reads from here. */
-        layout = next;
-        if (wanted.sort === "color")
-          void organize(wanted, seconds(ARRANGE_SECONDS), false);
-        return;
-      }
-      /** Only a new embedding model lays a map out again; then show all of it rather than a place that changed. */
-      start(canvas, next, moved > 0 ? "fit" : "stay");
+      const ask = ++asked;
+      take(ask, await window.pond.query("explore.layout", scope));
     }
 
     /**
      * A map this session already settled opens with it at once rather than painting an empty shell while the query
-     * answers; the answer then either confirms it or corrects it, exactly as a Save change while open does.
+     * answers; the answer then either confirms it or corrects it, exactly as a Save change while open does. A quick
+     * answer that is still provisional, a first map's stand-in or a map whose arrivals are being placed, is asked for
+     * again without `quick`, which waits for the placement and corrects what was drawn.
      */
     const cached = layoutCache.read(exploreScope(folderId));
     if (cached) start(canvas, cached, "fit");
+    const opening = ++asked;
     window.pond
       .query("explore.layout", { ...scope, quick: true })
       .then(async (first) => {
-        if (!current) return;
-        /** A cache from another embedding generation, or a map still being laid out, is no better than the answer. */
-        if (!cached || first.arranging || first.version !== cached.version) {
-          start(canvas, first, "fit");
-          if (!first.arranging) return;
-          const settled = await window.pond.query("explore.layout", scope);
-          if (current) start(canvas, settled, "fit");
-          return;
-        }
-        const moved = movedCards(cached, first);
-        const same =
-          moved === 0 &&
-          first.ids.length === cached.ids.length &&
-          first.ids.every((id, i) => id === cached.ids[i]);
-        if (same) {
-          /** The map the opening drew is the truth: only colours can have come in, which a Color sort reads here. */
-          layoutCache.write(first);
-          layout = first;
-          if (wanted.sort === "color")
-            void organize(wanted, seconds(ARRANGE_SECONDS), false);
-          return;
-        }
-        /** Saves came or went while Explore was closed: correct what the cache drew, keeping the camera where it is. */
-        start(canvas, first, moved > 0 ? "fit" : "stay");
+        if (!take(opening, first) || !provisional(first)) return;
+        const correcting = ++asked;
+        take(correcting, await window.pond.query("explore.layout", scope));
       })
       .catch((cause: unknown) => {
         /** With any map already on screen a failed read keeps it rather than falling back to an error. */
@@ -716,7 +734,9 @@ export function ExploreView({
           className={styles.canvas}
           tabIndex={0}
           data-explore-canvas=""
-          data-explore-ready={map && !map.arranging ? "" : undefined}
+          data-explore-ready={
+            map && !map.arranging && !map.placing ? "" : undefined
+          }
           aria-label={
             map ? `Explore, ${map.cards.toLocaleString()} Saves` : "Explore"
           }

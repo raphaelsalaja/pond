@@ -316,6 +316,71 @@ describe.skipIf(!nativeAvailable())("Explore semantic layout", () => {
     ).toEqual(map);
   });
 
+  it("answers a quick open at once with the stored map while arrivals re-place behind it", async () => {
+    const lib = library();
+    const fixture = topics(4);
+    seed(lib, fixture, 4, 10);
+    const settled = await loadExploreLayout(lib.db);
+    expect(settled.placing).toBe(false);
+
+    /** Saves arrive after the map settled, so the next read has placement work to do. */
+    seed(lib, fixture, 4, 2, "later");
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+    let runs = 0;
+    const deferred = async (
+      request: Parameters<typeof placeExploreLayout>[1],
+    ) => {
+      runs++;
+      await gate;
+      return placeExploreLayout(lib.raw, request);
+    };
+    /** Answers before the run finishes: were the gate still held, a blocking answer could never return here. */
+    const quick = await loadExploreLayout(lib.db, undefined, {
+      place: deferred,
+      quick: true,
+    });
+    expect(runs).toBe(1);
+    expect(quick.arranging).toBe(false);
+    expect(quick.placing).toBe(true);
+    /** The cards already on the map keep their real cells; the eight arrivals stand in, uniquely. */
+    const before = cellsOf(settled);
+    const provisional = cellsOf(quick);
+    for (const [id, cell] of before) expect(provisional.get(id)).toEqual(cell);
+    expect(provisional.size).toBe(48);
+    expect(new Set([...provisional.values()].map(key)).size).toBe(48);
+
+    const correction = loadExploreLayout(lib.db, undefined, {
+      place: deferred,
+    });
+    release();
+    const map = await correction;
+    /** The second read waited for the run already going rather than starting another. */
+    expect(runs).toBe(1);
+    expect(map.arranging).toBe(false);
+    expect(map.placing).toBe(false);
+    const afterCells = cellsOf(map);
+    for (const [id, cell] of before) expect(afterCells.get(id)).toEqual(cell);
+  });
+
+  it("reads a settled map back quick without placing anything", async () => {
+    const lib = library();
+    seed(lib, topics(4), 4, 10);
+    const first = await loadExploreLayout(lib.db);
+    let runs = 0;
+    const counting = () => {
+      runs++;
+      return Promise.reject(new Error("the stored map should be enough"));
+    };
+    const quick = await loadExploreLayout(lib.db, undefined, {
+      place: counting,
+      quick: true,
+    });
+    expect(runs).toBe(0);
+    expect(quick.arranging).toBe(false);
+    expect(quick.placing).toBe(false);
+    expect(quick).toEqual(first);
+  });
+
   it("places new Saves beside their neighbours without moving any card already on the map", async () => {
     const lib = library();
     const fixture = topics(8);

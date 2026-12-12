@@ -2,7 +2,10 @@ import type { ExploreLayout } from "@shared/explore-layout";
 import { describe, expect, it } from "vitest";
 import { createLayoutCache } from "./layout-cache";
 
-function layout(scope: string, arranging = false): ExploreLayout {
+function layout(
+  scope: string,
+  { arranging = false, placing = false } = {},
+): ExploreLayout {
   return {
     scope,
     version: "v1",
@@ -13,6 +16,7 @@ function layout(scope: string, arranging = false): ExploreLayout {
     colors: new Int32Array(2),
     waiting: 0,
     arranging,
+    placing,
   };
 }
 
@@ -31,8 +35,16 @@ describe("Explore layout cache", () => {
 
   it("doesn't keep a stand-in map still being laid out", () => {
     const cache = createLayoutCache();
-    cache.write(layout("library", true));
+    cache.write(layout("library", { arranging: true }));
     expect(cache.read("library")).toBeUndefined();
+  });
+
+  it("doesn't keep a map whose arrivals are still being placed, and keeps the settled one before it", () => {
+    const cache = createLayoutCache();
+    const settled = layout("library");
+    cache.write(settled);
+    cache.write(layout("library", { placing: true }));
+    expect(cache.read("library")).toBe(settled);
   });
 
   it("drops the oldest scope once it outgrows its capacity", () => {

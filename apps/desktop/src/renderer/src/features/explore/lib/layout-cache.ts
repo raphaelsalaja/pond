@@ -13,9 +13,12 @@ export function createLayoutCache(capacity = 8) {
     read(scope: string): ExploreLayout | undefined {
       return cache.get(scope);
     },
-    /** Remembers a settled map for the next opening. Stand-in spirals aren't kept: they're provisional by definition. */
+    /**
+     * Remembers a settled map for the next opening. Stand-in spirals and maps whose arrivals are still being placed
+     * aren't kept: they're provisional, and the settled map before them is the better opening.
+     */
     write(layout: ExploreLayout): void {
-      if (layout.arranging) return;
+      if (layout.arranging || layout.placing) return;
       cache.delete(layout.scope);
       cache.set(layout.scope, layout);
       while (cache.size > capacity) {
