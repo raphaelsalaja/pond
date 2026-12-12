@@ -2,9 +2,16 @@ import { IconFilterPlus, IconXmark } from "@pond/icons";
 import { FIELD_DESCRIPTORS } from "@pond/schema/filters/fields";
 import { Button, Loader, Tooltip } from "@pond/ui";
 import type { ExploreLayout } from "@shared/explore-layout";
+import { exploreScope } from "@shared/explore-layout";
 import log from "electron-log/renderer";
 import type { ReactNode } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { z } from "zod";
 import { CardView } from "@/features/explore/components/card-view";
 import type { OpenCard } from "@/features/explore/components/card-view";
@@ -34,6 +41,7 @@ import {
 import { alignGroups, zoomsIn } from "@/features/explore/lib/groups";
 import { LASSO_STEP } from "@/features/explore/lib/lasso";
 import type { LoopPoint } from "@/features/explore/lib/lasso";
+import { layoutCache } from "@/features/explore/lib/layout-cache";
 import { lensSetting } from "@/features/explore/lib/lens";
 import { cardFacets, groupCards } from "@/features/explore/lib/lenses";
 import type { CardFacets, Grouping } from "@/features/explore/lib/lenses";
@@ -220,7 +228,11 @@ export function ExploreView({
   const sceneRef = useRef<ExploreScene | null>(null);
   const currentScene = useCallback(() => sceneRef.current, []);
 
-  useEffect(() => {
+  /**
+   * A layout effect, so a cached map's scene exists before the route's first paint and that paint already carries it;
+   * the scene's own first frame then lands in the same frame instead of one or two shell frames later.
+   */
+  useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     let scene: ExploreScene | null = null;
@@ -555,6 +567,7 @@ export function ExploreView({
       });
       scene = created;
       sceneRef.current = created;
+      layoutCache.write(next);
       layout = next;
       index = new Map(next.ids.map((id, i) => [id, i]));
       sequence = pathOrder(next.cols, next.rows);
@@ -627,16 +640,46 @@ export function ExploreView({
       start(canvas, next, moved > 0 ? "fit" : "stay");
     }
 
+    /**
+     * A map this session already settled opens with it at once rather than painting an empty shell while the query
+     * answers; the answer then either confirms it or corrects it, exactly as a Save change while open does.
+     */
+    const cached = layoutCache.read(exploreScope(folderId));
+    if (cached) start(canvas, cached, "fit");
     window.pond
       .query("explore.layout", { ...scope, quick: true })
       .then(async (first) => {
         if (!current) return;
-        start(canvas, first, "fit");
-        if (!first.arranging) return;
-        const settled = await window.pond.query("explore.layout", scope);
-        if (current) start(canvas, settled, "fit");
+        /** A cache from another embedding generation, or a map still being laid out, is no better than the answer. */
+        if (!cached || first.arranging || first.version !== cached.version) {
+          start(canvas, first, "fit");
+          if (!first.arranging) return;
+          const settled = await window.pond.query("explore.layout", scope);
+          if (current) start(canvas, settled, "fit");
+          return;
+        }
+        const moved = movedCards(cached, first);
+        const same =
+          moved === 0 &&
+          first.ids.length === cached.ids.length &&
+          first.ids.every((id, i) => id === cached.ids[i]);
+        if (same) {
+          /** The map the opening drew is the truth: only colours can have come in, which a Color sort reads here. */
+          layoutCache.write(first);
+          layout = first;
+          if (wanted.sort === "color")
+            void organize(wanted, seconds(ARRANGE_SECONDS), false);
+          return;
+        }
+        /** Saves came or went while Explore was closed: correct what the cache drew, keeping the camera where it is. */
+        start(canvas, first, moved > 0 ? "fit" : "stay");
       })
       .catch((cause: unknown) => {
+        /** With any map already on screen a failed read keeps it rather than falling back to an error. */
+        if (scene) {
+          log.warn("[pond explore] couldn't read the map again", cause);
+          return;
+        }
         log.error("[pond explore] couldn't draw the map", cause);
         if (current) setFailed(true);
       });
