@@ -4,29 +4,73 @@ import {
   createRouter,
 } from "@tanstack/react-router";
 import { afterEach, describe, expect, it } from "vitest";
+import { settingsDialog } from "@/shared/state/settings-dialog";
 import { setAppRouter } from "./app-router";
 import {
   DEFAULT_SETTINGS_SECTION,
   openSettings,
+  openSettingsPath,
+  pageBehindSettings,
   rememberSettingsSection,
   resolveSettingsLocation,
   resolveSettingsSection,
-  settingsHref,
 } from "./open-settings";
 
-describe("settings hrefs", () => {
+function opened(section?: string, hash?: string) {
+  openSettings(section, hash);
+  const { open, section: page, hash: row } = settingsDialog.get();
+  return { open, section: page, hash: row };
+}
+
+describe("opening Settings", () => {
   afterEach(() => {
     rememberSettingsSection(DEFAULT_SETTINGS_SECTION);
+    settingsDialog.close();
   });
 
-  it("keeps canonical section paths", () => {
+  it("opens the dialog on the page asked for", () => {
     expect(resolveSettingsSection("models")).toBe("models");
-    expect(settingsHref("personalization")).toBe("/settings/personalization");
-    expect(settingsHref("mcp")).toBe("/settings/mcp");
-    expect(settingsHref("agent-models")).toBe("/settings/agent-models");
-    expect(settingsHref("schedule")).toBe("/settings/schedule");
-    expect(settingsHref("sources-youtube")).toBe("/settings/sources-youtube");
-    expect(settingsHref("shortcuts")).toBe("/settings/shortcuts");
+    expect(opened("personalization")).toEqual({
+      open: true,
+      section: "personalization",
+      hash: null,
+    });
+    expect(opened("sources-youtube").section).toBe("sources-youtube");
+  });
+
+  it("opens a page that moved at its new home", () => {
+    expect(opened("images")).toMatchObject({
+      section: "downloads",
+      hash: "images",
+    });
+    expect(opened("videos")).toMatchObject({
+      section: "downloads",
+      hash: "videos",
+    });
+    expect(opened("agent-models")).toMatchObject({
+      section: "models",
+      hash: "models",
+    });
+    expect(opened("backups")).toMatchObject({
+      section: "storage",
+      hash: "storage-backups",
+    });
+    expect(opened("schedule")).toMatchObject({
+      section: "sources",
+      hash: "schedule",
+    });
+    expect(resolveSettingsSection("backups")).toBe("storage");
+  });
+
+  it("keeps a moved row's anchor on its new page", () => {
+    expect(opened("images", "setting-images-splitPosts")).toMatchObject({
+      section: "downloads",
+      hash: "setting-downloads-splitPosts",
+    });
+    expect(opened("backups", "#setting-backups-restore")).toMatchObject({
+      section: "storage",
+      hash: "setting-storage-restore",
+    });
   });
 
   it("keeps the requested field anchor", () => {
@@ -41,27 +85,44 @@ describe("settings hrefs", () => {
     });
   });
 
-  it("sends unknown paths to the default section", () => {
+  it("sends unknown pages to the default page", () => {
     expect(resolveSettingsSection("nope")).toBe(DEFAULT_SETTINGS_SECTION);
+    expect(opened("nope", "setting-processing-enableClip")).toMatchObject({
+      section: DEFAULT_SETTINGS_SECTION,
+      hash: "setting-processing-enableClip",
+    });
   });
 
-  it("reopens the last section when none is asked for", () => {
-    settingsHref("processing");
-    expect(settingsHref()).toBe("/settings/processing");
-    expect(settingsHref(undefined, "setting-processing-semanticSearch")).toBe(
-      "/settings/processing#setting-processing-semanticSearch",
+  it("reopens the last page when none is asked for", () => {
+    openSettings("processing");
+    expect(opened().section).toBe("processing");
+    expect(opened(undefined, "setting-processing-semanticSearch")).toEqual({
+      open: true,
+      section: "processing",
+      hash: "setting-processing-semanticSearch",
+    });
+  });
+
+  it("opens Settings links from the main process", () => {
+    expect(openSettingsPath("/settings/images#setting-images-format")).toBe(
+      true,
     );
+    expect(settingsDialog.get()).toMatchObject({
+      section: "downloads",
+      hash: "setting-downloads-format",
+    });
+    expect(openSettingsPath("/settings")).toBe(true);
+    expect(openSettingsPath("/sources")).toBe(false);
   });
 });
 
-it("opens Settings inside the Library window at the canonical location", () => {
+it("keeps the page the user was on behind Settings", async () => {
   const router = createRouter({
     routeTree: createRootRoute(),
-    history: createMemoryHistory(),
+    history: createMemoryHistory({ initialEntries: ["/sources"] }),
   });
   setAppRouter(router);
-  openSettings("nope", "setting-processing-enableClip");
-  expect(router.history.location.href).toBe(
-    `/settings/${DEFAULT_SETTINGS_SECTION}#setting-processing-enableClip`,
-  );
+  expect(pageBehindSettings()).toBe("/");
+  await router.load();
+  expect(pageBehindSettings()).toBe("/sources");
 });

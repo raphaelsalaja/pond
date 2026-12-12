@@ -1,14 +1,9 @@
-import {
-  IconDots,
-  IconPencil,
-  IconRefresh,
-  IconSliders,
-  IconTrash,
-} from "@pond/icons";
-import { Button, Dialog, Menu, Settings, Switch } from "@pond/ui";
+import { IconPencil, IconRefresh, IconSliders, IconTrash } from "@pond/icons";
+import { Button, Dialog, Settings, Switch } from "@pond/ui";
 import type { FishMcpServerStatus } from "@shared/fish-mcp-contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { SpecMoreMenu } from "@/shared/components/spec-context-menu";
 import { errorCopy } from "@/shared/lib/error-copy";
 import { formatPlural } from "@/shared/lib/format";
 import { notify } from "@/shared/lib/toast";
@@ -31,6 +26,12 @@ function statusLine({ state, error, tools }: FishMcpServerStatus) {
   }
   return error ?? "Couldn't connect";
 }
+
+const STATUS_DOTS = {
+  connected: "on",
+  off: "off",
+  failed: "error",
+} as const;
 
 export function FishServersSection() {
   const client = useQueryClient();
@@ -56,7 +57,14 @@ export function FishServersSection() {
           Your fish can call tools from these servers. Changes wait for your
           review.
         </Settings.SectionDescription>
-        <Settings.SectionAction>
+      </Settings.SectionDetails>
+      <Settings.List>
+        <Settings.ListHeader>
+          <span>
+            {list.length
+              ? formatPlural(list.length, { one: "Server", other: "Servers" })
+              : "Servers"}
+          </span>
           <Button
             size="sm"
             variant="secondary"
@@ -64,9 +72,7 @@ export function FishServersSection() {
           >
             Add Server
           </Button>
-        </Settings.SectionAction>
-      </Settings.SectionDetails>
-      <Settings.List>
+        </Settings.ListHeader>
         {list.length ? (
           list.map((status) => (
             <ServerRow
@@ -77,11 +83,32 @@ export function FishServersSection() {
               onTools={() => setToolsFor(status.server.id)}
             />
           ))
+        ) : servers.isError && servers.data === undefined ? (
+          <Settings.Item>
+            <Settings.ItemDetails>
+              <Settings.ItemTitle>
+                Couldn&apos;t Load Servers
+              </Settings.ItemTitle>
+              <Settings.ItemDescription data-error>
+                {errorCopy(servers.error, "Try again, or reopen Settings.")}
+              </Settings.ItemDescription>
+            </Settings.ItemDetails>
+            <Settings.ItemControl>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={servers.isFetching}
+                onClick={() => void refresh()}
+              >
+                Try Again
+              </Button>
+            </Settings.ItemControl>
+          </Settings.Item>
         ) : (
           <Settings.Item>
             <Settings.ItemDetails>
               <Settings.ItemTitle>
-                {servers.isPending ? "Loading servers" : "No servers"}
+                {servers.isPending ? "Loading Servers" : "No Servers"}
               </Settings.ItemTitle>
               <Settings.ItemDescription>
                 Add a server to give your fish its tools.
@@ -151,6 +178,7 @@ function ServerRow({
       <Settings.ItemDetails>
         <Settings.ItemTitle>{server.name}</Settings.ItemTitle>
         <Settings.ItemDescription
+          status={busy || state === "idle" ? undefined : STATUS_DOTS[state]}
           data-error={(!busy && state === "failed") || undefined}
           title={state === "failed" ? status.error : undefined}
         >
@@ -171,74 +199,59 @@ function ServerRow({
                   secrets: {},
                 });
               },
-              `Couldn't update ${server.name}`,
+              `Couldn't Update ${server.name}`,
             );
           }}
         />
-        <Menu.Root>
-          <Menu.Trigger
-            icon
-            size="sm"
-            variant="ghost"
-            aria-label={`${server.name} Actions`}
-          >
-            <IconDots />
-          </Menu.Trigger>
-          <Menu.Portal>
-            <Menu.Positioner side="bottom" align="end">
-              <Menu.Popup>
-                <Menu.Items
-                  items={[
-                    {
-                      label: "Edit",
-                      icon: <IconPencil />,
-                      onClick: onEdit,
-                    },
-                    {
-                      label: "Test Connection",
-                      icon: <IconRefresh />,
-                      disabled: busy !== null || !server.enabled,
-                      onClick: () =>
-                        void run(
-                          "Connecting",
-                          async () => {
-                            await window.pond.query("fishMcp.test", {
-                              id: server.id,
-                            });
-                          },
-                          `Couldn't test ${server.name}`,
-                        ),
-                    },
-                    {
-                      label: "Tools",
-                      icon: <IconSliders />,
-                      onClick: onTools,
-                    },
-                    { type: "separator" },
-                    {
-                      label: "Remove",
-                      icon: <IconTrash />,
-                      variant: "destructive",
-                      onClick: () =>
-                        Dialog.confirm({
-                          title: `Remove ${server.name}`,
-                          description: `Your fish lose ${server.name}'s tools, and Pond deletes its saved secrets.`,
-                          confirmLabel: "Remove",
-                          confirmVariant: "destructive",
-                          onConfirm: async () => {
-                            await window.pond.query("fishMcp.remove", {
-                              id: server.id,
-                            });
-                            await onChanged();
-                          },
-                        }),
-                    },
-                  ]}
-                />
-              </Menu.Popup>
-            </Menu.Positioner>
-          </Menu.Portal>
-        </Menu.Root>
+        <SpecMoreMenu
+          label={`${server.name} Actions`}
+          buildItems={() => [
+            {
+              label: "Edit",
+              icon: <IconPencil />,
+              onClick: onEdit,
+            },
+            {
+              label: "Test Connection",
+              icon: <IconRefresh />,
+              disabled: busy !== null || !server.enabled,
+              onClick: () =>
+                void run(
+                  "Connecting",
+                  async () => {
+                    await window.pond.query("fishMcp.test", {
+                      id: server.id,
+                    });
+                  },
+                  `Couldn't Test ${server.name}`,
+                ),
+            },
+            {
+              label: "Tools",
+              icon: <IconSliders />,
+              onClick: onTools,
+            },
+            { type: "separator" },
+            {
+              label: "Remove",
+              icon: <IconTrash />,
+              variant: "destructive",
+              onClick: () =>
+                Dialog.confirm({
+                  title: `Remove ${server.name}`,
+                  description: `Your fish lose ${server.name}'s tools, and Pond deletes its saved secrets.`,
+                  confirmLabel: "Remove",
+                  confirmVariant: "destructive",
+                  onConfirm: async () => {
+                    await window.pond.query("fishMcp.remove", {
+                      id: server.id,
+                    });
+                    await onChanged();
+                  },
+                }),
+            },
+          ]}
+        />
       </Settings.ItemControl>
     </Settings.Item>
   );

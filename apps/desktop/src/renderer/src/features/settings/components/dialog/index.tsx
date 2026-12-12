@@ -1,0 +1,44 @@
+import { Dialog, Sidebar } from "@pond/ui";
+import { useEffect } from "react";
+import { SettingsDetail } from "@/features/settings/components/detail";
+import { SettingsSidebar } from "@/features/settings/components/sidebar";
+import { SECTION_PRELOADS } from "@/features/settings/lib/sections";
+import { preloadWhenIdle } from "@/shared/lib/lazy-with-preload";
+import {
+  settingsDialog,
+  useSettingsDialog,
+} from "@/shared/state/settings-dialog";
+import styles from "./styles.module.css";
+
+/** Settings opens over the page the user was on; closing it leaves them there. */
+export function SettingsDialog() {
+  const { open, section, hash, request } = useSettingsDialog();
+  useEffect(() => preloadWhenIdle(...SECTION_PRELOADS), []);
+  return (
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) settingsDialog.close();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Backdrop />
+        <Dialog.Popup className={styles.popup} aria-label="Settings">
+          <Sidebar.Root className={styles.sidebar}>
+            <Sidebar.Scroll className={styles.scroll}>
+              <SettingsSidebar activeSection={section} />
+            </Sidebar.Scroll>
+          </Sidebar.Root>
+          <div
+            key={section}
+            className={styles.page}
+            data-scroll-fade="vertical"
+          >
+            <SettingsDetail section={section} hash={hash} request={request} />
+          </div>
+          <Dialog.Close />
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}

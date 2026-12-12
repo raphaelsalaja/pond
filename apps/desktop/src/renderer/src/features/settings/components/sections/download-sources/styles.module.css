@@ -1,7 +1,0 @@
-.identity {
-  display: flex;
-  flex: 1 1 auto;
-  gap: var(--ds-space-md);
-  align-items: center;
-  min-width: 0;
-}

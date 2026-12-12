@@ -9,21 +9,26 @@ export const ScheduleSection = lazyWithPreload(() =>
   ),
 );
 
-export const scheduleSection: SectionConfig = {
-  title: "Schedule",
-  description: "Choose when Pond fetches updates from your sources.",
-  keywords: ["harvesting", "fetch", "schedule", "sync", "interval"],
-  groups: [{ title: "Fetch Schedule", render: () => <ScheduleSection /> }],
-};
-
 export const sourcesSection: SectionConfig = {
   title: "Sources",
-  description: "Give a source its own image and video download settings.",
+  description:
+    "Choose when Pond fetches updates and give a source its own download settings.",
   keywords: [
     "harvesting",
+    "fetch",
+    "schedule",
+    "sync",
+    "interval",
     "downloads",
     "overrides",
     ...DOWNLOAD_SOURCE_IDS.map(sourceLabel),
   ],
-  groups: [{ render: () => <DownloadSources /> }],
+  groups: [
+    {
+      title: "Fetch Schedule",
+      anchor: "schedule",
+      render: () => <ScheduleSection />,
+    },
+    { title: "Download Settings", render: () => <DownloadSources /> },
+  ],
 };

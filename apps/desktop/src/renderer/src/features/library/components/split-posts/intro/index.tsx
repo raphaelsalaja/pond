@@ -16,7 +16,7 @@ export function SplitPostsIntro() {
               variant="primary"
               size="sm"
               onClick={() =>
-                openSettings("images", "setting-images-splitPosts")
+                openSettings("downloads", "setting-downloads-splitPosts")
               }
             >
               Open Carousel Settings

@@ -2,6 +2,7 @@ import { IconCircleCheck, IconCircleWarning, IconPowerOff } from "@pond/icons";
 import { Button, Loader, Reveal, Settings, Tooltip } from "@pond/ui";
 import log from "electron-log/renderer";
 import { useEffect, useId, useState } from "react";
+import type { TaskResult } from "@/features/enrichment";
 import { useEnrichmentStatus } from "@/features/enrichment/status";
 import type {
   EnrichmentFailure,
@@ -250,7 +251,7 @@ function FailureSamples({ rows }: { rows: ReadonlyArray<EnrichmentFailure> }) {
   const groups = groupFailures(rows);
   if (groups.length === 0) return null;
   return (
-    <ul className={styles.failures} aria-label="Failed tasks">
+    <ul className={styles.failures} aria-label="Failed Tasks">
       {groups.map((group) => (
         <FailureSample key={group.task} group={group} />
       ))}
@@ -295,9 +296,17 @@ function TaskBreakdown({ groups }: { groups: ReadonlyArray<TaskGroup> }) {
   );
 }
 
-async function checkLibrary(): Promise<void> {
+async function startSweep(): Promise<TaskResult> {
   const { runEnrichment } = await import("@/features/enrichment");
-  runEnrichment();
+  return runEnrichment();
+}
+
+/** Rejects when the sweep can't start, so the card says the check failed. */
+export async function checkLibrary(
+  start: () => Promise<TaskResult> = startSweep,
+): Promise<void> {
+  const result = await start();
+  if (!result.ok) throw new Error(result.message);
 }
 
 export function ProcessingStatus() {
@@ -331,7 +340,7 @@ export function ProcessingStatus() {
       status={status}
       enabled={enabled}
       loaded={loaded}
-      onCheck={checkLibrary}
+      onCheck={() => checkLibrary()}
       onRepair={() => openLibraryRepair("invalid-content")}
     />
   );
@@ -387,7 +396,7 @@ export function ProcessingStatusCard({
       : status.inflight > 0
         ? "Processing your library"
         : checkFailed
-          ? "Couldn't check your library"
+          ? "Couldn't Check Your Library"
           : attention
             ? "Processing needs attention"
             : enabled

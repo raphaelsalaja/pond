@@ -9,6 +9,7 @@ import type {
   AssistantProvider,
   ProviderGroup,
 } from "@shared/assistant";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { AnimateHeight } from "@/shared/components/animate-height";
 import { IS_MAC, THIS_DEVICE } from "@/shared/lib/platform";
@@ -23,6 +24,8 @@ export const GROUPS = [
     title: "Cloud Providers",
     description: "Use your API keys to reach each provider directly.",
     empty: "No cloud providers",
+    one: "Provider",
+    many: "Providers",
   },
   {
     kind: "local" as const,
@@ -31,12 +34,16 @@ export const GROUPS = [
       ? "Use Apple Intelligence or connect to a model server you run."
       : "Connect to a model server you run.",
     empty: "No local providers",
+    one: "Provider",
+    many: "Providers",
   },
   {
     kind: "subscription" as const,
     title: "Subscriptions",
     description: `Use Codex or Claude Code signed in on ${THIS_DEVICE}.`,
     empty: "No subscription connections",
+    one: "Subscription",
+    many: "Subscriptions",
   },
 ];
 
@@ -91,9 +98,21 @@ export function listedCatalog(
   return listed;
 }
 
-function ProviderList({ children }: { children: ReactNode }) {
+/** The count row atop a group's list, like "3 Providers". */
+function providerCount(group: { one: string; many: string }, count: number) {
+  return `${count} ${count === 1 ? group.one : group.many}`;
+}
+
+function ProviderList({
+  header,
+  children,
+}: {
+  header: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <Settings.List>
+      {header}
       <AnimateHeight initial={false}>
         <div className={styles.body}>{children}</div>
       </AnimateHeight>
@@ -126,6 +145,11 @@ export function ProviderSettings({
   onPatchAgent: (patch: Partial<AgentPrefs>) => void | Promise<void>;
   onRefresh: () => Promise<void>;
 }) {
+  const [added, setAdded] = useState<AssistantProvider | null>(null);
+  const add = (provider: AssistantProvider) => {
+    setAdded(provider);
+    onAdd(provider);
+  };
   return (
     <>
       {GROUPS.map((group) => {
@@ -139,11 +163,19 @@ export function ProviderSettings({
                   kind={group.kind}
                   agent={agent}
                   keys={keys}
-                  onAdd={onAdd}
+                  onAdd={add}
                 />
               </Settings.SectionAction>
             </Settings.SectionDetails>
-            <ProviderList>
+            <ProviderList
+              header={
+                listed.length ? (
+                  <Settings.ListHeader>
+                    {providerCount(group, listed.length)}
+                  </Settings.ListHeader>
+                ) : null
+              }
+            >
               {listed.length ? (
                 listed.map((entry) => (
                   <ProviderConnection
@@ -153,6 +185,7 @@ export function ProviderSettings({
                     agent={agent}
                     onPatchAgent={onPatchAgent}
                     onRefresh={onRefresh}
+                    opened={added === entry.id}
                   />
                 ))
               ) : (

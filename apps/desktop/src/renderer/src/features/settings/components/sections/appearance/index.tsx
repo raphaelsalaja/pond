@@ -300,14 +300,14 @@ export function ThemeContrastRow({
           <Slider.Control>
             <Slider.Track>
               <Slider.Indicator />
-              <Slider.Thumb aria-label={`${side} contrast`} />
+              <Slider.Thumb aria-label={`${side} Contrast`} />
             </Slider.Track>
           </Slider.Control>
           <RangeValue
             min={CONTRAST_MIN}
             max={CONTRAST_MAX}
             step={5}
-            aria-label={`${side} contrast value`}
+            aria-label={`${side} Contrast Value`}
             value={contrast}
             onValueChange={setContrast}
           />

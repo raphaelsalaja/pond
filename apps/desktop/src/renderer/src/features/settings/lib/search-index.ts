@@ -7,7 +7,7 @@ import type {
 } from "@/features/settings/lib/engine-types";
 import { SECTIONS } from "@/features/settings/lib/registry";
 import type { SectionDef } from "@/features/settings/lib/registry";
-import { IS_MAC, REVEAL_LABEL, THIS_DEVICE } from "@/shared/lib/platform";
+import { IS_MAC, REVEAL_LABEL } from "@/shared/lib/platform";
 
 export interface SettingsSearchEntry {
   id: string;
@@ -123,8 +123,13 @@ export const SETTINGS_SEARCH_INDEX: Array<SettingsSearchEntry> =
   SECTIONS.filter((section) => !section.hidden).flatMap(sectionEntries);
 
 const MANUAL_ENTRIES = [
-  ["library", "Library", "logo", "Logo", `Choose an image from ${THIS_DEVICE}`],
-  ["library", "Library", "name", "Name", "Rename the open library"],
+  [
+    "library",
+    "Library",
+    "identity",
+    "Customize Library",
+    "Rename the open library or change its logo",
+  ],
   [
     "library",
     "Library",
@@ -150,22 +155,22 @@ const MANUAL_ENTRIES = [
   ],
   [
     "health",
-    "Library Health",
+    "Health",
     "check",
     "Check Library",
     "Look for missing files, damaged thumbnails, and failed downloads",
   ],
   [
     "health",
-    "Library Health",
+    "Health",
     "debug-report",
     "Export Debug Report",
     "Share library health counts without titles or file paths",
   ],
-  ["backups", "Backups", "backup", "Back Up Library", "Create a backup"],
+  ["storage", "Storage", "backup", "Back Up Library", "Create a backup"],
   [
-    "backups",
-    "Backups",
+    "storage",
+    "Storage",
     "restore",
     "Restore Backup",
     "Verify and restore a backup",

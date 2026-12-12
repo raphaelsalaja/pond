@@ -1,6 +1,11 @@
 .body {
   display: flex;
   flex-direction: column;
+
+  /* The list draws lines between its own children; these rows sit one level down. */
+  & > :not(:last-child) {
+    border-bottom: var(--ds-border-width) solid var(--ds-border-subtle);
+  }
 }
 
 .add-popup {
@@ -17,10 +22,6 @@
   overflow: hidden;
   clip-path: inset(50%);
 }
-.pending {
-  display: flex;
-  align-items: center;
-}
 .bone {
   display: block;
   flex: none;
@@ -28,8 +29,8 @@
   animation: pending 1.2s var(--ds-easing-in-out) infinite;
 
   &[data-part="logo"] {
-    width: 20px;
-    height: 20px;
+    width: 28px;
+    height: 28px;
     border-radius: var(--ds-radius-md);
   }
 

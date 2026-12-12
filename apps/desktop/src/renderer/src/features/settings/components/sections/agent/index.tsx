@@ -1,7 +1,9 @@
-import { Button, Loader, Settings } from "@pond/ui";
+import { Loader, Settings } from "@pond/ui";
 import log from "electron-log/renderer";
 import { useCallback, useEffect, useState } from "react";
-import { savePrefsSection, usePrefs } from "@/shared/state/prefs";
+import { savePrefsSection } from "@/shared/state/prefs";
+import { LoadFailed, PREFS_LOAD_FAILED, useAgentPrefs } from "./load-failed";
+import { ModelsSettings } from "./models";
 import {
   addedProvidersWith,
   GROUPS,
@@ -25,16 +27,16 @@ function ProvidersLoading() {
             <Settings.SectionTitle>{group.title}</Settings.SectionTitle>
           </Settings.SectionDetails>
           <Settings.List>
-            <Settings.Card className={styles.pending}>
+            <Settings.Item>
               <span className={styles.bone} data-part="logo" />
               <span className={styles.bone} data-part="title" />
               <span className={styles.bone} data-part="control" />
-            </Settings.Card>
-            <Settings.Card className={styles.pending}>
+            </Settings.Item>
+            <Settings.Item>
               <span className={styles.bone} data-part="logo" />
               <span className={styles.bone} data-part="title" />
               <span className={styles.bone} data-part="control" />
-            </Settings.Card>
+            </Settings.Item>
           </Settings.List>
         </Settings.Section>
       ))}
@@ -43,15 +45,16 @@ function ProvidersLoading() {
 }
 
 export function AgentSection() {
-  const [agent, , loaded] = usePrefs("agent");
-  const [error, setError] = useState("");
+  const prefs = useAgentPrefs();
+  const { agent, loaded } = prefs;
+  const [keysFailed, setKeysFailed] = useState(false);
   const [keysLoaded, setKeysLoaded] = useState(false);
   const [keys, setKeys] = useState<Array<KeyRow>>([]);
 
   const showKeys = useCallback((rows: Array<KeyRow>) => {
     setKeys(rows);
     setKeysLoaded(true);
-    setError("");
+    setKeysFailed(false);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -60,7 +63,7 @@ export function AgentSection() {
 
   const fail = useCallback((cause: unknown) => {
     log.error(cause);
-    setError("Could not load providers. Try again.");
+    setKeysFailed(true);
   }, []);
 
   useEffect(() => {
@@ -71,14 +74,21 @@ export function AgentSection() {
       .catch(fail);
   }, [showKeys, fail]);
 
+  const retry = () => {
+    if (prefs.failed) prefs.retry();
+    if (!keysFailed) return;
+    setKeysFailed(false);
+    void refresh().catch(fail);
+  };
+
   return (
     <Settings.Page>
       <Settings.Header>
         <Settings.HeaderText>
           <Settings.Title>Providers</Settings.Title>
           <Settings.Description>
-            Connect the AI providers your fish use with your keys or a local
-            host you run.
+            Connect the AI providers your fish use, then choose which of their
+            models they can pick.
           </Settings.Description>
         </Settings.HeaderText>
       </Settings.Header>
@@ -99,23 +109,20 @@ export function AgentSection() {
           onPatchAgent={(patch) => savePrefsSection("agent", patch)}
           onRefresh={refresh}
         />
-      ) : error ? (
-        <Settings.List>
-          <Settings.Item>
-            <Settings.ItemDetails>
-              <Settings.ItemTitle>Providers unavailable</Settings.ItemTitle>
-              <Settings.ItemDescription>{error}</Settings.ItemDescription>
-            </Settings.ItemDetails>
-            <Settings.ItemControl>
-              <Button size="sm" onClick={() => void refresh().catch(fail)}>
-                Retry
-              </Button>
-            </Settings.ItemControl>
-          </Settings.Item>
-        </Settings.List>
+      ) : prefs.failed || keysFailed ? (
+        <LoadFailed
+          what="Providers"
+          description={
+            prefs.failed
+              ? PREFS_LOAD_FAILED
+              : "Pond couldn't read your provider connections. Try again."
+          }
+          onRetry={retry}
+        />
       ) : (
         <ProvidersLoading />
       )}
+      {loaded && keysLoaded ? <ModelsSettings /> : null}
     </Settings.Page>
   );
 }

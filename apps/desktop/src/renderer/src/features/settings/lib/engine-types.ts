@@ -47,37 +47,7 @@ export type FieldItem = ItemBase &
         step?: number;
         suffix?: string;
       }
-    | {
-        control: "stepper";
-        min: number;
-        max: number;
-        step?: number;
-        fallback?: number;
-      }
-    | {
-        control: "number";
-        min: number;
-        max: number;
-        unit?: string;
-        width?: number;
-      }
-    | { control: "color" }
   );
-
-export interface ButtonItem {
-  control: "button";
-  key: string;
-  title: string;
-  description?: ReactNode;
-  tooltip?: string;
-  keywords?: Array<string>;
-  label: ReactNode;
-  variant?: "secondary" | "destructive";
-  visible?: (values: SettingsValues) => boolean;
-  disabled?: (values: SettingsValues) => boolean;
-  prefsKey?: keyof Prefs;
-  onClick: () => void;
-}
 
 export interface CustomItem {
   control: "custom";
@@ -91,7 +61,7 @@ export interface CustomItem {
   render: (binding: Binding) => ReactNode;
 }
 
-export type Item = FieldItem | ButtonItem | CustomItem;
+export type Item = FieldItem | CustomItem;
 
 export interface GroupConfig {
   title?: ReactNode;
@@ -124,22 +94,7 @@ type FieldControl =
       max: number;
       step?: number;
       suffix?: string;
-    }
-  | {
-      control: "stepper";
-      min: number;
-      max: number;
-      step?: number;
-      fallback?: number;
-    }
-  | {
-      control: "number";
-      min: number;
-      max: number;
-      unit?: string;
-      width?: number;
-    }
-  | { control: "color" };
+    };
 
 interface FieldMeta {
   title: string;
@@ -158,11 +113,7 @@ type OverrideFieldItem = {
   [K in keyof Prefs]: TypedFieldItem<Prefs[K]> & { prefsKey: K };
 }[keyof Prefs];
 
-type TypedItem<V> =
-  | TypedFieldItem<V>
-  | OverrideFieldItem
-  | ButtonItem
-  | CustomItem;
+type TypedItem<V> = TypedFieldItem<V> | OverrideFieldItem | CustomItem;
 
 interface TypedGroupInput<V> {
   title?: ReactNode;

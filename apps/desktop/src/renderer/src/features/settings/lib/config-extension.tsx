@@ -1,15 +1,41 @@
+import { Settings } from "@pond/ui";
 import { ExtensionSources } from "@/features/settings/components/sections/extension";
+import { ExtensionStatus } from "@/features/settings/components/sections/extension/status";
 import { defineSection } from "@/features/settings/lib/engine-types";
 
 export const extensionSection = defineSection("extension", {
   title: "Browser Extension",
   description:
-    "Every browser with the Pond extension picks these up the next time you open it or save.",
-  keywords: ["chrome", "firefox", "arc", "browser", "capture", "screenshot"],
+    "Save pages, images, and posts to this library from Chrome, Firefox, Arc, and Safari.",
+  keywords: [
+    "chrome",
+    "firefox",
+    "arc",
+    "safari",
+    "browser",
+    "capture",
+    "screenshot",
+    "connected",
+    "install",
+  ],
   groups: [
+    { render: () => <ExtensionStatus /> },
     {
-      title: "General",
       items: [
+        {
+          control: "custom",
+          key: "settings",
+          standalone: true,
+          render: () => (
+            <Settings.SectionDetails>
+              <Settings.SectionTitle>Settings</Settings.SectionTitle>
+              <Settings.SectionDescription>
+                Each browser picks up changes the next time you open the
+                extension or save.
+              </Settings.SectionDescription>
+            </Settings.SectionDetails>
+          ),
+        },
         {
           control: "select",
           key: "toolbar",

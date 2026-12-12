@@ -38,5 +38,5 @@ it("tells you when Pond couldn't apply a window setting", async () => {
   });
   const toast = nextToastTitle();
   applyFor("launchHidden")();
-  expect(await toast).toBe("Couldn't apply this setting");
+  expect(await toast).toBe("Couldn't Apply This Setting");
 });

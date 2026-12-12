@@ -403,3 +403,27 @@ describe("app.navigate", () => {
     expect(lastNativeContactAt()).toBe(before);
   });
 });
+
+describe("extension contact", () => {
+  it("records when a browser extension last reached Pond", async () => {
+    vi.useFakeTimers({ now: 1000 });
+    try {
+      await dispatchNative({ type: "hello" }, ports());
+      expect(lastNativeContactAt()).toBe(1000);
+      vi.setSystemTime(5000);
+      await dispatchNative({ type: "extension.settings" }, ports());
+      expect(lastNativeContactAt()).toBe(5000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("doesn't count the share extension importing files", async () => {
+    const before = lastNativeContactAt();
+    await dispatchNative(
+      { type: "files.import", paths: ["/inbox/a/b.png"] },
+      ports({ importSharedFiles: async () => ({ ids: ["s1"] }) }),
+    );
+    expect(lastNativeContactAt()).toBe(before);
+  });
+});

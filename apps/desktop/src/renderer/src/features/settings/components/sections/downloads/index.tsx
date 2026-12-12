@@ -1,5 +1,6 @@
 import { EXTERNAL_SOURCE_IDS } from "@pond/schema/sources";
 import type { ExternalSource } from "@pond/schema/sources";
+import { Button, Settings } from "@pond/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import type { Binding } from "@/features/settings/components/engine";
@@ -12,6 +13,11 @@ import type {
   ImageDownloadValues,
   VideoDownloadValues,
 } from "@/features/settings/lib/download-sources";
+import { group } from "@/features/settings/lib/engine-types";
+import type {
+  GroupConfig,
+  SettingsValues,
+} from "@/features/settings/lib/engine-types";
 import {
   DEFAULT_IMAGE_DOWNLOAD,
   DEFAULT_VIDEO_DOWNLOAD,
@@ -92,6 +98,8 @@ const EMPTY_DOWNLOADS: DownloadSettings = {
 export function useDownloadSettings() {
   return useQuery<DownloadSettings>({
     queryKey: DOWNLOADS_KEY,
+    /** A failed read stays failed until Try Again, so rows that mount in its place don't refetch and flip back to loading. */
+    retryOnMount: false,
     queryFn: async () =>
       readDownloads(
         DownloadSettingsSchema.parse(
@@ -100,6 +108,49 @@ export function useDownloadSettings() {
       ),
   });
 }
+
+/** Set when the first read fails, so the groups step aside for an error row instead of showing defaults. */
+type DownloadLoadState = { loadFailed: boolean };
+
+export const downloadsLoadFailed = (v: SettingsValues) => v.loadFailed === true;
+
+function useDownloadLoadState(): DownloadLoadState {
+  const { data, isError } = useDownloadSettings();
+  return { loadFailed: isError && !data };
+}
+
+function DownloadsLoadFailed() {
+  const { refetch, isFetching } = useDownloadSettings();
+  return (
+    <Settings.List>
+      <Settings.Item>
+        <Settings.ItemDetails>
+          <Settings.ItemTitle>
+            Couldn&apos;t Load Download Settings
+          </Settings.ItemTitle>
+          <Settings.ItemDescription role="alert" data-error>
+            Pond couldn&apos;t read your download settings. Try again.
+          </Settings.ItemDescription>
+        </Settings.ItemDetails>
+        <Settings.ItemControl>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={isFetching}
+            onClick={() => void refetch()}
+          >
+            Try Again
+          </Button>
+        </Settings.ItemControl>
+      </Settings.Item>
+    </Settings.List>
+  );
+}
+
+export const downloadsLoadFailedGroup: GroupConfig = group.with(
+  () => ({ values: useDownloadLoadState(), loaded: true, patch: () => {} }),
+  { visible: downloadsLoadFailed, render: () => <DownloadsLoadFailed /> },
+);
 
 let downloadSaveQueue = Promise.resolve();
 
@@ -114,7 +165,7 @@ function useSaveDownloads() {
     downloadSaveQueue = operation.catch(() => {
       notify({
         id: "download-prefs-error",
-        title: "Couldn't save download settings",
+        title: "Couldn't Save Download Settings",
         description: "Your previous setting is unchanged. Try again.",
         timeout: 8000,
       });
@@ -124,13 +175,17 @@ function useSaveDownloads() {
 
 export function useVideoDownloadBinding(
   source?: ExternalSource,
-): Binding<VideoDownloadValues> {
+): Binding<VideoDownloadValues & DownloadLoadState> {
   const { data } = useDownloadSettings();
   const save = useSaveDownloads();
+  const load = useDownloadLoadState();
   return {
-    values: videoDownloadValues(data ?? EMPTY_DOWNLOADS, source),
+    values: {
+      ...videoDownloadValues(data ?? EMPTY_DOWNLOADS, source),
+      ...load,
+    },
     loaded: Boolean(data),
-    patch: ({ followsGlobal: _locked, ...delta }) => {
+    patch: ({ followsGlobal: _locked, loadFailed: _failed, ...delta }) => {
       if (!data) return;
       save(() =>
         window.pond.query("settings.setVideoDownload", { ...delta, source }),
@@ -141,13 +196,17 @@ export function useVideoDownloadBinding(
 
 export function useImageDownloadBinding(
   source?: ExternalSource,
-): Binding<ImageDownloadValues> {
+): Binding<ImageDownloadValues & DownloadLoadState> {
   const { data } = useDownloadSettings();
   const save = useSaveDownloads();
+  const load = useDownloadLoadState();
   return {
-    values: imageDownloadValues(data ?? EMPTY_DOWNLOADS, source),
+    values: {
+      ...imageDownloadValues(data ?? EMPTY_DOWNLOADS, source),
+      ...load,
+    },
     loaded: Boolean(data),
-    patch: ({ followsGlobal: _locked, ...delta }) => {
+    patch: ({ followsGlobal: _locked, loadFailed: _failed, ...delta }) => {
       if (!data) return;
       save(() =>
         window.pond.query("settings.setImageDownload", { ...delta, source }),
@@ -158,12 +217,14 @@ export function useImageDownloadBinding(
 
 export function useSourceCustomBinding(
   source: ExternalSource,
-): Binding<{ useGlobal: boolean }> {
+): Binding<{ useGlobal: boolean } & DownloadLoadState> {
   const { data } = useDownloadSettings();
   const save = useSaveDownloads();
+  const load = useDownloadLoadState();
   return {
     values: {
       useGlobal: !hasSourceOverrides(data ?? EMPTY_DOWNLOADS, source),
+      ...load,
     },
     loaded: Boolean(data),
     patch: ({ useGlobal }) => {

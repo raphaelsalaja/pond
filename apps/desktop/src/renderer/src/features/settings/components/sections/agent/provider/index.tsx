@@ -1,19 +1,15 @@
-import {
-  IconCircleCheck as Connected,
-  IconInputPasswordEdit as Edit,
-  IconExternalLink as ExternalLink,
-  IconEye as Eye,
-  IconEyeSlash as EyeOff,
-  IconTrash as Trash,
-} from "@pond/icons";
+import { IconEye as Eye, IconEyeSlash as EyeOff } from "@pond/icons";
 import { Button, Field, Input, Settings, Switch } from "@pond/ui";
+import type { MenuItemSpec } from "@pond/ui";
 import { providerGroup } from "@shared/assistant";
 import type { AssistantProvider } from "@shared/assistant";
 import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence } from "motion/react";
 import { useRef, useState } from "react";
 import { AnimateHeight } from "@/shared/components/animate-height";
+import { SpecMoreMenu } from "@/shared/components/spec-context-menu";
 import { IS_MAC } from "@/shared/lib/platform";
+import { notify } from "@/shared/lib/toast";
 import { ProviderLogo } from "../icons";
 import type { AgentPrefs, KeyRow } from "../types";
 import styles from "./styles.module.css";
@@ -39,6 +35,38 @@ function failMessage(cause: unknown, fallback: string) {
   return cause instanceof Error ? cause.message : fallback;
 }
 
+/** The host a local server listens on, like `localhost:11434`, or the setting as typed when it isn't a URL. */
+function endpointHost(endpoint: string) {
+  return URL.canParse(endpoint) ? new URL(endpoint).host : endpoint;
+}
+
+interface ConnectionStatus {
+  tone: "on" | "off";
+  text: string;
+}
+
+/** The row's status line: how a provider is connected, or that it isn't. */
+export function connectionStatus(
+  id: AssistantProvider,
+  row: KeyRow | undefined,
+  endpoint: string | undefined,
+): ConnectionStatus {
+  if (!row?.hasKey) return { tone: "off", text: "Not connected" };
+  if (!row.enabled) return { tone: "off", text: "Turned off" };
+  if (id === "apple") return { tone: "on", text: "Runs on this Mac" };
+  if (id === "codex") return { tone: "on", text: "Uses your ChatGPT plan" };
+  if (id === "claude-code") {
+    return { tone: "on", text: "Uses your Claude plan" };
+  }
+  if ((id === "ollama" || id === "lmstudio") && endpoint) {
+    return { tone: "on", text: `Connected to ${endpointHost(endpoint)}` };
+  }
+  if (providerGroup(id) === "cloud") {
+    return { tone: "on", text: "Connected with an API key" };
+  }
+  return { tone: "on", text: "Connected" };
+}
+
 export function ProviderConnection({
   catalog,
   row,
@@ -46,6 +74,7 @@ export function ProviderConnection({
   onPatchAgent,
   onRefresh,
   onRemoved,
+  opened = false,
 }: {
   catalog: Catalog;
   row: KeyRow | undefined;
@@ -53,6 +82,8 @@ export function ProviderConnection({
   onPatchAgent: (patch: Partial<AgentPrefs>) => void | Promise<void>;
   onRefresh: () => Promise<void>;
   onRemoved?: () => void;
+  /** Opens the form on mount, for a provider just picked from Add Provider; Cancel then takes it back off the list. */
+  opened?: boolean;
 }) {
   const connected = Boolean(row?.hasKey);
   const subscription = providerGroup(catalog.id) === "subscription";
@@ -68,7 +99,8 @@ export function ProviderConnection({
         : catalog.id === "azure"
           ? agent.azureResourceName
           : undefined;
-  const [editing, setEditing] = useState(!connected);
+  const [editing, setEditing] = useState(opened && !connected);
+  const [removeOnCancel] = useState(opened && !connected);
   const [keyDraft, setKeyDraft] = useState("");
   const [endpointDraft, setEndpointDraft] = useState(endpoint ?? "");
   const [syncedEndpoint, setSyncedEndpoint] = useState(endpoint);
@@ -98,6 +130,18 @@ export function ProviderConnection({
       queryClient.invalidateQueries({ queryKey: ["all-provider-models"] }),
       queryClient.invalidateQueries({ queryKey: ["assistant-models"] }),
     ]);
+  };
+  /** The form shows its own errors; a closed row has nowhere to put one, so it raises a toast. */
+  const report = (title: string, message: string) => {
+    if (editing) {
+      setError(message);
+      return;
+    }
+    notify({
+      id: `agent-provider-${catalog.id}`,
+      title,
+      description: "Try again.",
+    });
   };
   const save = async () => {
     if (saving) return;
@@ -146,12 +190,12 @@ export function ProviderConnection({
           await onPatchAgent(endpointPatch(catalog.id, endpoint));
         } catch {
           setError(
-            "Could not restore the previous endpoint. Check the settings and try again.",
+            "Couldn't restore the previous endpoint. Check the settings and try again.",
           );
           return;
         }
       }
-      setError(failMessage(error_, "Could not save provider. Try again."));
+      setError(failMessage(error_, "Couldn't save provider. Try again."));
     } finally {
       setSaving(false);
     }
@@ -163,7 +207,7 @@ export function ProviderConnection({
       const result = await window.pond.query("agent.removeKey", {
         provider: catalog.id,
       });
-      if (!result.ok) throw new Error("Could not remove provider. Try again.");
+      if (!result.ok) throw new Error("Couldn't remove provider. Try again.");
       await onPatchAgent({
         addedProviders: (agent.addedProviders ?? []).filter(
           (id) => id !== catalog.id,
@@ -172,7 +216,10 @@ export function ProviderConnection({
       await refresh();
       onRemoved?.();
     } catch {
-      setError("Could not remove provider. Try again.");
+      report(
+        `Couldn't Remove ${catalog.provider}`,
+        "Couldn't remove provider. Try again.",
+      );
     } finally {
       setSaving(false);
     }
@@ -183,83 +230,102 @@ export function ProviderConnection({
     setRevealed(false);
     setError("");
     setInvalid({ key: false, endpoint: false });
-    if (connected) {
+    if (connected || !removeOnCancel) {
       setEditing(false);
       return;
     }
     void remove();
   };
+  const openForm = () => {
+    setEditing(true);
+    setReopened(true);
+  };
+  const status = connectionStatus(catalog.id, row, endpoint);
+  const menuItems = (): Array<MenuItemSpec> => [
+    {
+      label: "Edit Connection",
+      hidden: !connected || editing,
+      disabled: saving,
+      onClick: openForm,
+    },
+    {
+      label: `Open ${catalog.provider}`,
+      hidden: !setupUrl,
+      onClick: () => {
+        if (setupUrl) void window.pond.openExternal(setupUrl);
+      },
+    },
+    { type: "separator" },
+    {
+      label: "Remove",
+      variant: "destructive",
+      disabled: saving,
+      onClick: () => void remove(),
+    },
+  ];
   const toggleEnabled = async (enabled: boolean) => {
-    const result = await window.pond.query("agent.setKeyEnabled", {
-      provider: catalog.id,
-      enabled,
-    });
-    if (!result.ok) {
-      setError("Could not update provider. Try again.");
-      return;
+    setSaving(true);
+    setError("");
+    try {
+      const result = await window.pond.query("agent.setKeyEnabled", {
+        provider: catalog.id,
+        enabled,
+      });
+      if (!result.ok) throw new Error("Couldn't update provider. Try again.");
+      await refresh();
+    } catch {
+      report(
+        `Couldn't ${enabled ? "Turn On" : "Turn Off"} ${catalog.provider}`,
+        "Couldn't update provider. Try again.",
+      );
+    } finally {
+      setSaving(false);
     }
-    await refresh();
   };
   return (
-    <Settings.Card aria-label={catalog.provider}>
-      <ProviderLogo provider={catalog.id} size={20} />
-      <Settings.CardTitle>{catalog.provider}</Settings.CardTitle>
-      {connected ? (
-        <span className={styles.status} role="img" aria-label="Connected">
-          <Connected size={12} aria-hidden="true" />
-        </span>
-      ) : null}
-      <Settings.CardAction>
-        {editing ? null : (
-          <Button
-            type="button"
-            icon
-            size="xs"
-            variant="ghost"
-            disabled={saving}
-            aria-label={`Edit ${catalog.provider}`}
-            onClick={() => {
-              setEditing(true);
-              setReopened(true);
-            }}
-          >
-            <Edit size={12} />
-          </Button>
-        )}
-        <Button
-          type="button"
-          icon
-          size="xs"
-          variant="ghost"
-          disabled={saving}
-          aria-label={`Remove ${catalog.provider}`}
-          onClick={() => void remove()}
-        >
-          <Trash size={12} />
-        </Button>
-        {setupUrl ? (
-          <Button
-            type="button"
-            icon
-            size="xs"
-            variant="ghost"
-            aria-label={`Open ${catalog.provider}`}
-            onClick={() => {
-              void window.pond.openExternal(setupUrl);
-            }}
-          >
-            <ExternalLink size={12} />
-          </Button>
-        ) : null}
-        <Switch.Root
-          aria-label={`Enable ${catalog.provider}`}
-          checked={row?.enabled !== false}
-          disabled={saving}
-          onCheckedChange={(enabled) => {
-            void toggleEnabled(enabled);
-          }}
-        />
-      </Settings.CardAction>
+    <div
+      className={styles.connection}
+      role="group"
+      aria-label={catalog.provider}
+    >
+      <Settings.Item>
+        <Settings.ItemIcon>
+          <ProviderLogo provider={catalog.id} size={20} />
+        </Settings.ItemIcon>
+        <Settings.ItemDetails>
+          <Settings.ItemTitle>{catalog.provider}</Settings.ItemTitle>
+          <Settings.ItemDescription status={status.tone}>
+            {status.text}
+          </Settings.ItemDescription>
+        </Settings.ItemDetails>
+        <Settings.ItemControl>
+          {connected || editing ? null : (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={saving}
+              onClick={openForm}
+            >
+              {subscription ? "Sign In" : "Connect"}
+            </Button>
+          )}
+          <SpecMoreMenu
+            label={`More ${catalog.provider} Actions`}
+            buildItems={menuItems}
+          />
+          {connected ? (
+            <Switch.Root
+              aria-label={`Enable ${catalog.provider}`}
+              checked={row?.enabled !== false}
+              disabled={saving}
+              onCheckedChange={(enabled) => {
+                void toggleEnabled(enabled);
+              }}
+            />
+          ) : null}
+        </Settings.ItemControl>
+      </Settings.Item>
       <AnimatePresence initial={false}>
         {editing ? (
           <AnimateHeight
@@ -275,7 +341,7 @@ export function ProviderConnection({
                 void save();
               }}
             >
-              <Settings.CardContent className={styles.content}>
+              <div className={styles.content}>
                 {apple ? (
                   <p className={styles.instructions}>
                     Uses the model built into macOS, so nothing leaves your Mac.
@@ -373,8 +439,8 @@ export function ProviderConnection({
                     {error}
                   </p>
                 ) : null}
-              </Settings.CardContent>
-              <Settings.CardFooter className={styles.footer}>
+              </div>
+              <div className={styles.footer}>
                 <Button
                   type="button"
                   variant="text"
@@ -390,11 +456,11 @@ export function ProviderConnection({
                       ? "Save API Key"
                       : "Save"}
                 </Button>
-              </Settings.CardFooter>
+              </div>
             </form>
           </AnimateHeight>
         ) : null}
       </AnimatePresence>
-    </Settings.Card>
+    </div>
   );
 }

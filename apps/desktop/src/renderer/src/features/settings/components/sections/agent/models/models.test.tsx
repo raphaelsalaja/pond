@@ -10,7 +10,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { bridge } from "@/shared/test/pond-bridge";
-import { ModelCatalogTable, ModelsSection } from "./index";
+import { ModelCatalogTable, ModelsSettings } from "./index";
 
 const connectedProviders = ASSISTANT_MODELS.map((entry) => ({
   provider: entry.id,
@@ -75,7 +75,7 @@ it("lists local models in the catalog without install suggestions", async () => 
   });
   const host = document.createElement("div");
   document.body.append(host);
-  const { root, render, client } = renderWithQuery(host, <ModelsSection />);
+  const { root, render, client } = renderWithQuery(host, <ModelsSettings />);
   try {
     await act(async () => render());
     await vi.waitFor(() => expect(host.textContent).toContain("gemma4:e2b"));
@@ -126,7 +126,7 @@ it("persists visibility, preserves it after rejection, and restores all models",
       ),
     );
     const alpha = host.querySelector<HTMLButtonElement>(
-      '[aria-label="Show Alpha in model pickers"]',
+      '[aria-label="Show Alpha in Model Pickers"]',
     );
     if (!alpha) throw new Error("Missing model checkbox");
     expect(host.textContent).toContain("200K");
@@ -168,7 +168,7 @@ it("persists visibility, preserves it after rejection, and restores all models",
     expect(saved?.openai).toEqual(["beta"]);
     expect(alpha.getAttribute("aria-checked")).toBe("false");
     expect(host.querySelector('[role="alert"]')?.textContent).toContain(
-      "Could not save",
+      "Couldn't save",
     );
     reject = false;
     const hideAll = [...host.querySelectorAll("button")].find(
@@ -292,7 +292,7 @@ it("collapses providers independently and reveals search matches", async () => {
     expect(anthropic.getAttribute("aria-expanded")).toBe("true");
     expect(host.textContent).toContain("Claude Sonnet 4");
     await act(async () => anthropic.click());
-    const search = host.querySelector('[aria-label="Search models"]');
+    const search = host.querySelector('[aria-label="Search Models"]');
     if (!isHTMLTag(search, "input")) {
       throw new Error("Missing search field");
     }
@@ -357,17 +357,17 @@ it("shows a retryable unavailable state when the catalog fails to load", async (
   });
   const host = document.createElement("div");
   document.body.append(host);
-  const { root, render } = renderWithQuery(host, <ModelsSection />);
+  const { root, render } = renderWithQuery(host, <ModelsSettings />);
   try {
     await act(async () => render());
     await vi.waitFor(() => {
-      expect(host.textContent).toContain("Models unavailable");
+      expect(host.textContent).toContain("Couldn't Load Models");
     });
-    expect(host.textContent).toContain("Could not load models. Try again.");
+    expect(host.textContent).toContain("Couldn't load models. Try again.");
     expect(host.textContent).not.toContain("Connect a provider first");
     expect(host.textContent).not.toContain("Show All");
     const retry = [...host.querySelectorAll("button")].find(
-      (button) => button.textContent === "Retry",
+      (button) => button.textContent === "Try Again",
     );
     expect(retry).not.toBeUndefined();
     const before = listCalls;
@@ -390,24 +390,22 @@ it("keeps loaded models when some providers fail", async () => {
           : {
               ok: false,
               models: [],
-              error: `Could not load models from ${provider}. Try again.`,
+              error: `Couldn't load models from ${provider}. Try again.`,
             },
     },
   });
   const host = document.createElement("div");
   document.body.append(host);
-  const { root, render } = renderWithQuery(host, <ModelsSection />);
+  const { root, render } = renderWithQuery(host, <ModelsSettings />);
   try {
     await act(async () => render());
     await vi.waitFor(() => {
       expect(host.textContent).toContain("GPT-4.1");
     });
-    expect(host.textContent).toContain(
-      "Some providers could not load models. Try again.",
-    );
-    expect(host.textContent).toContain("Retry");
+    expect(host.textContent).toContain("Some providers couldn't load models.");
+    expect(host.textContent).toContain("Try Again");
     expect(host.textContent).toContain("Show All");
-    expect(host.textContent).not.toContain("Models unavailable");
+    expect(host.textContent).not.toContain("Couldn't Load Models");
   } finally {
     await act(async () => root.unmount());
     host.remove();
@@ -434,7 +432,7 @@ it("shows ready providers while another provider is still loading", async () => 
   });
   const host = document.createElement("div");
   document.body.append(host);
-  const { root, render, client } = renderWithQuery(host, <ModelsSection />);
+  const { root, render, client } = renderWithQuery(host, <ModelsSettings />);
   try {
     await act(async () => render());
     await vi.waitFor(() => expect(host.textContent).toContain("GPT-4.1"));
@@ -479,7 +477,7 @@ it("keeps cached models across page visits and refreshes stale data in place", a
   });
   const host = document.createElement("div");
   document.body.append(host);
-  const { root, render, client } = renderWithQuery(host, <ModelsSection />);
+  const { root, render, client } = renderWithQuery(host, <ModelsSettings />);
   try {
     await act(async () => render());
     await vi.waitFor(() => expect(host.textContent).toContain("GPT-4.1"));
@@ -497,7 +495,7 @@ it("keeps cached models across page visits and refreshes stale data in place", a
     expect(calls).toBeGreaterThan(initialCalls);
     expect(host.textContent).toContain("GPT-4.1");
     expect(
-      host.querySelector('[aria-label="Loading models"][aria-busy="true"]'),
+      host.querySelector('[aria-label="Loading Models"][aria-busy="true"]'),
     ).toBeNull();
     await act(async () => {
       refresh.resolve({
@@ -522,10 +520,8 @@ it("keeps cached models across page visits and refreshes stale data in place", a
       await vi.advanceTimersByTimeAsync(1);
     });
     expect(host.textContent).toContain("GPT-4.1");
-    expect(host.textContent).toContain(
-      "Some providers could not load models. Try again.",
-    );
-    expect(host.textContent).not.toContain("Models unavailable");
+    expect(host.textContent).toContain("Some providers couldn't load models.");
+    expect(host.textContent).not.toContain("Couldn't Load Models");
   } finally {
     refresh.resolve({ ok: true, models: [] });
     await act(async () => root.unmount());
@@ -549,11 +545,11 @@ it("shows an accessible loading placeholder only before the first catalog arrive
   });
   const host = document.createElement("div");
   document.body.append(host);
-  const { root, render, client } = renderWithQuery(host, <ModelsSection />);
+  const { root, render, client } = renderWithQuery(host, <ModelsSettings />);
   try {
     await act(async () => render());
     expect(
-      host.querySelector('[aria-label="Loading models"][aria-busy="true"]'),
+      host.querySelector('[aria-label="Loading Models"][aria-busy="true"]'),
     ).not.toBeNull();
     expect(host.querySelector('[role="status"]')?.textContent).toBe(
       "Loading models",
@@ -592,7 +588,7 @@ it("only requests connected enabled providers and hides disconnected cached mode
   });
   const host = document.createElement("div");
   document.body.append(host);
-  const { root, render, client } = renderWithQuery(host, <ModelsSection />);
+  const { root, render, client } = renderWithQuery(host, <ModelsSettings />);
   client.setQueryData(["all-provider-models", "anthropic"], {
     ok: true,
     models: [{ id: "old-model", name: "Cached disconnected model" }],
@@ -612,7 +608,7 @@ it("only requests connected enabled providers and hides disconnected cached mode
       expect(host.textContent).toContain("Connect a provider first."),
     );
     expect(host.textContent).not.toContain("Live model");
-    expect(host.textContent).not.toContain("Models unavailable");
+    expect(host.textContent).not.toContain("Couldn't Load Models");
     expect(requested).toEqual(["openai"]);
     connections = [
       { provider: "ollama", hasKey: true, enabled: true, masked: null },

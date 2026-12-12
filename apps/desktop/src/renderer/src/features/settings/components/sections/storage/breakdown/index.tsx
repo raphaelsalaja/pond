@@ -27,11 +27,16 @@ export function StorageBreakdown({ breakdown }: { breakdown: Breakdown }) {
   const segments = storageSegments(breakdown);
   if (!segments.length) return null;
 
+  /** Focus follows the scroll, so keyboard and screen reader users land on the list they picked. */
   function reveal(id: string) {
-    document.getElementById(id)?.scrollIntoView({
+    const target = document.getElementById(id);
+    if (!target) return;
+    target.scrollIntoView({
       block: "start",
       behavior: reduceMotion ? "auto" : "smooth",
     });
+    if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+    target.focus({ preventScroll: true });
   }
 
   return (
@@ -49,7 +54,7 @@ export function StorageBreakdown({ breakdown }: { breakdown: Breakdown }) {
               />
             ))}
         </div>
-        <ul className={styles.legend} aria-label="Library storage by category">
+        <ul className={styles.legend} aria-label="Library Storage by Category">
           {segments.map((segment) => {
             const target = sectionForCategory(segment.key);
             return (

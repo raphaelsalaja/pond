@@ -68,7 +68,42 @@ it("shows an empty list", async () => {
   const view = await render(<FishServersSection />);
   try {
     expect(view.host.textContent).toContain("Tools for Fish");
-    expect(view.host.textContent).toContain("No servers");
+    expect(view.host.textContent).toContain("No Servers");
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("says the list didn't load instead of claiming there are no servers", async () => {
+  let fail = true;
+  bridge.use({
+    query: {
+      "fishMcp.list": () => {
+        if (fail) throw new Error("IPC closed");
+        return [{ server: github, state: "idle", tools: [] }];
+      },
+    },
+  });
+  const view = await render(<FishServersSection />);
+  try {
+    expect(view.host.textContent).toContain("Couldn't Load Servers");
+    expect(view.host.textContent).not.toContain("No Servers");
+    const retry = [...view.host.querySelectorAll("button")].find(
+      (button) => button.textContent === "Try Again",
+    );
+    if (!retry) {
+      throw new Error("Missing Try Again button");
+    }
+    fail = false;
+    await act(async () => retry.click());
+    await act(
+      () =>
+        new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        }),
+    );
+    expect(view.host.textContent).toContain("github");
+    expect(view.host.textContent).not.toContain("Couldn't Load Servers");
   } finally {
     await view.unmount();
   }
@@ -100,6 +135,12 @@ it("shows a failed server's error and a connected server's tool count", async ()
     const error = view.host.querySelector("[data-error]");
     expect(error?.textContent).toBe("spawn npx ENOENT");
     expect(view.host.textContent).toContain("Connected, 1 tool");
+    expect(view.host.textContent).toContain("2 Servers");
+    expect(
+      [...view.host.querySelectorAll("[data-status]")].map((line) =>
+        line.getAttribute("data-status"),
+      ),
+    ).toEqual(["error", "on"]);
   } finally {
     await view.unmount();
   }

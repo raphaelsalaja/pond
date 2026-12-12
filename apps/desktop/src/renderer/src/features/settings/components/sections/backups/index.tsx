@@ -5,6 +5,7 @@ import { z } from "zod";
 import { TransferJobsPanel } from "@/features/downloads/transfers";
 import { prettyPath } from "@/shared/lib/pretty-path";
 import { playUiSuccess } from "@/shared/lib/sounds";
+import { LastBackupRow, useLastBackup } from "./summary";
 import styles from "./styles.module.css";
 
 const BackupResultSchema = z.discriminatedUnion("ok", [
@@ -36,6 +37,7 @@ function backupError(failure: { reason?: string; error?: string }): string {
 }
 
 export function BackupSettings() {
+  const last = useLastBackup();
   const [note, setNote] = useState<string | null>(null);
   const [celebrate, setCelebrate] = useState(false);
 
@@ -85,31 +87,58 @@ export function BackupSettings() {
   return (
     <>
       <Settings.List>
-        <Settings.Item id="setting-backups-backup">
-          <Settings.ItemDetails>
-            <Settings.ItemTitle>Back Up Library</Settings.ItemTitle>
-            <Settings.ItemDescription>
-              Copy the pond elsewhere. This library stays open.
-              <StatusNote
-                error={backup.error?.message}
-                status={note}
-                celebrate={celebrate}
-              />
-            </Settings.ItemDescription>
-          </Settings.ItemDetails>
-          <Settings.ItemControl>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={backup.isPending}
-              loading={backup.isPending}
-              onClick={() => backup.mutate()}
-            >
-              Backup
-            </Button>
-          </Settings.ItemControl>
-        </Settings.Item>
-        <Settings.Item id="setting-backups-restore">
+        {last.state === "ready" && !last.backup ? (
+          /** Backups have no switch or schedule: until the first one, this library has none. */
+          <Settings.Item id="setting-storage-backup">
+            <Settings.ItemDetails>
+              <Settings.ItemTitle>No Backup Yet</Settings.ItemTitle>
+              <Settings.ItemDescription status="off">
+                Pond hasn&apos;t copied this library anywhere else.
+                <StatusNote error={backup.error?.message} status={note} />
+              </Settings.ItemDescription>
+            </Settings.ItemDetails>
+            <Settings.ItemControl>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={backup.isPending}
+                loading={backup.isPending}
+                onClick={() => backup.mutate()}
+              >
+                Back Up Now
+              </Button>
+            </Settings.ItemControl>
+          </Settings.Item>
+        ) : (
+          <>
+            <LastBackupRow backup={last.backup} state={last.state} />
+            <Settings.Item id="setting-storage-backup">
+              <Settings.ItemDetails>
+                <Settings.ItemTitle>Back Up Library</Settings.ItemTitle>
+                <Settings.ItemDescription>
+                  Copy the pond elsewhere. This library stays open.
+                  <StatusNote
+                    error={backup.error?.message}
+                    status={note}
+                    celebrate={celebrate}
+                  />
+                </Settings.ItemDescription>
+              </Settings.ItemDetails>
+              <Settings.ItemControl>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={backup.isPending}
+                  loading={backup.isPending}
+                  onClick={() => backup.mutate()}
+                >
+                  Back Up
+                </Button>
+              </Settings.ItemControl>
+            </Settings.Item>
+          </>
+        )}
+        <Settings.Item id="setting-storage-restore">
           <Settings.ItemDetails>
             <Settings.ItemTitle>Restore Backup</Settings.ItemTitle>
             <Settings.ItemDescription>

@@ -116,8 +116,10 @@ function kickRescan(ids?: TaskScope): void {
   });
 }
 
-export function runEnrichment(): TaskResult {
-  kickRescan();
+/** Waits for the sweep to take the request, so a failed start reaches the caller. */
+export async function runEnrichment(): Promise<TaskResult> {
+  const { rescanEnrichment } = await import("./sweep");
+  rescanEnrichment();
   return { ok: true, message: "Enrichment sweep started." };
 }
 

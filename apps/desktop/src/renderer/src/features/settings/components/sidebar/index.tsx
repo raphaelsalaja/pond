@@ -2,7 +2,7 @@ import { IconFolderOpen, IconGift, IconRefresh } from "@pond/icons";
 import { Sidebar } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
 import Fuse from "fuse.js";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { requestUpdateCheck } from "@/features/settings/components/update-dialog/session";
 import {
   SETTINGS_MASTER_GROUPS,
@@ -12,11 +12,8 @@ import {
 import type { SectionDef } from "@/features/settings/lib/registry";
 import { SETTINGS_SEARCH_INDEX } from "@/features/settings/lib/search-index";
 import type { SettingsSearchEntry } from "@/features/settings/lib/search-index";
-import { SECTION_PRELOADS } from "@/features/settings/lib/sections";
 import { SearchChrome } from "@/shared/components/search-chrome";
 import { SpecMoreMenu } from "@/shared/components/spec-context-menu";
-import { useRouteLocation } from "@/shared/hooks/use-route-location";
-import { preloadWhenIdle } from "@/shared/lib/lazy-with-preload";
 import { openSettings } from "@/shared/lib/open-settings";
 import { FILE_MANAGER } from "@/shared/lib/platform";
 import { whatsNewDialog } from "@/shared/state/whats-new";
@@ -47,16 +44,7 @@ function moreItems(): Array<MenuItemSpec> {
   ];
 }
 
-export function SettingsSidebar() {
-  const pathname = useRouteLocation((location) => location.pathname);
-  useEffect(() => preloadWhenIdle(...SECTION_PRELOADS), []);
-  const activeSection = pathname.startsWith("/settings/")
-    ? pathname.slice("/settings/".length).split("/")[0]
-    : null;
-  return <SettingsSidebarView activeSection={activeSection ?? null} />;
-}
-
-export function SettingsSidebarView({
+export function SettingsSidebar({
   activeSection,
 }: {
   activeSection: string | null;

@@ -154,7 +154,7 @@ function ToolRow({
           if (next !== null) void change(next);
         }}
       >
-        <Select.Trigger size="sm" aria-label={`${tool.name} access`}>
+        <Select.Trigger size="sm" aria-label={`${tool.name} Access`}>
           <Select.Value />
         </Select.Trigger>
         <Select.Portal>
