@@ -32,6 +32,12 @@ export interface ExploreLayout {
    * `quick` returns the real map once it is ready.
    */
   arranging: boolean;
+  /**
+   * The scope has a real map and these are its cells, but Saves arrived or vectors completed since it was laid out and
+   * a fresh placement is still running: unplaced Saves stand in a spiral for now, and asking again without `quick`
+   * returns the corrected map once the run finishes.
+   */
+  placing: boolean;
 }
 
 /** One value per Save, packed: `labels` holds each distinct value once and `of[i]` indexes it, or is -1 for none. */

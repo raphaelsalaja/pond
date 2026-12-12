@@ -58,6 +58,7 @@ export function memoryMap(
       colors: new Int32Array(ids.length).fill(-1),
       waiting: 0,
       arranging: false,
+      placing: false,
     },
     cardUnits,
     focusCards,
