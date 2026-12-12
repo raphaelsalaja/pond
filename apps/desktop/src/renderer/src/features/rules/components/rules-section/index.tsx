@@ -123,6 +123,8 @@ export function RulesSection() {
     });
   };
 
+  const newRule = () => setEditing({ rule: null, initial: emptyRule() });
+
   return (
     <Settings.Page>
       <Settings.Header>
@@ -137,113 +139,139 @@ export function RulesSection() {
 
       <ApplyProgress rules={list.rules} />
 
-      <div className={styles.toolbar}>
-        <Input.Root className={styles.search} size="sm">
-          <Input.Icon>
-            <Magnifier size={12} />
-          </Input.Icon>
-          <Input.Field
-            aria-label="Search Rules"
-            placeholder="Search…"
-            spellCheck={false}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </Input.Root>
-        <ToggleGroup
-          aria-label="Show Rules"
-          value={[filter]}
-          onValueChange={(next) => {
-            const value = FILTERS.find((item) => item.value === next[0]);
-            if (value) setFilter(value.value);
-          }}
-        >
-          {FILTERS.map(({ value, label }) => (
-            <Toggle key={value} type="button" size="sm" value={value}>
-              {label}
-            </Toggle>
-          ))}
-        </ToggleGroup>
-        <RuleSelect.Single
-          value={sort}
-          label="Sort Rules"
-          width="content"
-          items={[
-            { value: "name" as const, label: "Name" },
-            { value: "edited" as const, label: "Last Edited" },
-            { value: "run" as const, label: "Last Run" },
-          ]}
-          onChange={setSort}
-        />
-        <span className={styles.spacer} />
-        <Button
-          variant="primary"
-          size="sm"
-          onClick={() => setEditing({ rule: null, initial: emptyRule() })}
-        >
-          New Rule
-        </Button>
-      </div>
-
       {error ? (
-        <p role="alert" className={styles.empty}>
-          Rules couldn’t be read.
-        </p>
-      ) : loaded && !list.rules.length ? (
-        <div className={styles.starters}>
-          <p className={styles.empty}>
-            A Rule files new Saves for you: when a Save arrives and matches its
-            conditions, Pond adds it to folders and tags. Start from one of
-            these, or make your own.
-          </p>
-          <div className={styles["starter-list"]}>
-            {RULE_STARTERS.map((starter) => (
-              <Button
-                key={starter.title}
-                variant="secondary"
-                size="sm"
-                onClick={() =>
-                  setEditing({ rule: null, initial: starter.rule })
-                }
-              >
-                {starter.title}
-              </Button>
-            ))}
-          </div>
-        </div>
-      ) : (
-        <Settings.List className={styles.list}>
-          <AnimatePresence initial={false}>
-            {visible.map((entry) => (
-              <motion.div
-                key={entry.rule.id}
-                layout={!reduce}
-                initial={reduce ? false : { opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: "auto" }}
-                exit={reduce ? { opacity: 0 } : { opacity: 0, height: 0 }}
-              >
-                <RuleRow
-                  entry={entry}
-                  names={names}
-                  onToggle={async (enabled) =>
-                    report(await writes.setEnabled(entry.rule.id, enabled))
-                  }
-                  onEdit={() =>
-                    setEditing({ rule: entry.rule, initial: entry.rule })
-                  }
-                  onDuplicate={async () =>
-                    report(await writes.duplicate(entry.rule.id))
-                  }
-                  onActivity={() => setActivity(entry.rule)}
-                  onDelete={() => confirmDelete(entry.rule)}
-                />
-              </motion.div>
-            ))}
-          </AnimatePresence>
-          {list.rules.length && !visible.length ? (
-            <p className={styles.empty}>No Rules match.</p>
-          ) : null}
+        <Settings.List>
+          <Settings.Item>
+            <Settings.ItemDetails>
+              <Settings.ItemTitle>Couldn&apos;t Load Rules</Settings.ItemTitle>
+              <Settings.ItemDescription role="alert" data-error>
+                Rules couldn’t be read. Reopen Settings to try again.
+              </Settings.ItemDescription>
+            </Settings.ItemDetails>
+          </Settings.Item>
         </Settings.List>
+      ) : loaded && !list.rules.length ? (
+        <Settings.List>
+          <Settings.Item>
+            <Settings.ItemDetails>
+              <Settings.ItemTitle>No Rules Yet</Settings.ItemTitle>
+              <Settings.ItemDescription>
+                When a new Save matches a Rule, Pond adds it to folders and
+                tags. Start from an example, or make your own.
+              </Settings.ItemDescription>
+            </Settings.ItemDetails>
+            <Settings.ItemControl>
+              <Button size="sm" variant="secondary" onClick={newRule}>
+                New Rule
+              </Button>
+            </Settings.ItemControl>
+          </Settings.Item>
+          <Settings.Item>
+            <div className={styles["starter-list"]}>
+              {RULE_STARTERS.map((starter) => (
+                <Button
+                  key={starter.title}
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    setEditing({ rule: null, initial: starter.rule })
+                  }
+                >
+                  {starter.title}
+                </Button>
+              ))}
+            </div>
+          </Settings.Item>
+        </Settings.List>
+      ) : (
+        <>
+          <div className={styles.toolbar}>
+            <Input.Root className={styles.search} size="sm">
+              <Input.Icon>
+                <Magnifier size={12} />
+              </Input.Icon>
+              <Input.Field
+                aria-label="Search Rules"
+                placeholder="Search…"
+                spellCheck={false}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </Input.Root>
+            <ToggleGroup
+              aria-label="Show Rules"
+              value={[filter]}
+              onValueChange={(next) => {
+                const value = FILTERS.find((item) => item.value === next[0]);
+                if (value) setFilter(value.value);
+              }}
+            >
+              {FILTERS.map(({ value, label }) => (
+                <Toggle key={value} type="button" size="sm" value={value}>
+                  {label}
+                </Toggle>
+              ))}
+            </ToggleGroup>
+            <RuleSelect.Single
+              value={sort}
+              label="Sort Rules"
+              width="content"
+              items={[
+                { value: "name" as const, label: "Name" },
+                { value: "edited" as const, label: "Last Edited" },
+                { value: "run" as const, label: "Last Run" },
+              ]}
+              onChange={setSort}
+            />
+          </div>
+          <Settings.List className={styles.list}>
+            <Settings.ListHeader>
+              <span>
+                {formatPlural(list.rules.length, {
+                  one: "Rule",
+                  other: "Rules",
+                })}
+              </span>
+              <Button size="sm" variant="secondary" onClick={newRule}>
+                New Rule
+              </Button>
+            </Settings.ListHeader>
+            <AnimatePresence initial={false}>
+              {visible.map((entry) => (
+                <motion.div
+                  key={entry.rule.id}
+                  layout={!reduce}
+                  initial={reduce ? false : { opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  exit={reduce ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                >
+                  <RuleRow
+                    entry={entry}
+                    names={names}
+                    onToggle={async (enabled) =>
+                      report(await writes.setEnabled(entry.rule.id, enabled))
+                    }
+                    onEdit={() =>
+                      setEditing({ rule: entry.rule, initial: entry.rule })
+                    }
+                    onDuplicate={async () =>
+                      report(await writes.duplicate(entry.rule.id))
+                    }
+                    onActivity={() => setActivity(entry.rule)}
+                    onDelete={() => confirmDelete(entry.rule)}
+                  />
+                </motion.div>
+              ))}
+            </AnimatePresence>
+            {list.rules.length && !visible.length ? (
+              <Settings.Item>
+                <Settings.ItemDescription>
+                  No Rules match.
+                </Settings.ItemDescription>
+              </Settings.Item>
+            ) : null}
+          </Settings.List>
+        </>
       )}
       {stale ? (
         <p role="status" className={styles.note} data-error="">
