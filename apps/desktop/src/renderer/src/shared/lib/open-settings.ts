@@ -1,5 +1,7 @@
 import { SETTINGS_SECTION_ALIASES, SETTINGS_SECTIONS } from "@pond/schema";
-import { getAppHistory } from "@/shared/lib/app-router";
+import { z } from "zod";
+import { getAppRouter } from "@/shared/lib/app-router";
+import { settingsDialog } from "@/shared/state/settings-dialog";
 
 const VALID_PATHS = new Set(SETTINGS_SECTIONS.map((section) => section.path));
 
@@ -54,13 +56,30 @@ export function resolveSettingsLocation(
   return { section: resolveSettingsSection(section), hash: requested };
 }
 
-export function settingsHref(section?: string, hash?: string): string {
+/** Opens the Settings dialog over the current page, which stays where it was. */
+export function openSettings(section?: string, hash?: string): void {
   const resolved = resolveSettingsLocation(section, hash);
   lastSection = resolved.section;
-  const path = `/settings/${resolved.section}`;
-  return resolved.hash ? `${path}#${resolved.hash}` : path;
+  settingsDialog.open(resolved.section, resolved.hash);
 }
 
-export function openSettings(section?: string, hash?: string): void {
-  getAppHistory()?.push(settingsHref(section, hash));
+/** `AnyRouter` types its state loosely; the last resolved href is a string or nothing yet. */
+const ResolvedHrefSchema = z.string().optional().catch(undefined);
+
+const SETTINGS_PATH = /^\/settings(?:\/([^/?#]+))?\/?(?:\?[^#]*)?(?:#(.*))?$/;
+
+/** Opens Settings for a `/settings/<page>#<row>` link. False when the path is another page. */
+export function openSettingsPath(path: string): boolean {
+  const match = SETTINGS_PATH.exec(path);
+  if (!match) return false;
+  openSettings(match[1], match[2]);
+  return true;
+}
+
+/** The page that stays behind the Settings dialog: where the user was, or the Library at launch. */
+export function pageBehindSettings(): string {
+  const href = ResolvedHrefSchema.parse(
+    getAppRouter()?.state.resolvedLocation?.href,
+  );
+  return href && !href.startsWith("/settings") ? href : "/";
 }

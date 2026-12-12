@@ -1,6 +1,6 @@
 import { Sidebar } from "@pond/ui";
 import { isNode } from "@pond/ui/dom";
-import { Suspense, useEffect, useLayoutEffect } from "react";
+import { useLayoutEffect } from "react";
 import type { MouseEvent } from "react";
 import {
   CANVASES_PATH,
@@ -47,10 +47,6 @@ import {
 import { TagsSidebar } from "@/features/tags";
 import { useRouteLocation } from "@/shared/hooks/use-route-location";
 import { getAppHistory } from "@/shared/lib/app-router";
-import {
-  lazyWithPreload,
-  preloadWhenIdle,
-} from "@/shared/lib/lazy-with-preload";
 import { EXPLORE_PATH } from "@/shared/lib/open-explore";
 import { usePrefs } from "@/shared/state/prefs";
 import { LibraryDestinations } from "./destinations";
@@ -68,12 +64,6 @@ function keepPortaledContextMenus(event: MouseEvent<HTMLDivElement>) {
     event.stopPropagation();
   }
 }
-
-const SettingsSidebar = lazyWithPreload(() =>
-  import("@/features/settings/sidebar").then(
-    (module) => module.SettingsSidebar,
-  ),
-);
 
 type RoutePanel = Extract<
   SidebarPanel,
@@ -127,13 +117,8 @@ function useSidebarNav() {
   const canvasIntro = pathname === CANVASES_PATH;
   const activeFishId = fishIdFromPath(pathname);
   const sourceDetail = parseSourceDetailPath(pathname, detailPage);
-  const settings = pathname.startsWith("/settings");
   const exploring = pathname === EXPLORE_PATH;
-  const destination: LibraryNav | null = settings
-    ? null
-    : sourceDetail
-      ? SOURCES_NAV
-      : nav;
+  const destination: LibraryNav | null = sourceDetail ? SOURCES_NAV : nav;
   const editingFish = useFishEditingId();
   const editingCanvas = useCanvasEditingId();
   const editingView = useEditingSavedViewId();
@@ -162,17 +147,14 @@ function useSidebarNav() {
   const rail = visible.find((item) => item === picked) ?? null;
   const section: SidebarPanel =
     rail ?? (picked === route && route ? route : "library");
-  const panel = settings ? "settings" : section;
+  const panel = section;
   const railPage =
     destination && isRailPage(destination.kind) ? destination.kind : null;
-  const railValue: RailItem | null =
-    panel === "settings"
-      ? null
-      : exploring
-        ? "explore"
-        : panel === "library"
-          ? (railPage ?? "library")
-          : panel;
+  const railValue: RailItem | null = exploring
+    ? "explore"
+    : panel === "library"
+      ? (railPage ?? "library")
+      : panel;
 
   /** A Canvas or fish route picks its own panel through `follow` when it commits, so the panel never swaps beside the outgoing page while the route loads. */
   function pickSection(next: RailSection) {
@@ -204,7 +186,7 @@ function useSidebarNav() {
     libraryChrome.setSidebarPanel(next);
     if (railPage) {
       selectLibraryNav({ kind: "all" });
-    } else if (activeCanvasId || activeFishId || canvasIntro || settings) {
+    } else if (activeCanvasId || activeFishId || canvasIntro) {
       backToLibrary();
     }
   }
@@ -248,7 +230,6 @@ export function FolderSidebar() {
   } = useSidebarNav();
   const activeViewId = useActiveViewId();
   const folderRows = useFolders();
-  useEffect(() => preloadWhenIdle(SettingsSidebar.preload), []);
   useHydrateSavedViews();
   useLayoutEffect(() => {
     if (follow) libraryChrome.setSidebarPanel(follow);
@@ -264,11 +245,6 @@ export function FolderSidebar() {
       className={styles.scroll}
       onContextMenu={keepPortaledContextMenus}
     >
-      {panel === "settings" ? (
-        <Suspense fallback={null}>
-          <SettingsSidebar />
-        </Suspense>
-      ) : null}
       {panel === "library" ? (
         <>
           <LibraryHeader />

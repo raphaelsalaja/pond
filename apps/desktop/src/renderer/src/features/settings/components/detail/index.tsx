@@ -8,7 +8,7 @@ import {
 } from "@/features/settings/lib/registry";
 import styles from "./styles.module.css";
 
-function useScrollToHashField(hash: string | null) {
+function useScrollToHashField(hash: string | null, request: number) {
   const reduceMotion = useReducedMotion();
 
   useEffect(() => {
@@ -37,17 +37,20 @@ function useScrollToHashField(hash: string | null) {
       cancelAnimationFrame(frame);
       window.clearTimeout(clearHighlight);
     };
-  }, [hash, reduceMotion]);
+  }, [hash, request, reduceMotion]);
 }
 
 export function SettingsDetail({
   section,
   hash = null,
+  request = 0,
 }: {
   section: string;
   hash?: string | null;
+  /** Changes on every request, so asking for the same row again scrolls to it again. */
+  request?: number;
 }) {
-  useScrollToHashField(hash);
+  useScrollToHashField(hash, request);
   const def = sectionForPath(section);
   if (!def) return null;
 

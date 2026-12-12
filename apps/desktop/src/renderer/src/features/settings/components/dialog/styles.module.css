@@ -1,0 +1,21 @@
+.popup {
+  --width: 1080px;
+
+  flex-direction: row;
+  height: min(820px, calc(100dvh - 64px));
+}
+
+.sidebar {
+  flex: none;
+  padding-top: var(--ds-space-sm);
+  border-right: var(--ds-border-width) solid var(--ds-border-subtle);
+}
+
+.page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
