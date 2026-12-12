@@ -102,9 +102,6 @@ it("shows one Off row until the library has a backup, and Back Up Now makes one"
   try {
     await settle();
     expect(host.textContent).toContain("No Backup Yet");
-    expect(
-      host.querySelector("[data-status]")?.getAttribute("data-status"),
-    ).toBe("off");
     expect(host.textContent).not.toContain("Last Backup");
     expect(button("Back Up")).toBeUndefined();
 

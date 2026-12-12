@@ -144,9 +144,9 @@ it("lists added and already-connected providers only", async () => {
     expect(groupText(host, "Local Providers")).toContain("1 Provider");
     expect(groupText(host, "Subscriptions")).not.toMatch(/\d Subscription/);
     const openai = host.querySelector('[aria-label="OpenAI"]');
-    expect(openai?.querySelector("[data-status]")?.textContent).toBe(
-      "Not connected",
-    );
+    expect(
+      openai?.querySelector('[class*="item-description"]')?.textContent,
+    ).toBe("Not connected");
     expect(openai?.querySelector('input[type="password"]')).toBeNull();
     expect(host.querySelector('[aria-label="Enable OpenAI"]')).toBeNull();
     await act(async () => buttonIn(openai, "Connect").click());
@@ -156,7 +156,8 @@ it("lists added and already-connected providers only", async () => {
         ?.getAttribute("placeholder"),
     ).toBe("Enter your OpenAI API Key");
     expect(
-      host.querySelector('[aria-label="Anthropic"] [data-status]')?.textContent,
+      host.querySelector('[aria-label="Anthropic"] [class*="item-description"]')
+        ?.textContent,
     ).toBe("Connected with an API key");
     expect(
       host.querySelector('[aria-label="Ollama"] input[type="url"]'),

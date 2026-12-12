@@ -15,7 +15,6 @@ import { StatusCard } from "../status-card";
 import { copySetupText } from "./copy-text";
 import { FishServersSection } from "./fish-servers";
 import { addPondToHost, HostPopover, mcpSnippetQuery } from "./host-popover";
-import { HostLogo } from "./logo";
 
 const ACCESS = [
   {
@@ -79,13 +78,10 @@ export function McpSection() {
       </Settings.Header>
       <Settings.Section>
         {access ? (
-          <StatusCard title="MCP Server" status="on">
-            {access}
-          </StatusCard>
+          <StatusCard title="MCP Server">{access}</StatusCard>
         ) : (
           <StatusCard
             title="MCP Is Off"
-            status="off"
             action={
               <Button
                 size="sm"
@@ -184,11 +180,10 @@ function HostRow({
   const queries = useQueryClient();
   return (
     <Settings.Item>
-      <HostLogo id={host.id} />
       <Settings.ItemDetails>
         <Settings.ItemTitle>{host.name}</Settings.ItemTitle>
         {client ? (
-          <Settings.ItemDescription status={client.connected ? "on" : "off"}>
+          <Settings.ItemDescription>
             {client.connected ? "Connected" : "Not connected"}
           </Settings.ItemDescription>
         ) : null}

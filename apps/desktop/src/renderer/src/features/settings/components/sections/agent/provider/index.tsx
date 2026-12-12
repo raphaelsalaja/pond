@@ -10,7 +10,6 @@ import { AnimateHeight } from "@/shared/components/animate-height";
 import { SpecMoreMenu } from "@/shared/components/spec-context-menu";
 import { IS_MAC } from "@/shared/lib/platform";
 import { notify } from "@/shared/lib/toast";
-import { ProviderLogo } from "../icons";
 import { EditModelsDialog } from "../models";
 import type { AgentPrefs, KeyRow } from "../types";
 import styles from "./styles.module.css";
@@ -41,31 +40,26 @@ function endpointHost(endpoint: string) {
   return URL.canParse(endpoint) ? new URL(endpoint).host : endpoint;
 }
 
-interface ConnectionStatus {
-  tone: "on" | "off";
-  text: string;
-}
-
 /** The row's status line: how a provider is connected, or that it isn't. */
 export function connectionStatus(
   id: AssistantProvider,
   row: KeyRow | undefined,
   endpoint: string | undefined,
-): ConnectionStatus {
-  if (!row?.hasKey) return { tone: "off", text: "Not connected" };
-  if (!row.enabled) return { tone: "off", text: "Turned off" };
-  if (id === "apple") return { tone: "on", text: "Runs on this Mac" };
-  if (id === "codex") return { tone: "on", text: "Uses your ChatGPT plan" };
+): string {
+  if (!row?.hasKey) return "Not connected";
+  if (!row.enabled) return "Turned off";
+  if (id === "apple") return "Runs on this Mac";
+  if (id === "codex") return "Uses your ChatGPT plan";
   if (id === "claude-code") {
-    return { tone: "on", text: "Uses your Claude plan" };
+    return "Uses your Claude plan";
   }
   if ((id === "ollama" || id === "lmstudio") && endpoint) {
-    return { tone: "on", text: `Connected to ${endpointHost(endpoint)}` };
+    return `Connected to ${endpointHost(endpoint)}`;
   }
   if (providerGroup(id) === "cloud") {
-    return { tone: "on", text: "Connected with an API key" };
+    return "Connected with an API key";
   }
-  return { tone: "on", text: "Connected" };
+  return "Connected";
 }
 
 export function ProviderConnection({
@@ -296,14 +290,9 @@ export function ProviderConnection({
       aria-label={catalog.provider}
     >
       <Settings.Item>
-        <Settings.ItemIcon>
-          <ProviderLogo provider={catalog.id} size={20} />
-        </Settings.ItemIcon>
         <Settings.ItemDetails>
           <Settings.ItemTitle>{catalog.provider}</Settings.ItemTitle>
-          <Settings.ItemDescription status={status.tone}>
-            {status.text}
-          </Settings.ItemDescription>
+          <Settings.ItemDescription>{status}</Settings.ItemDescription>
         </Settings.ItemDetails>
         <Settings.ItemControl>
           {connected || editing ? null : (

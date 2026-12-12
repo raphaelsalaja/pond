@@ -93,7 +93,7 @@ function ApiStatusCard({
     return (
       <StatusCard
         title="Local API"
-        status="error"
+        error
         action={
           <Button
             size="sm"
@@ -113,16 +113,12 @@ function ApiStatusCard({
     return <StatusCard title="Local API">Checking</StatusCard>;
   }
   if (status.running) {
-    return (
-      <StatusCard title="Local API" status="on">
-        {apiAddress(status)}
-      </StatusCard>
-    );
+    return <StatusCard title="Local API">{apiAddress(status)}</StatusCard>;
   }
   return (
     <StatusCard
       title="Local API Is Off"
-      status={status.error ? "error" : "off"}
+      error={Boolean(status.error)}
       action={
         <Button
           size="sm"

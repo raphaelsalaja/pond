@@ -140,23 +140,10 @@ function ItemTitle({ className, ...props }: ItemTitleProps) {
   return <h3 className={cn(styles["item-title"], className)} {...props} />;
 }
 
-interface ItemDescriptionProps extends React.ComponentPropsWithoutRef<"p"> {
-  /** Puts a status dot before the text: on, off, or an error. */
-  status?: "on" | "off" | "error";
-}
+type ItemDescriptionProps = React.ComponentPropsWithoutRef<"p">;
 
-function ItemDescription({
-  className,
-  status,
-  ...props
-}: ItemDescriptionProps) {
-  return (
-    <p
-      className={cn(styles["item-description"], className)}
-      data-status={status}
-      {...props}
-    />
-  );
+function ItemDescription({ className, ...props }: ItemDescriptionProps) {
+  return <p className={cn(styles["item-description"], className)} {...props} />;
 }
 
 type ItemButtonProps = React.ComponentPropsWithoutRef<"button">;
@@ -172,19 +159,6 @@ function ItemButton({ className, children, ...props }: ItemButtonProps) {
       {children}
       <IconChevronRight className={styles.chevron} aria-hidden />
     </button>
-  );
-}
-
-type ItemIconProps = React.ComponentPropsWithoutRef<"span">;
-
-/** A small tile before a row's title, for an icon or logo. */
-function ItemIcon({ className, ...props }: ItemIconProps) {
-  return (
-    <span
-      className={cn(styles["item-icon"], className)}
-      aria-hidden
-      {...props}
-    />
   );
 }
 
@@ -217,7 +191,6 @@ export const Settings = {
   ListHeader,
   Item,
   ItemButton,
-  ItemIcon,
   ItemDetails,
   ItemTitle,
   ItemDescription,

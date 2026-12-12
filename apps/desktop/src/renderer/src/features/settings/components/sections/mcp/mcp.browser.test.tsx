@@ -139,8 +139,8 @@ it("says what connected apps can do and which clients use Pond", async () => {
           setTimeout(resolve, 0);
         }),
     );
-    const [card] = host.querySelectorAll("[data-status]");
-    expect(card?.getAttribute("data-status")).toBe("on");
+    const [card] = host.querySelectorAll('[class*="item-description"]');
+    expect(card?.hasAttribute("data-error")).toBe(false);
     expect(card?.textContent).toBe("On · Apps can search, open, and export");
     expect(host.textContent).toContain("8 Clients");
     expect(host.textContent).toContain("Settings");
@@ -154,11 +154,11 @@ it("says what connected apps can do and which clients use Pond", async () => {
     expect(
       host.querySelector('[aria-label="Set Up Claude Desktop"]'),
     ).not.toBeNull();
-    const statuses = [...host.querySelectorAll("[data-status]")].map(
-      (line) => `${line.getAttribute("data-status")}:${line.textContent}`,
-    );
-    expect(statuses).toContain("on:Connected");
-    expect(statuses).toContain("off:Not connected");
+    const statuses = [
+      ...host.querySelectorAll('[class*="item-description"]'),
+    ].map((line) => line.textContent);
+    expect(statuses).toContain("Connected");
+    expect(statuses).toContain("Not connected");
   } finally {
     await act(async () => root.unmount());
     host.remove();

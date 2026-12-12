@@ -46,7 +46,7 @@ export function ExtensionStatus() {
     return (
       <StatusCard
         title="Pond Extension"
-        status="error"
+        error
         action={
           <Button
             size="sm"
@@ -72,7 +72,6 @@ export function ExtensionStatus() {
     <>
       <StatusCard
         title="Pond Extension"
-        status={status}
         action={
           status === "on" ? null : (
             <Button

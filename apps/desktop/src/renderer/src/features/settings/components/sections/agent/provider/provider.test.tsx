@@ -34,7 +34,7 @@ async function pickFromMenu(host: ParentNode, provider: string, label: string) {
 }
 
 function statusLine(host: ParentNode) {
-  return host.querySelector("[data-status]");
+  return host.querySelector('[class*="item-description"]');
 }
 
 async function renderLocalProvider(onRefresh: () => Promise<void>) {
@@ -56,7 +56,7 @@ async function renderLocalProvider(onRefresh: () => Promise<void>) {
   );
   expect(host.querySelector("form")).toBeNull();
   expect(statusLine(host)?.textContent).toBe("Not connected");
-  expect(statusLine(host)?.getAttribute("data-status")).toBe("off");
+  expect(statusLine(host)?.hasAttribute("data-error")).toBe(false);
   expect(host.querySelector('[aria-label="Enable Ollama"]')).toBeNull();
   await click(buttonNamed(host, "Connect"), "Connect");
   expect(host.querySelector('[aria-label="API Key"]')).not.toBeNull();
@@ -156,7 +156,7 @@ it("hides a saved credential until Edit reopens the form", async () => {
     );
     expect(host.querySelector("h3")?.textContent).toBe("OpenAI");
     expect(statusLine(host)?.textContent).toBe("Connected with an API key");
-    expect(statusLine(host)?.getAttribute("data-status")).toBe("on");
+    expect(statusLine(host)?.hasAttribute("data-error")).toBe(false);
     expect(host.querySelector('input[type="password"]')).toBeNull();
     expect(host.textContent).not.toContain("saved-key");
     expect(buttonNamed(host, "Connect")).toBeUndefined();
@@ -363,48 +363,44 @@ function row(provider: AssistantProvider, masked: string | null) {
 }
 
 it("describes how each provider is connected", () => {
-  expect(connectionStatus("openai", undefined, undefined)).toEqual({
-    tone: "off",
-    text: "Not connected",
-  });
-  expect(connectionStatus("openai", row("openai", null), undefined)).toEqual({
-    tone: "off",
-    text: "Not connected",
-  });
+  expect(connectionStatus("openai", undefined, undefined)).toEqual(
+    "Not connected",
+  );
+  expect(connectionStatus("openai", row("openai", null), undefined)).toEqual(
+    "Not connected",
+  );
   expect(
     connectionStatus("openai", row("openai", "sk-a…xyz1"), undefined),
-  ).toEqual({ tone: "on", text: "Connected with an API key" });
+  ).toEqual("Connected with an API key");
   expect(
     connectionStatus(
       "openai",
       { ...row("openai", "sk-a…xyz1"), enabled: false },
       undefined,
     ),
-  ).toEqual({ tone: "off", text: "Turned off" });
+  ).toEqual("Turned off");
   expect(
     connectionStatus(
       "ollama",
       row("ollama", "local"),
       "http://localhost:11434/v1",
     ),
-  ).toEqual({ tone: "on", text: "Connected to localhost:11434" });
+  ).toEqual("Connected to localhost:11434");
   expect(
     connectionStatus("lmstudio", row("lmstudio", "local"), "studio.lan"),
-  ).toEqual({ tone: "on", text: "Connected to studio.lan" });
+  ).toEqual("Connected to studio.lan");
   expect(connectionStatus("ollama", row("ollama", "local"), undefined)).toEqual(
-    { tone: "on", text: "Connected" },
+    "Connected",
   );
-  expect(connectionStatus("apple", row("apple", "local"), undefined)).toEqual({
-    tone: "on",
-    text: "Runs on this Mac",
-  });
-  expect(connectionStatus("codex", row("codex", "local"), undefined)).toEqual({
-    tone: "on",
-    text: "Uses your ChatGPT plan",
-  });
+  expect(connectionStatus("apple", row("apple", "local"), undefined)).toEqual(
+    "Runs on this Mac",
+  );
+  expect(connectionStatus("codex", row("codex", "local"), undefined)).toEqual(
+    "Uses your ChatGPT plan",
+  );
   expect(
     connectionStatus("claude-code", row("claude-code", "local"), undefined),
-  ).toEqual({ tone: "on", text: "Uses your Claude plan" });
+  ).toEqual("Uses your Claude plan");
 });
 
 async function renderUnconnected(

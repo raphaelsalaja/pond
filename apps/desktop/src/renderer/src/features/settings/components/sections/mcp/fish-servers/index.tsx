@@ -27,12 +27,6 @@ function statusLine({ state, error, tools }: FishMcpServerStatus) {
   return error ?? "Couldn't connect";
 }
 
-const STATUS_DOTS = {
-  connected: "on",
-  off: "off",
-  failed: "error",
-} as const;
-
 export function FishServersSection() {
   const client = useQueryClient();
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -178,7 +172,6 @@ function ServerRow({
       <Settings.ItemDetails>
         <Settings.ItemTitle>{server.name}</Settings.ItemTitle>
         <Settings.ItemDescription
-          status={busy || state === "idle" ? undefined : STATUS_DOTS[state]}
           data-error={(!busy && state === "failed") || undefined}
           title={state === "failed" ? status.error : undefined}
         >

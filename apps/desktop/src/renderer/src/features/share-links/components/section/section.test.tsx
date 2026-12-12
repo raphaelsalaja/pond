@@ -142,9 +142,6 @@ it("shows one Off row with no Share Host, and Set Up turns Share Links on", asyn
   try {
     expect(host.textContent).toContain("Share Links Are Off");
     expect(host.querySelectorAll("h3")).toHaveLength(1);
-    expect(
-      host.querySelector("[data-status]")?.getAttribute("data-status"),
-    ).toBe("off");
     expect(host.textContent).not.toContain("No Share Links");
 
     await act(async () => button("Set Up")?.click());

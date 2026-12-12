@@ -10,7 +10,6 @@ import {
   sourceDownloadSummary,
   sourceSectionId,
 } from "@/features/settings/lib/download-sources";
-import { BrandTile } from "@/features/sources";
 import { openSettings } from "@/shared/lib/open-settings";
 import { notify } from "@/shared/lib/toast";
 
@@ -24,9 +23,6 @@ export function DownloadSources() {
           key={source}
           onClick={() => openSettings(sourceSectionId(source))}
         >
-          <Settings.ItemIcon>
-            <BrandTile source={source} size={20} />
-          </Settings.ItemIcon>
           <Settings.ItemDetails>
             <Settings.ItemTitle>{sourceLabel(source)}</Settings.ItemTitle>
             {data ? (

@@ -86,13 +86,8 @@ export const docs: ComponentDocs = {
         "A summary row that opens more detail. The whole row is one button, with a chevron at its end.",
     },
     {
-      name: "Settings.ItemIcon",
-      description: "A small tile before the row title, for an icon or logo.",
-    },
-    {
       name: "Settings.ItemDetails",
-      description:
-        "Holds the `ItemTitle` (`h3`) and `ItemDescription`. `ItemDescription` takes `status` (on, off or error) to put a dot before a status line.",
+      description: "Holds the `ItemTitle` (`h3`) and `ItemDescription`.",
     },
     {
       name: "Settings.ItemControl",
@@ -145,7 +140,7 @@ export const docs: ComponentDocs = {
               <Settings.Item>
                 <Settings.ItemDetails>
                   <Settings.ItemTitle>OpenAI</Settings.ItemTitle>
-                  <Settings.ItemDescription status="on">
+                  <Settings.ItemDescription>
                     Connected with an API key
                   </Settings.ItemDescription>
                 </Settings.ItemDetails>
@@ -156,7 +151,7 @@ export const docs: ComponentDocs = {
               <Settings.Item>
                 <Settings.ItemDetails>
                   <Settings.ItemTitle>Anthropic</Settings.ItemTitle>
-                  <Settings.ItemDescription status="off">
+                  <Settings.ItemDescription>
                     Not connected
                   </Settings.ItemDescription>
                 </Settings.ItemDetails>

@@ -158,7 +158,7 @@ function OffRow({ onTurnOn }: { onTurnOn: () => void }) {
     <Settings.Item>
       <Settings.ItemDetails>
         <Settings.ItemTitle>Share Links Are Off</Settings.ItemTitle>
-        <Settings.ItemDescription status="off">
+        <Settings.ItemDescription>
           Set up storage you own to share Saves and Folders as web pages.
         </Settings.ItemDescription>
       </Settings.ItemDetails>
@@ -207,7 +207,7 @@ function HostRow({
         <Settings.ItemTitle>
           {SHARE_HOST_PROVIDER_LABELS[host.provider]} · {host.bucket}
         </Settings.ItemTitle>
-        <Settings.ItemDescription status="on">
+        <Settings.ItemDescription>
           {host.publicUrl}. {expiry}
         </Settings.ItemDescription>
       </Settings.ItemDetails>

@@ -4,12 +4,13 @@ import type { ReactNode } from "react";
 /** The one-row card at the top of a connection page that says whether it works. */
 export function StatusCard({
   title,
-  status,
+  error,
   children,
   action,
 }: {
   title: ReactNode;
-  status?: "on" | "off" | "error";
+  /** Colors the line as a failure. */
+  error?: boolean;
   children: ReactNode;
   action?: ReactNode;
 }) {
@@ -18,7 +19,7 @@ export function StatusCard({
       <Settings.Item>
         <Settings.ItemDetails>
           <Settings.ItemTitle>{title}</Settings.ItemTitle>
-          <Settings.ItemDescription status={status}>
+          <Settings.ItemDescription data-error={error || undefined}>
             {children}
           </Settings.ItemDescription>
         </Settings.ItemDetails>

@@ -92,7 +92,7 @@ export function BackupSettings() {
           <Settings.Item id="setting-storage-backup">
             <Settings.ItemDetails>
               <Settings.ItemTitle>No Backup Yet</Settings.ItemTitle>
-              <Settings.ItemDescription status="off">
+              <Settings.ItemDescription>
                 Pond hasn&apos;t copied this library anywhere else.
                 <StatusNote error={backup.error?.message} status={note} />
               </Settings.ItemDescription>

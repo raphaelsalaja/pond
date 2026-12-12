@@ -61,7 +61,7 @@ function button(label: string) {
 }
 
 function statusLine(host: HTMLElement) {
-  return host.querySelector("[data-status]");
+  return host.querySelector('[class*="item-description"]');
 }
 
 it("says where the Local API listens and counts its tokens", async () => {
@@ -75,7 +75,7 @@ it("says where the Local API listens and counts its tokens", async () => {
   });
   const view = await render(<LocalApiSection />);
   try {
-    expect(statusLine(view.host)?.getAttribute("data-status")).toBe("on");
+    expect(statusLine(view.host)?.hasAttribute("data-error")).toBe(false);
     expect(statusLine(view.host)?.textContent).toBe(
       "Running on 127.0.0.1:41610",
     );
@@ -110,7 +110,7 @@ it("shows one row with Turn On instead of tokens while the Local API is off", as
   const view = await render(<LocalApiSection />);
   try {
     expect(view.host.textContent).toContain("Local API Is Off");
-    expect(statusLine(view.host)?.getAttribute("data-status")).toBe("error");
+    expect(statusLine(view.host)?.hasAttribute("data-error")).toBe(true);
     expect(statusLine(view.host)?.textContent).toBe(
       "Another app is using port 41610. Apps on this computer can't reach your library.",
     );
@@ -119,7 +119,7 @@ it("shows one row with Turn On instead of tokens while the Local API is off", as
     await act(async () => button("Turn On").click());
     await settle();
     expect(window.pond.query).toHaveBeenCalledWith("api.restart", {});
-    expect(statusLine(view.host)?.getAttribute("data-status")).toBe("on");
+    expect(statusLine(view.host)?.hasAttribute("data-error")).toBe(false);
     expect(view.host.textContent).toContain("Alfred workflow");
   } finally {
     await view.unmount();
@@ -139,7 +139,7 @@ it("says so when the Local API won't turn on", async () => {
   const add = vi.spyOn(toastManager, "add");
   const view = await render(<LocalApiSection />);
   try {
-    expect(statusLine(view.host)?.getAttribute("data-status")).toBe("off");
+    expect(statusLine(view.host)?.hasAttribute("data-error")).toBe(false);
     expect(statusLine(view.host)?.textContent).toBe(
       "Apps on this computer can't reach your library.",
     );

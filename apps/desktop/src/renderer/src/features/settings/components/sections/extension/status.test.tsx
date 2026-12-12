@@ -57,7 +57,7 @@ async function render(lastSeen: () => { at: number | null }) {
   );
   return {
     host,
-    status: () => host.querySelector("[data-status]"),
+    status: () => host.querySelector('[class*="item-description"]'),
     buttons: () =>
       [...host.querySelectorAll("button")].map((button) => button.textContent),
     async unmount() {
@@ -71,7 +71,7 @@ describe("ExtensionStatus", () => {
   it("shows a connected extension without a setup button", async () => {
     const view = await render(() => ({ at: Date.now() }));
     try {
-      expect(view.status()?.getAttribute("data-status")).toBe("on");
+      expect(view.status()?.hasAttribute("data-error")).toBe(false);
       expect(view.status()?.textContent).toBe("Connected");
       expect(view.buttons()).toEqual([]);
     } finally {
@@ -82,7 +82,7 @@ describe("ExtensionStatus", () => {
   it("offers setup when the extension hasn't reached Pond", async () => {
     const view = await render(() => ({ at: null }));
     try {
-      expect(view.status()?.getAttribute("data-status")).toBe("off");
+      expect(view.status()?.hasAttribute("data-error")).toBe(false);
       expect(view.status()?.textContent).toBe(
         "Not connected. Install the extension, then open it once.",
       );
@@ -97,7 +97,7 @@ describe("ExtensionStatus", () => {
       throw new Error("IPC closed");
     });
     try {
-      expect(view.status()?.getAttribute("data-status")).toBe("error");
+      expect(view.status()?.hasAttribute("data-error")).toBe(true);
       expect(view.host.textContent).not.toContain("Not connected");
       expect(view.buttons()).toEqual(["Try Again"]);
     } finally {

@@ -137,10 +137,10 @@ it("shows a failed server's error and a connected server's tool count", async ()
     expect(view.host.textContent).toContain("Connected, 1 tool");
     expect(view.host.textContent).toContain("2 Servers");
     expect(
-      [...view.host.querySelectorAll("[data-status]")].map((line) =>
-        line.getAttribute("data-status"),
+      [...view.host.querySelectorAll('[class*="item-description"]')].map(
+        (line) => line.hasAttribute("data-error"),
       ),
-    ).toEqual(["error", "on"]);
+    ).toEqual([true, false]);
   } finally {
     await view.unmount();
   }

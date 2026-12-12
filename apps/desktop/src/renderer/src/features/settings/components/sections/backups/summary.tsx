@@ -55,11 +55,7 @@ export function LastBackupRow({
     <Settings.Item>
       <Settings.ItemDetails>
         <Settings.ItemTitle>Last Backup</Settings.ItemTitle>
-        <Settings.ItemDescription
-          status={
-            state === "error" ? "error" : state === "ready" ? "on" : undefined
-          }
-        >
+        <Settings.ItemDescription data-error={state === "error" || undefined}>
           {lastBackupCopy(backup, state)}
         </Settings.ItemDescription>
       </Settings.ItemDetails>
