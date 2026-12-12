@@ -156,8 +156,7 @@ export function RulesSection() {
             <Settings.ItemDetails>
               <Settings.ItemTitle>No Rules Yet</Settings.ItemTitle>
               <Settings.ItemDescription>
-                When a new Save matches a Rule, Pond adds it to folders and
-                tags. Start from an example, or make your own.
+                Start from an example below, or make your own.
               </Settings.ItemDescription>
             </Settings.ItemDetails>
             <Settings.ItemControl>
