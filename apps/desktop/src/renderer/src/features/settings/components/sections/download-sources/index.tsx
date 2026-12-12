@@ -67,14 +67,14 @@ export function MissingVideos({ source }: { source?: ExternalSource }) {
           id: "download-missing-videos",
           title: result.ok
             ? queuedVideosTitle(result.queued)
-            : "Couldn't download videos",
+            : "Couldn't Download Videos",
         });
         if (result.ok && result.queued > 0) setQueued(true);
       })
       .catch(() =>
         notify({
           id: "download-missing-videos",
-          title: "Couldn't download videos",
+          title: "Couldn't Download Videos",
         }),
       )
       .finally(() => {

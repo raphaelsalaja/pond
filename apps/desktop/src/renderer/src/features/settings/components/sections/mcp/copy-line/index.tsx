@@ -1,5 +1,6 @@
 import { Button } from "@pond/ui";
 import { useState } from "react";
+import { copySetupText } from "../copy-text";
 import styles from "./styles.module.css";
 
 export function CopyLine({ label, value }: { label: string; value: string }) {
@@ -21,15 +22,12 @@ export function CopyLine({ label, value }: { label: string; value: string }) {
             void (async () => {
               setCopying(true);
               setCopied(false);
-              try {
-                const result = await window.pond.query("clipboard.writeText", {
-                  text: value,
-                });
-                if (!result.ok) throw new Error("Clipboard write failed");
-                setCopied(true);
-              } finally {
-                setCopying(false);
-              }
+              const done = await copySetupText(
+                value,
+                "Couldn't Copy the Command",
+              );
+              setCopied(done);
+              setCopying(false);
             })();
           }}
         >

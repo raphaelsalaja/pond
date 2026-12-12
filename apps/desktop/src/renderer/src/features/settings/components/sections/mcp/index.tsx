@@ -51,7 +51,7 @@ export function McpSection() {
 }
 
 function AccessSection() {
-  const [agent, patch] = usePrefs("agent");
+  const [agent, patch, loaded] = usePrefs("agent");
   return (
     <Settings.Section>
       <Settings.SectionTitle>Access</Settings.SectionTitle>
@@ -68,6 +68,7 @@ function AccessSection() {
               <Switch.Root
                 aria-label={item.title}
                 checked={agent[item.key]}
+                disabled={!loaded}
                 onCheckedChange={(checked) => {
                   void patch({ [item.key]: checked });
                 }}

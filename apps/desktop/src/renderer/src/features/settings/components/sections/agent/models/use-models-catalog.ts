@@ -15,9 +15,9 @@ function catalogLoadError(
   errors: Array<string>,
 ) {
   if (models.length) return null;
-  if (isError) return "Could not load models. Try again.";
+  if (isError) return "Couldn't load models. Try again.";
   if (!errors.length) return null;
-  return errors.length === 1 ? errors[0] : "Could not load models. Try again.";
+  return errors.length === 1 ? errors[0] : "Couldn't load models. Try again.";
 }
 
 export function useModelsCatalog(agent: AgentPrefs) {
@@ -58,7 +58,7 @@ export function useModelsCatalog(agent: AgentPrefs) {
         providerName: entry.provider,
         models: query?.data?.models ?? [],
         error: query?.isError
-          ? `Could not load models from ${entry.provider}. Try again.`
+          ? `Couldn't load models from ${entry.provider}. Try again.`
           : query.data &&
             (query.data.ok ? query.data.warning : query.data.error),
       },
@@ -86,7 +86,7 @@ export function useModelsCatalog(agent: AgentPrefs) {
     );
   const errors = uniqueErrors(rows);
   const loadError = connections.isError
-    ? "Could not load providers. Try again."
+    ? "Couldn't load providers. Try again."
     : catalogLoadError(
         queries.length > 0 && queries.every((query) => query.isError),
         models,

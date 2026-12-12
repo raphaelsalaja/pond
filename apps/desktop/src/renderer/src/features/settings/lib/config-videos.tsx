@@ -1,7 +1,11 @@
 import type { ExternalSource } from "@pond/schema/sources";
 import type { SectionConfig } from "@/features/settings/components/engine";
 import { MissingVideos } from "@/features/settings/components/sections/download-sources";
-import { useVideoDownloadBinding } from "@/features/settings/components/sections/downloads";
+import {
+  downloadsLoadFailed,
+  downloadsLoadFailedGroup,
+  useVideoDownloadBinding,
+} from "@/features/settings/components/sections/downloads";
 import {
   ALL_DOWNLOAD_CONTROLS,
   sourceDownloadControls,
@@ -27,7 +31,7 @@ export function videoDownloadGroups(
   return [
     group.with(useBinding, {
       title: title("Downloads"),
-      visible: () => controls.videos,
+      visible: (v) => controls.videos && !downloadsLoadFailed(v),
       items: [
         {
           control: "switch",
@@ -45,7 +49,7 @@ export function videoDownloadGroups(
     },
     group.with(useBinding, {
       title: title("Quality"),
-      visible: () => controls.ytDlp,
+      visible: (v) => controls.ytDlp && !downloadsLoadFailed(v),
       items: [
         {
           control: "select",
@@ -103,7 +107,7 @@ export function videoDownloadGroups(
     }),
     group.with(useBinding, {
       title: title("Formats"),
-      visible: () => controls.ytDlp,
+      visible: (v) => controls.ytDlp && !downloadsLoadFailed(v),
       items: [
         {
           control: "select",
@@ -150,7 +154,7 @@ export function videoDownloadGroups(
     }),
     group.with(useBinding, {
       title: title("Subtitles"),
-      visible: () => controls.subtitles,
+      visible: (v) => controls.subtitles && !downloadsLoadFailed(v),
       items: [
         {
           control: "select",
@@ -190,7 +194,7 @@ export function videoDownloadGroups(
     }),
     group.with(useBinding, {
       title: title("File Details"),
-      visible: () => controls.ytDlp,
+      visible: (v) => controls.ytDlp && !downloadsLoadFailed(v),
       items: [
         {
           control: "switch",
@@ -218,7 +222,7 @@ export function videoDownloadGroups(
     }),
     group.with(useBinding, {
       title: title("Sponsor Block"),
-      visible: () => controls.sponsorblock,
+      visible: (v) => controls.sponsorblock && !downloadsLoadFailed(v),
       items: [
         {
           control: "switch",
@@ -244,5 +248,5 @@ export const videosSection: SectionConfig = {
     "sponsorblock",
     "missing",
   ],
-  groups: videoDownloadGroups(),
+  groups: [downloadsLoadFailedGroup, ...videoDownloadGroups()],
 };

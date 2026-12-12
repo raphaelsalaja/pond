@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import { z } from "zod";
+import { toastManager } from "@/shared/lib/toast";
 import { bridge } from "@/shared/test/pond-bridge";
 import { ProviderConnection } from "./";
 
@@ -135,7 +137,7 @@ it("hides a saved credential until Edit reopens the form", async () => {
     expect(host.querySelector('input[type="password"]')).toBeNull();
     expect(host.textContent).not.toContain("saved-key");
     expect(host.querySelector('[aria-label="OpenAI options"]')).toBeNull();
-    expect(host.querySelector('[aria-label="Search models"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Search Models"]')).toBeNull();
     expect(host.querySelector('[aria-label="Enable OpenAI"]')).not.toBeNull();
     const edit = host.querySelector('[aria-label="Edit OpenAI"]');
     if (!isHTMLTag(edit, "button")) {
@@ -222,5 +224,119 @@ it("asks Azure for a resource name", async () => {
   } finally {
     await act(async () => root.unmount());
     host.remove();
+  }
+});
+
+async function renderConnectedOpenAI() {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ProviderConnection
+          catalog={{ id: "openai", provider: "OpenAI", needsKey: true }}
+          row={{
+            provider: "openai",
+            hasKey: true,
+            masked: "saved-key",
+            enabled: true,
+          }}
+          agent={DEFAULT_PREFS.agent}
+          onPatchAgent={async () => {}}
+          onRefresh={async () => {}}
+        />
+      </QueryClientProvider>,
+    ),
+  );
+  expect(host.querySelector("form")).toBeNull();
+  return {
+    host,
+    async unmount() {
+      await act(async () => root.unmount());
+      host.remove();
+    },
+  };
+}
+
+const NoticeSchema = z.object({ title: z.string() });
+
+function watchToasts() {
+  const shown = Promise.withResolvers<string>();
+  const onNotice = (event: Event) => {
+    const notice = NoticeSchema.safeParse("detail" in event && event.detail);
+    if (notice.success) shown.resolve(notice.data.title);
+  };
+  window.addEventListener("pond:notification", onNotice);
+  return {
+    title: shown.promise,
+    stop: () => window.removeEventListener("pond:notification", onNotice),
+  };
+}
+
+it("raises a toast when turning off a provider fails with its form closed", async () => {
+  bridge.use({
+    query: { "agent.setKeyEnabled": () => ({ ok: false, error: "Locked" }) },
+  });
+  const toasts = watchToasts();
+  const view = await renderConnectedOpenAI();
+  try {
+    const toggle = view.host.querySelector<HTMLElement>(
+      '[aria-label="Enable OpenAI"]',
+    );
+    if (!toggle) throw new Error("Missing switch");
+    await act(async () => toggle.click());
+    expect(await toasts.title).toBe("Couldn't Turn Off OpenAI");
+    expect(view.host.querySelector("form")).toBeNull();
+  } finally {
+    toasts.stop();
+    await view.unmount();
+  }
+});
+
+it("raises a toast when removing a provider fails with its form closed", async () => {
+  bridge.use({
+    query: {
+      "agent.removeKey": () => {
+        throw new Error("Keychain locked");
+      },
+    },
+  });
+  const toasts = watchToasts();
+  const view = await renderConnectedOpenAI();
+  try {
+    const remove = view.host.querySelector('[aria-label="Remove OpenAI"]');
+    if (!isHTMLTag(remove, "button")) throw new Error("Missing Remove");
+    await act(async () => remove.click());
+    expect(await toasts.title).toBe("Couldn't Remove OpenAI");
+    await vi.waitFor(() => expect(remove.disabled).toBe(false));
+  } finally {
+    toasts.stop();
+    await view.unmount();
+  }
+});
+
+it("keeps a remove failure inside the open form", async () => {
+  bridge.use({
+    query: { "agent.removeKey": () => ({ ok: false, error: "Locked" }) },
+  });
+  const add = vi.spyOn(toastManager, "add");
+  const view = await renderConnectedOpenAI();
+  try {
+    const edit = view.host.querySelector('[aria-label="Edit OpenAI"]');
+    if (!isHTMLTag(edit, "button")) throw new Error("Missing Edit");
+    await act(async () => edit.click());
+    const remove = view.host.querySelector('[aria-label="Remove OpenAI"]');
+    if (!isHTMLTag(remove, "button")) throw new Error("Missing Remove");
+    await act(async () => remove.click());
+    await vi.waitFor(() => {
+      expect(view.host.querySelector('[role="alert"]')?.textContent).toBe(
+        "Couldn't remove provider. Try again.",
+      );
+    });
+    expect(add).not.toHaveBeenCalled();
+  } finally {
+    add.mockRestore();
+    await view.unmount();
   }
 });

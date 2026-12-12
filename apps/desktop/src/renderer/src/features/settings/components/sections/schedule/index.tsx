@@ -76,6 +76,10 @@ function draftFrom(initial: SyncSchedule) {
   };
 }
 
+function sameJson<T>(a: T, b: T): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
 function localDate(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
@@ -101,12 +105,14 @@ export function ScheduleEditor({
   const scheduleId = useId();
   const initial = loadedInitial ?? LOADING_SCHEDULE;
   const [draft, setDraft] = useState(() => draftFrom(initial));
-  const [seeded, setSeeded] = useState(loadedInitial !== null);
-  if (!seeded && loadedInitial) {
-    setSeeded(true);
-    setDraft(draftFrom(loadedInitial));
+  const [synced, setSynced] = useState(loadedInitial);
+  /** A schedule saved elsewhere replaces the draft, unless the draft holds edits it doesn't have yet. */
+  if (loadedInitial && !sameJson(loadedInitial, synced)) {
+    const editing = synced !== null && !sameJson(draft, draftFrom(synced));
+    setSynced(loadedInitial);
+    if (!editing) setDraft(draftFrom(loadedInitial));
   }
-  const loading = !seeded;
+  const loading = synced === null;
   const { enabled, unit, every, startDate, time, days } = draft;
   const pendingSave = useRef(Promise.resolve());
   const revision = useRef(0);
@@ -181,7 +187,7 @@ export function ScheduleEditor({
                   Starting{" "}
                   <Input.Root size="sm" className={styles.date}>
                     <Input.Field
-                      aria-label="Start date"
+                      aria-label="Start Date"
                       type="date"
                       required
                       value={startDate}
@@ -195,7 +201,7 @@ export function ScheduleEditor({
                   every{" "}
                   <Input.Root size="sm" className={styles.interval}>
                     <Input.Field
-                      aria-label="Repeat interval"
+                      aria-label="Repeat Interval"
                       type="number"
                       min="1"
                       max="999"
@@ -222,7 +228,7 @@ export function ScheduleEditor({
                     at{" "}
                     <Input.Root size="sm" className={styles.time}>
                       <Input.Field
-                        aria-label="Fetch time"
+                        aria-label="Fetch Time"
                         type="time"
                         required
                         value={time}
@@ -238,7 +244,7 @@ export function ScheduleEditor({
                   <ToggleGroup
                     multiple
                     className={styles.days}
-                    aria-label="Days of week"
+                    aria-label="Days of Week"
                     value={days.map(String)}
                     onValueChange={(values) => {
                       edit({

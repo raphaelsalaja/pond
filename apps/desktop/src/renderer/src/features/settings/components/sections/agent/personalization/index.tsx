@@ -1,13 +1,15 @@
 import { Input, Settings } from "@pond/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { savePrefsSection, usePrefs } from "@/shared/state/prefs";
+import { savePrefsSection } from "@/shared/state/prefs";
+import { LoadFailed, PREFS_LOAD_FAILED, useAgentPrefs } from "../load-failed";
 import type { AgentPrefs } from "../types";
 import styles from "./styles.module.css";
 
 type Personalization = Pick<AgentPrefs, "userProfile" | "responseInstructions">;
 
 export function PersonalizationSection() {
-  const [agent, , loaded] = usePrefs("agent");
+  const prefs = useAgentPrefs();
+  const { agent, loaded } = prefs;
   return (
     <Settings.Page>
       <Settings.Header>
@@ -22,6 +24,12 @@ export function PersonalizationSection() {
         <PersonalizationForm
           value={agent}
           onSave={(patch) => savePrefsSection("agent", patch)}
+        />
+      ) : prefs.failed ? (
+        <LoadFailed
+          what="Personalization"
+          description={PREFS_LOAD_FAILED}
+          onRetry={prefs.retry}
         />
       ) : (
         <p role="status">Loading personalization</p>
@@ -83,16 +91,38 @@ export function PersonalizationForm({
   value: Personalization;
   onSave: (patch: Personalization) => Promise<void>;
 }) {
-  const [profile, setProfile] = useState(value.userProfile ?? "");
-  const [instructions, setInstructions] = useState(
-    value.responseInstructions ?? "",
-  );
-  const [error, setError] = useState("");
-  const draft = useRef({ profile, instructions });
-  const saved = useRef({
+  const incoming = {
     userProfile: value.userProfile ?? "",
     responseInstructions: value.responseInstructions ?? "",
-  });
+  };
+  const [profile, setProfile] = useState(incoming.userProfile);
+  const [instructions, setInstructions] = useState(
+    incoming.responseInstructions,
+  );
+  const [synced, setSynced] = useState(incoming);
+  /** Another window or a refetch changed the setting: follow it unless you have edits it would overwrite. */
+  if (
+    incoming.userProfile !== synced.userProfile ||
+    incoming.responseInstructions !== synced.responseInstructions
+  ) {
+    setSynced(incoming);
+    if (
+      profile === synced.userProfile &&
+      instructions === synced.responseInstructions
+    ) {
+      setProfile(incoming.userProfile);
+      setInstructions(incoming.responseInstructions);
+    }
+  }
+  const [error, setError] = useState("");
+  const draft = useRef({ profile, instructions });
+  const saved = useRef(synced);
+  useEffect(() => {
+    draft.current = { profile, instructions };
+  }, [profile, instructions]);
+  useEffect(() => {
+    saved.current = synced;
+  }, [synced]);
   const timer = useRef(0);
   const onSaveRef = useRef(onSave);
   useEffect(() => {
@@ -115,7 +145,7 @@ export function PersonalizationForm({
       saved.current = next;
       setError("");
     } catch {
-      setError("Could not save personalization. Try again.");
+      setError("Couldn't save personalization. Try again.");
     }
   }, []);
 

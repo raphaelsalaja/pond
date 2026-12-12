@@ -1,7 +1,8 @@
-import { Button, Loader, Settings } from "@pond/ui";
+import { Loader, Settings } from "@pond/ui";
 import log from "electron-log/renderer";
 import { useCallback, useEffect, useState } from "react";
-import { savePrefsSection, usePrefs } from "@/shared/state/prefs";
+import { savePrefsSection } from "@/shared/state/prefs";
+import { LoadFailed, PREFS_LOAD_FAILED, useAgentPrefs } from "./load-failed";
 import {
   addedProvidersWith,
   GROUPS,
@@ -43,15 +44,16 @@ function ProvidersLoading() {
 }
 
 export function AgentSection() {
-  const [agent, , loaded] = usePrefs("agent");
-  const [error, setError] = useState("");
+  const prefs = useAgentPrefs();
+  const { agent, loaded } = prefs;
+  const [keysFailed, setKeysFailed] = useState(false);
   const [keysLoaded, setKeysLoaded] = useState(false);
   const [keys, setKeys] = useState<Array<KeyRow>>([]);
 
   const showKeys = useCallback((rows: Array<KeyRow>) => {
     setKeys(rows);
     setKeysLoaded(true);
-    setError("");
+    setKeysFailed(false);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -60,7 +62,7 @@ export function AgentSection() {
 
   const fail = useCallback((cause: unknown) => {
     log.error(cause);
-    setError("Could not load providers. Try again.");
+    setKeysFailed(true);
   }, []);
 
   useEffect(() => {
@@ -70,6 +72,13 @@ export function AgentSection() {
       })
       .catch(fail);
   }, [showKeys, fail]);
+
+  const retry = () => {
+    if (prefs.failed) prefs.retry();
+    if (!keysFailed) return;
+    setKeysFailed(false);
+    void refresh().catch(fail);
+  };
 
   return (
     <Settings.Page>
@@ -99,20 +108,16 @@ export function AgentSection() {
           onPatchAgent={(patch) => savePrefsSection("agent", patch)}
           onRefresh={refresh}
         />
-      ) : error ? (
-        <Settings.List>
-          <Settings.Item>
-            <Settings.ItemDetails>
-              <Settings.ItemTitle>Providers unavailable</Settings.ItemTitle>
-              <Settings.ItemDescription>{error}</Settings.ItemDescription>
-            </Settings.ItemDetails>
-            <Settings.ItemControl>
-              <Button size="sm" onClick={() => void refresh().catch(fail)}>
-                Retry
-              </Button>
-            </Settings.ItemControl>
-          </Settings.Item>
-        </Settings.List>
+      ) : prefs.failed || keysFailed ? (
+        <LoadFailed
+          what="Providers"
+          description={
+            prefs.failed
+              ? PREFS_LOAD_FAILED
+              : "Pond couldn't read your provider connections. Try again."
+          }
+          onRetry={retry}
+        />
       ) : (
         <ProvidersLoading />
       )}

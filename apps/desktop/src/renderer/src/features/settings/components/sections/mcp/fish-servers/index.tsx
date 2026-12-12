@@ -77,11 +77,32 @@ export function FishServersSection() {
               onTools={() => setToolsFor(status.server.id)}
             />
           ))
+        ) : servers.isError && servers.data === undefined ? (
+          <Settings.Item>
+            <Settings.ItemDetails>
+              <Settings.ItemTitle>
+                Couldn&apos;t Load Servers
+              </Settings.ItemTitle>
+              <Settings.ItemDescription data-error>
+                {errorCopy(servers.error, "Try again, or reopen Settings.")}
+              </Settings.ItemDescription>
+            </Settings.ItemDetails>
+            <Settings.ItemControl>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={servers.isFetching}
+                onClick={() => void refresh()}
+              >
+                Try Again
+              </Button>
+            </Settings.ItemControl>
+          </Settings.Item>
         ) : (
           <Settings.Item>
             <Settings.ItemDetails>
               <Settings.ItemTitle>
-                {servers.isPending ? "Loading servers" : "No servers"}
+                {servers.isPending ? "Loading Servers" : "No Servers"}
               </Settings.ItemTitle>
               <Settings.ItemDescription>
                 Add a server to give your fish its tools.
@@ -171,7 +192,7 @@ function ServerRow({
                   secrets: {},
                 });
               },
-              `Couldn't update ${server.name}`,
+              `Couldn't Update ${server.name}`,
             );
           }}
         />
@@ -206,7 +227,7 @@ function ServerRow({
                               id: server.id,
                             });
                           },
-                          `Couldn't test ${server.name}`,
+                          `Couldn't Test ${server.name}`,
                         ),
                     },
                     {

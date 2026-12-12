@@ -6,7 +6,7 @@ export function ModelsLoading() {
     <section
       className={styles.root}
       aria-busy="true"
-      aria-label="Loading models"
+      aria-label="Loading Models"
     >
       <Loader.Root className={styles.status}>Loading models</Loader.Root>
       <div className={styles.toolbar} aria-hidden="true">

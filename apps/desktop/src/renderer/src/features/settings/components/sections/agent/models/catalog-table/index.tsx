@@ -61,7 +61,7 @@ export function ModelCatalogTable({
     try {
       await onSave(next);
     } catch {
-      setError("Could not save model visibility. Try again.");
+      setError("Couldn't save model visibility. Try again.");
     } finally {
       setPending(false);
     }
@@ -97,7 +97,7 @@ export function ModelCatalogTable({
       <div className={styles.toolbar}>
         <Input.Root size="sm">
           <Input.Field
-            aria-label="Search models"
+            aria-label="Search Models"
             placeholder="Search…"
             value={search}
             onValueChange={(value) => {

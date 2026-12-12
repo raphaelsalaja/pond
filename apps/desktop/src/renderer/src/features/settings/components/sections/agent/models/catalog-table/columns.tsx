@@ -118,7 +118,7 @@ export function modelColumns({
         <Checkbox.Root
           id={checkboxId(model)}
           size="sm"
-          aria-label={`Show ${model.name} in model pickers`}
+          aria-label={`Show ${model.name} in Model Pickers`}
           checked={model.available !== false && visible.has(model.id)}
           disabled={disabled || model.available === false}
           aria-describedby={

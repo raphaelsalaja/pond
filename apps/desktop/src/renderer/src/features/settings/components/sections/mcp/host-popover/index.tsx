@@ -7,8 +7,9 @@ import {
 } from "@shared/mcp-hosts";
 import type { McpHostDefinition } from "@shared/mcp-hosts";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 import { z } from "zod";
+import { errorCopy } from "@/shared/lib/error-copy";
+import { notify } from "@/shared/lib/toast";
 import { CopyLine } from "../copy-line";
 import { JsonBlock } from "../json-block";
 import styles from "./styles.module.css";
@@ -20,7 +21,6 @@ const McpSnippetSchema = z.object({
 });
 
 export function HostPopover({ host }: { host: McpHostDefinition }) {
-  const [error, setError] = useState("");
   const snippet = useQuery({
     queryKey: ["mcp-snippet", host.id],
     queryFn: async () =>
@@ -43,16 +43,24 @@ export function HostPopover({ host }: { host: McpHostDefinition }) {
 
   async function addToClient() {
     if (!installable) return;
-    setError("");
-    const result = await window.pond.query("agent.openMcpInstall", {
-      id: installable,
-    });
-    if (!result.ok) {
-      setError(
-        result.error ??
-          "Pond could not open that install link. Copy the config instead.",
+    let description: string;
+    try {
+      const result = await window.pond.query("agent.openMcpInstall", {
+        id: installable,
+      });
+      if (result.ok) return;
+      description = result.error;
+    } catch (error) {
+      description = errorCopy(
+        error,
+        "Pond couldn't open the install link. Copy the config instead.",
       );
     }
+    notify({
+      id: `mcp-install-${host.id}`,
+      title: `Couldn't Add Pond to ${host.name}`,
+      description,
+    });
   }
 
   return (
@@ -63,7 +71,7 @@ export function HostPopover({ host }: { host: McpHostDefinition }) {
             icon
             size="xs"
             variant="ghost"
-            aria-label={`Set up ${host.name}`}
+            aria-label={`Set Up ${host.name}`}
           />
         }
       >
@@ -97,11 +105,6 @@ export function HostPopover({ host }: { host: McpHostDefinition }) {
               </>
             ) : null}
             <p className={styles.lead}>{host.hint}</p>
-            {error ? (
-              <p className={styles.error} role="alert">
-                {error}
-              </p>
-            ) : null}
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

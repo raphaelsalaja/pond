@@ -1,6 +1,10 @@
 import type { ExternalSource } from "@pond/schema/sources";
 import type { SectionConfig } from "@/features/settings/components/engine";
-import { useImageDownloadBinding } from "@/features/settings/components/sections/downloads";
+import {
+  downloadsLoadFailed,
+  downloadsLoadFailedGroup,
+  useImageDownloadBinding,
+} from "@/features/settings/components/sections/downloads";
 import { SplitExistingSaves } from "@/features/settings/components/sections/split-existing";
 import {
   ALL_DOWNLOAD_CONTROLS,
@@ -33,7 +37,7 @@ export function imageDownloadGroups(
   return [
     group.with(useBinding, {
       title: title("Format"),
-      visible: () => controls.images,
+      visible: (v) => controls.images && !downloadsLoadFailed(v),
       items: [
         {
           control: "select",
@@ -67,7 +71,7 @@ export function imageDownloadGroups(
     }),
     group.with(useBinding, {
       title: title("Encoding"),
-      visible: () => controls.images,
+      visible: (v) => controls.images && !downloadsLoadFailed(v),
       items: [
         {
           control: "select",
@@ -113,7 +117,7 @@ export function imageDownloadGroups(
     }),
     group.with(useBinding, {
       title: "Carousels",
-      visible: () => controls.split,
+      visible: (v) => controls.split && !downloadsLoadFailed(v),
       items: [
         {
           control: "switch",
@@ -163,5 +167,5 @@ export const imagesSection: SectionConfig = {
     "carousel",
     "split",
   ],
-  groups: imageDownloadGroups(),
+  groups: [downloadsLoadFailedGroup, ...imageDownloadGroups()],
 };

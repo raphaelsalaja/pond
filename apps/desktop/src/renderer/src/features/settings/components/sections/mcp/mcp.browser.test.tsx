@@ -6,6 +6,48 @@ import { expect, it } from "vitest";
 import { bridge } from "@/shared/test/pond-bridge";
 import { McpSection } from "./index";
 
+/** Runs first: prefs load once per file, and this test needs them still loading. */
+it("keeps the access switches off limits until settings load", async () => {
+  const prefs = Promise.withResolvers<typeof DEFAULT_PREFS>();
+  bridge.use({
+    query: {
+      "settings.getPrefs": () => prefs.promise,
+      "fishMcp.list": () => [],
+      "agent.mcpSnippet": () => {
+        throw new Error("Snippet unavailable");
+      },
+    },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider
+          client={
+            new QueryClient({
+              defaultOptions: { queries: { retry: false } },
+            })
+          }
+        >
+          <McpSection />
+        </QueryClientProvider>,
+      ),
+    );
+    const switches = () =>
+      [...host.querySelectorAll('[role="switch"]')].map((toggle) =>
+        toggle.hasAttribute("data-disabled"),
+      );
+    expect(switches()).toEqual([true, true, true, true]);
+    await act(async () => prefs.resolve(DEFAULT_PREFS));
+    expect(switches()).toEqual([false, false, false, false]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 it("shows all setup hosts without detecting installs or expanding a disclosure", async () => {
   bridge.use({
     query: {

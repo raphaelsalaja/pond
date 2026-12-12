@@ -16,8 +16,7 @@ function entry(id: string) {
 
 describe("settings search index", () => {
   it("routes custom rows to their focused pages", () => {
-    expect(entry("library:logo").path).toBe("library");
-    expect(entry("library:name").path).toBe("library");
+    expect(entry("library:identity").path).toBe("library");
     expect(entry("storage:location").path).toBe("storage");
     expect(entry("backups:backup").path).toBe("backups");
   });

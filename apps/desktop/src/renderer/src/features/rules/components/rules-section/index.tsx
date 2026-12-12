@@ -58,7 +58,7 @@ function report(result: { ok: true } | { ok: false; error: string }): void {
 }
 
 export function RulesSection() {
-  const { list, loaded, error } = useRuleList();
+  const { list, loaded, error, stale } = useRuleList();
   const writes = useRuleWrites();
   const names = useRuleNames();
   const [query, setQuery] = useState("");
@@ -245,6 +245,11 @@ export function RulesSection() {
           ) : null}
         </Settings.List>
       )}
+      {stale ? (
+        <p role="status" className={styles.note} data-error="">
+          Couldn’t refresh Rules. Showing the last list Pond read.
+        </p>
+      ) : null}
       {list.unreadable ? (
         <p className={styles.note}>
           {formatPlural(list.unreadable, {

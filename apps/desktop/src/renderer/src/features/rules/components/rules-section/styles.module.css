@@ -85,3 +85,6 @@
   background: var(--ds-background-secondary);
   border-radius: var(--ds-radius-md);
 }
+.note[data-error] {
+  color: var(--ds-danger-foreground);
+}

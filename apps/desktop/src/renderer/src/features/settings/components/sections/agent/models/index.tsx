@@ -1,6 +1,7 @@
 import { Button, Settings } from "@pond/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { savePrefsSection, usePrefs } from "@/shared/state/prefs";
+import { savePrefsSection } from "@/shared/state/prefs";
+import { LoadFailed, PREFS_LOAD_FAILED, useAgentPrefs } from "../load-failed";
 import { ModelCatalogTable } from "./catalog-table";
 import { ModelsLoading } from "./loading";
 import { useModelsCatalog } from "./use-models-catalog";
@@ -9,32 +10,9 @@ import styles from "./styles.module.css";
 export { ModelCatalogTable } from "./catalog-table";
 export type { CatalogModel } from "./types";
 
-function CatalogUnavailable({
-  message,
-  onRetry,
-}: {
-  message: string;
-  onRetry: () => void;
-}) {
-  return (
-    <Settings.List>
-      <Settings.Item>
-        <Settings.ItemDetails>
-          <Settings.ItemTitle>Models unavailable</Settings.ItemTitle>
-          <Settings.ItemDescription>{message}</Settings.ItemDescription>
-        </Settings.ItemDetails>
-        <Settings.ItemControl>
-          <Button size="sm" onClick={onRetry}>
-            Retry
-          </Button>
-        </Settings.ItemControl>
-      </Settings.Item>
-    </Settings.List>
-  );
-}
-
 export function ModelsSection() {
-  const [agent, , loaded] = usePrefs("agent");
+  const prefs = useAgentPrefs();
+  const { agent, loaded } = prefs;
   const client = useQueryClient();
   const { connectionsPending, pending, models, errors, loadError, retry } =
     useModelsCatalog(agent);
@@ -48,10 +26,16 @@ export function ModelsSection() {
           </Settings.Description>
         </Settings.HeaderText>
       </Settings.Header>
-      {!loaded || connectionsPending || (pending && !models.length) ? (
+      {prefs.failed ? (
+        <LoadFailed
+          what="Models"
+          description={PREFS_LOAD_FAILED}
+          onRetry={prefs.retry}
+        />
+      ) : !loaded || connectionsPending || (pending && !models.length) ? (
         <ModelsLoading />
       ) : loadError ? (
-        <CatalogUnavailable message={loadError} onRetry={retry} />
+        <LoadFailed what="Models" description={loadError} onRetry={retry} />
       ) : (
         <Settings.Section className={styles.section}>
           {errors.length ? (
@@ -59,10 +43,10 @@ export function ModelsSection() {
               <span>
                 {errors.length === 1
                   ? errors[0]
-                  : "Some providers could not load models. Try again."}
+                  : "Some providers couldn't load models."}
               </span>
               <Button size="xs" variant="ghost" onClick={retry}>
-                Retry
+                Try Again
               </Button>
             </div>
           ) : null}

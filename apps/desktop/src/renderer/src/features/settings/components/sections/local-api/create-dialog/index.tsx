@@ -72,11 +72,19 @@ export function CreateTokenDialog({
   }
 
   async function copy(value: string) {
-    const result = await window.pond.query("clipboard.writeText", {
-      text: value,
-    });
-    if (result.ok) setCopied(true);
-    else setError("Couldn't copy the token. Select it and copy it instead.");
+    setError(null);
+    try {
+      const result = await window.pond.query("clipboard.writeText", {
+        text: value,
+      });
+      if (result.ok) {
+        setCopied(true);
+        return;
+      }
+    } catch {
+      /** A failed call reads the same as a refused clipboard. */
+    }
+    setError("Couldn't copy the token. Select it and copy it instead.");
   }
 
   return (

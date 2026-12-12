@@ -14,6 +14,7 @@ import { AnimatePresence } from "motion/react";
 import { useRef, useState } from "react";
 import { AnimateHeight } from "@/shared/components/animate-height";
 import { IS_MAC } from "@/shared/lib/platform";
+import { notify } from "@/shared/lib/toast";
 import { ProviderLogo } from "../icons";
 import type { AgentPrefs, KeyRow } from "../types";
 import styles from "./styles.module.css";
@@ -99,6 +100,18 @@ export function ProviderConnection({
       queryClient.invalidateQueries({ queryKey: ["assistant-models"] }),
     ]);
   };
+  /** The form shows its own errors; a closed row has nowhere to put one, so it raises a toast. */
+  const report = (title: string, message: string) => {
+    if (editing) {
+      setError(message);
+      return;
+    }
+    notify({
+      id: `agent-provider-${catalog.id}`,
+      title,
+      description: "Try again.",
+    });
+  };
   const save = async () => {
     if (saving) return;
     setInvalid({ key: missingKey, endpoint: missingEndpoint });
@@ -146,12 +159,12 @@ export function ProviderConnection({
           await onPatchAgent(endpointPatch(catalog.id, endpoint));
         } catch {
           setError(
-            "Could not restore the previous endpoint. Check the settings and try again.",
+            "Couldn't restore the previous endpoint. Check the settings and try again.",
           );
           return;
         }
       }
-      setError(failMessage(error_, "Could not save provider. Try again."));
+      setError(failMessage(error_, "Couldn't save provider. Try again."));
     } finally {
       setSaving(false);
     }
@@ -163,7 +176,7 @@ export function ProviderConnection({
       const result = await window.pond.query("agent.removeKey", {
         provider: catalog.id,
       });
-      if (!result.ok) throw new Error("Could not remove provider. Try again.");
+      if (!result.ok) throw new Error("Couldn't remove provider. Try again.");
       await onPatchAgent({
         addedProviders: (agent.addedProviders ?? []).filter(
           (id) => id !== catalog.id,
@@ -172,7 +185,10 @@ export function ProviderConnection({
       await refresh();
       onRemoved?.();
     } catch {
-      setError("Could not remove provider. Try again.");
+      report(
+        `Couldn't Remove ${catalog.provider}`,
+        "Couldn't remove provider. Try again.",
+      );
     } finally {
       setSaving(false);
     }
@@ -190,15 +206,23 @@ export function ProviderConnection({
     void remove();
   };
   const toggleEnabled = async (enabled: boolean) => {
-    const result = await window.pond.query("agent.setKeyEnabled", {
-      provider: catalog.id,
-      enabled,
-    });
-    if (!result.ok) {
-      setError("Could not update provider. Try again.");
-      return;
+    setSaving(true);
+    setError("");
+    try {
+      const result = await window.pond.query("agent.setKeyEnabled", {
+        provider: catalog.id,
+        enabled,
+      });
+      if (!result.ok) throw new Error("Couldn't update provider. Try again.");
+      await refresh();
+    } catch {
+      report(
+        `Couldn't ${enabled ? "Turn On" : "Turn Off"} ${catalog.provider}`,
+        "Couldn't update provider. Try again.",
+      );
+    } finally {
+      setSaving(false);
     }
-    await refresh();
   };
   return (
     <Settings.Card aria-label={catalog.provider}>

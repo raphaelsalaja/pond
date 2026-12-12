@@ -3,6 +3,7 @@ import type { ApiTokenInfo } from "@pond/schema/api";
 import { Button, Dialog, Settings } from "@pond/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { errorCopy } from "@/shared/lib/error-copy";
 import { THIS_DEVICE } from "@/shared/lib/platform";
 import { relativeTimeFromMs } from "@/shared/lib/relative-time";
 import { CreateTokenDialog } from "./create-dialog";
@@ -47,11 +48,32 @@ export function LocalApiSection() {
             tokens.data.map((token) => (
               <TokenRow key={token.id} token={token} onRevoked={refresh} />
             ))
+          ) : tokens.isError && tokens.data === undefined ? (
+            <Settings.Item>
+              <Settings.ItemDetails>
+                <Settings.ItemTitle>
+                  Couldn&apos;t Load Tokens
+                </Settings.ItemTitle>
+                <Settings.ItemDescription data-error>
+                  {errorCopy(tokens.error, "Try again, or reopen Settings.")}
+                </Settings.ItemDescription>
+              </Settings.ItemDetails>
+              <Settings.ItemControl>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={tokens.isFetching}
+                  onClick={() => void refresh()}
+                >
+                  Try Again
+                </Button>
+              </Settings.ItemControl>
+            </Settings.Item>
           ) : (
             <Settings.Item>
               <Settings.ItemDetails>
                 <Settings.ItemTitle>
-                  {tokens.isPending ? "Loading tokens" : "No tokens"}
+                  {tokens.isPending ? "Loading Tokens" : "No Tokens"}
                 </Settings.ItemTitle>
                 <Settings.ItemDescription>
                   Give each tool its own token so you can revoke it alone.
