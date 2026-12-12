@@ -11,6 +11,11 @@
   border-right: var(--ds-border-width) solid var(--ds-border-subtle);
 }
 
+.scroll {
+  min-width: 0;
+  padding-inline: var(--ds-space-md);
+}
+
 .page {
   display: flex;
   flex: 1;
