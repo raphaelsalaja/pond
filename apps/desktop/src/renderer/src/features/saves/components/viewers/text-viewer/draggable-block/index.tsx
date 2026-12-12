@@ -10,6 +10,7 @@ import {
 } from "@lexical/utils";
 import { IconGripDotsVertical } from "@pond/icons";
 import { Button, Menu } from "@pond/ui";
+import log from "electron-log/renderer";
 import {
   $createNodeSelection,
   $getNearestNodeFromDOMNode,
@@ -32,6 +33,7 @@ import type { LexicalEditor, LexicalNode } from "lexical";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DragEvent as ReactDragEvent } from "react";
 import { createPortal } from "react-dom";
+import { placeNewNote, showNewNote } from "@/features/saves/lib/create-note";
 import { platformGlyphs } from "@/shared/lib/shortcuts";
 import { notify } from "@/shared/lib/toast";
 import {
@@ -41,6 +43,7 @@ import {
 } from "../block-selection/blocks";
 import { markdownFragmentFromBlocks } from "../block-selection/copy-markdown";
 import { $duplicateBlocks } from "../block-selection/duplicate";
+import { extractBlocks } from "../block-selection/extract";
 import {
   $isCollapsibleContainerNode,
   $isCollapsibleContentNode,
@@ -148,6 +151,12 @@ interface BlockMenu {
   count: number;
   canMoveUp: boolean;
   canMoveDown: boolean;
+}
+
+/** A writable local Note's blocks can move into a new Note. */
+interface NoteExtraction {
+  saveId: string;
+  flush: () => Promise<boolean>;
 }
 
 interface CollapsedMargins {
@@ -276,7 +285,17 @@ function styleBlock(
   Object.assign(block.style, patch);
 }
 
-export function DraggableBlockPlugin({ anchor }: { anchor: HTMLElement }) {
+function logPlacement(cause: unknown): void {
+  log.warn("[pond note] couldn't show the new Note", cause);
+}
+
+export function DraggableBlockPlugin({
+  anchor,
+  extract = null,
+}: {
+  anchor: HTMLElement;
+  extract?: NoteExtraction | null;
+}) {
   const [editor] = useLexicalComposerContext();
   const handleRef = useRef<HTMLButtonElement>(null);
   const lineRef = useRef<HTMLDivElement>(null);
@@ -503,6 +522,41 @@ export function DraggableBlockPlugin({ anchor }: { anchor: HTMLElement }) {
     }
   }
 
+  async function extractFromMenu() {
+    if (!menu || !extract) return;
+    const keys = editor.read(() =>
+      menu.count > 1 ? $selectedCanonicalBlockKeys() : [menu.key],
+    );
+    if (keys.length === 0) return;
+    const outcome = await extractBlocks(editor, extract.saveId, keys, {
+      flush: extract.flush,
+      extract: (input) => window.pond.query("saves.extractNote", input),
+    });
+    if (outcome.kind === "failed") {
+      notify({
+        id: "note-extract",
+        title: "Couldn't extract",
+        description: outcome.error,
+      });
+      return;
+    }
+    if (outcome.kind === "copied") {
+      await placeNewNote(outcome.id).catch(logPlacement);
+      notify({
+        id: "note-extract",
+        title: "Copied to a new Note",
+        description:
+          "Pond couldn't remove the blocks from this Note, so they're in both.",
+      });
+      return;
+    }
+    const { count } = outcome;
+    setAnnouncement(
+      `Moved ${count} ${count === 1 ? "block" : "blocks"} to a new Note.`,
+    );
+    await showNewNote(outcome.id).catch(logPlacement);
+  }
+
   function onDragStart(event: ReactDragEvent<HTMLButtonElement>) {
     const transfer = event.dataTransfer;
     if (!transfer || !block) return;
@@ -574,6 +628,11 @@ export function DraggableBlockPlugin({ anchor }: { anchor: HTMLElement }) {
                   <Menu.Item onClick={copyMarkdownFromMenu}>
                     <Menu.ItemLabel>Copy Markdown</Menu.ItemLabel>
                   </Menu.Item>
+                  {extract ? (
+                    <Menu.Item onClick={() => void extractFromMenu()}>
+                      <Menu.ItemLabel>Extract to New Note</Menu.ItemLabel>
+                    </Menu.Item>
+                  ) : null}
                   <Menu.Item variant="destructive" onClick={deleteFromMenu}>
                     <Menu.ItemLabel>Delete</Menu.ItemLabel>
                   </Menu.Item>
@@ -608,6 +667,11 @@ export function DraggableBlockPlugin({ anchor }: { anchor: HTMLElement }) {
                   <Menu.Item onClick={copyMarkdownFromMenu}>
                     <Menu.ItemLabel>Copy Markdown</Menu.ItemLabel>
                   </Menu.Item>
+                  {extract ? (
+                    <Menu.Item onClick={() => void extractFromMenu()}>
+                      <Menu.ItemLabel>Extract to New Note</Menu.ItemLabel>
+                    </Menu.Item>
+                  ) : null}
                   <Menu.Separator />
                   <Menu.Item variant="destructive" onClick={deleteFromMenu}>
                     <Menu.ItemLabel>Delete</Menu.ItemLabel>

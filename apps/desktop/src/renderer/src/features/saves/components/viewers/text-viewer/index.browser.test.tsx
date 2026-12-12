@@ -1062,6 +1062,119 @@ describe("text viewer", () => {
     );
   });
 
+  it("moves selected blocks to a new Note only after the new Note is written", async () => {
+    const source = "- one\n  - nested\n- two\n\nAfter";
+    const events: Array<string> = [];
+    bridge.use({
+      tx: async () => {},
+      query: {
+        "saves.readNote": () => ({
+          ok: true,
+          markdown: source,
+          frontmatter: "",
+          path: "note.md",
+        }),
+        "saves.writeNote": (input) => {
+          events.push(
+            `write:${"markdown" in input ? input.markdown : input.source}`,
+          );
+          return { ok: true };
+        },
+        "saves.extractNote": (input) => {
+          events.push(`extract:${input.markdown}`);
+          return { ok: true, id: "target" };
+        },
+        "saves.ensureTextCover": () => ({ ok: true, captured: 0 }),
+      },
+    });
+    const save = noteSave({
+      description: source,
+      files: [
+        {
+          kind: "text_file",
+          path: "note.md",
+          size: 1,
+          sha256: "x",
+          mimeType: "text/markdown",
+        },
+      ],
+    });
+    pool.upsert(save);
+    await act(async () => root.render(<TextViewer save={save} />));
+    await vi.waitFor(() => expect(host.textContent).toContain("After"));
+    const editor = editorFromHost(host);
+    const keys = editor.read(() =>
+      $canonicalBlockKeys().filter((key) => {
+        const text = $getNodeByKey(key)?.getTextContent();
+        return text === "one" || text === "After";
+      }),
+    );
+    await act(async () => {
+      editor.update(() => {
+        $selectCanonicalBlockKeys(keys);
+      });
+    });
+    const first = host.querySelector<HTMLElement>('[aria-label="Note"] li');
+    if (!first) throw new Error("Missing selected block");
+    await openBlockMenu(host, first);
+    expect(document.body.textContent).toContain("2 blocks");
+    await chooseMenuItem("Extract to New Note");
+    await vi.waitFor(() => {
+      expect(host.querySelector('[role="status"]')?.textContent).toBe(
+        "Moved 2 blocks to a new Note.",
+      );
+    });
+    expect(markdownFromEditor(editor)).toBe("- two");
+    expect(events).toEqual([
+      `write:${source}`,
+      "extract:- one\n  - nested\n\nAfter",
+      "write:- two",
+    ]);
+  });
+
+  it("keeps a block in its Note when the new Note can't be written", async () => {
+    bridge.use({
+      tx: async () => {},
+      query: {
+        "saves.readNote": ({ id }) => ({
+          ok: true,
+          markdown: pool.get(id)?.description ?? "",
+          frontmatter: "",
+          path: null,
+        }),
+        "saves.writeNote": () => ({ ok: true }),
+        "saves.extractNote": () => ({
+          ok: false,
+          error: "Couldn't make the new Note. Nothing was moved.",
+        }),
+        "saves.ensureTextCover": () => ({ ok: true, captured: 0 }),
+      },
+    });
+    const save = noteSave({ description: "First\n\nSecond" });
+    pool.upsert(save);
+    await act(async () => root.render(<TextViewer save={save} />));
+    await vi.waitFor(() => expect(host.textContent).toContain("Second"));
+    const editor = editorFromHost(host);
+    const first = host.querySelector<HTMLElement>('[aria-label="Note"] p');
+    if (!first) throw new Error("Missing first block");
+    await openBlockMenu(host, first);
+    await chooseMenuItem("Extract to New Note");
+    await vi.waitFor(() => {
+      expect(
+        host.querySelector('[aria-label="Note"][contenteditable="true"]'),
+      ).not.toBeNull();
+    });
+    expect(markdownFromEditor(editor)).toBe("First\n\nSecond");
+  });
+
+  it("offers no extraction in a read-only Note", async () => {
+    const save = noteSave({ source: "pinterest", description: "First" });
+    pool.upsert(save);
+    await act(async () => root.render(<TextViewer save={save} />));
+    await vi.waitFor(() => expect(host.textContent).toContain("First"));
+    expect(host.querySelector('[aria-label="Move Block"]')).toBeNull();
+  });
+
   it("selects a block from its grip and deletes it from the menu", async () => {
     const save = noteSave({ description: "First\n\nSecond" });
     pool.upsert(save);

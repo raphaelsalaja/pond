@@ -16,7 +16,7 @@ function $ownedNestedWrappers(item: ListItemNode): Array<ListItemNode> {
   return wrappers;
 }
 
-function $listItemUnit(item: ListItemNode): Array<ListItemNode> {
+export function $listItemUnit(item: ListItemNode): Array<ListItemNode> {
   return [item, ...$ownedNestedWrappers(item)];
 }
 
@@ -59,7 +59,7 @@ export function $canMoveBlock(
   return $listDepth(dragged) === $listDepth(target);
 }
 
-function $pruneEmptyListStructure(list: ListNode): void {
+export function $pruneEmptyListStructure(list: ListNode): void {
   let current: ListNode | null = list;
   while (current.isEmpty()) {
     const wrapper: LexicalNode | null = current.getParent();
