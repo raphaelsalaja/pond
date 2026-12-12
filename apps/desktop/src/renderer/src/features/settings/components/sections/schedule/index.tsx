@@ -3,6 +3,7 @@ import { DEFAULT_SYNC_CRON } from "@pond/schema/db";
 import { Input, Select, Settings, Switch, Toggle, ToggleGroup } from "@pond/ui";
 import type { SyncSchedule } from "@shared/sync-schedule";
 import { useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { AnimateHeight } from "@/shared/components/animate-height";
 import { savePrefsSection, usePrefs } from "@/shared/state/prefs";
 import styles from "./styles.module.css";
@@ -10,43 +11,48 @@ import styles from "./styles.module.css";
 export function ScheduleSection() {
   const [sync, , loaded] = usePrefs("sync");
   return (
-    <>
-      <LaunchFetchControl initial={loaded ? sync.launch : null} />
-      <ScheduleEditor
-        initial={loaded ? (sync.cron ?? DEFAULT_SYNC_CRON) : null}
-        onSave={(cron) => savePrefsSection("sync", { cron })}
-      />
-    </>
+    <ScheduleEditor
+      initial={loaded ? (sync.cron ?? DEFAULT_SYNC_CRON) : null}
+      onSave={(cron) => savePrefsSection("sync", { cron })}
+    >
+      <LaunchFetchItem initial={loaded ? sync.launch : null} />
+    </ScheduleEditor>
   );
 }
 
 export function LaunchFetchControl({ initial }: { initial: boolean | null }) {
-  const enabled = initial ?? false;
   return (
     <Settings.List>
-      <Settings.Item>
-        <Settings.ItemDetails>
-          <Settings.ItemTitle id="fetch-on-launch-title">
-            Fetch on Launch
-          </Settings.ItemTitle>
-          <Settings.ItemDescription id="fetch-on-launch-description">
-            Checks every unpaused source for new saves once each time Pond
-            opens.
-          </Settings.ItemDescription>
-        </Settings.ItemDetails>
-        <Settings.ItemControl>
-          <Switch.Root
-            aria-labelledby="fetch-on-launch-title"
-            aria-describedby="fetch-on-launch-description"
-            checked={enabled}
-            disabled={initial === null}
-            onCheckedChange={(launch) =>
-              void savePrefsSection("sync", { launch })
-            }
-          />
-        </Settings.ItemControl>
-      </Settings.Item>
+      <LaunchFetchItem initial={initial} />
     </Settings.List>
+  );
+}
+
+/** One row, so the Sources page can put it in the same card as the schedule. */
+function LaunchFetchItem({ initial }: { initial: boolean | null }) {
+  const enabled = initial ?? false;
+  return (
+    <Settings.Item>
+      <Settings.ItemDetails>
+        <Settings.ItemTitle id="fetch-on-launch-title">
+          Fetch on Launch
+        </Settings.ItemTitle>
+        <Settings.ItemDescription id="fetch-on-launch-description">
+          Checks every unpaused source for new saves once each time Pond opens.
+        </Settings.ItemDescription>
+      </Settings.ItemDetails>
+      <Settings.ItemControl>
+        <Switch.Root
+          aria-labelledby="fetch-on-launch-title"
+          aria-describedby="fetch-on-launch-description"
+          checked={enabled}
+          disabled={initial === null}
+          onCheckedChange={(launch) =>
+            void savePrefsSection("sync", { launch })
+          }
+        />
+      </Settings.ItemControl>
+    </Settings.Item>
   );
 }
 
@@ -98,9 +104,12 @@ const units = ["hour", "day", "week", "month"] as const;
 export function ScheduleEditor({
   initial: loadedInitial,
   onSave,
+  children,
 }: {
   initial: SyncSchedule | null;
   onSave: (schedule: SyncSchedule) => void | Promise<void>;
+  /** Rows shown above the schedule, in the same card. */
+  children?: ReactNode;
 }) {
   const scheduleId = useId();
   const initial = loadedInitial ?? LOADING_SCHEDULE;
@@ -156,6 +165,7 @@ export function ScheduleEditor({
   return (
     <div className={styles.editor} aria-busy={loading || undefined}>
       <Settings.List>
+        {children}
         <AnimateHeight initial={false}>
           <Settings.Item>
             <Settings.ItemDetails>
