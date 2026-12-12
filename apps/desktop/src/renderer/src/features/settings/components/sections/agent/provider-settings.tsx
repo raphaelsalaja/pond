@@ -99,10 +99,7 @@ export function listedCatalog(
 }
 
 /** The count row atop a group's list, like "3 Providers". */
-export function providerCount(
-  group: { one: string; many: string },
-  count: number,
-) {
+function providerCount(group: { one: string; many: string }, count: number) {
   return `${count} ${count === 1 ? group.one : group.many}`;
 }
 
