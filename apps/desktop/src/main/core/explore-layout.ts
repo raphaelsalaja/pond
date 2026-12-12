@@ -184,9 +184,15 @@ export async function loadExploreLayout(
   /** Without a map yet, a few ready vectors aren't worth a run: the worker would leave them in the ring anyway. */
   const needed = arrivals || (hasLayout ? ready > 0 : ready >= MIN_LAYOUT);
   let arranging = false;
-  if (quick && !hasLayout && (needed || running)) {
-    /** A first map takes seconds at 100,000 Saves: show the Saves now and lay them out behind. */
-    arranging = true;
+  let placing = false;
+  if (quick && (needed || running)) {
+    /**
+     * A first map takes seconds at 100,000 Saves, and even an incremental run costs a forked process and a fresh read
+     * of every vector in the scope: answer at once with what is stored and lay out behind. Before the first map the
+     * cells are a stand-in spiral; after it they are the real cells as they were, with unplaced Saves standing in.
+     */
+    if (hasLayout) placing = true;
+    else arranging = true;
     if (!running) {
       const request = { dbPath: sqlite.name, scope, models, ids };
       const work = (
@@ -218,9 +224,12 @@ export async function loadExploreLayout(
     stored = readStored(sqlite, scope, version, models);
   }
 
-  const cells = arranging
-    ? provisionalCells(ids, new Map(stored.map((row) => [row.id, row])))
-    : new Map(stored.map((row) => [row.id, row]));
+  /** The stored read is final by here: placements above re-read it, so this is who truly has a position row. */
+  const positioned = new Set(stored.map((row) => row.id));
+  const cells =
+    arranging || placing
+      ? provisionalCells(ids, new Map(stored.map((row) => [row.id, row])))
+      : new Map(stored.map((row) => [row.id, row]));
   const waitingIds = new Set(
     stored.filter((row) => row.waiting === 1).map((row) => row.id),
   );
@@ -234,12 +243,14 @@ export async function loadExploreLayout(
     colors: new Int32Array(ids.length),
     waiting: 0,
     arranging,
+    placing,
   };
   for (const [index, row] of rows.entries()) {
     const cell = cells.get(row.id);
     layout.cols[index] = cell?.col ?? 0;
     layout.rows[index] = cell?.row ?? 0;
-    if (arranging || !cell || waitingIds.has(row.id)) layout.waiting++;
+    if (arranging || !cell || !positioned.has(row.id) || waitingIds.has(row.id))
+      layout.waiting++;
     layout.aspects[index] =
       row.width && row.height ? row.width / row.height : 0;
     layout.colors[index] = blurhashColor(row.blurhash);

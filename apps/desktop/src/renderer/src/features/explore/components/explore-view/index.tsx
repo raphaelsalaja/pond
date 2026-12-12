@@ -632,9 +632,17 @@ export function ExploreView({
       .then(async (first) => {
         if (!current) return;
         start(canvas, first, "fit");
-        if (!first.arranging) return;
+        if (!first.arranging && !first.placing) return;
         const settled = await window.pond.query("explore.layout", scope);
-        if (current) start(canvas, settled, "fit");
+        if (!current) return;
+        /** A first map replaces its stand-in wholesale; a re-placement corrects in place, as a refresh does. */
+        if (first.arranging) start(canvas, settled, "fit");
+        else
+          start(
+            canvas,
+            settled,
+            movedCards(first, settled) > 0 ? "fit" : "stay",
+          );
       })
       .catch((cause: unknown) => {
         log.error("[pond explore] couldn't draw the map", cause);
