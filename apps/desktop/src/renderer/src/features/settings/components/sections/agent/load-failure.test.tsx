@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { bridge } from "@/shared/test/pond-bridge";
 import { AgentSection } from "./index";
-import { ModelsSection } from "./models";
+import { ModelsSettings } from "./models";
 import { PersonalizationSection } from "./personalization";
 
 function tryAgain(host: ParentNode, what: string) {
@@ -47,7 +47,7 @@ it("offers Try Again on every AI page when settings fail to load", async () => {
         <QueryClientProvider client={client}>
           <Tooltip.Provider>
             <AgentSection />
-            <ModelsSection />
+            <ModelsSettings />
             <PersonalizationSection />
           </Tooltip.Provider>
         </QueryClientProvider>,

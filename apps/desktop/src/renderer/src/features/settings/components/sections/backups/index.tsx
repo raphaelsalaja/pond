@@ -85,7 +85,7 @@ export function BackupSettings() {
   return (
     <>
       <Settings.List>
-        <Settings.Item id="setting-backups-backup">
+        <Settings.Item id="setting-storage-backup">
           <Settings.ItemDetails>
             <Settings.ItemTitle>Back Up Library</Settings.ItemTitle>
             <Settings.ItemDescription>
@@ -109,7 +109,7 @@ export function BackupSettings() {
             </Button>
           </Settings.ItemControl>
         </Settings.Item>
-        <Settings.Item id="setting-backups-restore">
+        <Settings.Item id="setting-storage-restore">
           <Settings.ItemDetails>
             <Settings.ItemTitle>Restore Backup</Settings.ItemTitle>
             <Settings.ItemDescription>

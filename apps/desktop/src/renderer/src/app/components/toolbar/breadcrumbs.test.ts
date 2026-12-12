@@ -101,17 +101,16 @@ describe("library breadcrumbs", () => {
   });
 
   it.each([
-    ["mcp", ["Settings", "Model Context Protocol"]],
-    ["agent-models", ["Settings", "Models"]],
+    ["mcp", ["Settings", "MCP"]],
     ["models", ["Settings", "Providers"]],
     ["library", ["Settings", "Library"]],
+    ["health", ["Settings", "Health"]],
     ["storage", ["Settings", "Storage"]],
-    ["backups", ["Settings", "Backups"]],
     ["processing", ["Settings", "Processing"]],
-    ["schedule", ["Settings", "Schedule"]],
     ["sources", ["Settings", "Sources"]],
-    ["images", ["Settings", "Images"]],
-    ["videos", ["Settings", "Videos"]],
+    ["downloads", ["Settings", "Downloads"]],
+    ["extension", ["Settings", "Extension"]],
+    ["share-links", ["Settings", "Share Links"]],
   ] as const)("labels the settings section %s", (section, expected) => {
     expect(
       labels(

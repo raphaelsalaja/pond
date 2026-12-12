@@ -1,9 +1,7 @@
 import type { ExternalSource } from "@pond/schema/sources";
-import type { SectionConfig } from "@/features/settings/components/engine";
 import { MissingVideos } from "@/features/settings/components/sections/download-sources";
 import {
   downloadsLoadFailed,
-  downloadsLoadFailedGroup,
   useVideoDownloadBinding,
 } from "@/features/settings/components/sections/downloads";
 import {
@@ -19,18 +17,18 @@ import type {
 const subtitlesEnabled = (v: SettingsValues) => v.subtitles !== "off";
 const followsGlobal = (v: SettingsValues) => v.followsGlobal === true;
 
+/** Every page mixes image and video groups, so their titles name the kind. */
 export function videoDownloadGroups(
   source?: ExternalSource,
 ): Array<GroupConfig> {
   const useBinding = () => useVideoDownloadBinding(source);
-  /** Source pages mix image and video groups, so their titles name the kind. */
-  const title = (name: string) => (source ? `Video ${name}` : name);
   const controls = source
     ? sourceDownloadControls(source)
     : ALL_DOWNLOAD_CONTROLS;
   return [
     group.with(useBinding, {
-      title: title("Downloads"),
+      title: "Video Downloads",
+      anchor: "videos",
       visible: (v) => controls.videos && !downloadsLoadFailed(v),
       items: [
         {
@@ -48,7 +46,7 @@ export function videoDownloadGroups(
       render: () => <MissingVideos source={source} />,
     },
     group.with(useBinding, {
-      title: title("Quality"),
+      title: "Video Quality",
       visible: (v) => controls.ytDlp && !downloadsLoadFailed(v),
       items: [
         {
@@ -106,7 +104,7 @@ export function videoDownloadGroups(
       ],
     }),
     group.with(useBinding, {
-      title: title("Formats"),
+      title: "Video Formats",
       visible: (v) => controls.ytDlp && !downloadsLoadFailed(v),
       items: [
         {
@@ -153,7 +151,7 @@ export function videoDownloadGroups(
       ],
     }),
     group.with(useBinding, {
-      title: title("Subtitles"),
+      title: "Video Subtitles",
       visible: (v) => controls.subtitles && !downloadsLoadFailed(v),
       items: [
         {
@@ -193,7 +191,7 @@ export function videoDownloadGroups(
       ],
     }),
     group.with(useBinding, {
-      title: title("File Details"),
+      title: "Video File Details",
       visible: (v) => controls.ytDlp && !downloadsLoadFailed(v),
       items: [
         {
@@ -221,7 +219,7 @@ export function videoDownloadGroups(
       ],
     }),
     group.with(useBinding, {
-      title: title("Sponsor Block"),
+      title: "Video Sponsor Block",
       visible: (v) => controls.sponsorblock && !downloadsLoadFailed(v),
       items: [
         {
@@ -235,18 +233,3 @@ export function videoDownloadGroups(
     }),
   ];
 }
-
-export const videosSection: SectionConfig = {
-  title: "Videos",
-  description:
-    "Quality, codecs, and extras for saved videos. Shared by every computer that opens this Library.",
-  keywords: [
-    "downloads",
-    "resolution",
-    "codec",
-    "subtitles",
-    "sponsorblock",
-    "missing",
-  ],
-  groups: [downloadsLoadFailedGroup, ...videoDownloadGroups()],
-};

@@ -5,9 +5,8 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { SettingsSectionView } from "@/features/settings/components/engine";
 import type { SectionConfig } from "@/features/settings/components/engine";
-import { imagesSection } from "@/features/settings/lib/config-images";
+import { downloadsSection } from "@/features/settings/lib/config-downloads";
 import { sourceDownloadsSection } from "@/features/settings/lib/config-source-downloads";
-import { videosSection } from "@/features/settings/lib/config-videos";
 import {
   DEFAULT_IMAGE_DOWNLOAD,
   DEFAULT_VIDEO_DOWNLOAD,
@@ -77,8 +76,8 @@ function errors(): Array<string> {
   );
 }
 
-it("shows an error row with Try Again when image settings fail to load", async () => {
-  await render(imagesSection);
+it("shows an error row with Try Again when download settings fail to load", async () => {
+  await render(downloadsSection);
   await settle();
   expect(host.textContent).toContain("Couldn't Load Download Settings");
   expect(host.textContent).not.toContain("Resolution");
@@ -93,8 +92,8 @@ it("shows an error row with Try Again when image settings fail to load", async (
   expect(host.textContent).not.toContain("Couldn't Load Download Settings");
 });
 
-it("shows the error row instead of default video settings", async () => {
-  await render(videosSection);
+it("shows one error row instead of default image and video settings", async () => {
+  await render(downloadsSection);
   await settle();
   expect(errors()).toHaveLength(1);
   expect(host.textContent).not.toContain("Download Videos Automatically");

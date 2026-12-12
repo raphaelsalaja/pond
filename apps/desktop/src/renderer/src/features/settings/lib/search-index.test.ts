@@ -18,7 +18,7 @@ describe("settings search index", () => {
   it("routes custom rows to their focused pages", () => {
     expect(entry("library:identity").path).toBe("library");
     expect(entry("storage:location").path).toBe("storage");
-    expect(entry("backups:backup").path).toBe("backups");
+    expect(entry("storage:backup").path).toBe("storage");
   });
 
   it("omits actions owned by application menus", () => {
@@ -46,7 +46,7 @@ describe("settings search index", () => {
 
   it("indexes setting tooltips with their row", () => {
     expect(entry("extension:altClick").description).toContain("Option");
-    expect(entry("videos:maxHeight").description).toContain("bigger files");
+    expect(entry("downloads:maxHeight").description).toContain("bigger files");
   });
 
   it("indexes semantic search under processing", () => {
@@ -62,12 +62,12 @@ describe("settings search index", () => {
     }
   });
 
-  it("indexes the global download settings under Images and Videos", () => {
-    expect(entry("videos:autoDownload").title).toBe(
+  it("indexes the global download settings under Downloads", () => {
+    expect(entry("downloads:autoDownload").title).toBe(
       "Download Videos Automatically",
     );
-    expect(entry("videos:autoDownload").groupTitle).toBe("Downloads");
-    expect(entry("images:maxLongEdge").sectionLabel).toBe("Images");
+    expect(entry("downloads:autoDownload").groupTitle).toBe("Video Downloads");
+    expect(entry("downloads:maxLongEdge").sectionLabel).toBe("Downloads");
     expect(entry("storage:autoArchive").title).toBe(
       "Archive Web Pages Automatically",
     );
@@ -75,8 +75,8 @@ describe("settings search index", () => {
   });
 
   it("indexes the Harvesting pages under their own labels", () => {
-    expect(entry("schedule").sectionLabel).toBe("Schedule");
     expect(entry("sources").sectionLabel).toBe("Sources");
+    expect(entry("downloads").sectionLabel).toBe("Downloads");
   });
 
   it("leaves hidden sections out of search", () => {
@@ -91,6 +91,23 @@ describe("settings search index", () => {
         hidden.has(candidate.sectionId),
       ),
     ).toEqual([]);
+  });
+});
+
+describe("settings sidebar", () => {
+  it("lists the 17 pages in five groups", () => {
+    expect(
+      SETTINGS_MASTER_GROUPS.map((group) => [
+        group.label,
+        group.sections.map((section) => section.label),
+      ]),
+    ).toEqual([
+      [null, ["Preferences", "Preview", "Appearance", "Hotkeys"]],
+      ["Workspace", ["Library", "Rules", "Health", "Storage", "Processing"]],
+      ["Harvesting", ["Sources", "Downloads"]],
+      ["Intelligence", ["Providers", "Personalization"]],
+      ["Connections", ["Extension", "Local API", "MCP", "Share Links"]],
+    ]);
   });
 });
 
@@ -114,7 +131,7 @@ describe("settings child sections", () => {
       SETTINGS_MASTER_GROUPS.find(
         (group) => group.group === "harvesting",
       )?.sections.map((section) => section.id),
-    ).toEqual(["schedule", "sources", "images", "videos"]);
+    ).toEqual(["sources", "downloads"]);
     expect(listed.some((id) => sectionForId(id)?.hidden)).toBe(false);
   });
 });

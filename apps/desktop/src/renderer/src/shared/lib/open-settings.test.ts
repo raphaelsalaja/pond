@@ -23,10 +23,27 @@ describe("settings hrefs", () => {
     expect(resolveSettingsSection("models")).toBe("models");
     expect(settingsHref("personalization")).toBe("/settings/personalization");
     expect(settingsHref("mcp")).toBe("/settings/mcp");
-    expect(settingsHref("agent-models")).toBe("/settings/agent-models");
-    expect(settingsHref("schedule")).toBe("/settings/schedule");
+    expect(settingsHref("downloads")).toBe("/settings/downloads");
     expect(settingsHref("sources-youtube")).toBe("/settings/sources-youtube");
     expect(settingsHref("shortcuts")).toBe("/settings/shortcuts");
+  });
+
+  it("opens a page that moved at its new home", () => {
+    expect(settingsHref("images")).toBe("/settings/downloads#images");
+    expect(settingsHref("videos")).toBe("/settings/downloads#videos");
+    expect(settingsHref("agent-models")).toBe("/settings/models#models");
+    expect(settingsHref("backups")).toBe("/settings/storage#storage-backups");
+    expect(settingsHref("schedule")).toBe("/settings/sources#schedule");
+    expect(resolveSettingsSection("backups")).toBe("storage");
+  });
+
+  it("keeps a moved row's anchor on its new page", () => {
+    expect(settingsHref("images", "setting-images-splitPosts")).toBe(
+      "/settings/downloads#setting-downloads-splitPosts",
+    );
+    expect(settingsHref("backups", "#setting-backups-restore")).toBe(
+      "/settings/storage#setting-storage-restore",
+    );
   });
 
   it("keeps the requested field anchor", () => {

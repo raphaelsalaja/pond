@@ -116,7 +116,7 @@ export function ComposeArea({
                 <Button
                   size="sm"
                   variant="ghost"
-                  onClick={() => openSettings("agent-models")}
+                  onClick={() => openSettings("models", "models")}
                 >
                   Open Models
                 </Button>

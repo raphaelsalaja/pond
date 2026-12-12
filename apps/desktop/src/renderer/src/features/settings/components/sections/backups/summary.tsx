@@ -9,7 +9,7 @@ function lastBackupCopy(
 ): string {
   if (state === "loading") return "Checking this library's backups.";
   if (state === "error") {
-    return "Couldn't read this library's backups. Reopen Backups to retry.";
+    return "Couldn't read this library's backups. Reopen Storage to retry.";
   }
   return backup
     ? `${new Date(backup.completedAt).toLocaleString(systemLocale)} · ${backup.path}`

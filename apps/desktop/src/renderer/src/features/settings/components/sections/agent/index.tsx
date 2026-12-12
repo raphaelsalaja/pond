@@ -3,6 +3,7 @@ import log from "electron-log/renderer";
 import { useCallback, useEffect, useState } from "react";
 import { savePrefsSection } from "@/shared/state/prefs";
 import { LoadFailed, PREFS_LOAD_FAILED, useAgentPrefs } from "./load-failed";
+import { ModelsSettings } from "./models";
 import {
   addedProvidersWith,
   GROUPS,
@@ -86,8 +87,8 @@ export function AgentSection() {
         <Settings.HeaderText>
           <Settings.Title>Providers</Settings.Title>
           <Settings.Description>
-            Connect the AI providers your fish use with your keys or a local
-            host you run.
+            Connect the AI providers your fish use, then choose which of their
+            models they can pick.
           </Settings.Description>
         </Settings.HeaderText>
       </Settings.Header>
@@ -121,6 +122,7 @@ export function AgentSection() {
       ) : (
         <ProvidersLoading />
       )}
+      {loaded && keysLoaded ? <ModelsSettings /> : null}
     </Settings.Page>
   );
 }

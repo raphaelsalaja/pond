@@ -1,3 +1,5 @@
+import { BackupSettings } from "@/features/settings/components/sections/backups";
+import { BackupSummary } from "@/features/settings/components/sections/backups/summary";
 import { ArenaLinkConversion } from "@/features/settings/components/sections/storage/arena-links";
 import { StorageAttribution } from "@/features/settings/components/sections/storage/attribution";
 import { StorageCaches } from "@/features/settings/components/sections/storage/caches";
@@ -5,6 +7,7 @@ import { StorageCleanup } from "@/features/settings/components/sections/storage/
 import { LargestFiles } from "@/features/settings/components/sections/storage/largest-files";
 import { LargestSaves } from "@/features/settings/components/sections/storage/largest-saves";
 import {
+  BACKUPS_SECTION_ID,
   CACHES_SECTION_ID,
   INSIGHTS_SECTION_ID,
 } from "@/features/settings/components/sections/storage/lib/sections";
@@ -18,8 +21,18 @@ const limitOff = (v: SettingsValues) => guardsOff(v) || v.maxLibraryGb === null;
 
 export const storageSection = defineSection("storage", {
   title: "Storage",
-  description: "Manage disk usage, location, and size limits.",
-  keywords: ["largest files", "duplicates", "cleanup", "cache", "folders"],
+  description: "Manage disk usage, location, size limits, and backups.",
+  keywords: [
+    "largest files",
+    "duplicates",
+    "cleanup",
+    "cache",
+    "folders",
+    "backup",
+    "restore",
+    "copy",
+    "transfer",
+  ],
   groups: [
     { title: "Overview", render: () => <StorageSummary /> },
     {
@@ -53,6 +66,12 @@ export const storageSection = defineSection("storage", {
       fullWidth: true,
       render: () => <StorageLocationSettings />,
     },
+    {
+      title: "Backups",
+      anchor: BACKUPS_SECTION_ID,
+      render: () => <BackupSummary />,
+    },
+    { fullWidth: true, render: () => <BackupSettings /> },
     {
       title: "Web Pages",
       items: [

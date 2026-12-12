@@ -8,24 +8,26 @@ import { useModelsCatalog } from "./use-models-catalog";
 import styles from "./styles.module.css";
 
 export { ModelCatalogTable } from "./catalog-table";
-export type { CatalogModel } from "./types";
 
-export function ModelsSection() {
+/** The Models part of the Providers page; old `/settings/agent-models` links land on its `models` anchor. */
+export function ModelsSettings() {
   const prefs = useAgentPrefs();
   const { agent, loaded } = prefs;
   const client = useQueryClient();
   const { connectionsPending, pending, models, errors, loadError, retry } =
     useModelsCatalog(agent);
   return (
-    <Settings.Page>
-      <Settings.Header>
-        <Settings.HeaderText>
-          <Settings.Title>Models</Settings.Title>
-          <Settings.Description>
-            Choose which models your fish can use.
-          </Settings.Description>
-        </Settings.HeaderText>
-      </Settings.Header>
+    <Settings.Section
+      id="models"
+      aria-label="Models"
+      className={styles.section}
+    >
+      <Settings.SectionDetails>
+        <Settings.SectionTitle>Models</Settings.SectionTitle>
+        <Settings.SectionDescription>
+          Choose which models your fish can use.
+        </Settings.SectionDescription>
+      </Settings.SectionDetails>
       {prefs.failed ? (
         <LoadFailed
           what="Models"
@@ -37,7 +39,7 @@ export function ModelsSection() {
       ) : loadError ? (
         <LoadFailed what="Models" description={loadError} onRetry={retry} />
       ) : (
-        <Settings.Section className={styles.section}>
+        <>
           {errors.length ? (
             <div className={styles.notice} role="alert">
               <span>
@@ -60,8 +62,8 @@ export function ModelsSection() {
               });
             }}
           />
-        </Settings.Section>
+        </>
       )}
-    </Settings.Page>
+    </Settings.Section>
   );
 }

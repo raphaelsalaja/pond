@@ -10,7 +10,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { bridge } from "@/shared/test/pond-bridge";
-import { ModelCatalogTable, ModelsSection } from "./index";
+import { ModelCatalogTable, ModelsSettings } from "./index";
 
 const connectedProviders = ASSISTANT_MODELS.map((entry) => ({
   provider: entry.id,
@@ -75,7 +75,7 @@ it("lists local models in the catalog without install suggestions", async () => 
   });
   const host = document.createElement("div");
   document.body.append(host);
-  const { root, render, client } = renderWithQuery(host, <ModelsSection />);
+  const { root, render, client } = renderWithQuery(host, <ModelsSettings />);
   try {
     await act(async () => render());
     await vi.waitFor(() => expect(host.textContent).toContain("gemma4:e2b"));
@@ -357,7 +357,7 @@ it("shows a retryable unavailable state when the catalog fails to load", async (
   });
   const host = document.createElement("div");
   document.body.append(host);
-  const { root, render } = renderWithQuery(host, <ModelsSection />);
+  const { root, render } = renderWithQuery(host, <ModelsSettings />);
   try {
     await act(async () => render());
     await vi.waitFor(() => {
@@ -396,7 +396,7 @@ it("keeps loaded models when some providers fail", async () => {
   });
   const host = document.createElement("div");
   document.body.append(host);
-  const { root, render } = renderWithQuery(host, <ModelsSection />);
+  const { root, render } = renderWithQuery(host, <ModelsSettings />);
   try {
     await act(async () => render());
     await vi.waitFor(() => {
@@ -432,7 +432,7 @@ it("shows ready providers while another provider is still loading", async () => 
   });
   const host = document.createElement("div");
   document.body.append(host);
-  const { root, render, client } = renderWithQuery(host, <ModelsSection />);
+  const { root, render, client } = renderWithQuery(host, <ModelsSettings />);
   try {
     await act(async () => render());
     await vi.waitFor(() => expect(host.textContent).toContain("GPT-4.1"));
@@ -477,7 +477,7 @@ it("keeps cached models across page visits and refreshes stale data in place", a
   });
   const host = document.createElement("div");
   document.body.append(host);
-  const { root, render, client } = renderWithQuery(host, <ModelsSection />);
+  const { root, render, client } = renderWithQuery(host, <ModelsSettings />);
   try {
     await act(async () => render());
     await vi.waitFor(() => expect(host.textContent).toContain("GPT-4.1"));
@@ -545,7 +545,7 @@ it("shows an accessible loading placeholder only before the first catalog arrive
   });
   const host = document.createElement("div");
   document.body.append(host);
-  const { root, render, client } = renderWithQuery(host, <ModelsSection />);
+  const { root, render, client } = renderWithQuery(host, <ModelsSettings />);
   try {
     await act(async () => render());
     expect(
@@ -588,7 +588,7 @@ it("only requests connected enabled providers and hides disconnected cached mode
   });
   const host = document.createElement("div");
   document.body.append(host);
-  const { root, render, client } = renderWithQuery(host, <ModelsSection />);
+  const { root, render, client } = renderWithQuery(host, <ModelsSettings />);
   client.setQueryData(["all-provider-models", "anthropic"], {
     ok: true,
     models: [{ id: "old-model", name: "Cached disconnected model" }],

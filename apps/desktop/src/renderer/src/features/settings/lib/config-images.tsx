@@ -1,8 +1,6 @@
 import type { ExternalSource } from "@pond/schema/sources";
-import type { SectionConfig } from "@/features/settings/components/engine";
 import {
   downloadsLoadFailed,
-  downloadsLoadFailedGroup,
   useImageDownloadBinding,
 } from "@/features/settings/components/sections/downloads";
 import { SplitExistingSaves } from "@/features/settings/components/sections/split-existing";
@@ -25,18 +23,18 @@ const imageProgressive = (v: SettingsValues) =>
   v.format === "jpeg" || v.format === "png";
 const followsGlobal = (v: SettingsValues) => v.followsGlobal === true;
 
+/** Every page mixes image and video groups, so their titles name the kind. */
 export function imageDownloadGroups(
   source?: ExternalSource,
 ): Array<GroupConfig> {
   const useBinding = () => useImageDownloadBinding(source);
-  /** Source pages mix image and video groups, so their titles name the kind. */
-  const title = (name: string) => (source ? `Image ${name}` : name);
   const controls = source
     ? sourceDownloadControls(source)
     : ALL_DOWNLOAD_CONTROLS;
   return [
     group.with(useBinding, {
-      title: title("Format"),
+      title: "Image Format",
+      anchor: "images",
       visible: (v) => controls.images && !downloadsLoadFailed(v),
       items: [
         {
@@ -70,7 +68,7 @@ export function imageDownloadGroups(
       ],
     }),
     group.with(useBinding, {
-      title: title("Encoding"),
+      title: "Image Encoding",
       visible: (v) => controls.images && !downloadsLoadFailed(v),
       items: [
         {
@@ -153,19 +151,3 @@ export function imageDownloadGroups(
     }),
   ];
 }
-
-export const imagesSection: SectionConfig = {
-  title: "Images",
-  description:
-    "Resize, format, encoding, and carousels for saved images. Shared by every computer that opens this Library.",
-  keywords: [
-    "downloads",
-    "resolution",
-    "format",
-    "quality",
-    "metadata",
-    "carousel",
-    "split",
-  ],
-  groups: [downloadsLoadFailedGroup, ...imageDownloadGroups()],
-};
