@@ -392,40 +392,47 @@ export function createExploreScene(
     scheduled = requestAnimationFrame(render);
   }
 
+  /**
+   * The frame's remaining texture-upload bytes, reset at the top of every render. Queued decodes and cache hits the
+   * draw pass uploads in place share it, so a burst of either never costs one long frame.
+   */
+  let uploadBudget = UPLOAD_BYTES_PER_FRAME;
+
+  /** Places the lease's image in the atlas and uploads it; true when the card can now draw the tier. */
+  function placeUpload(
+    card: number,
+    tier: number,
+    lease: BitmapLease,
+  ): boolean {
+    if (!gl || atlas.has(card, tier)) return false;
+    const image = lease.image;
+    const placed = atlas.place(card, tier, image.width, image.height, frame);
+    if (!placed) return false;
+    gl.ensurePage(placed.slot.page);
+    gl.upload(placed.slot.page, placed.slot.x, placed.slot.y, image);
+    const bytes = image.width * image.height * 4;
+    uploadBudget -= bytes;
+    stats.uploadBytes += bytes;
+    /** The decoded image is the truth about the card's shape; the cell stays where it is. */
+    const aspect = image.width / image.height;
+    if (Math.abs(aspect - (cards.aspect[card] ?? 0)) > 0.02 * aspect) {
+      setAspect(cards, card, aspect);
+      write(all, card, card);
+      dirtyLo = Math.min(dirtyLo, card);
+      dirtyHi = Math.max(dirtyHi, card + 1);
+    }
+    return true;
+  }
+
   function upload(): void {
     if (!gl) return;
-    let budget = UPLOAD_BYTES_PER_FRAME;
-    while (uploads.length > 0 && budget > 0) {
+    while (uploads.length > 0 && uploadBudget > 0) {
       const next = uploads.shift();
       if (!next) break;
       const { card, tier, image: lease } = next;
       uploadQueued.delete(card * 8 + tier);
       try {
-        const image = lease.image;
-        if (!atlas.has(card, tier)) {
-          const placed = atlas.place(
-            card,
-            tier,
-            image.width,
-            image.height,
-            frame,
-          );
-          if (placed) {
-            gl.ensurePage(placed.slot.page);
-            gl.upload(placed.slot.page, placed.slot.x, placed.slot.y, image);
-            const bytes = image.width * image.height * 4;
-            budget -= bytes;
-            stats.uploadBytes += bytes;
-            /** The decoded image is the truth about the card's shape; the cell stays where it is. */
-            const aspect = image.width / image.height;
-            if (Math.abs(aspect - (cards.aspect[card] ?? 0)) > 0.02 * aspect) {
-              setAspect(cards, card, aspect);
-              write(all, card, card);
-              dirtyLo = Math.min(dirtyLo, card);
-              dirtyHi = Math.max(dirtyHi, card + 1);
-            }
-          }
-        }
+        placeUpload(card, tier, lease);
       } finally {
         lease.release();
       }
@@ -643,7 +650,32 @@ export function createExploreScene(
       lensed(card);
       const tier = tierFor(longest * shift.scale, dpr);
       const drawable = tier >= 0 && loader.drawable(card);
-      const slot = drawable ? atlas.draw(card, tier, frame) : null;
+      let slot = drawable ? atlas.draw(card, tier, frame) : null;
+      if (
+        drawable &&
+        (!slot || slot.tier < tier) &&
+        !uploadQueued.has(card * 8 + tier)
+      ) {
+        /**
+         * A bitmap the cache already holds uploads in place, so a warm card is textured in the frame that first wants
+         * it rather than flashing its swatch for one. The atlas's clock never evicts a slot drawn this frame or the
+         * last, and every textured write above came from `atlas.draw` this frame, so placing here can't pull a texture
+         * the frame is about to read. Misses and over-budget hits fall through to the want queue as before.
+         */
+        const hit = loader.leaseCached(card, tier);
+        if (hit) {
+          try {
+            if (
+              hit.image.width * hit.image.height * 4 <= uploadBudget &&
+              placeUpload(card, tier, hit)
+            ) {
+              slot = atlas.draw(card, tier, frame);
+            }
+          } finally {
+            hit.release();
+          }
+        }
+      }
       if (slot) {
         /** Half a texel in from the image's edge, so linear filtering never reads a neighbouring slot. */
         const u0 = (slot.x + 0.5) / PAGE_SIZE;
@@ -714,6 +746,7 @@ export function createExploreScene(
     if (stepLens(now)) animating = true;
     const began = performance.now();
     frame++;
+    uploadBudget = UPLOAD_BYTES_PER_FRAME;
     upload();
 
     /** Every card's longest side is CARD, so one zoom gives every card the same tier and corner. */

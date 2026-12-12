@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import type Database from "better-sqlite3";
 import { ulid } from "ulid";
 import { z } from "zod";
+import { withFileLock } from "../file-lock";
 import {
   isMemoryPath,
   MEMORY_DIR,
@@ -25,7 +26,6 @@ import {
 } from "./format";
 import type { MemoryKind, MemoryUnit } from "./format";
 import { getMemoryUnit, reconcileMemory } from "./memory-index";
-import { withMemoryLock } from "./memory-lock";
 
 const DateSchema = z.iso.datetime({ offset: true });
 
@@ -358,7 +358,7 @@ export function createMemoryWriter(binding: MemoryWriterBinding): MemoryWriter {
     run: () => Promise<T>,
   ): Promise<T | { ok: false; error: string }> => {
     if (!binding.lockPath) return run();
-    const held = await withMemoryLock(binding.lockPath, run);
+    const held = await withFileLock(binding.lockPath, run);
     return held.locked
       ? held.value
       : { ok: false, error: "Another process kept memory locked; try again." };

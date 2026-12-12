@@ -33,6 +33,21 @@ export function $isNestedListWrapper(
   return children.length === 1 && $isListNode(children[0]);
 }
 
+/** The visible list item whose nested-list wrapper contains `item`'s list. */
+export function $semanticListParent(item: ListItemNode): ListItemNode | null {
+  const list = item.getParent();
+  if (!$isListNode(list)) return null;
+  const wrapper = list.getParent();
+  if (!$isListItemNode(wrapper) || !$isNestedListWrapper(wrapper)) {
+    return null;
+  }
+  let candidate = wrapper.getPreviousSibling();
+  while ($isListItemNode(candidate) && $isNestedListWrapper(candidate)) {
+    candidate = candidate.getPreviousSibling();
+  }
+  return $isListItemNode(candidate) ? candidate : null;
+}
+
 function $isBlockNode(node: LexicalNode): boolean {
   return (
     $isParagraphNode(node) ||
