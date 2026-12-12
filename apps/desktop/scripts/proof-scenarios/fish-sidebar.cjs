@@ -1,6 +1,6 @@
 /**
  * The Fish sidebar with a full school: three pinned tiles over two-line rows,
- * each row showing its fish's latest message.
+ * each row showing its fish's latest message, then one row mid-drag.
  */
 const { readdirSync } = require("node:fs");
 const path = require("node:path");
@@ -127,5 +127,20 @@ exports.run = async (ctx) => {
   );
   await ctx.wait(800);
   await ctx.shot("01-sidebar");
+
+  /** Mid-drag, the row under the pointer shows only the fish and its name. */
+  const start = await ctx.eval(
+    `(() => { const r = document.querySelector('[data-fish-row] [aria-label=${JSON.stringify(ROWS[1].name)}]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`,
+  );
+  await ctx.mouse(start.x, start.y, "move");
+  await ctx.mouse(start.x, start.y, "down");
+  for (let step = 1; step <= 12; step++) {
+    await ctx.mouse(start.x + step * 2, start.y + step * 6, "move", {
+      modifiers: ["leftButtonDown"],
+    });
+  }
+  await ctx.wait(400);
+  await ctx.shot("02-dragging");
+  await ctx.mouse(start.x + 24, start.y + 72, "up");
   console.log("fish-sidebar:", pinned.length, "pinned,", rows.length, "rows");
 };

@@ -360,6 +360,7 @@ export function FishSection({ activeId }: { activeId: string | null }) {
                       fish={dragged}
                       active={dragged.id === activeId}
                       dragProps={{ tabIndex: -1 }}
+                      bare
                     />
                   )}
                 </div>

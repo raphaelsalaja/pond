@@ -29,10 +29,13 @@ export function FishRow({
   active,
   dragProps,
   onSelect,
+  bare = false,
 }: {
   fish: FishSummary;
   active: boolean;
   dragProps?: FishDragProps;
+  /** Shows only the fish and its name, as when it is being dragged. */
+  bare?: boolean;
   /** Applies a click to the selection; returns true when the fish should open. */
   onSelect?: (keys: SelectKeys) => boolean;
 }) {
@@ -91,25 +94,31 @@ export function FishRow({
               </span>
             ) : null}
           </Sidebar.Icon>
-          <Sidebar.ItemText>
+          {bare ? (
             <span className={styles.line}>
               <Sidebar.ItemLabel>{fish.name}</Sidebar.ItemLabel>
-              {at ? (
-                <time
-                  className={styles.time}
-                  dateTime={new Date(at).toISOString()}
-                >
-                  {rowTime(at, now)}
-                </time>
-              ) : null}
             </span>
-            <Sidebar.ItemDetail
-              className={styles.preview}
-              data-tone={preview.tone}
-            >
-              {preview.text}
-            </Sidebar.ItemDetail>
-          </Sidebar.ItemText>
+          ) : (
+            <Sidebar.ItemText>
+              <span className={styles.line}>
+                <Sidebar.ItemLabel>{fish.name}</Sidebar.ItemLabel>
+                {at ? (
+                  <time
+                    className={styles.time}
+                    dateTime={new Date(at).toISOString()}
+                  >
+                    {rowTime(at, now)}
+                  </time>
+                ) : null}
+              </span>
+              <Sidebar.ItemDetail
+                className={styles.preview}
+                data-tone={preview.tone}
+              >
+                {preview.text}
+              </Sidebar.ItemDetail>
+            </Sidebar.ItemText>
+          )}
         </Sidebar.Item>
         <SpecMenu
           search
