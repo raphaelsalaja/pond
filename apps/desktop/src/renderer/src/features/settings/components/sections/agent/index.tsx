@@ -27,16 +27,16 @@ function ProvidersLoading() {
             <Settings.SectionTitle>{group.title}</Settings.SectionTitle>
           </Settings.SectionDetails>
           <Settings.List>
-            <Settings.Card className={styles.pending}>
+            <Settings.Item>
               <span className={styles.bone} data-part="logo" />
               <span className={styles.bone} data-part="title" />
               <span className={styles.bone} data-part="control" />
-            </Settings.Card>
-            <Settings.Card className={styles.pending}>
+            </Settings.Item>
+            <Settings.Item>
               <span className={styles.bone} data-part="logo" />
               <span className={styles.bone} data-part="title" />
               <span className={styles.bone} data-part="control" />
-            </Settings.Card>
+            </Settings.Item>
           </Settings.List>
         </Settings.Section>
       ))}

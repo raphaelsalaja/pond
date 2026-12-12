@@ -16,6 +16,18 @@ import { keyRowsSchema } from "./types";
 
 const emptyAgent = DEFAULT_PREFS.agent;
 
+function groupText(host: ParentNode, title: string) {
+  return host.querySelector(`[aria-label="${title}"]`)?.textContent ?? "";
+}
+
+function buttonIn(host: ParentNode | null | undefined, name: string) {
+  const button = Array.from(host?.querySelectorAll("button") ?? []).find(
+    (candidate) => candidate.textContent === name,
+  );
+  if (!button) throw new Error(`Missing ${name}`);
+  return button;
+}
+
 function keysFor(
   rows: Array<{ provider: AssistantProvider; hasKey?: boolean }>,
 ) {
@@ -128,11 +140,24 @@ it("lists added and already-connected providers only", async () => {
     expect(host.querySelector('[aria-label="Ollama"]')).not.toBeNull();
     expect(host.querySelector('[aria-label="Google"]')).toBeNull();
     expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(groupText(host, "Cloud Providers")).toContain("2 Providers");
+    expect(groupText(host, "Local Providers")).toContain("1 Provider");
+    expect(groupText(host, "Subscriptions")).not.toMatch(/\d Subscription/);
+    const openai = host.querySelector('[aria-label="OpenAI"]');
+    expect(openai?.querySelector("[data-status]")?.textContent).toBe(
+      "Not connected",
+    );
+    expect(openai?.querySelector('input[type="password"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Enable OpenAI"]')).toBeNull();
+    await act(async () => buttonIn(openai, "Connect").click());
     expect(
-      host
-        .querySelector('[aria-label="OpenAI"] input[type="password"]')
+      openai
+        ?.querySelector('input[type="password"]')
         ?.getAttribute("placeholder"),
     ).toBe("Enter your OpenAI API Key");
+    expect(
+      host.querySelector('[aria-label="Anthropic"] [data-status]')?.textContent,
+    ).toBe("Connected with an API key");
     expect(
       host.querySelector('[aria-label="Ollama"] input[type="url"]'),
     ).toBeNull();
@@ -163,6 +188,7 @@ it("connects Apple Intelligence without a key or endpoint", async () => {
     await act(async () => render());
     const card = host.querySelector('[aria-label="Apple"]');
     expect(card).not.toBeNull();
+    await act(async () => buttonIn(card, "Connect").click());
     expect(
       card?.querySelector('input[type="password"], input[type="url"]'),
     ).toBeNull();
@@ -171,6 +197,51 @@ it("connects Apple Intelligence without a key or endpoint", async () => {
     );
     const submit = card?.querySelector('button[type="submit"]');
     expect(submit?.textContent).toBe("Connect");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("opens the form for a provider picked from Add Provider", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  let agent = emptyAgent;
+  const { root, render } = renderSettings(host, {
+    agent,
+    keys: keysFor([]),
+    onAdd: (provider) => {
+      agent = { ...agent, addedProviders: [provider] };
+    },
+    onPatchAgent: () => undefined,
+    onRefresh: async () => undefined,
+  });
+  try {
+    await act(async () => render());
+    await act(async () => buttonIn(host, "Add Provider").click());
+    const openai = Array.from(
+      document.querySelectorAll("[role='menuitem']"),
+    ).find((item) => item.textContent?.includes("OpenAI"));
+    await act(async () =>
+      openai?.dispatchEvent(new MouseEvent("click", { bubbles: true })),
+    );
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <ProviderSettings
+            agent={agent}
+            keys={keysFor([])}
+            onAdd={() => undefined}
+            onPatchAgent={() => undefined}
+            onRefresh={async () => undefined}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    expect(groupText(host, "Cloud Providers")).toContain("1 Provider");
+    expect(
+      host.querySelector('[aria-label="OpenAI"] input[type="password"]'),
+    ).not.toBeNull();
   } finally {
     await act(async () => root.unmount());
     host.remove();
