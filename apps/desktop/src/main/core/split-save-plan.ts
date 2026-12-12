@@ -302,6 +302,7 @@ export function buildOriginalPatch(
     Object.assign(patch, {
       embedding: null,
       embeddingModel: null,
+      embeddingInput: null,
       caption: null,
       captionModel: null,
       ocrText: null,

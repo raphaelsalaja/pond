@@ -266,7 +266,7 @@ export const queryOperationAccess = {
   "saves.fontStatus": "read",
   "saves.get": "read",
   "saves.getEmbedding": "hidden",
-  "saves.documentExcerpt": "hidden",
+  "saves.embeddingInput": "hidden",
   "saves.getMany": "read",
   "saves.importBookmarks": "review",
   "saves.importMymind": "review",

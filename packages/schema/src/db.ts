@@ -215,6 +215,8 @@ export const saves = sqliteTable(
       .default(false),
     embedding: text("embedding", { mode: "json" }).$type<Array<number>>(),
     embeddingModel: text("embedding_model"),
+    /** Fingerprint of the text the stored vector was built from; null when it was never recorded or the text changed since. */
+    embeddingInput: text("embedding_input"),
     caption: text("caption"),
     captionModel: text("caption_model"),
     ocrText: text("ocr_text"),

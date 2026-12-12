@@ -4,6 +4,7 @@ import type { Capture, CaptureAuthor, RawJson } from "@pond/schema/raw";
 import { and, eq } from "drizzle-orm";
 import { ulid } from "ulid";
 import { getDb } from "../../db";
+import { withEmbeddingInputCheck } from "../embedding-input";
 import { broadcastSyncAction } from "../executor";
 
 export interface EnqueueSeed {
@@ -34,7 +35,9 @@ export async function applySeedToExistingSave(
   seed: EnqueueSeed,
 ): Promise<void> {
   const db = await getDb();
-  const patch = seedToInsertColumns(seed);
+  const current = db.select().from(saves).where(eq(saves.id, saveId)).get();
+  const seeded = seedToInsertColumns(seed);
+  const patch = current ? withEmbeddingInputCheck(current, seeded) : seeded;
   db.update(saves).set(patch).where(eq(saves.id, saveId)).run();
   const inserted = db
     .insert(syncActions)

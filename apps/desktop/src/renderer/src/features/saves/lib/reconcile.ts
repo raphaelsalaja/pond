@@ -69,6 +69,7 @@ export const SavePatchSchema = z.object({
   transcript: Text,
   transcriptModel: Text,
   embeddingModel: Text,
+  embeddingInput: Text,
   clipEmbedding: z.array(z.number()).nullish().catch(null),
   clipModel: Text,
   aesthetic: Texts,
