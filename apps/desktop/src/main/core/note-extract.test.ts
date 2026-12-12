@@ -3,9 +3,9 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
-import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { saves } from "@pond/schema/db";
@@ -83,16 +83,15 @@ describe.skipIf(!nativeSqliteAvailable())("Extract to New Note", () => {
     id = `source-${notes}`;
   });
 
-  /** Windows can hold the closed Library's files for a moment, so removal retries as the other Library tests do. */
-  afterAll(async () => {
+  /** Real Save transactions leave Windows holding the closed Library's files, so there removal is best effort, as in the trash-ingest tests. */
+  afterAll(() => {
     closeDb();
     invalidatePaths();
-    await rm(directory, {
-      recursive: true,
-      force: true,
-      maxRetries: 5,
-      retryDelay: 100,
-    });
+    try {
+      rmSync(directory, { recursive: true, force: true });
+    } catch (error) {
+      if (process.platform !== "win32") throw error;
+    }
   });
 
   it("writes the blocks to a new untitled Note and keeps the source as a version", async () => {
