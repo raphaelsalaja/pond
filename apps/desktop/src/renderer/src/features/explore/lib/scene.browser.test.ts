@@ -8,6 +8,18 @@ import type { createThumbnailLoader } from "./thumbnails";
 /** Whether the stand-in loader hands out pictures: off, a frame shows only the textures a scene already holds. */
 let loading = true;
 
+/** Whether every picture is already decoded in the bitmap cache, which the draw pass uploads in place. */
+let warm = false;
+
+/** A plain picture of the tier's size, standing in for a decoded thumbnail. */
+function picture(tier: number) {
+  const side = TIERS[tier] ?? TIERS[0];
+  const canvas = new OffscreenCanvas(side, side);
+  canvas.getContext("2d")?.fillRect(0, 0, side, side);
+  const image = canvas.transferToImageBitmap();
+  return { image, release: () => image.close() };
+}
+
 /** A thumbnail loader that answers every want at once with a plain picture of the tier's size, fetching nothing. */
 const thumbnails: typeof createThumbnailLoader = ({ onDecoded, onChange }) => {
   const wants: Array<[number, number]> = [];
@@ -15,6 +27,7 @@ const thumbnails: typeof createThumbnailLoader = ({ onDecoded, onChange }) => {
   return {
     stats: { decodes: 0, decodeMs: 0, failures: 0 },
     drawable: () => true,
+    leaseCached: (_card, tier) => (warm ? picture(tier) : null),
     want(card, tier) {
       wants.push([card, tier]);
     },
@@ -24,11 +37,7 @@ const thumbnails: typeof createThumbnailLoader = ({ onDecoded, onChange }) => {
       for (const [card, tier] of asked) {
         if (given.has(card * 8 + tier)) continue;
         given.add(card * 8 + tier);
-        const side = TIERS[tier] ?? TIERS[0];
-        const picture = new OffscreenCanvas(side, side);
-        picture.getContext("2d")?.fillRect(0, 0, side, side);
-        const image = picture.transferToImageBitmap();
-        onDecoded(card, tier, { image, release: () => image.close() });
+        onDecoded(card, tier, picture(tier));
       }
       if (asked.length > 0) onChange();
     },
@@ -50,6 +59,7 @@ function layout(ids: Array<string>): ExploreLayout {
     colors: new Int32Array(ids.length).fill(0x80_80_80),
     waiting: 0,
     arranging: false,
+    placing: false,
   };
 }
 
@@ -83,6 +93,7 @@ describe("Explore scene", () => {
 
   beforeEach(() => {
     loading = true;
+    warm = false;
     canvas = document.createElement("canvas");
     canvas.style.width = "800px";
     canvas.style.height = "400px";
@@ -122,6 +133,20 @@ describe("Explore scene", () => {
     await drawn(next);
     expect(next.stats()).toMatchObject({ textured: 3, swatches: 1 });
     expect(next.stats().textureBytes).toBeLessThan(before.textureBytes);
+  });
+
+  it("draws an arriving Save's cached picture in the first frame on the pictures it took over", async () => {
+    const first = open(["a", "b", "c", "d", "e"]);
+    await expect.poll(() => first.stats().textured).toBe(5);
+    const before = first.stats();
+
+    /** No decode can land; only the draw pass's in-place upload of a cached bitmap can texture "f". */
+    loading = false;
+    warm = true;
+    const next = open(["a", "b", "c", "d", "e", "f"], first);
+    await drawn(next);
+    expect(next.stats()).toMatchObject({ textured: 6, swatches: 0 });
+    expect(next.stats().textureBytes).toBeGreaterThan(before.textureBytes);
   });
 
   it("starts as swatches when there is no scene to take pictures from", async () => {
