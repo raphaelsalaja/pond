@@ -149,6 +149,28 @@ describe.skipIf(!nativeSqliteAvailable())("pond database migrations", () => {
     }
   });
 
+  it("adds embedding_input to an existing index with no input recorded, so every vector is rebuilt once", () => {
+    const db = new Database(":memory:");
+    try {
+      migratePond(db);
+      db.exec("ALTER TABLE saves DROP COLUMN embedding_input");
+      db.prepare(
+        "INSERT INTO saves (id, source, source_id, url, embedding_model) VALUES (?, ?, ?, ?, ?)",
+      ).run("a", "twitter", "1", "https://x.com/a/status/1", "text-model");
+
+      migratePond(db);
+      expect(
+        db
+          .prepare("SELECT id, embedding_model, embedding_input FROM saves")
+          .all(),
+      ).toEqual([
+        { id: "a", embedding_model: "text-model", embedding_input: null },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
   it("keeps source ids that were deleted after the save row is gone", () => {
     const db = new Database(":memory:");
     try {

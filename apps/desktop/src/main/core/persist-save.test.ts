@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeDb, getDb } from "../db";
 import { SOURCE_FILE } from "../lib/library-format";
 import { invalidatePaths, resolvePaths, saveDir } from "../paths";
+import { embeddingInputFingerprint } from "./embedding-input";
 import { withMutationScope } from "./executor";
 import { persistSave } from "./persist-save";
 
@@ -133,6 +134,37 @@ describe.skipIf(!nativeSqliteAvailable())("persistSave files", () => {
     /** The edit ran before the write committed, so it never waited on the copy. */
     expect(filesSeenByEdit).toEqual([[]]);
     expect(updated?.files).toHaveLength(1);
+  });
+
+  it("re-embeds a Save once OCR reads new text, and not when it reads the same text", async () => {
+    await seedSave("save");
+    const db = await getDb();
+    const row = db.select().from(saves).where(eq(saves.id, "save")).get();
+    if (!row) throw new Error("seeded Save is missing");
+    const embedded = { ...row, ocrText: "TOTAL 12.50" };
+    db.update(saves)
+      .set({
+        ocrText: embedded.ocrText,
+        embeddingModel: "text-model",
+        embeddingInput: embeddingInputFingerprint(embedded),
+      })
+      .where(eq(saves.id, "save"))
+      .run();
+
+    const same = await persistSave(
+      "save",
+      { ocrText: "TOTAL 12.50", ocrModel: "ocr-2" },
+      { actorReason: "test" },
+    );
+    expect(same?.embeddingInput).toBe(embeddingInputFingerprint(embedded));
+
+    const changed = await persistSave(
+      "save",
+      { ocrText: "TOTAL 99.00" },
+      { actorReason: "test" },
+    );
+    expect(changed?.embeddingInput).toBeNull();
+    expect(changed?.embeddingModel).toBe("text-model");
   });
 
   it("removes staged files when the Save is gone", async () => {

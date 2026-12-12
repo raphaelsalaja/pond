@@ -42,25 +42,30 @@ export async function embeddingFor(
   return entry;
 }
 
-export function setEmbedding(
+/** Resolves to the input fingerprint the main process recorded, or null when the text changed while the vector was built. */
+export async function setEmbedding(
   id: string,
   vec: Float32Array,
   model: string,
-): void {
+  input: string | null,
+): Promise<string | null> {
   store.setState((s) => {
     const byId = new Map(s.byId);
     byId.set(id, { vec, model });
     return { byId };
   });
-  void window.pond
-    .query("saves.setEmbedding", {
+  try {
+    const result = await window.pond.query("saves.setEmbedding", {
       id,
       embedding: Array.from(vec),
       embeddingModel: model,
-    })
-    .catch((cause: unknown) => {
-      log.warn(`[embeddings] failed to persist vector for ${id}`, cause);
+      embeddingInput: input,
     });
+    return result.ok ? result.embeddingInput : input;
+  } catch (cause) {
+    log.warn(`[embeddings] failed to persist vector for ${id}`, cause);
+    return input;
+  }
 }
 
 export function clearEmbeddings(ids?: ReadonlyArray<string>): number {

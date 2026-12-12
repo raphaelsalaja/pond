@@ -52,6 +52,7 @@ import { labelWork } from "../lib/main-thread-work";
 import { withRawSlim } from "../lib/raw-slim";
 import { libraryRoot, saveDirIn, trashSaveDirIn } from "../paths";
 import { syncDeletedSources } from "./deleted-sources-bundle";
+import { withEmbeddingInputCheck } from "./embedding-input";
 import { readEnrichmentSidecar } from "./enrichment-sidecar";
 import { broadcastSyncAction, withMutationScope } from "./executor";
 import { runLibraryTransfer } from "./library-transfers";
@@ -499,10 +500,13 @@ async function reconcileSaveRecord(
         deletedAt:
           metadata.deletedAt !== null ? new Date(metadata.deletedAt) : null,
       };
-      const scanned = restoreCompleteStatus(
+      const restored = restoreCompleteStatus(
         updateSet,
         prior?.status === "failed" && present && !hasUnfinishedTasks(db, id),
       );
+      const scanned = prior
+        ? withEmbeddingInputCheck(prior, restored)
+        : restored;
 
       const known = new Set(
         metadata.folders.length === 0
