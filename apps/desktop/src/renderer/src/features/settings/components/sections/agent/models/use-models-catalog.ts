@@ -1,8 +1,8 @@
 import { ASSISTANT_MODELS } from "@shared/assistant";
 import { modelsForChooser } from "@shared/provider-models";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { keyRowsSchema } from "../types";
 import type { AgentPrefs } from "../types";
+import { connectionsQuery, providerModelsQuery } from "./queries";
 import type { CatalogModel } from "./types";
 
 /** The models a provider shows in pickers: its saved list, or every available model before one is saved. */
@@ -30,15 +30,7 @@ function catalogLoadError(
 }
 
 export function useModelsCatalog(agent: AgentPrefs) {
-  const connections = useQuery({
-    queryKey: ["agent-provider-connections"],
-    queryFn: async () =>
-      keyRowsSchema.parse(await window.pond.query("agent.keys", {})),
-    staleTime: 15 * 60_000,
-    gcTime: Infinity,
-    refetchOnWindowFocus: false,
-    retry: false,
-  });
+  const connections = useQuery(connectionsQuery);
   const connected = ASSISTANT_MODELS.filter(
     (entry) =>
       !connections.isError &&
@@ -47,15 +39,7 @@ export function useModelsCatalog(agent: AgentPrefs) {
       ),
   );
   const queries = useQueries({
-    queries: connected.map((entry) => ({
-      queryKey: ["all-provider-models", entry.id],
-      queryFn: async () =>
-        window.pond.query("agent.listModels", { provider: entry.id }),
-      staleTime: 15 * 60_000,
-      gcTime: Infinity,
-      refetchOnWindowFocus: false,
-      retry: false,
-    })),
+    queries: connected.map((entry) => providerModelsQuery(entry.id)),
   });
   const pending = queries.some((query) => query.isPending);
   const rows = connected.flatMap((entry, index) => {

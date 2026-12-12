@@ -238,22 +238,31 @@ export async function listProviderModels(
   }
   const catalog = assistantCatalog(provider);
   const local = catalog?.local === true;
-  const publicCatalog = local ? { models: [] } : await loadModelCatalog();
-  const prefs = await getPrefs();
-  const key = (await getSecret(accountFor(provider))) ?? "";
+  /** Started first, so the public catalog downloads while the provider is asked. */
+  const catalogRequest = local
+    ? Promise.resolve({ models: [], error: undefined })
+    : loadModelCatalog();
+  const [prefs, key] = await Promise.all([
+    getPrefs(),
+    getSecret(accountFor(provider)).then((secret) => secret ?? ""),
+  ]);
   if (!key && !local) {
+    const publicCatalog = await catalogRequest;
     const models = catalogModelsForProvider(provider, publicCatalog.models);
     return publicCatalog.error
       ? { ok: false, models, error: publicCatalog.error }
       : { ok: true, models };
   }
-  const fetched = await fetchProviderModels({
-    provider,
-    key,
-    ollamaBaseUrl: prefs.agent.ollamaBaseUrl,
-    lmstudioBaseUrl: prefs.agent.lmstudioBaseUrl,
-    azureResourceName: prefs.agent.azureResourceName,
-  });
+  const [fetched, publicCatalog] = await Promise.all([
+    fetchProviderModels({
+      provider,
+      key,
+      ollamaBaseUrl: prefs.agent.ollamaBaseUrl,
+      lmstudioBaseUrl: prefs.agent.lmstudioBaseUrl,
+      azureResourceName: prefs.agent.azureResourceName,
+    }),
+    catalogRequest,
+  ]);
   if (!fetched.ok) {
     return {
       ok: false,

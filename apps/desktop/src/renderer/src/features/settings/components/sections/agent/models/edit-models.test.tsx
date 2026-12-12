@@ -10,6 +10,7 @@ import { EditModelsDialog } from "./";
 afterEach(() => {
   bridge.reset();
   document.body.replaceChildren();
+  localStorage.clear();
 });
 
 const prefs: Prefs = {
@@ -90,6 +91,42 @@ it("keeps the default model on and saves only the provider it edits", async () =
 
   await act(async () => closed.promise);
   expect(saved).toEqual([{ openai: ["alpha"] }]);
+  await act(async () => root.unmount());
+  client.clear();
+});
+
+it("shows the saved list while the provider is still answering", async () => {
+  localStorage.setItem(
+    "pond:provider-models:openai",
+    JSON.stringify({ models: [{ id: "saved", name: "Saved Model" }] }),
+  );
+  bridge.use({
+    query: {
+      "settings.getPrefs": () => prefs,
+      "agent.keys": () => [
+        { provider: "openai", hasKey: true, enabled: true, masked: "sk-…" },
+      ],
+      "agent.listModels": () => new Promise(() => {}),
+    },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <EditModelsDialog
+          provider="openai"
+          providerName="OpenAI"
+          onClose={() => {}}
+        />
+      </QueryClientProvider>,
+    ),
+  );
+  await vi.waitFor(() => expect(checkbox("Saved Model")).toBeTruthy());
   await act(async () => root.unmount());
   client.clear();
 });
