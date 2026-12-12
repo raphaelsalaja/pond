@@ -29,6 +29,15 @@ export interface ProviderModel {
     cacheCreation?: string;
   };
   available?: boolean;
+  /** models.dev says the provider no longer serves it, so requests may fail. */
+  deprecated?: boolean;
+}
+
+/** What pickers offer before a person chooses: current models, or every model when a provider has only deprecated ones. */
+export function defaultVisibleIds(models: Array<ProviderModel>): Array<string> {
+  const available = models.filter((model) => model.available !== false);
+  const current = available.filter((model) => !model.deprecated);
+  return (current.length ? current : available).map((model) => model.id);
 }
 
 export type ProviderModelsResult = { models: Array<ProviderModel> } & (

@@ -3,7 +3,10 @@ import { z } from "zod";
 import { ASSISTANT_MODELS, assistantCatalog } from "../../../shared/assistant";
 import type { AssistantProvider } from "../../../shared/assistant";
 import { KEYCHAIN_AGENT_PREFIX } from "../../../shared/constants";
-import { modelsForChooser } from "../../../shared/provider-models";
+import {
+  defaultVisibleIds,
+  modelsForChooser,
+} from "../../../shared/provider-models";
 import type { ProviderModelsResult } from "../../../shared/provider-models";
 import type {
   OkResult,
@@ -17,6 +20,7 @@ import {
   isCliProvider,
   listCliModels,
 } from "./cli-runtime";
+import { markDeprecated } from "./deprecated-models";
 import { isLocalProviderConnected } from "./local-provider-state";
 import { catalogModelsForProvider, loadModelCatalog } from "./model-catalog";
 import { OPENCODE_GO_MODELS_BASE_URL } from "./opencode-go";
@@ -192,6 +196,13 @@ export async function verifyKey(
 export async function listProviderModels(
   provider: AgentProviderId,
 ): Promise<ProviderModelsResult> {
+  const result = await loadProviderModels(provider);
+  return { ...result, models: markDeprecated(provider, result.models) };
+}
+
+async function loadProviderModels(
+  provider: AgentProviderId,
+): Promise<ProviderModelsResult> {
   if (provider === "apple") {
     const status = await appleStatus();
     if (!status.ok) return { ...status, models: [] };
@@ -299,7 +310,7 @@ export async function listAvailableModels(): Promise<{
         const models = modelsForChooser(
           available,
           prefs.agent.visibleModelIds?.[row.provider] ?? [
-            ...available.map((model) => model.id),
+            ...defaultVisibleIds(available),
             ...(prefs.agent.customModelIds?.[row.provider] ?? []),
           ],
         );

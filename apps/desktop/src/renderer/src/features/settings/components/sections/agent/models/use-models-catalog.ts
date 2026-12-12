@@ -1,17 +1,16 @@
 import { ASSISTANT_MODELS } from "@shared/assistant";
-import { modelsForChooser } from "@shared/provider-models";
+import { defaultVisibleIds, modelsForChooser } from "@shared/provider-models";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import type { AgentPrefs } from "../types";
 import { connectionsQuery, providerModelsQuery } from "./queries";
 import type { CatalogModel } from "./types";
 
-/** The models a provider shows in pickers: its saved list, or every available model before one is saved. */
+/** The models a provider shows in pickers: its saved list, or its current models before one is saved. */
 export function selectedIds(
   models: Array<CatalogModel>,
   visibleIds: Array<string> | undefined,
 ) {
-  const selectable = models.filter((model) => model.available !== false);
-  return new Set(visibleIds ?? selectable.map((model) => model.id));
+  return new Set(visibleIds ?? defaultVisibleIds(models));
 }
 
 function uniqueErrors(rows: Array<{ error?: string }>) {

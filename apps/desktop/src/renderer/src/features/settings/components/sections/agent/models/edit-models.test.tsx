@@ -53,6 +53,7 @@ it("keeps the default model on and saves only the provider it edits", async () =
           { id: "alpha", name: "Alpha" },
           { id: "beta", name: "Beta" },
           { id: "gamma", name: "Gamma", available: false },
+          { id: "delta", name: "Delta", deprecated: true },
         ],
       }),
     },
@@ -84,6 +85,12 @@ it("keeps the default model on and saves only the provider it edits", async () =
   expect(document.body.textContent).toContain("Default");
   expect(checkbox("Gamma").getAttribute("aria-checked")).toBe("false");
   expect(document.body.textContent).toContain("Unavailable");
+  expect(checkbox("Delta").getAttribute("aria-checked")).toBe("false");
+  expect(document.body.textContent).toContain("Deprecated");
+  const names = [...document.querySelectorAll("label")].map(
+    (row) => row.textContent,
+  );
+  expect(names.at(-1)).toContain("Delta");
 
   await act(async () => checkbox("Beta").click());
   expect(checkbox("Beta").getAttribute("aria-checked")).toBe("false");

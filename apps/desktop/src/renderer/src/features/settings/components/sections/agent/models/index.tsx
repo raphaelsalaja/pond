@@ -31,9 +31,12 @@ export function EditModelsDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const needle = search.trim().toLowerCase();
-  const shown = models.filter((model) =>
-    `${model.name} ${model.id}`.toLowerCase().includes(needle),
-  );
+  /** Deprecated models sink to the bottom, since requests to them may fail. */
+  const shown = models
+    .filter((model) =>
+      `${model.name} ${model.id}`.toLowerCase().includes(needle),
+    )
+    .sort((a, b) => Number(!!a.deprecated) - Number(!!b.deprecated));
   const loading =
     !loaded ||
     catalog.connectionsPending ||
@@ -136,6 +139,13 @@ export function EditModelsDialog({
                   {shown.map((model) => {
                     const isDefault = model.id === defaultId;
                     const unavailable = model.available === false;
+                    const tag = isDefault
+                      ? "Default"
+                      : unavailable
+                        ? "Unavailable"
+                        : model.deprecated
+                          ? "Deprecated"
+                          : null;
                     return (
                       <label key={model.id} className={styles.row}>
                         <Checkbox.Root
@@ -152,11 +162,7 @@ export function EditModelsDialog({
                           <Checkbox.Indicator />
                         </Checkbox.Root>
                         <span className={styles.name}>{model.name}</span>
-                        {isDefault || unavailable ? (
-                          <span className={styles.tag}>
-                            {isDefault ? "Default" : "Unavailable"}
-                          </span>
-                        ) : null}
+                        {tag ? <span className={styles.tag}>{tag}</span> : null}
                       </label>
                     );
                   })}
