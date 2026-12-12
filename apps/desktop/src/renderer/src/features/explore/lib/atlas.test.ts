@@ -151,4 +151,23 @@ describe("Explore atlas", () => {
     expect(pages.has(99_999, 1)).toBe(true);
     expect(pages.has(0, 1)).toBe(false);
   });
+
+  it("keeps each texture with its card when the cards are renumbered", () => {
+    const pages = atlas(4, 4);
+    const slots = [0, 1, 2, 3].map((card) => pages.place(card, 0, 32, 32, 1));
+    const bytes = pages.stats.bytes;
+    /** Card 1 left the map; 2 and 3 moved down a number, and a fourth card arrived as 3. */
+    pages.renumber(Int32Array.from([0, -1, 1, 2]), 4);
+    expect(pages.draw(0, 0, 2)).toEqual(slots[0]?.slot);
+    expect(pages.draw(1, 0, 2)).toEqual(slots[2]?.slot);
+    expect(pages.draw(2, 0, 2)).toEqual(slots[3]?.slot);
+    expect(pages.has(3, 0)).toBe(false);
+    expect(pages.stats.bytes).toBe(bytes - 32 * 32 * 4);
+    /** The slot card 1 left goes to the next card that needs one, on the same page. */
+    expect(pages.place(3, 0, 32, 32, 2)?.slot).toMatchObject({
+      page: slots[1]?.slot.page,
+      x: slots[1]?.slot.x,
+      y: slots[1]?.slot.y,
+    });
+  });
 });
