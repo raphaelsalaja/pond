@@ -1,10 +1,17 @@
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import {
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { withMemoryLock } from "./memory-lock";
+import { withFileLock } from "./file-lock";
 
 const dirs: Array<string> = [];
 
@@ -15,7 +22,7 @@ afterEach(async () => {
 });
 
 async function lockPath(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "pond-memory-lock-"));
+  const dir = await mkdtemp(join(tmpdir(), "pond-file-lock-"));
   dirs.push(dir);
   return join(dir, "index.db.memory-lock");
 }
@@ -29,7 +36,7 @@ function deadPid(): number {
   return child.pid;
 }
 
-describe("memory lock", () => {
+describe("file lock", () => {
   let exited = 0;
   beforeAll(() => {
     exited = deadPid();
@@ -39,7 +46,7 @@ describe("memory lock", () => {
     const path = await lockPath();
     const order: Array<string> = [];
     const hold = (name: string) =>
-      withMemoryLock(path, async () => {
+      withFileLock(path, async () => {
         order.push(`${name} in`);
         await sleep(30);
         order.push(`${name} out`);
@@ -57,14 +64,30 @@ describe("memory lock", () => {
     await expect(readFile(path)).rejects.toThrow();
   });
 
+  it("heartbeats a lock while a long operation holds it", async () => {
+    const path = await lockPath();
+    let created = 0;
+    let refreshed = 0;
+    await withFileLock(
+      path,
+      async () => {
+        created = (await stat(path)).mtimeMs;
+        await sleep(30);
+        refreshed = (await stat(path)).mtimeMs;
+      },
+      { heartbeatMs: 5 },
+    );
+    expect(refreshed).toBeGreaterThan(created);
+  });
+
   it("releases the lock when the holder throws", async () => {
     const path = await lockPath();
     await expect(
-      withMemoryLock(path, async () => {
+      withFileLock(path, async () => {
         throw new Error("boom");
       }),
     ).rejects.toThrow("boom");
-    expect(await withMemoryLock(path, async () => "next")).toEqual({
+    expect(await withFileLock(path, async () => "next")).toEqual({
       locked: true,
       value: "next",
     });
@@ -74,7 +97,7 @@ describe("memory lock", () => {
     const path = await lockPath();
     await writeFile(path, `${exited} left-behind`);
     expect(
-      await withMemoryLock(path, async () => "mine", { waitMs: 500 }),
+      await withFileLock(path, async () => "mine", { waitMs: 500 }),
     ).toEqual({
       locked: true,
       value: "mine",
@@ -94,7 +117,7 @@ describe("memory lock", () => {
     let holders = 0;
     let most = 0;
     const hold = () =>
-      withMemoryLock(
+      withFileLock(
         path,
         async () => {
           holders += 1;
@@ -114,7 +137,7 @@ describe("memory lock", () => {
     await writeFile(path, `${exited} left-behind`);
     await writeFile(`${path}.takeover`, `${exited} taking-over`);
     expect(
-      await withMemoryLock(path, async () => "mine", { waitMs: 500 }),
+      await withFileLock(path, async () => "mine", { waitMs: 500 }),
     ).toEqual({
       locked: true,
       value: "mine",
@@ -128,7 +151,7 @@ describe("memory lock", () => {
     const old = new Date(Date.now() - 60_000);
     await utimes(path, old, old);
     expect(
-      await withMemoryLock(path, async () => "mine", { waitMs: 500 }),
+      await withFileLock(path, async () => "mine", { waitMs: 500 }),
     ).toEqual({
       locked: true,
       value: "mine",
@@ -139,7 +162,7 @@ describe("memory lock", () => {
     const path = await lockPath();
     await writeFile(path, `${process.ppid} busy`);
     expect(
-      await withMemoryLock(path, async () => "never", { waitMs: 100 }),
+      await withFileLock(path, async () => "never", { waitMs: 100 }),
     ).toEqual({
       locked: false,
     });
