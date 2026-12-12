@@ -29,12 +29,14 @@ export function SettingsDialog() {
               <SettingsSidebar activeSection={section} />
             </Sidebar.Scroll>
           </Sidebar.Root>
-          <div
-            key={section}
-            className={styles.page}
-            data-scroll-fade="vertical"
-          >
-            <SettingsDetail section={section} hash={hash} request={request} />
+          <div className={styles.island}>
+            <div
+              key={section}
+              className={styles.page}
+              data-scroll-fade="vertical"
+            >
+              <SettingsDetail section={section} hash={hash} request={request} />
+            </div>
           </div>
           <Dialog.Close />
         </Dialog.Popup>
