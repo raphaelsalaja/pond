@@ -1,4 +1,3 @@
-import { IconCircleQuestion as Help } from "@pond/icons";
 import { Button, Popover } from "@pond/ui";
 import {
   hostSetupCommands,
@@ -20,15 +19,43 @@ const McpSnippetSchema = z.object({
   json: z.string().min(1),
 });
 
-export function HostPopover({ host }: { host: McpHostDefinition }) {
-  const snippet = useQuery({
-    queryKey: ["mcp-snippet", host.id],
+/** The launch line and config block a host needs to start Pond's MCP server. */
+export function mcpSnippetQuery(host: McpHostDefinition["id"]) {
+  return {
+    queryKey: ["mcp-snippet", host],
     queryFn: async () =>
       McpSnippetSchema.parse(
-        await window.pond.query("agent.mcpSnippet", { host: host.id }),
+        await window.pond.query("agent.mcpSnippet", { host }),
       ),
     retry: false,
+  };
+}
+
+/** Opens the host's own install flow, and says so with a toast when it can't. */
+export async function addPondToHost(host: McpHostDefinition): Promise<void> {
+  if (!isMcpInstallHost(host.id)) return;
+  let description: string;
+  try {
+    const result = await window.pond.query("agent.openMcpInstall", {
+      id: host.id,
+    });
+    if (result.ok) return;
+    description = result.error;
+  } catch (error) {
+    description = errorCopy(
+      error,
+      "Pond couldn't open the install link. Copy the config instead.",
+    );
+  }
+  notify({
+    id: `mcp-install-${host.id}`,
+    title: `Couldn't Add Pond to ${host.name}`,
+    description,
   });
+}
+
+export function HostPopover({ host }: { host: McpHostDefinition }) {
+  const snippet = useQuery(mcpSnippetQuery(host.id));
   const commands = snippet.data
     ? hostSetupCommands(host.id, snippet.data.command, snippet.data.args)
     : [];
@@ -41,41 +68,18 @@ export function HostPopover({ host }: { host: McpHostDefinition }) {
     globalThis.navigator?.platform ?? "",
   );
 
-  async function addToClient() {
-    if (!installable) return;
-    let description: string;
-    try {
-      const result = await window.pond.query("agent.openMcpInstall", {
-        id: installable,
-      });
-      if (result.ok) return;
-      description = result.error;
-    } catch (error) {
-      description = errorCopy(
-        error,
-        "Pond couldn't open the install link. Copy the config instead.",
-      );
-    }
-    notify({
-      id: `mcp-install-${host.id}`,
-      title: `Couldn't Add Pond to ${host.name}`,
-      description,
-    });
-  }
-
   return (
     <Popover.Root>
       <Popover.Trigger
         render={
           <Button
-            icon
-            size="xs"
-            variant="ghost"
+            size="sm"
+            variant="secondary"
             aria-label={`Set Up ${host.name}`}
           />
         }
       >
-        <Help size={12} />
+        Set Up
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner side="left" align="start" sideOffset={8}>
@@ -83,7 +87,7 @@ export function HostPopover({ host }: { host: McpHostDefinition }) {
             <Popover.Title className={styles.title}>{host.name}</Popover.Title>
             <p className={styles.lead}>The agent can search and read saves.</p>
             {installable ? (
-              <Button size="sm" onClick={() => void addToClient()}>
+              <Button size="sm" onClick={() => void addPondToHost(host)}>
                 {host.addLabel}
               </Button>
             ) : null}

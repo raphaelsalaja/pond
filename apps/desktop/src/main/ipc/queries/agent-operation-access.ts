@@ -36,6 +36,7 @@ export const queryOperationAccess = {
   "agent.stop": "hidden",
   "agent.verifyKey": "hidden",
   "api.restart": "review",
+  "api.status": "hidden",
   "apiTokens.create": "hidden",
   "apiTokens.list": "hidden",
   "apiTokens.revoke": "hidden",

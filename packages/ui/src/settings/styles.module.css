@@ -250,7 +250,13 @@
   }
 }
 
+/* A count, and optionally the button that adds a row, at either end. */
 .list-header {
+  display: flex;
+  gap: var(--ds-space-lg);
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
   padding: var(--settings-padding);
   font-weight: var(--ds-weight-medium);
   color: var(--ds-foreground-primary);

@@ -220,14 +220,20 @@ export const libraryMaintenanceQueries = {
       const result = await runtimeControls.restartHttpServer();
       return { ok: true as const, ...result };
     } catch (error) {
+      const status = runtimeControls.httpServerStatus();
       return {
         ok: false as const,
         error:
-          error instanceof Error
+          (status.running ? null : status.error) ??
+          (error instanceof Error
             ? error.message
-            : "Something went wrong. Try again.",
+            : "Something went wrong. Try again."),
       };
     }
+  },
+
+  async "api.status"(): Promise<QueryResult<"api.status">> {
+    return runtimeControls.httpServerStatus();
   },
 
   async "quickCapture.applyPrefs"(): Promise<

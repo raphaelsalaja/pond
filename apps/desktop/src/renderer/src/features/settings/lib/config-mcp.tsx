@@ -32,8 +32,16 @@ export const mcpSection = defineCustomSection({
         {
           control: "custom",
           key: "agents",
-          title: "Agents",
-          keywords: ["cursor", "claude", "codex", "gemini", "vscode"],
+          title: "Clients",
+          keywords: [
+            "agents",
+            "cursor",
+            "claude",
+            "codex",
+            "gemini",
+            "vscode",
+            "connected",
+          ],
           render: () => null,
         },
         {

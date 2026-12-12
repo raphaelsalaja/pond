@@ -2,10 +2,13 @@ import type { ApiTokenInfo } from "@pond/schema/api";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { toastManager } from "@/shared/lib/toast";
 import { bridge } from "@/shared/test/pond-bridge";
 import { CreateTokenDialog } from "./create-dialog";
 import { LocalApiSection } from "./index";
+
+const RUNNING = { running: true, port: 41_610, host: "127.0.0.1" } as const;
 
 const TOKEN: ApiTokenInfo = {
   id: "t1",
@@ -57,10 +60,108 @@ function button(label: string) {
   return found;
 }
 
+function statusLine(host: HTMLElement) {
+  return host.querySelector("[data-status]");
+}
+
+it("says where the Local API listens and counts its tokens", async () => {
+  bridge.use({
+    query: {
+      "api.status": () => RUNNING,
+      "apiTokens.list": () => ({
+        tokens: [TOKEN, { ...TOKEN, id: "t2", name: "Raycast" }],
+      }),
+    },
+  });
+  const view = await render(<LocalApiSection />);
+  try {
+    expect(statusLine(view.host)?.getAttribute("data-status")).toBe("on");
+    expect(statusLine(view.host)?.textContent).toBe(
+      "Running on 127.0.0.1:41610",
+    );
+    expect(view.host.textContent).toContain("2 Tokens");
+    expect(view.host.textContent).toContain("Never used · Search");
+    expect(
+      view.host.querySelector('[aria-label="Raycast Actions"]'),
+    ).not.toBeNull();
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("shows one row with Turn On instead of tokens while the Local API is off", async () => {
+  let running = false;
+  bridge.use({
+    query: {
+      "api.status": () =>
+        running
+          ? RUNNING
+          : {
+              running: false,
+              error: "Another app is using port 41610.",
+            },
+      "api.restart": () => {
+        running = true;
+        return { ok: true, port: 41_610 };
+      },
+      "apiTokens.list": () => ({ tokens: [TOKEN] }),
+    },
+  });
+  const view = await render(<LocalApiSection />);
+  try {
+    expect(view.host.textContent).toContain("Local API Is Off");
+    expect(statusLine(view.host)?.getAttribute("data-status")).toBe("error");
+    expect(statusLine(view.host)?.textContent).toBe(
+      "Another app is using port 41610. Apps on this computer can't reach your library.",
+    );
+    expect(view.host.textContent).not.toContain("Alfred workflow");
+    expect(view.host.textContent).not.toContain("New Token");
+    await act(async () => button("Turn On").click());
+    await settle();
+    expect(window.pond.query).toHaveBeenCalledWith("api.restart", {});
+    expect(statusLine(view.host)?.getAttribute("data-status")).toBe("on");
+    expect(view.host.textContent).toContain("Alfred workflow");
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("says so when the Local API won't turn on", async () => {
+  bridge.use({
+    query: {
+      "api.status": () => ({ running: false, error: null }),
+      "api.restart": () => ({
+        ok: false,
+        error: "Pond couldn't start the Local API.",
+      }),
+    },
+  });
+  const add = vi.spyOn(toastManager, "add");
+  const view = await render(<LocalApiSection />);
+  try {
+    expect(statusLine(view.host)?.getAttribute("data-status")).toBe("off");
+    expect(statusLine(view.host)?.textContent).toBe(
+      "Apps on this computer can't reach your library.",
+    );
+    await act(async () => button("Turn On").click());
+    await settle();
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Couldn't Turn On the Local API",
+        description: "Pond couldn't start the Local API.",
+      }),
+    );
+  } finally {
+    add.mockRestore();
+    await view.unmount();
+  }
+});
+
 it("says the tokens didn't load instead of claiming there are none", async () => {
   let fail = true;
   bridge.use({
     query: {
+      "api.status": () => RUNNING,
       "apiTokens.list": () => {
         if (fail) throw new Error("IPC closed");
         return {

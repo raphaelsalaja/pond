@@ -135,6 +135,12 @@ it("shows a failed server's error and a connected server's tool count", async ()
     const error = view.host.querySelector("[data-error]");
     expect(error?.textContent).toBe("spawn npx ENOENT");
     expect(view.host.textContent).toContain("Connected, 1 tool");
+    expect(view.host.textContent).toContain("2 Servers");
+    expect(
+      [...view.host.querySelectorAll("[data-status]")].map((line) =>
+        line.getAttribute("data-status"),
+      ),
+    ).toEqual(["error", "on"]);
   } finally {
     await view.unmount();
   }
