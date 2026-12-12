@@ -6,7 +6,6 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { bridge } from "@/shared/test/pond-bridge";
 import { AgentSection } from "./index";
-import { ModelsSettings } from "./models";
 import { PersonalizationSection } from "./personalization";
 
 function tryAgain(host: ParentNode, what: string) {
@@ -47,7 +46,6 @@ it("offers Try Again on every AI page when settings fail to load", async () => {
         <QueryClientProvider client={client}>
           <Tooltip.Provider>
             <AgentSection />
-            <ModelsSettings />
             <PersonalizationSection />
           </Tooltip.Provider>
         </QueryClientProvider>,
@@ -55,7 +53,6 @@ it("offers Try Again on every AI page when settings fail to load", async () => {
     );
     await vi.waitFor(() => {
       expect(host.textContent).toContain("Couldn't Load Providers");
-      expect(host.textContent).toContain("Couldn't Load Models");
       expect(host.textContent).toContain("Couldn't Load Personalization");
     });
     expect(host.querySelector("#agent-profile")).toBeNull();
@@ -72,7 +69,6 @@ it("offers Try Again on every AI page when settings fail to load", async () => {
     await vi.waitFor(() => {
       expect(host.querySelector("#agent-profile")).not.toBeNull();
       expect(host.textContent).toContain("Cloud Providers");
-      expect(host.textContent).toContain("Connect a provider first.");
     });
     expect(host.textContent).not.toContain("Couldn't Load");
   } finally {

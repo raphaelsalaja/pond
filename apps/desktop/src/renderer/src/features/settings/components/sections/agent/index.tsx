@@ -3,7 +3,6 @@ import log from "electron-log/renderer";
 import { useCallback, useEffect, useState } from "react";
 import { savePrefsSection } from "@/shared/state/prefs";
 import { LoadFailed, PREFS_LOAD_FAILED, useAgentPrefs } from "./load-failed";
-import { ModelsSettings } from "./models";
 import {
   addedProvidersWith,
   GROUPS,
@@ -122,7 +121,6 @@ export function AgentSection() {
       ) : (
         <ProvidersLoading />
       )}
-      {loaded && keysLoaded ? <ModelsSettings /> : null}
     </Settings.Page>
   );
 }

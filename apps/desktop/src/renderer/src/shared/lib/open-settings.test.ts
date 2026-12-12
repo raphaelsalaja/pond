@@ -49,7 +49,7 @@ describe("opening Settings", () => {
     });
     expect(opened("agent-models")).toMatchObject({
       section: "models",
-      hash: "models",
+      hash: null,
     });
     expect(opened("backups")).toMatchObject({
       section: "storage",

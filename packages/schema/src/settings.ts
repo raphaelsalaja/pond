@@ -85,13 +85,14 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
 export interface SettingsSectionAlias {
   from: string;
   to: string;
-  anchor: string;
+  /** Where on the new page the old one lives; none opens the page at the top. */
+  anchor?: string;
 }
 
 export const SETTINGS_SECTION_ALIASES: ReadonlyArray<SettingsSectionAlias> = [
   { from: "images", to: "downloads", anchor: "images" },
   { from: "videos", to: "downloads", anchor: "videos" },
-  { from: "agent-models", to: "models", anchor: "models" },
+  { from: "agent-models", to: "models" },
   { from: "backups", to: "storage", anchor: "storage-backups" },
   { from: "schedule", to: "sources", anchor: "schedule" },
 ];

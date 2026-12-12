@@ -11,6 +11,7 @@ import { SpecMoreMenu } from "@/shared/components/spec-context-menu";
 import { IS_MAC } from "@/shared/lib/platform";
 import { notify } from "@/shared/lib/toast";
 import { ProviderLogo } from "../icons";
+import { EditModelsDialog } from "../models";
 import type { AgentPrefs, KeyRow } from "../types";
 import styles from "./styles.module.css";
 
@@ -100,6 +101,7 @@ export function ProviderConnection({
           ? agent.azureResourceName
           : undefined;
   const [editing, setEditing] = useState(opened && !connected);
+  const [editingModels, setEditingModels] = useState(false);
   const [removeOnCancel] = useState(opened && !connected);
   const [keyDraft, setKeyDraft] = useState("");
   const [endpointDraft, setEndpointDraft] = useState(endpoint ?? "");
@@ -249,6 +251,11 @@ export function ProviderConnection({
       onClick: openForm,
     },
     {
+      label: "Edit Models",
+      hidden: !connected || row?.enabled === false,
+      onClick: () => setEditingModels(true),
+    },
+    {
       label: `Open ${catalog.provider}`,
       hidden: !setupUrl,
       onClick: () => {
@@ -326,6 +333,13 @@ export function ProviderConnection({
           ) : null}
         </Settings.ItemControl>
       </Settings.Item>
+      {editingModels ? (
+        <EditModelsDialog
+          provider={catalog.id}
+          providerName={catalog.provider}
+          onClose={() => setEditingModels(false)}
+        />
+      ) : null}
       <AnimatePresence initial={false}>
         {editing ? (
           <AnimateHeight

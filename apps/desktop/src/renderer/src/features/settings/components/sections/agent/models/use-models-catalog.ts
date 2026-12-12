@@ -5,6 +5,15 @@ import { keyRowsSchema } from "../types";
 import type { AgentPrefs } from "../types";
 import type { CatalogModel } from "./types";
 
+/** The models a provider shows in pickers: its saved list, or every available model before one is saved. */
+export function selectedIds(
+  models: Array<CatalogModel>,
+  visibleIds: Array<string> | undefined,
+) {
+  const selectable = models.filter((model) => model.available !== false);
+  return new Set(visibleIds ?? selectable.map((model) => model.id));
+}
+
 function uniqueErrors(rows: Array<{ error?: string }>) {
   return [...new Set(rows.flatMap((row) => (row.error ? [row.error] : [])))];
 }
