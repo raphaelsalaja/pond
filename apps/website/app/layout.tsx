@@ -6,6 +6,8 @@ import "./globals.css";
 const SITE_NAME = "Pond";
 /** Says what Pond does in the words people search with; "Pond" alone is too common a word to rank. */
 const TITLE = "Pond · Save from X, Instagram, and Pinterest to Your Computer";
+/** Link cards on X and elsewhere already show the site, so the card names Pond alone. */
+const CARD_TITLE = SITE_NAME;
 
 /** Whether this build is development or a preview deploy rather than the live site. */
 const ENV = process.env.VERCEL_ENV ?? process.env.NODE_ENV;
@@ -19,13 +21,13 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: SITE_NAME,
-    title: TITLE,
+    title: CARD_TITLE,
     description: SITE_DESCRIPTION,
     url: SITE_URL,
   },
   twitter: {
     card: "summary_large_image",
-    title: TITLE,
+    title: CARD_TITLE,
     description: SITE_DESCRIPTION,
   },
   icons: {
