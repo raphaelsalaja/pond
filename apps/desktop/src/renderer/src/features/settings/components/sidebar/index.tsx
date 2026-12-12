@@ -1,5 +1,10 @@
-import { IconFolderOpen, IconGift, IconRefresh } from "@pond/icons";
-import { Sidebar } from "@pond/ui";
+import {
+  IconFolderOpen,
+  IconGift,
+  IconMagnifier,
+  IconRefresh,
+} from "@pond/icons";
+import { Input, Sidebar } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
 import Fuse from "fuse.js";
 import { useMemo, useState } from "react";
@@ -12,11 +17,11 @@ import {
 import type { SectionDef } from "@/features/settings/lib/registry";
 import { SETTINGS_SEARCH_INDEX } from "@/features/settings/lib/search-index";
 import type { SettingsSearchEntry } from "@/features/settings/lib/search-index";
-import { SearchChrome } from "@/shared/components/search-chrome";
 import { SpecMoreMenu } from "@/shared/components/spec-context-menu";
 import { openSettings } from "@/shared/lib/open-settings";
 import { FILE_MANAGER } from "@/shared/lib/platform";
 import { whatsNewDialog } from "@/shared/state/whats-new";
+import styles from "./styles.module.css";
 
 interface SectionResult {
   section: SectionDef;
@@ -112,13 +117,17 @@ export function SettingsSidebar({
         <Sidebar.GroupLabel>Settings</Sidebar.GroupLabel>
         <SpecMoreMenu label="More Settings Actions" buildItems={moreItems} />
       </Sidebar.GroupHeader>
-      <SearchChrome.Root>
-        <SearchChrome.Field
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
+      <Input.Root size="md" className={styles.search}>
+        <Input.Icon>
+          <IconMagnifier size={12} />
+        </Input.Icon>
+        <Input.Field
           aria-label="Search Settings"
+          placeholder="Search…"
+          value={query}
+          onValueChange={setQuery}
         />
-      </SearchChrome.Root>
+      </Input.Root>
       {results === null ? (
         SETTINGS_MASTER_GROUPS.map((group) => (
           <Sidebar.Group key={group.group}>
