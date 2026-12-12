@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { open, readFile, rm, stat } from "node:fs/promises";
+import { open, readFile, rm, stat, utimes } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
+import log from "electron-log/main.js";
 import { z } from "zod";
 
 const RETRY_MS = 20;
 const WAIT_MS = 10_000;
-/** A write takes milliseconds; a lock this old was left by a process that died mid-write. */
+/** Without a heartbeat a write takes milliseconds; a lock this old was left by a process that died mid-write. */
 const STALE_MS = 30_000;
 
 type RemoveFile = (path: string) => Promise<void>;
@@ -133,27 +134,36 @@ async function acquire(
 
 /**
  * Runs `run` while this process holds the lock file at `path`, or reports
- * that another process kept it past `waitMs`. Pond and every
- * `Pond --mcp` server take the same lock before they touch a Library's
- * `memory/`, so two processes never read and rewrite one file at once.
+ * that another process kept it past `waitMs`.
  */
-export async function withMemoryLock<T>(
+export async function withFileLock<T>(
   path: string,
   run: () => Promise<T>,
   {
     waitMs = WAIT_MS,
     removeFile = removeLockFile,
+    heartbeatMs,
   }: {
     waitMs?: number;
     /** How lock files are deleted; a test slows it to widen the gap a takeover must close. */
     removeFile?: RemoveFile;
+    heartbeatMs?: number;
   } = {},
 ): Promise<{ locked: true; value: T } | { locked: false }> {
   const held = await acquire(path, waitMs, removeFile);
   if (held === null) return { locked: false };
+  const heartbeat = heartbeatMs
+    ? setInterval(() => {
+        void utimes(path, new Date(), new Date()).catch((cause: unknown) =>
+          log.debug("[pond file lock] heartbeat failed", path, cause),
+        );
+      }, heartbeatMs)
+    : null;
+  heartbeat?.unref();
   try {
     return { locked: true, value: await run() };
   } finally {
+    if (heartbeat) clearInterval(heartbeat);
     await removeIfStill(path, held, removeFile);
   }
 }
