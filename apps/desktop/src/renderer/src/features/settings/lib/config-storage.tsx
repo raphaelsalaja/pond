@@ -1,5 +1,4 @@
 import { BackupSettings } from "@/features/settings/components/sections/backups";
-import { BackupSummary } from "@/features/settings/components/sections/backups/summary";
 import { ArenaLinkConversion } from "@/features/settings/components/sections/storage/arena-links";
 import { StorageAttribution } from "@/features/settings/components/sections/storage/attribution";
 import { StorageCaches } from "@/features/settings/components/sections/storage/caches";
@@ -69,9 +68,9 @@ export const storageSection = defineSection("storage", {
     {
       title: "Backups",
       anchor: BACKUPS_SECTION_ID,
-      render: () => <BackupSummary />,
+      fullWidth: true,
+      render: () => <BackupSettings />,
     },
-    { fullWidth: true, render: () => <BackupSettings /> },
     {
       title: "Web Pages",
       items: [

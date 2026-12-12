@@ -119,3 +119,60 @@ it("lets you try Update again after it fails", async () => {
     await cleanup();
   }
 });
+
+function button(label: string) {
+  return [...document.querySelectorAll("button")].find(
+    (entry) => entry.textContent === label,
+  );
+}
+
+it("shows one Off row with no Share Host, and Set Up turns Share Links on", async () => {
+  let saved: ShareHostSummary | null = null;
+  bridge.use({
+    query: {
+      "shareHost.get": () => ({ host: saved }),
+      "shareLinks.list": () => [],
+      "shareHost.save": () => {
+        saved = HOST;
+        return { ok: true };
+      },
+    },
+  });
+  const { host, cleanup } = await render();
+  try {
+    expect(host.textContent).toContain("Share Links Are Off");
+    expect(host.querySelectorAll("h3")).toHaveLength(1);
+    expect(
+      host.querySelector("[data-status]")?.getAttribute("data-status"),
+    ).toBe("off");
+    expect(host.textContent).not.toContain("No Share Links");
+
+    await act(async () => button("Set Up")?.click());
+    await settle();
+    expect(document.body.textContent).toContain("Set Up Share Host");
+    await act(async () => button("Check and Save")?.click());
+    await settle();
+
+    expect(host.textContent).not.toContain("Share Links Are Off");
+    expect(host.textContent).toContain("https://share.example.com");
+    expect(host.textContent).toContain("No Share Links");
+  } finally {
+    await cleanup();
+  }
+});
+
+it("keeps the Off reason beside links that outlived their Share Host", async () => {
+  bridge.use({
+    query: {
+      "shareHost.get": () => ({ host: null }),
+      "shareLinks.list": () => [LINK],
+    },
+  });
+  const { host, cleanup } = await render();
+  try {
+    expect(host.textContent).toContain("Share Links Are Off");
+    expect(host.textContent).toContain("Moodboard");
+  } finally {
+    await cleanup();
+  }
+});
