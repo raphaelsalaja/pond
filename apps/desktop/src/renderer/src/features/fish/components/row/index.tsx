@@ -59,6 +59,7 @@ export function FishRow({
       <div className={styles.row} data-hover-row="" data-fish-row="">
         <Sidebar.Item
           {...dragProps}
+          size="lg"
           className={styles.item}
           data-status={active ? "active" : undefined}
           data-selected={selected || undefined}
@@ -73,30 +74,42 @@ export function FishRow({
         >
           <Sidebar.Icon className={styles.icon}>
             <FishMark
-              className={styles.mark}
               color={fish.color}
               species={fish.species}
               activity={fish.activity}
               mood={mood}
-              size={16}
+              size={36}
             />
+            {mood === "worried" ? (
+              <span className={styles.status}>
+                <IconCircleWarning className={styles.failed} size={12} />
+              </span>
+            ) : null}
+            {mood === "pleased" ? (
+              <span className={styles.status}>
+                <Badge.Dot tone="accent" />
+              </span>
+            ) : null}
           </Sidebar.Icon>
-          <Sidebar.ItemLabel>{fish.name}</Sidebar.ItemLabel>
-          {at ? (
-            <time className={styles.time} dateTime={new Date(at).toISOString()}>
-              {rowTime(at, now)}
-            </time>
-          ) : null}
-          {mood === "worried" ? (
-            <span className={styles.status}>
-              <IconCircleWarning className={styles.failed} size={12} />
+          <Sidebar.ItemText>
+            <span className={styles.line}>
+              <Sidebar.ItemLabel>{fish.name}</Sidebar.ItemLabel>
+              {at ? (
+                <time
+                  className={styles.time}
+                  dateTime={new Date(at).toISOString()}
+                >
+                  {rowTime(at, now)}
+                </time>
+              ) : null}
             </span>
-          ) : null}
-          {mood === "pleased" ? (
-            <span className={styles.status}>
-              <Badge.Dot tone="accent" />
-            </span>
-          ) : null}
+            <Sidebar.ItemDetail
+              className={styles.preview}
+              data-tone={preview.tone}
+            >
+              {preview.text}
+            </Sidebar.ItemDetail>
+          </Sidebar.ItemText>
         </Sidebar.Item>
         <SpecMenu
           search
