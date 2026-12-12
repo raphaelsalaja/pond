@@ -76,6 +76,8 @@ export const SECTION_CONFIGS = new Map<string, SectionConfig>([
     {
       component: ShortcutSettings,
       title: "Hotkeys",
+      description:
+        "Change the keys for Pond's commands. Changes apply at once.",
       keywords: ["hotkeys", "keys", "commands", "Eagle"],
     },
   ],
