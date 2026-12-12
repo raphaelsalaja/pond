@@ -7,7 +7,7 @@
 
 .sidebar {
   flex: none;
-  padding-top: var(--ds-space-sm);
+  padding-top: var(--ds-space-md);
   border-right: var(--ds-border-width) solid var(--ds-border-subtle);
 }
 
