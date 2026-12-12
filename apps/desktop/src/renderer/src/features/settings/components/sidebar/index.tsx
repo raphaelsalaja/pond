@@ -82,7 +82,7 @@ export function SettingsSidebar({
 
   return (
     <>
-      <Input.Root size="md" className={styles.search}>
+      <Input.Root size="sm" className={styles.search}>
         <Input.Icon>
           <IconMagnifier size={12} />
         </Input.Icon>

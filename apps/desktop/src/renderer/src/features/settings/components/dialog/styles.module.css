@@ -9,7 +9,8 @@
 
 .sidebar {
   flex: none;
-  padding-top: var(--ds-space-md);
+  /* Room above search like Linear's, clear of the dialog's top edge. */
+  padding-top: calc(var(--ds-space-2xl) + var(--ds-space-lg));
   background: none;
 }
 
