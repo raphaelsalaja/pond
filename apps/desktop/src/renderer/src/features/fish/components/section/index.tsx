@@ -348,21 +348,16 @@ export function FishSection({ activeId }: { activeId: string | null }) {
               }
             >
               {dragged ? (
-                <div className={styles.overlay}>
-                  {drag?.pinned ? (
-                    <FishTile
-                      fish={dragged}
-                      active={dragged.id === activeId}
-                      dragProps={{ tabIndex: -1 }}
-                    />
-                  ) : (
-                    <FishRow
-                      fish={dragged}
-                      active={dragged.id === activeId}
-                      dragProps={{ tabIndex: -1 }}
-                      bare
-                    />
-                  )}
+                /* Any fish lifts as a tile, its name under it, whether it left the grid or a row. */
+                <div
+                  className={styles.overlay}
+                  data-from={drag?.pinned ? "tile" : "row"}
+                >
+                  <FishTile
+                    fish={dragged}
+                    active={dragged.id === activeId}
+                    dragProps={{ tabIndex: -1 }}
+                  />
                 </div>
               ) : null}
             </DragOverlay>,
