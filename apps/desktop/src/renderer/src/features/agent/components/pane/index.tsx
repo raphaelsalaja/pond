@@ -6,7 +6,7 @@ import {
   agentModelOptionsKey,
   runControlsForOptions,
 } from "@shared/agent-model-options";
-import { ASSISTANT_ACTIVITY_LABELS, ASSISTANT_MODELS } from "@shared/assistant";
+import { ASSISTANT_MODELS } from "@shared/assistant";
 import type {
   AssistantActivity,
   AssistantProvider,
@@ -200,12 +200,6 @@ function AgentPaneContent({
     });
   }
 
-  const presence = persona.activity
-    ? `${ASSISTANT_ACTIVITY_LABELS[persona.activity]}…`
-    : running
-      ? "Working"
-      : null;
-
   return (
     <MotionConfig
       reducedMotion={reduceMotion ? "always" : "never"}
@@ -219,16 +213,7 @@ function AgentPaneContent({
       >
         <Pane.Header
           className={styles.header}
-          title={
-            <>
-              <span className={styles["header-name"]}>{persona.name}</span>
-              {presence ? (
-                <span className={styles.status} role="status">
-                  {presence}
-                </span>
-              ) : null}
-            </>
-          }
+          title={<span className={styles["header-name"]}>{persona.name}</span>}
         >
           <FishChatActions />
         </Pane.Header>
@@ -237,9 +222,6 @@ function AgentPaneContent({
             key={state.chatId ?? draftKey}
             className={styles.body}
             viewportProps={{ className: styles.viewport }}
-            empty={
-              state.loading ? <p role="status">Loading conversation</p> : null
-            }
             composer={
               <ComposeArea
                 name={persona.name}
