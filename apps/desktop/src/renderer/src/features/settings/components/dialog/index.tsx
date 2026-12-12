@@ -25,9 +25,7 @@ export function SettingsDialog() {
         <Dialog.Backdrop />
         <Dialog.Popup className={styles.popup} aria-label="Settings">
           <Sidebar.Root className={styles.sidebar}>
-            <Sidebar.Scroll className={styles.scroll}>
-              <SettingsSidebar activeSection={section} />
-            </Sidebar.Scroll>
+            <SettingsSidebar activeSection={section} />
           </Sidebar.Root>
           <div className={styles.island}>
             <div

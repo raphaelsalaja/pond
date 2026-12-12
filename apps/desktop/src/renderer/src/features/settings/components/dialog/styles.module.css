@@ -14,11 +14,6 @@
   background: none;
 }
 
-.scroll {
-  min-width: 0;
-  padding-inline: var(--ds-space-md);
-}
-
 /* The page sits inset on the recessed background; its scroll fade stays inside the border. */
 .island {
   display: flex;

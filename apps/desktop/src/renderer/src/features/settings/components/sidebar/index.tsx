@@ -93,39 +93,41 @@ export function SettingsSidebar({
           onValueChange={setQuery}
         />
       </Input.Root>
-      {results === null ? (
-        SETTINGS_MASTER_GROUPS.map((group) => (
-          <Sidebar.Group key={group.group}>
-            {group.label ? (
-              <Sidebar.GroupLabel>{group.label}</Sidebar.GroupLabel>
-            ) : null}
-            {group.sections.map(sectionItem)}
+      <Sidebar.Scroll className={styles.scroll}>
+        {results === null ? (
+          SETTINGS_MASTER_GROUPS.map((group) => (
+            <Sidebar.Group key={group.group}>
+              {group.label ? (
+                <Sidebar.GroupLabel>{group.label}</Sidebar.GroupLabel>
+              ) : null}
+              {group.sections.map(sectionItem)}
+            </Sidebar.Group>
+          ))
+        ) : results.length === 0 ? (
+          <Sidebar.Group>
+            <Sidebar.Empty>No settings match.</Sidebar.Empty>
           </Sidebar.Group>
-        ))
-      ) : results.length === 0 ? (
-        <Sidebar.Group>
-          <Sidebar.Empty>No settings match.</Sidebar.Empty>
-        </Sidebar.Group>
-      ) : (
-        results.map(({ section, items }) => (
-          <Sidebar.Group key={section.id}>
-            {sectionItem(section)}
-            {items.map((item) => (
-              <Sidebar.ResultButton
-                key={item.id}
-                onClick={() =>
-                  openSettings(
-                    section.path,
-                    `setting-${item.sectionId}-${item.itemKey}`,
-                  )
-                }
-              >
-                {item.title}
-              </Sidebar.ResultButton>
-            ))}
-          </Sidebar.Group>
-        ))
-      )}
+        ) : (
+          results.map(({ section, items }) => (
+            <Sidebar.Group key={section.id}>
+              {sectionItem(section)}
+              {items.map((item) => (
+                <Sidebar.ResultButton
+                  key={item.id}
+                  onClick={() =>
+                    openSettings(
+                      section.path,
+                      `setting-${item.sectionId}-${item.itemKey}`,
+                    )
+                  }
+                >
+                  {item.title}
+                </Sidebar.ResultButton>
+              ))}
+            </Sidebar.Group>
+          ))
+        )}
+      </Sidebar.Scroll>
     </>
   );
 }
