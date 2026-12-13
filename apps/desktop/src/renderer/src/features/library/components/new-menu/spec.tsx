@@ -234,14 +234,14 @@ export function buildNewMenuItems(
           keywords: "paste image files",
           onClick: () => void runNewAction(() => importClipboard(folderId)),
         },
-        {
-          id: "bookmarks",
-          label: "Import Bookmarks",
-          icon: <IconGlobe />,
-          keywords: "netscape chrome safari html bookmark file",
-          onClick: () => void runNewAction(() => importBookmarks(folderId)),
-        },
         ...libraryOnly([
+          {
+            id: "bookmarks",
+            label: "Import Bookmarks",
+            icon: <IconGlobe />,
+            keywords: "netscape chrome safari html bookmark file",
+            onClick: () => void runNewAction(() => importBookmarks()),
+          },
           {
             id: "mymind",
             label: "Import mymind",
