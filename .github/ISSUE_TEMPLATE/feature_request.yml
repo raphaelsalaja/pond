@@ -1,13 +1,12 @@
 name: Feature request
 description: Suggest a new capability or improvement.
-title: "feat: "
-labels: ["enhancement", "needs-triage"]
+labels: ["Feature"]
 body:
   - type: markdown
     attributes:
       value: |
         Thanks for the suggestion! Before filing, please skim
-        [open issues](https://github.com/raphaelsalaja/pond/issues?q=is%3Aissue+label%3Aenhancement)
+        [open issues](https://github.com/raphaelsalaja/pond/issues?q=is%3Aissue+label%3AFeature)
         and [Discussions](https://github.com/raphaelsalaja/pond/discussions)
         to make sure this hasn't already been raised.
   - type: textarea
@@ -33,15 +32,28 @@ body:
     id: area
     attributes:
       label: Area
+      description: Every part of Pond this touches. Pick Not sure if you don't know.
       multiple: true
       options:
-        - Desktop app (Electron)
-        - Browser extension
-        - New capture site
-        - Library / on-disk format
-        - SQLite index / search
-        - Ingest API
-        - Other
+        - Library (grid, folders, tags, Inbox, Trash)
+        - Preview (Quick Preview, viewer, Details panel, playback)
+        - Notes
+        - Canvas
+        - Explore (Explore map, Rediscover)
+        - Sources (accounts, watched profiles and folders, imports)
+        - Capture (browser extension, Quick Capture, paste and drop)
+        - Harvest (fetching posts and media from sites, downloads)
+        - Search (search, OCR, indexing)
+        - Memory
+        - Fish (the in-app agent)
+        - MCP
+        - Storage (Library files, Library Health, backup)
+        - Sync (several Macs, remote server)
+        - App (window, menu bar, Settings, shortcuts, performance)
+        - Updates
+        - Release (installers, Homebrew)
+        - CLI
+        - Not sure
     validations:
       required: true
   - type: checkboxes

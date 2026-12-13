@@ -1,7 +1,6 @@
 name: Bug report
 description: Something is broken or behaving unexpectedly.
-title: "bug: "
-labels: ["bug", "needs-triage"]
+labels: ["Bug"]
 body:
   - type: markdown
     attributes:
@@ -37,16 +36,28 @@ body:
     id: area
     attributes:
       label: Area
+      description: Every part of Pond this touches. Pick Not sure if you don't know.
       multiple: true
       options:
-        - Desktop app (Electron)
-        - Browser extension
-        - Capture (per-site inject)
-        - Library / on-disk format
-        - SQLite index / search
-        - Ingest API
-        - Auto-update / release
-        - Other
+        - Library (grid, folders, tags, Inbox, Trash)
+        - Preview (Quick Preview, viewer, Details panel, playback)
+        - Notes
+        - Canvas
+        - Explore (Explore map, Rediscover)
+        - Sources (accounts, watched profiles and folders, imports)
+        - Capture (browser extension, Quick Capture, paste and drop)
+        - Harvest (fetching posts and media from sites, downloads)
+        - Search (search, OCR, indexing)
+        - Memory
+        - Fish (the in-app agent)
+        - MCP
+        - Storage (Library files, Library Health, backup)
+        - Sync (several Macs, remote server)
+        - App (window, menu bar, Settings, shortcuts, performance)
+        - Updates
+        - Release (installers, Homebrew)
+        - CLI
+        - Not sure
     validations:
       required: true
   - type: input
