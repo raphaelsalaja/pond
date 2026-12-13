@@ -4,7 +4,7 @@ Pond ships via **GitHub Releases**: signed and notarized macOS `.dmg` and `.zip`
 
 ## Version bump
 
-The desktop app and browser extension ship in lockstep with the `vX.Y.Z` GitHub tag. The release workflow rejects a tag when any value below differs. `@pond/cli` is published independently to npm from `packages/cli/package.json`; a desktop release does not require a CLI bump, and a CLI release does not change the desktop or extension version. Other private workspace package versions are not Pond release inputs.
+The desktop app and browser extension ship in lockstep with the `vX.Y.Z` GitHub tag. The release workflow rejects a tag when any value below differs. `@pond/cli` isn't on npm yet; once it is, it ships independently from `packages/cli/package.json`, so a desktop release does not require a CLI bump, and a CLI release does not change the desktop or extension version. Other private workspace package versions are not Pond release inputs.
 
 Update the version string in all of these before tagging:
 
@@ -170,8 +170,10 @@ Chrome uses the Chrome Web Store API v2 with a [service account](https://develop
 
 ## CLI publishing
 
-The `@pond/cli` npm package has an independent release policy from the desktop
-app. Before publishing it, run:
+The CLI isn't published yet. Another organization owns the `@pond` npm scope, so
+it needs a name outside that scope, the way the API client ships as `pond-api`.
+The package has an independent release policy from the desktop app. Before
+publishing it, run:
 
 ```bash
 pnpm --filter @pond/cli build

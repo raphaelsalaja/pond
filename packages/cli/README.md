@@ -6,8 +6,14 @@ directly.
 
 ## Install
 
+The CLI isn't on npm yet. It comes in the next release. Until then, build it
+from this repository:
+
 ```bash
-npm install --global @pond/cli
+pnpm install
+cd packages/cli
+pnpm build && pnpm pack
+npm install --global ./pond-cli-*.tgz
 ```
 
 Open Pond Settings, copy the Local API token, then authorize the CLI:

@@ -7,7 +7,6 @@ is unavailable.
 ## Setup
 
 ```bash
-npm install --global @pond/cli
 pond auth authorize --token <token>
 pond doctor
 ```
