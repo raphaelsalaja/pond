@@ -16,6 +16,17 @@ import type { ShortcutId } from "@/shared/lib/shortcuts";
 import { savePrefsSection, usePrefs } from "@/shared/state/prefs";
 import styles from "./styles.module.css";
 
+/** What the row being recorded says after a refused or failed change. */
+type Notice =
+  | { kind: "error"; id: ShortcutId; message: string }
+  | {
+      kind: "swap";
+      id: ShortcutId;
+      message: string;
+      /** Only the two exchanged bindings, merged into the overrides current at click time. */
+      exchange: Record<string, string>;
+    };
+
 export function ShortcutSettings({
   only,
   disabled = false,
@@ -28,7 +39,7 @@ export function ShortcutSettings({
   const [preferences, , loaded] = usePrefs("shortcuts");
   const [search, setSearch] = useState("");
   const [recording, setRecording] = useState<ShortcutId | null>(null);
-  const [error, setError] = useState("");
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [nativeErrors, setNativeErrors] = useState<Array<string>>([]);
   const [pending, setPending] = useState(false);
   const pendingRef = useRef(false);
@@ -48,11 +59,11 @@ export function ShortcutSettings({
     };
   }, []);
 
-  const patch = async (delta: Partial<typeof preferences>) => {
+  const patch = async (id: ShortcutId, delta: Partial<typeof preferences>) => {
     if (pendingRef.current) return;
     pendingRef.current = true;
     setPending(true);
-    setError("");
+    setNotice(null);
     try {
       await savePrefsSection("shortcuts", delta);
       setRecording(null);
@@ -65,12 +76,14 @@ export function ShortcutSettings({
           ]);
         });
     } catch (error_) {
-      setError(
-        errorCopy(
+      setNotice({
+        kind: "error",
+        id,
+        message: errorCopy(
           error_,
           "Couldn't change this shortcut. Your previous shortcut is unchanged.",
         ),
-      );
+      });
     } finally {
       pendingRef.current = false;
       setPending(false);
@@ -123,11 +136,11 @@ export function ShortcutSettings({
               }
               onFocus={() => {
                 setRecording(id);
-                setError("");
+                setNotice(null);
               }}
               onClick={() => {
                 setRecording(id);
-                setError("");
+                setNotice(null);
               }}
               onBlur={() => {
                 setRecording((active) => (active === id ? null : active));
@@ -170,17 +183,44 @@ export function ShortcutSettings({
                   .filter(Boolean)
                   .join("+");
                 if (!isValidShortcut(keys)) {
-                  setError("Choose a supported key combination.");
+                  setNotice({
+                    kind: "error",
+                    id,
+                    message: "Choose a supported key combination.",
+                  });
                   return;
                 }
                 const conflict = shortcutConflict(id, keys, current);
                 if (conflict) {
-                  setError(
-                    `Already used by ${conflict}. Choose another shortcut.`,
+                  const other = bindings[conflict].label;
+                  const previous = bindings[id].keys;
+                  const exchange = previous
+                    ? { [id]: keys, [conflict]: previous }
+                    : {};
+                  const swapped = {
+                    ...current,
+                    overrides: { ...current.overrides, ...exchange },
+                  };
+                  /** A chord several commands share by design would leave a third owner colliding after the exchange. */
+                  setNotice(
+                    previous &&
+                      !shortcutConflict(id, keys, swapped) &&
+                      !shortcutConflict(conflict, previous, swapped)
+                      ? {
+                          kind: "swap",
+                          id,
+                          message: `Already used by ${other}. Swap to give ${other} ${chordGlyphs(previous).join(" ")}.`,
+                          exchange,
+                        }
+                      : {
+                          kind: "error",
+                          id,
+                          message: `Already used by ${other}. Choose another shortcut.`,
+                        },
                   );
                   return;
                 }
-                void patch({
+                void patch(id, {
                   overrides: {
                     ...current.overrides,
                     [id]: keys,
@@ -198,13 +238,34 @@ export function ShortcutSettings({
               onClick={() => {
                 const overrides = { ...current.overrides };
                 delete overrides[id];
-                void patch({ overrides });
+                void patch(id, { overrides });
               }}
             >
               {defaults[id].keys ? "Reset" : "Clear"}
             </Button>
           ) : null}
         </Settings.ItemControl>
+        {notice?.id === id ? (
+          <div className={styles.notice}>
+            <p className={styles.error} role="alert">
+              {notice.message}
+            </p>
+            {notice.kind === "swap" ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={pending || disabled}
+                onClick={() =>
+                  void patch(id, {
+                    overrides: { ...current.overrides, ...notice.exchange },
+                  })
+                }
+              >
+                Swap
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </Settings.Item>
     ));
 
@@ -262,11 +323,6 @@ export function ShortcutSettings({
           <Empty.Title>{`No Shortcuts for “${search.trim()}”`}</Empty.Title>
         </Empty.Root>
       )}
-      {error ? (
-        <p className={styles.error} role="alert">
-          {error}
-        </p>
-      ) : null}
     </div>
   );
 }

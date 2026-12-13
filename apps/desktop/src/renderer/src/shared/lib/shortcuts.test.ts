@@ -163,7 +163,7 @@ describe("shortcut profiles", () => {
         profile: "eagle",
         overrides: {},
       }),
-    ).toBe("Rate 4 Stars");
+    ).toBe("save.rate-4");
     expect(
       shortcutConflict("save.add-tag", "T", {
         profile: "eagle",
@@ -198,7 +198,7 @@ describe("shortcut profiles", () => {
   it("checks conflicts for the unbound ring without matching it", () => {
     const preferences = { profile: "pond" as const, overrides: {} };
     expect(shortcutConflict("app.file-ring", "Mod+Shift+L", preferences)).toBe(
-      "Show Pond",
+      "app.summon",
     );
     expect(
       shortcutConflict("app.file-ring", "Control+Alt+F12", preferences),
@@ -208,7 +208,7 @@ describe("shortcut profiles", () => {
         profile: "pond",
         overrides: { "app.file-ring": "Control+Alt+F12" },
       }),
-    ).toBe("Open File To Ring");
+    ).toBe("app.file-ring");
   });
 });
 

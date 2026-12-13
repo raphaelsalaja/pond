@@ -3,7 +3,7 @@ import type { Prefs } from "@pond/schema";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
-import { getPrefsSnapshot } from "@/shared/state/prefs";
+import { getPrefsSnapshot, savePrefsSection } from "@/shared/state/prefs";
 import { bridge } from "@/shared/test/pond-bridge";
 import { ShortcutSettings } from "./";
 
@@ -186,6 +186,90 @@ it("lets Tab leave a shortcut field without recording it", async () => {
     expect(control.value).toBe(before);
     await settle();
     expect(writes).toEqual([]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("offers to swap a taken shortcut and saves both sides", async () => {
+  let prefs: Prefs = DEFAULT_PREFS;
+  const saved: Array<Prefs["shortcuts"]["overrides"]> = [];
+  bridge.use({
+    query: {
+      "settings.getPrefs": () => prefs,
+      "settings.globalShortcutStatus": () => ({ enabled: true, errors: [] }),
+      "settings.setPrefs": (input) => {
+        const overrides = input?.shortcuts?.overrides ?? {};
+        saved.push(overrides);
+        prefs = { ...prefs, shortcuts: { ...prefs.shortcuts, overrides } };
+        return { ok: true, prefs };
+      },
+    },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const row = (id: string) =>
+    host.querySelector(`[id="setting-shortcuts-${id}"]`);
+  const swap = () =>
+    [...host.querySelectorAll("button")].find(
+      (button) => button.textContent === "Swap",
+    );
+  try {
+    await act(async () => root.render(<ShortcutSettings />));
+    const field = row("save.copy-image")?.querySelector("input");
+    if (!field) throw Error("Missing copy image shortcut control");
+    const copyUrl = row("save.copy-url")?.querySelector("input")?.value;
+    const copyImage = field.value;
+    await act(async () => field.click());
+    await act(async () =>
+      field.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "C",
+          code: "KeyC",
+          metaKey: true,
+          shiftKey: true,
+          bubbles: true,
+        }),
+      ),
+    );
+    expect(saved).toEqual([]);
+    expect(row("save.copy-image")?.textContent).toContain(
+      "Already used by Copy URL. Swap to give Copy URL",
+    );
+    await act(() =>
+      savePrefsSection("shortcuts", { overrides: { "save.open": "Alt+F12" } }),
+    );
+    await act(async () => swap()?.click());
+    await settle();
+    expect(saved.at(-1)).toEqual({
+      "save.open": "Alt+F12",
+      "save.copy-image": "Meta+Shift+C",
+      "save.copy-url": expect.any(String),
+    });
+    expect(field.value).toBe(copyUrl);
+    expect(row("save.copy-url")?.querySelector("input")?.value).toBe(copyImage);
+    expect(swap()).toBeUndefined();
+
+    const summon = row("app.summon")?.querySelector("input");
+    if (!summon) throw Error("Missing summon shortcut control");
+    await act(async () => summon.click());
+    await act(async () =>
+      summon.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "C",
+          code: "KeyC",
+          metaKey: true,
+          shiftKey: true,
+          bubbles: true,
+        }),
+      ),
+    );
+    expect(row("app.summon")?.textContent).toContain(
+      "Choose another shortcut.",
+    );
+    expect(swap()).toBeUndefined();
   } finally {
     await act(async () => root.unmount());
     host.remove();
