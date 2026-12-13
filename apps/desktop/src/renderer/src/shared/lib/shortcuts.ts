@@ -1,4 +1,8 @@
-import { resolveShortcuts, SHORTCUT_PLATFORM } from "@shared/shortcuts";
+import {
+  isShortcutId,
+  resolveShortcuts,
+  SHORTCUT_PLATFORM,
+} from "@shared/shortcuts";
 import type {
   SHORTCUTS,
   ShortcutBindings,
@@ -109,16 +113,17 @@ export function shortcutConflict(
   id: ShortcutId,
   chord: string,
   preferences: ShortcutPreferences,
-): string | null {
+): ShortcutId | null {
   for (const [otherId, definition] of Object.entries(
     resolveShortcuts(preferences),
   )) {
     if (
       otherId !== id &&
+      isShortcutId(otherId) &&
       definition.keys &&
       normalized(definition.keys) === normalized(chord)
     ) {
-      return definition.label;
+      return otherId;
     }
   }
   return null;

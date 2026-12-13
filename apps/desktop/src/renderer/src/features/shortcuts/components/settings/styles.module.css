@@ -11,7 +11,7 @@
 .row {
   display: grid;
   grid-template-columns: minmax(180px, 1fr) minmax(260px, 1fr);
-  gap: var(--ds-space-2xl);
+  gap: var(--ds-space-md) var(--ds-space-2xl);
   min-width: 0;
 }
 
@@ -29,6 +29,14 @@
   margin: 0;
   font-size: var(--ds-text-small);
   color: var(--ds-danger-foreground);
+}
+
+.notice {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: var(--ds-space-lg);
+  align-items: center;
+  justify-content: space-between;
 }
 
 @container (max-width: 560px) {
