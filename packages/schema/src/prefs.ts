@@ -288,11 +288,50 @@ const system = z.object({
   dockVisibility: z.enum(["automatic", "always"]).catch("automatic"),
 });
 
-const autoImport = z.object({
-  enabled: z.boolean().catch(false),
-  path: z.string().catch(""),
+export const WatchedFolderSchema = z.object({
+  /** Stays the same for the folder's life, so rules and history can point at it. */
+  id: z.string().min(1),
+  path: z.string().min(1),
+  enabled: z.boolean().catch(true),
   mode: z.enum(["copy", "move"]).catch("copy"),
 });
+
+export type WatchedFolder = z.infer<typeof WatchedFolderSchema>;
+
+/** The id the one watched folder from before Pond watched several keeps. */
+export const LEGACY_WATCHED_FOLDER_ID = "watched-folder";
+
+/**
+ * Before Pond watched several folders it stored one `{ enabled, path, mode }`.
+ * A value without `folders` still in that shape becomes a list holding that folder.
+ */
+const autoImport = z
+  .object({
+    folders: z
+      .array(WatchedFolderSchema.nullable().catch(null))
+      .catch([])
+      .optional(),
+    enabled: z.boolean().catch(false),
+    path: z.string().catch(""),
+    mode: z.enum(["copy", "move"]).catch("copy"),
+  })
+  .transform(({ folders, enabled, path, mode }) => {
+    if (!folders) {
+      return {
+        folders: path
+          ? [{ id: LEGACY_WATCHED_FOLDER_ID, path, enabled, mode }]
+          : [],
+      };
+    }
+    const seen = new Set<string>();
+    return {
+      folders: folders.filter((folder): folder is WatchedFolder => {
+        if (!folder || seen.has(folder.id)) return false;
+        seen.add(folder.id);
+        return true;
+      }),
+    };
+  });
 
 const quickCapture = z.object({
   menuBarIcon: z.boolean().catch(true),

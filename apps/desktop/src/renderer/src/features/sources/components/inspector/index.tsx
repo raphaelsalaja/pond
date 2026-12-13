@@ -39,7 +39,7 @@ import type { CardModel } from "@/features/sources/components/sync-monitor/lib/h
 import { useAccounts } from "@/features/sources/hooks/use-accounts";
 import type { AccountRow } from "@/features/sources/hooks/use-accounts";
 import {
-  useWatchedFolder,
+  useWatchedFolders,
   watchedFolderName,
 } from "@/features/sources/hooks/use-watched-folder";
 import { useWatches } from "@/features/sources/hooks/use-watches";
@@ -221,7 +221,7 @@ function SourceDetailData({
   id: string;
   children: (model: SourceDetailModel) => ReactNode;
 }) {
-  if (kind === "folder") return <FolderData>{children}</FolderData>;
+  if (kind === "folder") return <FolderData id={id}>{children}</FolderData>;
   if (kind === "watch") return <WatchData id={id}>{children}</WatchData>;
   return <AccountData id={id}>{children}</AccountData>;
 }
@@ -364,21 +364,24 @@ function fetchedLabel(model: CardModel): string {
 }
 
 function FolderData({
+  id,
   children,
 }: {
+  id: string;
   children: (model: SourceDetailModel) => ReactNode;
 }) {
-  const folder = useWatchedFolder();
+  const folders = useWatchedFolders();
   const client = useQueryClient();
-  const status = folder.data;
-  if (!status?.path) {
-    return children({ status: folder.isPending ? "loading" : "missing" });
+  const status = folders.data?.find((folder) => folder.id === id);
+  if (!status) {
+    return children({ status: folders.isPending ? "loading" : "missing" });
   }
   const name = watchedFolderName(status.path);
   const imported = status.history.filter((item) => item.ok);
   const lastMs = imported[0]?.at ?? null;
   const actions = buildFolderRows(
     {
+      id: status.id,
       name,
       path: status.path,
       imported: imported.length,

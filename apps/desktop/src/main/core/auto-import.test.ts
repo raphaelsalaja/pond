@@ -1,0 +1,210 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { LEGACY_WATCHED_FOLDER_ID } from "@pond/schema/db";
+import type { WatchedFolder } from "@pond/schema/db";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createAutoImport } from "./auto-import-runtime";
+import { addWatchedFolder, removeWatchedFolder } from "./watched-folders";
+
+let root = "";
+let folders: ReadonlyArray<WatchedFolder> = [];
+let imported: Array<string> = [];
+
+const autoImport = createAutoImport({
+  libraryRoot: () => join(root, "library"),
+  readFolders: async () => folders,
+  async writeFolders(next) {
+    folders = next;
+  },
+  async ingest({ path }) {
+    imported.push(await readFile(path, "utf8"));
+    return { ok: true, id: `save-${imported.length}` };
+  },
+  async trash() {},
+  async imported() {},
+});
+
+async function folderWith(name: string, file: string, contents: string) {
+  const directory = join(root, name);
+  await mkdir(directory, { recursive: true });
+  await writeFile(join(directory, file), contents);
+  return directory;
+}
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "pond-auto-import-test-"));
+  await mkdir(join(root, "library"));
+  folders = [];
+  imported = [];
+});
+
+afterEach(async () => {
+  await autoImport.stop();
+  vi.useRealTimers();
+  await rm(root, { recursive: true, force: true });
+});
+
+it("keeps every added folder and imports from each of them", async () => {
+  const inspiration = await folderWith("Inspiration", "moodboard.txt", "mood");
+  const screenshots = await folderWith("Screenshots", "shot.txt", "shot");
+  vi.useFakeTimers({ toFake: ["Date"] });
+
+  const first = await autoImport.edit((current) =>
+    addWatchedFolder(current, inspiration),
+  );
+  const second = await autoImport.edit((current) =>
+    addWatchedFolder(current, screenshots),
+  );
+
+  expect(folders.map((folder) => folder.path)).toEqual([
+    inspiration,
+    screenshots,
+  ]);
+  if (!first.ok || !second.ok) throw new Error("Folders were not added");
+  expect(first.id).not.toBe(second.id);
+
+  vi.setSystemTime(Date.now() + 5000);
+  await vi.waitFor(
+    () => expect(imported.toSorted()).toEqual(["mood", "shot"]),
+    { timeout: 5000 },
+  );
+
+  const status = await autoImport.status();
+  expect(
+    status.folders.map((folder) => [
+      basename(folder.path),
+      folder.history.map((entry) => entry.name),
+    ]),
+  ).toEqual([
+    ["Inspiration", ["moodboard.txt"]],
+    ["Screenshots", ["shot.txt"]],
+  ]);
+});
+
+it("adds nothing when the folder is already watched", async () => {
+  const inspiration = await folderWith("Inspiration", "a.txt", "a");
+  await autoImport.edit((current) => addWatchedFolder(current, inspiration));
+  const again = await autoImport.edit((current) =>
+    addWatchedFolder(current, `${inspiration}/`),
+  );
+
+  expect(again).toMatchObject({ ok: false, reason: "watched" });
+  expect(folders).toHaveLength(1);
+});
+
+it("refuses a folder inside one already watched, so its files import once", async () => {
+  const desktop = await folderWith("Desktop", "note.txt", "note");
+  const screenshots = await folderWith(
+    join("Desktop", "Screenshots"),
+    "shot.txt",
+    "shot",
+  );
+  vi.useFakeTimers({ toFake: ["Date"] });
+
+  await autoImport.edit((current) => addWatchedFolder(current, desktop));
+  const nested = await autoImport.edit((current) =>
+    addWatchedFolder(current, screenshots),
+  );
+
+  expect(nested).toMatchObject({ ok: false, reason: "inside" });
+  expect(folders.map((folder) => folder.path)).toEqual([desktop]);
+});
+
+it("lets the outer of two nested folders saved earlier scan their files", async () => {
+  const desktop = await folderWith("Desktop", "note.txt", "note");
+  const screenshots = await folderWith(
+    join("Desktop", "Screenshots"),
+    "shot.txt",
+    "shot",
+  );
+  folders = [
+    {
+      id: "folder-screenshots",
+      path: screenshots,
+      enabled: true,
+      mode: "copy",
+    },
+    { id: "folder-desktop", path: desktop, enabled: true, mode: "copy" },
+  ];
+  vi.useFakeTimers({ toFake: ["Date"] });
+
+  await autoImport.start();
+  vi.setSystemTime(Date.now() + 5000);
+  const history = async () =>
+    Object.fromEntries(
+      (await autoImport.status()).folders.map((folder) => [
+        folder.id,
+        folder.history.map((entry) => entry.name).toSorted(),
+      ]),
+    );
+  await vi.waitFor(
+    async () =>
+      expect((await history())["folder-desktop"]).toEqual([
+        "note.txt",
+        "shot.txt",
+      ]),
+    { timeout: 5000 },
+  );
+
+  expect((await history())["folder-screenshots"]).toEqual([]);
+  expect(imported.toSorted()).toEqual(["note", "shot"]);
+});
+
+it("stops watching one folder and keeps the other", async () => {
+  const inspiration = await folderWith("Inspiration", "a.txt", "a");
+  const screenshots = await folderWith("Screenshots", "b.txt", "b");
+  const first = await autoImport.edit((current) =>
+    addWatchedFolder(current, inspiration),
+  );
+  await autoImport.edit((current) => addWatchedFolder(current, screenshots));
+  if (!first.ok) throw new Error("Folder was not added");
+
+  await autoImport.edit((current) => removeWatchedFolder(current, first.id));
+
+  expect(folders.map((folder) => folder.path)).toEqual([screenshots]);
+});
+
+it("gives a migrated folder the history logged before folders had ids", async () => {
+  folders = [
+    {
+      id: LEGACY_WATCHED_FOLDER_ID,
+      path: join(root, "Inspiration"),
+      enabled: false,
+      mode: "move",
+    },
+    {
+      id: "folder-new",
+      path: join(root, "Screenshots"),
+      enabled: false,
+      mode: "copy",
+    },
+  ];
+  await writeFile(
+    join(root, "library", "auto-import-log.json"),
+    JSON.stringify({
+      entries: [
+        {
+          at: 2,
+          name: "new.png",
+          mode: "copy",
+          ok: true,
+          folderId: "folder-new",
+        },
+        { at: 1, name: "old.png", mode: "move", ok: true, id: "save-1" },
+      ],
+    }),
+  );
+
+  const status = await autoImport.status();
+
+  expect(
+    status.folders.map((folder) => [
+      folder.id,
+      folder.history.map((entry) => entry.name),
+    ]),
+  ).toEqual([
+    [LEGACY_WATCHED_FOLDER_ID, ["old.png"]],
+    ["folder-new", ["new.png"]],
+  ]);
+});

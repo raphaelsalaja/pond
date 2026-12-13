@@ -413,10 +413,24 @@ it("shows watched folder details with its folder actions", async () => {
   bridge.use({
     query: {
       "autoImport.status": () => ({
-        enabled: true,
-        path: "/Users/me/Inbox",
-        mode: "copy",
-        history: [{ at: Date.now(), name: "a.png", mode: "copy", ok: true }],
+        folders: [
+          {
+            id: "folder-photos",
+            enabled: true,
+            path: "/Users/me/Photos",
+            mode: "move",
+            history: [],
+          },
+          {
+            id: "folder-inbox",
+            enabled: true,
+            path: "/Users/me/Inbox",
+            mode: "copy",
+            history: [
+              { at: Date.now(), name: "a.png", mode: "copy", ok: true },
+            ],
+          },
+        ],
       }),
     },
   });
@@ -424,8 +438,8 @@ it("shows watched folder details with its folder actions", async () => {
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
-        <SourceDetailSidebar kind="folder" id="/Users/me/Inbox" />
-        <SourceDetail kind="folder" id="/Users/me/Inbox" />
+        <SourceDetailSidebar kind="folder" id="folder-inbox" />
+        <SourceDetail kind="folder" id="folder-inbox" />
       </QueryClientProvider>,
     );
   });
@@ -448,7 +462,7 @@ it("shows watched folder details with its folder actions", async () => {
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
-        <SourceDetail kind="folder" id="/Users/me/Inbox" page="connection" />
+        <SourceDetail kind="folder" id="folder-inbox" page="connection" />
       </QueryClientProvider>,
     );
   });

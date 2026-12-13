@@ -47,12 +47,7 @@ function sourceQueries(rows: Array<AccountRow>): QueryHandlers {
   return {
     "accounts.list": () => ({ accounts: rows }),
     "watches.list": () => ({ watches: [] }),
-    "autoImport.status": () => ({
-      enabled: false,
-      path: "",
-      mode: "copy",
-      history: [],
-    }),
+    "autoImport.status": () => ({ folders: [] }),
     "sources.recent": () => [],
   };
 }
@@ -522,10 +517,17 @@ describe("Sources page selection", () => {
     bridge.use({
       query: {
         "autoImport.status": () => ({
-          enabled: false,
-          path: "/Users/raphael/Inbox",
-          mode: "copy",
-          history: [{ at: Date.now(), name: "a.jpg", mode: "copy", ok: true }],
+          folders: [
+            {
+              id: "folder-inbox",
+              enabled: false,
+              path: "/Users/raphael/Inbox",
+              mode: "copy",
+              history: [
+                { at: Date.now(), name: "a.jpg", mode: "copy", ok: true },
+              ],
+            },
+          ],
         }),
       },
     });
@@ -535,9 +537,37 @@ describe("Sources page selection", () => {
     expect(folder.textContent).toContain("Paused");
 
     await click(folder);
-    expect(selectedIds()).toEqual(["folder:/Users/raphael/Inbox"]);
+    expect(selectedIds()).toEqual(["folder:folder-inbox"]);
     expect(labels(selectedSourcesItems())).toEqual(
       expect.arrayContaining(["Change Folder", "Resume Watching"]),
     );
+  });
+
+  it("lists each watched folder as its own row", async () => {
+    bridge.use({
+      query: {
+        "autoImport.status": () => ({
+          folders: [
+            {
+              id: "folder-inspiration",
+              enabled: true,
+              path: "/Users/raphael/Desktop/Inspiration",
+              mode: "copy",
+              history: [],
+            },
+            {
+              id: "folder-screenshots",
+              enabled: true,
+              path: "/Users/raphael/Desktop/Screenshots",
+              mode: "move",
+              history: [],
+            },
+          ],
+        }),
+      },
+    });
+    await render(5);
+    expect(rowWith("Inspiration").textContent).toContain("Active");
+    expect(rowWith("Screenshots").textContent).toContain("Active");
   });
 });

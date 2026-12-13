@@ -156,7 +156,11 @@ export async function createAutoImportWorker(options: AutoImportWorkerOptions) {
         if (!result.ok || !result.id) {
           throw new Error("File import did not complete.");
         }
-        const next = { ...checkpoints, [path]: hash };
+        /** Other folders' workers share this file, so start from what it holds now. */
+        const latest = await readCheckpoints(options.checkpointPath).catch(
+          () => checkpoints,
+        );
+        const next = { ...checkpoints, ...latest, [path]: hash };
         await mkdir(dirname(options.checkpointPath), { recursive: true });
         const temporary = `${options.checkpointPath}.tmp`;
         await writeFile(temporary, JSON.stringify(next));

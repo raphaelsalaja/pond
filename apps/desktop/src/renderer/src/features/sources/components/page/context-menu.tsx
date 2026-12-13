@@ -26,6 +26,7 @@ function buildRowsMenu(
   if (rows.length === 1 && first?.entry.kind === "folder") {
     return buildFolderMenu(
       {
+        id: first.entry.row.id,
         name: first.name,
         imported: first.items,
         watching: first.entry.row.enabled,

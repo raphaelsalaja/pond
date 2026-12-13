@@ -111,6 +111,21 @@ export function normalizeStoredPrefs(stored: StoredPrefsInput): StoredPrefs {
     : { version: 3, app: {}, pending: null };
 }
 
+/**
+ * A slice stored before Pond watched several folders holds one `{ enabled, path, mode }`
+ * and no `folders`. It goes to the schema whole, which turns it into a list.
+ */
+function mergeAutoImport(
+  base: Prefs["autoImport"],
+  patch: DeepPartial<Prefs["autoImport"]> | undefined,
+): DeepPartial<Prefs["autoImport"]> {
+  if (!patch) return base;
+  const legacy =
+    patch.folders === undefined &&
+    ("path" in patch || "enabled" in patch || "mode" in patch);
+  return legacy ? patch : { ...base, ...patch };
+}
+
 function mergeAll(base: Prefs, patch: DeepPartial<Prefs>): Prefs {
   return PrefsSchema.parse({
     shortcuts: { ...base.shortcuts, ...patch.shortcuts },
@@ -132,7 +147,7 @@ function mergeAll(base: Prefs, patch: DeepPartial<Prefs>): Prefs {
     window: { ...base.window, ...patch.window },
     system: { ...base.system, ...patch.system },
     quickCapture: { ...base.quickCapture, ...patch.quickCapture },
-    autoImport: { ...base.autoImport, ...patch.autoImport },
+    autoImport: mergeAutoImport(base.autoImport, patch.autoImport),
     sidebar: {
       ...base.sidebar,
       ...patch.sidebar,

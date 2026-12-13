@@ -50,7 +50,7 @@ import styles from "./styles.module.css";
 function openEntry(entry: SourceEntry): void {
   if (entry.kind === "account") sourceDetail.openAccount(entry.row.id);
   else if (entry.kind === "watch") sourceDetail.openWatch(entry.row.id);
-  else sourceDetail.openFolder(entry.row.path);
+  else sourceDetail.openFolder(entry.row.id);
 }
 
 function SourcesMatchesEmpty({

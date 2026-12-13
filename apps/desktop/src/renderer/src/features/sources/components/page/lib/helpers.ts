@@ -51,15 +51,12 @@ function typeLabel(entry: RemoteSourceEntry): string {
   return kind.charAt(0).toUpperCase() + kind.slice(1);
 }
 
-export function toFolderTableRow(
-  status: WatchedFolderStatus,
-): SourceTableRow | null {
-  if (!status.path) return null;
+export function toFolderTableRow(status: WatchedFolderStatus): SourceTableRow {
   const imported = status.history.filter((item) => item.ok);
   const lastMs = imported[0]?.at ?? status.history[0]?.at ?? null;
   const statusId: SourceStatusId = status.enabled ? "active" : "paused";
   return {
-    id: `folder:${status.path}`,
+    id: `folder:${status.id}`,
     kind: "folder",
     source: null,
     name: watchedFolderName(status.path),

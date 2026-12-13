@@ -68,7 +68,7 @@ export const inboxGroup = group.with(useInboxBinding, {
       control: "switch",
       key: "inboxWatches",
       title: "Watches",
-      description: "Saves from Watches and the watched folder.",
+      description: "Saves from Watches and watched folders.",
       disabled: inboxOff,
     },
     {

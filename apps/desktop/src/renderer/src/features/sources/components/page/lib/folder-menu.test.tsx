@@ -5,6 +5,7 @@ import {
   watchedFolderFlow,
   watchedFolderRevision,
 } from "@/features/sources/state/watched-folder-flow";
+import { toastManager } from "@/shared/lib/toast";
 import { menuLabels } from "@/shared/test/menu-labels";
 import { bridge } from "@/shared/test/pond-bridge";
 import { buildFolderMenu, buildFolderRows } from "./folder-menu";
@@ -13,7 +14,7 @@ function noop() {}
 
 function deleteCheckbox(mode: "copy" | "move") {
   return buildFolderMenu(
-    { name: "PNG", imported: 200, watching: true, mode },
+    { id: "folder-png", name: "PNG", imported: 200, watching: true, mode },
     noop,
   )
     .flatMap((item) => (item.type === "group" ? item.items : []))
@@ -23,6 +24,7 @@ function deleteCheckbox(mode: "copy" | "move") {
 describe("buildFolderMenu", () => {
   it("offers pause while watching and resume when off", () => {
     const target = {
+      id: "folder-png",
       name: "PNG",
       imported: 200,
       watching: true,
@@ -44,7 +46,13 @@ describe("buildFolderMenu", () => {
     bridge.use({ query: { "autoImport.set": () => ({ ok: true }) } });
     const changed = Promise.withResolvers<void>();
     const pause = buildFolderMenu(
-      { name: "PNG", imported: 200, watching: true, mode: "copy" },
+      {
+        id: "folder-png",
+        name: "PNG",
+        imported: 200,
+        watching: true,
+        mode: "copy",
+      },
       () => changed.resolve(),
     )
       .flatMap((item) => (item.type === "group" ? item.items : []))
@@ -55,8 +63,39 @@ describe("buildFolderMenu", () => {
     pause.onClick?.();
     await changed.promise;
     expect(window.pond.query).toHaveBeenCalledWith("autoImport.set", {
+      id: "folder-png",
       enabled: false,
     });
+  });
+
+  it("stops watching only the folder it was opened on", async () => {
+    bridge.use({ query: { "autoImport.remove": () => ({ ok: true }) } });
+    const confirm = vi.spyOn(Dialog, "confirm");
+    const stop = buildFolderMenu(
+      {
+        id: "folder-png",
+        name: "PNG",
+        imported: 200,
+        watching: true,
+        mode: "copy",
+      },
+      noop,
+    )
+      .flatMap((item) => (item.type === "group" ? item.items : []))
+      .find((item) => "label" in item && item.label === "Stop Watching");
+    if (!stop || !("onClick" in stop)) {
+      throw new Error("Missing stop");
+    }
+    stop.onClick?.();
+    const options = confirm.mock.calls[0]?.[0];
+    if (!options) {
+      throw new Error("Missing confirmation");
+    }
+    await options.onConfirm({ checked: false });
+    expect(window.pond.query).toHaveBeenCalledWith("autoImport.remove", {
+      id: "folder-png",
+    });
+    confirm.mockRestore();
   });
 
   it("checks delete after import in move mode and confirms turning it on", () => {
@@ -77,6 +116,7 @@ describe("buildFolderMenu", () => {
 
 describe("buildFolderRows", () => {
   const target = {
+    id: "folder-png",
     name: "PNG",
     path: "/Users/raphael/PNG",
     imported: 200,
@@ -120,6 +160,7 @@ describe("buildFolderRows", () => {
     }
     await options.onConfirm({ checked: false });
     expect(window.pond.query).toHaveBeenCalledWith("autoImport.set", {
+      id: "folder-png",
       mode: "move",
     });
     expect(onChanged).toHaveBeenCalled();
@@ -134,6 +175,7 @@ describe("buildFolderRows", () => {
     await changed.promise;
     expect(confirm).not.toHaveBeenCalled();
     expect(window.pond.query).toHaveBeenCalledWith("autoImport.set", {
+      id: "folder-png",
       mode: "copy",
     });
   });
@@ -163,11 +205,53 @@ describe("pickWatchedFolder", () => {
       query: {
         "autoImport.pickFolder": () => ({
           ok: true,
+          id: "folder-inbox",
           path: "/Users/raphael/Inbox",
         }),
       },
     });
     await pickWatchedFolder();
+    expect(window.pond.query).toHaveBeenCalledWith("autoImport.pickFolder", {});
     expect(watchedFolderRevision()).toBe(1);
   });
+
+  it("changes the path of the folder it was given", async () => {
+    bridge.use({
+      query: {
+        "autoImport.pickFolder": () => ({
+          ok: true,
+          id: "folder-inbox",
+          path: "/Users/raphael/Elsewhere",
+        }),
+      },
+    });
+    await pickWatchedFolder("folder-inbox");
+    expect(window.pond.query).toHaveBeenCalledWith("autoImport.pickFolder", {
+      id: "folder-inbox",
+    });
+  });
+
+  it.each([
+    ["watched", "Pond already watches that folder."],
+    ["inside", "That folder is inside one Pond already watches."],
+    ["contains", "That folder holds one Pond already watches."],
+    ["library", "Pond can't watch its own library folder."],
+  ] as const)(
+    "leaves the list alone and says why it refused: %s",
+    async (reason, title) => {
+      bridge.use({
+        query: {
+          "autoImport.pickFolder": () => ({ ok: false, reason }),
+        },
+      });
+      const add = vi.spyOn(toastManager, "add");
+      try {
+        await pickWatchedFolder();
+        expect(watchedFolderRevision()).toBe(0);
+        expect(add).toHaveBeenCalledWith(expect.objectContaining({ title }));
+      } finally {
+        add.mockRestore();
+      }
+    },
+  );
 });
