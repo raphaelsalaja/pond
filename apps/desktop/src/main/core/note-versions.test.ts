@@ -48,7 +48,7 @@ const MINUTE = 60_000;
 
 async function write(id: string, markdown: string): Promise<void> {
   const result = await writeNote(id, { kind: "body", markdown });
-  expect(result).toEqual({ ok: true });
+  expect(result).toEqual({ ok: true, revision: expect.any(String) });
 }
 
 describe.skipIf(!nativeSqliteAvailable())("Note versions", () => {
@@ -174,7 +174,7 @@ describe.skipIf(!nativeSqliteAvailable())("Note versions", () => {
 
     const versions = await listNoteVersions("note");
     const result = await restoreNoteVersion("note", versions[0]!.name);
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ ok: true, revision: expect.any(String) });
 
     const db = await getDb();
     const row = db.select().from(saves).all()[0];

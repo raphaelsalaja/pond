@@ -1,7 +1,14 @@
 import log from "electron-log/renderer";
-import { useEffect, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { noteBodyForSave, noteFileIndex } from "@/features/saves/lib/text";
 import type { Save } from "@/features/saves/types";
+import { NoteWriter } from "./note-writer";
 
 export interface NoteContent {
   markdown: string;
@@ -24,13 +31,52 @@ export function readsNoteFile(save: Save): boolean {
 export function useNoteContent(
   save: Save,
   touched: () => boolean,
-): [NoteContent, (next: Omit<NoteContent, "revision">) => void] {
+): [NoteContent, (next: Omit<NoteContent, "revision">) => void, NoteWriter] {
   const [content, setContent] = useState<NoteContent>(() => ({
     markdown: noteBodyForSave(save),
     frontmatter: "",
     revision: 0,
   }));
+  const initialMarkdown = useRef(content.markdown);
+  const contentRef = useRef(content);
+  useLayoutEffect(() => {
+    contentRef.current = content;
+  }, [content]);
+  const replaceRef = useRef<(next: Omit<NoteContent, "revision">) => void>(
+    () => undefined,
+  );
+  const [writer] = useState(
+    () =>
+      new NoteWriter({
+        id: save.id,
+        base: {
+          revision: save.files[noteFileIndex(save)]?.sha256 ?? null,
+          markdown: content.markdown,
+        },
+        query: {
+          readNote: (input) => window.pond.query("saves.readNote", input),
+          writeNote: (input) => window.pond.query("saves.writeNote", input),
+        },
+        shown: () => contentRef.current,
+        onReplace: (next) =>
+          replaceRef.current({
+            markdown: next.markdown,
+            frontmatter: next.frontmatter ?? contentRef.current.frontmatter,
+          }),
+      }),
+  );
   const reads = readsNoteFile(save);
+
+  const replace = useCallback(
+    (next: Omit<NoteContent, "revision">) => {
+      writer.replaced(next.markdown);
+      setContent((current) => ({ ...next, revision: current.revision + 1 }));
+    },
+    [writer],
+  );
+  useLayoutEffect(() => {
+    replaceRef.current = replace;
+  }, [replace]);
 
   useEffect(() => {
     if (!reads) return;
@@ -38,17 +84,35 @@ export function useNoteContent(
     void window.pond
       .query("saves.readNote", { id: save.id })
       .then((result) => {
-        if (cancelled || !result.ok || touched()) return;
-        setContent((current) =>
+        if (cancelled || !result.ok) return;
+        if (touched()) {
+          writer.seed({
+            revision: result.revision,
+            markdown: initialMarkdown.current,
+          });
+          return;
+        }
+        const current = contentRef.current;
+        if (
           current.markdown.trim() === result.markdown.trim() &&
           current.frontmatter === result.frontmatter
-            ? current
-            : {
-                markdown: result.markdown,
-                frontmatter: result.frontmatter,
-                revision: current.revision + 1,
-              },
-        );
+        ) {
+          writer.seed({
+            revision: result.revision,
+            markdown: current.markdown,
+          });
+          return;
+        }
+        writer.seed({
+          revision: result.revision,
+          markdown: result.markdown,
+        });
+        writer.replaced(result.markdown);
+        setContent((currentContent) => ({
+          markdown: result.markdown,
+          frontmatter: result.frontmatter,
+          revision: currentContent.revision + 1,
+        }));
       })
       .catch((cause: unknown) => {
         log.warn("[pond note] couldn't read the note file", cause);
@@ -56,11 +120,8 @@ export function useNoteContent(
     return () => {
       cancelled = true;
     };
-    /** Reads once per Note; later edits come from the editor itself. */
-  }, [reads, save.id, touched]);
+    /** Reads once per Note; later changes arrive through the writer. */
+  }, [reads, save.id, touched, writer]);
 
-  const replace = (next: Omit<NoteContent, "revision">) =>
-    setContent((current) => ({ ...next, revision: current.revision + 1 }));
-
-  return [content, replace];
+  return [content, replace, writer];
 }

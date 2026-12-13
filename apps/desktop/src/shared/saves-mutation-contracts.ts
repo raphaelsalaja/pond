@@ -28,10 +28,21 @@ export interface NoteContent {
   markdown: string;
   frontmatter: string;
   path: string | null;
+  /** The file's hash as it was read, or nothing when the Note has no readable file yet. */
+  revision: string | null;
+}
+
+/** The file revision an edit was made from, so a changed file can merge instead of losing words. */
+export interface NoteBase {
+  /** sha256 of note.md the text was read from or written as; null when the Note has no file yet. */
+  revision: string | null;
+  markdown: string;
 }
 
 /** The editor's body, or the whole file when it is edited as source. */
-export type NoteWriteInput = { markdown: string } | { source: string };
+export type NoteWriteInput =
+  | { markdown: string; base?: NoteBase }
+  | { source: string };
 
 /** A file now stored in a Note's folder, linked from the Note by its relative path. */
 export interface NoteFileLink {
@@ -62,6 +73,9 @@ export interface NoteExtractInput {
   markdown: string;
   assets: Array<NoteExtractAsset>;
 }
+
+/** Blocks added to an existing Note, as Markdown and the files it links to. */
+export type NoteAppendInput = NoteExtractInput & { targetId: string };
 
 export interface SavesMutationQueryInputs {
   "saves.emptyTrash": EmptyInput;
@@ -113,6 +127,7 @@ export interface SavesMutationQueryInputs {
   "saves.retitleNote": SavesIdInput & { previous: string | null };
   "saves.addNoteFiles": SavesIdInput & NoteFilesInput;
   "saves.extractNote": NoteExtractInput;
+  "saves.appendNote": NoteAppendInput;
   "saves.listNoteVersions": SavesIdInput;
   "saves.readNoteVersion": SavesIdInput & { name: string };
   "saves.restoreNoteVersion": SavesIdInput & { name: string };
@@ -165,10 +180,11 @@ export interface SavesMutationQueryResults {
   "saves.convertTextEncoding": OkResult<{ updated: boolean }>;
   "saves.exportDotLottie": CancellableResult;
   "saves.readNote": OkResult<NoteContent>;
-  "saves.writeNote": OkResult;
+  "saves.writeNote": OkResult<{ revision: string | null; merged?: string }>;
   "saves.retitleNote": OkResult;
   "saves.addNoteFiles": OkResult<{ files: Array<NoteFileLink> }>;
   "saves.extractNote": OkResult<{ id: string }>;
+  "saves.appendNote": OkResult<{ revision: string | null }>;
   "saves.listNoteVersions": OkResult<{
     versions: Array<{ name: string; createdAt: number; sizeBytes: number }>;
   }>;

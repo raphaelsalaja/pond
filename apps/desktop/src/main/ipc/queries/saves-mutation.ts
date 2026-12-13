@@ -335,7 +335,13 @@ export const savesMutationQueries = {
 
   "saves.writeNote": query(
     z.union([
-      z.object({ id: StringParam, markdown: z.string() }),
+      z.object({
+        id: StringParam,
+        markdown: z.string(),
+        base: z
+          .object({ revision: z.string().nullable(), markdown: z.string() })
+          .optional(),
+      }),
       z.object({ id: StringParam, source: z.string() }),
     ]),
     async (params) =>
@@ -380,6 +386,25 @@ export const savesMutationQueries = {
     }),
     async (params) =>
       (await import("../../core/note-extract")).extractNote(params),
+  ),
+
+  "saves.appendNote": query(
+    z.object({
+      sourceId: StringParam,
+      targetId: StringParam,
+      markdown: z.string().min(1),
+      assets: z
+        .array(
+          z.object({
+            token: z.string().regex(/^pond-extract-[a-z0-9]+-\d+$/),
+            href: z.string().min(1),
+            path: z.string().min(1),
+          }),
+        )
+        .max(500),
+    }),
+    async (params) =>
+      (await import("../../core/note-extract")).appendToNote(params),
   ),
 
   "saves.listNoteVersions": query(

@@ -22,7 +22,7 @@ it("puts the text in the Note and writes its note.md", async () => {
   bridge.use({
     query: {
       "saves.createManual": () => ({ ok: true, id: "note-id" }),
-      "saves.writeNote": () => ({ ok: true }),
+      "saves.writeNote": () => ({ ok: true, revision: null }),
     },
   });
   await expect(createNoteSave("**Call** the printer")).resolves.toBe("note-id");

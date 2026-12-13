@@ -6,19 +6,25 @@ import {
   storageKindForFormat,
 } from "@shared/file-format";
 import type { QueryResult } from "@shared/query-contracts";
-import type { NoteExtractInput } from "@shared/saves-mutation-contracts";
+import { isAuxiliaryKind } from "@shared/save-file-names";
+import type {
+  NoteAppendInput,
+  NoteExtractInput,
+} from "@shared/saves-mutation-contracts";
 import log from "electron-log/main.js";
 import mime from "mime-types";
+import { sha256Hex } from "../lib/sha256";
 import { saveDir } from "../paths";
 import { executeBatch } from "./executor";
 import { createManualSave } from "./manual-import";
-import { captureNoteFile, writeNote } from "./note-file";
+import { appendNote, captureNoteFile, writeNote } from "./note-file";
 import { persistSave } from "./persist-save";
 import { readSave } from "./pipeline/workers/apply";
 import type { WriteFileArgs } from "./pipeline/workers/apply";
 import { readLibraryMedia } from "./storage/library-media-storage";
 
 const FAILED = "Couldn't make the new Note. Nothing was moved.";
+const APPEND_FAILED = "Couldn't add to that Note. Nothing was moved.";
 
 interface SourceAsset {
   path: string;
@@ -86,34 +92,53 @@ async function readAssets(
   return assets;
 }
 
-/** Copies each file into the new Note's folder and says where each one landed. */
+/** Copies each file into the target Note's folder and says where each one landed. */
 async function copyAssets(
   id: string,
   assets: ReadonlyArray<SourceAsset>,
+  target?: Save,
 ): Promise<Map<string, string>> {
   const landed = new Map<string, string>();
   if (assets.length === 0) return landed;
-  const newFiles: Array<WriteFileArgs> = assets.map((asset) => {
+  const held = new Map(
+    (target?.files ?? [])
+      .filter((file) => !isAuxiliaryKind(file.kind))
+      .map((file) => [file.sha256, file.path] as const),
+  );
+  const copying: Array<SourceAsset> = [];
+  const newFiles: Array<WriteFileArgs> = [];
+  for (const asset of assets) {
+    const existing = held.get(sha256Hex(asset.bytes));
+    if (existing) {
+      landed.set(asset.path, existing);
+      continue;
+    }
     const filename = libraryFilename(asset.path);
     const format = classifyLibraryFile(filename, mime.lookup(filename) || null);
-    return {
+    copying.push(asset);
+    newFiles.push({
       kind: storageKindForFormat(format),
       filename,
       bytes: asset.bytes,
       mimeType: format.mimeType,
-    };
-  });
-  const before = new Set((await readSave(id))?.files.map((file) => file.path));
+    });
+  }
+  if (newFiles.length === 0) return landed;
+  const before = new Set(
+    (target?.files ?? (await readSave(id))?.files ?? []).map(
+      (file) => file.path,
+    ),
+  );
   const updated = await persistSave(
     id,
     {},
     { actorReason: "note:extract-files", newFiles },
   );
   const written = updated?.files.filter((file) => !before.has(file.path));
-  if (!written || written.length !== assets.length) {
-    throw new Error("The new Note's files weren't all written.");
+  if (!written || written.length !== copying.length) {
+    throw new Error("The Note's files weren't all written.");
   }
-  assets.forEach((asset, index) => {
+  copying.forEach((asset, index) => {
     const file = written[index];
     if (file) landed.set(asset.path, file.path);
   });
@@ -179,4 +204,44 @@ export async function extractNote(
     return { ok: false, error: FAILED };
   }
   return { ok: true, id };
+}
+
+/**
+ * Adds blocks taken out of one Note to the end of another. The source file is
+ * kept as a version first, since the blocks leave it next, and linked files
+ * are copied into the target unless it already holds the same bytes.
+ */
+export async function appendToNote(
+  input: NoteAppendInput,
+): Promise<QueryResult<"saves.appendNote">> {
+  const source = await readSave(input.sourceId);
+  if (
+    !source ||
+    source.deletedAt ||
+    source.source !== "local" ||
+    input.targetId === input.sourceId
+  ) {
+    return { ok: false, error: "This Note can't be changed." };
+  }
+  const assets = await readAssets(
+    source,
+    input.assets.map((asset) => asset.path),
+  );
+  if ("error" in assets) return { ok: false, error: assets.error };
+  try {
+    await captureNoteFile(source.id);
+  } catch (cause) {
+    log.warn("[pond note] couldn't keep a version before appending", cause);
+    return { ok: false, error: APPEND_FAILED };
+  }
+  try {
+    const result = await appendNote(input.targetId, async (target) =>
+      linkAssets(input, await copyAssets(target.id, assets, target)),
+    );
+    if (!result.ok) throw new Error(result.error);
+    return { ok: true, revision: result.revision };
+  } catch (cause) {
+    log.warn("[pond note] couldn't add to the Note", cause);
+    return { ok: false, error: APPEND_FAILED };
+  }
 }

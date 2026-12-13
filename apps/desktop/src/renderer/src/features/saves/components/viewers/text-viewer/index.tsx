@@ -48,6 +48,7 @@ import { readsNoteFile, useNoteContent } from "./note-content";
 import { createNoteExtension } from "./note-extension";
 import { NoteFilesPlugin } from "./note-files-plugin";
 import { NoteFolderContext } from "./note-folder";
+import type { NoteWriter } from "./note-writer";
 import { NoteOutline } from "./outline";
 import { PreviewChecklistPlugin } from "./preview-checklist";
 import { SaveDropPlugin } from "./save-drop";
@@ -122,7 +123,7 @@ export function NotePreview({ save }: { save: Save }) {
   const markTouched = useCallback(() => {
     touchedRef.current = true;
   }, []);
-  const [content] = useNoteContent(save, touched);
+  const [content, , writer] = useNoteContent(save, touched);
   const [viewer] = usePrefs("viewer");
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const [locked] = useLocked(save.id);
@@ -150,6 +151,7 @@ export function NotePreview({ save }: { save: Save }) {
         bodyRef={bodyRef}
         onChange={noChange}
         onTick={tickable ? markTouched : null}
+        writer={writer}
       />
     </div>
   );
@@ -190,7 +192,7 @@ function TextViewerSession({ save, docked }: { save: Save; docked: boolean }) {
   const editable = save.source === "local";
   const touchedRef = useRef(false);
   const touched = useCallback(() => touchedRef.current, []);
-  const [content, replaceContent] = useNoteContent(save, touched);
+  const [content, replaceContent, writer] = useNoteContent(save, touched);
   const [body, setBody] = useState(content.markdown);
   const [syncedRevision, setSyncedRevision] = useState(content.revision);
   if (syncedRevision !== content.revision) {
@@ -345,6 +347,7 @@ function TextViewerSession({ save, docked }: { save: Save; docked: boolean }) {
             touchedRef.current = true;
             setBody(markdown);
           }}
+          writer={writer}
         />
       )}
     </div>
@@ -361,6 +364,7 @@ function NoteEditor({
   bodyRef,
   onChange,
   onTick = null,
+  writer,
 }: {
   save: Save;
   markdown: string;
@@ -372,6 +376,7 @@ function NoteEditor({
   onChange: (markdown: string) => void;
   /** Lets a read-only Note tick its checklist items. */
   onTick?: (() => void) | null;
+  writer: NoteWriter;
 }) {
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   const attach = useCallback(
@@ -455,7 +460,12 @@ function NoteEditor({
           <PreviewChecklistPlugin onToggle={onTick} />
         ) : null}
         {editable ? (
-          <PersistPlugin save={save} onChange={onChange} flushRef={flushRef} />
+          <PersistPlugin
+            save={save}
+            onChange={onChange}
+            flushRef={flushRef}
+            writer={writer}
+          />
         ) : null}
       </LexicalExtensionComposer>
     </NoteFolderContext>
@@ -624,7 +634,12 @@ function TitleField({
 }
 
 /** Writes the Note's file as it is edited, and mirrors its text into the Save for search and cards. Says whether the text was kept. */
-async function writeNoteBody(save: Save, markdown: string): Promise<boolean> {
+async function writeNoteBody(
+  save: Save,
+  markdown: string,
+  writer: NoteWriter,
+  live: () => string,
+): Promise<boolean> {
   const description = markdown.trim() || null;
   const prev = pool.get(save.id) ?? save;
   pool.upsert({ ...prev, description });
@@ -641,13 +656,8 @@ async function writeNoteBody(save: Save, markdown: string): Promise<boolean> {
       },
     );
   }
-  const result = await window.pond
-    .query("saves.writeNote", { id: save.id, markdown })
-    .catch((cause: unknown) => {
-      log.warn("[pond note] couldn't write the note", cause);
-      return null;
-    });
-  if (!result?.ok) {
+  const written = await writer.write(markdown, live);
+  if (!written) {
     notify({
       id: "note-write",
       title: "Couldn't save this Note",
@@ -662,19 +672,24 @@ function PersistPlugin({
   save,
   onChange,
   flushRef,
+  writer,
 }: {
   save: Save;
   onChange: (markdown: string) => void;
   /** Writes the live text now, for an edit that must know it reached the file. */
   flushRef: RefObject<(() => Promise<boolean>) | null>;
+  writer: NoteWriter;
 }) {
   const [editor] = useLexicalComposerContext();
+  const live = useCallback(() => markdownFromEditor(editor), [editor]);
   const saveRef = useRef(save);
   const onChangeRef = useRef(onChange);
+  const writerRef = useRef(writer);
   useLayoutEffect(() => {
     saveRef.current = save;
     onChangeRef.current = onChange;
-  }, [onChange, save]);
+    writerRef.current = writer;
+  }, [onChange, save, writer]);
   const last = useRef<string | null>(null);
   const { output } = useExtensionDependency(EditorStateExtension);
   const editorState = useSignalValue(output);
@@ -686,7 +701,13 @@ function PersistPlugin({
       const next = markdown.trim() || null;
       const prev = pool.get(current.id)?.description?.trim() || null;
       if (next === prev && !readsNoteFile(current)) return true;
-      const written = await writeNoteBody(current, markdown);
+      writerRef.current.setPending(false);
+      const written = await writeNoteBody(
+        current,
+        markdown,
+        writerRef.current,
+        live,
+      );
       const latest = pool.get(current.id) ?? current;
       ensureTextCover({ ...latest, description: next }, { force: true });
       return written;
@@ -712,7 +733,7 @@ function PersistPlugin({
       persistRef.current = null;
       flushRef.current = null;
     };
-  }, [editor, flushRef]);
+  }, [editor, flushRef, live]);
 
   useEffect(() => {
     if (!editorState) {
@@ -721,13 +742,22 @@ function PersistPlugin({
     const markdown = markdownFromEditor(editor);
     if (last.current === null) {
       last.current = markdown;
+      writerRef.current.mount(live, markdown);
       return;
     }
     if (markdown === last.current) return;
     last.current = markdown;
     onChangeRef.current(markdown);
     persistRef.current?.maybeExecute(markdown);
-  }, [editor, editorState]);
+    if (readsNoteFile(saveRef.current)) writerRef.current.setPending(true);
+  }, [editor, editorState, live]);
+
+  const fileSha = readsNoteFile(save)
+    ? (save.files[noteFileIndex(save)]?.sha256 ?? null)
+    : null;
+  useEffect(() => {
+    if (readsNoteFile(save)) writer.check(fileSha);
+  }, [fileSha, save, writer]);
 
   return null;
 }
