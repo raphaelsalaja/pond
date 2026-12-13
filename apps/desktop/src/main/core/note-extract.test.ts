@@ -15,7 +15,7 @@ import { app } from "electron";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeDb, getDb } from "../db";
 import { invalidatePaths, resolvePaths, saveDir } from "../paths";
-import { extractNote, extractSteps } from "./note-extract";
+import { appendToNote, extractNote, extractSteps } from "./note-extract";
 import type { ExtractSteps } from "./note-extract";
 import { addNoteFiles, writeNote } from "./note-file";
 
@@ -253,6 +253,73 @@ describe.skipIf(!nativeSqliteAvailable())("Extract to New Note", () => {
     expect(await saveCount()).toBe(before);
     expect(noteText(id)).toBe("Keep\n\nMove\n");
     expect(readFileSync(join(saveDir(id), "Shot.png"))).toEqual(image);
+  });
+
+  it("appends blocks to an existing Note with copied files relinked", async () => {
+    await seedNote(id, "Source");
+    const target = `${id}-target`;
+    await seedNote(target, "Target");
+    const image = Buffer.from("pasted image bytes");
+    await addNoteFiles(id, [{ bytes: image, filename: "Pasted Image.png" }]);
+
+    const result = await appendToNote({
+      sourceId: id,
+      targetId: target,
+      markdown: "![shot](pond-extract-t-0)",
+      assets: [
+        {
+          token: "pond-extract-t-0",
+          href: "Pasted%20Image.png",
+          path: "Pasted Image.png",
+        },
+      ],
+    });
+
+    expect(result).toEqual({ ok: true, revision: expect.any(String) });
+    expect(noteText(target)).toBe("Target\n\n![shot](Pasted%20Image.png)\n");
+    expect(readFileSync(join(saveDir(target), "Pasted Image.png"))).toEqual(
+      image,
+    );
+    expect(versions(id)).toHaveLength(1);
+  });
+
+  it("reuses an identical file the target already holds instead of copying it again", async () => {
+    await seedNote(id, "Source");
+    const target = `${id}-target`;
+    await seedNote(target, "Target");
+    const image = Buffer.from("same image bytes");
+    await addNoteFiles(id, [{ bytes: image, filename: "Shot.png" }]);
+    await addNoteFiles(target, [
+      { bytes: image, filename: "Already There.png" },
+    ]);
+    const before = (await row(target))?.files.length;
+
+    const result = await appendToNote({
+      sourceId: id,
+      targetId: target,
+      markdown: "![shot](pond-extract-t-0)",
+      assets: [
+        { token: "pond-extract-t-0", href: "Shot.png", path: "Shot.png" },
+      ],
+    });
+
+    expect(result.ok).toBe(true);
+    expect((await row(target))?.files).toHaveLength(before ?? 0);
+    expect(noteText(target)).toBe("Target\n\n![shot](Already%20There.png)\n");
+  });
+
+  it("refuses to append a Note to itself", async () => {
+    await seedNote(id, "Source");
+
+    const result = await appendToNote({
+      sourceId: id,
+      targetId: id,
+      markdown: "Move",
+      assets: [],
+    });
+
+    expect(result).toEqual({ ok: false, error: "This Note can't be changed." });
+    expect(noteText(id)).toBe("Source\n");
   });
 
   it("refuses a Note that isn't in the Library", async () => {

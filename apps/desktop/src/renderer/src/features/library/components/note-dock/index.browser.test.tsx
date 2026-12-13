@@ -112,13 +112,14 @@ describe("note dock", () => {
           markdown: pool.get(id)?.description ?? "",
           frontmatter: "",
           path: null,
+          revision: null,
         }),
         "saves.writeNote": (input) => {
           writes.push({
             id: input.id,
             markdown: "markdown" in input ? input.markdown : input.source,
           });
-          return { ok: true };
+          return { ok: true, revision: null };
         },
         "saves.retitleNote": () => ({ ok: true }),
         "saves.ensureTextCover": () => ({ ok: true, captured: 0 }),

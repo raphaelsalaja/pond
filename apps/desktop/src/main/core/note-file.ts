@@ -22,6 +22,7 @@ import type { QueryResult } from "@shared/query-contracts";
 import { isAuxiliaryKind } from "@shared/save-file-names";
 import type { SavesIdInput } from "@shared/saves-contracts-shared";
 import type {
+  NoteBase,
   NoteFilesInput,
   NoteWriteInput,
 } from "@shared/saves-mutation-contracts";
@@ -32,6 +33,7 @@ import { ulid } from "ulid";
 import { getDb } from "../db";
 import { sha256Hex } from "../lib/sha256";
 import { saveDir, saveFile } from "../paths";
+import { mergeNoteText } from "./note-merge";
 import { captureNoteVersion, readNoteVersion } from "./note-versions";
 import { persistSave } from "./persist-save";
 import type { WriteFileArgs } from "./pipeline/workers/apply";
@@ -42,11 +44,30 @@ export interface NoteRead {
   frontmatter: string;
   /** The file's path in the Save's folder, once the Note has one. */
   path: string | null;
+  /** The file's hash as it was read, or nothing when the Note has no readable file yet. */
+  revision: string | null;
 }
 
 export type NoteWrite =
-  | { kind: "body"; markdown: string }
-  | { kind: "source"; source: string };
+  | { kind: "body"; markdown: string; base?: NoteBase }
+  | { kind: "source"; source: string }
+  | { kind: "append"; markdown: string };
+
+export type NoteWriteResult =
+  | { ok: true; revision: string | null; merged?: string }
+  | { ok: false; error: string };
+
+function noteWriteSuccess(
+  revision: string | null,
+  merged: string | undefined,
+): NoteWriteResult {
+  const result: Extract<NoteWriteResult, { ok: true }> = {
+    ok: true,
+    revision,
+  };
+  if (merged) result.merged = merged;
+  return result;
+}
 
 /** A Save edited as a Note: a text Save with no file, or one whose text lives in a Markdown Asset. */
 function noteFileIndex(row: Pick<Save, "files">): number {
@@ -118,7 +139,12 @@ export function readNote(id: string): Promise<NoteRead | null> {
     const index = noteFileIndex(row);
     const file = row.files[index];
     if (!file) {
-      return { markdown: row.description ?? "", frontmatter: "", path: null };
+      return {
+        markdown: row.description ?? "",
+        frontmatter: "",
+        path: null,
+        revision: null,
+      };
     }
     const bytes = await readLibraryMedia(saveFile(id, file.path)).catch(
       () => null,
@@ -128,6 +154,7 @@ export function readNote(id: string): Promise<NoteRead | null> {
         markdown: row.description ?? "",
         frontmatter: "",
         path: file.path,
+        revision: null,
       };
     }
     const document = splitNoteDocument(decodeTextBytes(bytes).text, row.title);
@@ -152,14 +179,19 @@ export function readNote(id: string): Promise<NoteRead | null> {
       markdown: document.body,
       frontmatter: document.frontmatter,
       path: file.path,
+      revision: hash,
     };
   });
 }
 
 /** The file a write leaves: a body edit keeps the file's frontmatter and heading; a source edit keeps only the heading the title field shows. */
+type NoteFileWrite =
+  | { kind: "body"; markdown: string }
+  | { kind: "source"; source: string };
+
 function nextFileText(
   current: NoteDocument,
-  write: NoteWrite,
+  write: NoteFileWrite,
   title: string | null,
 ): string {
   if (write.kind === "body") {
@@ -177,14 +209,14 @@ function nextFileText(
 export function writeNote(
   id: string,
   write: NoteWrite,
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<NoteWriteResult> {
   return serialized(id, () => writeNoteInner(id, write));
 }
 
 async function writeNoteInner(
   id: string,
   write: NoteWrite,
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<NoteWriteResult> {
   const row = await loadRow(id);
   if (!row || row.deletedAt) {
     return { ok: false, error: "This Note is no longer in the Library." };
@@ -197,7 +229,27 @@ async function writeNoteInner(
   const current = existing
     ? splitNoteDocument(decodeTextBytes(existing).text, row.title)
     : { frontmatter: "", heading: false, body: row.description ?? "" };
-  const text = nextFileText(current, write, row.title);
+  const revision = existing ? sha256Hex(existing) : null;
+  let merged: string | undefined;
+  let resolved: NoteFileWrite;
+  if (write.kind === "source") {
+    resolved = write;
+  } else {
+    let body = write.markdown;
+    if (write.kind === "body") {
+      if (write.base && write.base.revision !== revision) {
+        body = mergeNoteText(write.base.markdown, write.markdown, current.body);
+        if (body !== write.markdown) merged = body;
+      }
+    } else {
+      const addition = write.markdown.trim();
+      const before = current.body.trimEnd();
+      body = before && addition ? `${before}\n\n${addition}` : addition;
+    }
+    resolved = { kind: "body", markdown: body };
+  }
+  const text = nextFileText(current, resolved, row.title);
+  const writtenRevision = sha256Hex(Buffer.from(text, "utf8"));
   /** Read back the way `readNote` reads it, so the two never disagree about the body. */
   const description = splitNoteDocument(text, row.title).body.trim() || null;
   const editedAt = new Date();
@@ -213,7 +265,7 @@ async function writeNoteInner(
       { actorReason: "user:edit-note", writeInfo: true },
     );
     return updated
-      ? { ok: true }
+      ? noteWriteSuccess(writtenRevision, merged)
       : { ok: false, error: "Couldn't save this Note." };
   }
   if (!text.trim()) {
@@ -223,7 +275,7 @@ async function writeNoteInner(
       { actorReason: "user:edit-note" },
     );
     return updated
-      ? { ok: true }
+      ? noteWriteSuccess(null, merged)
       : { ok: false, error: "Couldn't save this Note." };
   }
   const updated = await persistSave(
@@ -242,8 +294,31 @@ async function writeNoteInner(
     },
   );
   return updated
-    ? { ok: true }
+    ? noteWriteSuccess(writtenRevision, merged)
     : { ok: false, error: "Couldn't save this Note." };
+}
+
+/**
+ * Adds Markdown to the end of a Note. `prepare` runs inside the Note's own
+ * queue, so files it adds can't race a write that carries the old file list.
+ */
+export function appendNote(
+  id: string,
+  prepare: (row: Save) => Promise<string>,
+): Promise<NoteWriteResult> {
+  return serialized(id, async () => {
+    const row = await loadRow(id);
+    const note =
+      row &&
+      !row.deletedAt &&
+      row.source === "local" &&
+      (noteFileIndex(row) >= 0 || row.mediaType?.toLowerCase() === "text");
+    if (!row || !note) {
+      return { ok: false, error: "This Note can't be changed." };
+    }
+    const markdown = await prepare(row);
+    return writeNoteInner(id, { kind: "append", markdown });
+  });
 }
 
 /**
@@ -255,7 +330,7 @@ async function writeNoteInner(
 export function restoreNoteVersion(
   id: string,
   name: string,
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<NoteWriteResult> {
   return serialized(id, async () => {
     const source = await readNoteVersion(id, name);
     if (source === null) {
@@ -271,7 +346,7 @@ export function restoreNoteVersion(
       ? await readLibraryMedia(saveFile(id, file.path)).catch(() => null)
       : null;
     if (existing && decodeTextBytes(existing).text === source) {
-      return { ok: true };
+      return { ok: true, revision: sha256Hex(existing) };
     }
     if (existing) await captureNoteVersion(id, existing, { force: true });
     return writeNoteInner(id, { kind: "source", source });
@@ -493,7 +568,7 @@ export function writeNoteFrom(
     params.id,
     "source" in params
       ? { kind: "source", source: params.source }
-      : { kind: "body", markdown: params.markdown },
+      : { kind: "body", markdown: params.markdown, base: params.base },
   );
 }
 

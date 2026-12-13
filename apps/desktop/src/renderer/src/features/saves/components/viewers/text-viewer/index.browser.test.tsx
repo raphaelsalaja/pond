@@ -266,10 +266,11 @@ describe("text viewer", () => {
           markdown: pool.get(id)?.description ?? "",
           frontmatter: "",
           path: null,
+          revision: null,
         }),
         "saves.writeNote": (input) => {
           written.resolve("markdown" in input ? input.markdown : input.source);
-          return { ok: true };
+          return { ok: true, revision: null };
         },
         "saves.retitleNote": () => ({ ok: true }),
         "saves.ensureTextCover": () => ({ ok: true, captured: 0 }),
@@ -363,6 +364,7 @@ describe("text viewer", () => {
           markdown: "Edited in another app",
           frontmatter: "---\ntags: [pond]\n---\n\n",
           path: "note.md",
+          revision: null,
         }),
         "saves.ensureTextCover": () => ({ ok: true, captured: 0 }),
       },
@@ -371,6 +373,117 @@ describe("text viewer", () => {
     await vi.waitFor(() =>
       expect(host.textContent).toContain("Edited in another app"),
     );
+  });
+
+  it("shows an external append in an open clean editor", async () => {
+    const file = {
+      kind: "text_file" as const,
+      path: "note.md",
+      size: 1,
+      sha256: "sha-before",
+      mimeType: "text/markdown",
+    };
+    let disk = {
+      markdown: "Before",
+      frontmatter: "",
+      revision: "sha-before",
+    };
+    bridge.use({
+      query: {
+        "saves.readNote": () => ({
+          ok: true,
+          markdown: disk.markdown,
+          frontmatter: disk.frontmatter,
+          path: "note.md",
+          revision: disk.revision,
+        }),
+        "saves.writeNote": () => ({ ok: true, revision: disk.revision }),
+        "saves.ensureTextCover": () => ({ ok: true, captured: 0 }),
+      },
+    });
+    const save = noteSave({ description: "Before", files: [file] });
+    pool.upsert(save);
+    await act(async () => root.render(<TextViewer save={save} />));
+    await vi.waitFor(() => expect(host.textContent).toContain("Before"));
+
+    disk = {
+      markdown: "Before\n\nAppended outside",
+      frontmatter: "",
+      revision: "sha-after",
+    };
+    const changed = noteSave({
+      description: "Before\n\nAppended outside",
+      files: [{ ...file, sha256: "sha-after" }],
+    });
+    pool.upsert(changed);
+    await act(async () => root.render(<TextViewer save={changed} />));
+
+    await vi.waitFor(() =>
+      expect(host.textContent).toContain("Appended outside"),
+    );
+  });
+
+  it("puts merged text into the editor without losing what was typed", async () => {
+    const response = Promise.withResolvers<{
+      ok: true;
+      revision: string;
+      merged: string;
+    }>();
+    let sent: string | null = null;
+    bridge.use({
+      query: {
+        "saves.readNote": () => ({
+          ok: true,
+          markdown: "",
+          frontmatter: "",
+          path: null,
+          revision: null,
+        }),
+        "saves.writeNote": (input) => {
+          sent = "markdown" in input ? input.markdown : input.source;
+          return response.promise;
+        },
+        "saves.ensureTextCover": () => ({ ok: true, captured: 0 }),
+      },
+    });
+    const save = noteSave();
+    pool.upsert(save);
+    await act(async () => root.render(<TextViewer save={save} />));
+    const editor = editorFromHost(host);
+    await act(async () => {
+      editor.update(() => {
+        const text = $createTextNode("Typed here");
+        const paragraph = $createParagraphNode();
+        paragraph.append(text);
+        $getRoot().clear();
+        $getRoot().append(paragraph);
+      });
+    });
+    await vi.waitFor(() => expect(sent).toBe("Typed here"));
+    const changed = noteSave({
+      description: "Typed here",
+      files: [
+        {
+          kind: "text_file",
+          path: "note.md",
+          size: 1,
+          sha256: "sha-merged",
+          mimeType: "text/markdown",
+        },
+      ],
+    });
+    pool.upsert(changed);
+    await act(async () => root.render(<TextViewer save={changed} />));
+    response.resolve({
+      ok: true,
+      revision: "sha-merged",
+      merged: "Typed here\n\nAppended outside",
+    });
+
+    await vi.waitFor(() =>
+      expect(host.textContent).toContain("Appended outside"),
+    );
+    expect(host.textContent).toContain("Typed here");
   });
 
   it("locks a Note against edits and remembers it", async () => {
@@ -1081,12 +1194,13 @@ describe("text viewer", () => {
           markdown: source,
           frontmatter: "",
           path: "note.md",
+          revision: "x",
         }),
         "saves.writeNote": (input) => {
           events.push(
             `write:${"markdown" in input ? input.markdown : input.source}`,
           );
-          return { ok: true };
+          return { ok: true, revision: "x" };
         },
         "saves.extractNote": (input) => {
           events.push(`extract:${input.markdown}`);
@@ -1149,8 +1263,9 @@ describe("text viewer", () => {
           markdown: pool.get(id)?.description ?? "",
           frontmatter: "",
           path: null,
+          revision: null,
         }),
-        "saves.writeNote": () => ({ ok: true }),
+        "saves.writeNote": () => ({ ok: true, revision: null }),
         "saves.extractNote": () => ({
           ok: false,
           error: "Couldn't make the new Note. Nothing was moved.",
@@ -1860,10 +1975,11 @@ describe("note preview", () => {
           markdown: pool.get(id)?.description ?? "",
           frontmatter: "",
           path: "note.md",
+          revision: null,
         }),
         "saves.writeNote": (input) => {
           writes.push("markdown" in input ? input.markdown : input.source);
-          return { ok: true };
+          return { ok: true, revision: null };
         },
         "saves.retitleNote": () => ({ ok: true }),
         "saves.ensureTextCover": () => ({ ok: true, captured: 0 }),

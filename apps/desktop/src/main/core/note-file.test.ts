@@ -8,7 +8,13 @@ import { app } from "electron";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeDb, getDb } from "../db";
 import { invalidatePaths, resolvePaths, saveDir } from "../paths";
-import { addNoteFiles, readNote, retitleNote, writeNote } from "./note-file";
+import {
+  addNoteFiles,
+  appendNote,
+  readNote,
+  retitleNote,
+  writeNote,
+} from "./note-file";
 
 function nativeSqliteAvailable(): boolean {
   try {
@@ -77,6 +83,7 @@ describe.skipIf(!nativeSqliteAvailable())("Note files", () => {
     await seedNote(id);
     expect(await writeNote(id, { kind: "body", markdown: "" })).toEqual({
       ok: true,
+      revision: null,
     });
     expect((await row(id))?.files).toEqual([]);
 
@@ -105,6 +112,7 @@ describe.skipIf(!nativeSqliteAvailable())("Note files", () => {
       markdown: "Edited",
       frontmatter: "---\ntags: [pond]\n---\n\n",
       path: "note.md",
+      revision: expect.any(String),
     });
   });
 
@@ -168,6 +176,116 @@ describe.skipIf(!nativeSqliteAvailable())("Note files", () => {
     await retitleNote(id, "Old");
 
     expect(noteText(id)).toBe("# New\n\nBody\n");
+  });
+
+  it("reads and writes the file's revision, and a matching base writes verbatim", async () => {
+    await seedNote(id);
+    const first = await writeNote(id, { kind: "body", markdown: "Base text" });
+    if (!first.ok) throw new Error(first.error);
+    expect(first.revision).toEqual(expect.any(String));
+    expect(await readNote(id)).toMatchObject({
+      markdown: "Base text",
+      revision: first.revision,
+    });
+
+    const next = await writeNote(id, {
+      kind: "body",
+      markdown: "Edited text",
+      base: { revision: first.revision, markdown: "Base text" },
+    });
+
+    expect(next).toEqual({
+      ok: true,
+      revision: expect.any(String),
+    });
+    expect(noteText(id)).toBe("Edited text\n");
+  });
+
+  it("merges a stale editor write with an append in either order", async () => {
+    let mergedWhenAppendFirst: string | undefined;
+    for (const appendFirst of [true, false]) {
+      const noteId = `${id}-${appendFirst ? "append" : "write"}`;
+      await seedNote(noteId);
+      const first = await writeNote(noteId, {
+        kind: "body",
+        markdown: "Editor base",
+      });
+      if (!first.ok) throw new Error(first.error);
+      const base = { revision: first.revision, markdown: "Editor base" };
+      const append = () => appendNote(noteId, async () => "F");
+      const write = () =>
+        writeNote(noteId, {
+          kind: "body",
+          markdown: "Editor base\n\neditor text",
+          base,
+        });
+      let appendedPromise: ReturnType<typeof append>;
+      let writtenPromise: ReturnType<typeof write>;
+      if (appendFirst) {
+        appendedPromise = append();
+        writtenPromise = write();
+      } else {
+        writtenPromise = write();
+        appendedPromise = append();
+      }
+      const [appended, written] = await Promise.all([
+        appendedPromise,
+        writtenPromise,
+      ]);
+
+      expect(appended.ok).toBe(true);
+      if (!written.ok) throw new Error(written.error);
+      const text = noteText(noteId);
+      expect(text).toContain("editor text");
+      expect(text).toContain("F");
+      if (appendFirst) {
+        mergedWhenAppendFirst = written.merged;
+      }
+    }
+    expect(mergedWhenAppendFirst).toBe("Editor base\n\neditor text\n\nF");
+  });
+
+  it("keeps a write without a base as a full overwrite", async () => {
+    await seedNote(id);
+    await writeNote(id, { kind: "body", markdown: "Before" });
+    await appendNote(id, async () => "Appended");
+
+    const result = await writeNote(id, { kind: "body", markdown: "Replace" });
+
+    expect(result.ok).toBe(true);
+    expect(noteText(id)).toBe("Replace\n");
+  });
+
+  it("appending to a fileless text Note creates note.md", async () => {
+    await seedNote(id, { description: "Already here" });
+
+    const result = await appendNote(id, async () => "Added");
+
+    expect(result).toEqual({ ok: true, revision: expect.any(String) });
+    expect(noteText(id)).toBe("Already here\n\nAdded\n");
+  });
+
+  it("refuses to append to deleted or non-local Notes", async () => {
+    await seedNote(id);
+    const db = await getDb();
+    db.update(saves)
+      .set({ deletedAt: new Date() })
+      .where(eq(saves.id, id))
+      .run();
+    await seedNote(`${id}-web`);
+    db.update(saves)
+      .set({ source: "web" })
+      .where(eq(saves.id, `${id}-web`))
+      .run();
+
+    expect(await appendNote(id, async () => "Added")).toEqual({
+      ok: false,
+      error: "This Note can't be changed.",
+    });
+    expect(await appendNote(`${id}-web`, async () => "Added")).toEqual({
+      ok: false,
+      error: "This Note can't be changed.",
+    });
   });
 
   it("stores a pasted image beside the Note and links the same file again instead of copying it twice", async () => {

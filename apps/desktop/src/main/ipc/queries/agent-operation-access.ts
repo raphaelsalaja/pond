@@ -234,6 +234,7 @@ export const queryOperationAccess = {
   "saves.retitleNote": "hidden",
   "saves.addNoteFiles": "hidden",
   "saves.extractNote": "hidden",
+  "saves.appendNote": "hidden",
   "saves.copyInternalLinks": "review",
   "saves.copyPrompt": "review",
   "saves.copyToLibrary": "review",
