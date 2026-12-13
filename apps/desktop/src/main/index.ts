@@ -85,7 +85,7 @@ import {
 } from "./window";
 
 /** Before any Electron setup: a legacy `Pond --mcp` config becomes the plain Node `pond-mcp` server here. */
-handOffMcpToLauncher(app.isPackaged);
+handOffMcpToLauncher();
 
 markStartup("modules-loaded");
 

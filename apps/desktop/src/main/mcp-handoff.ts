@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { posix } from "node:path";
+import { app } from "electron";
 
 export interface McpHandoffInput {
   argv: ReadonlyArray<string>;
@@ -34,16 +35,21 @@ export function mcpHandoffTarget(input: McpHandoffInput): string | null {
  * pid and stdio, so the client's pipes, signals and exit code reach the plain Node server unchanged, and
  * Chromium never starts. Returns only if there is no launcher or the exec fails.
  */
-export function handOffMcpToLauncher(packaged: boolean): void {
+export function handOffMcpToLauncher(): void {
   const launcher = mcpHandoffTarget({
     argv: process.argv,
     platform: process.platform,
-    packaged,
+    packaged: app.isPackaged,
     resourcesPath: process.resourcesPath,
     canExec: process.execve !== undefined,
     hasLauncher: existsSync,
   });
   if (!launcher) return;
+  /**
+   * Electron has already registered this pid with macOS as a foreground Pond, and `execve` keeps the pid.
+   * The server never finishes launching, so its Dock icon would bounce for as long as the client runs.
+   */
+  app.dock?.hide();
   try {
     process.execve?.(launcher, [launcher], process.env);
   } catch (cause) {
