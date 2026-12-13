@@ -5,6 +5,7 @@ import type {
   PreTrainedTokenizer,
 } from "@huggingface/transformers";
 import type { MediaType, Prefs } from "@pond/schema/db";
+import log from "electron-log/main.js";
 import { z } from "zod";
 import {
   embeddingCodeQuery,
@@ -22,6 +23,8 @@ import { createIdleResource } from "../lib/idle-resource";
 import { appDataRoot } from "../paths";
 import { withFileLock } from "./file-lock";
 import type { MemoryEmbedder } from "./memory/memory-index";
+import { ensureModelFile, modelFileUrl } from "./model-download";
+import type { PinnedModelFile } from "./model-download";
 import { getPrefs } from "./prefs";
 
 export interface VersionedVector {
@@ -136,14 +139,37 @@ const EMBEDDING_MODEL_CACHE_FILES = [
   `onnx/model_${EMBEDDING_MODEL_DTYPE}.onnx_data`,
 ] as const;
 
-async function embeddingModelCacheComplete(cacheDir: string): Promise<boolean> {
+/** Pinned bytes for the LFS weights, so an interrupted or corrupt cache is detected and repaired instead of failing every load. */
+export const EMBEDDING_MODEL_WEIGHTS: ReadonlyArray<PinnedModelFile> = [
+  {
+    file: `onnx/model_${EMBEDDING_MODEL_DTYPE}.onnx`,
+    size: 490_742,
+    sha256: "f9eeba97acddf139b8ee2ddf04bc30dceafa88de93fadf74d7644e0d61a477a9",
+  },
+  {
+    file: `onnx/model_${EMBEDDING_MODEL_DTYPE}.onnx_data`,
+    size: 174_028_800,
+    sha256: "c3975f2d1ab7a1878ae31a7d7a9b7804a827aff3800b60dfceafce21cac3df49",
+  },
+];
+
+export async function embeddingModelCacheComplete(
+  cacheDir: string,
+): Promise<boolean> {
   const root = modelRevisionCacheDir(cacheDir, EMBEDDING_MODEL);
   const files = await Promise.all(
     EMBEDDING_MODEL_CACHE_FILES.map((file) =>
       stat(join(root, file)).catch(() => null),
     ),
   );
-  return files.every(Boolean);
+  /** Sizes pin only the warm-path check: a truncated weights file must not look complete, while hashing 174 MB here would tax every query. */
+  return files.every((info, index) => {
+    if (!info) return false;
+    const pinned = EMBEDDING_MODEL_WEIGHTS.find(
+      (spec) => spec.file === EMBEDDING_MODEL_CACHE_FILES[index],
+    );
+    return pinned ? info.size === pinned.size : true;
+  });
 }
 
 const embeddingText = createIdleResource<EmbeddingTextBundle>({
@@ -164,12 +190,34 @@ async function loadEmbeddingTextBundle(): Promise<EmbeddingTextBundle> {
     temporaryModelFiles(cacheDir, EMBEDDING_MODEL),
   ]);
   if (complete && temporary.length === 0) {
-    return loadEmbeddingTextBundleUnlocked(cacheDir);
+    try {
+      return await loadEmbeddingTextBundleUnlocked(cacheDir);
+    } catch (cause) {
+      /** A cache that only looks complete fails here; the locked path hashes the weights and repairs them. */
+      log.warn(
+        "[embedding-gemma] cached model failed to load, verifying the cache",
+        cause instanceof Error ? cause.message : cause,
+      );
+    }
   }
   const held = await withFileLock(
     modelCacheLockPath(cacheDir, EMBEDDING_MODEL),
     async () => {
       await pruneTemporaryModelFiles(cacheDir, EMBEDDING_MODEL);
+      const root = modelRevisionCacheDir(cacheDir, EMBEDDING_MODEL);
+      for (const spec of EMBEDDING_MODEL_WEIGHTS) {
+        const resumed = await ensureModelFile(
+          modelFileUrl(EMBEDDING_MODEL, spec.file),
+          join(root, spec.file),
+          spec,
+        );
+        if (resumed !== null && resumed > 0) {
+          log.info("[embedding-gemma] resumed model download", {
+            file: spec.file,
+            resumedFrom: resumed,
+          });
+        }
+      }
       return loadEmbeddingTextBundleUnlocked(cacheDir);
     },
     {
