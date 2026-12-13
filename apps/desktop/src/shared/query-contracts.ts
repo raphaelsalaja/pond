@@ -295,10 +295,13 @@ export interface QueryInputs
   "video.setThumbnail": FrameInput & { saveId: string };
   "video.copyFilePath": { saveId: string };
   "autoImport.set": {
+    id: string;
     enabled?: boolean;
-    path?: string;
     mode?: "copy" | "move";
   };
+  "autoImport.remove": { id: string };
+  "autoImport.pickFolder": { id?: string };
+  "autoImport.reveal": { id: string };
   "library.createAt": { path: string; name: string };
   "library.identity.update": {
     name?: string;
@@ -424,8 +427,6 @@ export interface QueryInputs
   "window.applyPrefs": EmptyInput;
   "system.applyPrefs": EmptyInput;
   "autoImport.status": EmptyInput;
-  "autoImport.pickFolder": EmptyInput;
-  "autoImport.reveal": EmptyInput;
   "pipeline.status": EmptyInput;
   "pipeline.inflight": EmptyInput;
   "savedViews.list": EmptyInput;

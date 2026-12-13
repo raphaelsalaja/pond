@@ -1,9 +1,10 @@
-import { PrefsSchema } from "@pond/schema/db";
+import { LEGACY_WATCHED_FOLDER_ID, PrefsSchema } from "@pond/schema/db";
 import type { SyncAccounts } from "@pond/schema/db";
 import { describe, expect, it } from "vitest";
 import {
   mergeAppSlice,
   mergePondSlice,
+  mergePrefs,
   normalizeStoredPrefs,
   splitPrefsPatch,
   withoutFolderPrefs,
@@ -403,4 +404,104 @@ it("keeps browser extension settings with this computer and merges site flags", 
   expect(next.extension.enabled).toEqual({ twitter: false, reddit: false });
   expect(next.extension.altClick).toBe(false);
   expect(next.extension.askDetails).toBe(true);
+});
+
+/** The app slice of a settings row as Pond stored it before it watched several folders. */
+function storedApp(autoImport: string) {
+  return normalizeStoredPrefs(
+    JSON.parse(
+      `{"version":3,"app":{"autoImport":${autoImport}},"pending":null}`,
+    ),
+  ).app;
+}
+
+describe("watched folders", () => {
+  const legacy = storedApp(
+    '{"enabled":true,"path":"/Users/me/Desktop/Inspiration","mode":"move"}',
+  );
+
+  it("moves the one folder stored before Pond watched several into the list", () => {
+    expect(mergePrefs(legacy, {}).autoImport).toEqual({
+      folders: [
+        {
+          id: LEGACY_WATCHED_FOLDER_ID,
+          path: "/Users/me/Desktop/Inspiration",
+          enabled: true,
+          mode: "move",
+        },
+      ],
+    });
+  });
+
+  it("keeps a paused legacy folder paused", () => {
+    expect(
+      mergePrefs(storedApp('{"enabled":false,"path":"/Users/me/Inbox"}'), {})
+        .autoImport.folders,
+    ).toEqual([
+      {
+        id: LEGACY_WATCHED_FOLDER_ID,
+        path: "/Users/me/Inbox",
+        enabled: false,
+        mode: "copy",
+      },
+    ]);
+  });
+
+  it("migrates a stopped legacy folder to no folders", () => {
+    expect(
+      mergePrefs(storedApp('{"enabled":false,"path":""}'), {}).autoImport,
+    ).toEqual({ folders: [] });
+  });
+
+  it("stores the migrated list on the next app change", () => {
+    const stored = mergeAppSlice(legacy, {
+      quickCapture: { menuBarIcon: false },
+    });
+    expect(stored.autoImport.folders.map((folder) => folder.id)).toEqual([
+      LEGACY_WATCHED_FOLDER_ID,
+    ]);
+    expect(stored.autoImport).not.toHaveProperty("path");
+  });
+
+  it("adds a second folder without dropping the migrated one", () => {
+    const migrated = mergeAppSlice(legacy);
+    const stored = mergeAppSlice(legacy, {
+      autoImport: {
+        folders: [
+          ...migrated.autoImport.folders,
+          {
+            id: "folder-screenshots",
+            path: "/Users/me/Desktop/Screenshots",
+            enabled: true,
+            mode: "copy",
+          },
+        ],
+      },
+    });
+    expect(stored.autoImport.folders.map((folder) => folder.path)).toEqual([
+      "/Users/me/Desktop/Inspiration",
+      "/Users/me/Desktop/Screenshots",
+    ]);
+  });
+
+  it("doesn't bring back a removed legacy folder", () => {
+    const stored = mergeAppSlice(legacy, { autoImport: { folders: [] } });
+    expect(stored.autoImport.folders).toEqual([]);
+    expect(mergePrefs(stored, {}).autoImport.folders).toEqual([]);
+  });
+
+  it("drops a folder entry without an id or path and keeps the rest", () => {
+    expect(
+      PrefsSchema.parse({
+        autoImport: {
+          folders: [
+            { path: "/Users/me/NoId" },
+            { id: "folder-a", path: "/Users/me/A" },
+          ],
+        },
+      }).autoImport.folders,
+    ).toEqual([
+      { id: "folder-a", path: "/Users/me/A", enabled: true, mode: "copy" },
+    ]);
+  });
 });

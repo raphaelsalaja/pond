@@ -15,26 +15,30 @@ import { REVEAL_LABEL } from "@/shared/lib/platform";
 import { notify } from "@/shared/lib/toast";
 
 interface FolderMenuTarget {
+  id: string;
   name: string;
   imported: number;
   watching: boolean;
   mode: "copy" | "move";
 }
 
-async function revealFolder(name: string): Promise<void> {
-  const result = await window.pond.query("autoImport.reveal", {});
+async function revealFolder(target: FolderMenuTarget): Promise<void> {
+  const result = await window.pond.query("autoImport.reveal", {
+    id: target.id,
+  });
   if (result.ok) return;
   notify({
     id: "folder-reveal",
-    title: `Couldn't find ${name}. Change the folder to keep importing.`,
+    title: `Couldn't find ${target.name}. Change the folder to keep importing.`,
   });
 }
 
 async function setWatching(
+  target: FolderMenuTarget,
   enabled: boolean,
   onChanged: () => void,
 ): Promise<void> {
-  await window.pond.query("autoImport.set", { enabled });
+  await window.pond.query("autoImport.set", { id: target.id, enabled });
   onChanged();
 }
 
@@ -45,6 +49,7 @@ function setDeleteAfterImport(
 ): void {
   const apply = async () => {
     await window.pond.query("autoImport.set", {
+      id: target.id,
       mode: enabled ? "move" : "copy",
     });
     onChanged();
@@ -70,7 +75,7 @@ function confirmStop(target: FolderMenuTarget, onChanged: () => void): void {
     description: `Pond stops importing new files from ${target.name}. The ${fileCount} already imported stay in your library.`,
     confirmLabel: "Stop",
     onConfirm: async () => {
-      await window.pond.query("autoImport.set", { enabled: false, path: "" });
+      await window.pond.query("autoImport.remove", { id: target.id });
       onChanged();
     },
   });
@@ -91,12 +96,12 @@ export function buildFolderRows(
         actions: [
           {
             label: REVEAL_LABEL,
-            onClick: () => void revealFolder(target.name),
+            onClick: () => void revealFolder(target),
           },
           {
             label: "Change",
             name: "Change Folder",
-            onClick: () => void pickWatchedFolder(),
+            onClick: () => void pickWatchedFolder(target.id).then(onChanged),
           },
         ],
       },
@@ -127,7 +132,8 @@ export function buildFolderRows(
           {
             label: target.watching ? "Pause" : "Resume",
             name: target.watching ? "Pause Watching" : "Resume Watching",
-            onClick: () => void setWatching(!target.watching, onChanged),
+            onClick: () =>
+              void setWatching(target, !target.watching, onChanged),
           },
         ],
       },
@@ -158,12 +164,12 @@ export function buildFolderMenu(
         {
           label: REVEAL_LABEL,
           icon: <IconFolderOpen />,
-          onClick: () => void revealFolder(target.name),
+          onClick: () => void revealFolder(target),
         },
         {
           label: "Change Folder",
           icon: <IconFolderPen />,
-          onClick: () => void pickWatchedFolder(),
+          onClick: () => void pickWatchedFolder(target.id).then(onChanged),
         },
       ],
     },
@@ -174,7 +180,7 @@ export function buildFolderMenu(
         {
           label: target.watching ? "Pause Watching" : "Resume Watching",
           icon: target.watching ? <IconMediaPause /> : <IconMediaPlay />,
-          onClick: () => void setWatching(!target.watching, onChanged),
+          onClick: () => void setWatching(target, !target.watching, onChanged),
         },
         {
           label: "Stop Watching",

@@ -81,8 +81,8 @@ export const sourceDetail = {
   openWatch: (id: string): void => {
     open("watch", id);
   },
-  openFolder: (path: string): void => {
-    open("folder", path);
+  openFolder: (id: string): void => {
+    open("folder", id);
   },
   close: (): void => {
     const router = getAppRouter();

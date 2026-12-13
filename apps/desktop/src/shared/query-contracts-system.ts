@@ -4,11 +4,11 @@ import type {
   AgentMessage,
   ImageDownloadSettings,
   MediaType,
-  Prefs,
   Source,
   SourceOverrides,
   VideoDownloadSettings,
   WatchedAccount,
+  WatchedFolder,
 } from "@pond/schema/db";
 import type { SyncRunEvent } from "@pond/schema/events";
 import { z } from "zod";
@@ -274,17 +274,26 @@ export interface SystemQueryResults {
   "apiTokens.revoke": { ok: boolean };
   "settings.getOnboarded": { onboarded: boolean };
   "settings.setOnboarded": OkResult;
-  "autoImport.status": Prefs["autoImport"] & {
-    history: Array<{
-      at: number;
-      name: string;
-      mode: "copy" | "move";
-      ok: boolean;
-      id?: string;
-    }>;
+  "autoImport.status": {
+    folders: Array<
+      WatchedFolder & {
+        history: Array<{
+          at: number;
+          name: string;
+          mode: "copy" | "move";
+          ok: boolean;
+          id?: string;
+          folderId?: string;
+        }>;
+      }
+    >;
   };
-  "autoImport.set": OkResult;
-  "autoImport.pickFolder": ReasonResult<"cancelled", { path: string }>;
+  "autoImport.set": ReasonResult<"missing">;
+  "autoImport.remove": ReasonResult<"missing">;
+  "autoImport.pickFolder": ReasonResult<
+    "cancelled" | "missing" | "watched",
+    { id: string; path: string }
+  >;
   "autoImport.reveal": ReasonResult<"missing">;
   "library.info": {
     path: string;

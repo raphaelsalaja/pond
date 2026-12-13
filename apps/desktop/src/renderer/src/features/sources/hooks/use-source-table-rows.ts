@@ -6,7 +6,7 @@ import {
 import type { SourceTableRow } from "@/features/sources/components/page/lib/helpers";
 import { cardModel } from "@/features/sources/components/sync-monitor/lib/helpers";
 import { useAccounts } from "@/features/sources/hooks/use-accounts";
-import { useWatchedFolder } from "@/features/sources/hooks/use-watched-folder";
+import { useWatchedFolders } from "@/features/sources/hooks/use-watched-folder";
 import { useWatches } from "@/features/sources/hooks/use-watches";
 import { useSyncByAccount } from "@/features/sources/state/sync-monitor";
 
@@ -21,7 +21,7 @@ export function useSourceTableRows() {
     loading: watchesLoading,
     refetch: refetchWatches,
   } = useWatches();
-  const watchedFolder = useWatchedFolder();
+  const watchedFolders = useWatchedFolders();
   const byAccount = useSyncByAccount();
 
   const rows = useMemo<Array<SourceTableRow>>(() => {
@@ -39,16 +39,15 @@ export function useSourceTableRows() {
         toSourceTableRow({ kind: "watch", row }, cardModel(byAccount[row.id])),
       );
     }
-    const folder = watchedFolder.data
-      ? toFolderTableRow(watchedFolder.data)
-      : null;
-    if (folder) next.push(folder);
+    for (const folder of watchedFolders.data ?? []) {
+      next.push(toFolderTableRow(folder));
+    }
     return next;
-  }, [accounts, watches, watchedFolder.data, byAccount]);
+  }, [accounts, watches, watchedFolders.data, byAccount]);
 
   return {
     rows,
-    loaded: !accountsLoading && !watchesLoading && !watchedFolder.isPending,
+    loaded: !accountsLoading && !watchesLoading && !watchedFolders.isPending,
     refetchAccounts,
     refetchWatches,
   };
