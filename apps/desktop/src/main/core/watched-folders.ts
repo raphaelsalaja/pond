@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { WatchedFolder } from "@pond/schema/db";
 import { LEGACY_WATCHED_FOLDER_ID } from "@pond/schema/db";
 
@@ -10,36 +10,69 @@ export interface WatchedFolderEdit<Result> {
   result: Result;
 }
 
-function samePath(a: string, b: string): boolean {
-  return resolve(a) === resolve(b);
+export type PathOverlap = "same" | "inside" | "contains";
+
+/** How `path` sits against `other`: the same folder, inside it, or holding it. */
+export function pathOverlap(path: string, other: string): PathOverlap | null {
+  const from = resolve(other);
+  const to = resolve(path);
+  if (from === to) return "same";
+  const down = relative(from, to);
+  if (!escapes(down)) return "inside";
+  const up = relative(to, from);
+  if (!escapes(up)) return "contains";
+  return null;
 }
 
-function findWatchedFolder(
+function escapes(path: string): boolean {
+  return path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path);
+}
+
+export type WatchedFolderRefusal =
+  | { ok: false; reason: "watched" | "inside" | "contains"; id: string }
+  | { ok: false; reason: "library" };
+
+/**
+ * Why `path` can't be watched: it is the library or around it, or it is,
+ * sits inside or holds a folder already watched. Nested folders would each
+ * scan the same files.
+ */
+function refusal(
   folders: Folders,
   path: string,
-): WatchedFolder | undefined {
-  return folders.find((folder) => samePath(folder.path, path));
+  options: { library?: string; except?: string },
+): WatchedFolderRefusal | null {
+  if (options.library && pathOverlap(path, options.library)) {
+    return { ok: false, reason: "library" };
+  }
+  for (const folder of folders) {
+    if (folder.id === options.except) continue;
+    const overlap = pathOverlap(path, folder.path);
+    if (overlap) {
+      return {
+        ok: false,
+        reason: overlap === "same" ? "watched" : overlap,
+        id: folder.id,
+      };
+    }
+  }
+  return null;
 }
 
 export type AddWatchedFolderResult =
   | { ok: true; id: string; path: string }
-  | { ok: false; reason: "watched"; id: string };
+  | WatchedFolderRefusal;
 
-/** Adds a folder after the others. A path already watched changes nothing. */
+/** Adds a folder after the others. A path that overlaps one already watched, or the library, changes nothing. */
 export function addWatchedFolder(
   folders: Folders,
   path: string,
-  makeId: () => string = randomUUID,
+  options: { library?: string; makeId?: () => string } = {},
 ): WatchedFolderEdit<AddWatchedFolderResult> {
-  const existing = findWatchedFolder(folders, path);
-  if (existing) {
-    return {
-      folders,
-      result: { ok: false, reason: "watched", id: existing.id },
-    };
-  }
+  const refused = refusal(folders, path, options);
+  if (refused) return { folders, result: refused };
   const folder: WatchedFolder = {
-    id: makeId(),
+    id: (options.makeId ?? randomUUID)(),
     path,
     enabled: true,
     mode: "copy",
@@ -53,24 +86,20 @@ export function addWatchedFolder(
 export type MoveWatchedFolderResult =
   | { ok: true; id: string; path: string }
   | { ok: false; reason: "missing" }
-  | { ok: false; reason: "watched"; id: string };
+  | WatchedFolderRefusal;
 
-/** Points one folder at a new path and keeps its id, mode and history. */
+/** Points one folder at a new path and keeps its id, mode and history. A refused path keeps the old one. */
 export function moveWatchedFolder(
   folders: Folders,
   id: string,
   path: string,
+  options: { library?: string } = {},
 ): WatchedFolderEdit<MoveWatchedFolderResult> {
   if (!folders.some((folder) => folder.id === id)) {
     return { folders, result: { ok: false, reason: "missing" } };
   }
-  const existing = findWatchedFolder(folders, path);
-  if (existing && existing.id !== id) {
-    return {
-      folders,
-      result: { ok: false, reason: "watched", id: existing.id },
-    };
-  }
+  const refused = refusal(folders, path, { ...options, except: id });
+  if (refused) return { folders, result: refused };
   return {
     folders: folders.map((folder) =>
       folder.id === id ? { ...folder, path, enabled: true } : folder,

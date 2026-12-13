@@ -5,6 +5,7 @@ import {
   watchedFolderFlow,
   watchedFolderRevision,
 } from "@/features/sources/state/watched-folder-flow";
+import { toastManager } from "@/shared/lib/toast";
 import { menuLabels } from "@/shared/test/menu-labels";
 import { bridge } from "@/shared/test/pond-bridge";
 import { buildFolderMenu, buildFolderRows } from "./folder-menu";
@@ -230,13 +231,27 @@ describe("pickWatchedFolder", () => {
     });
   });
 
-  it("leaves the list alone when the folder is already watched", async () => {
-    bridge.use({
-      query: {
-        "autoImport.pickFolder": () => ({ ok: false, reason: "watched" }),
-      },
-    });
-    await pickWatchedFolder();
-    expect(watchedFolderRevision()).toBe(0);
-  });
+  it.each([
+    ["watched", "Pond already watches that folder."],
+    ["inside", "That folder is inside one Pond already watches."],
+    ["contains", "That folder holds one Pond already watches."],
+    ["library", "Pond can't watch its own library folder."],
+  ] as const)(
+    "leaves the list alone and says why it refused: %s",
+    async (reason, title) => {
+      bridge.use({
+        query: {
+          "autoImport.pickFolder": () => ({ ok: false, reason }),
+        },
+      });
+      const add = vi.spyOn(toastManager, "add");
+      try {
+        await pickWatchedFolder();
+        expect(watchedFolderRevision()).toBe(0);
+        expect(add).toHaveBeenCalledWith(expect.objectContaining({ title }));
+      } finally {
+        add.mockRestore();
+      }
+    },
+  );
 });

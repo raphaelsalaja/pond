@@ -23,11 +23,9 @@ const screenshots: WatchedFolder = {
 
 describe("addWatchedFolder", () => {
   it("adds after the folders already watched", () => {
-    const edit = addWatchedFolder(
-      [inspiration],
-      screenshots.path,
-      () => "folder-new",
-    );
+    const edit = addWatchedFolder([inspiration], screenshots.path, {
+      makeId: () => "folder-new",
+    });
     expect(edit.folders).toEqual([
       inspiration,
       {
@@ -42,6 +40,44 @@ describe("addWatchedFolder", () => {
       id: "folder-new",
       path: screenshots.path,
     });
+  });
+
+  it("adds a folder whose name only starts like a watched one", () => {
+    const edit = addWatchedFolder([inspiration], `${inspiration.path} Old`);
+    expect(edit.result).toMatchObject({ ok: true });
+  });
+
+  it("refuses a folder inside one already watched", () => {
+    const desktop = { ...inspiration, path: "/Users/me/Desktop" };
+    const folders = [desktop];
+    const edit = addWatchedFolder(folders, "/Users/me/Desktop/Screenshots");
+    expect(edit.folders).toBe(folders);
+    expect(edit.result).toEqual({
+      ok: false,
+      reason: "inside",
+      id: desktop.id,
+    });
+  });
+
+  it("refuses a folder that holds one already watched", () => {
+    const folders = [inspiration];
+    const edit = addWatchedFolder(folders, "/Users/me/Desktop");
+    expect(edit.folders).toBe(folders);
+    expect(edit.result).toEqual({
+      ok: false,
+      reason: "contains",
+      id: inspiration.id,
+    });
+  });
+
+  it("refuses the library and the folders around it", () => {
+    const library = "/Users/me/Pond";
+    for (const path of [library, `${library}/files`, "/Users/me"]) {
+      expect(addWatchedFolder([], path, { library }).result).toEqual({
+        ok: false,
+        reason: "library",
+      });
+    }
   });
 
   it("changes nothing for a folder already watched", () => {
@@ -67,6 +103,26 @@ describe("moveWatchedFolder", () => {
       inspiration,
       { ...screenshots, path: "/Users/me/Pictures", enabled: true },
     ]);
+  });
+
+  it("refuses a path inside another watched folder and keeps the old one", () => {
+    const folders = [inspiration, screenshots];
+    const edit = moveWatchedFolder(
+      folders,
+      screenshots.id,
+      `${inspiration.path}/Pins`,
+    );
+    expect(edit.folders).toBe(folders);
+    expect(edit.result).toMatchObject({ ok: false, reason: "inside" });
+  });
+
+  it("moves a folder into one of its own subfolders", () => {
+    const edit = moveWatchedFolder(
+      [inspiration, screenshots],
+      inspiration.id,
+      `${inspiration.path}/Pins`,
+    );
+    expect(edit.result).toMatchObject({ ok: true });
   });
 
   it("refuses a path another folder watches", () => {

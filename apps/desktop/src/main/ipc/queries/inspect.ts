@@ -12,6 +12,7 @@ import {
   updateWatchedFolder,
 } from "../../core/watched-folders";
 import { probeVideoDims } from "../../lib/video-dims";
+import { libraryRoot } from "../../paths";
 import { resolveSaveFilePath } from "../helpers";
 import { query } from "./params";
 import type { QueryHandlerMap } from "./params";
@@ -106,10 +107,11 @@ export const inspectQueries = {
       if (result.canceled || !path) {
         return { ok: false, reason: "cancelled" };
       }
+      const library = libraryRoot();
       const picked = await editWatchedFolders((folders) =>
         id
-          ? moveWatchedFolder(folders, id, path)
-          : addWatchedFolder(folders, path),
+          ? moveWatchedFolder(folders, id, path, { library })
+          : addWatchedFolder(folders, path, { library }),
       );
       return picked.ok ? picked : { ok: false, reason: picked.reason };
     },

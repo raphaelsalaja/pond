@@ -1,12 +1,12 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join, resolve, sep } from "node:path";
+import { join, resolve } from "node:path";
 import type { WatchedFolder } from "@pond/schema/db";
 import log from "electron-log/main.js";
 import { z } from "zod";
 import { labelWork } from "../lib/main-thread-work";
 import { createAutoImportWorker } from "./auto-import-worker";
 import type { AutoImportWorkerOptions } from "./auto-import-worker";
-import { entryFolderId } from "./watched-folders";
+import { entryFolderId, pathOverlap } from "./watched-folders";
 import type { WatchedFolderEdit } from "./watched-folders";
 
 const AutoImportLogSchema = z.object({
@@ -75,12 +75,19 @@ async function appendLog(
   }
 }
 
-function overlapsLibrary(directory: string, root: string): boolean {
-  return (
-    directory === root ||
-    directory.startsWith(`${root}${sep}`) ||
-    root.startsWith(`${directory}${sep}`)
-  );
+/**
+ * Nested folders saved before Pond refused them would scan the same files
+ * twice. The outer folder scans them; of two equal paths, the first does.
+ */
+function covered(
+  folder: WatchedFolder,
+  index: number,
+  folders: ReadonlyArray<WatchedFolder>,
+): boolean {
+  return folders.some((other, otherIndex) => {
+    const overlap = pathOverlap(folder.path, other.path);
+    return overlap === "inside" || (overlap === "same" && otherIndex < index);
+  });
 }
 
 /** Watches every enabled folder, each with its own mode, and logs imports per folder. */
@@ -140,10 +147,17 @@ export function createAutoImport(host: AutoImportHost) {
     const folders = await host.readFolders();
     if (current !== generation) return;
     const started: Array<AutoImportWorker> = [];
-    for (const folder of folders) {
-      if (!folder.enabled) continue;
-      if (overlapsLibrary(resolve(folder.path), root)) {
+    const enabled = folders.filter((folder) => {
+      if (!folder.enabled) return false;
+      if (pathOverlap(folder.path, root)) {
         log.warn("[pond auto-import] watched folder overlaps the library");
+        return false;
+      }
+      return true;
+    });
+    for (const [index, folder] of enabled.entries()) {
+      if (covered(folder, index, enabled)) {
+        log.warn("[pond auto-import] watched folder is inside another");
         continue;
       }
       started.push(await createFolderWorker(folder, root));

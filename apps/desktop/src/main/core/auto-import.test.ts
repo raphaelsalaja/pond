@@ -93,6 +93,64 @@ it("adds nothing when the folder is already watched", async () => {
   expect(folders).toHaveLength(1);
 });
 
+it("refuses a folder inside one already watched, so its files import once", async () => {
+  const desktop = await folderWith("Desktop", "note.txt", "note");
+  const screenshots = await folderWith(
+    join("Desktop", "Screenshots"),
+    "shot.txt",
+    "shot",
+  );
+  vi.useFakeTimers({ toFake: ["Date"] });
+
+  await autoImport.edit((current) => addWatchedFolder(current, desktop));
+  const nested = await autoImport.edit((current) =>
+    addWatchedFolder(current, screenshots),
+  );
+
+  expect(nested).toMatchObject({ ok: false, reason: "inside" });
+  expect(folders.map((folder) => folder.path)).toEqual([desktop]);
+});
+
+it("lets the outer of two nested folders saved earlier scan their files", async () => {
+  const desktop = await folderWith("Desktop", "note.txt", "note");
+  const screenshots = await folderWith(
+    join("Desktop", "Screenshots"),
+    "shot.txt",
+    "shot",
+  );
+  folders = [
+    {
+      id: "folder-screenshots",
+      path: screenshots,
+      enabled: true,
+      mode: "copy",
+    },
+    { id: "folder-desktop", path: desktop, enabled: true, mode: "copy" },
+  ];
+  vi.useFakeTimers({ toFake: ["Date"] });
+
+  await autoImport.start();
+  vi.setSystemTime(Date.now() + 5000);
+  const history = async () =>
+    Object.fromEntries(
+      (await autoImport.status()).folders.map((folder) => [
+        folder.id,
+        folder.history.map((entry) => entry.name).toSorted(),
+      ]),
+    );
+  await vi.waitFor(
+    async () =>
+      expect((await history())["folder-desktop"]).toEqual([
+        "note.txt",
+        "shot.txt",
+      ]),
+    { timeout: 5000 },
+  );
+
+  expect((await history())["folder-screenshots"]).toEqual([]);
+  expect(imported.toSorted()).toEqual(["note", "shot"]);
+});
+
 it("stops watching one folder and keeps the other", async () => {
   const inspiration = await folderWith("Inspiration", "a.txt", "a");
   const screenshots = await folderWith("Screenshots", "b.txt", "b");

@@ -291,7 +291,7 @@ export interface SystemQueryResults {
   "autoImport.set": ReasonResult<"missing">;
   "autoImport.remove": ReasonResult<"missing">;
   "autoImport.pickFolder": ReasonResult<
-    "cancelled" | "missing" | "watched",
+    "cancelled" | "missing" | "watched" | "inside" | "contains" | "library",
     { id: string; path: string }
   >;
   "autoImport.reveal": ReasonResult<"missing">;
