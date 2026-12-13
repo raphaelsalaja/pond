@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -6,6 +6,7 @@ import { EMBEDDING_MODEL } from "../../shared/on-device-models";
 import { reciprocalRankFusion } from "../lib/rank-fusion";
 import {
   cosineSimilarity,
+  embeddingModelCacheComplete,
   embeddingQueryText,
   modelCacheDir,
   modelCacheLockPath,
@@ -13,6 +14,7 @@ import {
   pruneTemporaryModelFiles,
   queryEmbeddingChannels,
 } from "./query-embeddings";
+import { EMBEDDING_MODEL_WEIGHTS } from "./query-embeddings";
 
 const dirs: Array<string> = [];
 
@@ -97,6 +99,15 @@ describe("modelCacheDir", () => {
   });
 });
 
+async function sparseFile(path: string, size: number): Promise<void> {
+  const handle = await open(path, "w");
+  try {
+    await handle.truncate(size);
+  } finally {
+    await handle.close();
+  }
+}
+
 describe("model cache files", () => {
   it("places the revision cache and lock inside the model cache", () => {
     expect(modelRevisionCacheDir("/data/models", EMBEDDING_MODEL)).toBe(
@@ -113,6 +124,32 @@ describe("model cache files", () => {
         `onnx-community-embeddinggemma-2-ONNX-${EMBEDDING_MODEL.revision}.lock`,
       ),
     );
+  });
+
+  it("requires the pinned weight sizes, not just the files, for a complete cache", async () => {
+    const cacheDir = await mkdtemp(join(tmpdir(), "pond-model-cache-"));
+    dirs.push(cacheDir);
+    const revisionDir = modelRevisionCacheDir(cacheDir, EMBEDDING_MODEL);
+    const onnxDir = join(revisionDir, "onnx");
+    await mkdir(onnxDir, { recursive: true });
+    for (const file of [
+      "config.json",
+      "tokenizer.json",
+      "tokenizer_config.json",
+    ]) {
+      await writeFile(join(revisionDir, file), "{}");
+    }
+    for (const spec of EMBEDDING_MODEL_WEIGHTS) {
+      await sparseFile(join(revisionDir, spec.file), spec.size);
+    }
+    await expect(embeddingModelCacheComplete(cacheDir)).resolves.toBe(true);
+
+    /** A truncated weights file must not pass as complete: loading it fails the same way every time. */
+    await sparseFile(join(revisionDir, "onnx/model_q4.onnx_data"), 87_014_400);
+    await expect(embeddingModelCacheComplete(cacheDir)).resolves.toBe(false);
+
+    await sparseFile(join(revisionDir, "onnx/model_q4.onnx"), 100);
+    await expect(embeddingModelCacheComplete(cacheDir)).resolves.toBe(false);
   });
 
   it("removes interrupted download files without touching completed files", async () => {
