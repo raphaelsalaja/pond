@@ -47,7 +47,7 @@ const NewSaveTriggerSchema = z.object({
   kind: z.literal("newSave"),
   /** The Inbox capture paths this Rule listens to. */
   channels: z.array(z.enum(INBOX_CHANNELS)).min(1),
-  /** An Account or Watch ID, resolved the way Source incoming filing resolves owners; null is any owner. */
+  /** An Account, Watch or watched folder ID, resolved the way Source incoming filing resolves owners; null is any owner. */
   ownerId: z.string().min(1).nullable(),
 });
 

@@ -4,13 +4,18 @@ import { sourceLabel } from "@pond/schema/sources";
 import { useMemo } from "react";
 import { useFolders } from "@/features/library";
 import { describePredicate } from "@/features/search/query";
-import { useAccounts, useWatches } from "@/features/sources";
+import {
+  useAccounts,
+  useWatchedFolders,
+  useWatches,
+  watchedFolderTitle,
+} from "@/features/sources";
 import type { RuleNames } from "../lib/summary";
 
 export interface RuleOwner {
   id: string;
   label: string;
-  kind: "account" | "watch";
+  kind: "account" | "watch" | "folder";
 }
 
 function ownerLabel(
@@ -22,10 +27,11 @@ function ownerLabel(
   return who ? `${sourceLabel(source)} ${who}` : sourceLabel(source);
 }
 
-/** Accounts and Watches a Rule can be limited to. */
+/** Accounts, Watches and watched folders a Rule can be limited to. */
 export function useRuleOwners(): Array<RuleOwner> {
   const { accounts } = useAccounts();
   const { watches } = useWatches();
+  const folders = useWatchedFolders().data;
   return useMemo(
     () => [
       ...accounts.map((account) => ({
@@ -38,8 +44,13 @@ export function useRuleOwners(): Array<RuleOwner> {
         label: ownerLabel(watch.source, watch.label, watch.handle),
         kind: "watch" as const,
       })),
+      ...(folders ?? []).map((folder) => ({
+        id: folder.id,
+        label: ownerLabel("local", watchedFolderTitle(folder), null),
+        kind: "folder" as const,
+      })),
     ],
-    [accounts, watches],
+    [accounts, watches, folders],
   );
 }
 

@@ -29,11 +29,20 @@ import {
   ImportScopeStatus,
   useImportScopeDraft,
 } from "@/features/sources/components/flow/import-scope";
-import { SourceActivity } from "@/features/sources/components/inspector/activity";
+import {
+  FolderActivity,
+  SourceActivity,
+} from "@/features/sources/components/inspector/activity";
 import { SourceOverview } from "@/features/sources/components/inspector/overview";
-import type { SourceIdentity } from "@/features/sources/components/inspector/overview";
+import type {
+  SourceIdentity,
+  SourceImport,
+} from "@/features/sources/components/inspector/overview";
 import { SourceSchedule } from "@/features/sources/components/inspector/schedule";
-import { buildFolderRows } from "@/features/sources/components/page/lib/folder-menu";
+import {
+  buildFolderMenu,
+  buildFolderRows,
+} from "@/features/sources/components/page/lib/folder-menu";
 import { cardModel } from "@/features/sources/components/sync-monitor/lib/helpers";
 import type { CardModel } from "@/features/sources/components/sync-monitor/lib/helpers";
 import { useAccounts } from "@/features/sources/hooks/use-accounts";
@@ -41,6 +50,7 @@ import type { AccountRow } from "@/features/sources/hooks/use-accounts";
 import {
   useWatchedFolders,
   watchedFolderName,
+  watchedFolderTitle,
 } from "@/features/sources/hooks/use-watched-folder";
 import { useWatches } from "@/features/sources/hooks/use-watches";
 import type { WatchRow } from "@/features/sources/hooks/use-watches";
@@ -373,38 +383,68 @@ function FolderData({
   const folders = useWatchedFolders();
   const client = useQueryClient();
   const status = folders.data?.find((folder) => folder.id === id);
-  if (!status) {
+  const changed = () => {
+    void client.invalidateQueries({ queryKey: ["watched-folder"] });
+  };
+  const target = status
+    ? {
+        id: status.id,
+        name: watchedFolderTitle(status),
+        path: status.path,
+        imported: status.history.filter((item) => item.ok).length,
+        watching: status.enabled,
+        mode: status.mode,
+      }
+    : null;
+  const menu = target ? () => buildFolderMenu(target, changed) : null;
+  useCommandContext("Current Source", menu);
+  if (!status || !target) {
     return children({ status: folders.isPending ? "loading" : "missing" });
   }
-  const name = watchedFolderName(status.path);
-  const imported = status.history.filter((item) => item.ok);
-  const lastMs = imported[0]?.at ?? null;
-  const actions = buildFolderRows(
-    {
-      id: status.id,
-      name,
-      path: status.path,
-      imported: imported.length,
-      watching: status.enabled,
-      mode: status.mode,
-    },
-    () => void client.invalidateQueries({ queryKey: ["watched-folder"] }),
-  );
+  const pathName = watchedFolderName(status.path);
+  const lastMs = status.history.find((item) => item.ok)?.at ?? null;
   return children(
     sourceDetailModel({
-      title: name,
+      title: target.name,
+      handle: pathName,
       description:
         lastMs === null
           ? "Nothing imported yet"
           : `Last imported ${relativeTimeFromMs(lastMs)}`,
       source: "local",
-      actions,
+      nickname: status.label ?? "",
+      actions: buildFolderRows(target, changed),
       properties: [
         { label: "Source", value: "Local" },
         { label: "Type", value: "Folder" },
-        { label: "Imported Items", value: formatNumber(imported.length) },
+        { label: "Imported Items", value: formatNumber(target.imported) },
         { label: "Status", value: status.enabled ? "Watching" : "Paused" },
       ],
+      overview: overviewPage(
+        id,
+        "local",
+        cardModel(undefined),
+        { name: target.name, handle: pathName },
+        status.history,
+      ),
+      pages: [
+        organizePage(id, target.name),
+        {
+          ...activityPage(id, "local"),
+          group: "import",
+          description:
+            "Every file Pond imported from this folder, newest first.",
+          content: <FolderActivity imports={status.history} />,
+        },
+      ],
+      initialPage: "overview",
+      onNicknameSave: async (value) => {
+        const label = value.trim() || null;
+        if (label === status.label) return;
+        await window.pond.query("autoImport.set", { id, label });
+        changed();
+      },
+      menu: menu ?? undefined,
     }),
   );
 }
@@ -483,7 +523,7 @@ function AccountData({
   }
   pages.push(
     organizePage(
-      target,
+      account.id,
       `${sourceLabel(account.source)} ${account.label || account.handle || ""}`.trim(),
     ),
     schedulePage(target, account.sync, actions.fetch, model, changed),
@@ -572,7 +612,7 @@ function WatchData({
       }),
       pages: [
         organizePage(
-          target,
+          watch.id,
           `${sourceLabel(watch.source)} ${watch.label || handle}`.trim(),
         ),
         schedulePage(target, watch.sync, actions.fetch, model, changed),
@@ -779,6 +819,7 @@ function overviewPage(
   source: Source,
   model: CardModel,
   identity: SourceIdentity,
+  imports?: ReadonlyArray<SourceImport>,
 ): SourceDetailPageDef {
   return {
     id: "overview",
@@ -792,15 +833,13 @@ function overviewPage(
         source={source}
         model={model}
         identity={identity}
+        imports={imports}
       />
     ),
   };
 }
 
-function organizePage(
-  target: SourceTargetInput,
-  ownerName: string,
-): SourceDetailPageDef {
+function organizePage(ownerId: string, ownerName: string): SourceDetailPageDef {
   return {
     id: "organize",
     label: "Organize",
@@ -810,7 +849,7 @@ function organizePage(
     items: ["Rules", "New Rule"],
     content: (
       <Suspense fallback={null}>
-        <OwnerRules key={target.id} ownerId={target.id} ownerName={ownerName} />
+        <OwnerRules key={ownerId} ownerId={ownerId} ownerName={ownerName} />
       </Suspense>
     ),
   };

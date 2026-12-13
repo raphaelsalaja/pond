@@ -16,6 +16,7 @@ export interface DetailRow {
   accountId?: string;
   avatarUrl?: string | null;
   watch?: boolean;
+  folder?: boolean;
 }
 
 const DETAIL_GROUPS = [
@@ -133,13 +134,14 @@ function pickFromRow(
   if (!ref) return null;
   const row: DetailRow = {
     id: "from",
-    label: ref.watch ? "Watch" : "Account",
+    label: ref.folder ? "Folder" : ref.watch ? "Watch" : "Account",
     value: accountDisplayName(ref),
     kind: "account",
     accountId: ref.id,
   };
   if (ref.avatarUrl) row.avatarUrl = ref.avatarUrl;
   if (ref.watch) row.watch = true;
+  if (ref.folder) row.folder = true;
   return row;
 }
 

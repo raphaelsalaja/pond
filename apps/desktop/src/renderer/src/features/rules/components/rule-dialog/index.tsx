@@ -381,9 +381,9 @@ function TriggerCard({
             <span className={styles.label}>From</span>
             <RuleSelect.Single
               value={trigger.ownerId ?? ANY_OWNER}
-              label="From Account or Watch"
+              label="From Source"
               items={[
-                { value: ANY_OWNER, label: "Any Account or Watch" },
+                { value: ANY_OWNER, label: "Any Source" },
                 ...owners.map((owner) => ({
                   value: owner.id,
                   label: owner.label,

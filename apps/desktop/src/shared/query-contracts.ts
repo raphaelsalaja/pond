@@ -298,6 +298,8 @@ export interface QueryInputs
     id: string;
     enabled?: boolean;
     mode?: "copy" | "move";
+    /** The folder's nickname; null or blank clears it. */
+    label?: string | null;
   };
   "autoImport.remove": { id: string };
   "autoImport.pickFolder": { id?: string };

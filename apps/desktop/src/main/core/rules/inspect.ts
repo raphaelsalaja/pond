@@ -95,7 +95,7 @@ function describeTrigger(
       ? `It arrived through ${RULE_CHANNEL_LABELS[intake.channel]}, which this Rule doesn't listen to.`
       : owner
         ? `It arrived through ${RULE_CHANNEL_LABELS[intake.channel]}.`
-        : "It arrived from a different Account or Watch.",
+        : "It arrived from a different Source.",
   };
 }
 

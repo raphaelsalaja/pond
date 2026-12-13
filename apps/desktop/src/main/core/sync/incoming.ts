@@ -1,10 +1,11 @@
 import type { IncomingSaveRule, Source } from "@pond/schema/db";
+import { getPrefs } from "../prefs";
 import { getAccount, listAccountsForSource } from "./accounts";
 import { getWatch, listWatches } from "./watches";
 
 /**
- * The Account or Watch that owns saves arriving from one source.
- * An owned import uses that account or watch. A capture that names no owner
+ * The Account, Watch or watched folder that owns saves arriving from one source.
+ * An owned import uses that account, watch or folder. A capture that names no owner
  * resolves only when this source has exactly one account, or exactly one
  * watch and no account, so two accounts never file each other's saves.
  */
@@ -25,7 +26,11 @@ export async function resolveIncomingOwner(
         ? { id: watch.id, incoming: watch.sync.incoming }
         : null;
     }
-    return null;
+    if (source !== "local") return null;
+    const folder = (await getPrefs()).autoImport.folders.find(
+      (item) => item.id === ownerId,
+    );
+    return folder ? { id: folder.id, incoming: undefined } : null;
   }
   const accounts = await listAccountsForSource(source);
   if (accounts.length > 1) return null;

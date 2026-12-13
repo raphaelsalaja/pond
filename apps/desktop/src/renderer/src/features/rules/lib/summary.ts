@@ -42,7 +42,7 @@ function describeTrigger(trigger: RuleTrigger, names: RuleNames): string {
         "or",
       );
   const owner = trigger.ownerId
-    ? ` from ${names.owner(trigger.ownerId) ?? "a removed Account or Watch"}`
+    ? ` from ${names.owner(trigger.ownerId) ?? "a removed Source"}`
     : "";
   return `When a new Save arrives through ${paths}${owner}`;
 }

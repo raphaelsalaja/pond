@@ -12,6 +12,7 @@ const inspiration: WatchedFolder = {
   path: "/Users/me/Desktop/Inspiration",
   enabled: true,
   mode: "copy",
+  label: null,
 };
 
 const screenshots: WatchedFolder = {
@@ -19,6 +20,7 @@ const screenshots: WatchedFolder = {
   path: "/Users/me/Desktop/Screenshots",
   enabled: false,
   mode: "move",
+  label: null,
 };
 
 describe("addWatchedFolder", () => {
@@ -33,6 +35,7 @@ describe("addWatchedFolder", () => {
         path: screenshots.path,
         enabled: true,
         mode: "copy",
+        label: null,
       },
     ]);
     expect(edit.result).toEqual({
@@ -148,6 +151,14 @@ describe("updateWatchedFolder", () => {
       screenshots,
     ]);
     expect(edit.result).toBe(true);
+  });
+
+  it("names a folder and keeps what the change leaves out", () => {
+    const edit = updateWatchedFolder([screenshots], screenshots.id, {
+      label: "Screens",
+      mode: undefined,
+    });
+    expect(edit.folders).toEqual([{ ...screenshots, label: "Screens" }]);
   });
 
   it("reports a folder that isn't watched", () => {

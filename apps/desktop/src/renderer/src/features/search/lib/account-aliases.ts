@@ -10,6 +10,8 @@ export interface AccountRef {
   readonly kind?: WatchKind;
   readonly avatarUrl?: string | null;
   readonly watch?: boolean;
+  /** A watched folder: `handle` is the folder's name. */
+  readonly folder?: boolean;
 }
 
 function isOpaqueKind(kind: WatchKind | undefined): boolean {
@@ -21,7 +23,7 @@ function localName(ref: AccountRef): string {
   if (labeled) return labeled;
   const handle = ref.handle?.trim();
   if (!handle) return "";
-  if (isOpaqueKind(ref.kind)) return handle;
+  if (ref.folder || isOpaqueKind(ref.kind)) return handle;
   return handle.startsWith("@") ? handle : `@${handle}`;
 }
 
@@ -46,6 +48,20 @@ function aliases(ref: AccountRef): Array<string> {
   ];
 }
 
+interface WatchedFolderPrefs {
+  folders?: ReadonlyArray<{ id: string; path: string; label: string | null }>;
+}
+
+function folderName(path: string): string {
+  return (
+    path
+      .replace(/[/\\]+$/, "")
+      .split(/[/\\]/)
+      .pop() || "Folder"
+  );
+}
+
+/** Accounts, Watches and watched folders, the owners a Save's `accountId` can name. */
 export function accountRefsFromSync(
   sync:
     | {
@@ -73,6 +89,7 @@ export function accountRefsFromSync(
       }
     | null
     | undefined,
+  autoImport?: WatchedFolderPrefs | null,
 ): Array<AccountRef> {
   const refs: Array<AccountRef> = [];
   for (const row of Object.values(sync?.accounts ?? {})) {
@@ -95,11 +112,21 @@ export function accountRefsFromSync(
       watch: true,
     });
   }
+  for (const folder of autoImport?.folders ?? []) {
+    refs.push({
+      id: folder.id,
+      source: "local",
+      handle: folderName(folder.path),
+      label: folder.label,
+      folder: true,
+    });
+  }
   return refs;
 }
 
 function liveRefs(): Array<AccountRef> {
-  return accountRefsFromSync(getPrefsSnapshot()?.sync);
+  const prefs = getPrefsSnapshot();
+  return accountRefsFromSync(prefs?.sync, prefs?.autoImport);
 }
 
 export function findAccountRef(

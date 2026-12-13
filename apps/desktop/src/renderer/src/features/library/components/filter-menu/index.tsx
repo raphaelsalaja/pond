@@ -63,6 +63,7 @@ function useFilterBarData(): FilterBarData {
   const folders = useFolders();
   const facets = useNlFacets();
   const [sync] = usePrefs("sync");
+  const [autoImport] = usePrefs("autoImport");
   const [folderViews] = usePrefs("folderViews");
   return useMemo(
     () => ({
@@ -73,9 +74,9 @@ function useFilterBarData(): FilterBarData {
         icon: folderViews[folder.id]?.icon,
       })),
       facets,
-      refs: accountRefsFromSync(sync),
+      refs: accountRefsFromSync(sync, autoImport),
     }),
-    [facets, folderViews, folders, sync, tagGroups, tags],
+    [autoImport, facets, folderViews, folders, sync, tagGroups, tags],
   );
 }
 

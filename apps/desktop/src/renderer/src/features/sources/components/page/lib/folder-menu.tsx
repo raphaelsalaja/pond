@@ -1,13 +1,17 @@
 import {
+  IconCopy,
+  IconCopyId,
   IconFolderOpen,
   IconFolderPen,
   IconFolderXmark,
+  IconGrid,
   IconMediaPause,
   IconMediaPlay,
   IconTrash,
 } from "@pond/icons";
 import { Dialog } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
+import { viewAccountItems } from "@/features/library";
 import type { SourceActionSections } from "@/features/sources/lib/source-menu";
 import { pickWatchedFolder } from "@/features/sources/lib/watched-folder";
 import { formatPlural } from "@/shared/lib/format";
@@ -17,6 +21,7 @@ import { notify } from "@/shared/lib/toast";
 interface FolderMenuTarget {
   id: string;
   name: string;
+  path: string;
   imported: number;
   watching: boolean;
   mode: "copy" | "move";
@@ -30,6 +35,18 @@ async function revealFolder(target: FolderMenuTarget): Promise<void> {
   notify({
     id: "folder-reveal",
     title: `Couldn't find ${target.name}. Change the folder to keep importing.`,
+  });
+}
+
+async function copyText(
+  text: string,
+  id: string,
+  successTitle: string,
+): Promise<void> {
+  const result = await window.pond.query("clipboard.writeText", { text });
+  notify({
+    id,
+    title: result.ok ? successTitle : "Couldn't copy. Try again.",
   });
 }
 
@@ -83,7 +100,7 @@ function confirmStop(target: FolderMenuTarget, onChanged: () => void): void {
 
 /** The folder menu as Settings rows, for the details dialog. */
 export function buildFolderRows(
-  target: FolderMenuTarget & { path: string },
+  target: FolderMenuTarget,
   onChanged: () => void,
 ): SourceActionSections {
   return {
@@ -170,6 +187,37 @@ export function buildFolderMenu(
           label: "Change Folder",
           icon: <IconFolderPen />,
           onClick: () => void pickWatchedFolder(target.id).then(onChanged),
+        },
+        {
+          label: "Show Saved Items",
+          icon: <IconGrid />,
+          onClick: () => viewAccountItems(target.id),
+        },
+      ],
+    },
+    { type: "separator" },
+    {
+      type: "group",
+      items: [
+        {
+          label: "Copy Folder Path",
+          icon: <IconCopy />,
+          onClick: () =>
+            void copyText(
+              target.path,
+              "source-copy-folder-path",
+              "Folder path copied",
+            ),
+        },
+        {
+          label: "Copy Connection ID",
+          icon: <IconCopyId />,
+          onClick: () =>
+            void copyText(
+              target.id,
+              "source-copy-connection-id",
+              "Connection ID copied",
+            ),
         },
       ],
     },

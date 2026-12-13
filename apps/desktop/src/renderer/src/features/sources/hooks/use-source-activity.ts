@@ -38,10 +38,11 @@ export function useSourceHistory(
   });
 }
 
-export function useSourceOverview(id: string) {
+/** `changedAt` reloads counts for sources that change without fetch runs, like watched folders. */
+export function useSourceOverview(id: string, changedAt?: number) {
   const revision = useRunRevision(id);
   return useQuery({
-    queryKey: ["source-overview", id, revision],
+    queryKey: ["source-overview", id, revision, changedAt ?? null],
     queryFn: (): Promise<SourceOverview> =>
       window.pond.query("sources.overview", { id }),
     placeholderData: (previous) => previous,
@@ -49,10 +50,10 @@ export function useSourceOverview(id: string) {
 }
 
 /** Newest Save ids first. */
-export function useSourceRecent(id: string) {
+export function useSourceRecent(id: string, changedAt?: number) {
   const revision = useRunRevision(id);
   return useQuery({
-    queryKey: ["source-recent", id, revision],
+    queryKey: ["source-recent", id, revision, changedAt ?? null],
     queryFn: (): Promise<Array<string>> =>
       window.pond.query("sources.recent", { id }),
     placeholderData: (previous) => previous,

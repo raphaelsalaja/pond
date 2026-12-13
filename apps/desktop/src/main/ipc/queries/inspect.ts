@@ -72,6 +72,15 @@ export const inspectQueries = {
       id: z.string().min(1),
       enabled: z.boolean().optional(),
       mode: z.enum(["copy", "move"]).optional(),
+      /** Blank clears the nickname. */
+      label: z
+        .string()
+        .max(80)
+        .nullable()
+        .optional()
+        .transform((value) =>
+          value === undefined ? undefined : value?.trim() || null,
+        ),
     }),
     async ({ id, ...change }): Promise<QueryResult<"autoImport.set">> => {
       const found = await editWatchedFolders((folders) =>
