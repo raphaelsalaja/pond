@@ -8,6 +8,7 @@ const WatchedFolderSchema = z.object({
   enabled: z.boolean().catch(false),
   path: z.string().min(1),
   mode: z.enum(["copy", "move"]).catch("copy"),
+  label: z.string().nullable().catch(null),
   history: z
     .array(
       z.object({
@@ -41,6 +42,14 @@ export function watchedFolderName(path: string): string {
     .split(/[/\\]/)
     .pop();
   return name || "Folder";
+}
+
+/** The folder's nickname, or else the last part of its path. */
+export function watchedFolderTitle(folder: {
+  label: string | null;
+  path: string;
+}): string {
+  return folder.label?.trim() || watchedFolderName(folder.path);
 }
 
 /** Every watched folder, in the order they were added. */

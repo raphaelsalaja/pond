@@ -6,7 +6,7 @@ import {
 import { cardModel } from "@/features/sources/components/sync-monitor/lib/helpers";
 import type { CardModel } from "@/features/sources/components/sync-monitor/lib/helpers";
 import type { AccountRow } from "@/features/sources/hooks/use-accounts";
-import { watchedFolderName } from "@/features/sources/hooks/use-watched-folder";
+import { watchedFolderTitle } from "@/features/sources/hooks/use-watched-folder";
 import type { WatchedFolderStatus } from "@/features/sources/hooks/use-watched-folder";
 import type { WatchRow } from "@/features/sources/hooks/use-watches";
 import { getSourceDef } from "@/features/sources/lib/registry";
@@ -59,7 +59,7 @@ export function toFolderTableRow(status: WatchedFolderStatus): SourceTableRow {
     id: `folder:${status.id}`,
     kind: "folder",
     source: null,
-    name: watchedFolderName(status.path),
+    name: watchedFolderTitle(status),
     handle: null,
     avatarUrl: null,
     items: imported.length,

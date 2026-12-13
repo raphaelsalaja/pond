@@ -76,6 +76,7 @@ export function addWatchedFolder(
     path,
     enabled: true,
     mode: "copy",
+    label: null,
   };
   return {
     folders: [...folders, folder],
@@ -109,7 +110,7 @@ export function moveWatchedFolder(
 }
 
 export type WatchedFolderChange = Partial<
-  Pick<WatchedFolder, "enabled" | "mode">
+  Pick<WatchedFolder, "enabled" | "mode" | "label">
 >;
 
 export function updateWatchedFolder(
@@ -120,9 +121,12 @@ export function updateWatchedFolder(
   if (!folders.some((folder) => folder.id === id)) {
     return { folders, result: false };
   }
+  const defined = Object.fromEntries(
+    Object.entries(change).filter(([, value]) => value !== undefined),
+  );
   return {
     folders: folders.map((folder) =>
-      folder.id === id ? { ...folder, ...change } : folder,
+      folder.id === id ? { ...folder, ...defined } : folder,
     ),
     result: true,
   };

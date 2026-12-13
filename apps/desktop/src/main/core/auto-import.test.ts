@@ -10,6 +10,7 @@ import { addWatchedFolder, removeWatchedFolder } from "./watched-folders";
 let root = "";
 let folders: ReadonlyArray<WatchedFolder> = [];
 let imported: Array<string> = [];
+let owners: Array<string> = [];
 
 const autoImport = createAutoImport({
   libraryRoot: () => join(root, "library"),
@@ -17,8 +18,9 @@ const autoImport = createAutoImport({
   async writeFolders(next) {
     folders = next;
   },
-  async ingest({ path }) {
+  async ingest({ path, folderId }) {
     imported.push(await readFile(path, "utf8"));
+    owners.push(`${await readFile(path, "utf8")}:${folderId}`);
     return { ok: true, id: `save-${imported.length}` };
   },
   async trash() {},
@@ -37,6 +39,7 @@ beforeEach(async () => {
   await mkdir(join(root, "library"));
   folders = [];
   imported = [];
+  owners = [];
 });
 
 afterEach(async () => {
@@ -69,6 +72,7 @@ it("keeps every added folder and imports from each of them", async () => {
     () => expect(imported.toSorted()).toEqual(["mood", "shot"]),
     { timeout: 5000 },
   );
+  expect(owners.toSorted()).toEqual([`mood:${first.id}`, `shot:${second.id}`]);
 
   const status = await autoImport.status();
   expect(
@@ -124,8 +128,15 @@ it("lets the outer of two nested folders saved earlier scan their files", async 
       path: screenshots,
       enabled: true,
       mode: "copy",
+      label: null,
     },
-    { id: "folder-desktop", path: desktop, enabled: true, mode: "copy" },
+    {
+      id: "folder-desktop",
+      path: desktop,
+      enabled: true,
+      mode: "copy",
+      label: null,
+    },
   ];
   vi.useFakeTimers({ toFake: ["Date"] });
 
@@ -172,12 +183,14 @@ it("gives a migrated folder the history logged before folders had ids", async ()
       path: join(root, "Inspiration"),
       enabled: false,
       mode: "move",
+      label: null,
     },
     {
       id: "folder-new",
       path: join(root, "Screenshots"),
       enabled: false,
       mode: "copy",
+      label: null,
     },
   ];
   await writeFile(

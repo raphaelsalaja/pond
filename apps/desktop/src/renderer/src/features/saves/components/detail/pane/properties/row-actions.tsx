@@ -39,9 +39,11 @@ function openAccount(row: DetailRow): RowAction | null {
     label: "Open in Sources",
     run: () =>
       openSources(
-        row.watch
-          ? { type: "inspect-watch", id }
-          : { type: "inspect-account", id },
+        row.folder
+          ? { type: "inspect-folder", id }
+          : row.watch
+            ? { type: "inspect-watch", id }
+            : { type: "inspect-account", id },
       ),
   };
 }

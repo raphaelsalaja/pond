@@ -134,3 +134,68 @@ export function SourceActivity({ id, source }: { id: string; source: Source }) {
     </Settings.List>
   );
 }
+
+/** One file a watched folder tried to import. */
+export interface FolderImport {
+  at: number;
+  name: string;
+  mode: "copy" | "move";
+  ok: boolean;
+}
+
+function importOutcome(entry: FolderImport): string {
+  if (!entry.ok) return "Failed";
+  return entry.mode === "move" ? "Imported, moved to Trash" : "Imported";
+}
+
+/** A watched folder's imports, newest first: folders watch for files rather than fetch. */
+export function FolderActivity({
+  imports,
+}: {
+  imports: ReadonlyArray<FolderImport>;
+}) {
+  if (imports.length === 0) {
+    return (
+      <Empty.Root size="card">
+        <Empty.Media>
+          <EmptyPreview.Root layout="list">
+            <EmptyPreview.Row>
+              <EmptyPreview.Icon>
+                <IconHistory size={12} />
+              </EmptyPreview.Icon>
+              <EmptyPreview.Line width={46} />
+              <EmptyPreview.Space />
+              <EmptyPreview.Line width={24} tone="mid" />
+            </EmptyPreview.Row>
+          </EmptyPreview.Root>
+        </Empty.Media>
+        <Empty.Title>No Imports Yet</Empty.Title>
+        <Empty.Description>
+          Each file Pond imports from this folder shows here.
+        </Empty.Description>
+      </Empty.Root>
+    );
+  }
+  return (
+    <Settings.List>
+      {imports.map((entry) => (
+        <Settings.Item key={`${entry.at}:${entry.name}`}>
+          <Settings.ItemDetails>
+            <Settings.ItemTitle>{entry.name}</Settings.ItemTitle>
+            <Settings.ItemDescription>
+              {when(entry.at)}
+            </Settings.ItemDescription>
+          </Settings.ItemDetails>
+          <Settings.ItemControl className={styles.control}>
+            <span
+              className={styles.outcome}
+              data-tone={entry.ok ? undefined : "warn"}
+            >
+              {importOutcome(entry)}
+            </span>
+          </Settings.ItemControl>
+        </Settings.Item>
+      ))}
+    </Settings.List>
+  );
+}

@@ -227,6 +227,25 @@ describe("collectIdentityRows", () => {
     expect(from?.label).toBe("Watch");
   });
 
+  it("marks a watched folder so the row can open folder detail", () => {
+    const folder: AccountRef = {
+      id: "folder-screens",
+      source: "local",
+      handle: "Screenshots",
+      label: null,
+      folder: true,
+    };
+    const from = collectIdentityRows(
+      save({ id: "s1", source: "local", accountId: folder.id }),
+      [folder],
+    ).find((r) => r.id === "from");
+    expect(from).toMatchObject({
+      label: "Folder",
+      value: "Screenshots",
+      folder: true,
+    });
+  });
+
   it("shows liked and saved as a List property", () => {
     const row = collectIdentityRows(
       save({ id: "s1", listKinds: ["saved", "liked"], mediaType: null }),

@@ -523,6 +523,7 @@ describe("Sources page selection", () => {
               enabled: false,
               path: "/Users/raphael/Inbox",
               mode: "copy",
+              label: null,
               history: [
                 { at: Date.now(), name: "a.jpg", mode: "copy", ok: true },
               ],
@@ -553,6 +554,7 @@ describe("Sources page selection", () => {
               enabled: true,
               path: "/Users/raphael/Desktop/Inspiration",
               mode: "copy",
+              label: null,
               history: [],
             },
             {
@@ -560,6 +562,7 @@ describe("Sources page selection", () => {
               enabled: true,
               path: "/Users/raphael/Desktop/Screenshots",
               mode: "move",
+              label: null,
               history: [],
             },
           ],

@@ -28,6 +28,7 @@ function buildRowsMenu(
       {
         id: first.entry.row.id,
         name: first.name,
+        path: first.entry.row.path,
         imported: first.items,
         watching: first.entry.row.enabled,
         mode: first.entry.row.mode,

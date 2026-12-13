@@ -428,6 +428,7 @@ describe("watched folders", () => {
           path: "/Users/me/Desktop/Inspiration",
           enabled: true,
           mode: "move",
+          label: null,
         },
       ],
     });
@@ -443,6 +444,7 @@ describe("watched folders", () => {
         path: "/Users/me/Inbox",
         enabled: false,
         mode: "copy",
+        label: null,
       },
     ]);
   });
@@ -474,6 +476,7 @@ describe("watched folders", () => {
             path: "/Users/me/Desktop/Screenshots",
             enabled: true,
             mode: "copy",
+            label: null,
           },
         ],
       },
@@ -501,7 +504,13 @@ describe("watched folders", () => {
         },
       }).autoImport.folders,
     ).toEqual([
-      { id: "folder-a", path: "/Users/me/A", enabled: true, mode: "copy" },
+      {
+        id: "folder-a",
+        path: "/Users/me/A",
+        enabled: true,
+        mode: "copy",
+        label: null,
+      },
     ]);
   });
 });

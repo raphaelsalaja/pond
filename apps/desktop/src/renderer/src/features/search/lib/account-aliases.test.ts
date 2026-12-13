@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   accountChipLabel,
   accountDisplayName,
+  accountRefsFromSync,
   displayAccountToken,
   resolveAccountToken,
 } from "./account-aliases";
@@ -90,5 +91,29 @@ describe("accountDisplayName", () => {
         label: null,
       }),
     ).toBe("Twitter");
+  });
+});
+
+describe("watched folders", () => {
+  const refs = accountRefsFromSync(null, {
+    folders: [
+      {
+        id: "folder-screens",
+        path: "/Users/me/Desktop/Screenshots/",
+        label: null,
+      },
+      { id: "folder-mood", path: "/Users/me/Mood", label: "Moodboard" },
+    ],
+  });
+
+  it("names a folder by its nickname, else the folder's own name", () => {
+    expect(accountChipLabel("folder-screens", refs)).toBe(
+      "Screenshots · Local",
+    );
+    expect(accountChipLabel("folder-mood", refs)).toBe("Moodboard · Local");
+  });
+
+  it("resolves a folder's name to its id", () => {
+    expect(resolveAccountToken("screenshots", refs)).toBe("folder-screens");
   });
 });

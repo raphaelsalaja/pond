@@ -14,7 +14,14 @@ function noop() {}
 
 function deleteCheckbox(mode: "copy" | "move") {
   return buildFolderMenu(
-    { id: "folder-png", name: "PNG", imported: 200, watching: true, mode },
+    {
+      id: "folder-png",
+      name: "PNG",
+      path: "/Users/me/PNG",
+      imported: 200,
+      watching: true,
+      mode,
+    },
     noop,
   )
     .flatMap((item) => (item.type === "group" ? item.items : []))
@@ -26,6 +33,7 @@ describe("buildFolderMenu", () => {
     const target = {
       id: "folder-png",
       name: "PNG",
+      path: "/Users/me/PNG",
       imported: 200,
       watching: true,
       mode: "copy" as const,
@@ -33,6 +41,9 @@ describe("buildFolderMenu", () => {
     expect(menuLabels(buildFolderMenu(target, () => {}))).toEqual([
       "Reveal in Finder",
       "Change Folder",
+      "Show Saved Items",
+      "Copy Folder Path",
+      "Copy Connection ID",
       "Pause Watching",
       "Stop Watching",
       "Delete After Import",
@@ -42,6 +53,37 @@ describe("buildFolderMenu", () => {
     ).toContain("Resume Watching");
   });
 
+  it("copies the folder's path", async () => {
+    const copied = Promise.withResolvers<void>();
+    bridge.use({
+      query: {
+        "clipboard.writeText": () => {
+          copied.resolve();
+          return { ok: true };
+        },
+      },
+    });
+    const copy = buildFolderMenu(
+      {
+        id: "folder-png",
+        name: "PNG",
+        path: "/Users/me/PNG",
+        imported: 200,
+        watching: true,
+        mode: "copy",
+      },
+      noop,
+    )
+      .flatMap((item) => (item.type === "group" ? item.items : []))
+      .find((item) => "label" in item && item.label === "Copy Folder Path");
+    if (!copy || !("onClick" in copy)) throw new Error("Missing copy");
+    copy.onClick?.();
+    await copied.promise;
+    expect(window.pond.query).toHaveBeenCalledWith("clipboard.writeText", {
+      text: "/Users/me/PNG",
+    });
+  });
+
   it("pauses the folder and refreshes", async () => {
     bridge.use({ query: { "autoImport.set": () => ({ ok: true }) } });
     const changed = Promise.withResolvers<void>();
@@ -49,6 +91,7 @@ describe("buildFolderMenu", () => {
       {
         id: "folder-png",
         name: "PNG",
+        path: "/Users/me/PNG",
         imported: 200,
         watching: true,
         mode: "copy",
@@ -75,6 +118,7 @@ describe("buildFolderMenu", () => {
       {
         id: "folder-png",
         name: "PNG",
+        path: "/Users/me/PNG",
         imported: 200,
         watching: true,
         mode: "copy",

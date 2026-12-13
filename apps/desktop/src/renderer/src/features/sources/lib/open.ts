@@ -9,7 +9,8 @@ export type SourcesIntent =
   | { type: "connect"; source: Source }
   | { type: "watch"; source: Source }
   | { type: "inspect-account"; id: string }
-  | { type: "inspect-watch"; id: string };
+  | { type: "inspect-watch"; id: string }
+  | { type: "inspect-folder"; id: string };
 
 export function openSources(intent?: SourcesIntent): void {
   if (intent?.type === "inspect-account") {
@@ -18,6 +19,10 @@ export function openSources(intent?: SourcesIntent): void {
   }
   if (intent?.type === "inspect-watch") {
     sourceDetail.openWatch(intent.id);
+    return;
+  }
+  if (intent?.type === "inspect-folder") {
+    sourceDetail.openFolder(intent.id);
     return;
   }
   const router = getAppRouter();

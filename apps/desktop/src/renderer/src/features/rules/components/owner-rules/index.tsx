@@ -11,7 +11,7 @@ import { useRuleList, useRuleWrites } from "../../state/rules";
 import { RuleDialog } from "../rule-dialog";
 import styles from "./styles.module.css";
 
-/** The Rules that file what one Account or Watch brings in, where its other settings live. */
+/** The Rules that file what one Account, Watch or watched folder brings in, where its other settings live. */
 export function OwnerRules({
   ownerId,
   ownerName,

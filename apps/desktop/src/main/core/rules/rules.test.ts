@@ -10,8 +10,10 @@ import { closeDb, getDb } from "../../db";
 import { writeBundleJson } from "../../lib/library-config";
 import { invalidatePaths, resolvePaths } from "../../paths";
 import { assignSaveFolders } from "../folders";
+import { createManualSave } from "../manual-import";
 import { persistSave } from "../persist-save";
 import { enqueue } from "../pipeline/enqueue";
+import { setPrefs } from "../prefs";
 import { createAccount, getAccount } from "../sync/accounts";
 import { createWatch, getWatch } from "../sync/watches";
 import { previewRule, testRule } from "./inspect";
@@ -91,6 +93,19 @@ function newSaveRule(overrides: Partial<RuleInput> = {}): RuleInput {
     actions: [{ kind: "addTags", tags: ["Filed"] }],
     ...overrides,
   };
+}
+
+/** Imports a Save the way a watched folder does. */
+async function fromFolder(accountId: string, title: string): Promise<string> {
+  const created = await createManualSave({
+    title,
+    description: title,
+    accountId,
+    importedFrom: "watched-folder",
+    inboxChannel: "watches",
+  });
+  if (!created.ok) throw new Error(created.error);
+  return created.id;
 }
 
 function clearRules(): void {
@@ -320,6 +335,45 @@ describe.skipIf(!nativeSqliteAvailable())("Rules", () => {
       await settle(ambiguous.id);
       await drainSettledSaves();
       expect(await folderIds(ambiguous.id)).toEqual([]);
+    });
+
+    it("files a watched folder's imports by that folder alone", async () => {
+      await folder("screens");
+      await setPrefs({
+        autoImport: {
+          folders: [
+            {
+              id: "folder-screenshots",
+              path: join(dir, "Screenshots"),
+              enabled: true,
+              mode: "copy",
+              label: null,
+            },
+            {
+              id: "folder-inspiration",
+              path: join(dir, "Inspiration"),
+              enabled: true,
+              mode: "copy",
+              label: null,
+            },
+          ],
+        },
+      });
+      createRule(
+        newSaveRule({
+          trigger: {
+            kind: "newSave",
+            channels: ["watches"],
+            ownerId: "folder-screenshots",
+          },
+          actions: [{ kind: "addToFolder", folderId: "screens" }],
+        }),
+      );
+      const screenshot = await fromFolder("folder-screenshots", "Screenshot");
+      const moodboard = await fromFolder("folder-inspiration", "Moodboard");
+      await drainSettledSaves();
+      expect(await folderIds(screenshot)).toEqual(["screens"]);
+      expect(await folderIds(moodboard)).toEqual([]);
     });
   });
 

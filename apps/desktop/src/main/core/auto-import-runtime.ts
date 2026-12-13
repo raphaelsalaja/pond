@@ -34,7 +34,12 @@ export interface AutoImportHost {
   libraryRoot(): string;
   readFolders(): Promise<ReadonlyArray<WatchedFolder>>;
   writeFolders(folders: ReadonlyArray<WatchedFolder>): Promise<void>;
-  ingest: AutoImportWorkerOptions["ingest"];
+  /** Imports one file as a Save owned by the folder it came from. */
+  ingest(
+    input: Parameters<AutoImportWorkerOptions["ingest"]>[0] & {
+      folderId: string;
+    },
+  ): ReturnType<AutoImportWorkerOptions["ingest"]>;
   trash: AutoImportWorkerOptions["trash"];
   /** Runs after a file is imported, to tell the person. */
   imported(): Promise<void>;
@@ -109,7 +114,7 @@ export function createAutoImport(host: AutoImportHost) {
         if (resolve(host.libraryRoot()) !== root) {
           throw new Error("The import library changed.");
         }
-        return host.ingest(input);
+        return host.ingest({ ...input, folderId: folder.id });
       },
       trash: host.trash,
       async report(entry) {

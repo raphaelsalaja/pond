@@ -409,7 +409,8 @@ it("shows watch properties", async () => {
   expect(host.textContent).toContain("Connected Via");
 });
 
-it("shows watched folder details with its folder actions", async () => {
+it("gives a watched folder the pages every source has", async () => {
+  const sets: Array<unknown> = [];
   bridge.use({
     query: {
       "autoImport.status": () => ({
@@ -419,6 +420,7 @@ it("shows watched folder details with its folder actions", async () => {
             enabled: true,
             path: "/Users/me/Photos",
             mode: "move",
+            label: null,
             history: [],
           },
           {
@@ -426,46 +428,77 @@ it("shows watched folder details with its folder actions", async () => {
             enabled: true,
             path: "/Users/me/Inbox",
             mode: "copy",
+            label: null,
             history: [
               { at: Date.now(), name: "a.png", mode: "copy", ok: true },
             ],
           },
         ],
       }),
+      "autoImport.set": (params) => {
+        sets.push(params);
+        return { ok: true };
+      },
+      "sources.overview": () => ({ saves: 1, bytes: 2048 }),
+      "sources.recent": () => [],
+      "sync.history": () => ({ runs: [] }),
     },
   });
   const client = new QueryClient();
+  const render = async (page?: SourceDetailsPage) => {
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={client}>
+          <nav aria-label="Source">
+            <SourceDetailSidebar kind="folder" id="folder-inbox" page={page} />
+          </nav>
+          <SourceDetail kind="folder" id="folder-inbox" page={page} />
+        </QueryClientProvider>,
+      );
+    });
+  };
+  await render();
   await act(async () => {
-    root.render(
-      <QueryClientProvider client={client}>
-        <SourceDetailSidebar kind="folder" id="folder-inbox" />
-        <SourceDetail kind="folder" id="folder-inbox" />
-      </QueryClientProvider>,
-    );
+    await vi.waitFor(() => expect(host.textContent).toContain("Last Import"));
   });
+  const nav = host.querySelector('[aria-label="Source"]');
+  expect(
+    Array.from(nav?.querySelectorAll("button") ?? []).flatMap((button) =>
+      button.textContent ? [button.textContent] : [],
+    ),
+  ).toEqual(["Overview", "General", "Organize", "Activity", "Connection"]);
+  expect(actionButton("More Source Actions")).toBeTruthy();
   await act(async () => {
-    await vi.waitFor(() =>
-      expect(host.textContent).toContain("/Users/me/Inbox"),
-    );
+    await vi.waitFor(() => expect(host.textContent).toContain("2 KiB"));
   });
+  expect(host.textContent).toContain("Success Rate100%");
+
+  await render("general");
+  expect(host.textContent).toContain("/Users/me/Inbox");
   expect(host.textContent).toContain("Last imported");
   expect(host.textContent).not.toContain("Profile Picture");
   expect(host.textContent).not.toContain("Downloads");
   expect(host.textContent).toContain("Watching");
-  expect(nicknameField()).toBeNull();
   expect(actionButton("Change Folder")).toBeTruthy();
   const deleteSwitch = host.querySelector(
     '[role="switch"][aria-label="Delete After Import"]',
   );
   expect(deleteSwitch?.getAttribute("aria-checked")).toBe("false");
-
+  const field = nicknameField();
+  if (!isHTMLTag(field, "input")) throw new Error("Missing nickname field");
+  expect(field.placeholder).toBe("Inbox");
   await act(async () => {
-    root.render(
-      <QueryClientProvider client={client}>
-        <SourceDetail kind="folder" id="folder-inbox" page="connection" />
-      </QueryClientProvider>,
-    );
+    field.focus();
+    field.value = "Scans";
+    field.blur();
   });
+  expect(sets).toEqual([{ id: "folder-inbox", label: "Scans" }]);
+
+  await render("activity");
+  expect(host.textContent).toContain("a.png");
+  expect(host.textContent).toContain("Imported");
+
+  await render("connection");
   expect(actionButton("Pause Watching")).toBeTruthy();
   expect(host.textContent).toContain("Stop Watching");
   client.clear();

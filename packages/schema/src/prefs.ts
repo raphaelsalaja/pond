@@ -294,6 +294,8 @@ export const WatchedFolderSchema = z.object({
   path: z.string().min(1),
   enabled: z.boolean().catch(true),
   mode: z.enum(["copy", "move"]).catch("copy"),
+  /** The nickname shown in place of the folder's name. */
+  label: z.string().trim().min(1).max(80).nullable().catch(null),
 });
 
 export type WatchedFolder = z.infer<typeof WatchedFolderSchema>;
@@ -319,7 +321,7 @@ const autoImport = z
     if (!folders) {
       return {
         folders: path
-          ? [{ id: LEGACY_WATCHED_FOLDER_ID, path, enabled, mode }]
+          ? [{ id: LEGACY_WATCHED_FOLDER_ID, path, enabled, mode, label: null }]
           : [],
       };
     }

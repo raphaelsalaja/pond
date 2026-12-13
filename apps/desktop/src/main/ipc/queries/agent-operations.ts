@@ -51,7 +51,7 @@ const descriptions = new Map<string, string>(
     "fish.update":
       "Change a fish's name, color, instructions, scope, or model. Routines change through createRoutine and updateRoutine.",
     "rules.list":
-      "List Rules: standing instructions that organize new Saves. Each has a trigger (a new Save arriving through Captures, Sync, Watches, or Imports, optionally from one Account or Watch; or a Save added to a folder), conditions in the same filter format as Smart Folders, and actions that only add (Add to Folder, Add Tags, Favorite, rate unrated Saves, send to or process in the Inbox). Includes run counts and last errors.",
+      "List Rules: standing instructions that organize new Saves. Each has a trigger (a new Save arriving through Captures, Sync, Watches, or Imports, optionally from one Account, Watch or watched folder; or a Save added to a folder), conditions in the same filter format as Smart Folders, and actions that only add (Add to Folder, Add Tags, Favorite, rate unrated Saves, send to or process in the Inbox). Includes run counts and last errors.",
     "rules.create":
       "Create a Rule from a trigger, filter conditions, and actions. Saving never applies it to existing Saves; use rules.preview, then rules.applyToExisting for that. Suggest creating it turned off unless the person asked to turn it on.",
     "rules.update":

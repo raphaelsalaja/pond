@@ -28,6 +28,7 @@ interface SaveDetailView {
 export function useSaveDetail(id: string): SaveDetailView {
   const save = useSave(id);
   const [sync] = usePrefs("sync");
+  const [autoImport] = usePrefs("autoImport");
 
   const rawJson = save?.rawJson;
   useEffect(() => {
@@ -50,7 +51,7 @@ export function useSaveDetail(id: string): SaveDetailView {
 
     return {
       save,
-      rows: collectIdentityRows(save, accountRefsFromSync(sync)),
+      rows: collectIdentityRows(save, accountRefsFromSync(sync, autoImport)),
       description: composeContentDescription(save),
       colors: save.dominantColors?.slice(0, 8) ?? [],
       avatarUrl: pickAuthorAvatarUrl(save),
@@ -59,5 +60,5 @@ export function useSaveDetail(id: string): SaveDetailView {
         (save.source === "web" ? pickSourceIconUrl(save) : null),
       sourceIcon: getSourceIcon(save.source),
     };
-  }, [save, sync]);
+  }, [autoImport, save, sync]);
 }

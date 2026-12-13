@@ -15,6 +15,7 @@ import {
 } from "@/features/sources/hooks/use-source-activity";
 import { getSourceDef } from "@/features/sources/lib/registry";
 import { formatBytes, formatNumber } from "@/shared/lib/format";
+import { relativeTimeFromMs } from "@/shared/lib/relative-time";
 import styles from "./styles.module.css";
 
 const RECENT_COUNT = 8;
@@ -33,19 +34,39 @@ function lastFetchLabel(model: CardModel): string {
   return model.lastText.charAt(0).toUpperCase() + model.lastText.slice(1);
 }
 
+/** One file a watched folder imported, newest first. */
+export interface SourceImport {
+  at: number;
+  ok: boolean;
+}
+
+function lastImportLabel(imports: ReadonlyArray<SourceImport>): string {
+  const last = imports.find((entry) => entry.ok);
+  if (!last) return "Never";
+  const text = relativeTimeFromMs(last.at);
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * The source at a glance. Fetching sources count their fetch runs; a watched
+ * folder passes `imports` and counts the files it imported instead.
+ */
 export function SourceOverview({
   id,
   source,
   identity,
   model,
+  imports,
 }: {
   id: string;
   source: Source;
   identity: SourceIdentity;
   model: CardModel;
+  imports?: ReadonlyArray<SourceImport>;
 }) {
-  const overview = useSourceOverview(id);
-  const recentSaves = useSourceRecent(id);
+  const changedAt = imports?.[0]?.at;
+  const overview = useSourceOverview(id, changedAt);
+  const recentSaves = useSourceRecent(id, changedAt);
   const history = useSourceHistory(source, id);
   const recent = useMemo(
     () => (recentSaves.data ?? []).slice(0, RECENT_COUNT),
@@ -62,10 +83,15 @@ export function SourceOverview({
 
   const [since] = useState(() => Date.now() - MONTH_MS);
   const runs = (history.data ?? []).filter((run) => run.ts >= since);
-  const month = runs.reduce((sum, run) => sum + runFreshCount(run), 0);
-  const succeeded = runs.filter(
-    (run) => run.outcome === "ok" || run.outcome === "noop",
-  ).length;
+  const recentImports = (imports ?? []).filter((entry) => entry.at >= since);
+  const attempts = imports ? recentImports.length : runs.length;
+  const month = imports
+    ? recentImports.filter((entry) => entry.ok).length
+    : runs.reduce((sum, run) => sum + runFreshCount(run), 0);
+  const succeeded = imports
+    ? recentImports.filter((entry) => entry.ok).length
+    : runs.filter((run) => run.outcome === "ok" || run.outcome === "noop")
+        .length;
   const sourceLabel = getSourceDef(source).label;
   const subtitle =
     identity.handle && identity.handle !== identity.name
@@ -100,12 +126,14 @@ export function SourceOverview({
         <Stat
           label="Success Rate"
           value={
-            runs.length > 0
-              ? `${Math.round((succeeded / runs.length) * 100)}%`
-              : "—"
+            attempts > 0 ? `${Math.round((succeeded / attempts) * 100)}%` : "—"
           }
         />
-        <Stat label="Last Fetch" value={lastFetchLabel(model)} />
+        {imports ? (
+          <Stat label="Last Import" value={lastImportLabel(imports)} />
+        ) : (
+          <Stat label="Last Fetch" value={lastFetchLabel(model)} />
+        )}
       </dl>
 
       <Settings.Section>
