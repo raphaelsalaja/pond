@@ -18,7 +18,7 @@ brew install xcodegen
 cd apps/ios && xcodegen generate && open Pond.xcodeproj
 ```
 
-Run the `Pond` scheme on a simulator or a device. Bucket keys and the unlocked Library key stay in this device's Keychain, never in iCloud Keychain. The app and the share extension share them through the `group.so.pond.ios` app group, so a device build needs that group on the signing team.
+Run the `Pond` scheme on a simulator or a device. `project.yml` signs with Pond's team; to build with your own, change `DEVELOPMENT_TEAM` there. The first device build has to run from Xcode, whose Signing screen registers the `group.so.pond.ios` app group; `xcodebuild` alone can't. Bucket keys and the unlocked Library key stay in this device's Keychain, never in iCloud Keychain. The app and the share extension share them through the `group.so.pond.ios` app group, so a device build needs that group on the signing team.
 
 ## Saving from iPhone
 

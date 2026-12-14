@@ -13,6 +13,8 @@ settings:
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Automatic
+    # Pond's team. Contributors set their own here, or pass DEVELOPMENT_TEAM to xcodebuild.
+    DEVELOPMENT_TEAM: 7VFLYD5292
 targets:
   Pond:
     type: application
@@ -26,6 +28,11 @@ targets:
     dependencies:
       - package: PondSync
       - target: PondShare
+    # Declares App Groups for Xcode's automatic signing.
+    attributes:
+      SystemCapabilities:
+        com.apple.ApplicationGroups.iOS:
+          enabled: 1
     entitlements:
       path: Pond/Pond.entitlements
       properties:
@@ -59,6 +66,11 @@ targets:
       - path: Shared
     dependencies:
       - package: PondSync
+    # Declares App Groups for Xcode's automatic signing.
+    attributes:
+      SystemCapabilities:
+        com.apple.ApplicationGroups.iOS:
+          enabled: 1
     entitlements:
       path: Share/PondShare.entitlements
       properties:
