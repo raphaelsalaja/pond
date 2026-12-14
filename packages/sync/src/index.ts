@@ -50,3 +50,5 @@ export type { S3StoreOptions } from "./s3-store";
 export { createS3Store, S3Error } from "./s3-store";
 export type { LocalRecord, StateStore } from "./state";
 export { createMemoryStateStore } from "./state";
+export type { Pairing } from "./pairing";
+export { pairingLink, readPairingLink } from "./pairing";

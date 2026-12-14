@@ -7,3 +7,5 @@ Pond/Info.plist
 Pond/Pond.entitlements
 Share/Info.plist
 Share/PondShare.entitlements
+Widget/Info.plist
+Widget/PondWidget.entitlements

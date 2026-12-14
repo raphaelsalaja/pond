@@ -1,3 +1,4 @@
+import { Dialog } from "@pond/ui";
 import type { LibrarySyncStatus } from "@shared/library-sync-contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
@@ -39,6 +40,7 @@ async function render() {
         }
       >
         <LibrarySyncSection />
+        <Dialog.Host />
       </QueryClientProvider>,
     ),
   );
@@ -175,6 +177,92 @@ it("shows the bucket and offers to open a downloaded Library", async () => {
     button("Open Library");
     button("Stop Syncing");
     button("Pause");
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("shows a code for the iPhone only when asked, and drops it on close", async () => {
+  let asked = 0;
+  bridge.use({
+    query: {
+      "librarySync.status": () => ({ ...OFF, state: "idle", bucket: "pond" }),
+      "librarySync.pairing": () => {
+        asked += 1;
+        return { ok: true as const, link: "pond://pair?c=eyJ2IjoxfQ" };
+      },
+    },
+  });
+  const view = await render();
+  try {
+    expect(asked).toBe(0);
+    await click("Show Code");
+    expect(asked).toBe(1);
+    const code = document.querySelector('[aria-label="Pairing Code"]');
+    expect(code?.querySelector("path")?.getAttribute("d")).toMatch(/^M\d/u);
+    await click("Done");
+    expect(document.querySelector('[aria-label="Pairing Code"]')).toBeNull();
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("offers to keep a Library in iCloud Drive while sync is off", async () => {
+  const moved: Array<string> = [];
+  bridge.use({
+    query: {
+      "librarySync.status": () => OFF,
+      "librarySync.iCloud": () => ({
+        name: "Archive.pond",
+        inICloud: false,
+        movePath:
+          "/Users/me/Library/Mobile Documents/com~apple~CloudDocs/Pond/Archive.pond",
+      }),
+      "library.move": (params) => {
+        const path = params?.path ?? "";
+        moved.push(path);
+        return { ok: true as const, path };
+      },
+    },
+  });
+  const view = await render();
+  try {
+    await click("Move to iCloud Drive");
+    const confirm = [...document.querySelectorAll("button")].filter(
+      (entry) => entry.textContent === "Move to iCloud Drive",
+    );
+    await act(async () => confirm.at(-1)?.click());
+    await settle();
+    expect(moved).toEqual([
+      "/Users/me/Library/Mobile Documents/com~apple~CloudDocs/Pond/Archive.pond",
+    ]);
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("tells you how to open a Library in iCloud Drive on iPhone", async () => {
+  bridge.use({
+    query: {
+      "librarySync.status": () => ({
+        ...OFF,
+        state: "blocked",
+        blockedBy: "iCloud Drive",
+      }),
+      "librarySync.iCloud": () => ({
+        name: "Archive.pond",
+        inICloud: true,
+        movePath: null,
+      }),
+    },
+  });
+  const view = await render();
+  try {
+    expect(view.host.textContent).toContain("Open on iPhone");
+    expect(view.host.textContent).toContain(
+      "choose Open From iCloud Drive, then pick Archive.pond",
+    );
+    expect(view.host.textContent).not.toContain("Move to iCloud Drive");
   } finally {
     await view.unmount();
   }

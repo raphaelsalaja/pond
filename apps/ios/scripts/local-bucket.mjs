@@ -12,7 +12,10 @@ import {
  * It answers GET, HEAD and PUT on objects and ListObjectsV2 with a delimiter. It doesn't
  * check signatures, so use it only on your own machine.
  *
- *   node apps/ios/scripts/local-bucket.mjs <folder> [port]
+ *   node apps/ios/scripts/local-bucket.mjs <folder> [port] [host]
+ *
+ * It listens on 127.0.0.1 unless given a host. `0.0.0.0` lets an iPhone on the same
+ * Wi-Fi reach it, and so anyone else on that network.
  *
  * The desktop proof scenario writes such a folder with `POND_PROOF_BUCKET_DUMP=<folder>`.
  */
@@ -21,6 +24,7 @@ import path from "node:path";
 
 const root = path.resolve(process.argv[2] ?? ".");
 const port = Number(process.argv[3] ?? 9100);
+const host = process.argv[4] ?? "127.0.0.1";
 
 function xmlError(response, status, code, message) {
   response.writeHead(status, { "content-type": "application/xml" });
@@ -99,6 +103,6 @@ const server = createServer((request, response) => {
   response.end(request.method === "HEAD" ? undefined : body);
 });
 
-server.listen(port, "127.0.0.1", () => {
-  console.log(`Serving ${root} at http://127.0.0.1:${port}`);
+server.listen(port, host, () => {
+  console.log(`Serving ${root} at http://${host}:${port}`);
 });

@@ -75,6 +75,13 @@ export default defineConfig({
         },
       },
       {
+        /**
+         * Pages that load lazily, such as Settings → Sync, import these only after a test starts.
+         * Finding them then makes Vite re-optimize and reload the page under the running test.
+         */
+        optimizeDeps: {
+          include: ["uqr", "@tanstack/react-virtual"],
+        },
         test: {
           name: "browser",
           include: [browserTests],

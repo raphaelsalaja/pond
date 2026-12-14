@@ -51,7 +51,10 @@ it("opens on the page asked for and switches pages from its sidebar", async () =
   try {
     expect(dialog()).toBeNull();
     await act(async () => openSettings("shortcuts"));
-    await vi.waitFor(() => expect(heading()).toBe("Hotkeys"));
+    /** The first page loads lazily, which takes over a second on CI's Windows runners. */
+    await vi.waitFor(() => expect(heading()).toBe("Hotkeys"), {
+      timeout: 5000,
+    });
     const current = dialog()?.querySelector('[aria-current="page"]');
     expect(current?.textContent).toBe("Hotkeys");
 

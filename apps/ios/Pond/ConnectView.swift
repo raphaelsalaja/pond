@@ -1,39 +1,108 @@
 import PondSync
 import SwiftUI
 
-/// Connects to the bucket a computer already syncs, then unlocks the Library with its sync password.
+/// The first screen: scan the code a computer shows in Settings → Sync. Typing the bucket in is
+/// still there, one step down, for anyone who'd rather.
 struct ConnectView: View {
   @Environment(AppModel.self) private var model
+  @State private var scanning = false
+  @State private var pickingFolder = false
+
+  var body: some View {
+    NavigationStack {
+      VStack(spacing: 24) {
+        Spacer()
+        Image(systemName: "qrcode.viewfinder")
+          .font(.system(size: 64, weight: .light))
+          .foregroundStyle(.tint)
+          .accessibilityHidden(true)
+        VStack(spacing: 8) {
+          Text("Open Your Library")
+            .font(.title.bold())
+          Text("On your computer, open Pond, go to Settings → Sync and choose Show Code. Then scan it here. If your Library is in iCloud Drive, open it from there instead.")
+            .foregroundStyle(.secondary)
+        }
+        .multilineTextAlignment(.center)
+        if let failure = model.pairingFailure {
+          Label(failure.message, systemImage: "exclamationmark.triangle")
+            .foregroundStyle(.red)
+            .multilineTextAlignment(.center)
+        }
+        Spacer()
+        VStack(spacing: 12) {
+          Button {
+            scanning = true
+          } label: {
+            Group {
+              if model.pairing {
+                ProgressView()
+              } else {
+                Text("Scan Code")
+              }
+            }
+            .frame(maxWidth: .infinity)
+          }
+          .buttonStyle(.borderedProminent)
+          .controlSize(.large)
+          .disabled(model.pairing)
+          Button {
+            pickingFolder = true
+          } label: {
+            Text("Open From iCloud Drive").frame(maxWidth: .infinity)
+          }
+          .buttonStyle(.bordered)
+          .controlSize(.large)
+          .disabled(model.pairing)
+          NavigationLink("Enter Bucket Details Instead") {
+            BucketConnectView()
+          }
+          .disabled(model.pairing)
+        }
+      }
+      .padding(24)
+      .sheet(isPresented: $scanning) {
+        ScanSheet { link in
+          scanning = false
+          model.pair(link)
+        }
+      }
+    }
+    .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
+      if case .success(let url) = result { model.openFolder(url) }
+    }
+  }
+}
+
+/// Connects to the bucket a computer already syncs, then unlocks the Library with its sync password.
+struct BucketConnectView: View {
   @State private var form = BucketForm()
   @State private var checked: BucketSettings?
   @State private var busy = false
   @State private var failure: ConnectFailure?
 
   var body: some View {
-    NavigationStack {
-      Form {
-        Section {
-          Text("Open the Library your computer syncs. Turn on sync in Pond on your computer, in Settings → Sync, then enter the same bucket here.")
-            .foregroundStyle(.secondary)
-        }
-        BucketFields(form: $form, disabled: busy, submit: connect)
-        if let failure {
-          Section { Label(failure.message, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
-        }
+    Form {
+      Section {
+        Text("Enter the bucket your computer syncs, from Settings → Sync in Pond on your computer.")
+          .foregroundStyle(.secondary)
       }
-      .navigationTitle("Connect a Bucket")
-      .toolbar {
-        ToolbarItem(placement: .confirmationAction) {
-          if busy {
-            ProgressView()
-          } else {
-            Button("Connect", action: connect)
-          }
+      BucketFields(form: $form, disabled: busy, submit: connect)
+      if let failure {
+        Section { Label(failure.message, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+      }
+    }
+    .navigationTitle("Connect a Bucket")
+    .toolbar {
+      ToolbarItem(placement: .confirmationAction) {
+        if busy {
+          ProgressView()
+        } else {
+          Button("Connect", action: connect)
         }
       }
-      .navigationDestination(item: $checked) { bucket in
-        UnlockView(bucket: bucket)
-      }
+    }
+    .navigationDestination(item: $checked) { bucket in
+      UnlockView(bucket: bucket)
     }
   }
 

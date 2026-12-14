@@ -1,6 +1,6 @@
 import Foundation
 
-/// A parsed JSON value. Object key order isn't kept: the phone only reads merged records, it never writes them.
+/// A parsed JSON value. Object key order isn't kept, so the phone writes records with sorted keys.
 public enum JSON: Hashable, Sendable, Codable {
   case null
   case bool(Bool)
@@ -44,8 +44,26 @@ public enum JSON: Hashable, Sendable, Codable {
   }
 
   public subscript(key: String) -> JSON? {
-    if case .object(let fields) = self { return fields[key] }
-    return nil
+    get {
+      if case .object(let fields) = self { return fields[key] }
+      return nil
+    }
+    /// Setting a key on anything but an object makes it an object.
+    set {
+      var fields: [String: JSON] = [:]
+      if case .object(let existing) = self { fields = existing }
+      fields[key] = newValue
+      self = .object(fields)
+    }
+  }
+
+  /// Sorted keys and two-space indents, as Pond on a computer writes Library files.
+  public func encoded() throws -> Data {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes, .prettyPrinted]
+    var data = try encoder.encode(self)
+    data.append(0x0A)
+    return data
   }
 
   public var string: String? {

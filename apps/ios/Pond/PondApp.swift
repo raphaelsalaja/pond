@@ -12,7 +12,20 @@ struct PondApp: App {
     WindowGroup {
       RootView()
         .environment(model)
-        .task { model.start() }
+        .task {
+          model.start()
+          #if DEBUG
+            ScrollMeter.shared.startIfAsked()
+          #endif
+        }
+        .onOpenURL { url in
+          /// `pond://save/<id>` from the widget, or a pairing code.
+          if url.host() == "save" {
+            Router.shared.openSave = url.lastPathComponent
+          } else {
+            model.pair(url.absoluteString)
+          }
+        }
     }
     .onChange(of: scenePhase) { _, phase in
       switch phase {
@@ -46,6 +59,17 @@ struct RootView: View {
       ConnectView()
     case .library(let library):
       LibraryView(library: library)
+        .alert(
+          "Couldn't Open That Library",
+          isPresented: Binding(
+            get: { model.pairingFailure != nil },
+            set: { if !$0 { model.pairingFailure = nil } }
+          )
+        ) {
+          Button("OK") {}
+        } message: {
+          Text(model.pairingFailure?.message ?? "")
+        }
     }
   }
 }

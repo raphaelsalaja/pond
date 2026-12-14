@@ -271,6 +271,7 @@ export default defineConfig({
         "@lexical/react/LexicalTypeaheadMenuPlugin",
         "@lexical/react/useExtensionComponent",
         "@lexical/react/useExtensionSignalValue",
+        "uqr",
       ],
     },
     build: {

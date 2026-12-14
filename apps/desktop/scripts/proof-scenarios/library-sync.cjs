@@ -1,6 +1,8 @@
 /**
  * Sets up Library sync from Settings against a local S3-style bucket, then checks the bucket holds only sealed objects.
  * With `POND_PROOF_BUCKET_DUMP=<folder>`, it also writes every object there, for `apps/ios/scripts/local-bucket.mjs` to serve to the iPhone app.
+ * Then it shows the Add iPhone code. `POND_PROOF_PAIRING_LINK=<file>` writes the link the code holds, and
+ * `POND_PROOF_BUCKET_PORT` fixes the bucket's port, so the iPhone app can pair with the served dump.
  */
 const { mkdirSync, writeFileSync } = require("node:fs");
 const { createServer } = require("node:http");
@@ -62,10 +64,14 @@ function startBucket() {
     response.end(request.method === "HEAD" ? undefined : body);
   });
   return new Promise((resolve) => {
-    server.listen(0, "127.0.0.1", () => {
-      process.once("exit", () => server.close());
-      resolve({ objects, port: server.address().port });
-    });
+    server.listen(
+      Number(process.env.POND_PROOF_BUCKET_PORT ?? 0),
+      "127.0.0.1",
+      () => {
+        process.once("exit", () => server.close());
+        resolve({ objects, port: server.address().port });
+      },
+    );
   });
 }
 
@@ -167,5 +173,27 @@ exports.run = async (ctx) => {
       writeFileSync(file, body);
     }
     console.log(`library-sync: wrote the bucket to ${dump}`);
+  }
+
+  await press(ctx, "Show Code");
+  await ctx.waitFor(
+    () =>
+      ctx.eval(
+        `Boolean(document.querySelector('[aria-label="Pairing Code"] path'))`,
+      ),
+    15_000,
+  );
+  await ctx.wait(400);
+  await ctx.shot("05-add-iphone", { crop: dialog });
+  const pairing = await ctx.eval(
+    `window.pond.query("librarySync.pairing", {})`,
+  );
+  if (!pairing?.ok || !pairing.link.startsWith("pond://pair?c=")) {
+    throw new Error("library-sync: Add iPhone showed no pairing link");
+  }
+  const linkFile = process.env.POND_PROOF_PAIRING_LINK;
+  if (linkFile) {
+    writeFileSync(linkFile, `${pairing.link}\n`);
+    console.log(`library-sync: wrote the pairing link to ${linkFile}`);
   }
 };

@@ -39,13 +39,18 @@ final class ShareModel {
   var phase = Phase.sending
 
   func send(_ items: [NSExtensionItem]) async {
-    guard let saved = Keychain.load() else {
-      phase = .failed("Open Pond and connect your Library first.")
-      return
-    }
     let shared = await Shared.load(items)
     guard shared.link != nil || !shared.files.isEmpty else {
       phase = .failed("Pond can save links, photos and videos.")
+      return
+    }
+    guard let saved = Keychain.load() else {
+      /// A Library folder is opened by the app, so the app writes the request on its next refresh.
+      guard FolderLink.load() != nil else {
+        phase = .failed("Open Pond and connect your Library first.")
+        return
+      }
+      queue(shared)
       return
     }
     do {
@@ -63,13 +68,20 @@ final class ShareModel {
       phase = .sent
     } catch {
       /// Offline or the bucket didn't answer: keep it for the app to send.
-      do {
-        if let link = shared.link { try Outbox.add(link: link) }
-        for file in shared.files { try Outbox.add(files: [file]) }
-        phase = .queued
-      } catch {
-        phase = .failed("Couldn't save this. Try again.")
-      }
+      queue(shared)
+      return
+    }
+    for file in shared.files { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+  }
+
+  /// Leaves what was shared in the outbox for the app to send.
+  private func queue(_ shared: Shared) {
+    do {
+      if let link = shared.link { try Outbox.add(link: link) }
+      for file in shared.files { try Outbox.add(files: [file]) }
+      phase = .queued
+    } catch {
+      phase = .failed("Couldn't save this. Try again.")
     }
     for file in shared.files { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
   }

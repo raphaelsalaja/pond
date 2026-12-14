@@ -1,8 +1,10 @@
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { BrowserWindow, dialog } from "electron";
 import { z } from "zod";
 import type { LibrarySyncQueryResults } from "../../../shared/library-sync-contracts";
+import { cloudDriveAt } from "../../core/library-sync/cloud-drive";
 import { libraryRoot } from "../../paths";
 import { ensurePondSuffix } from "./library-location-paths";
 import { query } from "./params";
@@ -45,7 +47,43 @@ async function pickJoinFolder(): Promise<string | null> {
     : ensurePondSuffix(picked.filePath);
 }
 
+/** iCloud Drive's folder on this Mac, when it's turned on. */
+function iCloudDriveFolder(): string | null {
+  if (process.platform !== "darwin") return null;
+  const folder = join(
+    homedir(),
+    "Library",
+    "Mobile Documents",
+    "com~apple~CloudDocs",
+  );
+  return existsSync(folder) ? folder : null;
+}
+
+/** A new folder in iCloud Drive's `Pond` folder for a Library named `name`, numbered if it's taken. */
+function iCloudMovePath(drive: string, name: string): string {
+  const stem = name.replace(/\.pond$/i, "");
+  for (let n = 1; ; n += 1) {
+    const path = join(drive, "Pond", n === 1 ? name : `${stem} ${n}.pond`);
+    if (!existsSync(path)) return path;
+  }
+}
+
 export const librarySyncQueries = {
+  "librarySync.iCloud": query(
+    z.object({}),
+    async (): Promise<LibrarySyncQueryResults["librarySync.iCloud"]> => {
+      const root = libraryRoot();
+      if (!root) return { name: "", inICloud: false, movePath: null };
+      const name = basename(root);
+      const inICloud = cloudDriveAt(root) === "iCloud Drive";
+      const drive = iCloudDriveFolder();
+      return {
+        name,
+        inICloud,
+        movePath: drive && !inICloud ? iCloudMovePath(drive, name) : null,
+      };
+    },
+  ),
   "librarySync.status": query(z.object({}), async () =>
     (await load()).status(),
   ),
@@ -95,6 +133,13 @@ export const librarySyncQueries = {
     await (await load()).setPaused(false);
     return ok;
   }),
+  "librarySync.pairing": query(
+    z.object({}),
+    async (): Promise<LibrarySyncQueryResults["librarySync.pairing"]> => {
+      const link = await (await load()).pairing();
+      return link ? { ok: true, link } : { ok: false, reason: "off" };
+    },
+  ),
   "librarySync.disconnect": query(z.object({}), async () => {
     await (await load()).disconnect();
     return ok;
