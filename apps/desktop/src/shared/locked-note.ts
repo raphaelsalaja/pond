@@ -23,5 +23,16 @@ export interface NoteLockStatus {
   unlocked: boolean;
 }
 
+/**
+ * Touch ID for this Library's locked Notes, on this Mac: unavailable on other
+ * platforms and Macs without it, so they show no Touch ID controls.
+ */
+export type NoteLockTouchId = "unavailable" | "off" | "on";
+
+/** A Touch ID answer. `cancelled` means the person closed the sheet, which needs no message. */
+export type TouchIdResult =
+  | { ok: true }
+  | { ok: false; error: string; cancelled?: true };
+
 /** Shortest Lock Password Pond accepts when one is created. */
 export const MIN_LOCK_PASSWORD_LENGTH = 8;

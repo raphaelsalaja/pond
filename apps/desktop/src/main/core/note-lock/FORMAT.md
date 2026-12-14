@@ -7,13 +7,13 @@ A locked Note is encrypted at rest. Its body never sits on disk as plaintext. Th
 ```text
 Lock Password ──scrypt──▶ password key ──wraps──▶ Library Lock Key ──wraps──▶ Note content key ──encrypts──▶ Note body
                                                   (one per Library)           (one per Note)
-Touch ID (macOS) ──Keychain──────────────────────▶ Library Lock Key
+Touch ID (macOS) ──Secure Enclave──────────────────▶ Library Lock Key
 ```
 
 - **Library Lock Key:** 32 random bytes, made the first time a Library locks a Note. Every locked Note in the Library depends on it.
 - **Lock Password:** the root secret. scrypt turns it into a password key that wraps the Library Lock Key. The password is never stored.
 - **Note content key:** 32 random bytes per Note, wrapped by the Library Lock Key. A Note keeps its content key across edits, so its earlier versions still open.
-- **Touch ID (#1242):** a device-local Keychain copy of the Library Lock Key, gated by biometric access control and found by the key's `keyId`. It isn't stored in the Library, so a copied Library carries no biometric material. The password is always the fallback.
+- **Touch ID (#1242):** a copy of the Library Lock Key on one Mac, wrapped by a Secure Enclave key that only opens after a Touch ID match. It's kept in Pond's app data under the key's `keyId`, never in the Library, so a copied Library carries no biometric material. The password is always the fallback. See [Touch ID](#touch-id).
 
 Changing the password rewraps the Library Lock Key and nothing else. Locked Notes aren't rewritten.
 
@@ -102,7 +102,7 @@ By design, and as #1224 lists: the title, tags, folder, timestamps, the fact tha
 
 **Lock Note** seals the Note's file and every version it has, then removes `note.md`. It also clears what was made from the text: the Save's description (which `info.json`, search and relations read), its text vector, suggested tags, the cover drawn from the text and its cached thumbnails, and the text earlier edits left in the change log. The cover is drawn again from the title alone. **Remove Lock** reverses it: a plain `note.md` and Markdown versions again.
 
-Both need an open unlock session. The main process holds the Library Lock Key in memory for one Library (`session.ts`). The Lock Password opens it, and Touch ID (#1242) is meant to release the same key and hand it to `adoptLibraryKey`. The session closes on **Lock Now**, when the computer sleeps or its screen locks, after 10 minutes of no input, and when Pond opens another Library. Closing it zeroes the key.
+Both need an open unlock session. The main process holds the Library Lock Key in memory for one Library (`session.ts`). The Lock Password opens it, and Touch ID releases the same key and hands it to `adoptLibraryKey`. The session closes on **Lock Now**, when the computer sleeps or its screen locks, after 10 minutes of no input, and when Pond opens another Library. Closing it zeroes the key.
 
 While the session is open, the editor reads and writes a locked Note through the usual Note calls, and every write is sealed before it reaches disk. While it's closed, those calls refuse.
 
@@ -117,11 +117,31 @@ While the session is open, the editor reads and writes a locked Note through the
 | Extract and Append blocks                  | Refused as source and as target.                       |
 | Note images and files                      | A Note that has them can't be locked, and a locked Note takes none. |
 
+## Touch ID
+
+Touch ID is macOS only. Windows and Linux use the Lock Password and show no Touch ID controls.
+
+The `pond-note-lock` helper (`apps/desktop/note-lock/main.swift`) does the Mac side:
+
+1. **Turn on**, from an open session: the helper asks for a finger once, then makes a P-256 Secure Enclave key with the access control `privateKeyUsage` and `biometryCurrentSet`. It wraps the Library Lock Key to that key: ECDH with a one-time key, HKDF-SHA256 bound to the `keyId`, then AES-256-GCM with the `keyId` as associated data. Pond keeps the record (the Enclave key's wrapped blob, the one-time public key, the sealed key and the Touch ID domain state) in its secret store (`keychain.ts`) under `note-lock-touch-id:<keyId>`, with a digest of the lock file's password slots.
+2. **Unlock**: the helper asks for a finger, uses the Enclave key to unwrap the Library Lock Key and hands it to Pond, which opens the session with `adoptLibraryKey`.
+3. **Turn off** deletes the record. The password still works.
+
+The record is dropped, and the password asked for, when:
+
+- the password slots changed, since the password was changed on this Mac or another;
+- fingerprints were added or removed, since `biometryCurrentSet` keys stop opening and the domain state no longer matches;
+- the Enclave key no longer opens the record.
+
+Closing the Touch ID sheet, or Touch ID being out of reach (a closed lid, too many tries), leaves the record and the password field as they are.
+
+What it protects: the record is useless without this Mac's Secure Enclave and a finger enrolled on it. A copied Library, a copied app data folder, or the record moved to another Mac can't release the key. What it doesn't: anything already running as the signed-in user can ask the helper for the sheet and wait for a finger, the same way it could wait for the password to be typed. Touch ID is a convenience on top of the password, not a stronger secret.
+
 ## Not in this format
 
 - Copies made before a Note was locked: backups, synced copies, snapshots, Excerpts and the database's free pages.
 - Note-owned images and files.
-- Touch ID's Keychain item and its access control (#1242).
+- Touch ID's record. It belongs to one Mac and lives outside the Library.
 - A recovery key.
 
 ## Code
@@ -131,5 +151,6 @@ While the session is open, the editor reads and writes a locked Note through the
 | `cipher.ts`         | AES-256-GCM seal and open, and the associated data.                  |
 | `library-key.ts`    | The lock file: create, unlock, change password. `LibraryKey`.        |
 | `note-envelope.ts`  | Seal, open, parse and write a locked Note envelope.                  |
+| `touch-id.ts`       | Touch ID on macOS: turn on, turn off, unlock, through `pond-note-lock`. |
 
 `test/fixtures/note-lock/Locked.pond` is a Library locked with version 1 at the default scrypt cost (password `harbor lantern 1973`). The tests open it on every platform CI runs on, so any later format must still read it.

@@ -24,3 +24,12 @@
   line-height: var(--ds-leading-small);
   color: var(--ds-foreground-secondary);
 }
+
+.choice {
+  display: flex;
+  gap: var(--ds-space-sm);
+  align-items: center;
+  font-size: var(--ds-text-small);
+  line-height: var(--ds-leading-small);
+  color: var(--ds-foreground-secondary);
+}
