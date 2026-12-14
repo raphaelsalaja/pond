@@ -262,8 +262,8 @@ export function LockNoteDialog({
                 </Field.Root>
               ) : null}
               <p className={styles.note}>
-                The title, tags, folder and dates stay visible. Copies made
-                before locking, like backups, stay readable.
+                The title, tags, folder and dates stay visible. Excerpts and
+                backups made before locking stay readable.
               </p>
             </Dialog.Content>
             <Dialog.Footer>

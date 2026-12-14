@@ -9,12 +9,10 @@ import { z } from "zod";
 import type { ExcerptView } from "../../../../shared/excerpt-contracts";
 import { getDb } from "../../../db";
 import { resolvePaths } from "../../../paths";
-import {
-  getExcerpt,
-  listExcerpts,
-  reconcileExcerpts,
-} from "../../excerpts/excerpt-index";
-import { viewExcerpts } from "../../excerpts/excerpt-views";
+import { reconcileExcerpts } from "../../excerpts/excerpt-index";
+import type { ExcerptListOptions } from "../../excerpts/excerpt-index";
+import { excerptView, listExcerptViews } from "../../excerpts/service";
+import { runAsAgent } from "../../note-lock/session";
 import { accessError, structuredResult, withAccess } from "./results";
 
 const EXCERPT_TEMPLATE = "pond://excerpt/{id}";
@@ -93,12 +91,13 @@ function excerptJson(view: ExcerptView): JsonObject {
   };
 }
 
+/** As an agent: an Excerpt of a locked Note never reaches one, even one kept before the lock. */
 async function freshViews(
-  options: Parameters<typeof listExcerpts>[1],
+  options: ExcerptListOptions,
 ): Promise<Array<ExcerptView>> {
   const db = await getDb();
   await reconcileExcerpts(db.$raw, resolvePaths().libraryRoot);
-  return viewExcerpts(listExcerpts(db.$raw, options));
+  return runAsAgent(() => listExcerptViews(options));
 }
 
 const listInput = {
@@ -162,8 +161,7 @@ export function registerExcerptResources(server: McpServer): void {
       const id = decodeURIComponent((Array.isArray(raw) ? raw[0] : raw) ?? "");
       const db = await getDb();
       await reconcileExcerpts(db.$raw, resolvePaths().libraryRoot);
-      const excerpt = getExcerpt(db.$raw, id);
-      const [view] = excerpt ? await viewExcerpts([excerpt]) : [];
+      const view = await runAsAgent(() => excerptView(id));
       if (!view) throw new Error("No Excerpt has that id.");
       return {
         contents: [

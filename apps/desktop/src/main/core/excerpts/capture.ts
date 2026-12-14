@@ -15,6 +15,7 @@ import type {
   ExcerptResult,
   ExcerptView,
 } from "../../../shared/excerpt-contracts";
+import { isLockedNote } from "../../../shared/locked-note";
 import { getDb } from "../../db";
 import { sha256Hex } from "../../lib/sha256";
 import { readAssets } from "../note-extract";
@@ -175,6 +176,9 @@ export async function createTextExcerpt(
   if (!source || source.deletedAt) {
     return { ok: false, error: "This Note is no longer in the Library." };
   }
+  if (isLockedNote(source)) {
+    return { ok: false, error: "Locked Notes can't have Excerpts." };
+  }
   const note = await readNote(input.sourceId);
   if (!note) {
     return { ok: false, error: "This Note is no longer in the Library." };
@@ -236,7 +240,9 @@ export async function refreshTextExcerpt(
       error:
         view.state === "intact"
           ? "This Excerpt already matches its source."
-          : "Its source doesn't have this passage now.",
+          : view.state === "locked"
+            ? "Its source is locked. Remove the lock to update it."
+            : "Its source doesn't have this passage now.",
     };
   }
   const source = await readSave(current.source);

@@ -36,6 +36,14 @@ import {
   resolvePaths,
   saveDir,
 } from "../../paths";
+import { viewExcerpts } from "../excerpts/excerpt-views";
+import {
+  createExcerpt,
+  excerptView,
+  listExcerptViews,
+} from "../excerpts/service";
+import { compileKeywordWhere } from "../keyword-query";
+import { retrieveLibraryWithDb } from "../library-retrieval";
 import { saveOpenings } from "../memory/reflect";
 import { appendToNote, extractNote } from "../note-extract";
 import {
@@ -505,6 +513,60 @@ describe.skipIf(!nativeSqliteAvailable())("Locked Notes", () => {
         readNoteVersionText(id, "2020-01-01T00-00-00Z.locked.json"),
       ),
     ).rejects.toBeInstanceOf(NoteLockedError);
+  });
+
+  it("keeps Excerpts made before the lock, but never reads the Note for them or shows them to agents or search", async () => {
+    await seedNote(id);
+    await writeNote(id, {
+      kind: "body",
+      markdown: `Intro.\n\nThe ${SECRET} held.\n\nOutro.`,
+    });
+    const made = await createExcerpt({
+      sourceId: id,
+      markdown: `The ${SECRET} held.`,
+      assets: [],
+      hint: 0.5,
+    });
+    if (!made.ok) throw new Error(made.error);
+    const excerptId = made.excerpt.excerpt.id;
+    expect(await lockNote(id)).toEqual({ ok: true });
+
+    const [mine] = await listExcerptViews({ sourceId: id });
+    expect(mine?.state).toBe("locked");
+    expect(mine?.excerpt.body).toBe(`The ${SECRET} held.`);
+    let opened = false;
+    const [view] = await viewExcerpts([made.excerpt.excerpt], {
+      async note() {
+        opened = true;
+        return null;
+      },
+    });
+    expect(view?.state).toBe("locked");
+    expect(opened).toBe(false);
+
+    expect(await runAsAgent(() => listExcerptViews({ sourceId: id }))).toEqual(
+      [],
+    );
+    expect(await runAsAgent(() => excerptView(excerptId))).toBeNull();
+
+    const db = await getDb();
+    const found = db
+      .select({ id: saves.id })
+      .from(saves)
+      .where(compileKeywordWhere(SECRET))
+      .all();
+    expect(found.map((entry) => entry.id)).not.toContain(id);
+    const retrieved = await retrieveLibraryWithDb(db, { query: SECRET });
+    expect(retrieved.hits.map((hit) => hit.id)).not.toContain(id);
+
+    expect(
+      await createExcerpt({
+        sourceId: id,
+        markdown: "Outro.",
+        assets: [],
+        hint: null,
+      }),
+    ).toEqual({ ok: false, error: "Locked Notes can't have Excerpts." });
   });
 
   it("closes a session whose key belongs to another Library", async () => {

@@ -116,6 +116,7 @@ A lock that stops part way, after a crash or with a plain file another app holds
 | Agents and MCP (`saves.readNote` and kin)  | Refused, even while the session is open.               |
 | Export, Pond package, Copy to Library, Merge Library | Left out. An all-locked selection is refused. |
 | Share Pages and Share Links                | Left out, title and cover too.                         |
+| Excerpts made before locking              | Kept and readable, as **Locked**: the Note is never opened to find them. Agents, search and memory skip them, and no new Excerpt can be made. |
 | Extract and Append blocks                  | Refused as source and as target.                       |
 | Note images and files                      | A Note that has them can't be locked, and a locked Note takes none. |
 

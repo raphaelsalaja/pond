@@ -509,6 +509,19 @@ describe.runIf(nativeAvailable())("reflecting on a question", () => {
     save("private", { sensitive: 0.9 });
     save("elsewhere");
     save("trashed", { deletedAt: 5 });
+    save("sealed");
+    /** A locked Note: its Excerpts quote its words, so memory never reads them. */
+    sqlite.prepare("UPDATE saves SET files = ? WHERE id = ?").run(
+      JSON.stringify([
+        {
+          kind: "locked_note",
+          path: "note.locked.json",
+          sha256: "",
+          size: 1,
+        },
+      ]),
+      "sealed",
+    );
     const keep = sqlite.prepare(
       `INSERT INTO excerpts (id, path, source_id, kind, captured_at, updated_at, body, data, mtime_ms, ctime_ms, size, sha256)
        VALUES (@id, @id, @source, 'text', @at, @at, @body, '{}', 0, 0, 0, '')`,
@@ -525,6 +538,7 @@ describe.runIf(nativeAvailable())("reflecting on a question", () => {
     kept("sensitive", "private", "Soy ink in a private letter.");
     kept("outside", "elsewhere", "Soy ink elsewhere.");
     kept("binned", "trashed", "Soy ink in the Trash.");
+    kept("locked", "sealed", "Soy ink in a locked Note.");
     const written = await writer.remember({
       libraryId: LIBRARY_ID,
       actor: "user",

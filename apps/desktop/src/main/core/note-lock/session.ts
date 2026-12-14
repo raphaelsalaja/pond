@@ -48,6 +48,11 @@ export function runAsAgent<T>(run: () => Promise<T>): Promise<T> {
   return agentCalls.run(true, run);
 }
 
+/** Whether the current call came from an agent, through `runAsAgent`. */
+export function isAgentCall(): boolean {
+  return agentCalls.getStore() === true;
+}
+
 function emit(): void {
   if (listeners.size === 0) return;
   void noteLockStatus().then(

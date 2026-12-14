@@ -49,6 +49,7 @@ function live(text: string | null): ExcerptSource {
   return {
     exists: true,
     trashed: false,
+    locked: false,
     text,
     sha256: text === null ? null : sha256Hex(text),
   };
@@ -151,6 +152,12 @@ describe("anchorExcerpt", () => {
     expect(anchorExcerpt(excerpt, { ...live(NOTE), exists: false }).state).toBe(
       "deleted",
     );
+  });
+
+  it("calls an Excerpt of a locked Note locked without looking for its words", () => {
+    expect(
+      anchorExcerpt(excerpt, { ...live(null), locked: true, sha256: null }),
+    ).toEqual({ state: "locked", match: null });
   });
 
   it("treats a region as changed once its file changes", () => {

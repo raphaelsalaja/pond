@@ -1,6 +1,7 @@
 import { folderMetadata, folders, saveFolders, saves } from "@pond/schema/db";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import { lockedNoteWhere } from "./note-saves";
 
 export type KeywordScope =
   | "title"
@@ -211,8 +212,9 @@ function compileTerm(
       select source_id from excerpts_fts
       where excerpts_fts match ${termQuery(term)}
     )`;
+    /** A locked Note's Excerpts quote its words, so they never find it. */
     return sql`(${indexed})
-      or (${kept})
+      or ((${kept}) and not ${lockedNoteWhere()})
       or (${compileTerm(term, "folder")})
       or (${compileTerm(term, "folder-description")})
       or (${compileTerm(term, "extension")})`;

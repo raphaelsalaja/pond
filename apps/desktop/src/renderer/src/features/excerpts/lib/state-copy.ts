@@ -13,6 +13,8 @@ export function excerptStateLabel(state: ExcerptState): string | null {
       return "In Trash";
     case "deleted":
       return "Source Deleted";
+    case "locked":
+      return "Locked";
   }
 }
 
@@ -29,10 +31,17 @@ export function excerptStateDescription(state: ExcerptState): string | null {
       return "Its source is in the Trash. Restore it to open the passage.";
     case "deleted":
       return "Its source was deleted. The Excerpt keeps what it said.";
+    case "locked":
+      return "Its source is a locked Note. This is how the passage read when you kept it.";
   }
 }
 
 /** Whether the source can be opened from this Excerpt. */
 export function canOpenSource(state: ExcerptState): boolean {
-  return state === "intact" || state === "changed" || state === "lost";
+  return (
+    state === "intact" ||
+    state === "changed" ||
+    state === "lost" ||
+    state === "locked"
+  );
 }

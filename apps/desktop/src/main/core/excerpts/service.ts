@@ -16,6 +16,7 @@ import {
 } from "../../../shared/excerpt-text";
 import { getDb } from "../../db";
 import { readNote } from "../note-file";
+import { isAgentCall } from "../note-lock/session";
 import { readSave } from "../pipeline/workers/apply";
 import { activeExcerptWriter } from "./active-excerpts";
 import { captureText } from "./anchor";
@@ -72,11 +73,18 @@ export function createExcerptFromFile(
   return createMediaExcerpt(input, newExcerptId());
 }
 
+/** An agent never sees an Excerpt of a locked Note, even one kept before the lock. */
+function forCaller(views: Array<ExcerptView>): Array<ExcerptView> {
+  return isAgentCall()
+    ? views.filter((view) => view.state !== "locked")
+    : views;
+}
+
 export async function excerptView(id: string): Promise<ExcerptView | null> {
   const db = await getDb();
   const excerpt = getExcerpt(db.$raw, id);
   if (!excerpt) return null;
-  const [view] = await viewExcerpts([excerpt]);
+  const [view] = forCaller(await viewExcerpts([excerpt]));
   return view ?? null;
 }
 
@@ -84,14 +92,14 @@ export async function excerptViews(
   ids: ReadonlyArray<string>,
 ): Promise<Array<ExcerptView>> {
   const db = await getDb();
-  return viewExcerpts(getExcerpts(db.$raw, [...new Set(ids)]));
+  return forCaller(await viewExcerpts(getExcerpts(db.$raw, [...new Set(ids)])));
 }
 
 export async function listExcerptViews(
   options: ExcerptListOptions,
 ): Promise<Array<ExcerptView>> {
   const db = await getDb();
-  return viewExcerpts(listExcerpts(db.$raw, options));
+  return forCaller(await viewExcerpts(listExcerpts(db.$raw, options)));
 }
 
 /** Deletes an Excerpt and keeps it a while, so Undo can put it back with its images. */

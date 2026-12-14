@@ -147,8 +147,11 @@ async function keptPassages(
   cited: ReadonlyArray<string>,
   admit: RecallDeps["citeSaves"],
 ): Promise<Array<KeptPassage>> {
+  /** A locked Note's Excerpts quote its words, so memory never reads them. */
   const live = `JOIN saves s ON s.id = e.source_id
     WHERE s.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM json_each(s.files) lf
+        WHERE json_extract(lf.value, '$.kind') = '${LOCKED_NOTE_KIND}')
       AND (s.sensitive_score IS NULL OR s.sensitive_score < ?)`;
   const match = anyWords(question);
   const matching = match
