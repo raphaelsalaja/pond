@@ -8,6 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { migratePond } from "../../database/migrations";
 import { ensureAssetIndex } from "../duplicates/asset-index";
+import { ensureExcerptTables } from "../excerpts/excerpt-index";
 import { compileKeywordWhere } from "../keyword-query";
 import {
   deleteOrphanDocumentText,
@@ -86,6 +87,7 @@ describe.skipIf(!nativeSqliteAvailable())("PDF document text", () => {
     sqlite = new Database(":memory:");
     migratePond(sqlite);
     ensureAssetIndex(sqlite);
+    ensureExcerptTables(sqlite);
   });
 
   afterEach(() => {

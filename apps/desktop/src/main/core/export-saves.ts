@@ -11,6 +11,7 @@ import {
 } from "@pond/schema/db";
 import { isGroup } from "@pond/schema/filters/types";
 import type { Query } from "@pond/schema/filters/types";
+import { isLockedNote } from "@shared/locked-note";
 import { inArray } from "drizzle-orm";
 import { getDb } from "../db";
 import { saveDir } from "../paths";
@@ -86,9 +87,14 @@ async function exportSelection(
   const unique = [...new Set(ids.filter(Boolean))];
   if (unique.length === 0) throw new Error("Select Saves to export.");
   const db = await getDb();
-  const rows = await db.select().from(saves).where(inArray(saves.id, unique));
-  if (rows.length !== unique.length) {
+  const found = await db.select().from(saves).where(inArray(saves.id, unique));
+  if (found.length !== unique.length) {
     throw new Error("One of the selected Saves no longer exists.");
+  }
+  /** A locked Note's file opens only in this Library, so exports, packages and copies leave it out. */
+  const rows = found.filter((save) => !isLockedNote(save));
+  if (rows.length === 0) {
+    throw new Error("Locked Notes can't be exported. Remove the lock first.");
   }
   const memberships = await db
     .select()

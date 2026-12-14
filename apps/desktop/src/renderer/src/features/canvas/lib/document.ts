@@ -18,6 +18,7 @@ type DataOf<Kind extends CanvasItem["kind"]> = Omit<
 >;
 
 export type SaveNode = Node<DataOf<"save">, "save">;
+export type ExcerptNode = Node<DataOf<"excerpt">, "excerpt">;
 export type NoteNode = Node<DataOf<"note">, "note">;
 export type TextNode = Node<DataOf<"text">, "text">;
 export type DrawingNode = Node<DataOf<"drawing">, "drawing">;
@@ -28,6 +29,7 @@ export type CodeNode = Node<DataOf<"code">, "code">;
 export type TopicNode = Node<DataOf<"topic">, "topic">;
 export type CanvasNode =
   | SaveNode
+  | ExcerptNode
   | NoteNode
   | TextNode
   | DrawingNode
@@ -62,6 +64,7 @@ export interface CanvasSnapshot {
 export const GRID = 24;
 
 const SAVE_SIZE = { width: 240, height: 216 };
+const EXCERPT_SIZE = { width: 280, height: 200 };
 const NOTE_SIZE = { width: 192, height: 192 };
 const TEXT_SIZE = { width: 264, height: 48 };
 const FIGURE_SIZE = { width: 192, height: 192 };
@@ -193,6 +196,8 @@ export function toNode(item: CanvasItem): CanvasNode {
   switch (item.kind) {
     case "save":
       return { ...base, type: "save", data: dataOf(item) };
+    case "excerpt":
+      return { ...base, type: "excerpt", data: dataOf(item) };
     case "note":
       return { ...base, type: "note", data: dataOf(item) };
     case "text":
@@ -225,6 +230,8 @@ export function toItem(node: CanvasNode): CanvasItem {
   switch (node.type) {
     case "save":
       return { ...node.data, ...frame, kind: "save" };
+    case "excerpt":
+      return { ...node.data, ...frame, kind: "excerpt" };
     case "note":
       return { ...node.data, ...frame, kind: "note" };
     case "text":
@@ -341,6 +348,25 @@ export function placeSaves(
     },
     columns,
   );
+}
+
+/** Excerpt cards in a row centred on the point. */
+export function placeExcerpts(
+  excerptIds: ReadonlyArray<string>,
+  center: XYPosition,
+): Array<CanvasItem> {
+  const width =
+    excerptIds.length * EXCERPT_SIZE.width + (excerptIds.length - 1) * GAP;
+  const left = snap(center.x - width / 2);
+  const top = snap(center.y - EXCERPT_SIZE.height / 2);
+  return excerptIds.map((excerptId, index) => ({
+    kind: "excerpt",
+    id: newId(),
+    excerptId,
+    x: left + index * (EXCERPT_SIZE.width + GAP),
+    y: top,
+    ...EXCERPT_SIZE,
+  }));
 }
 
 /** A batch from a folder lands to the right of everything on the board, so it never covers existing work. */
@@ -803,7 +829,14 @@ function copyOf(source: CanvasSnapshot, offset: XYPosition): CanvasSnapshot {
   return { items, connectors };
 }
 
-/** Saves sit on a board once, so a duplicate copies everything else and the connectors between the copies. */
+/** What sits on a board only once: a Save, or an Excerpt. Null for anything else. */
+export function boardKey(item: CanvasItem): string | null {
+  if (item.kind === "save") return item.saveId;
+  if (item.kind === "excerpt") return `excerpt:${item.excerptId}`;
+  return null;
+}
+
+/** Saves and Excerpts sit on a board once, so a duplicate copies everything else and the connectors between the copies. */
 export function duplicateOf(
   snapshot: CanvasSnapshot,
   ids: ReadonlySet<string>,
@@ -811,7 +844,7 @@ export function duplicateOf(
   return copyOf(
     {
       items: snapshot.items.filter(
-        (item) => ids.has(item.id) && item.kind !== "save",
+        (item) => ids.has(item.id) && boardKey(item) === null,
       ),
       connectors: snapshot.connectors,
     },
@@ -839,7 +872,7 @@ export function clipText(clip: CanvasSnapshot): string {
     .join("\n\n");
 }
 
-/** A pasted clip keeps its layout and lands centred on the point, skipping Saves the board already holds. */
+/** A pasted clip keeps its layout and lands centred on the point, skipping Saves and Excerpts the board already holds, by `boardKey`. */
 export function pasteOf(
   clip: CanvasSnapshot,
   center: XYPosition,
@@ -847,9 +880,10 @@ export function pasteOf(
 ): CanvasSnapshot {
   const seen = new Set(onBoard);
   const items = clip.items.filter((item) => {
-    if (item.kind !== "save") return true;
-    if (seen.has(item.saveId)) return false;
-    seen.add(item.saveId);
+    const key = boardKey(item);
+    if (key === null) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
     return true;
   });
   const box = extentOf(items);

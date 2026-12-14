@@ -40,6 +40,7 @@ import type { AssignOption } from "./assign-menu";
 import { AssignmentChip } from "./chip";
 import { DetailSection } from "./detail-section";
 import { EnrichedText } from "./enriched-text";
+import { Excerpts } from "./excerpts";
 import { FavoriteButton } from "./favorite";
 import { FileSwitcher } from "./file-switcher";
 import type { FilePager } from "./file-switcher";
@@ -463,6 +464,7 @@ export function SaveInspector({
         )}
       </DetailSection>
       {single ? <MentionedIn saveId={single.id} /> : null}
+      {single ? <Excerpts saveId={single.id} /> : null}
       <SaveProperties saves={saves} rating={rating} onRate={setRating} />
       {texts.map((entry) => (
         <EnrichedText key={entry.title} title={entry.title} text={entry.text} />

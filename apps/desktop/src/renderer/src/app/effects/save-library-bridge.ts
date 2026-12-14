@@ -1,4 +1,10 @@
-import { addSavesToCanvas, canvases, createCanvas } from "@/features/canvas";
+import {
+  addExcerptsToCanvas,
+  addSavesToCanvas,
+  canvases,
+  createCanvas,
+  createCanvasWithExcerpts,
+} from "@/features/canvas";
 import { selectLibraryNav } from "@/features/library/components/folder-sidebar/navigation";
 import {
   lastUsedFolderId,
@@ -66,4 +72,6 @@ registerSaveLibraryBridge({
   canvasesSnapshot: () => canvases.snapshot(),
   addSavesToCanvas: (canvasId, ids) => addSavesToCanvas(canvasId, ids),
   createCanvasWithSaves: (ids) => createCanvas(ids),
+  addExcerptsToCanvas: (canvasId, ids) => addExcerptsToCanvas(canvasId, ids),
+  createCanvasWithExcerpts: (ids) => createCanvasWithExcerpts(ids),
 });

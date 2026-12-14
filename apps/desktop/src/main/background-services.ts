@@ -24,6 +24,8 @@ import {
 } from "./core/global-shortcuts";
 import { syncLibraryRootMetadata } from "./core/library-ops";
 import { stopLibraryTransfers } from "./core/library-transfers";
+import { startNoteLockSession } from "./core/note-lock/auto-lock";
+import { sweepLockedNotes } from "./core/note-lock/lock-note";
 import { flushGovernor } from "./core/pipeline/rate-governor";
 import {
   releaseReconcilerForQuit,
@@ -91,6 +93,7 @@ export async function startBackgroundServices(
   }
 
   watchLibraryFolder();
+  startNoteLockSession();
 
   try {
     await syncLibraryRootMetadata();
@@ -122,6 +125,9 @@ export async function startBackgroundServices(
   );
   await recoverInterruptedSyncs().catch((cause: unknown) =>
     log.warn("[pond] interrupted-sync recovery failed", cause),
+  );
+  await sweepLockedNotes().catch((cause: unknown) =>
+    log.warn("[pond] locked Note sweep failed", cause),
   );
   registerTrashCron();
   registerInboxSnoozeCron();
