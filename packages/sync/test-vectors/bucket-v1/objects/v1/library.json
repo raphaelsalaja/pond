@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "libraryId": "fixture-library",
+  "createdAt": "2026-12-14T08:48:14.741Z",
+  "keys": [
+    {
+      "kind": "password",
+      "kdf": {
+        "algorithm": "scrypt",
+        "salt": "5yuoMfVXDWwvrmnct0f7Rg==",
+        "cost": 1024,
+        "blockSize": 8,
+        "parallelization": 1
+      },
+      "sealed": "IgUS+0KOj+1I87bppPWeyBd+cMtS/NRSAifyvoUHehNAJ+wgzuDaZtg1g8CZ+PqMmr0ECYQ1cnaUdEVG"
+    },
+    {
+      "kind": "recovery",
+      "kdf": {
+        "algorithm": "scrypt",
+        "salt": "fOPOgUYQjAL1w7FCa4FUlw==",
+        "cost": 1024,
+        "blockSize": 8,
+        "parallelization": 1
+      },
+      "sealed": "M2+SD0/wKdhculuZzIyWUq9IqG1ZZE3gjvbquFVDuXW1oo3fuf22aM4TJrRiVxBf63VjjbZdW1vYBOKV"
+    }
+  ]
+}

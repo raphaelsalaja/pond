@@ -1,0 +1,49 @@
+{
+  "password": "fixture password",
+  "libraryId": "fixture-library",
+  "devices": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "Studio",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "Laptop"
+  },
+  "files": {
+    "items/s1.info/info.json": {
+      "sha256": "8b547ce301d834ca44f3119f1c9df39c6984d275ae2716070f50a7350a38f8f2",
+      "json": {
+        "schema": 4,
+        "id": "s1",
+        "title": "Tidepool at Dusk",
+        "tags": ["sea", "blue"],
+        "savedAt": "2026-01-01T00:00:00.000Z",
+        "files": [
+          {
+            "kind": "original",
+            "path": "original.bin",
+            "sha256": "",
+            "size": 0
+          }
+        ]
+      }
+    },
+    "items/s1.info/original.bin": {
+      "sha256": "08472b4ac9f051d0f0d61da2da807fd221aa109e83ee42cc4904fa616ea2dd6f"
+    },
+    "items/s3.info/info.json": {
+      "sha256": "9457f71cde0c640f89f2ca9429560bf0831ddf812de8cc6e4d5ca4097b527696",
+      "json": {
+        "schema": 4,
+        "id": "s3"
+      }
+    },
+    "items/s3.info/note.md": {
+      "sha256": "556120da42cbb325ea0a67aff7e8e39d30c95a65c1b9c42cd70f104da0413380"
+    },
+    "metadata.json": {
+      "sha256": "e9a12a07f81d0a404f342fd2db4793acc461347fc8df16774644b02ecbc14541",
+      "json": {
+        "id": "fixture-library"
+      }
+    }
+  },
+  "conflictCopies": ["items/s3.info/note (conflict from Studio).md"],
+  "recoveryCode": "YJZ0-DSDY-D6JE-CGYM-N5N6-KQ5P-33DW-D2ZP"
+}

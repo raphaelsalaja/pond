@@ -1,0 +1,579 @@
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, sep } from "node:path";
+import type { JsonObject } from "@pond/schema/json";
+import { afterEach, describe, expect, it } from "vitest";
+import type { LibraryKeys } from "./crypto";
+import { seal } from "./crypto";
+import type { SyncEngine, SyncEngineOptions } from "./engine";
+import { BrokenLogError, createSyncEngine, MassDeleteError } from "./engine";
+import type { LocalFiles } from "./files";
+import { createNodeFiles, LibraryFolderMissingError } from "./files";
+import { createRemoteLibrary, openRemoteLibrary } from "./library";
+import type { Batch, Entry, Head } from "./protocol";
+import { remoteKeys } from "./protocol";
+import type { MemoryRemote } from "./remote";
+import { createMemoryRemote } from "./remote";
+import type { StateStore } from "./state";
+import { createMemoryStateStore } from "./state";
+
+const FAST_KDF = { cost: 1024, blockSize: 8, parallelization: 1 };
+const roots: Array<string> = [];
+
+afterEach(() => {
+  for (const root of roots.splice(0))
+    rmSync(root, { recursive: true, force: true });
+});
+
+interface Device {
+  root: string;
+  state: StateStore;
+  engine: SyncEngine;
+  write(path: string, content: string | Uint8Array): Promise<void>;
+  read(path: string): Promise<string | null>;
+  list(): Promise<Array<string>>;
+}
+
+function device(
+  name: string,
+  remote: MemoryRemote,
+  keys: LibraryKeys,
+  state: StateStore = createMemoryStateStore(),
+  root: string = mkdtempSync(join(tmpdir(), `pond-sync-${name}-`)),
+  snapshotEvery = 256,
+  extra: Partial<SyncEngineOptions> & {
+    wrap?: (files: LocalFiles) => LocalFiles;
+    include?: (path: string) => boolean;
+  } = {},
+): Device {
+  roots.push(root);
+  const { wrap, include, ...overrides } = extra;
+  const files = createNodeFiles(root, include ? { include } : {});
+  const engine = createSyncEngine({
+    remote,
+    files: wrap ? wrap(files) : files,
+    state,
+    keys,
+    deviceName: name,
+    chunkBytes: 16 * 1024,
+    snapshotEvery,
+    discoverEvery: 1,
+    ...overrides,
+  });
+  return {
+    root,
+    state,
+    engine,
+    async write(path, content) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      await writeFile(join(root, path), content);
+    },
+    async read(path) {
+      return readFile(join(root, path), "utf8").catch(() => null);
+    },
+    async list() {
+      const found = await readdir(root, {
+        recursive: true,
+        withFileTypes: true,
+      });
+      return found
+        .flatMap((item) => {
+          if (!item.isFile()) return [];
+          const path = relative(root, join(item.parentPath, item.name))
+            .split(sep)
+            .join("/");
+          return path.startsWith(".") ? [] : [path];
+        })
+        .sort();
+    },
+  };
+}
+
+async function pair() {
+  const remote = createMemoryRemote();
+  const created = await createRemoteLibrary(
+    remote,
+    "library-1",
+    "secret",
+    FAST_KDF,
+  );
+  const opened = await openRemoteLibrary(remote, "secret");
+  return {
+    remote,
+    keys: created.keys,
+    a: device("Studio", remote, created.keys),
+    b: device("Laptop", remote, opened.keys),
+  };
+}
+
+const info = (fields: JsonObject) =>
+  `${JSON.stringify({ schema: 4, ...fields }, null, 2)}\n`;
+
+function intruderEntry(path: string): Entry {
+  return {
+    path,
+    version: { device: "intruder", counter: 1 },
+    basedOn: [],
+    deleted: false,
+    size: 4,
+    mtimeMs: 1,
+    sha256: "",
+    chunks: [],
+    inline: Buffer.from("evil").toString("base64"),
+  };
+}
+
+async function putSealed(
+  remote: MemoryRemote,
+  keys: LibraryKeys,
+  key: string,
+  value: Batch | Head,
+): Promise<string> {
+  const body = new Uint8Array(Buffer.from(JSON.stringify(value)));
+  const box = seal(keys.logSealKey, body, key);
+  await remote.put(key, box);
+  return createHash("sha256").update(box).digest("hex");
+}
+
+/** Whether this machine's temp folder ignores case, as APFS and NTFS do by default. */
+function ignoresCase(): boolean {
+  const root = mkdtempSync(join(tmpdir(), "pond-sync-Case-"));
+  roots.push(root);
+  return existsSync(root.replace("Case", "case"));
+}
+
+describe("sync engine", () => {
+  it("brings a new Save from one Library to the other, chunks and all", async () => {
+    const { a, b } = await pair();
+    const image = randomBytes(40 * 1024);
+    await a.write("items/abc.info/info.json", info({ title: "Night" }));
+    await a.write("items/abc.info/image.png", image);
+
+    expect((await a.engine.sync()).sent).toBe(2);
+    expect((await b.engine.sync()).received).toBe(2);
+
+    expect(await b.read("items/abc.info/info.json")).toBe(
+      info({ title: "Night" }),
+    );
+    expect(await readFile(join(b.root, "items/abc.info/image.png"))).toEqual(
+      image,
+    );
+  });
+
+  it("does nothing when nothing changed", async () => {
+    const { remote, a, b } = await pair();
+    await a.write("items/abc.info/info.json", info({}));
+    await a.engine.sync();
+    await b.engine.sync();
+    const puts = remote.counts.put;
+    expect(await a.engine.sync()).toMatchObject({ sent: 0, received: 0 });
+    expect(await b.engine.sync()).toMatchObject({ sent: 0, received: 0 });
+    expect(remote.counts.put).toBe(puts);
+  });
+
+  it("uploads a file that appears twice only once", async () => {
+    const { remote, a } = await pair();
+    const image = randomBytes(40 * 1024);
+    await a.write("items/one.info/image.png", image);
+    await a.write("items/two.info/image.png", image);
+    await a.engine.sync();
+    const chunkPuts = [...remote.objects.keys()].filter((key) =>
+      key.includes("/objects/"),
+    );
+    expect(chunkPuts).toHaveLength(3);
+  });
+
+  it("merges info.json edited on both devices", async () => {
+    const { a, b } = await pair();
+    await a.write(
+      "items/abc.info/info.json",
+      info({ rating: 0, favorite: false }),
+    );
+    await a.engine.sync();
+    await b.engine.sync();
+
+    await a.write(
+      "items/abc.info/info.json",
+      info({ rating: 5, favorite: false }),
+    );
+    await b.write(
+      "items/abc.info/info.json",
+      info({ rating: 0, favorite: true }),
+    );
+    await a.engine.sync();
+    expect((await b.engine.sync()).merged).toBe(1);
+    expect((await a.engine.sync()).merged).toBe(1);
+
+    const merged = { schema: 4, rating: 5, favorite: true };
+    expect(
+      JSON.parse((await a.read("items/abc.info/info.json")) ?? ""),
+    ).toEqual(merged);
+    expect(await b.read("items/abc.info/info.json")).toBe(
+      await a.read("items/abc.info/info.json"),
+    );
+
+    expect(await a.engine.sync()).toMatchObject({ sent: 0, merged: 0 });
+    expect(await b.engine.sync()).toMatchObject({ sent: 0, merged: 0 });
+  });
+
+  it("keeps a conflict copy of a note edited on both devices", async () => {
+    const { a, b } = await pair();
+    await a.write("items/abc.info/note.md", "first");
+    await a.engine.sync();
+    await b.engine.sync();
+
+    await a.write("items/abc.info/note.md", "from studio");
+    await b.write("items/abc.info/note.md", "from laptop");
+    await a.engine.sync();
+    await b.engine.sync();
+    await a.engine.sync();
+    await b.engine.sync();
+
+    const files = await a.list();
+    expect(files).toEqual(await b.list());
+    const copies = files.filter((path) => path.includes("(conflict from"));
+    expect(copies).toHaveLength(1);
+    const kept = [
+      await a.read("items/abc.info/note.md"),
+      await a.read(copies[0] ?? ""),
+    ];
+    expect(kept.sort((x, y) => (x ?? "").localeCompare(y ?? ""))).toEqual([
+      "from laptop",
+      "from studio",
+    ]);
+  });
+
+  it("carries deletions and moves to Trash", async () => {
+    const { a, b } = await pair();
+    await a.write("items/abc.info/info.json", info({}));
+    await a.write("items/abc.info/image.png", randomBytes(20 * 1024));
+    await a.write("items/old.info/info.json", info({}));
+    await a.engine.sync();
+    await b.engine.sync();
+
+    await mkdir(join(a.root, "trash"), { recursive: true });
+    await rename(
+      join(a.root, "items/abc.info"),
+      join(a.root, "trash/abc.info"),
+    );
+    await rm(join(a.root, "items/old.info"), { recursive: true });
+    await a.engine.sync();
+    await b.engine.sync();
+
+    expect(await b.list()).toEqual([
+      "trash/abc.info/image.png",
+      "trash/abc.info/info.json",
+    ]);
+    expect(await readdir(join(b.root, "items")).catch(() => [])).toEqual([]);
+  });
+
+  it("keeps an edit made while another device deleted the file", async () => {
+    const { a, b } = await pair();
+    await a.write("items/abc.info/info.json", info({ rating: 0 }));
+    await a.engine.sync();
+    await b.engine.sync();
+
+    await rm(join(a.root, "items/abc.info/info.json"));
+    await b.write("items/abc.info/info.json", info({ rating: 3 }));
+    await a.engine.sync();
+    await b.engine.sync();
+    await a.engine.sync();
+
+    expect(await a.read("items/abc.info/info.json")).toBe(info({ rating: 3 }));
+    expect(await b.read("items/abc.info/info.json")).toBe(info({ rating: 3 }));
+  });
+
+  it("finishes a sync that was cut off, without sending anything twice", async () => {
+    const { remote, a, b } = await pair();
+    await a.write("items/abc.info/info.json", info({}));
+    remote.failPuts(1, 1);
+    await expect(a.engine.sync()).rejects.toThrow("Put failed");
+
+    expect((await a.engine.sync()).sent).toBe(1);
+    await b.engine.sync();
+    expect(await b.read("items/abc.info/info.json")).toBe(info({}));
+    expect(a.state.getCursor(a.engine.device)).toBe(1);
+  });
+
+  it("recovers batches it committed but didn't record", async () => {
+    const { remote, keys, a } = await pair();
+    await a.write("items/abc.info/info.json", info({}));
+    await a.engine.sync();
+
+    const lost = createMemoryStateStore();
+    lost.setMeta("device", a.engine.device);
+    const restarted = device("Studio", remote, keys, lost, a.root);
+    expect(await restarted.engine.sync()).toMatchObject({
+      sent: 0,
+      received: 0,
+    });
+    expect(lost.getCursor(a.engine.device)).toBe(1);
+  });
+
+  it("adopts files both Libraries already had instead of sending them again", async () => {
+    const { a, b } = await pair();
+    const image = randomBytes(20 * 1024);
+    await a.write("items/abc.info/image.png", image);
+    await b.write("items/abc.info/image.png", image);
+    await a.engine.sync();
+    expect(await b.engine.sync()).toMatchObject({ sent: 0, received: 0 });
+  });
+
+  it("lets a new device start from a snapshot", async () => {
+    const { remote, keys, a } = await pair();
+    const snapshotting = device("Studio", remote, keys, a.state, a.root, 2);
+    for (let index = 0; index < 5; index += 1) {
+      await snapshotting.write(
+        `items/${index}.info/info.json`,
+        info({ index }),
+      );
+      await snapshotting.engine.sync();
+    }
+    const joined = device("Phone", remote, keys);
+    const gets = remote.counts.get;
+    await joined.engine.sync();
+    expect(await joined.list()).toEqual(await snapshotting.list());
+    const batchReads = remote.counts.get - gets;
+    expect(batchReads).toBeLessThan(5);
+  });
+
+  it("refuses paths that would leave the Library", async () => {
+    const { remote, keys, a } = await pair();
+    const outside = mkdtempSync(join(tmpdir(), "pond-sync-outside-"));
+    roots.push(outside);
+    const last = await putSealed(
+      remote,
+      keys,
+      remoteKeys.batch("intruder", 1),
+      {
+        device: "intruder",
+        deviceName: "Intruder",
+        seq: 1,
+        prev: "",
+        createdAt: new Date().toISOString(),
+        entries: [
+          intruderEntry(`../${outside.split("/").at(-1)}/evil`),
+          intruderEntry(".hidden/evil"),
+          intruderEntry("ok/../../evil"),
+        ],
+      },
+    );
+    await putSealed(remote, keys, remoteKeys.head("intruder"), {
+      seq: 1,
+      last,
+      snapshotSeq: 0,
+      deviceName: "Intruder",
+    });
+
+    await a.engine.sync();
+    expect(await readdir(outside)).toEqual([]);
+    expect(await a.list()).toEqual([]);
+  });
+
+  it("refuses to sync when the Library folder is gone, instead of deleting everything", async () => {
+    const { remote, a, b } = await pair();
+    await a.write("items/abc.info/info.json", info({}));
+    await a.engine.sync();
+    await b.engine.sync();
+
+    await rename(a.root, `${a.root}-moved`);
+    roots.push(`${a.root}-moved`);
+    const puts = remote.counts.put;
+    await expect(a.engine.sync()).rejects.toThrow(LibraryFolderMissingError);
+    expect(remote.counts.put).toBe(puts);
+    await b.engine.sync();
+    expect(await b.read("items/abc.info/info.json")).toBe(info({}));
+  });
+
+  it("holds a scan that would delete nearly the whole Library", async () => {
+    const { remote, a, b } = await pair();
+    for (let index = 0; index < 25; index += 1) {
+      await a.write(`items/${index}.info/info.json`, info({ index }));
+    }
+    await a.engine.sync();
+    await b.engine.sync();
+
+    await rm(join(a.root, "items"), { recursive: true });
+    const puts = remote.counts.put;
+    await expect(a.engine.sync()).rejects.toThrow(MassDeleteError);
+    expect(remote.counts.put).toBe(puts);
+    await b.engine.sync();
+    expect(await b.list()).toHaveLength(25);
+  });
+
+  it("still sends deleting a few files", async () => {
+    const { a, b } = await pair();
+    for (let index = 0; index < 25; index += 1) {
+      await a.write(`items/${index}.info/info.json`, info({ index }));
+    }
+    await a.engine.sync();
+    await b.engine.sync();
+
+    await rm(join(a.root, "items/3.info"), { recursive: true });
+    expect((await a.engine.sync()).sent).toBe(1);
+    expect((await b.engine.sync()).removed).toBe(1);
+  });
+
+  it("never writes a batch twice when a head write landed but reported failure", async () => {
+    const { remote, a, b } = await pair();
+    await a.write("items/one.info/info.json", info({ one: true }));
+    await a.engine.sync();
+
+    await a.write("items/two.info/info.json", info({ two: true }));
+    remote.failPuts(1, 1, true);
+    await expect(a.engine.sync()).rejects.toThrow("Put failed");
+    await b.engine.sync();
+    expect(await b.read("items/two.info/info.json")).toBe(info({ two: true }));
+
+    await a.write("items/three.info/info.json", info({ three: true }));
+    expect((await a.engine.sync()).sent).toBe(1);
+    expect(a.state.getCursor(a.engine.device)).toBe(3);
+    await b.engine.sync();
+    expect(await b.list()).toEqual([
+      "items/one.info/info.json",
+      "items/three.info/info.json",
+      "items/two.info/info.json",
+    ]);
+  });
+
+  it("refuses a batch an old copy of the bucket put back", async () => {
+    const { remote, a, b } = await pair();
+    await a.write("items/abc.info/info.json", info({ rating: 1 }));
+    remote.failPuts(1, 1);
+    await expect(a.engine.sync()).rejects.toThrow("Put failed");
+    const key = remoteKeys.batch(a.engine.device, 1);
+    const uncommitted = remote.objects.get(key);
+
+    await a.write("items/abc.info/info.json", info({ rating: 2 }));
+    await a.engine.sync();
+    if (uncommitted) remote.objects.set(key, uncommitted);
+
+    await expect(b.engine.sync()).rejects.toThrow(BrokenLogError);
+    expect(await b.list()).toEqual([]);
+  });
+
+  it("keeps an edit made while a download ran", async () => {
+    const { a, remote, keys } = await pair();
+    await a.write("items/abc.info/note.md", "one");
+    await a.engine.sync();
+    let editing = false;
+    const b = device("Laptop", remote, keys, undefined, undefined, 256, {
+      wrap: (files) => ({
+        ...files,
+        async write(path, parts, expected) {
+          if (editing) {
+            await writeFile(join(b.root, path), "typed during the download");
+          }
+          return files.write(path, parts, expected);
+        },
+      }),
+    });
+    await b.engine.sync();
+
+    await a.write("items/abc.info/note.md", "two");
+    await a.engine.sync();
+    editing = true;
+    expect((await b.engine.sync()).deferred).toBe(1);
+    editing = false;
+    expect(await b.read("items/abc.info/note.md")).toBe(
+      "typed during the download",
+    );
+  });
+
+  it.runIf(ignoresCase())(
+    "carries a rename that only changes case without deleting the file",
+    async () => {
+      const { a, b } = await pair();
+      await a.write("items/abc.info/Note.md", "keep me");
+      await a.engine.sync();
+      await b.engine.sync();
+
+      await rename(
+        join(a.root, "items/abc.info/Note.md"),
+        join(a.root, "items/abc.info/note.md"),
+      );
+      await a.engine.sync();
+      await b.engine.sync();
+      await a.engine.sync();
+
+      for (const side of [a, b]) {
+        expect(await side.list()).toEqual(["items/abc.info/note.md"]);
+        expect(await side.read("items/abc.info/note.md")).toBe("keep me");
+      }
+    },
+  );
+
+  it("doesn't send deletes for files the Library stopped including", async () => {
+    const { a, b, remote, keys } = await pair();
+    await a.write("items/abc.info/info.json", info({}));
+    await a.write("cache/abc.bin", "cached");
+    await a.engine.sync();
+    await b.engine.sync();
+
+    const narrowed = device("Studio", remote, keys, a.state, a.root, 256, {
+      include: (path) => !path.startsWith("cache"),
+    });
+    expect((await narrowed.engine.sync()).sent).toBe(0);
+    await b.engine.sync();
+    expect(await b.read("cache/abc.bin")).toBe("cached");
+  });
+
+  it("starts as a new device when its state was copied to another computer", async () => {
+    const { remote, keys, a, b } = await pair();
+    const first = device("Studio", remote, keys, a.state, a.root, 256, {
+      machineId: "mac-1",
+    });
+    await first.write("items/abc.info/info.json", info({}));
+    await first.engine.sync();
+
+    const copied = device("Studio", remote, keys, a.state, a.root, 256, {
+      machineId: "mac-2",
+    });
+    expect(copied.engine.device).not.toBe(first.engine.device);
+    await copied.write("items/new.info/info.json", info({ fresh: true }));
+    expect((await copied.engine.sync()).sent).toBe(1);
+    await b.engine.sync();
+    expect(await b.list()).toEqual([
+      "items/abc.info/info.json",
+      "items/new.info/info.json",
+    ]);
+  });
+
+  it("won't write through a symlinked folder that leaves the Library", async () => {
+    const { a, b } = await pair();
+    const outside = mkdtempSync(join(tmpdir(), "pond-sync-outside-"));
+    roots.push(outside);
+    await b.write("items/abc.info/linked/evil.md", "evil");
+    await b.write("items/abc.info/info.json", info({}));
+    await b.engine.sync();
+
+    await mkdir(join(a.root, "items/abc.info"), { recursive: true });
+    await symlink(outside, join(a.root, "items/abc.info/linked"));
+    const report = await a.engine.sync();
+    expect(report.deferred).toBe(1);
+    expect(await readdir(outside)).toEqual([]);
+    expect(await a.read("items/abc.info/info.json")).toBe(info({}));
+  });
+
+  it("lets the rest sync when a path is a file here and a folder elsewhere", async () => {
+    const { a, b } = await pair();
+    await a.write("items/abc.info/extra", "a file");
+    await b.write("items/abc.info/extra/inner.md", "a folder");
+    await b.write("items/abc.info/info.json", info({}));
+    await a.engine.sync();
+    await b.engine.sync();
+    const report = await a.engine.sync();
+    expect(report.deferred).toBeGreaterThan(0);
+    expect(await a.read("items/abc.info/info.json")).toBe(info({}));
+  });
+});
