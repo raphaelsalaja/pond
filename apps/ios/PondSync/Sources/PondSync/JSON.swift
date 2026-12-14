@@ -1,0 +1,133 @@
+import Foundation
+
+/// A parsed JSON value. Object key order isn't kept: the phone only reads merged records, it never writes them.
+public enum JSON: Hashable, Sendable, Codable {
+  case null
+  case bool(Bool)
+  case number(Double)
+  case string(String)
+  case array([JSON])
+  case object([String: JSON])
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.singleValueContainer()
+    if container.decodeNil() {
+      self = .null
+    } else if let value = try? container.decode(Bool.self) {
+      self = .bool(value)
+    } else if let value = try? container.decode(Double.self) {
+      self = .number(value)
+    } else if let value = try? container.decode(String.self) {
+      self = .string(value)
+    } else if let value = try? container.decode([JSON].self) {
+      self = .array(value)
+    } else {
+      self = .object(try container.decode([String: JSON].self))
+    }
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    switch self {
+    case .null: try container.encodeNil()
+    case .bool(let value): try container.encode(value)
+    case .number(let value): try container.encode(value)
+    case .string(let value): try container.encode(value)
+    case .array(let value): try container.encode(value)
+    case .object(let value): try container.encode(value)
+    }
+  }
+
+  /// Nil when the bytes aren't JSON.
+  public static func parse(_ data: Data) -> JSON? {
+    try? JSONDecoder().decode(JSON.self, from: data)
+  }
+
+  public subscript(key: String) -> JSON? {
+    if case .object(let fields) = self { return fields[key] }
+    return nil
+  }
+
+  public var string: String? {
+    if case .string(let value) = self { return value }
+    return nil
+  }
+
+  public var number: Double? {
+    if case .number(let value) = self { return value }
+    return nil
+  }
+
+  public var bool: Bool? {
+    if case .bool(let value) = self { return value }
+    return nil
+  }
+
+  public var array: [JSON]? {
+    if case .array(let value) = self { return value }
+    return nil
+  }
+}
+
+/// A port of `packages/sync/src/merge.ts`. A nil slot is a key or record one side doesn't have.
+enum JSONMerge {
+  /// Three-way merge of two edits of one JSON document. Where both sides changed the same value, `oursWins` picks the side.
+  static func merge(base: JSON?, ours: JSON, theirs: JSON, oursWins: Bool) -> JSON {
+    slot(base, ours, theirs, oursWins) ?? ours
+  }
+
+  private static func slot(_ base: JSON?, _ ours: JSON?, _ theirs: JSON?, _ oursWins: Bool) -> JSON? {
+    if ours == theirs { return ours }
+    if base == ours { return theirs }
+    if base == theirs { return ours }
+    /// An edit beats a delete, so nothing written on one device disappears because another removed it.
+    guard let ours else { return theirs }
+    guard let theirs else { return ours }
+    if case .object(let left) = ours, case .object(let right) = theirs {
+      if case .object(let root) = base {
+        return records(root, left, right, oursWins)
+      }
+      return records([:], left, right, oursWins)
+    }
+    if let left = idList(ours), let right = idList(theirs) {
+      return idLists(idList(base) ?? [], left, right, oursWins)
+    }
+    return oursWins ? ours : theirs
+  }
+
+  private static func records(
+    _ base: [String: JSON], _ ours: [String: JSON], _ theirs: [String: JSON], _ oursWins: Bool
+  ) -> JSON {
+    var merged: [String: JSON] = [:]
+    for key in Set(ours.keys).union(theirs.keys) {
+      if let value = slot(base[key], ours[key], theirs[key], oursWins) {
+        merged[key] = value
+      }
+    }
+    return .object(merged)
+  }
+
+  /// Arrays whose items are all records with a unique string `id`, such as folders or saved views.
+  private static func idList(_ value: JSON?) -> [(id: String, value: JSON)]? {
+    guard case .array(let items) = value, !items.isEmpty else { return nil }
+    var seen = Set<String>()
+    var out: [(id: String, value: JSON)] = []
+    for item in items {
+      guard let id = item["id"]?.string, seen.insert(id).inserted else { return nil }
+      out.append((id, item))
+    }
+    return out
+  }
+
+  private static func idLists(
+    _ base: [(id: String, value: JSON)], _ ours: [(id: String, value: JSON)],
+    _ theirs: [(id: String, value: JSON)], _ oursWins: Bool
+  ) -> JSON {
+    let baseItems = Dictionary(base.map { ($0.id, $0.value) }, uniquingKeysWith: { first, _ in first })
+    let ourItems = Dictionary(ours.map { ($0.id, $0.value) }, uniquingKeysWith: { first, _ in first })
+    let theirItems = Dictionary(theirs.map { ($0.id, $0.value) }, uniquingKeysWith: { first, _ in first })
+    let ids = ours.map(\.id) + theirs.map(\.id).filter { ourItems[$0] == nil }
+    return .array(
+      ids.compactMap { slot(baseItems[$0], ourItems[$0], theirItems[$0], oursWins) })
+  }
+}

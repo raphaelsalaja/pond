@@ -211,6 +211,16 @@ jobs:
       - name: Desktop memory budgets
         run: pnpm --filter @pond/desktop smoke:memory
 
+  ios:
+    # PondSync reads packages/sync/test-vectors, so a format change on either side fails here.
+    runs-on: xcode-27
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: PondSync tests
+        run: swift test --package-path apps/ios/PondSync
+
   # The native dependency set (better-sqlite3 rebuild, sqlite-vec, sharp,
   # onnxruntime, ffmpeg-static) resolves to linux-arm64 builds only here, so
   # this is the job that catches an arm64 break in any of them.
