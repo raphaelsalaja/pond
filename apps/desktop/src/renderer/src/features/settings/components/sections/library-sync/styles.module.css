@@ -1,0 +1,13 @@
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-xl);
+}
+
+.switch {
+  align-self: flex-start;
+}
+
+.code {
+  font-family: var(--ds-font-mono);
+}

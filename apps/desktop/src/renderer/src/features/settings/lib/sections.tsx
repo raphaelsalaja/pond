@@ -10,6 +10,7 @@ import {
 } from "@/features/settings/lib/config-harvesting";
 import { healthSection } from "@/features/settings/lib/config-health";
 import { librarySection } from "@/features/settings/lib/config-library";
+import { librarySyncSection } from "@/features/settings/lib/config-library-sync";
 import { localApiSection } from "@/features/settings/lib/config-local-api";
 import { mcpSection } from "@/features/settings/lib/config-mcp";
 import { processingSection } from "@/features/settings/lib/config-processing";
@@ -46,6 +47,11 @@ const LocalApiSection = lazyWithPreload(() =>
     (m) => m.LocalApiSection,
   ),
 );
+const LibrarySyncSection = lazyWithPreload(() =>
+  import("@/features/settings/components/sections/library-sync").then(
+    (m) => m.LibrarySyncSection,
+  ),
+);
 const ShareLinksSection = lazyWithPreload(() =>
   import("@/features/share-links/section").then((m) => m.ShareLinksSection),
 );
@@ -60,6 +66,7 @@ export const SECTION_PRELOADS = [
   PersonalizationSection.preload,
   McpSection.preload,
   LocalApiSection.preload,
+  LibrarySyncSection.preload,
   ShareLinksSection.preload,
   ShortcutSettings.preload,
   ScheduleSection.preload,
@@ -155,6 +162,7 @@ export const SECTION_CONFIGS = new Map<string, SectionConfig>([
     },
   ],
   ["library", librarySection],
+  ["library-sync", { ...librarySyncSection, component: LibrarySyncSection }],
   ["health", healthSection],
   ["storage", storageSection],
   ["share-links", { ...shareLinksSection, component: ShareLinksSection }],

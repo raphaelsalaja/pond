@@ -1,5 +1,6 @@
 export { selectLibraryNav } from "./components/folder-sidebar/navigation";
 export { viewAccountItems } from "./lib/view-account-items";
+export { switchLibrary } from "./lib/library-location";
 export { enterAll } from "./operations/enter-folder";
 export { useCommandContext } from "./state/command-context";
 export { useFolders } from "./state/folders";
