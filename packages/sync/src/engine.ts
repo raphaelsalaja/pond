@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { LibraryKeys } from "./crypto";
 import { chunkId, open, seal } from "./crypto";
 import type { FileStat, LocalFiles } from "./files";
-import { syncsByDefault } from "./files";
+import { OutsideLibraryError, syncsByDefault } from "./files";
 import type { Json } from "./merge";
 import { formatJson, jsonEqual, mergeJson, parseJson } from "./merge";
 import type { Batch, Entry, Head, Snapshot, Version } from "./protocol";
@@ -17,7 +17,7 @@ import {
   versionId,
 } from "./protocol";
 import type { RemoteStore } from "./remote";
-import type { StateStore } from "./state";
+import type { LocalRecord, StateStore } from "./state";
 import { addEntry, commonAncestor, missingAncestors, sameHeads } from "./state";
 
 export interface SyncEngineOptions {
@@ -39,6 +39,12 @@ export interface SyncEngineOptions {
   maxBatchBytes?: number;
   chunkBytes?: number;
   now?: () => number;
+  /**
+   * Identifies this computer. When it differs from the one the state was made on, as after
+   * Migration Assistant copies it to a new Mac, this computer starts as a new device so two
+   * computers never write one log.
+   */
+  machineId?: string;
   /** Called as files go out and come in, for showing how far a long sync has got. */
   onProgress?: (progress: SyncProgress) => void;
 }
@@ -76,6 +82,58 @@ export class MissingObjectError extends Error {
     super(`The bucket is missing ${key}.`);
     this.name = "MissingObjectError";
   }
+}
+
+/** Thrown when a device's log doesn't chain to its head, as when an old object was restored into the bucket. */
+export class BrokenLogError extends Error {
+  constructor(key: string) {
+    super(`${key} in the bucket doesn't match the rest of its log.`);
+    this.name = "BrokenLogError";
+  }
+}
+
+/**
+ * Thrown instead of sending a scan that deletes nearly every file, which is what a moved,
+ * emptied or unmounted Library folder looks like. Nothing is sent while it stands.
+ */
+export class MassDeleteError extends Error {
+  readonly count: number;
+  constructor(count: number) {
+    super(
+      `Pond stopped before deleting ${count} files from every device, nearly the whole Library. Check that the Library folder is where Pond expects it.`,
+    );
+    this.name = "MassDeleteError";
+    this.count = count;
+  }
+}
+
+/** A scan this large that deletes at least `MASS_DELETE_SHARE` of the Library's files is held. */
+const MASS_DELETE_MIN = 20;
+const MASS_DELETE_SHARE = 0.9;
+
+/** Errors from a path that's a file on one device and a folder on another. That path waits; the rest syncs. */
+const CLASH_CODES = new Set(["EISDIR", "ENOTDIR", "EEXIST", "ENOTEMPTY"]);
+
+function isFileFolderClash(cause: unknown): boolean {
+  return (
+    cause instanceof Error &&
+    "code" in cause &&
+    CLASH_CODES.has(String(cause.code))
+  );
+}
+
+/** Whether the file on disk is still what the record says, so it's safe to replace or remove. */
+function isClean(record: LocalRecord | null, local: FileStat | null): boolean {
+  if (!record || record.deleted) return local === null;
+  return (
+    local !== null &&
+    local.size === record.size &&
+    local.mtimeMs === record.mtimeMs
+  );
+}
+
+function sha256Hex(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
 }
 
 const TEXT_EXTENSIONS = /\.(?:md|markdown|txt)$/i;
@@ -183,31 +241,63 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     options.conflictCopy ?? ((path: string) => TEXT_EXTENSIONS.test(path));
 
   let device = state.getMeta("device");
+  const machine = state.getMeta("machine");
+  if (
+    device &&
+    options.machineId &&
+    machine !== null &&
+    machine !== options.machineId
+  ) {
+    /** Copied from another computer: keep what's known about the Library, but write as a new device. */
+    state.transaction(() => {
+      for (const key of ["counter", "snapshotSeq", "chain"]) {
+        state.setMeta(key, "");
+      }
+    });
+    device = null;
+  }
   if (!device) {
     device = randomBytes(16).toString("hex");
     state.setMeta("device", device);
   }
+  if (options.machineId) state.setMeta("machine", options.machineId);
   const self = device;
   state.setMeta(`name:${self}`, options.deviceName);
   let cycle = 0;
   let running: Promise<SyncReport> | null = null;
 
+  async function readBox<T>(
+    schema: z.ZodType<T>,
+    key: string,
+  ): Promise<{ value: T; hash: string } | null> {
+    const box = await remote.get(key);
+    if (!box) return null;
+    const plain = open(keys.logSealKey, box, key);
+    return {
+      value: schema.parse(JSON.parse(Buffer.from(plain).toString("utf8"))),
+      hash: sha256Hex(box),
+    };
+  }
+
   async function readSealed<T>(
     schema: z.ZodType<T>,
     key: string,
   ): Promise<T | null> {
-    const box = await remote.get(key);
-    if (!box) return null;
-    const plain = open(keys.logSealKey, box, key);
-    return schema.parse(JSON.parse(Buffer.from(plain).toString("utf8")));
+    return (await readBox(schema, key))?.value ?? null;
   }
 
+  /** Returns the hash of the sealed box, which the next batch and the head chain to. */
   async function writeSealed(
     key: string,
     value: Batch | Head | Snapshot,
-  ): Promise<void> {
-    await remote.put(key, seal(keys.logSealKey, encode(value), key));
+  ): Promise<string> {
+    const box = seal(keys.logSealKey, encode(value), key);
+    await remote.put(key, box);
+    return sha256Hex(box);
   }
+
+  /** The hash of the last batch read from, or written by, a device. */
+  const chainKey = (id: string) => (id === self ? "chain" : `chain:${id}`);
 
   function knownDevices(): Array<string> {
     const stored = state.getMeta("devices");
@@ -218,25 +308,41 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     return state.getMeta(`name:${id}`) ?? id.slice(0, 6);
   }
 
-  /** Reads `log/<from>` through `log/<to>` of one device in windows, handing each batch to `apply` in order. */
+  /**
+   * Reads `log/<from>` through `log/<to>` of one device in windows, handing each batch to `apply`
+   * in order. Each batch must name the hash of the one before it, starting from `chain`, and the
+   * last must hash to `end`, so an old or swapped batch is refused before anything is applied.
+   */
   async function readLog(
     id: string,
     from: number,
     to: number,
-    apply: (batch: Batch) => void,
+    chain: string,
+    end: string,
+    apply: (batch: Batch, hash: string) => void,
   ): Promise<void> {
+    let previous = chain;
     for (let start = from; start <= to; start += BATCH_WINDOW) {
       const seqs: Array<number> = [];
       for (let seq = start; seq <= to && seq < start + BATCH_WINDOW; seq += 1)
         seqs.push(seq);
-      const batches = await mapLimit(seqs, concurrency, async (seq) => {
+      const read = await mapLimit(seqs, concurrency, async (seq) => {
         const key = remoteKeys.batch(id, seq);
-        const batch = await readSealed<Batch>(BatchSchema, key);
-        if (!batch) throw new MissingObjectError(key);
-        return batch;
+        const found = await readBox<Batch>(BatchSchema, key);
+        if (!found) throw new MissingObjectError(key);
+        return { ...found, key };
       });
+      for (const { value, hash, key } of read) {
+        if (value.prev !== previous || value.seq !== Number(key.slice(-10))) {
+          throw new BrokenLogError(key);
+        }
+        previous = hash;
+      }
+      if (start + BATCH_WINDOW > to && previous !== end) {
+        throw new BrokenLogError(remoteKeys.batch(id, to));
+      }
       state.transaction(() => {
-        for (const batch of batches) apply(batch);
+        for (const { value, hash } of read) apply(value, hash);
       });
     }
   }
@@ -246,7 +352,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       if (!isSafePath(entry.path) || entry.version.device !== id) return;
       if (addEntry(state, entry)) changed.add(entry.path);
       if (id === self) {
-        const counter = Number(state.getMeta("counter") ?? "0");
+        const counter = Number(state.getMeta("counter") || "0");
         if (entry.version.counter > counter) {
           state.setMeta("counter", String(entry.version.counter));
         }
@@ -259,22 +365,30 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     const changed = new Set<string>();
     const take = taker(id, changed);
     let cursor = state.getCursor(id);
+    let chain = state.getMeta(chainKey(id)) ?? "";
     state.setMeta(`name:${id}`, head.deviceName);
     if (cursor === 0 && head.snapshotSeq > 0) {
       const key = remoteKeys.snapshot(id);
       const snapshot = await readSealed<Snapshot>(SnapshotSchema, key);
       if (snapshot && snapshot.seq === head.snapshotSeq) {
+        if (snapshot.seq === head.seq && snapshot.last !== head.last) {
+          throw new BrokenLogError(key);
+        }
         state.transaction(() => {
           for (const entry of snapshot.entries) take(entry);
           state.setCursor(id, snapshot.seq);
+          state.setMeta(chainKey(id), snapshot.last);
           state.setMeta(`skipped:${id}`, String(snapshot.seq));
+          state.setMeta(`skippedChain:${id}`, snapshot.last);
         });
         cursor = snapshot.seq;
+        chain = snapshot.last;
       }
     }
-    await readLog(id, cursor + 1, head.seq, (batch) => {
+    await readLog(id, cursor + 1, head.seq, chain, head.last, (batch, hash) => {
       for (const entry of batch.entries) take(entry);
       state.setCursor(id, batch.seq);
+      state.setMeta(chainKey(id), hash);
     });
     return changed;
   }
@@ -300,9 +414,16 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       for (const id of devices) {
         const skipped = Number(state.getMeta(`skipped:${id}`) ?? "0");
         const take = taker(id, new Set());
-        await readLog(id, 1, skipped, (batch) => {
-          for (const entry of batch.entries) take(entry);
-        });
+        await readLog(
+          id,
+          1,
+          skipped,
+          "",
+          state.getMeta(`skippedChain:${id}`) ?? "",
+          (batch) => {
+            for (const entry of batch.entries) take(entry);
+          },
+        );
         state.setMeta(`skipped:${id}`, "0");
       }
     }
@@ -389,6 +510,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     const seen = new Set<string>();
     const candidates: Array<{ path: string } & FileStat> = [];
     for await (const file of files.walk()) {
+      if (!isSafePath(file.path)) continue;
       seen.add(file.path);
       const record = state.getRecord(file.path);
       if (
@@ -400,6 +522,33 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         continue;
       }
       candidates.push(file);
+    }
+    /**
+     * A file this device tracked and no longer sees was deleted here. A path the Library no
+     * longer includes wasn't, so it stays as it is on other devices.
+     */
+    let live = 0;
+    for (const path of state.recordPaths()) {
+      const record = state.getRecord(path);
+      if (!record || record.deleted || !files.includes(path)) continue;
+      live += 1;
+      if (seen.has(path)) continue;
+      changes.push({
+        path,
+        version: { device: self, counter: 0 },
+        basedOn: record.heads.map(parseVersion),
+        deleted: true,
+        size: 0,
+        mtimeMs: now(),
+        sha256: "",
+        chunks: [],
+      });
+    }
+    if (
+      changes.length >= MASS_DELETE_MIN &&
+      changes.length >= live * MASS_DELETE_SHARE
+    ) {
+      throw new MassDeleteError(changes.length);
     }
     let scanned = 0;
     if (candidates.length > 0) progress("sending", 0, candidates.length);
@@ -429,8 +578,11 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           (entry) =>
             entry && !entry.deleted && entry.sha256 === prepared.sha256,
         );
-      if (same && !record) {
-        /** Another device already sent this exact file, as when two computers shared one Library before syncing. */
+      if (same) {
+        /**
+         * A current version already holds this exact file: another device sent it, as when two
+         * computers shared one Library before syncing, or this one did and quit before recording it.
+         */
         state.setRecord(file.path, {
           size: file.size,
           mtimeMs: file.mtimeMs,
@@ -450,20 +602,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         ...prepared,
       });
     });
-    for (const path of state.recordPaths()) {
-      const record = state.getRecord(path);
-      if (seen.has(path) || !record || record.deleted) continue;
-      changes.push({
-        path,
-        version: { device: self, counter: 0 },
-        basedOn: record.heads.map(parseVersion),
-        deleted: true,
-        size: 0,
-        mtimeMs: now(),
-        sha256: "",
-        chunks: [],
-      });
-    }
     return changes.sort((a, b) => (a.path < b.path ? -1 : 1));
   }
 
@@ -478,6 +616,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     await writeSealed(remoteKeys.snapshot(self), {
       device: self,
       seq,
+      last: state.getMeta("chain") ?? "",
       entries,
     } satisfies Snapshot);
     state.setMeta("snapshotSeq", String(seq));
@@ -485,7 +624,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
   /** Commits local changes as batches. A batch only counts once the head points at it. */
   async function commit(changes: Array<Entry>): Promise<number> {
-    let counter = Number(state.getMeta("counter") ?? "0");
+    let counter = Number(state.getMeta("counter") || "0");
     let sent = 0;
     while (sent < changes.length) {
       const batch: Array<Entry> = [];
@@ -505,16 +644,22 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         bytes += size;
       }
       const seq = state.getCursor(self) + 1;
-      const snapshotSeq = Number(state.getMeta("snapshotSeq") ?? "0");
-      await writeSealed(remoteKeys.batch(self, seq), {
+      const snapshotSeq = Number(state.getMeta("snapshotSeq") || "0");
+      /**
+       * If the head write fails after it landed, this device hasn't recorded `seq`. The next
+       * sync reads its own head before scanning, so it never writes `seq` again.
+       */
+      const last = await writeSealed(remoteKeys.batch(self, seq), {
         device: self,
         deviceName: options.deviceName,
         seq,
+        prev: state.getMeta("chain") ?? "",
         createdAt: new Date(now()).toISOString(),
         entries: batch,
       } satisfies Batch);
       await writeSealed(remoteKeys.head(self), {
         seq,
+        last,
         snapshotSeq,
         deviceName: options.deviceName,
       } satisfies Head);
@@ -530,6 +675,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           });
         }
         state.setCursor(self, seq);
+        state.setMeta("chain", last);
         state.setMeta("counter", String(counter));
       });
       sent += batch.length;
@@ -537,6 +683,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         await writeSnapshot(seq);
         await writeSealed(remoteKeys.head(self), {
           seq,
+          last,
           snapshotSeq: seq,
           deviceName: options.deviceName,
         } satisfies Head);
@@ -659,29 +806,50 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       const copy = `${folder}${stem} (conflict from ${from}${suffix})${extension}`;
       const existing = await files.stat(copy);
       if (!existing) {
-        await files.write(copy, entryContent(loser));
-        return true;
+        return (await files.write(copy, entryContent(loser), null)) !== null;
       }
       if ((await hashLocal(copy, existing.size)) === loser.sha256) return false;
     }
     return false;
   }
 
+  /** Whether any current version of a path holds a file. */
+  function isLive(path: string): boolean {
+    return state
+      .getHeads(path)
+      .some((id) => state.getEntry(id)?.deleted === false);
+  }
+
   async function applyPath(path: string, report: SyncReport): Promise<void> {
+    if (!files.includes(path)) return;
     const heads = state.getHeads(path);
     const record = state.getRecord(path);
     if (heads.length === 0 || (record && sameHeads(heads, record.heads)))
       return;
     const target = await resolve(path, heads);
-    const local = await files.stat(path);
-    const clean = record
-      ? record.deleted
-        ? local === null
-        : local !== null &&
-          local.size === record.size &&
-          local.mtimeMs === record.mtimeMs
-      : local === null;
-    const settle = (stat: FileStat | null) =>
+    let local = await files.stat(path);
+    let clean = isClean(record, local);
+    /**
+     * On a case-insensitive disk, `note.md` finds `Note.md`. When that's the other spelling of a
+     * renamed file, it's this path's file; when both spellings are live, the two can't share one
+     * folder here, so this path waits rather than overwrite the other.
+     */
+    const spelled = local ? await files.spelling(path) : null;
+    if (spelled && spelled !== path) {
+      if (target.deleted) {
+        settle(null);
+        return;
+      }
+      if (isLive(spelled)) {
+        report.deferred += 1;
+        return;
+      }
+      await files.rename(spelled, path);
+      local = await files.stat(path);
+      clean = isClean(state.getRecord(spelled), local);
+    }
+
+    function settle(stat: FileStat | null) {
       state.setRecord(path, {
         size: stat?.size ?? 0,
         mtimeMs: stat?.mtimeMs ?? 0,
@@ -689,6 +857,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         deleted: target.deleted,
         heads,
       });
+    }
 
     if (target.deleted) {
       if (!local) {
@@ -706,8 +875,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     /** A clean file still holds what the record says, so only a changed one is read again. */
     const localSha = !local
       ? null
-      : clean
-        ? record?.sha256
+      : clean && record && !record.deleted
+        ? record.sha256
         : await hashLocal(path, local.size);
     if (local && localSha === target.sha256) {
       settle(local);
@@ -720,13 +889,42 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         : target.entry
           ? entryContent(target.entry)
           : single(new Uint8Array(0));
-      settle(await files.write(path, content));
+      const written = await files.write(path, content, local);
+      if (!written) {
+        /** Edited here while it downloaded. The edit goes out next sync. */
+        report.deferred += 1;
+        return;
+      }
+      settle(written);
       if (target.merged) report.merged += 1;
       else report.received += 1;
     }
     for (const loser of target.losers) {
       if (await writeConflictCopy(path, loser)) report.conflicts += 1;
     }
+  }
+
+  /** Paths that fold to one name on a case-insensitive disk are applied one at a time. */
+  const folding = new Map<string, Promise<void>>();
+  function applyFolded(path: string, report: SyncReport): Promise<void> {
+    const key = path.toLowerCase();
+    const next = (folding.get(key) ?? Promise.resolve())
+      .then(() => applyPath(path, report))
+      .catch((cause: unknown) => {
+        if (
+          !isFileFolderClash(cause) &&
+          !(cause instanceof OutsideLibraryError)
+        ) {
+          throw cause;
+        }
+        report.deferred += 1;
+      });
+    const settled = next.catch(() => undefined);
+    folding.set(key, settled);
+    void settled.then(() => {
+      if (folding.get(key) === settled) folding.delete(key);
+    });
+    return next;
   }
 
   async function run(): Promise<SyncReport> {
@@ -739,8 +937,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       deferred: 0,
     };
     const changed = new Set<string>();
+    /** Every sync, so a head that landed while its write reported failure is never written twice. */
+    for (const path of await recoverOwn()) changed.add(path);
     if (cycle === 0) {
-      for (const path of await recoverOwn()) changed.add(path);
       for (const path of state.headPaths()) changed.add(path);
     }
     /** Reading first lets the scan recognize files another device already sent. */
@@ -754,7 +953,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     let applied = 0;
     const total = changed.size;
     const apply = async (path: string) => {
-      await applyPath(path, report);
+      await applyFolded(path, report);
       applied += 1;
       progress("receiving", applied, total);
     };

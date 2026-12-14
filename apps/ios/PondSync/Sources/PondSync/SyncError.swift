@@ -9,6 +9,8 @@ public enum SyncError: Error, Equatable, Sendable {
   case noLibrary
   /// An object the Library points to is missing from the bucket.
   case missingObject(String)
+  /// A device's log doesn't chain to its head, as when an old copy of a batch was put back.
+  case brokenLog(String)
   /// An object didn't decode as the format says it should.
   case malformed(String)
   /// The bucket answered with an error.
