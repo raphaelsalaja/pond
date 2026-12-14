@@ -88,9 +88,11 @@ function useExcerptQuery(read: ExcerptRead | null): ExcerptList {
     };
   }, [key]);
   if (key === null) return { views: NONE, ready: true };
-  return result?.key === key
-    ? { views: result.views, ready: true }
-    : { views: NONE, ready: false };
+  if (result?.key === key) return { views: result.views, ready: true };
+  /** A set of ids that grew or shrank keeps what it had while it reads again, so cards don't blank. */
+  const keep =
+    result && key.startsWith("ids:") && result.key.startsWith("ids:");
+  return { views: keep ? result.views : NONE, ready: false };
 }
 
 /** A Save's Excerpts, newest first. */
