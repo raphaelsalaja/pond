@@ -18,6 +18,7 @@ export interface Size {
 
 export const MIN_SIZE = {
   save: { width: 140, height: 120 },
+  excerpt: { width: 200, height: 96 },
   note: { width: 120, height: 80 },
   text: { width: 80, height: 32 },
   drawing: { width: 8, height: 8 },

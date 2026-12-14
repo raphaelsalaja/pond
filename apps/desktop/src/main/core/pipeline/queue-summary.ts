@@ -11,8 +11,8 @@ const QUICK_RETRY = "('retry_backoff', 'worker_capacity')";
 const ACTIVE = "('pending', 'deferred', 'running', 'blocked', 'dead')";
 
 /**
- * The sidebar polls this every 2 s. Counting each status through its index, and each Save once,
- * reads about a third of what one pass over every wide task row did.
+ * The sidebar polls this every 2 s on the main process. Count active tasks before joining Saves;
+ * CROSS JOIN keeps SQLite from reordering that lookup back into a Save scan.
  */
 export function queryQueueSummary(sqlite: Database.Database): QueueSummary {
   return QueueSummarySchema.parse(
@@ -31,13 +31,15 @@ export function queryQueueSummary(sqlite: Database.Database): QueueSummary {
           (SELECT COUNT(*) FROM tasks WHERE status = 'cancelled') AS cancelled,
           (SELECT COUNT(*) FROM tasks WHERE status = 'dead') AS dead,
           (
-            SELECT COUNT(*) FROM saves s
+            SELECT COUNT(*)
+            FROM (
+              SELECT DISTINCT save_id
+              FROM tasks
+              WHERE status IN ${ACTIVE}
+            ) active_saves
+            CROSS JOIN saves s ON s.id = active_saves.save_id
             WHERE s.status != 'complete'
               AND s.deleted_at IS NULL
-              AND EXISTS (
-                SELECT 1 FROM tasks t
-                WHERE t.save_id = s.id AND t.status IN ${ACTIVE}
-              )
           ) AS actionable`,
       )
       .get(),

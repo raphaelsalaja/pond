@@ -19,6 +19,7 @@ import { FilterQuery } from "../shared/filter-query";
 import type { FishEvent, FishOpen } from "../shared/fish-contracts";
 import type { HapticPattern } from "../shared/haptics";
 import type { LibrarySwitchEvent } from "../shared/library-switch-contracts";
+import type { NoteLockStatus } from "../shared/locked-note";
 import { MachinePaceWireSchema } from "../shared/machine-pace";
 import type { MachinePaceWire } from "../shared/machine-pace";
 import type { NotificationEvent } from "../shared/notification-contracts";
@@ -467,6 +468,13 @@ const api = {
     };
     ipcRenderer.on(IPC.machinePaceChanged, listener);
     return () => ipcRenderer.off(IPC.machinePaceChanged, listener);
+  },
+
+  onNoteLock(cb: (status: NoteLockStatus) => void): () => void {
+    const listener = (_: IpcRendererEvent, status: NoteLockStatus) =>
+      cb(status);
+    ipcRenderer.on(IPC.noteLockChanged, listener);
+    return () => ipcRenderer.off(IPC.noteLockChanged, listener);
   },
 
   onSyncStatus(cb: (update: WireSyncStatusUpdate) => void): () => void {

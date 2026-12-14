@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignoreBinaries": ["iconutil", "cl", "lipo", "mkfifo", "ffmpeg"],
+  "ignoreBinaries": ["iconutil", "cl", "lipo", "mkfifo", "ffmpeg", "chflags"],
   "workspaces": {
     "apps/desktop": {
       "entry": [
@@ -31,15 +31,6 @@
     "apps/extension": {
       "entry": ["entrypoints/**/*.{ts,tsx}", "scripts/*.mjs"],
       "project": ["**/*.{ts,tsx}"]
-    },
-    "apps/raycast": {
-      "entry": [
-        "src/*.{ts,tsx}",
-        "src/tools/*.ts",
-        "scripts/*.mjs",
-        "tests/*.test.ts"
-      ],
-      "project": ["src/**/*.{ts,tsx}", "scripts/*.mjs", "tests/**/*.ts"]
     },
     "packages/share-page": {
       "entry": ["src/main.tsx"],

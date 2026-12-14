@@ -23,6 +23,9 @@ export const POND_PROTOCOL = "pond";
 
 export const RENDER_CARD_PAYLOAD_HOST = "_render-card";
 
+/** Serves the images an Excerpt's snapshot carries, from `excerpts/` in the open Library. */
+export const EXCERPT_FILES_HOST = "_excerpts";
+
 export const IPC = {
   tx: "pond:tx",
   txBatch: "pond:tx-batch",
@@ -59,6 +62,7 @@ export const IPC = {
   syncStatus: "pond:sync-status",
   machinePace: "pond:machine-pace",
   machinePaceChanged: "pond:machine-pace-changed",
+  noteLockChanged: "pond:note-lock-changed",
   syncRunAll: "pond:sync-run-all",
   syncCancel: "pond:sync-cancel",
   governorSetPaused: "pond:governor-set-paused",
