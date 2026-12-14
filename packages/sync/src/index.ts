@@ -6,9 +6,19 @@ export type {
   SyncProgress,
   SyncReport,
 } from "./engine";
-export { createSyncEngine, MissingObjectError } from "./engine";
+export {
+  BrokenLogError,
+  createSyncEngine,
+  MassDeleteError,
+  MissingObjectError,
+} from "./engine";
 export type { FileStat, LocalFiles, NodeFilesOptions } from "./files";
-export { createNodeFiles, SYNC_TEMP_FOLDER, syncsByDefault } from "./files";
+export {
+  createNodeFiles,
+  LibraryFolderMissingError,
+  SYNC_TEMP_FOLDER,
+  syncsByDefault,
+} from "./files";
 export type { CreatedLibrary } from "./library";
 export {
   changePassword,

@@ -7,6 +7,7 @@ import {
   scrypt,
 } from "node:crypto";
 import type { KdfParams, WrappedKey } from "./protocol";
+import { KdfParamsSchema } from "./protocol";
 
 const KEY_BYTES = 32;
 const NONCE_BYTES = 12;
@@ -117,8 +118,9 @@ export function deriveWrappingKey(
   secret: string,
   params: KdfParams,
 ): Promise<Uint8Array> {
-  const { cost, blockSize, parallelization } = params;
   return new Promise((resolve, reject) => {
+    /** Refuses settings that would take too much memory, even when they didn't come through `library.json`. A throw here rejects. */
+    const { cost, blockSize, parallelization } = KdfParamsSchema.parse(params);
     scrypt(
       Buffer.from(secret.normalize("NFC"), "utf8"),
       Buffer.from(params.salt, "base64"),
