@@ -34,6 +34,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DragEvent as ReactDragEvent } from "react";
 import { createPortal } from "react-dom";
 import { placeNewNote, showNewNote } from "@/features/saves/lib/create-note";
+import { saveLibraryBridge } from "@/features/saves/lib/library-bridge";
 import { platformGlyphs } from "@/shared/lib/shortcuts";
 import { notify } from "@/shared/lib/toast";
 import {
@@ -286,6 +287,44 @@ function styleBlock(
   Object.assign(block.style, patch);
 }
 
+type CanvasTarget = { kind: "new" } | { kind: "canvas"; id: string };
+
+/** The Canvases an Excerpt of the blocks can go on, read when the submenu opens. */
+function CanvasSubmenu({ onPick }: { onPick: (target: CanvasTarget) => void }) {
+  return (
+    <Menu.SubmenuRoot>
+      <Menu.SubmenuTrigger>
+        <Menu.ItemLabel>Add to Canvas</Menu.ItemLabel>
+      </Menu.SubmenuTrigger>
+      <Menu.Portal>
+        <Menu.Positioner
+          side="inline-end"
+          align="start"
+          sideOffset={4}
+          alignOffset={-6}
+        >
+          <Menu.Popup>
+            {saveLibraryBridge.canvasesSnapshot().map((canvas) => (
+              <Menu.Item
+                key={canvas.id}
+                onClick={() => onPick({ kind: "canvas", id: canvas.id })}
+              >
+                <Menu.ItemLabel>{canvas.name}</Menu.ItemLabel>
+              </Menu.Item>
+            ))}
+            {saveLibraryBridge.canvasesSnapshot().length > 0 ? (
+              <Menu.Separator />
+            ) : null}
+            <Menu.Item onClick={() => onPick({ kind: "new" })}>
+              <Menu.ItemLabel>New Canvas</Menu.ItemLabel>
+            </Menu.Item>
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.SubmenuRoot>
+  );
+}
+
 function logPlacement(cause: unknown): void {
   log.warn("[pond note] couldn't show the new Note", cause);
 }
@@ -526,7 +565,8 @@ export function DraggableBlockPlugin({
     }
   }
 
-  async function excerptFromMenu() {
+  /** Makes an Excerpt of the menu's blocks; with `target`, puts it on that Canvas, or a new one. */
+  async function excerptFromMenu(target?: CanvasTarget) {
     if (!menu || !excerpt) return;
     const keys = editor.read(() =>
       menu.count > 1 ? $selectedCanonicalBlockKeys() : [menu.key],
@@ -545,6 +585,14 @@ export function DraggableBlockPlugin({
       return;
     }
     setAnnouncement("Made an Excerpt.");
+    if (target) {
+      if (target.kind === "new") {
+        saveLibraryBridge.createCanvasWithExcerpts([outcome.id]);
+      } else {
+        saveLibraryBridge.addExcerptsToCanvas(target.id, [outcome.id]);
+      }
+      return;
+    }
     notify({
       id: "note-excerpt",
       title: "Made an Excerpt",
@@ -659,9 +707,14 @@ export function DraggableBlockPlugin({
                     <Menu.ItemLabel>Copy Markdown</Menu.ItemLabel>
                   </Menu.Item>
                   {excerpt ? (
-                    <Menu.Item onClick={() => void excerptFromMenu()}>
-                      <Menu.ItemLabel>Make Excerpt</Menu.ItemLabel>
-                    </Menu.Item>
+                    <>
+                      <Menu.Item onClick={() => void excerptFromMenu()}>
+                        <Menu.ItemLabel>Make Excerpt</Menu.ItemLabel>
+                      </Menu.Item>
+                      <CanvasSubmenu
+                        onPick={(target) => void excerptFromMenu(target)}
+                      />
+                    </>
                   ) : null}
                   {extract ? (
                     <Menu.Item onClick={() => void extractFromMenu()}>
@@ -703,9 +756,14 @@ export function DraggableBlockPlugin({
                     <Menu.ItemLabel>Copy Markdown</Menu.ItemLabel>
                   </Menu.Item>
                   {excerpt ? (
-                    <Menu.Item onClick={() => void excerptFromMenu()}>
-                      <Menu.ItemLabel>Make Excerpt</Menu.ItemLabel>
-                    </Menu.Item>
+                    <>
+                      <Menu.Item onClick={() => void excerptFromMenu()}>
+                        <Menu.ItemLabel>Make Excerpt</Menu.ItemLabel>
+                      </Menu.Item>
+                      <CanvasSubmenu
+                        onPick={(target) => void excerptFromMenu(target)}
+                      />
+                    </>
                   ) : null}
                   {extract ? (
                     <Menu.Item onClick={() => void extractFromMenu()}>

@@ -47,6 +47,7 @@ export const queryOperationAccess = {
   "autoImport.reveal": "hidden",
   "autoImport.set": "review",
   "autoImport.status": "read",
+  "canvases.addExcerpts": "review",
   "canvases.addSaves": "review",
   "canvases.capture": "hidden",
   "canvases.create": "review",
