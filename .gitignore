@@ -46,7 +46,6 @@ Thumbs.db
 apps/extension/dist
 apps/extension/.output
 apps/extension/.wxt
-apps/raycast/raycast-env.d.ts
 # vercel
 .vercel
 

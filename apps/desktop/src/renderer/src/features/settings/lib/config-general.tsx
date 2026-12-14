@@ -3,11 +3,11 @@ import {
   WhatsNewRow,
 } from "@/features/settings/components/sections/general";
 import { NotificationPreferences } from "@/features/settings/components/sections/general/feedback";
+import { LocalApiTokenRow } from "@/features/settings/components/sections/general/local-api-token";
 import {
   MarkdownDefaultAppRow,
   MarkdownQuickLookRow,
 } from "@/features/settings/components/sections/general/markdown-files";
-import { RaycastRow } from "@/features/settings/components/sections/general/raycast";
 import { SidebarPreferences } from "@/features/settings/components/sections/general/sidebar";
 import { SystemPreferences } from "@/features/settings/components/sections/general/system-preferences";
 import {
@@ -271,10 +271,10 @@ export const generalSection = defineCustomSection({
       items: [
         {
           control: "custom",
-          key: "raycast",
-          title: "Raycast",
-          keywords: ["extension", "local API", "token"],
-          render: () => <RaycastRow />,
+          key: "localApiToken",
+          title: "Local API Token",
+          keywords: ["local API", "token", "scripts"],
+          render: () => <LocalApiTokenRow />,
         },
       ],
     }),

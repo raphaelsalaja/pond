@@ -31,11 +31,5 @@
     "packages/theme/src/colors/palette.css",
     "packages/theme/src/colors/scale.css",
     "tools/oxlint/anti-slop"
-  ],
-  "overrides": [
-    {
-      "files": ["apps/raycast/**"],
-      "options": { "printWidth": 120 }
-    }
   ]
 }

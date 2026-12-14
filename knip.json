@@ -32,15 +32,6 @@
       "entry": ["entrypoints/**/*.{ts,tsx}", "scripts/*.mjs"],
       "project": ["**/*.{ts,tsx}"]
     },
-    "apps/raycast": {
-      "entry": [
-        "src/*.{ts,tsx}",
-        "src/tools/*.ts",
-        "scripts/*.mjs",
-        "tests/*.test.ts"
-      ],
-      "project": ["src/**/*.{ts,tsx}", "scripts/*.mjs", "tests/**/*.ts"]
-    },
     "packages/share-page": {
       "entry": ["src/main.tsx"],
       "project": ["**/*.{ts,tsx}"],
