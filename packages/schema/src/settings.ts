@@ -39,7 +39,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     label: "Processing",
     group: "library",
   },
-  { id: "sources", path: "sources", label: "Sources", group: "harvesting" },
+  { id: "schedule", path: "schedule", label: "Schedule", group: "harvesting" },
   {
     id: "downloads",
     path: "downloads",
@@ -78,7 +78,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     label: sourceLabel(source),
     group: "harvesting",
     hidden: true,
-    parent: "sources",
+    parent: "downloads",
   })),
 ];
 
@@ -95,7 +95,7 @@ export const SETTINGS_SECTION_ALIASES: ReadonlyArray<SettingsSectionAlias> = [
   { from: "videos", to: "downloads", anchor: "videos" },
   { from: "agent-models", to: "models" },
   { from: "backups", to: "storage", anchor: "storage-backups" },
-  { from: "schedule", to: "sources", anchor: "schedule" },
+  { from: "sources", to: "downloads", anchor: "site-overrides" },
 ];
 
 export const SETTINGS_GROUP_ORDER: ReadonlyArray<SettingsGroup> = [

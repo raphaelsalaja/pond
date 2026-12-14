@@ -48,7 +48,7 @@ export default function Privacy() {
           On supported sites like X, Instagram, and Pinterest, the extension
           watches the site&apos;s own save and like requests. When you bookmark
           a post there, it sends that post&apos;s address to Pond. Turn this off
-          for any site in Pond under Settings, Browser Extension, Sources.
+          for any site in Pond under Settings, Extension, Sites.
         </p>
         <p>
           When you connect a source in Pond, the extension sends Pond the
