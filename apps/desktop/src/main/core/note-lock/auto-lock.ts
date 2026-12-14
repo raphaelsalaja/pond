@@ -4,7 +4,7 @@ import { broadcast } from "../../lib/broadcast";
 import { currentLibraryKey, lockNotesNow, onNoteLockChange } from "./session";
 
 /** Locked Notes close after this long with no keyboard or mouse use anywhere on the computer. */
-export const NOTE_LOCK_IDLE_SECONDS = 10 * 60;
+const NOTE_LOCK_IDLE_SECONDS = 10 * 60;
 const IDLE_CHECK_MS = 60_000;
 
 let started = false;
