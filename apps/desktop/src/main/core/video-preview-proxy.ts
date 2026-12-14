@@ -4,12 +4,12 @@ import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import log from "electron-log/main.js";
 import { resolvePondSavePath } from "../ipc/helpers";
+import { VIDEO_CACHE_DIR } from "../lib/library-format";
 import { killProcessTree, trackChildProcess } from "../lib/process-tree";
 import { libraryRoot } from "../paths";
 import { binariesAvailable } from "./refresh/binaries";
 
 export const VIDEO_CACHE_HOST = "_video_cache";
-export const VIDEO_CACHE_DIR = "_video_cache";
 const PROXY_TIMEOUT_MS = 30 * 60_000;
 const inFlight = new Map<string, Promise<string | null>>();
 

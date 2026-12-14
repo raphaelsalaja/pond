@@ -1,0 +1,121 @@
+import type {
+  EmptyInput,
+  OkResult,
+  ReasonResult,
+} from "./query-contracts-shared";
+
+/** An S3-compatible bucket: Amazon S3, Cloudflare R2, Backblaze B2 or MinIO. */
+export interface LibrarySyncBucket {
+  /** Empty for Amazon S3. */
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+}
+
+export type LibrarySyncSecretKind = "password" | "recovery";
+
+/** Why the bucket couldn't be used. */
+export type LibrarySyncBucketFailure =
+  | "keys_rejected"
+  | "no_bucket"
+  | "unreachable"
+  | "bucket_error"
+  | "newer_format";
+
+/** What the bucket holds: nothing yet, this Library, or another Library. */
+export type LibrarySyncBucketContents =
+  | "empty"
+  | "this_library"
+  | "other_library";
+
+export interface LibrarySyncProgress {
+  phase: "sending" | "receiving";
+  done: number;
+  total: number;
+}
+
+export type LibrarySyncState =
+  | "off"
+  | "syncing"
+  | "idle"
+  | "paused"
+  | "offline"
+  | "error"
+  | "blocked";
+
+export interface LibrarySyncJoin {
+  path: string;
+  state: "downloading" | "ready" | "failed";
+  progress: LibrarySyncProgress | null;
+  error: string | null;
+}
+
+export interface LibrarySyncStatus {
+  state: LibrarySyncState;
+  bucket: string | null;
+  endpoint: string | null;
+  lastSyncedAt: number | null;
+  progress: LibrarySyncProgress | null;
+  error: string | null;
+  /** Set when `state` is `blocked`: the cloud drive the Library is in, or `copy` for a copy of a synced Library. */
+  blockedBy: string | null;
+  /** A synced Library being downloaded into a new folder, before it opens. */
+  join: LibrarySyncJoin | null;
+}
+
+export interface LibrarySyncQueryInputs {
+  "librarySync.status": EmptyInput;
+  "librarySync.checkBucket": LibrarySyncBucket;
+  "librarySync.create": { bucket: LibrarySyncBucket; password: string };
+  "librarySync.connect": {
+    bucket: LibrarySyncBucket;
+    secret: string;
+    kind: LibrarySyncSecretKind;
+  };
+  "librarySync.join": {
+    bucket: LibrarySyncBucket;
+    secret: string;
+    kind: LibrarySyncSecretKind;
+  };
+  "librarySync.dismissJoin": EmptyInput;
+  "librarySync.syncNow": EmptyInput;
+  "librarySync.pause": EmptyInput;
+  "librarySync.resume": EmptyInput;
+  "librarySync.disconnect": EmptyInput;
+}
+
+export interface LibrarySyncQueryResults {
+  "librarySync.status": LibrarySyncStatus;
+  "librarySync.checkBucket": ReasonResult<
+    LibrarySyncBucketFailure,
+    { contents: LibrarySyncBucketContents }
+  >;
+  "librarySync.create": ReasonResult<
+    LibrarySyncBucketFailure | "not_empty" | "no_library" | "in_cloud_drive",
+    { recoveryCode: string }
+  >;
+  "librarySync.connect": ReasonResult<
+    | LibrarySyncBucketFailure
+    | "wrong_secret"
+    | "empty"
+    | "other_library"
+    | "no_library"
+    | "in_cloud_drive"
+  >;
+  "librarySync.join": ReasonResult<
+    | LibrarySyncBucketFailure
+    | "wrong_secret"
+    | "empty"
+    | "this_library"
+    | "cancelled"
+    | "not_empty_folder",
+    { path: string }
+  >;
+  "librarySync.dismissJoin": OkResult;
+  "librarySync.syncNow": OkResult;
+  "librarySync.pause": OkResult;
+  "librarySync.resume": OkResult;
+  "librarySync.disconnect": OkResult;
+}

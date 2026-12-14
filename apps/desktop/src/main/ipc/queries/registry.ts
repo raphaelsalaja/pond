@@ -31,6 +31,7 @@ import { inspectQueries } from "./inspect";
 import { libraryQueries } from "./library";
 import { libraryHealthQueries } from "./library-health";
 import { libraryRepairQueries } from "./library-repairs";
+import { librarySyncQueries } from "./library-sync";
 import { mediaProcessingQueries } from "./media-processing";
 import { mediaUnderstandingQueries } from "./media-understanding";
 import { memoryQueries } from "./memory";
@@ -81,6 +82,7 @@ const queryRegistry = {
   ...libraryQueries,
   ...libraryRepairQueries,
   ...libraryHealthQueries,
+  ...librarySyncQueries,
   ...notificationQueries,
   ...shareLinkQueries,
   ...mediaUnderstandingQueries,

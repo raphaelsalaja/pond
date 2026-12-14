@@ -23,7 +23,6 @@ import {
   invalidateStorageSnapshot,
   measureDirectory,
 } from "../../core/storage-stats";
-import { VIDEO_CACHE_DIR } from "../../core/video-preview-proxy";
 import {
   electronWebCacheSessions,
   measureWebCache,
@@ -31,6 +30,7 @@ import {
 } from "../../core/web-cache";
 import { closeDb, getDb } from "../../db";
 import { showDock } from "../../dock";
+import { VIDEO_CACHE_DIR } from "../../lib/library-format";
 import { appDataRoot, libraryRoot, thumbnailCacheRoot } from "../../paths";
 import { proxyConfig, proxySessions } from "../../proxy";
 import { runtimeControls } from "../../runtime";

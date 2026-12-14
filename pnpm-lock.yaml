@@ -276,6 +276,9 @@ importers:
       '@pond/schema':
         specifier: workspace:*
         version: link:../../packages/schema
+      '@pond/sync':
+        specifier: workspace:*
+        version: link:../../packages/sync
       '@pond/theme':
         specifier: workspace:*
         version: link:../../packages/theme

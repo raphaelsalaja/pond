@@ -139,7 +139,7 @@ export default defineConfig({
       },
     },
     build: {
-      externalizeDeps: { exclude: ["@pond/schema"] },
+      externalizeDeps: { exclude: ["@pond/schema", "@pond/sync"] },
       rollupOptions: {
         input: {
           index: resolve(__dirname, "src/main/entry.ts"),

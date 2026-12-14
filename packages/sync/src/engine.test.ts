@@ -14,7 +14,7 @@ import type { JsonObject } from "@pond/schema/json";
 import { afterEach, describe, expect, it } from "vitest";
 import type { LibraryKeys } from "./crypto";
 import { seal } from "./crypto";
-import type { SyncEngine } from "./engine";
+import type { SyncEngine, SyncProgress } from "./engine";
 import { createSyncEngine } from "./engine";
 import { createNodeFiles } from "./files";
 import { createRemoteLibrary, openRemoteLibrary } from "./library";
@@ -233,6 +233,42 @@ describe("sync engine", () => {
       "from laptop",
       "from studio",
     ]);
+  });
+
+  it("writes a Save's record after its other files, and reports progress", async () => {
+    const { a, remote, keys } = await pair();
+    await a.write("items/abc.info/info.json", info({}));
+    await a.write("items/abc.info/image.png", randomBytes(40 * 1024));
+    await a.write("items/abc.info/note.md", "hello");
+    await a.engine.sync();
+
+    const root = mkdtempSync(join(tmpdir(), "pond-sync-order-"));
+    roots.push(root);
+    const local = createNodeFiles(root);
+    const written: Array<string> = [];
+    const seen: Array<SyncProgress> = [];
+    const engine = createSyncEngine({
+      remote,
+      keys,
+      state: createMemoryStateStore(),
+      deviceName: "Order",
+      discoverEvery: 1,
+      chunkBytes: 16 * 1024,
+      concurrency: 1,
+      files: {
+        ...local,
+        async write(path, content) {
+          const stat = await local.write(path, content);
+          written.push(path);
+          return stat;
+        },
+      },
+      onProgress: (progress) => seen.push(progress),
+    });
+    await engine.sync();
+
+    expect(written.at(-1)).toBe("items/abc.info/info.json");
+    expect(seen.at(-1)).toEqual({ phase: "receiving", done: 3, total: 3 });
   });
 
   it("carries deletions and moves to Trash", async () => {
