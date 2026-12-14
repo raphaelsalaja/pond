@@ -8,9 +8,15 @@ struct PondApp: App {
 
   nonisolated static let refreshTask = "so.pond.ios.refresh"
 
+  init() {
+    Allo.styleBars()
+  }
+
   var body: some Scene {
     WindowGroup {
       RootView()
+        .allo(.body)
+        .tint(DS.accent)
         .environment(model)
         .task {
           model.start()

@@ -18,14 +18,14 @@ struct ConnectView: View {
           .accessibilityHidden(true)
         VStack(spacing: 8) {
           Text("Open Your Library")
-            .font(.title.bold())
+            .allo(.title1, weight: DS.Weight.bold)
           Text("On your computer, open Pond, go to Settings → Sync and choose Show Code. Then scan it here. Or sign in to Pond Sync, or open your Library from iCloud Drive.")
             .foregroundStyle(.secondary)
         }
         .multilineTextAlignment(.center)
         if let failure = model.pairingFailure {
           Label(failure.message, systemImage: "exclamationmark.triangle")
-            .foregroundStyle(.red)
+            .foregroundStyle(DS.dangerForeground)
             .multilineTextAlignment(.center)
         }
         Spacer()
@@ -96,7 +96,7 @@ struct BucketConnectView: View {
       }
       BucketFields(form: $form, disabled: busy, submit: connect)
       if let failure {
-        Section { Label(failure.message, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+        Section { Label(failure.message, systemImage: "exclamationmark.triangle").foregroundStyle(DS.dangerForeground) }
       }
     }
     .navigationTitle("Connect a Bucket")
@@ -215,7 +215,7 @@ private struct BucketFields: View {
   @ViewBuilder
   private func error(_ field: BucketForm.Field) -> some View {
     if let message = form.missing(field) {
-      Text(message).font(.footnote).foregroundStyle(.red)
+      Text(message).allo(.footnote).foregroundStyle(DS.dangerForeground)
     }
   }
 }
@@ -277,7 +277,7 @@ struct UnlockView: View {
         .disabled(busy)
         if submitted, secret.trimmed.isEmpty {
           Text(kind == .password ? "Enter the sync password." : "Enter the recovery code.")
-            .font(.footnote).foregroundStyle(.red)
+            .allo(.footnote).foregroundStyle(DS.dangerForeground)
         }
       } header: {
         Text(label)
@@ -292,7 +292,7 @@ struct UnlockView: View {
         .disabled(busy)
       }
       if let failure {
-        Section { Label(failure.message, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+        Section { Label(failure.message, systemImage: "exclamationmark.triangle").foregroundStyle(DS.dangerForeground) }
       }
     }
     .onChange(of: secret) { failure = nil }

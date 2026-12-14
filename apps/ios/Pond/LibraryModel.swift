@@ -35,7 +35,11 @@ final class LibraryModel {
   private(set) var sites: [Facet] = []
   private(set) var favoriteCount = 0
   private(set) var unsortedCount = 0
+  private(set) var untaggedCount = 0
+  private(set) var recentCount = 0
   private(set) var trashCount = 0
+  /// Folders pinned to Quick Access on the desktop, in its order.
+  private(set) var quickAccess: [LibraryFolder] = []
   /// Why the last edit didn't reach the bucket.
   var editFailure: String?
   private(set) var refreshing = false
@@ -239,6 +243,8 @@ final class LibraryModel {
         total: try? reader.count(),
         favorites: try? reader.count(SaveQuery(scope: .favorites)),
         unsorted: try? reader.count(SaveQuery(scope: .unsorted)),
+        untagged: try? reader.count(SaveQuery(scope: .untagged)),
+        recent: try? reader.count(SaveQuery(scope: .recentlyAdded)),
         trash: try? reader.count(SaveQuery(scope: .trash)),
         folders: try? reader.folderCounts(),
         tags: try? reader.tags(),
@@ -248,11 +254,17 @@ final class LibraryModel {
     total = counts.total ?? total
     favoriteCount = counts.favorites ?? favoriteCount
     unsortedCount = counts.unsorted ?? unsortedCount
+    untaggedCount = counts.untagged ?? untaggedCount
+    recentCount = counts.recent ?? recentCount
     trashCount = counts.trash ?? trashCount
     folderCounts = counts.folders ?? folderCounts
     tags = counts.tags ?? tags
     sites = counts.sites ?? sites
     folders = (try? await library.folders()) ?? folders
+    if let ids = try? await library.quickAccess() {
+      let byId = Dictionary(folders.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+      quickAccess = ids.compactMap { byId[$0] }
+    }
   }
 
   /// Loads the next page when the grid nears its end.
@@ -275,9 +287,11 @@ final class LibraryModel {
 
   func title(of scope: SaveQuery.Scope) -> String {
     switch scope {
-    case .all: "All Saves"
+    case .all: "All"
     case .favorites: "Favorites"
-    case .unsorted: "Unsorted"
+    case .unsorted: "Uncategorized"
+    case .untagged: "Untagged"
+    case .recentlyAdded: "Recently Added"
     case .trash: "Trash"
     case .tag(let tag): tag
     case .site(let site): site
@@ -326,6 +340,8 @@ final class LibraryModel {
     case .all: return true
     case .favorites: return save.favorite
     case .unsorted: return save.folderIds.isEmpty
+    case .untagged: return save.tags.isEmpty
+    case .recentlyAdded: return true
     case .folder(let id): return save.folderIds.contains(id)
     case .tag(let tag): return save.tags.contains(tag)
     case .site: return true

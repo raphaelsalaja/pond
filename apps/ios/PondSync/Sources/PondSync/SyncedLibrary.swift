@@ -223,6 +223,23 @@ public actor SyncedLibrary {
     }
   }
 
+  private var settingsCache: (sha: String, ids: [String])?
+
+  /// The folders the desktop pinned to Quick Access, in its order, from `settings.json`.
+  public func quickAccess() async throws -> [String] {
+    switch try await source.resolve(LibrarySettings.path) {
+    case .deleted:
+      return []
+    case .merged(let document):
+      return LibrarySettings.quickAccess(document)
+    case .entry(let entry):
+      if let cached = settingsCache, cached.sha == entry.sha256 { return cached.ids }
+      let ids = LibrarySettings.quickAccess(JSON.parse(try await source.content(of: entry)))
+      settingsCache = (entry.sha256, ids)
+      return ids
+    }
+  }
+
   /// Makes a folder, at the top or inside `parentId`.
   @discardableResult
   public func createFolder(name: String, parentId: String? = nil) async throws -> LibraryFolder {

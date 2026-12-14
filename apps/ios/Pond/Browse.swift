@@ -1,7 +1,8 @@
 import PondSync
 import SwiftUI
 
-/// Where to look: the whole Library, favorites, folders, tags, sites and Trash.
+/// Where to look, in the desktop sidebar's order and names: the Library's views, Quick Access,
+/// Folders, then the tags and sites the phone adds for browsing.
 struct Sidebar: View {
   @Bindable var library: LibraryModel
   @State private var showsTags = true
@@ -11,36 +12,55 @@ struct Sidebar: View {
   var body: some View {
     List(selection: selection) {
       Section {
-        row(.all, "All Saves", "square.grid.2x2", library.total)
+        row(.all, "All", "rectangle.stack", library.total)
+        row(.unsorted, "Uncategorized", "folder.badge.minus", library.unsortedCount)
+        row(.untagged, "Untagged", "tag.slash", library.untaggedCount)
+        row(.recentlyAdded, "Recently Added", "calendar.badge.plus", library.recentCount)
         row(.favorites, "Favorites", "heart", library.favoriteCount)
-        row(.unsorted, "Unsorted", "tray", library.unsortedCount)
+        row(.trash, "Trash", "trash", library.trashCount)
       }
-      Section("Folders") {
+      if !library.quickAccess.isEmpty {
+        Section {
+          ForEach(library.quickAccess) { folder in
+            row(.folder(folder.id), folder.name, "folder", library.folderCounts[folder.id] ?? 0)
+          }
+        } header: {
+          header("Quick Access")
+        }
+      }
+      Section {
         ForEach(LibraryFolder.tree(library.folders), id: \.folder.id) { item in
           row(.folder(item.folder.id), item.folder.name, "folder", library.folderCounts[item.folder.id] ?? 0)
-            .padding(.leading, CGFloat(item.depth) * 16)
+            .padding(.leading, CGFloat(item.depth) * DS.Space.xl)
             .contextMenu {
               Button("Rename…", systemImage: "pencil") { naming = .rename(item.folder) }
               Button("New Folder Inside…", systemImage: "folder.badge.plus") { naming = .create(parent: item.folder) }
             }
         }
-        Button("New Folder…", systemImage: "folder.badge.plus") { naming = .create(parent: nil) }
+      } header: {
+        header("Folders") {
+          Button("New Folder", systemImage: "plus") { naming = .create(parent: nil) }
+            .labelStyle(.iconOnly)
+        }
       }
       if !library.tags.isEmpty {
-        Section("Tags", isExpanded: $showsTags) {
+        Section(isExpanded: $showsTags) {
           ForEach(library.tags) { tag in row(.tag(tag.name), tag.name, "tag", tag.count) }
+        } header: {
+          header("Tags")
         }
       }
       if !library.sites.isEmpty {
-        Section("Sites", isExpanded: $showsSites) {
+        Section(isExpanded: $showsSites) {
           ForEach(library.sites) { site in row(.site(site.name), site.name, "globe", site.count) }
+        } header: {
+          header("Sites")
         }
-      }
-      Section {
-        row(.trash, "Trash", "trash", library.trashCount)
       }
     }
     .listStyle(.sidebar)
+    .scrollContentBackground(.hidden)
+    .background(DS.backgroundPrimary)
     .navigationTitle("Library")
     .refreshable { await library.refresh() }
     .sheet(item: $naming) { naming in
@@ -53,17 +73,35 @@ struct Sidebar: View {
     Binding(get: { library.scope }, set: { if let scope = $0 { library.scope = scope } })
   }
 
+  /// A section title in the desktop's style: small, quiet and in title case, with an optional action.
+  private func header(_ title: String, @ViewBuilder action: () -> some View = { EmptyView() }) -> some View {
+    HStack {
+      Text(title)
+        .allo(.footnote, weight: DS.Weight.medium)
+        .foregroundStyle(DS.foregroundTertiary)
+        .textCase(nil)
+      Spacer()
+      action().tint(DS.foregroundTertiary)
+    }
+  }
+
   private func row(_ scope: SaveQuery.Scope, _ title: String, _ symbol: String, _ count: Int) -> some View {
     Label {
       HStack {
-        Text(title).lineLimit(1)
+        Text(title).lineLimit(1).foregroundStyle(DS.foregroundPrimary)
         Spacer()
-        Text(count.formatted()).foregroundStyle(.secondary).monospacedDigit()
+        Text(count.formatted()).foregroundStyle(DS.foregroundTertiary).monospacedDigit()
       }
+      .allo(.body)
     } icon: {
-      Image(systemName: symbol)
+      Image(systemName: symbol).foregroundStyle(DS.foregroundSecondary)
     }
     .tag(scope)
+    .listRowBackground(
+      RoundedRectangle(cornerRadius: DS.Radius.md)
+        .fill(library.scope == scope ? DS.surfaceSecondary : .clear)
+        .padding(.horizontal, DS.Space.md))
+    .listRowSeparator(.hidden)
     .accessibilityValue("\(count) Saves")
   }
 }

@@ -6,7 +6,7 @@ import Foundation
 /// iCloud moves its files. Reads and writes are coordinated, so iCloud downloads a file first
 /// and never sees one half written.
 ///
-/// The phone tracks only the files it indexes: `organization.json`, each Save's `info.json`
+/// The phone tracks only the files it indexes: `organization.json`, `settings.json`, each Save's `info.json`
 /// and `enrichment.json`, and `requests/<id>/request.json`. Images and videos are read when opened.
 final class FolderSource: LibrarySource, @unchecked Sendable {
   let root: URL
@@ -127,7 +127,7 @@ final class FolderSource: LibrarySource, @unchecked Sendable {
   static func isTracked(_ path: String) -> Bool {
     let parts = path.split(separator: "/", omittingEmptySubsequences: false)
     switch parts.count {
-    case 1: return parts[0] == "organization.json"
+    case 1: return parts[0] == "organization.json" || parts[0] == "settings.json"
     case 3:
       if parts[0] == "items" { return parts[1].hasSuffix(".info") && (parts[2] == "info.json" || parts[2] == "enrichment.json") }
       return parts[0] == Substring(SaveRequest.folder) && parts[2] == Substring(SaveRequest.file)
@@ -153,7 +153,7 @@ final class FolderSource: LibrarySource, @unchecked Sendable {
         found[folder.isEmpty ? name : "\(folder)/\(name)"] = file
       }
     }
-    add("", only: ["organization.json"])
+    add("", only: ["organization.json", "settings.json"])
     for (name, _) in list(root.appending(path: "items")) where name.hasSuffix(".info") {
       add("items/\(name)", only: ["info.json", "enrichment.json"])
     }
