@@ -6,9 +6,10 @@ import UIKit
 struct GridDensity: Equatable {
   var columns: Int
 
-  var spacing: CGFloat { columns <= 2 ? 10 : columns == 3 ? 6 : 2 }
+  var spacing: CGFloat { columns <= 2 ? DS.Space.lg : columns == 3 ? DS.Space.md : 2 }
   var inset: CGFloat { columns <= 3 ? 12 : 0 }
-  var cornerRadius: CGFloat { columns <= 2 ? 10 : columns == 3 ? 6 : 0 }
+  /// The desktop's card corner while tiles have gaps; none once they run edge to edge.
+  var cornerRadius: CGFloat { columns <= 3 ? DS.Radius.xs : 0 }
   var showsTitles: Bool { columns <= 3 }
 
   /// The column counts a pinch steps through.

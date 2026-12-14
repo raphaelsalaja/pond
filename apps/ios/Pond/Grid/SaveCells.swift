@@ -39,8 +39,9 @@ final class CellImageLoader {
   }
 }
 
-/// A tile in the grid: the image at its own shape, a heart on favorites, and a title when the
-/// grid has room for one. A Save with no image shows its site and title instead.
+/// A tile in the grid, laid out as the desktop's: the image at its own shape with its file type in
+/// the corner, a heart on favorites, and the title and date centered under it when the grid has
+/// room. A Save with no image shows its site and title instead.
 final class SaveGridCell: UICollectionViewCell {
   static let reuse = "SaveGridCell"
 
@@ -49,7 +50,9 @@ final class SaveGridCell: UICollectionViewCell {
   private let cardSite = UILabel()
   private let cardTitle = UILabel()
   private let heart = UIImageView(image: UIImage(systemName: "heart.fill"))
+  private let typeBadge = BadgeLabel()
   private let titleLabel = UILabel()
+  private let dateLabel = UILabel()
   let loader = CellImageLoader()
   private var showsTitle = true
 
@@ -57,15 +60,16 @@ final class SaveGridCell: UICollectionViewCell {
     super.init(frame: frame)
     imageView.contentMode = .scaleAspectFill
     imageView.clipsToBounds = true
-    imageView.backgroundColor = .secondarySystemFill
+    imageView.backgroundColor = DS.UI.surfaceSecondary
     imageView.layer.cornerCurve = .continuous
     imageView.accessibilityIgnoresInvertColors = true
 
-    card.backgroundColor = .secondarySystemBackground
-    cardSite.font = .preferredFont(forTextStyle: .caption1)
-    cardSite.textColor = .secondaryLabel
+    card.backgroundColor = DS.UI.backgroundTertiary
+    cardSite.font = Allo.font(.caption1)
+    cardSite.textColor = DS.UI.foregroundTertiary
     cardSite.adjustsFontForContentSizeCategory = true
-    cardTitle.font = UIFont.preferredFont(forTextStyle: .subheadline).withWeight(.medium)
+    cardTitle.font = Allo.font(.subheadline, weight: DS.Weight.strong)
+    cardTitle.textColor = DS.UI.foregroundPrimary
     cardTitle.adjustsFontForContentSizeCategory = true
     cardTitle.numberOfLines = 4
     card.addSubview(cardSite)
@@ -78,14 +82,21 @@ final class SaveGridCell: UICollectionViewCell {
     heart.layer.shadowRadius = 2
     heart.layer.shadowOffset = .zero
 
-    titleLabel.font = .preferredFont(forTextStyle: .footnote)
+    titleLabel.font = SaveGridCell.titleFont
     titleLabel.adjustsFontForContentSizeCategory = true
-    titleLabel.textColor = .label
+    titleLabel.textColor = DS.UI.foregroundSecondary
+    titleLabel.textAlignment = .center
+    dateLabel.font = SaveGridCell.dateFont
+    dateLabel.adjustsFontForContentSizeCategory = true
+    dateLabel.textColor = DS.UI.foregroundTertiary
+    dateLabel.textAlignment = .center
 
     contentView.addSubview(imageView)
     imageView.addSubview(card)
+    imageView.addSubview(typeBadge)
     imageView.addSubview(heart)
     contentView.addSubview(titleLabel)
+    contentView.addSubview(dateLabel)
 
     isAccessibilityElement = true
     accessibilityTraits = .button
@@ -98,7 +109,11 @@ final class SaveGridCell: UICollectionViewCell {
     self.titleHeight = showsTitle ? titleHeight : 0
     imageView.layer.cornerRadius = density.cornerRadius
     titleLabel.isHidden = !showsTitle
+    dateLabel.isHidden = !showsTitle
     titleLabel.text = save.title ?? save.siteName ?? save.url
+    dateLabel.text = save.savedAt.map(SaveFormat.date)
+    typeBadge.text = save.typeLabel
+    typeBadge.isHidden = !showsTitle || save.typeLabel == nil
     heart.isHidden = !save.favorite
     let hasImage = save.thumbnail != nil
     card.isHidden = hasImage
@@ -106,7 +121,8 @@ final class SaveGridCell: UICollectionViewCell {
       cardSite.text = save.siteName ?? URL(string: save.url)?.host() ?? "Link"
       cardTitle.text = save.title ?? save.url
     }
-    accessibilityLabel = save.title ?? save.siteName ?? "Untitled Save"
+    accessibilityLabel = [save.title ?? save.siteName ?? "Untitled Save", save.typeLabel].compactMap { $0 }
+      .joined(separator: ", ")
     accessibilityValue = save.favorite ? "Favorite" : nil
 
     let width = bounds.width
@@ -140,12 +156,28 @@ final class SaveGridCell: UICollectionViewCell {
     let heartSize = heart.intrinsicContentSize
     heart.frame = CGRect(
       x: imageView.bounds.maxX - heartSize.width - 6, y: 6, width: heartSize.width, height: heartSize.height)
+    let badgeSize = typeBadge.intrinsicContentSize
+    typeBadge.frame = CGRect(
+      x: 6, y: 6, width: min(badgeSize.width, imageView.bounds.width - 12), height: badgeSize.height)
+    let titleLine = ceil(titleLabel.font.lineHeight)
     titleLabel.frame = CGRect(
-      x: 0, y: imageView.frame.maxY + 6, width: bounds.width, height: max(0, titleHeight - 6))
+      x: 2, y: imageView.frame.maxY + Self.captionGap, width: bounds.width - 4, height: titleLine)
+    dateLabel.frame = CGRect(
+      x: 2, y: titleLabel.frame.maxY + Self.lineGap, width: bounds.width - 4, height: ceil(dateLabel.font.lineHeight))
   }
 
   /// The height under the image the title takes, with its gap; zero when titles are hidden.
   private var titleHeight: CGFloat = 0
+
+  static var titleFont: UIFont { Allo.font(.caption1, weight: DS.Weight.strong) }
+  static var dateFont: UIFont { Allo.font(.caption2).monospacedDigits() }
+  private static let captionGap: CGFloat = DS.Space.md
+  private static let lineGap: CGFloat = DS.Space.xxs
+
+  /// The height the title and date take under an image, with their gaps.
+  static var captionHeight: CGFloat {
+    captionGap + ceil(titleFont.lineHeight) + lineGap + ceil(dateFont.lineHeight) + DS.Space.xs
+  }
 
   override func prepareForReuse() {
     super.prepareForReuse()
@@ -180,14 +212,17 @@ final class SaveListCell: UICollectionViewListCell {
     content.textProperties.numberOfLines = 1
     let site = save.siteName ?? URL(string: save.url)?.host()
     /// A Save with no title already shows its site as the title.
-    content.secondaryText = [save.title == nil ? nil : site, save.savedAt.map(Self.date)]
+    content.secondaryText = [save.title == nil ? nil : site, save.savedAt.map(SaveFormat.date)]
       .compactMap { $0 }.joined(separator: " · ")
-    content.secondaryTextProperties.color = .secondaryLabel
+    content.textProperties.font = Allo.font(.body)
+    content.textProperties.color = DS.UI.foregroundPrimary
+    content.secondaryTextProperties.font = Allo.font(.footnote)
+    content.secondaryTextProperties.color = DS.UI.foregroundTertiary
     content.image = image ?? Self.placeholder(for: save)
     content.imageProperties.reservedLayoutSize = CGSize(width: 52, height: 52)
     content.imageProperties.maximumSize = CGSize(width: 52, height: 52)
-    content.imageProperties.cornerRadius = 6
-    content.imageProperties.tintColor = .secondaryLabel
+    content.imageProperties.cornerRadius = DS.Radius.xs
+    content.imageProperties.tintColor = DS.UI.foregroundTertiary
     contentConfiguration = content
   }
 
@@ -200,26 +235,45 @@ final class SaveListCell: UICollectionViewListCell {
     UIImage(systemName: save.thumbnail == nil ? "link" : "photo")
   }
 
-  private static let formatter: DateFormatter = {
-    let formatter = DateFormatter()
-    formatter.dateStyle = .medium
-    formatter.timeStyle = .none
-    return formatter
-  }()
-
-  private static func date(_ date: Date) -> String { formatter.string(from: date) }
-
   private static func heartAccessory() -> UICellAccessory.CustomViewConfiguration {
     let view = UIImageView(image: UIImage(systemName: "heart.fill"))
-    view.tintColor = .systemPink
+    view.tintColor = DS.UI.danger
     view.accessibilityLabel = "Favorite"
     return .init(customView: view, placement: .trailing())
   }
 }
 
+/// The file type in a tile's corner, as the desktop draws it: small monospaced capitals on a dark chip.
+final class BadgeLabel: UILabel {
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
+      for: .monospacedSystemFont(ofSize: 10, weight: .bold), maximumPointSize: 14)
+    adjustsFontForContentSizeCategory = true
+    textColor = DS.UI.backgroundTertiary
+    backgroundColor = DS.UI.foregroundSecondary
+    textAlignment = .center
+    isAccessibilityElement = false
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+  override var intrinsicContentSize: CGSize {
+    let size = super.intrinsicContentSize
+    return CGSize(width: size.width + DS.Space.sm * 2, height: max(18, size.height + 4))
+  }
+}
+
 extension UIFont {
-  func withWeight(_ weight: UIFont.Weight) -> UIFont {
-    let descriptor = fontDescriptor.addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: weight]])
+  /// The same font with digits of one width, so dates line up.
+  func monospacedDigits() -> UIFont {
+    let descriptor = fontDescriptor.addingAttributes([
+      .featureSettings: (fontDescriptor.object(forKey: .featureSettings) as? [[UIFontDescriptor.FeatureKey: Any]] ?? [])
+        + [[
+          UIFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureTag as String): "tnum",
+          UIFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureValue as String): 1,
+        ]]
+    ])
     return UIFont(descriptor: descriptor, size: 0)
   }
 }

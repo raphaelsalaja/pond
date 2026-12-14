@@ -19,8 +19,10 @@ struct SavePager: View {
         ToolbarItemGroup(placement: .topBarTrailing) {
           Button("Previous Save", systemImage: "chevron.up") { step(-1) }
             .disabled(neighbor(-1) == nil)
+            .tint(DS.foregroundPrimary)
           Button("Next Save", systemImage: "chevron.down") { step(1) }
             .disabled(neighbor(1) == nil)
+            .tint(DS.foregroundPrimary)
         }
       }
   }
