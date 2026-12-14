@@ -119,6 +119,9 @@ export function exportSharePage(input: ExportSharePageInput) {
       options: input.options ?? DEFAULT_SHARE_PAGE_OPTIONS,
       now: input.now ?? new Date(),
     });
+    if (resolved.rows.length > 0 && plan.saves.length === 0) {
+      throw new Error("Locked Notes can't be shared.");
+    }
     const jobs = mediaJobs(plan);
     const staging = join(
       dirname(input.destination),

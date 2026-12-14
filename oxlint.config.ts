@@ -131,7 +131,7 @@ export default defineConfig({
       },
     },
     {
-      files: ["apps/{alfred,raycast}/**/*.{ts,tsx}", "packages/cli/**/*.ts"],
+      files: ["apps/alfred/**/*.{ts,tsx}", "packages/cli/**/*.ts"],
       rules: {
         "no-restricted-imports": [
           "error",
