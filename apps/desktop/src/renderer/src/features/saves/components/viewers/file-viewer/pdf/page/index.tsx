@@ -4,7 +4,7 @@ import { TextLayer } from "pdfjs-dist";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent } from "react";
-import type { PendingReveal } from "@/features/excerpts/state/reveal";
+import type { PendingReveal } from "@/features/excerpts/viewers";
 import { passageRange } from "../../../text-viewer/excerpt-reveal";
 import { findRanges } from "../../../text-viewer/find";
 import { pdfRenderWindow, setPdfPageNear } from "../../pdf-render-window";

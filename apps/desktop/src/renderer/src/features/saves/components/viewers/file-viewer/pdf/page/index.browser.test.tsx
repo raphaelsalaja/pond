@@ -6,7 +6,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { PendingReveal } from "@/features/excerpts/state/reveal";
+import type { PendingReveal } from "@/features/excerpts/viewers";
 import { letterPdf } from "@/shared/test/letter-pdf";
 import { PdfPages } from ".";
 import type { PdfRegion } from ".";

@@ -12,11 +12,11 @@ import {
   useState,
 } from "react";
 import type { MouseEvent, ReactEventHandler, ReactNode } from "react";
-import { makeExcerptFromFile } from "@/features/excerpts/lib/make-from-file";
 import {
+  makeExcerptFromFile,
   onPendingReveal,
   takePendingReveal,
-} from "@/features/excerpts/state/reveal";
+} from "@/features/excerpts/viewers";
 import { ClipTools } from "@/features/saves/components/viewers/clip-tools";
 import type { ClipRange } from "@/features/saves/components/viewers/clip-tools";
 import { ViewerHud } from "@/features/saves/components/viewers/hud";

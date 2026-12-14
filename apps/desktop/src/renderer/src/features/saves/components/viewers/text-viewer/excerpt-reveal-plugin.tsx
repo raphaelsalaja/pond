@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import {
   onPendingReveal,
   takePendingNoteReveal,
-} from "@/features/excerpts/state/reveal";
+} from "@/features/excerpts/viewers";
 
 /**
  * Shows an Excerpt's passage when its source opens from the Excerpt. The

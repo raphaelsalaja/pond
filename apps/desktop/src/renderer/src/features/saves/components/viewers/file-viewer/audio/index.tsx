@@ -9,11 +9,11 @@ import {
 import { Select, Slider } from "@pond/ui";
 import log from "electron-log/renderer";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { makeExcerptFromFile } from "@/features/excerpts/lib/make-from-file";
 import {
+  makeExcerptFromFile,
   onPendingReveal,
   takePendingReveal,
-} from "@/features/excerpts/state/reveal";
+} from "@/features/excerpts/viewers";
 import { ClipTools } from "@/features/saves/components/viewers/clip-tools";
 import type { ClipRange } from "@/features/saves/components/viewers/clip-tools";
 import { ViewerHud } from "@/features/saves/components/viewers/hud";
