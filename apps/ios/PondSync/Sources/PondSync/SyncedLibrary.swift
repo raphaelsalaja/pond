@@ -23,6 +23,8 @@ public actor SyncedLibrary {
     self.manifest = manifest
     state = try SQLiteState(db)
     index = try SaveIndex(db)
+    /// The index changed shape and was emptied: index every record again on the next refresh.
+    if index.rebuilt { try state.setMeta("indexed", "0") }
     reader = LibraryReader(remote: remote, keys: keys, state: state)
     writer = try LibraryWriter(remote: remote, keys: keys, state: state, deviceName: deviceName)
   }
@@ -83,6 +85,109 @@ public actor SyncedLibrary {
   }
 
   public func save(folder: String) throws -> SaveSummary? { try index.save(folder: folder) }
+
+  public func saves(_ query: SaveQuery, limit: Int = 200, offset: Int = 0) throws -> [SaveSummary] {
+    try index.saves(query, limit: limit, offset: offset)
+  }
+
+  public func count(_ query: SaveQuery) throws -> Int { try index.count(query) }
+  public func tags() throws -> [Facet] { try index.tags() }
+  public func sites() throws -> [Facet] { try index.sites() }
+  public func folderCounts() throws -> [String: Int] { try index.folderCounts() }
+
+  // MARK: Editing
+
+  /// Applies `edits` to a Save's `info.json` and writes it as this device's version. Another
+  /// device's edit to the same Save merges with it, field by field.
+  @discardableResult
+  public func edit(folder: String, _ edits: [SaveEdit]) async throws -> SaveSummary {
+    try await serial { try await self.writeRecord(folder: folder, edits) }
+  }
+
+  private func writeRecord(folder: String, _ edits: [SaveEdit]) async throws -> SaveSummary {
+    let path = "\(folder)/info.json"
+    guard var record = try await currentJSON(path) else { throw SyncError.missingObject(path) }
+    let now = Date()
+    for edit in edits { edit.apply(to: &record, now: now) }
+    try await writeJSON(path, record)
+    try index.put(folder: folder, record: record)
+    return SaveIndex.summary(folder: folder, record: record)
+  }
+
+  /// Deletes every file of a Save from the Library, on every device. It can't be undone.
+  public func deleteForever(folder: String) async throws {
+    try await serial { try await self.removeFolder(folder) }
+  }
+
+  private func removeFolder(_ folder: String) async throws {
+    var paths: [String] = []
+    for path in try state.headPaths() where path.hasPrefix("\(folder)/") {
+      if case .deleted = try await reader.resolve(path) { continue }
+      paths.append(path)
+    }
+    /// The record goes first, so a computer drops the Save before its files disappear.
+    paths.sort { lhs, _ in lhs.hasSuffix("/info.json") }
+    if !paths.isEmpty { _ = try await writer.commit(paths.map { .delete(path: $0) }) }
+    try index.remove(folder: folder)
+  }
+
+  // MARK: Folders
+
+  private var organizationCache: (sha: String, folders: [LibraryFolder])?
+
+  /// The Library's folders, from `organization.json`.
+  public func folders() async throws -> [LibraryFolder] {
+    switch try await reader.resolve(Organization.path) {
+    case .deleted:
+      return []
+    case .merged(let document):
+      return Organization.folders(document)
+    case .entry(let entry):
+      if let cached = organizationCache, cached.sha == entry.sha256 { return cached.folders }
+      let folders = Organization.folders(JSON.parse(try await reader.content(of: entry)))
+      organizationCache = (entry.sha256, folders)
+      return folders
+    }
+  }
+
+  /// Makes a folder, at the top or inside `parentId`.
+  @discardableResult
+  public func createFolder(name: String, parentId: String? = nil) async throws -> LibraryFolder {
+    try await serial {
+      let id = Organization.newId()
+      let document = try await self.currentJSON(Organization.path)
+      let updated = Organization.adding(document, name: name, parentId: parentId, id: id, now: Date())
+      try await self.writeJSON(Organization.path, updated)
+      guard let folder = Organization.folders(updated).first(where: { $0.id == id }) else {
+        throw SyncError.malformed(Organization.path)
+      }
+      return folder
+    }
+  }
+
+  public func renameFolder(id: String, to name: String) async throws {
+    try await serial {
+      guard let document = try await self.currentJSON(Organization.path) else { return }
+      try await self.writeJSON(Organization.path, Organization.renaming(document, id: id, to: name, now: Date()))
+    }
+  }
+
+  /// What a JSON file holds now, merged when two devices changed it, or nil when it's deleted.
+  private func currentJSON(_ path: String) async throws -> JSON? {
+    switch try await reader.resolve(path) {
+    case .deleted: return nil
+    case .merged(let value): return value
+    case .entry(let entry):
+      guard let value = JSON.parse(try await reader.content(of: entry)) else { throw SyncError.malformed(path) }
+      return value
+    }
+  }
+
+  private func writeJSON(_ path: String, _ value: JSON) async throws {
+    let staged = try Self.stage(try value.encoded())
+    defer { try? FileManager.default.removeItem(at: staged) }
+    _ = try await writer.commit([.write(path: path, file: staged)])
+  }
 
   /// The current version of a Save's file: its sha256 names it in a cache, and `fileData` fetches it.
   public func version(folder: String, file: SaveFile) async throws -> Entry? {
