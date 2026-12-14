@@ -13,13 +13,15 @@ export const CHUNK_BYTES = 4 * 1024 * 1024;
 export const INLINE_BYTES = 8 * 1024;
 
 export const KdfParamsSchema = z.object({
-  algorithm: z.literal("argon2id"),
+  algorithm: z.literal("scrypt"),
   /** Base64. */
   salt: z.string(),
-  /** In KiB, as Argon2 counts it. */
-  memory: z.number().int().positive(),
-  passes: z.number().int().positive(),
-  parallelism: z.number().int().positive(),
+  /** scrypt's N, a power of two. */
+  cost: z.number().int().min(2),
+  /** scrypt's r. */
+  blockSize: z.number().int().positive(),
+  /** scrypt's p. */
+  parallelization: z.number().int().positive(),
 });
 export type KdfParams = z.infer<typeof KdfParamsSchema>;
 

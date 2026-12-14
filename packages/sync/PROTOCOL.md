@@ -20,7 +20,7 @@ Each device writes only under its own `devices/<device>/`, and chunks are named 
 
 ## Cryptography
 
-Only primitives that Node's `crypto` and Apple's CryptoKit both have, plus Argon2id.
+Only primitives that Node's `crypto` and Apple's CryptoKit both have, plus scrypt.
 
 - **Library key:** 32 random bytes, made once per Library.
 - **Subkeys:** HKDF-SHA256 with the Library key as input, an empty salt, 32-byte output and info `pond-sync/v1 <purpose>`:
@@ -33,7 +33,7 @@ Only primitives that Node's `crypto` and Apple's CryptoKit both have, plus Argon
   - `password`, the sync password, as NFC UTF-8.
   - `recovery`, the recovery code: uppercased, with spaces and dashes removed, `O` read as `0`, and `I` or `L` read as `1`.
 
-  Each entry has its own Argon2id settings (version 0x13, 32-byte output, a base64 salt, memory in KiB, passes, lanes). Its `sealed` field is base64 of Seal(Argon2id output, Library key, `pond-sync/v1 library-key`). New Libraries use 64 MiB, 3 passes and 4 lanes.
+  Each entry has its own scrypt settings (RFC 7914, 32-byte output, a base64 salt, `cost` N, `blockSize` r, `parallelization` p). Its `sealed` field is base64 of Seal(scrypt output, Library key, `pond-sync/v1 library-key`). New Libraries use N = 2^17, r = 8 and p = 1, which takes 128 MiB. Pond uses scrypt rather than Argon2id because Electron's BoringSSL has no Argon2.
 
 ## Records
 

@@ -23,7 +23,7 @@ function nativeSqliteAvailable(): boolean {
   }
 }
 
-const FAST_KDF = { memory: 256, passes: 1, parallelism: 1 };
+const FAST_KDF = { cost: 1024, blockSize: 8, parallelization: 1 };
 const folders: Array<string> = [];
 
 afterEach(() => {

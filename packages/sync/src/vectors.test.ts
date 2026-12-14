@@ -90,11 +90,11 @@ const mergeCases: Array<{
 async function build() {
   const keys = deriveLibraryKeys(libraryKey);
   const kdf = {
-    algorithm: "argon2id" as const,
+    algorithm: "scrypt" as const,
     salt: Buffer.from("pond-sync-salt-1").toString("base64"),
-    memory: 256,
-    passes: 1,
-    parallelism: 1,
+    cost: 1024,
+    blockSize: 8,
+    parallelization: 1,
   };
   const context = "v1/devices/0123/head";
   const plaintext = '{"seq":1,"snapshotSeq":0,"deviceName":"Studio"}';
@@ -113,7 +113,7 @@ async function build() {
       box: hex(seal(keys.logSealKey, utf8(plaintext), context, nonce)),
     },
     chunkId: { plaintext: "hello pond", id: chunkId(keys, utf8("hello pond")) },
-    argon2id: {
+    scrypt: {
       password: "correct horse",
       kdf,
       key: hex(await deriveWrappingKey("correct horse", kdf)),

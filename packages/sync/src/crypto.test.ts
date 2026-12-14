@@ -18,7 +18,7 @@ import {
 } from "./library";
 import { createMemoryRemote } from "./remote";
 
-const FAST_KDF = { memory: 256, passes: 1, parallelism: 1 };
+const FAST_KDF = { cost: 1024, blockSize: 8, parallelization: 1 };
 const bytes = (text: string) => new Uint8Array(Buffer.from(text, "utf8"));
 
 describe("seal and open", () => {
