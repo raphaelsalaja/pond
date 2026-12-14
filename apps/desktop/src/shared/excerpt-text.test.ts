@@ -109,6 +109,16 @@ describe("findExactQuote", () => {
     expect(match?.start).toBe(text.lastIndexOf("the middle plan wins"));
   });
 
+  it("keeps the whole of an emoji that ends the passage", () => {
+    const source = "Ship it today 🚀 and rest.";
+    const match = findExactQuote(canonicalize(source), {
+      exact: "today 🚀",
+      prefix: "",
+      suffix: "",
+    });
+    expect(match && source.slice(match.start, match.end)).toBe("today 🚀");
+  });
+
   it("falls back to the position hint when context doesn't decide", () => {
     const early = findExactQuote(
       canonicalize(text),

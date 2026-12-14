@@ -203,15 +203,19 @@ function straighten(text: string): string {
  * Text as it's compared: no spaces at all, case folded, quotes and dashes
  * made plain. `map[i]` is the index in the original of canonical character i,
  * and `map[text.length]` is the original's length, so a match maps back.
+ * `ends[i]` is where that original character ends, so a match that ends on
+ * an emoji keeps both halves of it.
  */
 export interface CanonicalText {
   text: string;
   map: Array<number>;
+  ends: Array<number>;
 }
 
 export function canonicalize(source: string): CanonicalText {
   let text = "";
   const map: Array<number> = [];
+  const ends: Array<number> = [];
   let index = 0;
   for (const char of source) {
     if (!/\s/.test(char)) {
@@ -219,13 +223,16 @@ export function canonicalize(source: string): CanonicalText {
       for (const piece of folded) {
         if (/\s/.test(piece)) continue;
         text += piece;
-        for (let unit = 0; unit < piece.length; unit++) map.push(index);
+        for (let unit = 0; unit < piece.length; unit++) {
+          map.push(index);
+          ends.push(index + char.length);
+        }
       }
     }
     index += char.length;
   }
   map.push(source.length);
-  return { text, map };
+  return { text, map, ends };
 }
 
 export interface QuoteMatch {
@@ -259,9 +266,8 @@ function agreeForwards(a: string, b: string): number {
 
 function backTo(canonical: CanonicalText, start: number, end: number) {
   const from = canonical.map[start] ?? 0;
-  /** The end maps past the last character matched, to where the next one starts. */
-  const last = canonical.map[end - 1];
-  const to = last === undefined ? (canonical.map[end] ?? from) : last + 1;
+  /** The end maps to where the last character matched ends, before any space. */
+  const to = canonical.ends[end - 1] ?? canonical.map[end] ?? from;
   return { start: from, end: Math.max(from, to) };
 }
 
