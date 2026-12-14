@@ -292,3 +292,37 @@ describe("bucket fixture", () => {
     expect(opened.manifest.libraryId).toBe(expected.libraryId);
   });
 });
+
+/** What the iOS app adds to `bucket-v1`, written by `WriterTests.writesThePhoneFixture` in `apps/ios/PondSync`. */
+const PHONE = join(import.meta.dirname, "..", "test-vectors", "phone-v1");
+
+describe("phone fixture", () => {
+  it("syncs what the iOS app wrote into a computer's Library", async () => {
+    const base: Expected = JSON.parse(readFileSync(EXPECTED, "utf8"));
+    const phone: {
+      device: string;
+      deviceName: string;
+      files: Record<string, string>;
+    } = JSON.parse(readFileSync(join(PHONE, "expected.json"), "utf8"));
+    const remote = createMemoryRemote();
+    for (const folder of [OBJECTS, join(PHONE, "objects")]) {
+      for (const key of listObjects(folder)) {
+        remote.objects.set(
+          key,
+          new Uint8Array(readFileSync(join(folder, key))),
+        );
+      }
+    }
+    const found = await read(remote, base.password);
+    for (const [path, sha256] of Object.entries(phone.files)) {
+      expect(found.files[path]?.sha256, path).toBe(sha256);
+    }
+    expect(found.files["items/s1.info/info.json"]).toEqual(
+      base.files["items/s1.info/info.json"],
+    );
+    expect(found.files["requests/phone1/request.json"]?.json).toMatchObject({
+      kind: "files",
+      files: ["IMG_0001.jpg", "note.txt"],
+    });
+  });
+});

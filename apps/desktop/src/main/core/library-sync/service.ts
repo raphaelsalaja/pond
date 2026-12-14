@@ -56,6 +56,8 @@ export interface LibrarySyncDeps {
   isOnline(): boolean;
   /** Shown to other devices, such as in the name of a conflict copy. */
   deviceName: string;
+  /** Runs after each sync with the Library's folder, such as to make Saves a phone asked for. Returns how many files it changed. */
+  afterSync?(root: string): Promise<number>;
   /** Identifies this computer, so sync state copied to another one starts a new device there. */
   machineId?(): string | undefined;
 }
@@ -183,6 +185,8 @@ export function createLibrarySyncService(deps: LibrarySyncDeps) {
       state,
       keys: keysFrom(config),
       deviceName: deps.deviceName,
+      /** A phone that just connected is a new device; finding it each sync makes its first Save arrive within a minute. One list request a minute. */
+      discoverEvery: 1,
       machineId: deps.machineId?.(),
       onProgress,
     });
@@ -227,6 +231,8 @@ export function createLibrarySyncService(deps: LibrarySyncDeps) {
       offline = false;
       try {
         await engine.sync();
+        /** New Saves and removed requests go out on the next run, without waiting for the watcher. */
+        if (((await deps.afterSync?.(root)) ?? 0) > 0) again = true;
         failures = 0;
         error = null;
         lastSyncedAt = Date.now();

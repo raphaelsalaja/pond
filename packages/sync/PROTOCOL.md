@@ -105,3 +105,25 @@ To get a path's content from its heads:
 On a case-insensitive disk, two paths that differ only in case are one file. When one of them is deleted and the other is current, as after a rename that only changed case, rename the file on disk instead of deleting it. When both are current, leave the file alone; that path waits.
 
 Every device reaches the same result from the same entries, so a settled conflict needs no new entry. The next edit lists every head in `basedOn`, and the heads become one again.
+
+## Requests
+
+A device without Pond's capture pipeline, such as the iPhone app, asks a computer to make a Save. It writes the request into the Library itself, as ordinary synced files:
+
+```text
+requests/<id>/request.json
+requests/<id>/<file>        one per file, for a files request
+```
+
+`<id>` is 32 random hex characters. `request.json` is one of:
+
+```json
+{ "kind": "link", "url": "https://…", "createdAt": "<ISO 8601>", "deviceName": "iPhone" }
+{ "kind": "files", "files": ["IMG_0001.heic"], "createdAt": "<ISO 8601>", "deviceName": "iPhone" }
+```
+
+- The requesting device commits the files before `request.json`, or in the same batch, so a complete request never names a file that hasn't arrived.
+- After each sync, a computer reads every request. A link goes through the capture pipeline, as from the browser extension. Files are imported as from a drop, with `createdAt` as the save time. Then the computer deletes the request folder, and the deletion syncs back.
+- A request whose Save fails stays for the next sync. One that can't be read, or that names a file outside its folder, is deleted.
+- Two computers may take the same request. A link capture finds the Save the other made. Files are imported with the source id `iphone:<id>`, so an import finds the other computer's Save once it has synced; two computers importing in the same minute can still make two.
+- File names are plain names: no `/`, `\`, NUL, `..`, or leading `.`.

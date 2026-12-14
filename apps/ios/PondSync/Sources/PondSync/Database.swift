@@ -1,13 +1,13 @@
 import Foundation
 import SQLite3
 
-/// A thin wrapper over the system SQLite library. One connection, used from one actor.
+/// A thin wrapper over the system SQLite library. One serialized connection; `SyncedLibrary` keeps transactions from overlapping.
 final class Database: @unchecked Sendable {
   private var handle: OpaquePointer?
   private var depth = 0
 
   init(path: String) throws {
-    guard sqlite3_open_v2(path, &handle, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX, nil)
+    guard sqlite3_open_v2(path, &handle, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil)
       == SQLITE_OK
     else { throw SyncError.malformed("database: \(path)") }
     try execute("PRAGMA journal_mode = WAL")

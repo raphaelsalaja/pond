@@ -8,6 +8,7 @@ export const IMPORT_ORIGINS = [
   "files",
   "clipboard",
   "watched-folder",
+  "iphone",
 ] as const;
 export type ImportOrigin = (typeof IMPORT_ORIGINS)[number];
 
@@ -21,6 +22,7 @@ export const IMPORT_ORIGIN_LABELS = {
   files: "Files",
   clipboard: "Clipboard",
   "watched-folder": "Watched Folder",
+  iphone: "iPhone",
 } satisfies Record<ImportOrigin, string>;
 
 /** Source id prefixes importers wrote before saves recorded their origin. */

@@ -1,3 +1,4 @@
+import PhotosUI
 import PondSync
 import SwiftUI
 
@@ -5,6 +6,10 @@ import SwiftUI
 struct LibraryView: View {
   @Bindable var library: LibraryModel
   @State private var showingSettings = false
+  @State private var addingLink = false
+  @State private var pickingPhotos = false
+  @State private var picked: [PhotosPickerItem] = []
+  @State private var sendFailure: String?
 
   var body: some View {
     NavigationStack {
@@ -14,8 +19,26 @@ struct LibraryView: View {
         .refreshable { await library.refresh() }
         .toolbar {
           ToolbarItem(placement: .topBarTrailing) {
+            Menu("Add", systemImage: "plus") {
+              Button("Save Link…", systemImage: "link") { addingLink = true }
+              Button("Save Photos…", systemImage: "photo.on.rectangle") { pickingPhotos = true }
+            }
+          }
+          ToolbarItem(placement: .topBarTrailing) {
             Button("Settings", systemImage: "gearshape") { showingSettings = true }
           }
+        }
+        .sheet(isPresented: $addingLink) { AddLinkView(library: library) }
+        .photosPicker(
+          isPresented: $pickingPhotos, selection: $picked, maxSelectionCount: 20,
+          matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
+        .onChange(of: picked) { send(picked) }
+        .alert(
+          "Couldn't Send", isPresented: Binding(get: { sendFailure != nil }, set: { if !$0 { sendFailure = nil } })
+        ) {
+          Button("OK") {}
+        } message: {
+          Text(sendFailure ?? "")
         }
         .navigationDestination(for: SaveSummary.self) { save in
           SaveView(library: library, save: save)
@@ -26,9 +49,30 @@ struct LibraryView: View {
     }
   }
 
+  /// Sends each picked photo or video as its own Save, under the name Photos gave it.
+  private func send(_ items: [PhotosPickerItem]) {
+    guard !items.isEmpty else { return }
+    picked = []
+    Task {
+      var files: [URL] = []
+      for item in items {
+        if let media = try? await item.loadTransferable(type: PickedMedia.self) { files.append(media.url) }
+      }
+      defer { for file in files { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) } }
+      do throws(SendFailure) {
+        guard !files.isEmpty else { throw SendFailure(message: "Couldn't read those photos. Try again.") }
+        try await library.saveFiles(files)
+      } catch {
+        sendFailure = error.message
+      }
+    }
+  }
+
+  private var showsPending: Bool { !library.pending.isEmpty || library.sending > 0 }
+
   @ViewBuilder
   private var content: some View {
-    if library.saves.isEmpty {
+    if library.saves.isEmpty && (!library.query.isEmpty || !showsPending) {
       if !library.query.isEmpty {
         ContentUnavailableView.search(text: library.query)
       } else if let error = library.error {
@@ -51,6 +95,11 @@ struct LibraryView: View {
         if let error = library.error {
           Label(error, systemImage: "exclamationmark.icloud")
             .font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
+        }
+        if showsPending && library.query.isEmpty {
+          PendingSection(pending: library.pending, sending: library.sending)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 4)
         }
         Masonry(saves: library.saves) { save in
           NavigationLink(value: save) {

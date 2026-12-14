@@ -20,6 +20,10 @@ final class LibraryModel {
   private(set) var refreshedOnce = false
   private(set) var pulledAt: Date?
   private(set) var error: String?
+  /// Links and photos sent from a phone that no computer has turned into Saves yet.
+  private(set) var pending: [PendingRequest] = []
+  /// How many sends are still going up to the bucket.
+  private(set) var sending = 0
   private var hasMore = true
   var query = "" {
     didSet { if query != oldValue { reload() } }
@@ -33,7 +37,7 @@ final class LibraryModel {
     cache = FileCache(folder: URL.cachesDirectory.appending(path: "Pond/\(id)"))
     library = try SyncedLibrary(
       remote: S3Store(settings: saved.bucket), keys: LibraryKeys(libraryKey: saved.libraryKey),
-      manifest: saved.manifest, database: databaseURL)
+      manifest: saved.manifest, database: databaseURL, deviceName: UIDevice.current.name)
     thumbnails.countLimit = 400
     reload()
   }
@@ -44,6 +48,7 @@ final class LibraryModel {
     refreshing = true
     defer { refreshing = false }
     do {
+      try await sendOutbox()
       try await library.refresh()
       error = nil
     } catch {
@@ -63,6 +68,7 @@ final class LibraryModel {
       hasMore = found.count == Self.pageSize && text.isEmpty
       total = (try? await library.count()) ?? found.count
       if pulledAt == nil { pulledAt = try? await library.pulledAt() }
+      if text.isEmpty { pending = (try? await library.pendingRequests()) ?? pending }
     }
   }
 
@@ -81,6 +87,48 @@ final class LibraryModel {
     text.isEmpty
       ? try await library.recent(limit: Self.pageSize, offset: offset)
       : try await library.search(text, limit: Self.pageSize)
+  }
+
+  // MARK: Saving
+
+  /// Sends a link for a computer to capture. Throws with a message to show when it can't be sent.
+  func saveLink(_ url: URL) async throws(SendFailure) {
+    sending += 1
+    defer { sending -= 1 }
+    do {
+      try await library.requestLink(url, deviceName: UIDevice.current.name)
+    } catch {
+      throw SendFailure(error)
+    }
+    reload()
+  }
+
+  /// Sends each file as its own Save. Stops at the first one that can't be sent.
+  func saveFiles(_ files: [URL]) async throws(SendFailure) {
+    sending += files.count
+    defer { sending -= files.count }
+    for file in files {
+      do {
+        try await library.requestFiles([file], deviceName: UIDevice.current.name)
+      } catch {
+        reload()
+        throw SendFailure(error)
+      }
+    }
+    reload()
+  }
+
+  /// Sends what the share extension couldn't, oldest first. Stops at the first that fails, to try again next refresh.
+  private func sendOutbox() async throws {
+    let device = UIDevice.current.name
+    for item in Outbox.items() {
+      if let link = item.link {
+        try await library.requestLink(link, deviceName: device)
+      } else if !item.files.isEmpty {
+        try await library.requestFiles(item.files, deviceName: device)
+      }
+      Outbox.remove(item.folder)
+    }
   }
 
   // MARK: Files
@@ -143,4 +191,19 @@ final class LibraryModel {
     let host = URL(string: saved.bucket.endpoint)?.host() ?? "Amazon S3"
     return "\(saved.bucket.bucket) at \(host)"
   }
+}
+
+/// Why a link or photo didn't reach the bucket.
+struct SendFailure: Error {
+  let message: String
+
+  init(_ error: Error) {
+    message = switch ConnectFailure(error) {
+    case .unreachable: "Couldn't send. Check your connection and try again."
+    case .keysRejected: "The bucket refused this iPhone's keys. Connect again in Settings."
+    default: "Couldn't send to the bucket. Try again."
+    }
+  }
+
+  init(message: String) { self.message = message }
 }

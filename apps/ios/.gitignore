@@ -4,3 +4,6 @@ DerivedData/
 xcuserdata/
 .swiftpm/
 Pond/Info.plist
+Pond/Pond.entitlements
+Share/Info.plist
+Share/PondShare.entitlements
