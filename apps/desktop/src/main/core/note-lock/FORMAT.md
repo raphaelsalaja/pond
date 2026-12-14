@@ -72,7 +72,7 @@ Each slot wraps the same Library Lock Key. Slots of a kind this Pond doesn't kno
 
 ## Locked Note envelope, version 1
 
-A locked Note's body is one JSON envelope. #1241 decides its file name inside the Note's folder and replaces `note.md` with it.
+A locked Note's body is one JSON envelope, `note.locked.json` in the Note's folder, in place of `note.md`. It seals the whole file, frontmatter and heading included. The Save lists it with kind `locked_note`, which is how Pond, a scan and a sync tell a Note is locked.
 
 ```json
 {
@@ -90,7 +90,7 @@ A locked Note's body is one JSON envelope. #1241 decides its file name inside th
 | `contentKey` | The Note's content key, wrapped by the Library Lock Key.                       |
 | `body`       | The Markdown body, encrypted with the content key. Its length isn't hidden.    |
 
-Each envelope carries its own wrapped content key, so a Note version is a byte-for-byte copy of an earlier envelope and needs no format of its own.
+Each envelope carries its own wrapped content key, so a Note version is a byte-for-byte copy of an earlier envelope and needs no format of its own. A locked Note's versions sit in its `versions` folder as `<time>Z.locked.json`, beside the `<time>Z.md` a plain Note keeps.
 
 An envelope whose `keyId` isn't the open Library's key came from another Library. Opening it reports that instead of a generic failure. Moving a locked Note between Libraries has to rewrap its content key with both Libraries unlocked, or be refused.
 
@@ -98,12 +98,30 @@ An envelope whose `keyId` isn't the open Library's key came from another Library
 
 By design, and as #1224 lists: the title, tags, folder, timestamps, the fact that a Note is locked, the body's approximate length, and that the Library has locked Notes.
 
+## Locking a Note
+
+**Lock Note** seals the Note's file and every version it has, then removes `note.md`. It also clears what was made from the text: the Save's description (which `info.json`, search and relations read), its text vector, suggested tags, the cover drawn from the text and its cached thumbnails, and the text earlier edits left in the change log. The cover is drawn again from the title alone. **Remove Lock** reverses it: a plain `note.md` and Markdown versions again.
+
+Both need an open unlock session. The main process holds the Library Lock Key in memory for one Library (`session.ts`). The Lock Password opens it, and Touch ID (#1242) is meant to release the same key and hand it to `adoptLibraryKey`. The session closes on **Lock Now**, when the computer sleeps or its screen locks, after 10 minutes of no input, and when Pond opens another Library. Closing it zeroes the key.
+
+While the session is open, the editor reads and writes a locked Note through the usual Note calls, and every write is sealed before it reaches disk. While it's closed, those calls refuse.
+
+| Reader                                     | A locked Note                                          |
+| ------------------------------------------ | ------------------------------------------------------ |
+| Search, relations, Library retrieval       | Sees only the title: the description stays empty.      |
+| Embeddings                                 | Built from the title, like any Save with no text.      |
+| Memory excerpts                            | Left out, even the title.                              |
+| Agents and MCP (`saves.readNote` and kin)  | Refused, even while the session is open.               |
+| Export, Pond package, Copy to Library, Merge Library | Left out. An all-locked selection is refused. |
+| Share Pages and Share Links                | Left out, title and cover too.                         |
+| Extract and Append blocks                  | Refused as source and as target.                       |
+| Note images and files                      | A Note that has them can't be locked, and a locked Note takes none. |
+
 ## Not in this format
 
-- Locking and unlocking a Note, and keeping its text out of `info.json`, the index, embeddings, memory, covers, exports, the API and MCP (#1241).
-- How long an unlock lasts, and wiping keys when it ends. `LibraryKey.close()` zeroes the key's bytes, as far as JavaScript allows.
-- Touch ID's Keychain item and its access control (#1242).
+- Copies made before a Note was locked: backups, synced copies, snapshots, Excerpts and the database's free pages.
 - Note-owned images and files.
+- A recovery key.
 
 ## Code
 
