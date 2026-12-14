@@ -3,7 +3,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { primarySelection } from "@/features/saves/navigation";
 import { bridge } from "@/shared/test/pond-bridge";
-import { revealFor, takePendingReveal } from "../state/reveal";
+import {
+  revealFor,
+  setPendingReveal,
+  takePendingNoteReveal,
+  takePendingReveal,
+} from "../state/reveal";
 import { excerptPlace, excerptTime } from "./excerpt-text";
 import { openExcerptLink, openExcerptSource } from "./open";
 
@@ -60,6 +65,7 @@ describe("opening an Excerpt's passage", () => {
     expect(revealFor(view())).toEqual({
       saveId: "note",
       excerptId: ID,
+      kind: "text",
       asset: "note.md",
       quote: { exact: "New words.", prefix: "Before ", suffix: " After" },
       hint: 0.4,
@@ -74,6 +80,19 @@ describe("opening an Excerpt's passage", () => {
     expect(primarySelection.get()).toBe("note");
     expect(takePendingReveal("note")?.excerptId).toBe(ID);
     expect(takePendingReveal("note")).toBeNull();
+  });
+
+  it("leaves a PDF's passage for the PDF, even when the Note is open", () => {
+    setPendingReveal({
+      ...revealFor(view()),
+      kind: "pdf-text",
+      asset: "paper.pdf",
+      page: 2,
+    });
+    expect(takePendingNoteReveal("note")).toBeNull();
+    expect(takePendingReveal("note", "paper.pdf")?.page).toBe(2);
+    setPendingReveal(revealFor(view()));
+    expect(takePendingNoteReveal("note")?.excerptId).toBe(ID);
   });
 
   it("says why a trashed source can't be opened, and opens nothing", () => {

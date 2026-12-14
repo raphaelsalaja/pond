@@ -8,7 +8,10 @@ import {
   useState,
 } from "react";
 import type { RefObject } from "react";
-import { onPendingReveal, pendingRevealAsset } from "@/features/excerpts";
+import {
+  onPendingReveal,
+  pendingRevealAsset,
+} from "@/features/excerpts/state/reveal";
 import { StoredFileContent } from "@/features/saves/components/viewers/file-viewer";
 import { MediaViewerFrame } from "@/features/saves/components/viewers/media-viewer";
 import type { ViewerNav } from "@/features/saves/components/viewers/media-viewer";

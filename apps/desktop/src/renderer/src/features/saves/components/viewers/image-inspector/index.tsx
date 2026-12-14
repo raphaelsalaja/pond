@@ -6,11 +6,11 @@ import { pickCardFile } from "@shared/save-file-names";
 import log from "electron-log/renderer";
 import { useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
+import { makeExcerptFromFile } from "@/features/excerpts/lib/make-from-file";
 import {
-  makeExcerptFromFile,
   onPendingReveal,
   takePendingReveal,
-} from "@/features/excerpts";
+} from "@/features/excerpts/state/reveal";
 import { BlurHash } from "@/features/saves/components/card/media/blur-hash";
 import { useViewerChromeEnabled } from "@/features/saves/components/viewers/media-viewer/chrome";
 import { useGifPlayer } from "@/features/saves/hooks/use-gif-player";

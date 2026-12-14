@@ -20,7 +20,7 @@ import {
   defineExtension,
 } from "lexical";
 import type { LexicalEditor } from "lexical";
-import { openExcerptLink } from "@/features/excerpts";
+import { openExcerptLink } from "@/features/excerpts/lib/open";
 import { markdownEditorExtension } from "@/shared/markdown-editor/extension";
 import { CalloutNode } from "./callout";
 import { COLLAPSE_NODES } from "./collapsible";

@@ -1,4 +1,5 @@
 import type {
+  Excerpt,
   ExcerptRect,
   ExcerptView,
   TextQuote,
@@ -8,6 +9,8 @@ import type {
 export interface PendingReveal {
   saveId: string;
   excerptId: string;
+  /** Which viewer shows it: a Note passage, a PDF's, an image region or a clip. */
+  kind: Excerpt["kind"];
   /** The file inside the Save the passage is in. */
   asset: string;
   /** Words to find, for a Note or PDF passage. */
@@ -30,6 +33,7 @@ export function revealFor(view: ExcerptView): PendingReveal {
   const base: PendingReveal = {
     saveId: excerpt.source,
     excerptId: excerpt.id,
+    kind: excerpt.kind,
     asset: excerpt.asset,
     quote: null,
     hint: null,
@@ -81,6 +85,12 @@ export function takePendingReveal(
   const taken = pending;
   pending = null;
   return taken;
+}
+
+/** Takes the pending passage only when it's a Note's, so a Note never takes a PDF's or a clip's. */
+export function takePendingNoteReveal(saveId: string): PendingReveal | null {
+  if (pending?.saveId !== saveId || pending.kind !== "text") return null;
+  return takePendingReveal(saveId);
 }
 
 export function onPendingReveal(listener: () => void): () => void {

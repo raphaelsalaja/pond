@@ -87,16 +87,12 @@ function ignoreMediaLoadFailure(event: Event) {
   }
 }
 
-/** A viewer's code loads on first use, which can take seconds on the Windows runner. */
 async function findToolbar(host: HTMLElement, label: string): Promise<void> {
-  await vi.waitFor(
-    () => {
-      if (!host.querySelector(`[role="toolbar"][aria-label="${label}"]`)) {
-        throw new Error(`Missing ${label} toolbar`);
-      }
-    },
-    { timeout: 5000 },
-  );
+  await vi.waitFor(() => {
+    if (!host.querySelector(`[role="toolbar"][aria-label="${label}"]`)) {
+      throw new Error(`Missing ${label} toolbar`);
+    }
+  });
 }
 
 /**

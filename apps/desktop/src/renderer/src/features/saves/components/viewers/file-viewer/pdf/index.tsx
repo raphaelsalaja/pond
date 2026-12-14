@@ -1,12 +1,12 @@
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { makeExcerptFromFile } from "@/features/excerpts/lib/make-from-file";
 import {
-  makeExcerptFromFile,
   onPendingReveal,
   takePendingReveal,
-} from "@/features/excerpts";
-import type { PendingReveal } from "@/features/excerpts";
+} from "@/features/excerpts/state/reveal";
+import type { PendingReveal } from "@/features/excerpts/state/reveal";
 import { FileBar } from "../file-bar";
 import { pdfPageWidth, stepPdfZoom } from "../pdf-render-window";
 import type { ViewerProps } from "../types";

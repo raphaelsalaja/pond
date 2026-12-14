@@ -1,7 +1,9 @@
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { useEffect } from "react";
-import { onPendingReveal, takePendingReveal } from "@/features/excerpts";
-import { clearPassage, paintPassage, passageRange } from "./excerpt-reveal";
+import {
+  onPendingReveal,
+  takePendingNoteReveal,
+} from "@/features/excerpts/state/reveal";
 
 /**
  * Shows an Excerpt's passage when its source opens from the Excerpt. The
@@ -12,28 +14,35 @@ export function ExcerptRevealPlugin({ saveId }: { saveId: string }) {
 
   useEffect(() => {
     let frame = 0;
-    let painted = false;
+    let closed = false;
+    /** Clears the painted passage, once there is one. */
+    let clear: (() => void) | null = null;
     const reveal = () => {
       cancelAnimationFrame(frame);
       /** One frame after the editor draws, so the Note's text is on the page. */
       frame = requestAnimationFrame(() => {
         const root = editor.getRootElement();
         if (!root || !root.textContent?.trim()) return;
-        const pending = takePendingReveal(saveId);
-        if (!pending?.quote) return;
-        const range = passageRange(root, pending.quote, pending.hint);
-        if (!range) return;
-        paintPassage(
-          range,
-          document.documentElement.dataset.reduceMotion !== undefined,
-        );
-        painted = true;
+        const pending = takePendingNoteReveal(saveId);
+        const quote = pending?.quote;
+        if (!pending || !quote) return;
+        /** Loads the passage finder only when there's a passage to find. */
+        void import("./excerpt-reveal").then((passage) => {
+          if (closed || editor.getRootElement() !== root) return;
+          const range = passage.passageRange(root, quote, pending.hint);
+          if (!range) return;
+          passage.paintPassage(
+            range,
+            document.documentElement.dataset.reduceMotion !== undefined,
+          );
+          clear = passage.clearPassage;
+        });
       });
     };
     const dismiss = () => {
-      if (!painted) return;
-      painted = false;
-      clearPassage();
+      if (!clear) return;
+      clear();
+      clear = null;
     };
     reveal();
     const offPending = onPendingReveal(reveal);
@@ -56,7 +65,8 @@ export function ExcerptRevealPlugin({ saveId }: { saveId: string }) {
       offUpdate();
       offRoot();
       listen(null);
-      clearPassage();
+      closed = true;
+      clear?.();
     };
   }, [editor, saveId]);
 
