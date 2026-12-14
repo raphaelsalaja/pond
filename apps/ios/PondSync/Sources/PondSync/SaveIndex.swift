@@ -118,6 +118,11 @@ final class SaveIndex: @unchecked Sendable {
   static let version = 3
   private(set) var rebuilt = false
 
+  /// Reads an index another connection keeps. It never creates or changes tables.
+  init(reading db: Database) {
+    self.db = db
+  }
+
   init(_ db: Database) throws {
     self.db = db
     let current = try db.rows("PRAGMA user_version").first?.first?.integer ?? 0

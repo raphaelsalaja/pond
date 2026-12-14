@@ -12,7 +12,12 @@ struct PondApp: App {
     WindowGroup {
       RootView()
         .environment(model)
-        .task { model.start() }
+        .task {
+          model.start()
+          #if DEBUG
+            ScrollMeter.shared.startIfAsked()
+          #endif
+        }
         .onOpenURL { url in
           /// `pond://save/<id>` from the widget, or a pairing code.
           if url.host() == "save" {

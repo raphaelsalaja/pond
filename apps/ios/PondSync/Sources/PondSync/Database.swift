@@ -14,6 +14,14 @@ final class Database: @unchecked Sendable {
     try execute("PRAGMA foreign_keys = ON")
   }
 
+  /// A second connection that only reads. With WAL it reads while the writer holds a transaction,
+  /// so the grid and search never wait for a refresh to finish indexing.
+  init(readingPath path: String) throws {
+    guard sqlite3_open_v2(path, &handle, SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK
+    else { throw SyncError.malformed("database: \(path)") }
+    sqlite3_busy_timeout(handle, 2000)
+  }
+
   deinit { sqlite3_close_v2(handle) }
 
   enum Value {

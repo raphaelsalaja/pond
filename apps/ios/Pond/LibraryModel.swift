@@ -20,7 +20,8 @@ final class LibraryModel {
   private let library: SyncedLibrary
   private let cache: FileCache
   private let databaseURL: URL
-  private let thumbnails = NSCache<NSString, UIImage>()
+  /// The grid's images, decoded and kept in memory.
+  let thumbnails: ThumbnailStore
   private static let pageSize = 300
 
   private(set) var saves: [SaveSummary] = []
@@ -46,6 +47,8 @@ final class LibraryModel {
   /// How many sends are still going up to the bucket.
   private(set) var sending = 0
   private var hasMore = true
+  /// The query the grid shows now.
+  private var shownQuery: SaveQuery?
   var query = "" {
     didSet { if query != oldValue { reload() } }
   }
@@ -57,6 +60,14 @@ final class LibraryModel {
   }
   var sort: SaveQuery.Sort = .newest {
     didSet { if sort != oldValue { reload() } }
+  }
+  /// Grid or list, kept between launches.
+  var layout = LibraryLayout(rawValue: UserDefaults.standard.string(forKey: "libraryLayout") ?? "") ?? .grid {
+    didSet { UserDefaults.standard.set(layout.rawValue, forKey: "libraryLayout") }
+  }
+  /// The grid's column count, kept between launches. Zero until the screen picks one for its width.
+  var columns = UserDefaults.standard.integer(forKey: "gridColumns") {
+    didSet { UserDefaults.standard.set(columns, forKey: "gridColumns") }
   }
 
   var currentQuery: SaveQuery { SaveQuery(scope: scope, kind: kind, sort: sort, text: query) }
@@ -77,8 +88,8 @@ final class LibraryModel {
     databaseURL = support.appending(path: "folder-\(link.libraryId).db")
     cache = FileCache(folder: URL.cachesDirectory.appending(path: "Pond/folder-\(link.libraryId)"))
     library = try SyncedLibrary(folder: url, database: databaseURL)
-    thumbnails.countLimit = 400
-    reload()
+    thumbnails = ThumbnailStore(library: library, cache: cache)
+    reload(sidebar: true)
   }
 
   init(saved: SavedLibrary) throws {
@@ -90,15 +101,29 @@ final class LibraryModel {
     library = try SyncedLibrary(
       remote: S3Store(settings: saved.bucket), keys: LibraryKeys(libraryKey: saved.libraryKey),
       manifest: saved.manifest, database: databaseURL, deviceName: UIDevice.current.name)
-    thumbnails.countLimit = 400
-    reload()
+    thumbnails = ThumbnailStore(library: library, cache: cache)
+    reload(sidebar: true)
   }
 
   /// Reads what's new from the bucket. Errors stay on screen until the next refresh works.
   func refresh() async {
     guard !refreshing else { return }
     refreshing = true
-    defer { refreshing = false }
+    /// A first open indexes in batches; show each as it lands until the first page is full,
+    /// rather than an empty grid until the end.
+    let filling: Task<Void, Never>? =
+      saves.count < Self.pageSize
+      ? Task { [weak self] in
+        while !Task.isCancelled {
+          try? await Task.sleep(for: .seconds(1))
+          guard let self, !Task.isCancelled, saves.count < Self.pageSize else { return }
+          reload()
+        }
+      } : nil
+    defer {
+      refreshing = false
+      filling?.cancel()
+    }
     do {
       try await sendOutbox()
       try await library.refresh()
@@ -112,7 +137,7 @@ final class LibraryModel {
     }
     refreshedOnce = true
     pulledAt = try? await library.pulledAt()
-    reload()
+    reload(sidebar: true)
     await updateWidget()
     await keepOffline()
   }
@@ -155,7 +180,7 @@ final class LibraryModel {
   /// Downloads what `keepFavorites` keeps, and lets the cache drop files that are no longer favorites.
   func keepOffline() async {
     guard keepFavorites else {
-      await cache.setPinned([])
+      cache.setPinned([])
       return
     }
     let favorites = (try? await library.saves(SaveQuery(scope: .favorites), limit: 100_000)) ?? []
@@ -164,27 +189,40 @@ final class LibraryModel {
     for save in favorites {
       for file in save.media + [save.thumbnail].compactMap({ $0 }) {
         guard let entry = try? await library.version(folder: save.folder, file: file) else { continue }
-        names.insert(await cache.url(sha256: entry.sha256, name: file.path).lastPathComponent)
+        names.insert(cache.url(sha256: entry.sha256, name: file.path).lastPathComponent)
         wanted.append((save, file))
       }
     }
-    await cache.setPinned(names)
+    cache.setPinned(names)
     for (save, file) in wanted where keepFavorites {
       _ = try? await fileURL(save, file)
     }
   }
 
-  func reload() {
+  /// Reads the grid again for the current scope, filters and search. It reads on the index's own
+  /// connection, off the main thread, so it never waits on a refresh. `sidebar` also counts
+  /// folders, tags and sites again, which only a refresh or an edit changes.
+  func reload(sidebar: Bool = false) {
     let query = currentQuery
+    let reader = library.reader
+    /// The same scope again, such as after an edit, keeps every page already read, so the grid
+    /// stays where it was scrolled.
+    let limit = query == shownQuery ? max(Self.pageSize, saves.count) : Self.pageSize
     Task {
-      let found = (try? await library.saves(query, limit: Self.pageSize, offset: 0)) ?? []
+      let (found, count) = await Task.detached(priority: .userInitiated) {
+        let found = (try? reader.saves(query, limit: limit)) ?? []
+        return (found, found.count < limit ? found.count : ((try? reader.count(query)) ?? found.count))
+      }.value
       guard query == currentQuery else { return }
       saves = found
-      hasMore = found.count == Self.pageSize
-      scopeCount = (try? await library.count(query)) ?? found.count
+      shownQuery = query
+      hasMore = found.count == limit
+      scopeCount = count
       if pulledAt == nil { pulledAt = try? await library.pulledAt() }
-      if query.text.isEmpty { pending = (try? await library.pendingRequests()) ?? pending }
-      await reloadSidebar()
+      if sidebar {
+        pending = (try? await library.pendingRequests()) ?? pending
+        await reloadSidebar()
+      }
     }
   }
 
@@ -193,16 +231,28 @@ final class LibraryModel {
     tags = (try? await library.tags()) ?? tags
   }
 
-  /// Folders, tags, sites and the counts beside them.
+  /// Folders, tags, sites and the counts beside them, read off the main thread.
   private func reloadSidebar() async {
-    total = (try? await library.count()) ?? total
-    favoriteCount = (try? await library.count(SaveQuery(scope: .favorites))) ?? favoriteCount
-    unsortedCount = (try? await library.count(SaveQuery(scope: .unsorted))) ?? unsortedCount
-    trashCount = (try? await library.count(SaveQuery(scope: .trash))) ?? trashCount
+    let reader = library.reader
+    let counts = await Task.detached(priority: .userInitiated) {
+      (
+        total: try? reader.count(),
+        favorites: try? reader.count(SaveQuery(scope: .favorites)),
+        unsorted: try? reader.count(SaveQuery(scope: .unsorted)),
+        trash: try? reader.count(SaveQuery(scope: .trash)),
+        folders: try? reader.folderCounts(),
+        tags: try? reader.tags(),
+        sites: try? reader.sites()
+      )
+    }.value
+    total = counts.total ?? total
+    favoriteCount = counts.favorites ?? favoriteCount
+    unsortedCount = counts.unsorted ?? unsortedCount
+    trashCount = counts.trash ?? trashCount
+    folderCounts = counts.folders ?? folderCounts
+    tags = counts.tags ?? tags
+    sites = counts.sites ?? sites
     folders = (try? await library.folders()) ?? folders
-    folderCounts = (try? await library.folderCounts()) ?? folderCounts
-    tags = (try? await library.tags()) ?? tags
-    sites = (try? await library.sites()) ?? sites
   }
 
   /// Loads the next page when the grid nears its end.
@@ -211,8 +261,12 @@ final class LibraryModel {
     hasMore = false
     let query = currentQuery
     let offset = saves.count
+    let reader = library.reader
+    let pageSize = Self.pageSize
     Task {
-      let next = (try? await library.saves(query, limit: Self.pageSize, offset: offset)) ?? []
+      let next = await Task.detached(priority: .userInitiated) {
+        (try? reader.saves(query, limit: pageSize, offset: offset)) ?? []
+      }.value
       guard query == currentQuery else { return }
       saves.append(contentsOf: next)
       hasMore = next.count == Self.pageSize
@@ -320,7 +374,7 @@ final class LibraryModel {
     } catch {
       throw SendFailure(error)
     }
-    reload()
+    reload(sidebar: true)
   }
 
   /// Sends each file as its own Save. Stops at the first one that can't be sent.
@@ -331,11 +385,11 @@ final class LibraryModel {
       do {
         try await library.requestFiles([file], deviceName: UIDevice.current.name)
       } catch {
-        reload()
+        reload(sidebar: true)
         throw SendFailure(error)
       }
     }
-    reload()
+    reload(sidebar: true)
   }
 
   /// Sends what the share extension couldn't, oldest first. Stops at the first that fails, to try again next refresh.
@@ -355,12 +409,18 @@ final class LibraryModel {
 
   /// A Save's file on disk, downloaded and decrypted the first time it's asked for.
   func fileURL(_ save: SaveSummary, _ file: SaveFile) async throws -> URL {
+    /// A file already downloaded opens without waiting on a refresh.
+    if let sha = library.reader.fileVersion(folder: save.folder, file: file),
+      let cached = cache.cached(sha256: sha, name: file.path)
+    {
+      return cached
+    }
     guard let entry = try await library.version(folder: save.folder, file: file) else {
       throw SyncError.missingObject(file.path)
     }
-    if let cached = await cache.cached(sha256: entry.sha256, name: file.path) { return cached }
+    if let cached = cache.cached(sha256: entry.sha256, name: file.path) { return cached }
     let data = try await library.fileData(entry)
-    return try await cache.store(data, sha256: entry.sha256, name: file.path)
+    return try cache.store(data, sha256: entry.sha256, name: file.path)
   }
 
   /// Reads the text in a Save's image once, on this iPhone, so search finds it before the computer
@@ -374,44 +434,31 @@ final class LibraryModel {
 
   /// A downsampled image for the grid, so a 40 MB photo never decodes at full size.
   func thumbnail(_ save: SaveSummary, maxPixels: CGFloat) async -> UIImage? {
-    guard let file = save.thumbnail else { return nil }
-    let key = "\(save.folder)/\(file.path)@\(Int(maxPixels))" as NSString
-    if let image = thumbnails.object(forKey: key) { return image }
-    guard let url = try? await fileURL(save, file) else { return nil }
-    let image = await Task.detached(priority: .userInitiated) {
-      Self.downsample(url, maxPixels: maxPixels)
-    }.value
-    if let image { thumbnails.setObject(image, forKey: key) }
-    return image
+    await thumbnails.image(save, pixels: maxPixels)
   }
 
   nonisolated static func downsample(_ url: URL, maxPixels: CGFloat) -> UIImage? {
-    let options = [kCGImageSourceShouldCache: false] as CFDictionary
-    guard let source = CGImageSourceCreateWithURL(url as CFURL, options) else { return nil }
-    let thumbnailOptions = [
-      kCGImageSourceCreateThumbnailFromImageAlways: true,
-      kCGImageSourceCreateThumbnailWithTransform: true,
-      kCGImageSourceShouldCacheImmediately: true,
-      kCGImageSourceThumbnailMaxPixelSize: maxPixels,
-    ] as CFDictionary
-    guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions) else { return nil }
-    return UIImage(cgImage: image)
+    ThumbnailStore.downsample(url, maxPixels: maxPixels)
   }
 
   // MARK: Storage
 
-  func cacheSize() async -> Int64 { await cache.size() }
+  func cacheSize() async -> Int64 {
+    let cache = cache
+    return await Task.detached { cache.size() }.value
+  }
 
   func clearCache() async {
-    await cache.clear()
-    thumbnails.removeAllObjects()
+    let cache = cache
+    await Task.detached { cache.clear() }.value
+    thumbnails.removeAll()
   }
 
   /// Deletes this iPhone's index and downloaded files. The bucket isn't touched.
   func removeLocalCopy() {
     if case .folder(_, let url) = source { url.stopAccessingSecurityScopedResource() }
     let cache = cache
-    Task { await cache.clear() }
+    Task.detached { cache.clear() }
     try? WidgetStore.write([])
     WidgetCenter.shared.reloadAllTimelines()
     for suffix in ["", "-wal", "-shm"] {
