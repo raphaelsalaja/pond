@@ -101,6 +101,22 @@ export function AudioViewer(props: ViewerProps & { url: string }) {
     }
   }, []);
 
+  /** Holds the playhead inside a clip every frame, as the video player does, so it never runs past the end. */
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!playing || !range || !audio) return;
+    const [start, end] = range;
+    let request = 0;
+    const hold = () => {
+      if (audio.currentTime >= end || audio.currentTime < start) {
+        audio.currentTime = start;
+      }
+      request = requestAnimationFrame(hold);
+    };
+    request = requestAnimationFrame(hold);
+    return () => cancelAnimationFrame(request);
+  }, [playing, range]);
+
   /** A clip kept as an Excerpt plays on a loop when the file opens from it. */
   useEffect(() => {
     const take = () => {
@@ -195,13 +211,9 @@ export function AudioViewer(props: ViewerProps & { url: string }) {
           onLoadedMetadata={(event) =>
             setDuration(event.currentTarget.duration || 0)
           }
-          onTimeUpdate={(event) => {
-            const audio = event.currentTarget;
-            if (range && !audio.paused && audio.currentTime >= range[1]) {
-              audio.currentTime = range[0];
-            }
-            setCurrentTime(audio.currentTime);
-          }}
+          onTimeUpdate={(event) =>
+            setCurrentTime(event.currentTarget.currentTime)
+          }
           onEnded={(event) => {
             if (!range) {
               setPlaying(false);

@@ -50,6 +50,16 @@ function silence(): string {
   return URL.createObjectURL(new Blob([view.buffer], { type: "audio/wav" }));
 }
 
+/** Lets one frame pass, so a per-frame check runs. */
+function nextFrame() {
+  return act(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => resolve());
+      }),
+  );
+}
+
 describe("audio clips", () => {
   let host: HTMLDivElement;
   let root: Root;
@@ -128,6 +138,19 @@ describe("audio clips", () => {
         end: 9.5,
       },
     ]);
+
+    /** While playing, the playhead stays inside the clip at both ends. */
+    await act(async () => audio.dispatchEvent(new Event("play")));
+    time = 9.6;
+    await nextFrame();
+    expect(time).toBe(4);
+    time = 1;
+    await nextFrame();
+    expect(time).toBe(4);
+    time = 6;
+    await nextFrame();
+    expect(time).toBe(6);
+    await act(async () => audio.dispatchEvent(new Event("pause")));
 
     await act(async () => button("Loop")?.click());
     expect(button("Make Excerpt")?.disabled).toBe(true);
