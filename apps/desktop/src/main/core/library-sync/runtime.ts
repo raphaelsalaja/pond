@@ -4,6 +4,7 @@ import { createS3Store } from "@pond/sync";
 import { net } from "electron";
 import { deleteSecret, getSecret, setSecret } from "../../keychain";
 import { appDataRoot } from "../../paths";
+import { machineId } from "./machine-id";
 import { createLibrarySyncService } from "./service";
 
 export const librarySync = createLibrarySyncService({
@@ -13,4 +14,5 @@ export const librarySync = createLibrarySyncService({
   appData: appDataRoot(),
   isOnline: () => net.isOnline(),
   deviceName: hostname().replace(/\.local$/i, "") || "Computer",
+  machineId,
 });

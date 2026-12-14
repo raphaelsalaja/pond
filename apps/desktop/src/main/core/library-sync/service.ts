@@ -56,6 +56,8 @@ export interface LibrarySyncDeps {
   isOnline(): boolean;
   /** Shown to other devices, such as in the name of a conflict copy. */
   deviceName: string;
+  /** Identifies this computer, so sync state copied to another one starts a new device there. */
+  machineId?(): string | undefined;
 }
 
 /** Everything under the Library takes part except hidden names and the video preview cache. */
@@ -181,6 +183,7 @@ export function createLibrarySyncService(deps: LibrarySyncDeps) {
       state,
       keys: keysFrom(config),
       deviceName: deps.deviceName,
+      machineId: deps.machineId?.(),
       onProgress,
     });
     return { engine, state };
