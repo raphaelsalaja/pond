@@ -28,6 +28,28 @@ import Testing
     #expect(try library.reader.count() == (try await library.count()))
   }
 
+  /// An index kept before versions were recorded reads as version 0, while the sync state
+  /// beside it still says every record was indexed. Dropping it must lead to a full pass.
+  @Test func rebuildsAnIndexFromBeforeVersionsWereKept() async throws {
+    let password = try loadJSON(bucket.appending(path: "expected.json"))["password"] as! String
+    let folder = FileManager.default.temporaryDirectory.appending(path: "pond-reader-\(UUID().uuidString)")
+    try FileManager.default.copyItem(at: bucket.appending(path: "objects"), to: folder)
+    let store = DirectoryStore(root: folder)
+    let opened = try await RemoteLibrary.open(store, secret: password)
+    let database = FileManager.default.temporaryDirectory.appending(path: "pond-\(UUID().uuidString).db")
+    let first = try SyncedLibrary(remote: store, keys: opened.keys, manifest: opened.manifest, database: database)
+    try await first.refresh()
+    let expected = try await first.count()
+    #expect(expected > 0)
+
+    let raw = try Database(path: database.path(percentEncoded: false))
+    try raw.execute("PRAGMA user_version = 0")
+
+    let reopened = try SyncedLibrary(remote: store, keys: opened.keys, manifest: opened.manifest, database: database)
+    try await reopened.refresh()
+    #expect(try await reopened.count() == expected)
+  }
+
   @Test func namesEachFileVersionAsTheSourceDoes() async throws {
     let (library, _) = try await openBucket()
     var checked = 0
