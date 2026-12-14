@@ -139,6 +139,7 @@ export const EXCERPT_STATES = [
   "lost",
   "trashed",
   "deleted",
+  "locked",
 ] as const;
 export type ExcerptState = (typeof EXCERPT_STATES)[number];
 

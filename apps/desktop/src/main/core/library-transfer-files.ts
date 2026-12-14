@@ -14,6 +14,7 @@ import { legacyImportOrigin, toImportOrigin } from "@pond/schema/import-origin";
 import { StoredRawJsonSchema, storedAsRawJson } from "@pond/schema/raw-schema";
 import { ulid } from "ulid";
 import { z } from "zod";
+import { isLockedNote } from "../../shared/locked-note";
 import { canonicalSourceId } from "../lib/duplicate-source-id";
 import { writeBundleJson } from "../lib/library-config";
 import { INFO_SCHEMA, StoredInfoDocSchema } from "../lib/library-format";
@@ -366,7 +367,8 @@ export function packageLibrary(libraryPath: string, destination: string) {
     const organization = await readOrganization(root);
     const items: Array<ExportItem> = [];
     for (const { directory, info } of await readSaves(root)) {
-      if (info.deletedAt) continue;
+      /** A locked Note's file opens only with its own Library's key, so a merge leaves it where it is. */
+      if (info.deletedAt || isLockedNote(info)) continue;
       const sourcePath = join(directory, "source.json");
       const raw = await readFile(sourcePath)
         .then((value) => value.toString("utf8"))

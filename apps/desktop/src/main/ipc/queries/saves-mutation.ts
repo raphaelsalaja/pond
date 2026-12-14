@@ -189,6 +189,16 @@ export const savesMutationQueries = {
         params.embeddingInput === embeddingInputFingerprint(current)
           ? params.embeddingInput
           : null;
+      /** A vector built before a Note was locked came from its words; one built since matches what the row holds now. */
+      if (
+        params.embedding !== null &&
+        embeddingInput === null &&
+        (await (
+          await import("../../core/note-lock/locked-notes")
+        ).isLockedNoteId(params.id))
+      ) {
+        return { ok: true, embeddingInput };
+      }
       await db
         .update(saves)
         .set({
@@ -417,19 +427,51 @@ export const savesMutationQueries = {
 
   "saves.readNoteVersion": query(
     z.object({ id: StringParam, name: StringParam }),
-    async ({ id, name }) => {
-      const { readNoteVersion } = await import("../../core/note-versions");
-      const source = await readNoteVersion(id, name);
-      return source === null
-        ? ({ ok: false, error: "That version is no longer there." } as const)
-        : ({ ok: true, source } as const);
-    },
+    async ({ id, name }) =>
+      (await import("../../core/note-file")).readNoteVersionResult(id, name),
   ),
 
   "saves.restoreNoteVersion": query(
     z.object({ id: StringParam, name: StringParam }),
     async ({ id, name }) =>
       (await import("../../core/note-file")).restoreNoteVersion(id, name),
+  ),
+
+  "saves.noteLockStatus": query(z.object({}), async () =>
+    (await import("../../core/note-lock/session")).noteLockStatus(),
+  ),
+
+  "saves.createLockPassword": query(
+    z.object({ password: z.string().min(1).max(1024) }),
+    async ({ password }) =>
+      lockSessionResult(async () =>
+        (await import("../../core/note-lock/session")).createLockPassword(
+          password,
+        ),
+      ),
+  ),
+
+  "saves.unlockNotes": query(
+    z.object({ password: z.string().min(1).max(1024) }),
+    async ({ password }) =>
+      lockSessionResult(async () =>
+        (await import("../../core/note-lock/session")).unlockWithPassword(
+          password,
+        ),
+      ),
+  ),
+
+  "saves.lockNotesNow": query(z.object({}), async () => {
+    (await import("../../core/note-lock/session")).lockNotesNow();
+    return { ok: true } as const;
+  }),
+
+  "saves.lockNote": query(z.object({ id: StringParam }), async ({ id }) =>
+    (await import("../../core/note-lock/lock-note")).lockNote(id),
+  ),
+
+  "saves.removeNoteLock": query(z.object({ id: StringParam }), async ({ id }) =>
+    (await import("../../core/note-lock/lock-note")).removeNoteLock(id),
   ),
 
   "saves.regeneratePoster": query(
@@ -563,3 +605,24 @@ export const savesMutationQueries = {
     return splitAllStatus();
   }),
 } satisfies QueryHandlerMap;
+
+/** A wrong password or a damaged lock file is an answer for the person typing, not an error to log. */
+async function lockSessionResult(
+  run: () => Promise<void>,
+): Promise<{ ok: true } | OkFailure> {
+  try {
+    await run();
+    return { ok: true };
+  } catch (error) {
+    const { LockFileError, LockPasswordError } =
+      await import("../../core/note-lock/library-key");
+    if (
+      error instanceof LockPasswordError ||
+      error instanceof LockFileError ||
+      error instanceof RangeError
+    ) {
+      return { ok: false, error: error.message };
+    }
+    throw error;
+  }
+}

@@ -2,6 +2,7 @@ import { saves } from "@pond/schema/db";
 import type { Save } from "@pond/schema/db";
 import { inArray } from "drizzle-orm";
 import type { Excerpt, ExcerptView } from "../../../shared/excerpt-contracts";
+import { isLockedNote } from "../../../shared/locked-note";
 import { getDb } from "../../db";
 import { readNote } from "../note-file";
 import { anchorExcerpt } from "./anchor";
@@ -63,12 +64,18 @@ async function sourceFor(
     return {
       exists: false,
       trashed: false,
+      locked: false,
       text: null,
       sha256: null,
     };
   }
-  const base = { exists: true, trashed: row.deletedAt !== null };
-  if (base.trashed) return { ...base, text: null, sha256: null };
+  const base = {
+    exists: true,
+    trashed: row.deletedAt !== null,
+    locked: isLockedNote(row),
+  };
+  /** A locked Note is never opened to find a passage, even while the Library is unlocked. */
+  if (base.trashed || base.locked) return { ...base, text: null, sha256: null };
   switch (excerpt.kind) {
     case "text": {
       let read = notes.get(row.id);

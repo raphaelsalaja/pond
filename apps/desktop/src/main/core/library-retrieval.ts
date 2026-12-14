@@ -2,7 +2,7 @@ import { MEDIA_TYPES, SOURCES, saves } from "@pond/schema/db";
 import type { MediaType, Source } from "@pond/schema/db";
 import { buildWhere } from "@pond/schema/filters";
 import type { Query } from "@pond/schema/filters";
-import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, not, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { z } from "zod";
@@ -12,6 +12,7 @@ import type { Db } from "../db";
 import { reciprocalRankFusion } from "../lib/rank-fusion";
 import { compileKeywordWhere, toFtsMatchQuery } from "./keyword-query";
 import { libraryQueryWhere } from "./library-query";
+import { lockedNoteWhere } from "./note-saves";
 import {
   EMBEDDING_QUERY_TASKS,
   encodeQueryEmbeddings,
@@ -237,7 +238,14 @@ function retrievalStore(db: Db): RetrievalStore {
         .select({ id: saves.id })
         .from(sql`excerpts_fts`)
         .innerJoin(saves, sql`${saves.id} = excerpts_fts.source_id`)
-        .where(and(condition, sql`excerpts_fts match ${match}`))
+        .where(
+          and(
+            condition,
+            sql`excerpts_fts match ${match}`,
+            /** A locked Note's Excerpts quote its words, so they never find it. */
+            not(lockedNoteWhere()),
+          ),
+        )
         .groupBy(saves.id)
         .orderBy(sql`min(bm25(excerpts_fts))`)
         .limit(limit)

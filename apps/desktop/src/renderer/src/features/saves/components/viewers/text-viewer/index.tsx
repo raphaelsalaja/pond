@@ -6,6 +6,7 @@ import { useExtensionDependency } from "@lexical/react/useExtensionComponent";
 import { useSignalValue } from "@lexical/react/useExtensionSignalValue";
 import { Input } from "@pond/ui";
 import { isElement } from "@pond/ui/dom";
+import { isLockedNote } from "@shared/locked-note";
 import { joinNoteDocument, splitNoteDocument } from "@shared/note-document";
 import { Debouncer } from "@tanstack/pacer";
 import log from "electron-log/renderer";
@@ -28,8 +29,13 @@ import { ViewerSaveNav } from "@/features/saves/components/viewers/viewer-save-n
 import { ensureTextCover } from "@/features/saves/lib/ensure-text-cover";
 import { mutateSave } from "@/features/saves/lib/mutate";
 import { closeSave, openSaveId } from "@/features/saves/lib/save-nav";
-import { displayTitleForSave, noteFileIndex } from "@/features/saves/lib/text";
+import {
+  displayTitleForSave,
+  noteFileIndex,
+  noteRevisionIndex,
+} from "@/features/saves/lib/text";
 import { noteDock, useDockedNoteId } from "@/features/saves/state/note-dock";
+import { useNoteLockStatus } from "@/features/saves/state/note-lock";
 import { pool } from "@/features/saves/state/pool";
 import type { Save } from "@/features/saves/types";
 import { stopAppHotkeysFromEditable } from "@/shared/lib/editable-target";
@@ -42,6 +48,7 @@ import { CollapsiblePlugin } from "./collapsible";
 import { DraggableBlockPlugin } from "./draggable-block";
 import { ExcerptRevealPlugin } from "./excerpt-reveal-plugin";
 import { FormatToolbar } from "./format-toolbar";
+import { LockedNote } from "./locked-note";
 import { lockedNotes, setNoteLocked } from "./locked-notes";
 import { markdownFromEditor } from "./markdown";
 import { MentionMenu } from "./mention-menu";
@@ -76,14 +83,44 @@ export function TextViewer({
   save: Save;
   docked?: boolean;
 }) {
+  const sealed = useSealed(save);
   return (
     <ViewerChrome lift={!docked}>
-      <TextViewerSession
-        key={`${save.id}:${save.source === "local" ? "edit" : "read"}`}
-        save={save}
-        docked={docked}
-      />
+      {sealed === "closed" ? (
+        <LockedNoteSession save={save} docked={docked} />
+      ) : (
+        <TextViewerSession
+          key={`${save.id}:${save.source === "local" ? "edit" : "read"}:${sealed}`}
+          save={save}
+          docked={docked}
+        />
+      )}
     </ViewerChrome>
+  );
+}
+
+/**
+ * Whether a Note is locked and, if so, whether its Library's locked Notes are
+ * open. Until the main process answers, a locked Note counts as closed.
+ */
+function useSealed(save: Save): "plain" | "open" | "closed" {
+  const status = useNoteLockStatus();
+  if (!isLockedNote(save)) return "plain";
+  return status?.unlocked ? "open" : "closed";
+}
+
+/** A locked Note while it's closed: its bar, and a field for the Lock Password in place of the text. */
+function LockedNoteSession({ save, docked }: { save: Save; docked: boolean }) {
+  return (
+    <div className={styles.root} data-docked={docked || undefined}>
+      <ChromePortal slot="top">
+        <ViewerHud.Bar
+          label="Text"
+          start={docked ? null : <ViewerSaveNav saveId={save.id} />}
+        />
+      </ChromePortal>
+      <LockedNote save={save} />
+    </div>
   );
 }
 
@@ -120,6 +157,17 @@ function focusNote(root: HTMLElement | null): void {
  * checklist items, and the change is written back to its file.
  */
 export function NotePreview({ save }: { save: Save }) {
+  if (useSealed(save) === "closed") {
+    return (
+      <div className={styles.root} data-preview="">
+        <LockedNote save={save} autoFocus={false} />
+      </div>
+    );
+  }
+  return <OpenNotePreview save={save} />;
+}
+
+function OpenNotePreview({ save }: { save: Save }) {
   const touchedRef = useRef(false);
   const touched = useCallback(() => touchedRef.current, []);
   const markTouched = useCallback(() => {
@@ -739,7 +787,7 @@ function PersistPlugin({
   }, [editor, editorState, live]);
 
   const fileSha = readsNoteFile(save)
-    ? (save.files[noteFileIndex(save)]?.sha256 ?? null)
+    ? (save.files[noteRevisionIndex(save)]?.sha256 ?? null)
     : null;
   useEffect(() => {
     if (readsNoteFile(save)) writer.check(fileSha);

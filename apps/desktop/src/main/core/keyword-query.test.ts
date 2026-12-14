@@ -51,6 +51,8 @@ describe("keyword grammar", () => {
     expect(compiled.params).toEqual([
       '"cat food"',
       '"cat food"',
+      /** A locked Note's Excerpts never find it. */
+      "locked_note",
       "%cat food%",
       "%cat food%",
       "%.cat food%",

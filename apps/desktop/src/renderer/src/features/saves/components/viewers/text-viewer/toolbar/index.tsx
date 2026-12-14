@@ -6,6 +6,7 @@ import {
   IconCopy,
   IconDots,
   IconFileExport,
+  IconKey,
   IconLock,
   IconMagnifier,
   IconPinTack,
@@ -15,16 +16,24 @@ import {
   IconWindowShare,
 } from "@pond/icons";
 import { Input, Menu, Tooltip } from "@pond/ui";
+import { isLockedNote } from "@shared/locked-note";
 import { useEffect, useState } from "react";
 import type { RefObject } from "react";
 import { ViewerHud } from "@/features/saves/components/viewers/hud";
 import { exportFile, openDefaultApp } from "@/features/saves/lib/actions";
+import { useNoteLockStatus } from "@/features/saves/state/note-lock";
 import type { Save } from "@/features/saves/types";
 import { platformGlyphs } from "@/shared/lib/shortcuts";
 import { notify } from "@/shared/lib/toast";
 import { usePrefs } from "@/shared/state/prefs";
 import { documentStats } from "../document-stats";
 import { clearMatches, findRanges, paintMatches } from "../find";
+import {
+  LockNoteDialog,
+  lockNotesNow,
+  lockOpenNote,
+  removeLock,
+} from "../locked-note";
 import { printNote } from "../print";
 import { NoteVersionsDialog } from "../versions";
 import styles from "./styles.module.css";
@@ -66,6 +75,9 @@ export function NoteMenu(props: NoteMenuProps) {
   } = props;
   const [viewer, patchViewer] = usePrefs("viewer");
   const [versionsOpen, setVersionsOpen] = useState(false);
+  const [lockOpen, setLockOpen] = useState(false);
+  const lockStatus = useNoteLockStatus();
+  const sealed = isLockedNote(save);
   const stats = documentStats(markdown);
   const label = "Note Options";
   return (
@@ -127,6 +139,35 @@ export function NoteMenu(props: NoteMenuProps) {
                     <Menu.ItemLabel>Lock Editing</Menu.ItemLabel>
                     <Menu.CheckboxItemIndicator />
                   </Menu.CheckboxItem>
+                ) : null}
+                {editable && !sealed ? (
+                  <Menu.Item
+                    onClick={() => {
+                      if (lockStatus?.unlocked) void lockOpenNote(save);
+                      else setLockOpen(true);
+                    }}
+                  >
+                    <Menu.ItemIcon>
+                      <IconKey />
+                    </Menu.ItemIcon>
+                    <Menu.ItemLabel>Lock Note</Menu.ItemLabel>
+                  </Menu.Item>
+                ) : null}
+                {sealed ? (
+                  <>
+                    <Menu.Item onClick={() => void lockNotesNow()}>
+                      <Menu.ItemIcon>
+                        <IconKey />
+                      </Menu.ItemIcon>
+                      <Menu.ItemLabel>Lock Now</Menu.ItemLabel>
+                    </Menu.Item>
+                    <Menu.Item onClick={() => void removeLock(save)}>
+                      <Menu.ItemIcon>
+                        <IconKey />
+                      </Menu.ItemIcon>
+                      <Menu.ItemLabel>Remove Lock</Menu.ItemLabel>
+                    </Menu.Item>
+                  </>
                 ) : null}
                 <Menu.CheckboxItem
                   checked={docked}
@@ -236,6 +277,9 @@ export function NoteMenu(props: NoteMenuProps) {
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>
+      {lockOpen ? (
+        <LockNoteDialog save={save} onClose={() => setLockOpen(false)} />
+      ) : null}
       {versionsOpen ? (
         <NoteVersionsDialog
           save={save}

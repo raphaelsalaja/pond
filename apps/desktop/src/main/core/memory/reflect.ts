@@ -1,6 +1,7 @@
 import { POSSIBLE_SENSITIVE_THRESHOLD } from "@pond/schema/content-safety";
 import type Database from "better-sqlite3";
 import { z } from "zod";
+import { LOCKED_NOTE_KIND } from "../../../shared/locked-note";
 import { toFtsMatchQuery } from "../keyword-query";
 import { walkRelations } from "../relations/walk";
 import type { RelationLink } from "../relations/walk";
@@ -82,8 +83,8 @@ const OpeningRowSchema = z.object({
 
 /**
  * The start of a Save's own words: its note, description, captions, text in
- * images, transcript and PDF text. A Save that may be sensitive, or is in the
- * Trash, has none.
+ * images, transcript and PDF text. A Save that may be sensitive, is in the
+ * Trash, or is a locked Note has none.
  */
 export function saveOpenings(
   sqlite: Database.Database,
@@ -97,9 +98,10 @@ export function saveOpenings(
         `SELECT s.id, s.sensitive_score AS sensitive,
           substr(concat_ws(' ', s.notes, s.description, s.caption, s.ocr_text, s.transcript,
             (SELECT substr(d.body, 1, ?) FROM save_document_text d WHERE d.save_id = s.id)), 1, ?) AS text
-        FROM saves s WHERE s.id IN (SELECT value FROM json_each(?)) AND s.deleted_at IS NULL`,
+        FROM saves s WHERE s.id IN (SELECT value FROM json_each(?)) AND s.deleted_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM json_each(s.files) f WHERE json_extract(f.value, '$.kind') = ?)`,
       )
-      .all(chars * 2, chars * 4, JSON.stringify(ids)),
+      .all(chars * 2, chars * 4, JSON.stringify(ids), LOCKED_NOTE_KIND),
   );
   const found = new Map<string, string>();
   for (const row of rows) {
@@ -145,8 +147,11 @@ async function keptPassages(
   cited: ReadonlyArray<string>,
   admit: RecallDeps["citeSaves"],
 ): Promise<Array<KeptPassage>> {
+  /** A locked Note's Excerpts quote its words, so memory never reads them. */
   const live = `JOIN saves s ON s.id = e.source_id
     WHERE s.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM json_each(s.files) lf
+        WHERE json_extract(lf.value, '$.kind') = '${LOCKED_NOTE_KIND}')
       AND (s.sensitive_score IS NULL OR s.sensitive_score < ?)`;
   const match = anyWords(question);
   const matching = match

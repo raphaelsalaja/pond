@@ -1,6 +1,7 @@
 import { IconNote } from "@pond/icons";
 import { EMPTY_QUERY } from "@pond/schema/filters/types";
 import { Dialog, PickerPanel, usePickerCursor } from "@pond/ui";
+import { isLockedNote } from "@shared/locked-note";
 import log from "electron-log/renderer";
 import { useEffect, useState } from "react";
 import type { RefObject } from "react";
@@ -58,7 +59,8 @@ async function findNoteTargets(
         id,
         title: displayTitleForSave(save),
         edited: relativeTimeFromMs(save.editedAt ?? save.createdAt),
-        locked: locked.has(id),
+        /** Lock Editing on this device, or a Note locked with the Lock Password: neither takes blocks. */
+        locked: locked.has(id) || isLockedNote(save),
       },
     ];
   });
