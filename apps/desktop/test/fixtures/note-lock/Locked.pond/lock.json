@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "keyId": "3_EUGxsZ2mhvLHi8-oENtA",
+  "slots": [
+    {
+      "kind": "password",
+      "kdf": {
+        "name": "scrypt",
+        "N": 131072,
+        "r": 8,
+        "p": 1,
+        "salt": "tRNwzjFsfJwEpHQv24dyOw"
+      },
+      "nonce": "JyLkg4uJszzcRXNJ",
+      "wrappedKey": "f5VU_ThC1kpjsmmP30ekzUMITmGhQr0n6K9hz76MUNNCNcFFik3uG7EDjI9GilCC"
+    }
+  ]
+}

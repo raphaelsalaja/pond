@@ -20,6 +20,7 @@ import {
   defineExtension,
 } from "lexical";
 import type { LexicalEditor } from "lexical";
+import { openExcerptLink } from "@/features/excerpts/viewers";
 import { markdownEditorExtension } from "@/shared/markdown-editor/extension";
 import { CalloutNode } from "./callout";
 import { COLLAPSE_NODES } from "./collapsible";
@@ -80,7 +81,9 @@ function registerOpenExternal(editor: LexicalEditor): () => void {
         return false;
       }
       event.preventDefault();
-      void window.pond.openExternal(anchor.href);
+      if (!openExcerptLink(anchor.href)) {
+        void window.pond.openExternal(anchor.href);
+      }
       return true;
     },
     COMMAND_PRIORITY_LOW,

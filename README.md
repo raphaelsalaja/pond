@@ -9,7 +9,7 @@ Pond keeps what you save from the web in a library folder on your computer: post
 - **Every Save is a folder** with the original files and a JSON file beside them. Web pages are archived as WARC. Back the Library up, move it, or keep it in iCloud Drive.
 - **Search** by text, tag, Source, or meaning, or ask in a sentence like "night scenes with one warm light". Captions, text in images, and transcripts are made on your computer.
 - **Duplicates** are found by what's in the file, not its name.
-- **Your own tools** reach the Library through a Local API, an MCP server, a CLI, and Raycast and Alfred extensions.
+- **Your own tools** reach the Library through a Local API, an MCP server, a CLI, and an Alfred workflow.
 
 The [wiki](https://github.com/raphaelsalaja/pond/wiki) covers every feature, from [Sources](https://github.com/raphaelsalaja/pond/wiki/Sources) and [Fish](https://github.com/raphaelsalaja/pond/wiki/Fish) to the [Model Context Protocol](https://github.com/raphaelsalaja/pond/wiki/Model-Context-Protocol), the [Local API](https://github.com/raphaelsalaja/pond/wiki/Local-API), and [Troubleshooting](https://github.com/raphaelsalaja/pond/wiki/Troubleshooting).
 
@@ -39,11 +39,10 @@ pnpm install
 pnpm dev
 ```
 
-Run each of these in its own terminal for the browser extension, the Raycast extension, and the CLI:
+Run each of these in its own terminal for the browser extension and the CLI:
 
 ```bash
 pnpm --filter @pond/extension dev
-pnpm --dir apps/raycast develop
 pnpm cli -- --help
 pnpm cli:build
 ```
@@ -76,5 +75,4 @@ Pond is free, open source, and made by one person. Support covers the Apple Deve
 - [Contributing](.github/CONTRIBUTING.md)
 - [Local API Reference](https://github.com/raphaelsalaja/pond/wiki/Local-API-Reference)
 - [Extension](apps/extension/README.md)
-- [Raycast Extension](apps/raycast/README.md)
 - [Supported File Formats](https://github.com/raphaelsalaja/pond/wiki/Supported-File-Formats)

@@ -1,4 +1,5 @@
 import { classifyLibraryFile } from "@shared/file-format";
+import { isLockedNote, lockedNoteFileIndex } from "@shared/locked-note";
 import { isMarkdownPath } from "@shared/note-document";
 import {
   isAuxiliaryKind,
@@ -73,6 +74,12 @@ export function noteFileIndex(save: Save): number {
   );
 }
 
+/** The file whose hash tells the editor its text changed: the Markdown Asset, or a locked Note's sealed file. */
+export function noteRevisionIndex(save: Save): number {
+  const locked = lockedNoteFileIndex(save);
+  return locked >= 0 ? locked : noteFileIndex(save);
+}
+
 /**
  * A Save Pond shows and edits as a Markdown document: a Note, an imported
  * `.md` file, or a Save that is only text. Plain-text, code and data files
@@ -83,7 +90,10 @@ export function isNoteSave(save: Save): boolean {
   if (hasArchive(save)) return false;
   const files = save.files ?? [];
   if (files.some((file) => isPostRenderKind(file.kind))) return false;
-  if (save.mediaType?.toLowerCase() === "text" && noteFileIndex(save) >= 0) {
+  if (
+    save.mediaType?.toLowerCase() === "text" &&
+    (noteFileIndex(save) >= 0 || isLockedNote(save))
+  ) {
     return true;
   }
   const otherText = files.some(

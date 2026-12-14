@@ -125,7 +125,7 @@ interface RetrievalHit extends RetrievalSave {
   mediaType: MediaType | null;
   savedAt: Date;
   score: number;
-  channels: Array<"fts" | "text" | "media" | "recent">;
+  channels: Array<"fts" | "excerpt" | "text" | "media" | "recent">;
 }
 interface SyncRun {
   id: number;

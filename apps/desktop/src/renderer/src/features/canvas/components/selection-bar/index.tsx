@@ -104,7 +104,10 @@ export function SelectionBar({
   onDelete,
 }: SelectionBarProps) {
   const colors = nodes.flatMap((node) =>
-    node.type === "save" || node.type === "text" || node.type === "code"
+    node.type === "save" ||
+    node.type === "excerpt" ||
+    node.type === "text" ||
+    node.type === "code"
       ? []
       : [node.data.color],
   );

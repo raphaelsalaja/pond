@@ -1,4 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { saves } from "@pond/schema/db";
@@ -286,6 +292,23 @@ describe.skipIf(!nativeSqliteAvailable())("Note files", () => {
       ok: false,
       error: "This Note can't be changed.",
     });
+  });
+
+  it("refuses to append to a text file that isn't a Note", async () => {
+    await seedNote(id);
+    const db = await getDb();
+    db.update(saves)
+      .set({
+        files: [{ kind: "text_file", path: "todo.txt", sha256: "x", size: 4 }],
+      })
+      .where(eq(saves.id, id))
+      .run();
+
+    expect(await appendNote(id, async () => "Added")).toEqual({
+      ok: false,
+      error: "This Note can't be changed.",
+    });
+    expect(existsSync(join(saveDir(id), "note.md"))).toBe(false);
   });
 
   it("stores a pasted image beside the Note and links the same file again instead of copying it twice", async () => {

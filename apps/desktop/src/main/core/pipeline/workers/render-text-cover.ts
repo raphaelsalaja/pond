@@ -1,5 +1,6 @@
 import type { SaveFile, Source } from "@pond/schema/db";
 import type { Capture, RawJson } from "@pond/schema/raw";
+import { isLockedNote } from "@shared/locked-note";
 import { profileCardFromSave } from "@shared/profile-card";
 import {
   isAuxiliaryKind,
@@ -149,6 +150,12 @@ async function stampVersion(
 }
 
 const inFlight = new Map<string, Promise<number>>();
+/** Bumped when a Save's text stops being coverable as it was read, so a render already under way drops its cover. */
+const generations = new Map<string, number>();
+
+function generationOf(saveId: string): number {
+  return generations.get(saveId) ?? 0;
+}
 
 export function runRenderTextCover(
   saveId: string,
@@ -158,20 +165,40 @@ export function runRenderTextCover(
   /** The pipeline task and the library card both ask for a cover; one render must serve both. */
   const pending = inFlight.get(saveId);
   if (pending) return pending;
-  const run = renderTextCover(saveId, opts, runtime).finally(() => {
-    inFlight.delete(saveId);
+  const run: Promise<number> = renderTextCover(
+    saveId,
+    opts,
+    runtime,
+    generationOf(saveId),
+  ).finally(() => {
+    if (inFlight.get(saveId) === run) inFlight.delete(saveId);
   });
   inFlight.set(saveId, run);
   return run;
+}
+
+/**
+ * Throws away any cover render already under way for a Save, and waits for
+ * it to stop. Locking a Note calls this: a render that read the text before
+ * the lock must never write a cover after it.
+ */
+export async function discardTextCover(saveId: string): Promise<void> {
+  generations.set(saveId, generationOf(saveId) + 1);
+  const pending = inFlight.get(saveId);
+  inFlight.delete(saveId);
+  await pending?.catch(() => 0);
 }
 
 async function renderTextCover(
   saveId: string,
   opts: { force?: boolean; imageFallback?: boolean },
   runtime: RenderTextCoverRuntime,
+  generation: number,
 ): Promise<number> {
-  const save = await runtime.readSave(saveId);
-  if (!save) return 0;
+  const read = await runtime.readSave(saveId);
+  if (!read) return 0;
+  /** A locked Note's cover comes from its title alone, whatever the row still says. */
+  const save = isLockedNote(read) ? { ...read, description: null } : read;
   const profile = profileCardFromSave(save);
   if (rendersPostCard(save.source) && !profile) return 0;
   if (!needsTextCover(save, opts.imageFallback === true)) return 0;
@@ -217,6 +244,10 @@ async function renderTextCover(
   if (!light) return 0;
   const dark = await render("dark");
   if (!dark) return 0;
+  if (generationOf(saveId) !== generation) {
+    log.debug("[pond pipeline:render-text-cover] discarded", saveId);
+    return 0;
+  }
 
   await writeCover(runtime, saveId, THUMBNAIL_KIND, TEXT_THUMBNAIL_FILE, light);
   await writeCover(

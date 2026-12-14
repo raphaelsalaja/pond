@@ -362,6 +362,10 @@
   background-color: var(--ds-accent-tint);
 }
 
+::highlight(pond-note-excerpt) {
+  background-color: var(--ds-accent-tint);
+}
+
 ::highlight(pond-note-find-current) {
   color: var(--ds-accent-contrast);
   background-color: var(--ds-accent);
