@@ -4,7 +4,12 @@ import { extname, join, resolve } from "node:path";
 import { app, net, protocol } from "electron";
 import log from "electron-log/main.js";
 import mime from "mime-types";
-import { POND_PROTOCOL, RENDER_CARD_PAYLOAD_HOST } from "../shared/constants";
+import {
+  EXCERPT_FILES_HOST,
+  POND_PROTOCOL,
+  RENDER_CARD_PAYLOAD_HOST,
+} from "../shared/constants";
+import { EXCERPTS_DIR } from "./core/excerpts/format";
 import { renderCardPayloadResponse } from "./core/render-card/payload-store";
 import { readLibraryMediaRange } from "./core/storage/library-media-storage";
 import { getOrCreateThumbnail, resolveCardThumbnail } from "./core/thumbnail";
@@ -39,6 +44,9 @@ function replayAssetsDir(): string | null {
   }
   return null;
 }
+
+const EXCERPT_IMAGE_PATH =
+  /^[0-9A-HJKMNP-TV-Z]{26}\.files\/[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/;
 
 export function registerScheme() {
   protocol.registerSchemesAsPrivileged([
@@ -87,7 +95,7 @@ async function servePondUrl(request: Request): Promise<Response> {
     const previewParam = url.searchParams.get("preview");
     const widthParam =
       previewParam ?? url.searchParams.get("tw") ?? url.searchParams.get("w");
-    if (host !== META_HOST && widthParam) {
+    if (host !== META_HOST && host !== EXCERPT_FILES_HOST && widthParam) {
       const width = clampThumbWidth(Number(widthParam));
       if (width !== null) {
         const saveId = canonicalPondSaveId(host);
@@ -211,6 +219,12 @@ function resolveTarget(host: string, file: string): ProtocolTarget {
       return { resolved: "", root: null };
     }
     return { resolved: join(base, asset), root: base };
+  }
+  if (host === EXCERPT_FILES_HOST) {
+    /** Only a snapshot's own images. The Excerpt files themselves are read through IPC. */
+    if (!EXCERPT_IMAGE_PATH.test(file)) return { resolved: "", root: null };
+    const base = join(libraryRoot(), EXCERPTS_DIR);
+    return { resolved: resolve(join(base, file)), root: base };
   }
   if (host === VIDEO_CACHE_HOST) {
     const base = join(libraryRoot(), VIDEO_CACHE_HOST);

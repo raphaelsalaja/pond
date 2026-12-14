@@ -265,7 +265,7 @@ export function registerMemoryTools(
     {
       title: "Reflect",
       description:
-        "Gather everything Pond holds to answer a question that needs more than one memory: the memories recall finds, an excerpt of each Save they cite, Saves related to those, and memories that contradict each other. Answer from it yourself, cite memory ids and Saves, and when memories contradict, say both and when each was recorded instead of picking one.",
+        "Gather everything Pond holds to answer a question that needs more than one memory: the memories recall finds, the start of each Save they cite, the passages the person kept that bear on it (read pond://excerpt/{id} for one in full), Saves related to those, and memories that contradict each other. Answer from it yourself, cite memory ids and Saves, and when memories contradict, say both and when each was recorded instead of picking one.",
       inputSchema: reflectInput,
       annotations: {
         readOnlyHint: true,

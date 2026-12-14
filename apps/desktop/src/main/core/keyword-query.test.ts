@@ -50,12 +50,16 @@ describe("keyword grammar", () => {
     const compiled = new SQLiteSyncDialect().sqlToQuery(where);
     expect(compiled.params).toEqual([
       '"cat food"',
+      '"cat food"',
+      /** A locked Note's Excerpts never find it. */
+      "locked_note",
       "%cat food%",
       "%cat food%",
       "%.cat food%",
     ]);
     expect(compiled.sql).toContain("not (");
     expect(compiled.sql).toContain("select id from saves_fts");
+    expect(compiled.sql).toContain("select source_id from excerpts_fts");
   });
 
   it("limits unscoped terms to the selected fields", () => {
