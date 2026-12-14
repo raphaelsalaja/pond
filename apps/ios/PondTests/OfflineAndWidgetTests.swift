@@ -8,12 +8,12 @@ import Testing
     let folder = URL.temporaryDirectory.appending(path: "cache-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: folder) }
     let cache = FileCache(folder: folder, limit: 150)
-    let favorite = try await cache.store(Data(count: 100), sha256: "favorite", name: "a.png")
-    await cache.setPinned([favorite.lastPathComponent])
+    let favorite = try cache.store(Data(count: 100), sha256: "favorite", name: "a.png")
+    cache.setPinned([favorite.lastPathComponent])
     // Older than the next file, so it would go first without the pin.
     try FileManager.default.setAttributes(
       [.modificationDate: Date.distantPast], ofItemAtPath: favorite.path(percentEncoded: false))
-    let other = try await cache.store(Data(count: 100), sha256: "other", name: "b.png")
+    let other = try cache.store(Data(count: 100), sha256: "other", name: "b.png")
 
     #expect(FileManager.default.fileExists(atPath: favorite.path(percentEncoded: false)))
     #expect(!FileManager.default.fileExists(atPath: other.path(percentEncoded: false)))

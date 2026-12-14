@@ -14,7 +14,7 @@ struct LibraryView: View {
       Sidebar(library: library)
     } detail: {
       NavigationStack(path: $path) {
-        SaveGrid(library: library)
+        SaveGrid(library: library) { path.append($0) }
           .navigationDestination(for: SaveSummary.self) { save in
             /// A new Save from a widget link replaces the one on screen, so it gets a new pager.
             SavePager(library: library, current: save).id(save.folder)
@@ -60,6 +60,7 @@ extension LibraryView {
 /// The Saves in the chosen scope, in columns that keep each image's shape.
 struct SaveGrid: View {
   @Bindable var library: LibraryModel
+  let open: (SaveSummary) -> Void
   @State private var showingSettings = false
   @State private var addingLink = false
   @State private var pickingPhotos = false
@@ -67,6 +68,7 @@ struct SaveGrid: View {
   @State private var sendFailure: String?
   @State private var filing: SaveSummary?
   @State private var deleting: SaveSummary?
+  @Environment(\.horizontalSizeClass) private var sizeClass
 
   var body: some View {
     content
@@ -75,7 +77,7 @@ struct SaveGrid: View {
       .refreshable { await library.refresh() }
       .toolbar {
         ToolbarItem(placement: .topBarTrailing) {
-          FilterMenu(library: library)
+          FilterMenu(library: library, columns: columns, regular: sizeClass == .regular)
         }
         if library.scope != .trash {
           ToolbarItem(placement: .topBarTrailing) {
@@ -152,35 +154,61 @@ struct SaveGrid: View {
         empty
       }
     } else {
-      ScrollView {
-        if let error = library.error {
-          Label(error, systemImage: "exclamationmark.icloud")
-            .font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
-        }
-        if library.scope == .trash {
-          Text("Saves stay in Trash until you delete them permanently, here or on your computer.")
-            .font(.footnote).foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 12).padding(.bottom, 4)
-        }
-        if showsPending {
-          PendingSection(pending: library.pending, sending: library.sending)
-            .padding(.horizontal, 12)
-            .padding(.bottom, 4)
-        }
-        Masonry(saves: library.saves) { save in
-          NavigationLink(value: save) {
-            SaveTile(library: library, save: save)
-          }
-          .buttonStyle(.plain)
-          .contextMenu {
-            SaveActions(library: library, save: save, filing: $filing, deleting: $deleting)
-          }
-          .onAppear { library.loadMore(after: save) }
-        }
-        .padding(.horizontal, 12)
+      SaveCollection(
+        saves: library.saves, layout: library.layout, columns: columns, store: library.thumbnails,
+        headerID: headerID, header: { header }, actions: actions
+      )
+      .ignoresSafeArea(.container, edges: [.top, .bottom])
+    }
+  }
+
+  /// The column count: the one last pinched to, else what suits the width.
+  private var columns: Binding<Int> {
+    Binding(
+      get: {
+        let steps = GridDensity.steps(regular: sizeClass == .regular)
+        return steps.contains(library.columns) ? library.columns : steps[sizeClass == .regular ? 1 : 0]
+      },
+      set: { library.columns = $0 })
+  }
+
+  private var actions: GridActions {
+    GridActions(
+      open: open,
+      nearEnd: { library.loadMore(after: $0) },
+      refresh: { await library.refresh() },
+      edit: { save, edits in Task { await library.edit(save, edits) } },
+      file: { filing = $0 },
+      deleteForever: { deleting = $0 })
+  }
+
+  /// What the header shows, so it's measured again when that changes.
+  private var headerID: String {
+    var parts: [String] = []
+    if let error = library.error { parts.append("error:\(error)") }
+    if library.scope == .trash { parts.append("trash") }
+    if showsPending { parts.append("pending:\(library.pending.map(\.id).joined(separator: ","))+\(library.sending)") }
+    return parts.joined(separator: "|")
+  }
+
+  @ViewBuilder
+  private var header: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      if let error = library.error {
+        Label(error, systemImage: "exclamationmark.icloud")
+          .font(.footnote).foregroundStyle(.secondary)
+      }
+      if library.scope == .trash {
+        Text("Saves stay in Trash until you delete them permanently, here or on your computer.")
+          .font(.footnote).foregroundStyle(.secondary)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      if showsPending {
+        PendingSection(pending: library.pending, sending: library.sending)
       }
     }
+    .padding(.horizontal, 12)
+    .padding(.bottom, 4)
   }
 
   @ViewBuilder
@@ -223,9 +251,26 @@ struct SaveGrid: View {
 /// What kind of Saves to show, and in what order.
 private struct FilterMenu: View {
   @Bindable var library: LibraryModel
+  @Binding var columns: Int
+  let regular: Bool
 
   var body: some View {
     Menu {
+      Picker("View", selection: $library.layout) {
+        Label("Grid", systemImage: "square.grid.2x2").tag(LibraryLayout.grid)
+        Label("List", systemImage: "list.bullet").tag(LibraryLayout.list)
+      }
+      .pickerStyle(.inline)
+      if library.layout == .grid {
+        let steps = GridDensity.steps(regular: regular)
+        let index = steps.firstIndex(of: columns) ?? 0
+        ControlGroup {
+          Button("Zoom Out", systemImage: "minus.magnifyingglass") { columns = steps[index + 1] }
+            .disabled(index >= steps.count - 1)
+          Button("Zoom In", systemImage: "plus.magnifyingglass") { columns = steps[index - 1] }
+            .disabled(index == 0)
+        }
+      }
       Picker("Kind", selection: $library.kind) {
         Label("All Kinds", systemImage: "square.grid.2x2").tag(SaveQuery.Kind.any)
         Label("Images", systemImage: "photo").tag(SaveQuery.Kind.images)
@@ -301,103 +346,5 @@ extension View {
     } message: { _ in
       Text("It's deleted from every device, with its files. This can't be undone.")
     }
-  }
-}
-
-/// Columns filled shortest first, so tiles keep their own aspect ratio without gaps.
-private struct Masonry<Tile: View>: View {
-  let saves: [SaveSummary]
-  @ViewBuilder let tile: (SaveSummary) -> Tile
-  @Environment(\.horizontalSizeClass) private var sizeClass
-
-  var body: some View {
-    let count = sizeClass == .regular ? 4 : 2
-    HStack(alignment: .top, spacing: 10) {
-      ForEach(Array(columns(count).enumerated()), id: \.offset) { _, column in
-        LazyVStack(spacing: 10) {
-          ForEach(column) { save in tile(save) }
-        }
-      }
-    }
-  }
-
-  private func columns(_ count: Int) -> [[SaveSummary]] {
-    var columns = Array(repeating: [SaveSummary](), count: count)
-    var heights = Array(repeating: 0.0, count: count)
-    for save in saves {
-      let shortest = heights.indices.min { heights[$0] < heights[$1] } ?? 0
-      columns[shortest].append(save)
-      heights[shortest] += SaveTile.aspect(save) + 0.25
-    }
-    return columns
-  }
-}
-
-struct SaveTile: View {
-  let library: LibraryModel
-  let save: SaveSummary
-  @State private var image: UIImage?
-  @Environment(\.displayScale) private var scale
-
-  /// Height over width, kept between 0.5 and 2 so a panorama or a long screenshot stays usable.
-  static func aspect(_ save: SaveSummary) -> Double {
-    let file = save.thumbnail
-    let width = file?.width ?? save.width
-    let height = file?.height ?? save.height
-    guard let width, let height, width > 0, height > 0 else { return save.thumbnail == nil ? 0.6 : 1 }
-    return min(2, max(0.5, height / width))
-  }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Color.secondary.opacity(0.12)
-        .aspectRatio(1 / Self.aspect(save), contentMode: .fit)
-        .overlay {
-          if let image {
-            Image(uiImage: image).resizable().scaledToFill()
-          } else if save.thumbnail == nil {
-            LinkCard(save: save)
-          }
-        }
-        .overlay(alignment: .topTrailing) {
-          if save.favorite {
-            Image(systemName: "heart.fill")
-              .font(.caption)
-              .foregroundStyle(.white)
-              .shadow(radius: 2)
-              .padding(6)
-          }
-        }
-        .clipShape(.rect(cornerRadius: 10))
-      Text(save.title ?? save.siteName ?? save.url)
-        .font(.footnote)
-        .lineLimit(2)
-        .foregroundStyle(.primary)
-    }
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(save.title ?? save.siteName ?? "Untitled Save")
-    .accessibilityValue(save.favorite ? "Favorite" : "")
-    .accessibilityAddTraits(.isButton)
-    .task(id: save.folder) {
-      image = await library.thumbnail(save, maxPixels: 600 * scale / 2)
-    }
-  }
-}
-
-/// What a Save without an image shows: its site and title.
-private struct LinkCard: View {
-  let save: SaveSummary
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Text(save.siteName ?? URL(string: save.url)?.host() ?? "Link")
-        .font(.caption).foregroundStyle(.secondary)
-      Text(save.title ?? save.url)
-        .font(.subheadline.weight(.medium))
-        .lineLimit(4)
-      Spacer(minLength: 0)
-    }
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    .padding(10)
   }
 }

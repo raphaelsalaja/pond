@@ -112,7 +112,7 @@ struct SaveView: View {
       commit(focus)
       Task {
         await queue?.value
-        library.reload()
+        library.reload(sidebar: true)
       }
     }
     .task(id: save.folder) {
@@ -270,8 +270,17 @@ struct SaveView: View {
   private var mediaView: some View {
     switch media {
     case .loading:
-      ProgressView("Downloading")
-        .frame(maxWidth: .infinity, minHeight: 240)
+      /// The grid's image stands in while the full one loads, so the Save opens at once.
+      if let placeholder = library.thumbnails.cached(save, pixels: 1600)?.image {
+        Image(uiImage: placeholder)
+          .resizable()
+          .scaledToFit()
+          .clipShape(.rect(cornerRadius: 12))
+          .accessibilityLabel(save.title ?? "Image")
+      } else {
+        ProgressView("Downloading")
+          .frame(maxWidth: .infinity, minHeight: 240)
+      }
     case .none:
       EmptyView()
     case .image(let image):

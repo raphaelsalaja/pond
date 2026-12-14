@@ -115,8 +115,14 @@ public struct Facet: Hashable, Sendable, Identifiable {
 final class SaveIndex: @unchecked Sendable {
   private let db: Database
   /// Raised when the tables change shape. An older index is dropped, and the caller indexes every record again.
-  static let version = 3
+  /// 4 heals phones whose index was emptied without a full refresh while it was 3.
+  static let version = 4
   private(set) var rebuilt = false
+
+  /// Reads an index another connection keeps. It never creates or changes tables.
+  init(reading db: Database) {
+    self.db = db
+  }
 
   init(_ db: Database) throws {
     self.db = db
@@ -131,7 +137,9 @@ final class SaveIndex: @unchecked Sendable {
         DROP TABLE IF EXISTS save_extra;
         PRAGMA user_version = \(Self.version);
         """)
-      rebuilt = current != 0
+      // An index from before versions were kept reads as 0 but still holds records, and the
+      // sync state beside it still says they were indexed, so every drop asks for a full pass.
+      rebuilt = true
     }
     try db.execute(
       """

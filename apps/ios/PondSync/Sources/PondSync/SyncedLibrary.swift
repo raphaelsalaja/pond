@@ -10,6 +10,11 @@ public actor SyncedLibrary {
   private let source: any LibrarySource
   private let state: SQLiteState
   private let index: SaveIndex
+  private let db: Database
+  /// The index on its own connection, for reading without waiting on a refresh.
+  public nonisolated let reader: LibraryIndex
+  /// How many records are indexed in one transaction while refreshing.
+  private static let batchSize = 250
   /// Reading, indexing and writing share one SQLite connection, so they take turns.
   private var last: Task<Void, Never> = Task {}
 
@@ -22,11 +27,13 @@ public actor SyncedLibrary {
     let state = try SQLiteState(db)
     self.manifest = manifest
     self.state = state
+    self.db = db
     source = BucketSource(
       reader: LibraryReader(remote: remote, keys: keys, state: state),
       writer: try LibraryWriter(remote: remote, keys: keys, state: state, deviceName: deviceName),
       state: state)
     index = try SaveIndex(db)
+    reader = try LibraryIndex(database: database, folder: nil)
     /// The index changed shape and was emptied: index every record again on the next refresh.
     if index.rebuilt { try state.setMeta("indexed", "0") }
   }
@@ -38,8 +45,10 @@ public actor SyncedLibrary {
     let state = try SQLiteState(db)
     manifest = nil
     self.state = state
+    self.db = db
     source = try FolderSource(root: folder, db: db, state: state)
     index = try SaveIndex(db)
+    reader = try LibraryIndex(database: database, folder: folder)
     if index.rebuilt { try state.setMeta("indexed", "0") }
   }
 
@@ -71,45 +80,67 @@ public actor SyncedLibrary {
     try await serial { try await self.pullAndIndex() }
   }
 
+  /// One change to the index, read from the source before it's written.
+  private enum IndexChange {
+    case put(folder: String, record: JSON)
+    case remove(folder: String)
+    case extra(folder: String, text: String)
+  }
+
   private func pullAndIndex() async throws -> Int {
     let changed = try await source.pull()
     let indexed = try state.meta("indexed") == "1"
     let paths = indexed ? Array(changed) : try await source.paths()
     var count = 0
+    var batch: [IndexChange] = []
+    /// Many records to one transaction: a commit per record made a first open take minutes.
+    func flush() throws {
+      guard !batch.isEmpty else { return }
+      let changes = batch
+      batch = []
+      try db.transaction {
+        for change in changes {
+          switch change {
+          case .put(let folder, let record): try index.put(folder: folder, record: record)
+          case .remove(let folder): try index.remove(folder: folder)
+          case .extra(let folder, let text): try index.setExtra(folder: folder, synced: text)
+          }
+        }
+      }
+    }
     for path in paths {
       if let folder = Self.saveFolder(of: path, file: "enrichment.json") {
-        try await indexEnrichment(folder: folder, path: path)
-        continue
-      }
-      guard let folder = Self.saveFolder(ofRecord: path) else { continue }
-      switch try await source.resolve(path) {
-      case .deleted:
-        try index.remove(folder: folder)
-      case .entry(let entry):
-        if let record = JSON.parse(try await source.content(of: entry)) {
-          try index.put(folder: folder, record: record)
+        batch.append(.extra(folder: folder, text: try await enrichmentText(path)))
+      } else if let folder = Self.saveFolder(ofRecord: path) {
+        switch try await source.resolve(path) {
+        case .deleted:
+          batch.append(.remove(folder: folder))
+        case .entry(let entry):
+          if let record = JSON.parse(try await source.content(of: entry)) {
+            batch.append(.put(folder: folder, record: record))
+          }
+        case .merged(let record):
+          batch.append(.put(folder: folder, record: record))
         }
-      case .merged(let record):
-        try index.put(folder: folder, record: record)
+        count += 1
       }
-      count += 1
+      if batch.count >= Self.batchSize { try flush() }
     }
+    try flush()
     try state.setMeta("indexed", "1")
     return count
   }
 
-  /// Adds the desktop's captions and recognized text for a Save to search.
-  private func indexEnrichment(folder: String, path: String) async throws {
-    let text: String
+  /// The desktop's captions and recognized text for a Save, for search.
+  private func enrichmentText(_ path: String) async throws -> String {
     switch try await source.resolve(path) {
     case .deleted:
-      text = ""
+      return ""
     case .entry(let entry):
-      text = JSON.parse(try await source.content(of: entry)).map(SaveIndex.enrichmentText) ?? ""
+      return JSON.parse(try await source.content(of: entry)).map(SaveIndex.enrichmentText) ?? ""
     case .merged(let doc):
-      text = SaveIndex.enrichmentText(doc)
+      return SaveIndex.enrichmentText(doc)
     }
-    try index.setExtra(folder: folder, synced: text)
   }
 
   /// Makes text this phone read in a Save's image searchable here. It isn't synced: the desktop reads its own.
