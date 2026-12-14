@@ -103,7 +103,7 @@ async function freshViews(
   return runAsAgent(() => listExcerptViews(options));
 }
 
-const listInput = {
+const listInput = z.object({
   sourceId: z
     .string()
     .min(1)
@@ -112,7 +112,7 @@ const listInput = {
     .describe("Only the Excerpts kept from this Save."),
   limit: z.number().int().min(1).max(100).default(25),
   offset: z.number().int().min(0).default(0),
-};
+});
 
 export function registerExcerptTools(server: McpServer): void {
   server.registerTool(
