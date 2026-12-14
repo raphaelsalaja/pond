@@ -3,8 +3,8 @@ import type { FSWatcher } from "node:fs";
 import log from "electron-log/main.js";
 import { INFO_FILE } from "../lib/library-format";
 import { isSaveFolderName } from "../lib/library-sidecars";
-import { REQUESTS_DIR } from "./library-sync/requests";
 import { EXCERPTS_DIR } from "./excerpts/format";
+import { REQUESTS_DIR } from "./library-sync/requests";
 import { MEMORY_DIR } from "./memory/format";
 
 /** What changed under the Library since the last flush. */
