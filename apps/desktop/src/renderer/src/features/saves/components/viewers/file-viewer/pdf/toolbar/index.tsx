@@ -1,4 +1,5 @@
 import {
+  IconBlockquote,
   IconArrowLeft,
   IconArrowRight,
   IconArrowsExpand,
@@ -15,7 +16,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useState } from "react";
 import { ViewerHud } from "@/features/saves/components/viewers/hud";
 import { printPdf } from "../print-pdf";
-import { usePdfSearch } from "../use-pdf-search";
+import type { PdfSearch } from "../use-pdf-search";
 import styles from "./styles.module.css";
 
 export type PdfFitMode = "width" | "page" | null;
@@ -32,6 +33,9 @@ export function PdfToolbar({
   onZoomStep,
   onFit,
   onRotate,
+  search,
+  picking,
+  onMakeExcerpt,
 }: {
   document: PDFDocumentProxy | null;
   url: string;
@@ -44,6 +48,11 @@ export function PdfToolbar({
   onZoomStep: (direction: -1 | 1) => void;
   onFit: (mode: "width" | "page") => void;
   onRotate: () => void;
+  search: PdfSearch;
+  /** Whether dragging on a page picks a region to keep. */
+  picking: boolean;
+  /** Keeps the selected text, or starts picking a region when none is selected. */
+  onMakeExcerpt: (() => void) | null;
 }) {
   const {
     searchOpen,
@@ -55,7 +64,7 @@ export function PdfToolbar({
     searchResultIndex,
     runSearch,
     stepSearchResult,
-  } = usePdfSearch(document, goToPage);
+  } = search;
   const [pageEntry, setPageEntry] = useState(() => String(currentPage));
   const [entryPage, setEntryPage] = useState(currentPage);
   if (entryPage !== currentPage) {
@@ -73,6 +82,16 @@ export function PdfToolbar({
       >
         <IconSidebarLeft />
       </ViewerHud.Tool>
+      {onMakeExcerpt ? (
+        <ViewerHud.Tool
+          label={picking ? "Stop Picking a Region" : "Make Excerpt"}
+          pressed={picking}
+          disabled={!document}
+          onClick={onMakeExcerpt}
+        >
+          <IconBlockquote />
+        </ViewerHud.Tool>
+      ) : null}
       <ViewerHud.Tool
         label="Search Document"
         pressed={searchOpen}

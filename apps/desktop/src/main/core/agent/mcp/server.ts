@@ -4,6 +4,7 @@ import {
   SkillsExtension,
 } from "@modelcontextprotocol/server/ext/skills";
 import type { SkillCatalog } from "@modelcontextprotocol/server/ext/skills";
+import { registerExcerptResources, registerExcerptTools } from "./excerpts";
 import { registerMemoryResources, registerMemoryTools } from "./memory";
 import type { MemoryRoute } from "./memory-client";
 import { registerPondPrompts } from "./prompts";
@@ -29,8 +30,10 @@ export function createPondServer(
   );
   registerPondTools(server);
   registerMemoryTools(server, memoryRoute);
+  registerExcerptTools(server);
   registerPondResources(server);
   registerMemoryResources(server);
+  registerExcerptResources(server);
   registerPondPrompts(server);
   skills?.attach(server);
   return server;

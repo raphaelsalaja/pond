@@ -1,16 +1,13 @@
-import {
-  link,
-  mkdir,
-  readFile,
-  rename,
-  rm,
-  stat,
-  writeFile,
-} from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { readFile, rm, stat } from "node:fs/promises";
+import { join } from "node:path";
 import type Database from "better-sqlite3";
 import { ulid } from "ulid";
 import { z } from "zod";
+import {
+  createFile as createFileAtomically,
+  createSerialQueue,
+  replaceFile as replaceFileAtomically,
+} from "../../lib/atomic-file";
 import { withFileLock } from "../file-lock";
 import {
   isMemoryPath,
@@ -128,53 +125,20 @@ export interface MemoryWriter {
 }
 
 /** Writes to one Library's `memory/` run one at a time, whichever writer asked. */
-const queues = new Map<string, Promise<unknown>>();
-
-function serialized<T>(key: string, run: () => Promise<T>): Promise<T> {
-  const previous = queues.get(key) ?? Promise.resolve();
-  const next = previous.then(run, run);
-  const settled = next.then(
-    () => undefined,
-    () => undefined,
-  );
-  queues.set(key, settled);
-  void settled.then(() => {
-    if (queues.get(key) === settled) queues.delete(key);
-  });
-  return next;
-}
+const serialized = createSerialQueue();
 
 function absolutePath(root: string, path: string): string {
   return join(root, MEMORY_DIR, ...path.split("/"));
 }
 
 /** Replaces a file in one step, so another app or a crash never sees half of it. */
-async function replaceFile(target: string, text: string): Promise<void> {
-  const temp = join(dirname(target), `.memory-${ulid()}.tmp`);
-  try {
-    await writeFile(temp, text, "utf8");
-    await rename(temp, target);
-  } finally {
-    await rm(temp, { force: true });
-  }
+function replaceFile(target: string, text: string): Promise<void> {
+  return replaceFileAtomically(target, text, "memory");
 }
 
 /** Creates a file only if nothing is at its path, so a new unit never replaces one written meanwhile. */
-async function createFile(target: string, text: string): Promise<boolean> {
-  await mkdir(dirname(target), { recursive: true });
-  const temp = join(dirname(target), `.memory-${ulid()}.tmp`);
-  try {
-    await writeFile(temp, text, "utf8");
-    await link(temp, target);
-    return true;
-  } catch (cause) {
-    if (cause instanceof Error && "code" in cause && cause.code === "EEXIST") {
-      return false;
-    }
-    throw cause;
-  } finally {
-    await rm(temp, { force: true });
-  }
+function createFile(target: string, text: string): Promise<boolean> {
+  return createFileAtomically(target, text, "memory");
 }
 
 /** The evidence keys this write names, for the frontmatter beside `saves`. */
