@@ -84,6 +84,7 @@ export interface LibrarySyncQueryInputs {
   "librarySync.pause": EmptyInput;
   "librarySync.resume": EmptyInput;
   "librarySync.disconnect": EmptyInput;
+  "librarySync.pairing": EmptyInput;
 }
 
 export interface LibrarySyncQueryResults {
@@ -118,4 +119,6 @@ export interface LibrarySyncQueryResults {
   "librarySync.pause": OkResult;
   "librarySync.resume": OkResult;
   "librarySync.disconnect": OkResult;
+  /** A `pond://pair` link for a phone to scan. It holds the bucket's keys and the Library key. */
+  "librarySync.pairing": ReasonResult<"off", { link: string }>;
 }

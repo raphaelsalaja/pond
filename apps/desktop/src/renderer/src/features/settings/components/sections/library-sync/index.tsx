@@ -10,6 +10,7 @@ import { errorCopy } from "@/shared/lib/error-copy";
 import { THIS_DEVICE } from "@/shared/lib/platform";
 import { notify } from "@/shared/lib/toast";
 import { StatusCard } from "../status-card";
+import { PairDialog } from "./pair-dialog";
 import { SetupDialog } from "./setup-dialog";
 import { progressLine, statusCopy } from "./status";
 
@@ -155,6 +156,7 @@ function bucketLine(status: LibrarySyncStatus): string {
 
 function BucketSection({ status }: { status: LibrarySyncStatus }) {
   const action = useAction();
+  const [pairing, setPairing] = useState(false);
   const canPause =
     status.state === "idle" ||
     status.state === "syncing" ||
@@ -171,6 +173,23 @@ function BucketSection({ status }: { status: LibrarySyncStatus }) {
               {bucketLine(status)}
             </Settings.ItemDescription>
           </Settings.ItemDetails>
+        </Settings.Item>
+        <Settings.Item>
+          <Settings.ItemDetails>
+            <Settings.ItemTitle>Add iPhone</Settings.ItemTitle>
+            <Settings.ItemDescription>
+              Scan a code with your iPhone to open this Library there.
+            </Settings.ItemDescription>
+          </Settings.ItemDetails>
+          <Settings.ItemControl>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => setPairing(true)}
+            >
+              Show Code
+            </Button>
+          </Settings.ItemControl>
         </Settings.Item>
         {canPause ? (
           <Settings.Item>
@@ -222,6 +241,7 @@ function BucketSection({ status }: { status: LibrarySyncStatus }) {
           </Settings.ItemControl>
         </Settings.Item>
       </Settings.List>
+      {pairing ? <PairDialog onClose={() => setPairing(false)} /> : null}
     </Settings.Section>
   );
 }

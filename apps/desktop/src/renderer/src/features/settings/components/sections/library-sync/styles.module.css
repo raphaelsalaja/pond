@@ -11,3 +11,20 @@
 .code {
   font-family: var(--ds-font-mono);
 }
+
+.pairing {
+  align-self: center;
+  inline-size: 240px;
+  block-size: 240px;
+  padding: var(--ds-space-md);
+  background: var(--ds-background-primary);
+  border-radius: var(--ds-radius-md);
+}
+
+.qr {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  fill: var(--ds-foreground-primary);
+  shape-rendering: crispedges;
+}

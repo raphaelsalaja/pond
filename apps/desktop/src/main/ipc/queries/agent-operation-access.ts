@@ -154,6 +154,7 @@ export const queryOperationAccess = {
   "librarySync.pause": "hidden",
   "librarySync.resume": "hidden",
   "librarySync.disconnect": "hidden",
+  "librarySync.pairing": "hidden",
   "library.backupTo": "review",
   "library.createAt": "hidden",
   "library.identity.pickIcon": "hidden",

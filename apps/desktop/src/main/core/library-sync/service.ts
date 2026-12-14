@@ -10,6 +10,7 @@ import {
   deriveLibraryKeys,
   LibraryExistsError,
   openRemoteLibrary,
+  pairingLink,
   readManifest,
   S3Error,
   syncsByDefault,
@@ -558,6 +559,21 @@ export function createLibrarySyncService(deps: LibrarySyncDeps) {
     await restart();
   }
 
+  /**
+   * A link a phone scans to open the synced Library with nothing to type. It holds the bucket's
+   * keys and the Library key, so it's made only when asked for and never stored.
+   */
+  async function pairing(): Promise<string | null> {
+    if (!open) return null;
+    const config = await configs.read(open.libraryId);
+    if (!config) return null;
+    return pairingLink({
+      ...config.bucket,
+      libraryId: open.libraryId,
+      libraryKey: config.libraryKey,
+    });
+  }
+
   /** Stops syncing the open Library on this computer. The bucket and every other device keep their copy. */
   async function disconnect(): Promise<void> {
     if (!open) return;
@@ -582,6 +598,7 @@ export function createLibrarySyncService(deps: LibrarySyncDeps) {
     join: joinLibrary,
     dismissJoin,
     setPaused,
+    pairing,
     disconnect,
   };
 }

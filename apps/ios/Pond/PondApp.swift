@@ -13,6 +13,7 @@ struct PondApp: App {
       RootView()
         .environment(model)
         .task { model.start() }
+        .onOpenURL { url in model.pair(url.absoluteString) }
     }
     .onChange(of: scenePhase) { _, phase in
       switch phase {
@@ -46,6 +47,17 @@ struct RootView: View {
       ConnectView()
     case .library(let library):
       LibraryView(library: library)
+        .alert(
+          "Couldn't Open That Library",
+          isPresented: Binding(
+            get: { model.pairingFailure != nil },
+            set: { if !$0 { model.pairingFailure = nil } }
+          )
+        ) {
+          Button("OK") {}
+        } message: {
+          Text(model.pairingFailure?.message ?? "")
+        }
     }
   }
 }

@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { createMemoryRemote } from "@pond/sync";
+import { createMemoryRemote, readPairingLink } from "@pond/sync";
 import Database from "better-sqlite3";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import type { LibrarySyncStatus } from "../../../shared/library-sync-contracts";
@@ -165,6 +165,7 @@ describe.skipIf(!nativeSqliteAvailable())("Library sync service", () => {
     const root = library("Solo");
     put(root, "metadata.json", '{"id":"lib-solo"}\n');
     await service.start(root, "lib-solo");
+    expect(await service.pairing()).toBeNull();
     const fresh = { ...bucket, bucket: "solo" };
     remote.objects.clear();
     expect(await service.create(fresh, "password")).toMatchObject({
@@ -177,8 +178,17 @@ describe.skipIf(!nativeSqliteAvailable())("Library sync service", () => {
     await service.setPaused(false);
     await until((status) => status.state === "idle");
 
+    const pairing = readPairingLink((await service.pairing()) ?? "");
+    expect(pairing).toMatchObject({
+      bucket: "solo",
+      accessKeyId: fresh.accessKeyId,
+      libraryId: "lib-solo",
+    });
+    expect(Buffer.from(pairing?.libraryKey ?? "", "base64")).toHaveLength(32);
+
     await service.disconnect();
     expect(service.status().state).toBe("off");
+    expect(await service.pairing()).toBeNull();
     expect(secrets.has("library-sync:lib-solo")).toBe(false);
     expect(await service.checkBucket(fresh)).toEqual({
       ok: true,

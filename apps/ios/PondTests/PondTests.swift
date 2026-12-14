@@ -85,3 +85,25 @@ final class PendingSectionTests: XCTestCase {
     XCTAssertEqual(PendingSection.symbol(video), "video")
   }
 }
+
+@MainActor
+final class PairingLinkTests: XCTestCase {
+  func testSaysWhenALinkIsntAPondCode() {
+    let model = AppModel()
+    model.pair("https://pond.so")
+    XCTAssertEqual(model.pairingFailure, .notACode)
+    XCTAssertFalse(model.pairing)
+  }
+
+  func testWaitsForTheAppToStartBeforeOpeningACode() throws {
+    let body = #"{"v":1,"endpoint":"","region":"auto","bucket":"b","accessKeyId":"a","secretAccessKey":"s","libraryId":"l","libraryKey":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}"#
+    let link = Pairing.prefix + Data(body.utf8).base64EncodedString()
+      .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+      .replacingOccurrences(of: "=", with: "")
+    XCTAssertNotNil(Pairing(link: link))
+    let model = AppModel()
+    model.pair(link)
+    XCTAssertNil(model.pairingFailure)
+    XCTAssertFalse(model.pairing)
+  }
+}
