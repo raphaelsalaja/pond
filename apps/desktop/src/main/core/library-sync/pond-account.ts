@@ -232,5 +232,3 @@ export function createPondAccount(deps: PondAccountDeps) {
     },
   };
 }
-
-export type PondAccount = ReturnType<typeof createPondAccount>;
