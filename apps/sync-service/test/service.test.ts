@@ -318,6 +318,19 @@ describe("billing", () => {
     expect(response.status).toBe(400);
   });
 
+  it("reports a plain active plan on a server with no billing", async () => {
+    const server = harness({ unbilled: true });
+    const { account, client } = await server.signIn("fish@example.com");
+    expect(account.plan).toMatchObject({
+      status: "active",
+      canWrite: true,
+      manageable: false,
+    });
+    await expect(client.checkoutUrl()).rejects.toMatchObject({
+      code: "billing_unavailable",
+    });
+  });
+
   it("cancels the plan and removes everything when the account is deleted", async () => {
     const server = harness();
     const { client, account, store } = await server.signIn();

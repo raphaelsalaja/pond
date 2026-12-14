@@ -52,6 +52,36 @@ function device(
 
 describe("a Library synced through Pond Sync", () => {
   for (const objects of ["memory", "folder"] as const) {
+    it(`sends a file saved many times once, and counts it once (${objects})`, async () => {
+      const server = harness({ objects });
+      const mac = await server.signIn("fish@example.com", "Mac");
+      const created = await createRemoteLibrary(
+        mac.store("library-1"),
+        "library-1",
+        "secret",
+        FAST_KDF,
+      );
+      const first = device("Mac", mac.store("library-1"), created.keys);
+      const image = new Uint8Array(randomBytes(64_000));
+      for (const name of ["a", "b", "c", "d", "e", "f", "g", "h"])
+        await first.write(`items/${name}.info/image.png`, image);
+      await first.engine.sync();
+      const { usage } = await mac.client.account();
+      const libraries = await mac.client.libraries();
+      expect(libraries[0]?.usedBytes).toBe(usage.usedBytes);
+      /** Only the memory store can be summed here; the folder one is checked by the totals agreeing. */
+      const stored =
+        objects === "memory"
+          ? [...server.stored.values()].reduce(
+              (sum, body) => sum + body.byteLength,
+              0,
+            )
+          : usage.usedBytes;
+      expect(usage.usedBytes).toBe(stored);
+    });
+  }
+
+  for (const objects of ["memory", "folder"] as const) {
     it(`moves Saves between two devices on one account (${objects})`, async () => {
       const server = harness({ objects });
       const mac = await server.signIn("fish@example.com", "Mac");

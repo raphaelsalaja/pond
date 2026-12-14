@@ -163,7 +163,13 @@ const emailField = z
   .pipe(z.email({ message: "Enter an email address like name@example.com." }));
 const deviceName = z.string().trim().min(1).max(100);
 
-function planStatus(account: AccountRow, now: number): PlanStatus {
+function planStatus(
+  account: AccountRow,
+  now: number,
+  billed: boolean,
+): PlanStatus {
+  /** A server with no payment provider has no plans to sell: an account it lets write is active. */
+  if (!billed) return canWrite(account, now) ? "active" : "expired";
   const subscription = account.subscription_status;
   if (subscription === "active" || subscription === "trialing") return "active";
   if (subscription === "past_due") return "past_due";
@@ -178,12 +184,12 @@ function canWrite(account: AccountRow, now: number): boolean {
   );
 }
 
-function accountView(account: AccountRow, now: number) {
+function accountView(account: AccountRow, now: number, billed: boolean) {
   return {
     id: account.id,
     email: account.email,
     plan: {
-      status: planStatus(account, now),
+      status: planStatus(account, now, billed),
       canWrite: canWrite(account, now),
       trialEndsAt: new Date(account.trial_ends_at).toISOString(),
       renewsAt:
@@ -399,7 +405,10 @@ export function createApp(services: Services) {
         "Couldn't create the account. Try again.",
       );
     const minted = await mintDevice(account.id, input.device);
-    return json({ ...minted, account: accountView(account, now) });
+    return json({
+      ...minted,
+      account: accountView(account, now, billing !== null),
+    });
   }
 
   // Devices and the account ------------------------------------------------------------------
@@ -487,7 +496,7 @@ export function createApp(services: Services) {
 
   async function startCheckout(session: Session): Promise<Response> {
     const provider = requireBilling();
-    const status = planStatus(session.account, clock.now());
+    const status = planStatus(session.account, clock.now(), true);
     if (status === "active" || status === "past_due") {
       throw new HttpError(
         409,
@@ -807,7 +816,7 @@ export function createApp(services: Services) {
 
     const session = await authenticate(request);
     if (path === "/v1/account" && method === "GET")
-      return json(accountView(session.account, clock.now()));
+      return json(accountView(session.account, clock.now(), billing !== null));
     if (path === "/v1/account" && method === "DELETE")
       return deleteAccount(session);
     if (path === "/v1/session" && method === "DELETE")

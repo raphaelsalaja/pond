@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import type { JsonObject } from "@pond/schema/json";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LibraryKeys } from "./crypto";
 import { seal } from "./crypto";
 import type { SyncEngine, SyncEngineOptions, SyncProgress } from "./engine";
@@ -183,14 +183,20 @@ describe("sync engine", () => {
 
   it("uploads a file that appears twice only once", async () => {
     const { remote, a } = await pair();
+    const puts = vi.spyOn(remote, "put");
     const image = randomBytes(40 * 1024);
-    await a.write("items/one.info/image.png", image);
-    await a.write("items/two.info/image.png", image);
+    for (const name of ["one", "two", "three", "four", "five", "six"])
+      await a.write(`items/${name}.info/image.png`, image);
     await a.engine.sync();
     const chunkPuts = [...remote.objects.keys()].filter((key) =>
       key.includes("/objects/"),
     );
     expect(chunkPuts).toHaveLength(3);
+    /** Both files are read at once, and still each chunk is sent only once. */
+    const sent = puts.mock.calls
+      .map(([key]) => key)
+      .filter((key) => key.includes("/objects/"));
+    expect(sent).toHaveLength(3);
   });
 
   it("merges info.json edited on both devices", async () => {
