@@ -76,6 +76,23 @@ function* ancestry(state: StateStore, descendant: string): Generator<string> {
   }
 }
 
+/**
+ * Versions the ancestry of `ids` names but this device has no entry for, such as
+ * history a device skipped by starting from another device's snapshot.
+ */
+export function missingAncestors(
+  state: StateStore,
+  ids: Array<string>,
+): Array<string> {
+  const missing = new Set<string>();
+  for (const id of ids) {
+    for (const found of ancestry(state, id)) {
+      if (!state.getEntry(found)) missing.add(found);
+    }
+  }
+  return [...missing].sort();
+}
+
 function isAncestor(
   state: StateStore,
   ancestor: string,
