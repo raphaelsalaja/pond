@@ -4,6 +4,16 @@ export function librarySaveLink(libraryId: string, saveId: string): string {
   return url.toString();
 }
 
+/** A link to one Excerpt. Opening it shows the passage in its source. */
+export function libraryExcerptLink(
+  libraryId: string,
+  excerptId: string,
+): string {
+  const url = new URL(`pond://excerpt/${encodeURIComponent(excerptId)}`);
+  url.searchParams.set("library", libraryId);
+  return url.toString();
+}
+
 export function libraryFolderLink(libraryId: string, folderId: string): string {
   const url = new URL(`pond://folder/${encodeURIComponent(folderId)}`);
   url.searchParams.set("library", libraryId);
