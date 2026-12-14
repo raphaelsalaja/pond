@@ -8,6 +8,7 @@ const stub = (p: string) =>
 const rendererTypeScriptTests = [
   "src/renderer/src/features/excerpts/lib/open.test.ts",
   "src/renderer/src/features/saves/components/viewers/text-viewer/excerpt-reveal.test.ts",
+  "src/renderer/src/features/saves/components/viewers/file-viewer/pdf/excerpt-geometry.test.ts",
   "src/renderer/src/shared/markdown-editor/list-tab.test.ts",
   "src/renderer/src/shared/lib/editable-target.test.ts",
   "src/renderer/src/shared/lib/paint-theme.test.ts",

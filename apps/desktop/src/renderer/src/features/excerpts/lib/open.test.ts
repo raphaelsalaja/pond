@@ -59,8 +59,12 @@ describe("opening an Excerpt's passage", () => {
     expect(revealFor(view())).toEqual({
       saveId: "note",
       excerptId: ID,
+      asset: "note.md",
       quote: { exact: "New words.", prefix: "Before ", suffix: " After" },
       hint: 0.4,
+      page: null,
+      rect: null,
+      span: null,
     });
   });
 

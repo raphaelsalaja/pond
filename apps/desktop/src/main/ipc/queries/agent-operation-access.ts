@@ -58,6 +58,7 @@ export const queryOperationAccess = {
   "canvases.rename": "review",
   "canvases.update": "hidden",
   "excerpts.comment": "hidden",
+  "excerpts.createMedia": "hidden",
   "excerpts.createText": "hidden",
   "excerpts.deleteComment": "hidden",
   "excerpts.editComment": "hidden",

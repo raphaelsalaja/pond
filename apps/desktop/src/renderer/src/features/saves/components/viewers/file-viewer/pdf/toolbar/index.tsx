@@ -1,4 +1,5 @@
 import {
+  IconBlockquote,
   IconArrowLeft,
   IconArrowRight,
   IconArrowsExpand,
@@ -33,6 +34,8 @@ export function PdfToolbar({
   onFit,
   onRotate,
   search,
+  picking,
+  onMakeExcerpt,
 }: {
   document: PDFDocumentProxy | null;
   url: string;
@@ -46,6 +49,10 @@ export function PdfToolbar({
   onFit: (mode: "width" | "page") => void;
   onRotate: () => void;
   search: PdfSearch;
+  /** Whether dragging on a page picks a region to keep. */
+  picking: boolean;
+  /** Keeps the selected text, or starts picking a region when none is selected. */
+  onMakeExcerpt: (() => void) | null;
 }) {
   const {
     searchOpen,
@@ -75,6 +82,16 @@ export function PdfToolbar({
       >
         <IconSidebarLeft />
       </ViewerHud.Tool>
+      {onMakeExcerpt ? (
+        <ViewerHud.Tool
+          label={picking ? "Stop Picking a Region" : "Make Excerpt"}
+          pressed={picking}
+          disabled={!document}
+          onClick={onMakeExcerpt}
+        >
+          <IconBlockquote />
+        </ViewerHud.Tool>
+      ) : null}
       <ViewerHud.Tool
         label="Search Document"
         pressed={searchOpen}

@@ -20,7 +20,7 @@ export function ExcerptRevealPlugin({ saveId }: { saveId: string }) {
         const root = editor.getRootElement();
         if (!root || !root.textContent?.trim()) return;
         const pending = takePendingReveal(saveId);
-        if (!pending) return;
+        if (!pending?.quote) return;
         const range = passageRange(root, pending.quote, pending.hint);
         if (!range) return;
         paintPassage(

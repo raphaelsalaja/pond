@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
   ExcerptIdSchema,
+  ExcerptRectSchema,
+  TextPositionSchema,
   TextQuoteSchema,
 } from "../../../shared/excerpt-contracts";
 import { query } from "./params";
@@ -8,6 +10,47 @@ import type { QueryHandlerMap } from "./params";
 
 const service = () => import("../../core/excerpts/service");
 const CommentText = z.string().trim().min(1).max(10_000);
+const SourceId = z.string().min(1).max(200);
+const Asset = z.string().min(1).max(1000);
+const Page = z.number().int().positive().max(100_000);
+/** A PDF region's picture: 25 MB, the most an Excerpt's files hold. */
+const MAX_PNG = 25 * 1024 * 1024;
+
+const MediaInputSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("pdf-text"),
+    sourceId: SourceId,
+    asset: Asset,
+    page: Page,
+    quote: TextQuoteSchema,
+    position: TextPositionSchema,
+  }),
+  z.object({
+    kind: z.literal("pdf-region"),
+    sourceId: SourceId,
+    asset: Asset,
+    page: Page,
+    rect: ExcerptRectSchema,
+    text: z.string().max(200_000),
+    png: z.instanceof(Uint8Array).refine((png) => png.byteLength <= MAX_PNG, {
+      message: "That region is too large to keep.",
+    }),
+  }),
+  z.object({
+    kind: z.literal("image-region"),
+    sourceId: SourceId,
+    asset: Asset,
+    rect: ExcerptRectSchema,
+    frameIndex: z.number().int().nonnegative().max(10_000),
+  }),
+  z.object({
+    kind: z.literal("time-span"),
+    sourceId: SourceId,
+    asset: Asset,
+    start: z.number().nonnegative().max(1e7),
+    end: z.number().positive().max(1e7),
+  }),
+]);
 
 export const excerptsQueries = {
   "excerpts.createText": query(
@@ -26,6 +69,13 @@ export const excerptsQueries = {
       hint: z.number().min(0).max(1).nullable(),
     }),
     async (params) => (await service()).createExcerpt(params),
+  ),
+  "excerpts.createMedia": query(
+    MediaInputSchema.refine(
+      (input) => input.kind !== "time-span" || input.end > input.start,
+      { message: "A time span ends after it starts." },
+    ),
+    async (params) => (await service()).createExcerptFromFile(params),
   ),
   "excerpts.get": query(z.object({ id: ExcerptIdSchema }), async ({ id }) =>
     (await service()).excerptView(id),

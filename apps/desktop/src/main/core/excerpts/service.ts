@@ -3,6 +3,7 @@ import type {
   ExcerptChange,
   ExcerptComment,
   ExcerptCreateInput,
+  ExcerptMediaInput,
   ExcerptQueryResults,
   ExcerptResult,
   ExcerptView,
@@ -30,6 +31,7 @@ import type { ExcerptListOptions } from "./excerpt-index";
 import { viewExcerpts } from "./excerpt-views";
 import { newExcerptId } from "./excerpt-writer";
 import type { ExcerptBackup, ExcerptWrite } from "./excerpt-writer";
+import { createMediaExcerpt } from "./media-capture";
 
 /** Deleted Excerpts kept for Undo, newest last. Only the latest few, since each holds its images. */
 const UNDO_LIMIT = 20;
@@ -62,6 +64,12 @@ export function createExcerpt(
   input: ExcerptCreateInput,
 ): Promise<ExcerptResult> {
   return createTextExcerpt(input, newExcerptId());
+}
+
+export function createExcerptFromFile(
+  input: ExcerptMediaInput,
+): Promise<ExcerptResult> {
+  return createMediaExcerpt(input, newExcerptId());
 }
 
 export async function excerptView(id: string): Promise<ExcerptView | null> {

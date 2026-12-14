@@ -97,3 +97,26 @@
 ::highlight(pond-pdf-excerpt) {
   background-color: var(--ds-accent-tint);
 }
+
+.mark {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  background: var(--ds-accent-tint);
+  border-radius: var(--ds-radius-xs);
+  box-shadow: 0 0 0 2px var(--ds-accent);
+}
+
+.picker {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.dragged {
+  position: absolute;
+  background: var(--ds-accent-tint);
+  box-shadow: 0 0 0 1px var(--ds-accent);
+}

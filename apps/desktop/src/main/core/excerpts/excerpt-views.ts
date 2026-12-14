@@ -6,6 +6,7 @@ import { getDb } from "../../db";
 import { readNote } from "../note-file";
 import { anchorExcerpt } from "./anchor";
 import type { ExcerptSource } from "./anchor";
+import { sourceFilePath } from "./source-file";
 
 type SourceRow = Pick<Save, "id" | "title" | "deletedAt" | "files">;
 
@@ -22,6 +23,12 @@ export interface SourceReaders {
 
 const defaultReaders: SourceReaders = {
   note: readNote,
+  async pdfPage(id, asset, page) {
+    const path = sourceFilePath(id, asset);
+    if (!path) return null;
+    const { readPdfPageText } = await import("../document-text/pdf-text");
+    return readPdfPageText(path, page);
+  },
 };
 
 async function sourceRows(
@@ -86,6 +93,10 @@ async function sourceFor(
     }
     case "pdf-text": {
       const sha256 = fileSha(row, excerpt.asset);
+      /** An unchanged file holds the passage where it was; only a changed one is read again. */
+      if (sha256 !== null && sha256 === excerpt.sourceSha256) {
+        return { ...base, text: null, sha256 };
+      }
       const text = readers.pdfPage
         ? await readers
             .pdfPage(row.id, excerpt.asset, excerpt.selector.page)

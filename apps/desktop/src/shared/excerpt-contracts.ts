@@ -191,6 +191,45 @@ export type ExcerptResult =
   | { ok: true; excerpt: ExcerptView }
   | { ok: false; error: string };
 
+/**
+ * What the viewer of a PDF, image, video or audio file sends to keep part of
+ * it. Pond reads the file itself for everything but a PDF region's picture,
+ * which only the viewer has drawn.
+ */
+export type ExcerptMediaInput =
+  | {
+      kind: "pdf-text";
+      sourceId: string;
+      asset: string;
+      page: number;
+      quote: TextQuote;
+      position: TextPosition;
+    }
+  | {
+      kind: "pdf-region";
+      sourceId: string;
+      asset: string;
+      page: number;
+      rect: ExcerptRect;
+      /** The words inside the region, as the page's text layer has them. */
+      text: string;
+      png: Uint8Array;
+    }
+  | {
+      kind: "image-region";
+      sourceId: string;
+      asset: string;
+      rect: ExcerptRect;
+      frameIndex: number;
+    }
+  | {
+      kind: "time-span";
+      sourceId: string;
+      asset: string;
+      start: number;
+      end: number;
+    };
+
 /** A change to an Excerpt that Undo can take back. */
 export type ExcerptChange =
   | { ok: true; excerpt: ExcerptView; token: string }
@@ -198,6 +237,7 @@ export type ExcerptChange =
 
 export interface ExcerptQueryInputs {
   "excerpts.createText": ExcerptCreateInput;
+  "excerpts.createMedia": ExcerptMediaInput;
   "excerpts.get": { id: string };
   "excerpts.getMany": { ids: Array<string> };
   "excerpts.list": { sourceId?: string; limit?: number; offset?: number };
@@ -214,6 +254,7 @@ export interface ExcerptQueryInputs {
 
 export interface ExcerptQueryResults {
   "excerpts.createText": ExcerptResult;
+  "excerpts.createMedia": ExcerptResult;
   "excerpts.get": ExcerptView | null;
   "excerpts.getMany": Array<ExcerptView>;
   "excerpts.list": Array<ExcerptView>;

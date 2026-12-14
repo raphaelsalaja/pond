@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import type { RefObject } from "react";
+import { onPendingReveal, pendingRevealAsset } from "@/features/excerpts";
 import { StoredFileContent } from "@/features/saves/components/viewers/file-viewer";
 import { MediaViewerFrame } from "@/features/saves/components/viewers/media-viewer";
 import type { ViewerNav } from "@/features/saves/components/viewers/media-viewer";
@@ -158,6 +159,22 @@ export function SaveViewer({
   useEffect(() => {
     activeIndexRef.current = boundedIndex;
   }, [boundedIndex]);
+
+  /** An Excerpt opened from another file of this Save shows that file. */
+  useEffect(() => {
+    const follow = () => {
+      const asset = pendingRevealAsset(save.id);
+      if (!asset) return;
+      const index = items.findIndex(
+        (item) => save.files[item.fileIndex]?.path === asset,
+      );
+      if (index < 0 || index === activeIndexRef.current) return;
+      activeIndexRef.current = index;
+      setPosition({ saveId: save.id, index });
+    };
+    follow();
+    return onPendingReveal(follow);
+  }, [items, save.files, save.id]);
 
   const step = useCallback(
     (delta: number): boolean => {
