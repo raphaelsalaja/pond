@@ -25,7 +25,7 @@ import { createMemoryRemote } from "./remote";
 import type { StateStore } from "./state";
 import { createMemoryStateStore } from "./state";
 
-const FAST_KDF = { memory: 256, passes: 1, parallelism: 1 };
+const FAST_KDF = { cost: 1024, blockSize: 8, parallelization: 1 };
 const roots: Array<string> = [];
 
 afterEach(() => {

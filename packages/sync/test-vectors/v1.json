@@ -16,16 +16,16 @@
     "plaintext": "hello pond",
     "id": "f5c0bbc1e5624761a73d6ca5795f06026fbcba281d5d52fd9b81f6ad098c904d"
   },
-  "argon2id": {
+  "scrypt": {
     "password": "correct horse",
     "kdf": {
-      "algorithm": "argon2id",
+      "algorithm": "scrypt",
       "salt": "cG9uZC1zeW5jLXNhbHQtMQ==",
-      "memory": 256,
-      "passes": 1,
-      "parallelism": 1
+      "cost": 1024,
+      "blockSize": 8,
+      "parallelization": 1
     },
-    "key": "4922361fec8e3887eef51e31f1ac72f65daa6260778b42a56e0410fbeb0c36dd"
+    "key": "348da22365953238869d1a477119d2e751f021e276fd7f380788acd148ab4ee7"
   },
   "merge": [
     {
