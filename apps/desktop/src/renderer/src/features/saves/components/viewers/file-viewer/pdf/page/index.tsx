@@ -1,7 +1,10 @@
 import log from "electron-log/renderer";
+import { TextLayer } from "pdfjs-dist";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { findRanges } from "../../../text-viewer/find";
 import { pdfRenderWindow, setPdfPageNear } from "../../pdf-render-window";
+import { PDF_FIND_HIGHLIGHT, paintPageRanges } from "../page-highlights";
 import styles from "./styles.module.css";
 
 /** Scrolling away or resizing cancels a render, which rejects its promise on purpose. */
@@ -29,6 +32,7 @@ export function PdfPages({
   fallbackAspectRatio,
   currentPage,
   scrollRoot,
+  find = "",
 }: {
   document: PDFDocumentProxy;
   width: number;
@@ -36,6 +40,8 @@ export function PdfPages({
   fallbackAspectRatio: number;
   currentPage: number;
   scrollRoot: HTMLDivElement | null;
+  /** What Find looks for; its matches are painted on every drawn page. */
+  find?: string;
 }) {
   const [nearPages, setNearPages] = useState<ReadonlySet<number>>(
     () => new Set(),
@@ -61,6 +67,7 @@ export function PdfPages({
       render={pagesToRender.has(pageNumber)}
       scrollRoot={scrollRoot}
       onNearChange={setPageNear}
+      find={find}
     />
   ));
 }
@@ -74,6 +81,7 @@ function PdfPage({
   render,
   scrollRoot,
   onNearChange,
+  find,
 }: {
   document: PDFDocumentProxy;
   pageNumber: number;
@@ -84,9 +92,13 @@ function PdfPage({
   render: boolean;
   scrollRoot: HTMLDivElement | null;
   onNearChange: (pageNumber: number, near: boolean) => void;
+  find: string;
 }) {
   const figureRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const textRef = useRef<HTMLDivElement>(null);
+  /** Bumps each time the page's text is laid out, so highlights paint again. */
+  const [textVersion, setTextVersion] = useState(0);
   const [aspectRatio, setAspectRatio] = useState<number | null>(null);
 
   useEffect(() => {
@@ -118,6 +130,7 @@ function PdfPage({
     let renderTask: ReturnType<
       Awaited<ReturnType<typeof document.getPage>>["render"]
     > | null = null;
+    let textLayer: TextLayer | null = null;
     void document
       .getPage(pageNumber)
       .then((page) => {
@@ -138,6 +151,23 @@ function PdfPage({
         canvas.height = Math.ceil(viewport.height);
         renderTask = page.render({ canvas, canvasContext: context, viewport });
         void renderTask.promise.catch(reportRenderFailure);
+        const layer = textRef.current;
+        if (!layer) return;
+        /** The text sits at the size the page shows, not the canvas's pixels. */
+        const shown = width / base.width;
+        layer.replaceChildren();
+        layer.style.setProperty("--total-scale-factor", String(shown));
+        textLayer = new TextLayer({
+          textContentSource: page.streamTextContent(),
+          container: layer,
+          viewport: page.getViewport({ scale: shown, rotation }),
+        });
+        void textLayer
+          .render()
+          .then(() => {
+            if (active) setTextVersion((version) => version + 1);
+          })
+          .catch(reportRenderFailure);
       })
       .catch((cause: unknown) => {
         /** Closing the document while a page loads rejects on purpose. */
@@ -146,8 +176,17 @@ function PdfPage({
     return () => {
       active = false;
       renderTask?.cancel();
+      textLayer?.cancel();
     };
   }, [document, pageNumber, render, rotation, width]);
+
+  useEffect(() => {
+    const layer = textRef.current;
+    const ranges =
+      render && layer && find.trim() ? findRanges(layer, find) : [];
+    paintPageRanges(PDF_FIND_HIGHLIGHT, pageNumber, ranges);
+    return () => paintPageRanges(PDF_FIND_HIGHLIGHT, pageNumber, []);
+  }, [find, pageNumber, render, textVersion]);
 
   const ratio = aspectRatio ?? fallbackAspectRatio;
 
@@ -163,7 +202,12 @@ function PdfPage({
         className={styles.sheet}
         style={{ aspectRatio: rotation % 180 === 0 ? ratio : 1 / ratio }}
       >
-        {render ? <canvas ref={canvasRef} /> : null}
+        {render ? (
+          <>
+            <canvas ref={canvasRef} />
+            <div ref={textRef} className={styles["text-layer"]} />
+          </>
+        ) : null}
       </div>
       <figcaption>{pageNumber}</figcaption>
     </figure>

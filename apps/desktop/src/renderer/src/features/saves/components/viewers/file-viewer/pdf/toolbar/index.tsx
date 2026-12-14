@@ -15,7 +15,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useState } from "react";
 import { ViewerHud } from "@/features/saves/components/viewers/hud";
 import { printPdf } from "../print-pdf";
-import { usePdfSearch } from "../use-pdf-search";
+import type { PdfSearch } from "../use-pdf-search";
 import styles from "./styles.module.css";
 
 export type PdfFitMode = "width" | "page" | null;
@@ -32,6 +32,7 @@ export function PdfToolbar({
   onZoomStep,
   onFit,
   onRotate,
+  search,
 }: {
   document: PDFDocumentProxy | null;
   url: string;
@@ -44,6 +45,7 @@ export function PdfToolbar({
   onZoomStep: (direction: -1 | 1) => void;
   onFit: (mode: "width" | "page") => void;
   onRotate: () => void;
+  search: PdfSearch;
 }) {
   const {
     searchOpen,
@@ -55,7 +57,7 @@ export function PdfToolbar({
     searchResultIndex,
     runSearch,
     stepSearchResult,
-  } = usePdfSearch(document, goToPage);
+  } = search;
   const [pageEntry, setPageEntry] = useState(() => String(currentPage));
   const [entryPage, setEntryPage] = useState(currentPage);
   if (entryPage !== currentPage) {

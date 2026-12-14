@@ -8,6 +8,7 @@ import { PdfPages } from "./page";
 import { PdfThumbnail } from "./thumbnail";
 import { PdfToolbar } from "./toolbar";
 import type { PdfFitMode } from "./toolbar";
+import { usePdfSearch } from "./use-pdf-search";
 import styles from "./styles.module.css";
 
 export function PdfViewer(props: ViewerProps & { url: string }) {
@@ -114,6 +115,7 @@ export function PdfViewer(props: ViewerProps & { url: string }) {
     },
     [document],
   );
+  const search = usePdfSearch(document, goToPage);
 
   const syncCurrentPage = useCallback(() => {
     if (scrollFrameRef.current !== null) return;
@@ -188,6 +190,11 @@ export function PdfViewer(props: ViewerProps & { url: string }) {
               fallbackAspectRatio={pageAspectRatio}
               currentPage={currentPage}
               scrollRoot={scrollRoot}
+              find={
+                search.searchOpen && search.searchResults.length
+                  ? search.searchQuery
+                  : ""
+              }
             />
           ) : null}
         </div>
@@ -211,6 +218,7 @@ export function PdfViewer(props: ViewerProps & { url: string }) {
             setZoom(1);
           }}
           onRotate={() => setRotation((value) => (value + 90) % 360)}
+          search={search}
         />
       </FileBar>
     </div>

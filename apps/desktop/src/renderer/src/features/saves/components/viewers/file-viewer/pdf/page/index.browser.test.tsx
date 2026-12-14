@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PdfPages } from ".";
+import { PDF_FIND_HIGHLIGHT, pageRanges } from "../page-highlights";
 
 const PAGE_COUNT = 40;
 
@@ -81,7 +82,7 @@ function figure(pageNumber: number): HTMLElement {
   return page;
 }
 
-async function render(currentPage: number) {
+async function render(currentPage: number, find = "") {
   await act(async () => {
     root.render(
       <PdfPages
@@ -91,10 +92,30 @@ async function render(currentPage: number) {
         fallbackAspectRatio={612 / 792}
         currentPage={currentPage}
         scrollRoot={host}
+        find={find}
       />,
     );
   });
 }
+
+it("lays the page's text over the drawing so it can be selected and found", async () => {
+  await render(1, "1");
+  await vi.waitFor(() =>
+    expect(figure(1).querySelector("span")?.textContent).toBe("1"),
+  );
+  const word = figure(1).querySelector("span");
+  if (!word) throw new Error("No text on page 1");
+  expect(getComputedStyle(word).userSelect).toBe("text");
+  const selection = window.getSelection();
+  selection?.selectAllChildren(word);
+  expect(selection?.toString()).toBe("1");
+
+  await vi.waitFor(() =>
+    expect(pageRanges(PDF_FIND_HIGHLIGHT, 1).map(String)).toEqual(["1"]),
+  );
+  await render(1, "");
+  expect(pageRanges(PDF_FIND_HIGHLIGHT, 1)).toEqual([]);
+});
 
 it("draws only the pages near the viewport", async () => {
   await render(1);
