@@ -34,8 +34,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DragEvent as ReactDragEvent } from "react";
 import { createPortal } from "react-dom";
 import { placeNewNote, showNewNote } from "@/features/saves/lib/create-note";
+import { openSave } from "@/features/saves/lib/save-nav";
 import { platformGlyphs } from "@/shared/lib/shortcuts";
 import { notify } from "@/shared/lib/toast";
+import { appendBlocks } from "../block-selection/append";
 import {
   $canonicalBlockOf,
   $isNestedListWrapper,
@@ -49,6 +51,8 @@ import {
   $isCollapsibleContentNode,
 } from "../collapsible";
 import { $isImageNode } from "../image-node";
+import { NoteTargetPicker } from "../note-target-picker";
+import type { NoteTarget } from "../note-target-picker";
 import { $isYouTubeNode } from "../youtube-node";
 import {
   $canMoveBlock,
@@ -305,6 +309,11 @@ export function DraggableBlockPlugin({
   const [menu, setMenu] = useState<BlockMenu | null>(null);
   const [open, setOpen] = useState(false);
   const [announcement, setAnnouncement] = useState("");
+  const [appending, setAppending] = useState<ReadonlyArray<string> | null>(
+    null,
+  );
+  /** The menu closes into the picker, so it must not pull focus back to the grip. */
+  const closingIntoPicker = useRef(false);
   const menuOpen = useRef(false);
   const scroller = anchor.parentElement;
 
@@ -557,6 +566,60 @@ export function DraggableBlockPlugin({
     await showNewNote(outcome.id).catch(logPlacement);
   }
 
+  function appendFromMenu() {
+    if (!menu || !extract) return;
+    const keys = editor.read(() =>
+      menu.count > 1 ? $selectedCanonicalBlockKeys() : [menu.key],
+    );
+    if (keys.length === 0) return;
+    closingIntoPicker.current = true;
+    setAppending(keys);
+  }
+
+  function closePicker() {
+    closingIntoPicker.current = false;
+    setAppending(null);
+  }
+
+  async function appendTo(target: NoteTarget) {
+    const keys = appending;
+    closePicker();
+    if (!keys || !extract) return;
+    const outcome = await appendBlocks(
+      editor,
+      extract.saveId,
+      target.id,
+      keys,
+      {
+        flush: extract.flush,
+        append: (input) => window.pond.query("saves.appendNote", input),
+      },
+    );
+    const open = { label: "Open", onClick: () => openSave(target.id) };
+    if (outcome.kind === "failed") {
+      notify({
+        id: "note-append",
+        title: "Couldn't move",
+        description: outcome.error,
+      });
+      return;
+    }
+    if (outcome.kind === "copied") {
+      notify({
+        id: "note-append",
+        title: `Copied to ${target.title}`,
+        description:
+          "Pond couldn't remove the blocks from this Note, so they're in both.",
+        action: open,
+      });
+      return;
+    }
+    const { count } = outcome;
+    const moved = `Moved ${count} ${count === 1 ? "block" : "blocks"} to ${target.title}`;
+    setAnnouncement(`${moved}.`);
+    notify({ id: "note-append", title: moved, action: open });
+  }
+
   function onDragStart(event: ReactDragEvent<HTMLButtonElement>) {
     const transfer = event.dataTransfer;
     if (!transfer || !block) return;
@@ -615,7 +678,11 @@ export function DraggableBlockPlugin({
       >
         <Menu.Portal>
           <Menu.Positioner anchor={handleRef} side="bottom" align="start">
-            <Menu.Popup finalFocus={handleRef}>
+            <Menu.Popup
+              finalFocus={() =>
+                closingIntoPicker.current ? false : (handleRef.current ?? true)
+              }
+            >
               {menu && menu.count > 1 ? (
                 <Menu.Group>
                   <Menu.GroupLabel>{menu.count} blocks</Menu.GroupLabel>
@@ -629,9 +696,14 @@ export function DraggableBlockPlugin({
                     <Menu.ItemLabel>Copy Markdown</Menu.ItemLabel>
                   </Menu.Item>
                   {extract ? (
-                    <Menu.Item onClick={() => void extractFromMenu()}>
-                      <Menu.ItemLabel>Extract to New Note</Menu.ItemLabel>
-                    </Menu.Item>
+                    <>
+                      <Menu.Item onClick={() => void extractFromMenu()}>
+                        <Menu.ItemLabel>Extract to New Note</Menu.ItemLabel>
+                      </Menu.Item>
+                      <Menu.Item onClick={appendFromMenu}>
+                        <Menu.ItemLabel>Append to Existing Note</Menu.ItemLabel>
+                      </Menu.Item>
+                    </>
                   ) : null}
                   <Menu.Item variant="destructive" onClick={deleteFromMenu}>
                     <Menu.ItemLabel>Delete</Menu.ItemLabel>
@@ -668,9 +740,14 @@ export function DraggableBlockPlugin({
                     <Menu.ItemLabel>Copy Markdown</Menu.ItemLabel>
                   </Menu.Item>
                   {extract ? (
-                    <Menu.Item onClick={() => void extractFromMenu()}>
-                      <Menu.ItemLabel>Extract to New Note</Menu.ItemLabel>
-                    </Menu.Item>
+                    <>
+                      <Menu.Item onClick={() => void extractFromMenu()}>
+                        <Menu.ItemLabel>Extract to New Note</Menu.ItemLabel>
+                      </Menu.Item>
+                      <Menu.Item onClick={appendFromMenu}>
+                        <Menu.ItemLabel>Append to Existing Note</Menu.ItemLabel>
+                      </Menu.Item>
+                    </>
                   ) : null}
                   <Menu.Separator />
                   <Menu.Item variant="destructive" onClick={deleteFromMenu}>
@@ -682,6 +759,15 @@ export function DraggableBlockPlugin({
           </Menu.Positioner>
         </Menu.Portal>
       </Menu.Root>
+      {appending && extract ? (
+        <NoteTargetPicker
+          sourceId={extract.saveId}
+          count={appending.length}
+          onPick={(target) => void appendTo(target)}
+          finalFocus={handleRef}
+          onClose={closePicker}
+        />
+      ) : null}
       <div ref={lineRef} className={styles.drop} />
       <p role="status" className={styles.announcement}>
         {announcement}

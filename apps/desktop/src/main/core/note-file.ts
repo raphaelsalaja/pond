@@ -18,6 +18,7 @@ import {
   splitNoteDocument,
 } from "@shared/note-document";
 import type { NoteDocument } from "@shared/note-document";
+import { isNoteSaveRow } from "@shared/note-saves";
 import type { QueryResult } from "@shared/query-contracts";
 import { isAuxiliaryKind } from "@shared/save-file-names";
 import type { SavesIdInput } from "@shared/saves-contracts-shared";
@@ -308,11 +309,9 @@ export function appendNote(
 ): Promise<NoteWriteResult> {
   return serialized(id, async () => {
     const row = await loadRow(id);
+    /** Only a Note: a plain text file would gain a `note.md` beside it. */
     const note =
-      row &&
-      !row.deletedAt &&
-      row.source === "local" &&
-      (noteFileIndex(row) >= 0 || row.mediaType?.toLowerCase() === "text");
+      row && !row.deletedAt && row.source === "local" && isNoteSaveRow(row);
     if (!row || !note) {
       return { ok: false, error: "This Note can't be changed." };
     }

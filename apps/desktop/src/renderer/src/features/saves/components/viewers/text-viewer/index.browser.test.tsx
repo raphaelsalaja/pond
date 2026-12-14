@@ -1254,6 +1254,106 @@ describe("text viewer", () => {
     ]);
   });
 
+  it("moves selected blocks to the end of an existing Note only after it has them", async () => {
+    const source = "- one\n  - nested\n- two\n\nAfter";
+    const events: Array<string> = [];
+    bridge.use({
+      tx: async () => {},
+      query: {
+        "saves.readNote": () => ({
+          ok: true,
+          markdown: source,
+          frontmatter: "",
+          path: "note.md",
+          revision: "x",
+        }),
+        "saves.writeNote": (input) => {
+          events.push(
+            `write:${"markdown" in input ? input.markdown : input.source}`,
+          );
+          return { ok: true, revision: "x" };
+        },
+        "saves.queryPage": () => ({
+          ids: ["note", "plans"],
+          total: 2,
+          nextCursor: null,
+          libraryId: "library",
+          revision: 1,
+        }),
+        "saves.appendNote": (input) => {
+          events.push(`append:${input.targetId}:${input.markdown}`);
+          return { ok: true, revision: "y" };
+        },
+        "saves.ensureTextCover": () => ({ ok: true, captured: 0 }),
+      },
+    });
+    const save = noteSave({
+      description: source,
+      files: [
+        {
+          kind: "text_file",
+          path: "note.md",
+          size: 1,
+          sha256: "x",
+          mimeType: "text/markdown",
+        },
+      ],
+    });
+    pool.upsert(save);
+    pool.upsert(
+      noteSave({
+        id: "plans",
+        sourceId: "plans",
+        url: "pond:local/plans",
+        title: "Plans",
+      }),
+    );
+    await act(async () => root.render(<TextViewer save={save} />));
+    await vi.waitFor(() => expect(host.textContent).toContain("After"));
+    const editor = editorFromHost(host);
+    const keys = editor.read(() =>
+      $canonicalBlockKeys().filter((key) => {
+        const text = $getNodeByKey(key)?.getTextContent();
+        return text === "one" || text === "After";
+      }),
+    );
+    await act(async () => {
+      editor.update(() => {
+        $selectCanonicalBlockKeys(keys);
+      });
+    });
+    const first = host.querySelector<HTMLElement>('[aria-label="Note"] li');
+    if (!first) throw new Error("Missing selected block");
+    await openBlockMenu(host, first);
+    await chooseMenuItem("Append to Existing Note");
+    const target = await vi.waitFor(() => {
+      const options = [
+        ...document.querySelectorAll<HTMLElement>(
+          '[aria-label="Move 2 Blocks to Note"] [role="option"]',
+        ),
+      ];
+      expect(options.map((option) => option.textContent)).toEqual([
+        expect.stringContaining("Plans"),
+      ]);
+      return options[0];
+    });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "Search Notes",
+    );
+    await act(async () => target?.click());
+    await vi.waitFor(() => {
+      expect(host.querySelector('[role="status"]')?.textContent).toBe(
+        "Moved 2 blocks to Plans.",
+      );
+    });
+    expect(markdownFromEditor(editor)).toBe("- two");
+    expect(events).toEqual([
+      `write:${source}`,
+      "append:plans:- one\n  - nested\n\nAfter",
+      "write:- two",
+    ]);
+  });
+
   it("keeps a block in its Note when the new Note can't be written", async () => {
     bridge.use({
       tx: async () => {},
