@@ -338,10 +338,12 @@ describe.skipIf(!nativeSqliteAvailable())("Locked Notes", () => {
   it("never hands an agent a locked Note, even while it is unlocked", async () => {
     await lockedNoteWith(SECRET);
     const operations = agentOperationsForQueries({
-      "saves.readNote": query(z.object({ id: z.string() }), async ({ id }) => ({
-        ok: true,
-        markdown: (await readNote(id))?.markdown ?? "",
-      })),
+      "saves.readNote": query(z.object({ id: z.string() }), async ({ id }) => {
+        const note = await readNote(id);
+        return note
+          ? { ok: true as const, ...note }
+          : { ok: false as const, error: "missing" };
+      }),
     });
     const read = operations.find(
       (operation) => operation.name === "saves.readNote",

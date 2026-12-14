@@ -15,7 +15,5 @@ it("tells a locked Note by its sealed file and keeps it in Notes", () => {
   expect(isLockedNote(locked)).toBe(true);
   expect(lockedNoteFileIndex(locked)).toBe(1);
   expect(isNoteSaveRow(locked)).toBe(true);
-  expect(
-    isLockedNote({ files: [{ kind: "text_file", path: "note.md" }] }),
-  ).toBe(false);
+  expect(isLockedNote({ files: [{ kind: "text_file" }] })).toBe(false);
 });
