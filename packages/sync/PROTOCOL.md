@@ -1,6 +1,6 @@
 # Pond Library Sync, format 1
 
-This is how a Pond Library is stored in a bucket. Any client that follows it, such as the desktop app, the iOS app or Pond Sync, can read and write the same Library. `test-vectors/v1.json` holds fixed inputs and outputs to check an implementation against.
+This is how a Pond Library is stored in a bucket. Any client that follows it, such as the desktop app, the iOS app or Pond Sync, can read and write the same Library. `test-vectors/v1.json` holds fixed inputs and outputs to check an implementation against. `test-vectors/bucket-v1/` is a small synced Library, object by object, with the password and recovery code in `expected.json`. A new device reading it must end up with the files listed there, which covers a merge, a conflict, a deletion, chunked files and a snapshot.
 
 The bucket can't read the files. It sees how many objects there are, their sizes, when they change, and random device ids. It never sees file names, Save titles or content.
 
@@ -67,6 +67,7 @@ On startup, read your own `head`. If it's past what you recorded locally, Pond q
 - List `v1/devices/` (delimiter `/`) to find devices.
 - For each device, read `head`, then read `log/<cursor + 1>` through `log/<head.seq>`.
 - A reader starting from zero with `snapshotSeq > 0` may read `snapshot` first and continue from `snapshotSeq + 1`.
+- A snapshot holds only a device's current entries, so a reader that started from one may be missing the versions two conflicting edits were built on, and would merge them differently from devices that read the whole log. When a path has more than one head and its ancestry names a version you have no entry for, from a device whose log you started at its snapshot, read that device's `log/1` through `log/<snapshotSeq>` before settling the path. Format 1 never deletes a log, so this history is always there.
 
 ## Current versions and conflicts
 
