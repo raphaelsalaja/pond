@@ -158,6 +158,22 @@ describe("pond mcp server", () => {
     expect(result.contents[0]?.text).toContain("ui/initialize");
   });
 
+  it("lists Excerpts read-only and publishes the Excerpt template", async () => {
+    const tools = await listTools();
+    expect(
+      tools.find((tool) => tool.name === "list_excerpts")?.annotations,
+    ).toMatchObject({ readOnlyHint: true, openWorldHint: false });
+    const { call } = await connect();
+    const result = z
+      .object({
+        resourceTemplates: z.array(z.object({ uriTemplate: z.string() })),
+      })
+      .parse(await call("resources/templates/list"));
+    expect(
+      result.resourceTemplates.map((entry) => entry.uriTemplate),
+    ).toContain("pond://excerpt/{id}");
+  });
+
   it("publishes Save and folder resource templates", async () => {
     const { call } = await connect();
     const result = z

@@ -6,6 +6,10 @@ const stub = (p: string) =>
   fileURLToPath(new URL(`./test/stubs/${p}`, import.meta.url));
 
 const rendererTypeScriptTests = [
+  "src/renderer/src/features/excerpts/lib/open.test.ts",
+  "src/renderer/src/features/saves/components/viewers/text-viewer/excerpt-reveal.test.ts",
+  "src/renderer/src/features/saves/components/viewers/file-viewer/pdf/excerpt-geometry.test.ts",
+  "src/renderer/src/features/saves/components/viewers/file-viewer/pdf/page-highlights.test.ts",
   "src/renderer/src/shared/markdown-editor/list-tab.test.ts",
   "src/renderer/src/shared/lib/editable-target.test.ts",
   "src/renderer/src/shared/lib/paint-theme.test.ts",
@@ -71,6 +75,13 @@ export default defineConfig({
         },
       },
       {
+        /**
+         * Pages that load lazily, such as Settings → Sync, import these only after a test starts.
+         * Finding them then makes Vite re-optimize and reload the page under the running test.
+         */
+        optimizeDeps: {
+          include: ["uqr", "@tanstack/react-virtual"],
+        },
         test: {
           name: "browser",
           include: [browserTests],
