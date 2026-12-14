@@ -1,9 +1,19 @@
 export type { LibraryKeys } from "./crypto";
 export { DEFAULT_KDF, WrongSecretError } from "./crypto";
 export type { SyncEngine, SyncEngineOptions, SyncReport } from "./engine";
-export { createSyncEngine, MissingObjectError } from "./engine";
+export {
+  BrokenLogError,
+  createSyncEngine,
+  MassDeleteError,
+  MissingObjectError,
+} from "./engine";
 export type { FileStat, LocalFiles, NodeFilesOptions } from "./files";
-export { createNodeFiles, SYNC_TEMP_FOLDER, syncsByDefault } from "./files";
+export {
+  createNodeFiles,
+  LibraryFolderMissingError,
+  SYNC_TEMP_FOLDER,
+  syncsByDefault,
+} from "./files";
 export type { CreatedLibrary } from "./library";
 export {
   changePassword,

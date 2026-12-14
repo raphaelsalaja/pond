@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   chunkId,
   deriveLibraryKeys,
+  deriveWrappingKey,
   newKdfParams,
   newLibraryKey,
   newRecoveryCode,
@@ -16,6 +17,7 @@ import {
   openRemoteLibrary,
   changePassword,
 } from "./library";
+import { remoteKeys } from "./protocol";
 import { createMemoryRemote } from "./remote";
 
 const FAST_KDF = { cost: 1024, blockSize: 8, parallelization: 1 };
@@ -120,6 +122,32 @@ describe("remote Library", () => {
       (await openRemoteLibrary(remote, created.recoveryCode, "recovery")).keys
         .libraryKey,
     ).toEqual(created.keys.libraryKey);
+  });
+
+  it("refuses scrypt settings that would take too much memory or aren't scrypt's", async () => {
+    const params = newKdfParams(FAST_KDF);
+    for (const settings of [
+      { cost: 2 ** 30 },
+      { cost: 1000 },
+      { blockSize: 1024 },
+      { parallelization: 64 },
+      { cost: 2 ** 20, blockSize: 16 },
+    ]) {
+      await expect(
+        deriveWrappingKey("secret", { ...params, ...settings }),
+      ).rejects.toThrow();
+    }
+
+    const remote = createMemoryRemote();
+    await createRemoteLibrary(remote, "library-1", "first", FAST_KDF);
+    const stored = remote.objects.get(remoteKeys.manifest);
+    const manifest = JSON.parse(Buffer.from(stored ?? []).toString("utf8"));
+    manifest.keys[0].kdf.cost = 2 ** 30;
+    remote.objects.set(
+      remoteKeys.manifest,
+      new Uint8Array(Buffer.from(JSON.stringify(manifest))),
+    );
+    await expect(openRemoteLibrary(remote, "first")).rejects.toThrow();
   });
 
   it("refuses to start a second Library in the same bucket", async () => {
