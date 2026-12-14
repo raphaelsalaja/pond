@@ -29,25 +29,52 @@ export interface ScryptParams {
 /** 128 MiB of memory per derivation: the OWASP floor for scrypt. */
 export const DEFAULT_SCRYPT: ScryptParams = { N: 2 ** 17, r: 8, p: 1 };
 
-/** Bounds on what a lock file may ask for, so a crafted file cannot stall or exhaust the app. */
+const MIB = 1024 * 1024;
+
+/**
+ * A lock file comes from wherever the Library syncs, so its scrypt cost is bounded as a whole:
+ * at most twice the default's memory and four passes, about 8x the default's work at worst.
+ */
 const MIN_LOG_N = 14;
-const MAX_LOG_N = 20;
+const MAX_MEMORY = 256 * MIB;
+const MAX_P = 4;
+
+/** Bytes scrypt needs, as OpenSSL and BoringSSL count them: 128·r·(N + p + 2). */
+function scryptMemory({ N, r, p }: ScryptParams): number {
+  return 128 * r * (N + p + 2);
+}
 
 const Base64Schema = z.string().regex(/^[A-Za-z0-9_-]+$/);
 
-const ScryptSchema = z.object({
-  name: z.literal("scrypt"),
-  N: z
-    .number()
-    .int()
-    .refine((n) => {
-      const log = Math.log2(n);
-      return Number.isInteger(log) && log >= MIN_LOG_N && log <= MAX_LOG_N;
-    }),
-  r: z.number().int().min(1).max(32),
-  p: z.number().int().min(1).max(16),
-  salt: Base64Schema,
-});
+const ScryptSchema = z
+  .object({
+    name: z.literal("scrypt"),
+    N: z
+      .number()
+      .int()
+      .refine((n) => {
+        const log = Math.log2(n);
+        return Number.isInteger(log) && log >= MIN_LOG_N;
+      }),
+    r: z.number().int().min(1).max(32),
+    p: z.number().int().min(1).max(MAX_P),
+    salt: Base64Schema,
+  })
+  .refine(
+    (params) =>
+      128 * params.N * params.r <= MAX_MEMORY &&
+      Math.log2(params.N) < 16 * params.r,
+  );
+
+/** Pond never writes a lock file it would refuse to read. */
+function assertWritableParams(params: ScryptParams): void {
+  const salt = "AAAAAAAAAAAAAAAAAAAAAA";
+  if (!ScryptSchema.safeParse({ name: "scrypt", ...params, salt }).success) {
+    throw new RangeError(
+      "Those scrypt settings are outside what Pond accepts.",
+    );
+  }
+}
 
 const PasswordSlotSchema = z.object({
   kind: z.literal("password"),
@@ -132,7 +159,7 @@ function deriveKek(
     N: params.N,
     r: params.r,
     p: params.p,
-    maxmem: 256 * params.N * params.r * params.p,
+    maxmem: scryptMemory(params) + MIB,
   };
   const secret = passwordBytes(password);
   return new Promise((resolve, reject) => {
@@ -150,6 +177,7 @@ async function passwordSlot(
   password: string,
   params: ScryptParams,
 ): Promise<PasswordSlot> {
+  assertWritableParams(params);
   const salt = randomBytes(SALT_BYTES);
   const kek = await deriveKek(password, salt, params);
   try {
