@@ -49,7 +49,6 @@ function live(text: string | null): ExcerptSource {
   return {
     exists: true,
     trashed: false,
-    locked: false,
     text,
     sha256: text === null ? null : sha256Hex(text),
   };
@@ -145,15 +144,12 @@ describe("anchorExcerpt", () => {
     });
   });
 
-  it("puts trash, deletion and locks before the words", () => {
+  it("puts trash and deletion before the words", () => {
     expect(anchorExcerpt(excerpt, { ...live(NOTE), trashed: true }).state).toBe(
       "trashed",
     );
     expect(anchorExcerpt(excerpt, { ...live(NOTE), exists: false }).state).toBe(
       "deleted",
-    );
-    expect(anchorExcerpt(excerpt, { ...live(null), locked: true }).state).toBe(
-      "locked",
     );
   });
 

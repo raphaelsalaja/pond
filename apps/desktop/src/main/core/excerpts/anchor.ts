@@ -19,8 +19,6 @@ export interface ExcerptSource {
   /** False once the Save is purged or was never in this Library. */
   exists: boolean;
   trashed: boolean;
-  /** A locked Note is never read, so its words can't leak into an Excerpt's state. */
-  locked: boolean;
   /** The asset's text, for kinds that quote text. Null when it can't be read. */
   text: string | null;
   /** The asset's sha256 now, to tell an untouched source at a glance. */
@@ -108,14 +106,13 @@ function anchorQuote(
   return NOT_FOUND;
 }
 
-/** How an Excerpt's passage stands in its source. Trash, deletion and locks come before the words. */
+/** How an Excerpt's passage stands in its source. Trash and deletion come before the words. */
 export function anchorExcerpt(
   excerpt: Excerpt,
   source: ExcerptSource,
 ): ExcerptAnchor {
   if (!source.exists) return { state: "deleted", match: null };
   if (source.trashed) return { state: "trashed", match: null };
-  if (source.locked) return { state: "locked", match: null };
   switch (excerpt.kind) {
     case "text": {
       if (source.text === null) return NOT_FOUND;

@@ -13,8 +13,6 @@ export function excerptStateLabel(state: ExcerptState): string | null {
       return "In Trash";
     case "deleted":
       return "Source Deleted";
-    case "locked":
-      return "Locked";
   }
 }
 
@@ -31,8 +29,6 @@ export function excerptStateDescription(state: ExcerptState): string | null {
       return "Its source is in the Trash. Restore it to open the passage.";
     case "deleted":
       return "Its source was deleted. The Excerpt keeps what it said.";
-    case "locked":
-      return "Its source is locked. Unlock it to open the passage.";
   }
 }
 

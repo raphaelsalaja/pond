@@ -32,11 +32,6 @@ function excerptUri(id: string): string {
   return `pond://excerpt/${encodeURIComponent(id)}`;
 }
 
-/** A locked source keeps its passages from agents too. */
-function shareable(view: ExcerptView): boolean {
-  return view.state !== "locked";
-}
-
 /** Where in its source the passage is, in words an agent can act on. */
 function whereJson(view: ExcerptView): JsonObject {
   const { excerpt } = view;
@@ -103,7 +98,7 @@ async function freshViews(
 ): Promise<Array<ExcerptView>> {
   const db = await getDb();
   await reconcileExcerpts(db.$raw, resolvePaths().libraryRoot);
-  return (await viewExcerpts(listExcerpts(db.$raw, options))).filter(shareable);
+  return viewExcerpts(listExcerpts(db.$raw, options));
 }
 
 const listInput = {
@@ -169,7 +164,7 @@ export function registerExcerptResources(server: McpServer): void {
       await reconcileExcerpts(db.$raw, resolvePaths().libraryRoot);
       const excerpt = getExcerpt(db.$raw, id);
       const [view] = excerpt ? await viewExcerpts([excerpt]) : [];
-      if (!view || !shareable(view)) throw new Error("No Excerpt has that id.");
+      if (!view) throw new Error("No Excerpt has that id.");
       return {
         contents: [
           {

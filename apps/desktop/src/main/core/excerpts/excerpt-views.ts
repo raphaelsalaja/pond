@@ -17,8 +17,6 @@ export interface SourceReaders {
   ): Promise<{ markdown: string; revision: string | null } | null>;
   /** The text of one PDF page, 1-based, for `pdf-text` Excerpts. */
   pdfPage?(id: string, asset: string, page: number): Promise<string | null>;
-  /** Whether a Note is locked. Locked Notes are never read. */
-  locked?(row: SourceRow): boolean;
 }
 
 const defaultReaders: SourceReaders = {
@@ -65,18 +63,12 @@ async function sourceFor(
     return {
       exists: false,
       trashed: false,
-      locked: false,
       text: null,
       sha256: null,
     };
   }
-  const locked = readers.locked?.(row) ?? false;
-  const base = {
-    exists: true,
-    trashed: row.deletedAt !== null,
-    locked,
-  };
-  if (locked || base.trashed) return { ...base, text: null, sha256: null };
+  const base = { exists: true, trashed: row.deletedAt !== null };
+  if (base.trashed) return { ...base, text: null, sha256: null };
   switch (excerpt.kind) {
     case "text": {
       let read = notes.get(row.id);
