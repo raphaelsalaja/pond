@@ -1,29 +1,29 @@
 {
   "format": 1,
   "libraryId": "fixture-library",
-  "createdAt": "2026-12-14T02:43:01.198Z",
+  "createdAt": "2026-12-14T08:48:14.741Z",
   "keys": [
     {
       "kind": "password",
       "kdf": {
         "algorithm": "scrypt",
-        "salt": "KFUJ8Vr52O4fobz/dgsq+w==",
+        "salt": "5yuoMfVXDWwvrmnct0f7Rg==",
         "cost": 1024,
         "blockSize": 8,
         "parallelization": 1
       },
-      "sealed": "BQqBhvetW2zZ/II6e04EymlUAaZVpV3q1piJoC8poKokS1bp7xOeu6MbX8xwjvx2DsWekor4FervV8Gs"
+      "sealed": "IgUS+0KOj+1I87bppPWeyBd+cMtS/NRSAifyvoUHehNAJ+wgzuDaZtg1g8CZ+PqMmr0ECYQ1cnaUdEVG"
     },
     {
       "kind": "recovery",
       "kdf": {
         "algorithm": "scrypt",
-        "salt": "VNxhQ3gCnqxkvabRHZFZcQ==",
+        "salt": "fOPOgUYQjAL1w7FCa4FUlw==",
         "cost": 1024,
         "blockSize": 8,
         "parallelization": 1
       },
-      "sealed": "wqXEmkQ7uKOT24HIcQCSsKRp06EqQ2Q4bQPkerqhGuszd9r6B6UeNj6fYyCxwqL48ud1mYEC/vApB+Q8"
+      "sealed": "M2+SD0/wKdhculuZzIyWUq9IqG1ZZE3gjvbquFVDuXW1oo3fuf22aM4TJrRiVxBf63VjjbZdW1vYBOKV"
     }
   ]
 }

@@ -12,17 +12,45 @@ export const CHUNK_BYTES = 4 * 1024 * 1024;
 /** Files this size or smaller travel inside their log entry instead of as chunks. */
 export const INLINE_BYTES = 8 * 1024;
 
-export const KdfParamsSchema = z.object({
-  algorithm: z.literal("scrypt"),
-  /** Base64. */
-  salt: z.string(),
-  /** scrypt's N, a power of two. */
-  cost: z.number().int().min(2),
-  /** scrypt's r. */
-  blockSize: z.number().int().positive(),
-  /** scrypt's p. */
-  parallelization: z.number().int().positive(),
-});
+/**
+ * `library.json` is stored in the clear, so anyone who can write to the bucket could ask for a
+ * key that takes gigabytes to derive. Settings past these limits are refused before scrypt runs.
+ * scrypt needs 128 × N × r bytes; the limit is 256 MiB, which fits an iPhone.
+ */
+const KDF_LIMITS = {
+  minCost: 2 ** 10,
+  maxCost: 2 ** 20,
+  maxBlockSize: 16,
+  maxParallelization: 4,
+  maxMemoryBytes: 256 * 1024 * 1024,
+};
+
+export const KdfParamsSchema = z
+  .object({
+    algorithm: z.literal("scrypt"),
+    /** Base64. */
+    salt: z.string(),
+    /** scrypt's N, a power of two. */
+    cost: z
+      .number()
+      .int()
+      .min(KDF_LIMITS.minCost)
+      .max(KDF_LIMITS.maxCost)
+      .refine((cost) => (cost & (cost - 1)) === 0, "N must be a power of two."),
+    /** scrypt's r. */
+    blockSize: z.number().int().positive().max(KDF_LIMITS.maxBlockSize),
+    /** scrypt's p. */
+    parallelization: z
+      .number()
+      .int()
+      .positive()
+      .max(KDF_LIMITS.maxParallelization),
+  })
+  .refine(
+    (params) =>
+      128 * params.cost * params.blockSize <= KDF_LIMITS.maxMemoryBytes,
+    "scrypt would need more memory than Pond allows.",
+  );
 export type KdfParams = z.infer<typeof KdfParamsSchema>;
 
 export const WrappedKeySchema = z.object({
@@ -73,6 +101,8 @@ export const BatchSchema = z.object({
   device: z.string(),
   deviceName: z.string(),
   seq: z.number().int().positive(),
+  /** Hex SHA-256 of the sealed `log/<seq - 1>`, or empty for the first batch. */
+  prev: z.string(),
   createdAt: z.string(),
   entries: z.array(EntrySchema),
 });
@@ -81,6 +111,8 @@ export type Batch = z.infer<typeof BatchSchema>;
 /** `v1/devices/<device>/head`: the last batch a device committed. Readers never read past it. */
 export const HeadSchema = z.object({
   seq: z.number().int().nonnegative(),
+  /** Hex SHA-256 of the sealed `log/<seq>`, or empty when `seq` is 0. With `prev` it chains every batch to the head. */
+  last: z.string(),
   /** The seq `snapshot` covers, or 0 when there's none. */
   snapshotSeq: z.number().int().nonnegative(),
   deviceName: z.string(),
@@ -91,6 +123,8 @@ export type Head = z.infer<typeof HeadSchema>;
 export const SnapshotSchema = z.object({
   device: z.string(),
   seq: z.number().int().positive(),
+  /** Hex SHA-256 of the sealed `log/<seq>`, so reading on from the snapshot continues the chain. */
+  last: z.string(),
   entries: z.array(EntrySchema),
 });
 export type Snapshot = z.infer<typeof SnapshotSchema>;
