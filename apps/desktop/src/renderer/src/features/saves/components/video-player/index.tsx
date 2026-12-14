@@ -12,6 +12,13 @@ import {
   useState,
 } from "react";
 import type { MouseEvent, ReactEventHandler, ReactNode } from "react";
+import {
+  makeExcerptFromFile,
+  onPendingReveal,
+  takePendingReveal,
+} from "@/features/excerpts/viewers";
+import { ClipTools } from "@/features/saves/components/viewers/clip-tools";
+import type { ClipRange } from "@/features/saves/components/viewers/clip-tools";
 import { ViewerHud } from "@/features/saves/components/viewers/hud";
 import {
   ChromePortal,
@@ -99,6 +106,27 @@ function PlayIndicator({ active, src }: { active: boolean; src: string }) {
     >
       <IconMediaPlay />
     </div>
+  );
+}
+
+/** Marks a clip at the video's playhead. */
+function VideoClipTools({
+  range,
+  onRange,
+  onMake,
+}: {
+  range: ClipRange | null;
+  onRange: (range: ClipRange) => void;
+  onMake: (range: ClipRange) => void;
+}) {
+  const { state, meta } = useVideo();
+  return (
+    <ClipTools
+      range={range}
+      now={() => meta.videoRef.current?.currentTime ?? state.currentTime}
+      onRange={onRange}
+      onMake={onMake}
+    />
   );
 }
 
@@ -334,6 +362,22 @@ export function VideoPlayer({
   );
 
   const activeFile = save?.files[fileIndex];
+  const activePath = activeFile?.path ?? null;
+
+  /** A clip kept as an Excerpt plays on a loop when the video opens from it. */
+  useEffect(() => {
+    if (!saveId || !activePath) return;
+    const take = () => {
+      const span = takePendingReveal(saveId, activePath)?.span;
+      if (!span) return;
+      const range: ClipRange = [span.start, span.end];
+      viewerMemory.setLoop(src, range);
+      setLoopRange(range);
+    };
+    take();
+    return onPendingReveal(take);
+  }, [activePath, saveId, src]);
+
   const visualFiles =
     save?.files.filter(
       (file) => file.kind === IMAGE_KIND || file.kind === VIDEO_KIND,
@@ -444,6 +488,23 @@ export function VideoPlayer({
                   <ViewerHud.Pill className={styles.speed}>
                     <Video.SpeedSelect />
                   </ViewerHud.Pill>
+                  {saveId && activePath ? (
+                    <ViewerHud.Pill>
+                      <VideoClipTools
+                        range={loopRange}
+                        onRange={changeLoop}
+                        onMake={([start, end]) =>
+                          void makeExcerptFromFile({
+                            kind: "time-span",
+                            sourceId: saveId,
+                            asset: activePath,
+                            start,
+                            end,
+                          })
+                        }
+                      />
+                    </ViewerHud.Pill>
+                  ) : null}
                   <ViewerHud.Pill>
                     <PlayerButton.Loop
                       range={loopRange}

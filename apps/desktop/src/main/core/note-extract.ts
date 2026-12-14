@@ -26,7 +26,7 @@ import { readLibraryMedia } from "./storage/library-media-storage";
 const FAILED = "Couldn't make the new Note. Nothing was moved.";
 const APPEND_FAILED = "Couldn't add to that Note. Nothing was moved.";
 
-interface SourceAsset {
+export interface SourceAsset {
   path: string;
   bytes: Buffer;
 }
@@ -74,7 +74,8 @@ function insideSave(id: string, path: string): string | null {
   return full.startsWith(`${dir}${sep}`) ? full : null;
 }
 
-async function readAssets(
+/** Reads the files these Note-relative paths name, never one outside the Note's folder. */
+export async function readAssets(
   source: Save,
   paths: ReadonlyArray<string>,
 ): Promise<Array<SourceAsset> | { error: string }> {

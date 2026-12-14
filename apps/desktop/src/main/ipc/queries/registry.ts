@@ -23,6 +23,7 @@ import { canvasesQueries } from "./canvases";
 import { conversionQueries } from "./conversion";
 import { downloaderQueries } from "./downloader";
 import { downloadsQueries } from "./downloads";
+import { excerptsQueries } from "./excerpts";
 import { exploreQueries } from "./explore";
 import { fishQueries } from "./fish";
 import { fishMcpQueries } from "./fish-mcp";
@@ -61,6 +62,7 @@ const queryRegistry = {
   ...bulkQueries,
   ...openWithQueries,
   ...canvasesQueries,
+  ...excerptsQueries,
   ...exploreQueries,
   ...memoryQueries,
   ...fishQueries,

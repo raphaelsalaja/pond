@@ -96,6 +96,40 @@ function placeSaves(
   }));
 }
 
+const EXCERPT_WIDTH = 280;
+const EXCERPT_HEIGHT = 200;
+
+/** Excerpt cards to the right of everything on the board, one each, skipping any already there. */
+function placeExcerpts(
+  canvas: Canvas,
+  excerptIds: ReadonlyArray<string>,
+): Array<CanvasItem> {
+  const present = new Set(
+    canvas.items.flatMap((item) =>
+      item.kind === "excerpt" ? [item.excerptId] : [],
+    ),
+  );
+  const incoming = [...new Set(excerptIds)]
+    .filter((id) => !present.has(id))
+    .slice(0, Math.max(0, CANVAS_ITEM_LIMIT - canvas.items.length));
+  const columns = saveGridColumns(incoming.length);
+  const left = canvas.items.length
+    ? Math.max(...canvas.items.map((item) => item.x + item.width)) + GAP
+    : 0;
+  const top = canvas.items.length
+    ? Math.min(...canvas.items.map((item) => item.y))
+    : 0;
+  return incoming.map((excerptId, index) => ({
+    kind: "excerpt",
+    id: randomUUID(),
+    excerptId,
+    x: left + (index % columns) * (EXCERPT_WIDTH + GAP),
+    y: top + Math.floor(index / columns) * (EXCERPT_HEIGHT + GAP),
+    width: EXCERPT_WIDTH,
+    height: EXCERPT_HEIGHT,
+  }));
+}
+
 export function readCanvas(id: string, root = libraryRoot()): Canvas | null {
   const file = canvasFile(root, id);
   const stored = readBundleJson(file);
@@ -182,6 +216,22 @@ export function addSavesToCanvas(
 ): Canvas {
   const canvas = requireCanvas(id, root);
   const added = placeSaves(canvas, saveIds);
+  if (!added.length) return canvas;
+  return write(root, {
+    ...canvas,
+    items: [...canvas.items, ...added],
+    updatedAt: now,
+  });
+}
+
+export function addExcerptsToCanvas(
+  id: string,
+  excerptIds: ReadonlyArray<string>,
+  root = libraryRoot(),
+  now = Date.now(),
+): Canvas {
+  const canvas = requireCanvas(id, root);
+  const added = placeExcerpts(canvas, excerptIds);
   if (!added.length) return canvas;
   return write(root, {
     ...canvas,
