@@ -2,6 +2,48 @@ import type { ExcerptView } from "@shared/excerpt-contracts";
 import { libraryExcerptLink } from "@shared/library-links";
 import { notify } from "@/shared/lib/toast";
 
+function undoAction(token: string, failedTitle: string) {
+  return {
+    label: "Undo",
+    onClick: () => {
+      void window.pond.query("excerpts.undo", { token }).then(
+        (restored) => {
+          if (!restored.ok) {
+            notify({
+              id: "excerpt-undo",
+              title: failedTitle,
+              description: restored.error,
+            });
+          }
+        },
+        () => notify({ id: "excerpt-undo", title: failedTitle }),
+      );
+    },
+  };
+}
+
+/** Takes the passage as its source has it now, and offers Undo. */
+export async function updateExcerptFromSource(
+  view: ExcerptView,
+): Promise<void> {
+  const result = await window.pond
+    .query("excerpts.updateFromSource", { id: view.excerpt.id })
+    .catch(() => null);
+  if (!result?.ok) {
+    notify({
+      id: "excerpt-update",
+      title: "Couldn't update the Excerpt",
+      description: result?.error ?? "Try again.",
+    });
+    return;
+  }
+  notify({
+    id: "excerpt-update",
+    title: "Updated Excerpt",
+    action: undoAction(result.token, "Couldn't undo the update"),
+  });
+}
+
 /** Deletes an Excerpt and offers Undo, which puts it back with its images. */
 export async function deleteExcerptWithUndo(view: ExcerptView): Promise<void> {
   const result = await window.pond
@@ -20,22 +62,7 @@ export async function deleteExcerptWithUndo(view: ExcerptView): Promise<void> {
     id: "excerpt-delete",
     title: "Deleted Excerpt",
     action: token
-      ? {
-          label: "Undo",
-          onClick: () => {
-            void window.pond
-              .query("excerpts.undoDelete", { token })
-              .then((restored) => {
-                if (!restored.ok) {
-                  notify({
-                    id: "excerpt-delete",
-                    title: "Couldn't put the Excerpt back",
-                    description: restored.error,
-                  });
-                }
-              });
-          },
-        }
+      ? undoAction(token, "Couldn't put the Excerpt back")
       : undefined,
   });
 }

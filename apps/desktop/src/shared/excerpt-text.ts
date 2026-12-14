@@ -25,11 +25,24 @@ export interface ReaderHeading {
   text: string;
 }
 
+/** A block of words: where it sits in the reader text, and which lines of the Markdown hold it. */
+export interface ReaderBlock {
+  start: number;
+  end: number;
+  /** 1-based, inclusive, as Markdown parsers count them. */
+  startLine: number;
+  endLine: number;
+}
+
 export interface ReaderDocument {
   /** The words a reader sees. Blocks are separated by a newline. */
   text: string;
   headings: Array<ReaderHeading>;
+  /** Paragraphs, headings, code and tables, in reading order. */
+  blocks: Array<ReaderBlock>;
 }
+
+const LEAF_BLOCKS = new Set(["paragraph", "heading", "code", "table"]);
 
 const ALERT_MARKER =
   /^(>[ \t]*)\[!(?:note|tip|important|warning|caution)\][ \t]*$/i;
@@ -70,10 +83,23 @@ export function readerDocument(markdown: string): ReaderDocument {
       mdastExtensions: [gfmFromMarkdown()],
     });
   } catch {
-    return { text: markdown, headings: [] };
+    return { text: markdown, headings: [], blocks: [] };
   }
   let text = "";
   const headings: Array<ReaderHeading> = [];
+  const blocks: Array<ReaderBlock> = [];
+  const leaf = (node: Nodes, start: number) => {
+    const position = node.position;
+    if (!position || !LEAF_BLOCKS.has(node.type)) return;
+    const end = text.replace(/\n+$/, "").length;
+    if (end <= start) return;
+    blocks.push({
+      start,
+      end,
+      startLine: position.start.line,
+      endLine: position.end.line,
+    });
+  };
   const block = () => {
     if (text.length > 0 && !text.endsWith("\n")) text += "\n";
   };
@@ -85,11 +111,14 @@ export function readerDocument(markdown: string): ReaderDocument {
       case "inlineCode":
         text += node.value;
         return;
-      case "code":
+      case "code": {
         block();
+        const start = text.length;
         text += node.value;
+        leaf(node, start);
         block();
         return;
+      }
       case "break":
         text += "\n";
         return;
@@ -109,6 +138,7 @@ export function readerDocument(markdown: string): ReaderDocument {
         const start = text.length;
         for (const child of node.children) walk(child);
         headings.push({ start, text: text.slice(start).trim() });
+        leaf(node, start);
         block();
         return;
       }
@@ -116,13 +146,38 @@ export function readerDocument(markdown: string): ReaderDocument {
         break;
     }
     if (BLOCKS.has(node.type)) block();
+    const start = text.length;
     if ("children" in node) {
       for (const child of node.children) walk(child);
     }
+    leaf(node, start);
     if (BLOCKS.has(node.type)) block();
   };
   walk(tree);
-  return { text: text.replace(/\n+$/, ""), headings };
+  return { text: text.replace(/\n+$/, ""), headings, blocks };
+}
+
+/**
+ * The Markdown of the blocks that hold this stretch of reader text, whole
+ * lines as written, so marks, lists and quotes come along. Null when no
+ * block holds it.
+ */
+export function blocksMarkdown(
+  markdown: string,
+  document: ReaderDocument,
+  start: number,
+  end: number,
+): string | null {
+  const touched = document.blocks.filter(
+    (block) => block.start < end && block.end > start,
+  );
+  const first = touched[0];
+  if (!first) return null;
+  const firstLine = Math.min(...touched.map((block) => block.startLine));
+  const lastLine = Math.max(...touched.map((block) => block.endLine));
+  const lines = markdown.split("\n").slice(firstLine - 1, lastLine);
+  const text = lines.join("\n").trim();
+  return text || null;
 }
 
 /** The words a reader sees in this Markdown. */

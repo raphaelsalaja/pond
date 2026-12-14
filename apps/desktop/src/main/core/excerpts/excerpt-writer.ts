@@ -53,6 +53,11 @@ export type ExcerptWrite =
   | { ok: true; excerpt: Excerpt }
   | { ok: false; error: string };
 
+/** An update, with the Excerpt as it was before, so Undo can put it back. */
+export type ExcerptUpdate =
+  | { ok: true; excerpt: Excerpt; previous: ExcerptBackup }
+  | { ok: false; error: string };
+
 export type ExcerptRemove =
   | { ok: true; backup: ExcerptBackup | null }
   | { ok: false; error: string };
@@ -86,10 +91,12 @@ export interface ExcerptWriter {
     id: string,
     change: (current: Excerpt) => Excerpt | { error: string },
     files?: ReadonlyArray<ExcerptFile>,
-  ): Promise<ExcerptWrite>;
+  ): Promise<ExcerptUpdate>;
   remove(libraryId: string, id: string): Promise<ExcerptRemove>;
   /** Puts back an Excerpt `remove` took away, under the same id. */
   restore(libraryId: string, backup: ExcerptBackup): Promise<ExcerptWrite>;
+  /** Puts an Excerpt back as `update` found it, over whatever it is now. */
+  revert(libraryId: string, backup: ExcerptBackup): Promise<ExcerptWrite>;
 }
 
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/;
@@ -245,9 +252,14 @@ export function createExcerptWriter(
     },
 
     update(libraryId, id, change, files) {
-      return run(libraryId, async (): Promise<ExcerptWrite> => {
+      return run(libraryId, async (): Promise<ExcerptUpdate> => {
         const current = await readCurrent(id);
         if (!current.ok) return current;
+        const previous: ExcerptBackup = {
+          id,
+          text: await readFile(fileFor(id), "utf8"),
+          files: await readFiles(filesFor(id)),
+        };
         const next = change(current.excerpt);
         if ("error" in next) return { ok: false, error: next.error };
         const now = (binding.now?.() ?? new Date()).toISOString();
@@ -276,7 +288,8 @@ export function createExcerptWriter(
           serializeExcerpt(checked.data, current.extra),
           "excerpt",
         );
-        return indexed(id);
+        const written = await indexed(id);
+        return written.ok ? { ...written, previous } : written;
       });
     },
 
@@ -315,6 +328,21 @@ export function createExcerptWriter(
         if (there) return indexed(backup.id);
         await writeFiles(filesFor(backup.id), backup.files);
         await createFile(fileFor(backup.id), backup.text, "excerpt");
+        return indexed(backup.id);
+      });
+    },
+
+    revert(libraryId, backup) {
+      return run(libraryId, async (): Promise<ExcerptWrite> => {
+        const parsed = parseExcerptFile(backup.text);
+        if (!parsed.ok || parsed.excerpt.id !== backup.id) {
+          return { ok: false, error: "That Excerpt can't be put back." };
+        }
+        const filesError = checkFiles(backup.files);
+        if (filesError) return { ok: false, error: filesError };
+        await rm(filesFor(backup.id), { recursive: true, force: true });
+        await writeFiles(filesFor(backup.id), backup.files);
+        await replaceFile(fileFor(backup.id), backup.text, "excerpt");
         return indexed(backup.id);
       });
     },

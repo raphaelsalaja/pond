@@ -41,9 +41,27 @@ export const excerptsQueries = {
   "excerpts.delete": query(z.object({ id: ExcerptIdSchema }), async ({ id }) =>
     (await service()).deleteExcerpt(id),
   ),
-  "excerpts.undoDelete": query(
+  "excerpts.updateFromSource": query(
+    z.object({ id: ExcerptIdSchema }),
+    async ({ id }) => (await service()).updateExcerptFromSource(id),
+  ),
+  "excerpts.extracted": query(
+    z.object({
+      from: z.string().min(1).max(200),
+      to: z.string().min(1).max(200),
+    }),
+    async ({ from, to }) => (await service()).extractedExcerpts(from, to),
+  ),
+  "excerpts.moveToSource": query(
+    z.object({
+      ids: z.array(ExcerptIdSchema).min(1).max(1000),
+      to: z.string().min(1).max(200),
+    }),
+    async ({ ids, to }) => (await service()).moveExcerptsToSource(ids, to),
+  ),
+  "excerpts.undo": query(
     z.object({ token: z.string().min(1).max(64) }),
-    async ({ token }) => (await service()).undoDeleteExcerpt(token),
+    async ({ token }) => (await service()).undoExcerptChange(token),
   ),
   "excerpts.issues": query(z.object({}), async () =>
     (await service()).excerptIssues(),

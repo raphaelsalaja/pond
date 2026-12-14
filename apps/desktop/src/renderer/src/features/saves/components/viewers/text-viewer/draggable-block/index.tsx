@@ -287,6 +287,57 @@ function styleBlock(
   Object.assign(block.style, patch);
 }
 
+/**
+ * Excerpts of the extracted blocks now quote a Note they aren't from. Pond
+ * offers to point them at the new Note, and never moves them unasked.
+ */
+function offerToMoveExcerpts(from: string, to: string): void {
+  void window.pond
+    .query("excerpts.extracted", { from, to })
+    .then((ids) => {
+      if (ids.length === 0) return;
+      notify({
+        id: "note-extract-excerpts",
+        title:
+          ids.length === 1
+            ? "1 Excerpt quotes these blocks"
+            : `${ids.length} Excerpts quote these blocks`,
+        description: "Move them to the new Note so they find their passage.",
+        action: {
+          label: "Move",
+          onClick: () => void moveExcerpts(ids, to),
+        },
+      });
+    })
+    .catch((cause: unknown) => {
+      log.warn("[pond note] couldn't check Excerpts after Extract", cause);
+    });
+}
+
+async function moveExcerpts(ids: Array<string>, to: string): Promise<void> {
+  const result = await window.pond
+    .query("excerpts.moveToSource", { ids, to })
+    .catch(() => null);
+  if (!result?.ok) {
+    notify({
+      id: "note-extract-excerpts",
+      title: "Couldn't move the Excerpts",
+      description: result?.error ?? "Try again.",
+    });
+    return;
+  }
+  const { token } = result;
+  notify({
+    id: "note-extract-excerpts",
+    title:
+      result.moved === 1 ? "Moved 1 Excerpt" : `Moved ${result.moved} Excerpts`,
+    action: {
+      label: "Undo",
+      onClick: () => void window.pond.query("excerpts.undo", { token }),
+    },
+  });
+}
+
 type CanvasTarget = { kind: "new" } | { kind: "canvas"; id: string };
 
 /** The Canvases an Excerpt of the blocks can go on, read when the submenu opens. */
@@ -633,6 +684,7 @@ export function DraggableBlockPlugin({
       `Moved ${count} ${count === 1 ? "block" : "blocks"} to a new Note.`,
     );
     await showNewNote(outcome.id).catch(logPlacement);
+    offerToMoveExcerpts(extract.saveId, outcome.id);
   }
 
   function onDragStart(event: ReactDragEvent<HTMLButtonElement>) {

@@ -15,12 +15,17 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeDb, getDb } from "../../db";
 import { invalidatePaths, resolvePaths, saveDir } from "../../paths";
 import { addNoteFiles, writeNote } from "../note-file";
+import { tokenizeNoteLinks } from "./capture";
 import { EXCERPTS_DIR, excerptFilesDir } from "./format";
 import {
   createExcerpt,
   deleteExcerpt,
+  excerptView,
+  extractedExcerpts,
   listExcerptViews,
-  undoDeleteExcerpt,
+  moveExcerptsToSource,
+  undoExcerptChange,
+  updateExcerptFromSource,
 } from "./service";
 
 function nativeSqliteAvailable(): boolean {
@@ -222,12 +227,117 @@ describe.skipIf(!nativeSqliteAvailable())("Make Excerpt", () => {
     expect(existsSync(folder)).toBe(false);
     expect(await listExcerptViews({ sourceId: id })).toEqual([]);
 
-    const restored = await undoDeleteExcerpt(removed.token);
+    const restored = await undoExcerptChange(removed.token);
     expect(restored).toMatchObject({ ok: true });
     expect(readFileSync(join(folder, "01-pic.png"), "utf8")).toBe("pic");
-    expect(await undoDeleteExcerpt(removed.token)).toEqual({
+    expect(await undoExcerptChange(removed.token)).toEqual({
       ok: false,
       error: "That Excerpt can't be put back now.",
     });
+  });
+
+  it("takes a reworded passage from its source, with its images, and Undo puts the old snapshot back", async () => {
+    await seedNote(
+      id,
+      "Intro.\n\nThe effect held across every cohort.\n\nOutro.",
+    );
+    const made = await createExcerpt({
+      sourceId: id,
+      markdown: "The effect held across every cohort.",
+      assets: [],
+      hint: 0.3,
+    });
+    if (!made.ok) throw new Error(made.error);
+    const excerptId = made.excerpt.excerpt.id;
+    expect(await updateExcerptFromSource(excerptId)).toEqual({
+      ok: false,
+      error: "This Excerpt already matches its source.",
+    });
+
+    await addNoteFiles(id, [
+      { bytes: Buffer.from("fig"), filename: "fig.png" },
+    ]);
+    await writeNote(id, {
+      kind: "body",
+      markdown:
+        "Intro.\n\nThe effect held across nearly every cohort ![fig](fig.png).\n\nOutro.",
+    });
+    expect((await excerptView(excerptId))?.state).toBe("changed");
+
+    const updated = await updateExcerptFromSource(excerptId);
+    if (!updated.ok) throw new Error(updated.error);
+    expect(updated.excerpt.state).toBe("intact");
+    expect(updated.excerpt.excerpt.body).toBe(
+      `The effect held across nearly every cohort ![fig](${excerptFilesDir(excerptId)}/01-fig.png).`,
+    );
+    expect(updated.excerpt.excerpt.capturedAt).toBe(
+      made.excerpt.excerpt.capturedAt,
+    );
+    const folder = join(library, EXCERPTS_DIR, excerptFilesDir(excerptId));
+    expect(readFileSync(join(folder, "01-fig.png"), "utf8")).toBe("fig");
+
+    expect(await undoExcerptChange(updated.token)).toMatchObject({ ok: true });
+    const back = await excerptView(excerptId);
+    expect(back?.excerpt.body).toBe("The effect held across every cohort.");
+    expect(back?.state).toBe("changed");
+    expect(existsSync(folder)).toBe(false);
+  });
+
+  it("swaps a Note's own file links for tokens and leaves web links alone", () => {
+    const tokenized = tokenizeNoteLinks(
+      "See ![a](./Chart%20One.png), [spec](assets/spec.pdf) and [site](https://example.com).",
+    );
+    expect(tokenized.assets.map(({ href, path }) => ({ href, path }))).toEqual([
+      { href: "assets/spec.pdf", path: "assets/spec.pdf" },
+      { href: "./Chart%20One.png", path: "Chart One.png" },
+    ]);
+    let back = tokenized.markdown;
+    for (const asset of tokenized.assets) {
+      back = back.replace(asset.token, asset.href);
+    }
+    expect(back).toBe(
+      "See ![a](./Chart%20One.png), [spec](assets/spec.pdf) and [site](https://example.com).",
+    );
+  });
+
+  it("offers the Excerpts of extracted blocks to the new Note, moves them on request, and Undo moves them back", async () => {
+    await seedNote(id, "Keep this.\n\nMove this passage.");
+    const kept = await createExcerpt({
+      sourceId: id,
+      markdown: "Keep this.",
+      assets: [],
+      hint: 0,
+    });
+    const moving = await createExcerpt({
+      sourceId: id,
+      markdown: "Move this passage.",
+      assets: [],
+      hint: 0.5,
+    });
+    if (!kept.ok || !moving.ok) throw new Error("not made");
+    const target = `${id}-extracted`;
+    await seedNote(target, "Move this passage.");
+    await writeNote(id, { kind: "body", markdown: "Keep this." });
+
+    const offered = await extractedExcerpts(id, target);
+    expect(offered).toEqual([moving.excerpt.excerpt.id]);
+
+    const moved = await moveExcerptsToSource(offered, target);
+    if (!moved.ok) throw new Error(moved.error);
+    expect(moved.moved).toBe(1);
+    const there = await excerptView(moving.excerpt.excerpt.id);
+    expect(there).toMatchObject({
+      state: "intact",
+      sourceTitle: `Note ${target}`,
+      excerpt: { source: target },
+    });
+    expect((await excerptView(kept.excerpt.excerpt.id))?.excerpt.source).toBe(
+      id,
+    );
+
+    await undoExcerptChange(moved.token);
+    expect((await excerptView(moving.excerpt.excerpt.id))?.excerpt.source).toBe(
+      id,
+    );
   });
 });

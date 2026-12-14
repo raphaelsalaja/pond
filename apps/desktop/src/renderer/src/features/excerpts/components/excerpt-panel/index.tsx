@@ -6,6 +6,7 @@ import {
   copyExcerptLink,
   copyExcerptMarkdown,
   deleteExcerptWithUndo,
+  updateExcerptFromSource,
 } from "../../lib/actions";
 import { openExcerptSource } from "../../lib/open";
 import { canOpenSource, excerptStateDescription } from "../../lib/state-copy";
@@ -54,6 +55,15 @@ export function ExcerptPanel({
         >
           Open in Source
         </Button>
+        {state === "changed" ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => void updateExcerptFromSource(view)}
+          >
+            Update From Source
+          </Button>
+        ) : null}
         {extra}
         <Button
           size="sm"

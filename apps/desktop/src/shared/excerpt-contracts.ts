@@ -197,7 +197,10 @@ export interface ExcerptQueryInputs {
   "excerpts.getMany": { ids: Array<string> };
   "excerpts.list": { sourceId?: string; limit?: number; offset?: number };
   "excerpts.delete": { id: string };
-  "excerpts.undoDelete": { token: string };
+  "excerpts.updateFromSource": { id: string };
+  "excerpts.undo": { token: string };
+  "excerpts.extracted": { from: string; to: string };
+  "excerpts.moveToSource": { ids: Array<string>; to: string };
   "excerpts.issues": Record<string, never>;
 }
 
@@ -209,6 +212,13 @@ export interface ExcerptQueryResults {
   "excerpts.delete":
     | { ok: true; token: string | null }
     | { ok: false; error: string };
-  "excerpts.undoDelete": ExcerptResult;
+  "excerpts.updateFromSource":
+    | { ok: true; excerpt: ExcerptView; token: string }
+    | { ok: false; error: string };
+  "excerpts.undo": ExcerptResult;
+  "excerpts.extracted": Array<string>;
+  "excerpts.moveToSource":
+    | { ok: true; moved: number; token: string }
+    | { ok: false; error: string };
   "excerpts.issues": Array<ExcerptIssue>;
 }

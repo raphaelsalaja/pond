@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  blocksMarkdown,
   canonicalize,
   findExactQuote,
   findSimilarQuote,
@@ -193,5 +194,41 @@ describe("quoteAt", () => {
     expect(quote.exact).toBe("target words");
     expect(quote.prefix).toHaveLength(32);
     expect(quote.suffix).toHaveLength(32);
+  });
+});
+
+describe("the Markdown that holds a passage", () => {
+  const source = [
+    "# Findings",
+    "",
+    "Intro.",
+    "",
+    "- The **effect** held.",
+    "- It held twice.",
+    "",
+    "> Quoted ++note++.",
+    "",
+    "Outro.",
+  ].join("\n");
+
+  function markdownFor(passage: string): string | null {
+    const document = readerDocument(source);
+    const start = document.text.indexOf(passage);
+    return blocksMarkdown(source, document, start, start + passage.length);
+  }
+
+  it("takes whole lines, so list markers and marks come along", () => {
+    expect(markdownFor("effect held.\nIt held")).toBe(
+      "- The **effect** held.\n- It held twice.",
+    );
+  });
+
+  it("keeps a quote's marker and Pond's own marks", () => {
+    expect(markdownFor("Quoted note.")).toBe("> Quoted ++note++.");
+  });
+
+  it("finds nothing outside every block", () => {
+    const document = readerDocument(source);
+    expect(blocksMarkdown(source, document, 10_000, 10_010)).toBeNull();
   });
 });
