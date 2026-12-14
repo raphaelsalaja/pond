@@ -6,7 +6,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { noteBodyForSave, noteFileIndex } from "@/features/saves/lib/text";
+import {
+  noteBodyForSave,
+  noteFileIndex,
+  noteRevisionIndex,
+} from "@/features/saves/lib/text";
 import type { Save } from "@/features/saves/types";
 import { NoteWriter } from "./note-writer";
 
@@ -50,7 +54,7 @@ export function useNoteContent(
       new NoteWriter({
         id: save.id,
         base: {
-          revision: save.files[noteFileIndex(save)]?.sha256 ?? null,
+          revision: save.files[noteRevisionIndex(save)]?.sha256 ?? null,
           markdown: content.markdown,
         },
         query: {

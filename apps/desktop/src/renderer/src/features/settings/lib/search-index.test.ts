@@ -175,6 +175,6 @@ describe("settings search index platform rows", () => {
   it("keeps macOS-only rows on macOS", () => {
     const ids = SETTINGS_SEARCH_INDEX.map((candidate) => candidate.id);
     expect(ids).toContain("general:dockVisibility");
-    expect(ids).toContain("general:raycast");
+    expect(ids).toContain("general:localApiToken");
   });
 });

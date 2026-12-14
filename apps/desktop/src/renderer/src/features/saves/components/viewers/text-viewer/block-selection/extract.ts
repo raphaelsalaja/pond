@@ -113,24 +113,30 @@ export type ExtractOutcome =
   /** The new Note has the blocks, but the source still does too, at least on disk. */
   | { kind: "copied"; id: string };
 
-const NOTHING_MOVED = "Couldn't make the new Note. Nothing was moved.";
+type Sent<T> = ({ ok: true } & T) | { ok: false; error: string };
+
+type MoveOutcome<T> =
+  | { kind: "moved"; count: number; sent: T }
+  | { kind: "failed"; error: string }
+  | { kind: "copied"; sent: T };
 
 /**
- * Moves blocks into a new Note. The editor is read-only for the whole move,
- * so nothing typed in the meantime can be lost. The new Note is made and
- * written in full first; only then do the blocks leave the source, in one
+ * Moves blocks out of a Note to wherever `send` puts them. The editor is
+ * read-only for the whole move, so nothing typed in the meantime can be lost.
+ * `send` must have the blocks in full before they leave the source, in one
  * undoable edit that is written straight away.
  */
-export async function extractBlocks(
+export async function moveBlocks<T>(
   editor: LexicalEditor,
-  sourceId: string,
   keys: ReadonlyArray<string>,
-  deps: ExtractDeps,
-): Promise<ExtractOutcome> {
+  flush: () => Promise<boolean>,
+  send: (fragment: NoteFragment) => Promise<Sent<T>>,
+  nothingMoved: string,
+): Promise<MoveOutcome<T>> {
   const editable = editor.isEditable();
   editor.setEditable(false);
   try {
-    if (!(await deps.flush().catch(() => false))) {
+    if (!(await flush().catch(() => false))) {
       return {
         kind: "failed",
         error: "Couldn't save this Note first. Nothing was moved.",
@@ -140,11 +146,9 @@ export async function extractBlocks(
     if (!fragment.markdown.trim()) {
       return { kind: "failed", error: "There's nothing to move." };
     }
-    const result = await deps
-      .extract({ sourceId, ...fragment })
-      .catch(() => null);
-    if (!result?.ok) {
-      return { kind: "failed", error: result?.error ?? NOTHING_MOVED };
+    const sent = await send(fragment).catch(() => null);
+    if (!sent?.ok) {
+      return { kind: "failed", error: sent?.error ?? nothingMoved };
     }
     let count = 0;
     try {
@@ -155,13 +159,34 @@ export async function extractBlocks(
         { discrete: true },
       );
     } catch {
-      return { kind: "copied", id: result.id };
+      return { kind: "copied", sent };
     }
-    if (count === 0 || !(await deps.flush().catch(() => false))) {
-      return { kind: "copied", id: result.id };
+    if (count === 0 || !(await flush().catch(() => false))) {
+      return { kind: "copied", sent };
     }
-    return { kind: "moved", id: result.id, count };
+    return { kind: "moved", count, sent };
   } finally {
     editor.setEditable(editable);
   }
+}
+
+/** Moves blocks into a new Note, made and written in full before they leave the source. */
+export async function extractBlocks(
+  editor: LexicalEditor,
+  sourceId: string,
+  keys: ReadonlyArray<string>,
+  deps: ExtractDeps,
+): Promise<ExtractOutcome> {
+  const outcome = await moveBlocks(
+    editor,
+    keys,
+    () => deps.flush(),
+    (fragment) => deps.extract({ sourceId, ...fragment }),
+    "Couldn't make the new Note. Nothing was moved.",
+  );
+  if (outcome.kind === "failed") return outcome;
+  const { id } = outcome.sent;
+  return outcome.kind === "moved"
+    ? { kind: "moved", id, count: outcome.count }
+    : { kind: "copied", id };
 }

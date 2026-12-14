@@ -1,14 +1,33 @@
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  makeExcerptFromFile,
+  onPendingReveal,
+  takePendingReveal,
+} from "@/features/excerpts/viewers";
+import type { PendingReveal } from "@/features/excerpts/viewers";
+import { useViewerEscapeLayer } from "@/features/saves/state/viewer-escape";
 import { FileBar } from "../file-bar";
 import { pdfPageWidth, stepPdfZoom } from "../pdf-render-window";
 import type { ViewerProps } from "../types";
+import {
+  cropCanvas,
+  pageSelection,
+  toPageRect,
+  wordsInRect,
+} from "./excerpt-geometry";
 import { PdfPages } from "./page";
+import type { PdfRegion } from "./page";
 import { PdfThumbnail } from "./thumbnail";
 import { PdfToolbar } from "./toolbar";
 import type { PdfFitMode } from "./toolbar";
+import { usePdfSearch } from "./use-pdf-search";
 import styles from "./styles.module.css";
+
+function isElement(node: Node): node is Element {
+  return node.nodeType === Node.ELEMENT_NODE;
+}
 
 export function PdfViewer(props: ViewerProps & { url: string }) {
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -33,6 +52,8 @@ export function PdfViewer(props: ViewerProps & { url: string }) {
   const [thumbnailRoot, setThumbnailRoot] = useState<HTMLElement | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [reveal, setReveal] = useState<PendingReveal | null>(null);
   const error = failedUrl === props.url;
 
   useEffect(() => {
@@ -114,6 +135,63 @@ export function PdfViewer(props: ViewerProps & { url: string }) {
     },
     [document],
   );
+  const search = usePdfSearch(document, goToPage);
+
+  /** Shows an Excerpt kept from this PDF once its pages can be drawn. */
+  useEffect(() => {
+    if (!document) return;
+    const take = () => {
+      const next = takePendingReveal(props.save.id, props.file.path);
+      if (!next) return;
+      setReveal(next);
+      if (next.page) goToPage(next.page);
+    };
+    take();
+    return onPendingReveal(take);
+  }, [document, goToPage, props.file.path, props.save.id]);
+
+  /** Esc stops picking a region before it closes the Save. */
+  useViewerEscapeLayer(picking, () => setPicking(false));
+
+  const keepSelection = useCallback((): boolean => {
+    const selected = pageSelection(globalThis.getSelection(), (node) => {
+      const element = isElement(node) ? node : node.parentElement;
+      const page = element?.closest<HTMLElement>("[data-pdf-page]");
+      const layer = element?.closest<HTMLElement>("[data-pdf-text]");
+      if (!page || !layer || !scrollRef.current?.contains(page)) return null;
+      return { layer, page: Number(page.dataset.pdfPage) };
+    });
+    if (!selected) return false;
+    void makeExcerptFromFile({
+      kind: "pdf-text",
+      sourceId: props.save.id,
+      asset: props.file.path,
+      ...selected,
+    }).then((kept) => {
+      if (kept) globalThis.getSelection()?.removeAllRanges();
+    });
+    return true;
+  }, [props.file.path, props.save.id]);
+
+  const keepRegion = useCallback(
+    async (region: PdfRegion) => {
+      setPicking(false);
+      const png = region.canvas
+        ? await cropCanvas(region.canvas, region.rect)
+        : null;
+      if (!png) return;
+      await makeExcerptFromFile({
+        kind: "pdf-region",
+        sourceId: props.save.id,
+        asset: props.file.path,
+        page: region.page,
+        rect: toPageRect(region.rect, rotation),
+        text: wordsInRect(region.sheet, region.rect),
+        png,
+      });
+    },
+    [props.file.path, props.save.id, rotation],
+  );
 
   const syncCurrentPage = useCallback(() => {
     if (scrollFrameRef.current !== null) return;
@@ -170,6 +248,7 @@ export function PdfViewer(props: ViewerProps & { url: string }) {
           className={styles.scroll}
           data-scroll-fade="vertical"
           onScroll={syncCurrentPage}
+          onPointerDown={() => setReveal(null)}
         >
           {!document && !error ? (
             <div className={styles.status}>Loading PDF</div>
@@ -188,6 +267,14 @@ export function PdfViewer(props: ViewerProps & { url: string }) {
               fallbackAspectRatio={pageAspectRatio}
               currentPage={currentPage}
               scrollRoot={scrollRoot}
+              find={
+                search.searchOpen && search.searchResults.length
+                  ? search.searchQuery
+                  : ""
+              }
+              picking={picking}
+              onRegion={(region) => void keepRegion(region)}
+              reveal={reveal}
             />
           ) : null}
         </div>
@@ -211,6 +298,12 @@ export function PdfViewer(props: ViewerProps & { url: string }) {
             setZoom(1);
           }}
           onRotate={() => setRotation((value) => (value + 90) % 360)}
+          search={search}
+          picking={picking}
+          onMakeExcerpt={() => {
+            if (picking) setPicking(false);
+            else if (!keepSelection()) setPicking(true);
+          }}
         />
       </FileBar>
     </div>
