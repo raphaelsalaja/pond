@@ -345,6 +345,30 @@ describe.skipIf(!nativeSqliteAvailable())("Make Excerpt", () => {
     );
   });
 
+  it("offers only the Excerpts whose passage left the source when an existing Note already quotes them", async () => {
+    await seedNote(id, "Stays here.\n\nMoves away.");
+    const staying = await createExcerpt({
+      sourceId: id,
+      markdown: "Stays here.",
+      assets: [],
+      hint: 0,
+    });
+    const moving = await createExcerpt({
+      sourceId: id,
+      markdown: "Moves away.",
+      assets: [],
+      hint: 0.5,
+    });
+    if (!staying.ok || !moving.ok) throw new Error("not made");
+    const target = `${id}-appended`;
+    await seedNote(target, "Stays here.\n\nMoves away.");
+    await writeNote(id, { kind: "body", markdown: "Stays here." });
+
+    expect(await extractedExcerpts(id, target)).toEqual([
+      moving.excerpt.excerpt.id,
+    ]);
+  });
+
   it("exports the Excerpts of the chosen Saves, with their images, and no others", async () => {
     await seedNote(id, "Chosen words.\n\n![pic](pic.png)");
     await addNoteFiles(id, [

@@ -154,8 +154,9 @@ export async function excerptIssues(): Promise<
 }
 
 /**
- * After Extract to New Note, the Excerpts of `from` whose passage is now in
- * `to`, so Pond can offer to move them. Only offered, never moved unasked.
+ * After blocks move from one Note to another, the Excerpts of `from` whose
+ * passage is now in `to` and no longer in `from`, so Pond can offer to move
+ * them. Only offered, never moved unasked.
  */
 export async function extractedExcerpts(
   from: string,
@@ -164,11 +165,15 @@ export async function extractedExcerpts(
   const note = await readNote(to);
   if (!note) return [];
   const canonical = canonicalize(readerText(note.markdown));
+  /** An existing Note may already quote a passage that never left the source. */
+  const source = await readNote(from);
+  const left = canonicalize(readerText(source?.markdown ?? ""));
   const db = await getDb();
   return listExcerpts(db.$raw, { sourceId: from, limit: 1000 }).flatMap(
     (excerpt) =>
       excerpt.kind === "text" &&
-      findExactQuote(canonical, excerpt.selector.quote)
+      findExactQuote(canonical, excerpt.selector.quote) &&
+      !findExactQuote(left, excerpt.selector.quote)
         ? [excerpt.id]
         : [],
   );

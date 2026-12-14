@@ -35,8 +35,10 @@ import type { DragEvent as ReactDragEvent } from "react";
 import { createPortal } from "react-dom";
 import { placeNewNote, showNewNote } from "@/features/saves/lib/create-note";
 import { saveLibraryBridge } from "@/features/saves/lib/library-bridge";
+import { openSave } from "@/features/saves/lib/save-nav";
 import { platformGlyphs } from "@/shared/lib/shortcuts";
 import { notify } from "@/shared/lib/toast";
+import { appendBlocks } from "../block-selection/append";
 import {
   $canonicalBlockOf,
   $isNestedListWrapper,
@@ -51,6 +53,8 @@ import {
   $isCollapsibleContentNode,
 } from "../collapsible";
 import { $isImageNode } from "../image-node";
+import { NoteTargetPicker } from "../note-target-picker";
+import type { NoteTarget } from "../note-target-picker";
 import { $isYouTubeNode } from "../youtube-node";
 import {
   $canMoveBlock,
@@ -291,7 +295,7 @@ function styleBlock(
  * Excerpts of the extracted blocks now quote a Note they aren't from. Pond
  * offers to point them at the new Note, and never moves them unasked.
  */
-function offerToMoveExcerpts(from: string, to: string): void {
+function offerToMoveExcerpts(from: string, to: string, where: string): void {
   void window.pond
     .query("excerpts.extracted", { from, to })
     .then((ids) => {
@@ -302,7 +306,7 @@ function offerToMoveExcerpts(from: string, to: string): void {
           ids.length === 1
             ? "1 Excerpt quotes these blocks"
             : `${ids.length} Excerpts quote these blocks`,
-        description: "Move them to the new Note so they find their passage.",
+        description: `Move them to ${where} so they find their passage.`,
         action: {
           label: "Move",
           onClick: () => void moveExcerpts(ids, to),
@@ -310,7 +314,7 @@ function offerToMoveExcerpts(from: string, to: string): void {
       });
     })
     .catch((cause: unknown) => {
-      log.warn("[pond note] couldn't check Excerpts after Extract", cause);
+      log.warn("[pond note] couldn't check Excerpts after a move", cause);
     });
 }
 
@@ -399,6 +403,11 @@ export function DraggableBlockPlugin({
   const [menu, setMenu] = useState<BlockMenu | null>(null);
   const [open, setOpen] = useState(false);
   const [announcement, setAnnouncement] = useState("");
+  const [appending, setAppending] = useState<ReadonlyArray<string> | null>(
+    null,
+  );
+  /** The menu closes into the picker, so it must not pull focus back to the grip. */
+  const closingIntoPicker = useRef(false);
   const menuOpen = useRef(false);
   const scroller = anchor.parentElement;
 
@@ -684,7 +693,62 @@ export function DraggableBlockPlugin({
       `Moved ${count} ${count === 1 ? "block" : "blocks"} to a new Note.`,
     );
     await showNewNote(outcome.id).catch(logPlacement);
-    offerToMoveExcerpts(extract.saveId, outcome.id);
+    offerToMoveExcerpts(extract.saveId, outcome.id, "the new Note");
+  }
+
+  function appendFromMenu() {
+    if (!menu || !extract) return;
+    const keys = editor.read(() =>
+      menu.count > 1 ? $selectedCanonicalBlockKeys() : [menu.key],
+    );
+    if (keys.length === 0) return;
+    closingIntoPicker.current = true;
+    setAppending(keys);
+  }
+
+  function closePicker() {
+    closingIntoPicker.current = false;
+    setAppending(null);
+  }
+
+  async function appendTo(target: NoteTarget) {
+    const keys = appending;
+    closePicker();
+    if (!keys || !extract) return;
+    const outcome = await appendBlocks(
+      editor,
+      extract.saveId,
+      target.id,
+      keys,
+      {
+        flush: extract.flush,
+        append: (input) => window.pond.query("saves.appendNote", input),
+      },
+    );
+    const open = { label: "Open", onClick: () => openSave(target.id) };
+    if (outcome.kind === "failed") {
+      notify({
+        id: "note-append",
+        title: "Couldn't move",
+        description: outcome.error,
+      });
+      return;
+    }
+    if (outcome.kind === "copied") {
+      notify({
+        id: "note-append",
+        title: `Copied to ${target.title}`,
+        description:
+          "Pond couldn't remove the blocks from this Note, so they're in both.",
+        action: open,
+      });
+      return;
+    }
+    const { count } = outcome;
+    const moved = `Moved ${count} ${count === 1 ? "block" : "blocks"} to ${target.title}`;
+    setAnnouncement(`${moved}.`);
+    notify({ id: "note-append", title: moved, action: open });
+    offerToMoveExcerpts(extract.saveId, target.id, target.title);
   }
 
   function onDragStart(event: ReactDragEvent<HTMLButtonElement>) {
@@ -745,7 +809,11 @@ export function DraggableBlockPlugin({
       >
         <Menu.Portal>
           <Menu.Positioner anchor={handleRef} side="bottom" align="start">
-            <Menu.Popup finalFocus={handleRef}>
+            <Menu.Popup
+              finalFocus={() =>
+                closingIntoPicker.current ? false : (handleRef.current ?? true)
+              }
+            >
               {menu && menu.count > 1 ? (
                 <Menu.Group>
                   <Menu.GroupLabel>{menu.count} blocks</Menu.GroupLabel>
@@ -769,9 +837,14 @@ export function DraggableBlockPlugin({
                     </>
                   ) : null}
                   {extract ? (
-                    <Menu.Item onClick={() => void extractFromMenu()}>
-                      <Menu.ItemLabel>Extract to New Note</Menu.ItemLabel>
-                    </Menu.Item>
+                    <>
+                      <Menu.Item onClick={() => void extractFromMenu()}>
+                        <Menu.ItemLabel>Extract to New Note</Menu.ItemLabel>
+                      </Menu.Item>
+                      <Menu.Item onClick={appendFromMenu}>
+                        <Menu.ItemLabel>Append to Existing Note</Menu.ItemLabel>
+                      </Menu.Item>
+                    </>
                   ) : null}
                   <Menu.Item variant="destructive" onClick={deleteFromMenu}>
                     <Menu.ItemLabel>Delete</Menu.ItemLabel>
@@ -818,9 +891,14 @@ export function DraggableBlockPlugin({
                     </>
                   ) : null}
                   {extract ? (
-                    <Menu.Item onClick={() => void extractFromMenu()}>
-                      <Menu.ItemLabel>Extract to New Note</Menu.ItemLabel>
-                    </Menu.Item>
+                    <>
+                      <Menu.Item onClick={() => void extractFromMenu()}>
+                        <Menu.ItemLabel>Extract to New Note</Menu.ItemLabel>
+                      </Menu.Item>
+                      <Menu.Item onClick={appendFromMenu}>
+                        <Menu.ItemLabel>Append to Existing Note</Menu.ItemLabel>
+                      </Menu.Item>
+                    </>
                   ) : null}
                   <Menu.Separator />
                   <Menu.Item variant="destructive" onClick={deleteFromMenu}>
@@ -832,6 +910,15 @@ export function DraggableBlockPlugin({
           </Menu.Positioner>
         </Menu.Portal>
       </Menu.Root>
+      {appending && extract ? (
+        <NoteTargetPicker
+          sourceId={extract.saveId}
+          count={appending.length}
+          onPick={(target) => void appendTo(target)}
+          finalFocus={handleRef}
+          onClose={closePicker}
+        />
+      ) : null}
       <div ref={lineRef} className={styles.drop} />
       <p role="status" className={styles.announcement}>
         {announcement}

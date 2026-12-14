@@ -42,6 +42,7 @@ import { CollapsiblePlugin } from "./collapsible";
 import { DraggableBlockPlugin } from "./draggable-block";
 import { ExcerptRevealPlugin } from "./excerpt-reveal-plugin";
 import { FormatToolbar } from "./format-toolbar";
+import { lockedNotes, setNoteLocked } from "./locked-notes";
 import { markdownFromEditor } from "./markdown";
 import { MentionMenu } from "./mention-menu";
 import { MermaidPreview } from "./mermaid-preview";
@@ -161,29 +162,11 @@ export function NotePreview({ save }: { save: Save }) {
 function noDocument(): void {}
 function noChange(): void {}
 
-const LOCKED_KEY = "pond.note.locked";
-
-function lockedNotes(): Set<string> {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(LOCKED_KEY) ?? "[]");
-    return new Set(
-      Array.isArray(value)
-        ? value.filter((id): id is string => typeof id === "string")
-        : [],
-    );
-  } catch {
-    return new Set();
-  }
-}
-
 /** Locking a Note is remembered per Note, so a reference spec stays read-only. */
 function useLocked(id: string): [boolean, (locked: boolean) => void] {
   const [locked, setLocked] = useState(() => lockedNotes().has(id));
   const update = (next: boolean) => {
-    const ids = lockedNotes();
-    if (next) ids.add(id);
-    else ids.delete(id);
-    localStorage.setItem(LOCKED_KEY, JSON.stringify([...ids]));
+    setNoteLocked(id, next);
     setLocked(next);
   };
   return [locked, update];
