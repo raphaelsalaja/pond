@@ -133,12 +133,16 @@ it("shows a kept passage and a kept region on their page", async () => {
     reveal: { ...revealOnPage1, quote: { exact: "1", prefix: "", suffix: "" } },
   });
   await vi.waitFor(() =>
-    expect(pageRanges(PDF_EXCERPT_HIGHLIGHT, 1).map(String)).toEqual(["1"]),
+    expect(
+      pageRanges(PDF_EXCERPT_HIGHLIGHT, pdf.loadingTask.docId, 1).map(String),
+    ).toEqual(["1"]),
   );
   await render(1, "", {
     reveal: { ...revealOnPage1, rect: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 } },
   });
-  expect(pageRanges(PDF_EXCERPT_HIGHLIGHT, 1)).toEqual([]);
+  expect(pageRanges(PDF_EXCERPT_HIGHLIGHT, pdf.loadingTask.docId, 1)).toEqual(
+    [],
+  );
   const mark = figure(1).querySelector<HTMLElement>("[class*='mark']");
   expect(mark?.style.left).toBe("10%");
   expect(mark?.style.height).toBe("40%");
@@ -157,10 +161,12 @@ it("lays the page's text over the drawing so it can be selected and found", asyn
   expect(selection?.toString()).toBe("1");
 
   await vi.waitFor(() =>
-    expect(pageRanges(PDF_FIND_HIGHLIGHT, 1).map(String)).toEqual(["1"]),
+    expect(
+      pageRanges(PDF_FIND_HIGHLIGHT, pdf.loadingTask.docId, 1).map(String),
+    ).toEqual(["1"]),
   );
   await render(1, "");
-  expect(pageRanges(PDF_FIND_HIGHLIGHT, 1)).toEqual([]);
+  expect(pageRanges(PDF_FIND_HIGHLIGHT, pdf.loadingTask.docId, 1)).toEqual([]);
 });
 
 it("draws only the pages near the viewport", async () => {

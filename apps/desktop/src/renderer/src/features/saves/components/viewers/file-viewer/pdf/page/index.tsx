@@ -240,22 +240,31 @@ function PdfPage({
     };
   }, [document, pageNumber, render, rotation, width]);
 
+  const documentId = document.loadingTask.docId;
+
   useEffect(() => {
     const layer = textRef.current;
     const ranges =
       render && layer && find.trim() ? findRanges(layer, find) : [];
-    paintPageRanges(PDF_FIND_HIGHLIGHT, pageNumber, ranges);
-    return () => paintPageRanges(PDF_FIND_HIGHLIGHT, pageNumber, []);
-  }, [find, pageNumber, render, textVersion]);
+    paintPageRanges(PDF_FIND_HIGHLIGHT, documentId, pageNumber, ranges);
+    return () =>
+      paintPageRanges(PDF_FIND_HIGHLIGHT, documentId, pageNumber, []);
+  }, [documentId, find, pageNumber, render, textVersion]);
 
   useEffect(() => {
     const layer = textRef.current;
     const quote = reveal?.quote;
     const range =
       render && layer && quote ? passageRange(layer, quote, reveal.hint) : null;
-    paintPageRanges(PDF_EXCERPT_HIGHLIGHT, pageNumber, range ? [range] : []);
-    return () => paintPageRanges(PDF_EXCERPT_HIGHLIGHT, pageNumber, []);
-  }, [pageNumber, render, reveal, textVersion]);
+    paintPageRanges(
+      PDF_EXCERPT_HIGHLIGHT,
+      documentId,
+      pageNumber,
+      range ? [range] : [],
+    );
+    return () =>
+      paintPageRanges(PDF_EXCERPT_HIGHLIGHT, documentId, pageNumber, []);
+  }, [documentId, pageNumber, render, reveal, textVersion]);
 
   const dragged = drag ? rectBetween(drag.from, drag.to) : null;
   const marked = reveal?.rect ? toShownRect(reveal.rect, rotation) : null;
