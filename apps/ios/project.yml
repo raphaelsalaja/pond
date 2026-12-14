@@ -56,6 +56,7 @@ targets:
           - CFBundleURLName: so.pond.ios.pair
             CFBundleURLSchemes: [pond]
         NSCameraUsageDescription: Pond uses the camera to scan the code your computer shows, which opens your Library on this iPhone.
+        NSPhotoLibraryAddUsageDescription: Pond adds the images and videos you choose to save from your Library.
         # A bucket on a computer on the same network, such as MinIO, may not have HTTPS.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true

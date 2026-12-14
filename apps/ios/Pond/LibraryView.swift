@@ -15,7 +15,7 @@ struct LibraryView: View {
       NavigationStack(path: $path) {
         SaveGrid(library: library)
           .navigationDestination(for: SaveSummary.self) { save in
-            SaveView(library: library, save: save)
+            SavePager(library: library, current: save)
           }
       }
     }

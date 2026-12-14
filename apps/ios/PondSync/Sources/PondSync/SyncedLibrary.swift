@@ -57,6 +57,10 @@ public actor SyncedLibrary {
     let paths = indexed ? Array(changed) : try await reader.paths()
     var count = 0
     for path in paths {
+      if let folder = Self.saveFolder(of: path, file: "enrichment.json") {
+        try await indexEnrichment(folder: folder, path: path)
+        continue
+      }
       guard let folder = Self.saveFolder(ofRecord: path) else { continue }
       switch try await reader.resolve(path) {
       case .deleted:
@@ -73,6 +77,28 @@ public actor SyncedLibrary {
     try state.setMeta("indexed", "1")
     return count
   }
+
+  /// Adds the desktop's captions and recognized text for a Save to search.
+  private func indexEnrichment(folder: String, path: String) async throws {
+    let text: String
+    switch try await reader.resolve(path) {
+    case .deleted:
+      text = ""
+    case .entry(let entry):
+      text = JSON.parse(try await reader.content(of: entry)).map(SaveIndex.enrichmentText) ?? ""
+    case .merged(let doc):
+      text = SaveIndex.enrichmentText(doc)
+    }
+    try index.setExtra(folder: folder, synced: text)
+  }
+
+  /// Makes text this phone read in a Save's image searchable here. It isn't synced: the desktop reads its own.
+  public func setRecognizedText(folder: String, text: String) throws {
+    try index.setExtra(folder: folder, local: text)
+  }
+
+  /// Text this phone already read in a Save's image, so it isn't read twice.
+  public func recognizedText(folder: String) throws -> String? { try index.localText(folder: folder) }
 
   public func count() throws -> Int { try index.count() }
 
@@ -249,9 +275,12 @@ public actor SyncedLibrary {
   }
 
   /// `items/<id>.info` for `items/<id>.info/info.json`, and nil for any other path.
-  static func saveFolder(ofRecord path: String) -> String? {
+  static func saveFolder(ofRecord path: String) -> String? { saveFolder(of: path, file: "info.json") }
+
+  /// `items/<id>.info` for `items/<id>.info/<file>`, and nil for any other path.
+  static func saveFolder(of path: String, file: String) -> String? {
     let parts = path.split(separator: "/", omittingEmptySubsequences: false)
-    guard parts.count == 3, parts[0] == "items", parts[1].hasSuffix(".info"), parts[2] == "info.json"
+    guard parts.count == 3, parts[0] == "items", parts[1].hasSuffix(".info"), parts[2] == Substring(file)
     else { return nil }
     return "\(parts[0])/\(parts[1])"
   }
