@@ -582,6 +582,8 @@ export const SYNC_MODELS = [
   "folder",
   "save_folder",
   "settings",
+  /** An Excerpt file changed. Main sends these only to tell windows to read again; they're never stored. */
+  "excerpt",
 ] as const;
 export type SyncModel = (typeof SYNC_MODELS)[number];
 

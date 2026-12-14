@@ -43,6 +43,31 @@ export function addSavesToCanvas(
   });
 }
 
+export function addExcerptsToCanvas(
+  canvasId: string,
+  excerptIds: ReadonlyArray<string>,
+): void {
+  void runCanvasAction(async () => {
+    await canvases.addExcerpts(canvasId, excerptIds);
+    if (canvases.isOpen(canvasId)) return;
+    const canvas = canvases.snapshot().find((entry) => entry.id === canvasId);
+    notify({
+      id: "canvas-add-excerpts",
+      title: canvas ? `Added to "${canvas.name}"` : "Added to canvas",
+      action: { label: "Open", onClick: () => canvases.open(canvasId) },
+    });
+  });
+}
+
+/** A new Canvas with these Excerpts on it, opened. */
+export function createCanvasWithExcerpts(
+  excerptIds: ReadonlyArray<string>,
+): void {
+  void runCanvasAction(async () => {
+    await canvases.create([], undefined, excerptIds);
+  });
+}
+
 export function createCanvasFromFolder(
   name: string,
   saveIds: ReadonlyArray<string>,

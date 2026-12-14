@@ -53,4 +53,18 @@ describe.skipIf(!nativeSqliteAvailable())("queryQueueSummary", () => {
 
     expect(queryQueueSummary(sqlite).actionable).toBe(2);
   });
+
+  it("counts a save once when several of its tasks are active", () => {
+    seed("duplicate", "failed", "pending");
+    sqlite
+      .prepare(
+        `INSERT INTO tasks (
+          id, save_id, source, op, status, attempts, max_attempts,
+          next_run_at, created_at, updated_at
+        ) VALUES ('task-duplicate-download', 'duplicate', 'twitter', 'fetch_blobs', 'running', 0, 5, 0, 0, 0)`,
+      )
+      .run();
+
+    expect(queryQueueSummary(sqlite).actionable).toBe(1);
+  });
 });

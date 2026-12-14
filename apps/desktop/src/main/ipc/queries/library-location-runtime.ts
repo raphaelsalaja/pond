@@ -20,6 +20,7 @@ import {
   resumeLibraryTransfers,
   stopLibraryTransfers,
 } from "../../core/library-transfers";
+import { lockNotesNow } from "../../core/note-lock/session";
 import { downloadActivity } from "../../core/pipeline/download-activity";
 import { createLibraryWorkCoordinator } from "../../core/pipeline/library-work-coordinator";
 import type { LibraryWorkSuspension } from "../../core/pipeline/library-work-coordinator";
@@ -108,6 +109,8 @@ export async function librarySwitchTarget(
 }
 
 export function announceLibrarySwitch(event: LibrarySwitchEvent): void {
+  /** A Library Lock Key opens only its own Library's Notes. */
+  lockNotesNow();
   broadcast(IPC.librarySwitch, event);
 }
 

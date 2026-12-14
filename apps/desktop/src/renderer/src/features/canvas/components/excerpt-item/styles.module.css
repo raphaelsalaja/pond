@@ -1,0 +1,86 @@
+.bounds {
+  width: 100%;
+  height: 100%;
+}
+
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--ds-background-primary);
+  border-radius: var(--ds-radius-lg);
+  box-shadow:
+    0 0 0 1px var(--ds-border-subtle),
+    var(--canvas-shadow-rest);
+  transition: box-shadow var(--ds-duration-medium) var(--ds-easing-standard);
+
+  :global(.react-flow__node.dragging) & {
+    box-shadow:
+      0 0 0 1px var(--ds-border-subtle),
+      var(--canvas-shadow-lift);
+  }
+
+  &[data-selected] {
+    outline: var(--canvas-selection);
+  }
+}
+
+.body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: var(--ds-space-lg) var(--ds-space-lg) 0;
+  overflow: hidden;
+  pointer-events: none;
+  border-inline-start: 3px solid var(--ds-border-strong);
+  border-start-start-radius: var(--ds-radius-lg);
+  mask-image: linear-gradient(to bottom, black calc(100% - 24px), transparent);
+}
+
+.card[data-missing] .body {
+  opacity: 0.5;
+}
+
+.snapshot {
+  font-size: var(--ds-text-small);
+}
+
+.status {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-sm);
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  font-size: var(--ds-text-small);
+  color: var(--ds-foreground-tertiary);
+}
+
+.caption {
+  display: flex;
+  flex: none;
+  gap: var(--ds-space-sm);
+  align-items: center;
+  min-width: 0;
+  padding: var(--ds-space-md) var(--ds-space-lg);
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--ds-text-small);
+  font-weight: var(--ds-weight-medium);
+  color: var(--ds-foreground-primary);
+  white-space: nowrap;
+}
+
+.meta {
+  flex: none;
+  font-size: var(--ds-text-micro);
+  color: var(--ds-foreground-tertiary);
+  white-space: nowrap;
+}

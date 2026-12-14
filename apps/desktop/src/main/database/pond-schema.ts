@@ -5,6 +5,7 @@ import type Database from "better-sqlite3";
 import { z } from "zod";
 import { seededOrderKey } from "../../shared/order-key";
 import { ensureAssetIndex } from "../core/duplicates/asset-index";
+import { ensureExcerptTables } from "../core/excerpts/excerpt-index";
 import { ensureExploreTables } from "../core/explore/layout-store";
 import { ensureMemoryTables } from "../core/memory/memory-index";
 import { ensureSaveRelations } from "../core/relations/save-relations";
@@ -70,6 +71,7 @@ export function initializePondSchema(
   ensureSaveRelations(sqlite);
   ensureRuleTables(sqlite);
   ensureMemoryTables(sqlite);
+  ensureExcerptTables(sqlite);
   ensureExploreTables(sqlite);
   sqlite.exec(
     "CREATE TABLE IF NOT EXISTS mutation_commits (batch_id TEXT PRIMARY KEY)",
