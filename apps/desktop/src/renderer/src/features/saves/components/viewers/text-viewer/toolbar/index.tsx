@@ -21,7 +21,10 @@ import { useEffect, useState } from "react";
 import type { RefObject } from "react";
 import { ViewerHud } from "@/features/saves/components/viewers/hud";
 import { exportFile, openDefaultApp } from "@/features/saves/lib/actions";
-import { useNoteLockStatus } from "@/features/saves/state/note-lock";
+import {
+  useNoteLockStatus,
+  useNoteLockTouchId,
+} from "@/features/saves/state/note-lock";
 import type { Save } from "@/features/saves/types";
 import { platformGlyphs } from "@/shared/lib/shortcuts";
 import { notify } from "@/shared/lib/toast";
@@ -33,6 +36,7 @@ import {
   lockNotesNow,
   lockOpenNote,
   removeLock,
+  setTouchId,
 } from "../locked-note";
 import { printNote } from "../print";
 import { NoteVersionsDialog } from "../versions";
@@ -77,6 +81,7 @@ export function NoteMenu(props: NoteMenuProps) {
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [lockOpen, setLockOpen] = useState(false);
   const lockStatus = useNoteLockStatus();
+  const touchId = useNoteLockTouchId();
   const sealed = isLockedNote(save);
   const stats = documentStats(markdown);
   const label = "Note Options";
@@ -167,6 +172,18 @@ export function NoteMenu(props: NoteMenuProps) {
                       </Menu.ItemIcon>
                       <Menu.ItemLabel>Remove Lock</Menu.ItemLabel>
                     </Menu.Item>
+                    {touchId !== "unavailable" && lockStatus?.unlocked ? (
+                      <Menu.CheckboxItem
+                        checked={touchId === "on"}
+                        onCheckedChange={(next) => void setTouchId(next)}
+                      >
+                        <Menu.ItemIcon>
+                          <IconKey />
+                        </Menu.ItemIcon>
+                        <Menu.ItemLabel>Unlock With Touch ID</Menu.ItemLabel>
+                        <Menu.CheckboxItemIndicator />
+                      </Menu.CheckboxItem>
+                    ) : null}
                   </>
                 ) : null}
                 <Menu.CheckboxItem

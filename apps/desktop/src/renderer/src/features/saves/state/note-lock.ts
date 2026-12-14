@@ -1,4 +1,4 @@
-import type { NoteLockStatus } from "@shared/locked-note";
+import type { NoteLockStatus, NoteLockTouchId } from "@shared/locked-note";
 import { useSelector } from "@tanstack/react-store";
 import { Store } from "@tanstack/store";
 
@@ -8,13 +8,19 @@ import { Store } from "@tanstack/store";
  * until it first answers.
  */
 const store = new Store<NoteLockStatus | null>(null);
+/** Touch ID on this Mac; "unavailable" until the main process says otherwise, so no control flashes in. */
+const touchIdStore = new Store<NoteLockTouchId>("unavailable");
 let listening = false;
 
 function listen(): void {
   if (listening) return;
   listening = true;
-  window.pond.onNoteLock((status) => store.setState(() => status));
+  window.pond.onNoteLock((status) => {
+    store.setState(() => status);
+    void refreshNoteLockTouchId();
+  });
   void refreshNoteLockStatus();
+  void refreshNoteLockTouchId();
 }
 
 export async function refreshNoteLockStatus(): Promise<void> {
@@ -26,7 +32,22 @@ export async function refreshNoteLockStatus(): Promise<void> {
   }
 }
 
+export async function refreshNoteLockTouchId(): Promise<void> {
+  try {
+    const touchId = await window.pond.query("saves.noteLockTouchId", {});
+    touchIdStore.setState(() => touchId);
+  } catch {
+    /** A failed read hides Touch ID; the Lock Password still works. */
+    touchIdStore.setState(() => "unavailable");
+  }
+}
+
 export function useNoteLockStatus(): NoteLockStatus | null {
   listen();
   return useSelector(store, (state) => state);
+}
+
+export function useNoteLockTouchId(): NoteLockTouchId {
+  listen();
+  return useSelector(touchIdStore, (state) => state);
 }

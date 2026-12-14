@@ -1,10 +1,12 @@
-import { Button, Dialog, Empty, Field, Input } from "@pond/ui";
+import { Button, Checkbox, Dialog, Empty, Field, Input } from "@pond/ui";
 import { MIN_LOCK_PASSWORD_LENGTH } from "@shared/locked-note";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { FormEvent } from "react";
 import {
   refreshNoteLockStatus,
+  refreshNoteLockTouchId,
   useNoteLockStatus,
+  useNoteLockTouchId,
 } from "@/features/saves/state/note-lock";
 import type { Save } from "@/features/saves/types";
 import { errorCopy } from "@/shared/lib/error-copy";
@@ -20,6 +22,57 @@ async function unlock(password: string): Promise<string | null> {
     return null;
   } catch (error) {
     return errorCopy(error, "Couldn't unlock locked Notes. Try again.");
+  }
+}
+
+/** Opens this Library's locked Notes with Touch ID. Null on success or a closed sheet, or what went wrong. */
+async function unlockWithTouchId(): Promise<string | null> {
+  try {
+    const result = await window.pond.query("saves.unlockNotesWithTouchId", {});
+    if (result.ok) {
+      await refreshNoteLockStatus();
+      return null;
+    }
+    await refreshNoteLockTouchId();
+    return result.cancelled ? null : result.error;
+  } catch (error) {
+    return errorCopy(
+      error,
+      "Couldn't unlock with Touch ID. Enter the Lock Password.",
+    );
+  }
+}
+
+/** Turns Touch ID on or off for this Library on this Mac, and says how it went. */
+export async function setTouchId(enabled: boolean): Promise<boolean> {
+  try {
+    const result = await window.pond.query("saves.setNoteLockTouchId", {
+      enabled,
+    });
+    await refreshNoteLockTouchId();
+    if (result.ok) {
+      notify({
+        id: "note-lock-touch-id",
+        title: enabled ? "Turned On Touch ID" : "Turned Off Touch ID",
+        status: "success",
+      });
+      return true;
+    }
+    if (!result.cancelled) {
+      notify({
+        id: "note-lock-touch-id",
+        title: result.error,
+        status: "error",
+      });
+    }
+    return false;
+  } catch (error) {
+    notify({
+      id: "note-lock-touch-id",
+      title: errorCopy(error, "Couldn't change Touch ID. Try again."),
+      status: "error",
+    });
+    return false;
   }
 }
 
@@ -80,7 +133,10 @@ export function LockedNote({
   save: Save;
   autoFocus?: boolean;
 }) {
+  const touchId = useNoteLockTouchId();
+  const touchIdChoice = useId();
   const [password, setPassword] = useState("");
+  const [enrol, setEnrol] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -94,16 +150,28 @@ export function LockedNote({
     setBusy(true);
     setError(null);
     const failure = await unlock(password);
+    if (!failure && enrol) await setTouchId(true);
     setBusy(false);
     if (failure) setError(failure);
     else setPassword("");
+  };
+
+  const touch = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    const failure = await unlockWithTouchId();
+    setBusy(false);
+    if (failure) setError(failure);
   };
 
   return (
     <Empty.Root className={styles.empty} data-locked-note={save.id}>
       <Empty.Title>This Note Is Locked</Empty.Title>
       <Empty.Description>
-        Enter the Lock Password to read and edit it.
+        {touchId === "on"
+          ? "Use Touch ID or enter the Lock Password to read and edit it."
+          : "Enter the Lock Password to read and edit it."}
       </Empty.Description>
       <form
         className={styles.form}
@@ -125,7 +193,30 @@ export function LockedNote({
           </Input.Root>
           {error ? <Field.Error match>{error}</Field.Error> : null}
         </Field.Root>
+        {touchId === "off" ? (
+          <label className={styles.choice} htmlFor={touchIdChoice}>
+            <Checkbox.Root
+              id={touchIdChoice}
+              checked={enrol}
+              disabled={busy}
+              onCheckedChange={(checked) => setEnrol(checked === true)}
+            >
+              <Checkbox.Indicator />
+            </Checkbox.Root>
+            Unlock With Touch ID Next Time
+          </label>
+        ) : null}
         <Empty.Action>
+          {touchId === "on" ? (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => void touch()}
+            >
+              Use Touch ID
+            </Button>
+          ) : null}
           <Button type="submit" loading={busy} disabled={busy}>
             Unlock
           </Button>

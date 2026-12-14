@@ -461,6 +461,22 @@ export const savesMutationQueries = {
       ),
   ),
 
+  "saves.noteLockTouchId": query(z.object({}), async () =>
+    (await import("../../core/note-lock/touch-id")).touchIdStatus(),
+  ),
+
+  "saves.unlockNotesWithTouchId": query(z.object({}), async () =>
+    (await import("../../core/note-lock/touch-id")).unlockWithTouchId(),
+  ),
+
+  "saves.setNoteLockTouchId": query(
+    z.object({ enabled: z.boolean() }),
+    async ({ enabled }) => {
+      const touchId = await import("../../core/note-lock/touch-id");
+      return enabled ? touchId.turnOnTouchId() : touchId.turnOffTouchId();
+    },
+  ),
+
   "saves.lockNotesNow": query(z.object({}), async () => {
     (await import("../../core/note-lock/session")).lockNotesNow();
     return { ok: true } as const;

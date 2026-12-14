@@ -83,6 +83,7 @@ packages/render/target/
 apps/desktop/vendor/
 apps/desktop/resources/bin/pond-icon-style
 apps/desktop/resources/bin/pond-haptics
+apps/desktop/resources/bin/pond-note-lock
 apps/desktop/resources/bin/pond-default-app
 apps/desktop/resources/DockTile/
 

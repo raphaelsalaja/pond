@@ -4,7 +4,11 @@ import type {
   DuplicateIndexStatus,
   DuplicateScan,
 } from "./duplicate-contracts";
-import type { NoteLockStatus } from "./locked-note";
+import type {
+  NoteLockStatus,
+  NoteLockTouchId,
+  TouchIdResult,
+} from "./locked-note";
 import type {
   BatchRenameInput,
   CancellableResult,
@@ -135,6 +139,9 @@ export interface SavesMutationQueryInputs {
   "saves.noteLockStatus": EmptyInput;
   "saves.createLockPassword": { password: string };
   "saves.unlockNotes": { password: string };
+  "saves.noteLockTouchId": EmptyInput;
+  "saves.unlockNotesWithTouchId": EmptyInput;
+  "saves.setNoteLockTouchId": { enabled: boolean };
   "saves.lockNotesNow": EmptyInput;
   "saves.lockNote": SavesIdInput;
   "saves.removeNoteLock": SavesIdInput;
@@ -200,6 +207,9 @@ export interface SavesMutationQueryResults {
   "saves.noteLockStatus": NoteLockStatus;
   "saves.createLockPassword": OkResult;
   "saves.unlockNotes": OkResult;
+  "saves.noteLockTouchId": NoteLockTouchId;
+  "saves.unlockNotesWithTouchId": TouchIdResult;
+  "saves.setNoteLockTouchId": TouchIdResult;
   "saves.lockNotesNow": OkResult;
   "saves.lockNote": OkResult;
   "saves.removeNoteLock": OkResult;
