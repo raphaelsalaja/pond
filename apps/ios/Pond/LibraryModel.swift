@@ -3,6 +3,7 @@ import ImageIO
 import Observation
 import PondSync
 import UIKit
+import VisionKit
 
 /// The open Library: what the grid shows, search, refreshing, and files on demand.
 @Observable @MainActor
@@ -269,6 +270,15 @@ final class LibraryModel {
     if let cached = await cache.cached(sha256: entry.sha256, name: file.path) { return cached }
     let data = try await library.fileData(entry)
     return try await cache.store(data, sha256: entry.sha256, name: file.path)
+  }
+
+  /// Reads the text in a Save's image once, on this iPhone, so search finds it before the computer
+  /// has read it too.
+  func recognizeText(in save: SaveSummary, image: UIImage) async {
+    guard ImageAnalyzer.isSupported, (try? await library.recognizedText(folder: save.folder)) == nil else { return }
+    let analysis = try? await ImageAnalyzer().analyze(image, configuration: .init([.text]))
+    guard let analysis else { return }
+    try? await library.setRecognizedText(folder: save.folder, text: analysis.transcript)
   }
 
   /// A downsampled image for the grid, so a 40 MB photo never decodes at full size.

@@ -115,7 +115,7 @@ public struct Facet: Hashable, Sendable, Identifiable {
 final class SaveIndex: @unchecked Sendable {
   private let db: Database
   /// Raised when the tables change shape. An older index is dropped, and the caller indexes every record again.
-  static let version = 2
+  static let version = 3
   private(set) var rebuilt = false
 
   init(_ db: Database) throws {
@@ -128,6 +128,7 @@ final class SaveIndex: @unchecked Sendable {
         DROP TABLE IF EXISTS saves_text;
         DROP TABLE IF EXISTS save_tags;
         DROP TABLE IF EXISTS save_folders;
+        DROP TABLE IF EXISTS save_extra;
         PRAGMA user_version = \(Self.version);
         """)
       rebuilt = current != 0
@@ -154,6 +155,7 @@ final class SaveIndex: @unchecked Sendable {
       CREATE TABLE IF NOT EXISTS save_folders (folder TEXT NOT NULL, folder_id TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS save_folders_id ON save_folders (folder_id);
       CREATE INDEX IF NOT EXISTS save_folders_folder ON save_folders (folder);
+      CREATE TABLE IF NOT EXISTS save_extra (folder TEXT PRIMARY KEY, synced TEXT, local TEXT);
       CREATE VIRTUAL TABLE IF NOT EXISTS saves_text USING fts5(
         folder UNINDEXED, title, url, site, author, summary, tags, notes, extra,
         tokenize = 'unicode61 remove_diacritics 2'
@@ -161,15 +163,12 @@ final class SaveIndex: @unchecked Sendable {
       """)
   }
 
-  /// Records and indexes a Save from its `info.json`. `extra` is more text to search, such as captions.
-  func put(folder: String, record: JSON, extra: String? = nil) throws {
+  /// Records and indexes a Save from its `info.json`, with any extra text already known for it.
+  func put(folder: String, record: JSON) throws {
     let summary = Self.summary(folder: folder, record: record)
     let body = String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
     try db.transaction {
-      var kept = extra
-      if kept == nil {
-        kept = try db.rows("SELECT extra FROM saves_text WHERE folder = ?", [.text(folder)]).first?.first?.text
-      }
+      let kept = try extraText(folder)
       try db.run(
         """
         INSERT OR REPLACE INTO saves
@@ -201,14 +200,48 @@ final class SaveIndex: @unchecked Sendable {
         [
           .text(folder), .text(summary.title ?? ""), .text(summary.url), .text(summary.siteName ?? ""),
           .text(summary.author ?? ""), .text(summary.summary ?? ""),
-          .text(summary.tags.joined(separator: " ")), .text(summary.notes ?? ""), .text(kept ?? ""),
+          .text(summary.tags.joined(separator: " ")), .text(summary.notes ?? ""), .text(kept),
         ])
     }
   }
 
-  /// Sets the extra text to search for a Save already indexed.
-  func setExtra(folder: String, text: String) throws {
-    try db.run("UPDATE saves_text SET extra = ? WHERE folder = ?", [.text(text), .text(folder)])
+  /// Sets more text to search for a Save: `synced` from the desktop's captions and recognized text,
+  /// `local` from text this phone read in an image. Either may arrive before the Save's record.
+  func setExtra(folder: String, synced: String? = nil, local: String? = nil) throws {
+    try db.transaction {
+      let row = try db.rows("SELECT synced, local FROM save_extra WHERE folder = ?", [.text(folder)]).first
+      let newSynced = synced ?? row?[0].text
+      let newLocal = local ?? row?[1].text
+      try db.run(
+        "INSERT OR REPLACE INTO save_extra (folder, synced, local) VALUES (?, ?, ?)",
+        [.text(folder), newSynced.map { .text($0) } ?? .null, newLocal.map { .text($0) } ?? .null])
+      try db.run("UPDATE saves_text SET extra = ? WHERE folder = ?", [.text(try extraText(folder)), .text(folder)])
+    }
+  }
+
+  /// Text this phone read in a Save's image, if any.
+  func localText(folder: String) throws -> String? {
+    try db.rows("SELECT local FROM save_extra WHERE folder = ?", [.text(folder)]).first?.first?.text
+  }
+
+  private func extraText(_ folder: String) throws -> String {
+    guard let row = try db.rows("SELECT synced, local FROM save_extra WHERE folder = ?", [.text(folder)]).first
+    else { return "" }
+    return [row[0].text, row[1].text].compactMap { $0 }.joined(separator: "\n")
+  }
+
+  /// The searchable words in an `enrichment.json` the desktop wrote: captions, recognized text,
+  /// transcripts and suggested tags.
+  static func enrichmentText(_ doc: JSON) -> String {
+    let data = doc["data"]
+    var parts: [String] = []
+    for key in ["caption", "ocrText", "transcript"] {
+      if let text = data?[key]?.string, !text.isEmpty { parts.append(text) }
+    }
+    for key in ["aesthetic", "suggestedTags"] {
+      parts += (data?[key]?.array ?? []).compactMap(\.string)
+    }
+    return parts.joined(separator: "\n")
   }
 
   func remove(folder: String) throws {
@@ -217,6 +250,7 @@ final class SaveIndex: @unchecked Sendable {
       try db.run("DELETE FROM saves_text WHERE folder = ?", [.text(folder)])
       try db.run("DELETE FROM save_tags WHERE folder = ?", [.text(folder)])
       try db.run("DELETE FROM save_folders WHERE folder = ?", [.text(folder)])
+      try db.run("DELETE FROM save_extra WHERE folder = ?", [.text(folder)])
     }
   }
 

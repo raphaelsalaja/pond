@@ -12,6 +12,7 @@ struct SaveView: View {
   @State private var newTag = ""
   @State private var filing: SaveSummary?
   @State private var deleting: SaveSummary?
+  @State private var viewing = false
   @FocusState private var focus: Field?
   /// Edits run one after another, each built from the Save as the last one left it.
   @State private var queue: Task<Void, Never>?
@@ -32,6 +33,9 @@ struct SaveView: View {
   init(library: LibraryModel, save: SaveSummary) {
     self.library = library
     _save = State(initialValue: save)
+    /// The fields start with what the Save holds, so leaving one before it refreshes never clears it.
+    _title = State(initialValue: save.title ?? "")
+    _notes = State(initialValue: save.notes ?? "")
   }
 
   var body: some View {
@@ -74,6 +78,9 @@ struct SaveView: View {
     }
     .scrollDismissesKeyboard(.interactively)
     .navigationBarTitleDisplayMode(.inline)
+    .fullScreenCover(isPresented: $viewing) {
+      MediaViewer(library: library, save: save, index: save.media.firstIndex { $0 == save.original } ?? 0)
+    }
     .toolbar {
       if !save.trashed {
         ToolbarItem(placement: .topBarTrailing) {
@@ -268,11 +275,24 @@ struct SaveView: View {
     case .none:
       EmptyView()
     case .image(let image):
-      Image(uiImage: image)
-        .resizable()
-        .scaledToFit()
-        .clipShape(.rect(cornerRadius: 12))
-        .accessibilityLabel(save.title ?? "Image")
+      Button { viewing = true } label: {
+        Image(uiImage: image)
+          .resizable()
+          .scaledToFit()
+          .clipShape(.rect(cornerRadius: 12))
+          .overlay(alignment: .topTrailing) {
+            if save.media.count > 1 {
+              Label("\(save.media.count)", systemImage: "square.on.square")
+                .font(.footnote.weight(.semibold))
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(.ultraThinMaterial, in: .capsule)
+                .padding(8)
+            }
+          }
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel(save.title ?? "Image")
+      .accessibilityHint(save.media.count > 1 ? "Shows all \(save.media.count) images and videos" : "Shows it full screen")
     case .video(let player):
       VideoPlayer(player: player)
         .aspectRatio(
@@ -305,6 +325,7 @@ struct SaveView: View {
         let pixels = 1600 * scale / 2
         let image = await Task.detached { LibraryModel.downsample(url, maxPixels: pixels) }.value
         media = image.map { .image($0) } ?? .failed("Couldn't show this image.")
+        if let image { await library.recognizeText(in: save, image: image) }
       }
     } catch {
       media = .failed("Couldn't download this file. Pull to refresh the Library and try again.")
