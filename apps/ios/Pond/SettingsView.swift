@@ -48,9 +48,7 @@ struct SettingsView: View {
         Section {
           Button("Disconnect This iPhone", role: .destructive) { confirmingDisconnect = true }
         } footer: {
-          Text(library.saved == nil
-            ? "The Library stays in its folder and on your other devices."
-            : "The Library stays in the bucket and on your other devices.")
+          Text("The Library stays \(library.keeper) and on your other devices.")
         }
       }
       .navigationTitle("Settings")
@@ -69,9 +67,7 @@ struct SettingsView: View {
           model.disconnect()
         }
       } message: {
-        Text(library.saved == nil
-          ? "Pond removes its copy from this iPhone. The Library stays in its folder and on your other devices."
-          : "Pond removes its copy from this iPhone. The Library stays in the bucket and on your other devices.")
+        Text("Pond removes its copy from this iPhone. The Library stays \(library.keeper) and on your other devices.")
       }
     }
   }

@@ -55,7 +55,7 @@ final class ShareModel {
     }
     do {
       let library = try SyncedLibrary(
-        remote: S3Store(settings: saved.bucket), keys: LibraryKeys(libraryKey: saved.libraryKey),
+        remote: saved.place.store, keys: LibraryKeys(libraryKey: saved.libraryKey),
         manifest: saved.manifest,
         database: AppGroup.container.appending(path: "Share/\(saved.manifest.libraryId).db"),
         deviceName: UIDevice.current.name)
@@ -67,7 +67,7 @@ final class ShareModel {
       }
       phase = .sent
     } catch {
-      /// Offline or the bucket didn't answer: keep it for the app to send.
+      /// Offline or the bucket or Pond Sync didn't answer: keep it for the app to send.
       queue(shared)
       return
     }

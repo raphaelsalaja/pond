@@ -2,13 +2,56 @@ import Foundation
 import PondSync
 import Security
 
-/// What this iPhone needs to reopen its Library: the bucket's keys and the unlocked Library key.
+/// Where a Library syncs: a bucket the person owns, or Pond Sync.
+enum LibraryPlace: Hashable, Sendable {
+  case bucket(BucketSettings)
+  case pondSync(PondSyncSettings)
+
+  var store: any RemoteStore {
+    switch self {
+    case .bucket(let bucket): S3Store(settings: bucket)
+    case .pondSync(let settings): PondSyncStore(settings: settings)
+    }
+  }
+}
+
+/// What this iPhone needs to reopen its Library: where it syncs and the unlocked Library key.
 /// It lives only in this device's Keychain, never in iCloud Keychain or a backup. The app group
-/// doubles as the access group, so the share extension can send to the same bucket.
+/// doubles as the access group, so the share extension can send to the same place.
 struct SavedLibrary: Codable, Sendable {
-  var bucket: BucketSettings
+  var place: LibraryPlace
   var libraryKey: Data
   var manifest: LibraryManifest
+
+  init(place: LibraryPlace, libraryKey: Data, manifest: LibraryManifest) {
+    self.place = place
+    self.libraryKey = libraryKey
+    self.manifest = manifest
+  }
+
+  /// Stored as `bucket` or `pondSync` beside the key, so a Library saved before Pond Sync still opens.
+  private enum CodingKeys: String, CodingKey { case bucket, pondSync, libraryKey, manifest }
+
+  init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    if let settings = try container.decodeIfPresent(PondSyncSettings.self, forKey: .pondSync) {
+      place = .pondSync(settings)
+    } else {
+      place = .bucket(try container.decode(BucketSettings.self, forKey: .bucket))
+    }
+    libraryKey = try container.decode(Data.self, forKey: .libraryKey)
+    manifest = try container.decode(LibraryManifest.self, forKey: .manifest)
+  }
+
+  func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    switch place {
+    case .bucket(let bucket): try container.encode(bucket, forKey: .bucket)
+    case .pondSync(let settings): try container.encode(settings, forKey: .pondSync)
+    }
+    try container.encode(libraryKey, forKey: .libraryKey)
+    try container.encode(manifest, forKey: .manifest)
+  }
 }
 
 enum Keychain {
