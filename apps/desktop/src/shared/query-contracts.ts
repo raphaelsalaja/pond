@@ -80,6 +80,10 @@ import type {
   NotificationQueryResults,
 } from "./notification-contracts";
 import type {
+  PondSyncQueryInputs,
+  PondSyncQueryResults,
+} from "./pond-sync-contracts";
+import type {
   BatchRenameInput,
   CancellableResult,
   EmptyInput,
@@ -178,6 +182,7 @@ export interface QueryInputs
   extends
     AccountQueryInputs,
     LibrarySyncQueryInputs,
+    PondSyncQueryInputs,
     SafariExtensionQueryInputs,
     TransferQueryInputs,
     BulkQueryInputs,
@@ -453,6 +458,7 @@ export interface QueryResults
   extends
     AccountQueryResults,
     LibrarySyncQueryResults,
+    PondSyncQueryResults,
     SafariExtensionQueryResults,
     TransferQueryResults,
     BulkQueryResults,

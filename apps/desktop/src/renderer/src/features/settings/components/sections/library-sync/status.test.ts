@@ -4,6 +4,7 @@ import { progressLine, statusCopy } from "./status";
 
 const base: LibrarySyncStatus = {
   state: "off",
+  service: "bucket",
   bucket: "pond",
   endpoint: null,
   lastSyncedAt: null,

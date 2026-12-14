@@ -12,6 +12,26 @@
   font-family: var(--ds-font-mono);
 }
 
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-md);
+}
+
+.choice {
+  justify-content: flex-start;
+  padding: var(--ds-space-lg) var(--ds-space-xl);
+  color: var(--ds-foreground-primary);
+  text-align: start;
+  background: var(--ds-surface-primary);
+  border-radius: var(--ds-radius-lg);
+  box-shadow: inset 0 0 0 var(--ds-border-width) var(--ds-border-subtle);
+
+  &:hover:not(:disabled) {
+    background: var(--ds-surface-secondary);
+  }
+}
+
 .pairing {
   align-self: center;
   inline-size: 240px;
