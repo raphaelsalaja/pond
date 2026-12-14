@@ -11,7 +11,7 @@ struct SettingsView: View {
     NavigationStack {
       Form {
         Section("Library") {
-          LabeledContent("Bucket", value: library.bucketLine)
+          LabeledContent(library.locationLabel, value: library.locationLine)
           LabeledContent("Saves", value: library.total.formatted())
           LabeledContent("Last Refresh") {
             if let pulledAt = library.pulledAt {
@@ -39,9 +39,18 @@ struct SettingsView: View {
           Text("Images and videos download when you open them. Pond keeps up to 2 GB on this iPhone.")
         }
         Section {
+          Toggle(
+            "Keep Favorites on This iPhone",
+            isOn: Binding(get: { library.keepFavorites }, set: { library.keepFavorites = $0 }))
+        } footer: {
+          Text("Your favorites' images and videos stay downloaded, so they open without a connection.")
+        }
+        Section {
           Button("Disconnect This iPhone", role: .destructive) { confirmingDisconnect = true }
         } footer: {
-          Text("The Library stays in the bucket and on your other devices.")
+          Text(library.saved == nil
+            ? "The Library stays in its folder and on your other devices."
+            : "The Library stays in the bucket and on your other devices.")
         }
       }
       .navigationTitle("Settings")
@@ -60,7 +69,9 @@ struct SettingsView: View {
           model.disconnect()
         }
       } message: {
-        Text("Pond removes its copy from this iPhone. The Library stays in the bucket and on your other devices.")
+        Text(library.saved == nil
+          ? "Pond removes its copy from this iPhone. The Library stays in its folder and on your other devices."
+          : "Pond removes its copy from this iPhone. The Library stays in the bucket and on your other devices.")
       }
     }
   }

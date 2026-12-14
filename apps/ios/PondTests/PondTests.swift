@@ -32,15 +32,15 @@ final class FileCacheTests: XCTestCase {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     let cache = FileCache(folder: folder, limit: 25)
-    _ = try await cache.store(Data(count: 10), sha256: "a", name: "a.png")
+    _ = try cache.store(Data(count: 10), sha256: "a", name: "a.png")
     try await Task.sleep(for: .milliseconds(20))
-    _ = try await cache.store(Data(count: 10), sha256: "b", name: "b.png")
+    _ = try cache.store(Data(count: 10), sha256: "b", name: "b.png")
     try await Task.sleep(for: .milliseconds(20))
-    _ = await cache.cached(sha256: "a", name: "a.png")
+    _ = cache.cached(sha256: "a", name: "a.png")
     try await Task.sleep(for: .milliseconds(20))
-    _ = try await cache.store(Data(count: 10), sha256: "c", name: "c.png")
-    let a = await cache.cached(sha256: "a", name: "a.png")
-    let b = await cache.cached(sha256: "b", name: "b.png")
+    _ = try cache.store(Data(count: 10), sha256: "c", name: "c.png")
+    let a = cache.cached(sha256: "a", name: "a.png")
+    let b = cache.cached(sha256: "b", name: "b.png")
     XCTAssertNotNil(a)
     XCTAssertNil(b)
   }
@@ -83,5 +83,27 @@ final class PendingSectionTests: XCTestCase {
     XCTAssertEqual(PendingSection.symbol(link), "link")
     XCTAssertEqual(PendingSection.symbol(photo), "photo")
     XCTAssertEqual(PendingSection.symbol(video), "video")
+  }
+}
+
+@MainActor
+final class PairingLinkTests: XCTestCase {
+  func testSaysWhenALinkIsntAPondCode() {
+    let model = AppModel()
+    model.pair("https://pond.so")
+    XCTAssertEqual(model.pairingFailure, .notACode)
+    XCTAssertFalse(model.pairing)
+  }
+
+  func testWaitsForTheAppToStartBeforeOpeningACode() throws {
+    let body = #"{"v":1,"endpoint":"","region":"auto","bucket":"b","accessKeyId":"a","secretAccessKey":"s","libraryId":"l","libraryKey":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}"#
+    let link = Pairing.prefix + Data(body.utf8).base64EncodedString()
+      .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+      .replacingOccurrences(of: "=", with: "")
+    XCTAssertNotNil(Pairing(link: link))
+    let model = AppModel()
+    model.pair(link)
+    XCTAssertNil(model.pairingFailure)
+    XCTAssertFalse(model.pairing)
   }
 }

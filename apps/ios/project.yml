@@ -28,6 +28,7 @@ targets:
     dependencies:
       - package: PondSync
       - target: PondShare
+      - target: PondWidget
     # Declares App Groups for Xcode's automatic signing.
     attributes:
       SystemCapabilities:
@@ -50,9 +51,17 @@ targets:
           [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [so.pond.ios.refresh]
+        # The code Pond on a computer shows in Settings → Sync is a pond://pair link, so the
+        # Camera app opens it here too.
+        CFBundleURLTypes:
+          - CFBundleURLName: so.pond.ios.pair
+            CFBundleURLSchemes: [pond]
+        NSCameraUsageDescription: Pond uses the camera to scan the code your computer shows, which opens your Library on this iPhone.
+        NSPhotoLibraryAddUsageDescription: Pond adds the images and videos you choose to save from your Library.
         # A bucket on a computer on the same network, such as MinIO, may not have HTTPS.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: Pond connects to the bucket your Library syncs through when it's on a computer on this network.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: so.pond.ios
@@ -89,9 +98,35 @@ targets:
               NSExtensionActivationSupportsMovieWithMaxCount: 20
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: Pond connects to the bucket your Library syncs through when it's on a computer on this network.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: so.pond.ios.share
+        TARGETED_DEVICE_FAMILY: "1,2"
+  PondWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget
+      - path: Shared/AppGroup.swift
+      - path: Shared/WidgetStore.swift
+    attributes:
+      SystemCapabilities:
+        com.apple.ApplicationGroups.iOS:
+          enabled: 1
+    entitlements:
+      path: Widget/PondWidget.entitlements
+      properties:
+        com.apple.security.application-groups: [group.so.pond.ios]
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: Pond
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: so.pond.ios.widget
         TARGETED_DEVICE_FAMILY: "1,2"
   PondTests:
     type: bundle.unit-test

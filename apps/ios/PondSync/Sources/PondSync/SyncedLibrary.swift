@@ -1,14 +1,20 @@
 import Foundation
 
-/// A synced Library as the phone holds it: the bucket's logs read into SQLite, and every
-/// Save's record indexed for the grid and search. Files are fetched only when asked for.
-/// The phone saves by sending a request, which a computer turns into a Save (PROTOCOL.md "Requests").
+/// A Library as the phone holds it: every Save's record indexed in SQLite for the grid and
+/// search, read from a bucket's logs or straight from a Library folder. Files are fetched only
+/// when asked for. The phone saves by sending a request, which a computer turns into a Save
+/// (PROTOCOL.md "Requests").
 public actor SyncedLibrary {
-  public let manifest: LibraryManifest
-  private let reader: LibraryReader
-  private let writer: LibraryWriter
+  /// The bucket's `library.json`, or nil for a Library folder.
+  public let manifest: LibraryManifest?
+  private let source: any LibrarySource
   private let state: SQLiteState
   private let index: SaveIndex
+  private let db: Database
+  /// The index on its own connection, for reading without waiting on a refresh.
+  public nonisolated let reader: LibraryIndex
+  /// How many records are indexed in one transaction while refreshing.
+  private static let batchSize = 250
   /// Reading, indexing and writing share one SQLite connection, so they take turns.
   private var last: Task<Void, Never> = Task {}
 
@@ -17,14 +23,39 @@ public actor SyncedLibrary {
     remote: RemoteStore, keys: LibraryKeys, manifest: LibraryManifest, database: URL,
     deviceName: String = "iPhone"
   ) throws {
+    let db = try Self.open(database)
+    let state = try SQLiteState(db)
+    self.manifest = manifest
+    self.state = state
+    self.db = db
+    source = BucketSource(
+      reader: LibraryReader(remote: remote, keys: keys, state: state),
+      writer: try LibraryWriter(remote: remote, keys: keys, state: state, deviceName: deviceName),
+      state: state)
+    index = try SaveIndex(db)
+    reader = try LibraryIndex(database: database, folder: nil)
+    /// The index changed shape and was emptied: index every record again on the next refresh.
+    if index.rebuilt { try state.setMeta("indexed", "0") }
+  }
+
+  /// Opens a Library folder in place, such as one in iCloud Drive. The caller keeps access to
+  /// `folder` while the Library is open.
+  public init(folder: URL, database: URL) throws {
+    let db = try Self.open(database)
+    let state = try SQLiteState(db)
+    manifest = nil
+    self.state = state
+    self.db = db
+    source = try FolderSource(root: folder, db: db, state: state)
+    index = try SaveIndex(db)
+    reader = try LibraryIndex(database: database, folder: folder)
+    if index.rebuilt { try state.setMeta("indexed", "0") }
+  }
+
+  private static func open(_ database: URL) throws -> Database {
     try FileManager.default.createDirectory(
       at: database.deletingLastPathComponent(), withIntermediateDirectories: true)
-    let db = try Database(path: database.path(percentEncoded: false))
-    self.manifest = manifest
-    state = try SQLiteState(db)
-    index = try SaveIndex(db)
-    reader = LibraryReader(remote: remote, keys: keys, state: state)
-    writer = try LibraryWriter(remote: remote, keys: keys, state: state, deviceName: deviceName)
+    return try Database(path: database.path(percentEncoded: false))
   }
 
   /// Runs `work` after everything queued before it, so two writers never share a transaction.
@@ -49,28 +80,76 @@ public actor SyncedLibrary {
     try await serial { try await self.pullAndIndex() }
   }
 
+  /// One change to the index, read from the source before it's written.
+  private enum IndexChange {
+    case put(folder: String, record: JSON)
+    case remove(folder: String)
+    case extra(folder: String, text: String)
+  }
+
   private func pullAndIndex() async throws -> Int {
-    let changed = try await reader.pull()
+    let changed = try await source.pull()
     let indexed = try state.meta("indexed") == "1"
-    let paths = indexed ? Array(changed) : try await reader.paths()
+    let paths = indexed ? Array(changed) : try await source.paths()
     var count = 0
-    for path in paths {
-      guard let folder = Self.saveFolder(ofRecord: path) else { continue }
-      switch try await reader.resolve(path) {
-      case .deleted:
-        try index.remove(folder: folder)
-      case .entry(let entry):
-        if let record = JSON.parse(try await reader.content(of: entry)) {
-          try index.put(folder: folder, record: record)
+    var batch: [IndexChange] = []
+    /// Many records to one transaction: a commit per record made a first open take minutes.
+    func flush() throws {
+      guard !batch.isEmpty else { return }
+      let changes = batch
+      batch = []
+      try db.transaction {
+        for change in changes {
+          switch change {
+          case .put(let folder, let record): try index.put(folder: folder, record: record)
+          case .remove(let folder): try index.remove(folder: folder)
+          case .extra(let folder, let text): try index.setExtra(folder: folder, synced: text)
+          }
         }
-      case .merged(let record):
-        try index.put(folder: folder, record: record)
       }
-      count += 1
     }
+    for path in paths {
+      if let folder = Self.saveFolder(of: path, file: "enrichment.json") {
+        batch.append(.extra(folder: folder, text: try await enrichmentText(path)))
+      } else if let folder = Self.saveFolder(ofRecord: path) {
+        switch try await source.resolve(path) {
+        case .deleted:
+          batch.append(.remove(folder: folder))
+        case .entry(let entry):
+          if let record = JSON.parse(try await source.content(of: entry)) {
+            batch.append(.put(folder: folder, record: record))
+          }
+        case .merged(let record):
+          batch.append(.put(folder: folder, record: record))
+        }
+        count += 1
+      }
+      if batch.count >= Self.batchSize { try flush() }
+    }
+    try flush()
     try state.setMeta("indexed", "1")
     return count
   }
+
+  /// The desktop's captions and recognized text for a Save, for search.
+  private func enrichmentText(_ path: String) async throws -> String {
+    switch try await source.resolve(path) {
+    case .deleted:
+      return ""
+    case .entry(let entry):
+      return JSON.parse(try await source.content(of: entry)).map(SaveIndex.enrichmentText) ?? ""
+    case .merged(let doc):
+      return SaveIndex.enrichmentText(doc)
+    }
+  }
+
+  /// Makes text this phone read in a Save's image searchable here. It isn't synced: the desktop reads its own.
+  public func setRecognizedText(folder: String, text: String) throws {
+    try index.setExtra(folder: folder, local: text)
+  }
+
+  /// Text this phone already read in a Save's image, so it isn't read twice.
+  public func recognizedText(folder: String) throws -> String? { try index.localText(folder: folder) }
 
   public func count() throws -> Int { try index.count() }
 
@@ -84,13 +163,112 @@ public actor SyncedLibrary {
 
   public func save(folder: String) throws -> SaveSummary? { try index.save(folder: folder) }
 
+  public func saves(_ query: SaveQuery, limit: Int = 200, offset: Int = 0) throws -> [SaveSummary] {
+    try index.saves(query, limit: limit, offset: offset)
+  }
+
+  public func count(_ query: SaveQuery) throws -> Int { try index.count(query) }
+  public func tags() throws -> [Facet] { try index.tags() }
+  public func sites() throws -> [Facet] { try index.sites() }
+  public func folderCounts() throws -> [String: Int] { try index.folderCounts() }
+
+  // MARK: Editing
+
+  /// Applies `edits` to a Save's `info.json` and writes it as this device's version. Another
+  /// device's edit to the same Save merges with it, field by field.
+  @discardableResult
+  public func edit(folder: String, _ edits: [SaveEdit]) async throws -> SaveSummary {
+    try await serial { try await self.writeRecord(folder: folder, edits) }
+  }
+
+  private func writeRecord(folder: String, _ edits: [SaveEdit]) async throws -> SaveSummary {
+    let path = "\(folder)/info.json"
+    guard var record = try await currentJSON(path) else { throw SyncError.missingObject(path) }
+    let now = Date()
+    for edit in edits { edit.apply(to: &record, now: now) }
+    try await writeJSON(path, record)
+    try index.put(folder: folder, record: record)
+    return SaveIndex.summary(folder: folder, record: record)
+  }
+
+  /// Deletes every file of a Save from the Library, on every device. It can't be undone.
+  public func deleteForever(folder: String) async throws {
+    try await serial { try await self.removeFolder(folder) }
+  }
+
+  private func removeFolder(_ folder: String) async throws {
+    var paths = try await source.paths(inFolder: folder)
+    /// The record goes first, so a computer drops the Save before its files disappear.
+    paths.sort { lhs, _ in lhs.hasSuffix("/info.json") }
+    if !paths.isEmpty { try await source.commit(paths.map { .delete(path: $0) }) }
+    try index.remove(folder: folder)
+  }
+
+  // MARK: Folders
+
+  private var organizationCache: (sha: String, folders: [LibraryFolder])?
+
+  /// The Library's folders, from `organization.json`.
+  public func folders() async throws -> [LibraryFolder] {
+    switch try await source.resolve(Organization.path) {
+    case .deleted:
+      return []
+    case .merged(let document):
+      return Organization.folders(document)
+    case .entry(let entry):
+      if let cached = organizationCache, cached.sha == entry.sha256 { return cached.folders }
+      let folders = Organization.folders(JSON.parse(try await source.content(of: entry)))
+      organizationCache = (entry.sha256, folders)
+      return folders
+    }
+  }
+
+  /// Makes a folder, at the top or inside `parentId`.
+  @discardableResult
+  public func createFolder(name: String, parentId: String? = nil) async throws -> LibraryFolder {
+    try await serial {
+      let id = Organization.newId()
+      let document = try await self.currentJSON(Organization.path)
+      let updated = Organization.adding(document, name: name, parentId: parentId, id: id, now: Date())
+      try await self.writeJSON(Organization.path, updated)
+      guard let folder = Organization.folders(updated).first(where: { $0.id == id }) else {
+        throw SyncError.malformed(Organization.path)
+      }
+      return folder
+    }
+  }
+
+  public func renameFolder(id: String, to name: String) async throws {
+    try await serial {
+      guard let document = try await self.currentJSON(Organization.path) else { return }
+      try await self.writeJSON(Organization.path, Organization.renaming(document, id: id, to: name, now: Date()))
+    }
+  }
+
+  /// What a JSON file holds now, merged when two devices changed it, or nil when it's deleted.
+  private func currentJSON(_ path: String) async throws -> JSON? {
+    switch try await source.resolve(path) {
+    case .deleted: return nil
+    case .merged(let value): return value
+    case .entry(let entry):
+      guard let value = JSON.parse(try await source.content(of: entry)) else { throw SyncError.malformed(path) }
+      return value
+    }
+  }
+
+  private func writeJSON(_ path: String, _ value: JSON) async throws {
+    let staged = try Self.stage(try value.encoded())
+    defer { try? FileManager.default.removeItem(at: staged) }
+    try await source.commit([.write(path: path, file: staged)])
+  }
+
   /// The current version of a Save's file: its sha256 names it in a cache, and `fileData` fetches it.
   public func version(folder: String, file: SaveFile) async throws -> Entry? {
-    if case .entry(let entry) = try await reader.resolve("\(folder)/\(file.path)") { return entry }
+    if case .entry(let entry) = try await source.resolve("\(folder)/\(file.path)") { return entry }
     return nil
   }
 
-  public func fileData(_ entry: Entry) async throws -> Data { try await reader.content(of: entry) }
+  public func fileData(_ entry: Entry) async throws -> Data { try await source.content(of: entry) }
 
   // MARK: Requests
 
@@ -121,16 +299,16 @@ public actor SyncedLibrary {
   }
 
   private func commit(_ changes: [FileChange]) async throws {
-    try await serial { [writer] in _ = try await writer.commit(changes) }
+    try await serial { [source] in try await source.commit(changes) }
   }
 
   /// Requests no computer has turned into a Save yet, from this device or any other, newest first.
   public func pendingRequests() async throws -> [PendingRequest] {
     var out: [PendingRequest] = []
-    for path in try state.headPaths() {
+    for path in try await source.paths() {
       guard let id = SaveRequest.id(ofRequestFile: path) else { continue }
-      guard case .entry(let entry) = try await reader.resolve(path),
-        let request = try? JSONDecoder().decode(SaveRequest.self, from: try await reader.content(of: entry))
+      guard case .entry(let entry) = try await source.resolve(path),
+        let request = try? JSONDecoder().decode(SaveRequest.self, from: try await source.content(of: entry))
       else { continue }
       out.append(PendingRequest(id: id, request: request))
     }
@@ -144,9 +322,12 @@ public actor SyncedLibrary {
   }
 
   /// `items/<id>.info` for `items/<id>.info/info.json`, and nil for any other path.
-  static func saveFolder(ofRecord path: String) -> String? {
+  static func saveFolder(ofRecord path: String) -> String? { saveFolder(of: path, file: "info.json") }
+
+  /// `items/<id>.info` for `items/<id>.info/<file>`, and nil for any other path.
+  static func saveFolder(of path: String, file: String) -> String? {
     let parts = path.split(separator: "/", omittingEmptySubsequences: false)
-    guard parts.count == 3, parts[0] == "items", parts[1].hasSuffix(".info"), parts[2] == "info.json"
+    guard parts.count == 3, parts[0] == "items", parts[1].hasSuffix(".info"), parts[2] == Substring(file)
     else { return nil }
     return "\(parts[0])/\(parts[1])"
   }

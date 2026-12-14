@@ -154,6 +154,8 @@ export const queryOperationAccess = {
   "librarySync.pause": "hidden",
   "librarySync.resume": "hidden",
   "librarySync.disconnect": "hidden",
+  "librarySync.pairing": "hidden",
+  "librarySync.iCloud": "read",
   "pondSync.account": "hidden",
   "pondSync.requestCode": "hidden",
   "pondSync.signIn": "hidden",

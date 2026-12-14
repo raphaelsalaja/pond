@@ -10,6 +10,7 @@ import {
   deriveLibraryKeys,
   LibraryExistsError,
   openRemoteLibrary,
+  pairingLink,
   PondSyncError,
   readManifest,
   S3Error,
@@ -588,6 +589,22 @@ export function createLibrarySyncService(deps: LibrarySyncDeps) {
     await restart();
   }
 
+  /**
+   * A link a phone scans to open the synced Library with nothing to type. It holds the bucket's
+   * keys and the Library key, so it's made only when asked for and never stored.
+   */
+  async function pairing(): Promise<string | null> {
+    if (!open) return null;
+    const config = await configs.read(open.libraryId);
+    /** A Pond Sync Library has no bucket keys to share; the phone signs in to Pond Sync instead. */
+    if (!config || config.bucket.kind === "pond") return null;
+    return pairingLink({
+      ...config.bucket,
+      libraryId: open.libraryId,
+      libraryKey: config.libraryKey,
+    });
+  }
+
   /** Stops syncing the open Library on this computer. The bucket and every other device keep their copy. */
   async function disconnect(): Promise<void> {
     if (!open) return;
@@ -613,6 +630,7 @@ export function createLibrarySyncService(deps: LibrarySyncDeps) {
     join: joinLibrary,
     dismissJoin,
     setPaused,
+    pairing,
     disconnect,
   };
 }

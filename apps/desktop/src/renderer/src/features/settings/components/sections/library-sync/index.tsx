@@ -10,6 +10,7 @@ import { errorCopy } from "@/shared/lib/error-copy";
 import { THIS_DEVICE } from "@/shared/lib/platform";
 import { notify } from "@/shared/lib/toast";
 import { StatusCard } from "../status-card";
+import { PairDialog } from "./pair-dialog";
 import { PondAccountSection } from "./pond-account";
 import { SetupDialog } from "./setup-dialog";
 import { progressLine, statusCopy } from "./status";
@@ -104,6 +105,10 @@ export function LibrarySyncSection() {
         syncing={status.data?.service === "pond"}
         lastSyncedAt={status.data?.lastSyncedAt ?? null}
       />
+      {status.data?.state === "off" ||
+      status.data?.blockedBy === "iCloud Drive" ? (
+        <ICloudSection />
+      ) : null}
       {settingUp ? (
         <SetupDialog onClose={() => setSettingUp(false)} onChanged={refresh} />
       ) : null}
@@ -162,6 +167,7 @@ function BucketSection({ status }: { status: LibrarySyncStatus }) {
   const action = useAction();
   const pond = status.service === "pond";
   const holder = pond ? "Pond Sync" : "The bucket";
+  const [pairing, setPairing] = useState(false);
   const canPause =
     status.state === "idle" ||
     status.state === "syncing" ||
@@ -171,15 +177,44 @@ function BucketSection({ status }: { status: LibrarySyncStatus }) {
   return (
     <Settings.Section>
       <Settings.List>
-        {pond ? null : (
+        {pond ? (
           <Settings.Item>
             <Settings.ItemDetails>
-              <Settings.ItemTitle>Bucket</Settings.ItemTitle>
+              <Settings.ItemTitle>Add iPhone</Settings.ItemTitle>
               <Settings.ItemDescription>
-                {bucketLine(status)}
+                On your iPhone, choose Sign In to Pond Sync and use the same
+                email.
               </Settings.ItemDescription>
             </Settings.ItemDetails>
           </Settings.Item>
+        ) : (
+          <>
+            <Settings.Item>
+              <Settings.ItemDetails>
+                <Settings.ItemTitle>Bucket</Settings.ItemTitle>
+                <Settings.ItemDescription>
+                  {bucketLine(status)}
+                </Settings.ItemDescription>
+              </Settings.ItemDetails>
+            </Settings.Item>
+            <Settings.Item>
+              <Settings.ItemDetails>
+                <Settings.ItemTitle>Add iPhone</Settings.ItemTitle>
+                <Settings.ItemDescription>
+                  Scan a code with your iPhone to open this Library there.
+                </Settings.ItemDescription>
+              </Settings.ItemDetails>
+              <Settings.ItemControl>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setPairing(true)}
+                >
+                  Show Code
+                </Button>
+              </Settings.ItemControl>
+            </Settings.Item>
+          </>
         )}
         {canPause ? (
           <Settings.Item>
@@ -230,6 +265,92 @@ function BucketSection({ status }: { status: LibrarySyncStatus }) {
             </Button>
           </Settings.ItemControl>
         </Settings.Item>
+      </Settings.List>
+      {pairing ? <PairDialog onClose={() => setPairing(false)} /> : null}
+    </Settings.Section>
+  );
+}
+
+const ICLOUD_KEY = ["library-sync-icloud"];
+
+/** Opening the Library on iPhone with no bucket: keep it in iCloud Drive, and the phone opens it from there. */
+function ICloudSection() {
+  const client = useQueryClient();
+  const icloud = useQuery({
+    queryKey: ICLOUD_KEY,
+    queryFn: () => window.pond.query("librarySync.iCloud", {}),
+  });
+  const move = useMutation({
+    mutationFn: async (path: string) => {
+      const result = await window.pond.query("library.move", { path });
+      if (!result.ok) {
+        throw new Error(
+          result.reason === "destination_exists"
+            ? "iCloud Drive already has a Library with this name. Rename this Library, then try again."
+            : "Couldn't move the Library to iCloud Drive. Try again.",
+        );
+      }
+    },
+    onError: (cause) => {
+      notify({
+        id: "library-icloud",
+        title: "Couldn't Move the Library",
+        description: errorCopy(cause, "Try again."),
+      });
+    },
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ICLOUD_KEY });
+      void client.invalidateQueries({ queryKey: STATUS_KEY });
+    },
+  });
+  const data = icloud.data;
+  if (!data || (!data.inICloud && !data.movePath)) return null;
+
+  return (
+    <Settings.Section>
+      <Settings.List>
+        {data.inICloud ? (
+          <Settings.Item>
+            <Settings.ItemDetails>
+              <Settings.ItemTitle>Open on iPhone</Settings.ItemTitle>
+              <Settings.ItemDescription>
+                This Library is in iCloud Drive. In Pond on your iPhone, choose
+                Open From iCloud Drive, then pick {data.name}.
+              </Settings.ItemDescription>
+            </Settings.ItemDetails>
+          </Settings.Item>
+        ) : (
+          <Settings.Item>
+            <Settings.ItemDetails>
+              <Settings.ItemTitle>Keep in iCloud Drive</Settings.ItemTitle>
+              <Settings.ItemDescription>
+                Open this Library on your iPhone with no bucket to set up.
+              </Settings.ItemDescription>
+            </Settings.ItemDetails>
+            <Settings.ItemControl>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={move.isPending}
+                onClick={() => {
+                  const path = data.movePath;
+                  if (!path) return;
+                  Dialog.confirm({
+                    title: "Move This Library to iCloud Drive",
+                    description: `Pond copies ${data.name} to the Pond folder in iCloud Drive, checks the copy, then removes the original. Sync with a bucket stays off while it's there.`,
+                    confirmLabel: "Move to iCloud Drive",
+                    confirmVariant: "primary",
+                    onConfirm: async () => {
+                      await move.mutateAsync(path);
+                    },
+                  });
+                }}
+              >
+                Move to iCloud Drive
+              </Button>
+            </Settings.ItemControl>
+          </Settings.Item>
+        )}
       </Settings.List>
     </Settings.Section>
   );
