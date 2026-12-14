@@ -112,7 +112,7 @@ A lock that stops part way, after a crash or with a plain file another app holds
 | ------------------------------------------ | ------------------------------------------------------ |
 | Search, relations, Library retrieval       | Sees only the title: the description stays empty.      |
 | Embeddings                                 | Built from the title, like any Save with no text.      |
-| Memory excerpts                            | Left out, even the title.                              |
+| Memory openings of Saves                   | Left out, even the title.                              |
 | Agents and MCP (`saves.readNote` and kin)  | Refused, even while the session is open.               |
 | Export, Pond package, Copy to Library, Merge Library | Left out. An all-locked selection is refused. |
 | Share Pages and Share Links                | Left out, title and cover too.                         |

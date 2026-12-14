@@ -26,7 +26,22 @@
   width: 100%;
 }
 
+.wave {
+  position: relative;
+  width: 100%;
+}
+
+.clip {
+  position: absolute;
+  inset-block: 0;
+  pointer-events: none;
+  background: var(--ds-accent-tint);
+  border-radius: var(--ds-radius-xs);
+  box-shadow: 0 0 0 1px var(--ds-accent);
+}
+
 .waveform {
+  display: block;
   width: 100%;
   height: 64px;
   color: var(--ds-foreground-primary);

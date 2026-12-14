@@ -206,7 +206,13 @@ function compileTerm(
       select id from saves_fts
       where saves_fts match ${termQuery(term)}
     )`;
+    /** A passage the person kept finds the Save it came from. */
+    const kept = sql`${saves.id} in (
+      select source_id from excerpts_fts
+      where excerpts_fts match ${termQuery(term)}
+    )`;
     return sql`(${indexed})
+      or (${kept})
       or (${compileTerm(term, "folder")})
       or (${compileTerm(term, "folder-description")})
       or (${compileTerm(term, "extension")})`;

@@ -217,7 +217,7 @@ export function memoryTools(
     {
       name: "reflect",
       description:
-        "For a question that needs several memories, such as how something changed or what the person thinks across projects: returns the memories recall finds, an excerpt of each Save they cite, related Saves, and memories that contradict each other. Answer from it and cite the Saves. When memories contradict, say both and when each was recorded; never pick one yourself.",
+        "For a question that needs several memories, such as how something changed or what the person thinks across projects: returns the memories recall finds, the start of each Save they cite, the passages the person kept that bear on it, related Saves, and memories that contradict each other. Answer from it and cite the Saves. When memories contradict, say both and when each was recorded; never pick one yourself.",
       schema: reflectToolInput,
       execute: async (args) => {
         input.signal.throwIfAborted();

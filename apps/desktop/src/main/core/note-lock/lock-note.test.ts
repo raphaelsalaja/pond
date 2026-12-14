@@ -36,7 +36,7 @@ import {
   resolvePaths,
   saveDir,
 } from "../../paths";
-import { saveExcerpts } from "../memory/reflect";
+import { saveOpenings } from "../memory/reflect";
 import { appendToNote, extractNote } from "../note-extract";
 import {
   addNoteFiles,
@@ -337,7 +337,7 @@ describe.skipIf(!nativeSqliteAvailable())("Locked Notes", () => {
       .all()
       .map((entry) => entry.id);
     expect(locked).toContain(id);
-    expect(saveExcerpts(db.$raw, [id]).has(id)).toBe(false);
+    expect(saveOpenings(db.$raw, [id]).has(id)).toBe(false);
   });
 
   it("never hands an agent a locked Note, even while it is unlocked", async () => {
