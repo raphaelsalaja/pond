@@ -4,11 +4,7 @@ export { ExcerptStateBadge } from "./components/excerpt-state";
 export { useExcerptViews, useSourceExcerpts } from "./hooks/use-excerpts";
 export type { ExcerptMap } from "./hooks/use-excerpts";
 export { makeExcerptFromFile } from "./lib/actions";
-export {
-  excerptPlace,
-  excerptPreviewText,
-  excerptTime,
-} from "./lib/excerpt-text";
+export { excerptPlace, excerptPreviewText } from "./lib/excerpt-text";
 export { openExcerpt, openExcerptLink, resolveExcerptRoute } from "./lib/open";
 export {
   onPendingReveal,

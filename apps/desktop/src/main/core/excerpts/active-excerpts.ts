@@ -16,7 +16,7 @@ function excerptLockPath(indexDb: string): string {
 }
 
 /** Tells every window these Excerpts changed. Nothing is stored: windows read them again. */
-export function announceExcerpts(ids: ReadonlyArray<string>): void {
+function announceExcerpts(ids: ReadonlyArray<string>): void {
   for (const id of ids.length > 0 ? ids : ["*"]) {
     broadcastSyncAction({
       id: 0,

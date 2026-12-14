@@ -27,7 +27,7 @@ export function newExcerptId(): string {
 }
 
 /** The most a snapshot's images may take on disk, so one Excerpt can't quietly copy a whole folder. */
-export const EXCERPT_FILES_LIMIT = 25 * 1024 * 1024;
+const EXCERPT_FILES_LIMIT = 25 * 1024 * 1024;
 
 /** A file the snapshot carries, such as an image it shows. */
 export interface ExcerptFile {

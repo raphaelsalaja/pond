@@ -46,9 +46,7 @@ export interface SnapshotFiles {
 }
 
 /** Copies each linked file once, by its bytes, and says what name it has in the snapshot. */
-export function snapshotFiles(
-  assets: ReadonlyArray<SourceAsset>,
-): SnapshotFiles {
+function snapshotFiles(assets: ReadonlyArray<SourceAsset>): SnapshotFiles {
   const files: Array<ExcerptFile> = [];
   const names = new Map<string, string>();
   const bySha = new Map<string, string>();

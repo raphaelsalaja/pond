@@ -80,7 +80,7 @@ function toBoundaries(text: string, start: number, end: number) {
  * words are there, `changed` when a reworded passage is close enough, `lost`
  * otherwise. Nothing here writes: the result is only shown.
  */
-export function anchorQuote(
+function anchorQuote(
   text: string,
   quote: TextQuote,
   position: { start: number; end: number } | null,

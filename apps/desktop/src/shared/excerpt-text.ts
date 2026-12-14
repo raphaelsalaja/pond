@@ -11,10 +11,10 @@ import type { TextQuote } from "./excerpt-contracts";
  */
 
 /** How much text either side of a quote is kept to tell repeats apart. */
-export const QUOTE_CONTEXT = 32;
+const QUOTE_CONTEXT = 32;
 
 /** The least similarity, 0 to 1, for a reworded passage to count as found. */
-export const APPROXIMATE_THRESHOLD = 0.6;
+const APPROXIMATE_THRESHOLD = 0.6;
 
 /** Past this many characters a source is only searched for exact matches. */
 const APPROXIMATE_LIMIT = 600_000;

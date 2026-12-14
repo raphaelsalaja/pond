@@ -1,20 +1,6 @@
 import { z } from "zod";
 import type { NoteExtractAsset } from "./saves-mutation-contracts";
 
-/**
- * An Excerpt keeps one passage of one Save: a snapshot taken when the person
- * made it, and a selector that finds the passage in the source again. It is
- * never a Save and never changes on its own.
- */
-export const EXCERPT_KINDS = [
-  "text",
-  "pdf-text",
-  "pdf-region",
-  "image-region",
-  "time-span",
-] as const;
-export type ExcerptKind = (typeof EXCERPT_KINDS)[number];
-
 /** A ULID: the id is also the file name, so it's checked strictly. */
 export const ExcerptIdSchema = z
   .string()
@@ -55,25 +41,25 @@ export const ExcerptRectSchema = z
   });
 export type ExcerptRect = z.infer<typeof ExcerptRectSchema>;
 
-export const TextSelectorSchema = z.object({
+const TextSelectorSchema = z.object({
   quote: TextQuoteSchema,
   position: TextPositionSchema,
   heading: z.string().max(500).nullable().default(null),
 });
-export const PdfTextSelectorSchema = z.object({
+const PdfTextSelectorSchema = z.object({
   page: z.number().int().positive(),
   quote: TextQuoteSchema,
   position: TextPositionSchema,
 });
-export const PdfRegionSelectorSchema = z.object({
+const PdfRegionSelectorSchema = z.object({
   page: z.number().int().positive(),
   rect: ExcerptRectSchema,
 });
-export const ImageRegionSelectorSchema = z.object({
+const ImageRegionSelectorSchema = z.object({
   rect: ExcerptRectSchema,
   frameIndex: z.number().int().nonnegative().default(0),
 });
-export const TimeSpanSelectorSchema = z
+const TimeSpanSelectorSchema = z
   .object({
     start: z.number().nonnegative(),
     end: z.number().nonnegative(),
@@ -97,7 +83,6 @@ export const ExcerptTargetSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("time-span"), selector: TimeSpanSelectorSchema }),
 ]);
 export type ExcerptTarget = z.infer<typeof ExcerptTargetSchema>;
-export type ExcerptSelector = ExcerptTarget["selector"];
 
 const DateSchema = z.iso.datetime({ offset: true });
 
@@ -133,6 +118,11 @@ export const ExcerptBaseSchema = z.object({
 });
 export type ExcerptBase = z.infer<typeof ExcerptBaseSchema>;
 
+/**
+ * An Excerpt keeps one passage of one Save: a snapshot taken when the person
+ * made it, and a selector that finds the passage in the source again. It is
+ * never a Save and never changes on its own.
+ */
 export const ExcerptSchema = z.intersection(
   ExcerptBaseSchema,
   ExcerptTargetSchema,

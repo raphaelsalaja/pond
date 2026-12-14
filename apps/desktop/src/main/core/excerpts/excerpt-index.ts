@@ -340,7 +340,7 @@ export async function reconcileExcerpts(
   };
 }
 
-export function countExcerpts(sqlite: Database.Database): number {
+function countExcerpts(sqlite: Database.Database): number {
   return z
     .object({ count: z.number() })
     .parse(sqlite.prepare("SELECT count(*) AS count FROM excerpts").get())
@@ -423,23 +423,4 @@ export function listExcerpts(
         )
         .all(limit, offset);
   return excerptRows(rows);
-}
-
-/** How many Excerpts each of these Saves has. */
-export function countExcerptsBySource(
-  sqlite: Database.Database,
-  sourceIds: ReadonlyArray<string>,
-): Map<string, number> {
-  if (sourceIds.length === 0) return new Map();
-  const placeholders = sourceIds.map(() => "?").join(", ");
-  const rows = z
-    .array(z.object({ source_id: z.string(), count: z.number() }))
-    .parse(
-      sqlite
-        .prepare(
-          `SELECT source_id, count(*) AS count FROM excerpts WHERE source_id IN (${placeholders}) GROUP BY source_id`,
-        )
-        .all(...sourceIds),
-    );
-  return new Map(rows.map((row) => [row.source_id, row.count]));
 }

@@ -47,9 +47,7 @@ const EXTENSIONS = new Map<string, AssetKind>(
   } satisfies Record<string, AssetKind>),
 );
 
-export function assetKind(
-  file: Pick<SaveFile, "path" | "mimeType">,
-): AssetKind {
+function assetKind(file: Pick<SaveFile, "path" | "mimeType">): AssetKind {
   const mime = file.mimeType ?? "";
   if (mime === "application/pdf") return "pdf";
   if (mime.startsWith("image/")) return "image";
