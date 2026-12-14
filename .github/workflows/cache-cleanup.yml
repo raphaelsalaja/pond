@@ -5,9 +5,10 @@ name: Cache Cleanup
 # 1 GB per runner, and a lockfile change or a pull request writes a new one.
 
 on:
-  # pull_request_target also runs for fork pull requests, whose token can't
-  # delete caches. It checks out nothing and runs no pull request code.
-  pull_request_target:
+  # GitHub blocks pull_request_target on public repositories by default, so
+  # closed pull requests use pull_request. A fork's token can't delete caches,
+  # so the job skips forks and GitHub evicts their caches after 7 days unused.
+  pull_request:
     types: [closed]
   workflow_run:
     workflows: [CI]
@@ -23,7 +24,9 @@ permissions:
 
 jobs:
   pull-request:
-    if: github.event_name == 'pull_request_target'
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
 
     steps:
@@ -35,7 +38,7 @@ jobs:
         run: gh cache delete --all --ref "$REF" --succeed-on-no-caches
 
   main:
-    if: github.event_name != 'pull_request_target'
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
 
     steps:
