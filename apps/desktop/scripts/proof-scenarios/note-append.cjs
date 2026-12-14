@@ -112,18 +112,21 @@ exports.run = async (ctx) => {
   await ctx.waitFor(() =>
     ctx.eval(`(() => {
       const editor = document.querySelector(${JSON.stringify(EDITOR)});
-      return Boolean(editor && !editor.textContent.includes("Warm grain") && !editor.textContent.includes("Tide pools"));
+      const toast = document.querySelector('[data-slot="toasts"]');
+      return Boolean(editor && !editor.textContent.includes("Warm grain") && !editor.textContent.includes("Tide pools") && toast?.textContent.includes("Moved 2 blocks to Shoot plan"));
     })()`),
   );
-  await ctx.wait(1000);
-  await ctx.shot(`03-moved-${ctx.theme}`);
+  await ctx.wait(300);
+  await ctx.shot(`03-moved-${ctx.theme}`, {
+    crop: { selector: '[data-slot="toasts"]', padding: 220 },
+  });
 
   const appended = await ctx.eval(`(async () => {
     const result = await window.pond.query("saves.readNote", { id: ${JSON.stringify(targetId)} });
     return result.ok ? result.markdown : "";
   })()`);
   if (
-    !appended.endsWith("- Cover crop") ||
+    !appended.endsWith("  - Rope coils on the pier") ||
     !appended.startsWith("Kit for the weekend.")
   ) {
     throw new Error(

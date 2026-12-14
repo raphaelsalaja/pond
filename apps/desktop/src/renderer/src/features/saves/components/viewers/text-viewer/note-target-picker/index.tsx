@@ -154,6 +154,9 @@ export function NoteTargetPicker({
                 onChange={(event) => setQuery(event.target.value)}
               />
             </PickerPanel.Header>
+            <PickerPanel.GroupLabel aria-hidden="true">
+              {label}
+            </PickerPanel.GroupLabel>
             <PickerPanel.Collection
               id={cursor.collectionId}
               className={styles.list}
