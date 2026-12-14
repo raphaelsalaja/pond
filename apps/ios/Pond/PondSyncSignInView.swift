@@ -58,7 +58,7 @@ struct PondSyncSignInView: View {
             .onSubmit(submit)
         }
         if let missing {
-          Text(missing).font(.footnote).foregroundStyle(.red)
+          Text(missing).allo(.footnote).foregroundStyle(DS.dangerForeground)
         }
       } header: {
         Text(step == .email ? "Email" : "Code")
@@ -79,7 +79,7 @@ struct PondSyncSignInView: View {
         }
       }
       if let failure {
-        Section { Label(failure.message, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+        Section { Label(failure.message, systemImage: "exclamationmark.triangle").foregroundStyle(DS.dangerForeground) }
       }
     }
     .onChange(of: email) { failure = nil }
@@ -186,7 +186,7 @@ struct PondSyncLibrariesView: View {
       }
       if let failure {
         Section {
-          Label(failure.message, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+          Label(failure.message, systemImage: "exclamationmark.triangle").foregroundStyle(DS.dangerForeground)
           Button("Try Again") { Task { await load() } }
         }
       }
