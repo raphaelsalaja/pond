@@ -1,0 +1,72 @@
+import Foundation
+import PondSync
+
+/// Why connecting failed, worded like Settings → Sync on the desktop.
+enum ConnectFailure: Error, Equatable {
+  case keysRejected
+  case noBucket
+  case unreachable
+  case bucketError
+  case newerFormat
+  case empty
+  case wrongPassword
+  case wrongRecoveryCode
+
+  var message: String {
+    switch self {
+    case .keysRejected: "The bucket turned down these keys. Check the access key and secret."
+    case .noBucket: "There's no bucket with that name. Check the name and endpoint."
+    case .unreachable: "Couldn't reach the bucket. Check the endpoint and your connection."
+    case .bucketError: "The bucket returned an error. Check its settings and try again."
+    case .newerFormat: "A newer version of Pond synced this bucket. Update Pond to use it."
+    case .empty: "This bucket holds no Library yet. Turn on sync in Pond on your computer first."
+    case .wrongPassword: "That sync password doesn't open this Library. Check it, or use the recovery code."
+    case .wrongRecoveryCode: "That recovery code doesn't open this Library. Check it and try again."
+    }
+  }
+
+  init(_ error: Error, kind: WrappedKey.Kind = .password) {
+    switch error as? SyncError {
+    case .wrongSecret?: self = kind == .password ? .wrongPassword : .wrongRecoveryCode
+    case .unsupportedFormat?: self = .newerFormat
+    case .noLibrary?: self = .empty
+    case .unreachable?: self = .unreachable
+    case .bucket(let status, let code, _)?:
+      if code == "NoSuchBucket" {
+        self = .noBucket
+      } else if status == 401 || status == 403 || code.contains("AccessKey") || code == "SignatureDoesNotMatch" {
+        self = .keysRejected
+      } else {
+        self = .bucketError
+      }
+    default: self = .bucketError
+    }
+  }
+}
+
+enum Connection {
+  /// Checks the bucket holds a synced Library this version can read, and returns how it's unlocked.
+  static func check(_ bucket: BucketSettings) async throws(ConnectFailure) -> LibraryManifest {
+    do {
+      guard let manifest = try await RemoteLibrary.manifest(S3Store(settings: bucket)) else {
+        throw ConnectFailure.empty
+      }
+      return manifest
+    } catch let failure as ConnectFailure {
+      throw failure
+    } catch {
+      throw ConnectFailure(error)
+    }
+  }
+
+  static func unlock(
+    _ bucket: BucketSettings, secret: String, kind: WrappedKey.Kind
+  ) async throws(ConnectFailure) -> SavedLibrary {
+    do {
+      let opened = try await RemoteLibrary.open(S3Store(settings: bucket), secret: secret, kind: kind)
+      return SavedLibrary(bucket: bucket, libraryKey: opened.keys.libraryKey, manifest: opened.manifest)
+    } catch {
+      throw ConnectFailure(error, kind: kind)
+    }
+  }
+}

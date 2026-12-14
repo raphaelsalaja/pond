@@ -1,0 +1,64 @@
+name: Pond
+options:
+  bundleIdPrefix: so.pond
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+packages:
+  PondSync:
+    path: PondSync
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+targets:
+  Pond:
+    type: application
+    platform: iOS
+    sources:
+      - path: Pond
+      - path: ../../packages/icons/brand/tints/aqua/icon.icon
+        type: file
+        buildPhase: resources
+    dependencies:
+      - package: PondSync
+    info:
+      path: Pond/Info.plist
+      properties:
+        CFBundleDisplayName: Pond
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad:
+          [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [so.pond.ios.refresh]
+        # A bucket on a computer on the same network, such as MinIO, may not have HTTPS.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: so.pond.ios
+        ASSETCATALOG_COMPILER_APPICON_NAME: icon
+        TARGETED_DEVICE_FAMILY: "1,2"
+  PondTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [PondTests]
+    dependencies:
+      - target: Pond
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Pond:
+    build:
+      targets:
+        Pond: all
+        PondTests: [test]
+    test:
+      targets: [PondTests]

@@ -10,6 +10,8 @@ let package = Package(
   targets: [
     .target(
       name: "PondSync",
+      // scrypt at its real settings takes seconds unoptimized, so Debug builds optimize this package too.
+      swiftSettings: [.unsafeFlags(["-O"], .when(configuration: .debug))],
       linkerSettings: [.linkedLibrary("sqlite3")]
     ),
     .testTarget(name: "PondSyncTests", dependencies: ["PondSync"]),
