@@ -4,11 +4,21 @@ import type {
   LibrarySyncBucket,
   LibrarySyncBucketContents,
   LibrarySyncSecretKind,
+  LibrarySyncTarget,
 } from "@shared/library-sync-contracts";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { errorCopy } from "@/shared/lib/error-copy";
 import { THIS_DEVICE } from "@/shared/lib/platform";
+import {
+  ChooseStep,
+  CodeStep,
+  EmailStep,
+  POND_ACCOUNT_KEY,
+  PondLibraryStep,
+  pondFailureCopy,
+} from "./pond-steps";
 import styles from "./styles.module.css";
 
 const MIN_PASSWORD = 8;
@@ -33,6 +43,11 @@ const FAILURES = {
   no_library: "Open a Library first.",
   not_empty_folder:
     "Pick an empty folder, or a new name, for the downloaded Library.",
+  signed_out: "Sign in to Pond Sync again.",
+  plan_required:
+    "Your Pond Sync trial has ended. Subscribe in Settings → Sync to keep syncing.",
+  quota_exceeded:
+    "Your Pond Sync storage is full. Delete a Library from Pond Sync, or contact Pond.",
 } satisfies Record<string, string>;
 
 function failureCopy(reason: keyof typeof FAILURES): string {
@@ -40,11 +55,15 @@ function failureCopy(reason: keyof typeof FAILURES): string {
 }
 
 type Step =
+  | { kind: "choose" }
   | { kind: "bucket" }
-  | { kind: "password"; bucket: LibrarySyncBucket }
+  | { kind: "email" }
+  | { kind: "code"; email: string }
+  | { kind: "pondLibrary" }
+  | { kind: "password"; bucket: LibrarySyncTarget }
   | {
       kind: "unlock";
-      bucket: LibrarySyncBucket;
+      bucket: LibrarySyncTarget;
       contents: Exclude<LibrarySyncBucketContents, "empty">;
     }
   | { kind: "recovery"; code: string };
@@ -56,9 +75,14 @@ export function SetupDialog({
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const [step, setStep] = useState<Step>({ kind: "bucket" });
+  const client = useQueryClient();
+  const [step, setStep] = useState<Step>({ kind: "choose" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const account = useQuery({
+    queryKey: POND_ACCOUNT_KEY,
+    queryFn: () => window.pond.query("pondSync.account", {}),
+  });
 
   async function run(work: () => Promise<void>) {
     if (busy) return;
@@ -73,10 +97,46 @@ export function SetupDialog({
     }
   }
 
-  const back = () => {
+  const go = (next: Step) => {
     setError(null);
-    setStep({ kind: "bucket" });
+    setStep(next);
   };
+
+  /** Password and unlock go back to where the target was chosen. */
+  const back = () =>
+    go(
+      step.kind === "password" || step.kind === "unlock"
+        ? step.bucket.kind === "pond"
+          ? { kind: "pondLibrary" }
+          : { kind: "bucket" }
+        : { kind: "choose" },
+    );
+
+  const check = (bucket: LibrarySyncTarget) =>
+    run(async () => {
+      const result = await window.pond.query("librarySync.checkBucket", bucket);
+      if (!result.ok) {
+        setError(failureCopy(result.reason));
+        return;
+      }
+      setStep(
+        result.contents === "empty"
+          ? { kind: "password", bucket }
+          : { kind: "unlock", bucket, contents: result.contents },
+      );
+    });
+
+  const sendCode = (email: string) =>
+    run(async () => {
+      const result = await window.pond.query("pondSync.requestCode", {
+        email,
+      });
+      if (!result.ok) {
+        setError(pondFailureCopy(result.reason));
+        return;
+      }
+      setStep({ kind: "code", email });
+    });
 
   return (
     <Dialog.Root
@@ -89,28 +149,62 @@ export function SetupDialog({
       <Dialog.Portal>
         <Dialog.Backdrop />
         <Dialog.Popup>
-          {step.kind === "bucket" ? (
+          {step.kind === "choose" ? (
+            <ChooseStep
+              onCancel={onClose}
+              onBucket={() => go({ kind: "bucket" })}
+              onPond={() =>
+                go(
+                  account.data?.signedIn
+                    ? { kind: "pondLibrary" }
+                    : { kind: "email" },
+                )
+              }
+            />
+          ) : step.kind === "bucket" ? (
             <BucketStep
               busy={busy}
               error={error}
-              onCancel={onClose}
-              onSubmit={(bucket) =>
+              onBack={back}
+              onSubmit={check}
+            />
+          ) : step.kind === "email" ? (
+            <EmailStep
+              busy={busy}
+              error={error}
+              onBack={back}
+              onSubmit={sendCode}
+            />
+          ) : step.kind === "code" ? (
+            <CodeStep
+              email={step.email}
+              busy={busy}
+              error={error}
+              onBack={() => go({ kind: "email" })}
+              onResend={() => sendCode(step.email)}
+              onSubmit={(code) =>
                 run(async () => {
-                  const result = await window.pond.query(
-                    "librarySync.checkBucket",
-                    bucket,
-                  );
+                  const result = await window.pond.query("pondSync.signIn", {
+                    email: step.email,
+                    code,
+                  });
                   if (!result.ok) {
-                    setError(failureCopy(result.reason));
+                    setError(pondFailureCopy(result.reason));
                     return;
                   }
-                  setStep(
-                    result.contents === "empty"
-                      ? { kind: "password", bucket }
-                      : { kind: "unlock", bucket, contents: result.contents },
-                  );
+                  await client.invalidateQueries({
+                    queryKey: POND_ACCOUNT_KEY,
+                  });
+                  setStep({ kind: "pondLibrary" });
                 })
               }
+            />
+          ) : step.kind === "pondLibrary" ? (
+            <PondLibraryStep
+              busy={busy}
+              error={error}
+              onBack={back}
+              onPick={(library) => check({ kind: "pond", library })}
             />
           ) : step.kind === "password" ? (
             <PasswordStep
@@ -135,6 +229,7 @@ export function SetupDialog({
           ) : step.kind === "unlock" ? (
             <UnlockStep
               contents={step.contents}
+              where={step.bucket.kind === "pond" ? "pond" : "bucket"}
               busy={busy}
               error={error}
               onBack={back}
@@ -278,18 +373,20 @@ function TextField({
   );
 }
 
+type BucketDraft = Omit<LibrarySyncBucket, "kind">;
+
 function BucketStep({
   busy,
   error,
-  onCancel,
+  onBack,
   onSubmit,
 }: {
   busy: boolean;
-  onCancel: () => void;
+  onBack: () => void;
   error: string | null;
   onSubmit: (bucket: LibrarySyncBucket) => void;
 }) {
-  const [draft, setDraft] = useState<LibrarySyncBucket>({
+  const [draft, setDraft] = useState<BucketDraft>({
     endpoint: "",
     region: "auto",
     bucket: "",
@@ -301,9 +398,9 @@ function BucketStep({
   const bucketField = useRef<HTMLInputElement>(null);
   const accessKeyField = useRef<HTMLInputElement>(null);
   const secretField = useRef<HTMLInputElement>(null);
-  const set = (key: keyof LibrarySyncBucket) => (value: string) =>
+  const set = (key: keyof BucketDraft) => (value: string) =>
     setDraft((current) => ({ ...current, [key]: value }));
-  const missing = (key: keyof LibrarySyncBucket, message: string) =>
+  const missing = (key: keyof BucketDraft, message: string) =>
     submitted && !draft[key].trim() ? message : null;
 
   return (
@@ -399,9 +496,9 @@ function BucketStep({
           type="button"
           variant="secondary"
           disabled={busy}
-          onClick={onCancel}
+          onClick={onBack}
         >
-          Cancel
+          Back
         </Button>
         <Button type="submit" loading={busy}>
           Connect
@@ -490,12 +587,14 @@ function PasswordStep({
 
 function UnlockStep({
   contents,
+  where,
   busy,
   error,
   onBack,
   onSubmit,
 }: {
   contents: Exclude<LibrarySyncBucketContents, "empty">;
+  where: "bucket" | "pond";
   busy: boolean;
   error: string | null;
   onBack: () => void;
@@ -531,8 +630,8 @@ function UnlockStep({
       <Dialog.Content className={styles.content}>
         <Dialog.Description>
           {joining
-            ? `This bucket holds another Library. Enter its sync password to download it as a new Library on ${THIS_DEVICE}.`
-            : "This bucket already syncs this Library. Enter its sync password to pick up where it left off."}
+            ? `Enter this Library's sync password to download it as a new Library on ${THIS_DEVICE}.`
+            : `${where === "pond" ? "Pond Sync" : "This bucket"} already syncs this Library. Enter its sync password to pick up where it left off.`}
         </Dialog.Description>
         <Field.Root invalid={missing || undefined}>
           <Field.Label>{label}</Field.Label>

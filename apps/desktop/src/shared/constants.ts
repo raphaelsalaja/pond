@@ -16,6 +16,8 @@ export const KEYCHAIN_REMOTE_SERVER = "remote-server";
 
 /** Followed by `:<libraryId>`: the bucket, its keys and the unlocked Library key that Library sync uses. */
 export const KEYCHAIN_LIBRARY_SYNC_PREFIX = "library-sync";
+/** The Pond Sync account this computer is signed in to: its server, email and device token. */
+export const KEYCHAIN_POND_SYNC = "pond-sync";
 
 export const KEYCHAIN_AGENT_PREFIX = "agent";
 

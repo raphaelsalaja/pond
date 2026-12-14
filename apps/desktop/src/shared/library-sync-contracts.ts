@@ -6,6 +6,7 @@ import type {
 
 /** An S3-compatible bucket: Amazon S3, Cloudflare R2, Backblaze B2 or MinIO. */
 export interface LibrarySyncBucket {
+  kind?: "bucket";
   /** Empty for Amazon S3. */
   endpoint: string;
   region: string;
@@ -13,6 +14,15 @@ export interface LibrarySyncBucket {
   accessKeyId: string;
   secretAccessKey: string;
 }
+
+/** A Library in the Pond Sync account this computer is signed in to, by the Library's id. */
+export interface LibrarySyncPondLibrary {
+  kind: "pond";
+  library: string;
+}
+
+/** Where a Library syncs: a bucket the user owns, or Pond Sync. */
+export type LibrarySyncTarget = LibrarySyncBucket | LibrarySyncPondLibrary;
 
 export type LibrarySyncSecretKind = "password" | "recovery";
 
@@ -22,7 +32,10 @@ export type LibrarySyncBucketFailure =
   | "no_bucket"
   | "unreachable"
   | "bucket_error"
-  | "newer_format";
+  | "newer_format"
+  | "signed_out"
+  | "plan_required"
+  | "quota_exceeded";
 
 /** What the bucket holds: nothing yet, this Library, or another Library. */
 export type LibrarySyncBucketContents =
@@ -54,6 +67,8 @@ export interface LibrarySyncJoin {
 
 export interface LibrarySyncStatus {
   state: LibrarySyncState;
+  /** What the Library syncs through, or null when sync is off. */
+  service: "bucket" | "pond" | null;
   bucket: string | null;
   endpoint: string | null;
   lastSyncedAt: number | null;
@@ -67,15 +82,15 @@ export interface LibrarySyncStatus {
 
 export interface LibrarySyncQueryInputs {
   "librarySync.status": EmptyInput;
-  "librarySync.checkBucket": LibrarySyncBucket;
-  "librarySync.create": { bucket: LibrarySyncBucket; password: string };
+  "librarySync.checkBucket": LibrarySyncTarget;
+  "librarySync.create": { bucket: LibrarySyncTarget; password: string };
   "librarySync.connect": {
-    bucket: LibrarySyncBucket;
+    bucket: LibrarySyncTarget;
     secret: string;
     kind: LibrarySyncSecretKind;
   };
   "librarySync.join": {
-    bucket: LibrarySyncBucket;
+    bucket: LibrarySyncTarget;
     secret: string;
     kind: LibrarySyncSecretKind;
   };
