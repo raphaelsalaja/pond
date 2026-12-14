@@ -15,7 +15,19 @@ final class LibraryModel {
   private static let pageSize = 300
 
   private(set) var saves: [SaveSummary] = []
+  /// Saves outside Trash.
   private(set) var total = 0
+  /// How many Saves the current scope holds, before the search text.
+  private(set) var scopeCount = 0
+  private(set) var folders: [LibraryFolder] = []
+  private(set) var folderCounts: [String: Int] = [:]
+  private(set) var tags: [Facet] = []
+  private(set) var sites: [Facet] = []
+  private(set) var favoriteCount = 0
+  private(set) var unsortedCount = 0
+  private(set) var trashCount = 0
+  /// Why the last edit didn't reach the bucket.
+  var editFailure: String?
   private(set) var refreshing = false
   private(set) var refreshedOnce = false
   private(set) var pulledAt: Date?
@@ -28,6 +40,17 @@ final class LibraryModel {
   var query = "" {
     didSet { if query != oldValue { reload() } }
   }
+  var scope: SaveQuery.Scope = .all {
+    didSet { if scope != oldValue { reload() } }
+  }
+  var kind: SaveQuery.Kind = .any {
+    didSet { if kind != oldValue { reload() } }
+  }
+  var sort: SaveQuery.Sort = .newest {
+    didSet { if sort != oldValue { reload() } }
+  }
+
+  var currentQuery: SaveQuery { SaveQuery(scope: scope, kind: kind, sort: sort, text: query) }
 
   init(saved: SavedLibrary) throws {
     self.saved = saved
@@ -60,33 +83,138 @@ final class LibraryModel {
   }
 
   func reload() {
-    let text = query
+    let query = currentQuery
     Task {
-      let found = (try? await page(text: text, offset: 0)) ?? []
-      guard text == query else { return }
+      let found = (try? await library.saves(query, limit: Self.pageSize, offset: 0)) ?? []
+      guard query == currentQuery else { return }
       saves = found
-      hasMore = found.count == Self.pageSize && text.isEmpty
-      total = (try? await library.count()) ?? found.count
+      hasMore = found.count == Self.pageSize
+      scopeCount = (try? await library.count(query)) ?? found.count
       if pulledAt == nil { pulledAt = try? await library.pulledAt() }
-      if text.isEmpty { pending = (try? await library.pendingRequests()) ?? pending }
+      if query.text.isEmpty { pending = (try? await library.pendingRequests()) ?? pending }
+      await reloadSidebar()
     }
+  }
+
+  /// Refreshes only the tag list, which a Save screen can do while it's open without rebuilding itself.
+  func reloadTags() async {
+    tags = (try? await library.tags()) ?? tags
+  }
+
+  /// Folders, tags, sites and the counts beside them.
+  private func reloadSidebar() async {
+    total = (try? await library.count()) ?? total
+    favoriteCount = (try? await library.count(SaveQuery(scope: .favorites))) ?? favoriteCount
+    unsortedCount = (try? await library.count(SaveQuery(scope: .unsorted))) ?? unsortedCount
+    trashCount = (try? await library.count(SaveQuery(scope: .trash))) ?? trashCount
+    folders = (try? await library.folders()) ?? folders
+    folderCounts = (try? await library.folderCounts()) ?? folderCounts
+    tags = (try? await library.tags()) ?? tags
+    sites = (try? await library.sites()) ?? sites
   }
 
   /// Loads the next page when the grid nears its end.
   func loadMore(after save: SaveSummary) {
-    guard hasMore, query.isEmpty, save.id == saves.last?.id else { return }
+    guard hasMore, save.id == saves.last?.id else { return }
     hasMore = false
+    let query = currentQuery
+    let offset = saves.count
     Task {
-      let next = (try? await page(text: "", offset: saves.count)) ?? []
+      let next = (try? await library.saves(query, limit: Self.pageSize, offset: offset)) ?? []
+      guard query == currentQuery else { return }
       saves.append(contentsOf: next)
       hasMore = next.count == Self.pageSize
     }
   }
 
-  private func page(text: String, offset: Int) async throws -> [SaveSummary] {
-    text.isEmpty
-      ? try await library.recent(limit: Self.pageSize, offset: offset)
-      : try await library.search(text, limit: Self.pageSize)
+  func title(of scope: SaveQuery.Scope) -> String {
+    switch scope {
+    case .all: "All Saves"
+    case .favorites: "Favorites"
+    case .unsorted: "Unsorted"
+    case .trash: "Trash"
+    case .tag(let tag): tag
+    case .site(let site): site
+    case .folder(let id): folders.first { $0.id == id }?.name ?? "Folder"
+    }
+  }
+
+  func folderName(_ id: String) -> String? { folders.first { $0.id == id }?.name }
+
+  // MARK: Editing
+
+  /// The Save as the index holds it now.
+  func current(_ save: SaveSummary) async -> SaveSummary {
+    (try? await library.save(folder: save.folder)) ?? save
+  }
+
+  /// Writes `edits` to the Save and returns it as it is now, or nil with `editFailure` set.
+  /// `refreshLists: false` leaves the grid and sidebar as they are, for a screen that calls `reload()` when it closes:
+  /// changing them while a Save is open rebuilds its screen and ends typing.
+  @discardableResult
+  func edit(_ save: SaveSummary, _ edits: [SaveEdit], refreshLists: Bool = true) async -> SaveSummary? {
+    do {
+      let updated = try await library.edit(folder: save.folder, edits)
+      guard refreshLists else { return updated }
+      if let index = saves.firstIndex(where: { $0.folder == save.folder }) {
+        if matches(updated) {
+          saves[index] = updated
+        } else {
+          saves.remove(at: index)
+          scopeCount = max(0, scopeCount - 1)
+        }
+      }
+      await reloadSidebar()
+      return updated
+    } catch {
+      editFailure = EditFailure(error).message
+      return nil
+    }
+  }
+
+  /// Whether a Save belongs in the current scope, so an edit that moves it out drops it from the grid.
+  private func matches(_ save: SaveSummary) -> Bool {
+    switch scope {
+    case .trash: return save.trashed
+    case _ where save.trashed: return false
+    case .all: return true
+    case .favorites: return save.favorite
+    case .unsorted: return save.folderIds.isEmpty
+    case .folder(let id): return save.folderIds.contains(id)
+    case .tag(let tag): return save.tags.contains(tag)
+    case .site: return true
+    }
+  }
+
+  func deleteForever(_ save: SaveSummary) async {
+    do {
+      try await library.deleteForever(folder: save.folder)
+      saves.removeAll { $0.folder == save.folder }
+      await reloadSidebar()
+    } catch {
+      editFailure = EditFailure(error).message
+    }
+  }
+
+  @discardableResult
+  func createFolder(name: String, parentId: String? = nil) async -> LibraryFolder? {
+    do {
+      let folder = try await library.createFolder(name: name, parentId: parentId)
+      await reloadSidebar()
+      return folder
+    } catch {
+      editFailure = EditFailure(error).message
+      return nil
+    }
+  }
+
+  func renameFolder(_ folder: LibraryFolder, to name: String) async {
+    do {
+      try await library.renameFolder(id: folder.id, to: name)
+      await reloadSidebar()
+    } catch {
+      editFailure = EditFailure(error).message
+    }
   }
 
   // MARK: Saving
@@ -190,6 +318,19 @@ final class LibraryModel {
   var bucketLine: String {
     let host = URL(string: saved.bucket.endpoint)?.host() ?? "Amazon S3"
     return "\(saved.bucket.bucket) at \(host)"
+  }
+}
+
+/// Why an edit didn't reach the bucket.
+struct EditFailure: Error {
+  let message: String
+
+  init(_ error: Error) {
+    message = switch ConnectFailure(error) {
+    case .unreachable: "Couldn't save the change. Check your connection and try again."
+    case .keysRejected: "The bucket refused this iPhone's keys. Connect again in Settings."
+    default: "Couldn't save the change to the bucket. Try again."
+    }
   }
 }
 
