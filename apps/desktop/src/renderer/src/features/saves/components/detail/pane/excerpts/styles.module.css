@@ -49,5 +49,8 @@
 }
 
 .popup {
+  --ds-popup-width: auto;
+  --ds-popup-max-width: min(480px, var(--available-width));
+
   padding: var(--ds-space-lg);
 }

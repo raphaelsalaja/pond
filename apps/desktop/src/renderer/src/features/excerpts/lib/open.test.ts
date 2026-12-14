@@ -116,7 +116,7 @@ describe("where an Excerpt was kept", () => {
         kind: "image-region",
         selector: { rect: { x: 0, y: 0, w: 1, h: 1 }, frameIndex: 2 },
       }),
-    ).toBe("Frame 3");
+    ).toBe("Region of Frame 3");
     expect(excerptPlace(base)).toBeNull();
     expect(excerptTime(9.9)).toBe("0:09");
   });

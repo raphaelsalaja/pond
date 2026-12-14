@@ -28,8 +28,8 @@ export function excerptPlace(excerpt: Excerpt): string | null {
       return `Page ${excerpt.selector.page}`;
     case "image-region":
       return excerpt.selector.frameIndex > 0
-        ? `Frame ${excerpt.selector.frameIndex + 1}`
-        : null;
+        ? `Region of Frame ${excerpt.selector.frameIndex + 1}`
+        : "Region";
     case "time-span":
       return `${excerptTime(excerpt.selector.start)}–${excerptTime(excerpt.selector.end)}`;
     default:

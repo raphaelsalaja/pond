@@ -4,6 +4,7 @@
   gap: var(--ds-space-md);
   width: min(420px, calc(100vw - 48px));
   min-width: 0;
+  max-width: 100%;
 }
 
 .header {
