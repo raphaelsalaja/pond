@@ -902,6 +902,8 @@ it("lists the passages kept from the Save, with how each stands, and drops one t
   await act(async () => root.render(<SaveInspector saveId="a" />));
   expect(window.pond.query).toHaveBeenCalledWith("excerpts.list", {
     sourceId: "a",
+    limit: 1000,
+    offset: 0,
   });
   const list = host.querySelector('[aria-label="Excerpts"]');
   expect(list?.textContent).toBe("The effect held.Source Changed");
