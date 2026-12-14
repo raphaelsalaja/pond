@@ -245,3 +245,25 @@ describe("share page manifest compatibility", () => {
     expect(parsed.success).toBe(true);
   });
 });
+
+it("never publishes a locked Note, not even its title or cover", () => {
+  const plan = planSharePage({
+    kind: "selection",
+    title: "Shared",
+    rows: [
+      row(),
+      row({
+        id: "01LOCKEDNOTE",
+        title: "Diary",
+        source: "local",
+        files: [
+          file("locked_note", "note.locked.json"),
+          file("thumbnail", "thumbnail.png"),
+        ],
+      }),
+    ],
+    options: DEFAULT_SHARE_PAGE_OPTIONS,
+    now: NOW,
+  });
+  expect(plan.saves.map((save) => save.save.title)).toEqual(["Morning light"]);
+});

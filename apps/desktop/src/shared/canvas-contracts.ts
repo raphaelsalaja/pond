@@ -138,6 +138,12 @@ export const CanvasItemSchema = z.discriminatedUnion("kind", [
     /** Hides the title and domain under the image. Omitted while they show. */
     hideDetails: z.boolean().optional(),
   }),
+  /** A passage kept from a Save, shown as it was kept with how its source stands. */
+  z.object({
+    ...frame,
+    kind: z.literal("excerpt"),
+    excerptId: z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/),
+  }),
   z.object({
     ...frame,
     kind: z.literal("note"),
@@ -314,6 +320,7 @@ export interface CanvasQueryInputs {
   "canvases.rename": { id: string; name: string };
   "canvases.update": { id: string; content: CanvasContent };
   "canvases.addSaves": { id: string; saveIds: Array<string> };
+  "canvases.addExcerpts": { id: string; excerptIds: Array<string> };
   "canvases.delete": { id: string };
   "canvases.capture": { x: number; y: number; width: number; height: number };
   "canvases.export": {
@@ -332,6 +339,7 @@ export interface CanvasQueryResults {
   "canvases.rename": { ok: true };
   "canvases.update": { ok: true; updatedAt: number };
   "canvases.addSaves": Canvas;
+  "canvases.addExcerpts": Canvas;
   "canvases.delete": { ok: true };
   "canvases.capture": Uint8Array;
   "canvases.export":

@@ -27,7 +27,7 @@ import { savesRoutes } from "./saves";
 import { sessionImportHandler } from "./session-import";
 import { sessionPendingHandler } from "./session-pending";
 
-/** The CLI, Raycast and MCP send no `Origin`; browsers get extensions plus pages named in `prefs.api.allowedOrigins`. */
+/** The CLI, Alfred and MCP send no `Origin`; browsers get extensions plus pages named in `prefs.api.allowedOrigins`. */
 export function isAllowedOrigin(
   origin: string | undefined,
   extraAllowed: ReadonlyArray<string>,

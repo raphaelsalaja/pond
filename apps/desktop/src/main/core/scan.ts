@@ -54,6 +54,7 @@ import { libraryRoot, saveDirIn, trashSaveDirIn } from "../paths";
 import { syncDeletedSources } from "./deleted-sources-bundle";
 import { withEmbeddingInputCheck } from "./embedding-input";
 import { readEnrichmentSidecar } from "./enrichment-sidecar";
+import { reconcileLibraryExcerpts } from "./excerpts/active-excerpts";
 import { broadcastSyncAction, withMutationScope } from "./executor";
 import { runLibraryTransfer } from "./library-transfers";
 import { startLibraryWatch } from "./library-watch";
@@ -79,6 +80,7 @@ export async function reconcileLibrary(): Promise<{
       syncDeletedSources(db, root);
       /** Memory is a few small files, so it's back before the Saves scan, which can take minutes on a fresh index. */
       await reconcileMemoryQuietly(db, root);
+      await reconcileExcerptsQuietly(db, root);
       return reconcileLibraryIndex({
         db,
         root,
@@ -94,6 +96,13 @@ export async function reconcileLibrary(): Promise<{
 async function reconcileMemoryQuietly(db: Db, root: string): Promise<void> {
   await reconcileLibraryMemory(db, root).catch((cause: unknown) =>
     log.warn("[pond memory] reconcile failed", cause),
+  );
+}
+
+/** Excerpts have their own index; a file Pond can't read there never stops the Saves scan. */
+async function reconcileExcerptsQuietly(db: Db, root: string): Promise<void> {
+  await reconcileLibraryExcerpts(db, root).catch((cause: unknown) =>
+    log.warn("[pond excerpts] reconcile failed", cause),
   );
 }
 
@@ -122,6 +131,7 @@ async function reconcileLibraryChanges(
   await runLibraryTransfer(async () => {
     const db = await getDb();
     if (changes.memory) await reconcileMemoryQuietly(db, root);
+    if (changes.excerpts) await reconcileExcerptsQuietly(db, root);
     if (changes.saves.size === 0 && !changes.organization) return;
     await applyLibraryChanges(
       { db, root, mutate: withMutationScope, changed: broadcastSyncAction },

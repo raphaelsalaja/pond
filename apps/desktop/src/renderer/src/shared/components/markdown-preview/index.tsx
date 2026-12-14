@@ -1,4 +1,4 @@
-import type { Link, Node, PhrasingContent, RootContent } from "mdast";
+import type { Image, Link, Node, PhrasingContent, RootContent } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
@@ -54,6 +54,28 @@ type RenderLinkBlock = (link: LinkBlock, text: ReactNode) => ReactNode;
 
 const LinkBlockContext = createContext<RenderLinkBlock | null>(null);
 
+/** Turns an image's address into one the preview may load, or null to show its alt text. */
+type ResolveImage = (url: string) => string | null;
+
+const ImageContext = createContext<ResolveImage | null>(null);
+
+function PreviewImage({ node }: { node: Image }) {
+  const resolve = use(ImageContext);
+  const src = resolve?.(node.url) ?? null;
+  if (!src) {
+    return node.alt ? <span className={styles.muted}>{node.alt}</span> : null;
+  }
+  return (
+    <img
+      className={styles.image}
+      src={src}
+      alt={node.alt ?? ""}
+      loading="lazy"
+      decoding="async"
+    />
+  );
+}
+
 function textOf(nodes: ReadonlyArray<PhrasingContent>): string {
   return nodes
     .map((node) =>
@@ -102,6 +124,7 @@ function Phrase({ node }: { node: PhrasingContent }): ReactNode {
     case "linkReference":
       return <span className={styles.link}>{phrasing(node.children)}</span>;
     case "image":
+      return <PreviewImage node={node} />;
     case "imageReference":
       return node.alt ? <span className={styles.muted}>{node.alt}</span> : null;
     case "break":
@@ -192,18 +215,21 @@ function Block({ node }: { node: RootContent }): ReactNode {
  * Markdown drawn as a quiet document for cards and previews: headings,
  * emphasis, lists and checkboxes, quotes, code and tables, without links
  * that navigate or anything that loads. `renderLinkBlock` may draw a link
- * alone on its line as a block, such as an embedded Save.
+ * alone on its line as a block, such as an embedded Save. `resolveImage`
+ * lets images it vouches for load; any other shows its alt text.
  */
 export function MarkdownPreview({
   markdown,
   maxBlocks = 24,
   className,
   renderLinkBlock,
+  resolveImage,
 }: {
   markdown: string;
   maxBlocks?: number;
   className?: string;
   renderLinkBlock?: RenderLinkBlock;
+  resolveImage?: ResolveImage;
 }) {
   const blocks = useMemo(
     () => parseMarkdownBlocks(markdown, maxBlocks),
@@ -211,11 +237,15 @@ export function MarkdownPreview({
   );
   return (
     <LinkBlockContext value={renderLinkBlock ?? null}>
-      <div className={className ? `${styles.root} ${className}` : styles.root}>
-        {blocks.map((node) => (
-          <Block key={keyOf(node)} node={node} />
-        ))}
-      </div>
+      <ImageContext value={resolveImage ?? null}>
+        <div
+          className={className ? `${styles.root} ${className}` : styles.root}
+        >
+          {blocks.map((node) => (
+            <Block key={keyOf(node)} node={node} />
+          ))}
+        </div>
+      </ImageContext>
     </LinkBlockContext>
   );
 }

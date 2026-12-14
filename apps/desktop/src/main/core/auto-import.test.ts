@@ -19,8 +19,9 @@ const autoImport = createAutoImport({
     folders = next;
   },
   async ingest({ path, folderId }) {
-    imported.push(await readFile(path, "utf8"));
-    owners.push(`${await readFile(path, "utf8")}:${folderId}`);
+    const contents = await readFile(path, "utf8");
+    imported.push(contents);
+    owners.push(`${contents}:${folderId}`);
     return { ok: true, id: `save-${imported.length}` };
   },
   async trash() {},
@@ -68,22 +69,22 @@ it("keeps every added folder and imports from each of them", async () => {
   expect(first.id).not.toBe(second.id);
 
   vi.setSystemTime(Date.now() + 5000);
+  /** A file is logged after it imports, so wait for the log, not the import. */
   await vi.waitFor(
-    () => expect(imported.toSorted()).toEqual(["mood", "shot"]),
+    async () =>
+      expect(
+        (await autoImport.status()).folders.map((folder) => [
+          basename(folder.path),
+          folder.history.map((entry) => entry.name),
+        ]),
+      ).toEqual([
+        ["Inspiration", ["moodboard.txt"]],
+        ["Screenshots", ["shot.txt"]],
+      ]),
     { timeout: 5000 },
   );
+  expect(imported.toSorted()).toEqual(["mood", "shot"]);
   expect(owners.toSorted()).toEqual([`mood:${first.id}`, `shot:${second.id}`]);
-
-  const status = await autoImport.status();
-  expect(
-    status.folders.map((folder) => [
-      basename(folder.path),
-      folder.history.map((entry) => entry.name),
-    ]),
-  ).toEqual([
-    ["Inspiration", ["moodboard.txt"]],
-    ["Screenshots", ["shot.txt"]],
-  ]);
 });
 
 it("adds nothing when the folder is already watched", async () => {

@@ -1,16 +1,34 @@
 import { Select as Base } from "@base-ui/react/select";
 import { IconCheck as Check, IconChevronDown as Expand } from "@pond/icons";
 import { clsx as cn } from "clsx";
+import { createContext, use, useCallback, useRef } from "react";
+import type { Ref } from "react";
 import { renderSelectSpec } from "./items";
 import type { SelectItemSpec } from "./items";
 import styles from "./styles.module.css";
 
 export type { SelectItemSpec } from "./items";
 
+type TriggerRef = { current: HTMLElement | null };
+
+/** The open list measures its room from the trigger. */
+const TriggerContext = createContext<TriggerRef>({ current: null });
+
+function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
+  if (!ref) return;
+  if ("current" in ref) ref.current = value;
+  else ref(value);
+}
+
 function Root<Value, Multiple extends boolean | undefined = false>(
   props: Base.Root.Props<Value, Multiple>,
 ) {
-  return <Base.Root {...props} />;
+  const trigger = useRef<HTMLElement>(null);
+  return (
+    <TriggerContext value={trigger}>
+      <Base.Root {...props} />
+    </TriggerContext>
+  );
 }
 
 function Label({ className, ...props }: Base.Label.Props) {
@@ -30,10 +48,20 @@ function Trigger({
   size = "sm",
   width,
   children,
+  ref,
   ...props
 }: TriggerProps) {
+  const triggerRef = use(TriggerContext);
+  const attach = useCallback(
+    (node: HTMLButtonElement | null) => {
+      triggerRef.current = node;
+      assignRef(ref, node);
+    },
+    [triggerRef, ref],
+  );
   return (
     <Base.Trigger
+      ref={attach}
       data-variant={variant}
       data-size={size}
       data-width={width}
@@ -66,21 +94,85 @@ function Portal(props: Base.Portal.Props) {
   return <Base.Portal {...props} />;
 }
 
+/** The gap an open list keeps from the window's top and bottom edges. */
+const WINDOW_EDGE = 8;
+
+/**
+ * Writes `--window-room` on the positioner: the height from its trigger to the window edge on the
+ * side the list opened. The list caps itself to it as well as to `--available-height`, which can
+ * stay at Base UI's `100vh` placeholder and let a list that opens upward run past the top of the
+ * window (#1268). It measures the trigger, not the list, because an upward list's own edge moves as
+ * the cap shrinks it.
+ */
+function trackWindowRoom(
+  node: HTMLDivElement,
+  trigger: TriggerRef,
+  gap: number,
+) {
+  const view = node.ownerDocument.defaultView ?? window;
+  const update = () => {
+    const height = view.innerHeight;
+    const anchor = trigger.current?.getBoundingClientRect();
+    let room = height - WINDOW_EDGE * 2;
+    if (anchor && node.dataset.side === "top") {
+      room = anchor.top - gap - WINDOW_EDGE;
+    } else if (anchor && node.dataset.side === "bottom") {
+      room = height - anchor.bottom - gap - WINDOW_EDGE;
+    }
+    const value = `${Math.max(0, Math.floor(room))}px`;
+    if (node.style.getPropertyValue("--window-room") !== value) {
+      node.style.setProperty("--window-room", value);
+    }
+  };
+  update();
+  const observer = new MutationObserver(update);
+  observer.observe(node, {
+    attributes: true,
+    attributeFilter: ["style", "data-side"],
+  });
+  view.addEventListener("resize", update);
+  return () => {
+    observer.disconnect();
+    view.removeEventListener("resize", update);
+  };
+}
+
+interface PositionerProps extends Omit<Base.Positioner.Props, "sideOffset"> {
+  sideOffset?: number;
+}
+
 function Positioner({
   className,
   sideOffset = 4,
   align = "start",
   alignItemWithTrigger = false,
   positionMethod = "fixed",
+  collisionPadding = WINDOW_EDGE,
+  ref,
   ...props
-}: Base.Positioner.Props) {
+}: PositionerProps) {
+  const triggerRef = use(TriggerContext);
+  const attach = useCallback(
+    (node: HTMLDivElement | null) => {
+      assignRef(ref, node);
+      if (!node) return;
+      const stop = trackWindowRoom(node, triggerRef, sideOffset);
+      return () => {
+        stop();
+        assignRef(ref, null);
+      };
+    },
+    [ref, triggerRef, sideOffset],
+  );
   return (
     <Base.Positioner
+      ref={attach}
       sideOffset={sideOffset}
       align={align}
       alignItemWithTrigger={alignItemWithTrigger}
       /** Fixed keeps a long list from adding scroll area to the document, which shifted the whole app up (#839). */
       positionMethod={positionMethod}
+      collisionPadding={collisionPadding}
       data-type="select"
       className={cn(styles.positioner, className)}
       {...props}

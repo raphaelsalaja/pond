@@ -24,6 +24,41 @@ describe("image inspector toolbar", () => {
   const labeled = (label: string) =>
     host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
 
+  it("offers to keep the crop as an Excerpt in crop mode", async () => {
+    const noop = vi.fn();
+    const makeExcerpt = vi.fn();
+    const render = (canCrop: boolean) =>
+      act(async () =>
+        root.render(
+          <ImageControls.Hud
+            actual={1}
+            active
+            busy={false}
+            canCrop={canCrop}
+            saveId="image"
+            mode="crop"
+            onActualSize={noop}
+            onApplyCrop={noop}
+            onCancelCrop={noop}
+            onFit={noop}
+            onFlip={noop}
+            onRotate={noop}
+            onSaveCrop={noop}
+            onMakeExcerpt={makeExcerpt}
+            onToggleCrop={noop}
+            onZoomIn={noop}
+            onZoomOut={noop}
+            onZoomRatio={noop}
+          />,
+        ),
+      );
+    await render(false);
+    expect(labeled("Make Excerpt")?.disabled).toBe(true);
+    await render(true);
+    await act(async () => labeled("Make Excerpt")?.click());
+    expect(makeExcerpt).toHaveBeenCalledOnce();
+  });
+
   it("shows the compact image action sequence at the small size", async () => {
     const noop = vi.fn();
     await act(async () =>
