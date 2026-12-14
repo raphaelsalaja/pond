@@ -145,7 +145,7 @@ exports.run = async (ctx) => {
   await ctx.waitFor(
     () =>
       ctx.eval(
-        `document.body.textContent.includes("Synced") && !document.body.textContent.includes("Not synced yet") && document.body.textContent.includes("Free trial until")`,
+        `document.body.textContent.includes("Synced") && !document.body.textContent.includes("Not synced yet") && document.body.textContent.includes("Signed in as")`,
       ),
     60_000,
   );
