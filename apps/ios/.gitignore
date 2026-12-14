@@ -3,3 +3,4 @@ DerivedData/
 *.xcodeproj/
 xcuserdata/
 .swiftpm/
+Pond/Info.plist

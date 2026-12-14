@@ -1,5 +1,10 @@
-/** Sets up Library sync from Settings against a local S3-style bucket, then checks the bucket holds only sealed objects. */
+/**
+ * Sets up Library sync from Settings against a local S3-style bucket, then checks the bucket holds only sealed objects.
+ * With `POND_PROOF_BUCKET_DUMP=<folder>`, it also writes every object there, for `apps/ios/scripts/local-bucket.mjs` to serve to the iPhone app.
+ */
+const { mkdirSync, writeFileSync } = require("node:fs");
 const { createServer } = require("node:http");
+const path = require("node:path");
 
 /** Just enough of the S3 API for Library sync: GET, PUT and HEAD on objects, and ListObjectsV2 with a delimiter. */
 function startBucket() {
@@ -154,4 +159,13 @@ exports.run = async (ctx) => {
   console.log(
     `library-sync: bucket holds ${keys.length} sealed objects, ${bytes} bytes`,
   );
+  const dump = process.env.POND_PROOF_BUCKET_DUMP;
+  if (dump) {
+    for (const [key, body] of bucket.objects) {
+      const file = path.join(dump, "pond", key);
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, body);
+    }
+    console.log(`library-sync: wrote the bucket to ${dump}`);
+  }
 };
