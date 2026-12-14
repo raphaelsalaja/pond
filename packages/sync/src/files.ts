@@ -116,6 +116,44 @@ export function createNodeFiles(
   }
 
   /**
+   * Windows refuses to move a file onto a folder with EPERM, which reads like a permissions
+   * problem. Every platform gets EISDIR instead, so the engine knows this path is a folder here.
+   */
+  async function assertNotFolder(path: string): Promise<void> {
+    const info = await stat(native(path)).catch((cause: unknown) => {
+      if (isMissing(cause)) return null;
+      throw cause;
+    });
+    if (info?.isDirectory()) {
+      throw Object.assign(new Error(`${path} is a folder here.`), {
+        code: "EISDIR",
+      });
+    }
+  }
+
+  /**
+   * Makes the folders above `path`. When one of them is a file here, as when another device made
+   * it a folder, throws ENOTDIR on every platform, where Windows might say ENOENT or EEXIST.
+   */
+  async function makeParents(path: string): Promise<void> {
+    try {
+      await mkdir(dirname(native(path)), { recursive: true });
+    } catch (cause) {
+      const parts = path.split("/").slice(0, -1);
+      for (let end = 1; end <= parts.length; end += 1) {
+        const folder = parts.slice(0, end).join("/");
+        const info = await stat(native(folder)).catch(() => null);
+        if (info && !info.isDirectory()) {
+          throw Object.assign(new Error(`${folder} is a file here.`), {
+            code: "ENOTDIR",
+          });
+        }
+      }
+      throw cause;
+    }
+  }
+
+  /**
    * Refuses a write or delete whose folder resolves outside the Library, as through a
    * symlinked folder. Checks the nearest folder that exists, before anything is created.
    */
@@ -213,7 +251,8 @@ export function createNodeFiles(
       await mkdir(dirname(temp), { recursive: true });
       try {
         await pipeline(parts, createWriteStream(temp));
-        await mkdir(dirname(native(path)), { recursive: true });
+        await makeParents(path);
+        await assertNotFolder(path);
         /** Checked again just before the move, so an edit made during the download survives. */
         if (!sameStat(await statFile(path), expected)) {
           await rm(temp, { force: true });
