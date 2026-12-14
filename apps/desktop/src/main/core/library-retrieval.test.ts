@@ -14,6 +14,7 @@ function fakeDb(input: {
   candidates?: Array<{ id: string; rank: number }>;
   knnClip?: Array<{ id: string; distance: number }>;
   knnText?: Array<{ id: string; distance: number }>;
+  kept?: Array<{ id: string }>;
   rows?: Array<RetrievalRecord>;
 }) {
   const where = vi.fn<(condition: SQL | undefined) => void>();
@@ -29,6 +30,7 @@ function fakeDb(input: {
       return rows.map(({ id }) => ({ id }));
     },
     lexicalCandidates: () => input.candidates ?? [],
+    keptCandidates: () => input.kept ?? [],
     neighbors: (kind, _vector, limit) => {
       neighborLimits.push(limit);
       return kind === "media" ? (input.knnClip ?? []) : (input.knnText ?? []);
@@ -73,6 +75,21 @@ const localMedia = (
 });
 
 describe("LibraryRetrievalService", () => {
+  it("finds a Save by a passage the person kept from it, and fuses it with its own text", async () => {
+    const { db } = fakeDb({
+      candidates: [{ id: "both", rank: -2 }],
+      kept: [{ id: "kept-only" }, { id: "both" }],
+      rows: [arenaVideo("both", 100), arenaVideo("kept-only", 200)],
+    });
+    const result = await retrieveLibraryWithStore(db, {
+      query: "risograph",
+    });
+    expect(result.hits.map((hit) => [hit.id, hit.channels])).toEqual([
+      ["both", ["fts", "excerpt"]],
+      ["kept-only", ["excerpt"]],
+    ]);
+  });
+
   it("builds safe prefix FTS expressions", () => {
     expect(toFtsMatchQuery("Suspiria lighting")).toBe(
       '"Suspiria"* AND "lighting"*',

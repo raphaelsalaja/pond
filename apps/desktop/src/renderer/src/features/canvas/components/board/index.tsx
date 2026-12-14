@@ -67,6 +67,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useExcerptViews } from "@/features/excerpts";
 import {
   buildSaveLinkItems,
   createNoteSave,
@@ -106,6 +107,7 @@ import { commandForKey, glyphsFor } from "../../lib/commands";
 import type { CanvasCommand } from "../../lib/commands";
 import {
   alignFrames,
+  boardKey,
   branchOf,
   CONNECTOR_STYLE,
   clipOf,
@@ -123,6 +125,7 @@ import {
   newId,
   noteAt,
   pasteOf,
+  placeExcerpts,
   placeSaves,
   placeSavesBeside,
   reorder,
@@ -172,6 +175,8 @@ import { CodeItem } from "../code-item";
 import { ConnectorEdge as ConnectorEdgeView } from "../connector-edge";
 import { DrawLayer } from "../draw-layer";
 import { DrawingItem } from "../drawing-item";
+import { ExcerptItem } from "../excerpt-item";
+import { BoardExcerptsContext } from "../excerpt-item/context";
 import { FigureItem } from "../figure-item";
 import { Guides } from "../guides";
 import { Minimap } from "../minimap";
@@ -197,6 +202,7 @@ import styles from "./styles.module.css";
 
 const NODE_TYPES: NodeTypes = {
   save: SaveItem,
+  excerpt: ExcerptItem,
   note: NoteItem,
   text: TextItem,
   drawing: DrawingItem,
@@ -227,14 +233,22 @@ function parseClip(raw: string): CanvasSnapshot | null {
   }
 }
 
-type ColoredNode = Exclude<CanvasNode, { type: "save" | "text" | "code" }>;
+type ColoredNode = Exclude<
+  CanvasNode,
+  { type: "save" | "excerpt" | "text" | "code" }
+>;
 type StyledNode = Extract<
   CanvasNode,
   { type: "note" | "text" | "figure" | "table" | "topic" }
 >;
 
 function isColored(node: CanvasNode): node is ColoredNode {
-  return node.type !== "save" && node.type !== "text" && node.type !== "code";
+  return (
+    node.type !== "save" &&
+    node.type !== "excerpt" &&
+    node.type !== "text" &&
+    node.type !== "code"
+  );
 }
 
 function isStyled(node: CanvasNode): node is StyledNode {
@@ -273,7 +287,9 @@ function withText(node: CanvasNode, text: string): CanvasNode {
 }
 
 function hasText(node: CanvasNode): boolean {
-  return node.type !== "save" && node.type !== "drawing";
+  return (
+    node.type !== "save" && node.type !== "excerpt" && node.type !== "drawing"
+  );
 }
 
 function inkSize(
@@ -503,9 +519,24 @@ export function Board({ canvas }: BoardProps) {
     [current, history, restore],
   );
 
+  const addExcerpts = useCallback(
+    (excerptIds: ReadonlyArray<string>) => {
+      const onBoard = new Set(
+        latest.current.nodes.flatMap((node) =>
+          node.type === "excerpt" ? [node.data.excerptId] : [],
+        ),
+      );
+      const fresh = [...new Set(excerptIds)]
+        .filter((id) => !onBoard.has(id))
+        .slice(0, Math.max(0, CANVAS_ITEM_LIMIT - latest.current.nodes.length));
+      if (fresh.length) insert(placeExcerpts(fresh, viewCenter()));
+    },
+    [insert, viewCenter],
+  );
+
   useEffect(
-    () => canvases.attachBoard({ id: canvas.id, addSaves }),
-    [addSaves, canvas.id],
+    () => canvases.attachBoard({ id: canvas.id, addSaves, addExcerpts }),
+    [addExcerpts, addSaves, canvas.id],
   );
 
   const saveIdsKey = useMemo(
@@ -521,6 +552,25 @@ export function Board({ canvas }: BoardProps) {
         .join("\n"),
     [nodes],
   );
+
+  const excerptIdsKey = useMemo(
+    () =>
+      [
+        ...new Set(
+          nodes.flatMap((node) =>
+            node.type === "excerpt" ? [node.data.excerptId] : [],
+          ),
+        ),
+      ]
+        .toSorted((a, b) => a.localeCompare(b))
+        .join(","),
+    [nodes],
+  );
+  const excerptIds = useMemo(
+    () => (excerptIdsKey ? excerptIdsKey.split(",") : []),
+    [excerptIdsKey],
+  );
+  const boardExcerpts = useExcerptViews(excerptIds);
 
   useEffect(() => {
     let live = true;
@@ -1176,9 +1226,10 @@ export function Board({ canvas }: BoardProps) {
     const clip = parseClip(data.getData(CLIP_TYPE));
     if (clip) {
       const onBoard = new Set(
-        latest.current.nodes.flatMap((node) =>
-          node.type === "save" ? [node.data.saveId] : [],
-        ),
+        latest.current.nodes.flatMap((node) => {
+          const key = boardKey(toItem(node));
+          return key === null ? [] : [key];
+        }),
       );
       const copy = pasteOf(clip, at, onBoard);
       if (copy.items.length) {
@@ -1540,7 +1591,7 @@ export function Board({ canvas }: BoardProps) {
           grouped: picked.some((node) => node.data.group),
           movable: picked.filter((node) => !isLocked(node)).length,
           locked: picked.length > 0 && picked.every(isLocked),
-          duplicable: picked.some((node) => node.type !== "save"),
+          duplicable: picked.some((node) => boardKey(toItem(node)) === null),
           canRotate: picked.some(
             (node) => node.type !== "section" && !isLocked(node),
           ),
@@ -1867,337 +1918,345 @@ export function Board({ canvas }: BoardProps) {
   };
   return (
     <BoardContext.Provider value={actions}>
-      <SpecContextMenu buildItems={menuItems}>
-        <div
-          ref={wrapper}
-          className={styles.board}
-          role="application"
-          aria-label={canvas.name}
-          aria-roledescription="canvas"
-          data-tool={tool}
-          data-connecting={connecting || undefined}
-          data-multiple={selected.length > 1 || undefined}
-          data-exporting={exporting || undefined}
-          tabIndex={-1}
-          onPointerMove={(event) => {
-            pointer.current = { x: event.clientX, y: event.clientY };
-          }}
-          onPointerLeave={() => {
-            pointer.current = null;
-          }}
-          onCopy={(event) => {
-            if (isEditableTarget(event.target)) return;
-            if (writeClip(event.clipboardData)) event.preventDefault();
-          }}
-          onCut={(event) => {
-            if (isEditableTarget(event.target)) return;
-            if (!writeClip(event.clipboardData)) return;
-            event.preventDefault();
-            void flow.deleteElements({
-              nodes: latest.current.nodes.filter((node) => node.selected),
-            });
-          }}
-          onPaste={(event) => {
-            if (isEditableTarget(event.target)) return;
-            if (!pasteFrom(event.clipboardData)) return;
-            event.preventDefault();
-            event.stopPropagation();
-          }}
-          onKeyDownCapture={(event) => {
-            if (isEditableTarget(event.target)) return;
-            const command = commandForKey(event);
-            if (command?.type !== "nudge") return;
-            /** React Flow moves focused nodes on arrow keys too, so the board takes the key first. */
-            if (!nudge(command.x, command.y)) return;
-            event.preventDefault();
-            event.stopPropagation();
-          }}
-          onKeyDown={(event) => {
-            if (isEditableTarget(event.target)) return;
-            const command = commandForKey(event);
-            if (command && command.type !== "copy" && command.type !== "cut") {
-              if (command.type === "nudge") return;
+      <BoardExcerptsContext value={boardExcerpts}>
+        <SpecContextMenu buildItems={menuItems}>
+          <div
+            ref={wrapper}
+            className={styles.board}
+            role="application"
+            aria-label={canvas.name}
+            aria-roledescription="canvas"
+            data-tool={tool}
+            data-connecting={connecting || undefined}
+            data-multiple={selected.length > 1 || undefined}
+            data-exporting={exporting || undefined}
+            tabIndex={-1}
+            onPointerMove={(event) => {
+              pointer.current = { x: event.clientX, y: event.clientY };
+            }}
+            onPointerLeave={() => {
+              pointer.current = null;
+            }}
+            onCopy={(event) => {
+              if (isEditableTarget(event.target)) return;
+              if (writeClip(event.clipboardData)) event.preventDefault();
+            }}
+            onCut={(event) => {
+              if (isEditableTarget(event.target)) return;
+              if (!writeClip(event.clipboardData)) return;
               event.preventDefault();
-              run(command);
-              return;
-            }
-            if (event.metaKey || event.ctrlKey || event.altKey) return;
-            if (event.key === "Enter" && selected.length === 1 && only) {
-              event.preventDefault();
-              if (openable) {
-                openSave(openable);
-              } else if (hasText(only) && !isLocked(only)) {
-                actions.startEditing(only.id);
-              }
-              return;
-            }
-            if (
-              event.key === "Tab" &&
-              selected.length === 1 &&
-              only?.type === "topic"
-            ) {
-              event.preventDefault();
-              actions.branch(only.id, "child");
-              return;
-            }
-            if (event.key === "Enter" && connectorBarId) {
-              event.preventDefault();
-              actions.startEditing(connectorBarId);
-              return;
-            }
-            if (event.key === "Escape") {
-              if (croppingId) {
-                setCroppingId(null);
-                return;
-              }
-              setKept(false);
-              setTool("select");
-              return;
-            }
-            const next = toolForKey(event.key, event.shiftKey);
-            if (next) {
-              event.preventDefault();
-              setKept(false);
-              setTool(next);
-            }
-          }}
-          onDragOver={(event) => {
-            const types = new Set(Array.from(event.dataTransfer.types));
-            if (
-              !isLibrarySaveDrag(event.dataTransfer) &&
-              !types.has("Files") &&
-              !types.has("text/uri-list")
-            ) {
-              return;
-            }
-            event.preventDefault();
-            event.stopPropagation();
-            event.dataTransfer.dropEffect = "copy";
-          }}
-          onDrop={(event) => {
-            const at = flow.screenToFlowPosition({
-              x: event.clientX,
-              y: event.clientY,
-            });
-            if (isLibrarySaveDrag(event.dataTransfer)) {
+              void flow.deleteElements({
+                nodes: latest.current.nodes.filter((node) => node.selected),
+              });
+            }}
+            onPaste={(event) => {
+              if (isEditableTarget(event.target)) return;
+              if (!pasteFrom(event.clipboardData)) return;
               event.preventDefault();
               event.stopPropagation();
-              addSaves(saveDropIds(event.dataTransfer), at);
-              return;
-            }
-            event.preventDefault();
-            event.stopPropagation();
-            const plan = pasteImportOf(event.dataTransfer);
-            if (plan && plan.kind !== "clipboard") void importAt(plan, at);
-          }}
-        >
-          <ReactFlow<CanvasNode, ConnectorEdge>
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={NODE_TYPES}
-            edgeTypes={EDGE_TYPES}
-            defaultViewport={canvas.viewport}
-            onlyRenderVisibleElements={nodes.length > LARGE_BOARD}
-            minZoom={0.05}
-            maxZoom={8}
-            connectionMode={ConnectionMode.Loose}
-            connectionRadius={40}
-            deleteKeyCode={["Backspace", "Delete"]}
-            multiSelectionKeyCode={["Meta", "Shift"]}
-            selectionMode={SelectionMode.Partial}
-            selectionOnDrag={tool === "select"}
-            panOnDrag={tool === "hand" ? true : tool === "select" ? [1] : false}
-            panOnScroll
-            elevateNodesOnSelect={false}
-            elementsSelectable={tool === "select"}
-            nodesDraggable={tool === "select"}
-            nodesConnectable={tool === "select"}
-            proOptions={{ hideAttribution: true }}
-            isValidConnection={(connection) =>
-              connection.source !== connection.target
-            }
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            onConnect={onConnect}
-            onReconnect={onReconnect}
-            connectOnClick={false}
-            onConnectStart={() => setConnecting(true)}
-            onConnectEnd={onConnectEnd}
-            onSelectionChange={onSelectionChange}
-            onNodeDragStart={(_, __, dragged) => startDrag(dragged)}
-            onSelectionDragStart={(_, dragged) => startDrag(dragged)}
-            onNodeDragStop={stopDrag}
-            onSelectionDragStop={stopDrag}
-            onBeforeDelete={async () => {
-              record();
-              return true;
             }}
-            onMoveEnd={(_, next) => {
-              viewport.current = next;
-              flush();
+            onKeyDownCapture={(event) => {
+              if (isEditableTarget(event.target)) return;
+              const command = commandForKey(event);
+              if (command?.type !== "nudge") return;
+              /** React Flow moves focused nodes on arrow keys too, so the board takes the key first. */
+              if (!nudge(command.x, command.y)) return;
+              event.preventDefault();
+              event.stopPropagation();
             }}
-            onNodeDoubleClick={(_, node) => {
-              if (tool !== "select") return;
-              if (node.type === "save") {
-                if (pool.get(node.data.saveId)) {
-                  openSave(node.data.saveId);
+            onKeyDown={(event) => {
+              if (isEditableTarget(event.target)) return;
+              const command = commandForKey(event);
+              if (
+                command &&
+                command.type !== "copy" &&
+                command.type !== "cut"
+              ) {
+                if (command.type === "nudge") return;
+                event.preventDefault();
+                run(command);
+                return;
+              }
+              if (event.metaKey || event.ctrlKey || event.altKey) return;
+              if (event.key === "Enter" && selected.length === 1 && only) {
+                event.preventDefault();
+                if (openable) {
+                  openSave(openable);
+                } else if (hasText(only) && !isLocked(only)) {
+                  actions.startEditing(only.id);
                 }
-              } else if (hasText(node) && !isLocked(node)) {
-                actions.startEditing(node.id);
+                return;
+              }
+              if (
+                event.key === "Tab" &&
+                selected.length === 1 &&
+                only?.type === "topic"
+              ) {
+                event.preventDefault();
+                actions.branch(only.id, "child");
+                return;
+              }
+              if (event.key === "Enter" && connectorBarId) {
+                event.preventDefault();
+                actions.startEditing(connectorBarId);
+                return;
+              }
+              if (event.key === "Escape") {
+                if (croppingId) {
+                  setCroppingId(null);
+                  return;
+                }
+                setKept(false);
+                setTool("select");
+                return;
+              }
+              const next = toolForKey(event.key, event.shiftKey);
+              if (next) {
+                event.preventDefault();
+                setKept(false);
+                setTool(next);
               }
             }}
-            onNodeContextMenu={(_, node) => {
-              menuKind.current = "nodes";
-              if (node.selected) return;
-              setNodes((existing) =>
-                existing.map((entry) => ({
-                  ...entry,
-                  selected: entry.id === node.id,
-                })),
-              );
-              setEdges((existing) =>
-                existing.map((edge) => ({ ...edge, selected: false })),
-              );
+            onDragOver={(event) => {
+              const types = new Set(Array.from(event.dataTransfer.types));
+              if (
+                !isLibrarySaveDrag(event.dataTransfer) &&
+                !types.has("Files") &&
+                !types.has("text/uri-list")
+              ) {
+                return;
+              }
+              event.preventDefault();
+              event.stopPropagation();
+              event.dataTransfer.dropEffect = "copy";
             }}
-            onSelectionContextMenu={() => {
-              menuKind.current = "nodes";
-            }}
-            onEdgeContextMenu={(_, edge) => {
-              menuKind.current = "edge";
-              setNodes((existing) =>
-                existing.map((node) => ({ ...node, selected: false })),
-              );
-              setEdges((existing) =>
-                existing.map((entry) => ({
-                  ...entry,
-                  selected: entry.id === edge.id,
-                })),
-              );
-            }}
-            onPaneContextMenu={() => {
-              menuKind.current = "pane";
-            }}
-            onEdgeDoubleClick={(_, edge) => {
-              if (tool === "select") actions.startEditing(edge.id);
-            }}
-            onPaneClick={() => {
-              if (croppingId) setCroppingId(null);
+            onDrop={(event) => {
+              const at = flow.screenToFlowPosition({
+                x: event.clientX,
+                y: event.clientY,
+              });
+              if (isLibrarySaveDrag(event.dataTransfer)) {
+                event.preventDefault();
+                event.stopPropagation();
+                addSaves(saveDropIds(event.dataTransfer), at);
+                return;
+              }
+              event.preventDefault();
+              event.stopPropagation();
+              const plan = pasteImportOf(event.dataTransfer);
+              if (plan && plan.kind !== "clipboard") void importAt(plan, at);
             }}
           >
-            <Background
-              variant={BackgroundVariant.Dots}
-              gap={GRID}
-              size={1.5}
-              className={styles.dots}
-            />
-            {tool === "pen" ? (
-              <DrawLayer
-                color={color}
-                size={
-                  penMode === "highlight"
-                    ? HIGHLIGHT_SIZE
-                    : penMode === "erase"
-                      ? 18
-                      : PEN_SIZE
-                }
-                mode={penMode}
-                onStroke={onStroke}
-                onErase={onErase}
-              />
-            ) : null}
-            {isStamp(tool) ? <PlaceLayer onPlace={placeStamp} /> : null}
-            {tool === "select" &&
-            !dragging &&
-            !editingId &&
-            !croppingId &&
-            selected.length === 1 &&
-            only &&
-            only.type !== "section" &&
-            !isLocked(only) ? (
-              <Affordance
-                frame={frameOf(only)}
-                rotation={only.data.rotation}
-                min={MIN_SIZE[only.type]}
-                onStart={record}
-                onRotate={(rotation) => {
-                  const id = only.id;
-                  setNodes((existing) =>
-                    existing.map((node) =>
-                      node.id === id ? withData(node, { rotation }) : node,
-                    ),
-                  );
-                }}
-                onResize={(box) => {
-                  const id = only.id;
-                  setNodes((existing) =>
-                    existing.map((node) =>
-                      node.id === id ? withBox(node, box) : node,
-                    ),
-                  );
-                }}
-              />
-            ) : null}
-            {tool === "select" && selected.length > 1 ? (
-              <SelectionFrame
-                frame={flow.getNodesBounds(selected)}
-                resizable={!dragging && !selected.some(isLocked)}
-                onResizeStart={startGroupResize}
-                onResize={resizeGroup}
-              />
-            ) : null}
-            <Guides guides={guides} />
-            <SelectionBar
-              nodes={tool === "select" ? selected : []}
-              hidden={dragging}
-              canOpen={openable !== null}
-              canCrop={selected.length === 1 && only?.type === "save"}
-              onCanvas={onCanvas}
-              arrange={
-                arrangeable > 1 ? () => arrangeItems(arrangeable, run) : null
+            <ReactFlow<CanvasNode, ConnectorEdge>
+              nodes={nodes}
+              edges={edges}
+              nodeTypes={NODE_TYPES}
+              edgeTypes={EDGE_TYPES}
+              defaultViewport={canvas.viewport}
+              onlyRenderVisibleElements={nodes.length > LARGE_BOARD}
+              minZoom={0.05}
+              maxZoom={8}
+              connectionMode={ConnectionMode.Loose}
+              connectionRadius={40}
+              deleteKeyCode={["Backspace", "Delete"]}
+              multiSelectionKeyCode={["Meta", "Shift"]}
+              selectionMode={SelectionMode.Partial}
+              selectionOnDrag={tool === "select"}
+              panOnDrag={
+                tool === "hand" ? true : tool === "select" ? [1] : false
               }
-              lead={lead}
-              style={style}
-              extras={extras}
-              onColor={recolor}
-              onOpen={() => {
-                if (openable) openSave(openable);
+              panOnScroll
+              elevateNodesOnSelect={false}
+              elementsSelectable={tool === "select"}
+              nodesDraggable={tool === "select"}
+              nodesConnectable={tool === "select"}
+              proOptions={{ hideAttribution: true }}
+              isValidConnection={(connection) =>
+                connection.source !== connection.target
+              }
+              onNodesChange={onNodesChange}
+              onEdgesChange={onEdgesChange}
+              onConnect={onConnect}
+              onReconnect={onReconnect}
+              connectOnClick={false}
+              onConnectStart={() => setConnecting(true)}
+              onConnectEnd={onConnectEnd}
+              onSelectionChange={onSelectionChange}
+              onNodeDragStart={(_, __, dragged) => startDrag(dragged)}
+              onSelectionDragStart={(_, dragged) => startDrag(dragged)}
+              onNodeDragStop={stopDrag}
+              onSelectionDragStop={stopDrag}
+              onBeforeDelete={async () => {
+                record();
+                return true;
               }}
-              onCrop={() => {
-                if (only?.type === "save") setCroppingId(only.id);
+              onMoveEnd={(_, next) => {
+                viewport.current = next;
+                flush();
               }}
-              onReplace={(ids) => {
-                const next = ids[0];
-                if (next && only?.type === "save") {
-                  actions.replaceSave(only.id, next);
+              onNodeDoubleClick={(_, node) => {
+                if (tool !== "select") return;
+                if (node.type === "save") {
+                  if (pool.get(node.data.saveId)) {
+                    openSave(node.data.saveId);
+                  }
+                } else if (hasText(node) && !isLocked(node)) {
+                  actions.startEditing(node.id);
                 }
               }}
-              onDuplicate={duplicate}
-              onDelete={() => void flow.deleteElements({ nodes: selected })}
+              onNodeContextMenu={(_, node) => {
+                menuKind.current = "nodes";
+                if (node.selected) return;
+                setNodes((existing) =>
+                  existing.map((entry) => ({
+                    ...entry,
+                    selected: entry.id === node.id,
+                  })),
+                );
+                setEdges((existing) =>
+                  existing.map((edge) => ({ ...edge, selected: false })),
+                );
+              }}
+              onSelectionContextMenu={() => {
+                menuKind.current = "nodes";
+              }}
+              onEdgeContextMenu={(_, edge) => {
+                menuKind.current = "edge";
+                setNodes((existing) =>
+                  existing.map((node) => ({ ...node, selected: false })),
+                );
+                setEdges((existing) =>
+                  existing.map((entry) => ({
+                    ...entry,
+                    selected: entry.id === edge.id,
+                  })),
+                );
+              }}
+              onPaneContextMenu={() => {
+                menuKind.current = "pane";
+              }}
+              onEdgeDoubleClick={(_, edge) => {
+                if (tool === "select") actions.startEditing(edge.id);
+              }}
+              onPaneClick={() => {
+                if (croppingId) setCroppingId(null);
+              }}
+            >
+              <Background
+                variant={BackgroundVariant.Dots}
+                gap={GRID}
+                size={1.5}
+                className={styles.dots}
+              />
+              {tool === "pen" ? (
+                <DrawLayer
+                  color={color}
+                  size={
+                    penMode === "highlight"
+                      ? HIGHLIGHT_SIZE
+                      : penMode === "erase"
+                        ? 18
+                        : PEN_SIZE
+                  }
+                  mode={penMode}
+                  onStroke={onStroke}
+                  onErase={onErase}
+                />
+              ) : null}
+              {isStamp(tool) ? <PlaceLayer onPlace={placeStamp} /> : null}
+              {tool === "select" &&
+              !dragging &&
+              !editingId &&
+              !croppingId &&
+              selected.length === 1 &&
+              only &&
+              only.type !== "section" &&
+              !isLocked(only) ? (
+                <Affordance
+                  frame={frameOf(only)}
+                  rotation={only.data.rotation}
+                  min={MIN_SIZE[only.type]}
+                  onStart={record}
+                  onRotate={(rotation) => {
+                    const id = only.id;
+                    setNodes((existing) =>
+                      existing.map((node) =>
+                        node.id === id ? withData(node, { rotation }) : node,
+                      ),
+                    );
+                  }}
+                  onResize={(box) => {
+                    const id = only.id;
+                    setNodes((existing) =>
+                      existing.map((node) =>
+                        node.id === id ? withBox(node, box) : node,
+                      ),
+                    );
+                  }}
+                />
+              ) : null}
+              {tool === "select" && selected.length > 1 ? (
+                <SelectionFrame
+                  frame={flow.getNodesBounds(selected)}
+                  resizable={!dragging && !selected.some(isLocked)}
+                  onResizeStart={startGroupResize}
+                  onResize={resizeGroup}
+                />
+              ) : null}
+              <Guides guides={guides} />
+              <SelectionBar
+                nodes={tool === "select" ? selected : []}
+                hidden={dragging}
+                canOpen={openable !== null}
+                canCrop={selected.length === 1 && only?.type === "save"}
+                onCanvas={onCanvas}
+                arrange={
+                  arrangeable > 1 ? () => arrangeItems(arrangeable, run) : null
+                }
+                lead={lead}
+                style={style}
+                extras={extras}
+                onColor={recolor}
+                onOpen={() => {
+                  if (openable) openSave(openable);
+                }}
+                onCrop={() => {
+                  if (only?.type === "save") setCroppingId(only.id);
+                }}
+                onReplace={(ids) => {
+                  const next = ids[0];
+                  if (next && only?.type === "save") {
+                    actions.replaceSave(only.id, next);
+                  }
+                }}
+                onDuplicate={duplicate}
+                onDelete={() => void flow.deleteElements({ nodes: selected })}
+              />
+            </ReactFlow>
+            <Tools
+              tool={tool}
+              color={color}
+              outline={outline}
+              penMode={penMode}
+              kept={kept}
+              showColors={showColors}
+              showOutlines={tool === "figure"}
+              onCanvas={onCanvas}
+              onTool={(next) => {
+                setKept(false);
+                setTool(next);
+              }}
+              onColor={setColor}
+              onOutline={setOutline}
+              onPenMode={setPenMode}
+              onKeep={setKept}
+              onAddSaves={(saveIds) => addSaves(saveIds)}
             />
-          </ReactFlow>
-          <Tools
-            tool={tool}
-            color={color}
-            outline={outline}
-            penMode={penMode}
-            kept={kept}
-            showColors={showColors}
-            showOutlines={tool === "figure"}
-            onCanvas={onCanvas}
-            onTool={(next) => {
-              setKept(false);
-              setTool(next);
-            }}
-            onColor={setColor}
-            onOutline={setOutline}
-            onPenMode={setPenMode}
-            onKeep={setKept}
-            onAddSaves={(saveIds) => addSaves(saveIds)}
-          />
-          <Zoom minimap={minimapShown} onMinimap={minimap.toggle} />
-          <Minimap items={minimapItems} shown={minimapShown} />
-        </div>
-      </SpecContextMenu>
+            <Zoom minimap={minimapShown} onMinimap={minimap.toggle} />
+            <Minimap items={minimapItems} shown={minimapShown} />
+          </div>
+        </SpecContextMenu>
+      </BoardExcerptsContext>
     </BoardContext.Provider>
   );
 }

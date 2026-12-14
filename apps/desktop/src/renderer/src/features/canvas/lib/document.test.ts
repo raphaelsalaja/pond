@@ -20,6 +20,7 @@ import {
   isLocked,
   noteAt,
   pasteOf,
+  placeExcerpts,
   placeSaves,
   placeSavesBeside,
   reorder,
@@ -29,6 +30,7 @@ import {
   textAt,
   tidyFrames,
   toEdge,
+  toItem,
   toNode,
   withBox,
   withCap,
@@ -363,6 +365,59 @@ describe("canvas document", () => {
         new Set(["save-1"]),
       ).items,
     ).toEqual([]);
+  });
+
+  it("keeps an Excerpt card on a board once, through duplicate and paste", () => {
+    const excerpt: CanvasItem = {
+      kind: "excerpt",
+      id: "quote",
+      excerptId: "01JD0000000000000000000000",
+      x: 0,
+      y: 0,
+      width: 280,
+      height: 200,
+    };
+    const note: CanvasItem = {
+      kind: "note",
+      id: "beside",
+      x: 320,
+      y: 0,
+      width: 192,
+      height: 192,
+      text: "Why it matters",
+      color: "yellow",
+    };
+    const snapshot = { items: [excerpt, note], connectors: [] };
+
+    expect(
+      duplicateOf(snapshot, new Set(["quote", "beside"])).items.map(
+        (item) => item.kind,
+      ),
+    ).toEqual(["note"]);
+    expect(
+      pasteOf(
+        snapshot,
+        { x: 0, y: 0 },
+        new Set(["excerpt:01JD0000000000000000000000"]),
+      ).items.map((item) => item.kind),
+    ).toEqual(["note"]);
+    expect(
+      pasteOf(snapshot, { x: 0, y: 0 }, new Set()).items.map(
+        (item) => item.kind,
+      ),
+    ).toEqual(["excerpt", "note"]);
+    expect(toItem(toNode(excerpt))).toEqual(excerpt);
+  });
+
+  it("places new Excerpt cards in a row centred on the point", () => {
+    const placed = placeExcerpts(
+      ["01JD0000000000000000000000", "01JD0000000000000000000001"],
+      { x: 0, y: 0 },
+    );
+    expect(placed.map((item) => [item.kind, item.x, item.y])).toEqual([
+      ["excerpt", -312, -96],
+      ["excerpt", 16, -96],
+    ]);
   });
 
   it("sizes pasted text to its lines", () => {

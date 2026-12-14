@@ -5,6 +5,7 @@ import {
   libraryFilename,
   storageKindForFormat,
 } from "@shared/file-format";
+import { isLockedNote } from "@shared/locked-note";
 import type { QueryResult } from "@shared/query-contracts";
 import { isAuxiliaryKind } from "@shared/save-file-names";
 import type {
@@ -25,8 +26,9 @@ import { readLibraryMedia } from "./storage/library-media-storage";
 
 const FAILED = "Couldn't make the new Note. Nothing was moved.";
 const APPEND_FAILED = "Couldn't add to that Note. Nothing was moved.";
+const LOCKED_SOURCE = "Blocks can't be moved out of a locked Note.";
 
-interface SourceAsset {
+export interface SourceAsset {
   path: string;
   bytes: Buffer;
 }
@@ -74,7 +76,8 @@ function insideSave(id: string, path: string): string | null {
   return full.startsWith(`${dir}${sep}`) ? full : null;
 }
 
-async function readAssets(
+/** Reads the files these Note-relative paths name, never one outside the Note's folder. */
+export async function readAssets(
   source: Save,
   paths: ReadonlyArray<string>,
 ): Promise<Array<SourceAsset> | { error: string }> {
@@ -180,6 +183,8 @@ export async function extractNote(
   if (!source || source.deletedAt || source.source !== "local") {
     return { ok: false, error: "This Note can't be changed." };
   }
+  /** A new Note is plain Markdown, so blocks never leave a locked Note for one. */
+  if (isLockedNote(source)) return { ok: false, error: LOCKED_SOURCE };
   const assets = await readAssets(
     source,
     input.assets.map((asset) => asset.path),
@@ -222,6 +227,14 @@ export async function appendToNote(
     input.targetId === input.sourceId
   ) {
     return { ok: false, error: "This Note can't be changed." };
+  }
+  if (isLockedNote(source)) return { ok: false, error: LOCKED_SOURCE };
+  const target = await readSave(input.targetId);
+  if (target && isLockedNote(target)) {
+    return {
+      ok: false,
+      error: "Locked Notes can't take blocks from other Notes.",
+    };
   }
   const assets = await readAssets(
     source,

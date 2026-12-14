@@ -1,11 +1,13 @@
 import { PrefsSchema } from "@pond/schema";
 import type { Prefs } from "@pond/schema";
 import { isHTMLElement } from "@pond/ui/dom";
+import type { ExcerptMediaInput, ExcerptView } from "@shared/excerpt-contracts";
 import { act } from "react";
 import type { ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { openExcerpt } from "@/features/excerpts";
 import { ViewerHud } from "@/features/saves/components/viewers/hud";
 import {
   ChromePortal,
@@ -889,4 +891,74 @@ it("toggles playback by clicking the video and ignores toolbar clicks", async ()
       Reflect.deleteProperty(HTMLMediaElement.prototype, "paused");
     }
   }
+});
+
+function button(label: string) {
+  return host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+}
+
+it("plays a kept clip on a loop and keeps it again as an Excerpt", async () => {
+  const row = normalise(
+    wireSave({
+      id: "clip-save",
+      files: [
+        {
+          kind: "video",
+          path: "talk.mp4",
+          sha256: "abc",
+          size: 1,
+          mimeType: "video/mp4",
+        },
+      ],
+    }),
+  );
+  if (!row) throw new Error("Missing video save fixture");
+  upsertSave(row);
+  const view: ExcerptView = {
+    excerpt: {
+      id: "01JD0000000000000000000000",
+      version: 1,
+      kind: "time-span",
+      source: "clip-save",
+      asset: "talk.mp4",
+      sourceTitle: "Talk",
+      sourceSha256: "abc",
+      capturedAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+      actor: "user",
+      comments: [],
+      selector: { start: 12, end: 30.5 },
+      body: "",
+    },
+    state: "intact",
+    match: null,
+    sourceTitle: "Talk",
+  };
+  const sent: Array<ExcerptMediaInput> = [];
+  bridge.use({
+    query: {
+      "excerpts.get": () => view,
+      "excerpts.createMedia": (input) => {
+        sent.push(input);
+        return { ok: true, excerpt: view };
+      },
+    },
+  });
+  await act(async () => openExcerpt(view.excerpt.id));
+  await act(async () => {
+    root.render(<TestVideoPlayer saveId="clip-save" fileIndex={0} />);
+  });
+
+  expect(button("Loop")?.getAttribute("aria-pressed")).toBe("true");
+  expect(button("Make Excerpt")?.disabled).toBe(false);
+  await act(async () => button("Make Excerpt")?.click());
+  expect(sent).toEqual([
+    {
+      kind: "time-span",
+      sourceId: "clip-save",
+      asset: "talk.mp4",
+      start: 12,
+      end: 30.5,
+    },
+  ]);
 });

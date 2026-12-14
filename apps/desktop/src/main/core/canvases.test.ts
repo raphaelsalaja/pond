@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import {
+  addExcerptsToCanvas,
   addSavesToCanvas,
   createCanvas,
   deleteCanvas,
@@ -57,6 +58,23 @@ it("places added Saves to the right of existing content and skips Saves already 
   expect(next.items).toHaveLength(3);
   expect(added[0]?.x).toBeGreaterThan(right);
   expect(listCanvases(root)[0]?.saveIds).toEqual(["a", "b", "c"]);
+});
+
+it("places Excerpt cards to the right of existing content, once each, and reads them back", async () => {
+  const root = await library();
+  const canvas = createCanvas({ saveIds: ["a"] }, root, 1);
+  const right = Math.max(...canvas.items.map((item) => item.x + item.width));
+  const first = "01JD0000000000000000000000";
+  const second = "01JD0000000000000000000001";
+
+  addExcerptsToCanvas(canvas.id, [first], root, 2);
+  const next = addExcerptsToCanvas(canvas.id, [first, second], root, 3);
+
+  const excerpts = next.items.filter((item) => item.kind === "excerpt");
+  expect(excerpts.map((item) => item.excerptId)).toEqual([first, second]);
+  expect(excerpts[0]?.x).toBeGreaterThan(right);
+  expect(readCanvas(canvas.id, root)?.items).toHaveLength(3);
+  expect(addExcerptsToCanvas(canvas.id, [second], root, 4).updatedAt).toBe(3);
 });
 
 it("lays a large set of Saves out in a roughly square grid", async () => {

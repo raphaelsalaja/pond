@@ -13,7 +13,6 @@ export const LINKS = {
   cli: `${WIKI}/Command-Line`,
   coffee: "https://buymeacoffee.com/raphaelsalaja",
   twitter: "https://x.com/raphaelsalaja",
-  raycast: `${REPO}/tree/main/apps/raycast`,
 };
 
 export const HERO = {

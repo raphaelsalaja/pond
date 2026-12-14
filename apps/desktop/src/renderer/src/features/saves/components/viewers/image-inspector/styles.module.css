@@ -108,3 +108,16 @@
   white-space: nowrap;
   clip-path: inset(50%);
 }
+
+.excerpt-frame {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.excerpt-mark {
+  position: absolute;
+  background: var(--ds-accent-tint);
+  border-radius: var(--ds-radius-xs);
+  box-shadow: 0 0 0 2px var(--ds-accent);
+}

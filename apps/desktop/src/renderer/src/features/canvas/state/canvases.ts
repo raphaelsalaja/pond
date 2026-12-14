@@ -25,6 +25,7 @@ type Placement = "beside";
 interface OpenBoard {
   id: string;
   addSaves(saveIds: ReadonlyArray<string>, placement?: Placement): void;
+  addExcerpts(excerptIds: ReadonlyArray<string>): void;
 }
 
 /** The open board places incoming Saves itself, so a pending autosave never overwrites them. */
@@ -99,11 +100,19 @@ export const canvases = {
   async create(
     saveIds: ReadonlyArray<string> = [],
     name?: string,
+    excerptIds: ReadonlyArray<string> = [],
   ): Promise<Canvas> {
-    const canvas = await window.pond.query("canvases.create", {
+    const created = await window.pond.query("canvases.create", {
       name,
       saveIds: saveIds.length ? [...saveIds] : undefined,
     });
+    /** Excerpts go on before the board opens, so it never loads the empty Canvas. */
+    const canvas = excerptIds.length
+      ? await window.pond.query("canvases.addExcerpts", {
+          id: created.id,
+          excerptIds: [...excerptIds],
+        })
+      : created;
     documents.set(canvas.id, canvas);
     replaceSummary(canvas);
     canvases.open(canvas.id);
@@ -147,6 +156,22 @@ export const canvases = {
     const canvas = await window.pond.query("canvases.addSaves", {
       id,
       saveIds: [...saveIds],
+    });
+    documents.set(id, canvas);
+    replaceSummary(canvas);
+  },
+  async addExcerpts(
+    id: string,
+    excerptIds: ReadonlyArray<string>,
+  ): Promise<void> {
+    if (!excerptIds.length) return;
+    if (openBoard?.id === id) {
+      openBoard.addExcerpts(excerptIds);
+      return;
+    }
+    const canvas = await window.pond.query("canvases.addExcerpts", {
+      id,
+      excerptIds: [...excerptIds],
     });
     documents.set(id, canvas);
     replaceSummary(canvas);

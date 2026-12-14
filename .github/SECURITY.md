@@ -57,6 +57,6 @@ Run the documented `pnpm check` and `pnpm build` checks. Before signing installe
 
 ## Best practices for users
 
-- Rotate the Local API Token if you suspect it was exposed (**Settings → Preferences → Integrations → Raycast**), and revoke scoped tokens in **Settings → Local API**.
+- Rotate the Local API Token if you suspect it was exposed (**Settings → Preferences → Integrations → Local API Token**), and revoke scoped tokens in **Settings → Local API**.
 - Pond for Windows is not code-signed unless a release says otherwise. Download the installer only from [official GitHub Releases](https://github.com/raphaelsalaja/pond/releases) and expect a SmartScreen prompt.
 - Only load the Pond extension from [official GitHub Releases](https://github.com/raphaelsalaja/pond/releases) or a build you compiled yourself.
