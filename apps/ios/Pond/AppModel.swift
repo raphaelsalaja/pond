@@ -54,7 +54,7 @@ final class AppModel {
       }
       /// The same Library from a new code, such as after sync was set up again: take the new
       /// bucket and key. The same code again changes nothing.
-      if saved.libraryKey == code.libraryKey, saved.bucket == code.bucket { return }
+      if saved.libraryKey == code.libraryKey, saved.place == .bucket(code.bucket) { return }
     case .connect:
       break
     }
@@ -121,9 +121,15 @@ final class AppModel {
     return FolderLink(bookmark: bookmark, name: url.lastPathComponent, libraryId: id)
   }
 
-  /// Forgets the Library on this iPhone. The bucket or folder and other devices keep it.
+  /// Forgets the Library on this iPhone. The bucket, Pond Sync or folder and other devices keep it.
+  /// Pond Sync also forgets this iPhone, so its device token stops working.
   func disconnect() {
-    if case .library(let model) = phase { model.removeLocalCopy() }
+    if case .library(let model) = phase {
+      if case .pondSync(let settings)? = model.saved?.place {
+        Task { try? await PondSyncClient(server: settings.server, token: settings.token).signOut() }
+      }
+      model.removeLocalCopy()
+    }
     Keychain.delete()
     FolderLink.delete()
     phase = .connect

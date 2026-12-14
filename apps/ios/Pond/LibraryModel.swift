@@ -99,7 +99,7 @@ final class LibraryModel {
     databaseURL = support.appending(path: "\(id).db")
     cache = FileCache(folder: URL.cachesDirectory.appending(path: "Pond/\(id)"))
     library = try SyncedLibrary(
-      remote: S3Store(settings: saved.bucket), keys: LibraryKeys(libraryKey: saved.libraryKey),
+      remote: saved.place.store, keys: LibraryKeys(libraryKey: saved.libraryKey),
       manifest: saved.manifest, database: databaseURL, deviceName: UIDevice.current.name)
     thumbnails = ThumbnailStore(library: library, cache: cache)
     reload(sidebar: true)
@@ -467,9 +467,22 @@ final class LibraryModel {
   }
 
   /// Settings' name for where the Library is, and the line under it.
+  /// Where the Library stays when this iPhone lets go of it, as in "stays in Pond Sync".
+  var keeper: String {
+    switch saved?.place {
+    case nil: "in its folder"
+    case .bucket?: "in the bucket"
+    case .pondSync?: "in Pond Sync"
+    }
+  }
+
   var locationLabel: String {
-    if case .folder = source { return "Folder" }
-    return "Bucket"
+    switch source {
+    case .folder: return "Folder"
+    case .bucket(let saved):
+      if case .pondSync = saved.place { return "Pond Sync" }
+      return "Bucket"
+    }
   }
 
   var locationLine: String {
@@ -477,8 +490,13 @@ final class LibraryModel {
     case .folder(let link, _):
       return link.name
     case .bucket(let saved):
-      let host = URL(string: saved.bucket.endpoint)?.host() ?? "Amazon S3"
-      return "\(saved.bucket.bucket) at \(host)"
+      switch saved.place {
+      case .bucket(let bucket):
+        let host = URL(string: bucket.endpoint)?.host() ?? "Amazon S3"
+        return "\(bucket.bucket) at \(host)"
+      case .pondSync(let settings):
+        return settings.email
+      }
     }
   }
 }

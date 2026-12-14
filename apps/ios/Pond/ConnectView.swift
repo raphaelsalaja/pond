@@ -19,7 +19,7 @@ struct ConnectView: View {
         VStack(spacing: 8) {
           Text("Open Your Library")
             .font(.title.bold())
-          Text("On your computer, open Pond, go to Settings → Sync and choose Show Code. Then scan it here. If your Library is in iCloud Drive, open it from there instead.")
+          Text("On your computer, open Pond, go to Settings → Sync and choose Show Code. Then scan it here. Or sign in to Pond Sync, or open your Library from iCloud Drive.")
             .foregroundStyle(.secondary)
         }
         .multilineTextAlignment(.center)
@@ -43,6 +43,14 @@ struct ConnectView: View {
             .frame(maxWidth: .infinity)
           }
           .buttonStyle(.borderedProminent)
+          .controlSize(.large)
+          .disabled(model.pairing)
+          NavigationLink {
+            PondSyncSignInView()
+          } label: {
+            Text("Sign In to Pond Sync").frame(maxWidth: .infinity)
+          }
+          .buttonStyle(.bordered)
           .controlSize(.large)
           .disabled(model.pairing)
           Button {
@@ -102,7 +110,7 @@ struct BucketConnectView: View {
       }
     }
     .navigationDestination(item: $checked) { bucket in
-      UnlockView(bucket: bucket)
+      UnlockView(place: .bucket(bucket))
     }
   }
 
@@ -246,7 +254,7 @@ struct SecretField: View {
 
 /// The second step: the sync password, or the recovery code instead.
 struct UnlockView: View {
-  let bucket: BucketSettings
+  let place: LibraryPlace
   @Environment(AppModel.self) private var model
   @State private var secret = ""
   @State private var kind = WrappedKey.Kind.password
@@ -309,7 +317,7 @@ struct UnlockView: View {
     Task {
       defer { busy = false }
       do throws(ConnectFailure) {
-        let saved = try await Connection.unlock(bucket, secret: secret, kind: kind)
+        let saved = try await Connection.unlock(place, secret: secret, kind: kind)
         try? model.open(saved)
       } catch {
         failure = error
