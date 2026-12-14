@@ -263,6 +263,20 @@ export const generalSection = defineCustomSection({
             : "Show Pond in the menu bar.",
           apply: () => runApply("quickCapture.applyPrefs"),
         },
+        {
+          control: "select",
+          key: "menuBarDotSize",
+          title: "Activity Dot",
+          description: "Set the size of the dot shown while Saves run.",
+          keywords: ["indicator", "badge", "running", "saving"],
+          visible: () => IS_MAC,
+          options: [
+            { value: "small", label: "Small" },
+            { value: "medium", label: "Medium" },
+            { value: "large", label: "Large" },
+          ],
+          apply: () => runApply("quickCapture.applyPrefs"),
+        },
       ],
     }),
     group.plain({

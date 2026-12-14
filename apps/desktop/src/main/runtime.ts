@@ -5,7 +5,7 @@ import { startHttpServer } from "./http/server";
 import { setLinuxAutostart } from "./lib/linux-autostart";
 import { LOGIN_LAUNCH_ARG } from "./lifecycle";
 import { createRuntimeControls } from "./runtime-controls";
-import { setTrayVisible } from "./tray";
+import { queueTrayRefresh, setTrayVisible } from "./tray";
 import { setCloseToTray } from "./window";
 
 export const runtimeControls = createRuntimeControls({
@@ -13,6 +13,7 @@ export const runtimeControls = createRuntimeControls({
   invalidatePrefs,
   startHttpServer,
   setTrayVisible,
+  refreshTray: queueTrayRefresh,
   isPackaged: app.isPackaged,
   setLoginItemSettings: async (settings) => {
     if (process.platform === "linux") {

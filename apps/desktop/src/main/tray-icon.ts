@@ -1,12 +1,21 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
+import type { Prefs } from "@pond/schema/db";
 import { app, nativeImage, nativeTheme } from "electron";
 import type { NativeImage } from "electron";
 import log from "electron-log/main.js";
 import { appDataRoot } from "./paths";
 
 const TRAY_SLOT_PX = 22;
+
+export type TrayDotSize = Prefs["quickCapture"]["menuBarDotSize"];
+
+const DOT_FILES: Record<TrayDotSize, string> = {
+  small: "trayDotSmallTemplate.png",
+  medium: "trayDotMediumTemplate.png",
+  large: "trayDotLargeTemplate.png",
+};
 
 /**
  * Windows and most Linux panels are not template images: a light glyph reads on
@@ -17,18 +26,20 @@ const TRAY_SLOT_PX = 22;
 export function trayIconNames(
   platform: NodeJS.Platform,
   darkColors: boolean,
-  dot = false,
+  dotSize: TrayDotSize | false = false,
 ): Array<string> {
   if (platform === "win32" || platform === "linux") {
     return [darkColors ? "trayWinLight.png" : "trayWinDark.png"];
   }
   const plain = ["trayTemplate.png", "tray.png"];
-  return dot ? ["trayDotTemplate.png", ...plain] : plain;
+  return dotSize ? [DOT_FILES[dotSize], ...plain] : plain;
 }
 
-export function loadTrayIcon(dot = false): NativeImage {
+export function loadTrayIcon(
+  dotSize: TrayDotSize | false = false,
+): NativeImage {
   const file = resolveTrayIconFile(
-    trayIconNames(process.platform, nativeTheme.shouldUseDarkColors, dot),
+    trayIconNames(process.platform, nativeTheme.shouldUseDarkColors, dotSize),
   );
   if (file) {
     log.info("[pond tray] loaded icon", { path: file });
