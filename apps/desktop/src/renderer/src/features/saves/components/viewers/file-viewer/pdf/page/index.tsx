@@ -5,7 +5,6 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent } from "react";
 import type { PendingReveal } from "@/features/excerpts/viewers";
-import { passageRange } from "../../../text-viewer/excerpt-reveal";
 import { findRanges } from "../../../text-viewer/find";
 import { pdfRenderWindow, setPdfPageNear } from "../../pdf-render-window";
 import { rectBetween, toShownRect } from "../excerpt-geometry";
@@ -254,16 +253,20 @@ function PdfPage({
   useEffect(() => {
     const layer = textRef.current;
     const quote = reveal?.quote;
-    const range =
-      render && layer && quote ? passageRange(layer, quote, reveal.hint) : null;
-    paintPageRanges(
-      PDF_EXCERPT_HIGHLIGHT,
-      documentId,
-      pageNumber,
-      range ? [range] : [],
-    );
-    return () =>
+    if (!render || !layer || !quote) return;
+    let active = true;
+    /** The passage finder loads only when there's a passage to find. */
+    void import("../../../text-viewer/excerpt-reveal").then((passage) => {
+      if (!active) return;
+      const range = passage.passageRange(layer, quote, reveal.hint);
+      if (range) {
+        paintPageRanges(PDF_EXCERPT_HIGHLIGHT, documentId, pageNumber, [range]);
+      }
+    });
+    return () => {
+      active = false;
       paintPageRanges(PDF_EXCERPT_HIGHLIGHT, documentId, pageNumber, []);
+    };
   }, [documentId, pageNumber, render, reveal, textVersion]);
 
   const dragged = drag ? rectBetween(drag.from, drag.to) : null;
