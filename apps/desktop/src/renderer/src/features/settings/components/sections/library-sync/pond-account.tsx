@@ -26,11 +26,19 @@ function planLine(account: PondSyncAccountInfo): string {
 }
 
 /** The signed-in Pond Sync account: who, which plan, and how much it holds. */
-export function PondAccountSection({ syncing }: { syncing: boolean }) {
+export function PondAccountSection({
+  syncing,
+  lastSyncedAt,
+}: {
+  syncing: boolean;
+  /** Storage used changes with each sync, so the account is read again after one. */
+  lastSyncedAt: number | null;
+}) {
   const client = useQueryClient();
   const account = useQuery({
-    queryKey: POND_ACCOUNT_KEY,
+    queryKey: [...POND_ACCOUNT_KEY, lastSyncedAt],
     queryFn: () => window.pond.query("pondSync.account", {}),
+    placeholderData: (previous) => previous,
   });
   const billing = useMutation({
     mutationFn: async (
@@ -55,6 +63,12 @@ export function PondAccountSection({ syncing }: { syncing: boolean }) {
   if (!state?.signedIn) return null;
   const info = state.account;
   const manageable = info?.plan.manageable ?? false;
+  /** A server with no billing reports a plain active plan, with nothing to buy or manage. */
+  const billingAction = manageable
+    ? "manage"
+    : info && info.plan.status !== "active"
+      ? "subscribe"
+      : null;
 
   return (
     <Settings.Section>
@@ -97,18 +111,20 @@ export function PondAccountSection({ syncing }: { syncing: boolean }) {
                   {planLine(info)}
                 </Settings.ItemDescription>
               </Settings.ItemDetails>
-              <Settings.ItemControl>
-                <Button
-                  size="sm"
-                  variant={manageable ? "secondary" : "primary"}
-                  loading={billing.isPending}
-                  onClick={() =>
-                    billing.mutate(manageable ? "manage" : "subscribe")
-                  }
-                >
-                  {manageable ? "Manage Plan" : "Subscribe"}
-                </Button>
-              </Settings.ItemControl>
+              {billingAction ? (
+                <Settings.ItemControl>
+                  <Button
+                    size="sm"
+                    variant={
+                      billingAction === "manage" ? "secondary" : "primary"
+                    }
+                    loading={billing.isPending}
+                    onClick={() => billing.mutate(billingAction)}
+                  >
+                    {billingAction === "manage" ? "Manage Plan" : "Subscribe"}
+                  </Button>
+                </Settings.ItemControl>
+              ) : null}
             </Settings.Item>
             <Settings.Item>
               <Settings.ItemDetails>

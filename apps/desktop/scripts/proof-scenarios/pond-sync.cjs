@@ -2,6 +2,8 @@
  * Signs in to a local Pond Sync server from Settings → Sync with an emailed code, syncs the open
  * Library there, then checks the server holds only sealed objects. The server is the real one in
  * `apps/sync-service`, run with Node; it prints sign-in codes instead of emailing them.
+ * The app reads the server's address when it starts, so launch it with `POND_SYNC_URL` set to
+ * `http://127.0.0.1:<POND_PROOF_SYNC_PORT>`.
  */
 const { spawn } = require("node:child_process");
 const { mkdtempSync, readdirSync, readFileSync, statSync } = require("node:fs");
@@ -12,7 +14,12 @@ const SERVICE = path.resolve(__dirname, "../../../sync-service");
 
 function startServer() {
   const data = mkdtempSync(path.join(tmpdir(), "pond-sync-proof-"));
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  const port = Number(process.env.POND_PROOF_SYNC_PORT);
+  if (!port || process.env.POND_SYNC_URL !== `http://127.0.0.1:${port}`) {
+    throw new Error(
+      "pond-sync: set POND_PROOF_SYNC_PORT and POND_SYNC_URL=http://127.0.0.1:<port> before launching",
+    );
+  }
   const output = [];
   const child = spawn(
     process.env.POND_PROOF_NODE || "node",
@@ -31,7 +38,9 @@ function startServer() {
       const deadline = Date.now() + 20_000;
       while (Date.now() < deadline) {
         if (output.join("").includes("listening")) return;
-        await new Promise((resolve) => setTimeout(resolve, 200));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 200);
+        });
       }
       throw new Error(`pond-sync: the server didn't start\n${output.join("")}`);
     },
@@ -88,8 +97,6 @@ const EMAIL = "fish@example.com";
 exports.run = async (ctx) => {
   const server = startServer();
   await server.ready();
-  /** The sync runtime reads this when Settings first asks for sync status. */
-  process.env.POND_SYNC_URL = server.url;
 
   await ctx.navigate("/settings/sync");
   await ctx.waitFor(
@@ -117,7 +124,10 @@ exports.run = async (ctx) => {
   await ctx.shot("04-code", { crop: dialog });
   await press(ctx, button("Sign In"));
 
-  await ctx.waitFor(() => ctx.eval(`Boolean(${choice("This Library")})`), 15_000);
+  await ctx.waitFor(
+    () => ctx.eval(`Boolean(${choice("This Library")})`),
+    15_000,
+  );
   await ctx.wait(400);
   await ctx.shot("05-library", { crop: dialog });
   await press(ctx, choice("This Library"));

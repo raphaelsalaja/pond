@@ -100,7 +100,10 @@ export function LibrarySyncSection() {
       {status.data && status.data.state !== "off" ? (
         <BucketSection status={status.data} />
       ) : null}
-      <PondAccountSection syncing={status.data?.service === "pond"} />
+      <PondAccountSection
+        syncing={status.data?.service === "pond"}
+        lastSyncedAt={status.data?.lastSyncedAt ?? null}
+      />
       {settingUp ? (
         <SetupDialog onClose={() => setSettingUp(false)} onChanged={refresh} />
       ) : null}

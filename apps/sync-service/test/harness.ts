@@ -37,7 +37,12 @@ export interface StripeCall {
 
 /** A Pond Sync server in memory, with a clock the test moves and Stripe answered locally. */
 export function harness(
-  options: { quotaBytes?: number; objects?: "memory" | "folder" } = {},
+  options: {
+    quotaBytes?: number;
+    objects?: "memory" | "folder";
+    /** Leave Stripe out, as on a server someone hosts themselves. */
+    unbilled?: boolean;
+  } = {},
 ) {
   const clock = { time: Date.UTC(2026, 11, 14) };
   const codes: Array<{ email: string; code: string }> = [];
@@ -70,12 +75,14 @@ export function harness(
     db: createSqliteDatabase(":memory:", migrations()),
     objects,
     mail: { sendCode: async (email, code) => void codes.push({ email, code }) },
-    billing: createStripeBilling({
-      secretKey: "sk_test",
-      webhookSecret: WEBHOOK_SECRET,
-      priceId: "price_sync",
-      fetch: stripeFetch,
-    }),
+    billing: options.unbilled
+      ? null
+      : createStripeBilling({
+          secretKey: "sk_test",
+          webhookSecret: WEBHOOK_SECRET,
+          priceId: "price_sync",
+          fetch: stripeFetch,
+        }),
     config: {
       publicUrl: URL_BASE,
       quotaBytes: options.quotaBytes ?? 1024 ** 3,
