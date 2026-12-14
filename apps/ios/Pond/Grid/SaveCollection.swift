@@ -81,7 +81,7 @@ final class SaveCollectionController: UIViewController, UICollectionViewDelegate
   private var scale: CGFloat { traitCollection.displayScale > 0 ? traitCollection.displayScale : 3 }
 
   private var titleHeight: CGFloat {
-    ceil(UIFont.preferredFont(forTextStyle: .footnote).lineHeight) + 6
+    SaveGridCell.captionHeight
   }
 
   override func viewDidLoad() {
@@ -92,7 +92,7 @@ final class SaveCollectionController: UIViewController, UICollectionViewDelegate
         self?.actions
       }, save: { [weak self] in self?.save(at: $0) }))
     collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    collectionView.backgroundColor = .systemBackground
+    collectionView.backgroundColor = DS.UI.backgroundPrimary
     collectionView.alwaysBounceVertical = true
     collectionView.keyboardDismissMode = .onDrag
     collectionView.delegate = self

@@ -73,11 +73,15 @@ struct SaveGrid: View {
   var body: some View {
     content
       .navigationTitle(library.title(of: library.scope))
-      .searchable(text: $library.query, prompt: "Search")
+      .searchable(text: $library.query, prompt: "Search…")
       .refreshable { await library.refresh() }
       .toolbar {
         ToolbarItem(placement: .topBarTrailing) {
-          FilterMenu(library: library, columns: columns, regular: sizeClass == .regular)
+          FilterMenu(library: library).tint(DS.foregroundPrimary)
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+          ViewOptionsMenu(library: library, columns: columns, regular: sizeClass == .regular)
+            .tint(DS.foregroundPrimary)
         }
         if library.scope != .trash {
           ToolbarItem(placement: .topBarTrailing) {
@@ -85,10 +89,12 @@ struct SaveGrid: View {
               Button("Save Link…", systemImage: "link") { addingLink = true }
               Button("Save Photos…", systemImage: "photo.on.rectangle") { pickingPhotos = true }
             }
+            .tint(DS.foregroundPrimary)
           }
         }
         ToolbarItem(placement: .topBarTrailing) {
           Button("Settings", systemImage: "gearshape") { showingSettings = true }
+            .tint(DS.foregroundPrimary)
         }
       }
       .sheet(isPresented: $addingLink) { AddLinkView(library: library) }
@@ -196,11 +202,11 @@ struct SaveGrid: View {
     VStack(alignment: .leading, spacing: 4) {
       if let error = library.error {
         Label(error, systemImage: "exclamationmark.icloud")
-          .font(.footnote).foregroundStyle(.secondary)
+          .allo(.footnote).foregroundStyle(DS.foregroundTertiary)
       }
       if library.scope == .trash {
         Text("Saves stay in Trash until you delete them permanently, here or on your computer.")
-          .font(.footnote).foregroundStyle(.secondary)
+          .allo(.footnote).foregroundStyle(DS.foregroundTertiary)
           .frame(maxWidth: .infinity, alignment: .leading)
       }
       if showsPending {
@@ -232,6 +238,14 @@ struct SaveGrid: View {
       ContentUnavailableView(
         "Folder Is Empty", systemImage: "folder",
         description: Text("Add Saves to this folder from a Save's menu."))
+    case .unsorted where library.kind == .any:
+      ContentUnavailableView("Every Save Is in a Folder", systemImage: "folder")
+    case .untagged where library.kind == .any:
+      ContentUnavailableView("Every Save Has a Tag", systemImage: "tag")
+    case .recentlyAdded where library.kind == .any:
+      ContentUnavailableView(
+        "Nothing Added Recently", systemImage: "calendar",
+        description: Text("Saves from the last 7 days appear here."))
     default:
       filteredEmpty
     }
@@ -242,53 +256,67 @@ struct SaveGrid: View {
       Label("No Matching Saves", systemImage: "line.3.horizontal.decrease.circle")
     } actions: {
       if library.kind != .any {
-        Button("Show All Kinds") { library.kind = .any }
+        Button("Show All Types") { library.kind = .any }
       }
     }
   }
 }
 
-/// What kind of Saves to show, and in what order.
+/// Which types of Saves to show, as the desktop's Filter menu.
 private struct FilterMenu: View {
+  @Bindable var library: LibraryModel
+
+  var body: some View {
+    Menu {
+      Picker("Type", selection: $library.kind) {
+        Label("All Types", systemImage: "square.grid.2x2").tag(SaveQuery.Kind.any)
+        Label("Images", systemImage: "photo").tag(SaveQuery.Kind.images)
+        Label("Videos", systemImage: "play.rectangle").tag(SaveQuery.Kind.videos)
+        Label("Links", systemImage: "link").tag(SaveQuery.Kind.links)
+        Label("Other", systemImage: "doc").tag(SaveQuery.Kind.other)
+      }
+      .pickerStyle(.inline)
+    } label: {
+      Label(
+        "Filter",
+        systemImage: library.kind == .any
+          ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+    }
+  }
+}
+
+/// How Saves are laid out and ordered, as the desktop's View Options.
+private struct ViewOptionsMenu: View {
   @Bindable var library: LibraryModel
   @Binding var columns: Int
   let regular: Bool
 
   var body: some View {
     Menu {
-      Picker("View", selection: $library.layout) {
-        Label("Grid", systemImage: "square.grid.2x2").tag(LibraryLayout.grid)
+      Picker("Layout", selection: $library.layout) {
+        Label("Waterfall", systemImage: "square.grid.2x2").tag(LibraryLayout.grid)
         Label("List", systemImage: "list.bullet").tag(LibraryLayout.list)
       }
       .pickerStyle(.inline)
       if library.layout == .grid {
         let steps = GridDensity.steps(regular: regular)
         let index = steps.firstIndex(of: columns) ?? 0
-        ControlGroup {
-          Button("Zoom Out", systemImage: "minus.magnifyingglass") { columns = steps[index + 1] }
+        ControlGroup("Size") {
+          Button("Smaller", systemImage: "minus.magnifyingglass") { columns = steps[index + 1] }
             .disabled(index >= steps.count - 1)
-          Button("Zoom In", systemImage: "plus.magnifyingglass") { columns = steps[index - 1] }
+          Button("Larger", systemImage: "plus.magnifyingglass") { columns = steps[index - 1] }
             .disabled(index == 0)
         }
       }
-      Picker("Kind", selection: $library.kind) {
-        Label("All Kinds", systemImage: "square.grid.2x2").tag(SaveQuery.Kind.any)
-        Label("Images", systemImage: "photo").tag(SaveQuery.Kind.images)
-        Label("Videos", systemImage: "play.rectangle").tag(SaveQuery.Kind.videos)
-        Label("Links", systemImage: "link").tag(SaveQuery.Kind.links)
-        Label("Other", systemImage: "doc").tag(SaveQuery.Kind.other)
-      }
-      Picker("Sort", selection: $library.sort) {
-        Text("Newest First").tag(SaveQuery.Sort.newest)
-        Text("Oldest First").tag(SaveQuery.Sort.oldest)
-        Text("Title").tag(SaveQuery.Sort.title)
+      Picker("Sort By", selection: $library.sort) {
+        Text("Date Saved, Newest First").tag(SaveQuery.Sort.newest)
+        Text("Date Saved, Oldest First").tag(SaveQuery.Sort.oldest)
+        Text("Name").tag(SaveQuery.Sort.title)
         Text("Rating").tag(SaveQuery.Sort.rating)
       }
+      .pickerStyle(.menu)
     } label: {
-      Label(
-        "Filter and Sort",
-        systemImage: library.kind == .any && library.sort == .newest
-          ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+      Label("View Options", systemImage: "slider.horizontal.3")
     }
   }
 }

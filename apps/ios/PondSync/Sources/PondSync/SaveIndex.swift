@@ -75,8 +75,12 @@ public struct SaveQuery: Hashable, Sendable {
   public enum Scope: Hashable, Sendable {
     case all
     case favorites
-    /// Saves in no folder.
+    /// Saves in no folder: the desktop's Uncategorized.
     case unsorted
+    /// Saves with no tags.
+    case untagged
+    /// Saves added in the last seven days, as the desktop's Recently Added.
+    case recentlyAdded
     case folder(String)
     case tag(String)
     case site(String)
@@ -287,20 +291,7 @@ final class SaveIndex: @unchecked Sendable {
       values.append(.text(words.map { "\"\($0)\"*" }.joined(separator: " ")))
     }
     clauses.append(query.scope == .trash ? "s.trashed = 1" : "s.trashed = 0")
-    switch query.scope {
-    case .all, .trash: break
-    case .favorites: clauses.append("s.favorite = 1")
-    case .unsorted: clauses.append("NOT EXISTS (SELECT 1 FROM save_folders f WHERE f.folder = s.folder)")
-    case .folder(let id):
-      clauses.append("EXISTS (SELECT 1 FROM save_folders f WHERE f.folder = s.folder AND f.folder_id = ?)")
-      values.append(.text(id))
-    case .tag(let tag):
-      clauses.append("EXISTS (SELECT 1 FROM save_tags g WHERE g.folder = s.folder AND g.tag = ?)")
-      values.append(.text(tag))
-    case .site(let site):
-      clauses.append("s.site = ?")
-      values.append(.text(site))
-    }
+    Self.filter(query.scope, &clauses, &values)
     if query.kind != .any {
       clauses.append("s.kind = ?")
       values.append(.text(query.kind.rawValue))
@@ -325,16 +316,19 @@ final class SaveIndex: @unchecked Sendable {
     ).compactMap(Self.decode)
   }
 
-  /// How many Saves a query picks, ignoring its text.
-  func count(_ query: SaveQuery) throws -> Int {
-    var plain = query
-    plain.text = ""
-    var clauses = [query.scope == .trash ? "s.trashed = 1" : "s.trashed = 0"]
-    var values: [Database.Value] = []
-    switch plain.scope {
+  /// How long a Save stays in Recently Added, the same window as the desktop's.
+  public static let recentlyAddedWindow: TimeInterval = 7 * 24 * 60 * 60
+
+  /// Adds the SQL that narrows Saves to `scope`, beside the Trash clause.
+  private static func filter(_ scope: SaveQuery.Scope, _ clauses: inout [String], _ values: inout [Database.Value]) {
+    switch scope {
     case .all, .trash: break
     case .favorites: clauses.append("s.favorite = 1")
     case .unsorted: clauses.append("NOT EXISTS (SELECT 1 FROM save_folders f WHERE f.folder = s.folder)")
+    case .untagged: clauses.append("NOT EXISTS (SELECT 1 FROM save_tags g WHERE g.folder = s.folder)")
+    case .recentlyAdded:
+      clauses.append("s.saved_at >= ?")
+      values.append(.real(Date().timeIntervalSince1970 - recentlyAddedWindow))
     case .folder(let id):
       clauses.append("EXISTS (SELECT 1 FROM save_folders f WHERE f.folder = s.folder AND f.folder_id = ?)")
       values.append(.text(id))
@@ -345,6 +339,15 @@ final class SaveIndex: @unchecked Sendable {
       clauses.append("s.site = ?")
       values.append(.text(site))
     }
+  }
+
+  /// How many Saves a query picks, ignoring its text.
+  func count(_ query: SaveQuery) throws -> Int {
+    var plain = query
+    plain.text = ""
+    var clauses = [query.scope == .trash ? "s.trashed = 1" : "s.trashed = 0"]
+    var values: [Database.Value] = []
+    Self.filter(plain.scope, &clauses, &values)
     if plain.kind != .any {
       clauses.append("s.kind = ?")
       values.append(.text(plain.kind.rawValue))

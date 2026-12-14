@@ -27,7 +27,7 @@ struct AddLinkView: View {
             .onChange(of: text) { failure = nil }
         } footer: {
           if let failure {
-            Text(failure).foregroundStyle(.red)
+            Text(failure).foregroundStyle(DS.dangerForeground)
           } else {
             Text("Your computer saves it the next time Pond syncs.")
           }
@@ -110,20 +110,20 @@ struct PendingSection: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       Text(sending > 0 ? "Sending" : "Waiting for Your Computer")
-        .font(.subheadline.weight(.semibold))
+        .allo(.subheadline, weight: DS.Weight.semibold)
       ForEach(pending.prefix(Self.shown)) { item in
         Label(Self.title(item.request), systemImage: Self.symbol(item.request))
-          .font(.subheadline)
+          .allo(.subheadline)
           .lineLimit(1)
           .foregroundStyle(.secondary)
       }
       if pending.count > Self.shown {
         Text("\(pending.count - Self.shown) more")
-          .font(.subheadline)
+          .allo(.subheadline)
           .foregroundStyle(.secondary)
       }
       Text("Pond on your computer saves these the next time it syncs.")
-        .font(.footnote)
+        .allo(.footnote)
         .foregroundStyle(.secondary)
     }
     .frame(maxWidth: .infinity, alignment: .leading)

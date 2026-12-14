@@ -99,6 +99,23 @@ public struct LibraryFolder: Hashable, Sendable, Identifiable {
   }
 }
 
+/// The Library's `settings.json`, where the desktop keeps each folder's view.
+enum LibrarySettings {
+  static let path = "settings.json"
+
+  /// Folder ids marked for Quick Access, by `quickAccessOrder`, unordered ones last.
+  static func quickAccess(_ document: JSON?) -> [String] {
+    guard case .object(let views)? = document?["data"]?["folderViews"] else { return [] }
+    return views
+      .compactMap { id, view -> (id: String, order: Double)? in
+        guard view["quickAccess"] == .bool(true) else { return nil }
+        return (id, view["quickAccessOrder"]?.number ?? .greatestFiniteMagnitude)
+      }
+      .sorted { $0.order != $1.order ? $0.order < $1.order : $0.id < $1.id }
+      .map(\.id)
+  }
+}
+
 enum Organization {
   static let path = "organization.json"
 
