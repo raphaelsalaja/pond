@@ -106,3 +106,30 @@ export async function extractPdfText(
     await task.destroy();
   }
 }
+
+/** The text of one page, 1-based, as `extractPdfText` reads it; null when the file has no such page. */
+export async function readPdfPageText(
+  path: string,
+  pageNumber: number,
+): Promise<string | null> {
+  if ((await stat(path)).size > PDF_TEXT_MAX_BYTES) return null;
+  const pdfjs = await loadPdfjs();
+  const task = pdfjs.getDocument({
+    data: new Uint8Array(await readFile(path)),
+    disableFontFace: true,
+    useSystemFonts: false,
+    verbosity: 0,
+  });
+  try {
+    const document = await task.promise;
+    if (pageNumber < 1 || pageNumber > document.numPages) return null;
+    const page = await document.getPage(pageNumber);
+    try {
+      return pageText((await page.getTextContent()).items);
+    } finally {
+      page.cleanup();
+    }
+  } finally {
+    await task.destroy();
+  }
+}

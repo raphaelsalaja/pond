@@ -55,6 +55,8 @@ export interface SaveLibraryBridge {
   canvasesSnapshot(): ReadonlyArray<SaveCanvasReference>;
   addSavesToCanvas(canvasId: string, ids: ReadonlyArray<string>): void;
   createCanvasWithSaves(ids: ReadonlyArray<string>): void;
+  addExcerptsToCanvas(canvasId: string, ids: ReadonlyArray<string>): void;
+  createCanvasWithExcerpts(ids: ReadonlyArray<string>): void;
 }
 
 function unavailable(): never {
@@ -87,6 +89,8 @@ let current: SaveLibraryBridge = {
   canvasesSnapshot: unavailable,
   addSavesToCanvas: unavailable,
   createCanvasWithSaves: unavailable,
+  addExcerptsToCanvas: unavailable,
+  createCanvasWithExcerpts: unavailable,
 };
 
 export function registerSaveLibraryBridge(bridge: SaveLibraryBridge): void {
@@ -121,4 +125,7 @@ export const saveLibraryBridge: SaveLibraryBridge = {
   canvasesSnapshot: () => current.canvasesSnapshot(),
   addSavesToCanvas: (canvasId, ids) => current.addSavesToCanvas(canvasId, ids),
   createCanvasWithSaves: (ids) => current.createCanvasWithSaves(ids),
+  addExcerptsToCanvas: (canvasId, ids) =>
+    current.addExcerptsToCanvas(canvasId, ids),
+  createCanvasWithExcerpts: (ids) => current.createCanvasWithExcerpts(ids),
 };

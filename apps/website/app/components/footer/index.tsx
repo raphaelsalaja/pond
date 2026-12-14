@@ -9,7 +9,6 @@ const COLUMNS = [
       { label: "MCP", href: LINKS.mcp },
       { label: "Local API", href: LINKS.api },
       { label: "CLI", href: LINKS.cli },
-      { label: "Raycast", href: LINKS.raycast },
     ],
   },
   {

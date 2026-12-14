@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { parseExcerptFile, serializeExcerpt } from "./excerpts/format";
+import { importExcerpts } from "./excerpts/transfer";
 import { exportFiles } from "./export-files";
 import { importPondPackage } from "./pond-package";
 
@@ -108,7 +110,80 @@ function destination(root: string) {
   return { dependencies, imported, names };
 }
 
+function excerptFile(id: string, source: string): string {
+  return serializeExcerpt(
+    {
+      id,
+      version: 1,
+      kind: "text",
+      source,
+      asset: "note.md",
+      sourceTitle: "A Save",
+      sourceSha256: null,
+      capturedAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+      actor: "user",
+      comments: [],
+      selector: {
+        quote: { exact: "Kept words.", prefix: "", suffix: "" },
+        position: { start: 0, end: 11 },
+        heading: null,
+      },
+      body: `Kept words. ![chart](${id}.files/01-chart.png)`,
+    },
+    {},
+  );
+}
+
 describe("Pond package transfer", () => {
+  it("brings the Excerpts of imported Saves along, pointed at the Save each source became", async () => {
+    const { root, directory } = await fixture();
+    const library = join(root, "Library.pond");
+    const kept = "01JD0000000000000000000000";
+    const orphan = "01JD0000000000000000000001";
+    await mkdir(join(directory, "excerpts", `${kept}.files`), {
+      recursive: true,
+    });
+    await writeFile(
+      join(directory, "excerpts", `${kept}.md`),
+      excerptFile(kept, "source-save"),
+    );
+    await writeFile(
+      join(directory, "excerpts", `${kept}.files`, "01-chart.png"),
+      "chart",
+    );
+    await writeFile(
+      join(directory, "excerpts", `${orphan}.md`),
+      excerptFile(orphan, "not-in-package"),
+    );
+    const target = destination(root);
+    const added: Array<number> = [];
+    target.dependencies.excerpts = async (packageRoot, saveIds) => {
+      const count = await importExcerpts(packageRoot, library, saveIds);
+      added.push(count);
+      return count;
+    };
+
+    await importPondPackage(directory, target.dependencies);
+    await importPondPackage(directory, target.dependencies);
+
+    expect(added).toEqual([1, 0]);
+    const parsed = parseExcerptFile(
+      await readFile(join(library, "excerpts", `${kept}.md`), "utf8"),
+    );
+    if (!parsed.ok) throw new Error(parsed.message);
+    expect(parsed.excerpt.source).toBe(target.imported.get("local-source")?.id);
+    expect(
+      await readFile(
+        join(library, "excerpts", `${kept}.files`, "01-chart.png"),
+        "utf8",
+      ),
+    ).toBe("chart");
+    await expect(
+      readFile(join(library, "excerpts", `${orphan}.md`), "utf8"),
+    ).rejects.toThrow();
+  });
+
   it("round trips every original, metadata dates and nested membership; reimport skips existing Saves", async () => {
     const { root, directory } = await fixture();
     const target = destination(root);

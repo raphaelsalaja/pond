@@ -41,6 +41,15 @@ describe("handleDeepLink", () => {
     expect(consumePendingDeepLink()).toBe("/views/v1");
   });
 
+  it("opens an Excerpt link at the route that shows its passage, and ignores a malformed one", () => {
+    handleDeepLink("pond://excerpt/01JD0000000000000000000000", null);
+    expect(consumePendingDeepLink()).toBe(
+      "/excerpt/01JD0000000000000000000000",
+    );
+    expect(handleDeepLink("pond://excerpt/../settings", null)).toBeUndefined();
+    expect(consumePendingDeepLink()).toBeNull();
+  });
+
   it("keeps item links on the Save path the renderer opens in place", () => {
     handleDeepLink("pond://item/s1", null);
     expect(consumePendingDeepLink()).toBe("/save/s1");
