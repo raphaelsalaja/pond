@@ -152,10 +152,12 @@ export const EXCERPT_STATES = [
 ] as const;
 export type ExcerptState = (typeof EXCERPT_STATES)[number];
 
-/** Where the passage sits in the source now, in the source's plain text. */
+/** Where the passage sits in the source now, in the source's reader text. */
 export interface ExcerptMatch {
   start: number;
   end: number;
+  /** The passage as it reads now, which differs from the snapshot when it changed. */
+  text: string;
 }
 
 export interface ExcerptView {
