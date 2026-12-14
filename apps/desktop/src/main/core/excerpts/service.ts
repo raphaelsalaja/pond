@@ -1,9 +1,12 @@
 import { ulid } from "ulid";
 import type {
+  ExcerptChange,
+  ExcerptComment,
   ExcerptCreateInput,
   ExcerptQueryResults,
   ExcerptResult,
   ExcerptView,
+  TextQuote,
 } from "../../../shared/excerpt-contracts";
 import {
   canonicalize,
@@ -16,6 +19,7 @@ import { readSave } from "../pipeline/workers/apply";
 import { activeExcerptWriter } from "./active-excerpts";
 import { captureText } from "./anchor";
 import { createTextExcerpt, refreshTextExcerpt } from "./capture";
+import { quoteInBody } from "./comments";
 import {
   getExcerpt,
   getExcerpts,
@@ -198,4 +202,77 @@ export async function moveExcerptsToSource(
     moved: backups.length,
     token: keepForUndo("update", writer.libraryId, backups),
   };
+}
+
+/** Changes an Excerpt's comments, keeping the old ones for Undo. */
+async function changeComments(
+  id: string,
+  change: (
+    comments: Array<ExcerptComment>,
+    body: string,
+  ) => Array<ExcerptComment> | { error: string },
+): Promise<ExcerptChange> {
+  const writer = await activeExcerptWriter();
+  const updated = await writer.update(writer.libraryId, id, (excerpt) => {
+    const comments = change([...excerpt.comments], excerpt.body);
+    return "error" in comments ? comments : { ...excerpt, comments };
+  });
+  if (!updated.ok) return updated;
+  const [view] = await viewExcerpts([updated.excerpt]);
+  if (!view) {
+    return {
+      ok: false,
+      error: "Pond saved the comment but couldn't read it back.",
+    };
+  }
+  return {
+    ok: true,
+    excerpt: view,
+    token: keepForUndo("update", writer.libraryId, [updated.previous]),
+  };
+}
+
+/** Adds a comment, pinned to a phrase of the passage when `quote` is one. */
+export function commentOnExcerpt(
+  id: string,
+  text: string,
+  quote: TextQuote | null,
+): Promise<ExcerptChange> {
+  return changeComments(id, (comments, body) => {
+    if (quote && !quoteInBody(quote, body)) {
+      return { error: "That phrase isn't in this Excerpt now." };
+    }
+    if (comments.length >= 500) {
+      return { error: "This Excerpt has as many comments as it can hold." };
+    }
+    return [
+      ...comments,
+      { id: newExcerptId(), at: new Date().toISOString(), text, quote },
+    ];
+  });
+}
+
+export function editExcerptComment(
+  id: string,
+  commentId: string,
+  text: string,
+): Promise<ExcerptChange> {
+  return changeComments(id, (comments) =>
+    comments.some((comment) => comment.id === commentId)
+      ? comments.map((comment) =>
+          comment.id === commentId ? { ...comment, text } : comment,
+        )
+      : { error: "That comment is gone." },
+  );
+}
+
+export function deleteExcerptComment(
+  id: string,
+  commentId: string,
+): Promise<ExcerptChange> {
+  return changeComments(id, (comments) =>
+    comments.some((comment) => comment.id === commentId)
+      ? comments.filter((comment) => comment.id !== commentId)
+      : { error: "That comment is gone." },
+  );
 }

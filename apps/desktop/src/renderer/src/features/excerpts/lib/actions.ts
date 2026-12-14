@@ -67,6 +67,73 @@ export async function deleteExcerptWithUndo(view: ExcerptView): Promise<void> {
   });
 }
 
+/** Adds a comment, pinned to `phrase` when there is one. Says whether it was kept. */
+export async function addExcerptComment(
+  view: ExcerptView,
+  text: string,
+  phrase: string | null,
+): Promise<boolean> {
+  const result = await window.pond
+    .query("excerpts.comment", {
+      id: view.excerpt.id,
+      text,
+      quote: phrase ? { exact: phrase, prefix: "", suffix: "" } : null,
+    })
+    .catch(() => null);
+  if (!result?.ok) {
+    notify({
+      id: "excerpt-comment",
+      title: "Couldn't add the comment",
+      description: result?.error ?? "Try again.",
+    });
+    return false;
+  }
+  return true;
+}
+
+/** Rewrites a comment. Says whether it was kept. */
+export async function editExcerptComment(
+  view: ExcerptView,
+  commentId: string,
+  text: string,
+): Promise<boolean> {
+  const result = await window.pond
+    .query("excerpts.editComment", { id: view.excerpt.id, commentId, text })
+    .catch(() => null);
+  if (!result?.ok) {
+    notify({
+      id: "excerpt-comment",
+      title: "Couldn't change the comment",
+      description: result?.error ?? "Try again.",
+    });
+    return false;
+  }
+  return true;
+}
+
+/** Deletes a comment and offers Undo. */
+export async function deleteExcerptComment(
+  view: ExcerptView,
+  commentId: string,
+): Promise<void> {
+  const result = await window.pond
+    .query("excerpts.deleteComment", { id: view.excerpt.id, commentId })
+    .catch(() => null);
+  if (!result?.ok) {
+    notify({
+      id: "excerpt-comment",
+      title: "Couldn't delete the comment",
+      description: result?.error ?? "Try again.",
+    });
+    return;
+  }
+  notify({
+    id: "excerpt-comment",
+    title: "Deleted Comment",
+    action: undoAction(result.token, "Couldn't put the comment back"),
+  });
+}
+
 /** Copies the snapshot as Markdown, the way it was kept. */
 export function copyExcerptMarkdown(view: ExcerptView): void {
   void navigator.clipboard.writeText(view.excerpt.body).then(

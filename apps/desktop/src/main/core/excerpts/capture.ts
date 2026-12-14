@@ -23,6 +23,7 @@ import { readNote } from "../note-file";
 import { readSave } from "../pipeline/workers/apply";
 import { activeExcerptWriter } from "./active-excerpts";
 import { captureText } from "./anchor";
+import { repinComments } from "./comments";
 import { getExcerpt } from "./excerpt-index";
 import { viewExcerpts } from "./excerpt-views";
 import type { ExcerptBackup, ExcerptFile } from "./excerpt-writer";
@@ -273,6 +274,7 @@ export async function refreshTextExcerpt(
         ? {
             ...excerpt,
             body: prepared.body,
+            comments: repinComments(excerpt.comments, prepared.body),
             selector: capture,
             sourceSha256: note.revision,
             sourceTitle: source.title?.trim() || excerpt.sourceTitle,

@@ -18,8 +18,11 @@ import { addNoteFiles, writeNote } from "../note-file";
 import { tokenizeNoteLinks } from "./capture";
 import { EXCERPTS_DIR, excerptFilesDir } from "./format";
 import {
+  commentOnExcerpt,
   createExcerpt,
   deleteExcerpt,
+  deleteExcerptComment,
+  editExcerptComment,
   excerptView,
   extractedExcerpts,
   listExcerptViews,
@@ -377,5 +380,65 @@ describe.skipIf(!nativeSqliteAvailable())("Make Excerpt", () => {
         "utf8",
       ),
     ).toBe("pic");
+  });
+
+  it("keeps comments on an Excerpt, pinned to a phrase until an update rewords it, and Undo takes each change back", async () => {
+    await seedNote(id, "The effect held across every cohort, said the lab.");
+    const made = await createExcerpt({
+      sourceId: id,
+      markdown: "The effect held across every cohort, said the lab.",
+      assets: [],
+      hint: 0,
+    });
+    if (!made.ok) throw new Error(made.error);
+    const excerptId = made.excerpt.excerpt.id;
+    const pin = { exact: "every cohort", prefix: "", suffix: "" };
+
+    expect(
+      await commentOnExcerpt(excerptId, "Check", {
+        exact: "no such words",
+        prefix: "",
+        suffix: "",
+      }),
+    ).toEqual({ ok: false, error: "That phrase isn't in this Excerpt now." });
+    const pinned = await commentOnExcerpt(excerptId, "Which cohorts?", pin);
+    const loose = await commentOnExcerpt(excerptId, "Cite this.", null);
+    if (!pinned.ok || !loose.ok) throw new Error("no comment");
+    const [first, second] = loose.excerpt.excerpt.comments;
+    if (!first || !second) throw new Error("comments missing");
+    expect(first).toMatchObject({ text: "Which cohorts?", quote: pin });
+
+    const edited = await editExcerptComment(excerptId, second.id, "Cite it.");
+    if (!edited.ok) throw new Error(edited.error);
+    expect(edited.excerpt.excerpt.comments[1]?.text).toBe("Cite it.");
+    await undoExcerptChange(edited.token);
+    expect((await excerptView(excerptId))?.excerpt.comments[1]?.text).toBe(
+      "Cite this.",
+    );
+
+    await writeNote(id, {
+      kind: "body",
+      markdown: "The effect held across most groups, said the lab.",
+    });
+    const updated = await updateExcerptFromSource(excerptId);
+    if (!updated.ok) throw new Error(updated.error);
+    expect(
+      updated.excerpt.excerpt.comments.map((comment) => [
+        comment.text,
+        comment.quote,
+      ]),
+    ).toEqual([
+      ["Which cohorts?", null],
+      ["Cite this.", null],
+    ]);
+
+    const removed = await deleteExcerptComment(excerptId, first.id);
+    if (!removed.ok) throw new Error(removed.error);
+    expect(removed.excerpt.excerpt.comments.map((c) => c.text)).toEqual([
+      "Cite this.",
+    ]);
+    expect(
+      (await listExcerptViews({ sourceId: id }))[0]?.excerpt.comments,
+    ).toHaveLength(1);
   });
 });

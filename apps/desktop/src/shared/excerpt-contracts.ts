@@ -191,6 +191,11 @@ export type ExcerptResult =
   | { ok: true; excerpt: ExcerptView }
   | { ok: false; error: string };
 
+/** A change to an Excerpt that Undo can take back. */
+export type ExcerptChange =
+  | { ok: true; excerpt: ExcerptView; token: string }
+  | { ok: false; error: string };
+
 export interface ExcerptQueryInputs {
   "excerpts.createText": ExcerptCreateInput;
   "excerpts.get": { id: string };
@@ -202,6 +207,9 @@ export interface ExcerptQueryInputs {
   "excerpts.extracted": { from: string; to: string };
   "excerpts.moveToSource": { ids: Array<string>; to: string };
   "excerpts.issues": Record<string, never>;
+  "excerpts.comment": { id: string; text: string; quote: TextQuote | null };
+  "excerpts.editComment": { id: string; commentId: string; text: string };
+  "excerpts.deleteComment": { id: string; commentId: string };
 }
 
 export interface ExcerptQueryResults {
@@ -212,13 +220,14 @@ export interface ExcerptQueryResults {
   "excerpts.delete":
     | { ok: true; token: string | null }
     | { ok: false; error: string };
-  "excerpts.updateFromSource":
-    | { ok: true; excerpt: ExcerptView; token: string }
-    | { ok: false; error: string };
+  "excerpts.updateFromSource": ExcerptChange;
   "excerpts.undo": ExcerptResult;
   "excerpts.extracted": Array<string>;
   "excerpts.moveToSource":
     | { ok: true; moved: number; token: string }
     | { ok: false; error: string };
   "excerpts.issues": Array<ExcerptIssue>;
+  "excerpts.comment": ExcerptChange;
+  "excerpts.editComment": ExcerptChange;
+  "excerpts.deleteComment": ExcerptChange;
 }

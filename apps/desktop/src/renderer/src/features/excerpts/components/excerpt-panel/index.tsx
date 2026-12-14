@@ -1,5 +1,6 @@
 import { Button } from "@pond/ui";
 import type { ExcerptView } from "@shared/excerpt-contracts";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { formatDate } from "@/shared/lib/format";
 import {
@@ -10,9 +11,26 @@ import {
 } from "../../lib/actions";
 import { openExcerptSource } from "../../lib/open";
 import { canOpenSource, excerptStateDescription } from "../../lib/state-copy";
+import { ExcerptComments } from "../excerpt-comments";
 import { ExcerptSnapshot } from "../excerpt-snapshot";
 import { ExcerptStateBadge } from "../excerpt-state";
 import styles from "./styles.module.css";
+
+/** The longest phrase a comment pins to; a longer selection is a comment on the whole passage. */
+const PIN_CHARS = 500;
+
+/** The phrase selected inside `container`, if the selection is all inside it. */
+function selectedPhrase(container: HTMLElement): string | null {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed) return null;
+  const { anchorNode, focusNode } = selection;
+  if (!anchorNode || !focusNode) return null;
+  if (!container.contains(anchorNode) || !container.contains(focusNode)) {
+    return null;
+  }
+  const phrase = selection.toString().replaceAll(/\s+/g, " ").trim();
+  return phrase && phrase.length <= PIN_CHARS ? phrase : null;
+}
 
 /**
  * One Excerpt in full: where it came from, its snapshot as it was kept, how
@@ -31,6 +49,18 @@ export function ExcerptPanel({
   const { excerpt, state } = view;
   const heading = excerpt.kind === "text" ? excerpt.selector.heading : null;
   const description = excerptStateDescription(state);
+  const [phrase, setPhrase] = useState<string | null>(null);
+  const snapshot = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    /** Selecting with the pointer or the keyboard both pick the phrase. */
+    const pick = () => {
+      const container = snapshot.current;
+      const picked = container ? selectedPhrase(container) : null;
+      if (picked) setPhrase(picked);
+    };
+    document.addEventListener("selectionchange", pick);
+    return () => document.removeEventListener("selectionchange", pick);
+  }, []);
   return (
     <div className={styles.root}>
       <header className={styles.header}>
@@ -40,7 +70,9 @@ export function ExcerptPanel({
         </div>
         <ExcerptStateBadge state={state} />
       </header>
-      <ExcerptSnapshot excerpt={excerpt} className={styles.snapshot} />
+      <div ref={snapshot}>
+        <ExcerptSnapshot excerpt={excerpt} className={styles.snapshot} />
+      </div>
       {description ? <p className={styles.note}>{description}</p> : null}
       <p className={styles.meta}>Kept {formatDate(excerpt.capturedAt)}</p>
       <div className={styles.actions}>
@@ -86,6 +118,11 @@ export function ExcerptPanel({
           Delete
         </Button>
       </div>
+      <ExcerptComments
+        view={view}
+        phrase={phrase}
+        onPhraseUsed={() => setPhrase(null)}
+      />
     </div>
   );
 }

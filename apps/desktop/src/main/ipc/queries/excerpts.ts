@@ -1,9 +1,13 @@
 import { z } from "zod";
-import { ExcerptIdSchema } from "../../../shared/excerpt-contracts";
+import {
+  ExcerptIdSchema,
+  TextQuoteSchema,
+} from "../../../shared/excerpt-contracts";
 import { query } from "./params";
 import type { QueryHandlerMap } from "./params";
 
 const service = () => import("../../core/excerpts/service");
+const CommentText = z.string().trim().min(1).max(10_000);
 
 export const excerptsQueries = {
   "excerpts.createText": query(
@@ -58,6 +62,29 @@ export const excerptsQueries = {
       to: z.string().min(1).max(200),
     }),
     async ({ ids, to }) => (await service()).moveExcerptsToSource(ids, to),
+  ),
+  "excerpts.comment": query(
+    z.object({
+      id: ExcerptIdSchema,
+      text: CommentText,
+      quote: TextQuoteSchema.nullable(),
+    }),
+    async ({ id, text, quote }) =>
+      (await service()).commentOnExcerpt(id, text, quote),
+  ),
+  "excerpts.editComment": query(
+    z.object({
+      id: ExcerptIdSchema,
+      commentId: ExcerptIdSchema,
+      text: CommentText,
+    }),
+    async ({ id, commentId, text }) =>
+      (await service()).editExcerptComment(id, commentId, text),
+  ),
+  "excerpts.deleteComment": query(
+    z.object({ id: ExcerptIdSchema, commentId: ExcerptIdSchema }),
+    async ({ id, commentId }) =>
+      (await service()).deleteExcerptComment(id, commentId),
   ),
   "excerpts.undo": query(
     z.object({ token: z.string().min(1).max(64) }),
