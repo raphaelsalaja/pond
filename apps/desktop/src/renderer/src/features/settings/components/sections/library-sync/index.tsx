@@ -10,6 +10,7 @@ import { errorCopy } from "@/shared/lib/error-copy";
 import { THIS_DEVICE } from "@/shared/lib/platform";
 import { notify } from "@/shared/lib/toast";
 import { StatusCard } from "../status-card";
+import { PondAccountSection } from "./pond-account";
 import { SetupDialog } from "./setup-dialog";
 import { progressLine, statusCopy } from "./status";
 
@@ -58,8 +59,8 @@ export function LibrarySyncSection() {
         <Settings.HeaderText>
           <Settings.Title>Sync</Settings.Title>
           <Settings.Description>
-            Keep this Library the same on your computers through a storage
-            bucket you own. Pond encrypts every file before it leaves{" "}
+            Keep this Library the same on your computers through Pond Sync or a
+            storage bucket you own. Pond encrypts every file before it leaves{" "}
             {THIS_DEVICE}.
           </Settings.Description>
         </Settings.HeaderText>
@@ -99,6 +100,7 @@ export function LibrarySyncSection() {
       {status.data && status.data.state !== "off" ? (
         <BucketSection status={status.data} />
       ) : null}
+      <PondAccountSection syncing={status.data?.service === "pond"} />
       {settingUp ? (
         <SetupDialog onClose={() => setSettingUp(false)} onChanged={refresh} />
       ) : null}
@@ -155,6 +157,8 @@ function bucketLine(status: LibrarySyncStatus): string {
 
 function BucketSection({ status }: { status: LibrarySyncStatus }) {
   const action = useAction();
+  const pond = status.service === "pond";
+  const holder = pond ? "Pond Sync" : "The bucket";
   const canPause =
     status.state === "idle" ||
     status.state === "syncing" ||
@@ -164,14 +168,16 @@ function BucketSection({ status }: { status: LibrarySyncStatus }) {
   return (
     <Settings.Section>
       <Settings.List>
-        <Settings.Item>
-          <Settings.ItemDetails>
-            <Settings.ItemTitle>Bucket</Settings.ItemTitle>
-            <Settings.ItemDescription>
-              {bucketLine(status)}
-            </Settings.ItemDescription>
-          </Settings.ItemDetails>
-        </Settings.Item>
+        {pond ? null : (
+          <Settings.Item>
+            <Settings.ItemDetails>
+              <Settings.ItemTitle>Bucket</Settings.ItemTitle>
+              <Settings.ItemDescription>
+                {bucketLine(status)}
+              </Settings.ItemDescription>
+            </Settings.ItemDetails>
+          </Settings.Item>
+        )}
         {canPause ? (
           <Settings.Item>
             <Settings.ItemDetails>
@@ -198,7 +204,7 @@ function BucketSection({ status }: { status: LibrarySyncStatus }) {
           <Settings.ItemDetails>
             <Settings.ItemTitle>Stop Syncing</Settings.ItemTitle>
             <Settings.ItemDescription>
-              The bucket and your other computers keep their copy.
+              {holder} and your other computers keep their copy.
             </Settings.ItemDescription>
           </Settings.ItemDetails>
           <Settings.ItemControl>
@@ -208,7 +214,7 @@ function BucketSection({ status }: { status: LibrarySyncStatus }) {
               onClick={() =>
                 Dialog.confirm({
                   title: "Stop Syncing This Library",
-                  description: `Pond stops syncing it on ${THIS_DEVICE}. The bucket and your other computers keep their copy, and the same sync password sets it up again.`,
+                  description: `Pond stops syncing it on ${THIS_DEVICE}. ${holder} and your other computers keep their copy, and the same sync password sets it up again.`,
                   confirmLabel: "Stop Syncing",
                   confirmVariant: "destructive",
                   onConfirm: async () => {

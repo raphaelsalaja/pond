@@ -2,6 +2,7 @@ import { z } from "zod";
 import { KEYCHAIN_LIBRARY_SYNC_PREFIX } from "../../../shared/constants";
 
 const BucketSchema = z.object({
+  kind: z.literal("bucket").optional(),
   /** Empty for Amazon S3; the provider's S3 address otherwise, such as Cloudflare R2's. */
   endpoint: z.string().trim(),
   region: z.string().trim().min(1),
@@ -10,8 +11,15 @@ const BucketSchema = z.object({
   secretAccessKey: z.string().trim().min(1),
 });
 
+/** A Library in the signed-in Pond Sync account. The account's token is kept apart, in `pond-account.ts`. */
+const PondLibrarySchema = z.object({
+  kind: z.literal("pond"),
+  library: z.string().min(1),
+});
+
 const LibrarySyncConfigSchema = z.object({
-  bucket: BucketSchema,
+  /** Where the Library syncs. Named `bucket` because a bucket was the only choice at first. */
+  bucket: z.union([PondLibrarySchema, BucketSchema]),
   /** The Library folder this config was made for. A copy of the Library elsewhere doesn't sync. */
   root: z.string().min(1),
   /** The unlocked Library key, base64. The keychain encrypts it at rest. */

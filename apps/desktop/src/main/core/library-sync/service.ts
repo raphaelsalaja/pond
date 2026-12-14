@@ -10,6 +10,7 @@ import {
   deriveLibraryKeys,
   LibraryExistsError,
   openRemoteLibrary,
+  PondSyncError,
   readManifest,
   S3Error,
   syncsByDefault,
@@ -19,7 +20,6 @@ import {
 import type { LibraryKeys, RemoteStore, SyncEngine } from "@pond/sync";
 import log from "electron-log/main.js";
 import type {
-  LibrarySyncBucket,
   LibrarySyncBucketContents,
   LibrarySyncBucketFailure,
   LibrarySyncJoin,
@@ -27,6 +27,7 @@ import type {
   LibrarySyncQueryResults,
   LibrarySyncSecretKind,
   LibrarySyncStatus,
+  LibrarySyncTarget,
 } from "../../../shared/library-sync-contracts";
 import { VIDEO_CACHE_DIR } from "../../lib/library-format";
 import { isSamePath } from "../../lib/path-identity";
@@ -48,8 +49,8 @@ type Result<Name extends keyof LibrarySyncQueryResults> =
   LibrarySyncQueryResults[Name];
 
 export interface LibrarySyncDeps {
-  /** The bucket's S3 API. */
-  remoteFor(bucket: LibrarySyncBucket): RemoteStore;
+  /** The bucket's S3 API, or the Library's place in Pond Sync. */
+  remoteFor(target: LibrarySyncTarget): RemoteStore;
   secrets: SecretStore;
   /** Holds one SQLite file per synced Library under `sync/`. */
   appData: string;
@@ -87,8 +88,24 @@ const KEY_ERRORS = new Set([
   "Unauthorized",
 ]);
 
+const POND_FAILURES = {
+  signed_out: "signed_out",
+  plan_required: "plan_required",
+  quota_exceeded: "quota_exceeded",
+  unreachable: "unreachable",
+} satisfies Record<string, LibrarySyncBucketFailure>;
+
+function isPondFailure(code: string): code is keyof typeof POND_FAILURES {
+  return Object.hasOwn(POND_FAILURES, code);
+}
+
 function bucketFailure(cause: unknown): LibrarySyncBucketFailure {
   if (cause instanceof UnsupportedFormatError) return "newer_format";
+  if (cause instanceof PondSyncError) {
+    return isPondFailure(cause.code)
+      ? POND_FAILURES[cause.code]
+      : "bucket_error";
+  }
   if (cause instanceof S3Error) {
     if (cause.code === "NoSuchBucket") return "no_bucket";
     if (
@@ -132,10 +149,13 @@ function restingStatus(
   config: LibrarySyncConfig | null,
   blockedBy: string | null = null,
 ): LibrarySyncStatus {
+  const target = config?.bucket;
+  const bucket = target?.kind === "pond" ? null : target;
   return {
     state,
-    bucket: config?.bucket.bucket ?? null,
-    endpoint: config?.bucket.endpoint || null,
+    service: !target ? null : target.kind === "pond" ? "pond" : "bucket",
+    bucket: bucket?.bucket ?? null,
+    endpoint: bucket?.endpoint || null,
     lastSyncedAt: null,
     progress: null,
     error: null,
@@ -153,6 +173,14 @@ interface Runner {
 interface Engine {
   engine: SyncEngine;
   state: SqliteStateStore;
+}
+
+/** A Library syncs to its own place in Pond Sync, named by its id; a bucket holds one Library. */
+function targetFor(
+  target: LibrarySyncTarget,
+  libraryId: string,
+): LibrarySyncTarget {
+  return target.kind === "pond" ? { kind: "pond", library: libraryId } : target;
 }
 
 export function createLibrarySyncService(deps: LibrarySyncDeps) {
@@ -369,7 +397,7 @@ export function createLibrarySyncService(deps: LibrarySyncDeps) {
   }
 
   async function checkBucket(
-    bucket: LibrarySyncBucket,
+    bucket: LibrarySyncTarget,
   ): Promise<Result<"librarySync.checkBucket">> {
     try {
       const found = await inspect(deps.remoteFor(bucket));
@@ -388,7 +416,7 @@ export function createLibrarySyncService(deps: LibrarySyncDeps) {
 
   /** Turns on sync for the open Library in an empty bucket. The recovery code is shown once. */
   async function create(
-    bucket: LibrarySyncBucket,
+    requested: LibrarySyncTarget,
     password: string,
   ): Promise<Result<"librarySync.create">> {
     const target = open;
@@ -396,6 +424,7 @@ export function createLibrarySyncService(deps: LibrarySyncDeps) {
     if (cloudDriveAt(target.root)) {
       return { ok: false, reason: "in_cloud_drive" };
     }
+    const bucket = targetFor(requested, target.libraryId);
     const remote = deps.remoteFor(bucket);
     try {
       const found = await inspect(remote);
@@ -425,7 +454,7 @@ export function createLibrarySyncService(deps: LibrarySyncDeps) {
 
   /** Reconnects the open Library to the bucket that already syncs it, such as after reinstalling Pond. */
   async function connect(
-    bucket: LibrarySyncBucket,
+    requested: LibrarySyncTarget,
     secret: string,
     kind: LibrarySyncSecretKind,
   ): Promise<Result<"librarySync.connect">> {
@@ -434,6 +463,7 @@ export function createLibrarySyncService(deps: LibrarySyncDeps) {
     if (cloudDriveAt(target.root)) {
       return { ok: false, reason: "in_cloud_drive" };
     }
+    const bucket = targetFor(requested, target.libraryId);
     const remote = deps.remoteFor(bucket);
     try {
       const found = await inspect(remote);
@@ -461,7 +491,7 @@ export function createLibrarySyncService(deps: LibrarySyncDeps) {
 
   /** Unlocks another synced Library in the bucket, before asking where to put it. */
   async function unlockOther(
-    bucket: LibrarySyncBucket,
+    bucket: LibrarySyncTarget,
     secret: string,
     kind: LibrarySyncSecretKind,
   ): Promise<
@@ -498,7 +528,7 @@ export function createLibrarySyncService(deps: LibrarySyncDeps) {
    * the Library's own id and records rather than starting a new Library in the folder.
    */
   async function joinLibrary(input: {
-    bucket: LibrarySyncBucket;
+    bucket: LibrarySyncTarget;
     path: string;
     libraryId: string;
     keys: LibraryKeys;
@@ -574,6 +604,7 @@ export function createLibrarySyncService(deps: LibrarySyncDeps) {
     start,
     stop,
     status,
+    openLibraryId: () => open?.libraryId ?? null,
     syncNow: () => runner?.syncNow(),
     checkBucket,
     create,

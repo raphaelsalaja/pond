@@ -9,6 +9,7 @@ import { LibrarySyncSection } from "./index";
 
 const OFF: LibrarySyncStatus = {
   state: "off",
+  service: null,
   bucket: null,
   endpoint: null,
   lastSyncedAt: null,
@@ -76,13 +77,27 @@ async function click(label: string) {
   await settle();
 }
 
+/** A choice card reads as its title followed by its description. */
+async function choose(title: string) {
+  const found = [...document.querySelectorAll("button")].find((entry) =>
+    entry.textContent?.startsWith(title),
+  );
+  if (!found) throw new Error(`Missing ${title} choice`);
+  await act(async () => found.click());
+  await settle();
+}
+
 it("sets up sync in an empty bucket and shows the recovery code once", async () => {
   const calls: Array<string> = [];
   bridge.use({
     query: {
       "librarySync.status": () => OFF,
       "librarySync.checkBucket": (input) => {
-        calls.push(`check ${input.bucket} ${input.region}`);
+        calls.push(
+          input.kind === "pond"
+            ? `check pond ${input.library}`
+            : `check ${input.bucket} ${input.region}`,
+        );
         return { ok: true, contents: "empty" };
       },
       "librarySync.create": (input) => {
@@ -95,6 +110,7 @@ it("sets up sync in an empty bucket and shows the recovery code once", async () 
   try {
     expect(view.host.textContent).toContain("Sync Is Off");
     await click("Set Up Sync");
+    await choose("Your Own Bucket");
     await click("Connect");
     expect(document.body.textContent).toContain("Enter the bucket's name.");
     expect(calls).toEqual([]);
@@ -135,6 +151,7 @@ it("says why a bucket can't be used", async () => {
   const view = await render();
   try {
     await click("Set Up Sync");
+    await choose("Your Own Bucket");
     await userEvent.fill(field("Bucket"), "pond");
     await userEvent.fill(field("Access Key ID"), "key");
     await userEvent.fill(field("Secret Access Key"), "wrong");
@@ -175,6 +192,102 @@ it("shows the bucket and offers to open a downloaded Library", async () => {
     button("Open Library");
     button("Stop Syncing");
     button("Pause");
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("signs in to Pond Sync with an emailed code and syncs the open Library there", async () => {
+  const calls: Array<string> = [];
+  let signedIn = false;
+  bridge.use({
+    query: {
+      "librarySync.status": () => OFF,
+      "pondSync.account": () =>
+        signedIn
+          ? {
+              signedIn: true,
+              server: "https://sync.pond.so",
+              email: "fish@example.com",
+              account: {
+                email: "fish@example.com",
+                plan: {
+                  status: "trial",
+                  canWrite: true,
+                  trialEndsAt: "2026-12-28T00:00:00.000Z",
+                  renewsAt: null,
+                  manageable: false,
+                },
+                usedBytes: 0,
+                quotaBytes: 100 * 1024 ** 3,
+              },
+              error: null,
+            }
+          : { signedIn: false, server: "https://sync.pond.so" },
+      "pondSync.requestCode": (input) => {
+        calls.push(`code for ${input.email}`);
+        return { ok: true };
+      },
+      "pondSync.signIn": (input) => {
+        calls.push(`sign in ${input.code}`);
+        if (input.code !== "123456") return { ok: false, reason: "code_wrong" };
+        signedIn = true;
+        return { ok: true };
+      },
+      "pondSync.libraries": () => ({
+        ok: true,
+        libraries: [],
+        openLibrary: "library-1",
+      }),
+      "librarySync.checkBucket": (input) => {
+        calls.push(
+          input.kind === "pond"
+            ? `check pond ${input.library}`
+            : "check bucket",
+        );
+        return { ok: true, contents: "empty" };
+      },
+      "librarySync.create": (input) => {
+        calls.push(`create ${input.bucket.kind ?? "bucket"}`);
+        return { ok: true, recoveryCode: "ABCD-EFGH-JKMN-PQRS" };
+      },
+    },
+  });
+  const view = await render();
+  try {
+    await click("Set Up Sync");
+    await choose("Pond Sync");
+    await click("Send Code");
+    expect(document.body.textContent).toContain("Enter your email address.");
+
+    await userEvent.fill(field("Email"), "fish@example.com");
+    await click("Send Code");
+    expect(document.body.textContent).toContain(
+      "Pond sent a 6-digit code to fish@example.com.",
+    );
+
+    await userEvent.fill(field("Code"), "000000");
+    await click("Sign In");
+    expect(document.body.textContent).toContain("That code doesn't match.");
+
+    await userEvent.fill(field("Code"), "123 456");
+    await click("Sign In");
+    expect(document.body.textContent).toContain("Choose a Library");
+
+    await choose("This Library");
+    expect(document.body.textContent).toContain("Choose a Sync Password");
+    await userEvent.fill(field("Sync Password"), "correct horse battery");
+    await click("Turn On Sync");
+    expect(calls).toEqual([
+      "code for fish@example.com",
+      "sign in 000000",
+      "sign in 123456",
+      "check pond library-1",
+      "create pond",
+    ]);
+    await click("Done");
+    expect(view.host.textContent).toContain("Signed in as fish@example.com.");
+    expect(view.host.textContent).toContain("Free trial until");
   } finally {
     await view.unmount();
   }
