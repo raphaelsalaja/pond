@@ -1,10 +1,10 @@
 import {
-  argon2,
   createCipheriv,
   createDecipheriv,
   createHmac,
   hkdfSync,
   randomBytes,
+  scrypt,
 } from "node:crypto";
 import type { KdfParams, WrappedKey } from "./protocol";
 
@@ -14,8 +14,11 @@ const TAG_BYTES = 16;
 const RECOVERY_BYTES = 20;
 const RECOVERY_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-/** Argon2id settings for new Libraries: 64 MiB, 3 passes, 4 lanes. */
-export const DEFAULT_KDF = { memory: 64 * 1024, passes: 3, parallelism: 4 };
+/**
+ * scrypt settings for new Libraries: N = 2^17, r = 8, p = 1, which takes 128 MiB. Electron's
+ * BoringSSL has no Argon2, and scrypt is built into Node, Electron and Python alike.
+ */
+export const DEFAULT_KDF = { cost: 2 ** 17, blockSize: 8, parallelization: 1 };
 
 /** The keys every sealed object and chunk id is made with, all derived from one Library key. */
 export interface LibraryKeys {
@@ -103,7 +106,7 @@ export function newKdfParams(
   settings: Omit<KdfParams, "algorithm" | "salt"> = DEFAULT_KDF,
 ): KdfParams {
   return {
-    algorithm: "argon2id",
+    algorithm: "scrypt",
     salt: Buffer.from(randomBytes(16)).toString("base64"),
     ...settings,
   };
@@ -114,16 +117,18 @@ export function deriveWrappingKey(
   secret: string,
   params: KdfParams,
 ): Promise<Uint8Array> {
+  const { cost, blockSize, parallelization } = params;
   return new Promise((resolve, reject) => {
-    argon2(
-      "argon2id",
+    scrypt(
+      Buffer.from(secret.normalize("NFC"), "utf8"),
+      Buffer.from(params.salt, "base64"),
+      KEY_BYTES,
       {
-        message: Buffer.from(secret.normalize("NFC"), "utf8"),
-        nonce: Buffer.from(params.salt, "base64"),
-        memory: params.memory,
-        passes: params.passes,
-        parallelism: params.parallelism,
-        tagLength: KEY_BYTES,
+        N: cost,
+        r: blockSize,
+        p: parallelization,
+        /** Node refuses more than 32 MiB unless told; scrypt needs 128 × N × r × p bytes. */
+        maxmem: 256 * cost * blockSize * parallelization,
       },
       (error, key) => {
         if (error) reject(error);
