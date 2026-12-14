@@ -88,6 +88,13 @@ describe("createLibraryLock", () => {
     expect(await readFile(join(root, LOCK_FILE), "utf8")).toBe(before);
   });
 
+  it("refuses scrypt settings it would not read back", async () => {
+    await expect(
+      createLibraryLock(root, "harbor lantern", { N: 2 ** 19, r: 8, p: 1 }),
+    ).rejects.toThrow(RangeError);
+    expect(await readLockFile(root)).toBeNull();
+  });
+
   it("refuses an empty password", async () => {
     await expect(createLibraryLock(root, "", FAST)).rejects.toThrow(RangeError);
     expect(await readLockFile(root)).toBeNull();
@@ -179,18 +186,46 @@ describe("unlockLibrary", () => {
     );
   });
 
-  it("refuses scrypt settings outside the allowed range before deriving", async () => {
+  it.each([
+    ["N past the memory bound", { N: 2 ** 19, r: 8, p: 1 }],
+    ["r past the memory bound", { N: 2 ** 17, r: 32, p: 1 }],
+    ["too many passes", { N: 2 ** 14, r: 8, p: 5 }],
+    ["an absurd N", { N: 2 ** 30, r: 8, p: 1 }],
+    ["N under the floor", { N: 2 ** 10, r: 8, p: 1 }],
+    ["N not a power of two", { N: 3 * 2 ** 14, r: 8, p: 1 }],
+    ["N too large for r", { N: 2 ** 16, r: 1, p: 1 }],
+  ])(
+    "refuses a lock file with %s as damaged when reading it, before any key is derived",
+    async (_, kdf) => {
+      (await createLibraryLock(root, "harbor lantern", FAST)).close();
+      const lock = await lockJson();
+      lock.slots = lock.slots.map((slot) => ({
+        ...slot,
+        kdf: { ...slot.kdf, ...kdf },
+      }));
+      await writeFile(join(root, LOCK_FILE), JSON.stringify(lock));
+
+      await expect(readLockFile(root)).rejects.toThrow(
+        "This Library's lock file is damaged.",
+      );
+      await expect(unlockLibrary(root, "harbor lantern")).rejects.toThrow(
+        "This Library's lock file is damaged.",
+      );
+    },
+  );
+
+  it("reads the largest cost a lock file may carry", async () => {
     (await createLibraryLock(root, "harbor lantern", FAST)).close();
     const lock = await lockJson();
     lock.slots = lock.slots.map((slot) => ({
       ...slot,
-      kdf: { ...slot.kdf, N: 2 ** 30 },
+      kdf: { ...slot.kdf, N: 2 ** 18, r: 8, p: 4 },
     }));
     await writeFile(join(root, LOCK_FILE), JSON.stringify(lock));
 
-    await expect(unlockLibrary(root, "harbor lantern")).rejects.toThrow(
-      LockFileError,
-    );
+    expect(await readLockFile(root)).toMatchObject({
+      slots: [{ kdf: { N: 2 ** 18, r: 8, p: 4 } }],
+    });
   });
 });
 

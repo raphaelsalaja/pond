@@ -27,7 +27,7 @@ A forgotten password can't be recovered. There's no backdoor. A recovery key, if
 | Every wrap       | AES-256-GCM | 96-bit random nonce per seal, 128-bit tag appended to the ciphertext       |
 | Password text    | UTF-8       | Normalized to NFC first, so macOS and Windows or Linux derive the same key |
 
-Both come from Node's `crypto`, which works the same in Node and in Electron's BoringSSL. Argon2id would be the first choice, but Electron has no built-in Argon2 and a native module isn't worth it here. The scrypt settings are stored in the lock file, so a later Pond can raise them on the next password change without breaking older Libraries. A lock file may only ask for N between 2^14 and 2^20, r up to 32 and p up to 16, so a crafted file can't stall the app.
+Both come from Node's `crypto`, which works the same in Node and in Electron's BoringSSL. Argon2id would be the first choice, but Electron has no built-in Argon2 and a native module isn't worth it here. The scrypt settings are stored in the lock file, so a later Pond can raise them on the next password change without breaking older Libraries. A lock file can come from any device or folder the Library syncs through, so its cost is bounded as a whole: N a power of two from 2^14, 128·N·r at most 256 MiB (twice the default), and p at most 4. That's about eight times the default's work at worst. A file outside the bounds is refused as damaged before any key is derived, and Pond never writes one.
 
 Binary values are unpadded base64url.
 
