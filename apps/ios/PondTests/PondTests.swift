@@ -53,5 +53,6 @@ final class ConnectFailureTests: XCTestCase {
     XCTAssertEqual(
       ConnectFailure(SyncError.bucket(status: 403, code: "AccessDenied", message: "")), .keysRejected)
     XCTAssertEqual(ConnectFailure(SyncError.wrongSecret, kind: .recovery), .wrongRecoveryCode)
+    XCTAssertEqual(ConnectFailure(SyncError.brokenLog("v1/devices/a/log/0000000002")), .brokenLog)
   }
 }
