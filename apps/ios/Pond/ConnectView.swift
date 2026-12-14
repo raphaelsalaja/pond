@@ -6,6 +6,7 @@ import SwiftUI
 struct ConnectView: View {
   @Environment(AppModel.self) private var model
   @State private var scanning = false
+  @State private var pickingFolder = false
 
   var body: some View {
     NavigationStack {
@@ -18,7 +19,7 @@ struct ConnectView: View {
         VStack(spacing: 8) {
           Text("Open Your Library")
             .font(.title.bold())
-          Text("On your computer, open Pond, go to Settings → Sync and choose Show Code. Then scan it here.")
+          Text("On your computer, open Pond, go to Settings → Sync and choose Show Code. Then scan it here. If your Library is in iCloud Drive, open it from there instead.")
             .foregroundStyle(.secondary)
         }
         .multilineTextAlignment(.center)
@@ -44,6 +45,14 @@ struct ConnectView: View {
           .buttonStyle(.borderedProminent)
           .controlSize(.large)
           .disabled(model.pairing)
+          Button {
+            pickingFolder = true
+          } label: {
+            Text("Open From iCloud Drive").frame(maxWidth: .infinity)
+          }
+          .buttonStyle(.bordered)
+          .controlSize(.large)
+          .disabled(model.pairing)
           NavigationLink("Enter Bucket Details Instead") {
             BucketConnectView()
           }
@@ -57,6 +66,9 @@ struct ConnectView: View {
           model.pair(link)
         }
       }
+    }
+    .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
+      if case .success(let url) = result { model.openFolder(url) }
     }
   }
 }

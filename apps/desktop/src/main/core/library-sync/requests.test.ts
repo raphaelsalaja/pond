@@ -46,6 +46,25 @@ afterEach(() => {
 });
 
 describe("processRequests", () => {
+  it("makes one Save when sync and the Library watcher ask at once", async () => {
+    const root = library({
+      a1: {
+        "request.json": JSON.stringify({
+          kind: "link",
+          url: "https://example.com/once",
+          createdAt: "2026-12-14T03:00:00.000Z",
+        }),
+      },
+    });
+    const { links, handlers } = recorder();
+    const made = await Promise.all([
+      processRequests(root, handlers),
+      processRequests(root, handlers),
+    ]);
+    expect(links).toEqual(["https://example.com/once"]);
+    expect(made).toEqual([1, 0]);
+  });
+
   it("captures a link, then removes its request", async () => {
     const root = library({
       a1: {

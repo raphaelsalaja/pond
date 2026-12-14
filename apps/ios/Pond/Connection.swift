@@ -15,6 +15,8 @@ enum ConnectFailure: Error, Equatable {
   case notACode
   case staleCode
   case alreadyConnected
+  case notALibrary
+  case folderUnreadable
 
   var message: String {
     switch self {
@@ -29,6 +31,8 @@ enum ConnectFailure: Error, Equatable {
     case .notACode: "That isn't a Pond code. Scan the code in Settings → Sync in Pond on your computer."
     case .staleCode: "This code is for another Library, or it's out of date. Show a new code on your computer and scan it again."
     case .alreadyConnected: "This iPhone already has a Library. Disconnect it in Settings first, then scan the code again."
+    case .notALibrary: "That folder isn't a Pond Library. Pick the folder whose name ends in .pond."
+    case .folderUnreadable: "Pond can't open that folder. Pick it again, or check that iCloud Drive is on."
     case .brokenLog:
       "Some changes in the bucket are older than the ones after them, so Pond stopped reading them. Check whether the bucket was restored from an older copy."
     }

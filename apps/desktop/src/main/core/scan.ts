@@ -100,16 +100,27 @@ async function reconcileMemoryQuietly(db: Db, root: string): Promise<void> {
 /** Rules skip Folder changes with this reason: the Mac that filed a Save already ran its Rules. */
 const SCAN_REASON = "library-scan";
 
-/** Follows the open Library for records and Folders that change while Pond runs. */
-export function watchLibraryChanges(root: string): () => void {
+/**
+ * Follows the open Library for records and Folders that change while Pond runs.
+ * `onRequests` runs when `requests/` changes, or on each walk where nothing watches.
+ */
+export function watchLibraryChanges(
+  root: string,
+  onRequests: () => void,
+): () => void {
   return startLibraryWatch({
     root,
     platform: process.platform,
-    apply: (changes) =>
-      labelWork("library:changes", () =>
+    apply: (changes) => {
+      if (changes.requests) onRequests();
+      return labelWork("library:changes", () =>
         reconcileLibraryChanges(root, changes),
-      ),
-    poll: () => labelWork("library:poll", () => reconcileChangedRecords(root)),
+      );
+    },
+    poll: () => {
+      onRequests();
+      return labelWork("library:poll", () => reconcileChangedRecords(root));
+    },
   });
 }
 

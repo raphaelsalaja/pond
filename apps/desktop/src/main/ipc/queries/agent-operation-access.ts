@@ -140,6 +140,7 @@ export const queryOperationAccess = {
   "librarySync.resume": "hidden",
   "librarySync.disconnect": "hidden",
   "librarySync.pairing": "hidden",
+  "librarySync.iCloud": "read",
   "library.backupTo": "review",
   "library.createAt": "hidden",
   "library.identity.pickIcon": "hidden",

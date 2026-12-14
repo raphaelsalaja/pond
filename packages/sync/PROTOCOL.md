@@ -123,7 +123,7 @@ requests/<id>/<file>        one per file, for a files request
 ```
 
 - The requesting device commits the files before `request.json`, or in the same batch, so a complete request never names a file that hasn't arrived.
-- After each sync, a computer reads every request. A link goes through the capture pipeline, as from the browser extension. Files are imported as from a drop, with `createdAt` as the save time. Then the computer deletes the request folder, and the deletion syncs back.
+- After each sync, a computer reads every request. A Library kept in a folder that syncs on its own, such as iCloud Drive, has no sync step: there the computer reads requests when it opens the Library and when its watcher sees `requests/` change. A link goes through the capture pipeline, as from the browser extension. Files are imported as from a drop, with `createdAt` as the save time. Then the computer deletes the request folder, and the deletion syncs back.
 - A request whose Save fails stays for the next sync. One that can't be read, or that names a file outside its folder, is deleted.
 - Two computers may take the same request. A link capture finds the Save the other made. Files are imported with the source id `iphone:<id>`, so an import finds the other computer's Save once it has synced; two computers importing in the same minute can still make two.
 - File names are plain names: no `/`, `\`, NUL, `..`, or leading `.`.

@@ -9,7 +9,14 @@ import WidgetKit
 /// The open Library: what the grid shows, search, refreshing, and files on demand.
 @Observable @MainActor
 final class LibraryModel {
-  let saved: SavedLibrary
+  /// Where the Library is read from.
+  enum Source {
+    case bucket(SavedLibrary)
+    /// A Library folder opened in place, and the folder it resolved to.
+    case folder(FolderLink, URL)
+  }
+
+  let source: Source
   private let library: SyncedLibrary
   private let cache: FileCache
   private let databaseURL: URL
@@ -54,8 +61,28 @@ final class LibraryModel {
 
   var currentQuery: SaveQuery { SaveQuery(scope: scope, kind: kind, sort: sort, text: query) }
 
+  /// The bucket's details, or nil for a Library folder.
+  var saved: SavedLibrary? {
+    if case .bucket(let saved) = source { return saved }
+    return nil
+  }
+
+  /// Opens a Library folder in place. Access to it lasts until `removeLocalCopy`.
+  init(folder link: FolderLink) throws {
+    var stale = false
+    let url = try URL(resolvingBookmarkData: link.bookmark, bookmarkDataIsStale: &stale)
+    _ = url.startAccessingSecurityScopedResource()
+    source = .folder(link, url)
+    let support = URL.applicationSupportDirectory.appending(path: "Libraries")
+    databaseURL = support.appending(path: "folder-\(link.libraryId).db")
+    cache = FileCache(folder: URL.cachesDirectory.appending(path: "Pond/folder-\(link.libraryId)"))
+    library = try SyncedLibrary(folder: url, database: databaseURL)
+    thumbnails.countLimit = 400
+    reload()
+  }
+
   init(saved: SavedLibrary) throws {
-    self.saved = saved
+    source = .bucket(saved)
     let id = saved.manifest.libraryId
     let support = URL.applicationSupportDirectory.appending(path: "Pond")
     databaseURL = support.appending(path: "\(id).db")
@@ -77,7 +104,11 @@ final class LibraryModel {
       try await library.refresh()
       error = nil
     } catch {
-      self.error = ConnectFailure(error).message
+      if case .folder = source {
+        self.error = "Couldn't read the Library folder. Check that iCloud Drive is on, or open it again from Settings."
+      } else {
+        self.error = ConnectFailure(error).message
+      }
     }
     refreshedOnce = true
     pulledAt = try? await library.pulledAt()
@@ -378,6 +409,7 @@ final class LibraryModel {
 
   /// Deletes this iPhone's index and downloaded files. The bucket isn't touched.
   func removeLocalCopy() {
+    if case .folder(_, let url) = source { url.stopAccessingSecurityScopedResource() }
     let cache = cache
     Task { await cache.clear() }
     try? WidgetStore.write([])
@@ -387,9 +419,20 @@ final class LibraryModel {
     }
   }
 
-  var bucketLine: String {
-    let host = URL(string: saved.bucket.endpoint)?.host() ?? "Amazon S3"
-    return "\(saved.bucket.bucket) at \(host)"
+  /// Settings' name for where the Library is, and the line under it.
+  var locationLabel: String {
+    if case .folder = source { return "Folder" }
+    return "Bucket"
+  }
+
+  var locationLine: String {
+    switch source {
+    case .folder(let link, _):
+      return link.name
+    case .bucket(let saved):
+      let host = URL(string: saved.bucket.endpoint)?.host() ?? "Amazon S3"
+      return "\(saved.bucket.bucket) at \(host)"
+    }
   }
 }
 
