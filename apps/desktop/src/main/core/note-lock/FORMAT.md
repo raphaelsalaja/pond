@@ -121,6 +121,7 @@ While the session is open, the editor reads and writes a locked Note through the
 
 - Copies made before a Note was locked: backups, synced copies, snapshots, Excerpts and the database's free pages.
 - Note-owned images and files.
+- Touch ID's Keychain item and its access control (#1242).
 - A recovery key.
 
 ## Code
