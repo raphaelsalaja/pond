@@ -61,6 +61,25 @@ import Testing
     )
   }
 
+  /// `library.json` isn't sealed, so its scrypt settings are checked before scrypt runs.
+  @Test func refusesScryptSettingsPondWouldNeverWrite() throws {
+    let fine = KdfParams(
+      algorithm: "scrypt", salt: Data(count: 16).base64EncodedString(), cost: 1 << 17,
+      blockSize: 8, parallelization: 1)
+    #expect(Crypto.allows(fine))
+    for change: (inout KdfParams) -> Void in [
+      { $0.cost = 1 << 30 }, { $0.cost = 1000 }, { $0.cost = 16 }, { $0.blockSize = 1024 },
+      { $0.parallelization = 64 }, { $0.cost = 1 << 20; $0.blockSize = 16 },
+    ] {
+      var params = fine
+      change(&params)
+      #expect(!Crypto.allows(params))
+      #expect(throws: SyncError.malformed("key settings")) {
+        try Crypto.wrappingKey("secret", kind: .password, params: params)
+      }
+    }
+  }
+
   @Test func readsRecoveryCodesLoosely() {
     #expect(Crypto.normalize("m2mf-g0wq ilo", kind: .recovery) == "M2MFG0WQ110")
     #expect(Crypto.normalize("Café", kind: .password) == "Caf\u{E9}")

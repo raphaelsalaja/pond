@@ -120,12 +120,17 @@ public actor LibraryReader {
   // MARK: Reading logs
 
   private func readSealed<T: Decodable>(_ key: String) async throws -> T? {
+    try await readBox(key)?.value
+  }
+
+  /// A sealed object with the hex SHA-256 of its box, which the next batch and the head name.
+  private func readBox<T: Decodable>(_ key: String) async throws -> (value: T, hash: String)? {
     guard let box = try await remote.get(key) else { return nil }
     let plain = try Crypto.open(keys.logSealKey, box, context: key)
     guard let value = try? JSONDecoder().decode(T.self, from: plain) else {
       throw SyncError.malformed(key)
     }
-    return value
+    return (value, Crypto.sha256(box))
   }
 
   private func take(_ entry: Entry, from device: String, into changed: inout Set<String>) throws {
@@ -133,33 +138,48 @@ public actor LibraryReader {
     if try History.add(state, entry) { changed.insert(entry.path) }
   }
 
-  /// Reads `log/<from>` through `log/<to>` of one device, a window at a time, applying each batch in order.
-  private func readLog(_ device: String, from: Int, to: Int, apply: (Batch) throws -> Void) async throws {
+  /// Reads `log/<from>` through `log/<to>` of one device, a window at a time, applying each batch
+  /// in order. Each batch must name the hash of the one before it, starting from `chain`, and the
+  /// last must hash to `end`, so an old or swapped batch is refused before anything is applied.
+  private func readLog(
+    _ device: String, from: Int, to: Int, chain: String, end: String,
+    apply: (Batch, String) throws -> Void
+  ) async throws {
     var start = from
+    var previous = chain
     while start <= to {
       let seqs = Array(start...min(to, start + window - 1))
-      let batches = try await withThrowingTaskGroup(of: (Int, Batch).self) { group in
-        var out: [Int: Batch] = [:]
+      let batches = try await withThrowingTaskGroup(of: (Int, Batch, String).self) { group in
+        var out: [Int: (Batch, String)] = [:]
         var pending = seqs[...]
         func launch() {
           guard let seq = pending.popFirst() else { return }
           group.addTask {
             let key = RemoteKeys.batch(device, seq)
-            guard let batch: Batch = try await self.readSealed(key) else {
+            guard let (batch, hash): (Batch, String) = try await self.readBox(key) else {
               throw SyncError.missingObject(key)
             }
-            return (seq, batch)
+            return (seq, batch, hash)
           }
         }
         for _ in 0..<concurrency { launch() }
-        while let (seq, batch) = try await group.next() {
-          out[seq] = batch
+        while let (seq, batch, hash) = try await group.next() {
+          out[seq] = (batch, hash)
           launch()
         }
-        return seqs.compactMap { out[$0] }
+        return seqs.compactMap { seq in out[seq].map { (seq, $0.0, $0.1) } }
+      }
+      for (seq, batch, hash) in batches {
+        guard batch.prev == previous, batch.seq == seq else {
+          throw SyncError.brokenLog(RemoteKeys.batch(device, seq))
+        }
+        previous = hash
+      }
+      if start + window > to, previous != end {
+        throw SyncError.brokenLog(RemoteKeys.batch(device, to))
       }
       try state.transaction {
-        for batch in batches { try apply(batch) }
+        for (_, batch, hash) in batches { try apply(batch, hash) }
       }
       start += window
     }
@@ -168,22 +188,31 @@ public actor LibraryReader {
   private func readDevice(_ device: String, head: Head) async throws -> Set<String> {
     var changed = Set<String>()
     var cursor = try state.cursor(device)
+    var chain = try state.meta("chain:\(device)") ?? ""
     try state.setMeta("name:\(device)", head.deviceName)
     if cursor == 0, head.snapshotSeq > 0,
       let snapshot: Snapshot = try await readSealed(RemoteKeys.snapshot(device)),
       snapshot.seq == head.snapshotSeq
     {
+      if snapshot.seq == head.seq, snapshot.last != head.last {
+        throw SyncError.brokenLog(RemoteKeys.snapshot(device))
+      }
       try state.transaction {
         for entry in snapshot.entries { try take(entry, from: device, into: &changed) }
         try state.setCursor(device, snapshot.seq)
+        try state.setMeta("chain:\(device)", snapshot.last)
         try state.setMeta("skipped:\(device)", String(snapshot.seq))
+        try state.setMeta("skippedChain:\(device)", snapshot.last)
       }
       cursor = snapshot.seq
+      chain = snapshot.last
     }
     var found = Set<String>()
-    try await readLog(device, from: cursor + 1, to: head.seq) { batch in
+    try await readLog(device, from: cursor + 1, to: head.seq, chain: chain, end: head.last) {
+      batch, hash in
       for entry in batch.entries { try take(entry, from: device, into: &found) }
       try state.setCursor(device, batch.seq)
+      try state.setMeta("chain:\(device)", hash)
     }
     return changed.union(found)
   }
@@ -201,7 +230,8 @@ public actor LibraryReader {
       for device in devices.sorted() {
         let skipped = Int(try state.meta("skipped:\(device)") ?? "0") ?? 0
         var ignored = Set<String>()
-        try await readLog(device, from: 1, to: skipped) { batch in
+        let end = try state.meta("skippedChain:\(device)") ?? ""
+        try await readLog(device, from: 1, to: skipped, chain: "", end: end) { batch, _ in
           for entry in batch.entries { try take(entry, from: device, into: &ignored) }
         }
         try state.setMeta("skipped:\(device)", "0")
