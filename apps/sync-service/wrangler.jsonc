@@ -1,0 +1,25 @@
+// Pond Sync on Cloudflare. README.md lists the one-time setup (the D1 database, the R2 bucket
+// and the secrets) and how to deploy with `npx wrangler deploy`.
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "pond-sync",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "vars": {
+    "PUBLIC_URL": "https://sync.pond.so",
+    "QUOTA_GB": "100",
+    "TRIAL_DAYS": "14",
+    "EMAIL_FROM": "Pond <sync@pond.so>",
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pond-sync",
+      "database_id": "replace-with-your-d1-database-id",
+      "migrations_dir": "migrations",
+    },
+  ],
+  "r2_buckets": [{ "binding": "OBJECTS", "bucket_name": "pond-sync" }],
+}
