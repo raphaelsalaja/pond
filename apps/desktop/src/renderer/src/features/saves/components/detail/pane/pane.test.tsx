@@ -884,7 +884,7 @@ it("lists the passages kept from the Save, with how each stands, and drops one t
     comments: [],
     selector: {
       quote: { exact: "The effect held.", prefix: "", suffix: "" },
-      position: { start: 0, end: 16, hint: 0 },
+      position: { start: 0, end: 16 },
       heading: null,
     },
     body: "The effect held.",

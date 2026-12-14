@@ -14,6 +14,24 @@ export function libraryExcerptLink(
   return url.toString();
 }
 
+const EXCERPT_ID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
+
+/** The Excerpt a `pond://excerpt/<id>` link opens, and the Library it names, or null for any other link. */
+export function excerptLinkTarget(
+  href: string,
+): { id: string; library: string | null } | null {
+  let url: URL;
+  try {
+    url = new URL(href);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "pond:" || url.hostname !== "excerpt") return null;
+  const id = url.pathname.replace(/^\//, "");
+  if (!EXCERPT_ID.test(id)) return null;
+  return { id, library: url.searchParams.get("library") };
+}
+
 export function libraryFolderLink(libraryId: string, folderId: string): string {
   const url = new URL(`pond://folder/${encodeURIComponent(folderId)}`);
   url.searchParams.set("library", libraryId);

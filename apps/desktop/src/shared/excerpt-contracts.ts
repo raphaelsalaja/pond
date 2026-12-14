@@ -159,6 +159,8 @@ export interface ExcerptMatch {
   end: number;
   /** The passage as it reads now, which differs from the snapshot when it changed. */
   text: string;
+  /** How far down the source the passage starts now, 0 to 1, to tell a repeated passage apart. */
+  hint: number;
 }
 
 export interface ExcerptView {

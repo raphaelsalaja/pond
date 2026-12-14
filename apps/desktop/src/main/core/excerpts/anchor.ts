@@ -34,6 +34,16 @@ export interface ExcerptAnchor {
 
 const NOT_FOUND: ExcerptAnchor = { state: "lost", match: null };
 
+/** The passage at these offsets of `text`, and how far down `text` it starts. */
+function matchIn(text: string, start: number, end: number): ExcerptMatch {
+  return {
+    start,
+    end,
+    text: text.slice(start, end),
+    hint: text.length > 0 ? Math.min(1, start / text.length) : 0,
+  };
+}
+
 const BOUNDARY = /[.!?\n]/;
 
 /**
@@ -84,7 +94,7 @@ export function anchorQuote(
   if (exact) {
     return {
       state: "intact",
-      match: { ...exact, text: text.slice(exact.start, exact.end) },
+      match: matchIn(text, exact.start, exact.end),
     };
   }
   const similar = findSimilarQuote(canonical, quote, hint);
@@ -92,7 +102,7 @@ export function anchorQuote(
     const range = toBoundaries(text, similar.start, similar.end);
     return {
       state: "changed",
-      match: { ...range, text: text.slice(range.start, range.end) },
+      match: matchIn(text, range.start, range.end),
     };
   }
   return NOT_FOUND;
@@ -118,11 +128,7 @@ export function anchorExcerpt(
       ) {
         return {
           state: "intact",
-          match: {
-            start: position.start,
-            end: position.end,
-            text: text.slice(position.start, position.end),
-          },
+          match: matchIn(text, position.start, position.end),
         };
       }
       return anchorQuote(text, quote, position);
@@ -135,7 +141,11 @@ export function anchorExcerpt(
         const { position } = excerpt.selector;
         return {
           state: "intact",
-          match: { ...position, text: excerpt.selector.quote.exact },
+          match: {
+            ...position,
+            text: excerpt.selector.quote.exact,
+            hint: 0,
+          },
         };
       }
       if (source.text === null) return NOT_FOUND;
