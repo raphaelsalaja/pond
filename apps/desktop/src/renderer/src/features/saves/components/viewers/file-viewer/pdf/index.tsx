@@ -7,6 +7,7 @@ import {
   takePendingReveal,
 } from "@/features/excerpts/state/reveal";
 import type { PendingReveal } from "@/features/excerpts/state/reveal";
+import { useViewerEscapeLayer } from "@/features/saves/state/viewer-escape";
 import { FileBar } from "../file-bar";
 import { pdfPageWidth, stepPdfZoom } from "../pdf-render-window";
 import type { ViewerProps } from "../types";
@@ -149,14 +150,8 @@ export function PdfViewer(props: ViewerProps & { url: string }) {
     return onPendingReveal(take);
   }, [document, goToPage, props.file.path, props.save.id]);
 
-  useEffect(() => {
-    if (!picking) return;
-    const cancel = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setPicking(false);
-    };
-    globalThis.addEventListener("keydown", cancel);
-    return () => globalThis.removeEventListener("keydown", cancel);
-  }, [picking]);
+  /** Esc stops picking a region before it closes the Save. */
+  useViewerEscapeLayer(picking, () => setPicking(false));
 
   const keepSelection = useCallback((): boolean => {
     const selected = pageSelection(globalThis.getSelection(), (node) => {
