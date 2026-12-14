@@ -34,6 +34,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DragEvent as ReactDragEvent } from "react";
 import { createPortal } from "react-dom";
 import { placeNewNote, showNewNote } from "@/features/saves/lib/create-note";
+import { saveLibraryBridge } from "@/features/saves/lib/library-bridge";
 import { platformGlyphs } from "@/shared/lib/shortcuts";
 import { notify } from "@/shared/lib/toast";
 import {
@@ -43,6 +44,7 @@ import {
 } from "../block-selection/blocks";
 import { markdownFragmentFromBlocks } from "../block-selection/copy-markdown";
 import { $duplicateBlocks } from "../block-selection/duplicate";
+import { excerptBlocks } from "../block-selection/excerpt";
 import { extractBlocks } from "../block-selection/extract";
 import {
   $isCollapsibleContainerNode,
@@ -285,6 +287,95 @@ function styleBlock(
   Object.assign(block.style, patch);
 }
 
+/**
+ * Excerpts of the extracted blocks now quote a Note they aren't from. Pond
+ * offers to point them at the new Note, and never moves them unasked.
+ */
+function offerToMoveExcerpts(from: string, to: string): void {
+  void window.pond
+    .query("excerpts.extracted", { from, to })
+    .then((ids) => {
+      if (ids.length === 0) return;
+      notify({
+        id: "note-extract-excerpts",
+        title:
+          ids.length === 1
+            ? "1 Excerpt quotes these blocks"
+            : `${ids.length} Excerpts quote these blocks`,
+        description: "Move them to the new Note so they find their passage.",
+        action: {
+          label: "Move",
+          onClick: () => void moveExcerpts(ids, to),
+        },
+      });
+    })
+    .catch((cause: unknown) => {
+      log.warn("[pond note] couldn't check Excerpts after Extract", cause);
+    });
+}
+
+async function moveExcerpts(ids: Array<string>, to: string): Promise<void> {
+  const result = await window.pond
+    .query("excerpts.moveToSource", { ids, to })
+    .catch(() => null);
+  if (!result?.ok) {
+    notify({
+      id: "note-extract-excerpts",
+      title: "Couldn't move the Excerpts",
+      description: result?.error ?? "Try again.",
+    });
+    return;
+  }
+  const { token } = result;
+  notify({
+    id: "note-extract-excerpts",
+    title:
+      result.moved === 1 ? "Moved 1 Excerpt" : `Moved ${result.moved} Excerpts`,
+    action: {
+      label: "Undo",
+      onClick: () => void window.pond.query("excerpts.undo", { token }),
+    },
+  });
+}
+
+type CanvasTarget = { kind: "new" } | { kind: "canvas"; id: string };
+
+/** The Canvases an Excerpt of the blocks can go on, read when the submenu opens. */
+function CanvasSubmenu({ onPick }: { onPick: (target: CanvasTarget) => void }) {
+  return (
+    <Menu.SubmenuRoot>
+      <Menu.SubmenuTrigger>
+        <Menu.ItemLabel>Add to Canvas</Menu.ItemLabel>
+      </Menu.SubmenuTrigger>
+      <Menu.Portal>
+        <Menu.Positioner
+          side="inline-end"
+          align="start"
+          sideOffset={4}
+          alignOffset={-6}
+        >
+          <Menu.Popup>
+            {saveLibraryBridge.canvasesSnapshot().map((canvas) => (
+              <Menu.Item
+                key={canvas.id}
+                onClick={() => onPick({ kind: "canvas", id: canvas.id })}
+              >
+                <Menu.ItemLabel>{canvas.name}</Menu.ItemLabel>
+              </Menu.Item>
+            ))}
+            {saveLibraryBridge.canvasesSnapshot().length > 0 ? (
+              <Menu.Separator />
+            ) : null}
+            <Menu.Item onClick={() => onPick({ kind: "new" })}>
+              <Menu.ItemLabel>New Canvas</Menu.ItemLabel>
+            </Menu.Item>
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.SubmenuRoot>
+  );
+}
+
 function logPlacement(cause: unknown): void {
   log.warn("[pond note] couldn't show the new Note", cause);
 }
@@ -292,9 +383,12 @@ function logPlacement(cause: unknown): void {
 export function DraggableBlockPlugin({
   anchor,
   extract = null,
+  excerpt = null,
 }: {
   anchor: HTMLElement;
   extract?: NoteExtraction | null;
+  /** Lets blocks become an Excerpt of this Note. */
+  excerpt?: NoteExtraction | null;
 }) {
   const [editor] = useLexicalComposerContext();
   const handleRef = useRef<HTMLButtonElement>(null);
@@ -522,6 +616,41 @@ export function DraggableBlockPlugin({
     }
   }
 
+  /** Makes an Excerpt of the menu's blocks; with `target`, puts it on that Canvas, or a new one. */
+  async function excerptFromMenu(target?: CanvasTarget) {
+    if (!menu || !excerpt) return;
+    const keys = editor.read(() =>
+      menu.count > 1 ? $selectedCanonicalBlockKeys() : [menu.key],
+    );
+    if (keys.length === 0) return;
+    const outcome = await excerptBlocks(editor, excerpt.saveId, keys, {
+      flush: excerpt.flush,
+      create: (input) => window.pond.query("excerpts.createText", input),
+    });
+    if (outcome.kind === "failed") {
+      notify({
+        id: "note-excerpt",
+        title: outcome.title,
+        description: outcome.error,
+      });
+      return;
+    }
+    setAnnouncement("Made an Excerpt.");
+    if (target) {
+      if (target.kind === "new") {
+        saveLibraryBridge.createCanvasWithExcerpts([outcome.id]);
+      } else {
+        saveLibraryBridge.addExcerptsToCanvas(target.id, [outcome.id]);
+      }
+      return;
+    }
+    notify({
+      id: "note-excerpt",
+      title: "Made an Excerpt",
+      description: "Find it under Excerpts in this Note's details.",
+    });
+  }
+
   async function extractFromMenu() {
     if (!menu || !extract) return;
     const keys = editor.read(() =>
@@ -555,6 +684,7 @@ export function DraggableBlockPlugin({
       `Moved ${count} ${count === 1 ? "block" : "blocks"} to a new Note.`,
     );
     await showNewNote(outcome.id).catch(logPlacement);
+    offerToMoveExcerpts(extract.saveId, outcome.id);
   }
 
   function onDragStart(event: ReactDragEvent<HTMLButtonElement>) {
@@ -628,6 +758,16 @@ export function DraggableBlockPlugin({
                   <Menu.Item onClick={copyMarkdownFromMenu}>
                     <Menu.ItemLabel>Copy Markdown</Menu.ItemLabel>
                   </Menu.Item>
+                  {excerpt ? (
+                    <>
+                      <Menu.Item onClick={() => void excerptFromMenu()}>
+                        <Menu.ItemLabel>Make Excerpt</Menu.ItemLabel>
+                      </Menu.Item>
+                      <CanvasSubmenu
+                        onPick={(target) => void excerptFromMenu(target)}
+                      />
+                    </>
+                  ) : null}
                   {extract ? (
                     <Menu.Item onClick={() => void extractFromMenu()}>
                       <Menu.ItemLabel>Extract to New Note</Menu.ItemLabel>
@@ -667,6 +807,16 @@ export function DraggableBlockPlugin({
                   <Menu.Item onClick={copyMarkdownFromMenu}>
                     <Menu.ItemLabel>Copy Markdown</Menu.ItemLabel>
                   </Menu.Item>
+                  {excerpt ? (
+                    <>
+                      <Menu.Item onClick={() => void excerptFromMenu()}>
+                        <Menu.ItemLabel>Make Excerpt</Menu.ItemLabel>
+                      </Menu.Item>
+                      <CanvasSubmenu
+                        onPick={(target) => void excerptFromMenu(target)}
+                      />
+                    </>
+                  ) : null}
                   {extract ? (
                     <Menu.Item onClick={() => void extractFromMenu()}>
                       <Menu.ItemLabel>Extract to New Note</Menu.ItemLabel>

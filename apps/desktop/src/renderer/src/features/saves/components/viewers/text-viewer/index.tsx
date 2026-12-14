@@ -40,6 +40,7 @@ import { usePrefs } from "@/shared/state/prefs";
 import { BlockSelectionPlugin } from "./block-selection";
 import { CollapsiblePlugin } from "./collapsible";
 import { DraggableBlockPlugin } from "./draggable-block";
+import { ExcerptRevealPlugin } from "./excerpt-reveal-plugin";
 import { FormatToolbar } from "./format-toolbar";
 import { markdownFromEditor } from "./markdown";
 import { MentionMenu } from "./mention-menu";
@@ -435,6 +436,7 @@ function NoteEditor({
         <EditableSync writable={writable} />
         <CollapsiblePlugin />
         <MermaidPreview />
+        <ExcerptRevealPlugin saveId={save.id} />
         {writable ? (
           <>
             <NoteShortcuts />
@@ -450,6 +452,7 @@ function NoteEditor({
                 <DraggableBlockPlugin
                   anchor={anchor}
                   extract={editable ? { saveId: save.id, flush } : null}
+                  excerpt={editable ? { saveId: save.id, flush } : null}
                 />
               </>
             ) : null}

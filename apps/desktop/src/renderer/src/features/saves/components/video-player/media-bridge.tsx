@@ -110,6 +110,15 @@ export function MediaBridge({
     return () => cancelAnimationFrame(request);
   }, [active, playing, loopRange, duration, meta.videoRef]);
 
+  /** A new loop starts from its beginning when the playhead is outside it. */
+  useEffect(() => {
+    const video = meta.videoRef.current;
+    if (!active || !video || !loopRange) return;
+    if (video.currentTime < loopRange[0] || video.currentTime > loopRange[1]) {
+      seek(loopRange[0]);
+    }
+  }, [active, loopRange, meta.videoRef, seek]);
+
   useEffect(() => {
     const video = meta.videoRef.current;
     if (!active || !video || !loopRange || loopRange[1] > duration) return;
