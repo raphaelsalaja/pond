@@ -54,7 +54,7 @@ export interface LibraryRetrievalScope {
   filter?: Query;
 }
 
-export type RetrievalChannel = "fts" | "text" | "media" | "recent";
+export type RetrievalChannel = "fts" | "excerpt" | "text" | "media" | "recent";
 
 export interface LibraryRetrievalHit {
   id: string;
@@ -182,6 +182,12 @@ export interface RetrievalStore {
     limit: number,
     condition?: SQL,
   ): Array<{ id: string; distance: number }>;
+  /** Saves whose kept passages match, best first. */
+  keptCandidates?(
+    match: string,
+    limit: number,
+    condition?: SQL,
+  ): Array<{ id: string }>;
 }
 
 const LexicalCandidatesSchema = z.array(
@@ -226,6 +232,17 @@ function retrievalStore(db: Db): RetrievalStore {
           .all(),
       );
     },
+    keptCandidates(match, limit, condition) {
+      return db
+        .select({ id: saves.id })
+        .from(sql`excerpts_fts`)
+        .innerJoin(saves, sql`${saves.id} = excerpts_fts.source_id`)
+        .where(and(condition, sql`excerpts_fts match ${match}`))
+        .groupBy(saves.id)
+        .orderBy(sql`min(bm25(excerpts_fts))`)
+        .limit(limit)
+        .all();
+    },
     neighbors(kind, vector, limit, condition) {
       if (!condition) {
         return knnVec(
@@ -252,6 +269,15 @@ function retrievalStore(db: Db): RetrievalStore {
         .all();
     },
   };
+}
+
+/** The FTS form of a keyword query, or null when it has none, such as a folder-only search. */
+function ftsMatch(query: string): string | null {
+  try {
+    return toFtsMatchQuery(query);
+  } catch {
+    return null;
+  }
 }
 
 async function denseChannel(
@@ -371,6 +397,14 @@ export async function retrieveLibraryWithStore(
           .filter((id) => admitted.has(id)),
       });
     }
+  }
+
+  const keptMatch = match && store.keptCandidates ? ftsMatch(query) : null;
+  if (keptMatch && store.keptCandidates) {
+    const ids = store
+      .keptCandidates(keptMatch, Math.max(limit * 4, 25), and(...clauses))
+      .map((row) => row.id);
+    if (ids.length) ranked.push({ channel: "excerpt", ids });
   }
 
   if (queryEmbeddings.text) {
