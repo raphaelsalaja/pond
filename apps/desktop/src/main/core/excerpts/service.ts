@@ -167,7 +167,7 @@ export async function extractedExcerpts(
   const canonical = canonicalize(readerText(note.markdown));
   /** An existing Note may already quote a passage that never left the source. */
   const source = await readNote(from);
-  const left = source ? canonicalize(readerText(source.markdown)) : "";
+  const left = canonicalize(readerText(source?.markdown ?? ""));
   const db = await getDb();
   return listExcerpts(db.$raw, { sourceId: from, limit: 1000 }).flatMap(
     (excerpt) =>
