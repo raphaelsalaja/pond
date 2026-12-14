@@ -5,7 +5,8 @@ A SwiftUI app that opens a Library synced through a bucket, with no computer on 
 - `PondSync/` is a Swift package with no UI: the format, scrypt, AES-GCM, an S3 client, the log reader and writer, and a SQLite index of every Save.
 - `Pond/` is the app: scan the code a computer shows, or enter the bucket and sync password, then browse, search and open Saves, and save links, photos and videos.
 - `Share/` is the share extension, so Safari, Photos and other apps can send to Pond.
-- `Shared/` holds what both use: the Keychain item and the outbox.
+- `Widget/` is the Home Screen widget of recent Saves.
+- `Shared/` holds what they use together: the Keychain item, the outbox and the widget's list.
 - `project.yml` describes the Xcode project for [XcodeGen](https://github.com/yonaskolb/XcodeGen). The `.xcodeproj` is generated, so it isn't committed.
 
 ## Build
@@ -29,6 +30,14 @@ On the computer, Settings → Sync → Add iPhone shows a QR code holding a `pon
 The phone has no capture pipeline, so it doesn't make Saves itself. It writes a request into the Library, `requests/<id>/`, and the next computer with sync on makes the Save the way the browser extension or a file drop would, then deletes the request. PROTOCOL.md "Requests" describes the folder. Until then the app lists the request under Waiting for Your Computer.
 
 The share extension writes as its own device, with its own SQLite file in the app group, so it never shares a log with the app. When it can't reach the bucket, it leaves the item in the app group's outbox, and the app sends it on its next refresh.
+
+## Widget, Shortcuts and offline
+
+The widget can't read the Library, so after each refresh the app leaves the 8 newest Saves and small JPEG copies of their images in the app group's `Widget/` folder, and reloads the widget when they change. Tapping a Save opens `pond://save/<id>`.
+
+Save Link and Search Pond are App Intents, so they show up in Shortcuts and Siri with no setup. Save Link adds to the outbox, the same as the share sheet.
+
+Keep Favorites on This iPhone, in Settings, downloads every favorite's files and keeps them when the 2 GB cache is trimmed.
 
 ## Try it without a cloud bucket
 

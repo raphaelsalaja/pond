@@ -7,6 +7,7 @@ struct LibraryView: View {
   @Bindable var library: LibraryModel
   @State private var column = NavigationSplitViewColumn.detail
   @State private var path = NavigationPath()
+  @State private var router = Router.shared
 
   var body: some View {
     NavigationSplitView(preferredCompactColumn: $column) {
@@ -15,11 +16,22 @@ struct LibraryView: View {
       NavigationStack(path: $path) {
         SaveGrid(library: library)
           .navigationDestination(for: SaveSummary.self) { save in
-            SavePager(library: library, current: save)
+            /// A new Save from a widget link replaces the one on screen, so it gets a new pager.
+            SavePager(library: library, current: save).id(save.folder)
           }
       }
     }
     .onChange(of: library.scope) { path = NavigationPath() }
+    .onChange(of: router.openSave, initial: true) { openRequested() }
+    .onChange(of: router.search, initial: true) {
+      guard let text = router.search else { return }
+      router.search = nil
+      library.scope = .all
+      path = NavigationPath()
+      column = .detail
+      library.query = text
+    }
+    .onChange(of: router.outboxChanged) { Task { await library.refresh() } }
     .alert(
       "Couldn't Save Change",
       isPresented: Binding(get: { library.editFailure != nil }, set: { if !$0 { library.editFailure = nil } })
@@ -27,6 +39,20 @@ struct LibraryView: View {
       Button("OK") {}
     } message: {
       Text(library.editFailure ?? "")
+    }
+  }
+}
+
+extension LibraryView {
+  /// Opens the Save a widget link named, on top of the grid.
+  private func openRequested() {
+    guard let id = router.openSave else { return }
+    router.openSave = nil
+    Task {
+      guard let save = await library.save(id: id) else { return }
+      column = .detail
+      path = NavigationPath()
+      path.append(save)
     }
   }
 }

@@ -39,6 +39,13 @@ struct SettingsView: View {
           Text("Images and videos download when you open them. Pond keeps up to 2 GB on this iPhone.")
         }
         Section {
+          Toggle(
+            "Keep Favorites on This iPhone",
+            isOn: Binding(get: { library.keepFavorites }, set: { library.keepFavorites = $0 }))
+        } footer: {
+          Text("Your favorites' images and videos stay downloaded, so they open without a connection.")
+        }
+        Section {
           Button("Disconnect This iPhone", role: .destructive) { confirmingDisconnect = true }
         } footer: {
           Text("The Library stays in the bucket and on your other devices.")

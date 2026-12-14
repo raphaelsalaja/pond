@@ -28,6 +28,7 @@ targets:
     dependencies:
       - package: PondSync
       - target: PondShare
+      - target: PondWidget
     # Declares App Groups for Xcode's automatic signing.
     attributes:
       SystemCapabilities:
@@ -101,6 +102,31 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: so.pond.ios.share
+        TARGETED_DEVICE_FAMILY: "1,2"
+  PondWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget
+      - path: Shared/AppGroup.swift
+      - path: Shared/WidgetStore.swift
+    attributes:
+      SystemCapabilities:
+        com.apple.ApplicationGroups.iOS:
+          enabled: 1
+    entitlements:
+      path: Widget/PondWidget.entitlements
+      properties:
+        com.apple.security.application-groups: [group.so.pond.ios]
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: Pond
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: so.pond.ios.widget
         TARGETED_DEVICE_FAMILY: "1,2"
   PondTests:
     type: bundle.unit-test
