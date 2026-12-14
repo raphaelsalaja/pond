@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   mkdir,
   readdir,
@@ -166,7 +167,8 @@ export function createFolderObjects(root: string): ObjectStore {
     async put(key, value) {
       const path = pathOf(key);
       await mkdir(dirname(path), { recursive: true });
-      const partial = `${path}.partial`;
+      /** Its own name per write, so two writes of one key never rename the same file. */
+      const partial = `${path}.${randomUUID()}.partial`;
       await writeFile(partial, value);
       await rename(partial, path);
       return { key, size: value.byteLength };
