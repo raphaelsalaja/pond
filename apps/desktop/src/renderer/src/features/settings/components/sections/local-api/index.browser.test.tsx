@@ -69,7 +69,7 @@ it("says where the Local API listens and counts its tokens", async () => {
     query: {
       "api.status": () => RUNNING,
       "apiTokens.list": () => ({
-        tokens: [TOKEN, { ...TOKEN, id: "t2", name: "Raycast" }],
+        tokens: [TOKEN, { ...TOKEN, id: "t2", name: "Alfred" }],
       }),
     },
   });
@@ -82,7 +82,7 @@ it("says where the Local API listens and counts its tokens", async () => {
     expect(view.host.textContent).toContain("2 Tokens");
     expect(view.host.textContent).toContain("Never used · Search");
     expect(
-      view.host.querySelector('[aria-label="Raycast Actions"]'),
+      view.host.querySelector('[aria-label="Alfred Actions"]'),
     ).not.toBeNull();
   } finally {
     await view.unmount();

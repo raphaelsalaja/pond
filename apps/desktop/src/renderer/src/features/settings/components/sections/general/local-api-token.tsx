@@ -2,7 +2,7 @@ import { Button, Dialog, Settings, Tooltip } from "@pond/ui";
 import { useState } from "react";
 import { errorCopy } from "@/shared/lib/error-copy";
 
-export function RaycastRow() {
+export function LocalApiTokenRow() {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,10 +55,10 @@ export function RaycastRow() {
     <>
       <Settings.ItemDetails>
         <Settings.ItemTitle>
-          Raycast
+          Local API Token
           <Tooltip.Info
-            label="It connects the Raycast extension to Pond's local API."
-            aria-label="About Raycast"
+            label="It gives your own scripts full access to Pond's local API. For anything else, create a scoped token in Local API."
+            aria-label="About the Local API Token"
           />
         </Settings.ItemTitle>
         <Settings.ItemDescription>

@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import { bridge } from "@/shared/test/pond-bridge";
-import { RaycastRow } from "./raycast";
+import { LocalApiTokenRow } from "./local-api-token";
 
 it("copies the Local API Token without rendering it", async () => {
   const copied: Array<string> = [];
@@ -23,7 +23,7 @@ it("copies the Local API Token without rendering it", async () => {
     await act(async () =>
       root.render(
         <Tooltip.Provider>
-          <RaycastRow />
+          <LocalApiTokenRow />
         </Tooltip.Provider>,
       ),
     );
