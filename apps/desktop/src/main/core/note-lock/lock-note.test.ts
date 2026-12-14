@@ -58,6 +58,7 @@ import {
 import { lockedNoteWhere, noteSaveWhere } from "../note-saves";
 import { listNoteVersions } from "../note-versions";
 import { persistSave } from "../persist-save";
+import { NoteLockedError, runAsAgent } from "./agent-scope";
 import { createLibraryLock, LibraryKey } from "./library-key";
 import type { ScryptParams } from "./library-key";
 import { lockNote, removeNoteLock, sweepLockedNotes } from "./lock-note";
@@ -65,9 +66,7 @@ import {
   adoptLibraryKey,
   currentLibraryKey,
   lockNotesNow,
-  NoteLockedError,
   noteLockStatus,
-  runAsAgent,
   unlockWithPassword,
 } from "./session";
 

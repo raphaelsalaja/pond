@@ -1,8 +1,10 @@
 import { z } from "zod";
 import type { QueryName } from "../../../shared/query-contracts";
 import type { PondOperation } from "../../core/agent/operations";
-import { isLockedNoteId } from "../../core/note-lock/locked-notes";
-import { AGENT_LOCKED_NOTE, runAsAgent } from "../../core/note-lock/session";
+import {
+  AGENT_LOCKED_NOTE,
+  runAsAgent,
+} from "../../core/note-lock/agent-scope";
 import { queryOperationAccess } from "./agent-operation-access";
 import type { QueryHandlerMap } from "./params";
 
@@ -127,6 +129,8 @@ async function touchesLockedNote(
   id: string | undefined,
 ): Promise<boolean> {
   if (!NOTE_TEXT_QUERIES.has(name) || id === undefined) return false;
+  /** Loaded when asked: it reaches the database, which the plain Node MCP server loads only when a query needs it. */
+  const { isLockedNoteId } = await import("../../core/note-lock/locked-notes");
   return isLockedNoteId(id);
 }
 

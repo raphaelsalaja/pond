@@ -1,8 +1,8 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import log from "electron-log/main.js";
 import type { NoteLockStatus } from "../../../shared/locked-note";
 import { MIN_LOCK_PASSWORD_LENGTH } from "../../../shared/locked-note";
 import { libraryRoot } from "../../paths";
+import { NoteLockedError, refuseAgentCall } from "./agent-scope";
 import {
   createLibraryLock,
   LockFileError,
@@ -23,35 +23,6 @@ interface Session {
 
 let session: Session | null = null;
 const listeners = new Set<(status: NoteLockStatus) => void>();
-
-/** A locked Note was asked for while its Library's locked Notes are closed. */
-export class NoteLockedError extends Error {
-  constructor(
-    message = "This Note is locked. Unlock it with the Lock Password first.",
-  ) {
-    super(message);
-    this.name = "NoteLockedError";
-  }
-}
-
-export const AGENT_LOCKED_NOTE =
-  "This Note is locked. Agents can't read or change locked Notes.";
-
-const agentCalls = new AsyncLocalStorage<true>();
-
-/**
- * Runs an agent's operation. Inside it no locked Note opens, even while the
- * Library is unlocked, and the check runs where the Note is read: after any
- * lock already waiting in that Note's queue.
- */
-export function runAsAgent<T>(run: () => Promise<T>): Promise<T> {
-  return agentCalls.run(true, run);
-}
-
-/** Whether the current call came from an agent, through `runAsAgent`. */
-export function isAgentCall(): boolean {
-  return agentCalls.getStore() === true;
-}
 
 function emit(): void {
   if (listeners.size === 0) return;
@@ -92,7 +63,7 @@ export function currentLibraryKey(): LibraryKey | null {
 }
 
 export function requireLibraryKey(): LibraryKey {
-  if (agentCalls.getStore()) throw new NoteLockedError(AGENT_LOCKED_NOTE);
+  refuseAgentCall();
   const key = currentLibraryKey();
   if (!key) throw new NoteLockedError();
   return key;

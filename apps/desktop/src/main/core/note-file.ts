@@ -36,6 +36,7 @@ import { ulid } from "ulid";
 import { getDb } from "../db";
 import { sha256Hex } from "../lib/sha256";
 import { saveDir, saveFile } from "../paths";
+import { NoteLockedError } from "./note-lock/agent-scope";
 import {
   openNote,
   parseSealedNote,
@@ -43,7 +44,7 @@ import {
   serializeSealedNote,
 } from "./note-lock/note-envelope";
 import type { SealedNote } from "./note-lock/note-envelope";
-import { NoteLockedError, requireLibraryKey } from "./note-lock/session";
+import { requireLibraryKey } from "./note-lock/session";
 import { mergeNoteText } from "./note-merge";
 import {
   captureNoteVersion,
