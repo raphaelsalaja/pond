@@ -33,6 +33,14 @@ describe("libraryChangeAt", () => {
     expect(libraryChangeAt(".organization.json.tmp")).toBeNull();
   });
 
+  it("maps any visible path under requests/ to a requests change", () => {
+    expect(libraryChangeAt("requests/a1/request.json")).toEqual({
+      kind: "requests",
+    });
+    expect(libraryChangeAt("requests/a1")).toEqual({ kind: "requests" });
+    expect(libraryChangeAt("requests/a1/.request.json.icloud")).toBeNull();
+  });
+
   it("maps any visible path under memory/ to a memory change", () => {
     expect(libraryChangeAt("memory/Context.md")).toEqual({ kind: "memory" });
     expect(libraryChangeAt(String.raw`memory\projects\pond.md`)).toEqual({

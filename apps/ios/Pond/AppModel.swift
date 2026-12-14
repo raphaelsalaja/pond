@@ -24,6 +24,9 @@ final class AppModel {
     if let saved = Keychain.load(), let model = try? LibraryModel(saved: saved) {
       phase = .library(model)
       Task { await model.refresh() }
+    } else if let link = FolderLink.load(), let model = try? LibraryModel(folder: link) {
+      phase = .library(model)
+      Task { await model.refresh() }
     } else {
       phase = .connect
     }
@@ -45,13 +48,13 @@ final class AppModel {
       waitingLink = link
       return
     case .library(let model):
-      guard model.saved.manifest.libraryId == code.libraryId else {
+      guard let saved = model.saved, saved.manifest.libraryId == code.libraryId else {
         pairingFailure = .alreadyConnected
         return
       }
       /// The same Library from a new code, such as after sync was set up again: take the new
       /// bucket and key. The same code again changes nothing.
-      if model.saved.libraryKey == code.libraryKey, model.saved.bucket == code.bucket { return }
+      if saved.libraryKey == code.libraryKey, saved.bucket == code.bucket { return }
     case .connect:
       break
     }
@@ -81,10 +84,48 @@ final class AppModel {
     Task { await model.refresh() }
   }
 
-  /// Forgets the Library on this iPhone. The bucket and other devices keep it.
+  /// Opens a Library folder the person picked in Files, such as one in iCloud Drive.
+  func openFolder(_ url: URL) {
+    pairingFailure = nil
+    let access = url.startAccessingSecurityScopedResource()
+    defer { if access { url.stopAccessingSecurityScopedResource() } }
+    let link: FolderLink
+    do {
+      link = try Self.link(to: url)
+    } catch {
+      pairingFailure = error
+      return
+    }
+    guard let model = try? LibraryModel(folder: link), (try? link.save()) != nil else {
+      pairingFailure = .folderUnreadable
+      return
+    }
+    phase = .library(model)
+    Task { await model.refresh() }
+  }
+
+  /// A bookmark to `url`, once its `metadata.json` shows it's a Pond Library.
+  private static func link(to url: URL) throws(ConnectFailure) -> FolderLink {
+    var data: Data?
+    var failure: NSError?
+    NSFileCoordinator().coordinate(
+      readingItemAt: url.appending(path: "metadata.json"), options: [], error: &failure
+    ) { data = try? Data(contentsOf: $0) }
+    guard failure == nil, let data else {
+      throw FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) ? .notALibrary : .folderUnreadable
+    }
+    guard let metadata = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let id = metadata["id"] as? String, !id.isEmpty
+    else { throw .notALibrary }
+    guard let bookmark = try? url.bookmarkData() else { throw .folderUnreadable }
+    return FolderLink(bookmark: bookmark, name: url.lastPathComponent, libraryId: id)
+  }
+
+  /// Forgets the Library on this iPhone. The bucket or folder and other devices keep it.
   func disconnect() {
     if case .library(let model) = phase { model.removeLocalCopy() }
     Keychain.delete()
+    FolderLink.delete()
     phase = .connect
   }
 

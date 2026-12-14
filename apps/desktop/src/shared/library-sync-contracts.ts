@@ -85,6 +85,16 @@ export interface LibrarySyncQueryInputs {
   "librarySync.resume": EmptyInput;
   "librarySync.disconnect": EmptyInput;
   "librarySync.pairing": EmptyInput;
+  "librarySync.iCloud": EmptyInput;
+}
+
+/** Where the open Library stands with iCloud Drive, which an iPhone can open it from without a bucket. */
+export interface LibrarySyncICloud {
+  /** The Library folder's name, such as `Archive.pond`. */
+  name: string;
+  inICloud: boolean;
+  /** Where Move to iCloud Drive puts it, or null when that isn't offered here. */
+  movePath: string | null;
 }
 
 export interface LibrarySyncQueryResults {
@@ -121,4 +131,5 @@ export interface LibrarySyncQueryResults {
   "librarySync.disconnect": OkResult;
   /** A `pond://pair` link for a phone to scan. It holds the bucket's keys and the Library key. */
   "librarySync.pairing": ReasonResult<"off", { link: string }>;
+  "librarySync.iCloud": LibrarySyncICloud;
 }

@@ -14,7 +14,7 @@ struct SaveLinkIntent: AppIntent {
     guard url.scheme == "http" || url.scheme == "https" else {
       throw $url.needsValueError("Enter a web link, like https://example.com.")
     }
-    guard Keychain.load() != nil else {
+    guard FolderLink.anyLibrary else {
       return .result(dialog: "Open Pond and connect your Library first.")
     }
     try Outbox.add(link: url)

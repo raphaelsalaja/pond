@@ -1,12 +1,12 @@
 # Pond for iPhone
 
-A SwiftUI app that opens a Library synced through a bucket, with no computer on and no Pond account. It reads the same format the desktop app writes; [`packages/sync/PROTOCOL.md`](../../packages/sync/PROTOCOL.md) describes it.
+A SwiftUI app that opens a Library synced through a bucket or kept in iCloud Drive, with no computer on and no Pond account. It reads the same format the desktop app writes; [`packages/sync/PROTOCOL.md`](../../packages/sync/PROTOCOL.md) describes it.
 
-- `PondSync/` is a Swift package with no UI: the format, scrypt, AES-GCM, an S3 client, the log reader and writer, and a SQLite index of every Save.
+- `PondSync/` is a Swift package with no UI: the format, scrypt, AES-GCM, an S3 client, the log reader and writer, a reader and writer for a Library folder, and a SQLite index of every Save.
 - `Pond/` is the app: scan the code a computer shows, or enter the bucket and sync password, then browse, search and open Saves, and save links, photos and videos.
 - `Share/` is the share extension, so Safari, Photos and other apps can send to Pond.
 - `Widget/` is the Home Screen widget of recent Saves.
-- `Shared/` holds what they use together: the Keychain item, the outbox and the widget's list.
+- `Shared/` holds what they use together: the Keychain item, the folder bookmark, the outbox and the widget's list.
 - `project.yml` describes the Xcode project for [XcodeGen](https://github.com/yonaskolb/XcodeGen). The `.xcodeproj` is generated, so it isn't committed.
 
 ## Build
@@ -24,6 +24,14 @@ Run the `Pond` scheme on a simulator or a device. `project.yml` signs with Pond'
 ## Opening a Library
 
 On the computer, Settings → Sync → Add iPhone shows a QR code holding a `pond://pair` link (PROTOCOL.md "Pairing"). The app's Scan Code reads it with VisionKit. Where the camera isn't available, as in the simulator, the Camera app works too: it offers Open in Pond, which hands the link to the app. Enter Bucket Details Instead keeps the form for anyone who'd rather type.
+
+### From iCloud Drive
+
+A Library kept in iCloud Drive needs no bucket and no password. On the computer, Settings → Sync → Move to iCloud Drive moves it into iCloud Drive's `Pond` folder. On the phone, Open From iCloud Drive picks the `.pond` folder, and the app keeps a security-scoped bookmark to it in the app group (`Shared/FolderLink.swift`).
+
+`FolderSource` reads the folder in place, with `NSFileCoordinator` so it never reads a file iCloud is still writing. Each refresh lists `organization.json`, every `items/<id>.info/info.json` and `enrichment.json` and every request, and reads only the files whose size or modified time changed. iCloud keeps files it hasn't downloaded as `.<name>.icloud` placeholders, so the app asks for them and reads them on a later refresh. Images and videos download only when shown, the same as with a bucket.
+
+Edits and requests are written straight into the folder. The computer's Library watcher sees a new request in `requests/` and makes the Save, the same as after a bucket sync.
 
 ## Saving from iPhone
 

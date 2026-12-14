@@ -8,7 +8,7 @@ import { join } from "node:path";
 import log from "electron-log/main.js";
 import { z } from "zod";
 
-const REQUESTS_DIR = "requests";
+export const REQUESTS_DIR = "requests";
 const REQUEST_FILE = "request.json";
 
 const RequestSchema = z.discriminatedUnion("kind", [
@@ -68,7 +68,25 @@ async function readRequest(
  * deleted so the deletion syncs back. One that fails stays for the next sync; one that can never
  * work is deleted and logged.
  */
-export async function processRequests(
+export function processRequests(
+  root: string,
+  handlers: RequestHandlers,
+): Promise<number> {
+  /** Sync and the Library watcher can both ask at once: the second waits, then finds nothing left. */
+  const previous = running.get(root) ?? Promise.resolve(0);
+  const next = previous
+    .catch(() => 0)
+    .then(() => processRequestsNow(root, handlers));
+  running.set(root, next);
+  void next.finally(() => {
+    if (running.get(root) === next) running.delete(root);
+  });
+  return next;
+}
+
+const running = new Map<string, Promise<number>>();
+
+async function processRequestsNow(
   root: string,
   handlers: RequestHandlers,
 ): Promise<number> {

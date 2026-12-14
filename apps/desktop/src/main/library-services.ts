@@ -80,12 +80,27 @@ export async function startLibraryBackgroundWork(): Promise<void> {
       );
     };
 
+  /**
+   * Makes the Saves a phone asked for in the Library folder, such as one in iCloud Drive that
+   * the phone writes to directly. A Library synced through a bucket gets them after each sync too.
+   */
+  const phoneRequests = step("library:requests", async () => {
+    const [{ processRequests }, { requestHandlers }] = await Promise.all([
+      import("./core/library-sync/requests"),
+      import("./core/library-sync/request-handlers"),
+    ]);
+    await processRequests(libraryRoot(), requestHandlers);
+  });
+
   /** Starts before the full scan, so a record that changes while it walks is read again. */
   await import("./core/scan").then((module) => {
     if (!live()) return;
     stopLibraryWatch?.();
-    stopLibraryWatch = module.watchLibraryChanges(libraryRoot());
+    stopLibraryWatch = module.watchLibraryChanges(libraryRoot(), () => {
+      void phoneRequests();
+    });
   });
+  void phoneRequests();
 
   void scanModule
     .reconcileLibrary()

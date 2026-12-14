@@ -100,6 +100,10 @@ export function LibrarySyncSection() {
       {status.data && status.data.state !== "off" ? (
         <BucketSection status={status.data} />
       ) : null}
+      {status.data?.state === "off" ||
+      status.data?.blockedBy === "iCloud Drive" ? (
+        <ICloudSection />
+      ) : null}
       {settingUp ? (
         <SetupDialog onClose={() => setSettingUp(false)} onChanged={refresh} />
       ) : null}
@@ -242,6 +246,91 @@ function BucketSection({ status }: { status: LibrarySyncStatus }) {
         </Settings.Item>
       </Settings.List>
       {pairing ? <PairDialog onClose={() => setPairing(false)} /> : null}
+    </Settings.Section>
+  );
+}
+
+const ICLOUD_KEY = ["library-sync-icloud"];
+
+/** Opening the Library on iPhone with no bucket: keep it in iCloud Drive, and the phone opens it from there. */
+function ICloudSection() {
+  const client = useQueryClient();
+  const icloud = useQuery({
+    queryKey: ICLOUD_KEY,
+    queryFn: () => window.pond.query("librarySync.iCloud", {}),
+  });
+  const move = useMutation({
+    mutationFn: async (path: string) => {
+      const result = await window.pond.query("library.move", { path });
+      if (!result.ok) {
+        throw new Error(
+          result.reason === "destination_exists"
+            ? "iCloud Drive already has a Library with this name. Rename this Library, then try again."
+            : "Couldn't move the Library to iCloud Drive. Try again.",
+        );
+      }
+    },
+    onError: (cause) => {
+      notify({
+        id: "library-icloud",
+        title: "Couldn't Move the Library",
+        description: errorCopy(cause, "Try again."),
+      });
+    },
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ICLOUD_KEY });
+      void client.invalidateQueries({ queryKey: STATUS_KEY });
+    },
+  });
+  const data = icloud.data;
+  if (!data || (!data.inICloud && !data.movePath)) return null;
+
+  return (
+    <Settings.Section>
+      <Settings.List>
+        {data.inICloud ? (
+          <Settings.Item>
+            <Settings.ItemDetails>
+              <Settings.ItemTitle>Open on iPhone</Settings.ItemTitle>
+              <Settings.ItemDescription>
+                This Library is in iCloud Drive. In Pond on your iPhone, choose
+                Open From iCloud Drive, then pick {data.name}.
+              </Settings.ItemDescription>
+            </Settings.ItemDetails>
+          </Settings.Item>
+        ) : (
+          <Settings.Item>
+            <Settings.ItemDetails>
+              <Settings.ItemTitle>Keep in iCloud Drive</Settings.ItemTitle>
+              <Settings.ItemDescription>
+                Open this Library on your iPhone with no bucket to set up.
+              </Settings.ItemDescription>
+            </Settings.ItemDetails>
+            <Settings.ItemControl>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={move.isPending}
+                onClick={() => {
+                  const path = data.movePath;
+                  if (!path) return;
+                  Dialog.confirm({
+                    title: "Move This Library to iCloud Drive",
+                    description: `Pond copies ${data.name} to the Pond folder in iCloud Drive, checks the copy, then removes the original. Sync with a bucket stays off while it's there.`,
+                    confirmLabel: "Move to iCloud Drive",
+                    confirmVariant: "primary",
+                    onConfirm: async () => {
+                      await move.mutateAsync(path);
+                    },
+                  });
+                }}
+              >
+                Move to iCloud Drive
+              </Button>
+            </Settings.ItemControl>
+          </Settings.Item>
+        )}
+      </Settings.List>
     </Settings.Section>
   );
 }
