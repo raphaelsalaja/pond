@@ -13,7 +13,14 @@ struct PondApp: App {
       RootView()
         .environment(model)
         .task { model.start() }
-        .onOpenURL { url in model.pair(url.absoluteString) }
+        .onOpenURL { url in
+          /// `pond://save/<id>` from the widget, or a pairing code.
+          if url.host() == "save" {
+            Router.shared.openSave = url.lastPathComponent
+          } else {
+            model.pair(url.absoluteString)
+          }
+        }
     }
     .onChange(of: scenePhase) { _, phase in
       switch phase {

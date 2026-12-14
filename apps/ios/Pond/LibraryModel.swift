@@ -4,6 +4,7 @@ import Observation
 import PondSync
 import UIKit
 import VisionKit
+import WidgetKit
 
 /// The open Library: what the grid shows, search, refreshing, and files on demand.
 @Observable @MainActor
@@ -81,6 +82,65 @@ final class LibraryModel {
     refreshedOnce = true
     pulledAt = try? await library.pulledAt()
     reload()
+    await updateWidget()
+    await keepOffline()
+  }
+
+  /// A Save by its id, as a widget link names it.
+  func save(id: String) async -> SaveSummary? {
+    try? await library.save(folder: "items/\(id).info")
+  }
+
+  // MARK: Widget
+
+  /// Leaves the newest Saves and their images where the widget reads them, and reloads it when they change.
+  func updateWidget() async {
+    let recent = (try? await library.saves(SaveQuery(), limit: 8)) ?? []
+    try? FileManager.default.createDirectory(at: WidgetStore.folder, withIntermediateDirectories: true)
+    var items: [WidgetSave] = []
+    for save in recent {
+      let image = await thumbnail(save, maxPixels: 400)
+      if let data = image?.jpegData(compressionQuality: 0.8) {
+        try? data.write(to: WidgetStore.imageURL(save.saveId), options: .atomic)
+      }
+      let aspect = image.map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
+      items.append(WidgetSave(id: save.saveId, title: save.title, aspect: aspect, hasImage: image != nil))
+    }
+    guard items != WidgetStore.read() else { return }
+    try? WidgetStore.write(items)
+    WidgetCenter.shared.reloadAllTimelines()
+  }
+
+  // MARK: Offline
+
+  /// Keeps every favorite's images and videos downloaded, so they open without a connection.
+  var keepFavorites: Bool = UserDefaults.standard.bool(forKey: "keepFavorites") {
+    didSet {
+      UserDefaults.standard.set(keepFavorites, forKey: "keepFavorites")
+      Task { await keepOffline() }
+    }
+  }
+
+  /// Downloads what `keepFavorites` keeps, and lets the cache drop files that are no longer favorites.
+  func keepOffline() async {
+    guard keepFavorites else {
+      await cache.setPinned([])
+      return
+    }
+    let favorites = (try? await library.saves(SaveQuery(scope: .favorites), limit: 100_000)) ?? []
+    var wanted: [(SaveSummary, SaveFile)] = []
+    var names = Set<String>()
+    for save in favorites {
+      for file in save.media + [save.thumbnail].compactMap({ $0 }) {
+        guard let entry = try? await library.version(folder: save.folder, file: file) else { continue }
+        names.insert(await cache.url(sha256: entry.sha256, name: file.path).lastPathComponent)
+        wanted.append((save, file))
+      }
+    }
+    await cache.setPinned(names)
+    for (save, file) in wanted where keepFavorites {
+      _ = try? await fileURL(save, file)
+    }
   }
 
   func reload() {
@@ -320,6 +380,8 @@ final class LibraryModel {
   func removeLocalCopy() {
     let cache = cache
     Task { await cache.clear() }
+    try? WidgetStore.write([])
+    WidgetCenter.shared.reloadAllTimelines()
     for suffix in ["", "-wal", "-shm"] {
       try? FileManager.default.removeItem(at: URL(filePath: databaseURL.path(percentEncoded: false) + suffix))
     }
