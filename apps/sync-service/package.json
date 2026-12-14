@@ -1,0 +1,33 @@
+{
+  "name": "@pond/sync-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pond Sync: accounts, plans and storage for end-to-end encrypted Libraries, on Cloudflare or your own server.",
+  "license": "MIT",
+  "author": {
+    "name": "Raphael Salaja",
+    "url": "https://github.com/raphaelsalaja"
+  },
+  "homepage": "https://github.com/raphaelsalaja/pond#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/raphaelsalaja/pond.git",
+    "directory": "apps/sync-service"
+  },
+  "scripts": {
+    "serve": "tsx src/node.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@pond/sync": "workspace:*",
+    "@types/node": "catalog:",
+    "tsx": "^4.23.13",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

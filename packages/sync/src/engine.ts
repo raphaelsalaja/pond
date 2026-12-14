@@ -463,13 +463,22 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     return changed;
   }
 
+  /** Chunks on their way up. Two files with the same content share one upload. */
+  const uploading = new Map<string, Promise<void>>();
+
   async function uploadChunk(id: string, data: Uint8Array): Promise<void> {
     if (state.hasChunk(id)) return;
-    const key = remoteKeys.chunk(id);
-    if (!(await remote.exists(key))) {
-      await remote.put(key, seal(keys.chunkSealKey, data, key));
-    }
-    state.addChunk(id);
+    const pending = uploading.get(id);
+    if (pending) return pending;
+    const upload = (async () => {
+      const key = remoteKeys.chunk(id);
+      if (!(await remote.exists(key))) {
+        await remote.put(key, seal(keys.chunkSealKey, data, key));
+      }
+      state.addChunk(id);
+    })().finally(() => uploading.delete(id));
+    uploading.set(id, upload);
+    return upload;
   }
 
   /** Hashes a file and uploads its chunks. Null when the file changed while it was read. */
