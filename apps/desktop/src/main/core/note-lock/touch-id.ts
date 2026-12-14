@@ -230,10 +230,14 @@ export function createTouchId(port: TouchIdPort) {
 
 function helperPath(): string | null {
   if (process.platform !== "darwin") return null;
-  const path = app.isPackaged
-    ? join(process.resourcesPath, "bin", HELPER)
-    : join(app.getAppPath(), "resources", "bin", HELPER);
-  return existsSync(path) ? path : null;
+  /** Unpackaged runs start from apps/desktop or from a script inside it. */
+  const candidates = app.isPackaged
+    ? [join(process.resourcesPath, "bin", HELPER)]
+    : [
+        join(app.getAppPath(), "resources", "bin", HELPER),
+        join(process.cwd(), "resources", "bin", HELPER),
+      ];
+  return candidates.find((path) => existsSync(path)) ?? null;
 }
 
 function runHelper(args: Array<string>, input: string): Promise<HelperRun> {
