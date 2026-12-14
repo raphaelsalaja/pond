@@ -9,6 +9,7 @@ import {
   deleteExcerptWithUndo,
   updateExcerptFromSource,
 } from "../../lib/actions";
+import { excerptPlace } from "../../lib/excerpt-text";
 import { openExcerptSource } from "../../lib/open";
 import { canOpenSource, excerptStateDescription } from "../../lib/state-copy";
 import { ExcerptComments } from "../excerpt-comments";
@@ -47,7 +48,7 @@ export function ExcerptPanel({
   onDone?: () => void;
 }) {
   const { excerpt, state } = view;
-  const heading = excerpt.kind === "text" ? excerpt.selector.heading : null;
+  const heading = excerptPlace(excerpt);
   const description = excerptStateDescription(state);
   const [phrase, setPhrase] = useState<string | null>(null);
   const snapshot = useRef<HTMLDivElement>(null);

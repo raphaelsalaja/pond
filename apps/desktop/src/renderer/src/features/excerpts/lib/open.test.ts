@@ -4,6 +4,7 @@ import { z } from "zod";
 import { primarySelection } from "@/features/saves/navigation";
 import { bridge } from "@/shared/test/pond-bridge";
 import { revealFor, takePendingReveal } from "../state/reveal";
+import { excerptPlace, excerptTime } from "./excerpt-text";
 import { openExcerptLink, openExcerptSource } from "./open";
 
 const ID = "01JD0000000000000000000000";
@@ -88,5 +89,35 @@ describe("opening an Excerpt's passage", () => {
     );
     expect(shown).toEqual(["This link belongs to another Library"]);
     expect(openExcerptLink("https://example.com")).toBe(false);
+  });
+});
+
+describe("where an Excerpt was kept", () => {
+  const base = view().excerpt;
+
+  it("names the page, the span of time or the heading", () => {
+    expect(
+      excerptPlace({
+        ...base,
+        kind: "pdf-region",
+        selector: { page: 4, rect: { x: 0, y: 0, w: 1, h: 1 } },
+      }),
+    ).toBe("Page 4");
+    expect(
+      excerptPlace({
+        ...base,
+        kind: "time-span",
+        selector: { start: 72.4, end: 3725 },
+      }),
+    ).toBe("1:12–1:02:05");
+    expect(
+      excerptPlace({
+        ...base,
+        kind: "image-region",
+        selector: { rect: { x: 0, y: 0, w: 1, h: 1 }, frameIndex: 2 },
+      }),
+    ).toBe("Frame 3");
+    expect(excerptPlace(base)).toBeNull();
+    expect(excerptTime(9.9)).toBe("0:09");
   });
 });

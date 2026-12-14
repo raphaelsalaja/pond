@@ -4,6 +4,7 @@ import type { NodeProps } from "@xyflow/react";
 import {
   ExcerptSnapshot,
   ExcerptStateBadge,
+  excerptPlace,
   openExcerpt,
 } from "@/features/excerpts";
 import type { ExcerptNode } from "../../lib/document";
@@ -26,6 +27,7 @@ export function ExcerptItem({
   const { view, ready } = useBoardExcerpt(data.excerptId);
   const missing = !view && ready;
   const comments = view?.excerpt.comments.length ?? 0;
+  const place = view ? excerptPlace(view.excerpt) : null;
 
   return (
     <div className={styles.bounds}>
@@ -69,6 +71,7 @@ export function ExcerptItem({
           <span className={styles.title}>
             {missing ? "Missing Excerpt" : view?.sourceTitle || "Untitled"}
           </span>
+          {place ? <span className={styles.meta}>{place}</span> : null}
           {comments > 0 ? (
             <span className={styles.meta}>
               {comments === 1 ? "1 Comment" : `${comments} Comments`}

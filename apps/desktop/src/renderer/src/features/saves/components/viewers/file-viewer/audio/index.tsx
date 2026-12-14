@@ -8,7 +8,14 @@ import {
 } from "@pond/icons";
 import { Select, Slider } from "@pond/ui";
 import log from "electron-log/renderer";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  makeExcerptFromFile,
+  onPendingReveal,
+  takePendingReveal,
+} from "@/features/excerpts";
+import { ClipTools } from "@/features/saves/components/viewers/clip-tools";
+import type { ClipRange } from "@/features/saves/components/viewers/clip-tools";
 import { ViewerHud } from "@/features/saves/components/viewers/hud";
 import { ChromePortal } from "@/features/saves/components/viewers/media-viewer/chrome";
 import { ViewerFallback } from "@/features/saves/components/viewers/viewer-fallback";
@@ -29,6 +36,8 @@ export function AudioViewer(props: ViewerProps & { url: string }) {
   const [bpm, setBpm] = useState<number | null>(props.file.bpm ?? null);
   const [playing, setPlaying] = useState(false);
   const [loop, setLoop] = useState(false);
+  /** A marked clip, which plays on a loop. */
+  const [range, setRange] = useState<ClipRange | null>(null);
   const [speed, setSpeed] = useState("1");
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
@@ -83,6 +92,25 @@ export function AudioViewer(props: ViewerProps & { url: string }) {
     };
   }, [props.save.id, props.url]);
 
+  const playClip = useCallback((next: ClipRange | null) => {
+    setRange(next);
+    const audio = audioRef.current;
+    if (!audio || !next) return;
+    if (audio.currentTime < next[0] || audio.currentTime > next[1]) {
+      audio.currentTime = next[0];
+    }
+  }, []);
+
+  /** A clip kept as an Excerpt plays on a loop when the file opens from it. */
+  useEffect(() => {
+    const take = () => {
+      const span = takePendingReveal(props.save.id, props.file.path)?.span;
+      if (span) playClip([span.start, span.end]);
+    };
+    take();
+    return onPendingReveal(take);
+  }, [playClip, props.file.path, props.save.id]);
+
   if (failed) {
     return <ViewerFallback {...props} reason="decode" active={props.active} />;
   }
@@ -98,53 +126,65 @@ export function AudioViewer(props: ViewerProps & { url: string }) {
             {bpm ? ` · ${bpm} BPM` : ""}
           </p>
         </div>
-        <canvas
-          ref={canvasRef}
-          className={styles.waveform}
-          width={480}
-          height={64}
-          role="slider"
-          tabIndex={0}
-          aria-label="Waveform"
-          aria-valuemin={0}
-          aria-valuemax={Math.round(duration)}
-          aria-valuenow={Math.round(currentTime)}
-          aria-valuetext={`${formatAudioTime(currentTime)} of ${formatAudioTime(duration)}`}
-          onKeyDown={(event) => {
-            const audio = audioRef.current;
-            if (!audio?.duration) return;
-            const next = waveformSeekTarget(
-              event.key,
-              audio.currentTime,
-              audio.duration,
-            );
-            if (next === null) return;
-            event.preventDefault();
-            event.stopPropagation();
-            audio.currentTime = next;
-          }}
-          onClick={(event) => {
-            const audio = audioRef.current;
-            if (!audio?.duration) return;
-            const rect = event.currentTarget.getBoundingClientRect();
-            audio.currentTime =
-              ((event.clientX - rect.left) / rect.width) * audio.duration;
-          }}
-          onMouseEnter={() => {
-            const audio = audioRef.current;
-            if (audio?.paused) {
-              hoverStartedRef.current = true;
-              void audio.play();
-            }
-          }}
-          onMouseLeave={() => {
-            const audio = audioRef.current;
-            if (audio && hoverStartedRef.current) {
-              hoverStartedRef.current = false;
-              audio.pause();
-            }
-          }}
-        />
+        <div className={styles.wave}>
+          {range && duration > 0 ? (
+            <div
+              className={styles.clip}
+              style={{
+                left: `${(range[0] / duration) * 100}%`,
+                width: `${((range[1] - range[0]) / duration) * 100}%`,
+              }}
+              aria-hidden
+            />
+          ) : null}
+          <canvas
+            ref={canvasRef}
+            className={styles.waveform}
+            width={480}
+            height={64}
+            role="slider"
+            tabIndex={0}
+            aria-label="Waveform"
+            aria-valuemin={0}
+            aria-valuemax={Math.round(duration)}
+            aria-valuenow={Math.round(currentTime)}
+            aria-valuetext={`${formatAudioTime(currentTime)} of ${formatAudioTime(duration)}`}
+            onKeyDown={(event) => {
+              const audio = audioRef.current;
+              if (!audio?.duration) return;
+              const next = waveformSeekTarget(
+                event.key,
+                audio.currentTime,
+                audio.duration,
+              );
+              if (next === null) return;
+              event.preventDefault();
+              event.stopPropagation();
+              audio.currentTime = next;
+            }}
+            onClick={(event) => {
+              const audio = audioRef.current;
+              if (!audio?.duration) return;
+              const rect = event.currentTarget.getBoundingClientRect();
+              audio.currentTime =
+                ((event.clientX - rect.left) / rect.width) * audio.duration;
+            }}
+            onMouseEnter={() => {
+              const audio = audioRef.current;
+              if (audio?.paused) {
+                hoverStartedRef.current = true;
+                void audio.play();
+              }
+            }}
+            onMouseLeave={() => {
+              const audio = audioRef.current;
+              if (audio && hoverStartedRef.current) {
+                hoverStartedRef.current = false;
+                audio.pause();
+              }
+            }}
+          />
+        </div>
         {/* oxlint-disable-next-line jsx-a11y/media-has-caption -- saved audio files carry no caption track */}
         <audio
           ref={audioRef}
@@ -155,12 +195,23 @@ export function AudioViewer(props: ViewerProps & { url: string }) {
           onLoadedMetadata={(event) =>
             setDuration(event.currentTarget.duration || 0)
           }
-          onTimeUpdate={(event) =>
-            setCurrentTime(event.currentTarget.currentTime)
-          }
+          onTimeUpdate={(event) => {
+            const audio = event.currentTarget;
+            if (range && !audio.paused && audio.currentTime >= range[1]) {
+              audio.currentTime = range[0];
+            }
+            setCurrentTime(audio.currentTime);
+          }}
+          onEnded={(event) => {
+            if (!range) {
+              setPlaying(false);
+              return;
+            }
+            event.currentTarget.currentTime = range[0];
+            void event.currentTarget.play();
+          }}
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
-          onEnded={() => setPlaying(false)}
           onError={() => setFailed(true)}
         />
       </div>
@@ -259,10 +310,27 @@ export function AudioViewer(props: ViewerProps & { url: string }) {
                 </Slider.Track>
               </Slider.Control>
             </Slider.Root>
+            <ClipTools
+              range={range}
+              now={() => audioRef.current?.currentTime ?? 0}
+              onRange={playClip}
+              onMake={([start, end]) =>
+                void makeExcerptFromFile({
+                  kind: "time-span",
+                  sourceId: props.save.id,
+                  asset: props.file.path,
+                  start,
+                  end,
+                })
+              }
+            />
             <ViewerHud.Tool
               label="Loop"
-              pressed={loop}
-              onClick={() => setLoop((value) => !value)}
+              pressed={loop || !!range}
+              onClick={() => {
+                if (range) setRange(null);
+                else setLoop((value) => !value);
+              }}
             >
               <IconAnimationRepeat />
             </ViewerHud.Tool>

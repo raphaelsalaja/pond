@@ -4,6 +4,7 @@ import { useState } from "react";
 import {
   ExcerptPanel,
   ExcerptStateBadge,
+  excerptPlace,
   excerptPreviewText,
   useSourceExcerpts,
 } from "@/features/excerpts";
@@ -12,7 +13,10 @@ import styles from "./styles.module.css";
 
 function ExcerptRow({ view }: { view: ExcerptView }) {
   const [open, setOpen] = useState(false);
-  const text = excerptPreviewText(view.excerpt.body) || "Excerpt";
+  const words = excerptPreviewText(view.excerpt.body);
+  const place =
+    view.excerpt.kind === "text" ? null : excerptPlace(view.excerpt);
+  const text = [place, words].filter(Boolean).join(" · ") || "Excerpt";
   return (
     <li className={styles.item}>
       <Popover.Root open={open} onOpenChange={setOpen}>
