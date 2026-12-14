@@ -494,11 +494,86 @@ describe.runIf(nativeAvailable())("reflecting on a question", () => {
       written.unit.id,
     ]);
     expect(
-      reflection.saves.map((item) => [item.id, item.excerpt ?? null]),
+      reflection.saves.map((item) => [item.id, item.opening ?? null]),
     ).toEqual([
       ["open", "Notes about open."],
       ["private", null],
     ]);
     expect(reflection.saves[0]?.citedBy).toEqual([written.unit.id]);
+  });
+
+  it("returns the passages the person kept that match the question or come from a cited Save, only from Saves the reader may see", async () => {
+    const { sqlite, writer, save } = await library();
+    save("open");
+    save("other");
+    save("private", { sensitive: 0.9 });
+    save("elsewhere");
+    save("trashed", { deletedAt: 5 });
+    save("sealed");
+    /** A locked Note: its Excerpts quote its words, so memory never reads them. */
+    sqlite.prepare("UPDATE saves SET files = ? WHERE id = ?").run(
+      JSON.stringify([
+        {
+          kind: "locked_note",
+          path: "note.locked.json",
+          sha256: "",
+          size: 1,
+        },
+      ]),
+      "sealed",
+    );
+    const keep = sqlite.prepare(
+      `INSERT INTO excerpts (id, path, source_id, kind, captured_at, updated_at, body, data, mtime_ms, ctime_ms, size, sha256)
+       VALUES (@id, @id, @source, 'text', @at, @at, @body, '{}', 0, 0, 0, '')`,
+    );
+    const kept = (
+      id: string,
+      source: string,
+      body: string,
+      at = "2026-12-01",
+    ) => keep.run({ id, source, body, at });
+    kept("cited", "open", "The studio keeps its drums clean.");
+    kept("matching", "other", "Soy ink dries slower on coated paper.");
+    kept("unrelated", "other", "A note about bicycles.");
+    kept("sensitive", "private", "Soy ink in a private letter.");
+    kept("outside", "elsewhere", "Soy ink elsewhere.");
+    kept("binned", "trashed", "Soy ink in the Trash.");
+    kept("locked", "sealed", "Soy ink in a locked Note.");
+    const written = await writer.remember({
+      libraryId: LIBRARY_ID,
+      actor: "user",
+      kind: "world",
+      body: "Risograph posters use soy ink.",
+      saves: ["open"],
+    });
+    if (!written.ok) throw new Error(written.error);
+
+    const reflection = await reflectMemory(
+      sqlite,
+      { question: "What soy ink do risograph posters use?" },
+      {
+        vector: null,
+        async citeSaves(ids) {
+          return new Map(
+            ids
+              .filter((id) => id !== "elsewhere")
+              .map((id) => [id, { id, title: `Title of ${id}`, url: "" }]),
+          );
+        },
+      },
+    );
+
+    expect(reflection.kept).toEqual([
+      {
+        id: "matching",
+        saveId: "other",
+        text: "Soy ink dries slower on coated paper.",
+      },
+      {
+        id: "cited",
+        saveId: "open",
+        text: "The studio keeps its drums clean.",
+      },
+    ]);
   });
 });

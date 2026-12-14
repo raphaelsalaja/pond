@@ -127,7 +127,9 @@ function fixture(rows: Array<SaveLike> = examples) {
     CREATE TABLE folders (id TEXT PRIMARY KEY, name TEXT);
     CREATE TABLE folder_metadata (folder_id TEXT PRIMARY KEY, description TEXT);
     CREATE TABLE save_folders (save_id TEXT, folder_id TEXT);
-    CREATE VIRTUAL TABLE saves_fts USING fts5(id UNINDEXED, title);`);
+    CREATE VIRTUAL TABLE saves_fts USING fts5(id UNINDEXED, title);
+    CREATE VIRTUAL TABLE excerpts_fts USING fts5(id UNINDEXED, source_id UNINDEXED, body, comments);
+    INSERT INTO excerpts_fts (id, source_id, body, comments) VALUES ('kept', 'dog', 'A passage about risograph ink.', '');`);
   db.function("pond_color_near", (palette, hex, tolerance) =>
     Number(
       colorNear(
@@ -366,6 +368,7 @@ describe.skipIf(!nativeSqliteAvailable())("filter engine parity", () => {
         ['"cat food"', ["cat"]],
         ["-cat", ["dog", "none"]],
         ["cat OR -store", ["cat", "none"]],
+        ["risograph", ["dog"]],
       ] satisfies Array<[string, Array<string>]>) {
         const where = compileKeywordWhere(query);
         if (!where) throw new Error("Expected a keyword predicate");

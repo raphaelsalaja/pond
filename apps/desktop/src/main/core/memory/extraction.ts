@@ -29,7 +29,7 @@ import { FACT_KINDS, memoryEvidence, memoryMarks } from "./format";
 import type { MemoryUnit } from "./format";
 import { searchMemory } from "./memory-index";
 import type { RememberInput, RememberResult } from "./memory-writer";
-import { saveExcerpts } from "./reflect";
+import { saveOpenings } from "./reflect";
 
 /** Saves one fish reads in a run, newest first, and how many go to the model at once. */
 const SAVES_PER_RUN = 24;
@@ -138,7 +138,7 @@ function unreadSaves(
       .limit(limit)
       .all(),
   );
-  const texts = saveExcerpts(
+  const texts = saveOpenings(
     deps.db.$raw,
     rows.map((row) => row.id),
     EVIDENCE_CHARS,

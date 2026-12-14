@@ -1,6 +1,8 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+export type PdfSearch = ReturnType<typeof usePdfSearch>;
+
 export function usePdfSearch(
   document: PDFDocumentProxy | null,
   goToPage: (pageNumber: number) => void,

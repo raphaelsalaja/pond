@@ -1,6 +1,6 @@
 import { RENDER_TEXT_COVER_VERSION } from "@shared/text-card";
 import { describe, expect, it } from "vitest";
-import { runRenderTextCover } from "./render-text-cover";
+import { discardTextCover, runRenderTextCover } from "./render-text-cover";
 import type {
   RenderTextCoverRuntime,
   TextCoverSave,
@@ -74,6 +74,59 @@ describe("runRenderTextCover", () => {
     expect(calls.cards).toBe(2);
     /** Two cover files plus the version stamp. */
     expect(calls.persists).toBe(3);
+  });
+
+  it("never writes a cover from text read before it was discarded", async () => {
+    const { runtime, calls } = setup();
+    const held = Promise.withResolvers<void>();
+    const renderCard = runtime.renderCard;
+    runtime.renderCard = async (...args) => {
+      await held.promise;
+      return renderCard(...args);
+    };
+
+    /** The editor's render reads the text, then a lock lands while it draws. */
+    const stale = runRenderTextCover("save-1", { force: true }, runtime);
+    await Promise.resolve();
+    const discarded = discardTextCover("save-1");
+    held.resolve();
+    await discarded;
+
+    expect(await stale).toBe(0);
+    expect(calls.persists).toBe(0);
+    /** The next render reads the row again instead of joining the old one. */
+    expect(await runRenderTextCover("save-1", { force: true }, runtime)).toBe(
+      2,
+    );
+  });
+
+  it("draws a locked Note's cover from its title alone", async () => {
+    const texts: Array<string> = [];
+    const { runtime } = setup({
+      stored: {
+        ...save,
+        source: "local",
+        mediaType: "text",
+        description: "marmalade-sextant",
+        files: [
+          {
+            kind: "locked_note",
+            path: "note.locked.json",
+            sha256: "sealed",
+            size: 1,
+          },
+        ],
+      },
+    });
+    runtime.renderCard = async (body) => {
+      texts.push(JSON.stringify(body));
+      return { bytes: Buffer.from("png"), width: 550, height: 1400 };
+    };
+
+    await runRenderTextCover("save-1", { force: true }, runtime);
+
+    expect(texts.length).toBe(2);
+    expect(texts.join()).not.toContain("marmalade-sextant");
   });
 
   it("renders again once the first attempt has finished", async () => {
