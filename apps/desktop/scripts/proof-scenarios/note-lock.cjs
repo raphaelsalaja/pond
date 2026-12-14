@@ -1,4 +1,4 @@
-/** Locks a Note with a new Lock Password, shows it closed, opens it again, and checks its folder for plaintext. */
+/** Locks a Note with a new Lock Password, shows it and an Excerpt kept from it closed, opens it again, and checks its folder for plaintext. */
 const {
   readdirSync,
   readFileSync,
@@ -19,6 +19,11 @@ const BODY = [
 const PASSWORD = "harbour lantern 1973";
 const EDITOR = '[aria-label="Note"][contenteditable="true"]';
 const OPTIONS = '[aria-label="Note Options"]';
+const KEPT = `${SECRET}, and the spare key under the blue pot.`;
+
+/** The trigger of the Details row under Excerpts that reads `text`. */
+const excerptRow = (text) =>
+  `[...document.querySelectorAll("li")].find((item) => item.querySelector("[aria-haspopup], button, [role=button]") && item.closest("section, div")?.textContent?.includes("Excerpts") && item.textContent?.includes(${JSON.stringify(text)}))?.querySelector("[aria-haspopup], button, [role=button]")`;
 
 function filesUnder(dir) {
   return readdirSync(dir).flatMap((name) => {
@@ -48,6 +53,9 @@ exports.run = async (ctx) => {
     await window.pond.query("saves.writeNote", { id: created.id, markdown: ${JSON.stringify(BODY)} });
     /** A second edit keeps the first as a version, so the check below covers versions too. */
     await window.pond.query("saves.writeNote", { id: created.id, markdown: ${JSON.stringify(`${BODY}\n- Bring the chart`)} });
+    /** An Excerpt kept before the lock, which stays readable as Locked. */
+    const kept = await window.pond.query("excerpts.createText", { sourceId: created.id, markdown: ${JSON.stringify(KEPT)}, assets: [], hint: 0.3 });
+    if (!kept.ok) throw new Error(kept.error);
     return created.id;
   })()`);
   await ctx.wait(800);
@@ -82,6 +90,18 @@ exports.run = async (ctx) => {
   await ctx.wait(1000);
   await ctx.shot(`02-locked-${ctx.theme}`);
 
+  await ctx.waitFor(() => ctx.eval(`Boolean(${excerptRow("spare key")})`));
+  await ctx.eval(`${excerptRow("spare key")}.click()`);
+  await ctx.waitFor(() =>
+    ctx.eval(
+      `[...document.querySelectorAll("*")].some((element) => element.childElementCount === 0 && element.textContent?.trim() === "Locked")`,
+    ),
+  );
+  await ctx.wait(900);
+  await ctx.shot(`03-locked-excerpt-${ctx.theme}`);
+  await ctx.key("Escape");
+  await ctx.wait(400);
+
   await ctx.click(`[data-locked-note="${noteId}"] input[type="password"]`);
   await ctx.type(PASSWORD, { delay: 10 });
   await ctx.eval(`(() => {
@@ -96,7 +116,7 @@ exports.run = async (ctx) => {
   if (!shown.includes(SECRET)) {
     throw new Error("note-lock: the unlocked Note doesn't show its text");
   }
-  await ctx.shot(`03-unlocked-${ctx.theme}`);
+  await ctx.shot(`04-unlocked-${ctx.theme}`);
 
   /** Every file the Note keeps, and whether any of them holds its words. */
   const info = await ctx.query("library.info", {});
@@ -107,7 +127,7 @@ exports.run = async (ctx) => {
   }));
   const save = await ctx.query("saves.get", { id: noteId });
   writeFileSync(
-    path.join(ctx.out, `04-folder-${ctx.theme}.json`),
+    path.join(ctx.out, `05-folder-${ctx.theme}.json`),
     `${JSON.stringify({ files, description: save?.description ?? null }, null, 2)}\n`,
   );
   if (files.some((entry) => entry.plaintext)) {

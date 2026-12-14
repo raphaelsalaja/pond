@@ -5,9 +5,11 @@ import {
   CanvasContentSchema,
   CanvasIdSchema,
 } from "../../../shared/canvas-contracts";
+import { ExcerptIdSchema } from "../../../shared/excerpt-contracts";
 import type { QueryResult } from "../../../shared/query-contracts";
 import { canvasPdf } from "../../core/canvas-pdf";
 import {
+  addExcerptsToCanvas,
   addSavesToCanvas,
   createCanvas,
   deleteCanvas,
@@ -64,6 +66,10 @@ export const canvasesQueries = {
   "canvases.addSaves": query(
     Id.extend({ saveIds: SaveIds.min(1) }),
     ({ id, saveIds }) => addSavesToCanvas(id, saveIds),
+  ),
+  "canvases.addExcerpts": query(
+    Id.extend({ excerptIds: z.array(ExcerptIdSchema).min(1).max(500) }),
+    ({ id, excerptIds }) => addExcerptsToCanvas(id, excerptIds),
   ),
   "canvases.capture": query(Rect, async (rect, event) => {
     if (!event) throw new Error("Capturing a canvas needs its window.");

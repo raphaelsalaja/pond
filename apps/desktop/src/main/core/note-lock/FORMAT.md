@@ -106,14 +106,17 @@ Both need an open unlock session. The main process holds the Library Lock Key in
 
 While the session is open, the editor reads and writes a locked Note through the usual Note calls, and every write is sealed before it reaches disk. While it's closed, those calls refuse.
 
+A lock that stops part way, after a crash or with a plain file another app holds open, reports a failure. Pond finishes it the next time it starts: it deletes any plain file left in a locked Note's folder and clears the text from the row, `info.json` and the change log. Any write to a locked Note drops text fields, so a tag suggester or embedder that read the Note before the lock can't put its words back. A cover render that started before the lock is thrown away.
+
 | Reader                                     | A locked Note                                          |
 | ------------------------------------------ | ------------------------------------------------------ |
 | Search, relations, Library retrieval       | Sees only the title: the description stays empty.      |
 | Embeddings                                 | Built from the title, like any Save with no text.      |
-| Memory excerpts                            | Left out, even the title.                              |
+| Memory openings of Saves                   | Left out, even the title.                              |
 | Agents and MCP (`saves.readNote` and kin)  | Refused, even while the session is open.               |
 | Export, Pond package, Copy to Library, Merge Library | Left out. An all-locked selection is refused. |
 | Share Pages and Share Links                | Left out, title and cover too.                         |
+| Excerpts made before locking              | Kept and readable, as **Locked**: the Note is never opened to find them. Agents, search and memory skip them, and no new Excerpt can be made. |
 | Extract and Append blocks                  | Refused as source and as target.                       |
 | Note images and files                      | A Note that has them can't be locked, and a locked Note takes none. |
 

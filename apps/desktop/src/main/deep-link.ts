@@ -2,7 +2,7 @@ import { app, dialog } from "electron";
 import type { BrowserWindow } from "electron";
 import log from "electron-log/main.js";
 import { IPC } from "../shared/constants";
-import { linkMatchesLibrary } from "../shared/library-links";
+import { excerptLinkTarget, linkMatchesLibrary } from "../shared/library-links";
 import { handleSaveLink, parseSaveLink } from "./deep-link-save";
 import { libraryId } from "./paths";
 
@@ -63,6 +63,9 @@ export function handleDeepLink(
     } else if (parsed.hostname === "item") {
       const id = parsed.pathname.replace(/^\//, "");
       if (id) route = `/save/${encodeURIComponent(id)}`;
+    } else if (parsed.hostname === "excerpt") {
+      const id = excerptLinkTarget(url)?.id;
+      if (id) route = `/excerpt/${id}`;
     } else if (parsed.hostname === "folder") {
       const id = parsed.pathname.replace(/^\//, "");
       if (id) route = `/folders/${encodeURIComponent(id)}`;

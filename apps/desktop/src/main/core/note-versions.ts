@@ -141,21 +141,29 @@ export async function readNoteVersion(
 }
 
 /**
- * Rewrites every version through `convert`, under the same time and the
+ * Converts every version through `convert`, under the same time and the
  * other suffix: sealing a Note's history when it is locked, opening it when
- * the lock is removed. Each new file is written before the old one is
- * removed, so a failure part way leaves every version readable.
+ * the lock is removed. Every version converts in memory first, so one that
+ * won't convert changes nothing on disk. The returned call writes them, each
+ * new file before the old one is removed, so a failure part way leaves every
+ * version readable.
  */
-export async function convertNoteVersions(
+export async function prepareNoteVersions(
   id: string,
   sealed: boolean,
   convert: (text: string) => string,
-): Promise<void> {
+): Promise<() => Promise<void>> {
+  const converted: Array<{ name: string; next: string; text: string }> = [];
   for (const name of await existingVersions(id)) {
     if (isSealedVersionName(name) === sealed) continue;
     const text = await readFile(join(versionsDir(id), name), "utf8");
     const next = `${stampOf(name)}${sealed ? SEALED_SUFFIX : ".md"}`;
-    await writeFile(join(versionsDir(id), next), convert(text));
-    await rm(join(versionsDir(id), name), { force: true });
+    converted.push({ name, next, text: convert(text) });
   }
+  return async () => {
+    for (const version of converted) {
+      await writeFile(join(versionsDir(id), version.next), version.text);
+      await rm(join(versionsDir(id), version.name), { force: true });
+    }
+  };
 }

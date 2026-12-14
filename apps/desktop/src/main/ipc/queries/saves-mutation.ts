@@ -189,6 +189,16 @@ export const savesMutationQueries = {
         params.embeddingInput === embeddingInputFingerprint(current)
           ? params.embeddingInput
           : null;
+      /** A vector built before a Note was locked came from its words; one built since matches what the row holds now. */
+      if (
+        params.embedding !== null &&
+        embeddingInput === null &&
+        (await (
+          await import("../../core/note-lock/locked-notes")
+        ).isLockedNoteId(params.id))
+      ) {
+        return { ok: true, embeddingInput };
+      }
       await db
         .update(saves)
         .set({
