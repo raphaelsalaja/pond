@@ -236,8 +236,11 @@
 
 .list {
   box-sizing: border-box;
-  /* Base UI sets the variable after its first positioning pass; the fallback keeps that first frame inside the window too. */
-  max-height: var(--available-height, calc(100dvh - 16px));
+  /* Base UI's `--available-height` can stay at its `100vh` placeholder, so the room the positioner measures caps the list too (#1268). */
+  max-height: min(
+    var(--available-height, calc(100dvh - 16px)),
+    var(--window-room, calc(100dvh - 16px))
+  );
   padding: var(--ds-space-sm) 0;
   overflow-y: auto;
   overscroll-behavior: contain;
