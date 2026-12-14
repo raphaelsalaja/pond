@@ -1,0 +1,90 @@
+# Pond Library Sync, format 1
+
+This is how a Pond Library is stored in a bucket. Any client that follows it, such as the desktop app, the iOS app or Pond Sync, can read and write the same Library. `test-vectors/v1.json` holds fixed inputs and outputs to check an implementation against.
+
+The bucket can't read the files. It sees how many objects there are, their sizes, when they change, and random device ids. It never sees file names, Save titles or content.
+
+## Keys
+
+| Key | Holds | Written by |
+|---|---|---|
+| `<prefix>/v1/library.json` | Format, Library id, locked Library key. Plain JSON. | The first device, and on password change |
+| `<prefix>/v1/devices/<device>/head` | Sealed `Head` | That device only |
+| `<prefix>/v1/devices/<device>/log/<seq>` | Sealed `Batch`. `seq` is zero-padded to 10 digits. | That device only |
+| `<prefix>/v1/devices/<device>/snapshot` | Sealed `Snapshot` | That device only |
+| `<prefix>/v1/objects/<id[0..2]>/<id>` | Sealed chunk | Any device |
+
+`<prefix>` defaults to `pond-sync`. `<device>` is 32 random hex characters, made once per device per Library.
+
+Each device writes only under its own `devices/<device>/`, and chunks are named by their content, so two devices never write different bytes to one key. That's why any S3-compatible store works, with no locks or conditional writes.
+
+## Cryptography
+
+Only primitives that Node's `crypto` and Apple's CryptoKit both have, plus Argon2id.
+
+- **Library key:** 32 random bytes, made once per Library.
+- **Subkeys:** HKDF-SHA256 with the Library key as input, an empty salt, 32-byte output and info `pond-sync/v1 <purpose>`:
+  - `chunk-seal` seals chunks.
+  - `chunk-id` names chunks.
+  - `log-seal` seals heads, batches and snapshots.
+- **Seal:** AES-256-GCM with a random 12-byte nonce. The box is `nonce || ciphertext || tag`, with a 16-byte tag. The additional authenticated data is the UTF-8 object key *without* `<prefix>/`, such as `v1/devices/<device>/head`. A box moved to another key won't open.
+- **Chunk id:** lowercase hex of HMAC-SHA256(`chunk-id`, plaintext chunk). The same chunk gets the same id within a Library and unrelated ids across Libraries. After opening a chunk, check its id again.
+- **Locked Library key:** `library.json` has one entry per way in:
+  - `password`, the sync password, as NFC UTF-8.
+  - `recovery`, the recovery code: uppercased, with spaces and dashes removed, `O` read as `0`, and `I` or `L` read as `1`.
+
+  Each entry has its own Argon2id settings (version 0x13, 32-byte output, a base64 salt, memory in KiB, passes, lanes). Its `sealed` field is base64 of Seal(Argon2id output, Library key, `pond-sync/v1 library-key`). New Libraries use 64 MiB, 3 passes and 4 lanes.
+
+## Records
+
+All records are UTF-8 JSON. The zod schemas in `src/protocol.ts` are the source of truth.
+
+```
+Version  { device, counter }                      counter starts at 1 and only grows, per device
+Entry    { path, version, basedOn: Version[], deleted, size, mtimeMs, sha256, chunks: string[], inline? }
+Batch    { device, deviceName, seq, createdAt, entries: Entry[] }
+Head     { seq, snapshotSeq, deviceName }
+Snapshot { device, seq, entries: Entry[] }
+```
+
+- `path` is relative to the Library root, `/`-separated and NFC. A reader skips any entry whose path is empty, has an empty segment, has a segment starting with `.` (which also covers `..`), or contains `\` or NUL.
+- A reader also skips any entry whose `version.device` isn't the device whose log it came from.
+- Files of 8 KiB or less carry their bytes in `inline` (base64) and have no chunks. Larger files are cut into 4 MiB chunks.
+- `sha256` is the hex SHA-256 of the whole file, and is empty for a deletion.
+- `basedOn` lists the versions the writer's copy came from: empty for a new file, and several when the writer had already settled a conflict.
+
+## Writing
+
+1. Upload any chunk the bucket doesn't have yet.
+2. Write `log/<seq>`, where `seq` is the last committed seq + 1.
+3. Write `head` with that `seq`. **The batch counts from this moment.** A batch past `head` is ignored and may be overwritten.
+4. Every so often, write `snapshot`: this device's entries that are still current at `head.seq`. Then write `head` again with `snapshotSeq` set to that seq.
+
+On startup, read your own `head`. If it's past what you recorded locally, Pond quit after committing, so read those batches as your own before writing anything new.
+
+## Reading
+
+- List `v1/devices/` (delimiter `/`) to find devices.
+- For each device, read `head`, then read `log/<cursor + 1>` through `log/<head.seq>`.
+- A reader starting from zero with `snapshotSeq > 0` may read `snapshot` first and continue from `snapshotSeq + 1`.
+
+## Current versions and conflicts
+
+For each path, keep its **heads**: the versions no other known version was built on, following `basedOn` back through the chain. Entries can arrive in any order, so check the heads again whenever an entry arrives.
+
+To get a path's content from its heads:
+
+1. If every head is a deletion, the file is deleted.
+2. Otherwise drop the deletions. An edit beats a delete.
+3. If all remaining heads have the same `sha256`, use that content.
+4. Otherwise, sort them newest first: by `mtimeMs`, then the higher `device`, then the higher `counter`. The first is the winner.
+5. For paths ending in `.json` where every version parses, fold the versions oldest first with a three-way merge, using as base the nearest version both sides were built on (null when none is known):
+   - Objects merge key by key.
+   - Arrays whose items are all objects with unique string `id`s merge by `id`. Our order comes first, then the new ids from their side.
+   - An edit beats a delete.
+   - Any other value both sides changed takes the newer side.
+
+   If the result equals one version, use that version's bytes. Otherwise write `JSON.stringify(result, null, 2) + "\n"`.
+6. For other files, the winner's content is used. For Markdown and plain text, each losing content is also written beside it as `<name> (conflict from <deviceName>).<ext>`, where `<deviceName>` comes from that device's `head`. If that name is already taken by different content, ` 2`, ` 3` and so on are added.
+
+Every device reaches the same result from the same entries, so a settled conflict needs no new entry. The next edit lists every head in `basedOn`, and the heads become one again.

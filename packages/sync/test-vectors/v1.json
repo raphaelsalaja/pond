@@ -1,0 +1,170 @@
+{
+  "libraryKey": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "subkeys": {
+    "chunkSeal": "deb17eb305f317ee0bc191b59ed074487283c1038c144df9f3b42ad97d993685",
+    "chunkId": "a1fe62ae5b125945321ded0b6097bb92769862dad00bc3ada8ee46f2f0b07d5c",
+    "logSeal": "f5edeff9b0194f7b2b552e3098edcf11a5431c00924004c73963d63f9a20ed46"
+  },
+  "seal": {
+    "key": "logSeal",
+    "nonce": "a0a1a2a3a4a5a6a7a8a9aaab",
+    "context": "v1/devices/0123/head",
+    "plaintext": "{\"seq\":1,\"snapshotSeq\":0,\"deviceName\":\"Studio\"}",
+    "box": "a0a1a2a3a4a5a6a7a8a9aaab4ff2b6efa741158b03f01bc335db8f9bbaf340ad1cc05394f60dd8182ecf8f2cf8b88b0897f332884be3d8839084826d0565202fb8848cbcb003f235e5d54d"
+  },
+  "chunkId": {
+    "plaintext": "hello pond",
+    "id": "f5c0bbc1e5624761a73d6ca5795f06026fbcba281d5d52fd9b81f6ad098c904d"
+  },
+  "argon2id": {
+    "password": "correct horse",
+    "kdf": {
+      "algorithm": "argon2id",
+      "salt": "cG9uZC1zeW5jLXNhbHQtMQ==",
+      "memory": 256,
+      "passes": 1,
+      "parallelism": 1
+    },
+    "key": "4922361fec8e3887eef51e31f1ac72f65daa6260778b42a56e0410fbeb0c36dd"
+  },
+  "merge": [
+    {
+      "name": "different keys",
+      "base": {
+        "rating": 0,
+        "favorite": false
+      },
+      "ours": {
+        "rating": 5,
+        "favorite": false
+      },
+      "theirs": {
+        "rating": 0,
+        "favorite": true
+      },
+      "oursWins": false,
+      "result": {
+        "rating": 5,
+        "favorite": true
+      },
+      "formatted": "{\n  \"rating\": 5,\n  \"favorite\": true\n}\n"
+    },
+    {
+      "name": "same key, theirs wins",
+      "base": {
+        "title": "a"
+      },
+      "ours": {
+        "title": "ours"
+      },
+      "theirs": {
+        "title": "theirs"
+      },
+      "oursWins": false,
+      "result": {
+        "title": "theirs"
+      },
+      "formatted": "{\n  \"title\": \"theirs\"\n}\n"
+    },
+    {
+      "name": "records by id",
+      "base": {
+        "folders": [
+          {
+            "id": "a",
+            "name": "A"
+          },
+          {
+            "id": "b",
+            "name": "B"
+          }
+        ]
+      },
+      "ours": {
+        "folders": [
+          {
+            "id": "a",
+            "name": "Renamed"
+          },
+          {
+            "id": "b",
+            "name": "B"
+          },
+          {
+            "id": "c",
+            "name": "C"
+          }
+        ]
+      },
+      "theirs": {
+        "folders": [
+          {
+            "id": "a",
+            "name": "A"
+          },
+          {
+            "id": "d",
+            "name": "D"
+          }
+        ]
+      },
+      "oursWins": false,
+      "result": {
+        "folders": [
+          {
+            "id": "a",
+            "name": "Renamed"
+          },
+          {
+            "id": "c",
+            "name": "C"
+          },
+          {
+            "id": "d",
+            "name": "D"
+          }
+        ]
+      },
+      "formatted": "{\n  \"folders\": [\n    {\n      \"id\": \"a\",\n      \"name\": \"Renamed\"\n    },\n    {\n      \"id\": \"c\",\n      \"name\": \"C\"\n    },\n    {\n      \"id\": \"d\",\n      \"name\": \"D\"\n    }\n  ]\n}\n"
+    },
+    {
+      "name": "edit beats delete",
+      "base": {
+        "note": "x",
+        "tags": ["a"]
+      },
+      "ours": {
+        "tags": ["a"]
+      },
+      "theirs": {
+        "note": "edited",
+        "tags": ["a"]
+      },
+      "oursWins": true,
+      "result": {
+        "tags": ["a"],
+        "note": "edited"
+      },
+      "formatted": "{\n  \"tags\": [\n    \"a\"\n  ],\n  \"note\": \"edited\"\n}\n"
+    },
+    {
+      "name": "no shared base",
+      "base": null,
+      "ours": {
+        "a": 1,
+        "both": "ours"
+      },
+      "theirs": {
+        "b": 2,
+        "both": "theirs"
+      },
+      "oursWins": true,
+      "result": {
+        "a": 1,
+        "both": "ours",
+        "b": 2
+      },
+      "formatted": "{\n  \"a\": 1,\n  \"both\": \"ours\",\n  \"b\": 2\n}\n"
+    }
+  ]
+}

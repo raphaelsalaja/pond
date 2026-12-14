@@ -1,0 +1,22 @@
+export type { LibraryKeys } from "./crypto";
+export { DEFAULT_KDF, WrongSecretError } from "./crypto";
+export type { SyncEngine, SyncEngineOptions, SyncReport } from "./engine";
+export { createSyncEngine, MissingObjectError } from "./engine";
+export type { FileStat, LocalFiles, NodeFilesOptions } from "./files";
+export { createNodeFiles, SYNC_TEMP_FOLDER, syncsByDefault } from "./files";
+export type { CreatedLibrary } from "./library";
+export {
+  changePassword,
+  createRemoteLibrary,
+  LibraryExistsError,
+  openRemoteLibrary,
+  readManifest,
+  UnsupportedFormatError,
+} from "./library";
+export type { LibraryManifest } from "./protocol";
+export type { MemoryRemote, RemoteStore } from "./remote";
+export { createMemoryRemote } from "./remote";
+export type { S3StoreOptions } from "./s3-store";
+export { createS3Store, S3Error } from "./s3-store";
+export type { LocalRecord, StateStore } from "./state";
+export { createMemoryStateStore } from "./state";
