@@ -3,7 +3,8 @@ import PondSync
 import Security
 
 /// What this iPhone needs to reopen its Library: the bucket's keys and the unlocked Library key.
-/// It lives only in this device's Keychain, never in iCloud Keychain or a backup.
+/// It lives only in this device's Keychain, never in iCloud Keychain or a backup. The app group
+/// doubles as the access group, so the share extension can send to the same bucket.
 struct SavedLibrary: Codable, Sendable {
   var bucket: BucketSettings
   var libraryKey: Data
@@ -13,6 +14,7 @@ struct SavedLibrary: Codable, Sendable {
 enum Keychain {
   private static let service = "so.pond.ios.library"
   private static let account = "current"
+  private static let accessGroup = AppGroup.identifier
 
   private static var query: [String: Any] {
     [
@@ -20,6 +22,7 @@ enum Keychain {
       kSecAttrService as String: service,
       kSecAttrAccount as String: account,
       kSecAttrSynchronizable as String: false,
+      kSecAttrAccessGroup as String: accessGroup,
     ]
   }
 

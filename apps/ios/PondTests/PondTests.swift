@@ -55,3 +55,32 @@ final class ConnectFailureTests: XCTestCase {
     XCTAssertEqual(ConnectFailure(SyncError.wrongSecret, kind: .recovery), .wrongRecoveryCode)
   }
 }
+
+final class AddLinkTests: XCTestCase {
+  func testAcceptsTypedAndPastedLinks() {
+    XCTAssertEqual(AddLinkView.link(from: " example.com/a ")?.absoluteString, "https://example.com/a")
+    XCTAssertEqual(AddLinkView.link(from: "http://example.com")?.absoluteString, "http://example.com")
+    XCTAssertEqual(AddLinkView.link(from: "https://www.are.na/blog/x\n")?.host(), "www.are.na")
+  }
+
+  func testRefusesWhatIsNotAWebLink() {
+    XCTAssertNil(AddLinkView.link(from: ""))
+    XCTAssertNil(AddLinkView.link(from: "hello"))
+    XCTAssertNil(AddLinkView.link(from: "two words.com"))
+    XCTAssertNil(AddLinkView.link(from: "ftp://example.com"))
+    XCTAssertNil(AddLinkView.link(from: "file:///etc/hosts"))
+  }
+}
+
+final class PendingSectionTests: XCTestCase {
+  func testNamesEachRequest() {
+    let link = SaveRequest(kind: .link, url: "https://example.com/post", files: nil, createdAt: "", deviceName: nil)
+    let photo = SaveRequest(kind: .files, url: nil, files: ["IMG_1.HEIC"], createdAt: "", deviceName: nil)
+    let video = SaveRequest(kind: .files, url: nil, files: ["clip.mov"], createdAt: "", deviceName: nil)
+    XCTAssertEqual(PendingSection.title(link), "example.com/post")
+    XCTAssertEqual(PendingSection.title(photo), "IMG_1.HEIC")
+    XCTAssertEqual(PendingSection.symbol(link), "link")
+    XCTAssertEqual(PendingSection.symbol(photo), "photo")
+    XCTAssertEqual(PendingSection.symbol(video), "video")
+  }
+}
