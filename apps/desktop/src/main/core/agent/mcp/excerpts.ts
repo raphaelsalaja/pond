@@ -11,9 +11,11 @@ import { getDb } from "../../../db";
 import { resolvePaths } from "../../../paths";
 import { reconcileExcerpts } from "../../excerpts/excerpt-index";
 import type { ExcerptListOptions } from "../../excerpts/excerpt-index";
-import { excerptView, listExcerptViews } from "../../excerpts/service";
-import { runAsAgent } from "../../note-lock/session";
+import { runAsAgent } from "../../note-lock/agent-scope";
 import { accessError, structuredResult, withAccess } from "./results";
+
+/** Loaded when asked: the service reaches modules the plain Node MCP server can't load at start. */
+const service = () => import("../../excerpts/service");
 
 const EXCERPT_TEMPLATE = "pond://excerpt/{id}";
 const JSON_TYPE = "application/json";
@@ -97,6 +99,7 @@ async function freshViews(
 ): Promise<Array<ExcerptView>> {
   const db = await getDb();
   await reconcileExcerpts(db.$raw, resolvePaths().libraryRoot);
+  const { listExcerptViews } = await service();
   return runAsAgent(() => listExcerptViews(options));
 }
 
@@ -161,6 +164,7 @@ export function registerExcerptResources(server: McpServer): void {
       const id = decodeURIComponent((Array.isArray(raw) ? raw[0] : raw) ?? "");
       const db = await getDb();
       await reconcileExcerpts(db.$raw, resolvePaths().libraryRoot);
+      const { excerptView } = await service();
       const view = await runAsAgent(() => excerptView(id));
       if (!view) throw new Error("No Excerpt has that id.");
       return {

@@ -16,7 +16,7 @@ import {
 } from "../../../shared/excerpt-text";
 import { getDb } from "../../db";
 import { readNote } from "../note-file";
-import { isAgentCall } from "../note-lock/session";
+import { isAgentCall } from "../note-lock/agent-scope";
 import { readSave } from "../pipeline/workers/apply";
 import { activeExcerptWriter } from "./active-excerpts";
 import { captureText } from "./anchor";
