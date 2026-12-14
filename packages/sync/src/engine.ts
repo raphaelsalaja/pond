@@ -18,7 +18,7 @@ import {
 } from "./protocol";
 import type { RemoteStore } from "./remote";
 import type { StateStore } from "./state";
-import { addEntry, commonAncestor, sameHeads } from "./state";
+import { addEntry, commonAncestor, missingAncestors, sameHeads } from "./state";
 
 export interface SyncEngineOptions {
   remote: RemoteStore;
@@ -193,12 +193,31 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     return state.getMeta(`name:${id}`) ?? id.slice(0, 6);
   }
 
-  /** Reads a device's log from `cursor` up to `head`, and returns the paths whose heads moved. */
-  async function readDevice(id: string, head: Head): Promise<Set<string>> {
-    const changed = new Set<string>();
-    let cursor = state.getCursor(id);
-    state.setMeta(`name:${id}`, head.deviceName);
-    const take = (entry: Entry) => {
+  /** Reads `log/<from>` through `log/<to>` of one device in windows, handing each batch to `apply` in order. */
+  async function readLog(
+    id: string,
+    from: number,
+    to: number,
+    apply: (batch: Batch) => void,
+  ): Promise<void> {
+    for (let start = from; start <= to; start += BATCH_WINDOW) {
+      const seqs: Array<number> = [];
+      for (let seq = start; seq <= to && seq < start + BATCH_WINDOW; seq += 1)
+        seqs.push(seq);
+      const batches = await mapLimit(seqs, concurrency, async (seq) => {
+        const key = remoteKeys.batch(id, seq);
+        const batch = await readSealed<Batch>(BatchSchema, key);
+        if (!batch) throw new MissingObjectError(key);
+        return batch;
+      });
+      state.transaction(() => {
+        for (const batch of batches) apply(batch);
+      });
+    }
+  }
+
+  function taker(id: string, changed: Set<string>) {
+    return (entry: Entry) => {
       if (!isSafePath(entry.path) || entry.version.device !== id) return;
       if (addEntry(state, entry)) changed.add(entry.path);
       if (id === self) {
@@ -208,6 +227,14 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         }
       }
     };
+  }
+
+  /** Reads a device's log from `cursor` up to `head`, and returns the paths whose heads moved. */
+  async function readDevice(id: string, head: Head): Promise<Set<string>> {
+    const changed = new Set<string>();
+    const take = taker(id, changed);
+    let cursor = state.getCursor(id);
+    state.setMeta(`name:${id}`, head.deviceName);
     if (cursor === 0 && head.snapshotSeq > 0) {
       const key = remoteKeys.snapshot(id);
       const snapshot = await readSealed<Snapshot>(SnapshotSchema, key);
@@ -215,34 +242,45 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         state.transaction(() => {
           for (const entry of snapshot.entries) take(entry);
           state.setCursor(id, snapshot.seq);
+          state.setMeta(`skipped:${id}`, String(snapshot.seq));
         });
         cursor = snapshot.seq;
       }
     }
-    while (cursor < head.seq) {
-      const seqs: Array<number> = [];
-      for (
-        let seq = cursor + 1;
-        seq <= head.seq && seqs.length < BATCH_WINDOW;
-        seq += 1
-      ) {
-        seqs.push(seq);
-      }
-      const batches = await mapLimit(seqs, concurrency, async (seq) => {
-        const key = remoteKeys.batch(id, seq);
-        const batch = await readSealed<Batch>(BatchSchema, key);
-        if (!batch) throw new MissingObjectError(key);
-        return batch;
-      });
-      state.transaction(() => {
-        for (const batch of batches) {
-          for (const entry of batch.entries) take(entry);
-          state.setCursor(id, batch.seq);
-        }
-      });
-      cursor = state.getCursor(id);
-    }
+    await readLog(id, cursor + 1, head.seq, (batch) => {
+      for (const entry of batch.entries) take(entry);
+      state.setCursor(id, batch.seq);
+    });
     return changed;
+  }
+
+  /**
+   * A snapshot holds only a device's current entries, so a device that started from
+   * one may not know the version two conflicting edits were built on, and would merge
+   * them differently from devices that read the whole log. When a conflict names such
+   * a version, read the log the snapshot let this device skip.
+   */
+  async function backfill(paths: Iterable<string>): Promise<void> {
+    const conflicted = [...paths].filter(
+      (path) => state.getHeads(path).length > 1,
+    );
+    for (;;) {
+      const heads = conflicted.flatMap((path) => state.getHeads(path));
+      const devices = new Set(
+        missingAncestors(state, heads)
+          .map((id) => parseVersion(id).device)
+          .filter((id) => Number(state.getMeta(`skipped:${id}`) ?? "0") > 0),
+      );
+      if (devices.size === 0) return;
+      for (const id of devices) {
+        const skipped = Number(state.getMeta(`skipped:${id}`) ?? "0");
+        const take = taker(id, new Set());
+        await readLog(id, 1, skipped, (batch) => {
+          for (const entry of batch.entries) take(entry);
+        });
+        state.setMeta(`skipped:${id}`, "0");
+      }
+    }
   }
 
   async function readHead(id: string): Promise<Head | null> {
@@ -269,6 +307,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       if (!head || head.seq <= state.getCursor(id)) continue;
       for (const path of await readDevice(id, head)) changed.add(path);
     }
+    await backfill(changed);
     return changed;
   }
 
