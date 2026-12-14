@@ -86,9 +86,15 @@ export class MissingObjectError extends Error {
 
 /** Thrown when a device's log doesn't chain to its head, as when an old object was restored into the bucket. */
 export class BrokenLogError extends Error {
+  /** The object that broke the chain, for logs. */
+  readonly key: string;
+
   constructor(key: string) {
-    super(`${key} in the bucket doesn't match the rest of its log.`);
+    super(
+      "Some changes in the bucket are older than the ones after them, so Pond stopped reading them. Check whether the bucket was restored from an older copy.",
+    );
     this.name = "BrokenLogError";
+    this.key = key;
   }
 }
 
