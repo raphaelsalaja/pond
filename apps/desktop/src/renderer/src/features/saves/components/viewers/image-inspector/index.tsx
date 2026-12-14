@@ -1,10 +1,16 @@
 import type { ImageCrop } from "@pond/schema/db";
 import { isElement } from "@pond/ui/dom";
+import type { ExcerptRect } from "@shared/excerpt-contracts";
 import { isStaticThumbnailFile } from "@shared/media-index";
 import { pickCardFile } from "@shared/save-file-names";
 import log from "electron-log/renderer";
 import { useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
+import {
+  makeExcerptFromFile,
+  onPendingReveal,
+  takePendingReveal,
+} from "@/features/excerpts";
 import { BlurHash } from "@/features/saves/components/card/media/blur-hash";
 import { useViewerChromeEnabled } from "@/features/saves/components/viewers/media-viewer/chrome";
 import { useGifPlayer } from "@/features/saves/hooks/use-gif-player";
@@ -295,6 +301,34 @@ export function ImageInspector({
     });
   };
 
+  const makeExcerpt = () => {
+    if (!draft || !file) return;
+    void run(async () => {
+      const kept = await makeExcerptFromFile({
+        kind: "image-region",
+        sourceId: save.id,
+        asset: file.path,
+        rect: draft,
+        frameIndex: isGif ? gifFrameIndex : 0,
+      });
+      if (!kept) return;
+      setDraft(null);
+      setMode("view");
+    });
+  };
+
+  /** A region kept as an Excerpt, shown when the image opens from it. */
+  const [revealRect, setRevealRect] = useState<ExcerptRect | null>(null);
+  useEffect(() => {
+    if (!file) return;
+    const take = () => {
+      const next = takePendingReveal(save.id, file.path);
+      if (next?.rect) setRevealRect(next.rect);
+    };
+    take();
+    return onPendingReveal(take);
+  }, [file, save.id]);
+
   const imageStyle: CSSProperties =
     mode === "view" ? mediaTransformStyle(save) : { transform: "none" };
   imageStyle.imageRendering =
@@ -400,6 +434,7 @@ export function ImageInspector({
         {...gestures}
         onPointerDownCapture={(event) => {
           press.current = { x: event.clientX, y: event.clientY };
+          setRevealRect(null);
         }}
         onClick={
           quick
@@ -504,6 +539,26 @@ export function ImageInspector({
               }
               onError={onError}
             />
+            {revealRect && mode === "view" ? (
+              <div
+                className={styles["excerpt-frame"]}
+                style={{
+                  transform: imageStyle.transform,
+                  clipPath: imageStyle.clipPath,
+                }}
+                aria-hidden
+              >
+                <div
+                  className={styles["excerpt-mark"]}
+                  style={{
+                    left: `${revealRect.x * 100}%`,
+                    top: `${revealRect.y * 100}%`,
+                    width: `${revealRect.w * 100}%`,
+                    height: `${revealRect.h * 100}%`,
+                  }}
+                />
+              </div>
+            ) : null}
             {isGif ? (
               <GifContextMenu
                 hasLoop={gifLoop !== null}
@@ -568,6 +623,7 @@ export function ImageInspector({
           )
         }
         onSaveCrop={saveCrop}
+        onMakeExcerpt={file ? makeExcerpt : undefined}
         onToggleCrop={toggleCrop}
         onToggleGifFrames={() => setGifFramesOpen((value) => !value)}
         onZoomIn={zoomIn}
