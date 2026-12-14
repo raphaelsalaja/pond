@@ -21,6 +21,11 @@ import {
   serializeExcerpt,
 } from "./format";
 
+/** A new Excerpt's id: a ULID, so files sort by when they were made. */
+export function newExcerptId(): string {
+  return ulid();
+}
+
 /** The most a snapshot's images may take on disk, so one Excerpt can't quietly copy a whole folder. */
 export const EXCERPT_FILES_LIMIT = 25 * 1024 * 1024;
 
@@ -65,10 +70,12 @@ export interface ExcerptWriterBinding {
 
 export interface ExcerptWriter {
   readonly libraryId: string;
+  /** With `id`, the Excerpt takes it, so a snapshot can link its images before it exists. */
   create(
     libraryId: string,
     draft: ExcerptDraft,
     files?: ReadonlyArray<ExcerptFile>,
+    id?: string,
   ): Promise<ExcerptWrite>;
   /**
    * Changes one Excerpt. `change` gets the file as it is on disk now, not the
@@ -199,12 +206,12 @@ export function createExcerptWriter(
   return {
     libraryId: binding.libraryId,
 
-    create(libraryId, draft, files = []) {
+    create(libraryId, draft, files = [], given) {
       return run(libraryId, async (): Promise<ExcerptWrite> => {
         const filesError = checkFiles(files);
         if (filesError) return { ok: false, error: filesError };
         const now = (binding.now?.() ?? new Date()).toISOString();
-        const id = ulid();
+        const id = given ?? newExcerptId();
         const checked = ExcerptSchema.safeParse({
           ...draft,
           id,

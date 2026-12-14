@@ -35,6 +35,10 @@ import type {
   DownloaderQueryInputs,
   DownloaderQueryResults,
 } from "./downloader-contracts";
+import type {
+  ExcerptQueryInputs,
+  ExcerptQueryResults,
+} from "./excerpt-contracts";
 import type { ExploreQueryInputs, ExploreQueryResults } from "./explore-layout";
 import type { FeedbackEvent } from "./feedback";
 import type { FishQueryInputs, FishQueryResults } from "./fish-contracts";
@@ -175,6 +179,7 @@ export interface QueryInputs
     FolderQueryInputs,
     InspectQueryInputs,
     CanvasQueryInputs,
+    ExcerptQueryInputs,
     ExploreQueryInputs,
     MemoryViewQueryInputs,
     FishQueryInputs,
@@ -450,6 +455,7 @@ export interface QueryResults
     FolderQueryResults,
     InspectQueryResults,
     CanvasQueryResults,
+    ExcerptQueryResults,
     ExploreQueryResults,
     MemoryViewQueryResults,
     FishQueryResults,

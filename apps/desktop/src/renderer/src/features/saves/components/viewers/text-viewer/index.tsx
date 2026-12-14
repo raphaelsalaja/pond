@@ -450,6 +450,7 @@ function NoteEditor({
                 <DraggableBlockPlugin
                   anchor={anchor}
                   extract={editable ? { saveId: save.id, flush } : null}
+                  excerpt={editable ? { saveId: save.id, flush } : null}
                 />
               </>
             ) : null}

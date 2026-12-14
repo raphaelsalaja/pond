@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { NoteExtractAsset } from "./saves-mutation-contracts";
 
 /**
  * An Excerpt keeps one passage of one Save: a snapshot taken when the person
@@ -173,4 +174,39 @@ export interface ExcerptIssue {
   path: string;
   reason: "frontmatter" | "fields" | "version" | "duplicate-id";
   message: string;
+}
+
+/** Blocks taken from a Note, as Markdown and the files it links to, the way Extract sends them. */
+export interface ExcerptCreateInput {
+  sourceId: string;
+  markdown: string;
+  assets: Array<NoteExtractAsset>;
+  /** How far down the Note the blocks start, 0 to 1, to tell a repeated passage apart. */
+  hint: number | null;
+}
+
+export type ExcerptResult =
+  | { ok: true; excerpt: ExcerptView }
+  | { ok: false; error: string };
+
+export interface ExcerptQueryInputs {
+  "excerpts.createText": ExcerptCreateInput;
+  "excerpts.get": { id: string };
+  "excerpts.getMany": { ids: Array<string> };
+  "excerpts.list": { sourceId?: string; limit?: number; offset?: number };
+  "excerpts.delete": { id: string };
+  "excerpts.undoDelete": { token: string };
+  "excerpts.issues": Record<string, never>;
+}
+
+export interface ExcerptQueryResults {
+  "excerpts.createText": ExcerptResult;
+  "excerpts.get": ExcerptView | null;
+  "excerpts.getMany": Array<ExcerptView>;
+  "excerpts.list": Array<ExcerptView>;
+  "excerpts.delete":
+    | { ok: true; token: string | null }
+    | { ok: false; error: string };
+  "excerpts.undoDelete": ExcerptResult;
+  "excerpts.issues": Array<ExcerptIssue>;
 }

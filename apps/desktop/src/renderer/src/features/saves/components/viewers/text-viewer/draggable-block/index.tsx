@@ -43,6 +43,7 @@ import {
 } from "../block-selection/blocks";
 import { markdownFragmentFromBlocks } from "../block-selection/copy-markdown";
 import { $duplicateBlocks } from "../block-selection/duplicate";
+import { excerptBlocks } from "../block-selection/excerpt";
 import { extractBlocks } from "../block-selection/extract";
 import {
   $isCollapsibleContainerNode,
@@ -292,9 +293,12 @@ function logPlacement(cause: unknown): void {
 export function DraggableBlockPlugin({
   anchor,
   extract = null,
+  excerpt = null,
 }: {
   anchor: HTMLElement;
   extract?: NoteExtraction | null;
+  /** Lets blocks become an Excerpt of this Note. */
+  excerpt?: NoteExtraction | null;
 }) {
   const [editor] = useLexicalComposerContext();
   const handleRef = useRef<HTMLButtonElement>(null);
@@ -522,6 +526,32 @@ export function DraggableBlockPlugin({
     }
   }
 
+  async function excerptFromMenu() {
+    if (!menu || !excerpt) return;
+    const keys = editor.read(() =>
+      menu.count > 1 ? $selectedCanonicalBlockKeys() : [menu.key],
+    );
+    if (keys.length === 0) return;
+    const outcome = await excerptBlocks(editor, excerpt.saveId, keys, {
+      flush: excerpt.flush,
+      create: (input) => window.pond.query("excerpts.createText", input),
+    });
+    if (outcome.kind === "failed") {
+      notify({
+        id: "note-excerpt",
+        title: outcome.title,
+        description: outcome.error,
+      });
+      return;
+    }
+    setAnnouncement("Made an Excerpt.");
+    notify({
+      id: "note-excerpt",
+      title: "Made an Excerpt",
+      description: "Find it under Excerpts in this Note's details.",
+    });
+  }
+
   async function extractFromMenu() {
     if (!menu || !extract) return;
     const keys = editor.read(() =>
@@ -628,6 +658,11 @@ export function DraggableBlockPlugin({
                   <Menu.Item onClick={copyMarkdownFromMenu}>
                     <Menu.ItemLabel>Copy Markdown</Menu.ItemLabel>
                   </Menu.Item>
+                  {excerpt ? (
+                    <Menu.Item onClick={() => void excerptFromMenu()}>
+                      <Menu.ItemLabel>Make Excerpt</Menu.ItemLabel>
+                    </Menu.Item>
+                  ) : null}
                   {extract ? (
                     <Menu.Item onClick={() => void extractFromMenu()}>
                       <Menu.ItemLabel>Extract to New Note</Menu.ItemLabel>
@@ -667,6 +702,11 @@ export function DraggableBlockPlugin({
                   <Menu.Item onClick={copyMarkdownFromMenu}>
                     <Menu.ItemLabel>Copy Markdown</Menu.ItemLabel>
                   </Menu.Item>
+                  {excerpt ? (
+                    <Menu.Item onClick={() => void excerptFromMenu()}>
+                      <Menu.ItemLabel>Make Excerpt</Menu.ItemLabel>
+                    </Menu.Item>
+                  ) : null}
                   {extract ? (
                     <Menu.Item onClick={() => void extractFromMenu()}>
                       <Menu.ItemLabel>Extract to New Note</Menu.ItemLabel>

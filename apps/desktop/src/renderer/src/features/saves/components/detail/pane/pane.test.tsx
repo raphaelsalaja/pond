@@ -76,6 +76,7 @@ beforeEach(() => {
       }),
       "saves.getMany": () => coldRows,
       "saves.mentionedBy": () => ({ ids: [] }),
+      "excerpts.list": () => [],
     },
   });
   const save = normalise(
@@ -771,6 +772,7 @@ it("loads Related Saves only when its tab opens and opens a selected Save", asyn
         "saves.related",
         "saves.getMany",
         "saves.mentionedBy",
+        "excerpts.list",
       ].includes(name),
     ),
   ).toBe(true);
@@ -865,4 +867,66 @@ it("lists the Notes that mention the Save and follows a Note that drops its link
     vi.useRealTimers();
   }
   expect(host.querySelector('[aria-label="Mentioned In"]')).toBeNull();
+});
+
+it("lists the passages kept from the Save, with how each stands, and drops one that is deleted", async () => {
+  const kept = {
+    id: "01JD0000000000000000000000",
+    version: 1,
+    kind: "text" as const,
+    source: "a",
+    asset: "note.md",
+    sourceTitle: "Screenshot",
+    sourceSha256: "0".repeat(64),
+    capturedAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+    actor: "user" as const,
+    comments: [],
+    selector: {
+      quote: { exact: "The effect held.", prefix: "", suffix: "" },
+      position: { start: 0, end: 16, hint: 0 },
+      heading: null,
+    },
+    body: "The effect held.",
+  };
+  let views = [
+    {
+      excerpt: kept,
+      state: "changed" as const,
+      match: null,
+      sourceTitle: "Screenshot",
+    },
+  ];
+  bridge.use({ query: { "excerpts.list": () => views } });
+
+  await act(async () => root.render(<SaveInspector saveId="a" />));
+  expect(window.pond.query).toHaveBeenCalledWith("excerpts.list", {
+    sourceId: "a",
+  });
+  const list = host.querySelector('[aria-label="Excerpts"]');
+  expect(list?.textContent).toBe("The effect held.Source Changed");
+
+  vi.useFakeTimers();
+  try {
+    views = [];
+    const deleted: WireSyncAction = {
+      id: 2,
+      batchId: null,
+      modelName: "excerpt",
+      modelId: kept.id,
+      action: "U",
+      data: null,
+      prevData: null,
+      actor: "user",
+      actorReason: null,
+      createdAt: 0,
+    };
+    await act(async () => {
+      bridge.emit("onSyncAction", deleted);
+      await vi.advanceTimersByTimeAsync(500);
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(host.querySelector('[aria-label="Excerpts"]')).toBeNull();
 });
