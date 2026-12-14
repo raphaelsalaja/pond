@@ -5,7 +5,7 @@ import type {
 } from "@shared/library-sync-contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { switchLibrary } from "@/features/library/lib/library-location";
+import { switchLibrary } from "@/features/library";
 import { errorCopy } from "@/shared/lib/error-copy";
 import { THIS_DEVICE } from "@/shared/lib/platform";
 import { notify } from "@/shared/lib/toast";
