@@ -93,51 +93,55 @@ describe.skipIf(!nativeSqliteAvailable())("Excerpts of files", () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  it("keeps a region of an image as a cropped copy, and counts a replaced image as changed", async () => {
-    const sharp = await loadSharp();
-    const png = await sharp({
-      create: { width: 40, height: 20, channels: 3, background: "red" },
-    })
-      .png()
-      .toBuffer();
-    await seedSave("image", [
-      { path: "photo.png", bytes: png, mimeType: "image/png" },
-    ]);
-
-    const made = await createExcerptFromFile({
-      kind: "image-region",
-      sourceId: "image",
-      asset: "photo.png",
-      rect: { x: 0.5, y: 0, w: 0.5, h: 0.5 },
-      frameIndex: 0,
-    });
-    if (!made.ok) throw new Error(made.error);
-    const { excerpt } = made.excerpt;
-    expect(made.excerpt.state).toBe("intact");
-    expect(excerpt.body).toBe(
-      `![Region](${excerptFilesDir(excerpt.id)}/01-region.png)`,
-    );
-    const crop = await sharp(
-      readFileSync(
-        join(
-          library,
-          EXCERPTS_DIR,
-          excerptFilesDir(excerpt.id),
-          "01-region.png",
-        ),
-      ),
-    ).metadata();
-    expect([crop.width, crop.height]).toEqual([20, 10]);
-
-    const db = await getDb();
-    db.update(saves)
-      .set({
-        files: [fileRow("photo.png", Buffer.from("replaced"), "image/png")],
+  /** Electron's own sharp binaries can crash on Linux, so the image crop runs everywhere else. */
+  it.skipIf(process.platform === "linux" && Boolean(process.versions.electron))(
+    "keeps a region of an image as a cropped copy, and counts a replaced image as changed",
+    async () => {
+      const sharp = await loadSharp();
+      const png = await sharp({
+        create: { width: 40, height: 20, channels: 3, background: "red" },
       })
-      .where(eq(saves.id, "image"))
-      .run();
-    expect((await excerptView(excerpt.id))?.state).toBe("changed");
-  });
+        .png()
+        .toBuffer();
+      await seedSave("image", [
+        { path: "photo.png", bytes: png, mimeType: "image/png" },
+      ]);
+
+      const made = await createExcerptFromFile({
+        kind: "image-region",
+        sourceId: "image",
+        asset: "photo.png",
+        rect: { x: 0.5, y: 0, w: 0.5, h: 0.5 },
+        frameIndex: 0,
+      });
+      if (!made.ok) throw new Error(made.error);
+      const { excerpt } = made.excerpt;
+      expect(made.excerpt.state).toBe("intact");
+      expect(excerpt.body).toBe(
+        `![Region](${excerptFilesDir(excerpt.id)}/01-region.png)`,
+      );
+      const crop = await sharp(
+        readFileSync(
+          join(
+            library,
+            EXCERPTS_DIR,
+            excerptFilesDir(excerpt.id),
+            "01-region.png",
+          ),
+        ),
+      ).metadata();
+      expect([crop.width, crop.height]).toEqual([20, 10]);
+
+      const db = await getDb();
+      db.update(saves)
+        .set({
+          files: [fileRow("photo.png", Buffer.from("replaced"), "image/png")],
+        })
+        .where(eq(saves.id, "image"))
+        .run();
+      expect((await excerptView(excerpt.id))?.state).toBe("changed");
+    },
+  );
 
   it("keeps selected PDF text and a drawn PDF region with the words inside it", async () => {
     const pdf = Buffer.from("%PDF-1.4 not really drawn");

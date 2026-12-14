@@ -1,3 +1,4 @@
+import "@/app/effects/save-library-bridge";
 import { $createHeadingNode } from "@lexical/rich-text";
 import { isElement } from "@pond/ui/dom";
 import {
