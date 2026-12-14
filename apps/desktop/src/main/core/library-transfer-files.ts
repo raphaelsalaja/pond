@@ -19,6 +19,7 @@ import { writeBundleJson } from "../lib/library-config";
 import { INFO_SCHEMA, StoredInfoDocSchema } from "../lib/library-format";
 import type { InfoDoc } from "../lib/library-format";
 import { isSaveFolderName } from "../lib/library-sidecars";
+import { importExcerpts } from "./excerpts/transfer";
 import { exportFiles } from "./export-files";
 import type { ExportItem } from "./export-files";
 import { verifyLibraryBackup } from "./library-backup";
@@ -135,6 +136,8 @@ export function copyPackageToLibrary(packagePath: string, libraryPath: string) {
       );
       const result = await importPondPackage(packagePath, {
         directory: (id) => join(root, "items", `${id}.info`),
+        excerpts: (packageRoot, saveIds) =>
+          importExcerpts(packageRoot, root, saveIds),
         async existing(save) {
           return (
             existing.get(

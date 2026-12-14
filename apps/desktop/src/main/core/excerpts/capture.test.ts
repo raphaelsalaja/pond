@@ -27,6 +27,7 @@ import {
   undoExcerptChange,
   updateExcerptFromSource,
 } from "./service";
+import { exportExcerpts } from "./transfer";
 
 function nativeSqliteAvailable(): boolean {
   try {
@@ -339,5 +340,42 @@ describe.skipIf(!nativeSqliteAvailable())("Make Excerpt", () => {
     expect((await excerptView(moving.excerpt.excerpt.id))?.excerpt.source).toBe(
       id,
     );
+  });
+
+  it("exports the Excerpts of the chosen Saves, with their images, and no others", async () => {
+    await seedNote(id, "Chosen words.\n\n![pic](pic.png)");
+    await addNoteFiles(id, [
+      { bytes: Buffer.from("pic"), filename: "pic.png" },
+    ]);
+    await seedNote(`${id}-other`, "Other words.");
+    const chosen = await createExcerpt({
+      sourceId: id,
+      markdown: "Chosen words.\n\n![pic](pond-extract-e-0)",
+      assets: [{ token: "pond-extract-e-0", href: "pic.png", path: "pic.png" }],
+      hint: 0,
+    });
+    const other = await createExcerpt({
+      sourceId: `${id}-other`,
+      markdown: "Other words.",
+      assets: [],
+      hint: 0,
+    });
+    if (!chosen.ok || !other.ok) throw new Error("not made");
+    const out = join(directory, `export-${id}`);
+
+    const db = await getDb();
+    expect(await exportExcerpts(db.$raw, library, [id], out)).toBe(1);
+
+    const chosenId = chosen.excerpt.excerpt.id;
+    expect(readdirSync(join(out, EXCERPTS_DIR)).toSorted()).toEqual([
+      `${chosenId}.files`,
+      `${chosenId}.md`,
+    ]);
+    expect(
+      readFileSync(
+        join(out, EXCERPTS_DIR, excerptFilesDir(chosenId), "01-pic.png"),
+        "utf8",
+      ),
+    ).toBe("pic");
   });
 });
