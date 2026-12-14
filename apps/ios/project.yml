@@ -59,6 +59,7 @@ targets:
         # A bucket on a computer on the same network, such as MinIO, may not have HTTPS.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: Pond connects to the bucket your Library syncs through when it's on a computer on this network.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: so.pond.ios
@@ -95,6 +96,7 @@ targets:
               NSExtensionActivationSupportsMovieWithMaxCount: 20
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: Pond connects to the bucket your Library syncs through when it's on a computer on this network.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: so.pond.ios.share
