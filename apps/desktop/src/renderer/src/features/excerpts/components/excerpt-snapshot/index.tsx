@@ -15,7 +15,7 @@ export function ExcerptSnapshot({
   className?: string;
 }) {
   const resolveImage = useCallback(
-    (url: string) => excerptImageUrl(excerpt.id, decodeURI(url)),
+    (url: string) => excerptImageUrl(excerpt.id, url),
     [excerpt.id],
   );
   return (
