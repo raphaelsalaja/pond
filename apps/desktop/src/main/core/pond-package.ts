@@ -27,8 +27,10 @@ import { z } from "zod";
 import { getDb } from "../db";
 import { writeBundleJson } from "../lib/library-config";
 import { inboxFromInfo } from "../lib/library-format";
-import { saveDir } from "../paths";
+import { libraryRoot, saveDir } from "../paths";
 import { writeEnrichmentSidecar } from "./enrichment-sidecar";
+import { reconcileLibraryExcerpts } from "./excerpts/active-excerpts";
+import { exportExcerpts, importExcerpts } from "./excerpts/transfer";
 import { executeBatch, withMutationScope } from "./executor";
 import { exportSavesToDirectory } from "./export-saves";
 import { importFolderTree, setSaveFolders } from "./folders";
@@ -143,9 +145,21 @@ interface PackageImportRuntime {
     save: PackageSave,
     folderIds: Array<string>,
   ) => Promise<void>;
+  /** Adds the package's Excerpts, pointed at the Saves their sources became. */
+  excerpts?: (
+    packageRoot: string,
+    saves: ReadonlyMap<string, string>,
+  ) => Promise<number>;
 }
 const runtime: PackageImportRuntime = {
   organization: importPackageOrganization,
+  async excerpts(packageRoot, saveIds) {
+    const added = await importExcerpts(packageRoot, libraryRoot(), saveIds);
+    if (added > 0) {
+      await reconcileLibraryExcerpts(await getDb(), libraryRoot());
+    }
+    return added;
+  },
   folders: (nodes) => withMutationScope(() => importFolderTree(nodes, true)),
   directory: saveDir,
   async existing(save) {
@@ -236,6 +250,7 @@ async function exportPackage(ids: ReadonlyArray<string>, destination: string) {
     const result = await exportSavesToDirectory(ids, staging, {
       includeDerived: true,
     });
+    await exportExcerpts((await getDb()).$raw, libraryRoot(), ids, staging);
     await readPackage(staging);
     const path = join(parent, basename(destination));
     checkTransferCancellation();
@@ -431,6 +446,7 @@ async function importPackage(
           savedIds,
         );
       }
+      await dependencies.excerpts?.(await realpath(directory), savedIds);
       return { imported, skipped };
     },
   );

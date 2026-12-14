@@ -14,6 +14,7 @@ import type {
   SharePageSave,
 } from "@pond/schema/share-page";
 import { sourceLabel } from "@pond/schema/sources";
+import { isLockedNote } from "@shared/locked-note";
 import {
   IMAGE_KIND,
   POSTER_KIND,
@@ -112,9 +113,10 @@ export function planSharePage(input: {
     kind: input.kind,
     title: input.title.trim().slice(0, 400) || "Pond",
     createdAt: input.now.toISOString(),
-    saves: input.rows.map((row, index) =>
-      planSave(row, `s${index + 1}`, input.options),
-    ),
+    /** A locked Note is never published, not even its title and cover. */
+    saves: input.rows
+      .filter((row) => !isLockedNote(row))
+      .map((row, index) => planSave(row, `s${index + 1}`, input.options)),
   };
 }
 

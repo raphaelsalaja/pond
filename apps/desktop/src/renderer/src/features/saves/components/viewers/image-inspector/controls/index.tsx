@@ -1,4 +1,5 @@
 import {
+  IconBlockquote,
   IconAnimationFrames,
   IconArrowRotateAnticlockwise,
   IconArrowsExpandDiagonal,
@@ -51,6 +52,8 @@ interface HudProps {
   onFlip: () => void;
   onRotate: () => void;
   onSaveCrop: () => void;
+  /** Keeps the crop as an Excerpt of the image. */
+  onMakeExcerpt?: () => void;
   onToggleCrop: () => void;
   onToggleGifFrames?: () => void;
   onZoomIn: () => void;
@@ -77,6 +80,7 @@ function Hud({
   onFlip,
   onRotate,
   onSaveCrop,
+  onMakeExcerpt,
   onToggleCrop,
   onToggleGifFrames,
   onZoomIn,
@@ -128,6 +132,15 @@ function Hud({
               >
                 <IconImagePlus />
               </ViewerHud.Tool>
+              {onMakeExcerpt ? (
+                <ViewerHud.Tool
+                  label="Make Excerpt"
+                  disabled={busy || !canCrop}
+                  onClick={onMakeExcerpt}
+                >
+                  <IconBlockquote />
+                </ViewerHud.Tool>
+              ) : null}
               <ViewerHud.Tool
                 label="Cancel"
                 disabled={busy}

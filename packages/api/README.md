@@ -6,7 +6,7 @@ Typed client for [Pond](https://pond.raphaelsalaja.com)'s Local API. Pond runs t
 npm install pond-api
 ```
 
-Copy the Local API Token from **Pond Settings → Preferences → Integrations → Raycast**, then pass it to the client:
+Copy the Local API Token from **Pond Settings → Preferences → Integrations → Local API Token**, then pass it to the client:
 
 ```ts
 import { PondApi } from "pond-api";

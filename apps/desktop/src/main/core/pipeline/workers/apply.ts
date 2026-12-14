@@ -7,6 +7,7 @@ import type { NewSave, Save, SaveFile } from "@pond/schema/db";
 import { eq } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { ulid } from "ulid";
+import { isLockedNote, withoutNoteText } from "../../../../shared/locked-note";
 import { isAuxiliaryKind } from "../../../../shared/save-file-names";
 import { userError } from "../../../../shared/user-error";
 import { getDb } from "../../../db";
@@ -207,6 +208,11 @@ export async function applySavePatch(
       delete fullPatch.title;
     }
     fullPatch = withEmbeddingInputCheck(current, fullPatch);
+    if (isLockedNote({ files: fullPatch.files ?? current.files })) {
+      fullPatch = withoutNoteText(fullPatch);
+      /** Nothing left once the text is dropped: the write was only the Note's words. */
+      if (Object.keys(fullPatch).length === 0) return current;
+    }
     db.update(saves)
       .set(withRawSlim(fullPatch))
       .where(eq(saves.id, saveId))
