@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -28,6 +29,7 @@ import { isNoteSaveRow } from "../../../shared/note-saves";
 import { closeDb, getDb } from "../../db";
 import { agentOperationsForQueries } from "../../ipc/queries/agent-operations";
 import { query } from "../../ipc/queries/params";
+import { savesMutationQueries } from "../../ipc/queries/saves-mutation";
 import {
   invalidatePaths,
   libraryRoot,
@@ -40,21 +42,24 @@ import {
   addNoteFiles,
   appendNote,
   readNote,
+  readNoteResult,
   readNoteVersionText,
   restoreNoteVersion,
   writeNote,
 } from "../note-file";
 import { lockedNoteWhere, noteSaveWhere } from "../note-saves";
 import { listNoteVersions } from "../note-versions";
+import { persistSave } from "../persist-save";
 import { createLibraryLock, LibraryKey } from "./library-key";
 import type { ScryptParams } from "./library-key";
-import { lockNote, removeNoteLock } from "./lock-note";
+import { lockNote, removeNoteLock, sweepLockedNotes } from "./lock-note";
 import {
   adoptLibraryKey,
   currentLibraryKey,
   lockNotesNow,
   NoteLockedError,
   noteLockStatus,
+  runAsAgent,
   unlockWithPassword,
 } from "./session";
 
@@ -351,6 +356,155 @@ describe.skipIf(!nativeSqliteAvailable())("Locked Notes", () => {
     const result = JSON.stringify(await read?.execute({ id }));
     expect(result).not.toContain(SECRET);
     expect(result).toContain("locked");
+  });
+
+  it("keeps a Note locked, with no plaintext history, when a version won't open", async () => {
+    await lockedNoteWith(`Kept ${SECRET}`);
+    await writeNote(id, { kind: "body", markdown: `Later ${SECRET}` });
+    writeFileSync(
+      join(saveDir(id), "versions", "2020-01-01T00-00-00Z.locked.json"),
+      "{ not an envelope",
+    );
+
+    const result = await removeNoteLock(id);
+
+    expect(result.ok).toBe(false);
+    expect((await row(id))?.files.some((f) => f.kind === "locked_note")).toBe(
+      true,
+    );
+    expect(plaintextFiles(id)).toEqual([]);
+    expect(
+      (await listNoteVersions(id)).every((version) =>
+        version.name.endsWith(".locked.json"),
+      ),
+    ).toBe(true);
+  });
+
+  /** macOS can make a file undeletable without root, as Windows does while another app holds it open. */
+  describe.runIf(process.platform === "darwin")(
+    "with a plain file another app holds",
+    () => {
+      const held = "held-note";
+      const plain = () => join(saveDir(held), "note.md");
+
+      beforeAll(async () => {
+        await seedNote(held);
+        await writeNote(held, { kind: "body", markdown: `Held ${SECRET}` });
+        execFileSync("chflags", ["uchg", plain()]);
+      });
+
+      afterAll(() => {
+        execFileSync("chflags", ["nouchg", plain()]);
+      });
+
+      it("fails the lock instead of reporting a Note locked while its plaintext stays", async () => {
+        const result = await lockNote(held);
+
+        expect(result).toMatchObject({
+          ok: false,
+          error: expect.stringContaining("couldn't delete its plain copy"),
+        });
+        expect(existsSync(plain())).toBe(true);
+      });
+    },
+  );
+
+  it("clears text a lock that stopped part way left in the row, info.json and the change log", async () => {
+    await lockedNoteWith(`Crash ${SECRET}`);
+    /** What a crash between the database write and the clean-up can leave. */
+    writeFileSync(join(saveDir(id), "note.md"), `Crash ${SECRET}\n`);
+    const db = await getDb();
+    db.insert(syncActions)
+      .values({
+        modelName: "save",
+        modelId: id,
+        action: "U",
+        data: { description: `Crash ${SECRET}` },
+        prevData: {},
+        actor: "system",
+        actorReason: "test",
+        batchId: `batch-${id}`,
+      })
+      .run();
+    const info = join(saveDir(id), "info.json");
+    const doc = z
+      .record(z.string(), z.json())
+      .parse(JSON.parse(readFileSync(info, "utf8")));
+    writeFileSync(info, JSON.stringify({ ...doc, description: SECRET }));
+
+    await sweepLockedNotes();
+
+    expect(plaintextFiles(id)).toEqual([]);
+    expect(await loggedText(id)).toBe(false);
+
+    /** The row's own copy, when `info.json` was already written. */
+    db.update(saves)
+      .set({ description: `Crash ${SECRET}` })
+      .where(eq(saves.id, id))
+      .run();
+    await sweepLockedNotes();
+
+    expect((await row(id))?.description).toBeNull();
+    expect(plaintextFiles(id)).toEqual([]);
+    expect(await loggedText(id)).toBe(false);
+  });
+
+  it("won't let a writer that read the Note before the lock put its words back", async () => {
+    await lockedNoteWith(`Tags ${SECRET}`);
+
+    await persistSave(
+      id,
+      { description: SECRET, suggestedTags: [SECRET], embeddingInput: SECRET },
+      { actorReason: "enrichment:derived" },
+    );
+
+    /** A vector built from the text before the lock: its input no longer matches the row. */
+    await savesMutationQueries["saves.setEmbedding"]({
+      id,
+      embedding: [0.25, 0.5],
+      embeddingModel: "text-model",
+      embeddingInput: "fingerprint-of-the-old-text",
+    });
+
+    const saved = await row(id);
+    expect(saved?.description).toBeNull();
+    expect(saved?.suggestedTags).toBeNull();
+    expect(saved?.embeddingInput).toBeNull();
+    expect(saved?.embedding).toBeNull();
+    expect(await loggedText(id)).toBe(false);
+  });
+
+  it("refuses an agent read queued behind a lock, and sealed versions, inside the Note's queue", async () => {
+    await seedNote(id);
+    await writeNote(id, { kind: "body", markdown: `Race ${SECRET}` });
+    mkdirSync(join(saveDir(id), "versions"), { recursive: true });
+    writeFileSync(
+      join(saveDir(id), "versions", "2020-01-01T00-00-00Z.md"),
+      `Older ${SECRET}\n`,
+    );
+    const operations = agentOperationsForQueries({
+      "saves.readNote": query(z.object({ id: z.string() }), ({ id: noteId }) =>
+        readNoteResult(noteId),
+      ),
+    });
+    const read = operations.find(
+      (operation) => operation.name === "saves.readNote",
+    );
+
+    /** The agent's check runs before the lock lands; its read waits behind the lock. */
+    const [locked, result] = await Promise.all([
+      lockNote(id),
+      read?.execute({ id }),
+    ]);
+
+    expect(locked).toEqual({ ok: true });
+    expect(JSON.stringify(result)).not.toContain(SECRET);
+    expect(JSON.stringify(result)).toContain("Agents can't read");
+    await expect(
+      runAsAgent(() =>
+        readNoteVersionText(id, "2020-01-01T00-00-00Z.locked.json"),
+      ),
+    ).rejects.toBeInstanceOf(NoteLockedError);
   });
 
   it("closes a session whose key belongs to another Library", async () => {

@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { QueryName } from "../../../shared/query-contracts";
 import type { PondOperation } from "../../core/agent/operations";
 import { isLockedNoteId } from "../../core/note-lock/locked-notes";
+import { AGENT_LOCKED_NOTE, runAsAgent } from "../../core/note-lock/session";
 import { queryOperationAccess } from "./agent-operation-access";
 import type { QueryHandlerMap } from "./params";
 
@@ -117,10 +118,7 @@ const NOTE_TEXT_QUERIES: ReadonlySet<QueryName> = new Set<QueryName>([
   "saves.restoreNoteVersion",
 ]);
 
-const LOCKED_NOTE = {
-  ok: false,
-  error: "This Note is locked. Agents can't read or change locked Notes.",
-} as const;
+const LOCKED_NOTE = { ok: false, error: AGENT_LOCKED_NOTE } as const;
 
 const NoteIdArgs = z.object({ id: z.string() });
 
@@ -173,7 +171,7 @@ export function agentOperationsForQueries(
           ) {
             return LOCKED_NOTE;
           }
-          const result = await handler(args);
+          const result = await runAsAgent(async () => handler(args));
           if (queryName === "agent.keys") {
             return z
               .array(

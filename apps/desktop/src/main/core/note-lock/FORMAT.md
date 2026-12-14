@@ -106,6 +106,8 @@ Both need an open unlock session. The main process holds the Library Lock Key in
 
 While the session is open, the editor reads and writes a locked Note through the usual Note calls, and every write is sealed before it reaches disk. While it's closed, those calls refuse.
 
+A lock that stops part way, after a crash or with a plain file another app holds open, reports a failure. Pond finishes it the next time it starts: it deletes any plain file left in a locked Note's folder and clears the text from the row, `info.json` and the change log. Any write to a locked Note drops text fields, so a tag suggester or embedder that read the Note before the lock can't put its words back. A cover render that started before the lock is thrown away.
+
 | Reader                                     | A locked Note                                          |
 | ------------------------------------------ | ------------------------------------------------------ |
 | Search, relations, Library retrieval       | Sees only the title: the description stays empty.      |
