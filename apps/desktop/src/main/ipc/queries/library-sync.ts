@@ -95,6 +95,13 @@ export const librarySyncQueries = {
     await (await load()).setPaused(false);
     return ok;
   }),
+  "librarySync.pairing": query(
+    z.object({}),
+    async (): Promise<LibrarySyncQueryResults["librarySync.pairing"]> => {
+      const link = await (await load()).pairing();
+      return link ? { ok: true, link } : { ok: false, reason: "off" };
+    },
+  ),
   "librarySync.disconnect": query(z.object({}), async () => {
     await (await load()).disconnect();
     return ok;

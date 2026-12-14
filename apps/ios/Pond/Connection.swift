@@ -12,6 +12,9 @@ enum ConnectFailure: Error, Equatable {
   case wrongPassword
   case wrongRecoveryCode
   case brokenLog
+  case notACode
+  case staleCode
+  case alreadyConnected
 
   var message: String {
     switch self {
@@ -23,6 +26,9 @@ enum ConnectFailure: Error, Equatable {
     case .empty: "This bucket holds no Library yet. Turn on sync in Pond on your computer first."
     case .wrongPassword: "That sync password doesn't open this Library. Check it, or use the recovery code."
     case .wrongRecoveryCode: "That recovery code doesn't open this Library. Check it and try again."
+    case .notACode: "That isn't a Pond code. Scan the code in Settings → Sync in Pond on your computer."
+    case .staleCode: "This code is for another Library, or it's out of date. Show a new code on your computer and scan it again."
+    case .alreadyConnected: "This iPhone already has a Library. Disconnect it in Settings first, then scan the code again."
     case .brokenLog:
       "Some changes in the bucket are older than the ones after them, so Pond stopped reading them. Check whether the bucket was restored from an older copy."
     }
@@ -58,6 +64,18 @@ enum Connection {
       return manifest
     } catch let failure as ConnectFailure {
       throw failure
+    } catch {
+      throw ConnectFailure(error)
+    }
+  }
+
+  /// Opens the Library a scanned code names, with nothing to type.
+  static func pair(_ pairing: Pairing) async throws(ConnectFailure) -> SavedLibrary {
+    do {
+      let opened = try await RemoteLibrary.open(S3Store(settings: pairing.bucket), pairing: pairing)
+      return SavedLibrary(bucket: pairing.bucket, libraryKey: opened.keys.libraryKey, manifest: opened.manifest)
+    } catch SyncError.wrongSecret {
+      throw .staleCode
     } catch {
       throw ConnectFailure(error)
     }

@@ -179,3 +179,28 @@ it("shows the bucket and offers to open a downloaded Library", async () => {
     await view.unmount();
   }
 });
+
+it("shows a code for the iPhone only when asked, and drops it on close", async () => {
+  let asked = 0;
+  bridge.use({
+    query: {
+      "librarySync.status": () => ({ ...OFF, state: "idle", bucket: "pond" }),
+      "librarySync.pairing": () => {
+        asked += 1;
+        return { ok: true as const, link: "pond://pair?c=eyJ2IjoxfQ" };
+      },
+    },
+  });
+  const view = await render();
+  try {
+    expect(asked).toBe(0);
+    await click("Show Code");
+    expect(asked).toBe(1);
+    const code = document.querySelector('[aria-label="Pairing Code"]');
+    expect(code?.querySelector("path")?.getAttribute("d")).toMatch(/^M\d/u);
+    await click("Done");
+    expect(document.querySelector('[aria-label="Pairing Code"]')).toBeNull();
+  } finally {
+    await view.unmount();
+  }
+});
