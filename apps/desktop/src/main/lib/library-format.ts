@@ -11,6 +11,8 @@ import { z } from "zod";
 import { canonicalSourceId } from "./duplicate-source-id";
 
 export const INFO_FILE = "info.json";
+/** Video previews Pond converts for playback. A cache, so it's never backed up or synced. */
+export const VIDEO_CACHE_DIR = "_video_cache";
 export const SOURCE_FILE = "source.json";
 export const ENRICHMENT_FILE = "enrichment.json";
 export const USER_TITLE_FILE = "user-title.json";

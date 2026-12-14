@@ -45,6 +45,14 @@ export interface SyncEngineOptions {
    * computers never write one log.
    */
   machineId?: string;
+  /** Called as files go out and come in, for showing how far a long sync has got. */
+  onProgress?: (progress: SyncProgress) => void;
+}
+
+export interface SyncProgress {
+  phase: "sending" | "receiving";
+  done: number;
+  total: number;
 }
 
 export interface SyncReport {
@@ -151,6 +159,18 @@ function compareNewest(a: Entry, b: Entry): number {
   return b.version.counter - a.version.counter;
 }
 
+/**
+ * Files Pond reads a Save or the Library from. They're written after everything else that changed,
+ * so the app never sees a record before the files it points to.
+ */
+function isRecordFile(path: string): boolean {
+  return (
+    path === "organization.json" ||
+    path === "metadata.json" ||
+    path.endsWith("/info.json")
+  );
+}
+
 /** Rejects paths that could land outside the Library or in a hidden folder. */
 function isSafePath(path: string): boolean {
   return syncsByDefault(path) && !/[\\\0]/.test(path);
@@ -218,6 +238,11 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   const maxBatchBytes = options.maxBatchBytes ?? 2 * 1024 * 1024;
   const chunkBytes = options.chunkBytes ?? CHUNK_BYTES;
   const now = options.now ?? Date.now;
+  const progress = (
+    phase: SyncProgress["phase"],
+    done: number,
+    total: number,
+  ) => options.onProgress?.({ phase, done, total });
   const conflictCopy =
     options.conflictCopy ?? ((path: string) => TEXT_EXTENSIONS.test(path));
 
@@ -531,8 +556,13 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     ) {
       throw new MassDeleteError(changes.length);
     }
+    let scanned = 0;
+    if (candidates.length > 0) progress("sending", 0, candidates.length);
     await mapLimit(candidates, concurrency, async (file) => {
-      const prepared = await prepareFile(file.path, file.size);
+      const prepared = await prepareFile(file.path, file.size).finally(() => {
+        scanned += 1;
+        progress("sending", scanned, candidates.length);
+      });
       const after = await files.stat(file.path);
       if (
         !prepared ||
@@ -921,9 +951,21 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     /** Reading first lets the scan recognize files another device already sent. */
     for (const path of await pull()) changed.add(path);
     report.sent = await commit(await scan());
-    await mapLimit([...changed].sort(), concurrency, (path) =>
-      applyFolded(path, report),
-    );
+    const files: Array<string> = [];
+    const records: Array<string> = [];
+    for (const path of [...changed].sort()) {
+      (isRecordFile(path) ? records : files).push(path);
+    }
+    let applied = 0;
+    const total = changed.size;
+    const apply = async (path: string) => {
+      await applyFolded(path, report);
+      applied += 1;
+      progress("receiving", applied, total);
+    };
+    if (total > 0) progress("receiving", 0, total);
+    await mapLimit(files, concurrency, apply);
+    await mapLimit(records, concurrency, apply);
     cycle += 1;
     return report;
   }

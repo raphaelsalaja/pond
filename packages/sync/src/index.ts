@@ -1,6 +1,11 @@
 export type { LibraryKeys } from "./crypto";
-export { DEFAULT_KDF, WrongSecretError } from "./crypto";
-export type { SyncEngine, SyncEngineOptions, SyncReport } from "./engine";
+export { DEFAULT_KDF, deriveLibraryKeys, WrongSecretError } from "./crypto";
+export type {
+  SyncEngine,
+  SyncEngineOptions,
+  SyncProgress,
+  SyncReport,
+} from "./engine";
 export {
   BrokenLogError,
   createSyncEngine,
@@ -23,7 +28,8 @@ export {
   readManifest,
   UnsupportedFormatError,
 } from "./library";
-export type { LibraryManifest } from "./protocol";
+export type { Entry, LibraryManifest } from "./protocol";
+export { EntrySchema, versionId } from "./protocol";
 export type { MemoryRemote, RemoteStore } from "./remote";
 export { createMemoryRemote } from "./remote";
 export type { S3StoreOptions } from "./s3-store";

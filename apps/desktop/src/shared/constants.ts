@@ -14,6 +14,9 @@ export const KEYCHAIN_API_TOKENS = "api-tokens";
 /** The address and token of the Pond server Connect to Server last reached. */
 export const KEYCHAIN_REMOTE_SERVER = "remote-server";
 
+/** Followed by `:<libraryId>`: the bucket, its keys and the unlocked Library key that Library sync uses. */
+export const KEYCHAIN_LIBRARY_SYNC_PREFIX = "library-sync";
+
 export const KEYCHAIN_AGENT_PREFIX = "agent";
 
 export const POND_PROTOCOL = "pond";

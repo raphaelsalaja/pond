@@ -1,0 +1,581 @@
+/** Runs Library sync for the open Library, and sets it up, pauses it and turns it off. */
+import { existsSync, watch } from "node:fs";
+import type { FSWatcher } from "node:fs";
+import { mkdir, readdir, rm } from "node:fs/promises";
+import { join, sep } from "node:path";
+import {
+  createNodeFiles,
+  createRemoteLibrary,
+  createSyncEngine,
+  deriveLibraryKeys,
+  LibraryExistsError,
+  openRemoteLibrary,
+  readManifest,
+  S3Error,
+  syncsByDefault,
+  UnsupportedFormatError,
+  WrongSecretError,
+} from "@pond/sync";
+import type { LibraryKeys, RemoteStore, SyncEngine } from "@pond/sync";
+import log from "electron-log/main.js";
+import type {
+  LibrarySyncBucket,
+  LibrarySyncBucketContents,
+  LibrarySyncBucketFailure,
+  LibrarySyncJoin,
+  LibrarySyncProgress,
+  LibrarySyncQueryResults,
+  LibrarySyncSecretKind,
+  LibrarySyncStatus,
+} from "../../../shared/library-sync-contracts";
+import { VIDEO_CACHE_DIR } from "../../lib/library-format";
+import { isSamePath } from "../../lib/path-identity";
+import { renameWithRetry } from "../../lib/rename-retry";
+import { cloudDriveAt } from "./cloud-drive";
+import { createSyncConfigStore } from "./config";
+import type { LibrarySyncConfig, SecretStore } from "./config";
+import { openSqliteStateStore } from "./state-store";
+import type { SqliteStateStore } from "./state-store";
+
+/** How often an idle Library checks the bucket for other devices' changes. */
+const POLL_MS = 60_000;
+/** Local edits wait for a quiet moment, so a Save's files go out together. */
+const QUIET_MS = 5000;
+const BACKOFF_MS = [60_000, 2 * 60_000, 5 * 60_000, 15 * 60_000];
+const LAST_SYNCED_META = "pond:last-synced-at";
+
+type Result<Name extends keyof LibrarySyncQueryResults> =
+  LibrarySyncQueryResults[Name];
+
+export interface LibrarySyncDeps {
+  /** The bucket's S3 API. */
+  remoteFor(bucket: LibrarySyncBucket): RemoteStore;
+  secrets: SecretStore;
+  /** Holds one SQLite file per synced Library under `sync/`. */
+  appData: string;
+  isOnline(): boolean;
+  /** Shown to other devices, such as in the name of a conflict copy. */
+  deviceName: string;
+  /** Identifies this computer, so sync state copied to another one starts a new device there. */
+  machineId?(): string | undefined;
+}
+
+/** Everything under the Library takes part except hidden names and the video preview cache. */
+function includes(path: string): boolean {
+  return (
+    syncsByDefault(path) &&
+    path !== `${VIDEO_CACHE_DIR}/` &&
+    !path.startsWith(`${VIDEO_CACHE_DIR}/`)
+  );
+}
+
+function keysFrom(config: LibrarySyncConfig): LibraryKeys {
+  return deriveLibraryKeys(
+    new Uint8Array(Buffer.from(config.libraryKey, "base64")),
+  );
+}
+
+const encodeKey = (keys: LibraryKeys) =>
+  Buffer.from(keys.libraryKey).toString("base64");
+
+const KEY_ERRORS = new Set([
+  "AccessDenied",
+  "InvalidAccessKeyId",
+  "SignatureDoesNotMatch",
+  "Unauthorized",
+]);
+
+function bucketFailure(cause: unknown): LibrarySyncBucketFailure {
+  if (cause instanceof UnsupportedFormatError) return "newer_format";
+  if (cause instanceof S3Error) {
+    if (cause.code === "NoSuchBucket") return "no_bucket";
+    if (
+      cause.status === 401 ||
+      cause.status === 403 ||
+      KEY_ERRORS.has(cause.code)
+    ) {
+      return "keys_rejected";
+    }
+    return "bucket_error";
+  }
+  return "unreachable";
+}
+
+function describe(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+/** Lists the bucket first, so a missing bucket or wrong keys show up before anything reads the Library. */
+async function inspect(
+  remote: RemoteStore,
+): Promise<{ contents: "empty" } | { contents: "library"; libraryId: string }> {
+  await remote.listFolders("");
+  const manifest = await readManifest(remote);
+  return manifest
+    ? { contents: "library", libraryId: manifest.libraryId }
+    : { contents: "empty" };
+}
+
+async function isEmptyFolder(path: string): Promise<boolean> {
+  try {
+    const names = await readdir(path);
+    return names.every((name) => name.startsWith("."));
+  } catch {
+    return !existsSync(path);
+  }
+}
+
+function restingStatus(
+  state: LibrarySyncStatus["state"],
+  config: LibrarySyncConfig | null,
+  blockedBy: string | null = null,
+): LibrarySyncStatus {
+  return {
+    state,
+    bucket: config?.bucket.bucket ?? null,
+    endpoint: config?.bucket.endpoint || null,
+    lastSyncedAt: null,
+    progress: null,
+    error: null,
+    blockedBy,
+    join: null,
+  };
+}
+
+interface Runner {
+  status(): LibrarySyncStatus;
+  syncNow(): void;
+  stop(): Promise<void>;
+}
+
+interface Engine {
+  engine: SyncEngine;
+  state: SqliteStateStore;
+}
+
+export function createLibrarySyncService(deps: LibrarySyncDeps) {
+  const configs = createSyncConfigStore(deps.secrets);
+  const stateFile = (libraryId: string) =>
+    join(deps.appData, "sync", `${libraryId}.db`);
+
+  async function removeState(libraryId: string): Promise<void> {
+    const file = stateFile(libraryId);
+    await Promise.all(
+      ["", "-wal", "-shm"].map((suffix) =>
+        rm(`${file}${suffix}`, { force: true }),
+      ),
+    );
+  }
+
+  function engineFor(
+    root: string,
+    libraryId: string,
+    config: LibrarySyncConfig,
+    onProgress: (progress: LibrarySyncProgress) => void,
+  ): Engine {
+    const state = openSqliteStateStore(stateFile(libraryId));
+    const engine = createSyncEngine({
+      remote: deps.remoteFor(config.bucket),
+      files: createNodeFiles(root, {
+        include: includes,
+        rename: (from, to) => renameWithRetry(from, to),
+      }),
+      state,
+      keys: keysFrom(config),
+      deviceName: deps.deviceName,
+      machineId: deps.machineId?.(),
+      onProgress,
+    });
+    return { engine, state };
+  }
+
+  /** Syncs now, every minute after, and a few seconds after files in the Library change. */
+  function startRunner(
+    root: string,
+    libraryId: string,
+    config: LibrarySyncConfig,
+  ): Runner {
+    let progress: LibrarySyncProgress | null = null;
+    const { engine, state } = engineFor(root, libraryId, config, (next) => {
+      progress = next;
+    });
+    const stored = Number(state.getMeta(LAST_SYNCED_META));
+    let lastSyncedAt: number | null = stored > 0 ? stored : null;
+    let error: string | null = null;
+    let offline = false;
+    let failures = 0;
+    let stopped = false;
+    let running: Promise<void> | null = null;
+    let again = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let quiet: ReturnType<typeof setTimeout> | undefined;
+    let watcher: FSWatcher | null = null;
+
+    const schedule = (ms: number) => {
+      clearTimeout(timer);
+      if (stopped) return;
+      timer = setTimeout(run, ms);
+      timer.unref();
+    };
+
+    async function cycle(): Promise<void> {
+      if (!deps.isOnline()) {
+        offline = true;
+        schedule(POLL_MS);
+        return;
+      }
+      offline = false;
+      try {
+        await engine.sync();
+        failures = 0;
+        error = null;
+        lastSyncedAt = Date.now();
+        state.setMeta(LAST_SYNCED_META, String(lastSyncedAt));
+      } catch (cause) {
+        failures += 1;
+        error = describe(cause);
+        log.warn("[pond sync] sync failed", cause);
+      } finally {
+        progress = null;
+      }
+      const backoff = BACKOFF_MS[Math.min(failures, BACKOFF_MS.length) - 1];
+      schedule(backoff ?? POLL_MS);
+    }
+
+    function run(): void {
+      if (stopped) return;
+      if (running) {
+        again = true;
+        return;
+      }
+      running = cycle().finally(() => {
+        running = null;
+        if (again) {
+          again = false;
+          run();
+        }
+      });
+    }
+
+    /** Linux has no recursive watch; there the minute-by-minute sync finds local edits. */
+    if (process.platform === "darwin" || process.platform === "win32") {
+      try {
+        watcher = watch(root, { recursive: true }, (_event, filename) => {
+          if (!filename) return;
+          if (!includes(filename.toString().split(sep).join("/"))) return;
+          clearTimeout(quiet);
+          quiet = setTimeout(run, QUIET_MS);
+        });
+        watcher.on("error", (cause: unknown) => {
+          log.warn("[pond sync] library watch stopped", cause);
+          watcher?.close();
+          watcher = null;
+        });
+      } catch (cause) {
+        log.warn("[pond sync] library watch unavailable", cause);
+      }
+    }
+
+    run();
+
+    return {
+      status() {
+        const current = error
+          ? "error"
+          : offline
+            ? "offline"
+            : running
+              ? "syncing"
+              : "idle";
+        return {
+          ...restingStatus(current, config),
+          lastSyncedAt,
+          progress,
+          error,
+        };
+      },
+      syncNow: run,
+      async stop() {
+        stopped = true;
+        clearTimeout(timer);
+        clearTimeout(quiet);
+        watcher?.close();
+        watcher = null;
+        await running?.catch(() => undefined);
+        state.close();
+      },
+    };
+  }
+
+  let generation = 0;
+  let open: { root: string; libraryId: string } | null = null;
+  let runner: Runner | null = null;
+  /** What status reports while nothing runs: off, paused, or blocked. */
+  let resting = restingStatus("off", null);
+  /** A synced Library downloading into a new folder. It outlives Library switches. */
+  let joining: LibrarySyncJoin | null = null;
+
+  async function stop(): Promise<void> {
+    generation += 1;
+    open = null;
+    const stopping = runner;
+    runner = null;
+    await stopping?.stop();
+  }
+
+  /** Starts sync for the Library that just opened, if it was set up. */
+  async function start(root: string, libraryId: string): Promise<void> {
+    await stop();
+    const current = generation;
+    open = { root, libraryId };
+    resting = restingStatus("off", null);
+    let config = await configs.read(libraryId);
+    if (current !== generation || !config) return;
+    if (!isSamePath(config.root, root)) {
+      if (existsSync(config.root)) {
+        resting = restingStatus("blocked", config, "copy");
+        return;
+      }
+      /** The Library moved; the old folder is gone, so this is the same Library. */
+      config = { ...config, root };
+      await configs.write(libraryId, config);
+      if (current !== generation) return;
+    }
+    const drive = cloudDriveAt(root);
+    if (drive) {
+      resting = restingStatus("blocked", config, drive);
+      return;
+    }
+    if (config.paused) {
+      resting = restingStatus("paused", config);
+      return;
+    }
+    runner = startRunner(root, libraryId, config);
+  }
+
+  async function restart(): Promise<void> {
+    if (open) await start(open.root, open.libraryId);
+  }
+
+  function status(): LibrarySyncStatus {
+    const current = runner?.status() ?? resting;
+    return { ...current, join: joining ? { ...joining } : null };
+  }
+
+  async function checkBucket(
+    bucket: LibrarySyncBucket,
+  ): Promise<Result<"librarySync.checkBucket">> {
+    try {
+      const found = await inspect(deps.remoteFor(bucket));
+      const contents: LibrarySyncBucketContents =
+        found.contents === "empty"
+          ? "empty"
+          : found.libraryId === open?.libraryId
+            ? "this_library"
+            : "other_library";
+      return { ok: true, contents };
+    } catch (cause) {
+      log.warn("[pond sync] bucket check failed", cause);
+      return { ok: false, reason: bucketFailure(cause) };
+    }
+  }
+
+  /** Turns on sync for the open Library in an empty bucket. The recovery code is shown once. */
+  async function create(
+    bucket: LibrarySyncBucket,
+    password: string,
+  ): Promise<Result<"librarySync.create">> {
+    const target = open;
+    if (!target) return { ok: false, reason: "no_library" };
+    if (cloudDriveAt(target.root)) {
+      return { ok: false, reason: "in_cloud_drive" };
+    }
+    const remote = deps.remoteFor(bucket);
+    try {
+      const found = await inspect(remote);
+      if (found.contents !== "empty") return { ok: false, reason: "not_empty" };
+      const created = await createRemoteLibrary(
+        remote,
+        target.libraryId,
+        password,
+      );
+      await removeState(target.libraryId);
+      await configs.write(target.libraryId, {
+        bucket,
+        root: target.root,
+        libraryKey: encodeKey(created.keys),
+        paused: false,
+      });
+      await restart();
+      return { ok: true, recoveryCode: created.recoveryCode };
+    } catch (cause) {
+      if (cause instanceof LibraryExistsError) {
+        return { ok: false, reason: "not_empty" };
+      }
+      log.warn("[pond sync] turning on sync failed", cause);
+      return { ok: false, reason: bucketFailure(cause) };
+    }
+  }
+
+  /** Reconnects the open Library to the bucket that already syncs it, such as after reinstalling Pond. */
+  async function connect(
+    bucket: LibrarySyncBucket,
+    secret: string,
+    kind: LibrarySyncSecretKind,
+  ): Promise<Result<"librarySync.connect">> {
+    const target = open;
+    if (!target) return { ok: false, reason: "no_library" };
+    if (cloudDriveAt(target.root)) {
+      return { ok: false, reason: "in_cloud_drive" };
+    }
+    const remote = deps.remoteFor(bucket);
+    try {
+      const found = await inspect(remote);
+      if (found.contents === "empty") return { ok: false, reason: "empty" };
+      if (found.libraryId !== target.libraryId) {
+        return { ok: false, reason: "other_library" };
+      }
+      const opened = await openRemoteLibrary(remote, secret, kind);
+      await configs.write(target.libraryId, {
+        bucket,
+        root: target.root,
+        libraryKey: encodeKey(opened.keys),
+        paused: false,
+      });
+      await restart();
+      return { ok: true };
+    } catch (cause) {
+      if (cause instanceof WrongSecretError) {
+        return { ok: false, reason: "wrong_secret" };
+      }
+      log.warn("[pond sync] connecting failed", cause);
+      return { ok: false, reason: bucketFailure(cause) };
+    }
+  }
+
+  /** Unlocks another synced Library in the bucket, before asking where to put it. */
+  async function unlockOther(
+    bucket: LibrarySyncBucket,
+    secret: string,
+    kind: LibrarySyncSecretKind,
+  ): Promise<
+    | { ok: true; libraryId: string; keys: LibraryKeys }
+    | {
+        ok: false;
+        reason:
+          | LibrarySyncBucketFailure
+          | "wrong_secret"
+          | "empty"
+          | "this_library";
+      }
+  > {
+    const remote = deps.remoteFor(bucket);
+    try {
+      const found = await inspect(remote);
+      if (found.contents === "empty") return { ok: false, reason: "empty" };
+      if (found.libraryId === open?.libraryId) {
+        return { ok: false, reason: "this_library" };
+      }
+      const opened = await openRemoteLibrary(remote, secret, kind);
+      return { ok: true, libraryId: found.libraryId, keys: opened.keys };
+    } catch (cause) {
+      if (cause instanceof WrongSecretError) {
+        return { ok: false, reason: "wrong_secret" };
+      }
+      log.warn("[pond sync] unlocking failed", cause);
+      return { ok: false, reason: bucketFailure(cause) };
+    }
+  }
+
+  /**
+   * Downloads a synced Library into a new folder. It opens once every file is there, so Pond reads
+   * the Library's own id and records rather than starting a new Library in the folder.
+   */
+  async function joinLibrary(input: {
+    bucket: LibrarySyncBucket;
+    path: string;
+    libraryId: string;
+    keys: LibraryKeys;
+  }): Promise<Result<"librarySync.join">> {
+    if (!(await isEmptyFolder(input.path))) {
+      return { ok: false, reason: "not_empty_folder" };
+    }
+    await mkdir(input.path, { recursive: true });
+    const config: LibrarySyncConfig = {
+      bucket: input.bucket,
+      root: input.path,
+      libraryKey: encodeKey(input.keys),
+      paused: false,
+    };
+    await removeState(input.libraryId);
+    await configs.write(input.libraryId, config);
+    let job: LibrarySyncJoin = {
+      path: input.path,
+      state: "downloading",
+      progress: null,
+      error: null,
+    };
+    joining = job;
+    const update = (next: Partial<LibrarySyncJoin>) => {
+      job = { ...job, ...next };
+      if (joining?.path === job.path) joining = job;
+    };
+    const { engine, state } = engineFor(
+      input.path,
+      input.libraryId,
+      config,
+      (progress) => update({ progress }),
+    );
+    void engine
+      .sync()
+      .then(() => {
+        state.setMeta(LAST_SYNCED_META, String(Date.now()));
+        update({ state: "ready", progress: null });
+      })
+      .catch((cause: unknown) => {
+        log.warn("[pond sync] downloading the Library failed", cause);
+        update({ state: "failed", progress: null, error: describe(cause) });
+      })
+      .finally(() => state.close());
+    return { ok: true, path: input.path };
+  }
+
+  function dismissJoin(): void {
+    if (joining?.state !== "downloading") joining = null;
+  }
+
+  async function setPaused(paused: boolean): Promise<void> {
+    if (!open) return;
+    const config = await configs.read(open.libraryId);
+    if (!config) return;
+    await configs.write(open.libraryId, { ...config, paused });
+    await restart();
+  }
+
+  /** Stops syncing the open Library on this computer. The bucket and every other device keep their copy. */
+  async function disconnect(): Promise<void> {
+    if (!open) return;
+    const { libraryId } = open;
+    const stopping = runner;
+    runner = null;
+    await stopping?.stop();
+    await configs.forget(libraryId);
+    await removeState(libraryId);
+    await restart();
+  }
+
+  return {
+    start,
+    stop,
+    status,
+    syncNow: () => runner?.syncNow(),
+    checkBucket,
+    create,
+    connect,
+    unlockOther,
+    join: joinLibrary,
+    dismissJoin,
+    setPaused,
+    disconnect,
+  };
+}

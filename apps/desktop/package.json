@@ -114,6 +114,7 @@
     "@pond/icons": "workspace:*",
     "@pond/render": "workspace:*",
     "@pond/schema": "workspace:*",
+    "@pond/sync": "workspace:*",
     "@pond/theme": "workspace:*",
     "@pond/ui": "workspace:*",
     "@tanstack/hotkeys": "0.8.0",

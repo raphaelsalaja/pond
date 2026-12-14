@@ -61,6 +61,10 @@ import type {
   LibraryRepairQueryInputs,
   LibraryRepairQueryResults,
 } from "./library-repair-contracts";
+import type {
+  LibrarySyncQueryInputs,
+  LibrarySyncQueryResults,
+} from "./library-sync-contracts";
 import type { LogoCrop, LogoSource } from "./logo-crop";
 import type { McpHostId, McpInstallHost } from "./mcp-hosts";
 import type {
@@ -173,6 +177,7 @@ export type { OkResult } from "./query-contracts-shared";
 export interface QueryInputs
   extends
     AccountQueryInputs,
+    LibrarySyncQueryInputs,
     SafariExtensionQueryInputs,
     TransferQueryInputs,
     BulkQueryInputs,
@@ -447,6 +452,7 @@ export interface QueryInputs
 export interface QueryResults
   extends
     AccountQueryResults,
+    LibrarySyncQueryResults,
     SafariExtensionQueryResults,
     TransferQueryResults,
     BulkQueryResults,
