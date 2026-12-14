@@ -4,6 +4,7 @@ import type {
   DuplicateIndexStatus,
   DuplicateScan,
 } from "./duplicate-contracts";
+import type { NoteLockStatus } from "./locked-note";
 import type {
   BatchRenameInput,
   CancellableResult,
@@ -131,6 +132,12 @@ export interface SavesMutationQueryInputs {
   "saves.listNoteVersions": SavesIdInput;
   "saves.readNoteVersion": SavesIdInput & { name: string };
   "saves.restoreNoteVersion": SavesIdInput & { name: string };
+  "saves.noteLockStatus": EmptyInput;
+  "saves.createLockPassword": { password: string };
+  "saves.unlockNotes": { password: string };
+  "saves.lockNotesNow": EmptyInput;
+  "saves.lockNote": SavesIdInput;
+  "saves.removeNoteLock": SavesIdInput;
   "saves.regeneratePoster": SavesIdInput;
   "saves.downloadVideo": { ids: Array<string> };
   "saves.removeVideo": { ids: Array<string> };
@@ -190,6 +197,12 @@ export interface SavesMutationQueryResults {
   }>;
   "saves.readNoteVersion": OkResult<{ source: string }>;
   "saves.restoreNoteVersion": OkResult;
+  "saves.noteLockStatus": NoteLockStatus;
+  "saves.createLockPassword": OkResult;
+  "saves.unlockNotes": OkResult;
+  "saves.lockNotesNow": OkResult;
+  "saves.lockNote": OkResult;
+  "saves.removeNoteLock": OkResult;
   "saves.regeneratePoster": OkResult;
   "saves.downloadVideo": OkResult<{ queued: number }>;
   "saves.removeVideo": OkResult<{ removed: number }>;

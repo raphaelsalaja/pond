@@ -24,6 +24,7 @@ import {
 } from "./core/global-shortcuts";
 import { syncLibraryRootMetadata } from "./core/library-ops";
 import { stopLibraryTransfers } from "./core/library-transfers";
+import { startNoteLockSession } from "./core/note-lock/auto-lock";
 import { flushGovernor } from "./core/pipeline/rate-governor";
 import {
   releaseReconcilerForQuit,
@@ -91,6 +92,7 @@ export async function startBackgroundServices(
   }
 
   watchLibraryFolder();
+  startNoteLockSession();
 
   try {
     await syncLibraryRootMetadata();

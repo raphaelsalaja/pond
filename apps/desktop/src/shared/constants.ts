@@ -56,6 +56,7 @@ export const IPC = {
   syncStatus: "pond:sync-status",
   machinePace: "pond:machine-pace",
   machinePaceChanged: "pond:machine-pace-changed",
+  noteLockChanged: "pond:note-lock-changed",
   syncRunAll: "pond:sync-run-all",
   syncCancel: "pond:sync-cancel",
   governorSetPaused: "pond:governor-set-paused",

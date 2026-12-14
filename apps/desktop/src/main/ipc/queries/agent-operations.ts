@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { QueryName } from "../../../shared/query-contracts";
 import type { PondOperation } from "../../core/agent/operations";
+import { isLockedNoteId } from "../../core/note-lock/locked-notes";
 import { queryOperationAccess } from "./agent-operation-access";
 import type { QueryHandlerMap } from "./params";
 
@@ -104,6 +105,33 @@ type QueryHandler = NonNullable<QueryHandlerMap[QueryName]> & {
   inputSchema?: z.ZodType;
 };
 
+/**
+ * Operations that read or write a Note's words. An agent never gets a locked
+ * Note's, even while the person has it unlocked.
+ */
+const NOTE_TEXT_QUERIES: ReadonlySet<QueryName> = new Set<QueryName>([
+  "saves.readNote",
+  "saves.writeNote",
+  "saves.listNoteVersions",
+  "saves.readNoteVersion",
+  "saves.restoreNoteVersion",
+]);
+
+const LOCKED_NOTE = {
+  ok: false,
+  error: "This Note is locked. Agents can't read or change locked Notes.",
+} as const;
+
+const NoteIdArgs = z.object({ id: z.string() });
+
+async function touchesLockedNote(
+  name: QueryName,
+  id: string | undefined,
+): Promise<boolean> {
+  if (!NOTE_TEXT_QUERIES.has(name) || id === undefined) return false;
+  return isLockedNoteId(id);
+}
+
 function isQueryName(key: string): key is QueryName {
   return Object.hasOwn(queryOperationAccess, key);
 }
@@ -136,6 +164,15 @@ export function agentOperationsForQueries(
         access,
         inputSchema: handler.inputSchema ?? z.object({}),
         execute: async (args) => {
+          const note = NoteIdArgs.safeParse(args);
+          if (
+            await touchesLockedNote(
+              queryName,
+              note.success ? note.data.id : undefined,
+            )
+          ) {
+            return LOCKED_NOTE;
+          }
           const result = await handler(args);
           if (queryName === "agent.keys") {
             return z

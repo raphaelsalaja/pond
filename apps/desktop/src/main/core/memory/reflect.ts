@@ -1,6 +1,7 @@
 import { POSSIBLE_SENSITIVE_THRESHOLD } from "@pond/schema/content-safety";
 import type Database from "better-sqlite3";
 import { z } from "zod";
+import { LOCKED_NOTE_KIND } from "../../../shared/locked-note";
 import { walkRelations } from "../relations/walk";
 import type { RelationLink } from "../relations/walk";
 import { isRetired, memoryEvidence } from "./format";
@@ -68,8 +69,8 @@ const ExcerptRowSchema = z.object({
 
 /**
  * The start of a Save's own words: its note, description, captions, text in
- * images, transcript and PDF text. A Save that may be sensitive, or is in the
- * Trash, has none.
+ * images, transcript and PDF text. A Save that may be sensitive, is in the
+ * Trash, or is a locked Note has none.
  */
 export function saveExcerpts(
   sqlite: Database.Database,
@@ -83,9 +84,10 @@ export function saveExcerpts(
         `SELECT s.id, s.sensitive_score AS sensitive,
           substr(concat_ws(' ', s.notes, s.description, s.caption, s.ocr_text, s.transcript,
             (SELECT substr(d.body, 1, ?) FROM save_document_text d WHERE d.save_id = s.id)), 1, ?) AS text
-        FROM saves s WHERE s.id IN (SELECT value FROM json_each(?)) AND s.deleted_at IS NULL`,
+        FROM saves s WHERE s.id IN (SELECT value FROM json_each(?)) AND s.deleted_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM json_each(s.files) f WHERE json_extract(f.value, '$.kind') = ?)`,
       )
-      .all(chars * 2, chars * 4, JSON.stringify(ids)),
+      .all(chars * 2, chars * 4, JSON.stringify(ids), LOCKED_NOTE_KIND),
   );
   const found = new Map<string, string>();
   for (const row of rows) {
