@@ -29,11 +29,26 @@ function keyOf(read: ExcerptRead | null): string | null {
     : `ids:${read.ids.join(",")}`;
 }
 
+/** As many as the Library hands back at once. */
+const PAGE = 1000;
+
+/** Every Excerpt of a Save, a page at a time until a page comes back short. */
+async function sourceExcerpts(
+  sourceId: string,
+  offset = 0,
+): Promise<Array<ExcerptView>> {
+  const page = await window.pond.query("excerpts.list", {
+    sourceId,
+    limit: PAGE,
+    offset,
+  });
+  if (page.length < PAGE) return page;
+  return [...page, ...(await sourceExcerpts(sourceId, offset + PAGE))];
+}
+
 function run(key: string): Promise<Array<ExcerptView>> {
   if (key.startsWith("source:")) {
-    return window.pond.query("excerpts.list", {
-      sourceId: key.slice("source:".length),
-    });
+    return sourceExcerpts(key.slice("source:".length));
   }
   return window.pond.query("excerpts.getMany", {
     ids: key.slice("ids:".length).split(","),
