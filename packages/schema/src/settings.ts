@@ -28,6 +28,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
   },
   { id: "shortcuts", path: "shortcuts", label: "Hotkeys", group: "general" },
   { id: "library", path: "library", label: "Library", group: "library" },
+  { id: "library-sync", path: "sync", label: "Sync", group: "library" },
   { id: "tags", path: "tags", label: "Tags", hidden: true, group: "library" },
   { id: "rules", path: "rules", label: "Rules", group: "library" },
   { id: "health", path: "health", label: "Health", group: "library" },

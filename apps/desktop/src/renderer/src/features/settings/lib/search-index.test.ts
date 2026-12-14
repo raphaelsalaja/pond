@@ -95,7 +95,7 @@ describe("settings search index", () => {
 });
 
 describe("settings sidebar", () => {
-  it("lists the 17 pages in five groups", () => {
+  it("lists the 18 pages in five groups", () => {
     expect(
       SETTINGS_MASTER_GROUPS.map((group) => [
         group.label,
@@ -103,7 +103,10 @@ describe("settings sidebar", () => {
       ]),
     ).toEqual([
       [null, ["Preferences", "Preview", "Appearance", "Hotkeys"]],
-      ["Workspace", ["Library", "Rules", "Health", "Storage", "Processing"]],
+      [
+        "Workspace",
+        ["Library", "Sync", "Rules", "Health", "Storage", "Processing"],
+      ],
       ["Harvesting", ["Sources", "Downloads"]],
       ["Intelligence", ["Providers", "Personalization"]],
       ["Connections", ["Extension", "Local API", "MCP", "Share Links"]],

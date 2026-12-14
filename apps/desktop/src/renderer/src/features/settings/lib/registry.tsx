@@ -16,6 +16,7 @@ import {
   IconKeyboard as Shortcuts,
   IconNodes3 as Sources,
   IconServer as Storage,
+  IconRefresh as Sync,
   IconTag as Tags,
 } from "@pond/icons";
 import type { IconComponent } from "@pond/icons/types";
@@ -43,6 +44,7 @@ const ICONS = new Map<string, IconComponent>([
   ["share-links", ShareLinks],
   ["tags", Tags],
   ["library", Library],
+  ["library-sync", Sync],
   ["health", Health],
   ["rules", RulesIcon],
   ["processing", Processing],
@@ -89,6 +91,7 @@ const BESPOKE_SECTION_IDS = new Set([
   "personalization",
   "mcp",
   "local-api",
+  "library-sync",
   "share-links",
 ]);
 
