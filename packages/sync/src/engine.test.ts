@@ -9,7 +9,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import type { JsonObject } from "@pond/schema/json";
 import { afterEach, describe, expect, it } from "vitest";
 import type { LibraryKeys } from "./crypto";
@@ -78,9 +78,13 @@ function device(
         withFileTypes: true,
       });
       return found
-        .filter((item) => item.isFile())
-        .map((item) => join(item.parentPath, item.name).slice(root.length + 1))
-        .filter((path) => !path.startsWith("."))
+        .flatMap((item) => {
+          if (!item.isFile()) return [];
+          const path = relative(root, join(item.parentPath, item.name))
+            .split(sep)
+            .join("/");
+          return path.startsWith(".") ? [] : [path];
+        })
         .sort();
     },
   };
