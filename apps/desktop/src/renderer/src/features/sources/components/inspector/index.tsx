@@ -871,7 +871,6 @@ function schedulePage(
     items: [
       "Automatic Fetching",
       "Fetch Interval",
-      "Schedule in Settings",
       ...rows.map((row) => row.title),
     ],
     content: (
