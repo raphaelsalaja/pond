@@ -26,7 +26,6 @@ public actor LibraryWriter {
   public nonisolated let device: String
   private let deviceName: String
   private let now: @Sendable () -> Date
-  private var recovered = false
 
   /// The device id is made once and kept in `state`, so it lasts as long as this device's copy.
   public init(
@@ -75,42 +74,52 @@ public actor LibraryWriter {
     let seq = (Int(try state.meta("writer:seq") ?? "0") ?? 0) + 1
     var snapshotSeq = Int(try state.meta("writer:snapshotSeq") ?? "0") ?? 0
     let batch = Batch(
-      device: device, deviceName: deviceName, seq: seq,
+      device: device, deviceName: deviceName, seq: seq, prev: try state.meta("writer:chain") ?? "",
       createdAt: Self.iso(now()), entries: entries)
-    try await writeSealed(RemoteKeys.batch(device, seq), batch)
-    try await writeSealed(RemoteKeys.head(device), Head(seq: seq, snapshotSeq: snapshotSeq, deviceName: deviceName))
+    let last = try await writeSealed(RemoteKeys.batch(device, seq), batch)
+    try await writeSealed(
+      RemoteKeys.head(device),
+      Head(seq: seq, last: last, snapshotSeq: snapshotSeq, deviceName: deviceName))
     try state.transaction {
       for entry in entries { _ = try History.add(state, entry) }
       try state.setMeta("writer:seq", String(seq))
       try state.setMeta("writer:counter", String(counter))
+      try state.setMeta("writer:chain", last)
       /// The reader has nothing new to learn from this batch, unless it's behind on this device's log.
-      if try state.cursor(device) == seq - 1 { try state.setCursor(device, seq) }
+      if try state.cursor(device) == seq - 1 {
+        try state.setCursor(device, seq)
+        try state.setMeta("chain:\(device)", last)
+      }
     }
     if seq - snapshotSeq >= Self.snapshotEvery {
-      try await writeSnapshot(seq)
+      try await writeSnapshot(seq, last: last)
       snapshotSeq = seq
-      try await writeSealed(RemoteKeys.head(device), Head(seq: seq, snapshotSeq: seq, deviceName: deviceName))
+      try await writeSealed(
+        RemoteKeys.head(device), Head(seq: seq, last: last, snapshotSeq: seq, deviceName: deviceName))
     }
     return entries.count
   }
 
-  /// If the app quit after a head was written but before it was recorded here, takes those batches as its own.
+  /// Reads this device's own head before every commit. A head write can land in the bucket and
+  /// still report failure, and the app can quit after writing one, so the head may be past what's
+  /// recorded here. Those batches are this device's: take them, and never write their seqs again.
   private func recover() async throws {
-    guard !recovered else { return }
+    guard let head: Head = try await readSealed(RemoteKeys.head(device)) else { return }
     let local = Int(try state.meta("writer:seq") ?? "0") ?? 0
-    if let head: Head = try await readSealed(RemoteKeys.head(device)), head.seq > local {
-      var counter = Int(try state.meta("writer:counter") ?? "0") ?? 0
+    guard head.seq >= local else { return }
+    var counter = Int(try state.meta("writer:counter") ?? "0") ?? 0
+    if head.seq > local {
       for seq in (local + 1)...head.seq {
         guard let batch: Batch = try await readSealed(RemoteKeys.batch(device, seq)) else { continue }
         for entry in batch.entries { counter = max(counter, entry.version.counter) }
       }
-      try state.transaction {
-        try state.setMeta("writer:seq", String(head.seq))
-        try state.setMeta("writer:counter", String(counter))
-        try state.setMeta("writer:snapshotSeq", String(head.snapshotSeq))
-      }
     }
-    recovered = true
+    try state.transaction {
+      try state.setMeta("writer:seq", String(head.seq))
+      try state.setMeta("writer:counter", String(counter))
+      try state.setMeta("writer:snapshotSeq", String(head.snapshotSeq))
+      try state.setMeta("writer:chain", head.last)
+    }
   }
 
   /// Small files travel inside the batch; larger ones go up in sealed chunks the bucket doesn't have yet.
@@ -144,20 +153,25 @@ public actor LibraryWriter {
   }
 
   /// This device's entries that are still current, so a new device can start from here.
-  private func writeSnapshot(_ seq: Int) async throws {
+  private func writeSnapshot(_ seq: Int, last: String) async throws {
     var entries: [Entry] = []
     for path in try state.headPaths() {
       for id in try state.heads(path) {
         if let entry = try state.entry(id), entry.version.device == device { entries.append(entry) }
       }
     }
-    try await writeSealed(RemoteKeys.snapshot(device), Snapshot(device: device, seq: seq, entries: entries))
+    try await writeSealed(
+      RemoteKeys.snapshot(device), Snapshot(device: device, seq: seq, last: last, entries: entries))
     try state.setMeta("writer:snapshotSeq", String(seq))
   }
 
-  private func writeSealed<T: Encodable>(_ key: String, _ value: T) async throws {
+  /// Returns the hex SHA-256 of the sealed box, which the next batch and the head name.
+  @discardableResult
+  private func writeSealed<T: Encodable>(_ key: String, _ value: T) async throws -> String {
     let plain = try JSONEncoder().encode(value)
-    try await remote.put(key, try Crypto.seal(keys.logSealKey, plain, context: key))
+    let box = try Crypto.seal(keys.logSealKey, plain, context: key)
+    try await remote.put(key, box)
+    return Crypto.sha256(box)
   }
 
   private func readSealed<T: Decodable>(_ key: String) async throws -> T? {

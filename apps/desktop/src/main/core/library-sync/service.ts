@@ -58,6 +58,8 @@ export interface LibrarySyncDeps {
   deviceName: string;
   /** Runs after each sync with the Library's folder, such as to make Saves a phone asked for. Returns how many files it changed. */
   afterSync?(root: string): Promise<number>;
+  /** Identifies this computer, so sync state copied to another one starts a new device there. */
+  machineId?(): string | undefined;
 }
 
 /** Everything under the Library takes part except hidden names and the video preview cache. */
@@ -185,6 +187,7 @@ export function createLibrarySyncService(deps: LibrarySyncDeps) {
       deviceName: deps.deviceName,
       /** A phone that just connected is a new device; finding it each sync makes its first Save arrive within a minute. One list request a minute. */
       discoverEvery: 1,
+      machineId: deps.machineId?.(),
       onProgress,
     });
     return { engine, state };

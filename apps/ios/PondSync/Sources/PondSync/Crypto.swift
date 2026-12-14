@@ -81,8 +81,19 @@ enum Crypto {
     return text.precomposedStringWithCanonicalMapping
   }
 
+  /// The same limits as `KdfParamsSchema` in `packages/sync`. `library.json` isn't sealed, so
+  /// anyone who can write to the bucket could otherwise ask for any amount of memory.
+  static func allows(_ params: KdfParams) -> Bool {
+    let (cost, blockSize, parallelization) = (params.cost, params.blockSize, params.parallelization)
+    return cost >= 1 << 10 && cost <= 1 << 20 && cost & (cost - 1) == 0
+      && (1...16).contains(blockSize) && (1...4).contains(parallelization)
+      && 128 * cost * blockSize <= 256 << 20
+  }
+
   static func wrappingKey(_ secret: String, kind: WrappedKey.Kind, params: KdfParams) throws -> Data {
-    guard params.algorithm == "scrypt", let salt = Data(base64Encoded: params.salt) else {
+    guard params.algorithm == "scrypt", allows(params),
+      let salt = Data(base64Encoded: params.salt)
+    else {
       throw SyncError.malformed("key settings")
     }
     return try Scrypt.derive(

@@ -4,6 +4,7 @@ import { createS3Store } from "@pond/sync";
 import { net } from "electron";
 import { deleteSecret, getSecret, setSecret } from "../../keychain";
 import { appDataRoot } from "../../paths";
+import { machineId } from "./machine-id";
 import { processRequests } from "./requests";
 import { createLibrarySyncService } from "./service";
 
@@ -14,6 +15,7 @@ export const librarySync = createLibrarySyncService({
   appData: appDataRoot(),
   isOnline: () => net.isOnline(),
   deviceName: hostname().replace(/\.local$/i, "") || "Computer",
+  machineId,
   /** The capture pipeline and file import load only when a phone has asked for a Save. */
   afterSync: (root) =>
     processRequests(root, {

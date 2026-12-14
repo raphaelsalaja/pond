@@ -11,6 +11,7 @@ enum ConnectFailure: Error, Equatable {
   case empty
   case wrongPassword
   case wrongRecoveryCode
+  case brokenLog
 
   var message: String {
     switch self {
@@ -22,6 +23,8 @@ enum ConnectFailure: Error, Equatable {
     case .empty: "This bucket holds no Library yet. Turn on sync in Pond on your computer first."
     case .wrongPassword: "That sync password doesn't open this Library. Check it, or use the recovery code."
     case .wrongRecoveryCode: "That recovery code doesn't open this Library. Check it and try again."
+    case .brokenLog:
+      "Some changes in the bucket are older than the ones after them, so Pond stopped reading them. Check whether the bucket was restored from an older copy."
     }
   }
 
@@ -30,6 +33,7 @@ enum ConnectFailure: Error, Equatable {
     case .wrongSecret?: self = kind == .password ? .wrongPassword : .wrongRecoveryCode
     case .unsupportedFormat?: self = .newerFormat
     case .noLibrary?: self = .empty
+    case .brokenLog?: self = .brokenLog
     case .unreachable?: self = .unreachable
     case .bucket(let status, let code, _)?:
       if code == "NoSuchBucket" {

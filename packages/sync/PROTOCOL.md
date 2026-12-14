@@ -2,7 +2,11 @@
 
 This is how a Pond Library is stored in a bucket. Any client that follows it, such as the desktop app, the iOS app or Pond Sync, can read and write the same Library. `test-vectors/v1.json` holds fixed inputs and outputs to check an implementation against. `test-vectors/bucket-v1/` is a small synced Library, object by object, with the password and recovery code in `expected.json`. A new device reading it must end up with the files listed there, which covers a merge, a conflict, a deletion, chunked files and a snapshot.
 
-The bucket can't read the files. It sees how many objects there are, their sizes, when they change, and random device ids. It never sees file names, Save titles or content.
+The bucket can't read file names, Save titles or content. It can still see:
+
+- how many objects there are, when they change, and the random device ids;
+- object sizes, and so roughly how large each file is, since a file's chunks are 4 MiB each except its last;
+- which chunks repeat, because equal chunks in one Library share an id.
 
 ## Keys
 
@@ -35,6 +39,10 @@ Only primitives that Node's `crypto` and Apple's CryptoKit both have, plus scryp
 
   Each entry has its own scrypt settings (RFC 7914, 32-byte output, a base64 salt, `cost` N, `blockSize` r, `parallelization` p). Its `sealed` field is base64 of Seal(scrypt output, Library key, `pond-sync/v1 library-key`). New Libraries use N = 2^17, r = 8 and p = 1, which takes 128 MiB. Pond uses scrypt rather than Argon2id because Electron's BoringSSL has no Argon2.
 
+  `library.json` isn't sealed, so anyone who can write to the bucket could change these settings. Refuse an entry before running scrypt unless N is a power of two from 2^10 to 2^20, r is at most 16, p is at most 4, and 128 × N × r is at most 256 MiB.
+
+  Changing the password rewraps the same Library key. A device that's already connected keeps working, and an old copy of `library.json`, such as one a versioned bucket kept, still opens with the old password. To lock out an old password for good, delete the bucket's old versions of `library.json`.
+
 ## Records
 
 All records are UTF-8 JSON. The zod schemas in `src/protocol.ts` are the source of truth.
@@ -42,10 +50,12 @@ All records are UTF-8 JSON. The zod schemas in `src/protocol.ts` are the source 
 ```
 Version  { device, counter }                      counter starts at 1 and only grows, per device
 Entry    { path, version, basedOn: Version[], deleted, size, mtimeMs, sha256, chunks: string[], inline? }
-Batch    { device, deviceName, seq, createdAt, entries: Entry[] }
-Head     { seq, snapshotSeq, deviceName }
-Snapshot { device, seq, entries: Entry[] }
+Batch    { device, deviceName, seq, prev, createdAt, entries: Entry[] }
+Head     { seq, last, snapshotSeq, deviceName }
+Snapshot { device, seq, last, entries: Entry[] }
 ```
+
+- `prev` is the hex SHA-256 of the sealed box at `log/<seq - 1>`, or empty at seq 1. `last`, in a head or snapshot, is the hex SHA-256 of the sealed box at `log/<seq>`, or empty when `seq` is 0. Together they chain every batch to the head, so an old box put back at a log key is refused.
 
 - `path` is relative to the Library root, `/`-separated and NFC. A reader skips any entry whose path is empty, has an empty segment, has a segment starting with `.` (which also covers `..`), or contains `\` or NUL.
 - A reader also skips any entry whose `version.device` isn't the device whose log it came from.
@@ -56,16 +66,20 @@ Snapshot { device, seq, entries: Entry[] }
 ## Writing
 
 1. Upload any chunk the bucket doesn't have yet.
-2. Write `log/<seq>`, where `seq` is the last committed seq + 1.
-3. Write `head` with that `seq`. **The batch counts from this moment.** A batch past `head` is ignored and may be overwritten.
+2. Write `log/<seq>`, where `seq` is the last committed seq + 1, with `prev` set to the hash of your last batch.
+3. Write `head` with that `seq` and `last` set to the new batch's hash. **The batch counts from this moment.** A batch past `head` is ignored and may be overwritten.
 4. Every so often, write `snapshot`: this device's entries that are still current at `head.seq`. Then write `head` again with `snapshotSeq` set to that seq.
 
-On startup, read your own `head`. If it's past what you recorded locally, Pond quit after committing, so read those batches as your own before writing anything new.
+Before every scan for local changes, read your own `head`. If it's past what you recorded locally, a write landed whose reply was lost, or the app quit after committing, so read those batches as your own first. Never write a `seq` that `head` already covers: other devices may have read it, and won't read it again.
+
+A device id belongs to one computer. When a device's local state turns up on another computer, as after Migration Assistant, that computer starts as a new device.
+
+A scan that would delete nearly every file is held, not sent: it's what a moved, emptied or unmounted Library folder looks like. Pond holds a scan that deletes at least 20 files and at least 90% of the files it tracks, and a Library folder it can't read is an error, never an empty Library. A file the Library no longer includes, such as after narrowing which folders sync, isn't deleted on other devices; it stops syncing.
 
 ## Reading
 
 - List `v1/devices/` (delimiter `/`) to find devices.
-- For each device, read `head`, then read `log/<cursor + 1>` through `log/<head.seq>`.
+- For each device, read `head`, then read `log/<cursor + 1>` through `log/<head.seq>`. Each batch's `prev` must equal the hash of the batch before it, which you keep per device, and the last batch must hash to `head.last`. Refuse the device's new batches otherwise.
 - A reader starting from zero with `snapshotSeq > 0` may read `snapshot` first and continue from `snapshotSeq + 1`.
 - A snapshot holds only a device's current entries, so a reader that started from one may be missing the versions two conflicting edits were built on, and would merge them differently from devices that read the whole log. When a path has more than one head and its ancestry names a version you have no entry for, from a device whose log you started at its snapshot, read that device's `log/1` through `log/<snapshotSeq>` before settling the path. Format 1 never deletes a log, so this history is always there.
 
@@ -78,7 +92,7 @@ To get a path's content from its heads:
 1. If every head is a deletion, the file is deleted.
 2. Otherwise drop the deletions. An edit beats a delete.
 3. If all remaining heads have the same `sha256`, use that content.
-4. Otherwise, sort them newest first: by `mtimeMs`, then the higher `device`, then the higher `counter`. The first is the winner.
+4. Otherwise, sort them newest first: by `mtimeMs`, then the higher `device`, then the higher `counter`. The first is the winner. `mtimeMs` comes from each device's clock, so a device whose clock runs fast wins more often.
 5. For paths ending in `.json` where every version parses, fold the versions oldest first with a three-way merge, using as base the nearest version both sides were built on (null when none is known):
    - Objects merge key by key.
    - Arrays whose items are all objects with unique string `id`s merge by `id`. Our order comes first, then the new ids from their side.
@@ -86,7 +100,9 @@ To get a path's content from its heads:
    - Any other value both sides changed takes the newer side.
 
    If the result equals one version, use that version's bytes. Otherwise write `JSON.stringify(result, null, 2) + "\n"`.
-6. For other files, the winner's content is used. For Markdown and plain text, each losing content is also written beside it as `<name> (conflict from <deviceName>).<ext>`, where `<deviceName>` comes from that device's `head`. If that name is already taken by different content, ` 2`, ` 3` and so on are added.
+6. For other files, the winner's content is used. For Markdown and plain text, each losing content is also written beside it as `<name> (conflict from <deviceName>).<ext>`, where `<deviceName>` comes from that device's `head`. If that name is already taken by different content, ` 2`, ` 3` and so on are added. Other losing content, such as an image, is kept only in the log: a copy beside it would be a stray file inside a Save.
+
+On a case-insensitive disk, two paths that differ only in case are one file. When one of them is deleted and the other is current, as after a rename that only changed case, rename the file on disk instead of deleting it. When both are current, leave the file alone; that path waits.
 
 Every device reaches the same result from the same entries, so a settled conflict needs no new entry. The next edit lists every head in `basedOn`, and the heads become one again.
 

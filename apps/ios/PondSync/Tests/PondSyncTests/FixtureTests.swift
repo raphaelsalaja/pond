@@ -75,6 +75,29 @@ import Testing
     }
   }
 
+  /// A batch sealed again, as an old copy a versioned bucket kept would be, opens fine but no
+  /// longer hashes to what the next batch names, so the reader refuses the device's log.
+  @Test func refusesABatchPutBackFromAnOldCopy() async throws {
+    let opened = try await RemoteLibrary.open(store, secret: expected["password"] as! String)
+    let root = folder.appending(path: "objects")
+    let paths = try FileManager.default.subpathsOfDirectory(atPath: root.path(percentEncoded: false))
+    var objects: [String: Data] = [:]
+    for path in paths {
+      let url = root.appending(path: path)
+      if !url.hasDirectoryPath, let data = try? Data(contentsOf: url) { objects[path] = data }
+    }
+    let device = String(repeating: "a", count: 32)
+    let key = RemoteKeys.batch(device, 1)
+    let plain = try Crypto.open(opened.keys.logSealKey, objects[key]!, context: key)
+    objects[key] = try Crypto.seal(opened.keys.logSealKey, plain, context: key)
+    objects.removeValue(forKey: RemoteKeys.snapshot(device))
+    let memory = MemoryStore(objects: objects)
+    let reader = LibraryReader(remote: memory, keys: opened.keys, state: MemoryState())
+    await #expect(throws: SyncError.brokenLog(RemoteKeys.batch(device, 2))) {
+      try await reader.pull()
+    }
+  }
+
   @Test func readsNothingNewTheSecondTime() async throws {
     let opened = try await RemoteLibrary.open(store, secret: expected["password"] as! String)
     let reader = LibraryReader(remote: store, keys: opened.keys, state: MemoryState())

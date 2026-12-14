@@ -22,6 +22,29 @@ final class CountingStore: RemoteStore, @unchecked Sendable {
   }
 }
 
+/// A `RemoteStore` whose next write to a head lands and then throws, as when the reply is lost.
+final class LostReplyStore: RemoteStore, @unchecked Sendable {
+  let base: RemoteStore
+  private let lock = NSLock()
+  private var armed = false
+
+  init(_ base: RemoteStore) { self.base = base }
+
+  func loseNextHeadReply() { lock.withLock { armed = true } }
+
+  func get(_ key: String) async throws -> Data? { try await base.get(key) }
+  func exists(_ key: String) async throws -> Bool { try await base.exists(key) }
+  func listFolders(_ prefix: String) async throws -> [String] { try await base.listFolders(prefix) }
+  func put(_ key: String, _ body: Data) async throws {
+    try await base.put(key, body)
+    let lose = lock.withLock {
+      defer { if key.hasSuffix("/head") { armed = false } }
+      return armed && key.hasSuffix("/head")
+    }
+    if lose { throw SyncError.unreachable("reply lost") }
+  }
+}
+
 /// Writes as the phone does, on a copy of `bucket-v1`, then reads the result back as a new device would.
 @Suite struct WriterTests {
   let bucket = vectorsFolder.appending(path: "bucket-v1")
@@ -113,6 +136,29 @@ final class CountingStore: RemoteStore, @unchecked Sendable {
     let reader = try await fresh(store, keys)
     #expect(try await reader.content("requests/r1/a.txt") == Data("one".utf8))
     #expect(try await reader.content("requests/r2/a.txt") == Data("two".utf8))
+  }
+
+  /// A head that reached the bucket counts, even though the write reported failure: the next
+  /// commit must not write that seq again, or devices that already read it would never see the new one.
+  @Test func neverReusesASeqWhoseHeadLandedButFailed() async throws {
+    let store = LostReplyStore(DirectoryStore(root: try copy()))
+    let keys = try await open(store)
+    let writer = try LibraryWriter(remote: store, keys: keys, state: MemoryState(), deviceName: "iPhone")
+    try await writer.commit([.write(path: "requests/r1/a.txt", file: try file(Data("one".utf8)))])
+
+    store.loseNextHeadReply()
+    await #expect(throws: SyncError.unreachable("reply lost")) {
+      try await writer.commit([.write(path: "requests/r2/a.txt", file: try file(Data("two".utf8)))])
+    }
+    let early = try await fresh(store, keys)
+    #expect(try await early.content("requests/r2/a.txt") == Data("two".utf8))
+
+    try await writer.commit([.write(path: "requests/r3/a.txt", file: try file(Data("three".utf8)))])
+    #expect(try await store.exists(RemoteKeys.batch(writer.device, 3)))
+    let reader = try await fresh(store, keys)
+    for (name, text) in [("r1", "one"), ("r2", "two"), ("r3", "three")] {
+      #expect(try await reader.content("requests/\(name)/a.txt") == Data(text.utf8))
+    }
   }
 
   @Test func refusesAPathOutsideTheLibrary() async throws {

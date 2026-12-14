@@ -46,6 +46,8 @@ public struct Batch: Codable, Sendable {
   public var device: String
   public var deviceName: String
   public var seq: Int
+  /// Hex SHA-256 of the sealed `log/<seq - 1>`, or empty at seq 1.
+  public var prev: String
   public var createdAt: String
   public var entries: [Entry]
 }
@@ -53,6 +55,8 @@ public struct Batch: Codable, Sendable {
 /// `v1/devices/<device>/head`: the last batch a device committed. Readers never read past it.
 public struct Head: Codable, Sendable {
   public var seq: Int
+  /// Hex SHA-256 of the sealed `log/<seq>`, or empty when `seq` is 0.
+  public var last: String
   /// The seq `snapshot` covers, or 0 when there's none.
   public var snapshotSeq: Int
   public var deviceName: String
@@ -62,6 +66,8 @@ public struct Head: Codable, Sendable {
 public struct Snapshot: Codable, Sendable {
   public var device: String
   public var seq: Int
+  /// Hex SHA-256 of the sealed `log/<seq>`.
+  public var last: String
   public var entries: [Entry]
 }
 
