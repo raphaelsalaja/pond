@@ -1,4 +1,4 @@
-import { saves } from "@pond/schema/db";
+import { DEFAULT_PREFS, saves } from "@pond/schema/db";
 import { count, isNull } from "drizzle-orm";
 import { app, Menu } from "electron";
 import { blankDocumentDef } from "../shared/blank-documents";
@@ -11,6 +11,7 @@ import { getDb } from "./db";
 import { menuAccelerator } from "./lib/menu-accelerator";
 import { libraryRoot } from "./paths";
 import type { TrayOptions } from "./tray";
+import type { TrayDotSize } from "./tray-icon";
 import { buildTrayTemplate, trayHeaderLabel } from "./tray-status";
 import type {
   TrayAccelerators,
@@ -26,6 +27,7 @@ export async function buildMenu(
   tooltip: string;
   ingesting: number;
   inflight: number;
+  dotSize: TrayDotSize;
 }> {
   const [status, prefs] = await Promise.all([
     loadTrayStatus(inflight),
@@ -49,6 +51,9 @@ export async function buildMenu(
     tooltip: trayHeaderLabel(status),
     ingesting: status.ingesting,
     inflight: status.inflight,
+    dotSize:
+      prefs?.quickCapture.menuBarDotSize ??
+      DEFAULT_PREFS.quickCapture.menuBarDotSize,
   };
 }
 

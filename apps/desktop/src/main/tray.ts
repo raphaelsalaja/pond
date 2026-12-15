@@ -6,6 +6,7 @@ import { markStartup } from "./startup-timing";
 import { createTrayController } from "./tray-controller";
 import type { TraySurface } from "./tray-controller";
 import { loadTrayIcon } from "./tray-icon";
+import type { TrayDotSize } from "./tray-icon";
 import { buildMenu } from "./tray-menu";
 import { trayShowsDot } from "./tray-status";
 
@@ -53,9 +54,9 @@ function createTray(opts: TrayOptions): TraySurface<TrayContents> {
   markStartup("tray-shown");
   log.info("[pond tray] created");
   /** Only the macOS template icon carries the running-Saves dot. */
-  let dot = false;
+  let dotSize: TrayDotSize | false = false;
 
-  const onThemeUpdated = () => tray.setImage(loadTrayIcon(dot));
+  const onThemeUpdated = () => tray.setImage(loadTrayIcon(dotSize));
   /**
    * Windows and most Linux trays show the context menu on right-click, so a
    * plain click opens Pond. AppIndicator desktops may not emit `click`; the
@@ -68,14 +69,16 @@ function createTray(opts: TrayOptions): TraySurface<TrayContents> {
 
   return {
     build: () => buildMenu(opts, pipelineSnapshot().inflight),
-    apply({ menu, tooltip, ingesting, inflight }) {
+    apply({ menu, tooltip, ingesting, inflight, dotSize: preferredDotSize }) {
       tray.setContextMenu(menu);
       tray.setToolTip(tooltip);
-      const showDot =
-        process.platform === "darwin" && trayShowsDot({ inflight });
-      if (showDot !== dot) {
-        dot = showDot;
-        tray.setImage(loadTrayIcon(dot));
+      const nextDotSize =
+        process.platform === "darwin" && trayShowsDot({ inflight })
+          ? preferredDotSize
+          : false;
+      if (nextDotSize !== dotSize) {
+        dotSize = nextDotSize;
+        tray.setImage(loadTrayIcon(dotSize));
       }
       return ingesting > 0 || inflight > 0;
     },

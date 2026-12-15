@@ -337,6 +337,7 @@ const autoImport = z
 
 const quickCapture = z.object({
   menuBarIcon: z.boolean().catch(true),
+  menuBarDotSize: z.enum(["small", "medium", "large"]).catch("medium"),
   launchAtLogin: z.boolean().catch(false),
 });
 

@@ -16,6 +16,7 @@ interface RuntimeDependencies {
     bind: Prefs["api"]["bindAddress"],
   ): Promise<RuntimeServer>;
   setTrayVisible(visible: boolean): Promise<void>;
+  refreshTray(): void;
   isPackaged: boolean;
   setLoginItemSettings(settings: { openAtLogin: boolean }): Promise<void>;
   setCloseToTray(enabled: boolean): void;
@@ -95,6 +96,7 @@ export function createRuntimeControls(deps: RuntimeDependencies) {
       deps.invalidatePrefs();
       const prefs = await deps.getPrefs();
       await deps.setTrayVisible(prefs.quickCapture.menuBarIcon);
+      deps.refreshTray();
       if (deps.isPackaged) {
         await deps.setLoginItemSettings({
           openAtLogin: prefs.quickCapture.launchAtLogin,

@@ -33,6 +33,9 @@ function setup(isPackaged = false) {
     async setTrayVisible(visible) {
       events.push(`tray:${visible}`);
     },
+    refreshTray() {
+      events.push("refresh-tray");
+    },
     isPackaged,
     async setLoginItemSettings(settings) {
       events.push(`login:${settings.openAtLogin}`);
@@ -174,6 +177,7 @@ describe("runtime controls", () => {
         "invalidate",
         "read",
         `tray:${DEFAULT_PREFS.quickCapture.menuBarIcon}`,
+        "refresh-tray",
         ...login,
         `close-to-tray:${DEFAULT_PREFS.window.closeToTray === true}`,
         `icon:${DEFAULT_PREFS.window.appIcon}`,

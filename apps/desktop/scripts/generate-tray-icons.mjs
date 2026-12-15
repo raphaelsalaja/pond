@@ -5,9 +5,9 @@
  * on a dark taskbar. Recolour the existing glyph's alpha into a light and a dark
  * variant at the DPI steps Windows asks for (16px base, 1.25x, 1.5x, 2x).
  *
- * macOS also gets `trayDotTemplate`: the template glyph with a small dot in its
- * top-right corner, shown while Saves are running. It stays black on clear so
- * the menu bar tints it for light and dark.
+ * macOS also gets dotted template glyphs in the top-right corner, shown while
+ * Saves are running. They stay black on clear so the menu bar tints them for
+ * light and dark.
  */
 
 import { join, resolve } from "node:path";
@@ -16,38 +16,54 @@ import sharp from "sharp";
 const resources = resolve(import.meta.dirname, "../resources");
 const source = join(resources, "trayTemplate@2x.png");
 
-/** In points on the 22pt slot, clear of the glyph's corner at 1x and 2x. */
-const dot = { cx: 19.75, cy: 2.25, r: 1.75 };
+/**
+ * In points on the 22pt slot. Small and medium stay clear of the glyph;
+ * large overlaps it behind a transparent halo.
+ */
+const dots = {
+  small: { cx: 19.75, cy: 2.25, r: 1.75 },
+  medium: { cx: 19.85, cy: 2.1, r: 2.1 },
+  large: { cx: 19.2, cy: 2.8, r: 2.6, halo: 3.2 },
+};
 const SUBSAMPLES = 8;
 
-for (const { suffix, scale } of [
-  { suffix: "", scale: 1 },
-  { suffix: "@2x", scale: 2 },
-]) {
-  const { data, info } = await sharp(
-    join(resources, `trayTemplate${suffix}.png`),
-  )
-    .ensureAlpha()
-    .raw()
-    .toBuffer({ resolveWithObject: true });
-  for (let y = 0; y < info.height; y++) {
-    for (let x = 0; x < info.width; x++) {
-      const i = (y * info.width + x) * 4;
-      const coverage = dotCoverage(x, y, scale);
-      if (coverage === 0) continue;
-      data[i] = 0;
-      data[i + 1] = 0;
-      data[i + 2] = 0;
-      data[i + 3] = Math.max(data[i + 3], Math.round(coverage * 255));
+for (const [size, dot] of Object.entries(dots)) {
+  for (const { suffix, scale } of [
+    { suffix: "", scale: 1 },
+    { suffix: "@2x", scale: 2 },
+  ]) {
+    const { data, info } = await sharp(
+      join(resources, `trayTemplate${suffix}.png`),
+    )
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    for (let y = 0; y < info.height; y++) {
+      for (let x = 0; x < info.width; x++) {
+        const i = (y * info.width + x) * 4;
+        if (dot.halo) {
+          const clearing = coverage(x, y, dot, dot.halo, scale);
+          if (clearing > 0) {
+            data[i + 3] = Math.round((data[i + 3] ?? 0) * (1 - clearing));
+          }
+        }
+        const dotCoverage = coverage(x, y, dot, dot.r, scale);
+        if (dotCoverage === 0) continue;
+        data[i] = 0;
+        data[i + 1] = 0;
+        data[i + 2] = 0;
+        data[i + 3] = Math.max(data[i + 3], Math.round(dotCoverage * 255));
+      }
     }
+    const label = size[0].toUpperCase() + size.slice(1);
+    await sharp(data, { raw: info })
+      .png()
+      .toFile(join(resources, `trayDot${label}Template${suffix}.png`));
   }
-  await sharp(data, { raw: info })
-    .png()
-    .toFile(join(resources, `trayDotTemplate${suffix}.png`));
 }
 
-function dotCoverage(px, py, scale) {
-  const r = dot.r * scale;
+function coverage(px, py, dot, radius, scale) {
+  const r = radius * scale;
   let inside = 0;
   for (let sy = 0; sy < SUBSAMPLES; sy++) {
     for (let sx = 0; sx < SUBSAMPLES; sx++) {
