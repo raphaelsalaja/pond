@@ -33,7 +33,7 @@
   white-space: nowrap;
 }
 
-.font span + span {
+.font span:where(:not(:first-child)) {
   margin-top: 7%;
 }
 
