@@ -11,6 +11,8 @@ import { MEMORY_DIR } from "./memory/format";
 export interface LibraryChanges {
   saves: Set<string>;
   organization: boolean;
+  /** `tags.json` changed. */
+  tags?: boolean;
   /** Something under `memory/` changed. */
   memory?: boolean;
   /** A phone added or changed something under `requests/`. */
@@ -46,6 +48,7 @@ export function libraryChangeAt(
 ):
   | { kind: "save"; id: string }
   | { kind: "organization" }
+  | { kind: "tags" }
   | { kind: "memory" }
   | { kind: "requests" }
   | { kind: "excerpts" }
@@ -53,6 +56,9 @@ export function libraryChangeAt(
   const parts = relative.split(/[\\/]/).filter(Boolean);
   if (parts.length === 1 && parts[0] === "organization.json") {
     return { kind: "organization" };
+  }
+  if (parts.length === 1 && parts[0] === "tags.json") {
+    return { kind: "tags" };
   }
   if (parts[0] === MEMORY_DIR) {
     const name = parts.at(-1) ?? "";
@@ -114,6 +120,7 @@ export function createChangeBatcher(input: {
       stopped ||
       (pending.saves.size === 0 &&
         !pending.organization &&
+        !pending.tags &&
         !pending.memory &&
         !pending.requests &&
         !pending.excerpts)
@@ -147,6 +154,7 @@ export function createChangeBatcher(input: {
   return {
     add(change) {
       if (change.kind === "organization") pending.organization = true;
+      else if (change.kind === "tags") pending.tags = true;
       else if (change.kind === "memory") pending.memory = true;
       else if (change.kind === "requests") pending.requests = true;
       else if (change.kind === "excerpts") pending.excerpts = true;
@@ -163,10 +171,10 @@ export function createChangeBatcher(input: {
 }
 
 /**
- * Applies `info.json`, `organization.json` and `memory/` changes that arrive while Pond runs, such
- * as those synced from another Mac. macOS and Windows watch the whole Library. Linux
- * has no native recursive watch, so it watches `organization.json` and walks records
- * every two minutes.
+ * Applies `info.json`, `organization.json`, `tags.json` and `memory/` changes that arrive while
+ * Pond runs, such as those synced from another Mac. macOS and Windows watch the whole Library.
+ * Linux has no native recursive watch, so it watches the Library's top-level files and walks
+ * records every two minutes.
  */
 export function startLibraryWatch(runtime: LibraryWatchRuntime): () => void {
   const batcher = createChangeBatcher({

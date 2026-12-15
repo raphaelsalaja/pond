@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { arch, platform } from "node:process";
+import type { NewSave } from "@pond/schema/db";
 import type { JsonValue } from "@pond/schema/json";
 import type Database from "better-sqlite3";
 import log from "electron-log/main.js";
@@ -19,7 +20,7 @@ const DEFAULT_CLIP_DIM = embeddingDimensions();
 
 export type VecKind = "text" | "clip";
 
-const TABLES = {
+export const VEC_TABLES = {
   text: TEXT_VEC_TABLE,
   clip: CLIP_VEC_TABLE,
 } satisfies Record<VecKind, string>;
@@ -136,7 +137,7 @@ function ensureKind(
   kind: VecKind,
   dimensions: number,
 ): void {
-  const table = TABLES[kind];
+  const table = VEC_TABLES[kind];
   const row = DimRowSchema.parse(
     db.prepare("SELECT dimensions FROM vec_meta WHERE kind = ?").get(kind),
   );
@@ -155,7 +156,11 @@ function ensureKind(
   ).run(kind, dimensions);
 }
 
-function currentVecDim(db: Database.Database, kind: VecKind): number | null {
+/** The vector size an index holds, or null before it exists. */
+export function currentVecDim(
+  db: Database.Database,
+  kind: VecKind,
+): number | null {
   const row = DimRowSchema.parse(
     db.prepare("SELECT dimensions FROM vec_meta WHERE kind = ?").get(kind),
   );
@@ -170,7 +175,7 @@ export function upsertVec(
 ): boolean {
   if (!saveId || vector.length < 1) return false;
   ensureVecDim(db, kind, vector.length);
-  const table = TABLES[kind];
+  const table = VEC_TABLES[kind];
   const blob = toVecBlob(vector);
   deleteVec(db, kind, saveId);
   db.prepare(`INSERT INTO ${table}(save_id, embedding) VALUES (?, ?)`).run(
@@ -181,7 +186,7 @@ export function upsertVec(
 }
 
 function deleteVec(db: Database.Database, kind: VecKind, saveId: string): void {
-  db.prepare(`DELETE FROM ${TABLES[kind]} WHERE save_id = ?`).run(saveId);
+  db.prepare(`DELETE FROM ${VEC_TABLES[kind]} WHERE save_id = ?`).run(saveId);
 }
 
 /** Indexes a freshly written vector only when the current model made it; any older row for the Save leaves. */
@@ -200,6 +205,32 @@ export function syncVec(
   return false;
 }
 
+/**
+ * Brings the index in step with a Save write that carries vectors, such as applying an edit to
+ * its file or undoing one. An index failure is logged, never thrown, so it can't undo the write.
+ */
+export function syncWrittenVectors(
+  db: Database.Database,
+  saveId: string,
+  values: Pick<
+    Partial<NewSave>,
+    "embedding" | "embeddingModel" | "clipEmbedding" | "clipModel"
+  >,
+): void {
+  try {
+    if (values.embedding !== undefined) {
+      syncVec(db, "text", saveId, values.embedding, values.embeddingModel);
+    }
+    if (values.clipEmbedding !== undefined) {
+      syncVec(db, "clip", saveId, values.clipEmbedding, values.clipModel);
+    }
+  } catch (error) {
+    log.warn("[pond vec] syncing written vectors failed", {
+      error: error instanceof Error ? error.message : "unknown error",
+    });
+  }
+}
+
 /** Drops vec rows whose Save is gone, has no vector, or was embedded by another model; those Saves wait for re-embedding. */
 export function pruneStaleVecRows(
   db: Database.Database,
@@ -211,7 +242,7 @@ export function pruneStaleVecRows(
     const stale = SaveIdRowsSchema.parse(
       db
         .prepare(
-          `SELECT v.save_id FROM ${TABLES[kind]} v
+          `SELECT v.save_id FROM ${VEC_TABLES[kind]} v
            LEFT JOIN saves s ON s.id = v.save_id
            WHERE s.id IS NULL
               OR s.${vectorColumn} IS NULL
@@ -220,7 +251,9 @@ export function pruneStaleVecRows(
         .all(models[kind]),
     );
     if (stale.length === 0) continue;
-    const remove = db.prepare(`DELETE FROM ${TABLES[kind]} WHERE save_id = ?`);
+    const remove = db.prepare(
+      `DELETE FROM ${VEC_TABLES[kind]} WHERE save_id = ?`,
+    );
     db.transaction(() => {
       for (const row of stale) remove.run(row.save_id);
     })();
@@ -238,7 +271,7 @@ export function knnVec(
   try {
     const dimensions = currentVecDim(db, kind);
     if (!dimensions || vector.length !== dimensions || k < 1) return [];
-    const table = TABLES[kind];
+    const table = VEC_TABLES[kind];
     return NeighborRowsSchema.parse(
       db
         .prepare(

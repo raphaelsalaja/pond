@@ -4,7 +4,6 @@ import log from "electron-log/main.js";
 import { syncLibraryRootMetadata } from "./core/library-ops";
 import { startReconciler } from "./core/pipeline/reconciler-client";
 import { commitLibraryPointer } from "./core/recent-libraries";
-import { hydrateTagsFromBundle } from "./core/tags-bundle";
 import { getDb } from "./db";
 import { createRemoteGuard } from "./http/remote-guard";
 import { buildApiApp, listenApi } from "./http/server";
@@ -58,9 +57,6 @@ async function startBackgroundWork(): Promise<void> {
   watchLibraryFolder();
   await syncLibraryRootMetadata().catch((cause: unknown) =>
     log.warn("[pond server] recording the Library failed", cause),
-  );
-  await hydrateTagsFromBundle().catch((cause: unknown) =>
-    log.warn("[pond server] tags.json hydrate failed", cause),
   );
   /** Saves created over the API are fetched by the same pipeline the app runs. */
   startReconciler();
