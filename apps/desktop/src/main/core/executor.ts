@@ -40,7 +40,12 @@ import {
   writeFolderMemberships,
 } from "./folder-transaction";
 import { createMutationQueue } from "./mutation-queue";
-import { writeOrganizationBundle } from "./organization-bundle";
+import {
+  liftOrphans,
+  organizationFile,
+  reloadOrganizationBundle,
+  writeOrganizationBundle,
+} from "./organization-bundle";
 import { copyLibraryMediaFile } from "./storage/library-media-storage";
 import { trimSyncActions } from "./sync-actions-ring";
 import {
@@ -210,6 +215,10 @@ async function executeSerializedBatch(
   }));
 
   const editsTags = withBatch.some((tx) => isTagModel(tx.model));
+  const editsOrganization = withBatch.some(
+    (tx) => tx.model === "folder" || tx.model === "saved_view",
+  );
+  let organizationReloads: Array<SyncAction> = [];
   let tagReloads: Array<SyncAction> = [];
 
   const actions = await runRecoverableBatch({
@@ -233,7 +242,14 @@ async function executeSerializedBatch(
     commitIndex: () =>
       raw
         .transaction(() => {
-          /** This batch rewrites `tags.json` from the index, which would drop another Mac's edit that isn't applied yet. */
+          /** This batch rewrites these files from the index, which would drop another Mac's edit that isn't applied yet. */
+          if (editsOrganization) {
+            organizationReloads = reloadOrganizationBundle(
+              db,
+              root,
+              "library-scan",
+            );
+          }
           if (editsTags) {
             tagReloads = reloadTagsWithActions(db, root, "library-scan");
           }
@@ -258,12 +274,9 @@ async function executeSerializedBatch(
               throw new Error("sync_actions insert returned no row");
             out.push(inserted);
           }
-          if (
-            withBatch.some(
-              (tx) => tx.model === "folder" || tx.model === "saved_view",
-            )
-          ) {
-            writeOrganizationBundle(db, libraryRoot());
+          if (editsOrganization) {
+            if (organizationReloads.length > 0) liftOrphans(db);
+            writeOrganizationBundle(db, root);
           }
           if (editsTags) writeTagsBundle(db, root);
           raw
@@ -273,6 +286,7 @@ async function executeSerializedBatch(
         })
         .immediate(),
   }).catch((cause: unknown) => {
+    if (editsOrganization) organizationFile.forget(db, root);
     if (editsTags) forgetTagsText(db, root);
     if (cause instanceof BatchRecoveryError) {
       blockedLibraries.set(root, cause);
@@ -292,7 +306,9 @@ async function executeSerializedBatch(
     }
   }
 
-  for (const action of tagReloads) broadcastSyncAction(action);
+  for (const action of [...organizationReloads, ...tagReloads]) {
+    broadcastSyncAction(action);
+  }
   if (!opts.silent) {
     for (let i = 0; i < actions.length; i += 1) {
       const action = actions[i];
