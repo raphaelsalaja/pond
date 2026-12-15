@@ -78,6 +78,7 @@ export const IPC = {
   navigationSwipe: "pond:navigation-swipe",
   libraryId: "pond:library-id",
   librarySwitch: "pond:library-switch",
+  libraryArrival: "pond:library-arrival",
   menuRecents: "pond:menu-recents",
   haptic: "pond:haptic",
   menuOpenSave: "pond:menu-open-save",

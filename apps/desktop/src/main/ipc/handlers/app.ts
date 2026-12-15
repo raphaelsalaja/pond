@@ -18,7 +18,9 @@ import {
 } from "../../core/undo";
 import { hasUserTitle } from "../../core/user-metadata";
 import { openSavedFile } from "../../lib/open-saved-file";
+import { getMainWindow } from "../../window";
 import { resolveSaveFilePath, safeHandle } from "../helpers";
+import { takeArrival } from "../queries/library-location-runtime";
 import { assertRendererTransactions } from "../renderer-transactions";
 
 const UndoStepIdSchema = z.string().min(1).max(64);
@@ -30,6 +32,10 @@ export function registerAppHandlers(): void {
     } catch {
       event.returnValue = "unbound";
     }
+  });
+  ipcMain.on(IPC.libraryArrival, (event) => {
+    event.returnValue =
+      event.sender === getMainWindow()?.webContents ? takeArrival() : null;
   });
   safeHandle(IPC.appInfo, () => {
     let username = "Pond";

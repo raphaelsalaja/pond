@@ -108,6 +108,72 @@
 				width: 100%;
 				height: 100%;
 			}
+			/* A Library switch reloads the window while zoomed out between two Libraries. The preload
+			   sets this attribute, and these rules repeat library-switch-cover at rest. */
+			.boot-backdrop,
+			.boot-card,
+			.boot-peek {
+				position: fixed;
+				inset: 0;
+				display: none;
+			}
+			html[data-library-arrival] #boot {
+				position: static;
+				background: none;
+				opacity: 1;
+				transition: none;
+			}
+			html[data-library-arrival] #boot .boot-mark {
+				display: none;
+			}
+			html[data-library-arrival] #root {
+				opacity: 0;
+			}
+			html[data-library-arrival] .boot-backdrop {
+				z-index: -1;
+				display: block;
+				background:
+					linear-gradient(
+						var(--ds-surface-tertiary),
+						var(--ds-surface-tertiary)
+					),
+					var(--ds-background-secondary, #f7f7f7);
+			}
+			html[data-library-arrival] :is(.boot-card, .boot-peek) {
+				z-index: 200;
+				display: flex;
+				flex-direction: column;
+				gap: var(--ds-space-xl);
+				align-items: center;
+				justify-content: center;
+				overflow: hidden;
+				background-color: var(--ds-background-primary, #ffffff);
+				border-radius: var(--ds-radius-2xl);
+				box-shadow: var(--ds-shadow-overlay);
+				transform-origin: 50% 32%;
+				transform: scale(0.64);
+			}
+			/* The image is the strip of this card that is still in the window. */
+			html[data-library-arrival] .boot-peek {
+				background-repeat: no-repeat;
+				background-position: 100% 0;
+				background-size: calc(28.125vw - 48px) 100%;
+				transform: scale(0.64) translateX(calc(-100% - 48px));
+			}
+			.boot-card img {
+				width: 96px;
+				height: 96px;
+				object-fit: cover;
+				border-radius: 25%;
+			}
+			.boot-title {
+				max-width: 100%;
+				padding-inline: var(--ds-space-xl);
+				text-align: center;
+				font-size: 24px;
+				font-weight: var(--ds-weight-strong);
+				line-height: 1.3;
+			}
 			@keyframes boot-pulse {
 				0%,
 				100% {
@@ -147,6 +213,12 @@
 					/>
 				</svg>
 			</span>
+			<div class="boot-backdrop"></div>
+			<div class="boot-peek"></div>
+			<div class="boot-card">
+				<img src="/src/generated/app-icon-previews/aqua.png" alt="" />
+				<span class="boot-title"></span>
+			</div>
 		</div>
 		<div id="root"></div>
 		<script type="module" src="/src/main.tsx"></script>

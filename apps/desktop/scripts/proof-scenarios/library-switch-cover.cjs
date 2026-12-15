@@ -1,4 +1,6 @@
-/** Shows the cover over a Library switch in each phase, for a Library with its own logo and one without. */
+/** Zooms out to the next Library in each phase of a switch, then switches between two real Libraries and back. */
+const { mkdirSync } = require("node:fs");
+const path = require("node:path");
 const sharp = require("sharp");
 
 /** A full-bleed square, which is how Customize Library stores a logo. */
@@ -13,31 +15,62 @@ async function logo() {
   return `data:image/png;base64,${png.toString("base64")}`;
 }
 
+/** True once the open Library fills the window again and takes input. */
+const AT_REST = `(() => {
+  const root = document.getElementById("root");
+  return !document.querySelector("[data-library-switch], #boot")
+    && !root.inert && !root.style.transform
+    && !("libraryZoom" in document.documentElement.dataset);
+})()`;
+
 exports.run = async (ctx) => {
+  const page = (code) =>
+    ctx.windowFor().webContents.executeJavaScript(code, true);
+  const atRest = (ms = 10_000) => ctx.waitFor(() => page(AT_REST), ms);
   const show = async (event) => {
     ctx.windowFor().webContents.send("pond:library-switch", event);
     await ctx.waitFor("#library-switch-title");
-    await ctx.wait(600);
+    await ctx.wait(900);
   };
   const library = { name: "Personal", icon: await logo() };
+  const opening = { phase: "opening", library, waiting: null };
 
   await ctx.navigate("/");
-  await ctx.wait(500);
-  await show({ phase: "opening", library, waiting: null });
+  await ctx.wait(1500);
+  await show(opening);
   await ctx.shot("01-opening");
-  await ctx.record("05-shimmer", () => ctx.wait(4000));
+  await show({ ...opening, waiting: "transfer" });
+  await ctx.shot("02-waiting");
   await show({ phase: "downloading", library, downloaded: 412, total: 1280 });
-  await ctx.shot("02-downloading");
+  await ctx.shot("03-downloading");
+  await ctx.click("[data-library-switch] button");
+  await atRest();
+
   await show({
     phase: "failed",
     library,
     error: "That library was made by a newer version of Pond.",
   });
-  await ctx.shot("03-failed");
-  await show({
-    phase: "opening",
-    library: { name: "Pond", icon: null },
-    waiting: "transfer",
+  await ctx.shot("04-failed");
+  await ctx.key("Escape");
+  await atRest();
+
+  const first = (await ctx.query("library.info", {})).path;
+  const folder = path.join(path.dirname(first), "second");
+  mkdirSync(folder, { recursive: true });
+  const run = (name, params) =>
+    void page(
+      `window.pond.query(${JSON.stringify(name)}, ${JSON.stringify(params)})`,
+    ).catch((/** @type {unknown} */ cause) =>
+      console.log(`The reload ended ${name} early: ${String(cause)}`),
+    );
+  await ctx.record("05-switch", async () => {
+    await ctx.wait(500);
+    run("library.createAt", { path: folder, name: "Personal" });
+    await ctx.wait(2800);
+    run("library.switchTo", { path: first });
+    await ctx.wait(2800);
   });
-  await ctx.shot("04-default-logo");
+  await atRest();
+  await ctx.shot("06-switched-back");
 };

@@ -244,8 +244,16 @@ function context(main) {
         .finally(() => {
           done = true;
         });
+      /** A reload drops the surface under a pending capture; the last frame stays on screen meanwhile. */
       const capture = () =>
-        within(10_000, win.webContents.capturePage(), "capturePage");
+        within(10_000, win.webContents.capturePage(), "capturePage").catch(
+          (/** @type {unknown} */ error) => {
+            const lost =
+              error instanceof Error && error.message === "UnknownVizError";
+            if (!lost) throw error;
+            return null;
+          },
+        );
       /** beginFrameSubscription caps at 30fps in Electron; capturePage resolves once per vsync if the next request is already queued. */
       let next = capture();
       for (;;) {
@@ -253,7 +261,9 @@ function context(main) {
         const index = slot();
         const finished = done;
         if (!finished) next = capture();
-        if (index >= written) await deliver(index, image);
+        if (image && !image.isEmpty() && index >= written) {
+          await deliver(index, image);
+        }
         if (finished) break;
       }
       const end = slot();
