@@ -3,13 +3,15 @@
 }
 
 .board {
+  /* Some themes solve --ds-accent-tint to an opaque color, so fills over the canvas thin the accent instead. */
+  --canvas-accent-fill: color-mix(in srgb, var(--ds-accent) 15%, transparent);
   --xy-background-color: transparent;
   --xy-background-pattern-color: var(--ds-foreground-tertiary);
   --xy-edge-stroke-width: 1.5;
   --xy-edge-stroke-selected: var(--ds-accent);
   --xy-connectionline-stroke: var(--ds-accent);
   --xy-connectionline-stroke-width: 1.5;
-  --xy-selection-background-color: var(--ds-accent-tint);
+  --xy-selection-background-color: var(--canvas-accent-fill);
   --xy-selection-border: 1px solid var(--ds-accent);
   --xy-node-border-radius: 0;
   --xy-resize-background-color: var(--ds-accent);
