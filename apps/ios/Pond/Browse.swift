@@ -102,7 +102,7 @@ struct Sidebar: View {
         Text(count.formatted()).foregroundStyle(.secondary).monospacedDigit()
       }
     } icon: {
-      Image(systemName: symbol).foregroundStyle(.tint)
+      Image(systemName: symbol).foregroundStyle(.secondary)
     }
     .tag(scope)
     .accessibilityValue("\(count) Saves")
@@ -223,13 +223,15 @@ struct FolderPicker: View {
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .confirmationAction) {
-          Button("Done") { dismiss() }
+          Button("Done", systemImage: "checkmark") { dismiss() }
         }
       }
       .sheet(item: $naming) { naming in
         FolderNameSheet(library: library, naming: naming) { folder in toggle(folder.id) }
       }
     }
+    /// A card that floats over the Save, as Linear's pickers do, and grows for long folder lists.
+    .presentationDetents([.medium, .large])
   }
 
   private func toggle(_ id: String) {

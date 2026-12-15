@@ -63,6 +63,9 @@ struct SaveView: View {
       .padding(.bottom, 32)
     }
     .scrollDismissesKeyboard(.interactively)
+    .safeAreaInset(edge: .bottom) {
+      if !save.trashed && focus == nil { actionBar }
+    }
     .sensoryFeedback(.selection, trigger: save.rating)
     .sensoryFeedback(.impact(weight: .light), trigger: save.favorite)
     .navigationBarTitleDisplayMode(.inline)
@@ -79,13 +82,8 @@ struct SaveView: View {
             .tint(save.favorite ? DS.danger : DS.foregroundPrimary)
         }
       }
-      if let url = URL(string: save.url), url.scheme?.hasPrefix("http") == true {
-        ToolbarItem(placement: .topBarTrailing) {
-          ShareLink(item: url).tint(DS.foregroundPrimary)
-        }
-      }
       ToolbarItem(placement: .topBarTrailing) {
-        Menu("More", systemImage: "ellipsis.circle") {
+        Menu("More", systemImage: "ellipsis") {
           SaveActions(library: library, save: save, filing: $filing, deleting: $deleting) { updated in
             take(updated)
           }
@@ -250,6 +248,52 @@ struct SaveView: View {
     }
   }
 
+  /// The Save's main actions as two wide capsules along the bottom, as Family puts Swap and Send.
+  @ViewBuilder
+  private var actionBar: some View {
+    let link = URL(string: save.url).flatMap { $0.scheme?.hasPrefix("http") == true ? $0 : nil }
+    let viewable = !save.media.isEmpty
+    if link != nil || viewable {
+      HStack(spacing: 12) {
+        if let link {
+          Button { openURL(link) } label: {
+            Label("Open Link", systemImage: "safari").frame(maxWidth: .infinity)
+          }
+          .buttonStyle(.borderedProminent)
+          .tint(DS.foregroundPrimary)
+          .foregroundStyle(Color(.systemBackground))
+          ShareLink(item: link) {
+            Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+          }
+          .buttonStyle(.borderedProminent)
+          .tint(Color(.secondarySystemBackground))
+          .foregroundStyle(.primary)
+        } else {
+          Button { viewing = true } label: {
+            Label("View Full Screen", systemImage: "arrow.up.left.and.arrow.down.right")
+              .frame(maxWidth: .infinity)
+          }
+          .buttonStyle(.borderedProminent)
+          .tint(DS.foregroundPrimary)
+          .foregroundStyle(Color(.systemBackground))
+        }
+      }
+      .font(.body.weight(.semibold))
+      .buttonBorderShape(.capsule)
+      .controlSize(.large)
+      .padding(.horizontal, 16)
+      .padding(.top, 12)
+      .padding(.bottom, 8)
+      .background {
+        LinearGradient(
+          colors: [Color(.systemBackground).opacity(0), Color(.systemBackground)],
+          startPoint: .top, endPoint: .init(x: 0.5, y: 0.35)
+        )
+        .ignoresSafeArea()
+      }
+    }
+  }
+
   private func addTag() {
     let tag = newTag.trimmingCharacters(in: .whitespacesAndNewlines)
     newTag = ""
@@ -410,7 +454,8 @@ struct Pill: View {
   }
 }
 
-/// Rows of facts on one rounded card, with hairlines between them.
+/// Rows of facts under a heading, label on the left and value on the right, as Family and Aave
+/// list an asset's details.
 struct DetailsCard<Content: View>: View {
   @ViewBuilder let content: Content
 
@@ -419,17 +464,8 @@ struct DetailsCard<Content: View>: View {
       Text("Details")
         .font(.footnote.weight(.medium))
         .foregroundStyle(.secondary)
-        .padding(.leading, 16)
         .accessibilityAddTraits(.isHeader)
-      VStack(spacing: 0) {
-        Group(subviews: content) { rows in
-          ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-            if index > 0 { Divider().padding(.leading, 16) }
-            row
-          }
-        }
-      }
-      .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 16))
+      VStack(spacing: 0) { content }
     }
   }
 }
@@ -451,8 +487,7 @@ struct DetailRow<Value: View>: View {
       value
     }
     .font(.subheadline)
-    .padding(.horizontal, 16)
-    .frame(minHeight: 44)
+    .frame(minHeight: 36)
   }
 }
 

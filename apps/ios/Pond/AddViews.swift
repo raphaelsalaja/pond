@@ -37,7 +37,7 @@ struct AddLinkView: View {
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button("Cancel") { dismiss() }
+          Button("Cancel", systemImage: "xmark") { dismiss() }
         }
         ToolbarItem(placement: .confirmationAction) {
           if sending {
@@ -49,6 +49,7 @@ struct AddLinkView: View {
       }
       .onAppear { focused = true }
     }
+    .presentationDetents([.medium])
   }
 
   private func send() {
