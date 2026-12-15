@@ -25,21 +25,24 @@ function planLine(account: PondSyncAccountInfo): string {
   }
 }
 
-/** The signed-in Pond Sync account: who, which plan, and how much it holds. */
-export function PondAccountSection({
-  syncing,
-  lastSyncedAt,
-}: {
-  syncing: boolean;
-  /** Storage used changes with each sync, so the account is read again after one. */
-  lastSyncedAt: number | null;
-}) {
-  const client = useQueryClient();
-  const account = useQuery({
+/** The Pond Sync account. Storage used changes with each sync, so it's read again after one. */
+export function usePondAccount(lastSyncedAt: number | null) {
+  return useQuery({
     queryKey: [...POND_ACCOUNT_KEY, lastSyncedAt],
     queryFn: () => window.pond.query("pondSync.account", {}),
     placeholderData: (previous) => previous,
   });
+}
+
+/** The signed-in Pond Sync account: who, which plan, and how much it holds. */
+export function PondAccountSection({
+  syncing,
+  account,
+}: {
+  syncing: boolean;
+  account: ReturnType<typeof usePondAccount>;
+}) {
+  const client = useQueryClient();
   const billing = useMutation({
     mutationFn: async (
       page: PondSyncQueryInputs["pondSync.openBilling"]["page"],

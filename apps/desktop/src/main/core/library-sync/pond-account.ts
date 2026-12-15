@@ -60,8 +60,8 @@ function infoOf(account: PondSyncAccount) {
 
 export interface PondAccountDeps {
   secrets: SecretStore;
-  /** Where a new sign-in goes. A signed-in computer keeps the server it signed in to. */
-  server: string;
+  /** Where a new sign-in goes. Null when there's no server. A signed-in computer keeps the server it signed in to. */
+  server: string | null;
   deviceName: string;
   fetch?: typeof fetch;
 }
@@ -92,10 +92,10 @@ export function createPondAccount(deps: PondAccountDeps) {
     else await deps.secrets.deleteSecret(KEYCHAIN_POND_SYNC);
   }
 
-  const clientFor = (current: Session | null) =>
+  const clientFor = (current: Session) =>
     createPondSyncClient({
-      url: current?.server ?? deps.server,
-      token: current?.token,
+      url: current.server,
+      token: current.token,
       fetch: deps.fetch,
     });
 
@@ -137,8 +137,12 @@ export function createPondAccount(deps: PondAccountDeps) {
     },
 
     async requestCode(email: string): Promise<{ ok: true } | Failed> {
+      if (!deps.server) return { ok: false, reason: "unreachable" };
       try {
-        await clientFor(null).requestCode(email);
+        await createPondSyncClient({
+          url: deps.server,
+          fetch: deps.fetch,
+        }).requestCode(email);
         return { ok: true };
       } catch (cause) {
         return { ok: false, reason: failureOf(cause, "bad_email") };
@@ -146,12 +150,12 @@ export function createPondAccount(deps: PondAccountDeps) {
     },
 
     async signIn(email: string, code: string): Promise<{ ok: true } | Failed> {
+      if (!deps.server) return { ok: false, reason: "unreachable" };
       try {
-        const signed = await clientFor(null).signIn(
-          email,
-          code.replaceAll(/\s/g, ""),
-          deps.deviceName,
-        );
+        const signed = await createPondSyncClient({
+          url: deps.server,
+          fetch: deps.fetch,
+        }).signIn(email, code.replaceAll(/\s/g, ""), deps.deviceName);
         await save({
           server: deps.server,
           email: signed.account.email,

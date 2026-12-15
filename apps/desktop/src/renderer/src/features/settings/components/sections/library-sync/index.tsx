@@ -11,7 +11,7 @@ import { THIS_DEVICE } from "@/shared/lib/platform";
 import { notify } from "@/shared/lib/toast";
 import { StatusCard } from "../status-card";
 import { PairDialog } from "./pair-dialog";
-import { PondAccountSection } from "./pond-account";
+import { PondAccountSection, usePondAccount } from "./pond-account";
 import { SetupDialog } from "./setup-dialog";
 import { progressLine, statusCopy } from "./status";
 
@@ -53,6 +53,8 @@ export function LibrarySyncSection() {
     },
   });
   const refresh = () => void client.invalidateQueries({ queryKey: STATUS_KEY });
+  const account = usePondAccount(status.data?.lastSyncedAt ?? null);
+  const offersPondSync = Boolean(account.data?.server);
 
   return (
     <Settings.Page>
@@ -60,9 +62,9 @@ export function LibrarySyncSection() {
         <Settings.HeaderText>
           <Settings.Title>Sync</Settings.Title>
           <Settings.Description>
-            Keep this Library the same on your computers through Pond Sync or a
-            storage bucket you own. Pond encrypts every file before it leaves{" "}
-            {THIS_DEVICE}.
+            Keep this Library the same on your computers through{" "}
+            {offersPondSync ? "Pond Sync or " : null}a storage bucket you own.
+            Pond encrypts every file before it leaves {THIS_DEVICE}.
           </Settings.Description>
         </Settings.HeaderText>
       </Settings.Header>
@@ -103,14 +105,24 @@ export function LibrarySyncSection() {
       ) : null}
       <PondAccountSection
         syncing={status.data?.service === "pond"}
-        lastSyncedAt={status.data?.lastSyncedAt ?? null}
+        account={account}
       />
       {status.data?.state === "off" ||
       status.data?.blockedBy === "iCloud Drive" ? (
         <ICloudSection />
       ) : null}
       {settingUp ? (
-        <SetupDialog onClose={() => setSettingUp(false)} onChanged={refresh} />
+        <SetupDialog
+          pondSync={
+            offersPondSync
+              ? account.data?.signedIn
+                ? "signed_in"
+                : "signed_out"
+              : null
+          }
+          onClose={() => setSettingUp(false)}
+          onChanged={refresh}
+        />
       ) : null}
     </Settings.Page>
   );

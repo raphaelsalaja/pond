@@ -37,7 +37,8 @@ export interface PondSyncAccountInfo {
 }
 
 export type PondSyncAccountState =
-  | { signedIn: false; server: string }
+  /** `server` is null when there is no Pond Sync server to sign in to. */
+  | { signedIn: false; server: string | null }
   | {
       signedIn: true;
       server: string;

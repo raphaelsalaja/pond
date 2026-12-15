@@ -94,6 +94,7 @@ it("sets up sync in an empty bucket and shows the recovery code once", async () 
   bridge.use({
     query: {
       "librarySync.status": () => OFF,
+      "pondSync.account": () => ({ signedIn: false, server: null }),
       "librarySync.checkBucket": (input) => {
         calls.push(
           input.kind === "pond"
@@ -111,8 +112,11 @@ it("sets up sync in an empty bucket and shows the recovery code once", async () 
   const view = await render();
   try {
     expect(view.host.textContent).toContain("Sync Is Off");
+    expect(document.body.textContent).not.toContain("Pond Sync");
     await click("Set Up Sync");
-    await choose("Your Own Bucket");
+    expect(document.body.textContent).toContain("Connect a Bucket");
+    expect(document.body.textContent).not.toContain("Pond Sync");
+    button("Cancel");
     await click("Connect");
     expect(document.body.textContent).toContain("Enter the bucket's name.");
     expect(calls).toEqual([]);
@@ -147,13 +151,13 @@ it("says why a bucket can't be used", async () => {
   bridge.use({
     query: {
       "librarySync.status": () => OFF,
+      "pondSync.account": () => ({ signedIn: false, server: null }),
       "librarySync.checkBucket": () => ({ ok: false, reason: "keys_rejected" }),
     },
   });
   const view = await render();
   try {
     await click("Set Up Sync");
-    await choose("Your Own Bucket");
     await userEvent.fill(field("Bucket"), "pond");
     await userEvent.fill(field("Access Key ID"), "key");
     await userEvent.fill(field("Secret Access Key"), "wrong");
@@ -240,7 +244,7 @@ it("points the iPhone at Pond Sync instead of a code when the Library syncs ther
       },
       "pondSync.account": () => ({
         signedIn: false,
-        server: "https://sync.pond.so",
+        server: "https://sync.example.com",
       }),
     },
   });
@@ -328,7 +332,7 @@ it("signs in to Pond Sync with an emailed code and syncs the open Library there"
         signedIn
           ? {
               signedIn: true,
-              server: "https://sync.pond.so",
+              server: "https://sync.example.com",
               email: "fish@example.com",
               account: {
                 email: "fish@example.com",
@@ -344,7 +348,7 @@ it("signs in to Pond Sync with an emailed code and syncs the open Library there"
               },
               error: null,
             }
-          : { signedIn: false, server: "https://sync.pond.so" },
+          : { signedIn: false, server: "https://sync.example.com" },
       "pondSync.requestCode": (input) => {
         calls.push(`code for ${input.email}`);
         return { ok: true };

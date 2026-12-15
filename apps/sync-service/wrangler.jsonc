@@ -8,10 +8,10 @@
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
   "vars": {
-    "PUBLIC_URL": "https://sync.pond.so",
+    "PUBLIC_URL": "https://sync.example.com",
     "QUOTA_GB": "100",
     "TRIAL_DAYS": "14",
-    "EMAIL_FROM": "Pond <sync@pond.so>",
+    "EMAIL_FROM": "Pond <sync@example.com>",
   },
   "d1_databases": [
     {

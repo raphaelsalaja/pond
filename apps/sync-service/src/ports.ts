@@ -57,7 +57,7 @@ export interface Mailer {
 }
 
 export interface Config {
-  /** Where the service answers, such as `https://sync.pond.so`, for Stripe's return links. */
+  /** Where the service answers, such as `https://sync.example.com`, for Stripe's return links. */
   publicUrl: string;
   /** Storage each account gets, in bytes. */
   quotaBytes: number;

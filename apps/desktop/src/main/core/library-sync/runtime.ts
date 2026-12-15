@@ -1,6 +1,6 @@
 /** The Library sync service the app runs, wired to the keychain, the app data folder, S3 and Pond Sync. */
 import { hostname } from "node:os";
-import { createS3Store, POND_SYNC_URL } from "@pond/sync";
+import { createS3Store } from "@pond/sync";
 import { net } from "electron";
 import { deleteSecret, getSecret, setSecret } from "../../keychain";
 import { appDataRoot } from "../../paths";
@@ -13,10 +13,10 @@ import { createLibrarySyncService } from "./service";
 const secrets = { getSecret, setSecret, deleteSecret };
 const deviceName = hostname().replace(/\.local$/i, "") || "Computer";
 
-/** `POND_SYNC_URL` points a development build at a Pond Sync server of its own. */
+/** Pond runs no Pond Sync server yet, so Settings offers it only when `POND_SYNC_URL` names one. */
 export const pondAccount = createPondAccount({
   secrets,
-  server: process.env["POND_SYNC_URL"] || POND_SYNC_URL,
+  server: process.env["POND_SYNC_URL"] || null,
   deviceName,
 });
 
