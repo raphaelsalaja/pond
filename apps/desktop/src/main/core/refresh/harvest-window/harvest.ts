@@ -127,7 +127,12 @@ async function readLeasedPage(
 
   try {
     const contents = win.webContents;
-    const navOk = await navigateWithTimeout(win, navUrl, NAV_TIMEOUT_MS);
+    const navOk = await navigateWithTimeout(
+      win,
+      navUrl,
+      NAV_TIMEOUT_MS,
+      args.signal,
+    );
     if (!navOk) {
       log.warn("[pond refresh:window] navigate failed", {
         originalUrl: args.url,
