@@ -33,8 +33,8 @@ exports.run = async (ctx) => {
       if (!arrow) return null;
       return {
         edge: arrow.getAttribute("data-edge"),
-        left: Number.parseFloat(arrow.style.left),
-        width: arrow.getBoundingClientRect().width,
+        left: Number.parseFloat(arrow.dataset.arrowX),
+        outlined: Boolean(arrow.querySelector("svg path")?.getAttribute("d")),
         windowWidth: window.innerWidth,
       };
     })()`,
@@ -43,7 +43,7 @@ exports.run = async (ctx) => {
   if (
     !anchor ||
     anchor.edge !== "top" ||
-    anchor.width !== 20 ||
+    !anchor.outlined ||
     Math.abs(anchor.left - anchor.windowWidth / 2) > 1
   ) {
     throw new Error("The tray panel anchor arrow is missing or misaligned");
@@ -123,7 +123,7 @@ exports.run = async (ctx) => {
       if (!arrow) return null;
       return {
         edge: arrow.getAttribute("data-edge"),
-        left: Number.parseFloat(arrow.style.left),
+        left: Number.parseFloat(arrow.dataset.arrowX),
       };
     })()`,
     { window: edgePanel },
@@ -137,6 +137,8 @@ exports.run = async (ctx) => {
       `The tray panel anchor arrow does not follow the tray icon: ${JSON.stringify({ center: anchor, edge: edgeAnchor })}`,
     );
   }
+  await ctx.wait(500);
+  await shot(`03-edge-${ctx.theme}`, edgePanel);
 
   const bottomAnchor = {
     x: edgeArea.x + 400,
@@ -168,4 +170,6 @@ exports.run = async (ctx) => {
       "The tray panel anchor arrow does not flip above the tray icon",
     );
   }
+  await ctx.wait(500);
+  await shot(`04-bottom-${ctx.theme}`, bottomPanel);
 };

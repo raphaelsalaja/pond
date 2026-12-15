@@ -16,7 +16,7 @@ export interface Rect {
 const TRAY_PANEL_WIDTH = 368;
 const TRAY_PANEL_HEIGHT = 560;
 const EDGE_GAP = 8;
-const ARROW_EDGE_MARGIN = 34;
+const ARROW_EDGE_MARGIN = 40;
 
 function distance(area: Rect, point: Point): number {
   const dx = Math.max(area.x - point.x, 0, point.x - (area.x + area.width));

@@ -66,7 +66,7 @@ describe("trayPanelArrowPosition", () => {
         { x: 1420, y: 0, width: 20, height: 24 },
         { x: 1064, y: 25, width: 368, height: 560 },
       ).windowX,
-    ).toBe(334);
+    ).toBe(328);
   });
 
   it("flips to the bottom edge when the panel opens above the tray icon", () => {
