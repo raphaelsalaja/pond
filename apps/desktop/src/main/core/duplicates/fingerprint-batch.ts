@@ -2,8 +2,16 @@ import type Database from "better-sqlite3";
 import { fileSize } from "../../lib/file-size";
 import { classifyPendingAssets } from "./asset-index";
 import type { FingerprintOutcome } from "./fingerprint-compute";
-import { nextFingerprintJobs, recordFingerprint } from "./fingerprints";
-import type { FingerprintAlgorithm, FingerprintJob } from "./fingerprints";
+import {
+  nextFingerprintJobs,
+  recordFingerprint,
+  sweepDone,
+} from "./fingerprints";
+import type {
+  FingerprintAlgorithm,
+  FingerprintJob,
+  FingerprintSweep,
+} from "./fingerprints";
 
 const FINGERPRINT_BATCH_SIZE = 25;
 
@@ -18,12 +26,15 @@ export interface FingerprintBatchDeps {
   /** Quitting or switching Libraries ends the worker mid-file. That is not a failed attempt. */
   closing?: () => boolean;
   now?: () => number;
+  /** Carries the search for work across batches. Without it each batch looks through every file. */
+  sweep?: FingerprintSweep;
 }
 
 export type FingerprintBatchResult =
   | { state: "classified"; count: number }
   | { state: "fingerprinted"; count: number }
   | { state: "stopped"; count: number }
+  | { state: "searching" }
   | { state: "idle" };
 
 async function runJob(
@@ -83,11 +94,24 @@ export async function runFingerprintBatch(
 ): Promise<FingerprintBatchResult> {
   const classified = classifyPendingAssets(sqlite);
   if (classified > 0) return { state: "classified", count: classified };
-  const jobs = nextFingerprintJobs(sqlite, limit, deps.now?.() ?? Date.now());
-  if (jobs.length === 0) return { state: "idle" };
+  const { sweep } = deps;
+  const from = sweep ? { ...sweep } : null;
+  const jobs = nextFingerprintJobs(
+    sqlite,
+    limit,
+    deps.now?.() ?? Date.now(),
+    sweep,
+  );
+  if (jobs.length === 0) {
+    return { state: sweep && !sweepDone(sweep) ? "searching" : "idle" };
+  }
   let count = 0;
   for (const job of jobs) {
-    if (deps.shouldStop?.()) return { state: "stopped", count };
+    if (deps.shouldStop?.()) {
+      /** The files not reached are found again from where this batch began. */
+      if (sweep && from) Object.assign(sweep, from);
+      return { state: "stopped", count };
+    }
     await runJob(sqlite, job, deps);
     count += 1;
   }

@@ -11,6 +11,7 @@ import pLimit from "p-limit";
 import { ulid } from "ulid";
 import type { Db } from "../../db";
 import { getDb } from "../../db";
+import { nextTurn } from "../../lib/next-turn";
 import { persistSave } from "../persist-save";
 import { kickReconciler } from "../pipeline/reconciler-client";
 import { maxAttemptsFor } from "../pipeline/specs";
@@ -20,7 +21,8 @@ import {
 } from "../pipeline/workers/capture-tweet";
 import { postCardFilePlausible } from "./harvest-window/screenshot-plausibility";
 
-const PAGE_SIZE = 200;
+/** Each row parses a post's whole raw JSON, so a page stays small enough to hold the thread for a few milliseconds. */
+const PAGE_SIZE = 50;
 const MAX_INFLIGHT = 1;
 /** Bump when structured renderer support changes enough to reopen repairs that already failed. */
 const POST_CARD_REPAIR_VERSION = 2;
@@ -153,14 +155,27 @@ export async function startThreadsCardBackfill(
 }> {
   const db = await runtime.getDb();
   let recaptured = 0;
-  let offset = 0;
   const limit = pLimit(MAX_INFLIGHT);
   const jobs: Array<Promise<void>> = [];
   const liveReplies: Array<BackfillRow> = [];
   const budget = runtime.renderBudget ?? RENDERS_PER_LAUNCH;
   let deferred = false;
 
-  scan: for (;;) {
+  const posts = db
+    .select({ id: saves.id })
+    .from(saves)
+    .where(
+      and(
+        inArray(saves.source, ["twitter", "threads", "bluesky"]),
+        inArray(saves.status, ["complete", "failed"]),
+        isNull(saves.deletedAt),
+      ),
+    )
+    .all()
+    .map((row) => row.id);
+
+  scan: for (let start = 0; start < posts.length; start += PAGE_SIZE) {
+    if (start > 0) await nextTurn();
     const page = db
       .select({
         id: saves.id,
@@ -169,18 +184,8 @@ export async function startThreadsCardBackfill(
         files: saves.files,
       })
       .from(saves)
-      .where(
-        and(
-          inArray(saves.source, ["twitter", "threads", "bluesky"]),
-          inArray(saves.status, ["complete", "failed"]),
-          isNull(saves.deletedAt),
-        ),
-      )
-      .limit(PAGE_SIZE)
-      .offset(offset)
+      .where(inArray(saves.id, posts.slice(start, start + PAGE_SIZE)))
       .all();
-    if (page.length === 0) break;
-    offset += page.length;
 
     for (const row of page) {
       const source = row.source;
@@ -239,8 +244,6 @@ export async function startThreadsCardBackfill(
         }),
       );
     }
-
-    if (page.length < PAGE_SIZE) break;
   }
 
   await Promise.all(jobs);

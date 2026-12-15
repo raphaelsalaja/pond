@@ -12,17 +12,29 @@ import { computeFingerprint } from "./fingerprint-compute";
 import {
   clearUnavailableFingerprints,
   deleteOrphanFingerprints,
+  startSweep,
 } from "./fingerprints";
 
 const PAUSE_POLL_MS = 5000;
 const BATCH_GAP_MS = 250;
 const KICK_DELAY_MS = 2000;
+/** Between searches that found nothing yet, long enough for queued clicks and queries to run. */
+const SEARCH_GAP_MS = 30;
+const GAP_AFTER = {
+  classified: BATCH_GAP_MS,
+  fingerprinted: BATCH_GAP_MS,
+  searching: SEARCH_GAP_MS,
+  stopped: PAUSE_POLL_MS,
+};
 
 let started = false;
 let running = false;
 let timer: NodeJS.Timeout | null = null;
 let thermal: ThermalState = "unknown";
 let swept = false;
+let sweep = startSweep();
+/** Files changed behind the current sweep, so another one follows it. */
+let stale = false;
 let rerun = false;
 
 function schedule(delay: number): void {
@@ -32,6 +44,10 @@ function schedule(delay: number): void {
     void labelWork("fingerprints", tick);
   }, delay);
   timer.unref?.();
+}
+
+function markStale(): void {
+  if (sweep.algorithm > 0 || sweep.after !== "") stale = true;
 }
 
 function onThermalStateChange(event: { state: ThermalState }): void {
@@ -79,15 +95,23 @@ async function tick(): Promise<void> {
       compute: computeFingerprint,
       shouldStop: () => !started || paused(),
       closing: () => !started,
+      sweep,
     });
+    if (result.state === "classified") markStale();
     if (result.state === "idle") {
+      sweep = startSweep();
+      if (stale) {
+        stale = false;
+        schedule(BATCH_GAP_MS);
+        return;
+      }
       if (!swept) {
         swept = true;
         deleteOrphanFingerprints(sqlite);
       }
       return;
     }
-    schedule(result.state === "stopped" ? PAUSE_POLL_MS : BATCH_GAP_MS);
+    schedule(GAP_AFTER[result.state]);
   } catch (error) {
     log.warn("[pond duplicates] fingerprint batch failed", error);
     schedule(PAUSE_POLL_MS);
@@ -100,12 +124,15 @@ async function tick(): Promise<void> {
 /** Called when a Save's files may have changed; the worker wakes, drains what is new, and goes back to sleep. */
 export function kickFingerprintWorker(): void {
   swept = false;
+  markStale();
   schedule(KICK_DELAY_MS);
 }
 
 export async function startFingerprintWorker(): Promise<void> {
   if (started) return;
   started = true;
+  sweep = startSweep();
+  stale = false;
   thermal =
     process.platform === "darwin"
       ? powerMonitor.getCurrentThermalState()
