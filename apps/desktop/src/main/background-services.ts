@@ -50,6 +50,7 @@ import {
 import { recoverInterruptedSyncs, subscribeToSyncStatus } from "./core/sync";
 import { startLaunchSync } from "./core/sync/launch";
 import { flushTagsDump, hydrateTagsFromBundle } from "./core/tags-bundle";
+import { closeTrayPanel } from "./core/tray-panel";
 import {
   registerCacheMaintenanceCron,
   registerInboxSnoozeCron,
@@ -349,6 +350,7 @@ export async function stopBackgroundServices(
   closeCombineImagesWindow();
   closeFileRingOverlay();
   closeQuickCapture();
+  closeTrayPanel();
   try {
     await withDeadline(
       Promise.all([

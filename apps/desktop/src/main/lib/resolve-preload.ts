@@ -15,6 +15,7 @@ export function resolvePreload(
     | "combine-images.cjs"
     | "file-ring.cjs"
     | "quick-capture.cjs"
+    | "tray-panel.cjs"
     | "missing-library.cjs"
     | "remote-library.cjs"
     | "preview.cjs"

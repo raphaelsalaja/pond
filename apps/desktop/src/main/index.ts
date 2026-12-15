@@ -446,10 +446,12 @@ function loadWindowHandlers(): void {
   void Promise.all([
     import("./ipc/file-ring-overlay"),
     import("./ipc/quick-capture-overlay"),
+    import("./ipc/tray-panel"),
   ])
-    .then(([fileRing, quickCapture]) => {
+    .then(([fileRing, quickCapture, trayPanel]) => {
       fileRing.registerFileRingOverlayIpc();
       quickCapture.registerQuickCaptureIpc();
+      trayPanel.registerTrayPanelIpc();
     })
     .catch((cause: unknown) =>
       log.error("[pond] overlay handlers failed to load", cause),

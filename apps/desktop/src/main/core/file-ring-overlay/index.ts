@@ -18,6 +18,10 @@ export function fileRingOverlaySnapshot(): FileRingOverlaySnapshot | null {
   return snapshot;
 }
 
+export function fileRingOverlayWindow(): BrowserWindow | null {
+  return overlay && !overlay.isDestroyed() ? overlay : null;
+}
+
 export function isFileRingOverlayOpen(): boolean {
   return overlay !== null;
 }
