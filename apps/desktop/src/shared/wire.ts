@@ -23,7 +23,16 @@ export interface WireRow {
 
 /** `interface` types get no implicit index signature, so `WireRow` cannot describe these. */
 
-export type WirePrefsPatch = { [K in keyof Prefs]?: Partial<Prefs[K]> };
+/** Folder and Saved View settings are merged field by field, so a patch names only what changed. */
+type PrefsEntriesKey = "folderViews" | "savedViewViews";
+
+export type PrefsSectionPatch<K extends keyof Prefs> =
+  | Partial<Prefs[K]>
+  | (K extends PrefsEntriesKey
+      ? Record<string, Partial<Prefs[K][string]>>
+      : never);
+
+export type WirePrefsPatch = { [K in keyof Prefs]?: PrefsSectionPatch<K> };
 
 export interface WireTask {
   op: Op;

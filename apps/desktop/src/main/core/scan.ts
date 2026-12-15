@@ -63,6 +63,7 @@ import { startLibraryWatch } from "./library-watch";
 import type { LibraryChanges } from "./library-watch";
 import { reconcileLibraryMemory } from "./memory/library-memory";
 import { reloadOrganizationBundle } from "./organization-bundle";
+import { reloadLibraryPrefs } from "./prefs";
 import { libraryMediaMetadata } from "./storage/library-media-storage";
 import { reloadTagsWithActions } from "./tags-bundle";
 
@@ -84,6 +85,7 @@ export async function reconcileLibrary(): Promise<{
       /** Memory is a few small files, so it's back before the Saves scan, which can take minutes on a fresh index. */
       await reconcileMemoryQuietly(db, root);
       await reconcileExcerptsQuietly(db, root);
+      await reloadLibraryPrefs();
       return reconcileLibraryIndex({
         db,
         root,
@@ -142,6 +144,7 @@ async function reconcileLibraryChanges(
   changes: LibraryChanges,
 ): Promise<void> {
   if (libraryRoot() !== root) return;
+  if (changes.settings) await reloadLibraryPrefs();
   await runLibraryTransfer(async () => {
     const db = await getDb();
     if (changes.memory) await reconcileMemoryQuietly(db, root);

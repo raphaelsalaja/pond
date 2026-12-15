@@ -5,6 +5,7 @@ import type { FieldId, Predicate, Query } from "@pond/schema/filters/types";
 import { EMPTY_QUERY } from "@pond/schema/filters/types";
 import { useSelector } from "@tanstack/react-store";
 import { Store } from "@tanstack/store";
+import { dequal } from "dequal/lite";
 import { useMemo } from "react";
 import { z } from "zod";
 import type { SortDir } from "@/features/library/hooks/use-filtered-saves";
@@ -35,8 +36,15 @@ import {
 } from "@/features/search/query";
 import { destinationControls } from "@/shared/lib/library-nav";
 import { notify } from "@/shared/lib/toast";
-import { saveFolderPresentation } from "./folder-presentation";
-import type { FolderPresentation } from "./folder-presentation";
+import { getPrefsSnapshot } from "@/shared/state/prefs";
+import {
+  saveFolderPresentation,
+  sharedViewSettings,
+} from "./folder-presentation";
+import type {
+  FolderPresentation,
+  FolderViewSettings,
+} from "./folder-presentation";
 import { getLibraryNav } from "./library-chrome";
 
 export type Combinator = "and" | "or";
@@ -94,22 +102,6 @@ interface ViewStoreState {
   visualProbe: VisualProbe | null;
 }
 
-function readInitialLayout(): LayoutValue {
-  const raw = readViewPref("view");
-  return raw && isLayoutValue(raw) ? raw : "waterfall";
-}
-
-function readInitialZoom(): number {
-  if (!globalThis.window) return ZOOM_DEFAULT;
-  try {
-    const raw = window.localStorage.getItem(ZOOM_STORAGE_KEY);
-    const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
-    return Number.isFinite(parsed) ? clampZoom(parsed) : ZOOM_DEFAULT;
-  } catch {
-    return ZOOM_DEFAULT;
-  }
-}
-
 const PersistedFilters = z.object({
   rows: z.array(PredicateSchema),
   combinator: z.enum(["and", "or"]),
@@ -152,15 +144,10 @@ export function initialViewState(): ViewStoreState {
     query: EMPTY_QUERY,
     inheritedQuery: EMPTY_QUERY,
     presentationFolderId: null,
-    randomSeed: readViewPref("seed") ?? "pond",
-    layout: readInitialLayout(),
-    sortKey: readViewPref("sort") ?? "savedAt",
-    sortDir: readViewPref("dir") === "asc" ? "asc" : "desc",
+    ...sharedViewSettings(),
     urlSort: null,
-    zoom: readInitialZoom(),
     capture: false,
     activeViewId: null,
-    includeSubfolders: readViewPref("subfolders") !== "0",
     semanticQuery: null,
     visualProbe: null,
   };
@@ -391,7 +378,7 @@ export function setIncludeSubfolders(include: boolean): void {
     writeViewPref("subfolders", include ? "1" : "0");
   }
   store.setState((s) => ({ ...s, includeSubfolders: include }));
-  persistPresentation();
+  persistPresentation({ includeSubfolders: include });
 }
 
 export function useIncludeSubfolders(): boolean {
@@ -487,53 +474,70 @@ export function setCombinator(combinator: Combinator): void {
   );
 }
 
-function folderPresentationSnapshot(): Omit<
-  FolderPresentation,
-  "manualOrder" | "pinnedIds" | "coverSaveId"
-> {
-  const state = store.state;
+function viewSettingsOf(settings: FolderViewSettings): FolderViewSettings {
   return {
-    layout: state.layout,
-    sortKey: state.sortKey,
-    sortDir: state.sortDir,
-    zoom: state.zoom,
-    includeSubfolders: state.includeSubfolders,
-    randomSeed: state.randomSeed,
+    layout: settings.layout,
+    sortKey: settings.sortKey,
+    sortDir: settings.sortDir,
+    zoom: clampZoom(settings.zoom),
+    includeSubfolders: settings.includeSubfolders,
+    randomSeed: settings.randomSeed,
   };
 }
-function persistPresentation(): void {
+
+/** Writes still on their way to main. Until they land, stored settings are older than the view. */
+let pendingWrites = 0;
+
+function persistPresentation(changed: Partial<FolderViewSettings>): void {
   const id = store.state.presentationFolderId;
   if (!id) return;
-  void saveFolderPresentation(id, folderPresentationSnapshot()).catch(() =>
-    notify({
-      id: "folder-view-save",
-      title: "Couldn't save folder view settings",
-    }),
-  );
+  pendingWrites += 1;
+  void saveFolderPresentation(id, changed)
+    .then(
+      () => true,
+      () => {
+        notify({
+          id: "folder-view-save",
+          title: "Couldn't save folder view settings",
+        });
+        return false;
+      },
+    )
+    .then((saved) => {
+      pendingWrites -= 1;
+      const open = store.state.presentationFolderId;
+      const stored = open ? getPrefsSnapshot()?.folderViews[open] : undefined;
+      if (saved && stored) followFolderPresentation(stored);
+    });
 }
+
+/** Shows settings the open folder got elsewhere, such as on another Mac. */
+function followFolderPresentation(presentation: FolderPresentation): void {
+  if (pendingWrites > 0) return;
+  const next = viewSettingsOf(presentation);
+  if (dequal(viewSettingsOf(store.state), next)) return;
+  applyZoomVar(next.zoom);
+  store.setState((state) => ({ ...state, ...next }));
+}
+
 export function activateFolderPresentation(
   id: string | null,
   presentation?: FolderPresentation,
 ): void {
-  if (store.state.presentationFolderId === id) return;
+  if (store.state.presentationFolderId === id) {
+    if (id !== null && presentation) followFolderPresentation(presentation);
+    return;
+  }
   if (id === null && store.state.activeViewId) {
     store.setState((state) => ({ ...state, presentationFolderId: null }));
     return;
   }
-  const layout = readInitialLayout();
-  const zoom = clampZoom(presentation?.zoom ?? readInitialZoom());
-  applyZoomVar(zoom);
+  const settings = viewSettingsOf(presentation ?? sharedViewSettings());
+  applyZoomVar(settings.zoom);
   store.setState((state) => ({
     ...state,
+    ...settings,
     presentationFolderId: id,
-    layout: presentation?.layout ?? layout,
-    sortKey: presentation?.sortKey ?? readViewPref("sort") ?? "savedAt",
-    sortDir:
-      presentation?.sortDir ?? (readViewPref("dir") === "asc" ? "asc" : "desc"),
-    zoom,
-    includeSubfolders:
-      presentation?.includeSubfolders ?? readViewPref("subfolders") !== "0",
-    randomSeed: presentation?.randomSeed ?? readViewPref("seed") ?? "pond",
   }));
 }
 export function useRandomSeed(): string {
@@ -544,13 +548,13 @@ export function reseedRandomSort(): void {
   const randomSeed = crypto.randomUUID();
   if (!store.state.presentationFolderId) writeViewPref("seed", randomSeed);
   store.setState((state) => ({ ...state, randomSeed }));
-  persistPresentation();
+  persistPresentation({ randomSeed });
 }
 
 export function setLayout(layout: LayoutValue): void {
   if (!store.state.presentationFolderId) writeViewPref("view", layout);
   store.setState((s) => ({ ...s, layout }));
-  persistPresentation();
+  persistPresentation({ layout });
 }
 
 export function cycleLayout(): void {
@@ -569,7 +573,7 @@ export function setSort(next: { key: string; dir: SortDir }): void {
     sortDir: next.dir,
     urlSort: null,
   }));
-  persistPresentation();
+  persistPresentation({ sortKey: next.key, sortDir: next.dir });
 }
 
 const SORT_KEY_CYCLE: ReadonlyArray<string> = [
@@ -622,7 +626,7 @@ export function setZoom(zoom: number): void {
   }
   applyZoomVar(clamped);
   store.setState((s) => ({ ...s, zoom: clamped }));
-  persistPresentation();
+  persistPresentation({ zoom: clamped });
 }
 
 export function restoreDefaults(): void {
@@ -657,7 +661,12 @@ export function restoreDefaults(): void {
     semanticQuery: null,
     visualProbe: null,
   }));
-  persistPresentation();
+  persistPresentation({
+    layout: "waterfall",
+    sortKey: "savedAt",
+    sortDir: "desc",
+    zoom: ZOOM_DEFAULT,
+  });
 }
 
 function _openCapture(): void {
