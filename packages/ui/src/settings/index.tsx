@@ -112,6 +112,19 @@ function SectionDescription({ className, ...props }: SectionDescriptionProps) {
   );
 }
 
+type InlineLinkProps = Omit<React.ComponentPropsWithoutRef<"button">, "type">;
+
+/** Mid-sentence action link for Settings.ItemDescription copy. */
+function InlineLink({ className, ...props }: InlineLinkProps) {
+  return (
+    <button
+      type="button"
+      className={cn(styles["inline-link"], className)}
+      {...props}
+    />
+  );
+}
+
 interface ItemProps extends React.ComponentPropsWithoutRef<"div"> {
   /** Dims the row; disable its control too, since the row can't do that for you. */
   disabled?: boolean;
@@ -187,6 +200,7 @@ export const Settings = {
   SectionTitle,
   SectionDescription,
   SectionAction,
+  InlineLink,
   List,
   ListHeader,
   Item,
