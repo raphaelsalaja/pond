@@ -17,12 +17,13 @@ import {
   and,
   eq,
   getTableColumns,
+  gt,
   inArray,
   isNotNull,
   isNull,
-  like,
   notInArray,
   or,
+  sql,
 } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { z } from "zod";
@@ -49,6 +50,7 @@ import {
 import type { SaveRecordStat } from "../lib/library";
 import { INFO_FILE, inboxFromInfo } from "../lib/library-format";
 import { labelWork } from "../lib/main-thread-work";
+import { nextTurn } from "../lib/next-turn";
 import { withRawSlim } from "../lib/raw-slim";
 import { libraryRoot, saveDirIn, trashSaveDirIn } from "../paths";
 import { syncDeletedSources } from "./deleted-sources-bundle";
@@ -371,6 +373,26 @@ function sameRecord(
   );
 }
 
+function prepareStampQuery(db: Db) {
+  return db
+    .select(getTableColumns(libraryScan))
+    .from(libraryScan)
+    .innerJoin(saves, eq(saves.id, libraryScan.itemId))
+    .where(eq(libraryScan.itemId, sql.placeholder("id")))
+    .prepare();
+}
+
+const stampQueries = new WeakMap<Db, ReturnType<typeof prepareStampQuery>>();
+
+/** A scan asks this once per Save, and building the query each time cost more than running it. */
+function stampQuery(db: Db) {
+  const known = stampQueries.get(db);
+  if (known) return known;
+  const prepared = prepareStampQuery(db);
+  stampQueries.set(db, prepared);
+  return prepared;
+}
+
 async function reconcileSaveRecord(
   runtime: LibraryScanRuntime,
   entry: SaveRecordStat,
@@ -381,12 +403,7 @@ async function reconcileSaveRecord(
   const path = infoPath(root, id);
   return runtime.mutate(async () => {
     /** A stamp outlives a purged Save, so it only counts while the index still holds that Save. */
-    const stamp = db
-      .select(getTableColumns(libraryScan))
-      .from(libraryScan)
-      .innerJoin(saves, eq(saves.id, libraryScan.itemId))
-      .where(eq(libraryScan.itemId, id))
-      .get();
+    const stamp = stampQuery(db).get({ id });
     if (stamp && sameRecord(stamp, entry)) {
       if (entry.record && stamp.sha256 && stamp.sha256 !== NO_RECORD) {
         rememberIndexedInfo(path, stamp.sha256);
@@ -761,7 +778,13 @@ async function settleDuplicateCopies(
       deletedAt: saves.deletedAt,
     })
     .from(saves)
-    .where(like(saves.sourceId, DUPLICATE_SOURCE_ID_PATTERN))
+    .where(
+      /** Every Library change runs this. The inner query reads only the Source ID index, not each Save's row. */
+      sql`${saves}.rowid IN (
+        SELECT copy.rowid FROM ${saves} AS copy
+        WHERE copy.source_id LIKE ${DUPLICATE_SOURCE_ID_PATTERN}
+      )`,
+    )
     .all()
     .filter((row) => isDuplicateSourceId(row.sourceId));
   const pairs: Array<[string, string]> = [];
@@ -831,27 +854,44 @@ async function notifyDuplicateCopies(report: DuplicateCopies): Promise<void> {
   });
 }
 
+const ORIGINALS_PAGE = 500;
+
+/** Reads live Saves a page at a time, so a large Library's file lists are never parsed in one block. */
+async function* settledSaves(db: Db) {
+  let after = "";
+  for (;;) {
+    const page = db
+      .select({
+        id: saves.id,
+        title: saves.title,
+        status: saves.status,
+        files: saves.files,
+      })
+      .from(saves)
+      .where(
+        and(
+          gt(saves.id, after),
+          isNull(saves.deletedAt),
+          inArray(saves.status, ["complete", "failed"]),
+        ),
+      )
+      .orderBy(saves.id)
+      .limit(ORIGINALS_PAGE)
+      .all();
+    yield* page;
+    const last = page.at(-1);
+    if (!last || page.length < ORIGINALS_PAGE) return;
+    after = last.id;
+    await nextTurn();
+  }
+}
+
 async function markRowsWithMissingOriginals(
   runtime: LibraryScanRuntime,
 ): Promise<{ updated: number; missingFiles: Array<MissingOriginal> }> {
-  const rows = await runtime.db
-    .select({
-      id: saves.id,
-      title: saves.title,
-      status: saves.status,
-      deletedAt: saves.deletedAt,
-      files: saves.files,
-    })
-    .from(saves);
   const missingFiles: Array<MissingOriginal> = [];
   let updated = 0;
-  for (const row of rows) {
-    if (row.deletedAt !== null) {
-      continue;
-    }
-    if (row.status !== "complete" && row.status !== "failed") {
-      continue;
-    }
+  for await (const row of settledSaves(runtime.db)) {
     if (await originalsPresent(runtime.root, row.id, row.files)) {
       continue;
     }

@@ -81,47 +81,98 @@ export interface FingerprintJob {
   algorithm: FingerprintAlgorithm;
 }
 
-/** A row is settled when it is current and either final, out of attempts, or still inside its retry backoff. */
+const SWEEP_PAGE = 400;
+const SWEEP_BUDGET_MS = 8;
+const ALGORITHMS: ReadonlyArray<FingerprintAlgorithm> = Object.values(
+  FINGERPRINT_ALGORITHMS,
+);
+
+/** A place in one pass over every file hash, once per algorithm. */
+export interface FingerprintSweep {
+  algorithm: number;
+  after: string;
+}
+
+export function startSweep(): FingerprintSweep {
+  return { algorithm: 0, after: "" };
+}
+
+export function sweepDone(sweep: FingerprintSweep): boolean {
+  return sweep.algorithm >= ALGORITHMS.length;
+}
+
+const PageEndSchema = z.object({ last: z.string().nullable() });
+
+/**
+ * A row is settled when it is current and either final, out of attempts, or still inside its retry backoff.
+ *
+ * Checking every file in one query held the main thread for up to 900 ms per batch, even with
+ * nothing left to do. With a `sweep`, each call picks up where the last one stopped and returns
+ * after a few milliseconds, so it can return no jobs before the sweep is done.
+ */
 export function nextFingerprintJobs(
   sqlite: Database.Database,
   limit: number,
   now = Date.now(),
+  sweep?: FingerprintSweep,
 ): Array<FingerprintJob> {
+  const position = sweep ?? startSweep();
+  const deadline = sweep ? performance.now() + SWEEP_BUDGET_MS : Infinity;
+  const pageEnd = sqlite.prepare(
+    `SELECT MAX(sha256) AS last FROM (
+      SELECT sha256 FROM save_assets INDEXED BY save_assets_sha256_idx
+      WHERE sha256 > ? ORDER BY sha256 LIMIT ${SWEEP_PAGE}
+    )`,
+  );
   const jobs: Array<FingerprintJob> = [];
-  for (const algorithm of Object.values(FINGERPRINT_ALGORITHMS)) {
-    if (jobs.length >= limit) break;
-    const rows = z.array(JobRowSchema).parse(
-      sqlite
-        .prepare(
-          `SELECT a.sha256, a.save_id, a.path, a.size, a.media
-          ${LIVE_ASSETS}
-            AND a.media IN (${mediaList(algorithm.media)})
-            AND NOT EXISTS (
-              SELECT 1 FROM asset_fingerprints f
-              WHERE f.sha256 = a.sha256 AND f.algorithm = @algorithm AND f.version = @version
-                AND (f.status NOT IN ('failed', 'missing')
-                  OR f.attempts >= ${MAX_ATTEMPTS}
-                  OR f.updated_at >= @retryBefore)
-            )
-          GROUP BY a.sha256
-          LIMIT @limit`,
+  for (; !sweepDone(position); position.algorithm += 1, position.after = "") {
+    const algorithm = ALGORITHMS[position.algorithm];
+    if (!algorithm) break;
+    const pending = sqlite.prepare(
+      `SELECT a.sha256, a.save_id, a.path, a.size, a.media
+      FROM save_assets a INDEXED BY save_assets_sha256_idx
+      CROSS JOIN saves s ON s.id = a.save_id AND s.deleted_at IS NULL
+      WHERE a.sha256 > @after AND a.sha256 <= @last
+        AND length(a.sha256) = 64
+        AND a.media IN (${mediaList(algorithm.media)})
+        AND NOT EXISTS (
+          SELECT 1 FROM asset_fingerprints f
+          WHERE f.sha256 = a.sha256 AND f.algorithm = @algorithm AND f.version = @version
+            AND (f.status NOT IN ('failed', 'missing')
+              OR f.attempts >= ${MAX_ATTEMPTS}
+              OR f.updated_at >= @retryBefore)
         )
-        .all({
+      GROUP BY a.sha256
+      ORDER BY a.sha256
+      LIMIT @limit`,
+    );
+    for (;;) {
+      const { last } = PageEndSchema.parse(pageEnd.get(position.after));
+      if (last === null) break;
+      const room = limit - jobs.length;
+      const rows = z.array(JobRowSchema).parse(
+        pending.all({
+          after: position.after,
+          last,
           algorithm: algorithm.algorithm,
           version: algorithm.version,
           retryBefore: now - RETRY_AFTER_MS,
-          limit: limit - jobs.length,
+          limit: room,
         }),
-    );
-    for (const row of rows) {
-      jobs.push({
-        sha256: row.sha256,
-        saveId: row.save_id,
-        path: row.path,
-        size: row.size,
-        media: row.media,
-        algorithm,
-      });
+      );
+      for (const row of rows) {
+        jobs.push({
+          sha256: row.sha256,
+          saveId: row.save_id,
+          path: row.path,
+          size: row.size,
+          media: row.media,
+          algorithm,
+        });
+      }
+      position.after =
+        rows.length === room ? (rows.at(-1)?.sha256 ?? last) : last;
+      if (jobs.length >= limit || performance.now() >= deadline) return jobs;
     }
   }
   return jobs;

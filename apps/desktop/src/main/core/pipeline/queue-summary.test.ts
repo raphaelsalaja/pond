@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { migratePond } from "../../database/migrations";
@@ -66,5 +69,40 @@ describe.skipIf(!nativeSqliteAvailable())("queryQueueSummary", () => {
       .run();
 
     expect(queryQueueSummary(sqlite).actionable).toBe(1);
+  });
+
+  it("counts again after another connection writes", () => {
+    const directory = mkdtempSync(join(tmpdir(), "pond-queue-summary-"));
+    const here = new Database(join(directory, "index.db"));
+    const there = new Database(join(directory, "index.db"));
+    try {
+      here.pragma("journal_mode = WAL");
+      migratePond(here);
+      expect(queryQueueSummary(here).waiting).toBe(0);
+      there.exec(`
+        INSERT INTO saves (id, source, source_id, url) VALUES ('one', 'web', 'one', '');
+        INSERT INTO tasks (id, save_id, source, op) VALUES ('task', 'one', 'web', 'finalize');
+      `);
+      expect(queryQueueSummary(here).waiting).toBe(1);
+    } finally {
+      here.close();
+      there.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("counts again after a write and answers from the last count until then", () => {
+    seed("first", "ingesting", "pending");
+    const first = queryQueueSummary(sqlite);
+    expect(queryQueueSummary(sqlite)).toBe(first);
+
+    sqlite.prepare("UPDATE tasks SET status = 'running'").run();
+    expect(queryQueueSummary(sqlite)).toMatchObject({ running: 1, waiting: 0 });
+
+    sqlite.prepare("DELETE FROM tasks").run();
+    expect(queryQueueSummary(sqlite)).toMatchObject({
+      running: 0,
+      actionable: 0,
+    });
   });
 });

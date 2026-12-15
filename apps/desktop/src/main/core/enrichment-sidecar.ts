@@ -2,7 +2,7 @@ import { access } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { saves as savesTable } from "@pond/schema/db";
 import type { NewSave, Save } from "@pond/schema/db";
-import { eq, isNotNull, or, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, or, sql } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { z } from "zod";
 import { getDb } from "../db";
@@ -11,6 +11,7 @@ import {
   writeBundleJsonAsync,
 } from "../lib/library-config";
 import { ENRICHMENT_FILE, INFO_FILE } from "../lib/library-format";
+import { nextTurn } from "../lib/next-turn";
 import { saveDirIn, saveFile } from "../paths";
 
 const ENRICHMENT_KEYS = [
@@ -193,37 +194,54 @@ export async function readEnrichmentSidecar(
   return Object.keys(out).length > 0 ? out : null;
 }
 
+const BACKFILL_PAGE = 500;
+
 export async function backfillEnrichmentSidecars(): Promise<void> {
   const db = await getDb();
-  const enriched = await db
-    .select({ id: savesTable.id })
-    .from(savesTable)
-    .where(
-      or(
-        isNotNull(savesTable.phash),
-        isNotNull(savesTable.blurhash),
-        isNotNull(savesTable.caption),
-        isNotNull(savesTable.ocrText),
-        isNotNull(savesTable.transcript),
-        isNotNull(savesTable.aesthetic),
-        isNotNull(savesTable.sensitiveScore),
-        isNotNull(savesTable.autoTitleModel),
-        isNotNull(savesTable.suggestedTags),
-        sql`json_array_length(${savesTable.dominantColors}) > 0`,
-      ),
-    );
+  const enrichedAfter = (after: string) =>
+    db
+      .select({ id: savesTable.id })
+      .from(savesTable)
+      .where(
+        and(
+          gt(savesTable.id, after),
+          or(
+            isNotNull(savesTable.phash),
+            isNotNull(savesTable.blurhash),
+            isNotNull(savesTable.caption),
+            isNotNull(savesTable.ocrText),
+            isNotNull(savesTable.transcript),
+            isNotNull(savesTable.aesthetic),
+            isNotNull(savesTable.sensitiveScore),
+            isNotNull(savesTable.autoTitleModel),
+            isNotNull(savesTable.suggestedTags),
+            sql`json_array_length(${savesTable.dominantColors}) > 0`,
+          ),
+        ),
+      )
+      .orderBy(savesTable.id)
+      .limit(BACKFILL_PAGE)
+      .all();
 
   let written = 0;
-  for (const { id } of enriched) {
-    if (await fileExists(sidecarPath(id))) continue;
-    const rows = await db
-      .select()
-      .from(savesTable)
-      .where(eq(savesTable.id, id));
-    const save = rows[0];
-    if (!save) continue;
-    await writeEnrichmentSidecar(save);
-    written += 1;
+  let page = enrichedAfter("");
+  while (page.length > 0) {
+    for (const { id } of page) {
+      if (await fileExists(sidecarPath(id))) continue;
+      const save = db
+        .select()
+        .from(savesTable)
+        .where(eq(savesTable.id, id))
+        .get();
+      if (!save) continue;
+      await writeEnrichmentSidecar(save);
+      written += 1;
+    }
+    const last = page.at(-1);
+    if (!last || page.length < BACKFILL_PAGE) break;
+    await nextTurn();
+    if (!db.$raw.open) return;
+    page = enrichedAfter(last.id);
   }
   log.info(`[pond enrichment] backfilled ${written} sidecars`);
 }
