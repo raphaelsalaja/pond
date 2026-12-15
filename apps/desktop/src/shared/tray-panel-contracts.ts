@@ -74,3 +74,13 @@ export interface TrayPanelSnapshot {
   recents: Array<TrayPanelRecentSave>;
   shell: ShellHint;
 }
+
+export interface TrayPanelArrow {
+  windowX: number;
+  edge: "top" | "bottom";
+}
+
+export interface TrayPanelReady {
+  snapshot: TrayPanelSnapshot;
+  arrow: TrayPanelArrow;
+}

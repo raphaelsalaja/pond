@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type {
   TrayPanelAction,
+  TrayPanelReady,
   TrayPanelSnapshot,
 } from "../shared/tray-panel-contracts";
 
@@ -14,7 +15,7 @@ const TRAY_PANEL_IPC = {
 } as const;
 
 const trayPanelApi = {
-  ready(): Promise<TrayPanelSnapshot | null> {
+  ready(): Promise<TrayPanelReady | null> {
     return ipcRenderer.invoke(TRAY_PANEL_IPC.ready);
   },
   present(height?: number): Promise<void> {

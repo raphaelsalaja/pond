@@ -6,12 +6,44 @@
 }
 
 .root {
+  --tray-panel-surface-top: color-mix(
+    in srgb,
+    var(--ds-background-elevated) 78%,
+    transparent
+  );
+  --tray-panel-surface-bottom: color-mix(
+    in srgb,
+    var(--ds-background-primary) 86%,
+    transparent
+  );
+
   position: fixed;
   inset: 0;
   padding: var(--ds-space-md);
   color: var(--ds-foreground-primary);
   user-select: none;
   outline: none;
+}
+
+.arrow {
+  position: absolute;
+  top: 1px;
+  left: 50%;
+  z-index: 2;
+  width: 20px;
+  height: 12px;
+  pointer-events: none;
+  background: var(--tray-panel-surface-top);
+  backdrop-filter: blur(28px) saturate(1.25);
+  clip-path: polygon(50% 0, 100% 75%, 100% 100%, 0 100%, 0 75%);
+  transform: translateX(-50%);
+}
+
+.arrow[data-edge="bottom"] {
+  top: auto;
+  bottom: 1px;
+  background: var(--tray-panel-surface-bottom);
+  transform: translateX(-50%) scaleY(-1);
 }
 
 .panel {
@@ -21,8 +53,8 @@
   overflow: hidden;
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--ds-background-elevated) 78%, transparent),
-    color-mix(in srgb, var(--ds-background-primary) 86%, transparent)
+    var(--tray-panel-surface-top),
+    var(--tray-panel-surface-bottom)
   );
   border-radius: var(--ds-radius-2xl);
   box-shadow: var(--ds-shadow-dialog);

@@ -1,4 +1,5 @@
 import { clamp } from "../../../shared/math";
+import type { TrayPanelArrow } from "../../../shared/tray-panel-contracts";
 
 export interface Point {
   x: number;
@@ -15,7 +16,7 @@ export interface Rect {
 const TRAY_PANEL_WIDTH = 368;
 const TRAY_PANEL_HEIGHT = 560;
 const EDGE_GAP = 8;
-const ANCHOR_GAP = 6;
+const ARROW_EDGE_MARGIN = 34;
 
 function distance(area: Rect, point: Point): number {
   const dx = Math.max(area.x - point.x, 0, point.x - (area.x + area.width));
@@ -52,17 +53,40 @@ export function trayPanelBounds(
       area.x + area.width - width - EDGE_GAP,
     ),
   );
-  const below = anchor.y + anchor.height + ANCHOR_GAP;
-  const above = anchor.y - height - ANCHOR_GAP;
+  const below = anchor.y + anchor.height;
+  const above = anchor.y - height;
   const bottomLimit = area.y + area.height - height - EDGE_GAP;
   const y = Math.round(
     below <= bottomLimit
-      ? Math.max(below, area.y + EDGE_GAP)
-      : above >= area.y + EDGE_GAP
+      ? Math.max(below, area.y)
+      : above >= area.y
         ? above
-        : clamp(below, area.y + EDGE_GAP, bottomLimit),
+        : clamp(below, area.y, bottomLimit),
   );
   return { x, y, width, height };
+}
+
+export function trayPanelArrowPosition(
+  anchor: Rect,
+  bounds: Rect,
+): TrayPanelArrow {
+  const centerX = anchor.x + anchor.width / 2;
+  const margin = Math.min(ARROW_EDGE_MARGIN, bounds.width / 2);
+  return {
+    windowX: Math.round(
+      clamp(centerX - bounds.x, margin, bounds.width - margin),
+    ),
+    edge: bounds.y >= anchor.y + anchor.height ? "top" : "bottom",
+  };
+}
+
+export function trayPanelResizeY(
+  bounds: Rect,
+  nextHeight: number,
+  edge: TrayPanelArrow["edge"],
+): number {
+  if (edge !== "bottom") return bounds.y;
+  return Math.round(bounds.y + bounds.height - nextHeight);
 }
 
 /** Clicking the tray first blurs the open panel; ignore that immediate click so it cannot reopen itself. */

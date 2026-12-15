@@ -17,6 +17,7 @@ import { errorCopy } from "@/shared/lib/error-copy";
 import type { PondTrayPanelApi } from "../../../../preload/tray-panel";
 import type {
   TrayPanelAction,
+  TrayPanelArrow,
   TrayPanelAttentionItem,
   TrayPanelRecentSave,
   TrayPanelSnapshot,
@@ -80,6 +81,7 @@ function attentionAction(item: TrayPanelAttentionItem): TrayPanelAction {
 
 export function TrayPanel() {
   const [snapshot, setSnapshot] = useState<TrayPanelSnapshot | null>(null);
+  const [arrow, setArrow] = useState<TrayPanelArrow | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -92,8 +94,9 @@ export function TrayPanel() {
       ?.ready()
       .then((next) => {
         if (!live || !next) return;
-        paintShell(next.shell);
-        setSnapshot(next);
+        paintShell(next.snapshot.shell);
+        setSnapshot(next.snapshot);
+        setArrow(next.arrow);
         setLoaded(true);
       })
       .catch((cause: unknown) => {
@@ -181,6 +184,14 @@ export function TrayPanel() {
         }
       }}
     >
+      {arrow ? (
+        <span
+          className={styles.arrow}
+          data-edge={arrow.edge}
+          style={{ left: arrow.windowX }}
+          aria-hidden
+        />
+      ) : null}
       <section ref={panelRef} className={styles.panel} aria-label="Pond menu">
         <header className={styles.header}>
           <img className={styles.mark} src={defaultAppIcon} alt="" />

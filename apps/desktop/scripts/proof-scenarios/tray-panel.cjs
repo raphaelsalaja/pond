@@ -2,6 +2,7 @@
 const { readdirSync } = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
+const { screen } = require("electron");
 
 async function trayPanelModule() {
   const chunks = path.join(__dirname, "../../out/main/chunks");
@@ -26,6 +27,27 @@ exports.run = async (ctx) => {
   await ctx.waitFor('section[aria-label="Pond menu"]', 10_000, {
     window: panel,
   });
+  const anchor = await ctx.eval(
+    `(() => {
+      const arrow = document.querySelector("[data-edge]");
+      if (!arrow) return null;
+      return {
+        edge: arrow.getAttribute("data-edge"),
+        left: Number.parseFloat(arrow.style.left),
+        width: arrow.getBoundingClientRect().width,
+        windowWidth: window.innerWidth,
+      };
+    })()`,
+    { window: panel },
+  );
+  if (
+    !anchor ||
+    anchor.edge !== "top" ||
+    anchor.width !== 20 ||
+    Math.abs(anchor.left - anchor.windowWidth / 2) > 1
+  ) {
+    throw new Error("The tray panel anchor arrow is missing or misaligned");
+  }
   await ctx.wait(500);
   const shot = (name, win) =>
     ctx.shot(name, {
@@ -74,4 +96,76 @@ exports.run = async (ctx) => {
       .windows()
       .some((win) => win.webContents.getURL().includes("quick-capture.html")),
   );
+
+  const edgeArea = screen.getPrimaryDisplay().workArea;
+  await openTrayPanel({
+    x: edgeArea.x + edgeArea.width - 40,
+    y: edgeArea.y,
+    width: 24,
+    height: 24,
+  });
+  const edgePanel = await ctx.waitFor(() =>
+    ctx
+      .windows()
+      .find(
+        (win) =>
+          win !== panel &&
+          win !== attentionPanel &&
+          win.webContents.getURL().includes("tray-panel.html"),
+      ),
+  );
+  await ctx.waitFor('section[aria-label="Pond menu"]', 10_000, {
+    window: edgePanel,
+  });
+  const edgeAnchor = await ctx.eval(
+    `(() => {
+      const arrow = document.querySelector("[data-edge]");
+      if (!arrow) return null;
+      return {
+        edge: arrow.getAttribute("data-edge"),
+        left: Number.parseFloat(arrow.style.left),
+      };
+    })()`,
+    { window: edgePanel },
+  );
+  if (
+    !edgeAnchor ||
+    edgeAnchor.edge !== "top" ||
+    edgeAnchor.left <= anchor.left + 40
+  ) {
+    throw new Error(
+      `The tray panel anchor arrow does not follow the tray icon: ${JSON.stringify({ center: anchor, edge: edgeAnchor })}`,
+    );
+  }
+
+  const bottomAnchor = {
+    x: edgeArea.x + 400,
+    y: edgeArea.y + edgeArea.height - 24,
+    width: 24,
+    height: 24,
+  };
+  await openTrayPanel(bottomAnchor);
+  const bottomPanel = await ctx.waitFor(() =>
+    ctx
+      .windows()
+      .find(
+        (win) =>
+          win !== panel &&
+          win !== attentionPanel &&
+          win !== edgePanel &&
+          win.webContents.getURL().includes("tray-panel.html"),
+      ),
+  );
+  await ctx.waitFor('section[aria-label="Pond menu"]', 10_000, {
+    window: bottomPanel,
+  });
+  const bottomEdge = await ctx.eval(
+    `document.querySelector("[data-edge]")?.getAttribute("data-edge")`,
+    { window: bottomPanel },
+  );
+  if (bottomEdge !== "bottom") {
+    throw new Error(
+      "The tray panel anchor arrow does not flip above the tray icon",
+    );
+  }
 };

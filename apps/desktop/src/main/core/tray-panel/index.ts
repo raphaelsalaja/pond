@@ -1,11 +1,18 @@
 import { BrowserWindow, screen } from "electron";
 import type { BrowserWindowConstructorOptions, Rectangle } from "electron";
+import type { TrayPanelArrow } from "../../../shared/tray-panel-contracts";
 import { lockRendererZoom } from "../../lib/lock-renderer-zoom";
 import { resolveMainOut, resolvePreload } from "../../lib/resolve-preload";
 import { overlayBehavior } from "../file-ring-overlay/placement";
-import { suppressesTrayReopen, trayPanelBounds } from "./placement";
+import {
+  suppressesTrayReopen,
+  trayPanelArrowPosition,
+  trayPanelBounds,
+  trayPanelResizeY,
+} from "./placement";
 
 let panel: BrowserWindow | null = null;
+let currentArrow: TrayPanelArrow | null = null;
 let picking = false;
 let closedAt = 0;
 
@@ -21,6 +28,10 @@ export function isTrayPanelOpen(): boolean {
   return panel !== null;
 }
 
+export function trayPanelArrow(): TrayPanelArrow | null {
+  return currentArrow;
+}
+
 export function setTrayPanelPicking(next: boolean): void {
   picking = next;
 }
@@ -28,6 +39,7 @@ export function setTrayPanelPicking(next: boolean): void {
 export function closeTrayPanel(): void {
   const win = panel;
   panel = null;
+  currentArrow = null;
   picking = false;
   if (win && !win.isDestroyed()) win.close();
 }
@@ -44,6 +56,7 @@ export async function openTrayPanel(anchor: Rectangle): Promise<void> {
     screen.getAllDisplays().map((display) => display.workArea),
   );
   if (!bounds) return;
+  currentArrow = trayPanelArrowPosition(anchor, bounds);
   const options: BrowserWindowConstructorOptions = {
     ...bounds,
     title: "Pond",
@@ -89,6 +102,7 @@ export async function openTrayPanel(anchor: Rectangle): Promise<void> {
     closedAt = Date.now();
     if (panel !== win) return;
     panel = null;
+    currentArrow = null;
     picking = false;
   });
   const devUrl = process.env.ELECTRON_RENDERER_URL;
@@ -124,6 +138,12 @@ export function presentTrayPanel(height?: number): void {
     );
     if (Math.abs(nextHeight - content.height) > 1) {
       win.setContentSize(content.width, nextHeight);
+      if (currentArrow?.edge === "bottom") {
+        win.setPosition(
+          content.x,
+          trayPanelResizeY(content, nextHeight, currentArrow.edge),
+        );
+      }
     }
   }
   win.showInactive();

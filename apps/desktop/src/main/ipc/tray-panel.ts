@@ -16,6 +16,7 @@ import {
   isTrayPanelOpen,
   presentTrayPanel,
   setTrayPanelPicking,
+  trayPanelArrow,
   trayPanelOwnsSender,
   trayPanelWindow,
 } from "../core/tray-panel";
@@ -122,9 +123,11 @@ async function runAction(
 }
 
 export function registerTrayPanelIpc(): void {
-  safeHandle(TRAY_PANEL_IPC.ready, (event) => {
+  safeHandle(TRAY_PANEL_IPC.ready, async (event) => {
     assertOwner(event.sender.id);
-    return snapshot();
+    const arrow = trayPanelArrow();
+    if (!arrow) return null;
+    return { snapshot: await snapshot(), arrow };
   });
   safeHandle(TRAY_PANEL_IPC.present, (event, rawHeight) => {
     assertOwner(event.sender.id);
