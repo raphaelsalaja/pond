@@ -1,13 +1,10 @@
 import { ensureSaves } from "@/features/saves/lib/ensure-saves";
 import { bulkMutation } from "@/features/saves/lib/mutate";
 import { openSave, openSaveId } from "@/features/saves/lib/save-nav";
-import { selectOnlySave } from "@/features/saves/lib/select";
+import { dropDepartedSaves, selectOnlySave } from "@/features/saves/lib/select";
 import { pool } from "@/features/saves/state/pool";
 import { resultNavigation } from "@/features/saves/state/result-navigation";
-import {
-  primarySelectionStore,
-  selection,
-} from "@/features/saves/state/selection";
+import { primarySelectionStore } from "@/features/saves/state/selection";
 import { tumbleToTrash } from "@/features/saves/state/trash-tumble";
 import { errorCopy } from "@/shared/lib/error-copy";
 import { formatPlural } from "@/shared/lib/format";
@@ -93,7 +90,7 @@ export async function moveSelectionToTrash(
   ids: ReadonlyArray<string>,
 ): Promise<void> {
   await moveSavesToTrash(ids);
-  selection.clear();
+  dropDepartedSaves(new Set(ids));
 }
 
 /** Shows `next` in the same surface: the preview when one is open, otherwise the results grid. */

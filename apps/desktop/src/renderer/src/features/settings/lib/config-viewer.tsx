@@ -15,7 +15,7 @@ export const viewerSection = defineCustomSection({
           key: "spaceAction",
           title: "Space Action",
           description: IS_MAC
-            ? "Saves without a file open in Quick Preview."
+            ? "Several Saves, or one without a file, open in Quick Preview."
             : "What Space opens for the selected Save.",
           options: [
             ...(IS_MAC

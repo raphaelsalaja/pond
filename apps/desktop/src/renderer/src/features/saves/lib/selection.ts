@@ -13,9 +13,9 @@ import {
   hasUploadableImage,
   REVERSE_SEARCH_ENGINES,
 } from "@/features/saves/lib/reverse-image-search";
+import { dropDepartedSaves } from "@/features/saves/lib/select";
 import { sourceUrl } from "@/features/saves/lib/url-list";
 import { pool } from "@/features/saves/state/pool";
-import { selection } from "@/features/saves/state/selection";
 import type { Save } from "@/features/saves/types";
 import { mergeUniqueTags, tagClipboard } from "@/features/tags";
 import { formatPlural } from "@/shared/lib/format";
@@ -111,7 +111,7 @@ export async function trashSelection(
     return;
   }
   await trashSaves([...ids]);
-  selection.clear();
+  dropDepartedSaves(new Set(ids));
 }
 
 export async function restoreSelection(
@@ -121,7 +121,7 @@ export async function restoreSelection(
     return;
   }
   await untrashSaves([...ids]);
-  selection.clear();
+  dropDepartedSaves(new Set(ids));
 }
 
 export async function deleteSelectionForever(
@@ -129,7 +129,7 @@ export async function deleteSelectionForever(
 ): Promise<void> {
   if (ids.length === 0) return;
   await purgeSaves([...ids]);
-  selection.clear();
+  dropDepartedSaves(new Set(ids));
 }
 
 export async function addTagsToSelection(
