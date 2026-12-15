@@ -67,6 +67,7 @@ import type { LibraryChanges } from "./library-watch";
 import { reconcileLibraryMemory } from "./memory/library-memory";
 import { reloadOrganizationBundle } from "./organization-bundle";
 import { libraryMediaMetadata } from "./storage/library-media-storage";
+import { reloadTagsWithActions } from "./tags-bundle";
 
 export interface MissingOriginal {
   id: string;
@@ -154,7 +155,9 @@ async function reconcileLibraryChanges(
     const db = await getDb();
     if (changes.memory) await reconcileMemoryQuietly(db, root);
     if (changes.excerpts) await reconcileExcerptsQuietly(db, root);
-    if (changes.saves.size === 0 && !changes.organization) return;
+    if (changes.saves.size === 0 && !changes.organization && !changes.tags) {
+      return;
+    }
     await applyLibraryChanges(
       { db, root, mutate: withMutationScope, changed: broadcastSyncAction },
       changes,
@@ -215,7 +218,18 @@ export async function applyLibraryChanges(
       for (const id of savesAwaitingFolders(db)) ids.add(id);
     }
   }
+  if (changes.tags) {
+    await reconcileTagsBundle(runtime);
+  }
   return reconcileSavesIndex(runtime, ids);
+}
+
+async function reconcileTagsBundle(runtime: LibraryScanRuntime): Promise<void> {
+  const { db, root } = runtime;
+  const actions = await runtime.mutate(async () =>
+    reloadTagsWithActions(db, root, SCAN_REASON),
+  );
+  for (const action of actions) runtime.changed(action);
 }
 
 export interface LibraryScanRuntime {
@@ -242,6 +256,7 @@ export async function reconcileLibraryIndex(
   total: number;
   missingFiles: Array<MissingOriginal>;
 }> {
+  await reconcileTagsBundle(runtime);
   const copies = { found: false };
   try {
     const walk = await walkRecords(runtime, copies);

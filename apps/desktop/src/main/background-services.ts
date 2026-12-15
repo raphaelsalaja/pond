@@ -49,7 +49,6 @@ import {
 } from "./core/storage-watcher";
 import { recoverInterruptedSyncs, subscribeToSyncStatus } from "./core/sync";
 import { startLaunchSync } from "./core/sync/launch";
-import { flushTagsDump, hydrateTagsFromBundle } from "./core/tags-bundle";
 import {
   registerCacheMaintenanceCron,
   registerInboxSnoozeCron,
@@ -102,12 +101,6 @@ export async function startBackgroundServices(
     }
   } catch (error) {
     log.warn("[pond] recording active library failed", error);
-  }
-
-  try {
-    await hydrateTagsFromBundle();
-  } catch (error) {
-    log.warn("[pond] tags.json hydrate failed", error);
   }
 
   void startDeferredMaintenance(rendererReady);
@@ -294,9 +287,6 @@ export function flushForSessionEnd(): void {
   } catch (error) {
     log.warn("[pond] governor flush failed", error);
   }
-  void flushTagsDump().catch((cause: unknown) =>
-    log.warn("[pond] tags.json flush failed", cause),
-  );
 }
 
 /** `closeHeadlessServer` runs between the native hosts and the Local API, the order quit has always used. */
@@ -316,11 +306,6 @@ export async function stopBackgroundServices(
     await releaseReconcilerForQuit();
   } catch (error) {
     log.warn("[pond] queue release failed", error);
-  }
-  try {
-    await flushTagsDump();
-  } catch (error) {
-    log.warn("[pond] tags.json flush failed", error);
   }
   try {
     stopStorageWatcher();
