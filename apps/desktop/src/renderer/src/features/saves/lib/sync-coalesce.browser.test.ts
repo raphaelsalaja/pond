@@ -78,6 +78,51 @@ describe("applyActionCoalesced", () => {
     expect(pool.get("known-2")?.status).toBe("complete");
   });
 
+  it("refetches the tasks of a stopped save that is queued again", async () => {
+    const task = {
+      op: "harvest_metadata" as const,
+      attempts: 0,
+      maxAttempts: 5,
+      lastError: null,
+      nextRunAt: 0,
+      updatedAt: 1,
+    };
+    const stopped = {
+      id: "known-4",
+      url: "https://example.com/stopped",
+      status: "skipped" as const,
+      tasks: [{ ...task, status: "cancelled" as const }],
+    };
+    bridge.use({
+      query: {
+        "saves.getMany": () => [
+          wireSave({
+            ...stopped,
+            status: "ingesting",
+            tasks: [{ ...task, status: "pending" }],
+          }),
+        ],
+      },
+    });
+    applyActionCoalesced({
+      modelName: "save",
+      modelId: stopped.id,
+      action: "I",
+      data: stopped,
+    });
+    await frame();
+    applyActionCoalesced({
+      modelName: "save",
+      modelId: stopped.id,
+      action: "U",
+      data: { status: "ingesting" },
+    });
+    await frame();
+    await vi.waitFor(() => {
+      expect(pool.get(stopped.id)?.tasks?.[0]?.status).toBe("pending");
+    });
+  });
+
   it("refetches the tasks of a save that stops between polls", async () => {
     const task = {
       op: "harvest_metadata" as const,

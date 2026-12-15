@@ -87,6 +87,7 @@ export interface SavesMutationQueryInputs {
   "saves.restoreAll": EmptyInput;
   "saves.retryFailed": { ids?: Array<string> };
   "saves.skipIngest": { ids: Array<string> };
+  "saves.resumeIngest": { ids: Array<string> };
   "saves.setPhash": { id: string; phash: string | null };
   "saves.setEmbedding": {
     id: string;
@@ -161,6 +162,7 @@ export interface SavesMutationQueryResults {
   "saves.restoreAll": OkResult<{ count: number }>;
   "saves.retryFailed": OkResult<{ requeued: number }>;
   "saves.skipIngest": OkResult<{ skipped: number }>;
+  "saves.resumeIngest": OkResult<{ resumed: number }>;
   "saves.setPhash": OkResult;
   "saves.setEmbedding": OkResult<{ embeddingInput: string | null }>;
   "saves.patchDerived": OkResult;

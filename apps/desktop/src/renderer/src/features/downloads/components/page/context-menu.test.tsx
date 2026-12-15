@@ -41,6 +41,7 @@ it("keeps download actions in the row context menu", () => {
   const failed = visible([row("failed", "Network error")]);
   expect(failed.map((item) => item.label)).toEqual([
     "Retry Download",
+    "Resume Download",
     "Cancel Download",
     "Skip Download",
     "Open Link",
@@ -51,6 +52,7 @@ it("keeps download actions in the row context menu", () => {
   ]);
   expect(disabled(failed)).toEqual([
     false,
+    true,
     true,
     false,
     false,
@@ -63,6 +65,7 @@ it("keeps download actions in the row context menu", () => {
   const running = visible([row("running")]);
   expect(running.map((item) => item.label)).toEqual([
     "Retry Download",
+    "Resume Download",
     "Cancel Download",
     "Skip Download",
     "Open Link",
@@ -71,6 +74,7 @@ it("keeps download actions in the row context menu", () => {
     "Clear Selection",
   ]);
   expect(disabled(running)).toEqual([
+    true,
     true,
     false,
     false,
@@ -129,6 +133,32 @@ it("retries downloads that ran out of attempts but not canceled ones", () => {
     "Retry Download": true,
     "Cancel Download": false,
   });
+});
+
+it("resumes canceled and skipped downloads but not failed or waiting ones", () => {
+  for (const status of ["cancelled", "skipped"] as const) {
+    expect(actionStates(status)).toMatchObject({ "Resume Download": false });
+  }
+  for (const status of ["dead", "waiting", "running", "complete"] as const) {
+    expect(actionStates(status)).toMatchObject({ "Resume Download": true });
+  }
+});
+
+it("resumes only the stopped downloads in a selection", async () => {
+  const sent = Promise.withResolvers<Array<string>>();
+  bridge.use({
+    query: {
+      "saves.resumeIngest": ({ ids }) => {
+        sent.resolve(ids);
+        return { ok: true, resumed: ids.length };
+      },
+    },
+  });
+  click(
+    [row("cancelled"), row("failed"), row("skipped"), row("running")],
+    "Resume Selected",
+  );
+  expect(await sent.promise).toEqual(["cancelled", "skipped"]);
 });
 
 it("offers Open Save only for a finished download", () => {
