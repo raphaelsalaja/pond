@@ -188,6 +188,17 @@
   transition: opacity var(--ds-duration-snap) var(--ds-easing-standard);
 }
 
+/* Trashed, until the results reload without it. The root's transform places the card, so the shrink goes on its content.
+   With reduced motion the card stays put until it is gone. */
+:global(html:not([data-reduce-motion="true"])) .item[data-leaving] {
+  pointer-events: none;
+  opacity: 0;
+
+  & .select {
+    scale: 0.92;
+  }
+}
+
 .overlay {
   position: absolute;
   inset: var(--card-badge-inset);
