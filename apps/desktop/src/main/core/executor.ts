@@ -43,7 +43,12 @@ import { createMutationQueue } from "./mutation-queue";
 import { writeOrganizationBundle } from "./organization-bundle";
 import { copyLibraryMediaFile } from "./storage/library-media-storage";
 import { trimSyncActions } from "./sync-actions-ring";
-import { isTagModel, scheduleTagsDump } from "./tags-bundle";
+import {
+  forgetTagsText,
+  isTagModel,
+  reloadTagsWithActions,
+  writeTagsBundle,
+} from "./tags-bundle";
 import { setUserTitleLock } from "./user-metadata";
 
 interface ExecuteOptions {
@@ -203,6 +208,9 @@ async function executeSerializedBatch(
     meta: { ...tx.meta, batchId },
   }));
 
+  const editsTags = withBatch.some((tx) => isTagModel(tx.model));
+  let tagReloads: Array<SyncAction> = [];
+
   const actions = await runRecoverableBatch({
     root,
     batchId,
@@ -220,48 +228,57 @@ async function executeSerializedBatch(
     },
     onCleanupError: (error) =>
       log.warn("[pond executor] journal cleanup deferred", error),
+    /** Takes the write lock first, so `tags.json` can't fall behind a commit from another Pond process. */
     commitIndex: () =>
-      raw.transaction(() => {
-        const out: Array<SyncAction> = [];
-        for (const tx of withBatch) {
-          applyToIndex(db, tx);
-          const inserted = db
-            .insert(syncActionsTable)
-            .values({
-              batchId,
-              modelName: tx.model,
-              modelId: tx.id,
-              action: toActionKind(tx),
-              data: dataForSyncAction(tx),
-              prevData: "before" in tx ? tx.before : null,
-              actor: resolveActor(tx.meta).actor,
-              actorReason: resolveActor(tx.meta).reason,
-            })
-            .returning()
-            .all()[0];
-          if (!inserted) throw new Error("sync_actions insert returned no row");
-          out.push(inserted);
-        }
-        if (
-          withBatch.some(
-            (tx) => tx.model === "folder" || tx.model === "saved_view",
-          )
-        ) {
-          writeOrganizationBundle(db, libraryRoot());
-        }
-        raw
-          .prepare("INSERT INTO mutation_commits (batch_id) VALUES (?)")
-          .run(batchId);
-        return out;
-      })(),
+      raw
+        .transaction(() => {
+          /** This batch rewrites `tags.json` from the index, which would drop another Mac's edit that isn't applied yet. */
+          if (editsTags) {
+            tagReloads = reloadTagsWithActions(db, root, "library-scan");
+          }
+          const out: Array<SyncAction> = [];
+          for (const tx of withBatch) {
+            applyToIndex(db, tx);
+            const inserted = db
+              .insert(syncActionsTable)
+              .values({
+                batchId,
+                modelName: tx.model,
+                modelId: tx.id,
+                action: toActionKind(tx),
+                data: dataForSyncAction(tx),
+                prevData: "before" in tx ? tx.before : null,
+                actor: resolveActor(tx.meta).actor,
+                actorReason: resolveActor(tx.meta).reason,
+              })
+              .returning()
+              .all()[0];
+            if (!inserted)
+              throw new Error("sync_actions insert returned no row");
+            out.push(inserted);
+          }
+          if (
+            withBatch.some(
+              (tx) => tx.model === "folder" || tx.model === "saved_view",
+            )
+          ) {
+            writeOrganizationBundle(db, libraryRoot());
+          }
+          if (editsTags) writeTagsBundle(db, root);
+          raw
+            .prepare("INSERT INTO mutation_commits (batch_id) VALUES (?)")
+            .run(batchId);
+          return out;
+        })
+        .immediate(),
   }).catch((cause: unknown) => {
+    if (editsTags) forgetTagsText(db, root);
     if (cause instanceof BatchRecoveryError) {
       blockedLibraries.set(root, cause);
     }
     throw cause;
   });
 
-  if (withBatch.some((tx) => isTagModel(tx.model))) scheduleTagsDump();
   if (withBatch.some(removesSave)) syncDeletedSources(db, root);
 
   writesSinceTrim += actions.length;
@@ -274,6 +291,7 @@ async function executeSerializedBatch(
     }
   }
 
+  for (const action of tagReloads) broadcastSyncAction(action);
   if (!opts.silent) {
     for (let i = 0; i < actions.length; i += 1) {
       const action = actions[i];

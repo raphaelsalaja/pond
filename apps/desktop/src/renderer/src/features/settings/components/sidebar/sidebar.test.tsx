@@ -26,13 +26,13 @@ it("renders the settings search", async () => {
   expect(host.querySelector('[aria-label="Search Settings"]')).not.toBeNull();
 });
 
-it("highlights Sources while a source page is open", async () => {
+it("highlights Downloads while a site download page is open", async () => {
   await act(async () => {
     root.render(<SettingsSidebar activeSection="sources-youtube" />);
   });
 
   const current = host.querySelector('[aria-current="page"]');
 
-  expect(current?.textContent).toBe("Sources");
+  expect(current?.textContent).toBe("Downloads");
   expect(host.textContent).not.toContain("YouTube");
 });

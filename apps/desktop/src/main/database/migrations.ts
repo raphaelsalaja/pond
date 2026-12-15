@@ -1,6 +1,7 @@
 import { LEGACY_IMPORT_PREFIXES } from "@pond/schema/import-origin";
 import type Database from "better-sqlite3";
 import { z } from "zod";
+import { ensureTaskFrontier } from "./task-frontier";
 
 const ColumnRowSchema = z.object({ name: z.string() });
 
@@ -353,6 +354,9 @@ export function migratePond(sqlite: Database.Database): void {
 					ON saves(id) WHERE embedding IS NOT NULL;
 				CREATE INDEX IF NOT EXISTS saves_has_clip_embedding_idx
 					ON saves(id) WHERE clip_embedding IS NOT NULL;
+				-- Only fonts still to check, so opening a Library never walks every Save for them.
+				CREATE INDEX IF NOT EXISTS saves_font_pending_idx
+					ON saves(id) WHERE media_type = 'font' AND COALESCE(font_activated, 0) = 0;
 				CREATE INDEX IF NOT EXISTS saves_split_post_idx
 					ON saves(source, json_extract(raw_slim, '$.split.sourceId'))
 					WHERE json_extract(raw_slim, '$.split.sourceId') IS NOT NULL;
@@ -366,6 +370,7 @@ export function migratePond(sqlite: Database.Database): void {
   ensureEditedAt(sqlite);
   ensureEmbeddingInput(sqlite);
   ensureLiveSaveIndexes(sqlite);
+  ensureTaskFrontier(sqlite);
   ensureSavesFts(sqlite);
 }
 

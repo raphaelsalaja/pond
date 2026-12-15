@@ -5,6 +5,7 @@ import { and, eq, inArray, isNull, lte, ne, notExists, or } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { ulid } from "ulid";
 import { z } from "zod";
+import { TASK_PRIORITY_RANK } from "../../database/task-frontier";
 import { getDb } from "../../db";
 import { persistSave } from "../persist-save";
 import { isInteractiveTask, TaskPayloadSchema } from "./priority";
@@ -29,6 +30,13 @@ const ClaimCandidateSchema = z.object({
   generationId: z.string().nullable(),
   saveSource: z.enum(SOURCES),
   url: z.string(),
+});
+
+const RankedCandidateSchema = ClaimCandidateSchema.extend({
+  attempts: z.number(),
+  nextRunAt: z.number(),
+  createdAt: z.number(),
+  priorityRank: z.number(),
 });
 
 const RunningHostTaskSchema = z.object({
@@ -60,103 +68,7 @@ export async function claimDueTasks(
   const leaseExpiresAt = at + TASK_LEASE_MS;
   const claimedIds = db.$raw
     .transaction(() => {
-      const candidates = z.array(ClaimCandidateSchema).parse(
-        db.$raw
-          .prepare(
-            `SELECT * FROM (
-            SELECT
-              tasks.id,
-              tasks.save_id AS saveId,
-              tasks.source,
-              tasks.op,
-              tasks.payload,
-              tasks.cancellation_fence AS cancellationFence,
-              tasks.generation_id AS generationId,
-              saves.source AS saveSource,
-              saves.url AS url,
-              tasks.attempts,
-              tasks.next_run_at AS nextRunAt,
-              tasks.created_at AS createdAt,
-              CASE json_extract(tasks.payload, '$.priority')
-                WHEN 'interactive' THEN 0
-                ELSE 1
-              END AS priorityRank,
-              /* Never-attempted work first: retry backoff would otherwise let a
-                 few repeatedly failing tasks win every claim and starve the
-                 rest of the queue. */
-              ROW_NUMBER() OVER (
-                PARTITION BY tasks.source, tasks.op
-                ORDER BY
-                  CASE json_extract(tasks.payload, '$.priority')
-                    WHEN 'interactive' THEN 0
-                    ELSE 1
-                  END,
-                  tasks.attempts ASC,
-                  tasks.next_run_at ASC,
-                  tasks.created_at ASC
-              ) AS laneRank
-            FROM tasks
-            INNER JOIN saves ON saves.id = tasks.save_id
-            LEFT JOIN queue_generations
-              ON queue_generations.id = tasks.generation_id
-            WHERE
-              tasks.status IN ('pending', 'deferred')
-              AND tasks.next_run_at <= ?
-              AND (
-                saves.status = 'ingesting'
-                OR (
-                  saves.status = 'failed'
-                  AND queue_generations.kind = 'retry'
-                  AND queue_generations.status = 'active'
-                )
-              )
-              AND saves.deleted_at IS NULL
-              AND tasks.save_id NOT IN (SELECT value FROM json_each(?))
-              AND (
-                tasks.generation_id IS NULL
-                OR queue_generations.status = 'active'
-              )
-              AND NOT EXISTS (
-                SELECT 1 FROM tasks AS peers
-                WHERE peers.save_id = tasks.save_id
-                  AND peers.status NOT IN ('done', 'cancelled')
-                  AND CASE peers.op
-                    WHEN 'harvest_metadata' THEN 0
-                    WHEN 'capture_tweet' THEN 1
-                    WHEN 'fetch_avatar' THEN 2
-                    WHEN 'render_text_cover' THEN 3
-                    WHEN 'fetch_blobs' THEN 4
-                    WHEN 'archive_page' THEN 5
-                    WHEN 'fetch_video_ytdlp' THEN 6
-                    WHEN 'ensure_poster' THEN 7
-                    WHEN 'finalize' THEN 8
-                  END < CASE tasks.op
-                    WHEN 'harvest_metadata' THEN 0
-                    WHEN 'capture_tweet' THEN 1
-                    WHEN 'fetch_avatar' THEN 2
-                    WHEN 'render_text_cover' THEN 3
-                    WHEN 'fetch_blobs' THEN 4
-                    WHEN 'archive_page' THEN 5
-                    WHEN 'fetch_video_ytdlp' THEN 6
-                    WHEN 'ensure_poster' THEN 7
-                    WHEN 'finalize' THEN 8
-                  END
-              )
-            )
-            /* A source that can't send yet would otherwise fill the whole
-               window with its backlog, and sources with budget left would
-               wait behind it. */
-            WHERE laneRank <= ?
-            ORDER BY priorityRank, attempts ASC, nextRunAt ASC, createdAt ASC
-            LIMIT ?`,
-          )
-          .all(
-            at,
-            JSON.stringify(options.busySaveIds ?? []),
-            CLAIM_LANE_LIMIT,
-            CLAIM_CANDIDATE_LIMIT,
-          ),
-      );
+      const candidates = claimCandidates(db.$raw, options, at);
       const ordered = fairCandidates(candidates);
       const hostSlots = createWebHostSlots(runningWebHostTasks(db.$raw));
       const available = { ...options.availableByOp };
@@ -331,6 +243,75 @@ export async function claimDueTasks(
 }
 
 type ClaimCandidate = z.infer<typeof ClaimCandidateSchema>;
+
+/**
+ * Reads each source and op from `tasks_next_idx`, which already holds only the first unfinished
+ * task of each Save in claim order. Never-attempted work comes first: retry backoff would
+ * otherwise let a few repeatedly failing tasks win every claim and starve the rest of the queue.
+ * The lane limit keeps a source that can't send yet from filling the window with its backlog.
+ */
+const LANE_SQL = `
+  SELECT
+    tasks.id,
+    tasks.save_id AS saveId,
+    tasks.source,
+    tasks.op,
+    tasks.payload,
+    tasks.cancellation_fence AS cancellationFence,
+    tasks.generation_id AS generationId,
+    saves.source AS saveSource,
+    saves.url AS url,
+    tasks.attempts,
+    tasks.next_run_at AS nextRunAt,
+    tasks.created_at AS createdAt,
+    ${TASK_PRIORITY_RANK} AS priorityRank
+  FROM tasks INDEXED BY tasks_next_idx
+  CROSS JOIN saves ON saves.id = tasks.save_id
+  LEFT JOIN queue_generations ON queue_generations.id = tasks.generation_id
+  WHERE tasks.is_next = 1
+    AND tasks.status IN ('pending', 'deferred')
+    AND tasks.source = @source
+    AND tasks.op = @op
+    AND tasks.next_run_at <= @at
+    AND (
+      saves.status = 'ingesting'
+      OR (
+        saves.status = 'failed'
+        AND queue_generations.kind = 'retry'
+        AND queue_generations.status = 'active'
+      )
+    )
+    AND saves.deleted_at IS NULL
+    AND tasks.save_id NOT IN (SELECT value FROM json_each(@busy))
+    AND (
+      tasks.generation_id IS NULL
+      OR queue_generations.status = 'active'
+    )
+  ORDER BY ${TASK_PRIORITY_RANK}, tasks.attempts, tasks.next_run_at, tasks.created_at
+  LIMIT ${CLAIM_LANE_LIMIT}`;
+
+function claimCandidates(
+  sqlite: Database.Database,
+  options: Pick<ClaimDueTasksOptions, "availableByOp" | "busySaveIds">,
+  at: number,
+): Array<ClaimCandidate> {
+  const lane = sqlite.prepare(LANE_SQL);
+  const busy = JSON.stringify(options.busySaveIds ?? []);
+  const ops = OPS.filter((op) => (options.availableByOp[op] ?? 0) > 0);
+  return SOURCES.flatMap((source) =>
+    ops.flatMap((op) =>
+      z.array(RankedCandidateSchema).parse(lane.all({ source, op, at, busy })),
+    ),
+  )
+    .toSorted(
+      (a, b) =>
+        a.priorityRank - b.priorityRank ||
+        a.attempts - b.attempts ||
+        a.nextRunAt - b.nextRunAt ||
+        a.createdAt - b.createdAt,
+    )
+    .slice(0, CLAIM_CANDIDATE_LIMIT);
+}
 
 function runningWebHostTasks(sqlite: Database.Database): Array<WebHostTask> {
   return z.array(RunningHostTaskSchema).parse(

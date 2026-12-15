@@ -55,9 +55,9 @@ describe("opening Settings", () => {
       section: "storage",
       hash: "storage-backups",
     });
-    expect(opened("schedule")).toMatchObject({
-      section: "sources",
-      hash: "schedule",
+    expect(opened("sources")).toMatchObject({
+      section: "downloads",
+      hash: "site-overrides",
     });
     expect(resolveSettingsSection("backups")).toBe("storage");
   });

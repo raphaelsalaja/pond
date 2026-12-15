@@ -137,7 +137,7 @@ The descriptor is the **only** place these cross-runtime facts are defined.
 
 #### Download settings
 
-`downloads` decides which settings the source's page under Settings, Sources
+`downloads` decides which settings the site's page under Settings, Downloads
 shows. Set it from what the harvest stores and how ingest downloads it:
 
 - `video.path` is `"direct"` when the Capture links the video file and the blob

@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import {
   mkdir,
   mkdtemp,
@@ -249,4 +250,44 @@ it("restores the original file a failed batch moved a replacement over", async (
     }),
   ).rejects.toThrow("index failure");
   expect(await readFile(original, "utf8")).toBe("original-image-a");
+});
+
+it("restores tags.json together with Save info.json when a mixed batch fails", async () => {
+  const { root, info } = await fixture();
+  const tagsFile = join(root, "tags.json");
+  await writeFile(tagsFile, "original-tags");
+  await expect(
+    runRecoverableBatch({
+      root,
+      batchId: "mixed-tag-batch",
+      transactions: [
+        {
+          kind: "update",
+          model: "save",
+          id: "a",
+          patch: { tags: ["navy"] },
+          before: { tags: ["blue"] },
+        },
+        {
+          kind: "update",
+          model: "tag",
+          id: "t1",
+          patch: { name: "navy" },
+          before: { name: "blue" },
+        },
+      ],
+      async applyDisk(tx) {
+        if (tx.model === "save") await writeFile(info(tx.id), "updated-save");
+      },
+      commitIndex() {
+        writeFileSync(tagsFile, "updated-tags");
+        throw new Error("sqlite commit failed");
+      },
+      onCleanupError(error) {
+        throw error;
+      },
+    }),
+  ).rejects.toThrow("sqlite commit failed");
+  expect(await readFile(info("a"), "utf8")).toBe("original-a");
+  expect(await readFile(tagsFile, "utf8")).toBe("original-tags");
 });

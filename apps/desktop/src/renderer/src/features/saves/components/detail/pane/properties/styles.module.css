@@ -47,7 +47,7 @@
   display: flex;
   margin-inline-end: calc(var(--ds-space-xs) * -1);
 
-  & > * + * {
+  & > :where(:not(:first-child)) {
     margin-inline-start: calc(var(--ds-space-xs) * -1);
   }
 }

@@ -10,6 +10,7 @@ import { ensureExploreTables } from "../core/explore/layout-store";
 import { ensureMemoryTables } from "../core/memory/memory-index";
 import { ensureSaveRelations } from "../core/relations/save-relations";
 import { ensureRuleTables } from "../core/rules/ledger";
+import { ensureTagsBundleState } from "../core/tags-bundle";
 import {
   ensureVecDeleteTrigger,
   ensureVecTables,
@@ -73,6 +74,7 @@ export function initializePondSchema(
   ensureMemoryTables(sqlite);
   ensureExcerptTables(sqlite);
   ensureExploreTables(sqlite);
+  ensureTagsBundleState(sqlite);
   sqlite.exec(
     "CREATE TABLE IF NOT EXISTS mutation_commits (batch_id TEXT PRIMARY KEY)",
   );
