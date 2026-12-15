@@ -13,6 +13,12 @@ export type Db = BetterSQLite3Database<typeof combinedSchema> & {
 const LIBRARY_CACHE_KIB = 16_384;
 export const GLOBAL_CACHE_KIB = 2048;
 
+/**
+ * SQLite's own ceiling. The map is address space, not memory, and a smaller one left most of a
+ * 600 MB index on the slow path, where a first full read took four to ten times as long.
+ */
+const MMAP_BYTES = 2_147_418_112;
+
 export function openSqlite(
   file: string,
   cacheKiB = LIBRARY_CACHE_KIB,
@@ -22,7 +28,7 @@ export function openSqlite(
   sqlite.pragma("synchronous = NORMAL");
   sqlite.pragma("foreign_keys = ON");
   sqlite.pragma("temp_store = MEMORY");
-  sqlite.pragma("mmap_size = 268435456");
+  sqlite.pragma(`mmap_size = ${MMAP_BYTES}`);
   sqlite.pragma("busy_timeout = 5000");
   sqlite.pragma(`cache_size = -${cacheKiB}`);
   sqlite.pragma("wal_autocheckpoint = 2000");

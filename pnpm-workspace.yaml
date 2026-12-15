@@ -46,6 +46,11 @@ overrides:
   "undici@6": "6.28.1"
   "undici@7": "7.29.1"
 
+patchedDependencies:
+  # Works out how to decode each column once per query. Drizzle did it again for every cell, about a
+  # quarter of the main process's work at launch. Drop this once a release does the same.
+  drizzle-orm@0.45.2: patches/drizzle-orm@0.45.2.patch
+
 peerDependencyRules:
   allowedVersions:
     "electron-vite@5>vite": "8"

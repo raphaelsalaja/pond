@@ -1,6 +1,8 @@
+import { SAVE_STATUSES } from "@pond/schema/db";
 import { QueueSummarySchema } from "@shared/queue-contracts";
 import type { QueueSummary } from "@shared/queue-contracts";
 import type Database from "better-sqlite3";
+import { z } from "zod";
 import { getDb } from "../../db";
 
 export async function readQueueSummary(): Promise<QueueSummary> {
@@ -9,12 +11,46 @@ export async function readQueueSummary(): Promise<QueueSummary> {
 
 const QUICK_RETRY = "('retry_backoff', 'worker_capacity')";
 const ACTIVE = "('pending', 'deferred', 'running', 'blocked', 'dead')";
+const UNFINISHED_SAVE = `(${SAVE_STATUSES.filter(
+  (status) => status !== "complete",
+)
+  .map((status) => `'${status}'`)
+  .join(", ")})`;
+
+const StampSchema = z.object({ changes: z.number(), version: z.number() });
+
+const lastSummary = new WeakMap<
+  Database.Database,
+  { stamp: string; summary: QueueSummary }
+>();
+
+/** Moves whenever this connection writes a row or another one commits. */
+function writeStamp(sqlite: Database.Database): string {
+  const { changes, version } = StampSchema.parse(
+    sqlite
+      .prepare(
+        "SELECT total_changes() AS changes, data_version AS version FROM pragma_data_version",
+      )
+      .get(),
+  );
+  return `${changes}:${version}`;
+}
 
 /**
- * The sidebar polls this every 2 s on the main process. Count active tasks before joining Saves;
- * CROSS JOIN keeps SQLite from reordering that lookup back into a Save scan.
+ * The sidebar polls this every 2 s on the main process, so an index nobody has written to since
+ * the last poll answers from that poll.
  */
 export function queryQueueSummary(sqlite: Database.Database): QueueSummary {
+  const stamp = writeStamp(sqlite);
+  const last = lastSummary.get(sqlite);
+  if (last?.stamp === stamp) return last.summary;
+  const summary = countQueue(sqlite);
+  lastSummary.set(sqlite, { stamp, summary });
+  return summary;
+}
+
+/** Walks unfinished Saves on `saves_live_idx` and stops at each one's first active task. */
+function countQueue(sqlite: Database.Database): QueueSummary {
   return QueueSummarySchema.parse(
     sqlite
       .prepare(
@@ -31,15 +67,13 @@ export function queryQueueSummary(sqlite: Database.Database): QueueSummary {
           (SELECT COUNT(*) FROM tasks WHERE status = 'cancelled') AS cancelled,
           (SELECT COUNT(*) FROM tasks WHERE status = 'dead') AS dead,
           (
-            SELECT COUNT(*)
-            FROM (
-              SELECT DISTINCT save_id
-              FROM tasks
-              WHERE status IN ${ACTIVE}
-            ) active_saves
-            CROSS JOIN saves s ON s.id = active_saves.save_id
-            WHERE s.status != 'complete'
-              AND s.deleted_at IS NULL
+            SELECT COUNT(*) FROM saves INDEXED BY saves_live_idx
+            WHERE saves.status IN ${UNFINISHED_SAVE}
+              AND saves.deleted_at IS NULL
+              AND EXISTS (
+                SELECT 1 FROM tasks
+                WHERE tasks.save_id = saves.id AND tasks.status IN ${ACTIVE}
+              )
           ) AS actionable`,
       )
       .get(),

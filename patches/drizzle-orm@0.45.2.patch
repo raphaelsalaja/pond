@@ -1,0 +1,172 @@
+diff --git a/utils.cjs b/utils.cjs
+index 1c54925..3b87089 100644
+--- a/utils.cjs
++++ b/utils.cjs
+@@ -37,12 +37,14 @@ var import_sql = require("./sql/sql.cjs");
+ var import_subquery = require("./subquery.cjs");
+ var import_table = require("./table.cjs");
+ var import_view_common = require("./view-common.cjs");
+-function mapResultRow(columns, row, joinsNotNullableMap) {
+-  const nullifyMap = {};
+-  const result = columns.reduce(
+-    (result2, { path, field }, columnIndex) => {
++const decodersByColumns = /* @__PURE__ */ new WeakMap();
++function decodersFor(columns) {
++  let decoders = decodersByColumns.get(columns);
++  if (!decoders) {
++    decoders = columns.map(({ path, field }) => {
++      const isColumn = (0, import_entity.is)(field, import_column.Column);
+       let decoder;
+-      if ((0, import_entity.is)(field, import_column.Column)) {
++      if (isColumn) {
+         decoder = field;
+       } else if ((0, import_entity.is)(field, import_sql.SQL)) {
+         decoder = field.decoder;
+@@ -51,30 +53,38 @@ function mapResultRow(columns, row, joinsNotNullableMap) {
+       } else {
+         decoder = field.sql.decoder;
+       }
+-      let node = result2;
+-      for (const [pathChunkIndex, pathChunk] of path.entries()) {
+-        if (pathChunkIndex < path.length - 1) {
+-          if (!(pathChunk in node)) {
+-            node[pathChunk] = {};
+-          }
+-          node = node[pathChunk];
+-        } else {
+-          const rawValue = row[columnIndex];
+-          const value = node[pathChunk] = rawValue === null ? null : decoder.mapFromDriverValue(rawValue);
+-          if (joinsNotNullableMap && (0, import_entity.is)(field, import_column.Column) && path.length === 2) {
+-            const objectName = path[0];
+-            if (!(objectName in nullifyMap)) {
+-              nullifyMap[objectName] = value === null ? (0, import_table.getTableName)(field.table) : false;
+-            } else if (typeof nullifyMap[objectName] === "string" && nullifyMap[objectName] !== (0, import_table.getTableName)(field.table)) {
+-              nullifyMap[objectName] = false;
+-            }
+-          }
+-        }
++      return { path, field, decoder, isColumn };
++    });
++    decodersByColumns.set(columns, decoders);
++  }
++  return decoders;
++}
++function mapResultRow(columns, row, joinsNotNullableMap) {
++  const nullifyMap = {};
++  const result = {};
++  const decoders = decodersFor(columns);
++  for (let columnIndex = 0; columnIndex < decoders.length; columnIndex++) {
++    const { path, field, decoder, isColumn } = decoders[columnIndex];
++    const last = path.length - 1;
++    let node = result;
++    for (let pathChunkIndex = 0; pathChunkIndex < last; pathChunkIndex++) {
++      const pathChunk = path[pathChunkIndex];
++      if (!(pathChunk in node)) {
++        node[pathChunk] = {};
++      }
++      node = node[pathChunk];
++    }
++    const rawValue = row[columnIndex];
++    const value = node[path[last]] = rawValue === null ? null : decoder.mapFromDriverValue(rawValue);
++    if (joinsNotNullableMap && isColumn && path.length === 2) {
++      const objectName = path[0];
++      if (!(objectName in nullifyMap)) {
++        nullifyMap[objectName] = value === null ? (0, import_table.getTableName)(field.table) : false;
++      } else if (typeof nullifyMap[objectName] === "string" && nullifyMap[objectName] !== (0, import_table.getTableName)(field.table)) {
++        nullifyMap[objectName] = false;
+       }
+-      return result2;
+-    },
+-    {}
+-  );
++    }
++  }
+   if (joinsNotNullableMap && Object.keys(nullifyMap).length > 0) {
+     for (const [objectName, tableName] of Object.entries(nullifyMap)) {
+       if (typeof tableName === "string" && !joinsNotNullableMap[tableName]) {
+diff --git a/utils.js b/utils.js
+index 898bdf8..c11196b 100644
+--- a/utils.js
++++ b/utils.js
+@@ -4,12 +4,14 @@ import { Param, SQL, View } from "./sql/sql.js";
+ import { Subquery } from "./subquery.js";
+ import { getTableName, Table } from "./table.js";
+ import { ViewBaseConfig } from "./view-common.js";
+-function mapResultRow(columns, row, joinsNotNullableMap) {
+-  const nullifyMap = {};
+-  const result = columns.reduce(
+-    (result2, { path, field }, columnIndex) => {
++const decodersByColumns = /* @__PURE__ */ new WeakMap();
++function decodersFor(columns) {
++  let decoders = decodersByColumns.get(columns);
++  if (!decoders) {
++    decoders = columns.map(({ path, field }) => {
++      const isColumn = is(field, Column);
+       let decoder;
+-      if (is(field, Column)) {
++      if (isColumn) {
+         decoder = field;
+       } else if (is(field, SQL)) {
+         decoder = field.decoder;
+@@ -18,30 +20,38 @@ function mapResultRow(columns, row, joinsNotNullableMap) {
+       } else {
+         decoder = field.sql.decoder;
+       }
+-      let node = result2;
+-      for (const [pathChunkIndex, pathChunk] of path.entries()) {
+-        if (pathChunkIndex < path.length - 1) {
+-          if (!(pathChunk in node)) {
+-            node[pathChunk] = {};
+-          }
+-          node = node[pathChunk];
+-        } else {
+-          const rawValue = row[columnIndex];
+-          const value = node[pathChunk] = rawValue === null ? null : decoder.mapFromDriverValue(rawValue);
+-          if (joinsNotNullableMap && is(field, Column) && path.length === 2) {
+-            const objectName = path[0];
+-            if (!(objectName in nullifyMap)) {
+-              nullifyMap[objectName] = value === null ? getTableName(field.table) : false;
+-            } else if (typeof nullifyMap[objectName] === "string" && nullifyMap[objectName] !== getTableName(field.table)) {
+-              nullifyMap[objectName] = false;
+-            }
+-          }
+-        }
++      return { path, field, decoder, isColumn };
++    });
++    decodersByColumns.set(columns, decoders);
++  }
++  return decoders;
++}
++function mapResultRow(columns, row, joinsNotNullableMap) {
++  const nullifyMap = {};
++  const result = {};
++  const decoders = decodersFor(columns);
++  for (let columnIndex = 0; columnIndex < decoders.length; columnIndex++) {
++    const { path, field, decoder, isColumn } = decoders[columnIndex];
++    const last = path.length - 1;
++    let node = result;
++    for (let pathChunkIndex = 0; pathChunkIndex < last; pathChunkIndex++) {
++      const pathChunk = path[pathChunkIndex];
++      if (!(pathChunk in node)) {
++        node[pathChunk] = {};
++      }
++      node = node[pathChunk];
++    }
++    const rawValue = row[columnIndex];
++    const value = node[path[last]] = rawValue === null ? null : decoder.mapFromDriverValue(rawValue);
++    if (joinsNotNullableMap && isColumn && path.length === 2) {
++      const objectName = path[0];
++      if (!(objectName in nullifyMap)) {
++        nullifyMap[objectName] = value === null ? getTableName(field.table) : false;
++      } else if (typeof nullifyMap[objectName] === "string" && nullifyMap[objectName] !== getTableName(field.table)) {
++        nullifyMap[objectName] = false;
+       }
+-      return result2;
+-    },
+-    {}
+-  );
++    }
++  }
+   if (joinsNotNullableMap && Object.keys(nullifyMap).length > 0) {
+     for (const [objectName, tableName] of Object.entries(nullifyMap)) {
+       if (typeof tableName === "string" && !joinsNotNullableMap[tableName]) {

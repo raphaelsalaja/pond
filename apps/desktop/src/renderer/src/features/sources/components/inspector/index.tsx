@@ -43,6 +43,7 @@ import {
   buildFolderMenu,
   buildFolderRows,
 } from "@/features/sources/components/page/lib/folder-menu";
+import { BrandTile } from "@/features/sources/components/sync-monitor-source-tile";
 import { cardModel } from "@/features/sources/components/sync-monitor/lib/helpers";
 import type { CardModel } from "@/features/sources/components/sync-monitor/lib/helpers";
 import { useAccounts } from "@/features/sources/hooks/use-accounts";
@@ -175,6 +176,8 @@ export type SourceDetailModel =
   | {
       status: "ready";
       name: string;
+      /** The site the source comes from, shown beside the name. Null for local folders. */
+      site: Source | null;
       pages: Array<SourceDetailPageDef>;
       initialPage: SourceDetailsPage;
       /** Mounted beside every page so switching pages keeps shared state. */
@@ -281,7 +284,25 @@ export function SourceDetailNavView({
   return (
     <>
       <Sidebar.GroupHeader>
-        <Sidebar.GroupLabel>{model.name}</Sidebar.GroupLabel>
+        <Sidebar.GroupLabel>
+          {model.site
+            ? (() => {
+                const siteLabel = getSourceDef(model.site).label;
+                const redundant = model.name === siteLabel;
+                return (
+                  <span
+                    className={styles.site}
+                    role={redundant ? undefined : "img"}
+                    aria-label={redundant ? undefined : siteLabel}
+                    aria-hidden={redundant || undefined}
+                  >
+                    <BrandTile source={model.site} size={16} />
+                  </span>
+                );
+              })()
+            : null}
+          {model.name}
+        </Sidebar.GroupLabel>
         {model.menu ? (
           <SpecMoreMenu label="More Source Actions" buildItems={model.menu} />
         ) : null}
@@ -758,6 +779,7 @@ export function sourceDetailModel({
   return {
     status: "ready",
     name: title || handle || nickname || getSourceDef(source).label,
+    site: source === "local" ? null : source,
     pages: [
       ...(overview ? [overview] : []),
       general,

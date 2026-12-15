@@ -102,6 +102,18 @@ export default {
     "order/order": ["custom-properties", "declarations"],
     "property-no-deprecated": null,
     "property-no-unknown": [true, { ignoreProperties: ["composes"] }],
+    /** Chrome restyles every descendant of any list that gains or loses a row when such a rule exists anywhere on the page. */
+    "selector-disallowed-list": [
+      [
+        /(?:^|[\s>+~])\*\s*[+~]\s*\*/,
+        /:(?:first|last|nth|only)-[\w-]+(?:\([^)]*\))?\s*[+~]\s*\*/,
+        /(?:^|[\s>+~])([a-z][a-z0-9]*)\s*[+~]\s*[a-z][a-z0-9]*(?![\w-]*[.#[])/,
+      ],
+      {
+        message:
+          "Sibling selectors made only of `*` or tags restyle whole lists as they scroll. Use :not(:first-child) or :nth-child().",
+      },
+    ],
     "selector-pseudo-class-no-unknown": [
       true,
       { ignorePseudoClasses: ["global"] },

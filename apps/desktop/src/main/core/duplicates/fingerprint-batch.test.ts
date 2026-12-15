@@ -16,6 +16,8 @@ import {
   MAX_ATTEMPTS,
   nextFingerprintJobs,
   recordFingerprint,
+  startSweep,
+  sweepDone,
 } from "./fingerprints";
 
 function nativeSqliteAvailable(): boolean {
@@ -171,6 +173,36 @@ describe.skipIf(!nativeSqliteAvailable())("fingerprint batches", () => {
     });
     expect(rows()).toEqual([]);
     expect(nextFingerprintJobs(db, 10, clock)).toHaveLength(1);
+  });
+
+  it("finds every file once across a sweep that stops partway", async () => {
+    const seeds = Array.from({ length: 900 }, (_, index) =>
+      index.toString(16).padStart(4, "0"),
+    );
+    for (const seed of seeds) addSave(seed, [{ path: "a.png", seed }]);
+    db.prepare("UPDATE save_assets SET media = 'image'").run();
+    const sweep = startSweep();
+    const seen: Array<string> = [];
+    let stopAfter = 3;
+    const deps = {
+      resolvePath: (id: string, path: string) => join(root, id, path),
+      compute: async () => fail(),
+      now: () => clock,
+      sweep,
+    };
+    const stopped = await runFingerprintBatch(
+      db,
+      { ...deps, shouldStop: () => stopAfter-- <= 0 },
+      100,
+    );
+    expect(stopped).toEqual({ state: "stopped", count: 3 });
+    expect(sweep).toEqual(startSweep());
+    for (let step = 0; step < 1000 && !sweepDone(sweep); step++) {
+      const jobs = nextFingerprintJobs(db, 100, clock, sweep);
+      seen.push(...jobs.map((job) => job.sha256));
+    }
+    expect(seen).toEqual(seeds.slice(3).map(sha));
+    expect(await runFingerprintBatch(db, deps)).toEqual({ state: "idle" });
   });
 
   it("reprints a hash whose algorithm version changed", () => {
