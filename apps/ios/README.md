@@ -23,6 +23,8 @@ Run the `Pond` scheme on a simulator or a device. `project.yml` signs with Pond'
 
 ## Opening a Library
 
+The desktop app hides everything about iPhone until this app is out. Start it with `POND_IPHONE=1` to show Add iPhone and Move to iCloud Drive in Settings → Sync.
+
 On the computer, Settings → Sync → Add iPhone shows a QR code holding a `pond://pair` link (PROTOCOL.md "Pairing"). The app's Scan Code reads it with VisionKit. Where the camera isn't available, as in the simulator, the Camera app works too: it offers Open in Pond, which hands the link to the app. Enter Bucket Details Instead keeps the form for anyone who'd rather type.
 
 ### From iCloud Drive
@@ -52,7 +54,7 @@ Keep Favorites on This iPhone, in Settings, downloads every favorite's files and
 The desktop proof scenario turns on sync into a local S3-style bucket. `POND_PROOF_BUCKET_DUMP` writes that bucket to a folder, and `scripts/local-bucket.mjs` serves the folder to the simulator:
 
 ```bash
-cd apps/desktop && POND_PROOF_BUCKET_DUMP=/tmp/pond-bucket npx electron scripts/capture-proof.cjs --scenario=$PWD/scripts/proof-scenarios/library-sync.cjs --out=/tmp/pond-proof --theme=light
+cd apps/desktop && POND_IPHONE=1 POND_PROOF_BUCKET_DUMP=/tmp/pond-bucket npx electron scripts/capture-proof.cjs --scenario=$PWD/scripts/proof-scenarios/library-sync.cjs --out=/tmp/pond-proof --theme=light
 ```
 
 ```bash

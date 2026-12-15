@@ -92,8 +92,13 @@ export const librarySyncQueries = {
       };
     },
   ),
-  "librarySync.status": query(z.object({}), async () =>
-    (await load()).status(),
+  /** The iPhone app isn't out yet, so Settings mentions it only when `POND_IPHONE` is set. */
+  "librarySync.status": query(
+    z.object({}),
+    async (): Promise<LibrarySyncQueryResults["librarySync.status"]> => ({
+      ...(await load()).status(),
+      offersIPhone: Boolean(process.env["POND_IPHONE"]),
+    }),
   ),
   "librarySync.checkBucket": query(TargetParams, async (params) =>
     (await load()).checkBucket(params),

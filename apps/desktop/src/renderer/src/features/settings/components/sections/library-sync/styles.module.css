@@ -48,3 +48,7 @@
   fill: var(--ds-foreground-primary);
   shape-rendering: crispedges;
 }
+
+.beta {
+  vertical-align: middle;
+}

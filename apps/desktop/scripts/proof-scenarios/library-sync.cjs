@@ -1,7 +1,7 @@
 /**
  * Sets up Library sync from Settings against a local S3-style bucket, then checks the bucket holds only sealed objects.
  * With `POND_PROOF_BUCKET_DUMP=<folder>`, it also writes every object there, for `apps/ios/scripts/local-bucket.mjs` to serve to the iPhone app.
- * Then it shows the Add iPhone code. `POND_PROOF_PAIRING_LINK=<file>` writes the link the code holds, and
+ * With `POND_IPHONE=1`, it then shows the Add iPhone code. `POND_PROOF_PAIRING_LINK=<file>` writes the link the code holds, and
  * `POND_PROOF_BUCKET_PORT` fixes the bucket's port, so the iPhone app can pair with the served dump.
  */
 const { mkdirSync, writeFileSync } = require("node:fs");
@@ -175,6 +175,7 @@ exports.run = async (ctx) => {
     console.log(`library-sync: wrote the bucket to ${dump}`);
   }
 
+  if (!process.env.POND_IPHONE) return;
   await press(ctx, "Show Code");
   await ctx.waitFor(
     () =>
