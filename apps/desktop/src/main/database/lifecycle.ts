@@ -7,6 +7,7 @@ import { dismissalsFile, readDismissals } from "../core/duplicates/dismissals";
 import { backfillFontActivationIndex } from "../core/font-activation";
 import { hydrateOrganizationBundle } from "../core/organization-bundle";
 import { syncSeparateRelations } from "../core/relations/save-relations";
+import { hydrateTagsBundle } from "../core/tags-bundle";
 import { backfillVecBatch, pruneStaleVecRows } from "../core/vec-index";
 import { readOrCreateLibraryId } from "../lib/library-id";
 import { pinOpenLibrary } from "../lib/library-placement";
@@ -74,6 +75,11 @@ async function openPondDb(): Promise<Db> {
     );
     sqlite.exec("DELETE FROM mutation_commits");
     hydrateOrganizationBundle(opened, paths.libraryRoot);
+    try {
+      hydrateTagsBundle(opened, paths.libraryRoot, paths.backupDir);
+    } catch (error) {
+      log.warn("[pond db] tags.json hydrate failed", error);
+    }
     syncDeletedSources(opened, paths.libraryRoot);
   } catch (error) {
     sqlite.close();

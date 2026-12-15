@@ -12,7 +12,6 @@ import {
 import { relocateLibrary } from "../../core/library-ops";
 import { flushPortableMetadata } from "../../core/portable-metadata";
 import { setPrefs } from "../../core/prefs";
-import { flushTagsDump } from "../../core/tags-bundle";
 import {
   isPathInside,
   isSamePath,
@@ -67,7 +66,6 @@ export const libraryBackupQueries = {
       }
       try {
         await suspendLibraryWork();
-        await flushTagsDump();
         await flushPortableMetadata();
         const { copied } = await createLibraryBackup({
           source: src,
@@ -141,7 +139,6 @@ export const libraryBackupQueries = {
           return { ok: false as const, reason: "cancelled" as const };
         }
         await suspendLibraryWork();
-        await flushTagsDump();
         const restored = await restoreLibraryBackup({
           source,
           destination: ensurePondSuffix(destination.filePath),
