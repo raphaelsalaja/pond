@@ -20,7 +20,7 @@
   padding-inline: var(--ds-space-md);
 
   > :first-child,
-  > [data-slot="group-header"]:first-child + * {
+  > [data-slot="group-header"] + :nth-child(2) {
     padding-top: 0;
   }
 

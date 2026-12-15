@@ -39,7 +39,8 @@ export function sourceDownloadsSection(source: ExternalSource): SectionConfig {
             control: "switch",
             key: "useGlobal",
             title: "Use Global Settings",
-            description: "Off uses this source's own download settings.",
+            description:
+              "Switching this off uses this site's own download settings.",
           },
         ],
       }),

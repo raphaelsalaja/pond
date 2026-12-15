@@ -75,8 +75,9 @@ describe("settings search index", () => {
   });
 
   it("indexes the Harvesting pages under their own labels", () => {
-    expect(entry("sources").sectionLabel).toBe("Sources");
+    expect(entry("schedule").sectionLabel).toBe("Schedule");
     expect(entry("downloads").sectionLabel).toBe("Downloads");
+    expect(entry("downloads").keywords).toContain("sources");
   });
 
   it("leaves hidden sections out of search", () => {
@@ -107,7 +108,7 @@ describe("settings sidebar", () => {
         "Workspace",
         ["Library", "Sync", "Rules", "Health", "Storage", "Processing"],
       ],
-      ["Harvesting", ["Sources", "Downloads"]],
+      ["Harvesting", ["Schedule", "Downloads"]],
       ["Intelligence", ["Providers", "Personalization"]],
       ["Connections", ["Extension", "Local API", "MCP", "Share Links"]],
     ]);
@@ -115,10 +116,10 @@ describe("settings sidebar", () => {
 });
 
 describe("settings child sections", () => {
-  it("registers a hidden page under Sources for each source", () => {
+  it("registers a hidden page under Downloads for each site", () => {
     const youtube = sectionForPath("sources-youtube");
     expect(youtube?.label).toBe("YouTube");
-    expect(youtube?.parent).toBe("sources");
+    expect(youtube?.parent).toBe("downloads");
     expect(youtube?.hidden).toBe(true);
     expect(youtube?.config.title).toBe("YouTube");
   });
@@ -134,8 +135,15 @@ describe("settings child sections", () => {
       SETTINGS_MASTER_GROUPS.find(
         (group) => group.group === "harvesting",
       )?.sections.map((section) => section.id),
-    ).toEqual(["sources", "downloads"]);
+    ).toEqual(["schedule", "downloads"]);
     expect(listed.some((id) => sectionForId(id)?.hidden)).toBe(false);
+  });
+
+  it("gives every visible Settings section a distinct label and avoids rail Sources collisions", () => {
+    const visible = SETTINGS_SECTIONS.filter((section) => !section.hidden);
+    const labels = visible.map((section) => section.label);
+    expect(new Set(labels).size).toBe(labels.length);
+    expect(labels).not.toContain("Sources");
   });
 });
 

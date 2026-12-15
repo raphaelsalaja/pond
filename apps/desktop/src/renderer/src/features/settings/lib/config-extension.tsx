@@ -110,7 +110,7 @@ export const extensionSection = defineSection("extension", {
       ],
     },
     {
-      title: "Sources",
+      title: "Sites",
       render: () => <ExtensionSources />,
     },
   ],

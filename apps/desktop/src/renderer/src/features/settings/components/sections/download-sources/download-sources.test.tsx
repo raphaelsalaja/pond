@@ -192,7 +192,7 @@ it("counts the sources and sums up each one's downloads", async () => {
   });
   await render(<DownloadSources />);
 
-  expect(host.textContent).toContain(`${DOWNLOAD_SOURCE_IDS.length} Sources`);
+  expect(host.textContent).toContain(`${DOWNLOAD_SOURCE_IDS.length} Sites`);
   expect(item("YouTube")?.textContent).toContain("Custom · videos up to 2160p");
   expect(item("Pinterest")?.textContent).toContain(
     "Custom · images only, up to 2048px",

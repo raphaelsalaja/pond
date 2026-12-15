@@ -13,8 +13,8 @@ import {
   IconImage as Preview,
   IconMagicWand as Processing,
   IconCube as Providers,
+  IconCalendar as Schedule,
   IconKeyboard as Shortcuts,
-  IconNodes3 as Sources,
   IconServer as Storage,
   IconRefresh as Sync,
   IconTag as Tags,
@@ -52,7 +52,7 @@ const ICONS = new Map<string, IconComponent>([
   ["personalization", Personalization],
   ["mcp", Mcp],
   ["storage", Storage],
-  ["sources", Sources],
+  ["schedule", Schedule],
   ["downloads", Downloads],
 ]);
 

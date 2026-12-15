@@ -11,7 +11,7 @@
   word-break: break-word;
   text-wrap: pretty;
 
-  > * + * {
+  > :where(:not(:first-child)) {
     margin-top: var(--md-gap);
   }
 }
