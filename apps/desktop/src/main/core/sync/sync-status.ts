@@ -1,5 +1,7 @@
 import type { Source } from "@pond/schema/db";
+import { sourceLabel } from "@pond/schema/sources";
 import log from "electron-log/main.js";
+import { isSourcePausedByUser } from "../pipeline/rate-governor";
 
 export interface SyncStatusUpdate {
   accountId: string;
@@ -63,6 +65,32 @@ export function cancelAllSyncs(): void {
   for (const accountId of Array.from(inFlight.keys())) {
     cancelSync(accountId);
   }
+}
+
+/** Stops a source's running fetches, which would otherwise wait on the pause and report a rate limit. */
+export function cancelSourceSyncs(source: Source): void {
+  for (const [accountId, entry] of inFlight) {
+    if (entry.source === source) cancelSync(accountId);
+  }
+}
+
+/** Whether a fetch must wait because the user paused its source. Only a fetch they asked for says so. */
+export function skipsPausedSource(
+  accountId: string,
+  source: Source,
+  trigger: "manual" | "cron" | "launch" = "manual",
+): boolean {
+  if (!isSourcePausedByUser(source)) return false;
+  log.info(`[pond sync] ${source} is paused, skipping ${accountId}`);
+  if (trigger === "manual") {
+    emit({
+      accountId,
+      source,
+      state: "paused",
+      message: `${sourceLabel(source)} is paused. Resume it in Downloads.`,
+    });
+  }
+  return true;
 }
 
 export function cancelSync(accountId: string): void {

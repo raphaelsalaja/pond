@@ -8,6 +8,11 @@ import { app } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
 import { getDb } from "../../db";
+import {
+  KEEPS_EXPLICIT_STOP,
+  manuallyPausedSourcesSync,
+  wakePausedTasksSync,
+} from "./source-admission";
 
 type PausedReason = "cooldown" | "breaker" | "at_risk" | "manual";
 
@@ -170,12 +175,22 @@ function writeState(): void {
   }
 }
 
-export function pauseAll(): void {
+/** Source pauses live in the Library's gates, so they come back after a restart and change with the open Library. */
+export async function loadManualPauses(): Promise<void> {
+  const db = await getDb();
+  manualPaused.clear();
+  for (const source of manuallyPausedSourcesSync(db.$raw)) {
+    manualPaused.add(source);
+  }
+}
+
+export async function pauseAll(): Promise<void> {
   allPaused = true;
+  schedulePersist(true);
   const at = now();
-  void getDb().then((db) => {
-    const upsert = db.$raw.prepare(
-      `INSERT INTO source_gates (
+  const db = await getDb();
+  const upsert = db.$raw.prepare(
+    `INSERT INTO source_gates (
         source, state, reason, version, updated_at
       ) VALUES (?, 'paused', 'global_pause', 1, ?)
       ON CONFLICT(source) DO UPDATE SET
@@ -186,49 +201,43 @@ export function pauseAll(): void {
         probe_lease_expires_at = NULL,
         version = source_gates.version + 1,
         updated_at = excluded.updated_at
-      WHERE NOT (
-        source_gates.state = 'open'
-        AND source_gates.reason = 'auth_required'
-        AND COALESCE(source_gates.retry_at, 0) > excluded.updated_at
-      )`,
-    );
-    db.$raw
-      .transaction(() => {
-        for (const source of SOURCES) upsert.run(source, at);
-      })
-      .immediate();
-  });
-  schedulePersist(true);
+      WHERE ${KEEPS_EXPLICIT_STOP}`,
+  );
+  db.$raw
+    .transaction(() => {
+      for (const source of SOURCES) upsert.run(source, at);
+    })
+    .immediate();
 }
 
-export function resumeAll(): void {
+export async function resumeAll(): Promise<void> {
   allPaused = false;
-  void getDb().then((db) => {
-    const at = now();
-    db.$raw
-      .prepare(
-        `UPDATE source_gates
+  schedulePersist(true);
+  const db = await getDb();
+  const at = now();
+  db.$raw
+    .prepare(
+      `UPDATE source_gates
         SET
           state = 'closed',
           reason = NULL,
           version = version + 1,
           updated_at = ?
         WHERE state = 'paused' AND reason = 'global_pause'`,
-      )
-      .run(at);
-    db.$raw
-      .prepare(
-        `UPDATE tasks
+    )
+    .run(at);
+  db.$raw
+    .prepare(
+      `UPDATE tasks
         SET
           status = 'pending',
           deferred_reason = NULL,
           next_run_at = ?,
           updated_at = ?
         WHERE status = 'deferred' AND deferred_reason = 'queue_paused'`,
-      )
-      .run(at, at);
-  });
-  schedulePersist(true);
+    )
+    .run(at, at);
+  wakePausedTasksSync(db.$raw, at);
 }
 
 export function isAllPaused(): boolean {

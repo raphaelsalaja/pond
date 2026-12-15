@@ -1,4 +1,6 @@
 import { sourceLabel } from "@pond/schema/sources";
+import type { QueueSourceGate } from "@shared/queue-contracts";
+import { isSourcePaused } from "@/features/downloads/hooks/use-source-gates";
 import type { DownloadRow } from "@/features/downloads/lib/status-feed";
 
 export type DownloadTableStatus =
@@ -27,8 +29,18 @@ function isDownloadWaiting(row: DownloadRow): boolean {
   );
 }
 
-export function isDownloadStopped(row: DownloadRow, paused: boolean): boolean {
-  return paused && isDownloadWaiting(row) && !row.interactive;
+type SourceGate = QueueSourceGate | null | undefined;
+
+/** Links the user adds still start while the queue is paused, but not while their source is. */
+export function isDownloadStopped(
+  row: DownloadRow,
+  paused: boolean,
+  gate?: SourceGate,
+): boolean {
+  return (
+    isDownloadWaiting(row) &&
+    (isSourcePaused(gate) || (paused && !row.interactive))
+  );
 }
 
 export function isDownloadProcessing(row: DownloadRow): boolean {
@@ -42,6 +54,7 @@ export function isDownloadProcessing(row: DownloadRow): boolean {
 export function downloadTableStatus(
   row: DownloadRow,
   paused: boolean,
+  gate?: SourceGate,
 ): DownloadTableStatus {
   if (row.status === "complete") return "complete";
   if (
@@ -57,14 +70,18 @@ export function downloadTableStatus(
   if (row.status === "skipped") {
     return "skipped";
   }
-  if (isDownloadStopped(row, paused)) {
+  if (isDownloadStopped(row, paused, gate)) {
     return "paused";
   }
   return "progress";
 }
 
-export function downloadStatusLabel(row: DownloadRow, paused: boolean): string {
-  if (isDownloadStopped(row, paused)) return "Paused";
+export function downloadStatusLabel(
+  row: DownloadRow,
+  paused: boolean,
+  gate?: SourceGate,
+): string {
+  if (isDownloadStopped(row, paused, gate)) return "Paused";
   if (row.status === "waiting") return "Waiting";
   if (row.status === "parked") return `Waiting for ${sourceLabel(row.source)}`;
   if (row.status === "retrying") {

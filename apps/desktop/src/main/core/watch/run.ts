@@ -10,7 +10,7 @@ import { commitEvent, startSyncEvent, toErrorInfo } from "../../lib/wide-event";
 import { enqueue } from "../pipeline/enqueue";
 import { isSyncBlockedByStorageGuard } from "../storage-watcher";
 import { listAccountsForSource, partitionForAccount } from "../sync/accounts";
-import { emit, inFlight } from "../sync/sync-status";
+import { emit, inFlight, skipsPausedSource } from "../sync/sync-status";
 import { getWatch, getWatchSync, patchWatchSync } from "../sync/watches";
 import { listArenaWatch } from "./arena";
 import { listCosmosWatch } from "./cosmos-scrape";
@@ -49,6 +49,7 @@ export async function watchNow(
     log.info(`[pond watch] already running, ignoring ${source}/${watchId}`);
     return;
   }
+  if (skipsPausedSource(watchId, source, opts.trigger)) return;
   if (isSyncBlockedByStorageGuard()) {
     emit({
       accountId: watchId,

@@ -1,4 +1,6 @@
+import type { Source } from "@pond/schema/db";
 import { expect, it } from "vitest";
+import type { SourcePause } from "@/features/downloads/hooks/use-source-gates";
 import type { DownloadRow } from "@/features/downloads/lib/status-feed";
 import { bridge } from "@/shared/test/pond-bridge";
 import { buildDownloadMenuItems } from "./context-menu";
@@ -25,8 +27,19 @@ function row(
   };
 }
 
-function visible(rows: Array<DownloadRow>) {
-  return buildDownloadMenuItems(rows).flatMap((item) =>
+function pauseOf(...sources: Array<Source>) {
+  const changes: Array<[Source, boolean]> = [];
+  const pause: SourcePause = {
+    paused: () => sources,
+    set: async (source, paused) => {
+      changes.push([source, paused]);
+    },
+  };
+  return { ...pause, changes };
+}
+
+function visible(rows: Array<DownloadRow>, pause = pauseOf()) {
+  return buildDownloadMenuItems(rows, pause).flatMap((item) =>
     "label" in item && !item.hidden ? [item] : [],
   );
 }
@@ -65,6 +78,7 @@ it("keeps download actions in the row context menu", () => {
     "Retry Download",
     "Cancel Download",
     "Skip Download",
+    "Pause Web",
     "Open Link",
     "Copy Link",
     "Move to Trash",
@@ -78,11 +92,12 @@ it("keeps download actions in the row context menu", () => {
     false,
     false,
     false,
+    false,
   ]);
 });
 
-function click(rows: Array<DownloadRow>, label: string) {
-  const item = visible(rows).find((entry) => entry.label === label);
+function click(rows: Array<DownloadRow>, label: string, pause = pauseOf()) {
+  const item = visible(rows, pause).find((entry) => entry.label === label);
   if (item && "onClick" in item) item.onClick?.();
 }
 
@@ -161,4 +176,29 @@ it("copies every selected link and Pond links for finished downloads", () => {
   expect(visible([row("failed")]).map((item) => item.label)).not.toContain(
     "Copy Pond Link",
   );
+});
+
+it("pauses and resumes the source every selected download came from", () => {
+  const rows: Array<DownloadRow> = [
+    { ...row("waiting"), source: "instagram" },
+    { ...row("running"), source: "instagram" },
+  ];
+  const open = pauseOf("tiktok");
+  click(rows, "Pause Instagram", open);
+  expect(open.changes).toEqual([["instagram", true]]);
+
+  const paused = pauseOf("instagram");
+  click(rows, "Resume Instagram", paused);
+  expect(paused.changes).toEqual([["instagram", false]]);
+});
+
+it("leaves the source alone when it has nothing to pause or isn't the only one", () => {
+  for (const rows of [
+    [row("complete")],
+    [row("waiting"), { ...row("running"), source: "instagram" as const }],
+  ]) {
+    expect(
+      visible(rows).filter((item) => /^(Pause|Resume) /.test(`${item.label}`)),
+    ).toEqual([]);
+  }
 });
