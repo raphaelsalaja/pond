@@ -1,12 +1,9 @@
 import { z } from "zod";
 import type { RemoteStore } from "./remote";
 
-/** Pond's own service: sign in with an email code, and it keeps the encrypted Library. */
-export const POND_SYNC_URL = "https://sync.pond.so";
-
 export interface PondSyncOptions {
-  /** Leave out for Pond's own service. A self-hosted server gives its own address. */
-  url?: string;
+  /** The server's address, such as `https://sync.example.com`. */
+  url: string;
   /** The device token from signing in. */
   token?: string;
   fetch?: typeof fetch;
@@ -78,7 +75,7 @@ type RequestBody = Record<string, string>;
 const UNREACHABLE = "Couldn't reach Pond Sync. Check your connection.";
 
 function baseOf(options: PondSyncOptions): string {
-  return (options.url ?? POND_SYNC_URL).replace(/\/+$/, "");
+  return options.url.replace(/\/+$/, "");
 }
 
 async function failure(response: Response): Promise<PondSyncError> {
@@ -130,7 +127,7 @@ async function read<T>(response: Response, schema: z.ZodType<T>): Promise<T> {
 }
 
 /** Signing in, the plan and the devices on an account. */
-export function createPondSyncClient(options: PondSyncOptions = {}) {
+export function createPondSyncClient(options: PondSyncOptions) {
   const request = requester(options);
   return {
     url: baseOf(options),

@@ -32,11 +32,11 @@ Reading always works. Writing needs a trial or a subscription that's `active`, `
 pnpm --filter @pond/sync-service serve ~/pond-sync 8787
 ```
 
-It prints sign-in codes to the terminal. In Pond, choose Pond Sync and use `http://127.0.0.1:8787` as the server. To reach it from a phone, pass `0.0.0.0` as the host and set `POND_SYNC_PUBLIC_URL` to the address the phone uses. `POND_SYNC_QUOTA_GB`, `POND_SYNC_TRIAL_DAYS` and `POND_SYNC_CODE_PEPPER` change the defaults: 1000 GB, a trial that doesn't end, and a fixed pepper.
+It prints sign-in codes to the terminal. Start Pond with `POND_SYNC_URL=http://127.0.0.1:8787`, and Settings → Sync offers Pond Sync. Without that variable, Pond hides it. To reach it from a phone, pass `0.0.0.0` as the host and set `POND_SYNC_PUBLIC_URL` to the address the phone uses. `POND_SYNC_QUOTA_GB`, `POND_SYNC_TRIAL_DAYS` and `POND_SYNC_CODE_PEPPER` change the defaults: 1000 GB, a trial that doesn't end, and a fixed pepper.
 
 ## Deploy to Cloudflare
 
-You only do this once, with a Cloudflare account on the Workers Paid plan.
+You only do this once, with a Cloudflare account on the Workers Paid plan. Use an address on a domain you own in place of `sync.example.com`, here and in `wrangler.jsonc`.
 
 1. Create the database and the bucket, and put the database id it prints into `wrangler.jsonc`:
 
@@ -57,7 +57,7 @@ You only do this once, with a Cloudflare account on the Workers Paid plan.
 3. In Stripe:
    - Make a product with a monthly price.
    - Turn on the customer portal.
-   - Add a webhook endpoint at `https://sync.pond.so/v1/billing/webhook` for `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated` and `customer.subscription.deleted`.
+   - Add a webhook endpoint at `https://sync.example.com/v1/billing/webhook` for `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated` and `customer.subscription.deleted`.
 4. In Resend, verify the domain that `EMAIL_FROM` sends from.
 5. Add the secrets. `CODE_PEPPER` is any long random string, for example from `openssl rand -base64 32`:
 
@@ -66,7 +66,7 @@ You only do this once, with a Cloudflare account on the Workers Paid plan.
    ```
 
    Do the same for `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `STRIPE_PRICE_ID`. Set `STRIPE_AUTOMATIC_TAX` to `true` to turn on Stripe Tax.
-6. Point `sync.pond.so` at the Worker under Workers → Settings → Domains, then deploy:
+6. Point `sync.example.com` at the Worker under Workers → Settings → Domains, then deploy:
 
    ```bash
    npx wrangler deploy

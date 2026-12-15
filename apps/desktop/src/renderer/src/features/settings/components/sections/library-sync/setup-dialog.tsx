@@ -6,7 +6,7 @@ import type {
   LibrarySyncSecretKind,
   LibrarySyncTarget,
 } from "@shared/library-sync-contracts";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { errorCopy } from "@/shared/lib/error-copy";
@@ -69,20 +69,21 @@ type Step =
   | { kind: "recovery"; code: string };
 
 export function SetupDialog({
+  pondSync,
   onClose,
   onChanged,
 }: {
+  /** Null when there's no Pond Sync server, which leaves a bucket as the only choice. */
+  pondSync: "signed_in" | "signed_out" | null;
   onClose: () => void;
   onChanged: () => void;
 }) {
   const client = useQueryClient();
-  const [step, setStep] = useState<Step>({ kind: "choose" });
+  const [step, setStep] = useState<Step>({
+    kind: pondSync ? "choose" : "bucket",
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const account = useQuery({
-    queryKey: POND_ACCOUNT_KEY,
-    queryFn: () => window.pond.query("pondSync.account", {}),
-  });
 
   async function run(work: () => Promise<void>) {
     if (busy) return;
@@ -155,7 +156,7 @@ export function SetupDialog({
               onBucket={() => go({ kind: "bucket" })}
               onPond={() =>
                 go(
-                  account.data?.signedIn
+                  pondSync === "signed_in"
                     ? { kind: "pondLibrary" }
                     : { kind: "email" },
                 )
@@ -165,7 +166,8 @@ export function SetupDialog({
             <BucketStep
               busy={busy}
               error={error}
-              onBack={back}
+              onBack={pondSync ? back : null}
+              onCancel={onClose}
               onSubmit={check}
             />
           ) : step.kind === "email" ? (
@@ -379,10 +381,13 @@ function BucketStep({
   busy,
   error,
   onBack,
+  onCancel,
   onSubmit,
 }: {
   busy: boolean;
-  onBack: () => void;
+  /** Null when the dialog opens here, with no step to go back to. */
+  onBack: (() => void) | null;
+  onCancel: () => void;
   error: string | null;
   onSubmit: (bucket: LibrarySyncBucket) => void;
 }) {
@@ -496,9 +501,9 @@ function BucketStep({
           type="button"
           variant="secondary"
           disabled={busy}
-          onClick={onBack}
+          onClick={onBack ?? onCancel}
         >
-          Back
+          {onBack ? "Back" : "Cancel"}
         </Button>
         <Button type="submit" loading={busy}>
           Connect

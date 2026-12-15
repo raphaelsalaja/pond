@@ -41,7 +41,6 @@ export type {
 export {
   createPondSyncClient,
   createPondSyncStore,
-  POND_SYNC_URL,
   PondSyncError,
 } from "./pond-sync";
 export type { MemoryRemote, RemoteStore } from "./remote";

@@ -86,11 +86,11 @@ function fakeServer() {
   };
 }
 
-function setup() {
+function setup(address: string | null = SERVER) {
   const server = fakeServer();
   const secrets = new Map<string, string>();
   const account = createPondAccount({
-    server: SERVER,
+    server: address,
     deviceName: "Mac",
     fetch: server.send,
     secrets: {
@@ -142,6 +142,15 @@ describe("Pond Sync account", () => {
       authorization: "Bearer ps_token",
     });
     expect(await account.state()).toEqual({ signedIn: false, server: SERVER });
+  });
+
+  it("sends nothing anywhere when there's no server", async () => {
+    const { server, account } = setup(null);
+    expect(await account.state()).toEqual({ signedIn: false, server: null });
+    const refused = { ok: false, reason: "unreachable" };
+    expect(await account.requestCode("fish@example.com")).toEqual(refused);
+    expect(await account.signIn("fish@example.com", "123456")).toEqual(refused);
+    expect(server.calls).toEqual([]);
   });
 
   it("forgets a token the server no longer accepts", async () => {
