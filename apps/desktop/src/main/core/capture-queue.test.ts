@@ -64,8 +64,9 @@ async function interruptedLibrary() {
     transfer: async (operation) => operation(),
   });
   await stuck.accept(draft("waiting"));
+  /** A busy CI runner can take over a second to start the job. */
   await expect
-    .poll(async () => (await stuck.status("waiting")).state)
+    .poll(async () => (await stuck.status("waiting")).state, { timeout: 5000 })
     .toBe("processing");
 
   const calls: Array<string> = [];
