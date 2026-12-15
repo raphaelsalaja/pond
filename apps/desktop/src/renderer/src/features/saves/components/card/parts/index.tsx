@@ -10,18 +10,15 @@ interface RootProps extends React.ComponentPropsWithRef<"li"> {
   selected?: boolean;
   multi?: boolean;
   dimmed?: boolean;
-  /** Native dragstart under a non-colliding name: Motion wrappers consume `onDragStart` as their pan-gesture prop. */
-  onNativeDragStart?: React.DragEventHandler<HTMLLIElement>;
-  onNativeDragEnd?: React.DragEventHandler<HTMLLIElement>;
+  leaving?: boolean;
 }
 
 function Root({
   selected,
   multi,
   dimmed,
+  leaving,
   className,
-  onNativeDragStart,
-  onNativeDragEnd,
   ...props
 }: RootProps) {
   return (
@@ -30,8 +27,7 @@ function Root({
       data-selected={selected ? "true" : undefined}
       data-multi={multi ? "true" : undefined}
       data-dimmed={dimmed ? "true" : undefined}
-      onDragStart={onNativeDragStart}
-      onDragEnd={onNativeDragEnd}
+      data-leaving={leaving ? "true" : undefined}
       {...props}
     />
   );
