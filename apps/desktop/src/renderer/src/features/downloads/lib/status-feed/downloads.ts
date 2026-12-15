@@ -25,6 +25,7 @@ export const HistoryPageSchema = z.object({
     }),
   ),
   nextCursor: z.object({ ts: z.number(), id: z.number() }).nullable(),
+  total: z.number(),
 });
 
 type HistoryRow = z.infer<typeof HistoryPageSchema>["rows"][number];

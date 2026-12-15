@@ -183,6 +183,15 @@ export function packJustified(
   };
 }
 
+/** Loaded cards stand in for the ones still to load, whose heights aren't known yet. */
+export function reservedHeightFor(
+  remaining: number,
+  loaded: CardLayoutResult | undefined,
+): number {
+  if (!loaded || loaded.items.length === 0 || remaining <= 0) return 0;
+  return Math.round((loaded.totalHeight / loaded.items.length) * remaining);
+}
+
 export function stackSections(
   lead: CardLayoutResult | undefined,
   rest: CardLayoutResult,

@@ -18,13 +18,15 @@ interface WaterfallViewProps {
   saves: ReadonlyArray<Save>;
   lead?: ReadonlyArray<Save>;
   divider?: ReactNode;
-  onEndReached?: () => void;
+  remaining?: number;
+  onEndReached?: (jumped: boolean) => void;
 }
 
 export function WaterfallView({
   saves,
   lead,
   divider,
+  remaining,
   onEndReached,
 }: WaterfallViewProps) {
   const width = useDeferredGridWidth();
@@ -59,6 +61,7 @@ export function WaterfallView({
       totalHeight={packs.rest.totalHeight}
       lead={packs.lead}
       divider={divider}
+      remaining={remaining}
       onEndReached={onEndReached}
     />
   );

@@ -40,6 +40,9 @@ import { usePrefs } from "@/shared/state/prefs";
 import { buildEmptyGalleryMenu } from "./empty-gallery-menu";
 import { importFolderFor } from "./import-folder";
 
+/** Scrolling takes the default page; a jump past the loaded Saves takes the largest one the query allows. */
+const JUMP_PAGE_SIZE = 500;
+
 const NO_SAVES: ReadonlyArray<Save> = [];
 
 const ALL: LibraryNav = { kind: "all" };
@@ -161,9 +164,15 @@ export function LibraryView() {
   const downloading = useFolderDownloading(
     nav.kind === "folder" ? nav.id : null,
   );
-  const onEndReached = useCallback(() => {
-    void loadMorePages();
-  }, [loadMorePages]);
+  const onEndReached = useCallback(
+    (jumped: boolean) => {
+      void loadMorePages(jumped ? JUMP_PAGE_SIZE : undefined);
+    },
+    [loadMorePages],
+  );
+  const remaining = data.paging.hasMore
+    ? Math.max(0, data.paging.total - data.filtered.length)
+    : 0;
   /**
    * A new scope clears its page before the first answer arrives. Publishing
    * that empty list under the new key makes an open preview treat the Save as gone.
@@ -191,7 +200,7 @@ export function LibraryView() {
         loadedIds: data.paging.loadedIds,
         ids: visibleIds,
         allIds,
-        loadMore: data.paging.loadMore,
+        loadMore: () => loadMorePages(),
       });
     }
     /** After setSource, so an open preview has already followed a departed Save to its neighbor. */
@@ -205,7 +214,7 @@ export function LibraryView() {
     collapsed,
     data.filteredIds,
     data.mode,
-    data.paging.loadMore,
+    loadMorePages,
     data.paging.loading,
     data.paging.queryKey,
     data.paging.settledEmpty,
@@ -278,6 +287,7 @@ export function LibraryView() {
                   onPick={actions.handleCardPick}
                   onAuxClick={actions.handleCardAuxClick}
                   onDoubleClick={actions.focus}
+                  remaining={remaining}
                   onEndReached={canLoadAnotherPage ? onEndReached : undefined}
                 />
               ) : null
@@ -292,6 +302,7 @@ export function LibraryView() {
             onPick={actions.handleCardPick}
             onAuxClick={actions.handleCardAuxClick}
             onDoubleClick={actions.focus}
+            remaining={remaining}
             onEndReached={canLoadAnotherPage ? onEndReached : undefined}
           />
         )}

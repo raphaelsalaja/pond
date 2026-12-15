@@ -69,6 +69,26 @@ describe("query session", () => {
     await session.load();
     expect(session.snapshot().page?.ids).toEqual(["x", "a", "b", "c"]);
   });
+  it("asks for a larger page when the caller sets one", async () => {
+    const limits: Array<number | undefined> = [];
+    const session = createQuerySession(
+      {
+        page: async ({ limit }) => {
+          limits.push(limit);
+          return page([`save-${limits.length}`], true);
+        },
+        ids: async () => ({ ids: [] }),
+        refresh: async () => {},
+        ensure: async () => {},
+      },
+      () => {},
+    );
+    session.setRequest({ query: EMPTY_QUERY });
+    await session.load();
+    await session.load(true, 500);
+    await session.load(true);
+    expect(limits).toEqual([undefined, 500, undefined]);
+  });
   it("does not apply Select All from an abandoned query", async () => {
     const response = deferred<{ ids: Array<string> }>();
     const session = createQuerySession(

@@ -4,6 +4,7 @@ import { pipelineEvents } from "@pond/schema/events";
 import type { PipelineEventRow, SaveIngestEvent } from "@pond/schema/events";
 import {
   and,
+  countDistinct,
   desc,
   eq,
   inArray,
@@ -25,7 +26,7 @@ import { cursorFor } from "./downloads-page";
 import { query, TrimmedTextParam } from "./params";
 import type { QueryHandlerMap } from "./params";
 
-const PAGE_MAX = 200;
+const PAGE_MAX = 500;
 const PAGE_DEFAULT = 50;
 
 export interface DownloadHistoryRow {
@@ -158,16 +159,15 @@ export const downloadsQueries = {
       if (ops.length > 0) {
         clauses.push(inArray(pipelineEvents.op, ops));
       }
-      if (cursor) {
-        const older = or(
-          lt(pipelineEvents.ts, new Date(cursor.ts)),
-          and(
-            eq(pipelineEvents.ts, new Date(cursor.ts)),
-            lt(pipelineEvents.id, cursor.id),
-          ),
-        );
-        if (older) clauses.push(older);
-      }
+      const older = cursor
+        ? or(
+            lt(pipelineEvents.ts, new Date(cursor.ts)),
+            and(
+              eq(pipelineEvents.ts, new Date(cursor.ts)),
+              lt(pipelineEvents.id, cursor.id),
+            ),
+          )
+        : undefined;
       if (q) {
         const pattern = `%${q.replaceAll("%", "").replaceAll("_", "")}%`;
         const match = or(
@@ -179,6 +179,12 @@ export const downloadsQueries = {
         if (match) clauses.push(match);
       }
 
+      const counted = db
+        .select({ total: countDistinct(pipelineEvents.saveId) })
+        .from(pipelineEvents)
+        .leftJoin(saves, eq(pipelineEvents.saveId, saves.id))
+        .where(and(...clauses))
+        .get();
       const raw = db
         .select({
           id: pipelineEvents.id,
@@ -191,7 +197,7 @@ export const downloadsQueries = {
         })
         .from(pipelineEvents)
         .leftJoin(saves, eq(pipelineEvents.saveId, saves.id))
-        .where(and(...clauses))
+        .where(and(...clauses, older))
         .orderBy(desc(pipelineEvents.ts), desc(pipelineEvents.id))
         .limit(limit + 1)
         .all();
@@ -204,6 +210,7 @@ export const downloadsQueries = {
       return {
         rows,
         nextCursor: hasMore ? cursorFor(rows) : null,
+        total: counted?.total ?? 0,
       };
     },
   ),

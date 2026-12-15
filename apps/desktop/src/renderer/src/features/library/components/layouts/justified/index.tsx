@@ -18,13 +18,15 @@ interface JustifiedViewProps {
   saves: ReadonlyArray<Save>;
   lead?: ReadonlyArray<Save>;
   divider?: ReactNode;
-  onEndReached?: () => void;
+  remaining?: number;
+  onEndReached?: (jumped: boolean) => void;
 }
 
 export function JustifiedView({
   saves,
   lead,
   divider,
+  remaining,
   onEndReached,
 }: JustifiedViewProps) {
   const width = useDeferredGridWidth();
@@ -68,6 +70,7 @@ export function JustifiedView({
       totalHeight={packs.rest.totalHeight}
       lead={packs.lead}
       divider={divider}
+      remaining={remaining}
       onEndReached={onEndReached}
     />
   );

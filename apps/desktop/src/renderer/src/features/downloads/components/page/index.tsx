@@ -61,6 +61,9 @@ import { DownloadsView } from "./view";
 import styles from "./styles.module.css";
 
 const initialHistoryCursor: HistoryCursor = null;
+const FIRST_PAGE_ROWS = 50;
+/** The scrollbar can jump anywhere in the history, so the rest loads in larger steps. */
+const NEXT_PAGE_ROWS = 500;
 const NO_GATES: ReadonlyArray<QueueSourceGate> = [];
 
 export function DownloadsPage() {
@@ -77,7 +80,7 @@ export function DownloadsPage() {
     queryFn: async ({ pageParam }) =>
       HistoryPageSchema.parse(
         await window.pond.query("downloads.history", {
-          limit: 50,
+          limit: pageParam ? NEXT_PAGE_ROWS : FIRST_PAGE_ROWS,
           cursor: pageParam,
           q: filters.q,
         }),
@@ -132,6 +135,16 @@ export function DownloadsPage() {
     () => scopedCompleted.filter((row) => matchesDownloadFilters(row, filters)),
     [scopedCompleted, filters],
   );
+  /** Filters run on loaded rows, so the share they keep stands in for the rows still to load. */
+  const remaining = useMemo(() => {
+    const pages = history.data?.pages ?? [];
+    const loaded = new Set(
+      pages.flatMap((page) => page.rows.map((row) => row.saveId)),
+    ).size;
+    const shown = visibleCompleted.filter((row) => !row.transfer).length;
+    const unloaded = Math.max(0, (pages.at(-1)?.total ?? 0) - loaded);
+    return loaded > 0 ? Math.round((unloaded * shown) / loaded) : 0;
+  }, [history.data, visibleCompleted]);
   const sourceOptions = useMemo(
     () =>
       uniqueFilterOptions(
@@ -323,6 +336,8 @@ export function DownloadsPage() {
         historyLoading={showCompleted && history.isPending}
         historyError={showCompleted && history.isError}
         hasMore={showCompleted && history.hasNextPage}
+        pages={history.data?.pages.length ?? 0}
+        remaining={remaining}
         loadingMore={history.isFetchingNextPage}
         onLoadMore={() => void history.fetchNextPage()}
         onRetryHistory={() => void history.refetch()}

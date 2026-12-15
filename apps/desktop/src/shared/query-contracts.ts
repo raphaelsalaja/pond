@@ -565,6 +565,8 @@ export interface QueryResults
       ts: number;
     }>;
     nextCursor: { ts: number; id: number } | null;
+    /** Saves in the whole history, not only this page. */
+    total: number;
   };
   "video.sampleFrames": OkResult<{
     duration: number;

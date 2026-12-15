@@ -23,6 +23,8 @@ interface LoadMode {
   append: boolean;
   /** A sync reload: the pool already applied the changed rows, and results stay on screen without a loading state. */
   background: boolean;
+  /** Rows to ask for. The query's own page size applies without it. */
+  limit?: number;
 }
 function scopeKey(request: LibraryQueryRequest): string {
   return JSON.stringify({ ...request, keywords: undefined });
@@ -77,7 +79,7 @@ export function createQuerySession(
     state = { ...state, ...patch };
     emit(state);
   }
-  async function run({ append, background }: LoadMode): Promise<void> {
+  async function run({ append, background, limit }: LoadMode): Promise<void> {
     if (!request || (append && (active || !state.page?.nextCursor))) return;
     const captured = request;
     const capturedKey = key;
@@ -89,6 +91,7 @@ export function createQuerySession(
     try {
       let result = await runtime.page({
         ...captured,
+        ...(limit && { limit }),
         cursor: append ? previous?.nextCursor : null,
       });
       if (!current()) return;
@@ -147,8 +150,8 @@ export function createQuerySession(
       }
     }
   }
-  function load(append = false): Promise<void> {
-    return run({ append, background: false });
+  function load(append = false, limit?: number): Promise<void> {
+    return run({ append, background: false, limit });
   }
   return {
     snapshot: () => state,
