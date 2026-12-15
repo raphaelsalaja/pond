@@ -131,7 +131,9 @@ export function TrayPanel() {
       void window.pondTrayPanel
         ?.refresh()
         .then((next) => {
-          if (next) setSnapshot(next);
+          if (!next) return;
+          paintShell(next.shell);
+          setSnapshot(next);
         })
         .catch((cause: unknown) => {
           log.error("[pond tray-panel] refresh failed", cause);
@@ -146,7 +148,10 @@ export function TrayPanel() {
     setError(null);
     try {
       const next = await window.pondTrayPanel?.action(action);
-      if (next) setSnapshot(next);
+      if (next) {
+        paintShell(next.shell);
+        setSnapshot(next);
+      }
     } catch (cause) {
       log.error("[pond tray-panel] action failed", cause);
       setError(errorCopy(cause, ACTION_FAILED));

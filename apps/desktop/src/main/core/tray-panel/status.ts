@@ -74,7 +74,7 @@ export async function loadTrayPanelSnapshot(
   const [activeRow] = await db
     .select({ n: count() })
     .from(saves)
-    .where(isNull(saves.deletedAt));
+    .where(and(isNull(saves.deletedAt), ne(saves.status, "skipped")));
 
   const activeRows = await db
     .select()
