@@ -64,6 +64,12 @@ function opacity(): number {
   return Number(getComputedStyle(card()).opacity);
 }
 
+/** Holds each fade until the test ends it, so a slow machine can't finish one first. Reading the opacity gives the fade a style to start from. */
+function holdFades() {
+  host.style.setProperty("--ds-duration-snap", "60s");
+  expect(opacity()).toBe(1);
+}
+
 function fade(): Animation {
   const found = card()
     .getAnimations()
@@ -94,13 +100,14 @@ it("fades a trashed card from fully visible, in place, within 150 ms", async () 
   await mount(true);
   const before = card();
   const { left, top } = before.getBoundingClientRect();
+  expect(getComputedStyle(before).transitionDuration).toBe("0.15s");
+  holdFades();
   await act(async () => put(5));
 
   const animation = fade();
   animation.pause();
   animation.currentTime = 0;
   expect(opacity()).toBe(1);
-  expect(animation.effect?.getComputedTiming().duration).toBe(150);
 
   animation.finish();
   expect(opacity()).toBe(0);
@@ -110,8 +117,10 @@ it("fades a trashed card from fully visible, in place, within 150 ms", async () 
 
 it("fades back in when the move to Trash is undone or fails", async () => {
   await mount(true);
+  holdFades();
   await act(async () => put(5));
   fade().finish();
+  expect(opacity()).toBe(0);
   await act(async () => put(null));
   fade().finish();
   expect(opacity()).toBe(1);
