@@ -441,6 +441,34 @@ it("shows bulk actions for the selection and cancels it in one request", async (
   expect(downloadsSelection.size()).toBe(0);
 });
 
+it("resumes a skipped row from the selection toolbar, and says when it can't", async () => {
+  let resumed = 0;
+  bridge.use({
+    query: { "saves.resumeIngest": () => ({ ok: true, resumed }) },
+  });
+  setSaves([
+    save("Skipped video", "skipped"),
+    save("Running video", "ingesting", "running"),
+  ]);
+  await render();
+
+  await click('[title="Running video"]');
+  expect(barButton("Resume").hasAttribute("data-disabled")).toBe(true);
+
+  await click('[title="Skipped video"]', { metaKey: true });
+  await act(async () => barButton("Resume").click());
+  await settle();
+  expect(window.pond.query).toHaveBeenCalledWith("saves.resumeIngest", {
+    ids: ["Skipped video"],
+  });
+  expect(downloadsSelection.size()).toBe(2);
+
+  resumed = 1;
+  await act(async () => barButton("Resume").click());
+  await settle();
+  expect(downloadsSelection.size()).toBe(0);
+});
+
 it("retries only failed rows and skips the rest from the selection toolbar", async () => {
   const skipped: Array<Array<string>> = [];
   bridge.use({
