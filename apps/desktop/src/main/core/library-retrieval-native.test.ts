@@ -124,14 +124,17 @@ describe.skipIf(!nativeAvailable())("native scoped retrieval adapter", () => {
               }
             }
           })();
-          // Most entries are missing; the one present is deliberately stale.
-          // The real adapter must still rank authoritative JSON, not the vec table.
-          upsertVec(
-            sqlite,
-            channel === "text" ? "text" : "clip",
-            "s1",
-            vector(1.5),
-          );
+          const kind = channel === "text" ? "text" : "clip";
+          /** Half the vectors are indexed and half are not yet; results must not show which. */
+          for (const record of records) {
+            if (
+              record.index % 2 === 0 &&
+              record.values.length > 2 &&
+              !record.absent
+            ) {
+              upsertVec(sqlite, kind, record.id, record.values);
+            }
+          }
           const query = vector(0);
           const expected = records
             .filter(
@@ -180,4 +183,49 @@ describe.skipIf(!nativeAvailable())("native scoped retrieval adapter", () => {
       });
     }
   }
+
+  it("ranks from the vector index, not from each Save's own vector", async () => {
+    const sqlite = new Database(":memory:");
+    try {
+      expect(initializePondSchema(sqlite)).toBe(true);
+      const queries: Array<string> = [];
+      const db = Object.assign(
+        drizzle(sqlite, {
+          schema: { ...libraryTables, ...eventTables },
+          logger: { logQuery: (query) => queries.push(query) },
+        }),
+        { $raw: sqlite },
+      );
+      const insert = sqlite.prepare(
+        "insert into saves(id,source,source_id,url,saved_at,status,embedding,embedding_model) values (?,'local',?,'pond:test',0,'complete',?,'fixture-model')",
+      );
+      for (const [id, angle] of [
+        ["far", 1.2],
+        ["near", 0.1],
+        ["outside", 0],
+      ] as const) {
+        insert.run(id, id, JSON.stringify(vector(angle)));
+        upsertVec(sqlite, "text", id, vector(angle));
+      }
+      const { hits } = await retrieveLibraryWithDb(
+        db,
+        {},
+        { saveIds: ["far", "near"] },
+        { text: { model: "fixture-model", vector: vector(0) } },
+      );
+      expect(hits.map((hit) => hit.id)).toEqual(["near", "far"]);
+      expect(queries.some((query) => query.includes("embedding match"))).toBe(
+        true,
+      );
+      expect(
+        queries
+          .filter((query) => query.includes("vec_distance_cosine"))
+          .every((query) =>
+            query.includes('not in (select save_id from "save_text_vec")'),
+          ),
+      ).toBe(true);
+    } finally {
+      sqlite.close();
+    }
+  });
 });
