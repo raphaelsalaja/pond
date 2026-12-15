@@ -19,6 +19,7 @@ export {
 } from "./screenshot";
 export {
   isAccountConnected,
+  isPartitionSignedIn,
   isAuthCookieName,
   isSourceConnected,
   primaryDomainForSource,
