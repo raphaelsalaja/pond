@@ -21,7 +21,6 @@ import {
   removeRecentLibrary,
   setRecentLibraryIcon,
 } from "../../core/recent-libraries";
-import { flushTagsDump } from "../../core/tags-bundle";
 import { LibraryMetadataError, readLibraryId } from "../../lib/library-id";
 import { readLibraryPointer } from "../../lib/library-pointer";
 import { isSamePath } from "../../lib/path-identity";
@@ -195,7 +194,6 @@ export const libraryLocationOpenQueries = {
       let result: Awaited<ReturnType<typeof createPondBundle>>;
       try {
         await suspendLibraryWork("interrupt");
-        await flushTagsDump();
         result = createPondBundle(params.path, params.name);
       } catch (error) {
         await resumeLibraryWork();
@@ -304,7 +302,6 @@ export const libraryLocationOpenQueries = {
       let result: Awaited<ReturnType<typeof relocateLibrary>>;
       try {
         await suspendLibraryWork("interrupt");
-        await flushTagsDump();
         result = await relocateLibrary(dest, "adopt");
       } catch (error) {
         await resumeLibraryWork();

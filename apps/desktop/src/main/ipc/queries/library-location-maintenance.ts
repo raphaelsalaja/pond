@@ -19,7 +19,6 @@ import {
   removeRecentLibrary,
   renameRecentLibrary,
 } from "../../core/recent-libraries";
-import { flushTagsDump } from "../../core/tags-bundle";
 import { runTransferJob } from "../../core/transfer-jobs";
 import { mergeLibraryFrom } from "../../core/transfer-operations";
 import { closeDb } from "../../db";
@@ -88,7 +87,6 @@ export const libraryLocationMaintenanceQueries = {
       const source = libraryRootDir();
       try {
         await suspendLibraryWork();
-        await flushTagsDump();
         await flushPortableMetadata();
         closeDb();
         const renamed = await renameLibraryBundle(source, params.name);
@@ -178,7 +176,6 @@ export const libraryLocationMaintenanceQueries = {
         }
 
         await suspendLibraryWork();
-        await flushTagsDump();
         await flushPortableMetadata();
         await restoreLibraryBackup({
           source: srcResolved,
