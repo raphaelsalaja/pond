@@ -87,7 +87,6 @@ describe("empty gallery menu", () => {
       "Import from Links",
       "Download Video or Audio",
       "Import from Clipboard",
-      "Import Bookmarks",
     ]);
   });
 
