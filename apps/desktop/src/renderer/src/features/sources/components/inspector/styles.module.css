@@ -40,3 +40,8 @@
   line-height: 1.4;
   color: var(--ds-danger-foreground);
 }
+
+.site {
+  display: inline-flex;
+  flex: none;
+}

@@ -254,6 +254,16 @@ it("groups the sidebar and keeps Connection last", async () => {
   expect(nav?.textContent).toContain("Fetching");
 });
 
+it("shows the site's icon beside the source name", async () => {
+  await act(async () => {
+    root.render(<DetailHarness source="twitter" handle="@nweii" />);
+  });
+  const header = host.querySelector('[data-slot="group-header"]');
+  expect(header?.textContent).toContain("@nweii");
+  const site = header?.querySelector('[role="img"]');
+  expect(site?.getAttribute("aria-label")).toBe("Twitter");
+});
+
 it("searches pages by the rows on them", async () => {
   await act(async () => {
     root.render(
@@ -476,6 +486,9 @@ it("gives a watched folder the pages every source has", async () => {
   await render("general");
   expect(host.textContent).toContain("/Users/me/Inbox");
   expect(host.textContent).toContain("Last imported");
+  expect(
+    host.querySelector('[data-slot="group-header"] [role="img"]'),
+  ).toBeNull();
   expect(host.textContent).not.toContain("Profile Picture");
   expect(host.textContent).not.toContain("Downloads");
   expect(host.textContent).toContain("Watching");
