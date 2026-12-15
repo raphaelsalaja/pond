@@ -40,59 +40,31 @@ struct SaveView: View {
 
   var body: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: DS.Space.xl) {
+      VStack(alignment: .leading, spacing: 20) {
         if save.trashed { trashBanner }
         mediaView
-        TextField("Title", text: $title, axis: .vertical)
-          .allo(.headline)
-          .foregroundStyle(DS.foregroundPrimary)
-          .multilineTextAlignment(.center)
-          .frame(maxWidth: .infinity)
-          .focused($focus, equals: .title)
-          .submitLabel(.done)
-          .onSubmit { focus = nil }
-        if let summary = save.summary, !summary.isEmpty {
-          Text(summary).allo(.subheadline).foregroundStyle(DS.foregroundSecondary)
-        }
-        InspectorSection("Note") {
-          TextField("Add a note", text: $notes, axis: .vertical)
-            .allo(.body)
-            .lineLimit(3...)
-            .focused($focus, equals: .notes)
-            .padding(DS.Space.lg)
-            .overlay(RoundedRectangle(cornerRadius: DS.Radius.md).strokeBorder(DS.borderSubtle))
-        }
-        foldersSection
-        tagsSection
-        sourceSection
-        InspectorSection("Metadata") {
-          InspectorCard {
-            InspectorRow("Rating") {
-              RatingControl(rating: save.rating ?? 0) { rating in apply([.rating(rating)]) }
-            }
-            if let type = save.typeLabel { InspectorRow("Type", value: type) }
-            if let width = save.original?.width ?? save.width, let height = save.original?.height ?? save.height,
-              width > 0, height > 0
-            {
-              InspectorRow("Dimensions", value: "\(Int(width)) \u{00D7} \(Int(height))")
-            }
-            if let size = save.original?.size, size > 0 { InspectorRow("Size", value: SaveFormat.size(size)) }
-            InspectorRow("ID", value: save.saveId)
+        VStack(alignment: .leading, spacing: 6) {
+          TextField("Title", text: $title, axis: .vertical)
+            .font(.title2.bold())
+            .focused($focus, equals: .title)
+            .submitLabel(.done)
+            .onSubmit { focus = nil }
+          if let summary = save.summary, !summary.isEmpty {
+            Text(summary).font(.subheadline).foregroundStyle(.secondary)
           }
         }
-        if let savedAt = save.savedAt {
-          InspectorSection("Dates") {
-            InspectorCard {
-              InspectorRow("Saved", value: SaveFormat.date(savedAt))
-              if let deletedAt = save.deletedAt { InspectorRow("Trashed", value: SaveFormat.date(deletedAt)) }
-            }
-          }
-        }
+        properties
+        TextField("Add a note", text: $notes, axis: .vertical)
+          .lineLimit(2...)
+          .focused($focus, equals: .notes)
+        details
       }
-      .padding(DS.Space.xl)
+      .padding(.horizontal, 16)
+      .padding(.bottom, 32)
     }
-    .background(DS.backgroundPrimary)
     .scrollDismissesKeyboard(.interactively)
+    .sensoryFeedback(.selection, trigger: save.rating)
+    .sensoryFeedback(.impact(weight: .light), trigger: save.favorite)
     .navigationBarTitleDisplayMode(.inline)
     .fullScreenCover(isPresented: $viewing) {
       MediaViewer(library: library, save: save, index: save.media.firstIndex { $0 == save.original } ?? 0)
@@ -142,50 +114,100 @@ struct SaveView: View {
   private var trashBanner: some View {
     HStack {
       Label("In Trash", systemImage: "trash")
-        .allo(.subheadline, weight: DS.Weight.medium)
-        .foregroundStyle(DS.foregroundSecondary)
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(.secondary)
       Spacer()
       Button("Restore") { apply([.restore]) }
         .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
     }
-    .padding(DS.Space.lg)
-    .background(DS.surfacePrimary, in: .rect(cornerRadius: DS.Radius.md))
+    .padding(.leading, 16)
+    .padding([.vertical, .trailing], 10)
+    .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 16))
   }
 
-  private var tagsSection: some View {
-    InspectorSection("Tags") {
-      VStack(alignment: .leading, spacing: DS.Space.md) {
-        if !save.tags.isEmpty {
-          FlowLayout(spacing: DS.Space.sm) {
-            ForEach(save.tags, id: \.self) { tag in
-              Chip(tag, systemImage: nil, removeLabel: "Remove Tag \(tag)") {
-                apply { [.tags($0.tags.filter { $0 != tag })] }
+  /// The Save's rating, folders and tags as a row of pills, the way Linear shows an issue's properties.
+  /// Each pill opens a menu to change or take it off.
+  private var properties: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      FlowLayout(spacing: 8) {
+        ratingPill
+        ForEach(save.folderIds, id: \.self) { id in
+          let name = library.folderName(id) ?? "Folder"
+          if save.trashed {
+            Pill(name, systemImage: "folder")
+          } else {
+            Menu {
+              Button("Remove From \(name)", systemImage: "folder.badge.minus", role: .destructive) {
+                apply { [.folders($0.folderIds.filter { $0 != id })] }
               }
+            } label: {
+              Pill(name, systemImage: "folder")
             }
           }
         }
-        /// Return and commas add the tag. The field is multiline so Return never ends editing, and the next tag can follow at once.
+        if !save.trashed {
+          Button { filing = save } label: {
+            Pill(save.folderIds.isEmpty ? "Add to Folder" : nil, systemImage: "folder.badge.plus")
+          }
+          .accessibilityLabel("Add to Folder")
+        }
+        ForEach(save.tags, id: \.self) { tag in
+          Menu {
+            Button("Remove Tag", systemImage: "tag.slash", role: .destructive) {
+              apply { [.tags($0.tags.filter { $0 != tag })] }
+            }
+          } label: {
+            Pill(tag, systemImage: "number")
+          }
+        }
+      }
+      .buttonStyle(.plain)
+      tagField
+    }
+  }
+
+  private var ratingPill: some View {
+    let rating = save.rating ?? 0
+    return Menu {
+      Picker("Rating", selection: Binding(get: { rating }, set: { apply([.rating($0)]) })) {
+        ForEach((1...5).reversed(), id: \.self) { value in
+          Text(value == 1 ? "1 Star" : "\(value) Stars").tag(value)
+        }
+        Text("None").tag(0)
+      }
+    } label: {
+      Pill(
+        rating == 0 ? "Rate" : "\(rating)", systemImage: rating == 0 ? "star" : "star.fill",
+        tint: rating == 0 ? .secondary : DS.gold)
+    }
+    .accessibilityLabel("Rating")
+    .accessibilityValue(rating == 0 ? "None" : "\(rating) of 5")
+  }
+
+  /// Return and commas add the tag. The field is multiline so Return never ends editing, and the next tag can follow at once.
+  private var tagField: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(spacing: 8) {
+        Image(systemName: "number").foregroundStyle(.tertiary).accessibilityHidden(true)
         TextField("Add Tag", text: $newTag, axis: .vertical)
-          .allo(.body)
           .textInputAutocapitalization(.never)
           .autocorrectionDisabled()
           .focused($focus, equals: .tag)
           .onChange(of: newTag) { _, typed in splitTags(typed) }
-          .padding(DS.Space.lg)
-          .overlay(
-            RoundedRectangle(cornerRadius: DS.Radius.md)
-              .strokeBorder(DS.borderSubtle, style: StrokeStyle(lineWidth: 1, dash: save.tags.isEmpty ? [4, 3] : [])))
-        if focus == .tag, !suggestions.isEmpty {
-          ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: DS.Space.sm) {
-              ForEach(suggestions) { tag in
-                Button(tag.name) {
-                  newTag = tag.name
-                  addTag()
-                }
-                .buttonStyle(.bordered)
-                .allo(.footnote)
+      }
+      .font(.subheadline)
+      if focus == .tag, !suggestions.isEmpty {
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 8) {
+            ForEach(suggestions) { tag in
+              Button {
+                newTag = tag.name
+                addTag()
+              } label: {
+                Pill(tag.name, systemImage: "plus")
               }
+              .buttonStyle(.plain)
             }
           }
         }
@@ -202,49 +224,29 @@ struct SaveView: View {
     }.prefix(12).map { $0 }
   }
 
-  private var foldersSection: some View {
-    InspectorSection("Folders") {
-      if save.folderIds.isEmpty {
-        Text("Not in Any Folder")
-          .allo(.footnote)
-          .foregroundStyle(DS.foregroundTertiary)
-      } else {
-        FlowLayout(spacing: DS.Space.sm) {
-          ForEach(save.folderIds, id: \.self) { id in
-            let name = library.folderName(id) ?? "Folder"
-            Chip(name, systemImage: "folder", removeLabel: save.trashed ? nil : "Remove From \(name)") {
-              apply { [.folders($0.folderIds.filter { $0 != id })] }
-            }
-          }
-        }
-      }
-    } action: {
-      if !save.trashed {
-        Button("Add to Folder…", systemImage: "plus") { filing = save }
-          .labelStyle(.iconOnly)
-      }
-    }
-  }
-
-  /// Where the Save came from, as the desktop's Source card: its site, author and link.
-  @ViewBuilder
-  private var sourceSection: some View {
+  /// What the Save is and where it came from, as one grouped card.
+  private var details: some View {
     let link = URL(string: save.url).flatMap { $0.scheme?.hasPrefix("http") == true ? $0 : nil }
-    if save.siteName != nil || save.author != nil || link != nil {
-      InspectorSection("Source") {
-        InspectorCard {
-          if let site = save.siteName, !site.isEmpty { InspectorRow("Site", value: site) }
-          if let author = save.author, !author.isEmpty { InspectorRow("Author", value: author) }
-          if let link {
-            InspectorRow("Link") {
-              Button(link.host() ?? save.url) { openURL(link) }
-                .allo(.subheadline)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            }
-          }
+    let width = save.original?.width ?? save.width
+    let height = save.original?.height ?? save.height
+    return DetailsCard {
+      if let site = save.siteName, !site.isEmpty { DetailRow("Site", value: site) }
+      if let author = save.author, !author.isEmpty { DetailRow("Author", value: author) }
+      if let link {
+        DetailRow("Link") {
+          Button(link.host() ?? save.url) { openURL(link) }
+            .lineLimit(1)
+            .truncationMode(.middle)
         }
       }
+      if let type = save.typeLabel { DetailRow("Type", value: type) }
+      if let width, let height, width > 0, height > 0 {
+        DetailRow("Dimensions", value: "\(Int(width)) \u{00D7} \(Int(height))")
+      }
+      if let size = save.original?.size, size > 0 { DetailRow("Size", value: SaveFormat.size(size)) }
+      if let savedAt = save.savedAt { DetailRow("Saved", value: SaveFormat.date(savedAt)) }
+      if let deletedAt = save.deletedAt { DetailRow("Trashed", value: SaveFormat.date(deletedAt)) }
+      DetailRow("ID", value: save.saveId)
     }
   }
 
@@ -314,7 +316,7 @@ struct SaveView: View {
         Image(uiImage: placeholder)
           .resizable()
           .scaledToFit()
-          .clipShape(.rect(cornerRadius: DS.Radius.xs))
+          .clipShape(.rect(cornerRadius: 12))
           .accessibilityLabel(save.title ?? "Image")
       } else {
         ProgressView("Downloading")
@@ -327,25 +329,15 @@ struct SaveView: View {
         Image(uiImage: image)
           .resizable()
           .scaledToFit()
-          .clipShape(.rect(cornerRadius: DS.Radius.xs))
+          .clipShape(.rect(cornerRadius: 12))
           .overlay(alignment: .topTrailing) {
-            HStack(spacing: DS.Space.xs) {
-              if save.media.count > 1 {
-                Label("\(save.media.count)", systemImage: "square.on.square")
-                  .allo(.caption1, weight: DS.Weight.semibold)
-                  .padding(.horizontal, DS.Space.sm).frame(height: 18)
-                  .background(.ultraThinMaterial, in: .rect(cornerRadius: DS.Radius.xs))
-              }
-              if let type = save.typeLabel {
-                Text(type)
-                  .font(.system(size: 10, weight: .bold, design: .monospaced))
-                  .foregroundStyle(DS.backgroundTertiary)
-                  .padding(.horizontal, DS.Space.sm).frame(height: 18)
-                  .background(DS.foregroundSecondary)
-                  .accessibilityHidden(true)
-              }
+            if save.media.count > 1 {
+              Label("\(save.media.count)", systemImage: "square.on.square")
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 8).frame(height: 24)
+                .background(.ultraThinMaterial, in: .capsule)
+                .padding(8)
             }
-            .padding(DS.Space.sm)
           }
       }
       .buttonStyle(.plain)
@@ -356,11 +348,11 @@ struct SaveView: View {
         .aspectRatio(
           (save.original?.width ?? 16) / max(1, save.original?.height ?? 9), contentMode: .fit
         )
-        .clipShape(.rect(cornerRadius: DS.Radius.xs))
+        .clipShape(.rect(cornerRadius: 12))
     case .failed(let message):
       Label(message, systemImage: "exclamationmark.triangle")
-        .allo(.subheadline)
-        .foregroundStyle(DS.foregroundTertiary)
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity, minHeight: 120)
     }
   }
@@ -392,81 +384,58 @@ struct SaveView: View {
   }
 }
 
-/// Five stars. Tapping the current rating clears it.
-struct RatingControl: View {
-  let rating: Int
-  let onRate: (Int) -> Void
+/// A property of a Save in a capsule: its symbol, then its value.
+struct Pill: View {
+  let title: String?
+  let systemImage: String
+  var tint: Color = .secondary
 
-  var body: some View {
-    HStack(spacing: DS.Space.xs) {
-      ForEach(1...5, id: \.self) { value in
-        Button {
-          onRate(value == rating ? 0 : value)
-        } label: {
-          Image(systemName: value <= rating ? "star.fill" : "star")
-            .imageScale(.medium)
-            .foregroundStyle(value <= rating ? DS.gold : DS.foregroundTertiary)
-            .frame(minWidth: 28, minHeight: 28)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityHidden(true)
-      }
-    }
-    .accessibilityElement()
-    .accessibilityLabel("Rating")
-    .accessibilityValue(rating == 0 ? "None" : "\(rating) of 5")
-    .accessibilityAdjustableAction { direction in
-      switch direction {
-      case .increment: onRate(min(5, rating + 1))
-      case .decrement: onRate(max(0, rating - 1))
-      @unknown default: break
-      }
-    }
-  }
-}
-
-/// A titled group in the Save screen, as the desktop inspector's: a quiet heading, an optional
-/// action at its end, then the content.
-struct InspectorSection<Content: View, Action: View>: View {
-  let title: String
-  @ViewBuilder let content: Content
-  @ViewBuilder let action: Action
-
-  init(_ title: String, @ViewBuilder content: () -> Content, @ViewBuilder action: () -> Action = { EmptyView() }) {
+  init(_ title: String?, systemImage: String, tint: Color = .secondary) {
     self.title = title
-    self.content = content()
-    self.action = action()
+    self.systemImage = systemImage
+    self.tint = tint
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: DS.Space.md) {
-      HStack {
-        Text(title)
-          .allo(.subheadline, weight: DS.Weight.medium)
-          .foregroundStyle(DS.foregroundSecondary)
-          .accessibilityAddTraits(.isHeader)
-        Spacer()
-        action.tint(DS.foregroundTertiary)
+    HStack(spacing: 5) {
+      Image(systemName: systemImage).foregroundStyle(tint)
+      if let title { Text(title).lineLimit(1) }
+    }
+    .font(.subheadline)
+    .foregroundStyle(.primary)
+    .padding(.horizontal, title == nil ? 9 : 11)
+    .frame(minHeight: 32)
+    .background(Color(.tertiarySystemFill), in: .capsule)
+    .contentShape(.capsule)
+  }
+}
+
+/// Rows of facts on one rounded card, with hairlines between them.
+struct DetailsCard<Content: View>: View {
+  @ViewBuilder let content: Content
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text("Details")
+        .font(.footnote.weight(.medium))
+        .foregroundStyle(.secondary)
+        .padding(.leading, 16)
+        .accessibilityAddTraits(.isHeader)
+      VStack(spacing: 0) {
+        Group(subviews: content) { rows in
+          ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+            if index > 0 { Divider().padding(.leading, 16) }
+            row
+          }
+        }
       }
-      content
+      .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 16))
     }
   }
 }
 
-/// Rows of facts in a bordered box, as the desktop's Source and Metadata cards.
-struct InspectorCard<Content: View>: View {
-  @ViewBuilder let content: Content
-
-  var body: some View {
-    VStack(spacing: DS.Space.md) { content }
-      .padding(DS.Space.lg)
-      .overlay(RoundedRectangle(cornerRadius: DS.Radius.md).strokeBorder(DS.borderSubtle))
-  }
-}
-
-/// A label and its value on one line in an `InspectorCard`.
-struct InspectorRow<Value: View>: View {
+/// A label and its value on one line of a `DetailsCard`.
+struct DetailRow<Value: View>: View {
   let label: String
   @ViewBuilder let value: Value
 
@@ -476,64 +445,26 @@ struct InspectorRow<Value: View>: View {
   }
 
   var body: some View {
-    HStack(spacing: DS.Space.lg) {
-      Text(label).foregroundStyle(DS.foregroundTertiary)
-      Spacer(minLength: DS.Space.lg)
+    HStack(spacing: 16) {
+      Text(label).foregroundStyle(.secondary)
+      Spacer(minLength: 16)
       value
     }
-    .allo(.subheadline)
-    .frame(minHeight: 28)
+    .font(.subheadline)
+    .padding(.horizontal, 16)
+    .frame(minHeight: 44)
   }
 }
 
-extension InspectorRow where Value == AnyView {
+extension DetailRow where Value == AnyView {
   init(_ label: String, value: String) {
     self.init(label) {
       AnyView(
         Text(value)
-          .foregroundStyle(DS.foregroundPrimary)
           .lineLimit(1)
           .truncationMode(.middle)
           .textSelection(.enabled))
     }
-  }
-}
-
-/// A folder or tag on a Save, with an × that takes it off when `removeLabel` is set.
-struct Chip: View {
-  let title: String
-  let systemImage: String?
-  let removeLabel: String?
-  let remove: () -> Void
-
-  init(_ title: String, systemImage: String?, removeLabel: String?, remove: @escaping () -> Void) {
-    self.title = title
-    self.systemImage = systemImage
-    self.removeLabel = removeLabel
-    self.remove = remove
-  }
-
-  var body: some View {
-    HStack(spacing: DS.Space.xs) {
-      if let systemImage { Image(systemName: systemImage).imageScale(.small).foregroundStyle(DS.foregroundTertiary) }
-      Text(title).foregroundStyle(DS.foregroundPrimary).lineLimit(1)
-      if let removeLabel {
-        Button(action: remove) {
-          Image(systemName: "xmark")
-            .imageScale(.small)
-            .foregroundStyle(DS.foregroundTertiary)
-            .frame(minWidth: 24, minHeight: 24)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(removeLabel)
-      }
-    }
-    .allo(.footnote, weight: DS.Weight.medium)
-    .padding(.leading, DS.Space.md)
-    .padding(.trailing, removeLabel == nil ? DS.Space.md : DS.Space.xxs)
-    .frame(minHeight: 28)
-    .background(DS.surfaceSecondary, in: .rect(cornerRadius: DS.Radius.sm))
   }
 }
 

@@ -8,8 +8,22 @@ struct Sidebar: View {
   @State private var showsTags = true
   @State private var showsSites = false
   @State private var naming: FolderNaming?
+  @Environment(\.horizontalSizeClass) private var sizeClass
+  @State private var picked: SaveQuery.Scope?
 
   var body: some View {
+    /// Grouped cards on iPhone, as Files and Settings list places; a sidebar on iPad.
+    Group {
+      if sizeClass == .compact { list.listStyle(.insetGrouped) } else { list.listStyle(.sidebar) }
+    }
+    .navigationTitle("Library")
+    .refreshable { await library.refresh() }
+    .sheet(item: $naming) { naming in
+      FolderNameSheet(library: library, naming: naming)
+    }
+  }
+
+  private var list: some View {
     List(selection: selection) {
       Section {
         row(.all, "All", "rectangle.stack", library.total)
@@ -58,50 +72,39 @@ struct Sidebar: View {
         }
       }
     }
-    .listStyle(.sidebar)
-    .scrollContentBackground(.hidden)
-    .background(DS.backgroundPrimary)
-    .navigationTitle("Library")
-    .refreshable { await library.refresh() }
-    .sheet(item: $naming) { naming in
-      FolderNameSheet(library: library, naming: naming)
-    }
   }
 
-  /// The List's selection drives the grid's scope. A row is always picked on iPad.
+  /// The List's selection drives the grid's scope. A row stays picked on iPad; on iPhone the pick
+  /// clears when you come back, as rows in Settings and Files do.
   private var selection: Binding<SaveQuery.Scope?> {
-    Binding(get: { library.scope }, set: { if let scope = $0 { library.scope = scope } })
+    Binding(
+      get: { sizeClass == .compact ? picked : library.scope },
+      set: {
+        picked = $0
+        if let scope = $0 { library.scope = scope }
+      })
   }
 
-  /// A section title in the desktop's style: small, quiet and in title case, with an optional action.
+  /// A section title, with an optional action at its end.
   private func header(_ title: String, @ViewBuilder action: () -> some View = { EmptyView() }) -> some View {
     HStack {
       Text(title)
-        .allo(.footnote, weight: DS.Weight.medium)
-        .foregroundStyle(DS.foregroundTertiary)
-        .textCase(nil)
       Spacer()
-      action().tint(DS.foregroundTertiary)
+      action()
     }
   }
 
   private func row(_ scope: SaveQuery.Scope, _ title: String, _ symbol: String, _ count: Int) -> some View {
     Label {
       HStack {
-        Text(title).lineLimit(1).foregroundStyle(DS.foregroundPrimary)
+        Text(title).lineLimit(1)
         Spacer()
-        Text(count.formatted()).foregroundStyle(DS.foregroundTertiary).monospacedDigit()
+        Text(count.formatted()).foregroundStyle(.secondary).monospacedDigit()
       }
-      .allo(.body)
     } icon: {
-      Image(systemName: symbol).foregroundStyle(DS.foregroundSecondary)
+      Image(systemName: symbol).foregroundStyle(.tint)
     }
     .tag(scope)
-    .listRowBackground(
-      RoundedRectangle(cornerRadius: DS.Radius.md)
-        .fill(library.scope == scope ? DS.surfaceSecondary : .clear)
-        .padding(.horizontal, DS.Space.md))
-    .listRowSeparator(.hidden)
     .accessibilityValue("\(count) Saves")
   }
 }

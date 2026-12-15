@@ -43,7 +43,6 @@ targets:
       properties:
         CFBundleDisplayName: Pond
         # Allo, the desktop app's typeface, under the SIL Open Font License in Pond/Fonts/OFL.txt.
-        UIAppFonts: [AlloVariable.ttf]
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

@@ -110,20 +110,20 @@ struct PendingSection: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       Text(sending > 0 ? "Sending" : "Waiting for Your Computer")
-        .allo(.subheadline, weight: DS.Weight.semibold)
+        .font(.subheadline.weight(.semibold))
       ForEach(pending.prefix(Self.shown)) { item in
         Label(Self.title(item.request), systemImage: Self.symbol(item.request))
-          .allo(.subheadline)
+          .font(.subheadline)
           .lineLimit(1)
           .foregroundStyle(.secondary)
       }
       if pending.count > Self.shown {
         Text("\(pending.count - Self.shown) more")
-          .allo(.subheadline)
+          .font(.subheadline)
           .foregroundStyle(.secondary)
       }
       Text("Pond on your computer saves these the next time it syncs.")
-        .allo(.footnote)
+        .font(.footnote)
         .foregroundStyle(.secondary)
     }
     .frame(maxWidth: .infinity, alignment: .leading)

@@ -73,7 +73,7 @@ struct SaveGrid: View {
   var body: some View {
     content
       .navigationTitle(library.title(of: library.scope))
-      .searchable(text: $library.query, prompt: "Search…")
+      .searchable(text: $library.query)
       .refreshable { await library.refresh() }
       .toolbar {
         ToolbarItem(placement: .topBarTrailing) {
@@ -202,11 +202,11 @@ struct SaveGrid: View {
     VStack(alignment: .leading, spacing: 4) {
       if let error = library.error {
         Label(error, systemImage: "exclamationmark.icloud")
-          .allo(.footnote).foregroundStyle(DS.foregroundTertiary)
+          .font(.footnote).foregroundStyle(.secondary)
       }
       if library.scope == .trash {
         Text("Saves stay in Trash until you delete them permanently, here or on your computer.")
-          .allo(.footnote).foregroundStyle(DS.foregroundTertiary)
+          .font(.footnote).foregroundStyle(.secondary)
           .frame(maxWidth: .infinity, alignment: .leading)
       }
       if showsPending {
