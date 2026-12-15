@@ -26,6 +26,15 @@ export interface ListEntry {
   collectionIds?: Array<string>;
 }
 
+/** Where a list read was turned away, and by what. Holds nothing that identifies the Account, so it can go in the log. */
+export interface ListFailure {
+  stage: "page_load" | "page_read" | "list_request";
+  /** "refused" is a page that opened signed in whose list request was turned down; "held" is Pond's own sign-in stop. */
+  cause: "sign_in" | "checkpoint" | "refused" | "held";
+  /** HTTP status, when a list request was answered. */
+  status?: number;
+}
+
 export type ListHarvestResult =
   | {
       ok: true;
@@ -47,4 +56,5 @@ export type ListHarvestResult =
         | "page_error";
       retryAfterSec?: number;
       error?: string;
+      failure?: ListFailure;
     };

@@ -156,6 +156,15 @@ const ListEntrySchema = z
   .nullable()
   .catch(null);
 
+const FailureSchema = z
+  .object({
+    stage: z.enum(["page_load", "page_read", "list_request"]),
+    cause: z.enum(["sign_in", "checkpoint", "refused", "held"]),
+    status: OptionalCount,
+  })
+  .optional()
+  .catch(undefined);
+
 const ListResultSchema = z
   .union([
     z.object({
@@ -180,6 +189,7 @@ const ListResultSchema = z
         .catch("unknown"),
       retryAfterSec: OptionalCount,
       error: OptionalText,
+      failure: FailureSchema,
     }),
   ])
   .nullable()
@@ -276,10 +286,18 @@ export async function harvestSourceList(
     const challenge = looksLikeChallenge(landedUrl);
     if (challenge) {
       markAtRisk(source, challenge.kind, `harvest landed on ${challenge.kind}`);
-      return { ok: false, reason: "auth_required" };
+      return {
+        ok: false,
+        reason: "auth_required",
+        failure: { stage: "page_load", cause: "checkpoint" },
+      };
     }
     if (looksLikeAuthWall(landedUrl)) {
-      return { ok: false, reason: "auth_required" };
+      return {
+        ok: false,
+        reason: "auth_required",
+        failure: { stage: "page_load", cause: "sign_in" },
+      };
     }
     const expr = buildListExpressionFor(source, args);
     if (!expr) {
