@@ -1,4 +1,4 @@
-import { Button, Empty, Progress } from "@pond/ui";
+import { Button, Empty, Progress, Shimmer } from "@pond/ui";
 import { useSelector } from "@tanstack/react-store";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
@@ -48,9 +48,13 @@ export function LibrarySwitchCover() {
           />
         </Empty.Media>
         <Empty.Title id="library-switch-title">
-          {failed
-            ? `Couldn't Open ${state.library.name}`
-            : `Opening ${state.library.name}`}
+          {failed ? (
+            `Couldn't Open ${state.library.name}`
+          ) : (
+            <Shimmer.Root tone="neutral">
+              {`Opening ${state.library.name}`}
+            </Shimmer.Root>
+          )}
         </Empty.Title>
         {state.phase === "failed" ? (
           <Empty.Description id="library-switch-detail">
