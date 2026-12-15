@@ -18,7 +18,7 @@ struct ConnectView: View {
           .accessibilityHidden(true)
         VStack(spacing: 8) {
           Text("Open Your Library")
-            .allo(.title1, weight: DS.Weight.bold)
+            .font(.title.weight(.bold))
           Text("On your computer, open Pond, go to Settings → Sync and choose Show Code. Then scan it here. Or sign in to Pond Sync, or open your Library from iCloud Drive.")
             .foregroundStyle(.secondary)
         }
@@ -215,7 +215,7 @@ private struct BucketFields: View {
   @ViewBuilder
   private func error(_ field: BucketForm.Field) -> some View {
     if let message = form.missing(field) {
-      Text(message).allo(.footnote).foregroundStyle(DS.dangerForeground)
+      Text(message).font(.footnote).foregroundStyle(DS.dangerForeground)
     }
   }
 }
@@ -277,7 +277,7 @@ struct UnlockView: View {
         .disabled(busy)
         if submitted, secret.trimmed.isEmpty {
           Text(kind == .password ? "Enter the sync password." : "Enter the recovery code.")
-            .allo(.footnote).foregroundStyle(DS.dangerForeground)
+            .font(.footnote).foregroundStyle(DS.dangerForeground)
         }
       } header: {
         Text(label)

@@ -73,30 +73,21 @@ struct SaveGrid: View {
   var body: some View {
     content
       .navigationTitle(library.title(of: library.scope))
-      .searchable(text: $library.query, prompt: "Search…")
+      .searchable(text: $library.query)
       .refreshable { await library.refresh() }
       .toolbar {
         ToolbarItem(placement: .topBarTrailing) {
           FilterMenu(library: library).tint(DS.foregroundPrimary)
         }
         ToolbarItem(placement: .topBarTrailing) {
-          ViewOptionsMenu(library: library, columns: columns, regular: sizeClass == .regular)
-            .tint(DS.foregroundPrimary)
-        }
-        if library.scope != .trash {
-          ToolbarItem(placement: .topBarTrailing) {
-            Menu("Add", systemImage: "plus") {
-              Button("Save Link…", systemImage: "link") { addingLink = true }
-              Button("Save Photos…", systemImage: "photo.on.rectangle") { pickingPhotos = true }
-            }
-            .tint(DS.foregroundPrimary)
-          }
-        }
-        ToolbarItem(placement: .topBarTrailing) {
-          Button("Settings", systemImage: "gearshape") { showingSettings = true }
-            .tint(DS.foregroundPrimary)
+          MoreMenu(
+            library: library, columns: columns, regular: sizeClass == .regular,
+            openSettings: { showingSettings = true }
+          )
+          .tint(DS.foregroundPrimary)
         }
       }
+      .addBar(showsAdd: library.scope != .trash) { addMenu }
       .sheet(isPresented: $addingLink) { AddLinkView(library: library) }
       .photosPicker(
         isPresented: $pickingPhotos, selection: $picked, maxSelectionCount: 20,
@@ -135,6 +126,15 @@ struct SaveGrid: View {
         sendFailure = error.message
       }
     }
+  }
+
+  /// New Saves from a link or from Photos.
+  private var addMenu: some View {
+    Menu("Add", systemImage: "plus") {
+      Button("Save Link…", systemImage: "link") { addingLink = true }
+      Button("Save Photos…", systemImage: "photo.on.rectangle") { pickingPhotos = true }
+    }
+    .tint(DS.foregroundPrimary)
   }
 
   private var showsPending: Bool {
@@ -202,11 +202,11 @@ struct SaveGrid: View {
     VStack(alignment: .leading, spacing: 4) {
       if let error = library.error {
         Label(error, systemImage: "exclamationmark.icloud")
-          .allo(.footnote).foregroundStyle(DS.foregroundTertiary)
+          .font(.footnote).foregroundStyle(.secondary)
       }
       if library.scope == .trash {
         Text("Saves stay in Trash until you delete them permanently, here or on your computer.")
-          .allo(.footnote).foregroundStyle(DS.foregroundTertiary)
+          .font(.footnote).foregroundStyle(.secondary)
           .frame(maxWidth: .infinity, alignment: .leading)
       }
       if showsPending {
@@ -285,11 +285,13 @@ private struct FilterMenu: View {
   }
 }
 
-/// How Saves are laid out and ordered, as the desktop's View Options.
-private struct ViewOptionsMenu: View {
+/// How Saves are laid out and ordered, as the desktop's View Options, then Settings, behind one
+/// More button as Linear and Files keep a screen's rarer actions.
+private struct MoreMenu: View {
   @Bindable var library: LibraryModel
   @Binding var columns: Int
   let regular: Bool
+  let openSettings: () -> Void
 
   var body: some View {
     Menu {
@@ -315,8 +317,10 @@ private struct ViewOptionsMenu: View {
         Text("Rating").tag(SaveQuery.Sort.rating)
       }
       .pickerStyle(.menu)
+      Divider()
+      Button("Settings", systemImage: "gearshape", action: openSettings)
     } label: {
-      Label("View Options", systemImage: "slider.horizontal.3")
+      Label("More", systemImage: "ellipsis")
     }
   }
 }
@@ -355,6 +359,25 @@ struct SaveActions: View {
 }
 
 extension View {
+  /// The Add button beside search in one bar along the bottom, as Linear and Photos put them on
+  /// iOS 26. Earlier versions keep both at the top.
+  @ViewBuilder
+  func addBar(showsAdd: Bool, @ViewBuilder add: () -> some View) -> some View {
+    if #available(iOS 26, *) {
+      toolbar {
+        DefaultToolbarItem(kind: .search, placement: .bottomBar)
+        if showsAdd {
+          ToolbarSpacer(.fixed, placement: .bottomBar)
+          ToolbarItem(placement: .bottomBar) { add() }
+        }
+      }
+    } else if showsAdd {
+      toolbar { ToolbarItem(placement: .topBarTrailing) { add() } }
+    } else {
+      self
+    }
+  }
+
   /// Asks before deleting a Save from every device.
   func deleteForeverDialog(
     library: LibraryModel, save: Binding<SaveSummary?>, onDelete: @escaping () -> Void = {}

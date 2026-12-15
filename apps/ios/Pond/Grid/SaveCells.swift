@@ -39,9 +39,8 @@ final class CellImageLoader {
   }
 }
 
-/// A tile in the grid, laid out as the desktop's: the image at its own shape with its file type in
-/// the corner, a heart on favorites, and the title and date centered under it when the grid has
-/// room. A Save with no image shows its site and title instead.
+/// A tile in the grid: the image at its own shape, a heart on favorites, and the title and date
+/// under it when the grid has room. A Save with no image shows its site and title instead.
 final class SaveGridCell: UICollectionViewCell {
   static let reuse = "SaveGridCell"
 
@@ -50,7 +49,6 @@ final class SaveGridCell: UICollectionViewCell {
   private let cardSite = UILabel()
   private let cardTitle = UILabel()
   private let heart = UIImageView(image: UIImage(systemName: "heart.fill"))
-  private let typeBadge = BadgeLabel()
   private let titleLabel = UILabel()
   private let dateLabel = UILabel()
   let loader = CellImageLoader()
@@ -65,10 +63,10 @@ final class SaveGridCell: UICollectionViewCell {
     imageView.accessibilityIgnoresInvertColors = true
 
     card.backgroundColor = DS.UI.backgroundTertiary
-    cardSite.font = Allo.font(.caption1)
+    cardSite.font = UIFont.text(.caption1)
     cardSite.textColor = DS.UI.foregroundTertiary
     cardSite.adjustsFontForContentSizeCategory = true
-    cardTitle.font = Allo.font(.subheadline, weight: DS.Weight.strong)
+    cardTitle.font = UIFont.text(.subheadline, weight: .semibold)
     cardTitle.textColor = DS.UI.foregroundPrimary
     cardTitle.adjustsFontForContentSizeCategory = true
     cardTitle.numberOfLines = 4
@@ -84,16 +82,13 @@ final class SaveGridCell: UICollectionViewCell {
 
     titleLabel.font = SaveGridCell.titleFont
     titleLabel.adjustsFontForContentSizeCategory = true
-    titleLabel.textColor = DS.UI.foregroundSecondary
-    titleLabel.textAlignment = .center
+    titleLabel.textColor = .label
     dateLabel.font = SaveGridCell.dateFont
     dateLabel.adjustsFontForContentSizeCategory = true
-    dateLabel.textColor = DS.UI.foregroundTertiary
-    dateLabel.textAlignment = .center
+    dateLabel.textColor = .secondaryLabel
 
     contentView.addSubview(imageView)
     imageView.addSubview(card)
-    imageView.addSubview(typeBadge)
     imageView.addSubview(heart)
     contentView.addSubview(titleLabel)
     contentView.addSubview(dateLabel)
@@ -111,9 +106,7 @@ final class SaveGridCell: UICollectionViewCell {
     titleLabel.isHidden = !showsTitle
     dateLabel.isHidden = !showsTitle
     titleLabel.text = save.title ?? save.siteName ?? save.url
-    dateLabel.text = save.savedAt.map(SaveFormat.date)
-    typeBadge.text = save.typeLabel
-    typeBadge.isHidden = !showsTitle || save.typeLabel == nil
+    dateLabel.text = save.savedAt.map { SaveFormat.shortDate($0) }
     heart.isHidden = !save.favorite
     let hasImage = save.thumbnail != nil
     card.isHidden = hasImage
@@ -121,7 +114,7 @@ final class SaveGridCell: UICollectionViewCell {
       cardSite.text = save.siteName ?? URL(string: save.url)?.host() ?? "Link"
       cardTitle.text = save.title ?? save.url
     }
-    accessibilityLabel = [save.title ?? save.siteName ?? "Untitled Save", save.typeLabel].compactMap { $0 }
+    accessibilityLabel = [save.title ?? save.siteName ?? "Untitled Save", dateLabel.text].compactMap { $0 }
       .joined(separator: ", ")
     accessibilityValue = save.favorite ? "Favorite" : nil
 
@@ -156,9 +149,6 @@ final class SaveGridCell: UICollectionViewCell {
     let heartSize = heart.intrinsicContentSize
     heart.frame = CGRect(
       x: imageView.bounds.maxX - heartSize.width - 6, y: 6, width: heartSize.width, height: heartSize.height)
-    let badgeSize = typeBadge.intrinsicContentSize
-    typeBadge.frame = CGRect(
-      x: 6, y: 6, width: min(badgeSize.width, imageView.bounds.width - 12), height: badgeSize.height)
     let titleLine = ceil(titleLabel.font.lineHeight)
     titleLabel.frame = CGRect(
       x: 2, y: imageView.frame.maxY + Self.captionGap, width: bounds.width - 4, height: titleLine)
@@ -169,8 +159,8 @@ final class SaveGridCell: UICollectionViewCell {
   /// The height under the image the title takes, with its gap; zero when titles are hidden.
   private var titleHeight: CGFloat = 0
 
-  static var titleFont: UIFont { Allo.font(.caption1, weight: DS.Weight.strong) }
-  static var dateFont: UIFont { Allo.font(.caption2).monospacedDigits() }
+  static var titleFont: UIFont { UIFont.text(.footnote, weight: .medium) }
+  static var dateFont: UIFont { UIFont.text(.caption1) }
   private static let captionGap: CGFloat = DS.Space.md
   private static let lineGap: CGFloat = DS.Space.xxs
 
@@ -212,12 +202,12 @@ final class SaveListCell: UICollectionViewListCell {
     content.textProperties.numberOfLines = 1
     let site = save.siteName ?? URL(string: save.url)?.host()
     /// A Save with no title already shows its site as the title.
-    content.secondaryText = [save.title == nil ? nil : site, save.savedAt.map(SaveFormat.date)]
+    content.secondaryText = [save.title == nil ? nil : site, save.savedAt.map { SaveFormat.shortDate($0) }]
       .compactMap { $0 }.joined(separator: " · ")
-    content.textProperties.font = Allo.font(.body)
-    content.textProperties.color = DS.UI.foregroundPrimary
-    content.secondaryTextProperties.font = Allo.font(.footnote)
-    content.secondaryTextProperties.color = DS.UI.foregroundTertiary
+    content.textProperties.font = UIFont.text(.body)
+    content.textProperties.color = .label
+    content.secondaryTextProperties.font = UIFont.text(.footnote)
+    content.secondaryTextProperties.color = .secondaryLabel
     content.image = image ?? Self.placeholder(for: save)
     content.imageProperties.reservedLayoutSize = CGSize(width: 52, height: 52)
     content.imageProperties.maximumSize = CGSize(width: 52, height: 52)
@@ -240,40 +230,5 @@ final class SaveListCell: UICollectionViewListCell {
     view.tintColor = DS.UI.danger
     view.accessibilityLabel = "Favorite"
     return .init(customView: view, placement: .trailing())
-  }
-}
-
-/// The file type in a tile's corner, as the desktop draws it: small monospaced capitals on a dark chip.
-final class BadgeLabel: UILabel {
-  override init(frame: CGRect) {
-    super.init(frame: frame)
-    font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
-      for: .monospacedSystemFont(ofSize: 10, weight: .bold), maximumPointSize: 14)
-    adjustsFontForContentSizeCategory = true
-    textColor = DS.UI.backgroundTertiary
-    backgroundColor = DS.UI.foregroundSecondary
-    textAlignment = .center
-    isAccessibilityElement = false
-  }
-
-  required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-
-  override var intrinsicContentSize: CGSize {
-    let size = super.intrinsicContentSize
-    return CGSize(width: size.width + DS.Space.sm * 2, height: max(18, size.height + 4))
-  }
-}
-
-extension UIFont {
-  /// The same font with digits of one width, so dates line up.
-  func monospacedDigits() -> UIFont {
-    let descriptor = fontDescriptor.addingAttributes([
-      .featureSettings: (fontDescriptor.object(forKey: .featureSettings) as? [[UIFontDescriptor.FeatureKey: Any]] ?? [])
-        + [[
-          UIFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureTag as String): "tnum",
-          UIFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureValue as String): 1,
-        ]]
-    ])
-    return UIFont(descriptor: descriptor, size: 0)
   }
 }

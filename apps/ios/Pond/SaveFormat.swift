@@ -1,30 +1,33 @@
 import Foundation
 import PondSync
 
-/// How the desktop app writes a Save's dates and file type, so both read the same.
+/// Dates and sizes the way iOS writes them.
 enum SaveFormat {
-  private static let formatter: DateFormatter = {
+  private static let full: DateFormatter = {
     let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.dateFormat = "yyyy/MM/dd HH:mm"
+    formatter.dateStyle = .medium
+    formatter.timeStyle = .short
+    formatter.doesRelativeDateFormatting = true
     return formatter
   }()
 
-  /// `2026/12/14 16:19`, the desktop's absolute date.
-  static func date(_ date: Date) -> String { formatter.string(from: date) }
+  /// `Today at 9:19 PM` or `Dec 10, 2026 at 11:54 AM`, for a Save's details.
+  static func date(_ date: Date) -> String { full.string(from: date) }
 
-  /// `125 KiB`, the desktop's file size.
-  static func size(_ bytes: Int) -> String {
-    let units = ["B", "KiB", "MiB", "GiB", "TiB"]
-    var value = Double(bytes)
-    var unit = 0
-    while value >= 1024, unit < units.count - 1 {
-      value /= 1024
-      unit += 1
+  /// `9:19 PM` today, then `Yesterday`, `Dec 10`, and `Dec 10, 2025` before this year, as Files and Photos date items.
+  static func shortDate(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+    if calendar.isDate(date, inSameDayAs: now) { return date.formatted(date: .omitted, time: .shortened) }
+    if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
+      return String(localized: "Yesterday")
     }
-    let rounded = unit == 0 || value >= 10 ? String(Int(value.rounded())) : String(format: "%.1f", value)
-    return "\(rounded)\u{00A0}\(units[unit])"
+    if calendar.isDate(date, equalTo: now, toGranularity: .year) {
+      return date.formatted(.dateTime.month(.abbreviated).day())
+    }
+    return date.formatted(date: .abbreviated, time: .omitted)
   }
+
+  /// `125 KB`, as Files writes a file's size.
+  static func size(_ bytes: Int) -> String { Int64(bytes).formatted(.byteCount(style: .file)) }
 }
 
 extension SaveSummary {

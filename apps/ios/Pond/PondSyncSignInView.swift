@@ -58,7 +58,7 @@ struct PondSyncSignInView: View {
             .onSubmit(submit)
         }
         if let missing {
-          Text(missing).allo(.footnote).foregroundStyle(DS.dangerForeground)
+          Text(missing).font(.footnote).foregroundStyle(DS.dangerForeground)
         }
       } header: {
         Text(step == .email ? "Email" : "Code")
