@@ -21,7 +21,10 @@ export default defineConfig({
           browser: {
             enabled: true,
             headless: true,
-            provider: playwright(),
+            /** Playwright hides every scrollbar; `reset.css` already hides the ones Pond doesn't show. */
+            provider: playwright({
+              launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] },
+            }),
             instances: [{ browser: "chromium" }],
             viewport: { width: 800, height: 600 },
             commands: { parkPointer },

@@ -1,3 +1,4 @@
+import { isScrollbarPress } from "@pond/ui/dom";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   useCallback,
@@ -274,9 +275,14 @@ export function PackedGrid({
       }
       delete parent.dataset.restoringScroll;
     };
+    const pressed = (event: PointerEvent) => {
+      if (isScrollbarPress(event)) cancel();
+    };
+    parent.addEventListener("pointerdown", pressed);
     parent.addEventListener("wheel", cancel, { passive: true });
     parent.addEventListener("touchstart", cancel, { passive: true });
     return () => {
+      parent.removeEventListener("pointerdown", pressed);
       parent.removeEventListener("wheel", cancel);
       parent.removeEventListener("touchstart", cancel);
       if (restorationSettleTimer.current !== null) {

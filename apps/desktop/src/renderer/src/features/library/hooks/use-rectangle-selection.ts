@@ -1,4 +1,4 @@
-import { isElement } from "@pond/ui/dom";
+import { isElement, isScrollbarPress } from "@pond/ui/dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   clearSaveSelection,
@@ -35,6 +35,7 @@ export function useRectangleSelection() {
 
   const onPointerDown = useCallback((event: globalThis.PointerEvent) => {
     if (event.button !== 0 || !isElement(event.target)) return;
+    if (isScrollbarPress(event)) return;
     const viewport = event.target.closest<HTMLElement>(
       "[data-library-grid-viewport]",
     );
