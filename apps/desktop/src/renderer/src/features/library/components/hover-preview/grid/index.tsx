@@ -79,8 +79,17 @@ export function PreviewGrid({
     if (nearEnd) loadMore();
   }, [loadMore, nearEnd]);
 
+  /**
+   * Takes over from the Save or comparison it replaces. As the preview opens, focus is still in the
+   * Library, and the dialog moves it only after noting where to return it.
+   */
   useLayoutEffect(() => {
-    listRef.current?.focus({ preventScroll: true });
+    const list = listRef.current;
+    const focused = document.activeElement;
+    const replacing =
+      focused === document.body ||
+      list?.closest("[data-quick-preview]")?.contains(focused);
+    if (replacing) list?.focus({ preventScroll: true });
   }, [listRef]);
 
   const activeTop = active?.top;

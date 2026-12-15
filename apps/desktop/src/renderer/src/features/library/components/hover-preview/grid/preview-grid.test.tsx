@@ -71,6 +71,14 @@ async function press(key: string, code = key) {
 }
 
 const space = () => press(" ", "Space");
+const gridFocused = () =>
+  expect
+    .poll(() => document.activeElement?.getAttribute("role"))
+    .toBe("listbox");
+async function openGrid() {
+  await space();
+  await gridFocused();
+}
 const preview = () => document.querySelector("[data-quick-preview][data-open]");
 const label = () => preview()?.getAttribute("aria-label");
 const tiles = () => [
@@ -148,7 +156,7 @@ it("opens one Save on its own, steps within the selection, and returns to the gr
   resultNavigation.setSource({ ids: IDS });
   select(["one", "two", "four"], "one");
   await render();
-  await space();
+  await openGrid();
   await press("ArrowRight");
   expect(highlighted()).toBe("Save two");
   expect(selection.snapshot()).toHaveLength(3);
@@ -169,7 +177,7 @@ it("selects everything again after closing a Save opened from the grid", async (
   resultNavigation.setSource({ ids: IDS });
   select(["one", "two", "four"], "one");
   await render();
-  await space();
+  await openGrid();
   await act(async () =>
     tiles()[1]?.dispatchEvent(new MouseEvent("click", { bubbles: true })),
   );
@@ -185,7 +193,7 @@ it("trashes only the Save on screen and shows the next one", async () => {
   resultNavigation.setSource({ ids: IDS });
   select(["one", "two", "four"], "two");
   await render();
-  await space();
+  await openGrid();
   await press("Enter");
   const targets = selection.snapshot();
   expect(targets).toEqual(["two"]);
@@ -202,7 +210,7 @@ it("closes for good when the whole grid is trashed", async () => {
   resultNavigation.setSource({ ids: IDS });
   select(["one", "two"]);
   await render();
-  await space();
+  await openGrid();
   await act(() => moveSelectionToTrash(selection.snapshot()));
   expect(preview()).toBeNull();
   await act(async () => select(["four"]));
@@ -215,9 +223,25 @@ it("keeps Compare for two Saves and returns to the grid from it", async () => {
   resultNavigation.setSource({ ids: IDS });
   select(["one", "two"]);
   await render();
-  await space();
+  await openGrid();
   await clickButton("Compare");
   expect(label()).toBe("Compare Saves");
   await clickButton("Close Comparison");
   expect(label()).toBe("2 Saves");
+});
+
+it("hands focus back to the Library after a Save opened from the grid closes", async () => {
+  seed(IDS);
+  resultNavigation.setSource({ ids: IDS });
+  select(IDS, "one");
+  await render();
+  const library = document.activeElement;
+  await openGrid();
+  await press("Enter");
+  await clickButton("Show Grid");
+  await gridFocused();
+  await press("Enter");
+  await space();
+  expect(preview()).toBeNull();
+  await expect.poll(() => document.activeElement).toBe(library);
 });
