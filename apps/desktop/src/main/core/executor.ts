@@ -50,6 +50,7 @@ import {
   writeTagsBundle,
 } from "./tags-bundle";
 import { setUserTitleLock } from "./user-metadata";
+import { syncWrittenVectors } from "./vec-index";
 
 interface ExecuteOptions {
   silent?: boolean;
@@ -479,6 +480,7 @@ function applyToIndex(
             set: values,
           })
           .run();
+        syncWrittenVectors(db.$raw, tx.id, tx.data);
         return;
       }
       case "update": {
@@ -500,6 +502,7 @@ function applyToIndex(
           .set(withRawSlim(tx.patch))
           .where(eq(savesTable.id, tx.id))
           .run();
+        syncWrittenVectors(db.$raw, tx.id, tx.patch);
         return;
       }
       case "delete":
