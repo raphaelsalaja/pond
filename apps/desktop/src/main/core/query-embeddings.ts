@@ -64,6 +64,47 @@ interface EmbeddingTextBundle {
 const EMBEDDING_IDLE_MS = 60_000;
 
 /**
+ * Interactive searches answer without dense vectors rather than wait past this
+ * budget: a cold cache means a 166 MiB download that takes minutes on a slow
+ * connection, while warm loads stay near a second. The lapsed load keeps
+ * running, so a later query still gets the model once it lands.
+ */
+const QUERY_EMBEDDING_BUDGET_MS = 4000;
+
+const LAPSED = Symbol("lapsed");
+
+/**
+ * Resolves null when `pending` outlives `budgetMs`. The promise is not
+ * cancelled: a cold model download finishes in the background and warms later
+ * queries, so its late rejection must be swallowed here rather than crash as
+ * unhandled. The timer is unref'd so a spent budget never holds a short-lived
+ * MCP helper open.
+ */
+export async function raceEmbeddingBudget<T>(
+  pending: Promise<T>,
+  budgetMs: number,
+): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const lapse = new Promise<typeof LAPSED>((resolve) => {
+    timer = setTimeout(() => resolve(LAPSED), budgetMs);
+    timer.unref();
+  });
+  const result = await Promise.race([
+    pending.then((value) => ({ value }) as const),
+    lapse,
+  ]);
+  if (timer) clearTimeout(timer);
+  if (result !== LAPSED) return result.value;
+  pending.catch((cause: unknown) => {
+    log.warn(
+      "[embedding-gemma] model load failed after the interactive budget lapsed",
+      cause,
+    );
+  });
+  return null;
+}
+
+/**
  * transformers.js caches downloads beside its own package, which in a packaged
  * build is inside app.asar (read-only, replaced by updates) on every platform,
  * so downloaded models live in user data instead.
@@ -343,15 +384,24 @@ export async function encodeQueryEmbeddings(
   const channels = queryEmbeddingChannels(media, resolvedPrefs.ai);
   if (!channels.text && !channels.media) return {};
 
-  const vector = await embeddingText.use(async ({ model, tokenizer }) => {
-    const inputs = tokenizeEmbeddingTexts(
-      (batch, options) => tokenizer(batch, options),
-      [embeddingQueryText(task, trimmed)],
+  const vector = await raceEmbeddingBudget(
+    embeddingText.use(async ({ model, tokenizer }) => {
+      const inputs = tokenizeEmbeddingTexts(
+        (batch, options) => tokenizer(batch, options),
+        [embeddingQueryText(task, trimmed)],
+      );
+      return sentenceVector(
+        SentenceEmbeddingOutputSchema.parse(await model(inputs)),
+      );
+    }),
+    QUERY_EMBEDDING_BUDGET_MS,
+  );
+  if (vector === null) {
+    log.warn(
+      "[embedding-gemma] query embedding exceeded the interactive budget; answering without dense vectors",
     );
-    return sentenceVector(
-      SentenceEmbeddingOutputSchema.parse(await model(inputs)),
-    );
-  });
+    return {};
+  }
   const result: QueryEmbeddings = {};
   if (channels.text) {
     result.text = { model: textEmbeddingVersion(), vector };

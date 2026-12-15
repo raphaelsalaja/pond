@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, open, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EMBEDDING_MODEL } from "../../shared/on-device-models";
 import { reciprocalRankFusion } from "../lib/rank-fusion";
 import {
@@ -13,6 +13,7 @@ import {
   modelRevisionCacheDir,
   pruneTemporaryModelFiles,
   queryEmbeddingChannels,
+  raceEmbeddingBudget,
 } from "./query-embeddings";
 import { EMBEDDING_MODEL_WEIGHTS } from "./query-embeddings";
 
@@ -107,6 +108,67 @@ async function sparseFile(path: string, size: number): Promise<void> {
     await handle.close();
   }
 }
+
+describe("raceEmbeddingBudget", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("resolves the value when the promise finishes inside the budget", async () => {
+    const raced = raceEmbeddingBudget(
+      new Promise((resolve) => {
+        setTimeout(() => resolve([1, 2]), 5);
+      }),
+      100,
+    );
+    await vi.advanceTimersByTimeAsync(10);
+    await expect(raced).resolves.toEqual([1, 2]);
+  });
+
+  it("resolves null past the budget while the promise keeps running", async () => {
+    let finished = false;
+    const slow = new Promise((resolve) => {
+      setTimeout(() => {
+        finished = true;
+        resolve([1]);
+      }, 60);
+    });
+    const raced = raceEmbeddingBudget(slow, 10);
+    await vi.advanceTimersByTimeAsync(15);
+    await expect(raced).resolves.toBeNull();
+    expect(finished).toBe(false);
+    await vi.advanceTimersByTimeAsync(60);
+    await expect(slow).resolves.toEqual([1]);
+    expect(finished).toBe(true);
+  });
+
+  it("propagates a rejection that lands inside the budget", async () => {
+    const raced = raceEmbeddingBudget(
+      new Promise((_, reject) => {
+        setTimeout(() => reject(new Error("load failed")), 5);
+      }),
+      100,
+    );
+    const assertion = expect(raced).rejects.toThrow("load failed");
+    await vi.advanceTimersByTimeAsync(10);
+    await assertion;
+  });
+
+  it("swallows a rejection that lands after the budget lapsed", async () => {
+    const slow = new Promise((_, reject) => {
+      setTimeout(() => reject(new Error("late failure")), 30);
+    });
+    const raced = raceEmbeddingBudget(slow, 5);
+    await vi.advanceTimersByTimeAsync(10);
+    await expect(raced).resolves.toBeNull();
+    /** The late rejection must not surface as an unhandled rejection, which vitest would report. */
+    await vi.advanceTimersByTimeAsync(30);
+  });
+});
 
 describe("model cache files", () => {
   it("places the revision cache and lock inside the model cache", () => {
