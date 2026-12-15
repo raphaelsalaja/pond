@@ -19,6 +19,8 @@ import { FilterQuery } from "../shared/filter-query";
 import type { FishEvent, FishOpen } from "../shared/fish-contracts";
 import type { HapticPattern } from "../shared/haptics";
 import type { LibrarySwitchEvent } from "../shared/library-switch-contracts";
+import { LibraryArrivalSchema } from "../shared/library-zoom";
+import type { LibraryArrival } from "../shared/library-zoom";
 import type { NoteLockStatus } from "../shared/locked-note";
 import { MachinePaceWireSchema } from "../shared/machine-pace";
 import type { MachinePaceWire } from "../shared/machine-pace";
@@ -49,6 +51,7 @@ import type {
   WireUndoState,
   WireUndoStepState,
 } from "../shared/wire";
+import { drawArrival } from "./library-arrival";
 import { createNavigationMailbox } from "./navigation";
 
 const navigation = createNavigationMailbox();
@@ -627,6 +630,18 @@ const api = {
   },
 };
 
+function readArrival(): LibraryArrival | null {
+  try {
+    const value: unknown = ipcRenderer.sendSync(IPC.libraryArrival);
+    return LibraryArrivalSchema.nullable().parse(value);
+  } catch {
+    return null;
+  }
+}
+
+const arrival = readArrival();
+if (arrival) drawArrival(arrival);
+
 function readShellHint(): ShellHint {
   const arg = process.argv.find((a) => a.startsWith(SHELL_HINT_ARG));
   if (!arg) return {};
@@ -642,7 +657,10 @@ function readShellHint(): ShellHint {
 
 try {
   contextBridge.exposeInMainWorld("pond", api);
-  contextBridge.exposeInMainWorld("__pondShell", readShellHint());
+  contextBridge.exposeInMainWorld(
+    "__pondShell",
+    arrival?.shell ?? readShellHint(),
+  );
 } catch (error) {
   // oxlint-disable-next-line no-console -- The preload has no logger; this reaches the renderer DevTools console when the bridge can't be exposed.
   console.error("[pond preload] contextBridge failed", error);

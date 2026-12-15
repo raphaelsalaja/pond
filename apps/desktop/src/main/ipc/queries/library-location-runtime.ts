@@ -1,10 +1,14 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { buildThemeTokens } from "@pond/theme/tokens";
+import type { BrowserWindow } from "electron";
 import log from "electron-log/main.js";
 import { IPC } from "../../../shared/constants";
 import type {
   LibrarySwitchEvent,
   LibrarySwitchTarget,
 } from "../../../shared/library-switch-contracts";
+import { peekRect, ZOOM_MS } from "../../../shared/library-zoom";
+import type { LibraryArrival } from "../../../shared/library-zoom";
 import { hasActiveMessages, stopAllMessages } from "../../core/agent/chat";
 import { fishMcp } from "../../core/agent/fish-mcp/live";
 import { startAutoImport, stopAutoImport } from "../../core/auto-import";
@@ -56,7 +60,7 @@ import {
 } from "../../library-services";
 import { invalidatePaths, resolvePaths } from "../../paths";
 import { queueTrayRefresh } from "../../tray";
-import { getMainWindow } from "../../window";
+import { getMainWindow, resolveShellHint } from "../../window";
 
 /** Bounds how long a cancelled sync or agent reply may take to settle before its Library closes. */
 const SETTLE_MS = 5000;
@@ -108,7 +112,54 @@ export async function librarySwitchTarget(
   return { name: identity.name, icon: identity.icon };
 }
 
+/** Long enough for a settled frame; a window that isn't painting never answers. */
+const PEEK_TIMEOUT_MS = 300;
+
+/** The switch on screen: when the camera started to pull back, and from which Library's card it goes on. */
+let onScreen: { since: number; library: LibrarySwitchTarget } | null = null;
+let arrival: LibraryArrival | null = null;
+
+/** Read once by the reloaded window, so any later reload boots plainly. */
+export function takeArrival(): LibraryArrival | null {
+  const taken = arrival;
+  arrival = null;
+  return taken;
+}
+
+/** Lets the zoom out finish, then keeps what the reloaded window needs to carry on from the same view. */
+async function settleSwitchView(win: BrowserWindow): Promise<void> {
+  const current = onScreen;
+  onScreen = null;
+  if (!current || !win.isVisible() || win.isMinimized()) return;
+  await sleep(Math.max(0, current.since + ZOOM_MS - Date.now()));
+  if (win.isDestroyed()) return;
+  const [width = 0, height = 0] = win.getContentSize();
+  const rect = peekRect({ width, height }, win.webContents.getZoomFactor());
+  const peek =
+    rect.width > 0
+      ? await Promise.race([
+          win.webContents
+            .capturePage(rect)
+            .then((image) => (image.isEmpty() ? null : image.toDataURL()))
+            .catch(() => null),
+          sleep(PEEK_TIMEOUT_MS, null),
+        ])
+      : null;
+  const shell = await resolveShellHint();
+  const { background, foreground, accent, contrast } = shell;
+  const tokens =
+    background && foreground && accent
+      ? buildThemeTokens({ background, foreground, accent, contrast }, "srgb")
+          .tokens
+      : {};
+  arrival = { ...current.library, peek, shell, tokens };
+}
+
 export function announceLibrarySwitch(event: LibrarySwitchEvent): void {
+  onScreen =
+    event.phase === "failed"
+      ? null
+      : { since: onScreen?.since ?? Date.now(), library: event.library };
   /** A Library Lock Key opens only its own Library's Notes. */
   lockNotesNow();
   broadcast(IPC.librarySwitch, event);
@@ -151,6 +202,7 @@ export async function downloadSwitchTarget(
         });
       },
     });
+    if (result.status === "cancelled") onScreen = null;
     return result.status !== "cancelled";
   } finally {
     if (cloudDownload === controller) cloudDownload = null;
@@ -245,6 +297,7 @@ export async function reopenLibrary(): Promise<void> {
 
   const win = getMainWindow();
   if (win && !win.isDestroyed()) {
-    win.webContents.reload();
+    await settleSwitchView(win);
+    if (!win.isDestroyed()) win.webContents.reload();
   }
 }

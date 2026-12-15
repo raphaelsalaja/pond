@@ -1,6 +1,7 @@
 import { initScrollFade } from "@pond/ui/scroll-fade";
 import { ShellHintSchema } from "@shared/shell-hint";
 import type { ShellHint } from "@shared/shell-hint";
+import { dismissBootCover } from "@/shared/lib/boot-cover";
 import { libraryScopedKey } from "@/shared/lib/library-scope";
 import { displayGamut, paintTheme } from "@/shared/lib/paint-theme";
 
@@ -42,13 +43,7 @@ export function paintShell(shell: ShellHint): void {
 }
 
 function armBootFailsafe(): void {
-  window.setTimeout(() => {
-    const el = document.getElementById("boot");
-    if (!el || el.dataset.state === "out") return;
-    el.dataset.state = "out";
-    el.setAttribute("aria-busy", "false");
-    window.setTimeout(() => el.remove(), 220);
-  }, BOOT_FAILSAFE_MS);
+  window.setTimeout(dismissBootCover, BOOT_FAILSAFE_MS);
 }
 
 paintShell({ ...readStoredShell(), ...window.__pondShell });
