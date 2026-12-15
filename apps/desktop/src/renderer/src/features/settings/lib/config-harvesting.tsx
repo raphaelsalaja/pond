@@ -1,4 +1,5 @@
 import type { SectionConfig } from "@/features/settings/components/engine";
+import { ScheduleSourceOverrides } from "@/features/settings/components/sections/schedule-overrides";
 import { lazyWithPreload } from "@/shared/lib/lazy-with-preload";
 
 export const ScheduleSection = lazyWithPreload(() =>
@@ -17,6 +18,10 @@ export const scheduleSection: SectionConfig = {
       title: "Fetch Schedule",
       anchor: "schedule",
       render: () => <ScheduleSection />,
+    },
+    {
+      anchor: "source-overrides",
+      render: () => <ScheduleSourceOverrides />,
     },
   ],
 };

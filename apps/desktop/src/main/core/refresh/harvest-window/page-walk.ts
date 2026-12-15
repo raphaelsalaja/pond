@@ -6,6 +6,7 @@ import type { BrowserWindow } from "electron";
 import { z } from "zod";
 import { report } from "../../pipeline/rate-governor";
 import { refusedTurn } from "../../pipeline/request-pace";
+import { HELD_HEADER } from "./constants";
 
 export const PAGE_TIMED_OUT = "__pond_page_timeout__";
 
@@ -43,7 +44,12 @@ function pacedExpression(expression: string): string {
         admit = resolve;
         endStep({ done: false });
       });
-      if (refused) return new Response(null, { status: refused });
+      if (refused) {
+        return new Response(null, {
+          status: refused,
+          headers: { "${HELD_HEADER}": "1" },
+        });
+      }
       const res = await globalThis.fetch(...request);
       sent = {
         ok: res.ok,

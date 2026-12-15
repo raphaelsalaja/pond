@@ -9,7 +9,7 @@
 .preview {
   position: absolute;
   pointer-events: none;
-  background: var(--ds-accent-tint);
+  background: var(--canvas-accent-fill);
   border: 1.5px solid var(--ds-accent);
   border-radius: var(--ds-radius-sm);
 }

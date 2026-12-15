@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
 import { normalise } from "@/features/saves";
+import { dropDepartedSaves } from "@/features/saves/lib/select";
 import { moveSelectionToTrash } from "@/features/saves/lib/triage";
 import { resultNavigation, selection } from "@/features/saves/navigation";
 import { pool } from "@/features/saves/pool";
@@ -188,7 +189,6 @@ it("selects everything again after closing a Save opened from the grid", async (
 });
 
 it("trashes only the Save on screen and shows the next one", async () => {
-  document.documentElement.dataset.reduceMotion = "true";
   seed(IDS);
   resultNavigation.setSource({ ids: IDS });
   select(["one", "two", "four"], "two");
@@ -198,24 +198,74 @@ it("trashes only the Save on screen and shows the next one", async () => {
   const targets = selection.snapshot();
   expect(targets).toEqual(["two"]);
   await act(() => moveSelectionToTrash(targets));
+  expect(label()).toBe("Save two");
+  await act(async () => dropDepartedSaves(new Set(targets)));
   expect(label()).toBe("Save four");
   await clickButton("Show Grid");
   expect(tileNames()).toEqual(["Save one", "Save four"]);
-  delete document.documentElement.dataset.reduceMotion;
+});
+
+it("shows the next one at once when the trashed Save is past the loaded results", async () => {
+  seed(IDS);
+  resultNavigation.setSource({ ids: ["one"] });
+  select(["one", "two", "four"], "two");
+  await render();
+  await openGrid();
+  await press("Enter");
+  await act(() => moveSelectionToTrash(["two"]));
+  expect(label()).not.toBe("Save two");
+  expect(selection.snapshot()).toHaveLength(1);
+});
+
+it("keeps showing the Save, and the rest of the selection, when its move to Trash fails", async () => {
+  seed(IDS);
+  resultNavigation.setSource({ ids: IDS });
+  select(["one", "two", "four"], "two");
+  await render();
+  bridge.use({
+    query: {
+      "saves.bulkEdit": () => Promise.reject(new Error("Disk unavailable")),
+    },
+  });
+  await openGrid();
+  await press("Enter");
+  await act(() => moveSelectionToTrash(["two"]));
+  expect(label()).toBe("Save two");
+  expect(selection.snapshot()).toEqual(["two"]);
+  await clickButton("Show Grid");
+  expect(tileNames()).toEqual(["Save one", "Save two", "Save four"]);
+  await act(() => moveSelectionToTrash(selection.snapshot()));
+  expect(label()).toBe("3 Saves");
+  expect(selection.snapshot()).toEqual(["one", "two", "four"]);
+});
+
+it("keeps one trashed Save on screen until the results drop it, then closes for good", async () => {
+  seed(IDS);
+  resultNavigation.setSource({ ids: IDS });
+  select(["one"]);
+  await render("preview");
+  await space();
+  await act(() => moveSelectionToTrash(["one"]));
+  expect(label()).toBe("Save one");
+  expect(selection.snapshot()).toEqual([]);
+  await act(async () => dropDepartedSaves(new Set(["one"])));
+  expect(preview()).toBeNull();
+  await act(async () => select(["four"]));
+  expect(preview()).toBeNull();
 });
 
 it("closes for good when the whole grid is trashed", async () => {
-  document.documentElement.dataset.reduceMotion = "true";
   seed(IDS);
   resultNavigation.setSource({ ids: IDS });
   select(["one", "two"]);
   await render();
   await openGrid();
+  const popup = document.querySelector("[data-quick-preview]");
   await act(() => moveSelectionToTrash(selection.snapshot()));
   expect(preview()).toBeNull();
+  expect(popup?.getAttribute("aria-label")).not.toBe("Save two");
   await act(async () => select(["four"]));
   expect(preview()).toBeNull();
-  delete document.documentElement.dataset.reduceMotion;
 });
 
 it("keeps Compare for two Saves and returns to the grid from it", async () => {

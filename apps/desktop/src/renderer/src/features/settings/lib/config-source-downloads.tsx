@@ -1,5 +1,7 @@
 import { sourceLabel } from "@pond/schema/sources";
 import type { ExternalSource } from "@pond/schema/sources";
+import { Settings } from "@pond/ui";
+import type { ReactNode } from "react";
 import type { SectionConfig } from "@/features/settings/components/engine";
 import {
   downloadsLoadFailed,
@@ -10,10 +12,27 @@ import { imageDownloadGroups } from "@/features/settings/lib/config-images";
 import { videoDownloadGroups } from "@/features/settings/lib/config-videos";
 import { sourceDownloadControls } from "@/features/settings/lib/download-sources";
 import { group } from "@/features/settings/lib/engine-types";
+import { openSettings } from "@/shared/lib/open-settings";
 
 function downloadKinds(images: boolean, videos: boolean): string {
   if (images && videos) return "Image and video";
   return videos ? "Video" : "Image";
+}
+
+function globalSettingsDescription(
+  images: boolean,
+  videos: boolean,
+): ReactNode {
+  const anchor = videos && !images ? "videos" : undefined;
+  return (
+    <>
+      Switching this off overrides{" "}
+      <Settings.InlineLink onClick={() => openSettings("downloads", anchor)}>
+        global download settings
+      </Settings.InlineLink>
+      .
+    </>
+  );
 }
 
 export function sourceDownloadsSection(source: ExternalSource): SectionConfig {
@@ -39,8 +58,7 @@ export function sourceDownloadsSection(source: ExternalSource): SectionConfig {
             control: "switch",
             key: "useGlobal",
             title: "Use Global Settings",
-            description:
-              "Switching this off uses this site's own download settings.",
+            description: globalSettingsDescription(images, videos),
           },
         ],
       }),

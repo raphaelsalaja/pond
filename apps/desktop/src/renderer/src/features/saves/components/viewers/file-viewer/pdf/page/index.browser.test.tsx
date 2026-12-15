@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { PendingReveal } from "@/features/excerpts/viewers";
+import { hiddenByFill } from "@/shared/test/hidden-by-fill";
 import { letterPdf } from "@/shared/test/letter-pdf";
 import { PdfPages } from ".";
 import type { PdfRegion } from ".";
@@ -149,6 +150,50 @@ it("shows a kept passage and a kept region on their page", async () => {
   const mark = figure(1).querySelector<HTMLElement>("[class*='mark']");
   expect(mark?.style.left).toBe("10%");
   expect(mark?.style.height).toBe("40%");
+});
+
+it("keeps the page readable under its marks in every theme", async () => {
+  await render(1, "", {
+    picking: true,
+    onRegion: () => {},
+    reveal: { ...revealOnPage1, rect: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 } },
+  });
+  await vi.waitFor(() =>
+    expect(figure(1).querySelector("span")?.textContent).toBe("1"),
+  );
+  const word = figure(1).querySelector("span");
+  const mark = figure(1).querySelector("[class*='mark']");
+  const picker = figure(1).querySelector('[role="application"]');
+  if (!word || !mark || !picker) throw new Error("Page 1 is missing a mark");
+  /** Capture needs a live pointer, which a dispatched event doesn't have. */
+  Object.defineProperty(picker, "setPointerCapture", { value: () => {} });
+  const box = picker.getBoundingClientRect();
+  for (const [type, at] of [
+    ["pointerdown", 0.25],
+    ["pointermove", 0.5],
+  ] as const) {
+    await act(async () => {
+      picker.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          clientX: box.left + box.width * at,
+          clientY: box.top + box.height * at,
+        }),
+      );
+    });
+  }
+  const dragged = picker.firstElementChild;
+  if (!dragged) throw new Error("No region while dragging");
+  const highlight = (name: string) =>
+    getComputedStyle(word, `::highlight(${name})`).backgroundColor;
+  expect(
+    hiddenByFill({
+      find: () => highlight(PDF_FIND_HIGHLIGHT),
+      passage: () => highlight(PDF_EXCERPT_HIGHLIGHT),
+      region: () => getComputedStyle(mark).backgroundColor,
+      picking: () => getComputedStyle(dragged).backgroundColor,
+    }),
+  ).toEqual([]);
 });
 
 it("lays the page's text over the drawing so it can be selected and found", async () => {

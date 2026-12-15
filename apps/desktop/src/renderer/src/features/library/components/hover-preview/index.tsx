@@ -107,7 +107,16 @@ export function HoverPreview() {
   const several = selectedCount >= 2;
   const gridded = several && !compare;
   const compareIds = compare ? [...selection.snapshot()].slice(0, 2) : [];
-  const save = useSave(selectedId);
+  const [lastCount, setLastCount] = useState(selectedCount);
+  const [emptied, setEmptied] = useState(false);
+  /** Trashing the whole grid keeps the cursor for the full viewer, but that Save must not take the grid's place. */
+  if (lastCount !== selectedCount) {
+    setLastCount(selectedCount);
+    const gone = lastCount >= 2 && selectedCount === 0;
+    setEmptied(gone);
+    if (gone) setOpen(false);
+  }
+  const save = useSave(emptied ? null : selectedId);
   const peekSave = useSave(open || compare ? null : hoverId);
   const compareA = useSave(compareIds[0] ?? null);
   const compareB = useSave(compareIds[1] ?? null);
@@ -154,6 +163,7 @@ export function HoverPreview() {
         return;
       }
       setPeek(false);
+      setEmptied(false);
       setOpen(true);
     },
     { preventDefault: false, ignoreInputs: true },
