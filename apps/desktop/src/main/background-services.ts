@@ -308,7 +308,7 @@ export async function stopBackgroundServices(
   try {
     await waitForLibraryLocationChanges();
     await stopAutoImport();
-    await stopLibraryTransfers();
+    await stopLibraryTransfers("interrupt");
   } catch (error) {
     log.warn("[pond] auto import shutdown failed", error);
   }

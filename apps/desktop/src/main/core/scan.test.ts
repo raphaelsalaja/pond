@@ -550,6 +550,15 @@ async function sharedLibrary() {
       reports,
       keys,
       scan: () => reconcileLibraryIndex(runtime),
+      /** Stops as soon as the scan has indexed one Save. */
+      stoppedScan() {
+        const controller = new AbortController();
+        return reconcileLibraryIndex({
+          ...runtime,
+          signal: controller.signal,
+          changed: () => controller.abort(new Error("stopped")),
+        });
+      },
       indexUnseen: () => indexUnseenLibraryItems(runtime),
     };
   }
@@ -579,6 +588,26 @@ describe.skipIf(!nativeAvailable())("one post saved on two computers", () => {
       pairs: [["first", "second"]],
       found: false,
     });
+  });
+
+  it("reports a copy found before the scan was stopped, and reads the rest next time", async () => {
+    const library = await sharedLibrary();
+    await library.writeCopy("first", "2026-11-01T00:00:00Z", []);
+    const mac = library.computer();
+    await mac.scan();
+    await library.writeCopy("second", "2026-11-02T00:00:00Z", []);
+    await library.writeCopy("third", "2026-11-03T00:00:00Z", []);
+
+    await expect(mac.stoppedScan()).rejects.toThrow("stopped");
+    expect(Object.keys(mac.keys())).toHaveLength(2);
+    expect(mac.reports.at(-1)).toMatchObject({ found: true });
+
+    expect(await mac.scan()).toMatchObject({ updated: 1, total: 3 });
+    expect(Object.keys(mac.keys()).toSorted()).toEqual([
+      "first",
+      "second",
+      "third",
+    ]);
   });
 
   it("keeps the post's Source ID on the copy saved first, whichever copy a computer indexed first", async () => {
