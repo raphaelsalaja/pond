@@ -14,6 +14,7 @@ import type { Transaction } from "@pond/schema/tx";
 import { z } from "zod";
 import { renameWithRetry } from "../lib/rename-retry";
 import { saveDirIn, trashSaveDirIn } from "../paths";
+import { isTagModel } from "./tags-bundle";
 
 const SnapshotSchema = z.object({
   path: z.string(),
@@ -73,6 +74,9 @@ function targetsFor(
   for (const tx of transactions) {
     if (tx.model === "folder" || tx.model === "saved_view") {
       add(join(root, "organization.json"), "file");
+    }
+    if (isTagModel(tx.model)) {
+      add(join(root, "tags.json"), "file");
     }
     if (tx.model !== "save" && tx.model !== "save_folder") {
       continue;
