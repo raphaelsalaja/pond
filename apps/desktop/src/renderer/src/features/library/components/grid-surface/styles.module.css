@@ -8,7 +8,9 @@
 .main {
   min-height: 0;
   padding-block: var(--ds-space-xl) var(--ds-space-2xl);
-  padding-inline: var(--ds-space-2xl);
+  /* The scrollbar sits inside the trailing padding, so the grid stays centered. */
+  padding-inline: var(--ds-space-2xl)
+    calc(var(--ds-space-2xl) - var(--scrollbar-size));
   scroll-timeline: --library-grid block;
 }
 

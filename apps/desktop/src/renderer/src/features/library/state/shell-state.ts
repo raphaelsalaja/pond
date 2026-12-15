@@ -90,7 +90,7 @@ function useGridWidth() {
     return observeSettledSize(
       viewport,
       () => {
-        const next = Math.max(0, viewport.clientWidth - GRID_PADDING);
+        const next = Math.max(0, viewport.offsetWidth - GRID_PADDING);
         const nextOccupiedWidth = measuredOccupiedPaneWidth(viewport);
         setMeasurement((current) =>
           current.measured &&
