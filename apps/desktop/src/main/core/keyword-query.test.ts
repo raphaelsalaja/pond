@@ -1,6 +1,10 @@
 import { SQLiteSyncDialect } from "drizzle-orm/sqlite-core";
 import { describe, expect, it } from "vitest";
-import { compileKeywordWhere, toFtsMatchQuery } from "./keyword-query";
+import {
+  compileKeywordWhere,
+  isPlainKeywordSearch,
+  toFtsMatchQuery,
+} from "./keyword-query";
 
 describe("keyword grammar", () => {
   it("keeps plain terms as safe prefixes and quoted text as a phrase", () => {
@@ -10,6 +14,25 @@ describe("keyword grammar", () => {
     expect(toFtsMatchQuery('"cat food" black')).toBe('"cat food" AND "black"*');
     expect(toFtsMatchQuery("cat dog", "any")).toBe('("cat"*) OR ("dog"*)');
     expect(toFtsMatchQuery(` "'*** `)).toBeNull();
+  });
+
+  it("tells words apart from a search that asks for exact matches", () => {
+    for (const query of ["warm kitchen", "e-ink", "note: oak", "café"]) {
+      expect(isPlainKeywordSearch(query), query).toBe(true);
+    }
+    for (const query of [
+      "",
+      "***",
+      '"warm kitchen"',
+      "warm -kitchen",
+      "warm || kitchen",
+      "(warm)",
+      "warm OR",
+      "tags:kitchen",
+      "x".repeat(5000),
+    ]) {
+      expect(isPlainKeywordSearch(query), query).toBe(false);
+    }
   });
 
   it("honors grouped alternatives and exclusions", () => {

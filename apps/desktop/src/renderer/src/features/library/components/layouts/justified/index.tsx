@@ -18,6 +18,7 @@ interface JustifiedViewProps {
   saves: ReadonlyArray<Save>;
   lead?: ReadonlyArray<Save>;
   divider?: ReactNode;
+  related?: ReadonlyArray<Save>;
   onEndReached?: () => void;
 }
 
@@ -25,6 +26,7 @@ export function JustifiedView({
   saves,
   lead,
   divider,
+  related,
   onEndReached,
 }: JustifiedViewProps) {
   const width = useDeferredGridWidth();
@@ -49,10 +51,15 @@ export function JustifiedView({
         gap,
         chromeHeight,
       );
-    return { rest: pack(saves), lead: lead?.length ? pack(lead) : undefined };
+    return {
+      rest: pack(saves),
+      lead: lead?.length ? pack(lead) : undefined,
+      related: related?.length ? pack(related) : undefined,
+    };
   }, [
     saves,
     lead,
+    related,
     width,
     targetHeight,
     gap,
@@ -68,6 +75,7 @@ export function JustifiedView({
       totalHeight={packs.rest.totalHeight}
       lead={packs.lead}
       divider={divider}
+      related={packs.related}
       onEndReached={onEndReached}
     />
   );

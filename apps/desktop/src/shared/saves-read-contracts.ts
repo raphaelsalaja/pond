@@ -16,6 +16,7 @@ export interface SavesReadQueryInputs {
   "saves.sidebarCounts": { recentIds?: Array<string> };
   "saves.queryPage": LibraryQueryRequest;
   "saves.queryIds": LibraryQueryRequest;
+  "saves.queryRelated": LibraryQueryRequest;
   "saves.queryCount": { query: Query };
   "saves.splitPosts": EmptyInput;
   "saves.get": SavesIdInput;
@@ -64,6 +65,8 @@ export interface SavesReadQueryResults {
   "saves.sidebarCounts": LibrarySidebarCounts;
   "saves.queryPage": LibraryQueryPage;
   "saves.queryIds": { ids: Array<string>; revision: number; libraryId: string };
+  /** Saves close in meaning to the search that its words don't find, closest first. */
+  "saves.queryRelated": { ids: Array<string> };
   "saves.queryCount": { count: number };
   "saves.splitPosts": Array<SplitPostSummary>;
   "saves.get": WireSave | null;

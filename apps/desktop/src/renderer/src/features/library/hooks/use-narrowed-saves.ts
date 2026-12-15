@@ -50,6 +50,7 @@ import type { LibraryNav } from "@/shared/lib/library-nav";
 import { onSyncRefetch } from "@/shared/lib/sync-refetch";
 import { usePrefs } from "@/shared/state/prefs";
 import { useRetainedTagPickerSaves } from "./retain-tag-picker-saves";
+import { useRelatedSaves } from "./use-related-saves";
 
 /** Long enough to span a pause between keystrokes, so results swap once typing stops. */
 const KEYWORD_DEBOUNCE_MS = 250;
@@ -242,9 +243,13 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
   }, [pinScope, pinnedIds, session]);
   const { page, loading, error } = state;
   const [joinRows] = useState(createRowJoiner);
+  const [joinRelatedRows] = useState(createRowJoiner);
+  const byId = useMemo(
+    () => new Map(saves.map((save) => [save.id, save])),
+    [saves],
+  );
   const filtered = useMemo(() => {
     const listed: Array<Save> = [];
-    const byId = new Map(saves.map((save) => [save.id, save]));
     for (const id of page?.ids ?? []) {
       const save = byId.get(id);
       if (save) listed.push(save);
@@ -256,10 +261,23 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
       listed.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
     }
     return joinRows(listed, memberships);
-  }, [page, saves, memberships, mode, recents, joinRows]);
+  }, [page, byId, memberships, mode, recents, joinRows]);
   const ranked = useRetrievalOverlay(filtered, request);
+  const related = useRelatedSaves({ request, page, loading });
+  const relatedRows = useMemo(
+    () =>
+      joinRelatedRows(
+        related.shown.flatMap((id) => byId.get(id) ?? []),
+        memberships,
+      ),
+    [byId, joinRelatedRows, memberships, related.shown],
+  );
+  const listed = useMemo(
+    () => (relatedRows.length === 0 ? ranked : [...ranked, ...relatedRows]),
+    [ranked, relatedRows],
+  );
   const heldIds = useTagPickerIds();
-  const retained = useRetainedTagPickerSaves(ranked, heldIds);
+  const retained = useRetainedTagPickerSaves(listed, heldIds);
   const departedKey = retained.departedIds.join("\0");
   const departedRef = useRef(retained.departedIds);
   useLayoutEffect(() => {
@@ -271,28 +289,40 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
     return () => syncDepartingSaveIds([]);
   }, [departedKey]);
   const loadMore = useCallback(() => session.load(true), [session]);
-  const allIds = useCallback(
-    async () =>
-      ranked !== filtered ? ranked.map((save) => save.id) : session.allIds(),
-    [ranked, filtered, session],
-  );
+  const allRelated = related.all;
+  const allIds = useCallback(async () => {
+    if (ranked !== filtered) return ranked.map((save) => save.id);
+    const [matches, others] = await Promise.all([
+      session.allIds(),
+      allRelated(),
+    ]);
+    return matches && [...new Set([...matches, ...others])];
+  }, [ranked, filtered, session, allRelated]);
+  const firstRelated = relatedRows[0]?.id;
+  const relatedAt = firstRelated
+    ? retained.rows.findIndex((save) => save.id === firstRelated)
+    : -1;
+  const empty = page !== null && page.ids.length === 0;
   return {
     queryKey: JSON.stringify(request),
     loadedIds: () => {
       const pageIds = session.snapshot().page?.ids ?? [];
-      const extra = departedRef.current;
+      const extra = [...departedRef.current, ...related.shown];
       if (extra.length === 0) return pageIds;
       const seen = new Set(pageIds);
       const missing = extra.filter((id) => !seen.has(id));
       return missing.length === 0 ? pageIds : [...pageIds, ...missing];
     },
+    /** Word matches, then the related Saves once every word match is loaded. */
     filtered: retained.rows,
-    loading,
-    settledEmpty: page !== null && page.ids.length === 0,
+    relatedTotal: related.total,
+    relatedCount: relatedAt < 0 ? 0 : retained.rows.length - relatedAt,
+    loading: loading || (empty && related.pending),
+    settledEmpty: empty && !related.pending,
     error,
     total:
       ranked === filtered
-        ? (page?.total ?? 0) + retained.departedIds.length
+        ? (page?.total ?? 0) + related.total + retained.departedIds.length
         : retained.rows.length,
     hasMore: ranked === filtered && !!page?.nextCursor,
     pinnedIds,

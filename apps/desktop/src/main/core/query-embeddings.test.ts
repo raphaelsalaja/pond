@@ -2,10 +2,12 @@ import { mkdir, mkdtemp, open, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { embeddingDimensions } from "../../shared/embeddings";
 import { EMBEDDING_MODEL } from "../../shared/on-device-models";
 import { reciprocalRankFusion } from "../lib/rank-fusion";
 import {
   cosineSimilarity,
+  distinctSearchVector,
   embeddingModelCacheComplete,
   embeddingQueryText,
   modelCacheDir,
@@ -25,6 +27,12 @@ afterEach(async () => {
   );
 });
 
+function toward(x: number, y: number): Array<number> {
+  return Array.from({ length: embeddingDimensions() }, (_, index) =>
+    index === 0 ? x : index === 1 ? y : 0,
+  );
+}
+
 describe("hybrid retrieval ranking", () => {
   it("uses the explicit retrieval task prefix", () => {
     expect(embeddingQueryText("search", "  ceramic   glaze ")).toBe(
@@ -42,6 +50,16 @@ describe("hybrid retrieval ranking", () => {
     expect(cosineSimilarity([1, 0], [1, 0])).toBe(1);
     expect(cosineSimilarity([1, 0], [0, 1])).toBe(0);
     expect(cosineSimilarity([1, 0], [1])).toBeNull();
+  });
+
+  it("takes out what all searches share, so a bland Save isn't close to each one", () => {
+    const shared = toward(0.8, 0);
+    const bland = toward(1, 0);
+    const kitchen = toward(0.8, 0.6);
+    expect(cosineSimilarity(kitchen, bland)).toBeCloseTo(0.8);
+    const distinct = distinctSearchVector(kitchen, shared);
+    expect(cosineSimilarity(distinct, bland)).toBeCloseTo(0);
+    expect(Math.hypot(...distinct)).toBeCloseTo(1);
   });
 
   it("uses reciprocal-rank fusion across independent channels", () => {

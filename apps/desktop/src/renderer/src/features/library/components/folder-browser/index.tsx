@@ -244,12 +244,15 @@ export function FolderBrowser({
   contentCount,
   downloading = 0,
   pinned,
+  onlyRelated = false,
   children: renderContent,
 }: {
   parentId: string;
   contentCount: number;
   downloading?: number;
   pinned?: { count: number; collapsed: boolean; onToggle: () => void };
+  /** A search found nothing by its words, and the Related section below has its own heading. */
+  onlyRelated?: boolean;
   /** Receives the Contents header when it sits inside the grid, between pinned Saves and the rest. */
   children?: (divider: ReactNode) => ReactNode;
 }) {
@@ -310,7 +313,8 @@ export function FolderBrowser({
   const summaryById = new Map(
     summaries.map((summary) => [summary.id, summary]),
   );
-  const showContents = contentCount > 0 || downloading > 0 || !pinned;
+  const showContents =
+    contentCount > 0 || downloading > 0 || (!pinned && !onlyRelated);
   const divided = pinned !== undefined && !pinned.collapsed && showContents;
   const contentsHeader = (
     <div className={styles.header}>

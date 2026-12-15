@@ -349,6 +349,7 @@ export const queryOperationAccess = {
   "saves.queryCount": "read",
   "saves.queryIds": "read",
   "saves.queryPage": "read",
+  "saves.queryRelated": "hidden",
   "saves.quickAdd": "review",
   "saves.rawJson": "read",
   "saves.reanalyzeColors": "review",

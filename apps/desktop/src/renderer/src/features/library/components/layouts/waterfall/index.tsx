@@ -18,6 +18,7 @@ interface WaterfallViewProps {
   saves: ReadonlyArray<Save>;
   lead?: ReadonlyArray<Save>;
   divider?: ReactNode;
+  related?: ReadonlyArray<Save>;
   onEndReached?: () => void;
 }
 
@@ -25,6 +26,7 @@ export function WaterfallView({
   saves,
   lead,
   divider,
+  related,
   onEndReached,
 }: WaterfallViewProps) {
   const width = useDeferredGridWidth();
@@ -49,8 +51,22 @@ export function WaterfallView({
         gap,
         chromeHeight,
       );
-    return { rest: pack(saves), lead: lead?.length ? pack(lead) : undefined };
-  }, [saves, lead, width, colMin, gap, chromeHeight, aspectVersion, pickOpts]);
+    return {
+      rest: pack(saves),
+      lead: lead?.length ? pack(lead) : undefined,
+      related: related?.length ? pack(related) : undefined,
+    };
+  }, [
+    saves,
+    lead,
+    related,
+    width,
+    colMin,
+    gap,
+    chromeHeight,
+    aspectVersion,
+    pickOpts,
+  ]);
 
   return (
     <SavePackedGrid
@@ -59,6 +75,7 @@ export function WaterfallView({
       totalHeight={packs.rest.totalHeight}
       lead={packs.lead}
       divider={divider}
+      related={packs.related}
       onEndReached={onEndReached}
     />
   );

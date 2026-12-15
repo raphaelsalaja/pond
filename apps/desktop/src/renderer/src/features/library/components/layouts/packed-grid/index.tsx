@@ -39,6 +39,7 @@ import {
   indicesForVirtualBands,
   PACKED_GRID_BAND_PX,
 } from "./virtual-bands";
+import styles from "./styles.module.css";
 
 export type PackedItem = CardLayoutItem;
 
@@ -467,6 +468,24 @@ interface SavePackedGridProps {
   onEndReached?: () => void;
   lead?: CardLayoutResult;
   divider?: ReactNode;
+  related?: CardLayoutResult;
+}
+
+/** A heading between sections floats over the packed grid, which leaves it this much room. */
+function useDividerHeight(present: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(0);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!present || !node) return;
+    const measure = () => setHeight(node.offsetHeight);
+    measure();
+    const observer =
+      "ResizeObserver" in globalThis ? new ResizeObserver(measure) : null;
+    observer?.observe(node);
+    return () => observer?.disconnect();
+  }, [present]);
+  return [ref, present ? height : 0] as const;
 }
 
 type CardSlot = ComponentProps<typeof SaveCard>["slot"];
@@ -523,29 +542,25 @@ export function SavePackedGrid({
   onEndReached,
   lead,
   divider,
+  related,
 }: SavePackedGridProps) {
-  const dividerRef = useRef<HTMLDivElement>(null);
-  const [dividerHeight, setDividerHeight] = useState(0);
   const hasDivider = divider !== null && divider !== undefined;
-  useLayoutEffect(() => {
-    const node = dividerRef.current;
-    if (!hasDivider || !node) return;
-    const measure = () => setDividerHeight(node.offsetHeight);
-    measure();
-    const observer =
-      "ResizeObserver" in globalThis ? new ResizeObserver(measure) : null;
-    observer?.observe(node);
-    return () => observer?.disconnect();
-  }, [hasDivider]);
-  const { items, totalHeight, dividerTop } = useMemo(
-    () =>
-      stackSections(
-        lead,
-        { items: restItems, totalHeight: restHeight },
-        hasDivider ? dividerHeight : 0,
-      ),
-    [lead, restItems, restHeight, hasDivider, dividerHeight],
-  );
+  const [dividerRef, dividerHeight] = useDividerHeight(hasDivider);
+  const [headingRef, headingHeight] = useDividerHeight(related !== undefined);
+  const { items, totalHeight, dividerTop, relatedTop } = useMemo(() => {
+    const main = stackSections(
+      lead,
+      { items: restItems, totalHeight: restHeight },
+      dividerHeight,
+    );
+    if (!related) return { ...main, relatedTop: 0 };
+    const { dividerTop: end, ...all } = stackSections(
+      main,
+      related,
+      headingHeight,
+    );
+    return { ...all, dividerTop: main.dividerTop, relatedTop: end };
+  }, [lead, restItems, restHeight, related, dividerHeight, headingHeight]);
   const total = useResultTotal();
   const positions = useMemo(
     () => new Map(items.map((item, index) => [item.id, index + 1])),
@@ -578,6 +593,16 @@ export function SavePackedGrid({
       {hasDivider ? (
         <LibraryGrid.Divider ref={dividerRef} style={{ top: dividerTop }}>
           {divider}
+        </LibraryGrid.Divider>
+      ) : null}
+      {related ? (
+        <LibraryGrid.Divider ref={headingRef} style={{ top: relatedTop }}>
+          <h2
+            className={styles.related}
+            data-first={relatedTop === 0 ? "" : undefined}
+          >
+            Related
+          </h2>
         </LibraryGrid.Divider>
       ) : null}
     </LibraryGrid.Sections>
