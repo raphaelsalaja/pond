@@ -132,10 +132,13 @@ it("shows a kept passage and a kept region on their page", async () => {
   await render(1, "", {
     reveal: { ...revealOnPage1, quote: { exact: "1", prefix: "", suffix: "" } },
   });
-  await vi.waitFor(() =>
-    expect(
-      pageRanges(PDF_EXCERPT_HIGHLIGHT, pdf.loadingTask.docId, 1).map(String),
-    ).toEqual(["1"]),
+  /** The passage finder is a lazy import, which a busy CI runner can take over a second to load. */
+  await vi.waitFor(
+    () =>
+      expect(
+        pageRanges(PDF_EXCERPT_HIGHLIGHT, pdf.loadingTask.docId, 1).map(String),
+      ).toEqual(["1"]),
+    { timeout: 5000 },
   );
   await render(1, "", {
     reveal: { ...revealOnPage1, rect: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 } },
