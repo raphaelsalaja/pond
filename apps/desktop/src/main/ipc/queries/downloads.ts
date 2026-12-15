@@ -179,12 +179,14 @@ export const downloadsQueries = {
         if (match) clauses.push(match);
       }
 
-      const counted = db
-        .select({ total: countDistinct(pipelineEvents.saveId) })
-        .from(pipelineEvents)
-        .leftJoin(saves, eq(pipelineEvents.saveId, saves.id))
-        .where(and(...clauses))
-        .get();
+      const counted = cursor
+        ? null
+        : db
+            .select({ total: countDistinct(pipelineEvents.saveId) })
+            .from(pipelineEvents)
+            .leftJoin(saves, eq(pipelineEvents.saveId, saves.id))
+            .where(and(...clauses))
+            .get();
       const raw = db
         .select({
           id: pipelineEvents.id,
@@ -210,7 +212,7 @@ export const downloadsQueries = {
       return {
         rows,
         nextCursor: hasMore ? cursorFor(rows) : null,
-        total: counted?.total ?? 0,
+        total: counted ? counted.total : null,
       };
     },
   ),

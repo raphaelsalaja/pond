@@ -224,7 +224,7 @@ export async function queryLibraryPage(
     : within
       ? sql`(${pinRank} > ${rank} or (${pinRank} = ${rank} and ${within}))`
       : undefined;
-  const limit = Math.min(500, Math.max(1, request.limit ?? 250));
+  const limit = Math.max(1, request.limit ?? 250);
   const result: { total: number; rows: Array<LibraryPageRow> } =
     db.$raw.transaction(() => {
       const total =

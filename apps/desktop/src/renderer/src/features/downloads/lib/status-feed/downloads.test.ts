@@ -6,11 +6,12 @@ import {
   historyToDownloadRow,
   matchesDownloadFilters,
   mergeDownloadRows,
+  mergeNewestHistory,
   projectLiveDownloads,
   showsCompletedDownloads,
   statusBucket,
 } from "./downloads";
-import type { StatusFilter } from "./downloads";
+import type { HistoryPage, StatusFilter } from "./downloads";
 
 function save(partial: Partial<Save> & Pick<Save, "id" | "status">): Save {
   return {
@@ -289,6 +290,59 @@ describe("mergeDownloadRows", () => {
     expect(mergeDownloadRows(live, history).map((r) => r.saveId)).toEqual([
       "a",
       "b",
+    ]);
+  });
+});
+
+/** A page of rows numbered from newest to oldest. */
+function historyPage(
+  from: number,
+  to: number,
+  total: number | null,
+): HistoryPage {
+  return {
+    rows: Array.from({ length: from - to + 1 }, (_, index) => ({
+      id: from - index,
+      saveId: `save-${from - index}`,
+      title: null,
+      url: "https://example.com",
+      source: "youtube",
+      outcome: "complete",
+      durationMs: 0,
+      attempts: 1,
+      failedOp: null,
+      error: null,
+      ts: from - index,
+    })),
+    nextCursor: to > 1 ? { ts: to, id: to } : null,
+    total,
+  };
+}
+const rowIds = (pages: ReadonlyArray<HistoryPage> | null) =>
+  pages?.flatMap((item) => item.rows.map((row) => row.id));
+
+describe("mergeNewestHistory", () => {
+  it("adds new rows above the loaded ones and keeps the rest", () => {
+    const loaded = [historyPage(20, 16, 20), historyPage(15, 6, null)];
+    const merged = mergeNewestHistory(loaded, historyPage(22, 18, 22));
+    expect(rowIds(merged)).toEqual(
+      Array.from({ length: 17 }, (_, index) => 22 - index),
+    );
+    expect(merged?.[0]?.total).toBe(22);
+    expect(merged?.[0]?.nextCursor).toEqual({ ts: 16, id: 16 });
+    expect(merged?.[1]).toBe(loaded[1]);
+  });
+
+  it("asks for a full reload when more finished than one page holds", () => {
+    expect(
+      mergeNewestHistory([historyPage(20, 16, 20)], historyPage(30, 26, 30)),
+    ).toBeNull();
+  });
+
+  it("uses the newest page alone when it holds the whole history", () => {
+    const newest = historyPage(3, 1, 3);
+    expect(mergeNewestHistory([historyPage(20, 16, 20)], newest)).toEqual([
+      newest,
     ]);
   });
 });

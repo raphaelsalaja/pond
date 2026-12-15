@@ -626,10 +626,12 @@ it("hides completed downloads by default and shows them on request", async () =>
 it("makes the scrollbar cover history that hasn't loaded, and loads it on a jump to the end", async () => {
   const TOTAL = 1200;
   const ROW = 48;
+  const cursors: Array<number | null> = [];
   setSaves([]);
   bridge.use({
     query: {
       "downloads.history": (params) => {
+        cursors.push(params?.cursor?.id ?? null);
         const start = params?.cursor ? params.cursor.id + 1 : 0;
         const end = Math.min(TOTAL, start + (params?.limit ?? 50));
         return {
@@ -647,7 +649,7 @@ it("makes the scrollbar cover history that hasn't loaded, and loads it on a jump
             ts: TOTAL - start - index,
           })),
           nextCursor: end < TOTAL ? { ts: TOTAL - end + 1, id: end - 1 } : null,
-          total: TOTAL,
+          total: params?.cursor ? null : TOTAL,
         };
       },
     },
@@ -668,6 +670,13 @@ it("makes the scrollbar cover history that hasn't loaded, and loads it on a jump
   await vi.waitFor(() =>
     expect(host.querySelector('[title="Clip 1199"]')).not.toBeNull(),
   );
+
+  cursors.length = 0;
+  await act(async () =>
+    client.refetchQueries({ queryKey: ["downloads.history.newest"] }),
+  );
+  expect(cursors).toEqual([null]);
+  expect(host.querySelector('[title="Clip 1199"]')).not.toBeNull();
 });
 
 it("keeps status out of the name", async () => {

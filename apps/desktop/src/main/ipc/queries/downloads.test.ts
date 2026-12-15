@@ -63,7 +63,7 @@ describe.skipIf(!nativeSqliteAvailable())("download history", () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  it("counts every Save in the history on every page", async () => {
+  it("counts every Save in the history, once, on the first page", async () => {
     const history = downloadsQueries["downloads.history"];
     const first = await history({ limit: 2 });
     expect(first.rows.map((row) => row.saveId)).toEqual(["save-0", "save-4"]);
@@ -71,7 +71,7 @@ describe.skipIf(!nativeSqliteAvailable())("download history", () => {
 
     const second = await history({ limit: 2, cursor: first.nextCursor });
     expect(second.rows.map((row) => row.saveId)).toEqual(["save-3", "save-2"]);
-    expect(second.total).toBe(5);
+    expect(second.total).toBeNull();
   });
 
   it("counts only the Saves that match a search", async () => {

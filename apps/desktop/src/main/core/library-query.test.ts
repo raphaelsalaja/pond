@@ -670,6 +670,16 @@ describe.skipIf(!nativeAvailable())("authoritative library query", () => {
     );
     expect(second.total).toBe(1201);
   });
+  it("returns every row a reload asks for in one page", async () => {
+    const { db } = setup();
+    const page = await queryLibraryPage(db, "library", {
+      query: EMPTY_QUERY,
+      sortKey: "title",
+      limit: 1100,
+    });
+    expect(page.ids).toHaveLength(1100);
+    expect(page.nextCursor?.id).toBe(page.ids.at(-1));
+  });
   it("pages through pinned saves without repeating or skipping", async () => {
     const { db } = setup();
     const pins = ["0003", "0001", "0500"];
