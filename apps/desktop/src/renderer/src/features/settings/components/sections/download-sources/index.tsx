@@ -17,7 +17,7 @@ export function DownloadSources() {
   const { data } = useDownloadSettings();
   return (
     <Settings.List>
-      <Settings.ListHeader>{`${DOWNLOAD_SOURCE_IDS.length} Sources`}</Settings.ListHeader>
+      <Settings.ListHeader>{`${DOWNLOAD_SOURCE_IDS.length} Sites`}</Settings.ListHeader>
       {DOWNLOAD_SOURCE_IDS.map((source) => (
         <Settings.ItemButton
           key={source}

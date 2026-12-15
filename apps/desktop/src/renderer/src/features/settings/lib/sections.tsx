@@ -6,7 +6,7 @@ import { extensionSection } from "@/features/settings/lib/config-extension";
 import { generalSection } from "@/features/settings/lib/config-general";
 import {
   ScheduleSection,
-  sourcesSection,
+  scheduleSection,
 } from "@/features/settings/lib/config-harvesting";
 import { healthSection } from "@/features/settings/lib/config-health";
 import { librarySection } from "@/features/settings/lib/config-library";
@@ -167,7 +167,7 @@ export const SECTION_CONFIGS = new Map<string, SectionConfig>([
   ["storage", storageSection],
   ["share-links", { ...shareLinksSection, component: ShareLinksSection }],
   ["processing", processingSection],
-  ["sources", sourcesSection],
+  ["schedule", scheduleSection],
   ["downloads", downloadsSection],
   [
     "mcp",
