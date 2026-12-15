@@ -48,7 +48,6 @@ import {
 import { recoverInterruptedSyncs } from "../../core/sync";
 import { startLaunchSync } from "../../core/sync/launch";
 import { cancelAllSyncs, inFlight } from "../../core/sync/sync-status";
-import { flushTagsDump, hydrateTagsFromBundle } from "../../core/tags-bundle";
 import { clearUndoHistory } from "../../core/undo";
 import { closeDb } from "../../db";
 import { broadcast } from "../../lib/broadcast";
@@ -246,9 +245,6 @@ export async function reopenLibrary(): Promise<void> {
         log.warn("[pond library-ops] fish MCP close failed", cause),
       ),
   ]);
-  await flushTagsDump().catch((cause: unknown) =>
-    log.warn("[pond library-ops] tags.json flush failed", cause),
-  );
 
   downloadActivity.reset();
   closeDb();
@@ -268,9 +264,6 @@ export async function reopenLibrary(): Promise<void> {
   } catch (error) {
     log.warn("[pond library-ops] bundle backup rotation failed", error);
   }
-  await hydrateTagsFromBundle().catch((cause: unknown) =>
-    log.warn("[pond library-ops] tags.json hydrate failed", cause),
-  );
   await reinitializeReconciler().catch((cause: unknown) =>
     log.warn("[pond library-ops] queue recovery failed", cause),
   );

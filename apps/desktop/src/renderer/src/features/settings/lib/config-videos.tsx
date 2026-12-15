@@ -36,7 +36,8 @@ export function videoDownloadGroups(
           key: "autoDownload",
           disabled: followsGlobal,
           title: "Download Videos Automatically",
-          description: "Off keeps the link and poster for later.",
+          description:
+            "Switching this off keeps the link and poster for later.",
         },
       ],
     }),

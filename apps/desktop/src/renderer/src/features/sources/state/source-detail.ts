@@ -78,8 +78,8 @@ export const sourceDetail = {
   openAccount: (id: string, page?: SourceDetailsPage): void => {
     open("account", id, page);
   },
-  openWatch: (id: string): void => {
-    open("watch", id);
+  openWatch: (id: string, page?: SourceDetailsPage): void => {
+    open("watch", id, page);
   },
   openFolder: (id: string): void => {
     open("folder", id);
