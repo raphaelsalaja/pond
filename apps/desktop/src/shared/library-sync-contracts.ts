@@ -113,7 +113,10 @@ export interface LibrarySyncICloud {
 }
 
 export interface LibrarySyncQueryResults {
-  "librarySync.status": LibrarySyncStatus;
+  "librarySync.status": LibrarySyncStatus & {
+    /** Whether Settings shows how to open the Library on iPhone. */
+    offersIPhone: boolean;
+  };
   "librarySync.checkBucket": ReasonResult<
     LibrarySyncBucketFailure,
     { contents: LibrarySyncBucketContents }

@@ -1,5 +1,5 @@
 import { Dialog } from "@pond/ui";
-import type { LibrarySyncStatus } from "@shared/library-sync-contracts";
+import type { LibrarySyncQueryResults } from "@shared/library-sync-contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -8,7 +8,7 @@ import { userEvent } from "vitest/browser";
 import { bridge } from "@/shared/test/pond-bridge";
 import { LibrarySyncSection } from "./index";
 
-const OFF: LibrarySyncStatus = {
+const OFF: LibrarySyncQueryResults["librarySync.status"] = {
   state: "off",
   service: null,
   bucket: null,
@@ -18,6 +18,7 @@ const OFF: LibrarySyncStatus = {
   error: null,
   blockedBy: null,
   join: null,
+  offersIPhone: false,
 };
 
 async function settle() {
@@ -203,12 +204,31 @@ it("shows the bucket and offers to open a downloaded Library", async () => {
   }
 });
 
+it("says nothing about iPhone until the iPhone app is out", async () => {
+  for (const status of [
+    OFF,
+    { ...OFF, state: "idle", service: "bucket", bucket: "pond" },
+    { ...OFF, state: "blocked", blockedBy: "iCloud Drive" },
+  ] as const) {
+    bridge.use({ query: { "librarySync.status": () => status } });
+    const view = await render();
+    try {
+      expect(view.host.textContent).toContain("Sync Beta");
+      expect(view.host.textContent).not.toContain("iPhone");
+      expect(view.host.textContent).not.toContain("Move to iCloud Drive");
+    } finally {
+      await view.unmount();
+    }
+  }
+});
+
 it("shows a code for the iPhone only when asked, and drops it on close", async () => {
   let asked = 0;
   bridge.use({
     query: {
       "librarySync.status": () => ({
         ...OFF,
+        offersIPhone: true,
         state: "idle",
         service: "bucket",
         bucket: "pond",
@@ -237,7 +257,12 @@ it("points the iPhone at Pond Sync instead of a code when the Library syncs ther
   let asked = 0;
   bridge.use({
     query: {
-      "librarySync.status": () => ({ ...OFF, state: "idle", service: "pond" }),
+      "librarySync.status": () => ({
+        ...OFF,
+        offersIPhone: true,
+        state: "idle",
+        service: "pond",
+      }),
       "librarySync.pairing": () => {
         asked += 1;
         return { ok: false as const, reason: "off" as const };
@@ -265,7 +290,7 @@ it("offers to keep a Library in iCloud Drive while sync is off", async () => {
   const moved: Array<string> = [];
   bridge.use({
     query: {
-      "librarySync.status": () => OFF,
+      "librarySync.status": () => ({ ...OFF, offersIPhone: true }),
       "librarySync.iCloud": () => ({
         name: "Archive.pond",
         inICloud: false,
@@ -300,6 +325,7 @@ it("tells you how to open a Library in iCloud Drive on iPhone", async () => {
     query: {
       "librarySync.status": () => ({
         ...OFF,
+        offersIPhone: true,
         state: "blocked",
         blockedBy: "iCloud Drive",
       }),

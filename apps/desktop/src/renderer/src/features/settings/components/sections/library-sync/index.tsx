@@ -1,4 +1,4 @@
-import { Button, Dialog, Settings } from "@pond/ui";
+import { Badge, Button, Dialog, Settings } from "@pond/ui";
 import type {
   LibrarySyncJoin,
   LibrarySyncStatus,
@@ -14,6 +14,7 @@ import { PairDialog } from "./pair-dialog";
 import { PondAccountSection, usePondAccount } from "./pond-account";
 import { SetupDialog } from "./setup-dialog";
 import { progressLine, statusCopy } from "./status";
+import styles from "./styles.module.css";
 
 const STATUS_KEY = ["library-sync-status"];
 
@@ -60,7 +61,9 @@ export function LibrarySyncSection() {
     <Settings.Page>
       <Settings.Header>
         <Settings.HeaderText>
-          <Settings.Title>Sync</Settings.Title>
+          <Settings.Title>
+            Sync <Badge className={styles.beta}>Beta</Badge>
+          </Settings.Title>
           <Settings.Description>
             Keep this Library the same on your computers through{" "}
             {offersPondSync ? "Pond Sync or " : null}a storage bucket you own.
@@ -101,14 +104,18 @@ export function LibrarySyncSection() {
         )}
       </Settings.Section>
       {status.data && status.data.state !== "off" ? (
-        <BucketSection status={status.data} />
+        <BucketSection
+          status={status.data}
+          offersIPhone={status.data.offersIPhone}
+        />
       ) : null}
       <PondAccountSection
         syncing={status.data?.service === "pond"}
         account={account}
       />
-      {status.data?.state === "off" ||
-      status.data?.blockedBy === "iCloud Drive" ? (
+      {status.data?.offersIPhone &&
+      (status.data.state === "off" ||
+        status.data.blockedBy === "iCloud Drive") ? (
         <ICloudSection />
       ) : null}
       {settingUp ? (
@@ -175,7 +182,13 @@ function bucketLine(status: LibrarySyncStatus): string {
   }
 }
 
-function BucketSection({ status }: { status: LibrarySyncStatus }) {
+function BucketSection({
+  status,
+  offersIPhone,
+}: {
+  status: LibrarySyncStatus;
+  offersIPhone: boolean;
+}) {
   const action = useAction();
   const pond = status.service === "pond";
   const holder = pond ? "Pond Sync" : "The bucket";
@@ -189,33 +202,27 @@ function BucketSection({ status }: { status: LibrarySyncStatus }) {
   return (
     <Settings.Section>
       <Settings.List>
-        {pond ? (
+        {pond ? null : (
+          <Settings.Item>
+            <Settings.ItemDetails>
+              <Settings.ItemTitle>Bucket</Settings.ItemTitle>
+              <Settings.ItemDescription>
+                {bucketLine(status)}
+              </Settings.ItemDescription>
+            </Settings.ItemDetails>
+          </Settings.Item>
+        )}
+        {offersIPhone ? (
           <Settings.Item>
             <Settings.ItemDetails>
               <Settings.ItemTitle>Add iPhone</Settings.ItemTitle>
               <Settings.ItemDescription>
-                On your iPhone, choose Sign In to Pond Sync and use the same
-                email.
+                {pond
+                  ? "On your iPhone, choose Sign In to Pond Sync and use the same email."
+                  : "Scan a code with your iPhone to open this Library there."}
               </Settings.ItemDescription>
             </Settings.ItemDetails>
-          </Settings.Item>
-        ) : (
-          <>
-            <Settings.Item>
-              <Settings.ItemDetails>
-                <Settings.ItemTitle>Bucket</Settings.ItemTitle>
-                <Settings.ItemDescription>
-                  {bucketLine(status)}
-                </Settings.ItemDescription>
-              </Settings.ItemDetails>
-            </Settings.Item>
-            <Settings.Item>
-              <Settings.ItemDetails>
-                <Settings.ItemTitle>Add iPhone</Settings.ItemTitle>
-                <Settings.ItemDescription>
-                  Scan a code with your iPhone to open this Library there.
-                </Settings.ItemDescription>
-              </Settings.ItemDetails>
+            {pond ? null : (
               <Settings.ItemControl>
                 <Button
                   size="sm"
@@ -225,9 +232,9 @@ function BucketSection({ status }: { status: LibrarySyncStatus }) {
                   Show Code
                 </Button>
               </Settings.ItemControl>
-            </Settings.Item>
-          </>
-        )}
+            )}
+          </Settings.Item>
+        ) : null}
         {canPause ? (
           <Settings.Item>
             <Settings.ItemDetails>
