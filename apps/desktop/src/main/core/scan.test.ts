@@ -429,6 +429,54 @@ describe.skipIf(!nativeAvailable())("portable index reconciliation", () => {
     ]);
   });
 
+  it("finishes a tag reload before an interrupted scan stops", async () => {
+    const f = await fixture();
+    f.raw.exec(
+      "insert into tags(id,name) values ('t1','Design'),('t2','junk')",
+    );
+    writeTagsBundle(f.db, f.root);
+    const synced = { description: null, starred: false, archived: false };
+    const unused = { lastUsedAt: null, usageCount: 0, createdAt: 1 };
+    writeBundleJson(join(f.root, "tags.json"), {
+      tags: [
+        { id: "t1", name: "Layout", ...synced, ...unused },
+        { id: "t3", name: "Type", ...synced, ...unused },
+      ],
+      groups: [],
+      members: [],
+    });
+    const controller = new AbortController();
+    const stopped = reconcileLibraryIndex({
+      ...f.runtime,
+      signal: controller.signal,
+      changed: (action) => {
+        f.actions.push(action);
+        controller.abort(new Error("stopped"));
+      },
+    });
+    await expect(stopped).rejects.toThrow("stopped");
+
+    const tags = () =>
+      f.raw.prepare("select id, name from tags where id like 't_'").all();
+    const reloaded = [
+      { id: "t1", name: "Layout" },
+      { id: "t3", name: "Type" },
+    ];
+    expect(tags()).toEqual(reloaded);
+    expect(f.actions.map((action) => action.modelName)).toEqual([
+      "tag",
+      "tag_group_member",
+    ]);
+    expect(f.db.select().from(saves).all()).toEqual([]);
+
+    await f.scan();
+    expect(tags()).toEqual(reloaded);
+    expect(f.db.select().from(saves).all()).toHaveLength(1);
+    expect(
+      f.actions.filter((action) => action.modelName === "tag_group_member"),
+    ).toHaveLength(1);
+  });
+
   it("emits refetch actions when another process already hydrated tags.json into SQLite", async () => {
     const f = await fixture();
     f.raw.exec("insert into tags(id,name,created_at) values ('t1','Navy',1)");
