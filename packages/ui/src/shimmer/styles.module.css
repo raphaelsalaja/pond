@@ -36,3 +36,9 @@
     animation: none;
   }
 }
+
+:global(html[data-reduce-motion="true"]) .root {
+  color: var(--shimmer-highlight);
+  background: none;
+  animation: none;
+}

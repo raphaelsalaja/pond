@@ -31,22 +31,20 @@
 
 .meter {
   width: min(280px, 100%);
+  margin-top: var(--ds-space-lg);
 }
 
 .label {
   font-variant-numeric: tabular-nums;
 }
 
+/* Library logos are stored as full-bleed squares, so every place that shows one rounds it. */
 .icon {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: contain;
-  animation: cover-pulse 1.4s ease-in-out infinite;
-
-  .cover[data-failed] & {
-    animation: none;
-  }
+  object-fit: cover;
+  border-radius: var(--ds-radius-2xl);
 }
 
 @keyframes cover-in {
@@ -55,20 +53,12 @@
   }
 }
 
-@keyframes cover-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: 0.35;
+@media (prefers-reduced-motion: reduce) {
+  .cover {
+    animation: none;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .cover,
-  .icon {
-    animation: none;
-  }
+:global(html[data-reduce-motion="true"]) .cover {
+  animation: none;
 }
