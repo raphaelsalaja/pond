@@ -41,6 +41,7 @@ import {
   reconcileLibraryIndex,
 } from "./scan";
 import type { DuplicateCopies } from "./scan";
+import { writeTagsBundle } from "./tags-bundle";
 
 function nativeAvailable() {
   try {
@@ -354,6 +355,7 @@ describe.skipIf(!nativeAvailable())("portable index reconciliation", () => {
     f.raw.exec(
       "insert into tags(id,name) values ('t1','Design'),('t2','junk')",
     );
+    writeTagsBundle(f.db, f.root);
     writeBundleJson(join(f.root, "tags.json"), {
       tags: [
         {
@@ -392,6 +394,7 @@ describe.skipIf(!nativeAvailable())("portable index reconciliation", () => {
     f.raw.exec(
       "insert into tags(id,name) values ('t1','Design'),('t2','junk')",
     );
+    writeTagsBundle(f.db, f.root);
     writeBundleJson(join(f.root, "tags.json"), {
       tags: [
         {

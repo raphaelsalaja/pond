@@ -2,12 +2,14 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  syncActions,
   tagGroupMembers as tagGroupMembersTable,
   tagGroups as tagGroupsTable,
   tags as tagsTable,
 } from "@pond/schema/db";
-import type { Tag, TagGroup } from "@pond/schema/db";
+import type { SyncAction, Tag, TagGroup } from "@pond/schema/db";
 import type { JsonValue } from "@pond/schema/json";
+import type Database from "better-sqlite3";
 import { and, asc, eq } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { z } from "zod";
@@ -191,6 +193,23 @@ export function forgetTagsText(db: Db, root: string): void {
   indexedTagsOf(db).delete(tagsFileOf(root));
 }
 
+/** Holds one row once an index follows `tags.json`. Pond 2.11.1 and earlier never set it. */
+export function ensureTagsBundleState(sqlite: Database.Database): void {
+  sqlite.exec(
+    "CREATE TABLE IF NOT EXISTS tags_bundle_state (id INTEGER PRIMARY KEY CHECK (id = 1))",
+  );
+}
+
+function followsTagsFile(db: Db): boolean {
+  return db.$raw.prepare("SELECT 1 FROM tags_bundle_state").get() !== undefined;
+}
+
+function followTagsFile(db: Db): void {
+  db.$raw
+    .prepare("INSERT OR IGNORE INTO tags_bundle_state (id) VALUES (1)")
+    .run();
+}
+
 /** Writes the index's tags, groups and memberships to `tags.json`, in the same transaction as the change. */
 export function writeTagsBundle(db: Db, root: string): void {
   const body: TagsBundle = {
@@ -219,6 +238,7 @@ export function writeTagsBundle(db: Db, root: string): void {
   const file = tagsFileOf(root);
   const text = writeBundleJson(file, body);
   indexedTagsOf(db).set(file, hashBytes(text));
+  followTagsFile(db);
 }
 
 function indexHasTagRows(db: Db): boolean {
@@ -241,12 +261,29 @@ export function hydrateTagsBundle(
   root: string,
   backupDir?: string,
 ): void {
+  underWriteLock(db, root, () => hydrateTagsBundleInTx(db, root, backupDir));
+}
+
+/**
+ * Runs a change that reads `tags.json` in a transaction that holds the write lock from
+ * the start, so a commit from another Pond process can't land between the read and the
+ * write. A failed change forgets the content hash, so the file is read again.
+ */
+function underWriteLock<T>(db: Db, root: string, change: () => T): T {
+  try {
+    return db.$raw.transaction(change).immediate();
+  } catch (error) {
+    forgetTagsText(db, root);
+    throw error;
+  }
+}
+
+function hydrateTagsBundleInTx(db: Db, root: string, backupDir?: string): void {
   const file = tagsFileOf(root);
   const read = readTagsBytes(file);
   const bundle = read ? parseTagsEnvelope(read.bytes) : null;
   if (read && bundle) {
-    applyTagsBundle(db, bundle);
-    indexedTagsOf(db).set(file, read.hash);
+    takeTagsFile(db, root, bundle, read.hash);
     return;
   }
   const present = read !== null || existsSync(file);
@@ -263,7 +300,7 @@ export function hydrateTagsBundle(
     : null;
   const backup = recovered ? parseTagsBundle(recovered.data) : null;
   if (backup) {
-    applyTagsBundle(db, { ...backup, complete: false });
+    applyTagsBundleInTx(db, { ...backup, complete: false });
     log.warn(
       "[pond tags-bundle] tags.json unreadable; added tags from a backup",
     );
@@ -277,8 +314,8 @@ export function hydrateTagsBundle(
  * Applies a `tags.json` that changed since Pond last wrote or read it, such as one
  * synced from another Mac. Returns false when nothing new was applied; a file that is
  * still arriving and doesn't parse yet is left for the next change.
- * When `afterApply` is supplied, it runs inside the same SQLite transaction and the
- * content-hash ledger advances only after that transaction commits.
+ * When `afterApply` is supplied, it runs inside the same SQLite transaction, and the
+ * content hash is forgotten if that transaction fails.
  */
 export function reloadTagsBundle(
   db: Db,
@@ -286,16 +323,125 @@ export function reloadTagsBundle(
   afterApply?: () => void,
 ): boolean {
   const file = tagsFileOf(root);
-  const read = readTagsBytes(file);
-  if (read === null || indexedTagsOf(db).get(file) === read.hash) return false;
-  const bundle = parseTagsEnvelope(read.bytes);
-  if (!bundle) return false;
-  db.$raw.transaction(() => {
-    applyTagsBundleInTx(db, bundle);
+  const readChanged = () => {
+    const read = readTagsBytes(file);
+    return read && indexedTagsOf(db).get(file) !== read.hash ? read : null;
+  };
+  if (!readChanged()) return false;
+  return underWriteLock(db, root, () => {
+    const read = readChanged();
+    const bundle = read ? parseTagsEnvelope(read.bytes) : null;
+    if (!read || !bundle) return false;
+    takeTagsFile(db, root, bundle, read.hash);
     afterApply?.();
-  })();
-  indexedTagsOf(db).set(file, read.hash);
-  return true;
+    return true;
+  });
+}
+
+/** Reloads a changed `tags.json` and records the actions that make open windows refetch their tags and groups. */
+export function reloadTagsWithActions(
+  db: Db,
+  root: string,
+  actorReason: string,
+): Array<SyncAction> {
+  let actions: Array<SyncAction> = [];
+  reloadTagsBundle(db, root, () => {
+    actions = db
+      .insert(syncActions)
+      .values(
+        (["tag", "tag_group_member"] as const).map((modelName) => ({
+          modelName,
+          modelId: "tags",
+          action: "U" as const,
+          data: null,
+          actor: "system" as const,
+          actorReason,
+        })),
+      )
+      .returning()
+      .all();
+  });
+  return actions;
+}
+
+/**
+ * Brings the index in line with the file. Before an index follows `tags.json`, its
+ * extra tags can't be told apart from ones another Mac deleted: earlier versions wrote
+ * the file without reading what had synced in. So the first time keeps both and writes them back.
+ */
+function takeTagsFile(
+  db: Db,
+  root: string,
+  bundle: ParsedTagsBundle,
+  hash: string,
+): void {
+  if (!bundle.complete || followsTagsFile(db)) {
+    applyTagsBundleInTx(db, bundle);
+    indexedTagsOf(db).set(tagsFileOf(root), hash);
+    return;
+  }
+  const merged = withIndexOnlyRows(db, bundle);
+  applyTagsBundleInTx(db, merged);
+  if (
+    merged.tags.length > bundle.tags.length ||
+    merged.groups.length > bundle.groups.length ||
+    merged.members.length > bundle.members.length
+  ) {
+    writeTagsBundle(db, root);
+    return;
+  }
+  indexedTagsOf(db).set(tagsFileOf(root), hash);
+  followTagsFile(db);
+}
+
+/** The bundle plus what only the index holds. The file wins where both hold a tag, group or name. */
+function withIndexOnlyRows(db: Db, bundle: ParsedTagsBundle): ParsedTagsBundle {
+  const tags = addIndexOnly(
+    bundle.tags,
+    db.select().from(tagsTable).all().map(tagToWire),
+  );
+  const groups = addIndexOnly(
+    bundle.groups,
+    db.select().from(tagGroupsTable).all().map(groupToWire),
+  );
+  const members = new Map(
+    bundle.members.map((member) => [membershipKey(member), member]),
+  );
+  for (const row of db.select().from(tagGroupMembersTable).all()) {
+    const member = {
+      tagId: tags.keptId(row.tagId),
+      groupId: groups.keptId(row.groupId),
+      sortOrder: row.sortOrder,
+    };
+    const key = membershipKey(member);
+    if (!members.has(key)) members.set(key, member);
+  }
+  return {
+    tags: tags.rows,
+    groups: groups.rows,
+    members: [...members.values()],
+    complete: true,
+  };
+}
+
+/** Two Macs can each create a tag of the same name, so a row whose name the file holds gives way to the file's row. */
+function addIndexOnly<T extends { id: string; name: string }>(
+  fileRows: Array<T>,
+  indexRows: Array<T>,
+) {
+  const ids = new Set(fileRows.map((row) => row.id));
+  const idByName = new Map(
+    fileRows.map((row) => [row.name.toLowerCase(), row.id]),
+  );
+  const replacedBy = new Map<string, string>();
+  const rows = [...fileRows];
+  for (const row of indexRows) {
+    if (ids.has(row.id)) continue;
+    const sameName = idByName.get(row.name.toLowerCase());
+    if (sameName) replacedBy.set(row.id, sameName);
+    else rows.push(row);
+  }
+  return { rows, keptId: (id: string) => replacedBy.get(id) ?? id };
 }
 
 interface ParsedTagsBundle {
@@ -379,10 +525,6 @@ function parkedName(id: string, used: Set<string>): string {
   }
   used.add(candidate);
   return candidate;
-}
-
-function applyTagsBundle(db: Db, bundle: ParsedTagsBundle): void {
-  db.$raw.transaction(() => applyTagsBundleInTx(db, bundle))();
 }
 
 function applyTagsBundleInTx(db: Db, bundle: ParsedTagsBundle): void {
@@ -516,9 +658,13 @@ function applyTagsBundleInTx(db: Db, bundle: ParsedTagsBundle): void {
   }
 }
 
+function membershipKey(member: WireTagGroupMember): string {
+  return `${member.tagId}\u0000${member.groupId}`;
+}
+
 /** Sort order is part of the key, so a reordered group reads as changed. */
 function memberKey(member: WireTagGroupMember): string {
-  return `${member.tagId}\u0000${member.groupId}\u0000${member.sortOrder}`;
+  return `${membershipKey(member)}\u0000${member.sortOrder}`;
 }
 
 function tagRow(tag: WireTag): Tag {

@@ -174,6 +174,57 @@ describe.skipIf(!available())("tags.json across indexes", () => {
     expect(tagNames(b)).toEqual(["blue", "red"]);
   });
 
+  it("keeps tags the file lacks the first time an updated Pond opens the Library", () => {
+    const root = library();
+    const a = db();
+    a.$raw.exec(
+      "insert into tags(id,name,starred) values ('t1','navy',1); insert into tag_groups(id,name) values ('g1','Colors')",
+    );
+    writeTagsBundle(a, root);
+    const b = db();
+    b.$raw.exec(
+      "insert into tags(id,name) values ('t1','blue'),('t2','red'); insert into tag_groups(id,name) values ('g2','Warm'); insert into tag_group_members(tag_id,group_id) values ('t2','g2')",
+    );
+
+    hydrateTagsBundle(b, root);
+
+    expect(
+      b.$raw.prepare("select id, name, starred from tags order by id").all(),
+    ).toEqual([
+      { id: "t1", name: "navy", starred: 1 },
+      { id: "t2", name: "red", starred: 0 },
+    ]);
+    expect(members(b)).toEqual([{ tag_id: "t2", group_id: "g2" }]);
+    expect(bundleNames(root)).toEqual(["navy", "red"]);
+
+    hydrateTagsBundle(a, root);
+    expect(tagNames(a)).toEqual(["navy", "red"]);
+    a.$raw.exec("delete from tags where id = 't2'");
+    writeTagsBundle(a, root);
+    hydrateTagsBundle(b, root);
+    expect(tagNames(b)).toEqual(["navy"]);
+  });
+
+  it("moves group memberships to the file's tag when both Macs made one of the same name", () => {
+    const root = library();
+    const a = db();
+    a.$raw.exec(
+      "insert into tags(id,name) values ('file','Blue'); insert into tag_groups(id,name) values ('file-group','Colors')",
+    );
+    writeTagsBundle(a, root);
+    const b = db();
+    b.$raw.exec(
+      "insert into tags(id,name) values ('local','blue'); insert into tag_groups(id,name) values ('local-group','Colors'); insert into tag_group_members(tag_id,group_id) values ('local','local-group')",
+    );
+
+    hydrateTagsBundle(b, root);
+
+    expect(b.$raw.prepare("select id, name from tags").all()).toEqual([
+      { id: "file", name: "Blue" },
+    ]);
+    expect(members(b)).toEqual([{ tag_id: "file", group_id: "file-group" }]);
+  });
+
   it("seeds a missing tags.json from the index", () => {
     const root = library();
     const b = db();

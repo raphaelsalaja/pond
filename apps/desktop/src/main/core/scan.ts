@@ -62,7 +62,7 @@ import type { LibraryChanges } from "./library-watch";
 import { reconcileLibraryMemory } from "./memory/library-memory";
 import { reloadOrganizationBundle } from "./organization-bundle";
 import { libraryMediaMetadata } from "./storage/library-media-storage";
-import { reloadTagsBundle } from "./tags-bundle";
+import { reloadTagsWithActions } from "./tags-bundle";
 
 export interface MissingOriginal {
   id: string;
@@ -210,34 +210,9 @@ export async function applyLibraryChanges(
 
 async function reconcileTagsBundle(runtime: LibraryScanRuntime): Promise<void> {
   const { db, root } = runtime;
-  const actions = await runtime.mutate(async () => {
-    let inserted: Array<SyncAction> = [];
-    reloadTagsBundle(db, root, () => {
-      inserted = db
-        .insert(syncActions)
-        .values([
-          {
-            modelName: "tag",
-            modelId: "tags",
-            action: "U",
-            data: null,
-            actor: "system",
-            actorReason: SCAN_REASON,
-          },
-          {
-            modelName: "tag_group_member",
-            modelId: "tags",
-            action: "U",
-            data: null,
-            actor: "system",
-            actorReason: SCAN_REASON,
-          },
-        ])
-        .returning()
-        .all();
-    });
-    return inserted;
-  });
+  const actions = await runtime.mutate(async () =>
+    reloadTagsWithActions(db, root, SCAN_REASON),
+  );
   for (const action of actions) runtime.changed(action);
 }
 
