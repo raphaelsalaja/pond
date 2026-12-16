@@ -232,6 +232,120 @@ describe("sync engine", () => {
     expect(await b.engine.sync()).toMatchObject({ sent: 0, merged: 0 });
   });
 
+  it.each(["items", "trash"])(
+    "keeps independent additions to the same Save in %s on a fresh download",
+    async (folder) => {
+      const { a, b, remote, keys } = await pair();
+      const path = `${folder}/abc.info/info.json`;
+      await a.write(path, info({ tags: ["sea"] }));
+      await a.engine.sync();
+      await b.engine.sync();
+
+      await a.write(path, info({ tags: ["sea", "red"] }));
+      await b.write(path, info({ tags: ["sea", "blue"] }));
+      await a.engine.sync();
+      await b.engine.sync();
+      await a.engine.sync();
+
+      const fresh = device("Fresh", remote, keys);
+      await fresh.engine.sync();
+      const downloaded = await fresh.read(path);
+      expect(downloaded).toBe(await a.read(path));
+      expect(downloaded).toBe(await b.read(path));
+      const save = JSON.parse(downloaded ?? "");
+      expect(save.tags).toHaveLength(3);
+      expect(save.tags).toEqual(expect.arrayContaining(["sea", "red", "blue"]));
+    },
+  );
+
+  it("keeps both Macs' offline tag additions on a Save without undoing removals", async () => {
+    const { a, b } = await pair();
+    const path = "items/abc.info/info.json";
+    await a.write(path, info({ tags: ["sea", "remove"] }));
+    await a.engine.sync();
+    await b.engine.sync();
+
+    await a.write(path, info({ tags: ["sea", "red"], title: "Tide" }));
+    await b.write(path, info({ tags: ["sea", "remove", "blue"], rating: 4 }));
+    await a.engine.sync();
+    await b.engine.sync();
+    await a.engine.sync();
+
+    const first = await a.read(path);
+    expect(await b.read(path)).toBe(first);
+    const merged = JSON.parse(first ?? "");
+    expect(merged).toMatchObject({ title: "Tide", rating: 4 });
+    expect(merged.tags).toHaveLength(3);
+    expect(merged.tags).toEqual(expect.arrayContaining(["sea", "red", "blue"]));
+
+    await a.write(
+      path,
+      info({ tags: ["sea", "red", "studio"], title: "Tide", rating: 4 }),
+    );
+    await b.write(
+      path,
+      info({ tags: ["sea", "blue", "laptop"], title: "Tide", rating: 4 }),
+    );
+    await b.engine.sync();
+    await a.engine.sync();
+    await b.engine.sync();
+
+    const second = await a.read(path);
+    expect(await b.read(path)).toBe(second);
+    const next = JSON.parse(second ?? "");
+    expect(next.tags).toHaveLength(3);
+    expect(next.tags).toEqual(
+      expect.arrayContaining(["sea", "studio", "laptop"]),
+    );
+    expect(await a.engine.sync()).toMatchObject({ sent: 0, merged: 0 });
+    expect(await b.engine.sync()).toMatchObject({ sent: 0, merged: 0 });
+  });
+
+  it("syncs a tag removal that restores one Mac's pre-merge Save", async () => {
+    const { a, b } = await pair();
+    const path = "items/abc.info/info.json";
+    await a.write(path, info({ tags: [] }));
+    await a.engine.sync();
+    await b.engine.sync();
+
+    const red = info({ tags: ["red"] });
+    await a.write(path, red);
+    await b.write(path, info({ tags: ["blue"] }));
+    await a.engine.sync();
+    await b.engine.sync();
+    await a.engine.sync();
+    const merged = await a.read(path);
+    expect(await b.read(path)).toBe(merged);
+    expect(JSON.parse(merged ?? "").tags).toEqual(
+      expect.arrayContaining(["red", "blue"]),
+    );
+
+    await a.write(path, red);
+    expect((await a.engine.sync()).sent).toBe(1);
+    await b.engine.sync();
+    expect(await b.read(path)).toBe(red);
+  });
+
+  it("sends a removal even when another device independently wrote the same tags", async () => {
+    const { a, b } = await pair();
+    const path = "items/abc.info/info.json";
+    const blue = info({ tags: ["blue"] });
+    await a.write(path, info({ tags: [] }));
+    await a.engine.sync();
+    await b.engine.sync();
+
+    await a.write(path, info({ tags: ["red", "blue"] }));
+    await b.write(path, blue);
+    await a.engine.sync();
+    await b.engine.sync();
+
+    await a.write(path, blue);
+    await a.engine.sync();
+    await b.engine.sync();
+    expect(await a.read(path)).toBe(blue);
+    expect(await b.read(path)).toBe(blue);
+  });
+
   it("keeps a conflict copy of a note edited on both devices", async () => {
     const { a, b } = await pair();
     await a.write("items/abc.info/note.md", "first");
