@@ -1,6 +1,12 @@
 import { z } from "zod";
 import type { UndoableChange } from "./query-contracts-shared";
 
+export const TagNameSchema = z.string().trim().min(1);
+export const TagSelectionSchema = z.union([
+  TagNameSchema,
+  z.array(TagNameSchema).min(1),
+]);
+
 export const ReversibleBulkEditSchema = z.strictObject({
   ids: z.array(z.string().min(1)).min(1).max(100_000),
   operation: z.discriminatedUnion("kind", [

@@ -45,9 +45,9 @@ const descriptions = new Map<string, string>(
     "tags.rename":
       "Rename a tag on all Saves. If the target already exists, Pond merges the tags.",
     "tags.merge":
-      "Merge the source tag into the target across all Saves. Duplicate tags appear once.",
+      "Merge one or more tags into a single tag. Set 'from' to a tag name or a list of names. Each Save gets the destination tag only once.",
     "tags.delete":
-      "Remove a tag from all Saves and tag groups. The Saves stay in the Library.",
+      "Delete one or more tags from all Saves and tag groups. Set 'name' to a tag name or a list of names. The Saves stay in the Library.",
     "folders.createWithSaves":
       "Create a folder and add the selected Saves to it. Supply parentId to nest it.",
     "folders.addSaves":

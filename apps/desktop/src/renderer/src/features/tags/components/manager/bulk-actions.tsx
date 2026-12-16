@@ -20,7 +20,18 @@ function confirmBulkDelete(names: Array<string>, onDone: () => void) {
     title: `Delete ${formatPlural(count, { one: "Tag", other: "Tags" })}`,
     description: "They will be removed from every save.",
     confirmLabel: "Delete",
-    onConfirm: () => void tagOperations.deleteTags(names).then(onDone),
+    onConfirm: async () => {
+      try {
+        await tagOperations.deleteTags(names);
+        onDone();
+      } catch (error) {
+        notify({
+          id: "tag-bulk",
+          title: "Couldn't delete tags",
+          description: errorCopy(error, "Try again."),
+        });
+      }
+    },
   });
 }
 
