@@ -1,0 +1,15 @@
+.room {
+  display: flex;
+  justify-content: center;
+  min-height: 1px;
+
+  /* The spinner only runs while the room is on screen. */
+  content-visibility: auto;
+  color: var(--ds-foreground-tertiary);
+  pointer-events: none;
+}
+
+.spinner {
+  position: sticky;
+  top: 50%;
+}

@@ -14,7 +14,8 @@ interface ListViewProps {
   lead?: ReadonlyArray<Save>;
   divider?: ReactNode;
   related?: ReadonlyArray<Save>;
-  onEndReached?: () => void;
+  remaining?: number;
+  onEndReached?: (jumped: boolean) => void;
 }
 
 export function ListView({
@@ -22,6 +23,7 @@ export function ListView({
   lead,
   divider,
   related,
+  remaining,
   onEndReached,
 }: ListViewProps) {
   const width = useDeferredGridWidth();
@@ -50,6 +52,7 @@ export function ListView({
         lead={packs.lead}
         divider={divider}
         related={packs.related}
+        remaining={remaining}
         onEndReached={onEndReached}
       />
     </>

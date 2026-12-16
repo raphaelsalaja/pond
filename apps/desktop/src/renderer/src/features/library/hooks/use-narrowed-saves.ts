@@ -288,7 +288,10 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
     syncDepartingSaveIds(ids);
     return () => syncDepartingSaveIds([]);
   }, [departedKey]);
-  const loadMore = useCallback(() => session.load(true), [session]);
+  const loadMore = useCallback(
+    (limit?: number) => session.load(true, limit),
+    [session],
+  );
   const allRelated = related.all;
   const allIds = useCallback(async () => {
     if (ranked !== filtered) return ranked.map((save) => save.id);

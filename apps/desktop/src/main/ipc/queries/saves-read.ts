@@ -132,6 +132,10 @@ const {
 } = getTableColumns(saves);
 
 const IdParams = z.object({ id: StringParam });
+/** Reloading a long list asks for every row it holds in one query, past the 500 a page is limited to elsewhere. */
+const LibraryPageParams = LibraryQueryParams.extend({
+  limit: z.number().int().min(1).optional(),
+});
 const FileParams = z.object({ id: StringParam, fileIndex: FileIndexParam });
 
 export const savesReadQueries = {
@@ -146,7 +150,7 @@ export const savesReadQueries = {
       return querySidebarCounts(await getDb(), [], ids);
     },
   ),
-  "saves.queryPage": query(LibraryQueryParams, queryActiveLibraryPage),
+  "saves.queryPage": query(LibraryPageParams, queryActiveLibraryPage),
   "saves.queryIds": query(LibraryQueryParams, queryActiveLibraryIds),
   "saves.queryRelated": query(LibraryQueryParams, queryActiveRelatedIds),
   "saves.queryCount": query(z.object({ query: QueryParam }), async (params) => {

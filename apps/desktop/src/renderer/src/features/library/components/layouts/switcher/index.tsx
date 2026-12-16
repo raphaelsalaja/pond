@@ -23,7 +23,10 @@ interface LayoutSwitcherProps {
   onPick: (id: string, e: React.MouseEvent) => void;
   onAuxClick: (id: string, e: React.MouseEvent) => void;
   onDoubleClick: (id: string) => void;
-  onEndReached?: () => void;
+  /** Saves in this collection that haven't loaded yet. The grid keeps room for them, so the scrollbar covers the whole list. */
+  remaining?: number;
+  /** `jumped` is true once the viewport is past every loaded Save. */
+  onEndReached?: (jumped: boolean) => void;
 }
 
 export function LayoutSwitcher(props: LayoutSwitcherProps) {
@@ -39,6 +42,7 @@ export function LayoutSwitcher(props: LayoutSwitcherProps) {
     onPick,
     onAuxClick,
     onDoubleClick,
+    remaining,
     onEndReached,
   } = props;
 
@@ -46,7 +50,14 @@ export function LayoutSwitcher(props: LayoutSwitcherProps) {
     () => ({ onClick, onPick, onAuxClick, onDoubleClick }),
     [onClick, onPick, onAuxClick, onDoubleClick],
   );
-  const sections = { saves, lead, divider, related, onEndReached };
+  const sections = {
+    saves,
+    lead,
+    divider,
+    related,
+    remaining,
+    onEndReached,
+  };
 
   return (
     <LibraryGridProvider

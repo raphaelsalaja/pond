@@ -9,3 +9,8 @@
     padding-top: 0;
   }
 }
+
+.unloaded {
+  position: absolute;
+  inset-inline: 0;
+}

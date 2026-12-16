@@ -78,17 +78,23 @@ export function useRelatedSaves({
   const [held, setHeld] = useState<Answer | null>(null);
   if (held && (!enabled || held.scope !== scope)) setHeld(null);
   const answer = enabled && held?.scope === scope ? held : null;
+  const answeredIds = answer?.key === key ? answer.ids : null;
+  const answered = answeredIds !== null;
   const ticket = useRef(0);
 
   const load = useCallback(async () => {
     const current = ++ticket.current;
     const ids = await queryRelated(request);
+    if (current !== ticket.current) return;
+    /** The total counts these, so the rows come first: the last page of words leaves no room for one still loading. */
+    await loadRows(ids);
     if (current === ticket.current) setHeld({ key, scope, ids });
   }, [key, request, scope]);
 
   const wordless = page !== null && page.ids.length === 0;
   useEffect(() => {
-    if (!enabled || loading) return;
+    /** Each page of words loads too, and none of them changes the answer. */
+    if (!enabled || loading || answered) return;
     /** With no word matches there is nothing to read meanwhile, so the wait would only show as an empty grid. */
     const timer = setTimeout(
       () => void load(),
@@ -98,7 +104,7 @@ export function useRelatedSaves({
       clearTimeout(timer);
       ticket.current += 1;
     };
-  }, [enabled, loading, load, wordless]);
+  }, [answered, enabled, loading, load, wordless]);
 
   useEffect(
     () =>
@@ -119,13 +125,7 @@ export function useRelatedSaves({
   }, [answer, page]);
   /** A page of word matches still to come would push these down, so they wait for the last one. */
   const shown = page?.nextCursor ? NO_IDS : ids;
-  useEffect(() => {
-    if (shown.length > 0) {
-      void loadRows(shown);
-    }
-  }, [shown]);
 
-  const answeredIds = answer?.key === key ? answer.ids : null;
   /** The related Saves for the search as typed, for Select All. */
   const all = useCallback(async () => {
     if (!enabled) return NO_IDS;

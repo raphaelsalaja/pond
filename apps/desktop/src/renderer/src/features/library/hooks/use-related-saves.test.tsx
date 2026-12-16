@@ -6,28 +6,50 @@ import { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { openLibraryAt } from "@/app/test/library-router";
 import type { LibraryTestRouter } from "@/app/test/library-router";
 import { normalise } from "@/features/saves";
 import { pool } from "@/features/saves/pool";
 import { savePrefsSection } from "@/shared/state/prefs";
 import { bridge } from "@/shared/test/pond-bridge";
+import { wireSave } from "@/shared/test/wire-save";
 import { restoreDefaults, setSearchDraft } from "../state/view-store";
 import { useNarrowedSaves } from "./use-narrowed-saves";
 
 type Paging = ReturnType<typeof useNarrowedSaves>;
 
+const ROWS_MS = 60;
+const SaveIdsSchema = z.object({ ids: z.array(z.string()) });
+const delay = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
 let paging: Paging;
+/** Every commit, for what must never be on screen even briefly. */
+const commits: Array<Pick<Paging, "hasMore" | "filtered" | "total">> = [];
 
 function Probe() {
   const current = useNarrowedSaves("library", "");
   useLayoutEffect(() => {
     paging = current;
+    commits.push(current);
   });
   return null;
 }
 
 const ids = () => paging.filtered.map((save) => save.id);
+
+const row = (id: string) =>
+  wireSave({
+    id,
+    source: "web",
+    sourceId: id,
+    url: `https://fixture.test/${id}`,
+    title: id,
+    files: [],
+  });
 
 async function wait(ms: number) {
   /** React only re-renders when act ends, and each render sets the next timer. */
@@ -79,8 +101,10 @@ describe("related Saves in the Library search", () => {
       query: {
         "settings.getPrefs": () => prefs,
         "settings.setPrefs": () => ({ ok: true, prefs }),
-        "saves.queryPage": (input) => {
+        "saves.queryPage": async (input) => {
           const request = LibraryQueryRequestSchema.parse(input);
+          /** Later pages take long enough for a render between asking and landing. */
+          if (request.cursor) await delay(ROWS_MS);
           return pages(request.keywords ?? "", Boolean(request.cursor));
         },
         "saves.queryIds": () => ({
@@ -93,7 +117,11 @@ describe("related Saves in the Library search", () => {
           relatedSearches.push(keywords);
           return { ids: await related(keywords) };
         },
-        "saves.getMany": () => [],
+        "saves.getMany": async (input) => {
+          const { ids } = SaveIdsSchema.parse(input);
+          await delay(ROWS_MS);
+          return ids.map(row);
+        },
       },
     });
     /** Prefs outlive a test, so each one states its own. */
@@ -110,17 +138,11 @@ describe("related Saves in the Library search", () => {
 
   beforeEach(async () => {
     relatedSearches.length = 0;
+    commits.length = 0;
     pages = (keywords) => (keywords ? page(["w1", "w2"]) : page([]));
     related = async () => ["r1", "r2"];
     for (const id of ["w1", "w2", "r1", "r2"]) {
-      const save = normalise({
-        id,
-        source: "web",
-        sourceId: id,
-        url: `https://fixture.test/${id}`,
-        title: id,
-        files: [],
-      });
+      const save = normalise(row(id));
       if (!save) throw new Error("Invalid fixture");
       pool.upsert(save);
     }
@@ -163,8 +185,44 @@ describe("related Saves in the Library search", () => {
     await search("kitchen");
     expect(ids()).toEqual(["w1"]);
     expect(paging.total).toBe(4);
-    await act(async () => paging.loadMore());
+    await act(async () => void paging.loadMore());
+    await wait(1000);
     expect(ids()).toEqual(["w1", "w2", "r1", "r2"]);
+  });
+
+  it("has the related rows ready when the last page of words lands", async () => {
+    pool.clear();
+    pages = (keywords, paged) =>
+      !keywords
+        ? page([])
+        : paged
+          ? page(["w2"], { total: 2 })
+          : page(["w1"], { total: 2, nextCursor: CURSOR });
+    await open({ semanticSearch: true });
+    await search("kitchen");
+    commits.length = 0;
+    await act(async () => void paging.loadMore());
+    await wait(1000);
+    expect(ids()).toEqual(["w1", "w2", "r1", "r2"]);
+    /** Nothing keeps room once every page is in, so a missing row would shrink the list under a jump to its end. */
+    expect(
+      commits.filter((at) => !at.hasMore && at.filtered.length < at.total),
+    ).toEqual([]);
+  });
+
+  it("searches once for the same words, however many pages follow", async () => {
+    pages = (keywords, paged) =>
+      !keywords
+        ? page([])
+        : paged
+          ? page(["w2"], { total: 2 })
+          : page(["w1"], { total: 2, nextCursor: CURSOR });
+    await open({ semanticSearch: true });
+    await search("kitchen");
+    await act(async () => void paging.loadMore());
+    await wait(1000);
+    expect(ids()).toEqual(["w1", "w2", "r1", "r2"]);
+    expect(relatedSearches).toEqual(["kitchen"]);
   });
 
   it("says there are no matches only once it has looked for related ones", async () => {

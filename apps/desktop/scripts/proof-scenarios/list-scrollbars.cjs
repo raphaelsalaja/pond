@@ -1,10 +1,10 @@
-/** The Library and Downloads scrollbars (#1288): each list at rest, then a drag from the top towards the end. */
+/** The Library and Downloads scrollbars (#1288): each list at rest, then a drag to its end, past the first page. */
 const { readdirSync } = require("node:fs");
 const path = require("node:path");
 const Database = require("better-sqlite3");
 
-const SAVES = 60;
-const DOWNLOADS = 400;
+const SAVES = 800;
+const DOWNLOADS = 2000;
 const LIBRARY = "[data-library-grid-viewport]";
 const TABLE = '[aria-label="Downloads"] [data-viewport]';
 const PALETTE = [
@@ -66,7 +66,7 @@ async function dragScrollbar(ctx, selector) {
     `(() => { const el = document.querySelector(${JSON.stringify(selector)}); const r = el.getBoundingClientRect(); const top = r.top + (parseFloat(getComputedStyle(el).getPropertyValue("--scrollbar-inset")) || 0); return { x: Math.round(r.right - 6), top: Math.round(top), bottom: Math.round(r.bottom) }; })()`,
   );
   const from = bar.top + 16;
-  const to = bar.bottom - 12;
+  const to = bar.bottom + 24;
   await ctx.mouse(bar.x, from);
   await ctx.wait(500);
   await ctx.mouse(bar.x, from, "down");
@@ -99,9 +99,10 @@ exports.run = async (ctx) => {
   await ctx.wait(3000);
   await ctx.shot(`01-library-${ctx.theme}`);
   await ctx.record(`03-library-drag-${ctx.theme}`, async () => {
-    const { top } = await dragScrollbar(ctx, LIBRARY);
-    if (top === 0) throw new Error("Dragging the scrollbar didn't scroll");
+    const { left } = await dragScrollbar(ctx, LIBRARY);
+    if (left > 2) throw new Error("The drag didn't reach the end");
   });
+  await ctx.shot(`04-library-end-${ctx.theme}`);
 
   await ctx.navigate("/downloads");
   await ctx.eval(
@@ -110,4 +111,7 @@ exports.run = async (ctx) => {
   await ctx.waitFor(`${TABLE} [role="row"]`);
   await ctx.wait(1000);
   await ctx.shot(`02-downloads-${ctx.theme}`);
+  const { left } = await dragScrollbar(ctx, TABLE);
+  if (left > 2) throw new Error("The drag didn't reach the end");
+  await ctx.shot(`05-downloads-end-${ctx.theme}`);
 };

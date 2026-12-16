@@ -25,11 +25,34 @@ export const HistoryPageSchema = z.object({
     }),
   ),
   nextCursor: z.object({ ts: z.number(), id: z.number() }).nullable(),
+  total: z.number().nullable(),
 });
 
-type HistoryRow = z.infer<typeof HistoryPageSchema>["rows"][number];
+export type HistoryPage = z.infer<typeof HistoryPageSchema>;
 
-export type HistoryCursor = z.infer<typeof HistoryPageSchema>["nextCursor"];
+type HistoryRow = HistoryPage["rows"][number];
+
+export type HistoryCursor = HistoryPage["nextCursor"];
+
+/** Puts the newest page over the loaded ones. Returns null when it no longer reaches them, so rows between are missing. */
+export function mergeNewestHistory(
+  pages: ReadonlyArray<HistoryPage>,
+  newest: HistoryPage,
+): Array<HistoryPage> | null {
+  if (!newest.nextCursor) return [newest];
+  const [first, ...older] = pages;
+  const oldest = newest.rows.at(-1);
+  const overlap = first?.rows.findIndex((row) => row.id === oldest?.id) ?? -1;
+  if (!first || overlap === -1) return null;
+  return [
+    {
+      ...first,
+      rows: [...newest.rows, ...first.rows.slice(overlap + 1)],
+      total: newest.total,
+    },
+    ...older,
+  ];
+}
 
 export const PipelineStatusSchema = z.object({ paused: z.boolean() });
 
