@@ -75,6 +75,9 @@ export function openSqliteStateStore(file: string): SqliteStateStore {
       "INSERT INTO heads (path, heads) VALUES (?, ?) ON CONFLICT(path) DO UPDATE SET heads = excluded.heads",
     ),
     headPaths: db.prepare("SELECT path FROM heads"),
+    conflictedPaths: db.prepare(
+      "SELECT path FROM heads WHERE json_array_length(heads) > 1",
+    ),
     getCursor: db.prepare("SELECT seq FROM cursors WHERE device = ?"),
     setCursor: db.prepare(
       "INSERT INTO cursors (device, seq) VALUES (?, ?) ON CONFLICT(device) DO UPDATE SET seq = excluded.seq",
@@ -128,6 +131,7 @@ export function openSqliteStateStore(file: string): SqliteStateStore {
       statements.setHeads.run(path, JSON.stringify(heads));
     },
     headPaths: () => paths(statements.headPaths.all()),
+    conflictedPaths: () => paths(statements.conflictedPaths.all()),
     getCursor(device) {
       const row = SeqRowSchema.safeParse(statements.getCursor.get(device));
       return row.success ? row.data.seq : 0;

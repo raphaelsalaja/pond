@@ -98,6 +98,19 @@ describe.skipIf(!nativeSqliteAvailable())("SQLite sync state", () => {
     );
   });
 
+  it("selects only unresolved versions when the tag catalog changes", () => {
+    const state = openSqliteStateStore(":memory:");
+    try {
+      state.setHeads("items/a.info/info.json", ["a:1", "b:1"]);
+      state.setHeads("items/b.info/info.json", ["a:2"]);
+      expect(state.conflictedPaths?.()).toEqual(["items/a.info/info.json"]);
+      state.setHeads("items/a.info/info.json", ["a:3"]);
+      expect(state.conflictedPaths?.()).toEqual([]);
+    } finally {
+      state.close();
+    }
+  });
+
   it("rolls back every write in a failed transaction", () => {
     const state = openSqliteStateStore(":memory:");
     expect(() =>

@@ -174,6 +174,10 @@ final class SQLiteState: StateStore, @unchecked Sendable {
     try db.rows("SELECT path FROM heads").compactMap { $0.first?.text }
   }
 
+  func conflictedPaths() throws -> [String] {
+    try db.rows("SELECT path FROM heads WHERE json_array_length(ids) > 1").compactMap { $0.first?.text }
+  }
+
   func cursor(_ device: String) throws -> Int {
     try db.rows("SELECT seq FROM cursors WHERE device = ?", [.text(device)]).first?.first?.integer ?? 0
   }

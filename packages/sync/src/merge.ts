@@ -2,6 +2,7 @@ import type { JsonObject, JsonValue } from "@pond/schema/json";
 import { isJsonObject, isJsonValue } from "@pond/schema/json";
 import { tagKey } from "@pond/schema/label-name";
 import { z } from "zod";
+import type { TagAliases } from "./catalog-renames";
 
 /** A parsed JSON value. */
 export type Json = JsonValue;
@@ -161,9 +162,18 @@ export function mergeSaveTags(
   prior: Json | undefined,
   left: Array<string>,
   right: Array<string>,
+  tagAliases?: TagAliases,
+  baseIds?: Array<string | null>,
 ): Array<string> | undefined {
-  const before = TagNames.safeParse(prior === undefined ? [] : prior).data;
+  let before = TagNames.safeParse(prior === undefined ? [] : prior).data;
   if (!before) return undefined;
+  if (tagAliases) {
+    const aliases = tagAliases(before, left, right, baseIds);
+    const resolve = (name: string) => aliases.get(tagKey(name)) ?? name;
+    before = before.map(resolve);
+    left = left.map(resolve);
+    right = right.map(resolve);
+  }
   if (prior !== undefined && jsonEqual(before, left)) return right;
   if (prior !== undefined && jsonEqual(before, right)) return left;
 

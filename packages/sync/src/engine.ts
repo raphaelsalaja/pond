@@ -1,6 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
 import { isJsonObject } from "@pond/schema/json";
+import { tagKey } from "@pond/schema/label-name";
 import { z } from "zod";
+import {
+  catalogRenames,
+  indexCatalog,
+  catalogAliases,
+  resolveCatalogNames,
+} from "./catalog-renames";
 import type { LibraryKeys } from "./crypto";
 import { chunkId, open, seal } from "./crypto";
 import type { FileStat, LocalFiles } from "./files";
@@ -32,6 +39,7 @@ import {
   missingAncestors,
   sameHeads,
   sharedHeads,
+  catalogHistory,
 } from "./state";
 
 export interface SyncEngineOptions {
@@ -165,12 +173,19 @@ function parseVersion(id: string): Version {
 }
 
 /** Newest first: later mtime, then the higher device id, then the higher counter. Every device orders the same way. */
-function compareNewest(a: Entry, b: Entry): number {
+function compareNewest(
+  a: Pick<Entry, "mtimeMs" | "version">,
+  b: Pick<Entry, "mtimeMs" | "version">,
+): number {
   if (a.mtimeMs !== b.mtimeMs) return b.mtimeMs - a.mtimeMs;
   if (a.version.device !== b.version.device) {
     return a.version.device < b.version.device ? 1 : -1;
   }
   return b.version.counter - a.version.counter;
+}
+
+function isSaveInfo(path: string): boolean {
+  return /^(?:items|trash)\/[^/]+\.info\/info\.json$/.test(path);
 }
 
 /**
@@ -423,6 +438,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     const conflicted = [...paths].filter(
       (path) => state.getHeads(path).length > 1,
     );
+    if (conflicted.some(isSaveInfo)) conflicted.push("tags.json");
     for (;;) {
       const heads = conflicted.flatMap((path) => state.getHeads(path));
       const devices = new Set(
@@ -473,7 +489,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       if (!head || head.seq <= state.getCursor(id)) continue;
       for (const path of await readDevice(id, head)) changed.add(path);
     }
-    await backfill(changed);
     return changed;
   }
 
@@ -635,8 +650,65 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         ...prepared,
       });
     });
+    await recordTagIdentities(changes);
     return changes.sort((a, b) => (a.path < b.path ? -1 : 1));
   }
+
+  /** Reuse local bytes for chunked metadata unless the file changed since preparation. */
+  async function preparedJson(entry: Entry): Promise<Json | null> {
+    if (entry.inline !== undefined) return entryJson(entry);
+    const bytes = await files.read(entry.path, 0, entry.size);
+    if (sha256Hex(bytes) !== entry.sha256) return entryJson(entry);
+    return parseJson(Buffer.from(bytes).toString("utf8"));
+  }
+
+  async function recordTagIdentities(changes: Array<Entry>) {
+    const catalog = changes.find((entry) => entry.path === "tags.json");
+    const saves = changes.filter(
+      (entry) => !entry.deleted && isSaveInfo(entry.path),
+    );
+    if (catalog?.deleted || (!catalog && !saves.length)) return;
+
+    /** Use the local catalog, before applying any other device's changes. */
+    let current: Json;
+    if (catalog) {
+      current = await preparedJson(catalog);
+      if (catalog.basedOn.length) {
+        const previous = catalog.basedOn.flatMap(
+          (version) => state.getEntry(versionId(version)) ?? [],
+        );
+        if (previous.length === catalog.basedOn.length) {
+          const renames = catalogRenames(await mergeLive(previous), current);
+          if (renames.length) catalog.tagRenames = renames;
+        }
+      }
+    } else {
+      const record = state.getRecord("tags.json");
+      if (!record || record.deleted || !(await files.stat("tags.json"))) return;
+      const bytes = await files.read("tags.json", 0, record.size);
+      if (sha256Hex(bytes) !== record.sha256) return;
+      current = parseJson(Buffer.from(bytes).toString("utf8"));
+    }
+    const ids = indexCatalog(current)?.keys;
+    if (!ids?.size) return;
+    await mapLimit(saves, concurrency, async (entry) => {
+      const tags = saveTags(await preparedJson(entry));
+      if (!tags?.length) return;
+      const known = tags.map((name) => ids.get(tagKey(name)) ?? null);
+      if (known.some((id) => id !== null)) entry.tagIds = known;
+    });
+  }
+
+  async function readTagAliases() {
+    const changes = catalogHistory(state).sort(compareNewest);
+    if (!changes.length) return undefined;
+    const live = state
+      .getHeads("tags.json")
+      .flatMap((id) => state.getEntry(id) ?? [])
+      .filter((entry) => !entry.deleted);
+    return catalogAliases(await mergeLive(live), changes);
+  }
+  let aliases: ReturnType<typeof readTagAliases> | undefined;
 
   async function writeSnapshot(seq: number): Promise<void> {
     const entries: Array<Entry> = [];
@@ -766,7 +838,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     if (!first) return null;
     let merged = await entryJson(first);
     if (merged === null) return null;
-    const save = /^(?:items|trash)\/[^/]+\.info\/info\.json$/.test(first.path);
+    const save = isSaveInfo(first.path);
     const folded = [versionId(first.version)];
     for (const entry of rest) {
       const theirs = await entryJson(entry);
@@ -779,7 +851,15 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       const base = baseEntry ? await entryJson(baseEntry) : null;
       const left = save ? saveTags(merged) : undefined;
       const right = save ? saveTags(theirs) : undefined;
-      merged = mergeJson(base, merged, theirs, false);
+      const ours = merged;
+      merged = mergeJson(base, ours, theirs, false);
+      if (first.path === "tags.json" && baseEntry) {
+        const shared = sharedHeads(state, folded, id);
+        const changes = catalogHistory(state, shared, [...folded, id]).sort(
+          compareNewest,
+        );
+        merged = resolveCatalogNames(merged, ours, theirs, changes);
+      }
       if (left && right && !jsonEqual(left, right) && isJsonObject(merged)) {
         const shared = sharedHeads(state, folded, id);
         const [only] = shared;
@@ -791,6 +871,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           isJsonObject(prior) ? prior.tags : undefined,
           left,
           right,
+          shared.length ? await (aliases ??= readTagAliases()) : undefined,
+          shared.length === 1 ? only?.tagIds : undefined,
         );
         if (tags) merged = { ...merged, tags };
       }
@@ -879,12 +961,18 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       .some((id) => state.getEntry(id)?.deleted === false);
   }
 
-  async function applyPath(path: string, report: SyncReport): Promise<void> {
+  async function applyPath(
+    path: string,
+    report: SyncReport,
+    refreshTags: boolean,
+  ): Promise<void> {
     if (!files.includes(path)) return;
     const heads = state.getHeads(path);
     const record = state.getRecord(path);
-    if (heads.length === 0 || (record && sameHeads(heads, record.heads)))
-      return;
+    if (heads.length === 0) return;
+    if (record && sameHeads(heads, record.heads)) {
+      if (!refreshTags || !(await (aliases ??= readTagAliases()))) return;
+    }
     const target = await resolve(path, heads);
     let local = await files.stat(path);
     let clean = isClean(record, local);
@@ -965,10 +1053,14 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
   /** Paths that fold to one name on a case-insensitive disk are applied one at a time. */
   const folding = new Map<string, Promise<void>>();
-  function applyFolded(path: string, report: SyncReport): Promise<void> {
+  function applyFolded(
+    path: string,
+    report: SyncReport,
+    refreshTags: boolean,
+  ): Promise<void> {
     const key = path.toLowerCase();
     const next = (folding.get(key) ?? Promise.resolve())
-      .then(() => applyPath(path, report))
+      .then(() => applyPath(path, report, refreshTags))
       .catch((cause: unknown) => {
         if (
           !isFileFolderClash(cause) &&
@@ -995,6 +1087,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       conflicts: 0,
       deferred: 0,
     };
+    const priorCatalog = state.getRecord("tags.json")?.heads ?? [];
     const changed = new Set<string>();
     /** Every sync, so a head that landed while its write reported failure is never written twice. */
     for (const path of await recoverOwn()) changed.add(path);
@@ -1003,7 +1096,22 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     }
     /** Reading first lets the scan recognize files another device already sent. */
     for (const path of await pull()) changed.add(path);
-    report.sent = await commit(await scan());
+    const changes = await scan();
+    report.sent = await commit(changes);
+    aliases = undefined;
+    const refresh = new Set<string>();
+    /** A catalog rename can arrive after both Save versions were already merged. */
+    if (!sameHeads(priorCatalog, state.getHeads("tags.json"))) {
+      const conflicts =
+        state.conflictedPaths?.() ??
+        state.headPaths().filter((path) => state.getHeads(path).length > 1);
+      for (const path of conflicts) {
+        if (!isSaveInfo(path)) continue;
+        changed.add(path);
+        refresh.add(path);
+      }
+    }
+    await backfill(changed);
     const files: Array<string> = [];
     const records: Array<string> = [];
     for (const path of [...changed].sort()) {
@@ -1012,7 +1120,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     let applied = 0;
     const total = changed.size;
     const apply = async (path: string) => {
-      await applyFolded(path, report);
+      await applyFolded(path, report, refresh.has(path));
       applied += 1;
       progress("receiving", applied, total);
     };

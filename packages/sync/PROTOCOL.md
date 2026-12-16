@@ -49,7 +49,8 @@ All records are UTF-8 JSON. The zod schemas in `src/protocol.ts` are the source 
 
 ```
 Version  { device, counter }                      counter starts at 1 and only grows, per device
-Entry    { path, version, basedOn: Version[], deleted, size, mtimeMs, sha256, chunks: string[], inline? }
+Entry    { path, version, basedOn: Version[], deleted, size, mtimeMs, sha256, chunks: string[], inline?, tagRenames?: TagRename[], tagIds?: (string | null)[] }
+TagRename { id, from, to }
 Batch    { device, deviceName, seq, prev, createdAt, entries: Entry[] }
 Head     { seq, last, snapshotSeq, deviceName }
 Snapshot { device, seq, last, entries: Entry[] }
@@ -62,6 +63,8 @@ Snapshot { device, seq, last, entries: Entry[] }
 - Files of 8 KiB or less carry their bytes in `inline` (base64) and have no chunks. Larger files are cut into 4 MiB chunks.
 - `sha256` is the hex SHA-256 of the whole file, and is empty for a deletion.
 - `basedOn` lists the versions the writer's copy came from: empty for a new file, and several when the writer had already settled a conflict.
+- Only `tags.json` entries carry `tagRenames`. Compare the local catalog with the versions in `basedOn`. Record the old and new names of each tag whose ID stayed the same. Skip ambiguous names and names that changed owners. These optional records travel inside the sealed log and snapshots. Older entries without them still use format 1.
+- A Save entry may carry `tagIds` in the same order as the names in its `tags` array. Look up the IDs in the writer’s local catalog before applying incoming changes. Use `null` for an unknown name and omit the field when no IDs are known. Neither field changes a file in the Library.
 
 ## Writing
 
@@ -97,6 +100,9 @@ To get a path's content from its heads:
    - Objects merge key by key.
    - Arrays whose items are all objects with unique string `id`s merge by `id`. Our order comes first, then the new ids from their side.
    - Merge the top-level `tags` list in `items/<id>.info/info.json` and `trash/<id>.info/info.json` by name. If the two lists differ, start from all shared versions that no other shared version replaced. Ignore deletions. If several remain, merge their tag lists first.
+   - Resolve `tags.json` first when a Save has conflicting tag lists. Include the catalog when recovering skipped history from snapshots. If the catalog changes later, revisit Saves that still have multiple heads, even when the heads themselves have not changed.
+   - If the same ID has two recorded renames since the shared catalog version, choose by the modification time of the rename entry, then device ID and counter. An unrelated edit to the catalog does not decide the name. Keep the normal catalog merge if the choice would duplicate a name.
+   - Use the resolved catalog name for that ID when comparing the shared and edited Save lists. Require a recorded change from the shared name and a changed name in an edit. Use the ID from the shared Save version when available. It establishes which tag was removed even after a catalog deletion or reuse of the old name. For older Saves, use a unique rename history only if the shared name has no different current owner. Keep names separate when they occur together in one list or identity is ambiguous. Without rename history, compare by name.
    - Keep additions from either list and drop a shared tag if either side removed it. With no shared list, keep both sides' additions. Compare names after NFC normalization, trimming whitespace and lowercasing. Keep the older list's order and append new names in the newer list's order. Keep spelling changes from either side. If both changed a spelling, use the newer one. See `test-vectors/save-tags.json`.
    - An edit beats a delete.
    - Any other value both sides changed takes the newer side.

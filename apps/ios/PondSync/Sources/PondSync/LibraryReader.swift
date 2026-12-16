@@ -43,6 +43,7 @@ public actor LibraryReader {
   let state: StateStore
   private let concurrency = 8
   private let window = 32
+  private var catalog: (heads: [String], aliases: JSONMerge.TagAliases?)?
 
   public init(remote: RemoteStore, keys: LibraryKeys, state: StateStore) {
     self.remote = remote
@@ -72,6 +73,10 @@ public actor LibraryReader {
       else { continue }
       changed.formUnion(try await readDevice(device, head: head))
     }
+    if changed.contains("tags.json") {
+      catalog = nil
+      changed.formUnion(try state.conflictedPaths().filter(Self.isSaveInfo))
+    }
     try await backfill(changed)
     try state.setMeta("pulledAt", ISO8601DateFormatter().string(from: Date()))
     return changed
@@ -84,7 +89,7 @@ public actor LibraryReader {
     let live = entries.filter { !$0.deleted }.sorted(by: Self.newerFirst)
     guard let winner = live.first else { return .deleted }
     if Set(live.map(\.sha256)).count == 1 { return .entry(winner) }
-    let save = path.wholeMatch(of: /(?:items|trash)\/[^\/]+\.info\/info\.json/) != nil
+    let save = Self.isSaveInfo(path)
     var bases: [[String]: JSON] = [:]
     if path.hasSuffix(".json"), let merged = try await mergeLive(live, save: save, bases: &bases) {
       let tags = save ? JSONMerge.tagNames(merged["tags"]) : nil
@@ -229,7 +234,8 @@ public actor LibraryReader {
   /// A snapshot holds only a device's current entries. When a conflict names a version this
   /// device skipped by starting from one, read the log the snapshot let it skip.
   private func backfill(_ paths: Set<String>) async throws {
-    let conflicted = try paths.filter { try state.heads($0).count > 1 }
+    var conflicted = try paths.filter { try state.heads($0).count > 1 }
+    if conflicted.contains(where: Self.isSaveInfo) { conflicted.insert("tags.json") }
     while true {
       let heads = try conflicted.flatMap { try state.heads($0) }
       let devices = try Set(
@@ -267,6 +273,26 @@ public actor LibraryReader {
     return JSON.parse(try await content(of: entry))
   }
 
+  private static func isSaveInfo(_ path: String) -> Bool {
+    path.wholeMatch(of: /(?:items|trash)\/[^\/]+\.info\/info\.json/) != nil
+  }
+
+  private func catalogAliases() async throws -> JSONMerge.TagAliases? {
+    let heads = try state.heads("tags.json")
+    if let catalog, catalog.heads == heads { return catalog.aliases }
+    let changes = try History.tagRenames(state, heads)
+    var aliases: JSONMerge.TagAliases?
+    if !changes.isEmpty {
+      let live = try heads.compactMap { try state.entry($0) }.filter { !$0.deleted }
+      var bases: [[String]: JSON] = [:]
+      if let merged = try await mergeLive(live, save: false, bases: &bases) {
+        aliases = JSONMerge.TagAliases(merged, changes)
+      }
+    }
+    catalog = (heads, aliases)
+    return aliases
+  }
+
   /// Merges every live version, oldest first, so the newest edit wins where two touched the same value.
   private func mergeLive(_ live: [Entry], save: Bool, bases: inout [[String]: JSON]) async throws -> JSON? {
     let oldestFirst = live.sorted { Self.newerFirst($1, $0) }
@@ -288,12 +314,20 @@ public actor LibraryReader {
       }
       let left = save ? JSONMerge.tagNames(merged["tags"]) : nil
       let right = save ? JSONMerge.tagNames(theirs["tags"]) : nil
-      merged = JSONMerge.merge(base: base, ours: merged, theirs: theirs, oursWins: false)
+      let ours = merged
+      merged = JSONMerge.merge(base: base, ours: ours, theirs: theirs, oursWins: false)
+      if first.path == "tags.json", baseID != nil {
+        let shared = try History.sharedHeads(state, folded, id)
+        let changes = try History.tagRenames(state, folded + [id], since: shared)
+        merged = JSONMerge.resolveCatalogNames(merged, ours, theirs, changes)
+      }
       if let left, let right, !JSONMerge.sameSpellings(left, right) {
         let shared = try History.sharedHeads(state, folded, id)
         let prior = shared.count == 1 && shared.first?.version.id == baseID
           ? base : try await mergeLive(shared, save: save, bases: &bases)
-        if let tags = JSONMerge.mergeSaveTags(prior?["tags"], left, right) {
+        let aliases = shared.isEmpty ? nil : try await catalogAliases()
+        let ids = shared.count == 1 ? shared.first?.tagIds : nil
+        if let tags = JSONMerge.mergeSaveTags(prior?["tags"], left, right, aliases, ids) {
           merged["tags"] = .array(tags.map(JSON.string))
         }
       }

@@ -11,9 +11,16 @@ public protocol StateStore: AnyObject, Sendable {
   func heads(_ path: String) throws -> [String]
   func setHeads(_ path: String, _ heads: [String]) throws
   func headPaths() throws -> [String]
+  func conflictedPaths() throws -> [String]
   func cursor(_ device: String) throws -> Int
   func setCursor(_ device: String, _ seq: Int) throws
   func transaction<T>(_ run: () throws -> T) throws -> T
+}
+
+public extension StateStore {
+  func conflictedPaths() throws -> [String] {
+    try headPaths().filter { try heads($0).count > 1 }
+  }
 }
 
 /// A `StateStore` in memory, for tests and previews.
@@ -76,6 +83,20 @@ enum History {
       replaced.formUnion(entry.basedOn.map(\.id))
     }
     return shared.filter { !$0.deleted && !replaced.contains($0.version.id) }
+  }
+
+  static func tagRenames(
+    _ state: StateStore, _ heads: [String], since shared: [Entry] = []
+  ) throws -> [TagRename] {
+    var seen = Set(shared.map(\.version.id))
+    var pending = heads
+    var changes: [Entry] = []
+    while let id = pending.popLast() {
+      guard seen.insert(id).inserted, let entry = try state.entry(id), entry.path == "tags.json", !entry.deleted else { continue }
+      if entry.tagRenames != nil { changes.append(entry) }
+      pending.append(contentsOf: entry.basedOn.map(\.id))
+    }
+    return changes.sorted(by: LibraryReader.newerFirst).flatMap { $0.tagRenames ?? [] }
   }
 
   /// Versions the ancestry of `ids` names but this device has no entry for.

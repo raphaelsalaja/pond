@@ -110,8 +110,85 @@ enum JSONMerge {
     left.elementsEqual(right) { $0.utf8.elementsEqual($1.utf8) }
   }
 
-  static func mergeSaveTags(_ prior: JSON?, _ left: [String], _ right: [String]) -> [String]? {
-    guard let original = tagNames(prior ?? .array([])) else { return nil }
+  private static func catalogNames(_ catalog: JSON) -> [String: String]? {
+    guard let tags = catalog["tags"]?.array else { return nil }
+    var names: [String: String] = [:]
+    var keys = Set<String>()
+    for tag in tags {
+      guard let id = tag["id"]?.string, !id.isEmpty, names[id] == nil,
+        let name = tag["name"]?.string, !tagKey(name).isEmpty, keys.insert(tagKey(name)).inserted
+      else { return nil }
+      names[id] = name
+    }
+    return names
+  }
+
+  static func resolveCatalogNames(
+    _ merged: JSON, _ ours: JSON, _ theirs: JSON, _ newestFirst: [TagRename]
+  ) -> JSON {
+    guard newestFirst.count >= 2, let rows = merged["tags"]?.array,
+      let left = catalogNames(ours), let right = catalogNames(theirs) else { return merged }
+    let groups = Dictionary(grouping: newestFirst, by: \.id)
+    var result = merged
+    result["tags"] = .array(rows.map { row in
+      guard let id = row["id"]?.string, let group = groups[id], let a = left[id], let b = right[id],
+        let current = row["name"]?.string, group.contains(where: { $0.to.utf8.elementsEqual(current.utf8) }),
+        let winner = group.first(where: { $0.to.utf8.elementsEqual(a.utf8) || $0.to.utf8.elementsEqual(b.utf8) })
+      else { return row }
+      var updated = row
+      updated["name"] = .string(winner.to)
+      return updated
+    })
+    return catalogNames(result) == nil ? merged : result
+  }
+
+  struct TagAliases {
+    private let names: [String: String]
+    private let owners: [String: String]
+    private var sources: [String: Set<String>] = [:]
+    private var aliases: [String: Set<String>] = [:]
+
+    init?(_ catalog: JSON, _ changes: [TagRename]) {
+      guard var names = catalogNames(catalog) else { return nil }
+      owners = Dictionary(uniqueKeysWithValues: names.map { (tagKey($0.value), $0.key) })
+      for change in changes where names[change.id] == nil { names[change.id] = change.to }
+      self.names = names
+      for change in changes {
+        let key = tagKey(change.from)
+        sources[key, default: []].insert(change.id)
+        aliases[change.id, default: []].formUnion([key, tagKey(change.to)])
+      }
+    }
+
+    func resolve(_ base: [String], _ left: [String], _ right: [String], _ baseIds: [String?]?) -> [String: String] {
+      var result: [String: String] = [:]
+      let lists = [base, left, right].map { $0.map(tagKey) }
+      for (index, key) in lists[0].enumerated() {
+        let recorded = baseIds?.count == base.count ? baseIds?[index] : nil
+        guard let ids = sources[key], let id = recorded ?? (ids.count == 1 ? ids.first : nil),
+          ids.contains(id), recorded != nil || owners[key] == nil || owners[key] == id,
+          let name = names[id],
+          let keys = aliases[id], keys.contains(tagKey(name)),
+          lists.allSatisfy({ $0.filter(keys.contains).count <= 1 }),
+          lists.dropFirst().joined().contains(where: { $0 != key && keys.contains($0) })
+        else { continue }
+        for alias in keys { result[alias] = name }
+      }
+      return result
+    }
+  }
+
+  static func mergeSaveTags(
+    _ prior: JSON?, _ ours: [String], _ theirs: [String], _ catalog: TagAliases?, _ baseIds: [String?]?
+  ) -> [String]? {
+    guard let base = tagNames(prior ?? .array([])) else { return nil }
+    let aliases = catalog?.resolve(base, ours, theirs, baseIds) ?? [:]
+    func resolve(_ names: [String]) -> [String] {
+      aliases.isEmpty ? names : names.map { aliases[tagKey($0)] ?? $0 }
+    }
+    let original = resolve(base)
+    let left = resolve(ours)
+    let right = resolve(theirs)
     if prior != nil && sameSpellings(original, left) { return right }
     if prior != nil && sameSpellings(original, right) { return left }
 

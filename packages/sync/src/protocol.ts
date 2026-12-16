@@ -77,6 +77,13 @@ export const VersionSchema = z.object({
 });
 export type Version = z.infer<typeof VersionSchema>;
 
+const TagRenameSchema = z.object({
+  id: z.string().min(1),
+  from: z.string().min(1),
+  to: z.string().min(1),
+});
+export type TagRename = z.infer<typeof TagRenameSchema>;
+
 /** One state of one file: its content, or that it was deleted. */
 export const EntrySchema = z.object({
   /** Relative to the Library root, `/`-separated, NFC. */
@@ -93,6 +100,10 @@ export const EntrySchema = z.object({
   chunks: z.array(z.string()),
   /** Base64 of the whole file, for files of `INLINE_BYTES` or less. */
   inline: z.string().optional(),
+  /** Name changes for existing IDs in this version of tags.json. */
+  tagRenames: z.array(TagRenameSchema).optional(),
+  /** One catalog ID per tag on a Save. Null means that name had no unambiguous ID. */
+  tagIds: z.array(z.string().min(1).nullable()).optional(),
 });
 export type Entry = z.infer<typeof EntrySchema>;
 
