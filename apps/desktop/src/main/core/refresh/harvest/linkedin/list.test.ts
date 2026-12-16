@@ -51,6 +51,10 @@ async function walk({
     runScripts: "outside-only",
   });
   dom.window.document.cookie = 'JSESSIONID="ajax:5551234"';
+  let presses = 0;
+  dom.window.document.addEventListener("click", () => {
+    presses += 1;
+  });
   const requested: Array<string> = [];
   const tokens: Array<string> = [];
   Object.defineProperty(dom.window, "performance", {
@@ -80,7 +84,7 @@ async function walk({
     buildLinkedInListExpression({ knownIds: [], ...args }),
     dom.getInternalVMContext(),
   );
-  return { result, requested, tokens };
+  return { result, requested, tokens, pressed: () => presses };
 }
 
 function ids(result: ListHarvestResult): Array<string> {
@@ -178,6 +182,60 @@ describe("LinkedIn saved posts walk", () => {
     });
     expect(result).toHaveProperty("failure.stage", "list_request");
     expect(JSON.stringify(result)).not.toContain("linkedin.com");
+  });
+
+  it.each([
+    ["refuses the list", 403, "refused"],
+    ["no longer takes the session", 401, "sign_in"],
+  ])(
+    "reads the posts the page shows when LinkedIn %s",
+    async (_name, status, cause) => {
+      const { result, requested, pressed } = await walk({
+        replies: new Map([["0", { status }]]),
+        html: `<ul>${renderedResult(POST_ID)}</ul><button>Show more results</button>`,
+      });
+      expect(requested).toEqual(["0"]);
+      expect(pressed()).toBe(0);
+      expect(ids(result)).toEqual([POST_ID]);
+      expect(result).toMatchObject({
+        ok: true,
+        reachedEnd: false,
+        failure: { stage: "list_request", cause, status },
+      });
+      expect(result).not.toHaveProperty("complete");
+      expect(result).not.toHaveProperty("resumeCursor");
+    },
+  );
+
+  it("keeps the pages it read when LinkedIn refuses the next one", async () => {
+    const first = postIds("72123456789012345", 10);
+    const { result } = await walk({
+      replies: new Map([
+        ["0", page(first, 0, 30)],
+        ["10", { status: 403 }],
+      ]),
+    });
+    expect(ids(result)).toEqual(first);
+    expect(result).toMatchObject({
+      ok: true,
+      reachedEnd: false,
+      resumeCursor: "10",
+      failure: { cause: "refused", status: 403 },
+    });
+  });
+
+  it.each<[string, Reply]>([
+    ["LinkedIn flags the session", { status: 999 }],
+    [
+      "Pond holds the request back",
+      { status: 401, headers: { [HELD_HEADER]: "1" } },
+    ],
+  ])("leaves the page's posts alone when %s", async (_name, reply) => {
+    const { result } = await walk({
+      replies: new Map([["0", reply]]),
+      html: `<ul>${renderedResult(POST_ID)}</ul>`,
+    });
+    expect(result.ok).toBe(false);
   });
 
   it("says the page itself asked for sign-in", async () => {

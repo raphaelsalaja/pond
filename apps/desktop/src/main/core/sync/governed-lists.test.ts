@@ -40,6 +40,7 @@ import {
 import { disposeHiddenWindow } from "../refresh/harvest-window/pool";
 import {
   clusterReply,
+  renderedResult,
   SAVED_QUERY,
   savedPost,
 } from "../refresh/harvest/linkedin/fixture";
@@ -594,7 +595,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
 
   /** Answers the account check, then turns the saved-posts list away. */
   async function fetchAfterCheck(
-    turnAway: Pick<InPageWalk, "landed"> & { status?: number },
+    turnAway: Pick<InPageWalk, "landed"> & { status?: number; shown?: string },
   ) {
     await track("linkedin");
     const warned = vi.spyOn(log, "warn");
@@ -604,7 +605,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
       name: "LinkedIn saved posts",
       source: "linkedin",
       read: async () => ({ ok: true }),
-      html: `<code>{"request":"${SAVED_QUERY}"}</code>`,
+      html: `<code>{"request":"${SAVED_QUERY}"}</code>${turnAway.shown ?? ""}`,
       reply: () => ({ included: [{ publicIdentifier: "janedoe" }] }),
       status: (url) =>
         url.endsWith("/voyager/api/me") ? 200 : (turnAway.status ?? 200),
@@ -644,6 +645,27 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
       expect(status).toMatchObject({ state: "error", lastError: note });
       expect(lastError).toBe(note);
       expect(ev).toMatchObject({ outcome: "error", error: { message: note } });
+    });
+
+    it("imports the posts the page shows when LinkedIn refuses the list", async () => {
+      cookies = [LI_AT];
+      const { line, ev, status, lastError } = await fetchAfterCheck({
+        status: 403,
+        shown: renderedResult("7212345678901234561"),
+      });
+      expect(line).toBe(
+        "[pond sync:linkedin] list turned away: stage=list_request cause=refused status=403 sign-in-cookie=held",
+      );
+      expect(ev).toMatchObject({
+        harvest: { seen: 1, fresh: 1 },
+        enqueue: { succeeded: 1, failed: 0 },
+      });
+      expect(status).toMatchObject({
+        state: "done",
+        message:
+          "Queued 1 item. More remain for the next sync. LinkedIn refused the rest of the list, so older posts may be missing.",
+      });
+      expect(lastError).toBeNull();
     });
 
     it("asks for a sign-in when the page lands on one", async () => {

@@ -174,6 +174,7 @@ const ListResultSchema = z
       seen: OptionalCount,
       resumeCursor: OptionalText,
       complete: z.boolean().optional().catch(undefined),
+      failure: FailureSchema,
     }),
     z.object({
       ok: z.literal(false),
@@ -405,6 +406,9 @@ export async function harvestSourceList(
     if (parsed.complete) {
       result.complete = true;
     }
+    if (parsed.failure) {
+      result.failure = parsed.failure;
+    }
     if (parsed.seen !== undefined) {
       result.seen = parsed.seen;
     } else {
@@ -416,7 +420,7 @@ export async function harvestSourceList(
     log.info(
       `[pond list] ${source} read ${result.entries.length} (reachedEnd=${result.reachedEnd})`,
     );
-    report(source, { ok: true });
+    if (!result.failure) report(source, { ok: true });
     return result;
   } catch (error) {
     log.warn("[pond list]", source, "unexpected error", error);
