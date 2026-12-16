@@ -697,7 +697,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           (version) => state.getEntry(versionId(version)) ?? [],
         );
         if (previous.length === catalog.basedOn.length) {
-          const renames = catalogRenames(await mergeLive(previous), current);
+          const live = previous.filter((entry) => !entry.deleted);
+          const renames = catalogRenames(await mergeLive(live), current);
           if (renames.length) catalog.tagRenames = renames;
         }
       }
