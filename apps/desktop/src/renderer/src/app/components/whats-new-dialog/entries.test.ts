@@ -4,7 +4,7 @@ import {
   CHANGELOG,
   CHANGELOG_FILE_COUNT,
   mediaUrl,
-  unseenVersions,
+  hasUnseenEntry,
 } from "./entries";
 
 const ENTRY = `---
@@ -90,48 +90,59 @@ describe("parseChangelogEntry", () => {
   });
 });
 
-describe("unseenVersions", () => {
-  it("lists every release since the last version you saw", () => {
+describe("hasUnseenEntry", () => {
+  it("offers a release newer than the last version you saw", () => {
     expect(
-      unseenVersions({
+      hasUnseenEntry({
         entries,
         current: "1.5.0",
         lastSeen: "1.4.0",
         hasSaves: true,
       }),
-    ).toEqual(["1.5.0", "1.4.1"]);
+    ).toBe(true);
   });
 
-  it("shows only the current release on the first run of an existing Library", () => {
+  it("offers the current release on the first run of an existing Library", () => {
     expect(
-      unseenVersions({
+      hasUnseenEntry({
         entries,
         current: "1.4.1",
         lastSeen: null,
         hasSaves: true,
       }),
-    ).toEqual(["1.4.1"]);
+    ).toBe(true);
+  });
+
+  it("stays closed once you have seen the current release", () => {
+    expect(
+      hasUnseenEntry({
+        entries,
+        current: "1.4.1",
+        lastSeen: "1.4.1",
+        hasSaves: true,
+      }),
+    ).toBe(false);
   });
 
   it("stays closed on a fresh install", () => {
     expect(
-      unseenVersions({
+      hasUnseenEntry({
         entries,
         current: "1.4.1",
         lastSeen: null,
         hasSaves: false,
       }),
-    ).toEqual([]);
+    ).toBe(false);
   });
 
   it("stays closed on prerelease builds", () => {
     expect(
-      unseenVersions({
+      hasUnseenEntry({
         entries,
         current: "1.5.1-beta.1",
         lastSeen: "1.4.0",
         hasSaves: true,
       }),
-    ).toEqual([]);
+    ).toBe(false);
   });
 });

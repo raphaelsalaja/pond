@@ -1,24 +1,16 @@
 import { useSelector } from "@tanstack/react-store";
 import { Store } from "@tanstack/store";
 
-interface WhatsNewOffer {
-  version: string;
-  versions: ReadonlyArray<string>;
-}
-
 interface WhatsNewState {
   open: boolean;
-  /** Versions to show; null shows every bundled entry. */
-  versions: ReadonlyArray<string> | null;
-  /** Unseen entries for this version; the sidebar shows What's New until the dialog closes. */
-  offer: WhatsNewOffer | null;
+  /** The app version with unseen notes; the sidebar shows What's New until the dialog closes. */
+  offer: string | null;
 }
 
 const SEEN_KEY = "pond:whatsNewSeenVersion";
 
 const store = new Store<WhatsNewState>({
   open: false,
-  versions: null,
   offer: null,
 });
 
@@ -40,20 +32,16 @@ export function writeWhatsNewSeen(version: string): void {
 }
 
 export const whatsNewDialog = {
-  open(versions: ReadonlyArray<string> | null = null): void {
-    store.setState((s) => ({ ...s, open: true, versions }));
+  open(): void {
+    store.setState((s) => ({ ...s, open: true }));
   },
-  offer(version: string, versions: ReadonlyArray<string>): void {
-    store.setState((s) => ({ ...s, offer: { version, versions } }));
-  },
-  openOffer(): void {
-    const { offer } = store.state;
-    if (offer) whatsNewDialog.open(offer.versions);
+  offer(version: string): void {
+    store.setState((s) => ({ ...s, offer: version }));
   },
   close(): void {
     const { open, offer } = store.state;
     if (!open) return;
-    if (offer) writeWhatsNewSeen(offer.version);
+    if (offer) writeWhatsNewSeen(offer);
     store.setState((s) => ({ ...s, open: false, offer: null }));
   },
   isOpen(): boolean {
