@@ -1,6 +1,6 @@
 import { EMPTY_QUERY } from "@pond/schema/filters";
 import type { LibraryQueryPage } from "@shared/library-query";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createQuerySession } from "./query-session";
 
 function deferred<T>() {
@@ -46,17 +46,17 @@ describe("query session", () => {
     expect(session.snapshot().page?.ids).toEqual(["new"]);
     expect(hydrated).toEqual([["new"]]);
   });
-  it("keeps the loaded result extent when a mutation refreshes pagination", async () => {
-    let calls = 0;
-    const pages = [
-      page(["a", "b"], true),
-      page(["c", "d"]),
-      page(["x", "a"], true),
-      page(["b", "c"]),
-    ];
+  it("reloads every loaded row in one request", async () => {
+    const library = Array.from({ length: 1200 }, (_, index) => `save-${index}`);
+    const requests: Array<{ limit?: number; from: string | undefined }> = [];
     const session = createQuerySession(
       {
-        page: async () => pages[calls++] ?? page([]),
+        page: async ({ limit, cursor }) => {
+          requests.push({ limit, from: cursor?.id });
+          const start = cursor ? library.indexOf(cursor.id) + 1 : 0;
+          const end = start + (limit ?? 250);
+          return page(library.slice(start, end), end < library.length);
+        },
         ids: async () => ({ ids: [] }),
         refresh: async () => {},
         ensure: async () => {},
@@ -65,9 +65,62 @@ describe("query session", () => {
     );
     session.setRequest({ query: EMPTY_QUERY });
     await session.load();
-    await session.load(true);
+    await session.load(true, 500);
+    requests.length = 0;
+    library.unshift("new");
+    await session.reload();
+    expect(requests).toEqual([{ limit: 750, from: undefined }]);
+    expect(session.snapshot().page?.ids).toEqual(library.slice(0, 750));
+  });
+  it("refreshes a long list in steps and stops when the scope changes", async () => {
+    const ids = Array.from({ length: 1200 }, (_, index) => `save-${index}`);
+    const steps: Array<number> = [];
+    let gate = deferred<void>();
+    const session = createQuerySession(
+      {
+        page: async () => page(ids),
+        ids: async () => ({ ids: [] }),
+        refresh: async (rows) => {
+          steps.push(rows.length);
+          await gate.promise;
+        },
+        ensure: async () => {},
+      },
+      () => {},
+    );
+    session.setRequest({ query: EMPTY_QUERY });
     await session.load();
-    expect(session.snapshot().page?.ids).toEqual(["x", "a", "b", "c"]);
+    gate.resolve();
+    await vi.waitFor(() => expect(steps).toEqual([500, 500, 200]));
+
+    steps.length = 0;
+    gate = deferred<void>();
+    await session.load();
+    session.setRequest({ query: EMPTY_QUERY, keywords: "other" });
+    gate.resolve();
+    await gate.promise;
+    await Promise.resolve();
+    expect(steps).toEqual([500]);
+  });
+  it("asks for a larger page when the caller sets one", async () => {
+    const limits: Array<number | undefined> = [];
+    const session = createQuerySession(
+      {
+        page: async ({ limit }) => {
+          limits.push(limit);
+          return page([`save-${limits.length}`], true);
+        },
+        ids: async () => ({ ids: [] }),
+        refresh: async () => {},
+        ensure: async () => {},
+      },
+      () => {},
+    );
+    session.setRequest({ query: EMPTY_QUERY });
+    await session.load();
+    await session.load(true, 500);
+    await session.load(true);
+    expect(limits).toEqual([undefined, 500, undefined]);
   });
   it("does not apply Select All from an abandoned query", async () => {
     const response = deferred<{ ids: Array<string> }>();

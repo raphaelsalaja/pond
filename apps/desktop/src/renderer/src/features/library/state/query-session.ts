@@ -23,9 +23,20 @@ interface LoadMode {
   append: boolean;
   /** A sync reload: the pool already applied the changed rows, and results stay on screen without a loading state. */
   background: boolean;
+  /** Rows to ask for. The query's own page size applies without it. */
+  limit?: number;
 }
 function scopeKey(request: LibraryQueryRequest): string {
   return JSON.stringify({ ...request, keywords: undefined });
+}
+
+const PAGE_SIZE = 250;
+/** Rows refreshed per request, so refreshing a long list never holds up a frame or the main process. */
+const REFRESH_SIZE = 500;
+
+/** Each page filters, counts and sorts the whole Library again, so a reload asks for every loaded row at once. */
+function reloadSize(page: LibraryQueryPage | null): number | undefined {
+  return page && page.ids.length > PAGE_SIZE ? page.ids.length : undefined;
 }
 
 const CACHED_PAGES = 16;
@@ -77,7 +88,15 @@ export function createQuerySession(
     state = { ...state, ...patch };
     emit(state);
   }
-  async function run({ append, background }: LoadMode): Promise<void> {
+  async function refreshRows(
+    ids: ReadonlyArray<string>,
+    current: () => boolean,
+  ): Promise<void> {
+    for (let at = 0; at < ids.length && current(); at += REFRESH_SIZE) {
+      await runtime.refresh(ids.slice(at, at + REFRESH_SIZE));
+    }
+  }
+  async function run({ append, background, limit }: LoadMode): Promise<void> {
     if (!request || (append && (active || !state.page?.nextCursor))) return;
     const captured = request;
     const capturedKey = key;
@@ -87,23 +106,13 @@ export function createQuerySession(
     if (!background) update({ loading: true, error: null });
     const current = () => ticket === sequence && capturedKey === key;
     try {
-      let result = await runtime.page({
+      const size = append ? limit : reloadSize(previous);
+      const result = await runtime.page({
         ...captured,
+        ...(size && { limit: size }),
         cursor: append ? previous?.nextCursor : null,
       });
       if (!current()) return;
-      while (
-        !append &&
-        result.nextCursor &&
-        result.ids.length < (previous?.ids.length ?? 0)
-      ) {
-        const next = await runtime.page({
-          ...captured,
-          cursor: result.nextCursor,
-        });
-        if (!current()) return;
-        result = { ...next, ids: [...result.ids, ...next.ids] };
-      }
       /**
        * Rows the pool already holds paint at once; a scope change refreshes them after,
        * instead of holding the grid behind a fetch and parse of every row.
@@ -111,7 +120,7 @@ export function createQuerySession(
       await runtime.ensure(result.ids);
       if (!current()) return;
       if (!background) {
-        void runtime.refresh(result.ids).catch((cause: unknown) => {
+        void refreshRows(result.ids, current).catch((cause: unknown) => {
           log.warn("[pond library] refreshing page rows failed", cause);
         });
       }
@@ -147,8 +156,8 @@ export function createQuerySession(
       }
     }
   }
-  function load(append = false): Promise<void> {
-    return run({ append, background: false });
+  function load(append = false, limit?: number): Promise<void> {
+    return run({ append, background: false, limit });
   }
   return {
     snapshot: () => state,

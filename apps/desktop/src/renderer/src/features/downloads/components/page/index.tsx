@@ -9,7 +9,7 @@ import {
 import { sourceLabel } from "@pond/schema/sources";
 import { Button, Keyboard, Tooltip } from "@pond/ui";
 import type { QueueSourceGate } from "@shared/queue-contracts";
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { DownloadsCompletedHidden } from "@/features/downloads/components/empty";
 import { DownloadsIntro } from "@/features/downloads/components/intro";
@@ -17,22 +17,19 @@ import {
   canTrashDownload,
   clearUnfinishedDownloads,
 } from "@/features/downloads/components/lib/actions";
+import { useDownloadHistory } from "@/features/downloads/hooks/use-download-history";
 import { useLiveDownloadHydration } from "@/features/downloads/hooks/use-live-download-hydration";
 import { usePipelinePause } from "@/features/downloads/hooks/use-pipeline-pause";
 import {
   downloadFiltersActive,
   downloadRowSource,
-  HistoryPageSchema,
   historyToDownloadRow,
   matchesDownloadFilters,
   projectLiveDownloads,
   STATUS_FILTER_OPTIONS,
   showsCompletedDownloads,
 } from "@/features/downloads/lib/status-feed";
-import type {
-  HistoryCursor,
-  StatusFilter,
-} from "@/features/downloads/lib/status-feed";
+import type { StatusFilter } from "@/features/downloads/lib/status-feed";
 import { downloadDialog } from "@/features/downloads/state/download-dialog";
 import {
   downloadsFilters,
@@ -60,7 +57,6 @@ import { TRANSFER_JOBS_KEY } from "./transfer-menu";
 import { DownloadsView } from "./view";
 import styles from "./styles.module.css";
 
-const initialHistoryCursor: HistoryCursor = null;
 const NO_GATES: ReadonlyArray<QueueSourceGate> = [];
 
 export function DownloadsPage() {
@@ -71,20 +67,7 @@ export function DownloadsPage() {
   const activity = useDownloadActivity();
   const live = useMemo(() => projectLiveDownloads(saves), [saves]);
   const gates = useSourceGates();
-  const history = useInfiniteQuery({
-    queryKey: ["downloads.history", filters.q],
-    initialPageParam: initialHistoryCursor,
-    queryFn: async ({ pageParam }) =>
-      HistoryPageSchema.parse(
-        await window.pond.query("downloads.history", {
-          limit: 50,
-          cursor: pageParam,
-          q: filters.q,
-        }),
-      ),
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
-    refetchInterval: 5000,
-  });
+  const history = useDownloadHistory(filters.q);
   const transferJobs = useQuery({
     queryKey: TRANSFER_JOBS_KEY,
     queryFn: () => window.pond.query("transferJobs.list", {}),
@@ -132,6 +115,16 @@ export function DownloadsPage() {
     () => scopedCompleted.filter((row) => matchesDownloadFilters(row, filters)),
     [scopedCompleted, filters],
   );
+  /** Filters run on loaded rows, so the share they keep stands in for the rows still to load. */
+  const remaining = useMemo(() => {
+    const pages = history.data?.pages ?? [];
+    const loaded = new Set(
+      pages.flatMap((page) => page.rows.map((row) => row.saveId)),
+    ).size;
+    const shown = visibleCompleted.filter((row) => !row.transfer).length;
+    const unloaded = Math.max(0, (pages[0]?.total ?? 0) - loaded);
+    return loaded > 0 ? Math.round((unloaded * shown) / loaded) : 0;
+  }, [history.data, visibleCompleted]);
   const sourceOptions = useMemo(
     () =>
       uniqueFilterOptions(
@@ -324,6 +317,8 @@ export function DownloadsPage() {
         historyLoading={showCompleted && history.isPending}
         historyError={showCompleted && history.isError}
         hasMore={showCompleted && history.hasNextPage}
+        pages={history.data?.pages.length ?? 0}
+        remaining={remaining}
         loadingMore={history.isFetchingNextPage}
         onLoadMore={() => void history.fetchNextPage()}
         onRetryHistory={() => void history.refetch()}

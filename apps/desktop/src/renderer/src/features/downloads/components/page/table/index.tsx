@@ -19,6 +19,8 @@ import { openDownloadSave } from "../context-menu";
 import { revealTransfer } from "../transfer-menu";
 import styles from "./styles.module.css";
 
+export const DOWNLOAD_ROW_HEIGHT = 48;
+
 /** TanStack Store tracks reads inside `subscribe` listeners, so syncing from one would re-run on every table change and revert it. */
 function SelectionSync({ rowsById }: { rowsById: Map<string, DownloadRow> }) {
   const { actions, selectionStore } = useDataTable<DownloadViewRow>();
@@ -98,7 +100,7 @@ export function DownloadTable({
         );
       }}
       getRowId={(row) => row.id}
-      rowHeight={48}
+      rowHeight={DOWNLOAD_ROW_HEIGHT}
       height={height}
       selectionCheckboxes
       selectOnClick

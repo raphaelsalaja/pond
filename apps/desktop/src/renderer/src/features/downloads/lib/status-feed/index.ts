@@ -1,5 +1,10 @@
 export { statusFeed } from "./activity";
-export type { DownloadRow, HistoryCursor, StatusFilter } from "./downloads";
+export type {
+  DownloadRow,
+  HistoryCursor,
+  HistoryPage,
+  StatusFilter,
+} from "./downloads";
 export {
   defaultDownloadFilters,
   downloadFiltersActive,
@@ -8,6 +13,7 @@ export {
   historyToDownloadRow,
   matchesDownloadFilters,
   mergeDownloadRows,
+  mergeNewestHistory,
   PipelineStatusSchema,
   projectLiveDownloads,
   STATUS_FILTER_OPTIONS,

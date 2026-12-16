@@ -12,7 +12,10 @@ import {
 import type { ComponentProps, ReactNode } from "react";
 import { LibraryGrid } from "@/features/library/components/layouts/grid";
 import type { GridLayout } from "@/features/library/components/layouts/grid";
-import { stackSections } from "@/features/library/components/layouts/packing";
+import {
+  reservedHeightFor,
+  stackSections,
+} from "@/features/library/components/layouts/packing";
 import type {
   CardLayoutItem,
   CardLayoutResult,
@@ -26,6 +29,8 @@ import {
   useResultTotal,
   useSelectionCursor,
 } from "@/features/saves/navigation";
+import { UnloadedRoom } from "@/shared/components/unloaded-room";
+import { useHeldScrollShare } from "@/shared/hooks/use-held-scroll-share";
 import {
   recallScroll,
   recallScrollAnchor,
@@ -40,6 +45,7 @@ import {
   indicesForVirtualBands,
   PACKED_GRID_BAND_PX,
 } from "./virtual-bands";
+import styles from "./styles.module.css";
 
 export type PackedItem = CardLayoutItem;
 
@@ -96,7 +102,9 @@ interface PackedGridProps {
   layout: GridLayout;
   items: Array<PackedItem>;
   totalHeight: number;
-  onEndReached?: () => void;
+  /** Room kept below the items for Saves that haven't loaded yet. */
+  reservedHeight?: number;
+  onEndReached?: (jumped: boolean) => void;
   renderItem: (item: PackedItem) => ReactNode;
   onRunwayChange?: (itemIndexes: ReadonlyArray<number>) => void;
 }
@@ -125,6 +133,7 @@ export function PackedGrid({
   layout,
   items,
   totalHeight,
+  reservedHeight = 0,
   onEndReached,
   renderItem,
   onRunwayChange,
@@ -162,10 +171,10 @@ export function PackedGrid({
   const style = useMemo(
     () =>
       ({
-        height: `${totalHeight}px`,
+        height: `${totalHeight + reservedHeight}px`,
         "--card-radius": `${radius}px`,
       }) as React.CSSProperties,
-    [totalHeight, radius],
+    [totalHeight, reservedHeight, radius],
   );
   const bands = useMemo(
     () => buildVirtualBands(items, totalHeight),
@@ -293,6 +302,12 @@ export function PackedGrid({
     };
   }, [getScrollElement]);
 
+  useHeldScrollShare({
+    getScrollElement,
+    loadedEnd: scrollMargin + totalHeight,
+    height: totalHeight + reservedHeight,
+  });
+
   useLayoutEffect(
     () =>
       resultNavigation.registerReveal((id) => {
@@ -392,13 +407,24 @@ export function PackedGrid({
   useEffect(() => {
     const nearEnd =
       (mountedIndexes.at(-1) ?? -1) >= items.length - END_THRESHOLD_ITEMS;
-    if (!nearEnd) {
+    /** No callback means a page is loading. A jump can land many pages ahead, so each one that arrives asks for the next. */
+    if (!nearEnd || !onEndReached) {
       endReached.current = false;
-    } else if (!endReached.current && onEndReached) {
+    } else if (!endReached.current) {
       endReached.current = true;
-      onEndReached?.();
+      const parent = getScrollElement();
+      onEndReached(
+        parent !== null && parent.scrollTop > scrollMargin + totalHeight,
+      );
     }
-  }, [mountedIndexes, items.length, onEndReached]);
+  }, [
+    getScrollElement,
+    mountedIndexes,
+    items.length,
+    onEndReached,
+    scrollMargin,
+    totalHeight,
+  ]);
 
   return (
     <LibraryGrid.Grid
@@ -470,7 +496,8 @@ interface SavePackedGridProps {
   layout: GridLayout;
   items: Array<PackedItem>;
   totalHeight: number;
-  onEndReached?: () => void;
+  remaining?: number;
+  onEndReached?: (jumped: boolean) => void;
   lead?: CardLayoutResult;
   divider?: ReactNode;
 }
@@ -526,6 +553,7 @@ export function SavePackedGrid({
   layout,
   items: restItems,
   totalHeight: restHeight,
+  remaining = 0,
   onEndReached,
   lead,
   divider,
@@ -551,6 +579,10 @@ export function SavePackedGrid({
         hasDivider ? dividerHeight : 0,
       ),
     [lead, restItems, restHeight, hasDivider, dividerHeight],
+  );
+  const reservedHeight = reservedHeightFor(
+    remaining,
+    restItems.length > 0 ? { items: restItems, totalHeight: restHeight } : lead,
   );
   const total = useResultTotal();
   const positions = useMemo(
@@ -578,9 +610,16 @@ export function SavePackedGrid({
         layout={layout}
         items={items}
         totalHeight={totalHeight}
+        reservedHeight={reservedHeight}
         onEndReached={onEndReached}
         renderItem={renderItem}
       />
+      {reservedHeight > 0 ? (
+        <UnloadedRoom
+          className={styles.unloaded}
+          style={{ top: totalHeight, height: reservedHeight }}
+        />
+      ) : null}
       {hasDivider ? (
         <LibraryGrid.Divider ref={dividerRef} style={{ top: dividerTop }}>
           {divider}
