@@ -47,6 +47,41 @@
     display: none;
   }
 
+  /* Long lists opt in to a scrollbar. Its gutter is always reserved, so a list that grows past its viewport never shifts. */
+  [data-scrollbar] {
+    --scrollbar-size: 12px;
+    --scrollbar-inset: 0px;
+
+    scrollbar-gutter: stable;
+    scrollbar-width: auto;
+  }
+
+  [data-scrollbar]::-webkit-scrollbar:vertical {
+    display: block;
+    width: var(--scrollbar-size);
+  }
+
+  [data-scrollbar]::-webkit-scrollbar-track {
+    margin-top: var(--scrollbar-inset);
+  }
+
+  [data-scrollbar]::-webkit-scrollbar-thumb {
+    min-height: 40px;
+    background: color-mix(
+      in oklab,
+      var(--ds-foreground-tertiary) 70%,
+      transparent
+    );
+    background-clip: content-box;
+    border: 3px solid transparent;
+    border-radius: var(--ds-radius-full);
+  }
+
+  [data-scrollbar]::-webkit-scrollbar-thumb:hover,
+  [data-scrollbar]::-webkit-scrollbar-thumb:active {
+    background-color: var(--ds-foreground-tertiary);
+  }
+
   :focus:not(:focus-visible) {
     outline: none;
   }
@@ -181,6 +216,24 @@
       black calc(100% - var(--scroll-fade-end)),
       transparent
     );
+  }
+
+  /* The scrollbar stays solid while the rows beside it fade. */
+  [data-scroll-fade="vertical"][data-scrollbar][data-fade-active="on"] {
+    mask-image:
+      linear-gradient(black, black),
+      linear-gradient(
+        to bottom,
+        transparent,
+        black var(--scroll-fade-start),
+        black calc(100% - var(--scroll-fade-end)),
+        transparent
+      );
+    mask-repeat: no-repeat;
+    mask-position: right, left;
+    mask-size:
+      var(--scrollbar-size) 100%,
+      100% 100%;
   }
 
   [data-scroll-fade="horizontal"] {

@@ -1,4 +1,4 @@
-import { Button, Select, Settings, Switch } from "@pond/ui";
+import { Select, Settings, Switch } from "@pond/ui";
 import type { SourceTargetInput } from "@shared/account-contracts";
 import { describeSyncSchedule } from "@shared/sync-schedule";
 import { useState } from "react";
@@ -63,16 +63,25 @@ export function SourceSchedule({
   ];
   const value =
     draft.intervalHours === null ? DEFAULT : String(draft.intervalHours);
+  const relation = value === DEFAULT ? "Follows" : "Overrides";
   return (
     <>
       <Settings.List>
-        <Settings.Item disabled={off}>
+        <Settings.Item>
           <Settings.ItemDetails>
             <Settings.ItemTitle>Automatic Fetching</Settings.ItemTitle>
             <Settings.ItemDescription>
-              {off
-                ? "Automatic fetching is off for every source in Settings."
-                : "Turn off to fetch this source only when you ask."}
+              {off ? (
+                <>
+                  Automatic fetching is off in the{" "}
+                  <Settings.InlineLink onClick={() => openSettings("schedule")}>
+                    global schedule
+                  </Settings.InlineLink>
+                  .
+                </>
+              ) : (
+                "Turn off to fetch this source only when you ask."
+              )}
             </Settings.ItemDescription>
           </Settings.ItemDetails>
           <Settings.ItemControl>
@@ -90,7 +99,19 @@ export function SourceSchedule({
           <Settings.ItemDetails>
             <Settings.ItemTitle>Fetch Interval</Settings.ItemTitle>
             <Settings.ItemDescription>
-              Default follows your schedule in Settings.
+              {off ? (
+                "Inactive while the global schedule is off."
+              ) : draft.paused ? (
+                `${relation} the global schedule (${describeSyncSchedule(schedule)}).`
+              ) : (
+                <>
+                  {relation} the{" "}
+                  <Settings.InlineLink onClick={() => openSettings("schedule")}>
+                    global schedule
+                  </Settings.InlineLink>{" "}
+                  ({describeSyncSchedule(schedule)}).
+                </>
+              )}
             </Settings.ItemDescription>
           </Settings.ItemDetails>
           <Settings.ItemControl>
@@ -121,24 +142,6 @@ export function SourceSchedule({
                 </Select.Positioner>
               </Select.Portal>
             </Select.Root>
-          </Settings.ItemControl>
-        </Settings.Item>
-        <Settings.Item>
-          <Settings.ItemDetails>
-            <Settings.ItemTitle>Schedule in Settings</Settings.ItemTitle>
-            <Settings.ItemDescription>
-              {describeSyncSchedule(schedule)}
-            </Settings.ItemDescription>
-          </Settings.ItemDetails>
-          <Settings.ItemControl>
-            <Button
-              size="sm"
-              variant="secondary"
-              aria-label="Open Schedule Settings"
-              onClick={() => openSettings("schedule")}
-            >
-              Open
-            </Button>
           </Settings.ItemControl>
         </Settings.Item>
       </Settings.List>

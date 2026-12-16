@@ -15,10 +15,10 @@ import { getDb } from "../../db";
 import { executeBatch } from "../executor";
 import { persistSave } from "../persist-save";
 import { getAccount } from "../sync/accounts";
-import { isInteractiveTask } from "./priority";
+import { isTaskAskedFor } from "./priority";
 
 /**
- * Skips a save its Account's scope filters out. A save you saved or refreshed yourself is kept.
+ * Skips a save its Account's scope filters out. A save you saved, refreshed or resumed yourself is kept.
  * @remarks Runs on the Capture, not while the list is walked: list data is patchy, and dropping items early breaks early stop.
  */
 export function applyImportFilter(save: Save): Promise<boolean> {
@@ -82,7 +82,7 @@ async function askedForByUser(saveId: string): Promise<boolean> {
     .from(tasks)
     .where(eq(tasks.saveId, saveId))
     .all()
-    .some(isInteractiveTask);
+    .some(isTaskAskedFor);
 }
 
 /** Reads media and date from the capture, since a seeded save's columns can lag behind it. */

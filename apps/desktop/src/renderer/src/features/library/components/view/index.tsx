@@ -291,6 +291,7 @@ export function LibraryView() {
                   divider={divider}
                   related={related}
                   multiSelectActive={actions.multiSelectActive}
+                  fadeTrashed={data.mode !== "trash"}
                   onClick={actions.handleCardClick}
                   onPick={actions.handleCardPick}
                   onAuxClick={actions.handleCardAuxClick}
@@ -306,6 +307,7 @@ export function LibraryView() {
             saves={matches}
             related={related}
             multiSelectActive={actions.multiSelectActive}
+            fadeTrashed={data.mode !== "trash"}
             onClick={actions.handleCardClick}
             onPick={actions.handleCardPick}
             onAuxClick={actions.handleCardAuxClick}

@@ -17,6 +17,8 @@ interface LayoutSwitcherProps {
   /** Packed last, under a Related heading. */
   related?: ReadonlyArray<Save>;
   multiSelectActive: boolean;
+  /** Off in the Trash, where a trashed Save is at home. */
+  fadeTrashed: boolean;
   onClick: (id: string, e: React.MouseEvent) => void;
   onPick: (id: string, e: React.MouseEvent) => void;
   onAuxClick: (id: string, e: React.MouseEvent) => void;
@@ -32,6 +34,7 @@ export function LayoutSwitcher(props: LayoutSwitcherProps) {
     divider,
     related,
     multiSelectActive,
+    fadeTrashed,
     onClick,
     onPick,
     onAuxClick,
@@ -49,6 +52,7 @@ export function LayoutSwitcher(props: LayoutSwitcherProps) {
     <LibraryGridProvider
       callbacks={callbacks}
       multiSelectActive={multiSelectActive}
+      fadeTrashed={fadeTrashed}
     >
       {viewMode === "justified" ? (
         <JustifiedView {...sections} />

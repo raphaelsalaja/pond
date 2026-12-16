@@ -11,7 +11,7 @@ import type { ExternalSource } from "@pond/schema/sources";
 import { Settings, Switch } from "@pond/ui";
 import { sourcesSkippingLikes } from "@shared/import-scope";
 import { Fragment } from "react";
-import { useAccounts } from "@/features/sources";
+import { openSources, useAccounts } from "@/features/sources";
 import { usePrefs } from "@/shared/state/prefs";
 
 const SAVES = {
@@ -56,6 +56,11 @@ export function ExtensionSources() {
         const on = sourceFlag(extension.enabled, source);
         const upvotes = source === "reddit";
         const accountSkips = skipping.has(source);
+        const siteAccounts = accountSkips
+          ? accounts.filter((account) => account.source === source)
+          : [];
+        const singleAccount =
+          siteAccounts.length === 1 ? siteAccounts[0] : undefined;
         return (
           <Fragment key={source}>
             <Settings.Item>
@@ -79,17 +84,49 @@ export function ExtensionSources() {
               </Settings.ItemControl>
             </Settings.Item>
             {LIKE_SOURCES.has(source) ? (
-              <Settings.Item disabled={!on || accountSkips}>
+              <Settings.Item disabled={!on}>
                 <Settings.ItemDetails>
                   <Settings.ItemTitle>
                     {upvotes ? "Include Upvotes" : "Include Likes"}
                   </Settings.ItemTitle>
                   <Settings.ItemDescription>
-                    {accountSkips
-                      ? `Off while your ${label} Account skips ${upvotes ? "Upvotes" : "Likes"}.`
-                      : upvotes
-                        ? "Also save posts you upvote."
-                        : "Also save what you like."}
+                    {accountSkips ? (
+                      on ? (
+                        singleAccount ? (
+                          <>
+                            Skipped in your{" "}
+                            <Settings.InlineLink
+                              onClick={() =>
+                                openSources({
+                                  type: "inspect-account",
+                                  id: singleAccount.id,
+                                  page: "filters",
+                                })
+                              }
+                            >
+                              {label} account&apos;s filters
+                            </Settings.InlineLink>
+                            .
+                          </>
+                        ) : (
+                          <>
+                            Skipped by {siteAccounts.length} {label} accounts in{" "}
+                            <Settings.InlineLink onClick={() => openSources()}>
+                              Sources
+                            </Settings.InlineLink>
+                            .
+                          </>
+                        )
+                      ) : siteAccounts.length === 1 ? (
+                        `Skipped in your ${label} account's filters.`
+                      ) : (
+                        `Skipped by ${siteAccounts.length} ${label} accounts in Sources.`
+                      )
+                    ) : upvotes ? (
+                      "Save posts as soon as you upvote them, without waiting for an account fetch."
+                    ) : (
+                      "Save posts as soon as you like them, without waiting for an account fetch."
+                    )}
                   </Settings.ItemDescription>
                 </Settings.ItemDetails>
                 <Settings.ItemControl>

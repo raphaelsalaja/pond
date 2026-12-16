@@ -23,6 +23,7 @@
 
   &[data-header] {
     --scroll-fade-start-size: 0px;
+    --scrollbar-inset: var(--data-table-header-height, 36px);
     scroll-padding-top: var(--data-table-header-height, 36px);
   }
 

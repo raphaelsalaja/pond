@@ -42,7 +42,7 @@
 
 .view {
   cursor: grab;
-  fill: var(--ds-accent-tint);
+  fill: var(--canvas-accent-fill);
   stroke: var(--ds-accent);
   stroke-width: 1.5;
 }
@@ -76,7 +76,7 @@
   }
 
   &[data-kind="section"][data-selected] {
-    fill: var(--ds-accent-tint);
+    fill: var(--canvas-accent-fill);
     stroke: var(--ds-accent);
   }
 }

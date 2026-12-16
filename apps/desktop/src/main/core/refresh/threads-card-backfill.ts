@@ -176,6 +176,7 @@ export async function startThreadsCardBackfill(
 
   scan: for (let start = 0; start < posts.length; start += PAGE_SIZE) {
     if (start > 0) await nextTurn();
+    if (!db.$raw.open) break;
     const page = db
       .select({
         id: saves.id,

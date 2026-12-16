@@ -67,6 +67,7 @@ export function GridSurface() {
             ref={viewportRef}
             className={styles.main}
             data-library-grid-viewport
+            data-scrollbar=""
           >
             {view}
           </Shell.Main>

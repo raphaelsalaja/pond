@@ -90,6 +90,32 @@
   color: var(--ds-foreground-secondary);
 }
 
+.inline-link {
+  display: inline;
+  padding: 0;
+  font: inherit;
+  font-weight: var(--ds-weight-medium);
+  color: var(--ds-foreground-primary);
+  text-decoration: underline;
+  text-decoration-color: var(--ds-border-strong);
+  text-underline-offset: 2px;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: var(--ds-radius-xs);
+  transition: text-decoration-color var(--ds-duration-snap)
+    var(--ds-easing-in-out);
+
+  &:hover {
+    text-decoration-color: currentcolor;
+  }
+
+  &:focus-visible {
+    outline: var(--ds-focus-width) solid var(--ds-focus-outline);
+    outline-offset: 2px;
+  }
+}
+
 .section-details .section-title,
 .section-details .section-description {
   grid-column: 1;

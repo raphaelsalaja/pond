@@ -1,7 +1,9 @@
 import { classifyLibraryFile } from "@shared/file-format";
-import { motion } from "motion/react";
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
-import { useLibraryCardCallbacks } from "@/features/saves/components/card/context";
+import {
+  useFadeTrashed,
+  useLibraryCardCallbacks,
+} from "@/features/saves/components/card/context";
 import { HOVER_PREVIEW_DELAY_MS } from "@/features/saves/components/card/media/lib/hover-preview";
 import { useSaveCardModel } from "@/features/saves/components/card/model";
 import { Card } from "@/features/saves/components/card/parts";
@@ -24,23 +26,10 @@ import {
   useIsSelected,
 } from "@/features/saves/state/selection";
 import { useIsDepartingSave } from "@/features/saves/state/tag-picker";
-import { useIsTumbling } from "@/features/saves/state/trash-tumble";
 import type { Save } from "@/features/saves/types";
 
 interface PackedCardStyle extends React.CSSProperties {
   "--card-preview-height": string;
-}
-
-const MotionCardRoot = motion.create(Card.Root);
-
-const TUMBLE_TRANSITION = {
-  duration: 0.34,
-  ease: [0.5, 0, 0.85, 0.4] as const,
-};
-
-function tumbleTarget(id: string) {
-  const lean = (id.charCodeAt(id.length - 1) ?? 0) % 2 === 0 ? 1 : -1;
-  return { opacity: 0, y: 120, scale: 0.55, rotate: 8 * lean };
 }
 
 /** Leaving the card pauses the preview, which rejects a `play()` that hasn't started yet. */
@@ -68,7 +57,7 @@ export const SaveCard = memo(function SaveCard({
   const isPrimary = useIsPrimary(id);
   const isCursor = useIsCursor(id);
   const departing = useIsDepartingSave(id);
-  const tumbling = useIsTumbling(id);
+  const fadeTrashed = useFadeTrashed();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioHoverTimer = useRef<number | undefined>(undefined);
   const audioUrl = useMemo(() => {
@@ -191,37 +180,28 @@ export const SaveCard = memo(function SaveCard({
     </>
   );
 
-  const rootProps = {
-    role: "presentation",
-    selected: isPrimary,
-    multi: isMulti,
-    dimmed: departing,
-    "data-library-card": "",
-    "data-save-id": id,
-    "data-view": view,
-    "data-cursor": isCursor || undefined,
-    "data-pickable": onPick ? "" : undefined,
-    style,
-    draggable: true,
-    onNativeDragStart: onDragStart,
-    onNativeDragEnd: endSaveDrag,
-    onMouseEnter: armAudioPreview,
-    onMouseLeave: stopAudioPreview,
-    children,
-  };
-
   return (
     <SaveContextMenu save={save}>
-      {tumbling ? (
-        <MotionCardRoot
-          {...rootProps}
-          initial={false}
-          animate={tumbleTarget(id)}
-          transition={TUMBLE_TRANSITION}
-        />
-      ) : (
-        <Card.Root {...rootProps} />
-      )}
+      <Card.Root
+        role="presentation"
+        selected={isPrimary}
+        multi={isMulti}
+        dimmed={departing}
+        leaving={fadeTrashed && save.deletedAt !== null}
+        data-library-card=""
+        data-save-id={id}
+        data-view={view}
+        data-cursor={isCursor || undefined}
+        data-pickable={onPick ? "" : undefined}
+        style={style}
+        draggable
+        onDragStart={onDragStart}
+        onDragEnd={endSaveDrag}
+        onMouseEnter={armAudioPreview}
+        onMouseLeave={stopAudioPreview}
+      >
+        {children}
+      </Card.Root>
     </SaveContextMenu>
   );
 });
