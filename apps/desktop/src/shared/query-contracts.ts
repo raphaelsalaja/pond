@@ -23,6 +23,7 @@ import type {
   ArenaLinkQueryInputs,
   ArenaLinkQueryResults,
 } from "./arena-link-contracts";
+import type { ArrangeTarget } from "./arrange-target";
 import type { assistantSend } from "./assistant";
 import type { BulkQueryInputs, BulkQueryResults } from "./bulk-contracts";
 import type { CanvasQueryInputs, CanvasQueryResults } from "./canvas-contracts";
@@ -242,6 +243,11 @@ export interface QueryInputs
     ids: Array<string>;
     parentId: string | null;
     beforeId?: string;
+  };
+  "folders.arrangeSaves": {
+    folderId: string;
+    saveIds: Array<string>;
+    target: ArrangeTarget;
   };
 
   "library.restoreBackup": { source?: string; destination?: string };
@@ -501,6 +507,7 @@ export interface QueryResults
   "folders.templates.delete": OkSuccess;
   "folders.createWithSaves": Folder & UndoableChange;
   "folders.moveBatch": OkResult<UndoableChange>;
+  "folders.arrangeSaves": OkResult;
 
   "library.recent": Array<{
     path: string;

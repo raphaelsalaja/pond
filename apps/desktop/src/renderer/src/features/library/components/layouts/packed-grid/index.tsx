@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import type { ComponentProps, ReactNode } from "react";
+import { ArrangeLayer } from "@/features/library/components/layouts/arrange-layer";
 import { LibraryGrid } from "@/features/library/components/layouts/grid";
 import type { GridLayout } from "@/features/library/components/layouts/grid";
 import {
@@ -22,7 +23,11 @@ import type {
 } from "@/features/library/components/layouts/packing";
 import { useLibrarySaveRadius } from "@/features/library/components/layouts/save-radius";
 import { useLibraryLayoutTransition } from "@/features/library/hooks/use-library-layout-transition";
-import { SaveCard, useMultiSelectActive } from "@/features/saves";
+import {
+  SaveCard,
+  useDraggedSaveId,
+  useMultiSelectActive,
+} from "@/features/saves";
 import {
   resultNavigation,
   selection,
@@ -143,6 +148,7 @@ export function PackedGrid({
   const activeId = items.some((item) => item.id === cursor)
     ? cursor
     : undefined;
+  const draggedId = useDraggedSaveId();
   useLayoutEffect(() => resultNavigation.setLayout(items), [items]);
   const restoration = useContext(ScrollRestorationContext);
   const restorationKey = restoration?.key ?? null;
@@ -380,11 +386,14 @@ export function PackedGrid({
   );
   const visible = useMemo(() => {
     const indexes = mountedIndexes;
-    const activeIndex = items.findIndex((item) => item.id === activeId);
-    return activeIndex >= 0 && !indexes.includes(activeIndex)
-      ? [...indexes, activeIndex].sort((a, b) => a - b)
+    const held = [activeId, draggedId].flatMap((id) => {
+      const index = items.findIndex((item) => item.id === id);
+      return index >= 0 && !indexes.includes(index) ? [index] : [];
+    });
+    return held.length > 0
+      ? [...new Set([...indexes, ...held])].sort((a, b) => a - b)
       : indexes;
-  }, [activeId, items, mountedIndexes]);
+  }, [activeId, draggedId, items, mountedIndexes]);
   const runway = useMemo(() => {
     if (!onRunwayChange) return [];
     const mounted = new Set(visible);
@@ -594,6 +603,11 @@ export function SavePackedGrid({
     );
     return { ...all, dividerTop: main.dividerTop, relatedTop: end };
   }, [lead, restItems, restHeight, related, dividerHeight, headingHeight]);
+  const leadCount = lead?.items.length ?? 0;
+  const contents = useMemo(
+    () => items.slice(leadCount, leadCount + restItems.length),
+    [items, leadCount, restItems.length],
+  );
   const reservedHeight = reservedHeightFor(
     remaining,
     restItems.length > 0 ? { items: restItems, totalHeight: restHeight } : lead,
@@ -627,6 +641,11 @@ export function SavePackedGrid({
         reservedHeight={reservedHeight}
         onEndReached={onEndReached}
         renderItem={renderItem}
+      />
+      <ArrangeLayer
+        layout={layout}
+        items={contents}
+        complete={remaining === 0}
       />
       {reservedHeight > 0 ? (
         <UnloadedRoom

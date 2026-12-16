@@ -9,6 +9,8 @@ import {
 import type { SortDir } from "@/features/library/hooks/use-filtered-saves";
 import { useView } from "@/features/library/hooks/use-view";
 import type { SortKey } from "@/features/library/hooks/use-view";
+import { sortFolder } from "@/features/library/state/folder-sort";
+import { useLibraryNav } from "@/features/library/state/library-chrome";
 import {
   setIncludeSubfolders,
   useIncludeSubfolders,
@@ -22,7 +24,7 @@ import {
 } from "@/features/saves";
 import type { ItemInfoField } from "@/features/saves";
 import { usePrefs } from "@/shared/state/prefs";
-import { DETAILS, PRESETS } from "./options";
+import { DETAILS, FOLDER_SORTS, PRESETS, SORTS } from "./options";
 import type { CardDetail, Fit, Preset, Quality } from "./options";
 
 export function useViewOptions() {
@@ -33,6 +35,8 @@ export function useViewOptions() {
   const listColumns = useListColumns();
   const itemInfo = useItemInfo();
   const subfolders = useIncludeSubfolders();
+  const nav = useLibraryNav();
+  const folderId = nav?.kind === "folder" ? nav.id : null;
   const list = state.layout === "list";
 
   const details = {
@@ -114,9 +118,13 @@ export function useViewOptions() {
     setFit: (galleryFit: Fit) => {
       void patchViewer({ galleryFit });
     },
+    sorts: folderId ? FOLDER_SORTS : SORTS,
     sortKey: state.sort.key,
     sortDir: state.sort.dir,
-    setSortKey: (key: SortKey) => actions.setSort({ key, dir: state.sort.dir }),
+    setSortKey: (key: SortKey) => {
+      if (folderId) void sortFolder(folderId, key);
+      else actions.setSort({ key, dir: state.sort.dir });
+    },
     setSortDir: (dir: SortDir) => actions.setSort({ key: state.sort.key, dir }),
     subfolders,
     setSubfolders: setIncludeSubfolders,

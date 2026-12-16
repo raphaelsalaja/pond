@@ -343,7 +343,10 @@ export async function deleteFolder(
   return { ok: true };
 }
 
-function collectDescendants(id: string, all: Array<Folder>): Array<string> {
+export function collectDescendants(
+  id: string,
+  all: Array<Folder>,
+): Array<string> {
   const ids = new Set<string>();
   function visit(current: string) {
     if (ids.has(current)) return;

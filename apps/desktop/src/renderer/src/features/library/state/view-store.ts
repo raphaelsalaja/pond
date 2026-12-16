@@ -227,16 +227,18 @@ export function setInheritedQuery(inheritedQuery: Query): void {
   store.setState((s) => ({ ...s, inheritedQuery }));
 }
 
-export function useHasActiveSearch(): boolean {
-  return useSelector(store, (s) =>
-    Boolean(
-      s.q.trim() ||
-      s.query.rules.length ||
-      s.inheritedQuery.rules.length ||
-      s.semanticQuery ||
-      s.visualProbe,
-    ),
+export function hasActiveSearch(s: ViewStoreState = store.state): boolean {
+  return Boolean(
+    s.q.trim() ||
+    s.query.rules.length ||
+    s.inheritedQuery.rules.length ||
+    s.semanticQuery ||
+    s.visualProbe,
   );
+}
+
+export function useHasActiveSearch(): boolean {
+  return useSelector(store, hasActiveSearch);
 }
 
 export function useLayout(): LayoutValue {
@@ -576,6 +578,11 @@ export function setSort(next: { key: string; dir: SortDir }): void {
   persistPresentation({ sortKey: next.key, sortDir: next.dir });
 }
 
+/** Leaves the sort a link brought, for the one the open view keeps. */
+export function clearUrlSort(): void {
+  store.setState((s) => (s.urlSort ? { ...s, urlSort: null } : s));
+}
+
 const SORT_KEY_CYCLE: ReadonlyArray<string> = [
   "savedAt",
   "createdAt",
@@ -599,6 +606,7 @@ const SORT_KEY_CYCLE: ReadonlyArray<string> = [
 
 export function toggleSortDir(): void {
   const { key, dir } = currentSort();
+  if (key === "manual") return;
   setSort({ key, dir: dir === "asc" ? "desc" : "asc" });
 }
 

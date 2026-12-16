@@ -2,7 +2,7 @@ import { MANUAL_NOT_SENSITIVE_MODEL } from "@pond/schema/content-safety";
 import { Dialog } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
 import type { ConversionJob } from "@shared/conversion-contracts";
-import type { QueryResult } from "@shared/query-contracts";
+import type { QueryInput, QueryResult } from "@shared/query-contracts";
 import { act, createElement, isValidElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
@@ -17,6 +17,11 @@ import {
   folderPickerStore,
 } from "@/features/library/state/folder-picker";
 import { folders } from "@/features/library/state/folders";
+import {
+  resetFilters,
+  setSearchDraft,
+  setSort,
+} from "@/features/library/state/view-store";
 import { buildViewerMenu } from "@/features/saves/components/viewers/media-viewer/lib/menu";
 import { pool } from "@/features/saves/state/pool";
 import { selection } from "@/features/saves/state/selection";
@@ -293,7 +298,55 @@ function row(id: string, parentId: string | null) {
   };
 }
 
+const reorder = (pinnedIds: Array<string> = []) =>
+  sectionItems(
+    buildSaveMenu(fileSave(), { clipboardEmpty: true, pinnedIds }),
+    "Reorder",
+  );
+
 describe("buildSaveMenu", () => {
+  it("moves Saves from the keyboard in a Folder's Custom Order", async () => {
+    const moves: Array<QueryInput<"folders.arrangeSaves">> = [];
+    bridge.use({
+      query: {
+        "folders.arrangeSaves": (input) => {
+          moves.push(input);
+          return { ok: true };
+        },
+      },
+    });
+    await openLibraryAt("/folders/refs");
+    expect(reorder()).toBeNull();
+
+    setSort({ key: "manual", dir: "desc" });
+    const items = reorder() ?? [];
+    expect(visibleLabels(items)).toEqual([
+      "Move to Start",
+      "Move Earlier",
+      "Move Later",
+      "Move to End",
+    ]);
+    for (const item of items) if ("onClick" in item) item.onClick?.();
+    expect(moves.map((move) => move.target)).toEqual([
+      "start",
+      "earlier",
+      "later",
+      "end",
+    ]);
+    expect(moves[0]).toMatchObject({
+      folderId: "refs",
+      saveIds: ["file-save"],
+    });
+    expect(reorder(["file-save"])).toBeNull();
+
+    setSearchDraft("poster");
+    expect(reorder()).toBeNull();
+    resetFilters();
+    await openLibraryAt("/");
+    expect(reorder()).toBeNull();
+    setSort({ key: "savedAt", dir: "desc" });
+  });
+
   it("keeps the detail menu focused on file actions", () => {
     const items = buildSaveDetailMenu(fileSave(), {
       clipboardEmpty: true,

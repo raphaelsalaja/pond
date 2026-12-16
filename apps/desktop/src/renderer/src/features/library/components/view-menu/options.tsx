@@ -5,14 +5,14 @@ import {
   IconGridLayoutRows,
 } from "@pond/icons";
 import type { ReactNode } from "react";
+import type { SortKey } from "@/features/library/hooks/use-view";
 import type { LayoutValue } from "@/features/library/lib/view-prefs";
 import type { ItemInfoField } from "@/features/saves";
-import { SORT_OPTIONS } from "./sort";
 
 export type CardDetail = "name" | "info" | "extension" | "source" | "count";
 export type Quality = "fast" | "balanced" | "quality";
 export type Fit = "fit" | "fill";
-interface Option<Value extends string> {
+export interface Option<Value extends string> {
   value: Value;
   label: string;
 }
@@ -61,7 +61,33 @@ export const FITS: Array<Option<Fit>> = [
   { value: "fill", label: "Fill" },
 ];
 
-export const SORTS = SORT_OPTIONS;
+export const SORTS: Array<Option<SortKey>> = [
+  { value: "random", label: "Random" },
+  { value: "savedAt", label: "Date Saved" },
+  { value: "createdAt", label: "Date Added" },
+  { value: "editedAt", label: "Date Edited" },
+  { value: "publishedAt", label: "Date Published" },
+  { value: "title", label: "Title" },
+  { value: "type", label: "Type" },
+  { value: "creator", label: "Creator" },
+  { value: "source", label: "Source" },
+  { value: "tagName", label: "First Tag" },
+  { value: "tagCount", label: "Tag Count" },
+  { value: "rating", label: "Rating" },
+  { value: "duration", label: "Duration" },
+  { value: "width", label: "Width" },
+  { value: "height", label: "Height" },
+  { value: "dimensions", label: "Dimensions" },
+  { value: "aspectRatio", label: "Aspect Ratio" },
+  { value: "fileSize", label: "Size" },
+  { value: "fileCount", label: "Count" },
+];
+
+/** Only a Folder has an order of its own to keep. */
+export const FOLDER_SORTS: Array<Option<SortKey>> = [
+  { value: "manual", label: "Custom Order" },
+  ...SORTS,
+];
 
 export const SIZE_MIN = 80;
 export const SIZE_MAX = 360;

@@ -66,7 +66,8 @@ const layoutMarkedAt = new WeakMap<HTMLElement, number>();
 
 /**
  * Pane toggles are discrete layout changes: settled resize observers measure them on the next frame, and the grid
- * re-pack they cause glides. Every other re-pack, such as a sort, a filter or a window resize, snaps.
+ * re-pack they cause glides. So does moving Saves in a Custom Order. Every other re-pack, such as a sort, a filter
+ * or a window resize, snaps.
  */
 export function markLibraryLayoutTransition(): void {
   const viewport = document.querySelector<HTMLElement>(

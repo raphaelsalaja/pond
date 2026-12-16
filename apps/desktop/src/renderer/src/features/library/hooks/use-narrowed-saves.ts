@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { markLibraryLayoutTransition } from "@/features/library/lib/library-layout-transition";
 import { searchViewFor } from "@/features/library/lib/search-view";
 import { combineQueries } from "@/features/library/lib/smart-folders";
 import { createRowJoiner } from "@/features/library/lib/stable-rows";
@@ -55,6 +56,7 @@ import { useRelatedSaves } from "./use-related-saves";
 /** Long enough to span a pause between keystrokes, so results swap once typing stops. */
 const KEYWORD_DEBOUNCE_MS = 250;
 const NO_PINS: ReadonlyArray<string> = [];
+const NO_ORDER: ReadonlyArray<string> = [];
 /** Results depend on Save rows, folder membership, the folder tree, and tag names. */
 const LIBRARY_PAGE_MODELS = ["save", "save_folder", "folder", "tag"] as const;
 
@@ -74,7 +76,7 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
   const keywords = useSearchText();
   const nav = useLibraryNav() ?? ALL;
   const searchScope = useSearchScope(searchViewFor(nav));
-  const sortKey = useSortKey();
+  const viewSortKey = useSortKey();
   const sortDir = useSortDir();
   const randomSeed = useRandomSeed();
   const [folderViews, , viewsReady] = usePrefs("folderViews");
@@ -84,6 +86,11 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
   const folders = useFolders();
   const folderId = nav.kind === "folder" ? nav.id : null;
   const searchEverywhere = searchScope === "all" && keywords.trim().length > 0;
+  /** Custom Order belongs to the Folder, so a search of every Save falls back to the newest. */
+  const sortKey =
+    viewSortKey === "manual" && (searchEverywhere || !folderId)
+      ? "savedAt"
+      : viewSortKey;
   const recentlyAdded = !searchEverywhere && mode === "recentlyAdded";
   const postKey = !searchEverywhere && nav.kind === "post" ? nav.key : null;
   /** Random shuffles on its own seed, so entering it never rewrites the sort every other destination shares. */
@@ -221,11 +228,14 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
       }),
     [session],
   );
-  const manualOrder = folderId ? folderViews[folderId]?.manualOrder : undefined;
+  const manualOrder = useStableStrings(
+    (folderId ? folderViews[folderId]?.manualOrder : undefined) ?? NO_ORDER,
+  );
   const previousOrder = useRef(manualOrder);
   useEffect(() => {
     if (previousOrder.current !== manualOrder && sortKey === "manual") {
-      void session.load();
+      markLibraryLayoutTransition();
+      void session.reload();
     }
     previousOrder.current = manualOrder;
   }, [manualOrder, sortKey, session]);
