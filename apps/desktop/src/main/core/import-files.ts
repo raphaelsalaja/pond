@@ -34,7 +34,7 @@ interface FileImportRuntime {
 }
 
 /** Each file waits mostly on its thumbnail, so a few can be drawn side by side. */
-const FILES_AT_ONCE = 4;
+export const FILES_AT_ONCE = 4;
 
 const runtime: FileImportRuntime = {
   createFolder,
