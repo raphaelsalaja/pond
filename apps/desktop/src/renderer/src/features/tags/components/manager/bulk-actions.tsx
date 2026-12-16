@@ -18,7 +18,7 @@ function confirmBulkDelete(names: Array<string>, onDone: () => void) {
   const count = names.length;
   Dialog.confirm({
     title: `Delete ${formatPlural(count, { one: "Tag", other: "Tags" })}`,
-    description: "They will be removed from every save. This cannot be undone.",
+    description: "They will be removed from every save.",
     confirmLabel: "Delete",
     onConfirm: () => void tagOperations.deleteTags(names).then(onDone),
   });

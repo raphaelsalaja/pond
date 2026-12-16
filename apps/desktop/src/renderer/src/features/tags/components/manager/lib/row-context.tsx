@@ -85,7 +85,7 @@ export function TagRowProvider({
     }
     Dialog.confirm({
       title: "Remove Tag",
-      description: `"${name}" will be removed from every save. This cannot be undone.`,
+      description: `"${name}" will be removed from every save.`,
       confirmLabel: "Remove",
       onConfirm: () => void window.pond.query("tags.delete", { name }),
     });
