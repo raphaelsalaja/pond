@@ -3,8 +3,12 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { currentLocation, openLibraryAt } from "@/app/test/library-router";
+import { closeSave, followDeparture } from "@/features/saves/lib/save-nav";
 import {
   clearSaveSelection,
+  dropDepartedSaves,
+  selectFromGroup,
   selectOnlySave,
 } from "@/features/saves/lib/select";
 import { pool } from "@/features/saves/state/pool";
@@ -376,6 +380,66 @@ describe("Triage hotkeys", () => {
     expect(bulkEdits()).toHaveLength(1);
     expect(window.pond.tx).not.toHaveBeenCalled();
     expect(pool.get("a")?.deletedAt).not.toBeNull();
+  });
+
+  it("moves the viewer on once the results drop the Save it trashed", async () => {
+    const router = await openLibraryAt("/?save=a");
+    const stop = followDeparture("a");
+    try {
+      await press("Backspace", { code: "Backspace" });
+      await vi.waitFor(() => expect(selection.size()).toBe(0));
+      expect(currentLocation(router).search.save).toBe("a");
+      await act(async () =>
+        resultNavigation.setSource({ key: "triage", ids: ["b", "c"] }),
+      );
+      await vi.waitFor(() =>
+        expect(currentLocation(router).search.save).toBe("b"),
+      );
+    } finally {
+      stop();
+      closeSave();
+    }
+  });
+
+  it("ignores a held key", async () => {
+    await press("Backspace", { code: "Backspace", repeat: true });
+    expect(bulkEdits()).toEqual([]);
+  });
+
+  it("ignores a second press on a Save shown from a group until the results reload", async () => {
+    await act(async () => selectFromGroup("a", ["a", "b", "c"]));
+    await press("Backspace", { code: "Backspace" });
+    await press("Backspace", { code: "Backspace" });
+    expect(bulkEdits()).toHaveLength(1);
+    expect(selection.snapshot()).toEqual(["a"]);
+    await act(async () => dropDepartedSaves(new Set(["a"])));
+    expect(selection.snapshot()).toEqual(["b"]);
+    await press("Backspace", { code: "Backspace" });
+    expect(bulkEdits().map((call) => call.input)).toEqual([
+      { ids: ["a"], operation: { kind: "trash" } },
+      { ids: ["b"], operation: { kind: "trash" } },
+    ]);
+  });
+
+  it("ignores a second press when the selection reaches past the loaded results", async () => {
+    const edit = Promise.withResolvers<{ changed: number; undoId: null }>();
+    bridge.use({
+      query: {
+        "saves.bulkEdit": (input) => {
+          calls.push({ name: "saves.bulkEdit", input });
+          return edit.promise;
+        },
+      },
+    });
+    resultNavigation.setSource({ key: "triage", ids: ["a", "b"] });
+    await act(async () => selection.set(["a", "b", "c", "not-loaded"]));
+    await press("Backspace", { code: "Backspace" });
+    await press("Backspace", { code: "Backspace" });
+    expect(bulkEdits()).toHaveLength(1);
+    expect(pool.get("c")?.deletedAt).not.toBeNull();
+    await act(async () => edit.resolve({ changed: 4, undoId: null }));
+    await press("Backspace", { code: "Backspace" });
+    expect(bulkEdits()).toHaveLength(1);
   });
 
   it("restores a selected Save that is already in Trash", async () => {

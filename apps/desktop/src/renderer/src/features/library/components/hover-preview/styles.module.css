@@ -54,6 +54,13 @@
     height: calc(var(--fit-width) / var(--ratio));
   }
 
+  /* The same floor, so a lone column of tall Saves still leaves room for the bar. */
+  &[data-grid] {
+    --width: max(var(--grid-width), min(440px, 100vw - 96px));
+
+    height: var(--grid-height);
+  }
+
   &[data-zoom]:not([data-ending-style]) {
     transition:
       opacity var(--ds-duration-snap) var(--ds-easing-standard),

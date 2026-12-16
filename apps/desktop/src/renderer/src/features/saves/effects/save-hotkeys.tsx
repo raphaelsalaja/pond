@@ -375,11 +375,17 @@ export function SaveHotkeys() {
       },
       {
         hotkey: bindingKeys(shortcuts, "save.trash"),
-        callback: () => {
+        callback: (event: KeyboardEvent) => {
+          /** An open preview moves on after each Save, so a held key would trash them all. */
+          if (event.repeat) return;
           const ids = selection.snapshot();
           if (ids.length > 0) {
-            /** A second press lands before the grid drops the Saves and must not bring them back. */
-            if (ids.every(isLeavingForTrash)) return;
+            /**
+             * A second press lands before the grid drops the Saves and must not bring them back.
+             * A large selection reaches past the loaded results, so one Save on its way out speaks for the rest.
+             */
+            const anyLeft = ids.some((id) => pool.get(id)?.deletedAt === null);
+            if (!anyLeft && ids.some(isLeavingForTrash)) return;
             if (ids.every((id) => pool.get(id)?.deletedAt)) {
               void restoreSelection(ids);
             } else {

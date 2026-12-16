@@ -86,6 +86,8 @@ export {
   clearSaveSelection,
   createSelectionReconciler,
   isLibraryBackgroundTarget,
+  restoreGroup,
+  selectFromGroup,
   selectOnlySave,
   selectSaves,
 } from "./lib/select";
