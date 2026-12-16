@@ -65,8 +65,8 @@ export interface SavesReadQueryResults {
   "saves.sidebarCounts": LibrarySidebarCounts;
   "saves.queryPage": LibraryQueryPage;
   "saves.queryIds": { ids: Array<string>; revision: number; libraryId: string };
-  /** Saves close in meaning to the search that its words don't find, closest first. */
-  "saves.queryRelated": { ids: Array<string> };
+  /** Saves close in meaning to the search that its words don't find, closest first. Not `ready` while the model loads. */
+  "saves.queryRelated": { ids: Array<string>; ready: boolean };
   "saves.queryCount": { count: number };
   "saves.splitPosts": Array<SplitPostSummary>;
   "saves.get": WireSave | null;

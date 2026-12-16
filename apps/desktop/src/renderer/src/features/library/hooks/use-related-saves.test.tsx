@@ -92,6 +92,7 @@ describe("related Saves in the Library search", () => {
   let router: LibraryTestRouter;
   let pages: (keywords: string, paged: boolean) => LibraryQueryPage;
   let related: (keywords: string) => Promise<Array<string>>;
+  let ready: () => boolean;
   const relatedSearches: Array<string> = [];
 
   async function open(ai: { semanticSearch: boolean }) {
@@ -115,7 +116,8 @@ describe("related Saves in the Library search", () => {
         "saves.queryRelated": async (input) => {
           const { keywords = "" } = LibraryQueryRequestSchema.parse(input);
           relatedSearches.push(keywords);
-          return { ids: await related(keywords) };
+          const ids = await related(keywords);
+          return { ids: ready() ? ids : [], ready: ready() };
         },
         "saves.getMany": async (input) => {
           const { ids } = SaveIdsSchema.parse(input);
@@ -141,6 +143,7 @@ describe("related Saves in the Library search", () => {
     commits.length = 0;
     pages = (keywords) => (keywords ? page(["w1", "w2"]) : page([]));
     related = async () => ["r1", "r2"];
+    ready = () => true;
     for (const id of ["w1", "w2", "r1", "r2"]) {
       const save = normalise(row(id));
       if (!save) throw new Error("Invalid fixture");
@@ -210,6 +213,20 @@ describe("related Saves in the Library search", () => {
     ).toEqual([]);
   });
 
+  it("never counts the last search's related Saves in the total of a longer list", async () => {
+    await open({ semanticSearch: true });
+    await search("kitchen");
+    expect(paging.total).toBe(4);
+    pages = () => page(["w1"], { total: 702, nextCursor: CURSOR });
+    related = async () => ["r1"];
+    commits.length = 0;
+    await search("kitchens", 300);
+    expect(paging.total).toBe(702);
+    await wait(700);
+    expect(paging.total).toBe(703);
+    expect([...new Set(commits.map((at) => at.total))]).toEqual([4, 702, 703]);
+  });
+
   it("searches once for the same words, however many pages follow", async () => {
     pages = (keywords, paged) =>
       !keywords
@@ -239,6 +256,44 @@ describe("related Saves in the Library search", () => {
     await act(async () => answers.at(-1)?.([]));
     expect(paging.settledEmpty).toBe(true);
     expect(paging.loading).toBe(false);
+  });
+
+  it("asks again while the model loads, without holding up the words", async () => {
+    ready = () => relatedSearches.length > 2;
+    await open({ semanticSearch: true });
+    await search("kitchen", 700);
+    expect(ids()).toEqual(["w1", "w2"]);
+    expect(paging.loading).toBe(false);
+    await wait(2000);
+    expect(ids()).toEqual(["w1", "w2", "r1", "r2"]);
+    await wait(30_000);
+    expect(relatedSearches).toHaveLength(3);
+  });
+
+  it("says there are no matches while the model loads, then shows related ones", async () => {
+    let loaded = false;
+    pages = () => page([]);
+    ready = () => loaded;
+    await open({ semanticSearch: true });
+    await search("kitchen", 500);
+    expect(paging.settledEmpty).toBe(true);
+    expect(paging.loading).toBe(false);
+    loaded = true;
+    await wait(2000);
+    expect(ids()).toEqual(["r1", "r2"]);
+  });
+
+  it("stops asking for a model that never loads, and for words since changed", async () => {
+    ready = () => false;
+    await open({ semanticSearch: true });
+    await search("kitchen", 700);
+    await search("garden", 60_000);
+    expect(relatedSearches.filter((words) => words === "garden")).toHaveLength(
+      6,
+    );
+    expect(relatedSearches.lastIndexOf("kitchen")).toBeLessThan(
+      relatedSearches.indexOf("garden"),
+    );
   });
 
   it("keeps the last ones up while typing, without repeating a Save", async () => {

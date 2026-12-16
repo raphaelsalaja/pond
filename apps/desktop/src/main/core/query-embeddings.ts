@@ -70,6 +70,8 @@ const EMBEDDING_IDLE_MS = 60_000;
  * running, so a later query still gets the model once it lands.
  */
 const QUERY_EMBEDDING_BUDGET_MS = 4000;
+/** Shorter, because the Library asks again while the model loads, and says "no matches" only after this. */
+const RELATED_EMBEDDING_BUDGET_MS = 1500;
 
 const LAPSED = Symbol("lapsed");
 
@@ -419,11 +421,6 @@ export async function encodeQueryEmbeddings(
   return result;
 }
 
-/** What every search vector shares, from a search with no words. It only changes with the model. */
-let emptySearchVector: Array<number> | null = null;
-/** A sync reload repeats the open search, which must not keep the model loaded. */
-let lastDistinctSearch: { text: string; vector: Array<number> } | null = null;
-
 /**
  * What sets one search apart from any other, as a unit vector.
  *
@@ -440,32 +437,54 @@ export function distinctSearchVector(
   );
 }
 
-/** A search measured apart from what all searches share, or null when the text index is off or the model isn't ready. */
+/**
+ * Resolves null while the model is still loading. The load carries on, and asking again for the
+ * same search joins it instead of starting over.
+ */
+export function createDistinctSearch(
+  embed: (texts: ReadonlyArray<string>) => Promise<Array<Array<number>>>,
+): (query: string) => Promise<Array<number> | null> {
+  /** What every search vector shares, from a search with no words. It only changes with the model. */
+  let shared: Array<number> | null = null;
+  /** A sync reload repeats the open search, which must not keep the model loaded. */
+  let last: { query: string; vector: Promise<Array<number>> } | null = null;
+
+  async function encode(query: string): Promise<Array<number>> {
+    const texts = [query, ...(shared ? [] : [""])].map(embeddingSearchQuery);
+    const [search, empty] = await embed(texts);
+    shared ??= empty ?? null;
+    if (!search || !shared) throw new Error("The model returned no vector");
+    return distinctSearchVector(search, shared);
+  }
+
+  return (query) => {
+    if (last?.query !== query) {
+      const current = { query, vector: encode(query) };
+      last = current;
+      current.vector.catch(() => {
+        if (last === current) last = null;
+      });
+    }
+    return raceEmbeddingBudget(last.vector, RELATED_EMBEDDING_BUDGET_MS);
+  };
+}
+
+const distinctSearch = createDistinctSearch((texts) =>
+  embeddingText.use(async (bundle) => {
+    const vectors: Array<Array<number>> = [];
+    for (const text of texts) vectors.push(await embedQuery(bundle, text));
+    return vectors;
+  }),
+);
+
+/** A search measured apart from what all searches share, or null when the text index is off. */
 export async function encodeDistinctSearch(
   query: string,
-): Promise<VersionedVector | null> {
+): Promise<VersionedVector | "loading" | null> {
   const trimmed = query.trim();
   if (!trimmed || !(await getPrefs()).ai.semanticSearch) return null;
-  const text = embeddingSearchQuery(trimmed);
-  if (lastDistinctSearch?.text !== text) {
-    const vector = await raceEmbeddingBudget(
-      embeddingText.use(async (bundle) => {
-        emptySearchVector ??= await embedQuery(
-          bundle,
-          embeddingSearchQuery(""),
-        );
-        return distinctSearchVector(
-          await embedQuery(bundle, text),
-          emptySearchVector,
-        );
-      }),
-      QUERY_EMBEDDING_BUDGET_MS,
-    );
-    if (vector === null) return null;
-    lastDistinctSearch = { text, vector };
-    return { model: textEmbeddingVersion(), vector };
-  }
-  return { model: textEmbeddingVersion(), vector: lastDistinctSearch.vector };
+  const vector = await distinctSearch(trimmed);
+  return vector ? { model: textEmbeddingVersion(), vector } : "loading";
 }
 
 export function encodeClassificationLabelEmbeddings(

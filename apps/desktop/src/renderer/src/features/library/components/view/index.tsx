@@ -203,7 +203,7 @@ export function LibraryView() {
       !data.paging.settledEmpty;
     if (unsettled) return;
     publishedKey.current = key;
-    libraryViewContext.set(data.filteredIds, data.mode);
+    libraryViewContext.set(data.filteredIds, data.mode, data.paging.total);
     /** Inbox review covers this grid and publishes its own queue, so the viewer steps through that instead. */
     if (!reviewing) {
       resultNavigation.setSource({

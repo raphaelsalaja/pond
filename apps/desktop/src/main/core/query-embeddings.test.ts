@@ -7,6 +7,7 @@ import { EMBEDDING_MODEL } from "../../shared/on-device-models";
 import { reciprocalRankFusion } from "../lib/rank-fusion";
 import {
   cosineSimilarity,
+  createDistinctSearch,
   distinctSearchVector,
   embeddingModelCacheComplete,
   embeddingQueryText,
@@ -185,6 +186,45 @@ describe("raceEmbeddingBudget", () => {
     await expect(raced).resolves.toBeNull();
     /** The late rejection must not surface as an unhandled rejection, which vitest would report. */
     await vi.advanceTimersByTimeAsync(30);
+  });
+});
+
+describe("createDistinctSearch", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("answers while the model loads, then joins that load instead of starting another", async () => {
+    const loads: Array<ReadonlyArray<string>> = [];
+    const search = createDistinctSearch(async (texts) => {
+      loads.push(texts);
+      await new Promise((resolve) => {
+        setTimeout(resolve, 5000);
+      });
+      return texts.map((_, index) => toward(index === 0 ? 1 : 0, index));
+    });
+    const first = search("kitchen");
+    await vi.advanceTimersByTimeAsync(4000);
+    await expect(first).resolves.toBeNull();
+    const second = search("kitchen");
+    await vi.advanceTimersByTimeAsync(1000);
+    await expect(second).resolves.toHaveLength(embeddingDimensions());
+    expect(loads).toHaveLength(1);
+  });
+
+  it("loads again after a load that failed", async () => {
+    let fail = true;
+    const search = createDistinctSearch(async (texts) => {
+      if (fail) throw new Error("load failed");
+      return texts.map((_, index) => toward(index === 0 ? 1 : 0, index));
+    });
+    await expect(search("kitchen")).rejects.toThrow("load failed");
+    fail = false;
+    await expect(search("kitchen")).resolves.not.toBeNull();
   });
 });
 
