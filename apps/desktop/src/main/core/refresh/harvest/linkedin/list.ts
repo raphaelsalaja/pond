@@ -238,6 +238,34 @@ async function inPageLinkedInSavedPosts(
     }
   }
 
+  async function waitForResults(): Promise<void> {
+    for (let attempt = 0; attempt < args.discoverTries; attempt++) {
+      if (document.querySelector(RESULT)) return;
+      if (CHECKPOINT.test(location.pathname)) return;
+      await sleep(500);
+    }
+  }
+
+  /**
+   * A page that shows your saved posts is signed in, whatever its API answered, so those posts still count.
+   * Reads only what is already there: LinkedIn restricts accounts that keep asking after a refusal.
+   */
+  async function readShown(
+    failure: ListFailure,
+    start: number,
+  ): Promise<ListHarvestResult> {
+    if (failure.cause !== "refused" && failure.cause !== "sign_in") {
+      return turnedAway(failure);
+    }
+    if (entries.length === 0) await waitForResults();
+    if (CHECKPOINT.test(location.pathname)) return checkpoint();
+    ingest(norm.renderedEntries(document));
+    if (entries.length === 0) return turnedAway(failure);
+    return start > 0
+      ? { ...unfinished(start), failure }
+      : { ...stopped(false), failure };
+  }
+
   /** Returns null when the first page reads no posts, so the rendered list gets a look before anything is concluded. */
   async function walkQuery(query: string): Promise<ListHarvestResult | null> {
     const resumed = Number(args.resumeCursor);
@@ -252,11 +280,14 @@ async function inPageLinkedInSavedPosts(
       }
       const fetched = await fetchPage(query, start);
       if (fetched.kind === "stopped") {
-        return turnedAway({
-          stage: "list_request",
-          cause: fetched.cause,
-          status: fetched.status,
-        });
+        return readShown(
+          {
+            stage: "list_request",
+            cause: fetched.cause,
+            status: fetched.status,
+          },
+          start,
+        );
       }
       if (fetched.kind === "rate_limited") {
         if (page > 0) return unfinished(start);
@@ -302,11 +333,7 @@ async function inPageLinkedInSavedPosts(
   /** Reads what the page renders and presses its own "Show more results"; it can't tell the list is whole, so it never sets `complete`. */
   async function walkRendered(): Promise<ListHarvestResult> {
     globalThis.__pondHarvestCursor = null;
-    for (let attempt = 0; attempt < args.discoverTries; attempt++) {
-      if (document.querySelector(RESULT)) break;
-      if (CHECKPOINT.test(location.pathname)) return checkpoint();
-      await sleep(500);
-    }
+    await waitForResults();
     let knownStreak = 0;
     let stalls = 0;
     for (let page = 0; page < args.maxPages; page++) {

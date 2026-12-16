@@ -219,10 +219,10 @@ export async function syncListSource(
     return;
   }
 
+  if (harvest.failure) {
+    await logTurnedAway(source, partition, harvest.failure);
+  }
   if (!harvest.ok) {
-    if (harvest.failure) {
-      await logTurnedAway(source, partition, harvest.failure);
-    }
     const turnedAway = turnedAwayNote(source, harvest.failure);
     if (turnedAway) {
       await patchAccountSync(accountId, { lastError: turnedAway });
@@ -280,6 +280,11 @@ export async function syncListSource(
   }
 
   const gaps: Array<string> = [];
+  if (harvest.failure) {
+    gaps.push(
+      `${sourceLabel(source)} refused the rest of the list, so older posts may be missing.`,
+    );
+  }
   const dualHarvest = COMBINED_LISTS.has(source);
   let combined =
     dualHarvest && !plan.collections

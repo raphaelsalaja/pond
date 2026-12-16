@@ -44,6 +44,8 @@ export type ListHarvestResult =
       resumeCursor?: string;
       /** The walk read every item, so a known item missing from it has left the list. */
       complete?: boolean;
+      /** The list was turned away partway, so `entries` holds only what could still be read. */
+      failure?: ListFailure;
     }
   | {
       ok: false;
