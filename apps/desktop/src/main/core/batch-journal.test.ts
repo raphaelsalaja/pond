@@ -154,9 +154,68 @@ it("retains recovery data when rollback fails so reopening can retry", async () 
     }),
   ).rejects.toThrow("recovery could not finish");
   expect(await readdir(join(root, ".transactions"))).toEqual(["retry"]);
-  await rm(`${info("a")}.pond-restore`, { recursive: true });
+  for (const id of ["a", "b"]) {
+    await rm(`${info(id)}.pond-restore`, { recursive: true, force: true });
+  }
   await recoverBatchJournal(root, () => false);
   expect(await readFile(info("a"), "utf8")).toBe("original-a");
+  expect(await readFile(info("b"), "utf8")).toBe("original-b");
+});
+it("waits for a write still running before it restores the files", async () => {
+  const { root, transactions, info } = await fixture();
+  const started = Promise.withResolvers<void>();
+  const failed = Promise.withResolvers<void>();
+  await expect(
+    runRecoverableBatch({
+      root,
+      batchId: "overlap",
+      transactions,
+      async applyDisk(tx) {
+        if (tx.id === "a") {
+          await started.promise;
+          failed.resolve();
+          throw new Error("disk full");
+        }
+        started.resolve();
+        await failed.promise;
+        await writeFile(info("b"), "late");
+      },
+      commitIndex() {},
+      onCleanupError(error) {
+        throw error;
+      },
+    }),
+  ).rejects.toThrow("disk full");
+  expect(await readFile(info("a"), "utf8")).toBe("original-a");
+  expect(await readFile(info("b"), "utf8")).toBe("original-b");
+});
+it("keeps the order of several changes to one Save", async () => {
+  const { root, transactions } = await fixture();
+  const [first, other] = transactions;
+  if (!first || !other) throw new Error("The fixture has two Saves.");
+  const last: Transaction = {
+    kind: "update",
+    model: "save",
+    id: "a",
+    patch: { rating: 2 },
+    before: { rating: 5 },
+  };
+  const finished: Array<Transaction> = [];
+  await runRecoverableBatch({
+    root,
+    batchId: "order",
+    transactions: [first, other, last],
+    async applyDisk(tx) {
+      if (tx === first) await readdir(root);
+      finished.push(tx);
+    },
+    commitIndex() {},
+    onCleanupError(error) {
+      throw error;
+    },
+  });
+  expect(finished).toHaveLength(3);
+  expect(finished.indexOf(first)).toBeLessThan(finished.indexOf(last));
 });
 it("backs up originals for destructive transactions and removes files created by an interrupted transaction", async () => {
   const { root, info } = await fixture();
