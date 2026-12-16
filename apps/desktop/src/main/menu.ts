@@ -17,9 +17,32 @@ let activeDeps: AppMenuDeps | null = null;
 let recentEntries: Array<RecentMenuEntry> = [];
 let unsubscribePrefs: (() => void) | undefined;
 
+/** Every Save you open changes the recents, so the menu waits until you stop before it is built again. */
+const RECENTS_SETTLE_MS = 400;
+
+let recentsTimer: NodeJS.Timeout | undefined;
+
+function sameEntries(
+  left: ReadonlyArray<RecentMenuEntry>,
+  right: ReadonlyArray<RecentMenuEntry>,
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every(
+      ({ id, title }, at) => id === right[at]?.id && title === right[at].title,
+    )
+  );
+}
+
+/** The window sends these again whenever any Save changes, so an unchanged list leaves the menu alone. */
 export function setMenuRecents(entries: Array<RecentMenuEntry>): void {
-  recentEntries = entries.slice(0, RECENTS_MENU_CAP);
-  if (activeDeps) buildAndSetMenu(activeDeps);
+  const next = entries.slice(0, RECENTS_MENU_CAP);
+  if (sameEntries(next, recentEntries)) return;
+  recentEntries = next;
+  clearTimeout(recentsTimer);
+  recentsTimer = setTimeout(() => {
+    if (activeDeps) buildAndSetMenu(activeDeps);
+  }, RECENTS_SETTLE_MS);
 }
 
 export function installAppMenu(deps: AppMenuDeps): void {
