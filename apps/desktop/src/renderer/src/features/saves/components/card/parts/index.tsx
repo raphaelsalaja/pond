@@ -62,13 +62,17 @@ function cancelPress(event: React.MouseEvent) {
   event.stopPropagation();
 }
 
-/** Pointer-only: the keyboard selects through the listbox, so the circle never takes a tab stop. */
+/**
+ * Pointer-only: the keyboard selects through the listbox, so the circle never takes a tab stop. Its own name keeps the
+ * checkbox from searching the whole page for a `<label>` each time a card mounts.
+ */
 function Pick({ className, onClick, ...props }: PickProps) {
   return (
     <Checkbox.Root
       variant="media"
       tabIndex={-1}
       aria-hidden
+      aria-label="Select"
       className={cn(styles.pick, className)}
       onPointerDown={stopPropagation}
       onMouseDown={cancelPress}

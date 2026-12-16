@@ -23,40 +23,47 @@ function versionIsCurrent(
   return (hydrationVersions.get(id) ?? 0) === requestedVersions.get(id);
 }
 
-export async function ensureSaves(ids: ReadonlyArray<string>): Promise<void> {
+/** Saves read per request. The main process reads them in one go, and a long scroll can ask for thousands. */
+const READ_SIZE = 250;
+
+/** Reads these Saves and returns the ones nothing newer replaced meanwhile. */
+async function readSaves(ids: ReadonlyArray<string>): Promise<Array<Save>> {
+  const requestedVersions = versionsFor(ids);
+  const read: Array<Save> = [];
+  for (let at = 0; at < ids.length; at += READ_SIZE) {
+    const rows = SavePatchesSchema.parse(
+      await window.pond.query("saves.getMany", {
+        ids: ids.slice(at, at + READ_SIZE),
+      }),
+    );
+    for (const row of rows) {
+      const save = normalise(row);
+      if (save) read.push(save);
+    }
+  }
+  return read.filter((save) => versionIsCurrent(save.id, requestedVersions));
+}
+
+/** Loads the Saves the pool doesn't hold, and returns the ids it loaded. */
+export async function ensureSaves(
+  ids: ReadonlyArray<string>,
+): Promise<ReadonlyArray<string>> {
   const missing: Array<string> = [];
   for (const id of ids) {
     if (!pool.get(id)) missing.push(id);
   }
-  if (missing.length === 0) return;
-  const requestedVersions = versionsFor(missing);
-  const rows = SavePatchesSchema.parse(
-    await window.pond.query("saves.getMany", { ids: missing }),
+  if (missing.length === 0) return [];
+  const loaded = (await readSaves(missing)).filter(
+    (save) => !pool.get(save.id),
   );
-  const normalised = rows
-    .map((row) => normalise(row))
-    .filter(
-      (row): row is Save =>
-        row !== null &&
-        !pool.get(row.id) &&
-        versionIsCurrent(row.id, requestedVersions),
-    );
-  if (normalised.length > 0) bulkUpsertSaves(normalised);
+  if (loaded.length > 0) bulkUpsertSaves(loaded);
+  return loaded.map((save) => save.id);
 }
 
 export async function reloadSaves(ids: ReadonlyArray<string>): Promise<void> {
   if (ids.length === 0) {
     return;
   }
-  const requestedVersions = versionsFor(ids);
-  const rows = SavePatchesSchema.parse(
-    await window.pond.query("saves.getMany", { ids: [...ids] }),
-  );
-  const normalised = rows
-    .map((row) => normalise(row))
-    .filter(
-      (row): row is Save =>
-        row !== null && versionIsCurrent(row.id, requestedVersions),
-    );
-  if (normalised.length > 0) bulkUpsertSaves(normalised);
+  const loaded = await readSaves(ids);
+  if (loaded.length > 0) bulkUpsertSaves(loaded);
 }

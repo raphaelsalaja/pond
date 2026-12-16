@@ -24,7 +24,6 @@ export function querySidebarCounts(
         untagged: sql<number>`sum(case when json_array_length(coalesce(${saves.tags},'[]'))=0 then 1 else 0 end)`,
         uncategorized: sql<number>`sum(case when not exists(select 1 from save_folders where save_id=${saves.id}) then 1 else 0 end)`,
         recentlyAdded: sql<number>`sum(case when ${saves.savedAt} >= ${recentlyAddedSince(now)} then 1 else 0 end)`,
-        notes: sql<number>`sum(case when ${noteSaveWhere()} then 1 else 0 end)`,
         inbox: sql<number>`sum(case when ${saves.inboxState} = 'review' then 1 else 0 end)`,
         inboxSnoozed: sql<number>`sum(case when ${saves.inboxState} = 'snoozed' then 1 else 0 end)`,
       })
@@ -69,7 +68,13 @@ export function querySidebarCounts(
               .where(and(live, inArray(saves.id, [...recentIds])))
               .get()?.n ?? 0),
       splitPosts: countSplitPosts(db, hiddenFolderIds),
-      notes: rows?.notes ?? 0,
+      /** Counted alone, so the totals above read only their narrow index. */
+      notes:
+        db
+          .select({ n: count() })
+          .from(saves)
+          .where(and(live, noteSaveWhere()))
+          .get()?.n ?? 0,
       trash:
         db
           .select({ n: count() })

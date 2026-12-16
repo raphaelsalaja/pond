@@ -1,6 +1,6 @@
 import { EMPTY_QUERY } from "@pond/schema/filters";
 import type { LibraryQueryPage } from "@shared/library-query";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQuerySession } from "./query-session";
 
 function deferred<T>() {
@@ -21,6 +21,10 @@ function page(ids: Array<string>, more = false): LibraryQueryPage {
       : null,
   };
 }
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("query session", () => {
   it("discards an older reply after the user changes scope", async () => {
     const first = deferred<LibraryQueryPage>();
@@ -33,7 +37,8 @@ describe("query session", () => {
         refresh: async (ids) => {
           hydrated.push([...ids]);
         },
-        ensure: async () => {},
+        ensure: async () => [],
+        idle: async () => {},
       },
       () => {},
     );
@@ -59,7 +64,8 @@ describe("query session", () => {
         },
         ids: async () => ({ ids: [] }),
         refresh: async () => {},
-        ensure: async () => {},
+        ensure: async () => [],
+        idle: async () => {},
       },
       () => {},
     );
@@ -84,15 +90,17 @@ describe("query session", () => {
           steps.push(rows.length);
           await gate.promise;
         },
-        ensure: async () => {},
+        ensure: async () => [],
+        idle: async () => {},
       },
       () => {},
     );
     session.setRequest({ query: EMPTY_QUERY });
     await session.load();
     gate.resolve();
-    await vi.waitFor(() => expect(steps).toEqual([500, 500, 200]));
+    await vi.waitFor(() => expect(steps).toEqual([250, 250, 250, 250, 200]));
 
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 60_000 });
     steps.length = 0;
     gate = deferred<void>();
     await session.load();
@@ -100,7 +108,64 @@ describe("query session", () => {
     gate.resolve();
     await gate.promise;
     await Promise.resolve();
-    expect(steps).toEqual([500]);
+    expect(steps).toEqual([250]);
+  });
+  it("refreshes a row again only once a minute has passed", async () => {
+    const start = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now: start });
+    const refreshed: Array<ReadonlyArray<string>> = [];
+    const session = createQuerySession(
+      {
+        page: async () => page(["fetched", "held"]),
+        ids: async () => ({ ids: [] }),
+        refresh: async (rows) => {
+          refreshed.push(rows);
+        },
+        ensure: async () => (refreshed.length === 0 ? ["fetched"] : []),
+        idle: async () => {},
+      },
+      () => {},
+    );
+    session.setRequest({ query: EMPTY_QUERY });
+    await session.load();
+    await vi.waitFor(() => expect(refreshed).toEqual([["held"]]));
+
+    vi.setSystemTime(start + 59_000);
+    await session.load();
+    expect(refreshed).toEqual([["held"]]);
+
+    vi.setSystemTime(start + 60_000);
+    await session.load();
+    await vi.waitFor(() =>
+      expect(refreshed).toEqual([["held"], ["fetched", "held"]]),
+    );
+  });
+  it("waits for the app to be idle between refresh steps", async () => {
+    const ids = Array.from({ length: 600 }, (_, index) => `save-${index}`);
+    const steps: Array<number> = [];
+    const waiting = deferred<void>();
+    const idle = deferred<void>();
+    const session = createQuerySession(
+      {
+        page: async () => page(ids),
+        ids: async () => ({ ids: [] }),
+        refresh: async (rows) => {
+          steps.push(rows.length);
+        },
+        ensure: async () => [],
+        idle: () => {
+          waiting.resolve();
+          return idle.promise;
+        },
+      },
+      () => {},
+    );
+    session.setRequest({ query: EMPTY_QUERY });
+    await session.load();
+    await waiting.promise;
+    expect(steps).toEqual([250]);
+    idle.resolve();
+    await vi.waitFor(() => expect(steps).toEqual([250, 250, 100]));
   });
   it("asks for a larger page when the caller sets one", async () => {
     const limits: Array<number | undefined> = [];
@@ -112,7 +177,8 @@ describe("query session", () => {
         },
         ids: async () => ({ ids: [] }),
         refresh: async () => {},
-        ensure: async () => {},
+        ensure: async () => [],
+        idle: async () => {},
       },
       () => {},
     );
@@ -129,7 +195,8 @@ describe("query session", () => {
         page: async () => page([]),
         ids: () => response.promise,
         refresh: async () => {},
-        ensure: async () => {},
+        ensure: async () => [],
+        idle: async () => {},
       },
       () => {},
     );
@@ -146,7 +213,8 @@ describe("query session", () => {
           page(request.keywords ? ["match"] : ["a", "b"]),
         ids: async () => ({ ids: [] }),
         refresh: async () => {},
-        ensure: async () => {},
+        ensure: async () => [],
+        idle: async () => {},
       },
       () => {},
     );
@@ -166,7 +234,8 @@ describe("query session", () => {
         page: async () => page(["a"]),
         ids: async () => ({ ids: [] }),
         refresh: async () => {},
-        ensure: async () => {},
+        ensure: async () => [],
+        idle: async () => {},
       },
       () => {},
     );
@@ -181,7 +250,8 @@ describe("query session", () => {
         page: async () => page(["a"]),
         ids: async () => ({ ids: [] }),
         refresh: async () => {},
-        ensure: async () => {},
+        ensure: async () => [],
+        idle: async () => {},
       },
       () => {},
     );
@@ -207,7 +277,8 @@ describe("query session", () => {
         },
         ids: async () => ({ ids: [] }),
         refresh: async () => {},
-        ensure: async () => {},
+        ensure: async () => [],
+        idle: async () => {},
       },
       () => {},
     );
@@ -225,7 +296,8 @@ describe("query session", () => {
         page: async () => structuredClone(next),
         ids: async () => ({ ids: [] }),
         refresh: async () => {},
-        ensure: async () => {},
+        ensure: async () => [],
+        idle: async () => {},
       },
       () => {},
     );
@@ -246,7 +318,8 @@ describe("query session", () => {
         },
         ids: async () => ({ ids: [] }),
         refresh: async () => {},
-        ensure: async () => {},
+        ensure: async () => [],
+        idle: async () => {},
       },
       () => {},
     );
@@ -270,8 +343,10 @@ describe("query session", () => {
         refresh: async (ids) => {
           refreshed.push([...ids]);
         },
+        idle: async () => {},
         ensure: async (ids) => {
           ensured.push([...ids]);
+          return [];
         },
       },
       (state) => states.push(state.loading),
@@ -289,6 +364,32 @@ describe("query session", () => {
     ]);
     expect(states).toEqual([false]);
   });
+  it("refreshes only the rows it did not just load", async () => {
+    const refreshed: Array<Array<string>> = [];
+    const held = new Set(["b"]);
+    const session = createQuerySession(
+      {
+        page: async ({ cursor }) =>
+          cursor ? page(["c", "d"]) : page(["a", "b"], true),
+        ids: async () => ({ ids: [] }),
+        refresh: async (ids) => {
+          refreshed.push([...ids]);
+        },
+        idle: async () => {},
+        ensure: async (ids) => {
+          const missing = ids.filter((id) => !held.has(id));
+          for (const id of missing) held.add(id);
+          return missing;
+        },
+      },
+      () => {},
+    );
+    session.setRequest({ query: EMPTY_QUERY });
+    await session.load();
+    await session.load(true);
+    expect(refreshed).toEqual([["b"]]);
+    expect(session.snapshot().page?.ids).toEqual(["a", "b", "c", "d"]);
+  });
   it("shows a new scope's results without waiting for its rows to refresh", async () => {
     const refresh = deferred<void>();
     const session = createQuerySession(
@@ -296,7 +397,8 @@ describe("query session", () => {
         page: async () => page(["a", "b"]),
         ids: async () => ({ ids: [] }),
         refresh: () => refresh.promise,
-        ensure: async () => {},
+        ensure: async () => [],
+        idle: async () => {},
       },
       () => {},
     );

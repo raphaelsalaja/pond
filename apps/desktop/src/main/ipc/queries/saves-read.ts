@@ -217,6 +217,7 @@ export const savesReadQueries = {
         .object({ savedAt: z.number(), id: z.string().min(1) })
         .nullable()
         .catch(null),
+      completeOnly: FlagParam,
     }),
     async (params) => {
       const startedAt = Date.now();
@@ -225,11 +226,14 @@ export const savesReadQueries = {
       const after = cursor
         ? sql`(${saves.savedAt}, ${saves.id}) < (${cursor.savedAt}, ${cursor.id})`
         : undefined;
+      const listed = params.completeOnly
+        ? and(isNull(saves.deletedAt), eq(saves.status, "complete"))
+        : undefined;
       const db = await getDb();
       const rows = await db
         .select(SAVE_LIST_COLUMNS)
         .from(saves)
-        .where(after)
+        .where(and(listed, after))
         .orderBy(desc(saves.savedAt), desc(saves.id))
         .limit(limit + 1);
       const pageRows = rows.slice(0, limit);
@@ -239,7 +243,7 @@ export const savesReadQueries = {
       );
       const totalRow = cursor
         ? null
-        : (await db.select({ value: count() }).from(saves))[0];
+        : (await db.select({ value: count() }).from(saves).where(listed))[0];
       const listRows = pageRows.map(({ rawSlim, ...rest }) => ({
         ...rest,
         rawJson: rawSlim,
