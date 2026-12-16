@@ -1,3 +1,15 @@
+.related {
+  padding-block: var(--ds-space-2xl) var(--ds-space-lg);
+  margin: 0;
+  font-size: var(--ds-text-small);
+  font-weight: var(--ds-weight-medium);
+  color: var(--ds-foreground-tertiary);
+
+  &[data-first] {
+    padding-top: 0;
+  }
+}
+
 .unloaded {
   position: absolute;
   inset-inline: 0;

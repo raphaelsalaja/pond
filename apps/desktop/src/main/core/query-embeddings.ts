@@ -372,6 +372,19 @@ export function queryEmbeddingChannels(
   };
 }
 
+async function embedQuery(
+  { model, tokenizer }: EmbeddingTextBundle,
+  text: string,
+): Promise<Array<number>> {
+  const inputs = tokenizeEmbeddingTexts(
+    (batch, options) => tokenizer(batch, options),
+    [text],
+  );
+  return sentenceVector(
+    SentenceEmbeddingOutputSchema.parse(await model(inputs)),
+  );
+}
+
 export async function encodeQueryEmbeddings(
   query: string,
   media: Array<MediaType>,
@@ -385,15 +398,9 @@ export async function encodeQueryEmbeddings(
   if (!channels.text && !channels.media) return {};
 
   const vector = await raceEmbeddingBudget(
-    embeddingText.use(async ({ model, tokenizer }) => {
-      const inputs = tokenizeEmbeddingTexts(
-        (batch, options) => tokenizer(batch, options),
-        [embeddingQueryText(task, trimmed)],
-      );
-      return sentenceVector(
-        SentenceEmbeddingOutputSchema.parse(await model(inputs)),
-      );
-    }),
+    embeddingText.use((bundle) =>
+      embedQuery(bundle, embeddingQueryText(task, trimmed)),
+    ),
     QUERY_EMBEDDING_BUDGET_MS,
   );
   if (vector === null) {
@@ -410,6 +417,55 @@ export async function encodeQueryEmbeddings(
     result.media = { model: mediaEmbeddingVersion(), vector };
   }
   return result;
+}
+
+/** What every search vector shares, from a search with no words. It only changes with the model. */
+let emptySearchVector: Array<number> | null = null;
+/** A sync reload repeats the open search, which must not keep the model loaded. */
+let lastDistinctSearch: { text: string; vector: Array<number> } | null = null;
+
+/**
+ * What sets one search apart from any other, as a unit vector.
+ *
+ * Every search vector leans the same way, and Saves with bland titles lean that way too, so they
+ * rank close to whatever was typed. Taking out the shared part leaves distances that mean the
+ * same thing from one search to the next, which a cutoff needs.
+ */
+export function distinctSearchVector(
+  search: ReadonlyArray<number>,
+  shared: ReadonlyArray<number>,
+): Array<number> {
+  return normalizedEmbeddingVector(
+    search.map((value, index) => value - (shared[index] ?? 0)),
+  );
+}
+
+/** A search measured apart from what all searches share, or null when the text index is off or the model isn't ready. */
+export async function encodeDistinctSearch(
+  query: string,
+): Promise<VersionedVector | null> {
+  const trimmed = query.trim();
+  if (!trimmed || !(await getPrefs()).ai.semanticSearch) return null;
+  const text = embeddingSearchQuery(trimmed);
+  if (lastDistinctSearch?.text !== text) {
+    const vector = await raceEmbeddingBudget(
+      embeddingText.use(async (bundle) => {
+        emptySearchVector ??= await embedQuery(
+          bundle,
+          embeddingSearchQuery(""),
+        );
+        return distinctSearchVector(
+          await embedQuery(bundle, text),
+          emptySearchVector,
+        );
+      }),
+      QUERY_EMBEDDING_BUDGET_MS,
+    );
+    if (vector === null) return null;
+    lastDistinctSearch = { text, vector };
+    return { model: textEmbeddingVersion(), vector };
+  }
+  return { model: textEmbeddingVersion(), vector: lastDistinctSearch.vector };
 }
 
 export function encodeClassificationLabelEmbeddings(

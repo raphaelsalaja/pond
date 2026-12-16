@@ -3,6 +3,8 @@ import { getDb } from "../db";
 import { resolvePaths } from "../paths";
 import { queryLibraryIds, queryLibraryPage } from "./library-query";
 import { getPrefs } from "./prefs";
+import { encodeDistinctSearch } from "./query-embeddings";
+import { isRelatedSearch, queryRelatedIds } from "./related-search";
 
 export function activeLibraryId(): string {
   return resolvePaths().libraryId;
@@ -27,4 +29,13 @@ export async function queryActiveLibraryPage(request: LibraryQueryRequest) {
 
 export async function queryActiveLibraryIds(request: LibraryQueryRequest) {
   return queryLibraryIds(...(await activeScope(request)));
+}
+
+/** The Saves to list under the word matches: close in meaning, closest first, and none of them a word match. */
+export async function queryActiveRelatedIds(
+  request: LibraryQueryRequest,
+): Promise<{ ids: Array<string> }> {
+  if (!isRelatedSearch(request)) return { ids: [] };
+  const search = await encodeDistinctSearch(request.keywords ?? "");
+  return { ids: search ? queryRelatedIds(await getDb(), request, search) : [] };
 }

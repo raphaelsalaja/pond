@@ -202,7 +202,7 @@ const LexicalCandidatesSchema = z.array(
   z.object({ id: z.string(), rank: z.number() }),
 );
 
-function retrievalStore(db: Db): RetrievalStore {
+export function retrievalStore(db: Db): RetrievalStore {
   return {
     async records(condition, recentLimit) {
       const query = db.select(projection).from(saves).where(condition);

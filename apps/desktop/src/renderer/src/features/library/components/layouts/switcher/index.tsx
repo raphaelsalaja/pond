@@ -14,6 +14,8 @@ interface LayoutSwitcherProps {
   /** Packed as their own block above `saves`, in the same collection, with `divider` between the two. */
   lead?: ReadonlyArray<Save>;
   divider?: ReactNode;
+  /** Packed last, under a Related heading. */
+  related?: ReadonlyArray<Save>;
   multiSelectActive: boolean;
   /** Off in the Trash, where a trashed Save is at home. */
   fadeTrashed: boolean;
@@ -33,6 +35,7 @@ export function LayoutSwitcher(props: LayoutSwitcherProps) {
     saves,
     lead,
     divider,
+    related,
     multiSelectActive,
     fadeTrashed,
     onClick,
@@ -47,7 +50,14 @@ export function LayoutSwitcher(props: LayoutSwitcherProps) {
     () => ({ onClick, onPick, onAuxClick, onDoubleClick }),
     [onClick, onPick, onAuxClick, onDoubleClick],
   );
-  const sections = { saves, lead, divider, remaining, onEndReached };
+  const sections = {
+    saves,
+    lead,
+    divider,
+    related,
+    remaining,
+    onEndReached,
+  };
 
   return (
     <LibraryGridProvider

@@ -22,6 +22,7 @@ import { LibraryQueryRequestSchema as LibraryQueryParams } from "../../../shared
 import {
   queryActiveLibraryIds,
   queryActiveLibraryPage,
+  queryActiveRelatedIds,
 } from "../../core/active-library-query";
 import {
   DOCUMENT_EXCERPT_CHARS,
@@ -151,6 +152,7 @@ export const savesReadQueries = {
   ),
   "saves.queryPage": query(LibraryPageParams, queryActiveLibraryPage),
   "saves.queryIds": query(LibraryQueryParams, queryActiveLibraryIds),
+  "saves.queryRelated": query(LibraryQueryParams, queryActiveRelatedIds),
   "saves.queryCount": query(z.object({ query: QueryParam }), async (params) => {
     const db = await getDb();
 
