@@ -12,6 +12,19 @@ const rules = {
   other: { automaticTags: ["Personal"] },
 };
 describe("automatic folder tags", () => {
+  it("keeps existing spellings when a folder adds a tag", () => {
+    expect(
+      planFolderAssignment(
+        { id: "save", tags: ["C", "C++"] },
+        [],
+        ["child"],
+        ["Work"],
+      ),
+    ).toMatchObject([
+      { model: "save_folder" },
+      { model: "save", patch: { tags: ["C", "C++", "Work"] } },
+    ]);
+  });
   it("inherits every ancestor across multiple memberships and deduplicates names", () => {
     expect(inheritedFolderTags(["child", "other"], folders, rules)).toEqual([
       "Print",

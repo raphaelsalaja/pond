@@ -21,7 +21,9 @@ import {
 } from "../../../shared/duplicate-contracts";
 import { getDb } from "../../db";
 import { broadcast } from "../../lib/broadcast";
+import { resolvePaths } from "../../paths";
 import { folderIdsForSave, listFolders } from "../folders";
+import { readLibraryIdentity } from "../library-identity";
 import {
   libraryRetrievalInput,
   libraryScopeClauses,
@@ -168,6 +170,7 @@ export const toolDependencies = {
         transcript: saves.transcript,
         rating: saves.rating,
         favorite: saves.favorite,
+        status: saves.status,
         inboxState: saves.inboxState,
         mediaType: saves.mediaType,
         width: saves.width,
@@ -291,6 +294,7 @@ export async function readSave(
       transcriptTokens: transcript.total,
       rating: row.rating,
       favorite: row.favorite,
+      status: row.status,
       inbox: row.inboxState,
       tags: row.tags,
       folderIds: await deps.folderIdsForSave(row.id),
@@ -366,6 +370,8 @@ function countOf(row?: { n?: unknown }) {
 export async function libraryOverview() {
   const db = await getDb();
   const prefs = await getPrefs();
+  const { libraryId, libraryRoot } = resolvePaths();
+  const identity = await readLibraryIdentity(libraryRoot);
   const active = isNull(saves.deletedAt);
   const [saveCount] = await db.select({ n: count() }).from(saves).where(active);
   const [trashCount] = await db
@@ -412,6 +418,7 @@ export async function libraryOverview() {
     .orderBy(desc(count()))
     .limit(12);
   return {
+    library: { id: libraryId, name: identity.name },
     saves: countOf(saveCount),
     trash: countOf(trashCount),
     folders: folders.length,

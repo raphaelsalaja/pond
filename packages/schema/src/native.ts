@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { CaptureWebDraftSchema } from "./capture";
 import { enqueueRequestSchema } from "./ingest";
+import {
+  ApiOperationRequestSchema,
+  ApiOperationRunSchema,
+} from "./operation-request";
 import { extensionCookieSchema, sessionImportPayloadSchema } from "./session";
 
 export const NATIVE_HOST_NAME = "so.pond.host";
@@ -67,6 +71,18 @@ export const nativeRequestSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("app.navigate"), target: z.unknown() }),
   /** A `Pond --mcp` server hands a memory write to the running app, its one writer; the app validates `input`. */
   z.object({ type: z.literal("memory.remember"), input: z.unknown() }),
+  /** A `Pond --mcp` server reaches the operation catalog through the running app; the app validates each request. */
+  z.object({ type: z.literal("operations.list") }),
+  z.object({
+    type: z.literal("operations.preview"),
+    request: ApiOperationRequestSchema,
+  }),
+  z.object({
+    type: z.literal("operations.run"),
+    request: ApiOperationRunSchema.extend({
+      expectedCount: z.number().int().nonnegative().optional(),
+    }),
+  }),
   z.object({
     type: z.literal("files.import"),
     paths: z.array(z.string().min(1).max(4096)).min(1).max(50),
@@ -98,3 +114,8 @@ export const nativeResponseSchema = z.union([
 export type NativeResponse = z.infer<typeof nativeResponseSchema>;
 
 export type NativeMessage = NativeRequest | NativeResponse;
+
+export type NativeOperationRun = Extract<
+  NativeRequest,
+  { type: "operations.run" }
+>["request"];

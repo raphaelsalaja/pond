@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { saves } from "@pond/schema/db";
 import type { SyncAction } from "@pond/schema/db";
 import Database from "better-sqlite3";
 import { app } from "electron";
@@ -9,8 +10,18 @@ import { z } from "zod";
 import { closeDb, getDb } from "../db";
 import { writeBundleJson } from "../lib/library-config";
 import { invalidatePaths, libraryRoot, resolvePaths } from "../paths";
+import { bulkEditSaves } from "./bulk-saves";
 import { executeBatch, registerSyncActionListener } from "./executor";
-import { createTag, deleteTag, listTags } from "./tags";
+import { addTagsToGroup, createGroup, listGroups } from "./tag-groups";
+import {
+  createTag,
+  deleteTag,
+  listTags,
+  mergeTags,
+  renameTag,
+  tagSaveIds,
+} from "./tags";
+import { recordBatchForUndo, undo } from "./undo";
 
 function nativeSqliteAvailable(): boolean {
   try {
@@ -59,6 +70,19 @@ function syncFromAnotherMac(
   writeBundleJson(tagsFile(), { ...data, tags: edit(data.tags) });
 }
 
+async function createLegacyTags() {
+  await createTag({ name: "C" });
+  await executeBatch([
+    {
+      kind: "create",
+      model: "tag",
+      id: "legacy",
+      data: { id: "legacy", name: "C++", usageCount: 0 },
+      meta: { actor: "user", actorReason: "test" },
+    },
+  ]);
+}
+
 const remoteTag = {
   id: "remote",
   name: "remote",
@@ -99,6 +123,100 @@ describe.skipIf(!nativeSqliteAvailable())(
         if (process.platform !== "win32") throw error;
       }
     });
+
+    it("returns consecutive pages of registered tags, including unused ones", async () => {
+      await createTag({ name: "second" });
+      const first = await listTags({ limit: 1 });
+      const next = await listTags({ limit: 1, offset: 1 });
+      expect(first).toHaveLength(1);
+      expect(next).toHaveLength(1);
+      expect([...first, ...next].map((tag) => tag.name).sort()).toEqual([
+        "first",
+        "second",
+      ]);
+      expect(await listTags({ limit: 0 })).toEqual([]);
+      expect(await listTags({ offset: 2 })).toEqual([]);
+    });
+
+    it("keeps registered tag names distinct when adding and removing tags in bulk", async () => {
+      const db = await getDb();
+      await createLegacyTags();
+      db.insert(saves)
+        .values({
+          id: "one",
+          source: "web",
+          sourceId: "one",
+          url: "https://example.org/one",
+          tags: ["C", "C++"],
+        })
+        .run();
+      async function edit(mode: "add" | "remove", tags: Array<string>) {
+        await bulkEditSaves(
+          { ids: ["one"], operation: { kind: "tags", mode, tags } },
+          db,
+          async (txs) => {
+            await executeBatch(txs);
+          },
+          recordBatchForUndo,
+        );
+        return db.select({ tags: saves.tags }).from(saves).get()?.tags;
+      }
+      expect(await edit("add", ["#Code", "code"])).toEqual([
+        "C",
+        "C++",
+        "Code",
+      ]);
+      expect(await edit("remove", ["C++"])).toEqual(["C", "Code"]);
+      expect(await edit("add", ["C++"])).toEqual(["C", "Code", "C++"]);
+      expect(await indexNames()).toEqual(["C", "C++", "Code", "first"]);
+      await deleteTag("C++");
+      expect(await edit("remove", ["C++"])).toEqual(["C", "Code"]);
+    });
+
+    it("previews and edits the exact tag when legacy names normalize alike", async () => {
+      const db = await getDb();
+      await createLegacyTags();
+      for (const [id, tag] of [
+        ["one", "C"],
+        ["two", "C++"],
+      ] as const) {
+        db.insert(saves)
+          .values({
+            id,
+            source: "web",
+            sourceId: id,
+            url: "https://example.org/" + id,
+            tags: [tag],
+          })
+          .run();
+      }
+      expect(await tagSaveIds("C")).toEqual(["one"]);
+      expect(await tagSaveIds("c++")).toEqual(["two"]);
+      await renameTag("C++", "Cpp");
+      expect(await tagSaveIds("Cpp")).toEqual(["two"]);
+      expect(await tagSaveIds("C")).toEqual(["one"]);
+      await deleteTag("C++");
+      expect(await indexNames()).toEqual(["C", "Cpp", "first"]);
+    });
+
+    it.each(["delete", "merge"])(
+      "restores group membership on Undo after a tag %s",
+      async (edit) => {
+        await createTag({ name: "second" });
+        await createGroup({ name: "Ideas" });
+        await addTagsToGroup(["first", "second"], "Ideas");
+        const before = await listGroups();
+        expect(before[0]?.tagNames).toEqual(["first", "second"]);
+
+        if (edit === "delete") await deleteTag("first");
+        else await mergeTags("first", "second");
+        expect(await indexNames()).toEqual(["second"]);
+        expect(await undo()).toBe(true);
+        expect(await indexNames()).toEqual(["first", "second"]);
+        expect(await listGroups()).toEqual(before);
+        expect(readTagsFile().members).toHaveLength(2);
+      },
+    );
 
     it("keeps a tag another Mac added", async () => {
       syncFromAnotherMac((tags) => [...tags, remoteTag]);

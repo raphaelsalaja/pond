@@ -4,12 +4,25 @@ import type { AgentOperationRequest } from "../../../shared/agent-operations";
 import { PondError } from "../../lib/pond-error";
 import type { ToolSpec } from "./complete";
 
+export type LibraryEffect =
+  | "libraryRead"
+  | "links"
+  | "tagSource"
+  | "tagName"
+  | "saveIds"
+  | "bulkEdit"
+  | "permanent";
+
 export interface PondOperation {
+  libraryEffect?: LibraryEffect;
   name: string;
   description: string;
   access: "read" | "review";
   inputSchema: z.ZodType;
-  execute: (args: JsonObject) => Promise<JsonValue>;
+  execute: (
+    args: JsonObject,
+    checkAccess?: () => Promise<void>,
+  ) => Promise<JsonValue>;
 }
 
 export interface OperationCatalog {
@@ -65,16 +78,23 @@ function findOperation(name: string, catalog: OperationCatalog) {
 export async function applyPondOperation(
   request: AgentOperationRequest,
   catalog = fishOperationCatalog(),
+  checkAccess?: () => Promise<void>,
 ): Promise<JsonValue> {
-  if (catalog.libraryId() !== request.libraryId) {
-    throw new PondError(
-      "library_mismatch",
-      "The Library changed. Request this operation again.",
-    );
+  function checkLibrary() {
+    if (catalog.libraryId() !== request.libraryId) {
+      throw new PondError(
+        "library_mismatch",
+        "The Library changed. Request this operation again.",
+      );
+    }
   }
+  checkLibrary();
   const operation = findOperation(request.operation, catalog);
   operation.inputSchema.parse(request.arguments);
-  const result = await operation.execute(request.arguments);
+  const result = await operation.execute(request.arguments, async () => {
+    await checkAccess?.();
+    checkLibrary();
+  });
   const failure = z
     .object({
       ok: z.literal(false),

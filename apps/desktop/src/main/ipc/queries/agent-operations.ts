@@ -25,7 +25,7 @@ const descriptions = new Map<string, string>(
     "saves.createBlankDocument":
       "Create a blank editable document in the Library. Use saves.listBlankDocuments to discover supported document kinds.",
     "saves.queryPage":
-      "Query exact Library results using nested filters, sorting, and cursor pagination. Returns IDs; use readSave for evidence and metadata.",
+      "Find matching Save IDs and the total using Library filters and sorting. Pass nextCursor as cursor to get the next page.",
     "saves.queryIds":
       "Get exact matching Save IDs using nested Library filters for bulk operations.",
     "saves.cropAsCopy":
@@ -40,6 +40,22 @@ const descriptions = new Map<string, string>(
       "List posts that were split into separate Saves, newest first, with each post's Save IDs in post order. Filter one post with the `post` field and its key.",
     "folders.arrangeSaves":
       "Move Saves within a Folder's Custom Order, before or after another Save in it to its start or end, or one place earlier or later. Only shows once the Folder is sorted by Custom Order.",
+    "tags.list":
+      "List registered tags, including unused ones. Request a page with limit and offset. Increase offset by the page size to continue.",
+    "tags.rename":
+      "Rename a tag on all Saves. If the target already exists, Pond merges the tags.",
+    "tags.merge":
+      "Merge the source tag into the target across all Saves. Duplicate tags appear once.",
+    "tags.delete":
+      "Remove a tag from all Saves and tag groups. The Saves stay in the Library.",
+    "folders.createWithSaves":
+      "Create a folder and add the selected Saves to it. Supply parentId to nest it.",
+    "folders.addSaves":
+      "File Saves in a folder without changing their Inbox state or removing them from other folders.",
+    "folders.fileFromInbox":
+      "File Saves in folders and mark Inbox items as processed.",
+    "folders.rules.get":
+      "Read the tags a folder and its parents add automatically when filing Saves.",
     "folders.rules.set":
       "Set inherited tags for a Folder and optionally apply them to existing Saves.",
     "canvases.list":
@@ -165,7 +181,10 @@ export function agentOperationsForQueries(
       {
         name,
         description: describe(queryName),
-        access,
+        access:
+          access === "read" || access === "libraryRead" ? "read" : "review",
+        ...(access !== "read" &&
+          access !== "review" && { libraryEffect: access }),
         inputSchema: handler.inputSchema ?? z.object({}),
         execute: async (args) => {
           const note = NoteIdArgs.safeParse(args);

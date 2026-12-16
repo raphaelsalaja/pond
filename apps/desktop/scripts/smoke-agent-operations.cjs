@@ -36,7 +36,7 @@ void app.whenReady().then(async () => {
       entry,
       `
           import assert from "node:assert/strict";
-          import { pondOperations } from ${JSON.stringify(`${main}/ipc/queries/index.ts`)};
+          import { pondOperations } from ${JSON.stringify(`${main}/ipc/queries/registry.ts`)};
           import { registerPondOperations, applyPondOperation } from ${JSON.stringify(`${main}/core/agent/operations.ts`)};
           import { libraryContext } from ${JSON.stringify(`${main}/core/agent/context.ts`)};
           import { fishThread, appendMessage } from ${JSON.stringify(`${main}/core/agent/persist.ts`)};

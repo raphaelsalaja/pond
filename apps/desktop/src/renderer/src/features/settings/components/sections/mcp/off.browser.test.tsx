@@ -74,6 +74,9 @@ it("shows one row with Turn On instead of the clients while every access is off"
     expect(host.textContent).not.toContain("Clients");
     expect(host.querySelector('[aria-label="Cursor Actions"]')).toBeNull();
 
+    const edit = host.querySelector('[aria-label="Edit Library"]');
+    expect(edit?.hasAttribute("data-disabled")).toBe(true);
+    expect(host.textContent).toContain("Turn on Search Saves");
     const turnOn = [...host.querySelectorAll("button")].find(
       (button) => button.textContent === "Turn On",
     );
@@ -85,7 +88,8 @@ it("shows one row with Turn On instead of the clients while every access is off"
     });
     expect(card()?.hasAttribute("data-error")).toBe(false);
     expect(host.textContent).toContain("8 Clients");
-    /** Write Memory stays off: Turn On only brings back what Pond starts with. */
+    expect(edit?.hasAttribute("data-disabled")).toBe(false);
+    expect(edit?.getAttribute("aria-checked")).toBe("false");
     expect(
       host
         .querySelector('[aria-label="Write Memory"]')

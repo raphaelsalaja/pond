@@ -11,7 +11,7 @@ import { getDb } from "../../db";
 import type { Db } from "../../db";
 import { executeBatch, withMutationScope } from "../executor";
 import { folderAssignmentTransactions, listFolders } from "../folders";
-import { normalizeTagList, planTagRegistryUpdates } from "../tags";
+import { appendTags, planTagRegistryUpdates } from "../tags";
 import { recordBatchForUndo } from "../undo";
 import { planBatch } from "./plan";
 import type { BatchPlan, RuleOutcome, RuleTarget } from "./plan";
@@ -163,7 +163,10 @@ async function commitPlan(
       if (after.deleted) continue;
       const patch: Partial<RuleTarget> = {};
       const previous: Partial<RuleTarget> = {};
-      const nextTags = normalizeTagList(after.tags);
+      const nextTags = appendTags(
+        before.tags,
+        after.tags.slice(before.tags.length),
+      );
       if (!sameTags(nextTags, before.tags)) {
         patch.tags = nextTags;
         previous.tags = before.tags;

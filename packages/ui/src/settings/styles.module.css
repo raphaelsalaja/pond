@@ -198,12 +198,11 @@
 
 .item-description {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   font-size: var(--ds-text-body);
   font-weight: var(--ds-weight-regular);
   color: var(--ds-foreground-secondary);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
 
   &[data-error] {
     color: var(--ds-danger-foreground);
@@ -266,7 +265,7 @@
   }
 }
 
-/* Narrow hosts like a browser extension popup: tighter rhythm, and descriptions wrap instead of clipping. */
+/* Tighter spacing for narrow hosts like the browser extension popup. */
 .page[data-density="compact"] {
   --settings-margin-block: var(--ds-space-lg);
   --settings-width: 100%;
@@ -285,6 +284,5 @@
 
   & .item-description {
     font-size: var(--ds-text-small);
-    white-space: normal;
   }
 }

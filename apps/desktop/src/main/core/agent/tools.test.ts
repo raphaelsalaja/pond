@@ -152,10 +152,11 @@ it("accepts a visual probe on search input", () => {
   ).toMatchObject({ visual: { kind: "saveId", id: "save" } });
 });
 
-it("reads favorite next to rating", async () => {
+it("reads ingest status, favorite and rating", async () => {
   const row: Awaited<ReturnType<typeof toolDependencies.readRows>>[number] = {
     id: "save",
     title: "Poster",
+    status: "ingesting",
     url: "https://example.com",
     author: null,
     source: "local",
@@ -180,7 +181,9 @@ it("reads favorite next to rating", async () => {
       readRows: async () => [row],
     },
   );
-  expect(result).toMatchObject({ save: { rating: 3, favorite: true } });
+  expect(result).toMatchObject({
+    save: { rating: 3, favorite: true, status: "ingesting" },
+  });
 });
 
 it("returns OCR snippets from library grep", async () => {

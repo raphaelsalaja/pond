@@ -1,4 +1,8 @@
-import { saves as savesTable, tags as tagsTable } from "@pond/schema/db";
+import {
+  saves as savesTable,
+  tagGroupMembers,
+  tags as tagsTable,
+} from "@pond/schema/db";
 import type { NewTag, Tag } from "@pond/schema/db";
 import { labelKey, normalizeLabelName } from "@pond/schema/label-name";
 import type { Transaction } from "@pond/schema/tx";
@@ -8,32 +12,63 @@ import { ulid } from "ulid";
 import type { Db } from "../db";
 import { getDb } from "../db";
 import { executeBatch, executeTransaction } from "./executor";
+import { recordBatchForUndo } from "./undo";
 
 interface CreateTagInput {
   name: string;
 }
 
-/** SQLite's lower() only folds ASCII, so names compare in JS. */
-async function tagByLowerName(db: Db, lowered: string) {
-  const rows = await db.select().from(tagsTable);
-  return rows.find((tag) => tag.name.toLowerCase() === lowered);
+export function tagKey(name: string) {
+  return name.normalize("NFC").trim().toLowerCase();
 }
 
-/** Saves can hold tags written before normalization, so they match by label key in JS. */
+export function indexTags<T extends Pick<Tag, "name">>(tags: ReadonlyArray<T>) {
+  const byName = new Map(tags.map((tag) => [tagKey(tag.name), tag]));
+  /** A legacy C++ and C can coexist. Only normalize an unregistered spelling on a Save. */
+  function savedKey(name: string) {
+    const key = tagKey(name);
+    return byName.has(key) ? key : labelKey(name) || key;
+  }
+  function targetName(name: string) {
+    return byName.has(tagKey(name)) ? name.trim() : normalizeLabelName(name);
+  }
+  return { byName, savedKey, targetName };
+}
+
+async function loadTagIndex(db: Db) {
+  return indexTags(await db.select().from(tagsTable));
+}
+
 async function savesWithTag(
   db: Db,
   key: string,
-): Promise<Array<{ id: string; tags: Array<string> | null }>> {
+  savedKey: (name: string) => string,
+) {
   const rows = await db
     .select({ id: savesTable.id, tags: savesTable.tags })
     .from(savesTable)
     .where(sql`${savesTable.tags} != '[]'`);
-  return rows.filter((row) => row.tags?.some((tag) => labelKey(tag) === key));
+  return rows.filter((row) => row.tags?.some((tag) => savedKey(tag) === key));
 }
 
-export async function listTags() {
+export async function tagSaveIds(name: string) {
   const db = await getDb();
-  return await db.select().from(tagsTable);
+  const { savedKey } = await loadTagIndex(db);
+  const rows = await savesWithTag(db, tagKey(name), savedKey);
+  return rows.map((row) => row.id).sort();
+}
+
+export async function listTags({
+  limit,
+  offset = 0,
+}: { limit?: number; offset?: number } = {}) {
+  const db = await getDb();
+  const query = db.select().from(tagsTable);
+  if (limit === undefined && offset === 0) return await query;
+  return await query
+    .orderBy(tagsTable.id)
+    .limit(limit ?? Number.MAX_SAFE_INTEGER)
+    .offset(offset);
 }
 
 export async function createTag(input: CreateTagInput): Promise<OkResult> {
@@ -58,30 +93,31 @@ export async function renameTag(
   from: string,
   to: string,
 ): Promise<OkResult<{ affected: number }>> {
-  const fromKey = labelKey(from);
-  const toStored = normalizeLabelName(to);
-  const toKey = toStored.toLowerCase();
+  const db = await getDb();
+  const { byName, savedKey, targetName } = await loadTagIndex(db);
+  const fromKey = tagKey(from);
+  const toStored = targetName(to);
+  const toKey = tagKey(toStored);
   if (!fromKey || !toStored) {
     return { ok: false, error: "Enter a tag name." };
   }
-  const db = await getDb();
-  const fromCanon = await tagByLowerName(db, fromKey);
+  const fromCanon = byName.get(fromKey);
 
   if (fromKey !== toKey) {
-    const toCanon = await tagByLowerName(db, toKey);
+    const toCanon = byName.get(toKey);
     if (fromCanon && toCanon && fromCanon.id !== toCanon.id) {
       return mergeTags(from, to);
     }
   }
 
-  const all = await savesWithTag(db, fromKey);
+  const all = await savesWithTag(db, fromKey, savedKey);
   const txs: Array<Transaction> = [];
   for (const row of all) {
     const current = (row.tags ?? []).slice();
-    const idx = current.findIndex((t) => labelKey(t) === fromKey);
+    const idx = current.findIndex((t) => savedKey(t) === fromKey);
     if (idx === -1) continue;
     const collidesWithExistingTarget =
-      fromKey !== toKey && current.some((t) => labelKey(t) === toKey);
+      fromKey !== toKey && current.some((t) => savedKey(t) === toKey);
     if (collidesWithExistingTarget) {
       current.splice(idx, 1);
     } else {
@@ -111,31 +147,55 @@ export async function renameTag(
 
   if (txs.length === 0) return { ok: true, affected: 0 };
   await executeBatch(txs);
+  recordBatchForUndo(txs);
   return { ok: true, affected: txs.length };
+}
+
+async function removeTag(
+  db: Db,
+  tag: Tag,
+  actorReason: "tag-merge" | "tag-delete",
+): Promise<Array<Transaction>> {
+  const meta = { actor: "user", actorReason } as const;
+  const members = await db
+    .select()
+    .from(tagGroupMembers)
+    .where(eq(tagGroupMembers.tagId, tag.id));
+  /** SQLite cascades these deletes. Recording them first lets Undo recreate the tag before its memberships. */
+  const txs = members.map((member): Transaction => ({
+    kind: "delete",
+    model: "tag_group_member",
+    id: `${member.tagId}:${member.groupId}`,
+    before: member,
+    meta,
+  }));
+  txs.push({ kind: "delete", model: "tag", id: tag.id, before: tag, meta });
+  return txs;
 }
 
 export async function mergeTags(
   from: string,
   to: string,
 ): Promise<OkResult<{ affected: number }>> {
-  const fromKey = labelKey(from);
-  const toStored = normalizeLabelName(to);
-  const toKey = toStored.toLowerCase();
+  const db = await getDb();
+  const { byName, savedKey, targetName } = await loadTagIndex(db);
+  const fromKey = tagKey(from);
+  const toStored = targetName(to);
+  const toKey = tagKey(toStored);
   if (!fromKey || !toStored || fromKey === toKey) {
     return { ok: false, error: "Choose a different tag to merge into." };
   }
 
-  const db = await getDb();
-  const fromRow = await tagByLowerName(db, fromKey);
-  const toRow = await tagByLowerName(db, toKey);
+  const fromRow = byName.get(fromKey);
+  const toRow = byName.get(toKey);
 
-  const all = await savesWithTag(db, fromKey);
+  const all = await savesWithTag(db, fromKey, savedKey);
   const txs: Array<Transaction> = [];
   for (const row of all) {
     const current = (row.tags ?? []).slice();
-    const idx = current.findIndex((t) => labelKey(t) === fromKey);
+    const idx = current.findIndex((t) => savedKey(t) === fromKey);
     if (idx === -1) continue;
-    if (current.some((t) => labelKey(t) === toKey)) {
+    if (current.some((t) => savedKey(t) === toKey)) {
       current.splice(idx, 1);
     } else {
       current[idx] = toStored;
@@ -151,13 +211,7 @@ export async function mergeTags(
   }
 
   if (fromRow && toRow && fromRow.id !== toRow.id) {
-    txs.push({
-      kind: "delete",
-      model: "tag",
-      id: fromRow.id,
-      before: fromRow,
-      meta: { actor: "user", actorReason: "tag-merge" },
-    });
+    txs.push(...(await removeTag(db, fromRow, "tag-merge")));
   } else if (fromRow && !toRow) {
     txs.push({
       kind: "update",
@@ -171,7 +225,11 @@ export async function mergeTags(
 
   if (txs.length === 0) return { ok: true, affected: 0 };
   await executeBatch(txs);
-  return { ok: true, affected: txs.length };
+  recordBatchForUndo(txs);
+  return {
+    ok: true,
+    affected: txs.filter((tx) => tx.model !== "tag_group_member").length,
+  };
 }
 
 interface TagPatch {
@@ -183,9 +241,8 @@ export async function updateTag(
   name: string,
   patch: TagPatch,
 ): Promise<OkResult> {
-  const key = labelKey(name) || name.trim().toLowerCase();
-  const db = await getDb();
-  const row = await tagByLowerName(db, key);
+  const { byName } = await loadTagIndex(await getDb());
+  const row = byName.get(tagKey(name));
   if (!row) return { ok: false, error: "Tag not found." };
 
   const next: TagPatch = {};
@@ -209,13 +266,15 @@ export async function updateTag(
 
 export async function deleteTag(
   name: string,
+  action: "delete" | "convertToGroup" = "delete",
 ): Promise<OkResult<{ affected: number }>> {
-  const key = labelKey(name) || name.trim().toLowerCase();
+  const key = tagKey(name);
   const db = await getDb();
-  const all = await savesWithTag(db, key);
+  const { byName, savedKey } = await loadTagIndex(db);
+  const all = await savesWithTag(db, key, savedKey);
   const txs: Array<Transaction> = [];
   for (const row of all) {
-    const current = (row.tags ?? []).filter((t) => labelKey(t) !== key);
+    const current = (row.tags ?? []).filter((t) => savedKey(t) !== key);
     if (current.length === (row.tags?.length ?? 0)) continue;
     txs.push({
       kind: "update",
@@ -226,28 +285,35 @@ export async function deleteTag(
       meta: { actor: "user", actorReason: "tag-delete" },
     });
   }
-  const tagRow = await tagByLowerName(db, key);
+  const tagRow = byName.get(key);
   if (tagRow) {
-    txs.push({
-      kind: "delete",
-      model: "tag",
-      id: tagRow.id,
-      before: tagRow,
-      meta: { actor: "user", actorReason: "tag-delete" },
-    });
+    txs.push(...(await removeTag(db, tagRow, "tag-delete")));
   }
   if (txs.length === 0) return { ok: true, affected: 0 };
   await executeBatch(txs);
-  return { ok: true, affected: txs.length };
+  if (action === "delete") recordBatchForUndo(txs);
+  return {
+    ok: true,
+    affected: txs.filter((tx) => tx.model !== "tag_group_member").length,
+  };
 }
 
 export function normalizeTagList(names: Array<string>): Array<string> {
-  const seen = new Set<string>();
-  const out: Array<string> = [];
+  return appendTags([], names);
+}
+
+/** Normalize incoming names only. A saved tag may predate the current naming rules. */
+export function appendTags(
+  current: ReadonlyArray<string>,
+  names: ReadonlyArray<string>,
+  normalize = normalizeLabelName,
+): Array<string> {
+  const seen = new Set(current.map(tagKey));
+  const out = [...current];
   for (const raw of names) {
-    const n = normalizeLabelName(raw);
+    const n = normalize(raw);
     if (!n) continue;
-    const key = n.toLowerCase();
+    const key = tagKey(n);
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(n);
@@ -266,8 +332,9 @@ export async function setSaveTags(
     .where(eq(savesTable.id, saveId));
   const row = rows[0];
   if (!row) return { ok: false, error: "Save not found." };
-  const normalized = normalizeTagList(next);
-  const registry = await prepareTagRegistryUpdates(normalized);
+  const existing = await listTags();
+  const normalized = appendTags([], next, indexTags(existing).targetName);
+  const registry = planTagRegistryUpdates(normalized, existing);
   await executeBatch([
     ...registry,
     {
@@ -298,7 +365,7 @@ export async function addTagsToSaves(
       .from(savesTable)
       .where(inArray(savesTable.id, saveIds.slice(offset, offset + 500)));
     for (const row of rows) {
-      const next = normalizeTagList([...row.tags, ...add]);
+      const next = appendTags(row.tags, add);
       if (next.length === row.tags.length) continue;
       txs.push({
         kind: "update",
@@ -320,9 +387,9 @@ export function planTagRegistryUpdates(
   existing: ReadonlyArray<Pick<Tag, "id" | "name" | "lastUsedAt">>,
   now = new Date(),
 ): Array<Transaction> {
-  const byName = new Map(existing.map((tag) => [labelKey(tag.name), tag]));
-  return normalizeTagList(names).map((name): Transaction => {
-    const row = byName.get(labelKey(name));
+  const { byName, targetName } = indexTags(existing);
+  return appendTags([], names, targetName).map((name): Transaction => {
+    const row = byName.get(tagKey(name));
     if (row) {
       return {
         kind: "update",
