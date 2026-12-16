@@ -237,7 +237,6 @@ export function TagsPage() {
   const creationGroupRef = useRef<string | null>(null);
   const [descriptionDraft, setDescriptionDraft] = useState("");
   const cancelDescriptionRef = useRef(false);
-  const clearRef = useRef<() => void>(() => {});
   const columns = useGridColumns();
 
   useEffect(() => {
@@ -292,23 +291,24 @@ export function TagsPage() {
       : groups.find((group) => group.id === scope);
   const visibleRows = useMemo(() => {
     if (scope === "ungrouped") return ungrouped;
-    if (scope === "starred") {
-      return [
-        ...groups.flatMap((group) => group.children),
-        ...ungrouped,
-      ].filter((row): row is TagData => row.kind === "tag" && row.tag.starred);
-    }
-    if (scope !== "all") {
+    if (scope !== "all" && scope !== "starred") {
       return (
-        groups
-          .find((group) => group.id === scope)
-          ?.children.filter((row): row is TagData => row.kind === "tag") ?? []
+        activeGroupRow?.children.filter(
+          (row): row is TagData => row.kind === "tag",
+        ) ?? []
       );
     }
-    return [...groups.flatMap((group) => group.children), ...ungrouped].filter(
-      (row): row is TagData => row.kind === "tag",
-    );
-  }, [groups, scope, ungrouped]);
+    const unique = new Map<string, TagData>();
+    for (const row of [
+      ...groups.flatMap((group) => group.children),
+      ...ungrouped,
+    ]) {
+      if (row.kind !== "tag" || (scope === "starred" && !row.tag.starred))
+        continue;
+      if (!unique.has(row.tag.id)) unique.set(row.tag.id, row);
+    }
+    return [...unique.values()];
+  }, [activeGroupRow, groups, scope, ungrouped]);
   const orderedRows = useMemo(() => {
     const direction = allTags.sortDirection === "asc" ? 1 : -1;
     return visibleRows.toSorted((a, b) => {
@@ -351,6 +351,14 @@ export function TagsPage() {
         ...chunkTags(group.rows, columns, true),
       ]),
     [alphabet, columns],
+  );
+
+  const flat = activeGroupRow !== undefined || allTags.sort !== "name";
+  const lines = flat ? flatLines : indexLines;
+  /** Shift selection follows the displayed order, including tags shared by multiple groups. */
+  const selectionRows = useMemo(
+    () => lines.flatMap((line) => (line.kind === "tags" ? line.rows : [])),
+    [lines],
   );
 
   const groupDescription = activeGroupRow?.group.description;
@@ -408,13 +416,11 @@ export function TagsPage() {
 
   return (
     <DataTable.Provider
-      data={data}
+      key={scope}
+      data={selectionRows}
       columns={tagsColumns}
       getRowId={(row) => row.id}
-      getSubRows={(row) => (row.kind === "group" ? row.children : undefined)}
-      expandCaret={false}
       onSelectionChange={() => {}}
-      defaultSort={{ id: "name", desc: false }}
     >
       <div className={styles.page}>
         <SearchChrome.Root
@@ -524,13 +530,12 @@ export function TagsPage() {
                 </div>
               ) : null}
 
-              {(activeGroupRow || allTags.sort !== "name") &&
-              orderedRows.length > 0 ? (
+              {flat && lines.length > 0 ? (
                 <div className={styles.tags}>
-                  <VirtualTagIndex lines={flatLines} />
+                  <VirtualTagIndex lines={lines} />
                 </div>
-              ) : alphabet.length > 0 ? (
-                <VirtualTagIndex lines={indexLines} />
+              ) : lines.length > 0 ? (
+                <VirtualTagIndex lines={lines} />
               ) : !tagsLoaded ? null : total === 0 && !q ? (
                 <Empty.Root className={styles.empty}>
                   <Empty.Media>
@@ -639,7 +644,7 @@ export function TagsPage() {
           </div>
         </TagsTableContext>
       </div>
-      <TagsBulkActionBar namesFromIds={namesFromIds} clearRef={clearRef} />
+      <TagsBulkActionBar namesFromIds={namesFromIds} />
     </DataTable.Provider>
   );
 }

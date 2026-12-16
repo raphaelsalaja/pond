@@ -42,12 +42,14 @@ const descriptions = new Map<string, string>(
       "Move Saves within a Folder's Custom Order, before or after another Save in it to its start or end, or one place earlier or later. Only shows once the Folder is sorted by Custom Order.",
     "tags.list":
       "List registered tags, including unused ones. Request a page with limit and offset. Increase offset by the page size to continue.",
+    "tagGroups.list":
+      "List tag groups and their members. A tag can belong to several groups. Use the exact names in tagNames for tag edits, without adding a group prefix.",
     "tags.rename":
       "Rename a tag on all Saves. If the target already exists, Pond merges the tags.",
     "tags.merge":
-      "Merge one or more tags into a single tag. Set 'from' to a tag name or a list of names. Each Save gets the destination tag only once.",
+      "Merge the tag or list of tags in 'from' into 'to'. The destination appears once on each affected Save and joins every group that held a source tag.",
     "tags.delete":
-      "Delete one or more tags from all Saves and tag groups. Set 'name' to a tag name or a list of names. The Saves stay in the Library.",
+      "Delete one or more tags from every Save and group. Set 'name' to a tag name or a list of names. Pond keeps the Saves and groups.",
     "folders.createWithSaves":
       "Create a folder and add the selected Saves to it. Supply parentId to nest it.",
     "folders.addSaves":

@@ -1,7 +1,6 @@
 import { Button, Dialog, Input } from "@pond/ui";
 import { DataTable } from "@pond/ui/data-table";
 import { useState } from "react";
-import type { MutableRefObject } from "react";
 import { tagOperations } from "@/features/tags/operations/tag-client";
 import { errorCopy } from "@/shared/lib/error-copy";
 import { formatPlural } from "@/shared/lib/format";
@@ -10,7 +9,6 @@ import styles from "./styles.module.css";
 
 type Draft = {
   kind: "merge" | "group";
-  names: Array<string>;
   value: string;
 };
 
@@ -37,29 +35,26 @@ function confirmBulkDelete(names: Array<string>, onDone: () => void) {
 
 export function TagsBulkActionBar({
   namesFromIds,
-  clearRef,
 }: {
   namesFromIds: (ids: Array<string>) => Array<string>;
-  clearRef: MutableRefObject<() => void>;
 }) {
   const [draft, setDraft] = useState<Draft | null>(null);
 
-  async function submitDraft() {
-    if (!draft) return;
+  async function submitDraft(names: Array<string>, clear: () => void) {
+    if (!draft || !names.length) return;
     const value = draft.value.trim();
     if (!value) return;
     try {
       if (draft.kind === "merge") {
-        await tagOperations.mergeTags(draft.names, value);
+        await tagOperations.mergeTags(names, value);
       } else {
         await tagOperations.create("group", value);
         await window.pond.query("tagGroups.addTags", {
-          tags: draft.names,
+          tags: names,
           group: value,
         });
       }
-      clearRef.current();
-      setDraft(null);
+      clear();
     } catch (error) {
       notify({
         id: "tag-bulk",
@@ -77,6 +72,11 @@ export function TagsBulkActionBar({
       {(selection) => {
         const names = namesFromIds(selection.ids);
         const count = names.length;
+        if (!count) return null;
+        function clear() {
+          setDraft(null);
+          selection.clear();
+        }
         return (
           <>
             <span className={styles["selection-count"]}>{count} selected</span>
@@ -86,7 +86,7 @@ export function TagsBulkActionBar({
                 className={styles.field}
                 onSubmit={(event) => {
                   event.preventDefault();
-                  void submitDraft();
+                  void submitDraft(names, clear);
                 }}
               >
                 <Input.Root size="sm">
@@ -123,20 +123,14 @@ export function TagsBulkActionBar({
                 <Button
                   size="sm"
                   variant="secondary"
-                  onClick={() => {
-                    clearRef.current = selection.clear;
-                    setDraft({ kind: "merge", names, value: "" });
-                  }}
+                  onClick={() => setDraft({ kind: "merge", value: "" })}
                 >
                   Merge
                 </Button>
                 <Button
                   size="sm"
                   variant="secondary"
-                  onClick={() => {
-                    clearRef.current = selection.clear;
-                    setDraft({ kind: "group", names, value: "" });
-                  }}
+                  onClick={() => setDraft({ kind: "group", value: "" })}
                 >
                   Group
                 </Button>
@@ -145,14 +139,11 @@ export function TagsBulkActionBar({
             <Button
               size="sm"
               variant="secondary"
-              onClick={() => {
-                clearRef.current = selection.clear;
-                confirmBulkDelete(names, () => clearRef.current());
-              }}
+              onClick={() => confirmBulkDelete(names, clear)}
             >
               Delete
             </Button>
-            <Button size="sm" variant="secondary" onClick={selection.clear}>
+            <Button size="sm" variant="secondary" onClick={clear}>
               Clear
             </Button>
           </>

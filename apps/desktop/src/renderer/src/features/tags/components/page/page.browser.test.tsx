@@ -22,7 +22,7 @@ import { TagsSidebar } from "../sidebar";
 import { TagsPage } from "./";
 
 const fixtures = {
-  tags: ["Animation", "Typography"].map((name, index) => ({
+  tags: ["Animation", "Typography", "Layout", "Video"].map((name, index) => ({
     id: String(index),
     name,
     starred: index === 0,
@@ -43,6 +43,17 @@ const fixtures = {
       createdAt: new Date(0),
       tagIds: ["0"],
       tagNames: ["Animation"],
+    },
+    {
+      id: "film",
+      name: "Film",
+      description: null,
+      color: null,
+      sortOrder: 1,
+      collapsed: false,
+      createdAt: new Date(0),
+      tagIds: ["0", "2", "3"],
+      tagNames: ["Animation", "Layout", "Video"],
     },
   ],
   saves: [],
@@ -268,6 +279,64 @@ describe("library Tags page", () => {
     expect(row.getAttribute("aria-selected")).toBe("true");
     expect(router.state.location.pathname).toBe("/tags");
     expect(host.querySelector('[role="option"][title="Animation"]')).toBe(row);
+  });
+
+  async function select(name: string) {
+    const row = host.querySelector(`[data-tag-row][title="${name}"]`);
+    if (!row) throw new Error(`Missing tag ${name}`);
+    await act(async () => {
+      row.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, shiftKey: true }),
+      );
+    });
+  }
+
+  it("shows one row for a shared tag and clears the selection when switching groups", async () => {
+    await mount();
+    const rows = () =>
+      host.querySelectorAll('[data-tag-row][title="Animation"]');
+    expect(rows()).toHaveLength(1);
+    await act(async () => tagsScope.set("starred"));
+    expect(rows()).toHaveLength(1);
+    await act(async () => tagsScope.set("design"));
+    await select("Animation");
+    expect(host.textContent).toContain("1 selected");
+    await act(async () => tagsScope.set("film"));
+    expect(rows()).toHaveLength(1);
+    expect(host.querySelector('[aria-label="Bulk Actions"]')).toBeNull();
+  });
+
+  it("selects the visible range across groups and leaves tags outside it alone", async () => {
+    await mount();
+    await select("Animation");
+    await select("Typography");
+    expect(
+      [...host.querySelectorAll("[data-tag-row][aria-selected=true]")].map(
+        (row) => row.getAttribute("title"),
+      ),
+    ).toEqual(["Animation", "Layout", "Typography"]);
+    expect(host.textContent).toContain("3 selected");
+  });
+
+  it("merges the tags still highlighted when the selection changes", async () => {
+    bridge.use({ query: { "tags.merge": () => ({ ok: true, affected: 2 }) } });
+    await mount();
+    await select("Layout");
+    await select("Animation");
+    const merge = [...host.querySelectorAll("button")].find(
+      (node) => node.textContent === "Merge",
+    );
+    if (!merge) throw new Error("Missing Merge button");
+    await act(async () => merge.click());
+    const input = host.querySelector('[aria-label="Target tag"]');
+    if (!isHTMLTag(input, "input")) throw new Error("Missing merge target");
+    await fill(input, "New");
+    await select("Typography");
+    await act(async () => input.form?.requestSubmit());
+    expect(window.pond.query).toHaveBeenCalledWith("tags.merge", {
+      from: ["Layout", "Typography"],
+      to: "New",
+    });
   });
 
   it("supports New Group on the library page", async () => {

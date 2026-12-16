@@ -46,7 +46,7 @@ export function indexTags<T extends Pick<Tag, "name">>(tags: ReadonlyArray<T>) {
   function targetName(name: string) {
     return byName.has(keyFor(name)) ? name.trim() : normalizeLabelName(name);
   }
-  return { byName, keyFor, savedKey, targetName };
+  return { byName, matches, keyFor, savedKey, targetName };
 }
 
 async function loadTagIndex(db: Db) {
@@ -70,12 +70,26 @@ async function selectTags(db: Db, names: string | Array<string>, to?: string) {
   )) {
     broadcastSyncAction(action);
   }
-  const { byName, keyFor, savedKey, targetName } = await loadTagIndex(db);
+  const { byName, matches, keyFor, savedKey, targetName } =
+    await loadTagIndex(db);
   const keys = new Set((Array.isArray(names) ? names : [names]).map(keyFor));
   const target = to === undefined ? undefined : targetName(to);
   const targetKey = target && keyFor(target);
   if (targetKey) keys.delete(targetKey);
-  const isSource = (name: string) => keys.has(savedKey(name));
+  /** A Save can use ALPHA. Only include that spelling when both Alpha and alpha are selected. */
+  const allVariants = new Set<string>();
+  for (const [key, variants] of matches) {
+    if (
+      variants.length > 1 &&
+      variants.every((tag) => keys.has(keyFor(tag.name)))
+    ) {
+      allVariants.add(key);
+    }
+  }
+  const isSource = (name: string) => {
+    const key = savedKey(name);
+    return key !== targetKey && (keys.has(key) || allVariants.has(tagKey(key)));
+  };
   const isTarget = (name: string) => savedKey(name) === targetKey;
   const sources = Array.from(keys).flatMap((key) => byName.get(key) ?? []);
   const destination = targetKey ? byName.get(targetKey) : undefined;

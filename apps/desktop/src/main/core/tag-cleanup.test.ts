@@ -21,6 +21,7 @@ import {
   pondOperationCatalog,
   registerPondOperations,
 } from "./agent/operations";
+import { listGroups } from "./tag-groups";
 import { tagSaveIds } from "./tags";
 import { clearUndoHistory, undo, redo, canUndo } from "./undo";
 
@@ -239,8 +240,20 @@ describe.skipIf(!nativeSqliteAvailable())("tag cleanup", () => {
         tags: ["alpha"],
       })
       .run();
+    db.insert(saves)
+      .values({
+        id: "s4",
+        source: "web",
+        sourceId: "s4",
+        url: "https://example.com/upper",
+        tags: ["ALPHA"],
+      })
+      .run();
     const before = await snapshot();
-    await tagsQueries["tags.delete"]({ name: ["Alpha", "alpha"] });
+    const from = ["Alpha", "alpha"];
+    expect(await tagSaveIds(from)).toEqual(["s1", "s2", "s3", "s4"]);
+    await tagsQueries["tags.delete"]({ name: from });
+    expect((await snapshot()).items[3]?.tags).toEqual([]);
     expect((await snapshot()).labels.map((tag) => tag.name)).toEqual([
       "Beta",
       "Keep",
@@ -248,13 +261,13 @@ describe.skipIf(!nativeSqliteAvailable())("tag cleanup", () => {
     expect(await undo()).toBe(true);
     expect(await snapshot()).toEqual(before);
 
-    const from = ["Alpha", "alpha"];
     expect(await tagSaveIds(from, "Alpha")).toEqual(["s3"]);
     await tagsQueries["tags.merge"]({ from, to: "Alpha" });
     const merged = await snapshot();
     expect(merged.items).toEqual([
       ...before.items.slice(0, 2),
       { tags: ["Alpha"] },
+      { tags: ["ALPHA"] },
     ]);
     expect(merged.memberships).toContainEqual({
       tagId: "a",
@@ -262,6 +275,81 @@ describe.skipIf(!nativeSqliteAvailable())("tag cleanup", () => {
       sortOrder: 5,
     });
     expect(await undo()).toBe(true);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("keeps groups and treats slashes in stored tag names literally", async () => {
+    const db = await getDb();
+    db.insert(tags)
+      .values([
+        { id: "d", name: "One/Alpha" },
+        { id: "e", name: "One/Alpha/Detail" },
+      ])
+      .run();
+    db.insert(tagGroupMembers)
+      .values({ tagId: "d", groupId: "y", sortOrder: 10 })
+      .run();
+    db.insert(saves)
+      .values({
+        id: "s3",
+        source: "web",
+        sourceId: "s3",
+        url: "https://example.com/nested",
+        tags: ["Alpha", "One/Alpha", "One/Alpha/Detail"],
+      })
+      .run();
+    const before = await snapshot();
+    const groups = await listGroups();
+    await tagsQueries["tags.delete"]({ name: ["Alpha", "Beta"] });
+    expect(await listGroups()).toMatchObject([
+      { name: "One", tagNames: [] },
+      { name: "Two", tagNames: ["Keep", "One/Alpha"] },
+    ]);
+    expect((await snapshot()).items[2]?.tags).toEqual([
+      "One/Alpha",
+      "One/Alpha/Detail",
+    ]);
+    expect(await undo()).toBe(true);
+    expect(await listGroups()).toEqual(groups);
+    expect(await snapshot()).toEqual(before);
+
+    await tagsQueries["tags.merge"]({
+      from: ["Alpha", "Beta"],
+      to: "One/Alpha",
+    });
+    expect(await listGroups()).toMatchObject([
+      { name: "One", tagNames: ["One/Alpha"] },
+      { name: "Two", tagNames: ["Keep", "One/Alpha"] },
+    ]);
+    expect((await snapshot()).items[2]?.tags).toEqual([
+      "One/Alpha",
+      "One/Alpha/Detail",
+    ]);
+    expect(await undo()).toBe(true);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("removes unused tags and leaves a retry out of the Undo history", async () => {
+    const db = await getDb();
+    db.insert(tags)
+      .values([
+        { id: "d", name: "Unused" },
+        { id: "e", name: "Old" },
+      ])
+      .run();
+    const before = await snapshot();
+    const name = ["Old", "Unused"];
+    expect(await tagSaveIds(name)).toEqual([]);
+    expect(await tagsQueries["tags.delete"]({ name })).toEqual({
+      ok: true,
+      affected: 2,
+    });
+    expect(await tagsQueries["tags.delete"]({ name })).toEqual({
+      ok: true,
+      affected: 0,
+    });
+    expect(await undo()).toBe(true);
+    expect(canUndo()).toBe(false);
     expect(await snapshot()).toEqual(before);
   });
 
