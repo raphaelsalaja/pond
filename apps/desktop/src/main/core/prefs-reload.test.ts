@@ -14,9 +14,13 @@ import {
   it,
   vi,
 } from "vitest";
-import { getGlobalDb } from "../db";
+import { closeDb, getGlobalDb } from "../db";
 import { writeLibraryPointer } from "../lib/library-pointer";
 import { invalidatePaths, libraryRoot } from "../paths";
+import {
+  resumeLibraryTransfers,
+  stopLibraryTransfers,
+} from "./library-transfers";
 import {
   getPrefs,
   invalidatePrefs,
@@ -152,6 +156,10 @@ describe.skipIf(!nativeSqliteAvailable())("Library settings reload", () => {
         );
       } finally {
         stop();
+        /** Applying a change opens the Library's index, and Windows can't delete an open file. */
+        await stopLibraryTransfers();
+        closeDb();
+        resumeLibraryTransfers();
       }
     },
   );
