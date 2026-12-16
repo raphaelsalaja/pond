@@ -45,7 +45,6 @@ interface FolderTreeRowProps {
   folder: Folder;
   folderDrop: FolderDropState | null;
   folderIcon?: FolderIconId;
-  folderSortDir: "asc" | "desc";
   folderSortKey: string;
   hasChildren: boolean;
   includeSubfolders: boolean;
@@ -110,7 +109,6 @@ function FolderTreeRowInner(props: FolderTreeRowProps) {
           exportIds: props.exportIds(props.includeSubfolders),
           folder,
           folderIcon: props.folderIcon,
-          folderSortDir: props.folderSortDir,
           folderSortKey: props.folderSortKey,
           hasChildren: props.hasChildren,
           includeSubfolders: props.includeSubfolders,
@@ -253,7 +251,6 @@ function areFolderRowsEqual(
     a.includeSubfolders !== b.includeSubfolders ||
     a.coverSaveId !== b.coverSaveId ||
     a.folderIcon !== b.folderIcon ||
-    a.folderSortDir !== b.folderSortDir ||
     a.folderSortKey !== b.folderSortKey ||
     a.quickAccessFolderIds !== b.quickAccessFolderIds ||
     a.selectionItems !== b.selectionItems

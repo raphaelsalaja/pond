@@ -2,6 +2,8 @@ import { useSelector } from "@tanstack/react-store";
 import { Store } from "@tanstack/store";
 
 export interface SaveDragSession {
+  /** The card being dragged. The grid keeps it mounted, since the browser reports the end of the drag to it. */
+  sourceId: string;
   ids: ReadonlyArray<string>;
   hasFiles: boolean;
 }
@@ -18,6 +20,10 @@ export function startSaveDragSession(session: SaveDragSession): void {
 
 export function endSaveDragSession(): void {
   if (store.state) store.setState(() => null);
+}
+
+export function useDraggedSaveId(): string | undefined {
+  return useSelector(store, (state) => state?.sourceId);
 }
 
 export function useSaveDragSession(): SaveDragSession | null {

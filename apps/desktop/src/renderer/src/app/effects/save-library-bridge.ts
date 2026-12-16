@@ -15,6 +15,10 @@ import { openConversionDialog } from "@/features/library/state/conversion-dialog
 import { openDuplicateReview } from "@/features/library/state/duplicate-review";
 import { openFolderPicker } from "@/features/library/state/folder-picker";
 import { saveFolderPresentation } from "@/features/library/state/folder-presentation";
+import {
+  arrangeableFolder,
+  moveSaves,
+} from "@/features/library/state/folder-sort";
 import { folders } from "@/features/library/state/folders";
 import {
   getLibraryNav,
@@ -69,6 +73,8 @@ registerSaveLibraryBridge({
   refreshFolders: () => folders.refresh(),
   startEditingFolder: (id) => folders.startEditing(id),
   saveFolderPresentation,
+  arrangeableFolder,
+  moveSaves,
   canvasesSnapshot: () => canvases.snapshot(),
   addSavesToCanvas: (canvasId, ids) => addSavesToCanvas(canvasId, ids),
   createCanvasWithSaves: (ids) => createCanvas(ids),

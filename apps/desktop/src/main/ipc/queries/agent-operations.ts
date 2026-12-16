@@ -38,6 +38,8 @@ const descriptions = new Map<string, string>(
       "Group explicitly selected image and video Saves into one new gallery Save, in the given order, with their tags, notes, and Folders. The originals move to Trash; Split Into Saves separates the gallery again.",
     "saves.splitPosts":
       "List posts that were split into separate Saves, newest first, with each post's Save IDs in post order. Filter one post with the `post` field and its key.",
+    "folders.arrangeSaves":
+      "Move Saves within a Folder's Custom Order, before or after another Save in it to its start or end, or one place earlier or later. Only shows once the Folder is sorted by Custom Order.",
     "folders.rules.set":
       "Set inherited tags for a Folder and optionally apply them to existing Saves.",
     "canvases.list":

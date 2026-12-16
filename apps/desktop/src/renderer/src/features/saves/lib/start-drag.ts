@@ -198,7 +198,11 @@ export function beginSaveDrag(id: string, event?: SaveDragStartEvent): void {
     const save = pool.get(saveId);
     return save ? resolveFileIndex(save) !== null : false;
   });
-  startSaveDragSession({ ids: selected, hasFiles: ids.length > 0 });
+  startSaveDragSession({
+    sourceId: id,
+    ids: selected,
+    hasFiles: ids.length > 0,
+  });
   /**
    * Default is the in-app drag, which drops onto folders and stays reliable on
    * Wayland; holding Option starts the native drag that carries the file to the OS.
@@ -242,7 +246,8 @@ export function beginSaveDrag(id: string, event?: SaveDragStartEvent): void {
   const dataTransfer = event?.dataTransfer;
   if (dataTransfer) {
     dataTransfer.setData(SAVE_DRAG_TYPE, selected.join(","));
-    dataTransfer.effectAllowed = "copy";
+    /** Folders, Canvases and Notes take a copy; a Folder's own grid moves the Saves within it. */
+    dataTransfer.effectAllowed = "copyMove";
     if (dataTransfer.setDragImage) {
       dragPreview = createDragPreview(selected);
       dataTransfer.setDragImage(dragPreview, 46, 36);

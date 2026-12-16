@@ -397,7 +397,6 @@ export function FolderTree({ destination, folderRows }: FolderTreeProps) {
                           folder={folder}
                           folderDrop={drag.folderDrop}
                           folderIcon={presentation?.icon}
-                          folderSortDir={presentation?.sortDir ?? "desc"}
                           folderSortKey={presentation?.sortKey ?? "savedAt"}
                           hasChildren={tree.parentIds.has(folder.id)}
                           includeSubfolders={includeThisFolder}

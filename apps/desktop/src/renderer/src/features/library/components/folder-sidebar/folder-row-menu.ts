@@ -1,13 +1,9 @@
 import {
   IconArrowDown,
   IconArrowUp,
-  IconCalendarDate,
-  IconCalendarPlus,
-  IconDice,
   IconMediaLibrary,
   IconPalette,
   IconQuickAccess,
-  IconSortAlphaAscending,
   IconSortArrows,
 } from "@pond/icons";
 import type { Folder } from "@pond/schema/db";
@@ -33,16 +29,14 @@ import {
   folderColorMenuItems,
   folderIconMenuItems,
 } from "@/features/library/lib/folder-appearance-menu";
+import { folderSortMenuItems } from "@/features/library/lib/folder-sort-menu";
 import { buildMoveFolderItems } from "@/features/library/lib/move-folders-menu";
 import { saveFolderPresentation } from "@/features/library/state/folder-presentation";
 import { openFolderTemplateDialog } from "@/features/library/state/folder-template-dialog";
 import { folders } from "@/features/library/state/folders";
 import { getLibraryNav } from "@/features/library/state/library-chrome";
 import { openOrganizationRenameDialog } from "@/features/library/state/organization-rename-dialog";
-import {
-  setIncludeSubfolders,
-  setSort,
-} from "@/features/library/state/view-store";
+import { setIncludeSubfolders } from "@/features/library/state/view-store";
 import { errorCopy } from "@/shared/lib/error-copy";
 import type { FolderIconId } from "@/shared/lib/folder-icons";
 import { notify } from "@/shared/lib/toast";
@@ -54,7 +48,6 @@ interface FolderRowMenuInput {
   exportIds: Array<string>;
   folder: Folder;
   folderIcon?: FolderIconId;
-  folderSortDir: "asc" | "desc";
   folderSortKey: string;
   hasChildren: boolean;
   includeSubfolders: boolean;
@@ -241,30 +234,11 @@ export function buildFolderRowMenuItems(input: FolderRowMenuInput) {
       type: "submenu",
       label: "Sort By",
       icon: createElement(IconSortArrows),
-      items: (
-        [
-          ["savedAt", "Date Saved", IconCalendarDate],
-          ["createdAt", "Date Added", IconCalendarPlus],
-          ["title", "Title", IconSortAlphaAscending],
-          ["type", "Type", IconMediaLibrary],
-          ["random", "Random", IconDice],
-        ] as const
-      ).map(([key, label, Icon]) => ({
-        type: "checkbox",
-        label,
-        icon: createElement(Icon),
-        checked: input.folderSortKey === key,
-        onCheckedChange: () => {
-          if (input.viewing) {
-            setSort({ key, dir: input.folderSortDir });
-          } else {
-            void saveFolderPresentation(folder.id, {
-              sortKey: key,
-              sortDir: input.folderSortDir,
-            });
-          }
-        },
-      })),
+      items: folderSortMenuItems({
+        folderId: folder.id,
+        sortKey: input.folderSortKey,
+        glyphs: true,
+      }),
     },
     {
       type: "checkbox",
