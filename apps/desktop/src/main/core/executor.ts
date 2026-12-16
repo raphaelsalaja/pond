@@ -37,6 +37,10 @@ import {
 } from "./deleted-sources";
 import { syncDeletedSources } from "./deleted-sources-bundle";
 import {
+  EMBEDDING_INPUT_FIELDS,
+  withEmbeddingInputCheck,
+} from "./embedding-input";
+import {
   replaceFolderMemberships,
   writeFolderMemberships,
 } from "./folder-transaction";
@@ -255,8 +259,12 @@ async function executeSerializedBatch(
             tagReloads = reloadTagsWithActions(db, root, "library-scan");
           }
           const statements = prepareSaveStatements(db);
-          for (const tx of withBatch) applyToIndex(db, statements, tx);
-          const out = recordSyncActions(db, batchId, withBatch);
+          const applied = withBatch.map((tx) => {
+            const checked = withStaleEmbeddingCleared(statements, tx);
+            applyToIndex(db, statements, checked);
+            return checked;
+          });
+          const out = recordSyncActions(db, batchId, applied);
           if (editsOrganization) {
             if (organizationReloads.length > 0) liftOrphans(db);
             writeOrganizationBundle(db, root);
@@ -499,6 +507,20 @@ function prepareSaveStatements(db: Db) {
       .where(thisSave)
       .prepare(),
   };
+}
+
+/** An edit to text a Save was embedded from clears its recorded input in the same action, so the renderer embeds it again. */
+function withStaleEmbeddingCleared(
+  statements: ReturnType<typeof prepareSaveStatements>,
+  tx: Transaction,
+): Transaction {
+  if (tx.model !== "save" || tx.kind !== "update") return tx;
+  if (!EMBEDDING_INPUT_FIELDS.some((field) => tx.patch[field] !== undefined)) {
+    return tx;
+  }
+  const current = statements.read.get({ id: tx.id });
+  if (!current) return tx;
+  return { ...tx, patch: withEmbeddingInputCheck(current, tx.patch) };
 }
 
 function applyToIndex(

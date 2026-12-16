@@ -1,6 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { embedModelVersion } from "@/features/enrichment/lib/embeddings";
+import {
+  applyAction,
+  normalise,
+  SavePatchesSchema,
+  SyncActionEventSchema,
+} from "@/features/saves/lib/reconcile";
+import { pool } from "@/features/saves/state/pool";
 import type { Save } from "@/features/saves/types";
+import { wireSave } from "@/shared/test/wire-save";
+import { suggestedTagsEnricher } from "./suggested-tags";
 import { createTextEmbeddingEnricher } from "./text-embedding";
 import type { TextEmbeddingDependencies } from "./text-embedding";
 
@@ -108,5 +117,63 @@ describe("text embedding enricher", () => {
 
     expect(await missing.run(save())).toBeNull();
     expect(recorded.embedded).toEqual([]);
+  });
+});
+
+function load(): void {
+  const [row] = SavePatchesSchema.parse([
+    wireSave({
+      id: "save-1",
+      title: "Receipt",
+      embeddingModel: embedModelVersion(),
+      embeddingInput: "input-1",
+    }),
+  ]);
+  const loaded = normalise(row);
+  if (loaded) pool.upsert(loaded);
+}
+
+function patch(data: Partial<Save>): void {
+  applyAction(
+    SyncActionEventSchema.parse({
+      modelName: "save",
+      modelId: "save-1",
+      action: "U",
+      data,
+    }),
+  );
+}
+
+function held(): Save {
+  const current = pool.get("save-1");
+  if (!current) throw new Error("the pool lost the Save");
+  return current;
+}
+
+describe("a Save the main process sent with a current embedding", () => {
+  const enricher = createTextEmbeddingEnricher(
+    dependencies(
+      { id: "save-1", title: null, text: "", input: null },
+      { embedded: [], stored: [] },
+    ),
+  );
+
+  afterEach(() => pool.clear());
+
+  it("is embedded again only once its recorded input is cleared", () => {
+    load();
+    expect(enricher.eligible(held())).toBe(false);
+
+    patch({ rating: 4 });
+    expect(enricher.eligible(held())).toBe(false);
+
+    patch({ ocrText: "TOTAL 12.50", embeddingInput: null });
+    expect(held().embeddingModel).toBe(embedModelVersion());
+    expect(enricher.eligible(held())).toBe(true);
+  });
+
+  it("can have tags suggested without embedding it again first", () => {
+    load();
+    expect(suggestedTagsEnricher.eligible(held())).toBe(true);
   });
 });
