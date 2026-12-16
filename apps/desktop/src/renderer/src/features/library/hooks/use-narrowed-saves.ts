@@ -14,6 +14,10 @@ import { searchViewFor } from "@/features/library/lib/search-view";
 import { combineQueries } from "@/features/library/lib/smart-folders";
 import { createRowJoiner } from "@/features/library/lib/stable-rows";
 import {
+  rememberFirstPage,
+  takeFirstPage,
+} from "@/features/library/state/first-page";
+import {
   useFolderMemberships,
   useFolders,
 } from "@/features/library/state/folders";
@@ -64,7 +68,15 @@ const LIBRARY_PAGE_MODELS = ["save", "save_folder", "folder", "tag"] as const;
 const ALL: LibraryNav = { kind: "all" };
 
 const runtime: QuerySessionRuntime = {
-  page: (request) => window.pond.query("saves.queryPage", request),
+  page: async (request) => {
+    const asked = takeFirstPage(request);
+    try {
+      if (asked) return await asked;
+    } catch {
+      /** Already logged; the list asks for itself. */
+    }
+    return window.pond.query("saves.queryPage", request);
+  },
   ids: (request) => window.pond.query("saves.queryIds", request),
   refresh: reloadSaves,
   ensure: ensureSaves,
@@ -210,6 +222,7 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
   const [session] = useState(() => createQuerySession(runtime, setState));
   useEffect(() => {
     const retyped = session.setRequest(request);
+    rememberFirstPage(request);
     const timer = setTimeout(
       () => {
         void session.load();

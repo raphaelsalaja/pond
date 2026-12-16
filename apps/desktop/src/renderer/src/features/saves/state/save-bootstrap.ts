@@ -117,22 +117,13 @@ export function createSaveBootstrap(dependencies: SaveBootstrapDependencies) {
       }
       try {
         await withTimeout(
-          primeSnapshot(),
-          SNAPSHOT_TIMEOUT_MS,
-          "snapshot prime",
-        );
-      } catch (error) {
-        log.warn("[pond pool] snapshot prime failed", error);
-      }
-
-      try {
-        await withTimeout(
           loadNextPage(),
           FIRST_PAGE_TIMEOUT_MS,
           "initial page hydrate",
         );
       } catch (error) {
         log.warn("[pond pool] initial page hydrate failed", error);
+        await showSnapshot();
       }
       dependencies.scheduleSnapshotWrite();
       pagingStore.setState((state) => ({ ...state, ready: true }));
@@ -140,6 +131,15 @@ export function createSaveBootstrap(dependencies: SaveBootstrapDependencies) {
     })();
 
     return bootPromise;
+  }
+
+  /** Last session's Saves stand in when the Library doesn't answer. Nothing shows before it does, so reading them first only delays the grid. */
+  async function showSnapshot(): Promise<void> {
+    try {
+      await withTimeout(primeSnapshot(), SNAPSHOT_TIMEOUT_MS, "snapshot prime");
+    } catch (error) {
+      log.warn("[pond pool] snapshot prime failed", error);
+    }
   }
 
   async function primeSnapshot(): Promise<void> {
