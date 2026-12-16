@@ -27,7 +27,7 @@ function confirmBulkDelete(names: Array<string>, onDone: () => void) {
       } catch (error) {
         notify({
           id: "tag-bulk",
-          title: "Couldn't delete tags",
+          title: "Couldn't Delete Tags",
           description: errorCopy(error, "Try again."),
         });
       }
@@ -65,8 +65,8 @@ export function TagsBulkActionBar({
         id: "tag-bulk",
         title:
           draft.kind === "merge"
-            ? "Couldn't merge tags"
-            : "Couldn't create group",
+            ? "Couldn't Merge Tags"
+            : "Couldn't Create Group",
         description: errorCopy(error, "Try again."),
       });
     }

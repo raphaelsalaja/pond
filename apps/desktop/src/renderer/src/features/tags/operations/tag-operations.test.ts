@@ -117,6 +117,13 @@ describe("tag operations", () => {
     expect(merge).toHaveBeenCalledExactlyOnceWith(["C", "Cpp"], "C++");
   });
 
+  it("lets the Library distinguish existing tags that differ only in case", async () => {
+    const { client, operations } = setup();
+    const merge = vi.spyOn(client, "merge");
+    await operations.mergeTags(["Motion", "motion"], "Motion");
+    expect(merge).toHaveBeenCalledExactlyOnceWith(["motion"], "Motion");
+  });
+
   it("merges selected tags without merging the target into itself", async () => {
     const { operations, tags, groups } = setup();
     await operations.mergeTags(["Animation", "Typography"], " Typography ");

@@ -4,19 +4,22 @@ import {
   tags as tagsTable,
 } from "@pond/schema/db";
 import type { NewTag, Tag } from "@pond/schema/db";
-import { labelKey, normalizeLabelName } from "@pond/schema/label-name";
+import { normalizeLabelName } from "@pond/schema/label-name";
 import type { Transaction } from "@pond/schema/tx";
 import type { OkResult } from "@shared/query-contracts-shared";
 import { eq, inArray, sql } from "drizzle-orm";
 import { ulid } from "ulid";
 import type { Db } from "../db";
 import { getDb } from "../db";
+import { libraryRoot } from "../paths";
 import {
+  broadcastSyncAction,
   executeBatch,
   executeTransaction,
   withMutationScope,
 } from "./executor";
 import { planTagCleanup } from "./tag-cleanup";
+import { reloadTagsWithActions } from "./tags-bundle";
 import { recordBatchForUndo } from "./undo";
 
 interface CreateTagInput {
@@ -28,16 +31,22 @@ export function tagKey(name: string) {
 }
 
 export function indexTags<T extends Pick<Tag, "name">>(tags: ReadonlyArray<T>) {
-  const byName = new Map(tags.map((tag) => [tagKey(tag.name), tag]));
+  const matches = Map.groupBy(tags, (tag) => tagKey(tag.name));
+  /** Use exact spelling only when the Library already contains variants such as Motion and motion. */
+  function keyFor(name: string) {
+    const key = tagKey(name);
+    return (matches.get(key)?.length ?? 0) > 1 ? name.trim() : key;
+  }
+  const byName = new Map(tags.map((tag) => [keyFor(tag.name), tag]));
   /** A legacy C++ and C can coexist. Only normalize an unregistered spelling on a Save. */
   function savedKey(name: string) {
-    const key = tagKey(name);
-    return byName.has(key) ? key : labelKey(name) || key;
+    const key = keyFor(name);
+    return byName.has(key) ? key : keyFor(normalizeLabelName(name)) || key;
   }
   function targetName(name: string) {
-    return byName.has(tagKey(name)) ? name.trim() : normalizeLabelName(name);
+    return byName.has(keyFor(name)) ? name.trim() : normalizeLabelName(name);
   }
-  return { byName, savedKey, targetName };
+  return { byName, keyFor, savedKey, targetName };
 }
 
 async function loadTagIndex(db: Db) {
@@ -53,10 +62,18 @@ async function savesWithTags(db: Db, matches: (name: string) => boolean) {
 }
 
 async function selectTags(db: Db, names: string | Array<string>, to?: string) {
-  const { byName, savedKey, targetName } = await loadTagIndex(db);
-  const keys = new Set((Array.isArray(names) ? names : [names]).map(tagKey));
+  /** Plan Undo against any memberships that have synced since the last scan. */
+  for (const action of reloadTagsWithActions(
+    db,
+    libraryRoot(),
+    "library-scan",
+  )) {
+    broadcastSyncAction(action);
+  }
+  const { byName, keyFor, savedKey, targetName } = await loadTagIndex(db);
+  const keys = new Set((Array.isArray(names) ? names : [names]).map(keyFor));
   const target = to === undefined ? undefined : targetName(to);
-  const targetKey = target && tagKey(target);
+  const targetKey = target && keyFor(target);
   if (targetKey) keys.delete(targetKey);
   const isSource = (name: string) => keys.has(savedKey(name));
   const isTarget = (name: string) => savedKey(name) === targetKey;
@@ -115,10 +132,10 @@ export async function renameTag(
   to: string,
 ): Promise<OkResult<{ affected: number }>> {
   const db = await getDb();
-  const { byName, savedKey, targetName } = await loadTagIndex(db);
-  const fromKey = tagKey(from);
+  const { byName, keyFor, savedKey, targetName } = await loadTagIndex(db);
+  const fromKey = keyFor(from);
   const toStored = targetName(to);
-  const toKey = tagKey(toStored);
+  const toKey = keyFor(toStored);
   if (!fromKey || !toStored) {
     return { ok: false, error: "Enter a tag name." };
   }
@@ -214,8 +231,8 @@ export async function updateTag(
   name: string,
   patch: TagPatch,
 ): Promise<OkResult> {
-  const { byName } = await loadTagIndex(await getDb());
-  const row = byName.get(tagKey(name));
+  const { byName, keyFor } = await loadTagIndex(await getDb());
+  const row = byName.get(keyFor(name));
   if (!row) return { ok: false, error: "Tag not found." };
 
   const next: TagPatch = {};
@@ -333,9 +350,9 @@ export function planTagRegistryUpdates(
   existing: ReadonlyArray<Pick<Tag, "id" | "name" | "lastUsedAt">>,
   now = new Date(),
 ): Array<Transaction> {
-  const { byName, targetName } = indexTags(existing);
+  const { byName, keyFor, targetName } = indexTags(existing);
   return appendTags([], names, targetName).map((name): Transaction => {
-    const row = byName.get(tagKey(name));
+    const row = byName.get(keyFor(name));
     if (row) {
       return {
         kind: "update",

@@ -4,6 +4,7 @@ import type { ApiOperationRequest } from "@pond/schema/api";
 import { z } from "zod";
 import {
   ReversibleBulkEditSchema,
+  TagNameSchema,
   TagSelectionSchema,
 } from "../../shared/bulk-contracts";
 import { MCP_ACCESS_OFF } from "../core/agent/mcp-access";
@@ -95,9 +96,7 @@ export function nativeOperations(
       if (!tag.success)
         throw new PondError("invalid_request", "Enter a tag name.");
       const to =
-        entry.name === "tags.merge" && typeof args.to === "string"
-          ? args.to
-          : undefined;
+        entry.name === "tags.merge" ? TagNameSchema.parse(args.to) : undefined;
       const ids = await tagSaveIds(tag.data, to);
       return {
         count: ids.length,

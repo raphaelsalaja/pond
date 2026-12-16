@@ -33,9 +33,7 @@ export function createTagOperations(client: TagClient) {
     async mergeTags(names: Array<string>, raw: string) {
       const to = raw.trim();
       if (!to) return;
-      const sources = names.filter(
-        (name) => name.toLowerCase() !== to.toLowerCase(),
-      );
+      const sources = names.filter((name) => name !== to);
       if (sources.length) await client.merge(sources, to);
     },
     async addToGroup(tag: string, group: string) {

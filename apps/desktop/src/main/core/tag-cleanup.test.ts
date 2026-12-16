@@ -224,6 +224,47 @@ describe.skipIf(!nativeSqliteAvailable())("tag cleanup", () => {
     expect((await snapshot()).labels.map((tag) => tag.name)).toContain("C");
   });
 
+  it("distinguishes registered case variants even when both are selected", async () => {
+    const db = await getDb();
+    db.insert(tags).values({ id: "d", name: "alpha" }).run();
+    db.insert(tagGroupMembers)
+      .values({ tagId: "d", groupId: "y", sortOrder: 5 })
+      .run();
+    db.insert(saves)
+      .values({
+        id: "s3",
+        source: "web",
+        sourceId: "s3",
+        url: "https://example.com/lower",
+        tags: ["alpha"],
+      })
+      .run();
+    const before = await snapshot();
+    await tagsQueries["tags.delete"]({ name: ["Alpha", "alpha"] });
+    expect((await snapshot()).labels.map((tag) => tag.name)).toEqual([
+      "Beta",
+      "Keep",
+    ]);
+    expect(await undo()).toBe(true);
+    expect(await snapshot()).toEqual(before);
+
+    const from = ["Alpha", "alpha"];
+    expect(await tagSaveIds(from, "Alpha")).toEqual(["s3"]);
+    await tagsQueries["tags.merge"]({ from, to: "Alpha" });
+    const merged = await snapshot();
+    expect(merged.items).toEqual([
+      ...before.items.slice(0, 2),
+      { tags: ["Alpha"] },
+    ]);
+    expect(merged.memberships).toContainEqual({
+      tagId: "a",
+      groupId: "y",
+      sortOrder: 5,
+    });
+    expect(await undo()).toBe(true);
+    expect(await snapshot()).toEqual(before);
+  });
+
   it("does not offer a partial Undo for tag conversion", async () => {
     expect(await tagsQueries["tags.convertToGroup"]({ name: "Alpha" })).toEqual(
       { ok: true },
