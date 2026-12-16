@@ -19,7 +19,7 @@ import {
   retryStrandedCompleteSaves,
   sweepSettledQueueGenerations,
 } from "./queue-generations";
-import { noteSuccess } from "./rate-governor";
+import { loadManualPauses, noteSuccess } from "./rate-governor";
 import {
   LibrarySwitchInterrupt,
   MAX_BACKGROUND_INFLIGHT,
@@ -362,6 +362,7 @@ export function kickReconciler(): void {
 }
 
 async function initializeReconciler(): Promise<void> {
+  await loadManualPauses();
   await recoverExpiredLeases();
   await releaseIngestForTrashedSaves(null);
   await sweepOrphanTasks();

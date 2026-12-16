@@ -4,5 +4,6 @@ export {
   type DownloadHealthRow,
   useDownloadHealth,
 } from "./hooks/use-download-health";
+export { isDownloadStopped } from "./components/page/status";
 export type { DownloadRow } from "./lib/status-feed";
 export { humanizeError } from "./lib/status-feed/queue";
