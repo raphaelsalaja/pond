@@ -34,3 +34,16 @@ export async function* librarySavePages(
     cursor = page.nextCursor ?? null;
   } while (cursor !== null);
 }
+
+/** These Saves as the Library has them now, read without entering the pool. One that was deleted is left out. */
+export async function readLibrarySaves(
+  ids: ReadonlyArray<string>,
+): Promise<ReadonlyArray<Save>> {
+  const rows = SavePatchesSchema.parse(
+    await window.pond.query("saves.getMany", { ids: [...ids] }),
+  );
+  return rows.flatMap((row) => {
+    const save = normalise(row);
+    return save === null ? [] : [save];
+  });
+}
