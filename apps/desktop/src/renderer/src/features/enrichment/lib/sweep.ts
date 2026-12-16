@@ -19,6 +19,7 @@ import {
   retainMachinePace,
   subscribeMachinePace,
 } from "@/shared/lib/machine-pace";
+import { whenIdle } from "@/shared/lib/when-idle";
 import { getPrefsSnapshot, subscribePrefsSnapshot } from "@/shared/state/prefs";
 import type { BacklogItem } from "./backlog";
 import { createBacklogDrain, EnrichmentBacklog } from "./backlog";
@@ -183,16 +184,6 @@ function cooldown(lastRunMs: number): Promise<void> {
   );
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
-  });
-}
-
-function whenIdle(timeout = 2000): Promise<void> {
-  return new Promise((resolve) => {
-    if (globalThis.requestIdleCallback) {
-      globalThis.requestIdleCallback(() => resolve(), { timeout });
-    } else {
-      setTimeout(resolve, 0);
-    }
   });
 }
 
@@ -376,6 +367,8 @@ async function queueLibrary(
       const candidates = page.map((row) => pool.get(row.id) ?? row);
       queueEligible(candidates, prefs, missingIds, eligibleCounts);
       startDrain();
+      /** A long Library takes a hundred pages, read right after launch, when someone is starting to use the app. */
+      await whenIdle();
     }
     return true;
   } catch (error) {

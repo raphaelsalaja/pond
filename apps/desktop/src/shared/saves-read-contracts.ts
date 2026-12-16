@@ -24,6 +24,8 @@ export interface SavesReadQueryInputs {
   "saves.listPage": {
     limit?: number;
     cursor?: { savedAt: number; id: string } | null;
+    /** Leaves out Saves in Trash and those still downloading or failed. */
+    completeOnly?: boolean;
   };
   "saves.searchFts": {
     q: string;

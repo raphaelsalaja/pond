@@ -378,7 +378,8 @@ export function migratePond(sqlite: Database.Database): void {
  * `saves` rows hold raw JSON and two embeddings as text ahead of `status`, `deleted_at` and `saved_at`,
  * so a count read from the table walks every row's overflow pages. Leading with the columns every
  * Library query matches by equality lets live-Save counts and the default page order read only
- * this narrow index. Account counts get their own.
+ * this narrow index. Account counts get their own, and so do Notes, which are few but told apart
+ * by `media_type` and `files`: its condition must match the one `noteSaveWhere` starts with.
  */
 function ensureLiveSaveIndexes(sqlite: Database.Database): void {
   sqlite.exec(`
@@ -386,6 +387,9 @@ function ensureLiveSaveIndexes(sqlite: Database.Database): void {
       ON saves(status, deleted_at, saved_at, id, inbox_state, tags);
     CREATE INDEX IF NOT EXISTS saves_live_account_idx
       ON saves(deleted_at, source, account_id);
+    CREATE INDEX IF NOT EXISTS saves_note_idx
+      ON saves(status, deleted_at, saved_at, id)
+      WHERE lower(coalesce(media_type, '')) = 'text';
   `);
 }
 

@@ -12,7 +12,7 @@ export const SavePageSchema = z.object({
 });
 
 /**
- * Every Save row in the Library, newest first, one page at a time from the main process.
+ * Every complete Save in the Library outside Trash, newest first, one page at a time from the main process.
  * @remarks Rows never enter the pool, so a caller that drops each page holds one page in memory, not the Library.
  */
 export async function* librarySavePages(
@@ -21,10 +21,11 @@ export async function* librarySavePages(
   let cursor: { savedAt: number; id: string } | null = null;
   do {
     const page = SavePageSchema.parse(
-      await window.pond.query(
-        "saves.listPage",
-        cursor ? { limit: pageSize, cursor } : { limit: pageSize },
-      ),
+      await window.pond.query("saves.listPage", {
+        limit: pageSize,
+        completeOnly: true,
+        ...(cursor && { cursor }),
+      }),
     );
     yield page.rows.flatMap((row) => {
       const save = normalise(row);

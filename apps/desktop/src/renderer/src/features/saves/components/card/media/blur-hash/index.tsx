@@ -1,5 +1,5 @@
-import { decode } from "blurhash";
 import { useLayoutEffect, useRef } from "react";
+import { decodeBlurhash } from "./decode";
 import styles from "./styles.module.css";
 
 /** Hashes carry 4×3 components, so 16 px holds every detail once the canvas is smoothed up to card size. */
@@ -14,7 +14,7 @@ function decodeHash(hash: string): ImageData | null {
   let image: ImageData | null;
   try {
     image = new ImageData(SIZE, SIZE);
-    image.data.set(decode(hash, SIZE, SIZE));
+    image.data.set(decodeBlurhash(hash, SIZE));
   } catch {
     image = null;
   }
