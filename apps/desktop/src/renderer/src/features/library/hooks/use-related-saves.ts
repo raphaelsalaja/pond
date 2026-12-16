@@ -49,7 +49,7 @@ async function loadRows(ids: ReadonlyArray<string>): Promise<void> {
 }
 
 /**
- * Saves close in meaning to the search, for the section under the word matches.
+ * Saves close to the search by what they say or show, for the section under the word matches.
  *
  * The words never wait for these. Until they arrive, the ones from the previous spelling stay up
  * as the word matches do, and a change of collection or filter drops them.
@@ -67,16 +67,25 @@ export function useRelatedSaves({
   const semanticQuery = useSemanticQuery();
   const visualProbe = useVisualProbe();
   const enabled =
-    ai.semanticSearch &&
+    (ai.semanticSearch || ai.enableClip) &&
     request.keywordScopes === undefined &&
     Boolean(request.keywords?.trim()) &&
     /** The Semantic filter and Visual Match already rank everything listed by meaning. */
     !semanticQuery &&
     !visualProbe;
-  const key = useMemo(() => JSON.stringify(request), [request]);
+  /** Turning either index on or off changes the answer to the same search. */
   const scope = useMemo(
-    () => JSON.stringify({ ...request, keywords: undefined }),
-    [request],
+    () =>
+      JSON.stringify([
+        { ...request, keywords: undefined },
+        ai.semanticSearch,
+        ai.enableClip,
+      ]),
+    [ai.enableClip, ai.semanticSearch, request],
+  );
+  const key = useMemo(
+    () => JSON.stringify([scope, request.keywords]),
+    [request.keywords, scope],
   );
   const [held, setHeld] = useState<Answer | null>(null);
   if (held && (!enabled || held.scope !== scope)) setHeld(null);

@@ -95,13 +95,19 @@ describe("related Saves in the Library search", () => {
   let ready: () => boolean;
   const relatedSearches: Array<string> = [];
 
-  async function open(ai: { semanticSearch: boolean }) {
-    const base = PrefsSchema.parse({});
-    const prefs = { ...base, ai: { ...base.ai, ...ai } };
+  async function open(indexes: {
+    semanticSearch: boolean;
+    enableClip?: boolean;
+  }) {
+    const ai = { enableClip: false, ...indexes };
+    let prefs = PrefsSchema.parse({ ai });
     bridge.use({
       query: {
         "settings.getPrefs": () => prefs,
-        "settings.setPrefs": () => ({ ok: true, prefs }),
+        "settings.setPrefs": (patch) => {
+          prefs = PrefsSchema.parse(patch);
+          return { ok: true, prefs };
+        },
         "saves.queryPage": async (input) => {
           const request = LibraryQueryRequestSchema.parse(input);
           /** Later pages take long enough for a render between asking and landing. */
@@ -327,6 +333,25 @@ describe("related Saves in the Library search", () => {
     expect(ids()).toEqual(["w1", "w2"]);
     expect(relatedSearches).toEqual([]);
     expect(await paging.allIds()).toEqual(["w1", "w2"]);
+  });
+
+  it("finds pictures when only the media index is on", async () => {
+    await open({ semanticSearch: false, enableClip: true });
+    await search("kitchen");
+    expect(ids()).toEqual(["w1", "w2", "r1", "r2"]);
+  });
+
+  it("looks again when an index is turned off or on", async () => {
+    await open({ semanticSearch: true, enableClip: true });
+    await search("kitchen");
+    expect(ids()).toEqual(["w1", "w2", "r1", "r2"]);
+    related = async () => ["r1"];
+    await act(() =>
+      savePrefsSection("ai", { semanticSearch: true, enableClip: false }),
+    );
+    expect(ids()).toEqual(["w1", "w2"]);
+    await wait(1000);
+    expect(ids()).toEqual(["w1", "w2", "r1"]);
   });
 
   it("still shows the words when the related search fails", async () => {

@@ -374,6 +374,18 @@ export function queryEmbeddingChannels(
   };
 }
 
+function queryEmbeddings(
+  channels: QueryEmbeddingChannels,
+  vector: Array<number>,
+): QueryEmbeddings {
+  return {
+    ...(channels.text && { text: { model: textEmbeddingVersion(), vector } }),
+    ...(channels.media && {
+      media: { model: mediaEmbeddingVersion(), vector },
+    }),
+  };
+}
+
 async function embedQuery(
   { model, tokenizer }: EmbeddingTextBundle,
   text: string,
@@ -411,14 +423,7 @@ export async function encodeQueryEmbeddings(
     );
     return {};
   }
-  const result: QueryEmbeddings = {};
-  if (channels.text) {
-    result.text = { model: textEmbeddingVersion(), vector };
-  }
-  if (channels.media) {
-    result.media = { model: mediaEmbeddingVersion(), vector };
-  }
-  return result;
+  return queryEmbeddings(channels, vector);
 }
 
 /**
@@ -477,14 +482,20 @@ const distinctSearch = createDistinctSearch((texts) =>
   }),
 );
 
-/** A search measured apart from what all searches share, or null when the text index is off. */
+/**
+ * A search measured apart from what all searches share, for each index that is on. Text and media
+ * vectors live in the same space, so one search vector fits both.
+ */
 export async function encodeDistinctSearch(
   query: string,
-): Promise<VersionedVector | "loading" | null> {
+): Promise<QueryEmbeddings | "loading"> {
   const trimmed = query.trim();
-  if (!trimmed || !(await getPrefs()).ai.semanticSearch) return null;
+  if (!trimmed) return {};
+  const channels = queryEmbeddingChannels([], (await getPrefs()).ai);
+  if (!channels.text && !channels.media) return {};
   const vector = await distinctSearch(trimmed);
-  return vector ? { model: textEmbeddingVersion(), vector } : "loading";
+  if (!vector) return "loading";
+  return queryEmbeddings(channels, vector);
 }
 
 export function encodeClassificationLabelEmbeddings(
