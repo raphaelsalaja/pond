@@ -155,7 +155,18 @@ function sidebarQueries(): QueryHandlers {
     }),
     "settings.getPrefs": () => storedPrefs,
     "settings.setPrefs": (patch) => {
-      const updates = new Map(Object.entries(patch ?? {}));
+      const folderViews = Object.fromEntries(
+        Object.entries(patch?.folderViews ?? {}).map(([id, view]) => [
+          id,
+          { ...storedPrefs.folderViews[id], ...view },
+        ]),
+      );
+      const updates = new Map(
+        Object.entries({
+          ...patch,
+          ...(patch?.folderViews && { folderViews }),
+        }),
+      );
       storedPrefs = PrefsSchema.parse(
         Object.fromEntries(
           Object.entries(storedPrefs).map(([section, value]) => [

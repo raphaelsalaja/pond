@@ -304,6 +304,38 @@ it("keeps independent folder presentations in the portable library slice", () =>
   expect(split.app).not.toHaveProperty("folderViews");
 });
 
+it("merges a folder's view settings field by field", () => {
+  const stored = mergePondSlice(
+    {},
+    {
+      folderViews: {
+        a: {
+          sortKey: "manual",
+          manualOrder: ["two", "one"],
+          quickAccess: true,
+          quickAccessOrder: 3,
+        },
+      },
+      savedViewViews: { reading: { icon: "bookmark", color: "blue" } },
+    },
+  );
+  const next = mergePondSlice(stored, {
+    folderViews: { a: { zoom: 200, quickAccessOrder: undefined } },
+    savedViewViews: { reading: { color: "pink" } },
+  });
+  expect(next.folderViews.a).toMatchObject({
+    sortKey: "manual",
+    manualOrder: ["two", "one"],
+    quickAccess: true,
+    zoom: 200,
+  });
+  expect(next.folderViews.a?.quickAccessOrder).toBeUndefined();
+  expect(next.savedViewViews.reading).toEqual({
+    icon: "bookmark",
+    color: "pink",
+  });
+});
+
 it("keeps Saved View presentations in the portable library slice", () => {
   const next = mergePondSlice(
     {},

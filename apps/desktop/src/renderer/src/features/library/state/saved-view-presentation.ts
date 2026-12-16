@@ -1,20 +1,12 @@
 import type { Prefs } from "@pond/schema";
-import { loadPrefs, savePrefsSection } from "@/shared/state/prefs";
+import { savePrefsSection } from "@/shared/state/prefs";
 
 export type SavedViewPresentation = Prefs["savedViewViews"][string];
 
-let queue = Promise.resolve();
-
+/** Saves only these fields; main merges them into what the Library has now. */
 export function saveSavedViewPresentation(
   id: string,
   patch: Partial<SavedViewPresentation>,
 ): Promise<void> {
-  const operation = queue.then(async () => {
-    const prefs = await loadPrefs();
-    await savePrefsSection("savedViewViews", {
-      [id]: { ...prefs.savedViewViews[id], ...patch },
-    });
-  });
-  queue = operation.catch(() => {});
-  return operation;
+  return savePrefsSection("savedViewViews", { [id]: patch });
 }

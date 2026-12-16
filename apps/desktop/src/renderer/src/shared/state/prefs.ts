@@ -1,6 +1,6 @@
 import { DEFAULT_PREFS, PrefsSchema } from "@pond/schema";
 import type { Prefs } from "@pond/schema";
-import type { WirePrefsPatch } from "@shared/wire";
+import type { PrefsSectionPatch, WirePrefsPatch } from "@shared/wire";
 import { useSelector } from "@tanstack/react-store";
 import { Store } from "@tanstack/store";
 import { useEffect } from "react";
@@ -74,7 +74,7 @@ async function refreshPrefs(): Promise<Prefs> {
 
 export function patchPrefsSection<K extends keyof Prefs>(
   section: K,
-  delta: Partial<Prefs[K]>,
+  delta: PrefsSectionPatch<K>,
 ): Promise<void> {
   return savePrefsSection(section, delta).catch(notifyPrefsSaveFailed);
 }
@@ -128,7 +128,7 @@ let saveQueue = Promise.resolve();
 
 export function savePrefsSection<K extends keyof Prefs>(
   section: K,
-  delta: Partial<Prefs[K]>,
+  delta: PrefsSectionPatch<K>,
 ): Promise<void> {
   const operation = saveQueue.then(async () => {
     await load();

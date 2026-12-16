@@ -69,6 +69,7 @@ import {
   reloadOrganizationBundle,
   takeFoldersReloaded,
 } from "./organization-bundle";
+import { reloadLibraryPrefs } from "./prefs";
 import { libraryMediaMetadata } from "./storage/library-media-storage";
 import { reloadTagsWithActions } from "./tags-bundle";
 
@@ -92,6 +93,8 @@ export async function reconcileLibrary(): Promise<{
         await reconcileMemoryQuietly(db, root);
         signal.throwIfAborted();
         await reconcileExcerptsQuietly(db, root);
+        signal.throwIfAborted();
+        await reloadLibraryPrefs();
         signal.throwIfAborted();
         return reconcileLibraryIndex({
           db,
@@ -154,6 +157,7 @@ async function reconcileLibraryChanges(
   changes: LibraryChanges,
 ): Promise<void> {
   if (libraryRoot() !== root) return;
+  if (changes.settings) await reloadLibraryPrefs();
   await runLibraryTransfer(async () => {
     const db = await getDb();
     if (changes.memory) await reconcileMemoryQuietly(db, root);
