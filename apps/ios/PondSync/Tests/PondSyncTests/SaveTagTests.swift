@@ -11,48 +11,240 @@ import Testing
     }
     let data = try Data(contentsOf: vectorsFolder.appending(path: "save-tags.json"))
     for example in try JSONDecoder().decode([Example].self, from: data) {
-      let tags = try await resolve("items", example.base, example.older, example.newer)
+      let save = Save()
+      let base = try save.write("a", 1, [], example.base)
+      try save.write("a", 2, [base], example.older)
+      try save.write("b", 2, [base], example.newer)
+      let tags = try await save.tags()
       #expect(tags.map { Array($0.utf8) } == example.expected.map { Array($0.utf8) }, "\(example.name)")
     }
   }
 
   @Test(arguments: ["items", "trash"])
   func keepsOfflineAdditionsAndLaterRemovals(folder: String) async throws {
-    let tags = try await resolve(folder, ["sea"], ["sea", "red"], ["sea", "blue"],
-      then: (["sea", "red", "studio"], ["sea", "blue", "laptop"]))
-    #expect(tags == ["sea", "studio", "laptop"])
+    let save = Save(folder: folder)
+    let base = try save.write("a", 1, [], ["sea"])
+    let left = try save.write("a", 2, [base], ["sea", "red"])
+    let right = try save.write("b", 2, [base], ["sea", "blue"])
+    #expect(try await save.tags() == ["sea", "red", "blue"])
+
+    try save.write("a", 3, [left, right], ["sea", "red", "studio"])
+    try save.write("b", 3, [left, right], ["sea", "blue", "laptop"])
+    #expect(try await save.tags() == ["sea", "studio", "laptop"])
   }
 
-  private func resolve(
-    _ folder: String, _ original: [String], _ older: [String], _ newer: [String],
-    then edits: ([String], [String])? = nil
-  ) async throws -> [String] {
-    let path = "\(folder)/abc.info/info.json"
-    let state = MemoryState()
-    let keys = LibraryKeys(libraryKey: Data(repeating: 1, count: 32))
-    let reader = LibraryReader(remote: MemoryStore(), keys: keys, state: state)
+  @Test(arguments: [1.0, 2.0, 3.0])
+  func competingRenamesFollowCatalogTimeEvenAfterATitleEdit(oceanTime: Double) async throws {
+    let save = Save()
+    let tag = try save.catalog("a", 1, [], ["sea"])
+    try save.catalog("a", 2, [tag], ["ocean"], from: "sea", time: oceanTime)
+    try save.catalog("b", 2, [tag], ["coast"], from: "sea")
+    let base = try save.write("a", 1, [], ["sea"])
+    let renamed = try save.write("a", 2, [base], ["ocean"])
+    try save.write("a", 3, [renamed], ["ocean"], title: "Tide")
+    try save.write("b", 2, [base], ["coast"])
+    #expect(try await save.tags() == [oceanTime > 2 ? "ocean" : "coast"])
+  }
 
-    func write(_ device: String, _ counter: Int, _ parents: [Version], _ tags: [String]) throws -> Version {
-      let version = Version(device: device, counter: counter)
-      let data = try JSON.object(["tags": .array(tags.map(JSON.string))]).encoded()
-      let entry = Entry(
+  @Test func removingATagAlsoRemovesItsRenamedAssignment() async throws {
+    let save = Save()
+    let tag = try save.catalog("a", 1, [], ["sea"])
+    try save.catalog("a", 2, [tag], ["ocean"], from: "sea")
+    let base = try save.write("a", 1, [], ["sea"])
+    try save.write("a", 2, [base], ["ocean"])
+    try save.write("b", 2, [base], [])
+    #expect(try await save.tags() == [])
+  }
+
+  @Test func keepsAnIndependentAdditionAlongsideARename() async throws {
+    let save = Save()
+    let tag = try save.catalog("a", 1, [], ["sea"])
+    try save.catalog("a", 2, [tag], ["ocean"], from: "sea")
+    let base = try save.write("a", 1, [], ["sea"])
+    try save.write("a", 2, [base], ["ocean"])
+    try save.write("b", 2, [base], ["sea", "blue"])
+    #expect(try await save.tags() == ["ocean", "blue"])
+  }
+
+  @Test func removingAnAssignmentSurvivesTwoRenamesOfTheSameTag() async throws {
+    let save = Save()
+    let tag = try save.catalog("a", 1, [], ["sea"])
+    let first = try save.catalog("a", 2, [tag], ["ocean"], from: "sea")
+    try save.catalog("a", 3, [first], ["water"], from: "ocean")
+    let base = try save.write("a", 1, [], ["sea"])
+    try save.write("a", 3, [base], ["water"])
+    try save.write("b", 2, [base], ["blue"])
+    #expect(try await save.tags() == ["blue"])
+  }
+
+  @Test(arguments: [true, false])
+  func settledRemovalSurvivesCatalogChanges(reuse: Bool) async throws {
+    let save = Save()
+    let first = try save.catalog("a", 1, [], ["sea"])
+    let renamed = try save.catalog("a", 2, [first], ["ocean"], from: "sea")
+    let base = try save.write("a", 1, [], ["sea"], tagIDs: ["tag0"])
+    try save.write("a", 2, [base], ["ocean"])
+    try save.write("b", 2, [base], [])
+    #expect(try await save.tags() == [])
+    try save.catalog("a", 3, [renamed], reuse ? ["ocean", "sea"] : [])
+    #expect(try await save.tags() == [])
+  }
+
+  @Test func newlyAssignedTagWithAReusedNameHasItsOwnIdentity() async throws {
+    let save = Save()
+    let tag = try save.catalog("a", 1, [], ["sea"])
+    let renamed = try save.catalog("a", 2, [tag], ["ocean"], from: "sea")
+    try save.catalog("a", 3, [renamed], ["ocean", "sea"])
+    let base = try save.write("a", 1, [], ["sea"], tagIDs: ["tag1"])
+    try save.write("a", 2, [base], ["ocean"])
+    try save.write("b", 2, [base], [])
+    #expect(try await save.tags() == ["ocean"])
+  }
+
+  @Test func keepsBothTagsWhenTheOldNameIsReused() async throws {
+    let save = Save()
+    let tag = try save.catalog("a", 1, [], ["sea"])
+    let first = try save.catalog("a", 2, [tag], ["ocean"], from: "sea")
+    try save.catalog("a", 3, [first], ["ocean", "sea"])
+    let base = try save.write("a", 1, [], ["sea"])
+    try save.write("a", 3, [base], ["ocean", "sea"])
+    try save.write("b", 2, [base], ["sea", "blue"])
+    #expect(try await save.tags() == ["sea", "blue", "ocean"])
+  }
+
+  @Test func losingRenameReusedByAnotherTagDoesNotAssignThatTag() async throws {
+    let save = Save()
+    let tag = try save.catalog("a", 1, [], ["sea"])
+    let first = try save.catalog("a", 2, [tag], ["ocean"], from: "sea", time: 3)
+    try save.catalog("a", 3, [first], ["ocean", "coast"])
+    try save.catalog("b", 2, [tag], ["coast"], from: "sea")
+    let base = try save.write("a", 1, [], ["sea"])
+    try save.write("a", 2, [base], ["ocean"])
+    try save.write("b", 2, [base], ["coast"])
+    #expect(try await save.tags() == ["ocean"])
+  }
+
+  @Test func removingTheWinningRenameStillUntagsTheSave() async throws {
+    let save = Save()
+    let tag = try save.catalog("a", 1, [], ["sea"])
+    try save.catalog("a", 2, [tag], ["ocean"], from: "sea", time: 3)
+    try save.catalog("b", 2, [tag], ["coast"], from: "sea")
+    let base = try save.write("a", 1, [], ["sea"])
+    let renamed = try save.write("a", 2, [base], ["ocean"])
+    try save.write("a", 3, [renamed], [])
+    try save.write("b", 2, [base], ["coast"])
+    #expect(try await save.tags() == [])
+  }
+
+  @Test func laterStarDoesNotChooseTheTagName() async throws {
+    let save = Save()
+    let tag = try save.catalog("a", 1, [], ["sea"])
+    let first = try save.catalog("a", 2, [tag], ["ocean"], from: "sea", time: 1)
+    try save.catalog("a", 3, [first], ["ocean"], starred: true)
+    try save.catalog("b", 2, [tag], ["coast"], from: "sea")
+    let row = try #require(try await save.content("tags.json")["tags"]?.array?.first)
+    #expect(row["name"] == .string("coast"))
+    #expect(row["starred"] == .bool(true))
+    let base = try save.write("a", 1, [], ["sea"])
+    try save.write("a", 2, [base], ["ocean"])
+    try save.write("b", 2, [base], ["coast"])
+    #expect(try await save.tags() == ["coast"])
+  }
+
+  @Test func lateCatalogSnapshotRevisitsConflictedSavesAndFindsEarlierRenames() async throws {
+    let save = Save(state: try SQLiteState(Database(path: ":memory:")))
+    let tag = try save.catalog("a", 1, [], ["sea"])
+    let base = try save.write("a", 1, [], ["sea"])
+    try save.write("a", 2, [base], ["ocean"])
+    try save.write("b", 2, [base], [])
+    #expect(try await save.tags() == ["ocean"])
+
+    let source = Save()
+    let rename = try source.catalog("c", 1, [tag], ["ocean"], from: "sea")
+    let star = try source.catalog("c", 2, [rename], ["ocean"], starred: true)
+    let first = try #require(try source.state.entry(rename.id))
+    let last = try #require(try source.state.entry(star.id))
+    func put(_ key: String, _ value: some Encodable) async throws -> String {
+      let box = try Crypto.seal(save.keys.logSealKey, JSONEncoder().encode(value), context: key)
+      try await save.remote.put(key, box)
+      return Crypto.sha256(box)
+    }
+    let batch = Batch(device: "c", deviceName: "c", seq: 1, prev: "", createdAt: "", entries: [first, last])
+    let hash = try await put(RemoteKeys.batch("c", 1), batch)
+    _ = try await put(RemoteKeys.snapshot("c"), Snapshot(device: "c", seq: 1, last: hash, entries: [last]))
+    _ = try await put(RemoteKeys.head("c"), Head(seq: 1, last: hash, snapshotSeq: 1, deviceName: "c"))
+    let changed = try await save.reader.pull()
+    #expect(changed.contains(save.path))
+    #expect(try await save.tags() == [])
+  }
+
+  private struct Save {
+    let state: StateStore
+    let path: String
+    let reader: LibraryReader
+    let keys = LibraryKeys(libraryKey: Data(repeating: 1, count: 32))
+    let remote = MemoryStore()
+
+    init(folder: String = "items", state: StateStore = MemoryState()) {
+      self.state = state
+      path = "\(folder)/abc.info/info.json"
+      reader = LibraryReader(remote: remote, keys: keys, state: state)
+    }
+
+    @discardableResult
+    func write(
+      _ device: String, _ counter: Int, _ parents: [Version], _ tags: [String], title: String? = nil, tagIDs: [String]? = nil
+    ) throws -> Version {
+      var value = JSON.object(["tags": .array(tags.map(JSON.string))])
+      if let title { value["title"] = .string(title) }
+      return try add(path, Version(device: device, counter: counter), parents, value, Double(counter), tagIDs: tagIDs)
+    }
+
+    @discardableResult
+    func catalog(
+      _ device: String, _ counter: Int, _ parents: [Version], _ names: [String],
+      from: String? = nil, time: Double? = nil, starred: Bool = false
+    ) throws -> Version {
+      let rows = names.enumerated().map { index, name in
+        var tag = JSON.object(["id": .string("tag\(index)"), "name": .string(name)])
+        if starred { tag["starred"] = .bool(true) }
+        return tag
+      }
+      let version = Version(device: device, counter: counter + 10)
+      return try add("tags.json", version, parents, .object(["tags": .array(rows)]), time ?? Double(counter), from)
+    }
+
+    func add(
+      _ path: String, _ version: Version, _ parents: [Version], _ value: JSON, _ time: Double, _ from: String? = nil, tagIDs: [String]? = nil
+    ) throws -> Version {
+      let data = try value.encoded()
+      var entry = Entry(
         path: path, version: version, basedOn: parents, deleted: false, size: data.count,
-        mtimeMs: Double(counter), sha256: Crypto.sha256(data), chunks: [], inline: data.base64EncodedString())
+        mtimeMs: time, sha256: Crypto.sha256(data), chunks: [], inline: data.base64EncodedString())
+      if let from, let tag = value["tags"]?.array?.first {
+        var wire = try JSONDecoder().decode(JSON.self, from: JSONEncoder().encode(entry))
+        wire["tagRenames"] = .array([.object([
+          "id": try #require(tag["id"]), "from": .string(from), "to": try #require(tag["name"]),
+        ])])
+        entry = try JSONDecoder().decode(Entry.self, from: wire.encoded())
+      }
+      if let tagIDs {
+        var wire = try JSONDecoder().decode(JSON.self, from: JSONEncoder().encode(entry))
+        wire["tagIds"] = .array(tagIDs.map(JSON.string))
+        entry = try JSONDecoder().decode(Entry.self, from: wire.encoded())
+      }
       try History.add(state, entry)
       return version
     }
 
-    let base = try write("a", 1, [], original)
-    let left = try write("a", 2, [base], older)
-    let right = try write("b", 2, [base], newer)
-    if let edits {
-      let first = try #require(try await reader.content(path))
-      #expect(JSON.parse(first)?["tags"] == .array([.string("sea"), .string("red"), .string("blue")]))
-      _ = try write("a", 3, [left, right], edits.0)
-      _ = try write("b", 3, [left, right], edits.1)
+    func content(_ path: String) async throws -> JSON {
+      let data = try #require(try await reader.content(path))
+      return try #require(JSON.parse(data))
     }
-    let data = try #require(try await reader.content(path))
-    let tags = try #require(JSON.parse(data)?["tags"]?.array)
-    return try tags.map { item in try #require(item.string) }
+
+    func tags() async throws -> [String] {
+      let tags = try #require(try await content(path)["tags"]?.array)
+      return try tags.map { item in try #require(item.string) }
+    }
   }
 }

@@ -7,6 +7,7 @@ import {
   rename,
   rm,
   symlink,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -118,6 +119,9 @@ async function pair() {
 
 const info = (fields: JsonObject) =>
   `${JSON.stringify({ schema: 4, ...fields }, null, 2)}\n`;
+
+const catalog = (name: string) =>
+  JSON.stringify({ tags: [{ id: "t1", name }], groups: [], members: [] });
 
 function intruderEntry(path: string): Entry {
   return {
@@ -344,6 +348,290 @@ describe("sync engine", () => {
     await b.engine.sync();
     expect(await a.read(path)).toBe(blue);
     expect(await b.read(path)).toBe(blue);
+  });
+
+  describe("tag renames during sync", () => {
+    const path = "items/abc.info/info.json";
+    async function sharedSave() {
+      const devices = await pair();
+      const { a, b } = devices;
+      await a.write("tags.json", catalog("sea"));
+      await a.write(path, info({ tags: ["sea"] }));
+      await a.engine.sync();
+      await b.engine.sync();
+      return devices;
+    }
+
+    it.each(["ocean", "coast"])(
+      "keeps just the catalog's winning name %s after competing renames",
+      async (winner) => {
+        const { a, b, remote, keys } = await sharedSave();
+        for (const [mac, name] of [
+          [a, "ocean"],
+          [b, "coast"],
+        ] as const) {
+          await mac.write("tags.json", catalog(name));
+          await mac.write(
+            path,
+            info({ tags: [name, name === "ocean" ? "red" : "blue"] }),
+          );
+          const newer = name === winner;
+          await utimes(join(mac.root, "tags.json"), 10, newer ? 30 : 20);
+          await utimes(join(mac.root, path), 10, newer ? 20 : 30);
+          await mac.engine.sync();
+        }
+        await a.engine.sync();
+        const fresh = device("Fresh", remote, keys);
+        await fresh.engine.sync();
+        for (const mac of [a, b, fresh]) {
+          expect(JSON.parse((await mac.read("tags.json")) ?? "").tags).toEqual([
+            { id: "t1", name: winner },
+          ]);
+          const tags = JSON.parse((await mac.read(path)) ?? "").tags;
+          expect(tags).toHaveLength(3);
+          expect(tags).toEqual(expect.arrayContaining([winner, "red", "blue"]));
+        }
+      },
+    );
+
+    it.each([
+      { action: "untags", other: [], expected: [] },
+      {
+        action: "adds a tag",
+        other: ["sea", "blue"],
+        expected: ["ocean", "blue"],
+      },
+      { action: "replaces the tag", other: ["blue"], expected: ["blue"] },
+    ])(
+      "respects both edits when another device $action after a rename",
+      async ({ other, expected }) => {
+        const { a, b, remote, keys } = await sharedSave();
+        await a.write("tags.json", catalog("ocean"));
+        await a.write(path, info({ tags: ["ocean"] }));
+        await a.engine.sync();
+        await a.write(path, info({ tags: ["ocean"], title: "Waves" }));
+        await a.engine.sync();
+        await b.write(path, info({ tags: other }));
+        await b.engine.sync();
+        await a.engine.sync();
+        const fresh = device("Fresh", remote, keys);
+        await fresh.engine.sync();
+        for (const mac of [a, b, fresh]) {
+          const save = JSON.parse((await mac.read(path)) ?? "");
+          expect(save.title).toBe("Waves");
+          expect(save.tags).toHaveLength(expected.length);
+          expect(save.tags).toEqual(expect.arrayContaining(expected));
+          expect(await mac.read("tags.json")).toBe(catalog("ocean"));
+        }
+      },
+    );
+
+    it.each([
+      {
+        change: "untags the Save",
+        untag: true,
+        expected: [],
+        tag: { id: "t1", name: "ocean" },
+      },
+      {
+        change: "stars the tag",
+        untag: false,
+        expected: ["coast"],
+        tag: { id: "t1", name: "coast", starred: true },
+      },
+    ])(
+      "honors the rename order when a device later $change",
+      async ({ untag, expected, tag }) => {
+        const { a, b, remote, keys } = await sharedSave();
+        await a.write("tags.json", catalog("ocean"));
+        await utimes(join(a.root, "tags.json"), 10, untag ? 30 : 10);
+        await a.write(path, info({ tags: ["ocean"] }));
+        await a.engine.sync();
+        if (untag) {
+          await a.write(path, info({ tags: [] }));
+        } else {
+          await a.write(
+            "tags.json",
+            JSON.stringify({
+              tags: [{ id: "t1", name: "ocean", starred: true }],
+              groups: [],
+              members: [],
+            }),
+          );
+          await utimes(join(a.root, "tags.json"), 10, 30);
+        }
+        await a.engine.sync();
+        await b.write("tags.json", catalog("coast"));
+        await utimes(join(b.root, "tags.json"), 10, 20);
+        await b.write(path, info({ tags: ["coast"] }));
+        await b.engine.sync();
+        await a.engine.sync();
+        const fresh = device("Fresh", remote, keys);
+        await fresh.engine.sync();
+        for (const mac of [a, b, fresh]) {
+          expect(JSON.parse((await mac.read(path)) ?? "").tags).toEqual(
+            expected,
+          );
+          expect(JSON.parse((await mac.read("tags.json")) ?? "").tags).toEqual([
+            tag,
+          ]);
+        }
+      },
+    );
+
+    it.each(["catalog", "Save"])(
+      "keeps an untag when the %s syncs before the other half of a rename",
+      async (first) => {
+        const { a, b, remote, keys } = await sharedSave();
+        const files = [
+          ["tags.json", catalog("ocean")],
+          [path, info({ tags: ["ocean"] })],
+        ] as const;
+        await b.write(path, info({ tags: [] }));
+        for (const [file, body] of first === "catalog"
+          ? files
+          : [...files].reverse()) {
+          await a.write(file, body);
+          await a.engine.sync();
+          await b.engine.sync();
+        }
+        await a.engine.sync();
+        const fresh = device("Fresh", remote, keys);
+        await fresh.engine.sync();
+        for (const mac of [a, b, fresh]) {
+          expect(JSON.parse((await mac.read(path)) ?? "").tags).toEqual([]);
+          expect(await mac.read("tags.json")).toBe(catalog("ocean"));
+        }
+      },
+    );
+
+    it("preserves a distinct tag that claimed the other device's proposed name", async () => {
+      const { a, b } = await sharedSave();
+      await a.write("tags.json", catalog("ocean"));
+      await utimes(join(a.root, "tags.json"), 10, 10);
+      await a.write(path, info({ tags: ["ocean"] }));
+      await a.engine.sync();
+      const tags = [
+        { id: "t1", name: "ocean" },
+        { id: "t2", name: "coast" },
+      ];
+      await a.write(
+        "tags.json",
+        JSON.stringify({ tags, groups: [], members: [] }),
+      );
+      await utimes(join(a.root, "tags.json"), 10, 30);
+      await a.engine.sync();
+      await b.write("tags.json", catalog("coast"));
+      await utimes(join(b.root, "tags.json"), 10, 20);
+      await b.write(path, info({ tags: ["coast"] }));
+      await b.engine.sync();
+      await a.engine.sync();
+      for (const mac of [a, b]) {
+        expect(JSON.parse((await mac.read("tags.json")) ?? "").tags).toEqual(
+          tags,
+        );
+        expect(JSON.parse((await mac.read(path)) ?? "").tags).toEqual([
+          "ocean",
+        ]);
+      }
+    });
+
+    it("recovers a rename from before the latest catalog snapshot", async () => {
+      const { a, b, remote, keys } = await sharedSave();
+      const snapshotting = device("Studio", remote, keys, a.state, a.root, 1);
+      await a.write("tags.json", catalog("ocean"));
+      await a.write(path, info({ tags: ["ocean"] }));
+      await snapshotting.engine.sync();
+      await a.write(
+        "tags.json",
+        JSON.stringify({
+          tags: [{ id: "t1", name: "ocean", description: "x".repeat(9000) }],
+          groups: [],
+          members: [],
+        }),
+      );
+      await snapshotting.engine.sync();
+      await b.write(path, info({ tags: [] }));
+      await b.engine.sync();
+      const fresh = device("Fresh", remote, keys);
+      await fresh.engine.sync();
+      expect(JSON.parse((await fresh.read(path)) ?? "").tags).toEqual([]);
+      expect(await fresh.read(path)).toBe(await b.read(path));
+      expect(await fresh.engine.sync()).toMatchObject({ sent: 0, merged: 0 });
+    });
+
+    it.each(["delete", "reuse"])(
+      "keeps a settled removal after a later catalog %s",
+      async (action) => {
+        const { a, b, remote, keys } = await sharedSave();
+        await a.write("tags.json", catalog("ocean"));
+        await a.write(path, info({ tags: ["ocean"] }));
+        await b.write(path, info({ tags: [] }));
+        await a.engine.sync();
+        await b.engine.sync();
+        await a.engine.sync();
+        expect(JSON.parse((await a.read(path)) ?? "").tags).toEqual([]);
+
+        const tags =
+          action === "delete"
+            ? []
+            : [
+                { id: "t1", name: "ocean" },
+                { id: "t2", name: "sea" },
+              ];
+        await a.write(
+          "tags.json",
+          JSON.stringify({ tags, groups: [], members: [] }),
+        );
+        await a.engine.sync();
+        await b.engine.sync();
+        const fresh = device("Fresh", remote, keys);
+        await fresh.engine.sync();
+        for (const mac of [a, b, fresh]) {
+          expect(JSON.parse((await mac.read(path)) ?? "").tags).toEqual([]);
+        }
+      },
+    );
+
+    it("treats a newly assigned tag under a reused name as a distinct ID", async () => {
+      const { a, b } = await sharedSave();
+      await a.write("tags.json", catalog("ocean"));
+      await a.write(path, info({ tags: ["ocean"] }));
+      await a.engine.sync();
+      const next = "items/new.info/info.json";
+      await a.write(
+        "tags.json",
+        JSON.stringify({
+          tags: [
+            { id: "t1", name: "ocean" },
+            { id: "t2", name: "sea" },
+          ],
+          groups: [],
+          members: [],
+        }),
+      );
+      await a.write(next, info({ tags: ["sea"] }));
+      await a.engine.sync();
+      await b.engine.sync();
+      await a.write(next, info({ tags: ["ocean"] }));
+      await b.write(next, info({ tags: [] }));
+      await a.engine.sync();
+      await b.engine.sync();
+      expect(JSON.parse((await b.read(next)) ?? "").tags).toEqual(["ocean"]);
+    });
+
+    it("keeps independent replacements when only the Save changes", async () => {
+      const { a, b } = await sharedSave();
+      await a.write(path, info({ tags: ["red"] }));
+      await b.write(path, info({ tags: ["blue"] }));
+      await a.engine.sync();
+      await b.engine.sync();
+      await a.engine.sync();
+      expect(await a.read(path)).toBe(await b.read(path));
+      const tags = JSON.parse((await a.read(path)) ?? "").tags;
+      expect(tags).toHaveLength(2);
+      expect(tags).toEqual(expect.arrayContaining(["blue", "red"]));
+    });
   });
 
   it("keeps a conflict copy of a note edited on both devices", async () => {
