@@ -1,11 +1,19 @@
 import { createHash, randomBytes } from "node:crypto";
+import { isJsonObject } from "@pond/schema/json";
 import { z } from "zod";
 import type { LibraryKeys } from "./crypto";
 import { chunkId, open, seal } from "./crypto";
 import type { FileStat, LocalFiles } from "./files";
 import { OutsideLibraryError, syncsByDefault } from "./files";
 import type { Json } from "./merge";
-import { formatJson, jsonEqual, mergeJson, parseJson } from "./merge";
+import {
+  formatJson,
+  jsonEqual,
+  mergeJson,
+  mergeSaveTags,
+  saveTags,
+  parseJson,
+} from "./merge";
 import type { Batch, Entry, Head, Snapshot, Version } from "./protocol";
 import {
   BatchSchema,
@@ -18,7 +26,13 @@ import {
 } from "./protocol";
 import type { RemoteStore } from "./remote";
 import type { LocalRecord, StateStore } from "./state";
-import { addEntry, commonAncestor, missingAncestors, sameHeads } from "./state";
+import {
+  addEntry,
+  commonAncestor,
+  missingAncestors,
+  sameHeads,
+  sharedHeads,
+} from "./state";
 
 export interface SyncEngineOptions {
   remote: RemoteStore;
@@ -591,12 +605,16 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         .map((id) => state.getEntry(id))
         .find(
           (entry) =>
-            entry && !entry.deleted && entry.sha256 === prepared.sha256,
+            entry &&
+            !entry.deleted &&
+            entry.sha256 === prepared.sha256 &&
+            (!record ||
+              sameHeads(entry.basedOn.map(versionId).sort(), record.heads)),
         );
       if (same) {
         /**
-         * A current version already holds this exact file: another device sent it, as when two
-         * computers shared one Library before syncing, or this one did and quit before recording it.
+         * An untracked file can adopt any matching version. For a tracked file, the same
+         * bytes with different parents can be a new edit, such as undoing part of a merge.
          */
         state.setRecord(file.path, {
           size: file.size,
@@ -734,12 +752,21 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   }
 
   /** Merges every live version of a JSON file, oldest first, so the newest edit wins where two touched the same value. */
-  async function mergeLive(live: Array<Entry>): Promise<Json | null> {
+  async function mergeLive(
+    live: Array<Entry>,
+    bases = new Map<string, Json>(),
+  ): Promise<Json | null> {
     const oldestFirst = [...live].sort((a, b) => compareNewest(b, a));
     const [first, ...rest] = oldestFirst;
+    const key = JSON.stringify(
+      oldestFirst.map((entry) => versionId(entry.version)),
+    );
+    const cached = bases.get(key);
+    if (cached !== undefined) return cached;
     if (!first) return null;
     let merged = await entryJson(first);
     if (merged === null) return null;
+    const save = /^(?:items|trash)\/[^/]+\.info\/info\.json$/.test(first.path);
     const folded = [versionId(first.version)];
     for (const entry of rest) {
       const theirs = await entryJson(entry);
@@ -750,9 +777,26 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         .find((found) => found !== null);
       const baseEntry = baseId ? state.getEntry(baseId) : null;
       const base = baseEntry ? await entryJson(baseEntry) : null;
+      const left = save ? saveTags(merged) : undefined;
+      const right = save ? saveTags(theirs) : undefined;
       merged = mergeJson(base, merged, theirs, false);
+      if (left && right && !jsonEqual(left, right) && isJsonObject(merged)) {
+        const shared = sharedHeads(state, folded, id);
+        const [only] = shared;
+        const prior =
+          shared.length === 1 && only && versionId(only.version) === baseId
+            ? base
+            : await mergeLive(shared, bases);
+        const tags = mergeSaveTags(
+          isJsonObject(prior) ? prior.tags : undefined,
+          left,
+          right,
+        );
+        if (tags) merged = { ...merged, tags };
+      }
       folded.push(id);
     }
+    bases.set(key, merged);
     return merged;
   }
 

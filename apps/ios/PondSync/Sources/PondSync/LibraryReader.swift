@@ -84,8 +84,17 @@ public actor LibraryReader {
     let live = entries.filter { !$0.deleted }.sorted(by: Self.newerFirst)
     guard let winner = live.first else { return .deleted }
     if Set(live.map(\.sha256)).count == 1 { return .entry(winner) }
-    if path.hasSuffix(".json"), let merged = try await mergeLive(live) {
-      for entry in live where try await json(entry) == merged { return .entry(entry) }
+    let save = path.wholeMatch(of: /(?:items|trash)\/[^\/]+\.info\/info\.json/) != nil
+    var bases: [[String]: JSON] = [:]
+    if path.hasSuffix(".json"), let merged = try await mergeLive(live, save: save, bases: &bases) {
+      let tags = save ? JSONMerge.tagNames(merged["tags"]) : nil
+      for entry in live {
+        guard let value = try await json(entry), value == merged else { continue }
+        if let tags, let names = JSONMerge.tagNames(value["tags"]), !JSONMerge.sameSpellings(tags, names) {
+          continue
+        }
+        return .entry(entry)
+      }
       return .merged(merged)
     }
     return .entry(winner)
@@ -259,23 +268,38 @@ public actor LibraryReader {
   }
 
   /// Merges every live version, oldest first, so the newest edit wins where two touched the same value.
-  private func mergeLive(_ live: [Entry]) async throws -> JSON? {
+  private func mergeLive(_ live: [Entry], save: Bool, bases: inout [[String]: JSON]) async throws -> JSON? {
     let oldestFirst = live.sorted { Self.newerFirst($1, $0) }
+    let key = oldestFirst.map(\.version.id)
+    if let cached = bases[key] { return cached }
     guard let first = oldestFirst.first, var merged = try await json(first) else { return nil }
     var folded = [first.version.id]
     for entry in oldestFirst.dropFirst() {
       guard let theirs = try await json(entry) else { return nil }
       let id = entry.version.id
       var base: JSON?
+      var baseID: String?
       for done in folded {
         if let found = try History.commonAncestor(state, done, id) {
+          baseID = found
           if let baseEntry = try state.entry(found) { base = try await json(baseEntry) }
           break
         }
       }
+      let left = save ? JSONMerge.tagNames(merged["tags"]) : nil
+      let right = save ? JSONMerge.tagNames(theirs["tags"]) : nil
       merged = JSONMerge.merge(base: base, ours: merged, theirs: theirs, oursWins: false)
+      if let left, let right, !JSONMerge.sameSpellings(left, right) {
+        let shared = try History.sharedHeads(state, folded, id)
+        let prior = shared.count == 1 && shared.first?.version.id == baseID
+          ? base : try await mergeLive(shared, save: save, bases: &bases)
+        if let tags = JSONMerge.mergeSaveTags(prior?["tags"], left, right) {
+          merged["tags"] = .array(tags.map(JSON.string))
+        }
+      }
       folded.append(id)
     }
+    bases[key] = merged
     return merged
   }
 }

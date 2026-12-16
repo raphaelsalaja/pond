@@ -4,7 +4,7 @@ import {
   tags as tagsTable,
 } from "@pond/schema/db";
 import type { NewTag, Tag } from "@pond/schema/db";
-import { labelKey, normalizeLabelName } from "@pond/schema/label-name";
+import { labelKey, normalizeLabelName, tagKey } from "@pond/schema/label-name";
 import type { Transaction } from "@pond/schema/tx";
 import type { OkResult } from "@shared/query-contracts-shared";
 import { eq, inArray, sql } from "drizzle-orm";
@@ -16,10 +16,6 @@ import { recordBatchForUndo } from "./undo";
 
 interface CreateTagInput {
   name: string;
-}
-
-export function tagKey(name: string) {
-  return name.normalize("NFC").trim().toLowerCase();
 }
 
 export function indexTags<T extends Pick<Tag, "name">>(tags: ReadonlyArray<T>) {

@@ -94,6 +94,43 @@ enum JSONMerge {
     slot(base, ours, theirs, oursWins) ?? ours
   }
 
+  private static func tagKey(_ name: String) -> String {
+    name.precomposedStringWithCanonicalMapping
+      .trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}")))
+      .lowercased()
+  }
+
+  static func tagNames(_ value: JSON?) -> [String]? {
+    guard let list = value?.array else { return nil }
+    let names = list.compactMap(\.string)
+    return names.count == list.count ? names : nil
+  }
+
+  static func sameSpellings(_ left: [String], _ right: [String]) -> Bool {
+    left.elementsEqual(right) { $0.utf8.elementsEqual($1.utf8) }
+  }
+
+  static func mergeSaveTags(_ prior: JSON?, _ left: [String], _ right: [String]) -> [String]? {
+    guard let original = tagNames(prior ?? .array([])) else { return nil }
+    if prior != nil && sameSpellings(original, left) { return right }
+    if prior != nil && sameSpellings(original, right) { return left }
+
+    func byName(_ names: [String]) -> [String: String] {
+      Dictionary(names.map { (tagKey($0), $0) }, uniquingKeysWith: { _, last in last })
+    }
+    let before = byName(original)
+    let incoming = byName(right)
+    var tags = byName(left)
+    for key in before.keys where incoming[key] == nil { tags[key] = nil }
+    for (key, name) in incoming {
+      if before[key] != nil && tags[key] == nil { continue }
+      if before[key]?.utf8.elementsEqual(name.utf8) != true { tags[key] = name }
+    }
+    var seen = Set<String>()
+    let keys = (left + right).map(tagKey).filter { seen.insert($0).inserted }
+    return keys.compactMap { tags[$0] }
+  }
+
   private static func slot(_ base: JSON?, _ ours: JSON?, _ theirs: JSON?, _ oursWins: Bool) -> JSON? {
     if ours == theirs { return ours }
     if base == ours { return theirs }

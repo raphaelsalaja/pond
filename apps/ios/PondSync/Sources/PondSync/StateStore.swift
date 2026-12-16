@@ -66,6 +66,18 @@ enum History {
     return try ancestry(state, b).first { fromA.contains($0) }
   }
 
+  static func sharedHeads(_ state: StateStore, _ folded: [String], _ next: String) throws -> [Entry] {
+    let previous = Set(try folded.flatMap { try ancestry(state, $0) })
+    var shared: [Entry] = []
+    var replaced = Set<String>()
+    for id in try ancestry(state, next) where previous.contains(id) {
+      guard let entry = try state.entry(id) else { continue }
+      shared.append(entry)
+      replaced.formUnion(entry.basedOn.map(\.id))
+    }
+    return shared.filter { !$0.deleted && !replaced.contains($0.version.id) }
+  }
+
   /// Versions the ancestry of `ids` names but this device has no entry for.
   static func missingAncestors(_ state: StateStore, _ ids: [String]) throws -> [String] {
     var missing = Set<String>()

@@ -118,6 +118,29 @@ export function commonAncestor(
   return null;
 }
 
+export function sharedHeads(
+  state: StateStore,
+  folded: Array<string>,
+  next: string,
+): Array<Entry> {
+  const previous = new Set<string>();
+  for (const head of folded) {
+    for (const id of ancestry(state, head)) previous.add(id);
+  }
+  const shared: Array<Entry> = [];
+  const replaced = new Set<string>();
+  for (const id of ancestry(state, next)) {
+    if (!previous.has(id)) continue;
+    const entry = state.getEntry(id);
+    if (!entry) continue;
+    shared.push(entry);
+    for (const parent of entry.basedOn) replaced.add(versionId(parent));
+  }
+  return shared.filter(
+    (entry) => !entry.deleted && !replaced.has(versionId(entry.version)),
+  );
+}
+
 /**
  * Records an entry and moves its path's heads forward. Entries can arrive in any
  * order across devices; an entry older than a head is kept for history but never

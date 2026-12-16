@@ -1,5 +1,7 @@
 import type { JsonObject, JsonValue } from "@pond/schema/json";
 import { isJsonObject, isJsonValue } from "@pond/schema/json";
+import { tagKey } from "@pond/schema/label-name";
+import { z } from "zod";
 
 /** A parsed JSON value. */
 export type Json = JsonValue;
@@ -143,6 +145,39 @@ export function mergeJson(
     oursWins,
   );
   return merged === ABSENT ? ours : merged;
+}
+
+const TagNames = z.array(z.string());
+
+export function saveTags(record: Json) {
+  return isRecord(record) ? TagNames.safeParse(record.tags).data : undefined;
+}
+
+function tagsByName(names: Array<string>) {
+  return new Map(names.map((name) => [tagKey(name), name]));
+}
+
+export function mergeSaveTags(
+  prior: Json | undefined,
+  left: Array<string>,
+  right: Array<string>,
+): Array<string> | undefined {
+  const before = TagNames.safeParse(prior === undefined ? [] : prior).data;
+  if (!before) return undefined;
+  if (prior !== undefined && jsonEqual(before, left)) return right;
+  if (prior !== undefined && jsonEqual(before, right)) return left;
+
+  const original = tagsByName(before);
+  const tags = tagsByName(left);
+  const incoming = tagsByName(right);
+  for (const key of original.keys()) {
+    if (!incoming.has(key)) tags.delete(key);
+  }
+  for (const [key, name] of incoming) {
+    if (original.has(key) && !tags.has(key)) continue;
+    if (original.get(key) !== name) tags.set(key, name);
+  }
+  return [...tags.values()];
 }
 
 /** How merged documents are written: two-space indent and a final newline, the same on every device. */

@@ -96,6 +96,8 @@ To get a path's content from its heads:
 5. For paths ending in `.json` where every version parses, fold the versions oldest first with a three-way merge, using as base the nearest version both sides were built on (null when none is known):
    - Objects merge key by key.
    - Arrays whose items are all objects with unique string `id`s merge by `id`. Our order comes first, then the new ids from their side.
+   - Merge the top-level `tags` list in `items/<id>.info/info.json` and `trash/<id>.info/info.json` by name. If the two lists differ, start from all shared versions that no other shared version replaced. Ignore deletions. If several remain, merge their tag lists first.
+   - Keep additions from either list and drop a shared tag if either side removed it. With no shared list, keep both sides' additions. Compare names after NFC normalization, trimming whitespace and lowercasing. Keep the older list's order and append new names in the newer list's order. Keep spelling changes from either side. If both changed a spelling, use the newer one. See `test-vectors/save-tags.json`.
    - An edit beats a delete.
    - Any other value both sides changed takes the newer side.
 
