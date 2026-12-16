@@ -1,7 +1,7 @@
 import { ensureSaves } from "@/features/saves/lib/ensure-saves";
 import { bulkMutation } from "@/features/saves/lib/mutate";
 import { openSave, openSaveId } from "@/features/saves/lib/save-nav";
-import { selectOnlySave } from "@/features/saves/lib/select";
+import { dropDepartedSaves, selectOnlySave } from "@/features/saves/lib/select";
 import { pool } from "@/features/saves/state/pool";
 import { resultNavigation } from "@/features/saves/state/result-navigation";
 import {
@@ -108,6 +108,14 @@ export async function moveSelectionToTrash(
 ): Promise<void> {
   if (!(await moveSavesToTrash(ids))) return;
   const moved = new Set(ids);
+  /**
+   * Quick Preview moves on to the rest of the group when the results reload, so a second press never reaches the next Save.
+   * A Save past the loaded results has no reload to wait for.
+   */
+  if (selection.getGroup().some((id) => moved.has(id))) {
+    if (!ids.some(isLeavingForTrash)) dropDepartedSaves(moved);
+    return;
+  }
   selection.set(selection.snapshot().filter((id) => !moved.has(id)));
 }
 

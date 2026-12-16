@@ -22,6 +22,22 @@ export function selectSaves(ids: ReadonlyArray<string>): void {
   void resultNavigation.reveal(first);
 }
 
+/** Selects one Save of `group` on its own, so commands reach only it, and keeps the rest to step through. */
+export function selectFromGroup(
+  id: string,
+  group: ReadonlyArray<string>,
+): void {
+  selection.setGroup(group);
+  selectOnlySave(id);
+}
+
+/** Selects the whole group again after `selectFromGroup`, leaving the cursor on the last Save shown. */
+export function restoreGroup(): void {
+  const group = selection.getGroup();
+  if (group.length > 1) selection.set(group);
+  else selection.setGroup([]);
+}
+
 function rememberSave(id: string): void {
   selection.setAnchor(id);
   primarySelection.set(id);
@@ -32,7 +48,8 @@ export function clearSaveSelection(): void {
   primarySelection.set(null);
 }
 
-function dropDepartedSaves(gone: ReadonlySet<string>): void {
+/** Deselects Saves that left the results or were trashed, restored or deleted. */
+export function dropDepartedSaves(gone: ReadonlySet<string>): void {
   selection.remove(gone);
   const primary = primarySelection.get();
   if (primary === null || !gone.has(primary)) return;

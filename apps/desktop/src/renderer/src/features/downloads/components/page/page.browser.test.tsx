@@ -1079,3 +1079,76 @@ it("shows Library Transfers as rows in the Downloads table", async () => {
   expect(host.textContent).toContain("Copying files 3 of 12");
   expect(host.textContent).not.toContain("Library Transfers");
 });
+
+function rowOf(title: string) {
+  return host.querySelector(`[title="${title}"]`)?.closest('[role="row"]');
+}
+
+it("pauses one source from its downloads and resumes it", async () => {
+  setSaves([
+    save("Waiting video", "ingesting", "pending"),
+    save("Waiting post", "ingesting", "pending", { source: "instagram" }),
+  ]);
+  let paused = false;
+  bridge.use({
+    query: {
+      "queue.sourceGates": () =>
+        paused
+          ? [
+              {
+                source: "youtube",
+                state: "paused",
+                reason: "manual",
+                retryAt: null,
+                remainingHourly: 10,
+                remainingDaily: 10,
+                maxPerHour: 40,
+                maxPerDay: 600,
+                recoveryProbe: false,
+              },
+            ]
+          : [],
+      "queue.source.pause": () => {
+        paused = true;
+        return { ok: true };
+      },
+      "queue.source.resume": () => {
+        paused = false;
+        return { ok: true };
+      },
+    },
+  });
+  await render();
+  const choose = async (label: string) => {
+    await act(async () => {
+      rowOf("Waiting video")?.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          clientX: 20,
+          clientY: 20,
+        }),
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 50);
+      });
+    });
+    const item = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ].find((entry) => entry.textContent?.trim() === label);
+    if (!item) throw new Error(`No ${label} item`);
+    await act(async () => {
+      item.click();
+      await new Promise((resolve) => {
+        setTimeout(resolve, 50);
+      });
+    });
+  };
+
+  await choose("Pause YouTube");
+  expect(rowOf("Waiting video")?.textContent).toContain("Paused");
+  expect(rowOf("Waiting post")?.textContent).toContain("Waiting");
+
+  await choose("Resume YouTube");
+  expect(rowOf("Waiting video")?.textContent).toContain("Waiting");
+});

@@ -1,0 +1,47 @@
+.scroller {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: var(--grid-top) var(--grid-gap) var(--grid-gap);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+
+.grid {
+  position: relative;
+  width: var(--content-width);
+  height: var(--content-height);
+  margin: 0 auto;
+  outline: none;
+
+  &[data-grayscale] {
+    filter: grayscale(1);
+  }
+}
+
+.tile {
+  position: absolute;
+  top: var(--tile-top);
+  left: var(--tile-left);
+  width: var(--tile-width);
+  height: var(--tile-height);
+  cursor: pointer;
+
+  &::before {
+    position: absolute;
+    inset: -5px;
+    pointer-events: none;
+    content: "";
+    border: 2px solid transparent;
+    border-radius: calc(var(--card-radius) + 5px);
+  }
+
+  &[aria-selected="true"]::before {
+    border-color: var(--ds-accent);
+  }
+
+  /* The grid shows whole pictures, even when the Library is set to Fill. */
+  & :is(img, video)[data-fit] {
+    object-fit: contain;
+  }
+}

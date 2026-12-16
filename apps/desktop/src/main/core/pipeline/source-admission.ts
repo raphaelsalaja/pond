@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { SOURCES } from "@pond/schema/db";
 import type {
   Source,
   SourceGateReason,
@@ -40,9 +41,11 @@ export interface SourceAdmission {
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 const AUTH_STOP_MS = DAY_MS;
-/** Automatic gate writes leave a sign-in stop alone until its backoff ends; a reconnect, a retry, or an explicit source action lifts it sooner. */
-const KEEPS_AUTH_STOP = `NOT (
-  source_gates.state = 'open'
+/** Automatic gate writes leave a pause the user chose alone until they resume it, and a sign-in stop until its backoff ends; a reconnect, a retry, or an explicit source action lifts that one sooner. */
+export const KEEPS_EXPLICIT_STOP = `NOT (
+  source_gates.state = 'paused'
+  AND source_gates.reason = 'manual'
+  OR source_gates.state = 'open'
   AND source_gates.reason = 'auth_required'
   AND COALESCE(source_gates.retry_at, 0) > excluded.updated_at
 )`;
@@ -223,7 +226,7 @@ export async function transitionSourceGate(input: {
   reason: SourceGateReason | null;
   retryAt: number | null;
   resetFailures?: boolean;
-  overrideAuthStop?: boolean;
+  overrideStop?: boolean;
 }): Promise<void> {
   const db = await getDb();
   const at = Date.now();
@@ -246,7 +249,7 @@ export async function transitionSourceGate(input: {
         END,
         version = source_gates.version + 1,
         updated_at = excluded.updated_at
-      WHERE ? OR ${KEEPS_AUTH_STOP}`,
+      WHERE ? OR ${KEEPS_EXPLICIT_STOP}`,
     )
     .run(
       input.source,
@@ -256,7 +259,7 @@ export async function transitionSourceGate(input: {
       at,
       input.resetFailures ? 1 : 0,
       input.resetFailures ? 1 : 0,
-      input.overrideAuthStop ? 1 : 0,
+      input.overrideStop ? 1 : 0,
     );
 }
 
@@ -283,7 +286,7 @@ function openAuthStopSync(
         failure_window_started_at = NULL,
         version = source_gates.version + 1,
         updated_at = excluded.updated_at
-      WHERE ${KEEPS_AUTH_STOP}`,
+      WHERE ${KEEPS_EXPLICIT_STOP}`,
     )
     .run(source, retryAt, at);
   sqlite
@@ -342,6 +345,45 @@ export function liftAuthStopSync(
         AND deferred_reason = 'auth_required'`,
     )
     .run(at, at, source);
+}
+
+/** Sources the user paused in the open Library. */
+export function manuallyPausedSourcesSync(
+  sqlite: Database.Database,
+): Array<Source> {
+  return z
+    .array(z.object({ source: z.enum(SOURCES) }))
+    .parse(
+      sqlite
+        .prepare(
+          `SELECT source FROM source_gates
+          WHERE state = 'paused' AND reason = 'manual'`,
+        )
+        .all(),
+    )
+    .map((row) => row.source);
+}
+
+/** A pause parks work with no date to retry at, so resuming has to wake it. */
+export function wakePausedTasksSync(
+  sqlite: Database.Database,
+  at: number,
+  source: Source | null = null,
+): void {
+  sqlite
+    .prepare(
+      `UPDATE tasks
+      SET
+        status = 'pending',
+        deferred_reason = NULL,
+        next_run_at = @at,
+        updated_at = @at
+      WHERE
+        status = 'deferred'
+        AND deferred_reason = 'source_paused'
+        AND (@source IS NULL OR source = @source)`,
+    )
+    .run({ at, source });
 }
 
 export async function stopSourceForSignIn(source: Source): Promise<boolean> {

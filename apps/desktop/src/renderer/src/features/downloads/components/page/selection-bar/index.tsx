@@ -1,9 +1,9 @@
 import {
   IconArrowRotateClockwise,
   IconBan,
-  IconMediaPause,
   IconMediaPlay,
   IconTrashXmark,
+  IconXmark,
 } from "@pond/icons";
 import { useState } from "react";
 import type { ReactNode } from "react";
@@ -51,7 +51,7 @@ const BULK_ACTIONS: ReadonlyArray<BulkAction> = [
   {
     id: "cancel",
     label: "Cancel",
-    icon: <IconMediaPause />,
+    icon: <IconXmark />,
     applies: canCancelDownload,
     run: cancelDownloadRows,
   },

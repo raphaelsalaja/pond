@@ -19,7 +19,7 @@ export function useDownloadHealth() {
   useLiveDownloadHydration();
   const saves = useSaves();
   const live = useMemo(() => projectLiveDownloads(saves), [saves]);
-  const gates = useSourceGates(live.some((row) => row.status === "parked"));
+  const gates = useSourceGates(live.length > 0);
   const pipeline = useQuery({
     queryKey: ["pipeline.status"],
     queryFn: async () =>
