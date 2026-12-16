@@ -156,6 +156,17 @@ describe("rectangle selection cancellation", () => {
     await pointer(window, "pointerup", 170, 70);
   });
 
+  it("leaves the selection alone when the press lands on the scrollbar", async () => {
+    const viewport = element("[data-library-grid-viewport]");
+    viewport.dataset.scrollbar = "";
+    Object.defineProperty(viewport, "clientWidth", { value: 288 });
+    await pointer(viewport, "pointerdown", 294, 40);
+    await pointer(window, "pointermove", 294, 200);
+    expect(host.querySelector("output")).toBeNull();
+    expect(selection.snapshot()).toEqual(["C"]);
+    expect(primarySelection.get()).toBe("C");
+  });
+
   it("starts below the collection content", async () => {
     await pointer(
       element("[data-library-grid-viewport]"),

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { writeOrganizationBundle } from "./organization-bundle";
+import { restoreOrganizationBundle } from "./organization-bundle";
 import { writeTagsBundle } from "./tags-bundle";
 export async function flushPortableMetadata(): Promise<void> {
   const { getDb } = await import("../db");
@@ -12,7 +12,7 @@ export async function flushPortableMetadata(): Promise<void> {
   const { writeSaveInfo } = await import("../lib/library");
   const db = await getDb();
   const root = libraryRoot();
-  writeOrganizationBundle(db, root);
+  restoreOrganizationBundle(db, root);
   /** Tag commits write `tags.json` synchronously; only seed when missing so backup never clobbers an unapplied synced file. */
   if (
     !existsSync(join(root, "tags.json")) &&

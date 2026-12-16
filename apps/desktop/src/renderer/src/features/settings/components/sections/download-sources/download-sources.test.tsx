@@ -245,3 +245,45 @@ it("disables the download when every video save has its file", async () => {
   );
   expect(button?.disabled).toBe(true);
 });
+
+it("links Use Global Settings back to global download settings", async () => {
+  stubPond();
+  await render(
+    <SettingsSectionView
+      config={sourceDownloadsSection("twitter")}
+      sectionId="sources-twitter"
+    />,
+  );
+
+  expect(row("useGlobal")?.textContent).toContain(
+    "Switching this off overrides global download settings.",
+  );
+  const link = [...(row("useGlobal")?.querySelectorAll("button") ?? [])].find(
+    (candidate) => candidate.textContent === "global download settings",
+  );
+  await act(async () => link?.click());
+  expect(settingsDialog.get()).toMatchObject({
+    open: true,
+    section: "downloads",
+    hash: null,
+  });
+});
+
+it("scrolls to videos on Downloads when linking from a video-only site", async () => {
+  stubPond();
+  await render(
+    <SettingsSectionView
+      config={sourceDownloadsSection("youtube")}
+      sectionId="sources-youtube"
+    />,
+  );
+  const link = [
+    ...(row("useGlobal", "youtube")?.querySelectorAll("button") ?? []),
+  ].find((candidate) => candidate.textContent === "global download settings");
+  await act(async () => link?.click());
+  expect(settingsDialog.get()).toMatchObject({
+    open: true,
+    section: "downloads",
+    hash: "videos",
+  });
+});

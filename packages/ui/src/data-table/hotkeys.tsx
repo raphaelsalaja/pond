@@ -1,6 +1,6 @@
 import type { RowData } from "@tanstack/react-table";
 import { useEffect } from "react";
-import { isElement, isNode } from "../dom";
+import { isElement, isNode, isScrollbarPress } from "../dom";
 import { useDataTable } from "./context";
 
 function eventFromEditable(event: KeyboardEvent): boolean {
@@ -49,7 +49,8 @@ export function DataTableHotkeys<T extends RowData>() {
       if (
         event.button !== 0 ||
         !isNode(event.target) ||
-        !meta.gridRef.current?.contains(event.target)
+        !meta.gridRef.current?.contains(event.target) ||
+        isScrollbarPress(event)
       ) {
         return;
       }

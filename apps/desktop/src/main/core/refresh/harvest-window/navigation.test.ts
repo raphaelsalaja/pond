@@ -1,5 +1,10 @@
+import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
-import { isInterstitial, looksLikeAuthWall } from "./navigation";
+import {
+  isInterstitial,
+  looksLikeAuthWall,
+  navigateWithTimeout,
+} from "./navigation";
 
 describe("looksLikeAuthWall", () => {
   it("catches Vimeo and Dribbble sign-in pages", () => {
@@ -38,5 +43,74 @@ describe("isInterstitial", () => {
       ),
     ).toBe(true);
     expect(isInterstitial("https://unsplash.com/bookmarks")).toBe(false);
+  });
+});
+
+/** Like Electron's page: a new load or a stop ends the one before it with ERR_ABORTED. */
+class FakePage extends EventEmitter {
+  stops = 0;
+  private load: PromiseWithResolvers<void> | null = null;
+
+  loadURL(): Promise<void> {
+    this.interrupt();
+    this.load = Promise.withResolvers<void>();
+    return this.load.promise;
+  }
+
+  stop(): void {
+    this.stops += 1;
+    this.interrupt();
+  }
+
+  finish(): void {
+    this.load?.resolve();
+    this.load = null;
+    this.emit("did-finish-load");
+  }
+
+  private interrupt(): void {
+    this.load?.reject(new Error("ERR_ABORTED (-3)"));
+    this.load = null;
+  }
+}
+
+describe("navigateWithTimeout", () => {
+  const STUCK = "https://example.com/stuck";
+  const NEXT = "https://example.com/next";
+
+  it("stops a page that doesn't load in time", async () => {
+    const webContents = new FakePage();
+    expect(await navigateWithTimeout({ webContents }, STUCK, 5)).toBe(false);
+    expect(webContents.stops).toBe(1);
+    expect(webContents.eventNames()).toEqual([]);
+  });
+
+  it("never stops the window's next page after an abort", async () => {
+    const webContents = new FakePage();
+    const controller = new AbortController();
+    const stuck = navigateWithTimeout(
+      { webContents },
+      STUCK,
+      20,
+      controller.signal,
+    );
+    controller.abort();
+    const next = navigateWithTimeout({ webContents }, NEXT, 60);
+    await expect(stuck).rejects.toThrow("aborted");
+
+    /** The next page outlasts the first one's timeout, so a second stop would be the stray one. */
+    expect(await next).toBe(false);
+    expect(webContents.stops).toBe(1);
+    expect(webContents.eventNames()).toEqual([]);
+  });
+
+  it("doesn't touch the window when it was aborted beforehand", async () => {
+    const webContents = new FakePage();
+    const next = navigateWithTimeout({ webContents }, NEXT, 5000);
+    await expect(
+      navigateWithTimeout({ webContents }, STUCK, 20, AbortSignal.abort()),
+    ).rejects.toThrow("aborted");
+    webContents.finish();
+    expect(await next).toBe(true);
   });
 });

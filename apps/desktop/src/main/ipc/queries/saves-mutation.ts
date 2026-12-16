@@ -23,6 +23,7 @@ import { mergeDuplicateSaves } from "../../core/merge-duplicates";
 import { persistSave } from "../../core/persist-save";
 import { retryFailedSaves } from "../../core/pipeline/enqueue";
 import { skipSaves } from "../../core/pipeline/reconciler-client";
+import { resumeStoppedSaves } from "../../core/pipeline/resume-stopped";
 import { runEnsurePoster } from "../../core/pipeline/workers/ensure-poster";
 import { runRenderTextCover } from "../../core/pipeline/workers/render-text-cover";
 import {
@@ -152,6 +153,16 @@ export const savesMutationQueries = {
     async (params) => {
       const skipped = await skipSaves(params.ids.filter(Boolean));
       return { ok: true as const, skipped };
+    },
+  ),
+
+  "saves.resumeIngest": query(
+    z.object({
+      ids: z.array(z.coerce.string()).min(1),
+    }),
+    async (params) => {
+      const resumed = await resumeStoppedSaves(params.ids.filter(Boolean));
+      return { ok: true as const, resumed };
     },
   ),
 

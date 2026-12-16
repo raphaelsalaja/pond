@@ -3,6 +3,7 @@
 import { runInContext } from "node:vm";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
+import { HELD_HEADER } from "../../harvest-window/constants";
 import type { ListHarvestArgs, ListHarvestResult } from "../list-types";
 import {
   clusterReply,
@@ -16,6 +17,9 @@ import { buildLinkedInListExpression, LINKEDIN_LIST_URL } from "./list";
 interface Reply {
   status: number;
   body?: object;
+  /** Where LinkedIn redirected the request. */
+  landed?: string;
+  headers?: Record<string, string>;
 }
 
 interface Walk {
@@ -66,8 +70,8 @@ async function walk({
       return {
         status: reply.status,
         ok: reply.status >= 200 && reply.status < 300,
-        url: "",
-        headers: new Headers(),
+        url: reply.landed ?? "",
+        headers: new Headers(reply.headers),
         json: async () => reply.body ?? {},
       };
     },
@@ -128,14 +132,63 @@ describe("LinkedIn saved posts walk", () => {
     expect(result.ok && result.complete).toBeFalsy();
   });
 
-  it("hard-stops when LinkedIn flags the session", async () => {
-    const { result } = await walk({
-      replies: new Map([["0", { status: 999 }]]),
+  it.each<[string, Reply, object]>([
+    [
+      "LinkedIn flags the session",
+      { status: 999 },
+      { error: "checkpoint", failure: { cause: "checkpoint", status: 999 } },
+    ],
+    [
+      "the list request redirects to a checkpoint",
+      {
+        status: 200,
+        landed: "https://www.linkedin.com/checkpoint/challenge/A",
+      },
+      { error: "checkpoint", failure: { cause: "checkpoint", status: 200 } },
+    ],
+    [
+      "the list request redirects to sign-in",
+      { status: 200, landed: "https://www.linkedin.com/uas/login?session=A" },
+      { failure: { cause: "sign_in", status: 200 } },
+    ],
+    [
+      "LinkedIn no longer knows the session",
+      { status: 401 },
+      { failure: { cause: "sign_in", status: 401 } },
+    ],
+    [
+      "LinkedIn refuses the list on a signed-in page",
+      { status: 403 },
+      { failure: { cause: "refused", status: 403 } },
+    ],
+    [
+      "Pond holds the request back itself",
+      { status: 401, headers: { [HELD_HEADER]: "1" } },
+      { failure: { cause: "held", status: 401 } },
+    ],
+  ])("says why it stopped when %s", async (_name, reply, expected) => {
+    const { result, requested } = await walk({
+      replies: new Map([["0", reply]]),
     });
+    expect(requested).toEqual(["0"]);
+    expect(result).toMatchObject({
+      ok: false,
+      reason: "auth_required",
+      ...expected,
+    });
+    expect(result).toHaveProperty("failure.stage", "list_request");
+    expect(JSON.stringify(result)).not.toContain("linkedin.com");
+  });
+
+  it("says the page itself asked for sign-in", async () => {
+    const { result, requested } = await walk({
+      url: "https://www.linkedin.com/authwall?trk=A",
+    });
+    expect(requested).toEqual([]);
     expect(result).toEqual({
       ok: false,
       reason: "auth_required",
-      error: "checkpoint",
+      failure: { stage: "page_read", cause: "sign_in" },
     });
   });
 

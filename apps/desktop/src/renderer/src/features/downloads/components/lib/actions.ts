@@ -12,6 +12,7 @@ import { emitFeedback } from "@/shared/lib/sounds";
 import { notify } from "@/shared/lib/toast";
 
 const RetryResultSchema = z.object({ ok: z.boolean(), requeued: z.number() });
+const ResumeResultSchema = z.object({ ok: z.boolean(), resumed: z.number() });
 const SkipResultSchema = z.object({ ok: z.boolean(), skipped: z.number() });
 const CancelResultSchema = z.object({ ok: z.boolean(), cancelled: z.number() });
 const ClearUnfinishedResultSchema = z.object({
@@ -37,6 +38,10 @@ export function canRetryDownload(row: DownloadRow): boolean {
   return row.status === "failed" || row.status === "dead";
 }
 
+export function canResumeDownload(row: DownloadRow): boolean {
+  return row.live && (row.status === "cancelled" || row.status === "skipped");
+}
+
 function uniqueSaveIds(
   rows: ReadonlyArray<DownloadRow>,
   include: (row: DownloadRow) => boolean,
@@ -60,6 +65,27 @@ export async function retryDownloadRows(
     return true;
   } catch {
     statusFeed.error("Retry failed items", "Couldn't retry failed items.");
+    return false;
+  }
+}
+
+export async function resumeDownloadRows(
+  rows: ReadonlyArray<DownloadRow>,
+): Promise<boolean> {
+  const ids = uniqueSaveIds(rows, canResumeDownload);
+  if (ids.length === 0) return false;
+  try {
+    const result = ResumeResultSchema.parse(
+      await window.pond.query("saves.resumeIngest", { ids }),
+    );
+    if (!result.ok || result.resumed === 0) throw new Error("resume failed");
+    downloadsSelection.clear();
+    return true;
+  } catch {
+    statusFeed.error(
+      "Resume downloads",
+      "Couldn't resume these downloads. Try again.",
+    );
     return false;
   }
 }
