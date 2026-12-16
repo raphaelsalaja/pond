@@ -151,13 +151,67 @@ import Testing
     #expect(try await save.tags() == ["coast"])
   }
 
-  @Test func lateCatalogSnapshotRevisitsConflictedSavesAndFindsEarlierRenames() async throws {
+  @Test(arguments: [true, false])
+  func aNewAssignmentUsesTheCurrentNameEvenAfterReuse(reuse: Bool) async throws {
+    let save = Save()
+    let tag = try save.catalog("a", 1, [], ["sea"])
+    let base = try save.write("a", 1, [], [])
+    try save.write("b", 2, [base], ["sea"], tagIDs: ["tag0"])
+    #expect(try await save.tags() == ["sea"])
+    let renamed = try save.catalog("a", 2, [tag], ["ocean"], from: "sea")
+    if reuse { try save.catalog("a", 3, [renamed], ["ocean", "sea"]) }
+    #expect(try await save.tags() == ["ocean"])
+  }
+
+  @Test(arguments: ["blue", "sea"])
+  func concurrentAssignmentsKeepBothIdentitiesEvenWithIdenticalFiles(other: String) async throws {
+    let save = Save()
+    let tag = try save.catalog("a", 1, [], ["sea"])
+    let renamed = try save.catalog("a", 2, [tag], ["ocean"], from: "sea")
+    try save.catalog("a", 3, [renamed], ["ocean", other])
+    let base = try save.write("a", 1, [], [])
+    try save.write("a", 2, [base], [other], tagIDs: ["tag1"])
+    try save.write("b", 2, [base], ["sea"], tagIDs: ["tag0"])
+    #expect(try await save.tags() == [other, "ocean"])
+  }
+
+  @Test(arguments: [true, false])
+  func preservesStoredCaseUnlessTheCatalogRecordsASpellingChange(renamed: Bool) async throws {
+    let save = Save()
+    let tag = try save.catalog("a", 1, [], [renamed ? "sea" : "Sea"])
+    try save.write("b", 1, [], ["sea"], tagIDs: ["tag0"])
+    if renamed { try save.catalog("a", 2, [tag], ["Sea"], from: "sea") }
+    #expect(try await save.tags() == [renamed ? "Sea" : "sea"])
+  }
+
+  @Test func recordedIdentityWorksWithoutRenameHistory() async throws {
+    let save = Save()
+    try save.catalog("a", 2, [], ["ocean", "sea"])
+    try save.write("b", 1, [], ["sea"], tagIDs: ["tag0"])
+    #expect(try await save.tags() == ["ocean"])
+  }
+
+  @Test func neitherAnUnknownNorADeletedIdentityChangesNames() async throws {
+    let save = Save()
+    let tag = try save.catalog("a", 1, [], ["sea"])
+    let renamed = try save.catalog("a", 2, [tag], ["ocean"], from: "sea")
+    try save.catalog("a", 3, [renamed], [])
+    try save.write("b", 2, [], ["sea", "blue"], tagIDs: ["tag0", "other"])
+    #expect(try await save.tags() == ["sea", "blue"])
+  }
+
+  @Test(arguments: [true, false])
+  func lateCatalogSnapshotRevisitsAffectedSavesAndFindsEarlierRenames(conflict: Bool) async throws {
     let save = Save(state: try SQLiteState(Database(path: ":memory:")))
     let tag = try save.catalog("a", 1, [], ["sea"])
-    let base = try save.write("a", 1, [], ["sea"])
-    try save.write("a", 2, [base], ["ocean"])
-    try save.write("b", 2, [base], [])
-    #expect(try await save.tags() == ["ocean"])
+    let base = try save.write("a", 1, [], ["sea"], tagIDs: ["tag0"])
+    if conflict {
+      try save.write("a", 2, [base], ["ocean"])
+      try save.write("b", 2, [base], [])
+    }
+    #expect(try await save.tags() == (conflict ? ["ocean"] : ["sea"]))
+    let other = Save(folder: "trash", state: save.state)
+    try other.write("d", 1, [], ["blue"], tagIDs: ["other"])
 
     let source = Save()
     let rename = try source.catalog("c", 1, [tag], ["ocean"], from: "sea")
@@ -175,7 +229,8 @@ import Testing
     _ = try await put(RemoteKeys.head("c"), Head(seq: 1, last: hash, snapshotSeq: 1, deviceName: "c"))
     let changed = try await save.reader.pull()
     #expect(changed.contains(save.path))
-    #expect(try await save.tags() == [])
+    #expect(!changed.contains(other.path))
+    #expect(try await save.tags() == (conflict ? [] : ["ocean"]))
   }
 
   private struct Save {

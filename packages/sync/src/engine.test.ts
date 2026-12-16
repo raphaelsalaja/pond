@@ -620,6 +620,117 @@ describe("sync engine", () => {
       expect(JSON.parse((await b.read(next)) ?? "").tags).toEqual(["ocean"]);
     });
 
+    it.each([
+      "rename first",
+      "assignment first",
+      "reuse",
+      "add both",
+      "same text",
+    ])(
+      "keeps the identity of a new assignment across a rename (%s)",
+      async (order) => {
+        const { a, b, remote, keys } = await pair();
+        await a.write("tags.json", catalog("sea"));
+        await a.write(path, info({ tags: [] }));
+        await a.engine.sync();
+        await b.engine.sync();
+
+        await b.write(path, info({ tags: ["sea"] }));
+        if (order === "assignment first") await b.engine.sync();
+        await a.write("tags.json", catalog("ocean"));
+        if (order === "add both") await a.write(path, info({ tags: ["blue"] }));
+        await a.engine.sync();
+
+        if (order === "reuse" || order === "same text") {
+          await a.write(
+            "tags.json",
+            JSON.stringify({
+              tags: [
+                { id: "t1", name: "ocean" },
+                { id: "t2", name: "sea" },
+              ],
+              groups: [],
+              members: [],
+            }),
+          );
+          if (order === "same text")
+            await a.write(path, info({ tags: ["sea"] }));
+          await a.engine.sync();
+        }
+        await b.engine.sync();
+        await a.engine.sync();
+        const fresh = device("Fresh", remote, keys);
+        await fresh.engine.sync();
+        const expected = ["ocean"];
+        if (order === "same text") expected.push("sea");
+        if (order === "add both") expected.push("blue");
+        for (const mac of [a, b, fresh]) {
+          const tags = JSON.parse((await mac.read(path)) ?? "").tags;
+          expect(tags).toHaveLength(expected.length);
+          expect(tags).toEqual(expect.arrayContaining(expected));
+          expect(await mac.engine.sync()).toMatchObject({ sent: 0, merged: 0 });
+        }
+      },
+    );
+
+    it("resolves a new assignment when its first catalog arrives later", async () => {
+      const { a, b, remote, keys } = await pair();
+      await a.write("tags.json", catalog("sea"));
+      await a.engine.sync();
+      await b.engine.sync();
+      await a.write("tags.json", catalog("ocean"));
+      await a.engine.sync();
+      await b.write(path, info({ tags: ["sea"] }));
+      await b.engine.sync();
+      const fresh = device("Fresh", remote, keys);
+      const head = remoteKeys.head(a.engine.device);
+      const original = await remote.get(head);
+      if (!original) throw new Error("Missing catalog writer");
+      remote.objects.delete(head);
+      await fresh.engine.sync();
+      expect(await fresh.read(path)).toBe(info({ tags: ["sea"] }));
+      await remote.put(head, original);
+      await fresh.engine.sync();
+      expect(await fresh.read(path)).toBe(info({ tags: ["ocean"] }));
+    });
+
+    it.each([
+      { initial: "sea", expected: "Sea" },
+      { initial: "Sea", expected: "sea" },
+    ])(
+      "restores the right spelling from a snapshot (initial $initial, expected $expected)",
+      async ({ initial, expected }) => {
+        const { a, b, remote, keys } = await pair();
+        await a.write("tags.json", catalog(initial));
+        await a.write(path, info({ tags: [] }));
+        await a.engine.sync();
+        await b.engine.sync();
+        await b.write(path, info({ tags: ["sea"] }));
+        if (initial !== "Sea") await a.write("tags.json", catalog("Sea"));
+        await a.engine.sync();
+        await b.engine.sync();
+        await a.engine.sync();
+        const snapshotting = device("Studio", remote, keys, a.state, a.root, 1);
+        await a.write(
+          "tags.json",
+          JSON.stringify({
+            tags: [{ id: "t1", name: "Sea", starred: true }],
+            groups: [],
+            members: [],
+          }),
+        );
+        await snapshotting.engine.sync();
+        await b.engine.sync();
+        const fresh = device("Fresh", remote, keys);
+        await fresh.engine.sync();
+        for (const mac of [a, b, fresh]) {
+          expect(JSON.parse((await mac.read(path)) ?? "").tags).toEqual([
+            expected,
+          ]);
+        }
+      },
+    );
+
     it("keeps independent replacements when only the Save changes", async () => {
       const { a, b } = await sharedSave();
       await a.write(path, info({ tags: ["red"] }));
