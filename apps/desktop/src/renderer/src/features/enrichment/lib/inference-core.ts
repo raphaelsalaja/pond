@@ -6,8 +6,6 @@ import {
   env,
   Florence2ForConditionalGeneration,
   pipeline,
-  RawVideo,
-  RawVideoFrame,
 } from "@huggingface/transformers";
 import type {
   Florence2Processor,
@@ -19,7 +17,6 @@ import type {
 } from "@huggingface/transformers";
 import type { JsonValue } from "@pond/schema/json";
 import {
-  embeddingDimensions,
   normalizedEmbeddingVector,
   tokenizeEmbeddingTexts,
 } from "@shared/embeddings";
@@ -38,6 +35,7 @@ import type {
   EmbeddingProfile,
   LoadedEmbeddingProfile,
 } from "./embedding-profile";
+import { embedVideoFrames } from "./video-embedding";
 
 env.fetch = fetchModelFile;
 
@@ -364,38 +362,15 @@ export async function coreEmbedVideoFrames(
   duration: number,
 ): Promise<Float32Array> {
   return embeddingProfiles.use("text-image", async ({ model, processor }) => {
-    if (frames.length === 0) throw new Error("Video has no frames");
-    const combined = new Float32Array(embeddingDimensions());
-    /** Batching bounds attention and vision scratch space instead of allocating one graph for all 32 frames. */
-    const batchSize = 16;
-    for (let start = 0; start < frames.length; start += batchSize) {
-      const batch = frames.slice(start, start + batchSize);
-      const first = batch[0];
-      const last = batch.at(-1);
-      if (!first || !last) continue;
-      const video = new RawVideo(
-        batch.map(
-          (frame) =>
-            new RawVideoFrame(frame.image, frame.timestamp - first.timestamp),
-        ),
-        Math.min(
-          duration - first.timestamp,
-          last.timestamp - first.timestamp + 1,
-        ),
-      );
+    return embedVideoFrames(frames, duration, model, async (video) => {
       const inputs: unknown = await processor(null, null, null, video);
       assertModelInputs(inputs);
       const [vector] = await runEmbedding(model, inputs, 1);
       if (!vector) {
         throw new Error("[embedding-gemma] model returned no video embedding");
       }
-      const weight = batch.length / frames.length;
-      for (let index = 0; index < combined.length; index += 1) {
-        combined[index] =
-          (combined[index] ?? 0) + (vector[index] ?? 0) * weight;
-      }
-    }
-    return Float32Array.from(normalizedEmbeddingVector(combined));
+      return vector;
+    });
   });
 }
 
