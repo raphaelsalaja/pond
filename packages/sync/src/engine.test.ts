@@ -439,10 +439,31 @@ describe("sync engine", () => {
         expected: ["coast"],
         tag: { id: "t1", name: "coast", starred: true },
       },
+      {
+        change: "stars the tag after a catalog edit won over a deletion",
+        deletedCatalog: true,
+        untag: false,
+        expected: ["coast"],
+        tag: { id: "t1", name: "coast", starred: true },
+      },
     ])(
       "honors the rename order when a device later $change",
-      async ({ untag, expected, tag }) => {
+      async ({ untag, expected, tag, deletedCatalog }) => {
         const { a, b, remote, keys } = await sharedSave();
+        if (deletedCatalog) {
+          await rm(join(b.root, "tags.json"));
+          await a.write(
+            "tags.json",
+            JSON.stringify({
+              tags: [{ id: "t1", name: "sea", description: "Open water" }],
+              groups: [],
+              members: [],
+            }),
+          );
+          await a.engine.sync();
+          await b.engine.sync();
+          await a.engine.sync();
+        }
         await a.write("tags.json", catalog("ocean"));
         await utimes(join(a.root, "tags.json"), 10, untag ? 30 : 10);
         await a.write(path, info({ tags: ["ocean"] }));
