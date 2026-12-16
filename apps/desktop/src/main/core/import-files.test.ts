@@ -172,6 +172,8 @@ describe("hierarchy-preserving file import", () => {
     await Promise.all(paths.map((path) => writeFile(path, "picture")));
     let running = 0;
     let most = 0;
+    /** Holds the first imports until four overlap, so a slow disk can't let one finish before the fourth starts. */
+    const fourRunning = Promise.withResolvers<void>();
     const result = await importFiles(
       { paths },
       {
@@ -180,6 +182,8 @@ describe("hierarchy-preserving file import", () => {
           const at = paths.indexOf(filePaths[0] ?? "");
           running += 1;
           most = Math.max(most, running);
+          if (running === 4) fourRunning.resolve();
+          await fourRunning.promise;
           await new Promise((done) => {
             setTimeout(done, (paths.length - at) * 5);
           });
