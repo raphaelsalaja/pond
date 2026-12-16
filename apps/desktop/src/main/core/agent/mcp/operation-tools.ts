@@ -1,4 +1,5 @@
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
+import { ApiOperationRequestSchema } from "@pond/schema/api";
 import type { ApiOperationRequest } from "@pond/schema/api";
 import type { NativeOperationRun } from "@pond/schema/native";
 import { z } from "zod";
@@ -42,6 +43,7 @@ const PreviewSchema = z.object({
   libraryId: z.string(),
   expiresAt: z.number(),
   count: z.number().int().nonnegative(),
+  unit: z.literal("links").optional(),
   largeSelection: z.boolean(),
 });
 
@@ -60,13 +62,13 @@ const listInput = z.object({
   limit: z.number().int().min(1).max(100).optional(),
 });
 
-const readInput = z.object({
+const readInput = z.strictObject({
   operation: z
     .string()
     .min(1)
     .describe("An operation name from list_operations."),
   arguments: z
-    .record(z.string(), z.json())
+    .record(z.string(), z.unknown())
     .optional()
     .describe("Arguments that match the operation's input schema."),
 });
@@ -78,7 +80,7 @@ const runInput = readInput.extend({
     .nonnegative()
     .optional()
     .describe(
-      "How many distinct Saves you intend to select. Pond stops if the count differs.",
+      "Number of submitted links for saves.addLinks or distinct Saves for edits. Pond stops if the count differs.",
     ),
   dryRun: z
     .boolean()
@@ -88,6 +90,7 @@ const runInput = readInput.extend({
     ),
   effectsDigest: z
     .string()
+    .min(1)
     .optional()
     .describe(
       "The effectsDigest from a dry run of the same operation and arguments.",
@@ -139,15 +142,30 @@ function failure(reply: { error: string; reason?: string }): CallToolResult {
     : errorResult(reply.error);
 }
 
+const BatchFailures = z.object({
+  failed: z.number().int().positive(),
+  results: z.array(z.unknown()),
+});
+
 function replyResult(
   reply: PondReply,
   outcome: "read" | "applied",
 ): CallToolResult {
   if ("error" in reply) return failure(reply);
-  return structuredResult({
-    outcome,
-    result: summarizeOperationResult(reply.data),
-  });
+  const result = summarizeOperationResult(reply.data);
+  if (outcome === "applied") {
+    const batch = BatchFailures.safeParse(reply.data);
+    if (batch.success) {
+      return batch.data.failed === batch.data.results.length
+        ? structuredResult({
+            outcome: "failed",
+            error: "Every item failed.",
+            result,
+          })
+        : structuredResult({ outcome: "partial", result });
+    }
+  }
+  return structuredResult({ outcome, result });
 }
 
 function matches(entry: CatalogEntry, terms: Array<string>): boolean {
@@ -164,7 +182,7 @@ export function registerOperationTools(
     {
       title: "List Pond Operations",
       description:
-        "Find the operations Pond's own interface uses, for tags, folders and Saves. Pass `operation` to read one operation's input schema before you run it. Run `read` operations with run_read_operation and `review` operations, which change the Library, with run_operation.",
+        "Find actions to save links, import bookmarks, check Inbox settings and Rules, or organize Saves. Pass `operation` for its input schema. Use run_read_operation for `read` and run_operation for `review`. Changes require Edit Library.",
       inputSchema: listInput,
       annotations: {
         readOnlyHint: true,
@@ -177,10 +195,11 @@ export function registerOperationTools(
       if (denied) return errorResult(denied);
       const read = await readCatalog(runtime);
       if ("error" in read) return errorResult(read.error);
+      const editLibrary = !(await runtime.denied("edit"));
       if (operation) {
         const entry = read.catalog.find((item) => item.name === operation);
         return entry
-          ? structuredResult(entry)
+          ? structuredResult({ ...entry, editLibrary })
           : errorResult(`Pond has no operation named ${operation}.`);
       }
       const terms = (query ?? "")
@@ -190,6 +209,7 @@ export function registerOperationTools(
       const found = read.catalog.filter((entry) => matches(entry, terms));
       const page = found.slice(offset, offset + limit);
       return structuredResult({
+        editLibrary,
         operations: page.map(({ name, description, access }) => ({
           name,
           description,
@@ -218,7 +238,10 @@ export function registerOperationTools(
     async ({ operation, arguments: args = {} }) => {
       const found = await findOperation(runtime, operation);
       if ("result" in found) return found.result;
-      const request: ApiOperationRequest = { operation, arguments: args };
+      const request = ApiOperationRequestSchema.parse({
+        operation,
+        arguments: args,
+      });
       if (found.entry.access !== "read") {
         return structuredResult({
           error: `${operation} changes the Library. Run it with run_operation.`,
@@ -234,13 +257,13 @@ export function registerOperationTools(
     {
       title: "Run Pond Operation",
       description:
-        "Edit the Library. Moving Saves to the Trash is reversible. Permanent deletion is unavailable. For 100 or more Saves, check the preview with the person before sending effectsDigest and expectedCount. Never split an edit to skip this check.",
+        "Save links with saves.addLinks or organize existing Saves. Requires Search Saves and Edit Library. For 100 or more links or Saves, confirm the preview with the person before sending effectsDigest and expectedCount. Never split a request to skip this check. Permanent deletion is unavailable.",
       inputSchema: runInput,
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
         idempotentHint: false,
-        openWorldHint: false,
+        openWorldHint: true,
       },
     },
     async ({
@@ -253,7 +276,10 @@ export function registerOperationTools(
       const found = await findOperation(runtime, operation);
       if ("result" in found) return found.result;
       const { entry } = found;
-      const request: ApiOperationRequest = { operation, arguments: args };
+      const request = ApiOperationRequestSchema.parse({
+        operation,
+        arguments: args,
+      });
       if (entry.access === "read") {
         return structuredResult({
           error: `${operation} only reads. Run it with run_read_operation.`,
@@ -297,8 +323,9 @@ export function registerOperationTools(
       return structuredResult({
         outcome: "planned",
         operation,
-        arguments: args,
-        selectedSaveCount: count,
+        ...(preview.data.unit === "links"
+          ? { submittedLinkCount: count }
+          : { selectedSaveCount: count }),
         libraryId,
         effectsDigest: token,
         expiresAt: new Date(expiresAt).toISOString(),
@@ -306,7 +333,7 @@ export function registerOperationTools(
         ...(mismatch && { reason: "count_mismatch" }),
         next:
           largeSelection || mismatch
-            ? "Check the selection with the person. Only proceed if they intended this many Saves. Send the original arguments, effectsDigest and expectedCount."
+            ? "Confirm the count with the person, then send the original arguments, effectsDigest and expectedCount."
             : "Send the same operation and arguments with effectsDigest to apply.",
       });
     },

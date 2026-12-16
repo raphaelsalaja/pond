@@ -119,7 +119,6 @@ export async function navigatePond(
   return { error: "Pond didn't open in time. Open Pond, then try again." };
 }
 
-/** An operation's answer from the running app, or why it couldn't give one. */
 export type PondReply =
   | { ok: true; data: JsonValue }
   | { error: string; reason?: string };

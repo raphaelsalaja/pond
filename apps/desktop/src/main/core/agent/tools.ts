@@ -170,6 +170,7 @@ export const toolDependencies = {
         transcript: saves.transcript,
         rating: saves.rating,
         favorite: saves.favorite,
+        status: saves.status,
         inboxState: saves.inboxState,
         mediaType: saves.mediaType,
         width: saves.width,
@@ -293,6 +294,7 @@ export async function readSave(
       transcriptTokens: transcript.total,
       rating: row.rating,
       favorite: row.favorite,
+      status: row.status,
       inbox: row.inboxState,
       tags: row.tags,
       folderIds: await deps.folderIdsForSave(row.id),
@@ -416,7 +418,7 @@ export async function libraryOverview() {
     .orderBy(desc(count()))
     .limit(12);
   return {
-    library: { id: libraryId, name: identity.name, path: libraryRoot },
+    library: { id: libraryId, name: identity.name },
     saves: countOf(saveCount),
     trash: countOf(trashCount),
     folders: folders.length,

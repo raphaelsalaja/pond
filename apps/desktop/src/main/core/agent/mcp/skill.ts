@@ -2,7 +2,7 @@ export const POND_SKILL_NAME = "pond-library";
 
 export const POND_SKILL = `---
 name: ${POND_SKILL_NAME}
-description: Work with the person's Pond Library, their local archive of saved posts, images, videos, articles and files. Use when they ask about something they saved, want to find, compare, summarize or tidy Saves, want results shown or opened in Pond, or need what Pond remembers about them and their projects.
+description: Work with the person's Pond Library, their local archive of saved posts, images, videos, articles and files. Use when they want to save links, ask about something they saved, want to find, compare, summarize or tidy Saves, want results shown or opened in Pond, or need what Pond remembers about them and their projects.
 ---
 
 # Pond Library
@@ -41,10 +41,16 @@ Pond keeps every Save on the person's own computer. Nothing you read leaves it u
 - \`start_conversion\` writes converted copies and never touches originals. \`compress_images\` replaces originals, with Undo in Pond. \`compress_videos\` replaces originals with no Undo, so confirm first.
 - Poll \`conversion_status\` with \`waitSeconds\` instead of calling it in a loop.
 
+## Save links
+
+- Read \`saves.intakeSettings\` with \`run_read_operation\` for Inbox preferences and Rules. Pond applies matching Rules after a new Save settles.
+- Use \`run_operation\` with \`saves.addLinks\`. Pass \`urls\` and choose \`intent: "capture"\` for links the person picked, or \`intent: "import"\` for a collection such as a bookmark export. A capture can restore a link from the Trash. An import leaves it there.
+- Check each result. A Save marked \`ingesting\` is still in the queue. Use \`read_save\` with the returned id to check its status.
+
 ## Change the Library
 
 - \`list_operations\` finds the operations Pond's interface uses, such as renaming, merging or deleting tags, moving Saves to Trash, or filing them into folders. Read an operation's schema with \`operation\` before you run it. Run \`read\` operations with \`run_read_operation\`.
-- \`run_operation\` runs reversible edits. Check the Library in \`library_overview\` first. For 100 or more Saves, show the selection count and ask the person before sending \`expectedCount\` and \`effectsDigest\`. Use \`dryRun: true\` to preview any edit. Permanent deletion is unavailable.
+- \`run_operation\` requires Search Saves and Edit Library. Check the Library in \`library_overview\` first. For 100 or more links or Saves, show the selection count and ask the person before sending \`expectedCount\` and \`effectsDigest\`. Use \`dryRun: true\` to preview a change. Permanent deletion is unavailable.
 
 ## Rules
 
@@ -54,4 +60,4 @@ Pond keeps every Save on the person's own computer. Nothing you read leaves it u
 `;
 
 export const POND_INSTRUCTIONS =
-  "Pond is the person's local library of saved posts, images, videos, articles and files, stored on their computer. Start with library_overview. Use search_library for requests by meaning, query_library for exact filters and paging, grep_library for exact words, and read_save for a Save's text. Use view_saves to look at images and show_saves to show results. open_save and apply_filter move the Pond window. Read pond://memory/overview at the start of a session, call recall before you say you don't know the person's preferences or a project's state, and save distilled facts and decisions with remember. list_operations, run_read_operation and run_operation reach the operations Pond makes available to connected apps, including changes to the Library. A tool group that's off in Settings returns an error naming the setting.";
+  "Pond is the person's local library of saved posts, images, videos, articles and files, stored on their computer. Start with library_overview. Use search_library for requests by meaning, query_library for exact filters and paging, grep_library for exact words, and read_save for a Save's text. Use view_saves to look at images and show_saves to show results. open_save and apply_filter move the Pond window. Read pond://memory/overview at the start of a session, call recall before you say you don't know the person's preferences or a project's state, and save distilled facts and decisions with remember. Use list_operations to discover Library actions, run_read_operation for reads and run_operation for edits. To save links, check saves.intakeSettings and use saves.addLinks. A tool group that's off in Settings returns an error naming the setting.";

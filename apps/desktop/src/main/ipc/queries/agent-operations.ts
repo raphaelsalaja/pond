@@ -25,7 +25,7 @@ const descriptions = new Map<string, string>(
     "saves.createBlankDocument":
       "Create a blank editable document in the Library. Use saves.listBlankDocuments to discover supported document kinds.",
     "saves.queryPage":
-      "Query exact Library results using nested filters, sorting, and cursor pagination. Returns IDs; use readSave for evidence and metadata.",
+      "Find matching Save IDs and the total using Library filters and sorting. Pass nextCursor as cursor to get the next page.",
     "saves.queryIds":
       "Get exact matching Save IDs using nested Library filters for bulk operations.",
     "saves.cropAsCopy":
@@ -38,6 +38,22 @@ const descriptions = new Map<string, string>(
       "Group explicitly selected image and video Saves into one new gallery Save, in the given order, with their tags, notes, and Folders. The originals move to Trash; Split Into Saves separates the gallery again.",
     "saves.splitPosts":
       "List posts that were split into separate Saves, newest first, with each post's Save IDs in post order. Filter one post with the `post` field and its key.",
+    "tags.list":
+      "List registered tags, including unused ones. Request a page with limit and offset. Increase offset by the page size to continue.",
+    "tags.rename":
+      "Rename a tag on all Saves. If the target already exists, Pond merges the tags.",
+    "tags.merge":
+      "Merge the source tag into the target across all Saves. Duplicate tags appear once.",
+    "tags.delete":
+      "Remove a tag from all Saves and tag groups. The Saves stay in the Library.",
+    "folders.createWithSaves":
+      "Create a folder and add the selected Saves to it. Supply parentId to nest it.",
+    "folders.addSaves":
+      "File Saves in a folder without changing their Inbox state or removing them from other folders.",
+    "folders.fileFromInbox":
+      "File Saves in folders and mark Inbox items as processed.",
+    "folders.rules.get":
+      "Read the tags a folder and its parents add automatically when filing Saves.",
     "folders.rules.set":
       "Set inherited tags for a Folder and optionally apply them to existing Saves.",
     "canvases.list":

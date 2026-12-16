@@ -6,7 +6,7 @@ import {
 export const mcpSection = defineCustomSection({
   title: "Model Context Protocol",
   description:
-    "Let Cursor and Claude search this library, and give your fish tools from servers you run.",
+    "Choose what connected apps can do in your library and which tools your fish can use.",
   keywords: [
     "mcp",
     "model context protocol",
@@ -26,7 +26,15 @@ export const mcpSection = defineCustomSection({
           control: "custom",
           key: "access",
           title: "Access",
-          keywords: ["search", "open", "actions", "export"],
+          keywords: [
+            "search",
+            "open",
+            "actions",
+            "export",
+            "edit library",
+            "save links",
+            "write memory",
+          ],
           render: () => null,
         },
         {

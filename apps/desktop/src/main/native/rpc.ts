@@ -88,7 +88,6 @@ export interface NativePorts {
   navigate?: (target: AppNavigation) => Promise<void>;
   /** Writes memory for a `Pond --mcp` server, checking the person's setting first. */
   rememberMemory?: (input: RememberInput) => Promise<RememberResult>;
-  /** The operation catalog for a `Pond --mcp` server. Each call answers with an `OperationOutcome`. */
   operations?: OperationPorts;
   appVersion: () => string;
 }

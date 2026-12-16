@@ -146,7 +146,7 @@ it("says what connected apps can do and which clients use Pond", async () => {
     expect(host.textContent).toContain("8 Clients");
     expect(host.textContent).toContain("Settings");
     expect(host.textContent).toContain(
-      "Apps pick up changes the next time they connect.",
+      "Changes apply to the next request from a connected app.",
     );
 
     const cursor = host.querySelector('[aria-label="Cursor Actions"]');

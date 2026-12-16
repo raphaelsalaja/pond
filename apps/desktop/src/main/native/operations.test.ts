@@ -94,6 +94,13 @@ it("only exposes reversible bulk edits and Library reads", async () => {
   expect(JSON.stringify(bulk)).not.toContain("purge");
   for (const operation of [
     "settings.setPrefs",
+    "saves.get",
+    "saves.getMany",
+    "saves.list",
+    "saves.listPage",
+    "saves.query",
+    "saves.queryCount",
+    "saves.queryIds",
     "saves.emptyTrash",
     "folders.delete",
     "agent.messages",
@@ -114,6 +121,62 @@ it("only exposes reversible bulk edits and Library reads", async () => {
   await expect(
     ports.run({ ...purge, token: previewOperation(purge).token }),
   ).rejects.toMatchObject({ code: "invalid_request" });
+  expect(changes).toEqual([]);
+});
+
+const badEdits: Array<[string, JsonObject]> = [
+  ["folders.fileFromInbox", { saveIds: ["a"] }],
+  ["folders.fileFromInbox", { saveIds: ["a"], folderId: "folder" }],
+  ["folders.fileFromInbox", { saveIds: ["a"], folderIds: "folder" }],
+  ["folders.fileFromInbox", { saveIds: ["a"], folderIds: [] }],
+  ["folders.fileFromInbox", { saveIds: ["a"], folderIds: [" "] }],
+  ["folders.addSaves", { saveIds: ["a"], folderId: null }],
+  ["folders.createWithSaves", { saveIds: ["a"], name: false }],
+  ["tags.rename", { from: "old" }],
+  ["tags.merge", { from: "old", to: 1 }],
+  ["tags.delete", { name: "old", dryRun: true }],
+  [
+    "saves.bulkEdit",
+    { ids: ["a"], operation: { kind: "trash", dryRun: true } },
+  ],
+  [
+    "saves.bulkEdit",
+    { ids: ["a"], operation: { kind: "tags", tags: ["Work"], dry_run: true } },
+  ],
+];
+
+it.each(badEdits)(
+  "rejects an incomplete or misspelled %s request %#",
+  async (operation, args) => {
+    const { ports, changes } = fixture();
+    const request = { operation, arguments: args };
+    await expect(ports.preview(request)).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    await expect(ports.run(request)).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    expect(changes).toEqual([]);
+  },
+);
+
+it("reserves the reason for an edit for Pond", async () => {
+  const { ports, changes } = fixture();
+  const request = {
+    operation: "saves.bulkEdit",
+    arguments: {
+      ids: ["a"],
+      operation: { kind: "trash" },
+      actorReason: "library-scan",
+    },
+  };
+  await expect(ports.preview(request)).rejects.toMatchObject({
+    code: "invalid_request",
+  });
+  const token = previewOperation(request).token;
+  await expect(ports.run({ ...request, token })).rejects.toMatchObject({
+    code: "invalid_request",
+  });
   expect(changes).toEqual([]);
 });
 

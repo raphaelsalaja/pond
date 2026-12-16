@@ -52,14 +52,13 @@ function followActiveLibrary(): void {
   log.info("[pond mcp] following Library switch", pointer);
   closeDb();
   invalidatePaths();
-  invalidatePrefs();
 }
 
 export async function accessError(
   group: McpAccessGroup,
 ): Promise<string | null> {
   followActiveLibrary();
-  if (group === "remember" || group === "edit") invalidatePrefs();
+  invalidatePrefs();
   return (await mcpToolAllowed(group)) ? null : MCP_ACCESS_OFF[group];
 }
 

@@ -136,7 +136,6 @@ const intakeSettings: PondOperation["execute"] = async (args) => {
   const rules = relevant
     .slice(offset, offset + limit)
     .map(({ rule, channels, accountScoped }) => {
-      /** Cap folder IDs and tags so a full page fits in an agent response. */
       let detailBudget = 800;
       const actions = rule.actions.map((action): JsonObject => {
         if (action.kind === "addTags" || action.kind === "addToFolder") {

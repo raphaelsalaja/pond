@@ -20,7 +20,6 @@ export interface OperationPreview {
   expiresAt: number;
 }
 
-/** Both transports consume tokens once, within the scope that issued them. */
 const previews = new Map<string, Preview>();
 const PREVIEW_TTL_MS = 5 * 60_000;
 
@@ -64,7 +63,6 @@ export function listOperations(
   }));
 }
 
-/** Each operation owns its argument schema, so a mismatch is the caller's error, reported like any other request error. */
 function checkArguments(
   schema: z.ZodType,
   args: ApiOperationRequest["arguments"],

@@ -219,7 +219,7 @@ function registerSearchTools(server: McpServer): void {
     {
       title: "Read Save",
       description:
-        "Read stored caption, OCR, transcript, notes, and metadata for one save. Pass field with offset and limit to page through one long field in tokens.",
+        "Read the ingest status, Inbox state, tags, folders, caption, OCR, transcript, notes and metadata for one save. Pass field with offset and limit to page through one long field in tokens.",
       inputSchema: readSaveInput,
       annotations: READ,
     },

@@ -6,6 +6,7 @@ import { isMcpInstallHost, MCP_HOST_CATALOG } from "@shared/mcp-hosts";
 import type { McpClientStatus, McpHostDefinition } from "@shared/mcp-hosts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
+import { mcpSection } from "@/features/settings/lib/config-mcp";
 import { SpecMoreMenu } from "@/shared/components/spec-context-menu";
 import { errorCopy } from "@/shared/lib/error-copy";
 import { formatPlural } from "@/shared/lib/format";
@@ -48,7 +49,7 @@ const ACCESS = [
     title: "Edit Library",
     verb: "edit your library",
     description:
-      "Let connected apps edit tags, file saves and move them to the Trash.",
+      "Let connected apps save links, organize saves and move them to the Trash.",
   },
 ] as const;
 
@@ -62,9 +63,10 @@ const listFormat = new Intl.ListFormat("en", {
 
 /** What connected apps may do, or null when every kind of access is off. */
 export function mcpAccessLine(agent: Prefs["agent"]): string | null {
-  const allowed = ACCESS.flatMap((item) =>
-    agent[item.key] ? [item.verb] : [],
-  );
+  const allowed = ACCESS.flatMap((item) => {
+    if (item.key === "mcpEdit" && !agent.mcpSearch) return [];
+    return agent[item.key] ? [item.verb] : [];
+  });
   return allowed.length ? `On · Apps can ${listFormat.format(allowed)}` : null;
 }
 
@@ -76,11 +78,8 @@ export function McpSection() {
     <Settings.Page>
       <Settings.Header>
         <Settings.HeaderText>
-          <Settings.Title>Model Context Protocol</Settings.Title>
-          <Settings.Description>
-            Let Cursor and Claude search this library, and give your fish tools
-            from servers you run.
-          </Settings.Description>
+          <Settings.Title>{mcpSection.title}</Settings.Title>
+          <Settings.Description>{mcpSection.description}</Settings.Description>
         </Settings.HeaderText>
       </Settings.Header>
       <Settings.Section>
@@ -118,31 +117,39 @@ function AccessSection() {
       <Settings.SectionDetails>
         <Settings.SectionTitle>Settings</Settings.SectionTitle>
         <Settings.SectionDescription>
-          Apps pick up changes the next time they connect. Changes to Write
-          Memory and Edit Library apply right away.
+          Changes apply to the next request from a connected app.
         </Settings.SectionDescription>
       </Settings.SectionDetails>
       <Settings.List>
-        {ACCESS.map((item) => (
-          <Settings.Item key={item.key}>
-            <Settings.ItemDetails>
-              <Settings.ItemTitle>{item.title}</Settings.ItemTitle>
-              <Settings.ItemDescription>
-                {item.description}
-              </Settings.ItemDescription>
-            </Settings.ItemDetails>
-            <Settings.ItemControl>
-              <Switch.Root
-                aria-label={item.title}
-                checked={agent[item.key]}
-                disabled={!loaded}
-                onCheckedChange={(checked) => {
-                  void patch({ [item.key]: checked });
-                }}
-              />
-            </Settings.ItemControl>
-          </Settings.Item>
-        ))}
+        {ACCESS.map((item) => {
+          const needsSearch = item.key === "mcpEdit" && !agent.mcpSearch;
+          return (
+            <Settings.Item key={item.key}>
+              <Settings.ItemDetails>
+                <Settings.ItemTitle>{item.title}</Settings.ItemTitle>
+                <Settings.ItemDescription>
+                  {needsSearch
+                    ? "Turn on Search Saves to let apps edit your library."
+                    : item.description}
+                </Settings.ItemDescription>
+              </Settings.ItemDetails>
+              <Settings.ItemControl>
+                <Switch.Root
+                  aria-label={item.title}
+                  checked={!needsSearch && agent[item.key]}
+                  disabled={!loaded || needsSearch}
+                  onCheckedChange={(checked) => {
+                    void patch(
+                      item.key === "mcpSearch" && !checked
+                        ? { mcpSearch: false, mcpEdit: false }
+                        : { [item.key]: checked },
+                    );
+                  }}
+                />
+              </Settings.ItemControl>
+            </Settings.Item>
+          );
+        })}
       </Settings.List>
     </Settings.Section>
   );
