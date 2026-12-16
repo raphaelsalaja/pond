@@ -2,6 +2,7 @@ import type { Dirent } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import log from "electron-log/main.js";
+import pLimit from "p-limit";
 import { z } from "zod";
 import type { OkResult } from "../../shared/query-contracts-shared";
 import type { EagleImportProgress } from "../../shared/saves-import-contracts";
@@ -21,6 +22,7 @@ import {
   unsupportedEagleRules,
 } from "./eagle-metadata";
 import { importFolderTree, setSaveFolders } from "./folders";
+import { FILES_AT_ONCE } from "./import-files";
 import { runLibraryTransfer } from "./library-transfers";
 import { createManualSave } from "./manual-import";
 import type { ManualSaveInput } from "./manual-import";
@@ -412,22 +414,20 @@ async function importEagle(
     });
   reportProgress();
 
-  for (const entry of itemEntries) {
+  async function importItem(itemDir: string): Promise<void> {
     try {
-      const itemDir = join(imagesDir, entry.name);
-
       const meta = await readJson(
         join(itemDir, "metadata.json"),
         EagleItemMetaSchema,
       );
       if (!meta?.id) {
         failed += 1;
-        continue;
+        return;
       }
       if (meta.isDeleted) {
         deletedSkipped += 1;
         skipped += 1;
-        continue;
+        return;
       }
 
       let files: Array<string>;
@@ -435,7 +435,7 @@ async function importEagle(
         files = await readdir(itemDir);
       } catch {
         failed += 1;
-        continue;
+        return;
       }
 
       const bookmark = isEagleBookmark(meta);
@@ -445,7 +445,7 @@ async function importEagle(
       );
       if (mediaFiles.length === 0 && !bookmark) {
         skipped += 1;
-        continue;
+        return;
       }
 
       const tags = [...(meta.tags ?? [])];
@@ -459,7 +459,7 @@ async function importEagle(
 
       if (opts.dryRun) {
         imported += 1;
-        continue;
+        return;
       }
 
       try {
@@ -497,7 +497,7 @@ async function importEagle(
         const res = await createManualSave(input);
         if (!res.ok) {
           failed += 1;
-          continue;
+          return;
         }
         const pondFolderIds = (meta.folders ?? [])
           .map((id) => mapped.get(id))
@@ -522,6 +522,12 @@ async function importEagle(
       reportProgress();
     }
   }
+  const limit = pLimit(FILES_AT_ONCE);
+  await Promise.all(
+    itemEntries.map((entry) =>
+      limit(() => importItem(join(imagesDir, entry.name))),
+    ),
+  );
 
   const counts: EagleImportCounts = {
     imported,

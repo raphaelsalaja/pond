@@ -1,7 +1,7 @@
 import { Loader, Sidebar } from "@pond/ui";
 import { isElement } from "@pond/ui/dom";
 import type { InboxNotification } from "@shared/notification-contracts";
-import { useId, useRef } from "react";
+import { useDeferredValue, useId, useRef } from "react";
 import type { ReactNode } from "react";
 import { SaveThumb } from "@/features/library/components/command-menu/save-thumb";
 import {
@@ -214,6 +214,9 @@ function targetNotification(
   return id ? notifications.find(id) : null;
 }
 
+/** More rows than a tall window shows, so the rest can wait until these are on screen. */
+const FIRST_ROWS = 50;
+
 type Run = { section: string | null; items: Array<InboxItem> };
 
 /** Splits the list where the section changes; running-work rows lead with no heading. */
@@ -226,6 +229,21 @@ function runs(items: ReadonlyArray<InboxItem>): Array<Run> {
     else out.push({ section, items: [item] });
   }
   return out;
+}
+
+/** How many rows each run draws when the list has `room` for this many. A folded run draws none. */
+function drawnRows(
+  list: ReadonlyArray<Run>,
+  collapsed: ReadonlySet<string>,
+  room: number,
+): Array<number> {
+  let left = room;
+  return list.map(({ section, items }) => {
+    if (section !== null && collapsed.has(section)) return 0;
+    const drawn = Math.min(items.length, left);
+    left -= drawn;
+    return drawn;
+  });
 }
 
 /** A band that names the section, counts it and folds it shut. */
@@ -277,6 +295,9 @@ export function InboxList() {
   const navigation = useInboxNavigation();
   const menuNotification = useRef<InboxNotification | null>(null);
   const label = scope === "snoozed" ? "Snoozed" : "Inbox";
+  const settled = useDeferredValue(items.length, 0);
+  const list = runs(items);
+  const drawn = drawnRows(list, collapsed, Math.max(FIRST_ROWS, settled));
 
   /** The group itself is the menu trigger, so its header stays the first child the sidebar pins as the panel header. */
   return (
@@ -299,15 +320,17 @@ export function InboxList() {
     >
       <Sidebar.Group>
         <InboxHeader scope={scope} />
-        {runs(items).map((run) => {
-          const rows = run.items.map((item) => (
-            <Item
-              key={item.key}
-              item={item}
-              selected={selected}
-              index={queue?.index ?? null}
-            />
-          ));
+        {list.map((run, at) => {
+          const rows = run.items
+            .slice(0, drawn[at])
+            .map((item) => (
+              <Item
+                key={item.key}
+                item={item}
+                selected={selected}
+                index={queue?.index ?? null}
+              />
+            ));
           return run.section ? (
             <Section
               key={run.section}

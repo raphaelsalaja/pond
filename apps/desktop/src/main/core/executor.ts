@@ -12,11 +12,12 @@ import {
   tags as tagsTable,
 } from "@pond/schema/db";
 import type { SyncActionPayload, Transaction, TxMeta } from "@pond/schema/tx";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { ulid } from "ulid";
 import { IPC } from "../../shared/constants";
 import { getDb } from "../db";
+import type { Db } from "../db";
 import { toWireSyncAction } from "../ipc/wire";
 import { broadcast } from "../lib/broadcast";
 import {
@@ -253,27 +254,9 @@ async function executeSerializedBatch(
           if (editsTags) {
             tagReloads = reloadTagsWithActions(db, root, "library-scan");
           }
-          const out: Array<SyncAction> = [];
-          for (const tx of withBatch) {
-            applyToIndex(db, tx);
-            const inserted = db
-              .insert(syncActionsTable)
-              .values({
-                batchId,
-                modelName: tx.model,
-                modelId: tx.id,
-                action: toActionKind(tx),
-                data: dataForSyncAction(tx),
-                prevData: "before" in tx ? tx.before : null,
-                actor: resolveActor(tx.meta).actor,
-                actorReason: resolveActor(tx.meta).reason,
-              })
-              .returning()
-              .all()[0];
-            if (!inserted)
-              throw new Error("sync_actions insert returned no row");
-            out.push(inserted);
-          }
+          const statements = prepareSaveStatements(db);
+          for (const tx of withBatch) applyToIndex(db, statements, tx);
+          const out = recordSyncActions(db, batchId, withBatch);
           if (editsOrganization) {
             if (organizationReloads.length > 0) liftOrphans(db);
             writeOrganizationBundle(db, root);
@@ -464,8 +447,63 @@ function joinSaveFile(id: string, filename: string): string {
   return join(saveDir(id), filename);
 }
 
+/** Few enough that one insert stays under SQLite's limit on bound values. */
+const ACTIONS_PER_INSERT = 500;
+
+/** Adds one sync action per transaction, in the same order. */
+function recordSyncActions(
+  db: Db,
+  batchId: string,
+  transactions: ReadonlyArray<Transaction>,
+): Array<SyncAction> {
+  const actions: Array<SyncAction> = [];
+  for (let at = 0; at < transactions.length; at += ACTIONS_PER_INSERT) {
+    const inserted = db
+      .insert(syncActionsTable)
+      .values(
+        transactions.slice(at, at + ACTIONS_PER_INSERT).map((tx) => ({
+          batchId,
+          modelName: tx.model,
+          modelId: tx.id,
+          action: toActionKind(tx),
+          data: dataForSyncAction(tx),
+          prevData: "before" in tx ? tx.before : null,
+          actor: resolveActor(tx.meta).actor,
+          actorReason: resolveActor(tx.meta).reason,
+        })),
+      )
+      .returning()
+      .all();
+    /** SQLite doesn't promise the order of returned rows. */
+    actions.push(...inserted.sort((left, right) => left.id - right.id));
+  }
+  if (actions.length !== transactions.length) {
+    throw new Error("sync_actions insert returned too few rows");
+  }
+  return actions;
+}
+
+/** The statements a batch repeats for every Save. Building one takes longer than running it. */
+function prepareSaveStatements(db: Db) {
+  const thisSave = eq(savesTable.id, sql.placeholder("id"));
+  return {
+    read: db.select().from(savesTable).where(thisSave).prepare(),
+    trash: db
+      .update(savesTable)
+      .set({ deletedAt: new Date() })
+      .where(thisSave)
+      .prepare(),
+    untrash: db
+      .update(savesTable)
+      .set({ deletedAt: null })
+      .where(thisSave)
+      .prepare(),
+  };
+}
+
 function applyToIndex(
-  db: Awaited<ReturnType<typeof getDb>>,
+  db: Db,
+  statements: ReturnType<typeof prepareSaveStatements>,
   tx: Transaction,
 ): void {
   if (tx.model === "save_folder") {
@@ -500,11 +538,7 @@ function applyToIndex(
         return;
       }
       case "update": {
-        const current = db
-          .select()
-          .from(savesTable)
-          .where(eq(savesTable.id, tx.id))
-          .get();
+        const current = statements.read.get({ id: tx.id });
         if (!current) throw new Error("The Save no longer exists.");
         const entries = Object.entries(current);
         for (const [key, expected] of Object.entries(tx.before)) {
@@ -530,16 +564,10 @@ function applyToIndex(
         return;
       }
       case "trash":
-        db.update(savesTable)
-          .set({ deletedAt: new Date() })
-          .where(eq(savesTable.id, tx.id))
-          .run();
+        statements.trash.run({ id: tx.id });
         return;
       case "untrash":
-        db.update(savesTable)
-          .set({ deletedAt: null })
-          .where(eq(savesTable.id, tx.id))
-          .run();
+        statements.untrash.run({ id: tx.id });
         return;
     }
   }

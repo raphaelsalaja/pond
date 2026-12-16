@@ -49,6 +49,7 @@ import { useStableStrings } from "@/shared/hooks/use-stable-array";
 import { inboxScope } from "@/shared/lib/library-nav";
 import type { LibraryNav } from "@/shared/lib/library-nav";
 import { onSyncRefetch } from "@/shared/lib/sync-refetch";
+import { whenIdle } from "@/shared/lib/when-idle";
 import { usePrefs } from "@/shared/state/prefs";
 import { useRetainedTagPickerSaves } from "./retain-tag-picker-saves";
 import { useRelatedSaves } from "./use-related-saves";
@@ -67,6 +68,7 @@ const runtime: QuerySessionRuntime = {
   ids: (request) => window.pond.query("saves.queryIds", request),
   refresh: reloadSaves,
   ensure: ensureSaves,
+  idle: () => whenIdle(),
 };
 
 export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {

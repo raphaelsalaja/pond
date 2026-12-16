@@ -295,4 +295,23 @@ describe("bounded pool", () => {
     expect(pool.snapshot().at(-1)?.id).toBe("row-0");
     expect(pool.snapshot()).toHaveLength(POOL_TRIM_TARGET + 1);
   });
+
+  it("reads a long list in batches and adds it to the pool at once", async () => {
+    const batches: Array<number> = [];
+    const held: Array<number> = [];
+    bridge.use({
+      query: {
+        "saves.getMany": ({ ids }) => {
+          batches.push(ids.length);
+          held.push(pool.snapshot().length);
+          return ids.map((id) => wireSave({ id, savedAt: 0, createdAt: 1 }));
+        },
+      },
+    });
+    const ids = Array.from({ length: 600 }, (_, index) => `row-${index}`);
+    expect(await ensureSaves(ids)).toEqual(ids);
+    expect(batches).toEqual([250, 250, 100]);
+    expect(held).toEqual([0, 0, 0]);
+    expect(pool.snapshot()).toHaveLength(600);
+  });
 });
