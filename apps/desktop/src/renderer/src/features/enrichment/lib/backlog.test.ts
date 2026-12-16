@@ -20,6 +20,7 @@ interface Harness {
   pages: Array<ReadonlyArray<string>>;
   ran: Array<BacklogItem>;
   setSuspended(value: boolean): void;
+  suspended(): boolean;
   maxConcurrent(): number;
 }
 
@@ -71,6 +72,7 @@ function harness(
     setSuspended(value) {
       suspended = value;
     },
+    suspended: () => suspended,
     maxConcurrent: () => peak,
   };
 }
@@ -164,6 +166,30 @@ describe("enrichment backlog", () => {
     h.setSuspended(false);
     await h.drain();
     expect(h.ran).toHaveLength(20);
+  });
+
+  it("keeps a pair that a pause stopped before its model ran", async () => {
+    let pausedOnce = false;
+    const h = harness({
+      onRun(item) {
+        if (item.saveId !== "save-1" || pausedOnce) return;
+        pausedOnce = true;
+        h.setSuspended(true);
+      },
+      skip: () => h.suspended(),
+    });
+    for (const id of ids(3)) h.backlog.add("caption", id);
+
+    await h.drain();
+    expect(h.ran.map((item) => item.saveId)).toEqual(["save-0"]);
+
+    h.setSuspended(false);
+    await h.drain();
+    expect(h.ran.map((item) => item.saveId)).toEqual([
+      "save-0",
+      "save-1",
+      "save-2",
+    ]);
   });
 
   it("picks up pairs a scan adds while it drains", async () => {
