@@ -4,6 +4,7 @@ import {
   packJustified,
   packList,
   packWaterfall,
+  reservedHeightFor,
   stackSections,
 } from "./packing";
 
@@ -178,5 +179,18 @@ describe("library layout packing", () => {
     expect(result.items.map((item) => item.id)).toEqual(["pinned"]);
     expect(result.dividerTop).toBe(64);
     expect(result.totalHeight).toBe(104);
+  });
+});
+
+describe("reservedHeightFor", () => {
+  it("gives each Save still to load the average height of a loaded one", () => {
+    const loaded = packGrid(["a", "b", "c", "d"], 200, 90, 10, 20);
+    expect(reservedHeightFor(40, loaded)).toBe(loaded.totalHeight * 10);
+  });
+
+  it("reserves nothing once every Save is loaded or before any is", () => {
+    expect(reservedHeightFor(0, packList(["a"], 400, 64, 48))).toBe(0);
+    expect(reservedHeightFor(40, { items: [], totalHeight: 0 })).toBe(0);
+    expect(reservedHeightFor(40, undefined)).toBe(0);
   });
 });

@@ -82,7 +82,7 @@ function defaultQueries(): QueryHandlers {
   return {
     "settings.getPrefs": () => PrefsSchema.parse({}),
     "downloads.activity": () => [],
-    "downloads.history": () => ({ rows: [], nextCursor: null }),
+    "downloads.history": () => ({ rows: [], nextCursor: null, total: 0 }),
     "pipeline.status": () => ({ paused: false, inflight: 0 }),
     "pipeline.inflight": () => [],
     "downloads.ingestingOrFailed": () => [],
@@ -605,6 +605,7 @@ it("shows completed history in the table without opening a group", async () => {
           },
         ],
         nextCursor: null,
+        total: 2,
       }),
     },
   });
@@ -638,6 +639,7 @@ it("hides completed downloads by default and shows them on request", async () =>
           },
         ],
         nextCursor: { ts: 1000, id: 1 },
+        total: 2,
       }),
     },
   });
@@ -647,6 +649,62 @@ it("hides completed downloads by default and shows them on request", async () =>
 
   await clickButton("Show Completed");
   expect(host.querySelector('[title="Saved clip"]')).not.toBeNull();
+});
+
+it("makes the scrollbar cover history that hasn't loaded, and loads it on a jump to the end", async () => {
+  const TOTAL = 1200;
+  const ROW = 48;
+  const cursors: Array<number | null> = [];
+  setSaves([]);
+  bridge.use({
+    query: {
+      "downloads.history": (params) => {
+        cursors.push(params?.cursor?.id ?? null);
+        const start = params?.cursor ? params.cursor.id + 1 : 0;
+        const end = Math.min(TOTAL, start + (params?.limit ?? 50));
+        return {
+          rows: Array.from({ length: end - start }, (_, index) => ({
+            id: start + index,
+            saveId: `done-${start + index}`,
+            title: `Clip ${start + index}`,
+            url: `https://example.com/${start + index}`,
+            source: "youtube" as const,
+            outcome: "complete" as const,
+            durationMs: 3000,
+            attempts: 1,
+            failedOp: null,
+            error: null,
+            ts: TOTAL - start - index,
+          })),
+          nextCursor: end < TOTAL ? { ts: TOTAL - end + 1, id: end - 1 } : null,
+          total: params?.cursor ? null : TOTAL,
+        };
+      },
+    },
+  });
+  host.style.cssText = "display: flex; width: 900px; height: 600px";
+  downloadsFilters.setStatuses(new Set());
+  await render();
+
+  const viewport = await vi.waitFor(() => {
+    const node = host.querySelector<HTMLElement>("[data-viewport]");
+    if (!node || node.scrollHeight < TOTAL * ROW) throw new Error("Too short");
+    return node;
+  });
+  expect(host.querySelector('[title="Clip 1199"]')).toBeNull();
+  await act(async () =>
+    viewport.scrollTo({ top: viewport.scrollHeight, behavior: "instant" }),
+  );
+  await vi.waitFor(() =>
+    expect(host.querySelector('[title="Clip 1199"]')).not.toBeNull(),
+  );
+
+  cursors.length = 0;
+  await act(async () =>
+    client.refetchQueries({ queryKey: ["downloads.history.newest"] }),
+  );
+  expect(cursors).toEqual([null]);
+  expect(host.querySelector('[title="Clip 1199"]')).not.toBeNull();
 });
 
 it("keeps status out of the name", async () => {

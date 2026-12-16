@@ -168,6 +168,52 @@ describe("PackedGrid", () => {
     expect(onEndReached).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps loading until the pages reach a jump past the loaded Saves", () => {
+    container = document.createElement("div");
+    Object.defineProperty(container, "clientHeight", { value: 600 });
+    Object.defineProperty(container, "offsetHeight", { value: 600 });
+    Object.defineProperty(container, "offsetWidth", { value: 1000 });
+    document.body.append(container);
+    root = createRoot(container);
+    const restoration = { key: "jump-test", ref: { current: container } };
+    const loadMore = vi.fn();
+    const render = (count: number, onEndReached?: (jumped: boolean) => void) =>
+      act(() =>
+        root?.render(
+          <ScrollRestorationContext.Provider value={restoration}>
+            <PackedGrid
+              layout="grid"
+              totalHeight={count * 100}
+              reservedHeight={(100 - count) * 100}
+              onEndReached={onEndReached}
+              items={Array.from({ length: count }, (_, i) => ({
+                id: String(i),
+                top: i * 100,
+                left: 0,
+                width: 100,
+                height: 100,
+                mediaHeight: 100,
+              }))}
+              renderItem={() => null}
+            />
+          </ScrollRestorationContext.Provider>,
+        ),
+      );
+    render(8);
+    expect(container.querySelector("ul")?.style.height).toBe("10000px");
+    act(() => {
+      if (!container) return;
+      container.scrollTop = 9000;
+      container.dispatchEvent(new Event("scroll"));
+    });
+    render(8, loadMore);
+    expect(loadMore.mock.calls).toEqual([[true]]);
+
+    render(8);
+    render(16, loadMore);
+    expect(loadMore.mock.calls).toEqual([[true], [true]]);
+  });
+
   it("mounts only the cards intersecting the virtualized viewport", async () => {
     container = document.createElement("div");
     container.style.height = "600px";

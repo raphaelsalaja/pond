@@ -565,6 +565,8 @@ export interface QueryResults
       ts: number;
     }>;
     nextCursor: { ts: number; id: number } | null;
+    /** Saves in the whole history. Only the first page counts them. */
+    total: number | null;
   };
   "video.sampleFrames": OkResult<{
     duration: number;
