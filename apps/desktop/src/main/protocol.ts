@@ -50,6 +50,8 @@ const EXCERPT_IMAGE_PATH =
 
 export function registerScheme() {
   protocol.registerSchemesAsPrivileged([
+    /** Pond's own page loads over `file:`. Chromium keeps its compiled scripts between launches only when told to. */
+    { scheme: "file", privileges: { standard: true, codeCache: true } },
     {
       scheme: POND_PROTOCOL,
       privileges: {
