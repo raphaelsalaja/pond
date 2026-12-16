@@ -11,6 +11,7 @@ import {
   IconRefresh,
   IconWindowDownload,
 } from "@pond/icons";
+import { sourceLabel } from "@pond/schema/sources";
 import { Sidebar } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
 import { useMemo } from "react";
@@ -22,6 +23,10 @@ import {
   retryDownloadRows,
 } from "@/features/downloads/components/lib/actions";
 import { usePipelinePause } from "@/features/downloads/hooks/use-pipeline-pause";
+import {
+  useSourceGates,
+  useSourcePause,
+} from "@/features/downloads/hooks/use-source-gates";
 import {
   defaultDownloadFilters,
   projectLiveDownloads,
@@ -85,6 +90,8 @@ export function DownloadsSidebar() {
   const saves = useSaves();
   const { statuses } = useDownloadsFilters();
   const pause = usePipelinePause();
+  useSourceGates();
+  const sourcePause = useSourcePause();
   const live = useMemo(() => projectLiveDownloads(saves), [saves]);
   const counts = useMemo(() => {
     const next = new Map<StatusFilter, number>();
@@ -115,6 +122,11 @@ export function DownloadsSidebar() {
         disabled: !pause.ready || pause.pending,
         onClick: pause.toggle,
       },
+      ...sourcePause.paused().map((source) => ({
+        label: `Resume ${sourceLabel(source)}`,
+        icon: <IconMediaPlay />,
+        onClick: () => void sourcePause.set(source, false),
+      })),
       {
         label: "Clear Unfinished",
         icon: <IconBroom />,

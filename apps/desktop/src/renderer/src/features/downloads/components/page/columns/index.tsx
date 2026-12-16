@@ -100,10 +100,10 @@ function StatusGlyph({ status }: { status: DownloadTableStatus }) {
         />
       ) : null}
       {paused ? (
-        <>
+        <g fill="currentColor">
           <rect x="5.55" y="5.35" width="1.55" height="5.3" rx="0.4" />
           <rect x="8.9" y="5.35" width="1.55" height="5.3" rx="0.4" />
-        </>
+        </g>
       ) : null}
     </svg>
   );
@@ -141,12 +141,12 @@ function NameCell({ row }: { row: DownloadViewRow }) {
 function rowStatusLabel(row: DownloadViewRow): string {
   return (
     (row.transfer && transferStatusLabel(row.transfer)) ||
-    downloadStatusLabel(row, row.paused)
+    downloadStatusLabel(row, row.paused, row.gate)
   );
 }
 
 function StatusCell({ row }: { row: DownloadViewRow }) {
-  const status = downloadTableStatus(row, row.paused);
+  const status = downloadTableStatus(row, row.paused, row.gate);
   const label = rowStatusLabel(row);
   const now = useDownloadClock(
     !row.transfer && (row.status === "retrying" || row.status === "parked"),
@@ -552,7 +552,7 @@ export function DownloadQueueRow({
         data-stalled={measured?.stalled || undefined}
         data-moving={running || undefined}
         data-processing={isDownloadProcessing(row) || undefined}
-        data-paused={isDownloadStopped(row, row.paused) || undefined}
+        data-paused={isDownloadStopped(row, row.paused, row.gate) || undefined}
       >
         {cells}
       </div>

@@ -263,6 +263,9 @@ export function downloadStatusReason(
     return "Background downloads are paused. Resume them from the toolbar.";
   }
   const source = sourceLabel(row.source);
+  if (isDownloadStopped(row, context.paused, context.gate)) {
+    return `You paused ${source}. Right-click any ${source} download to resume it.`;
+  }
   switch (row.status) {
     case "running":
       return runningReason(row);

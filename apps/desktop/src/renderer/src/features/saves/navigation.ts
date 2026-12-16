@@ -8,6 +8,7 @@ export {
   useOpenSaveId,
 } from "./lib/save-nav";
 export { reviewDuplicates } from "./lib/library-links";
+export { spatialNeighbor } from "./lib/spatial-navigation";
 export { noteDock, useDockedNoteId, useNoteDockWidth } from "./state/note-dock";
 export { resultNavigation, useResultTotal } from "./state/result-navigation";
 export {
@@ -15,5 +16,6 @@ export {
   selection,
   useSelectedIds,
   useSelectionCursor,
+  useSelectionGroup,
   useSelectionSize,
 } from "./state/selection";

@@ -10,7 +10,10 @@ import {
   IconMediaPlay,
   IconTrashXmark,
   IconWindowShare,
+  IconXmark,
 } from "@pond/icons";
+import type { Source } from "@pond/schema/db";
+import { sourceLabel } from "@pond/schema/sources";
 import type { MenuItemSpec } from "@pond/ui";
 import { useDataTable } from "@pond/ui/data-table";
 import type { ReactElement } from "react";
@@ -26,6 +29,8 @@ import {
   skipDownloadRows,
   trashDownloadRows,
 } from "@/features/downloads/components/lib/actions";
+import { useSourcePause } from "@/features/downloads/hooks/use-source-gates";
+import type { SourcePause } from "@/features/downloads/hooks/use-source-gates";
 import { statusFeed } from "@/features/downloads/lib/status-feed";
 import type { DownloadRow } from "@/features/downloads/lib/status-feed";
 import { humanizeError } from "@/features/downloads/lib/status-feed/queue";
@@ -69,8 +74,28 @@ function menuTargets(row: DownloadRow): ReadonlyArray<DownloadRow> {
   return selected.some((item) => item.id === row.id) ? selected : [row];
 }
 
+/** Offered when every row comes from one source that has work left or is already paused. */
+function sourcePauseItem(
+  rows: ReadonlyArray<DownloadRow>,
+  pause: SourcePause,
+): MenuItemSpec {
+  const sources = new Set<Source>(rows.map((row) => row.source));
+  const [source] = sources;
+  if (source === undefined || sources.size > 1) {
+    return { label: "Pause Source", hidden: true };
+  }
+  const paused = pause.paused().includes(source);
+  return {
+    label: `${paused ? "Resume" : "Pause"} ${sourceLabel(source)}`,
+    icon: paused ? <IconMediaPlay /> : <IconMediaPause />,
+    hidden: !paused && !rows.some(canCancelDownload),
+    onClick: () => void pause.set(source, !paused),
+  };
+}
+
 export function buildDownloadMenuItems(
   rows: ReadonlyArray<DownloadRow>,
+  sourcePause: SourcePause,
 ): Array<MenuItemSpec> {
   const plural = rows.length > 1;
   const single = plural ? undefined : rows[0];
@@ -112,7 +137,7 @@ export function buildDownloadMenuItems(
     },
     {
       label: plural ? "Cancel Selected" : "Cancel Download",
-      icon: <IconMediaPause />,
+      icon: <IconXmark />,
       disabled: !cancellable,
       onClick: () => void cancelDownloadRows(rows),
     },
@@ -122,6 +147,8 @@ export function buildDownloadMenuItems(
       disabled: !skippable,
       onClick: () => void skipDownloadRows(rows),
     },
+    { type: "separator" },
+    sourcePauseItem(rows, sourcePause),
     { type: "separator" },
     {
       label: "Open Link",
@@ -176,6 +203,7 @@ export function DownloadContextMenu({
   children: ReactElement;
 }) {
   const { actions, selectionStore } = useDataTable<DownloadViewRow>();
+  const sourcePause = useSourcePause();
   return (
     <SpecContextMenu
       onOpen={() => {
@@ -183,7 +211,7 @@ export function DownloadContextMenu({
         actions.replaceSelection([row.id]);
         downloadsSelection.set([row]);
       }}
-      buildItems={() => buildDownloadMenuItems(menuTargets(row))}
+      buildItems={() => buildDownloadMenuItems(menuTargets(row), sourcePause)}
     >
       {children}
     </SpecContextMenu>

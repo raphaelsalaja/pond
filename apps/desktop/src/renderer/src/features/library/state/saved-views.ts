@@ -20,6 +20,7 @@ import {
 import { descendantFolderIds } from "@/features/saves";
 import { getAppHistory } from "@/shared/lib/app-router";
 import { inboxScope, savedViewPath } from "@/shared/lib/library-nav";
+import { onSyncRefetch } from "@/shared/lib/sync-refetch";
 
 export type SavedViewEditorRequest =
   | {
@@ -290,5 +291,10 @@ export function useSavedViewEditorRequest(): SavedViewEditorRequest {
 export function useHydrateSavedViews(): void {
   useEffect(() => {
     void savedViews.refresh();
+    return onSyncRefetch({
+      models: ["saved_view"],
+      delayMs: 16,
+      run: () => savedViews.refresh(),
+    });
   }, []);
 }

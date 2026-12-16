@@ -12,7 +12,11 @@ import { isInteractiveTask, TaskPayloadSchema } from "./priority";
 import { completeQueueGenerationIfSettled } from "./queue-generations";
 import { POLL_INTERVAL_MS, TaskLeaseExpiredError } from "./reconciler-config";
 import type { DueTask } from "./reconciler-config";
-import { claimSourceProbe, inspectSourceAdmission } from "./source-admission";
+import {
+  claimSourceProbe,
+  inspectSourceAdmission,
+  manuallyPausedSourcesSync,
+} from "./source-admission";
 import type { SourceAdmission } from "./source-admission";
 import { isSourceTask } from "./source-tasks";
 import { maxAttemptsFor, planOps } from "./specs";
@@ -298,11 +302,16 @@ function claimCandidates(
   const lane = sqlite.prepare(LANE_SQL);
   const busy = JSON.stringify(options.busySaveIds ?? []);
   const ops = OPS.filter((op) => (options.availableByOp[op] ?? 0) > 0);
-  return SOURCES.flatMap((source) =>
-    ops.flatMap((op) =>
-      z.array(RankedCandidateSchema).parse(lane.all({ source, op, at, busy })),
-    ),
-  )
+  /** A paused source starts nothing, media included, and its work keeps its place in the queue. */
+  const paused = new Set(manuallyPausedSourcesSync(sqlite));
+  return SOURCES.filter((source) => !paused.has(source))
+    .flatMap((source) =>
+      ops.flatMap((op) =>
+        z
+          .array(RankedCandidateSchema)
+          .parse(lane.all({ source, op, at, busy })),
+      ),
+    )
     .toSorted(
       (a, b) =>
         a.priorityRank - b.priorityRank ||

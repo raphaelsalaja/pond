@@ -9,6 +9,8 @@ interface SelectionState {
   readonly snapshot: ReadonlyArray<string>;
   /** Set by a card's selection circle; keeps every circle shown until the selection empties. */
   readonly picking: boolean;
+  /** The Saves Quick Preview set aside to select one of them alone. Any other selection drops them. */
+  readonly group: ReadonlyArray<string>;
 }
 
 const initialSelection: SelectionState = {
@@ -17,6 +19,7 @@ const initialSelection: SelectionState = {
   cursor: null,
   snapshot: [],
   picking: false,
+  group: [],
 };
 
 const selectionStore = new Store<SelectionState>(initialSelection);
@@ -32,6 +35,10 @@ function withIds(
     anchor,
     snapshot: Array.from(next),
     picking: state.picking && next.size > 0,
+    group:
+      next.size === 1 && state.group.some((id) => next.has(id))
+        ? state.group
+        : [],
   };
 }
 
@@ -66,8 +73,35 @@ function toggleSelection(id: string): void {
   });
 }
 
+/** The nearest Save left in the group once the one shown alone is gone. */
+function groupSuccessor(
+  group: ReadonlyArray<string>,
+  shown: string | undefined,
+  gone: ReadonlySet<string>,
+): string | null {
+  const index = shown === undefined ? -1 : group.indexOf(shown);
+  if (index < 0) return null;
+  const remains = (id: string) => !gone.has(id);
+  return (
+    group.slice(index + 1).find(remains) ??
+    group.slice(0, index).findLast(remains) ??
+    null
+  );
+}
+
 function removeFromSelection(gone: ReadonlySet<string>): void {
   selectionStore.setState((s) => {
+    if (s.group.some((id) => gone.has(id))) {
+      const group = s.group.filter((id) => !gone.has(id));
+      const shown = s.snapshot[0];
+      if (shown !== undefined && !gone.has(shown)) return { ...s, group };
+      const next = groupSuccessor(s.group, shown, gone);
+      if (next === null) return initialSelection;
+      return {
+        ...withIds({ ...s, group }, new Set([next]), next),
+        cursor: next,
+      };
+    }
     const anchor = s.anchor !== null && gone.has(s.anchor) ? null : s.anchor;
     const cursor = s.cursor !== null && gone.has(s.cursor) ? null : s.cursor;
     const kept = new Set([...s.ids].filter((id) => !gone.has(id)));
@@ -164,6 +198,14 @@ export const selection = {
   setPicking(picking: boolean): void {
     setPicking(picking);
   },
+  getGroup(): ReadonlyArray<string> {
+    return selectionStore.state.group;
+  },
+  setGroup(group: ReadonlyArray<string>): void {
+    selectionStore.setState((s) =>
+      s.group.length === 0 && group.length === 0 ? s : { ...s, group },
+    );
+  },
 };
 
 export function useSelectedIds(): ReadonlyArray<string> {
@@ -181,6 +223,11 @@ export function useSelectionActive(): boolean {
     (s) => s.ids.size > 1 || (s.picking && s.ids.size > 0),
   );
 }
+
+export function useSelectionGroup(): ReadonlyArray<string> {
+  return useSelector(selectionStore, (s) => s.group);
+}
+
 export function useSelectionCursor(): string | null {
   return useSelector(selectionStore, (s) => s.cursor);
 }
@@ -215,6 +262,6 @@ export function useIsPrimary(id: string): boolean {
 }
 
 protectSaves(() => {
-  const { ids, anchor, cursor } = selectionStore.state;
-  return [...ids, anchor, cursor, primarySelectionStore.state.id];
+  const { ids, group, anchor, cursor } = selectionStore.state;
+  return [...ids, ...group, anchor, cursor, primarySelectionStore.state.id];
 });

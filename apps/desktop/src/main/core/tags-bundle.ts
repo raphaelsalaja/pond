@@ -1,6 +1,4 @@
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync } from "node:fs";
 import {
   syncActions,
   tagGroupMembers as tagGroupMembersTable,
@@ -14,7 +12,12 @@ import { and, asc, eq } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { z } from "zod";
 import type { Db } from "../db";
-import { readBundleBackup, writeBundleJson } from "../lib/library-config";
+import {
+  parseBundleJson,
+  readBundleBackup,
+  writeBundleJson,
+} from "../lib/library-config";
+import { createFollowedFile } from "./followed-file";
 
 const TAG_MODELS = new Set(["tag", "tag_group", "tag_group_member"]);
 
@@ -143,54 +146,16 @@ const StoredTagsBundleSchema = z
 type StoredTag = z.infer<typeof StoredTagSchema>;
 type StoredTagGroup = z.infer<typeof StoredTagGroupSchema>;
 
-/** The hash of the `tags.json` text each index reflects, by path, so an index's own writes don't reload it. */
-const indexedTags = new WeakMap<Db, Map<string, string>>();
+const tagsFile = createFollowedFile("tags.json");
 
-function indexedTagsOf(db: Db): Map<string, string> {
-  let hashes = indexedTags.get(db);
-  if (!hashes) {
-    hashes = new Map();
-    indexedTags.set(db, hashes);
-  }
-  return hashes;
-}
-
-function tagsFileOf(root: string): string {
-  return join(root, "tags.json");
-}
-
-const EnvelopeSchema = z.object({
-  data: z.json(),
-});
-
-function hashBytes(bytes: Buffer | string): string {
-  return createHash("sha256").update(bytes).digest("hex");
-}
-
-function readTagsBytes(file: string): { bytes: Buffer; hash: string } | null {
-  try {
-    const bytes = readFileSync(file);
-    return {
-      bytes,
-      hash: hashBytes(bytes),
-    };
-  } catch {
-    return null;
-  }
-}
-
-function parseTagsEnvelope(bytes: Buffer): ParsedTagsBundle | null {
-  try {
-    const parsed = EnvelopeSchema.safeParse(JSON.parse(bytes.toString("utf8")));
-    return parsed.success ? parseTagsBundle(parsed.data.data) : null;
-  } catch {
-    return null;
-  }
+function parseTagsText(text: string): ParsedTagsBundle | null {
+  const read = parseBundleJson(text);
+  return read ? parseTagsBundle(read.data) : null;
 }
 
 /** Drops the remembered hash after a failed batch rolls `tags.json` back on disk. */
 export function forgetTagsText(db: Db, root: string): void {
-  indexedTagsOf(db).delete(tagsFileOf(root));
+  tagsFile.forget(db, root);
 }
 
 /** Holds one row once an index follows `tags.json`. Pond 2.11.1 and earlier never set it. */
@@ -235,9 +200,7 @@ export function writeTagsBundle(db: Db, root: string): void {
       )
       .all(),
   };
-  const file = tagsFileOf(root);
-  const text = writeBundleJson(file, body);
-  indexedTagsOf(db).set(file, hashBytes(text));
+  tagsFile.remember(db, root, writeBundleJson(tagsFile.pathIn(root), body));
   followTagsFile(db);
 }
 
@@ -261,32 +224,20 @@ export function hydrateTagsBundle(
   root: string,
   backupDir?: string,
 ): void {
-  underWriteLock(db, root, () => hydrateTagsBundleInTx(db, root, backupDir));
-}
-
-/**
- * Runs a change that reads `tags.json` in a transaction that holds the write lock from
- * the start, so a commit from another Pond process can't land between the read and the
- * write. A failed change forgets the content hash, so the file is read again.
- */
-function underWriteLock<T>(db: Db, root: string, change: () => T): T {
-  try {
-    return db.$raw.transaction(change).immediate();
-  } catch (error) {
-    forgetTagsText(db, root);
-    throw error;
-  }
+  tagsFile.underWriteLock(db, root, () =>
+    hydrateTagsBundleInTx(db, root, backupDir),
+  );
 }
 
 function hydrateTagsBundleInTx(db: Db, root: string, backupDir?: string): void {
-  const file = tagsFileOf(root);
-  const read = readTagsBytes(file);
-  const bundle = read ? parseTagsEnvelope(read.bytes) : null;
-  if (read && bundle) {
-    takeTagsFile(db, root, bundle, read.hash);
+  const file = tagsFile.pathIn(root);
+  const text = tagsFile.read(root);
+  const bundle = text === null ? null : parseTagsText(text);
+  if (text !== null && bundle) {
+    takeTagsFile(db, root, bundle, text);
     return;
   }
-  const present = read !== null || existsSync(file);
+  const present = text !== null || existsSync(file);
   if (!present) {
     if (indexHasTagRows(db)) writeTagsBundle(db, root);
     return;
@@ -322,17 +273,12 @@ export function reloadTagsBundle(
   root: string,
   afterApply?: () => void,
 ): boolean {
-  const file = tagsFileOf(root);
-  const readChanged = () => {
-    const read = readTagsBytes(file);
-    return read && indexedTagsOf(db).get(file) !== read.hash ? read : null;
-  };
-  if (!readChanged()) return false;
-  return underWriteLock(db, root, () => {
-    const read = readChanged();
-    const bundle = read ? parseTagsEnvelope(read.bytes) : null;
-    if (!read || !bundle) return false;
-    takeTagsFile(db, root, bundle, read.hash);
+  if (tagsFile.readChanged(db, root) === null) return false;
+  return tagsFile.underWriteLock(db, root, () => {
+    const text = tagsFile.readChanged(db, root);
+    const bundle = text === null ? null : parseTagsText(text);
+    if (text === null || !bundle) return false;
+    takeTagsFile(db, root, bundle, text);
     afterApply?.();
     return true;
   });
@@ -373,11 +319,11 @@ function takeTagsFile(
   db: Db,
   root: string,
   bundle: ParsedTagsBundle,
-  hash: string,
+  text: string,
 ): void {
   if (!bundle.complete || followsTagsFile(db)) {
     applyTagsBundleInTx(db, bundle);
-    indexedTagsOf(db).set(tagsFileOf(root), hash);
+    tagsFile.remember(db, root, text);
     return;
   }
   const merged = withIndexOnlyRows(db, bundle);
@@ -390,7 +336,7 @@ function takeTagsFile(
     writeTagsBundle(db, root);
     return;
   }
-  indexedTagsOf(db).set(tagsFileOf(root), hash);
+  tagsFile.remember(db, root, text);
   followTagsFile(db);
 }
 
