@@ -39,7 +39,7 @@ export async function queryActiveRelatedIds(
   const search = await encodeDistinctSearch(request.keywords ?? "");
   if (search === "loading") return { ids: [], ready: false };
   return {
-    ids: search ? queryRelatedIds(await getDb(), request, search) : [],
+    ids: queryRelatedIds(await getDb(), request, search),
     ready: true,
   };
 }
