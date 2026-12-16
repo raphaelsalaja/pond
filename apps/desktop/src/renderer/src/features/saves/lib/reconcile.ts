@@ -196,6 +196,8 @@ export function normalise(
     ocrModel: raw.ocrModel ?? null,
     transcript: raw.transcript ?? null,
     transcriptModel: raw.transcriptModel ?? null,
+    embeddingModel: raw.embeddingModel ?? null,
+    embeddingInput: raw.embeddingInput ?? null,
     clipEmbedding: raw.clipEmbedding ?? null,
     clipModel: raw.clipModel ?? null,
     aesthetic: raw.aesthetic ?? null,

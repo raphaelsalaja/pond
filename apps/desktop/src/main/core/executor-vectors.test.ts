@@ -1,8 +1,10 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { saves } from "@pond/schema/db";
 import type { NewSave } from "@pond/schema/db";
 import Database from "better-sqlite3";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   embeddingDimensions,
@@ -11,6 +13,7 @@ import {
 } from "../../shared/embeddings";
 import { closeDb, getDb } from "../db";
 import { invalidatePaths, resolvePaths } from "../paths";
+import { embeddingInputFingerprint } from "./embedding-input";
 import { executeBatch } from "./executor";
 import { knnVec } from "./vec-index";
 
@@ -98,5 +101,33 @@ describe.skipIf(!nativeAvailable())("vector index and Save edits", () => {
     expect(indexed()).toEqual([]);
     await write(CLEARED, VECTORS);
     expect(indexed()).toEqual(["text", "clip"]);
+  });
+
+  it("clears the recorded embedding input when an edit changes the embedded text", async () => {
+    const db = await getDb();
+    const stored = () => {
+      const row = db.select().from(saves).where(eq(saves.id, "photo")).get();
+      if (!row) throw new Error("the edited Save is missing");
+      return row;
+    };
+    const input = embeddingInputFingerprint(stored());
+    db.update(saves)
+      .set({ embeddingInput: input })
+      .where(eq(saves.id, "photo"))
+      .run();
+
+    const [rated] = await write({ rating: null }, { rating: 4 });
+    expect(rated?.data).toEqual({ rating: 4 });
+    expect(stored().embeddingInput).toBe(input);
+
+    const [renamed] = await write({ title: null }, { title: "Glaze tests" });
+    expect(renamed?.data).toEqual({
+      title: "Glaze tests",
+      embeddingInput: null,
+    });
+    expect(stored()).toMatchObject({
+      embeddingModel: textEmbeddingVersion(),
+      embeddingInput: null,
+    });
   });
 });
