@@ -1,9 +1,9 @@
 cask "pond" do
   arch arm: "arm64", intel: "x64"
 
-  version "2.12.0"
-  sha256 arm:   "5d80d3906d83be57ef9fdd1cbfeb0112b76149a2492ba84b6036043b2436e824",
-         intel: "493c9e277a65ecaf89ec8219401eda7d614a2f6fc1f15d563a105901ef36459d"
+  version "2.12.1"
+  sha256 arm:   "e65333d72f17f2ca81c3dc824f0ebfe0fb7a8904e92ac3e2f99a13d50050799a",
+         intel: "1888e8e25bb99a011a3e5b60f0668706c8195de06dbea32c3dd317db673b7f5f"
 
   url "https://github.com/raphaelsalaja/pond/releases/download/v#{version}/Pond-#{version}-#{arch}.dmg"
   name "Pond"
