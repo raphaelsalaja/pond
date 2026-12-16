@@ -165,6 +165,39 @@ describe("hierarchy-preserving file import", () => {
     expect(files[0]?.folderIds).toEqual(["elsewhere", "destination"]);
   });
 
+  it("imports a few files at once and still answers in the order given", async () => {
+    const { root, runtime } = await fixture();
+    const names = ["0", "1", "2", "3", "4", "5"];
+    const paths = names.map((name) => join(root, `${name}.png`));
+    await Promise.all(paths.map((path) => writeFile(path, "picture")));
+    let running = 0;
+    let most = 0;
+    const result = await importFiles(
+      { paths },
+      {
+        ...runtime,
+        async importFile({ filePaths }) {
+          const at = paths.indexOf(filePaths[0] ?? "");
+          running += 1;
+          most = Math.max(most, running);
+          await new Promise((done) => {
+            setTimeout(done, (paths.length - at) * 5);
+          });
+          running -= 1;
+          return at === 2
+            ? { ok: false, error: "unreadable" }
+            : { ok: true, id: `save-${at}` };
+        },
+      },
+    );
+    expect(most).toBe(4);
+    expect(result).toEqual({
+      ok: true,
+      ids: ["save-0", "save-1", "save-3", "save-4", "save-5"],
+      failedPaths: [paths[2]],
+    });
+  });
+
   it("continues readable files and reports failed paths without false success counts", async () => {
     const { tree, root, runtime } = await fixture();
     const missing = join(root, "missing.png");

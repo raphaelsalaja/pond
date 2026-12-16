@@ -49,18 +49,62 @@ async function exists(path: string): Promise<boolean> {
     throw error;
   }
 }
-async function rejectSymlinks(root: string, path: string): Promise<void> {
+
+/** Enough to keep the disk busy. Node runs four file operations at once, so more only wait in line. */
+const AT_ONCE = 8;
+
+/**
+ * Runs `work` on several items at once. After a failure it starts nothing new, and it rejects only when everything
+ * already running has stopped, so restoring the files never races a write.
+ */
+async function together<T>(
+  items: ReadonlyArray<T>,
+  work: (item: T, index: number) => Promise<void>,
+): Promise<void> {
+  const failures: Array<unknown> = [];
+  let next = 0;
+  async function take(): Promise<void> {
+    while (next < items.length && failures.length === 0) {
+      const index = next;
+      next += 1;
+      const item = items[index];
+      if (item === undefined) continue;
+      try {
+        await work(item, index);
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+  }
+  await Promise.all(
+    Array.from({ length: Math.min(AT_ONCE, items.length) }, take),
+  );
+  if (failures.length > 0) throw failures[0];
+}
+
+/** `checked` holds the folders this batch already looked at, since thousands of Saves share the ones above them. */
+async function rejectSymlinks(
+  root: string,
+  path: string,
+  checked = new Map<string, Promise<boolean>>(),
+): Promise<void> {
   const rel = inside(root, path);
   let current = resolve(root);
   for (const part of rel.split(sep)) {
     current = join(current, part);
-    if (!(await exists(current))) {
-      return;
-    }
-    if ((await lstat(current)).isSymbolicLink()) {
-      throw new Error("Transaction paths cannot contain symbolic links.");
-    }
+    const look = checked.get(current) ?? isPlain(current);
+    checked.set(current, look);
+    if (!(await look)) return;
   }
+}
+
+/** Whether something is there. A symbolic link throws. */
+async function isPlain(path: string): Promise<boolean> {
+  if (!(await exists(path))) return false;
+  if ((await lstat(path)).isSymbolicLink()) {
+    throw new Error("Transaction paths cannot contain symbolic links.");
+  }
+  return true;
 }
 function targetsFor(
   root: string,
@@ -126,15 +170,29 @@ function targetsFor(
       }
     }
   }
-  return [...targets.values()].filter(
-    (target) =>
-      ![...targets.values()].some(
-        (parent) =>
-          parent.kind === "directory" &&
-          target.path !== parent.path &&
-          target.path.startsWith(`${parent.path}${sep}`),
-      ),
+  const all = [...targets.values()];
+  return outsideOf(
+    all,
+    new Set(
+      all.flatMap(({ kind, path }) => (kind === "directory" ? [path] : [])),
+    ),
   );
+}
+
+/** The targets that aren't inside one of these directories, which are backed up whole. */
+function outsideOf(
+  targets: ReadonlyArray<SnapshotTarget>,
+  directories: ReadonlySet<string>,
+): Array<SnapshotTarget> {
+  if (directories.size === 0) return [...targets];
+  return targets.filter(({ path }) => {
+    let parent = dirname(path);
+    while (parent !== dirname(parent)) {
+      if (directories.has(parent)) return false;
+      parent = dirname(parent);
+    }
+    return true;
+  });
 }
 async function restoreJournal(
   root: string,
@@ -172,43 +230,51 @@ export async function prepareBatchJournal(
 ) {
   const directory = join(root, ".transactions", batchId);
   inside(join(root, ".transactions"), directory);
-  let targets = targetsFor(root, transactions);
-  for (const id of new Set(
+  const itemDirectories = new Set(
     transactions.flatMap((tx) =>
-      tx.model === "save" || tx.model === "save_folder" ? [tx.id] : [],
+      tx.model === "save" || tx.model === "save_folder"
+        ? [saveDirIn(root, tx.id)]
+        : [],
     ),
-  )) {
-    const itemDirectory = saveDirIn(root, id);
-    if (!(await exists(itemDirectory))) {
-      targets = targets.filter(
-        (target) =>
-          target.path !== itemDirectory &&
-          !target.path.startsWith(`${itemDirectory}${sep}`),
-      );
-      targets.push({ path: itemDirectory, kind: "directory" });
-    }
-  }
+  );
+  const missing = new Set<string>();
+  await together([...itemDirectories], async (path) => {
+    if (!(await exists(path))) missing.add(path);
+  });
+  const targets = [
+    ...outsideOf(targetsFor(root, transactions), missing).filter(
+      ({ path }) => !missing.has(path),
+    ),
+    ...[...missing].map((path): SnapshotTarget => ({
+      path,
+      kind: "directory",
+    })),
+  ];
   await rejectSymlinks(root, directory);
-  const snapshots: Journal["snapshots"] = [];
+  const checked = new Map<string, Promise<boolean>>();
   await mkdir(join(directory, "before"), { recursive: true });
   try {
-    for (const target of targets) {
-      await rejectSymlinks(root, target.path);
-      const existed = await exists(target.path);
-      const snapshot = {
-        path: inside(root, target.path),
-        kind: target.kind,
-        existed,
-      };
-      const backup = join(directory, "before", String(snapshots.length));
-      if (existed) {
+    /** By position, since each backup is named after its place in the journal. */
+    const existed = targets.map(() => false);
+    await together(targets, async (target, index) => {
+      await rejectSymlinks(root, target.path, checked);
+      if (!(await exists(target.path))) return;
+      existed[index] = true;
+      const backup = join(directory, "before", String(index));
+      if (target.kind === "directory") {
         await cp(target.path, backup, {
-          recursive: target.kind === "directory",
+          recursive: true,
           mode: constants.COPYFILE_FICLONE,
         });
+      } else {
+        await copyFile(target.path, backup, constants.COPYFILE_FICLONE);
       }
-      snapshots.push(snapshot);
-    }
+    });
+    const snapshots = targets.map((target, index) => ({
+      path: inside(root, target.path),
+      kind: target.kind,
+      existed: existed[index] ?? false,
+    }));
     const journal: Journal = { batchId, snapshots };
     const manifest = join(directory, "journal.json");
     await writeFile(`${manifest}.tmp`, JSON.stringify(journal), {
@@ -217,6 +283,12 @@ export async function prepareBatchJournal(
     await renameWithRetry(`${manifest}.tmp`, manifest);
     return {
       async discard(): Promise<void> {
+        await together(targets, (_, index) =>
+          rm(join(directory, "before", String(index)), {
+            recursive: true,
+            force: true,
+          }),
+        );
         await rm(directory, { recursive: true, force: true });
       },
       async rollback(): Promise<void> {
@@ -267,6 +339,37 @@ export class BatchRecoveryError extends AggregateError {
   }
 }
 
+/** Moving files can depend on an earlier step for another Save, so only changes that stay inside one Save run together. */
+function staysInside(tx: Transaction): boolean {
+  if (tx.model !== "save") return true;
+  if (tx.kind === "create") return false;
+  return !("fileMoves" in tx && tx.fileMoves?.length);
+}
+
+/** Writes each change to disk. Changes to one Save keep their order. */
+async function applyInOrder(
+  transactions: ReadonlyArray<Transaction>,
+  applyDisk: (transaction: Transaction) => Promise<void>,
+): Promise<void> {
+  let bySave = new Map<string, Array<Transaction>>();
+  const flush = async () => {
+    const groups = [...bySave.values()];
+    bySave = new Map();
+    await together(groups, async (group) => {
+      for (const tx of group) await applyDisk(tx);
+    });
+  };
+  for (const tx of transactions) {
+    if (staysInside(tx)) {
+      bySave.set(tx.id, [...(bySave.get(tx.id) ?? []), tx]);
+      continue;
+    }
+    await flush();
+    await applyDisk(tx);
+  }
+  await flush();
+}
+
 export async function runRecoverableBatch<T>(input: {
   root: string;
   batchId: string;
@@ -283,9 +386,9 @@ export async function runRecoverableBatch<T>(input: {
   );
   let result: T;
   try {
-    for (const transaction of input.transactions) {
-      await input.applyDisk(transaction);
-    }
+    await applyInOrder(input.transactions, (transaction) =>
+      input.applyDisk(transaction),
+    );
     result = input.commitIndex();
   } catch (error) {
     try {
