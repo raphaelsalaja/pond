@@ -1,4 +1,5 @@
 import { DEFAULT_PREFS } from "@pond/schema";
+import type { JsonObject } from "@pond/schema/json";
 import { afterEach, expect, it } from "vitest";
 import { z } from "zod";
 import {
@@ -79,6 +80,17 @@ it("only exposes reversible bulk edits and Library reads", async () => {
     .parse(await ports.list());
   const bulk = entries.find((item) => item.name === "saves.bulkEdit");
   expect(bulk).toBeDefined();
+  for (const term of [
+    "Inbox",
+    "snooze",
+    "favorite",
+    "rating",
+    "tags",
+    "notes",
+    "Trash",
+    "restore",
+  ])
+    expect(bulk?.description).toContain(term);
   expect(JSON.stringify(bulk)).not.toContain("purge");
   for (const operation of [
     "settings.setPrefs",
@@ -192,4 +204,102 @@ it("counts the Saves behind a tag", async () => {
   await expect(ports.run({ ...request, token })).rejects.toMatchObject({
     code: "invalid_request",
   });
+});
+
+const url = "https://example.org/";
+const links = {
+  operation: "saves.addLinks",
+  arguments: { intent: "capture", urls: [url] },
+};
+
+const invalidLinks: Array<JsonObject> = [
+  { urls: [url] },
+  { intent: "sync", urls: [url] },
+  ...[
+    [],
+    Array.from({ length: 101 }, () => url),
+    ["file:///tmp/doc"],
+    ["https://a:b@example.org/"],
+    ["http://"],
+    ["data:text/plain,hi"],
+  ].map((urls) => ({ intent: "import", urls })),
+  ...["cookies", "trigger", "files", "seed", "note"].map((key) => ({
+    ...links.arguments,
+    [key]: "extra",
+  })),
+];
+
+it.each(invalidLinks)(
+  "rejects malformed link requests before review %#",
+  async (args) => {
+    const { ports } = fixture();
+    await expect(
+      ports.preview({ operation: links.operation, arguments: args }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+  },
+);
+
+it("counts submitted links without deduplication or a Save lookup", async () => {
+  const { ports, changes } = fixture();
+  const request = {
+    ...links,
+    arguments: {
+      intent: "import",
+      urls: Array.from({ length: 100 }, () => url),
+    },
+  };
+  const preview = await ports.preview(request);
+  expect(preview).toMatchObject({
+    count: 100,
+    unit: "links",
+    largeSelection: true,
+  });
+  const { token } = tokenSchema.parse(preview);
+  await expect(ports.run({ ...request, token })).rejects.toMatchObject({
+    code: "invalid_request",
+  });
+  expect(changes).toEqual([]);
+  await ports.run({ ...request, token, expectedCount: 100 });
+  expect(changes).toEqual([links.operation]);
+});
+
+it("binds link approvals to the intent, URLs and Library", async () => {
+  const { ports, library, changes } = fixture();
+  const preview = async () =>
+    tokenSchema.parse(await ports.preview(links)).token;
+  for (const args of [
+    { intent: "import", urls: [url] },
+    { intent: "capture", urls: [url, url] },
+  ]) {
+    await expect(
+      ports.run({ ...links, arguments: args, token: await preview() }),
+    ).rejects.toMatchObject({ code: "stale_preview" });
+  }
+  const token = await preview();
+  library.id = "other";
+  await expect(ports.run({ ...links, token })).rejects.toMatchObject({
+    code: "stale_preview",
+  });
+  expect(changes).toEqual([]);
+});
+
+it("allows intake reads with Search and requires Edit to add links", async () => {
+  const { agent, ports, changes } = fixture();
+  const request = { operation: "saves.intakeSettings", arguments: {} };
+  const { token } = tokenSchema.parse(await ports.preview(links));
+  agent.mcpEdit = false;
+  await expect(ports.run({ ...links, token })).rejects.toMatchObject({
+    code: "forbidden",
+  });
+  await expect(ports.preview(links)).rejects.toMatchObject({
+    code: "forbidden",
+  });
+  await expect(ports.run(request)).resolves.toBe(request.operation);
+  agent.mcpEdit = true;
+  agent.mcpSearch = false;
+  await expect(ports.run(request)).rejects.toMatchObject({ code: "forbidden" });
+  await expect(ports.run({ ...links, token })).rejects.toMatchObject({
+    code: "forbidden",
+  });
+  expect(changes).toEqual([request.operation]);
 });

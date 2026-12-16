@@ -118,6 +118,7 @@ function consumePreview(request: ApiOperationRun, scope: string) {
 export async function runOperation(
   request: ApiOperationRun,
   scope = "api",
+  checkAccess?: () => Promise<void>,
 ): Promise<JsonValue> {
   const selected = selectOperation(request.operation);
   checkArguments(selected.inputSchema, request.arguments);
@@ -126,5 +127,6 @@ export async function runOperation(
   return applyPondOperation(
     { operation: selected.name, arguments: request.arguments, libraryId },
     pondOperationCatalog(),
+    checkAccess,
   );
 }

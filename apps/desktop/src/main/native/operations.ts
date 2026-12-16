@@ -22,6 +22,7 @@ function libraryOperations() {
     (entry): Array<PondOperation> => {
       switch (entry.libraryEffect) {
         case "libraryRead":
+        case "links":
         case "tagName":
         case "tagSource":
         case "saveIds":
@@ -32,7 +33,7 @@ function libraryOperations() {
               ...entry,
               inputSchema: ReversibleBulkEditSchema,
               description:
-                "Edit selected Saves, move them to the Trash or restore them.",
+                "Edit tags, apply suggested tags, set a rating, change favorite status or replace notes on selected Saves. Update their Inbox state, snooze them, move them to the Trash or restore them.",
             },
           ];
         default:
@@ -40,6 +41,10 @@ function libraryOperations() {
       }
     },
   );
+}
+
+function requireEdit(agent: Prefs["agent"]) {
+  if (!agent.mcpEdit) throw new PondError("forbidden", MCP_ACCESS_OFF.edit);
 }
 
 export function nativeOperations(
@@ -53,6 +58,8 @@ export function nativeOperations(
     return agent;
   }
 
+  const checkAccess = async () => requireEdit(await searchAccess());
+
   async function authorize(request: ApiOperationRequest) {
     const agent = await searchAccess();
     const entry = libraryOperations().find(
@@ -63,8 +70,7 @@ export function nativeOperations(
         "operation_not_found",
         `No MCP operation is named ${request.operation}.`,
       );
-    if (entry.access === "review" && !agent.mcpEdit)
-      throw new PondError("forbidden", MCP_ACCESS_OFF.edit);
+    if (entry.access === "review") requireEdit(agent);
     const parsed = entry.inputSchema.safeParse(request.arguments);
     if (!parsed.success)
       throw new PondError("invalid_request", z.prettifyError(parsed.error));
@@ -74,6 +80,8 @@ export function nativeOperations(
   async function selection(entry: PondOperation, request: ApiOperationRequest) {
     const effect = entry.libraryEffect;
     const args = request.arguments;
+    if (effect === "links" && Array.isArray(args.urls))
+      return { count: args.urls.length, scope: "mcp" };
     if (effect === "tagName" || effect === "tagSource") {
       const tag = z
         .string()
@@ -112,17 +120,21 @@ export function nativeOperations(
         );
       return withMutationScope(async () => {
         const { scope, count } = await selection(entry, request);
-        return {
+        const preview = {
           ...previewOperation(request, scope),
           count,
           largeSelection: count >= LARGE_SELECTION,
         };
+        return entry.libraryEffect === "links"
+          ? { ...preview, unit: "links" }
+          : preview;
       });
     },
     async run(request) {
       const entry = await authorize(request);
       if (entry.access === "read") return runOperation(request, "mcp");
-      return withMutationScope(async () => {
+      const links = entry.libraryEffect === "links";
+      const apply = async () => {
         const { scope, count } = await selection(entry, request);
         if (
           (count >= LARGE_SELECTION || request.expectedCount !== undefined) &&
@@ -130,12 +142,14 @@ export function nativeOperations(
         ) {
           throw new PondError(
             "invalid_request",
-            `This edit selects ${count} Saves. Check the selection and supply its expectedCount.`,
+            `This edit selects ${count} ${links ? "links" : "Saves"}. Check the selection and supply its expectedCount.`,
           );
         }
-        await authorize(request);
-        return runOperation(request, scope);
-      });
+        await checkAccess();
+        return runOperation(request, scope, checkAccess);
+      };
+      /** Link batches take the mutation lock per Save, after resolving short links. */
+      return links ? apply() : withMutationScope(apply);
     },
   };
 }
