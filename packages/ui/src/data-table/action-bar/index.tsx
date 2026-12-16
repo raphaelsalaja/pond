@@ -34,13 +34,15 @@ export function DataTableActionBar<T extends RowData>({
     ids: Array.from(selectedIds),
     clear: actions.clearSelection,
   };
+  const content = isActionBarRender(children) ? children(selection) : children;
+  if (content === null) return null;
   return (
     <div
       className={cn(styles.bar, className)}
       role="toolbar"
       aria-label="Bulk Actions"
     >
-      {isActionBarRender(children) ? children(selection) : children}
+      {content}
     </div>
   );
 }

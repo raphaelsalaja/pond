@@ -24,16 +24,8 @@ import type { TagsRowData } from "./lib/types";
 import styles from "./styles.module.css";
 
 export function TagsSection() {
-  const {
-    q,
-    setQ,
-    data,
-    expandedIds,
-    onToggleExpand,
-    namesFromIds,
-    groupOptions,
-    total,
-  } = useTagsData();
+  const { q, setQ, data, expandedIds, onToggleExpand, groupOptions, total } =
+    useTagsData();
 
   const { creating, startCreate, cancelCreate, saveCreate } = useTagCreation();
   const ctxValue = useMemo(
@@ -196,7 +188,7 @@ export function TagsSection() {
         </div>
       </Settings.Page>
 
-      <TagsBulkActionBar namesFromIds={namesFromIds} />
+      <TagsBulkActionBar rows={data} />
     </DataTable.Provider>
   );
 }

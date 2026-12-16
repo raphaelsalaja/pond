@@ -1,10 +1,11 @@
 import { Button, Dialog, Input } from "@pond/ui";
 import { DataTable } from "@pond/ui/data-table";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { tagOperations } from "@/features/tags/operations/tag-client";
 import { errorCopy } from "@/shared/lib/error-copy";
 import { formatPlural } from "@/shared/lib/format";
 import { notify } from "@/shared/lib/toast";
+import type { TagsRowData } from "./lib/types";
 import styles from "./styles.module.css";
 
 type Draft = {
@@ -34,10 +35,21 @@ function confirmBulkDelete(names: Array<string>, onDone: () => void) {
 }
 
 export function TagsBulkActionBar({
-  namesFromIds,
+  rows,
 }: {
-  namesFromIds: (ids: Array<string>) => Array<string>;
+  rows: ReadonlyArray<TagsRowData>;
 }) {
+  const tagNameById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const row of rows) {
+      if (row.kind === "tag") m.set(row.id, row.tag.name);
+      else
+        for (const child of row.children)
+          if (child.kind === "tag") m.set(child.id, child.tag.name);
+    }
+    return m;
+  }, [rows]);
+
   const [draft, setDraft] = useState<Draft | null>(null);
 
   async function submitDraft(names: Array<string>, clear: () => void) {
@@ -70,7 +82,9 @@ export function TagsBulkActionBar({
   return (
     <DataTable.ActionBar className={styles["action-bar"]}>
       {(selection) => {
-        const names = namesFromIds(selection.ids);
+        const names = [
+          ...new Set(selection.ids.flatMap((id) => tagNameById.get(id) ?? [])),
+        ];
         const count = names.length;
         if (!count) return null;
         function clear() {

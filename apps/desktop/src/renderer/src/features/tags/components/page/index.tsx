@@ -227,8 +227,7 @@ function VirtualTagIndex({ lines }: { lines: Array<IndexLine> }) {
 }
 
 export function TagsPage() {
-  const { q, setQ, data, namesFromIds, groupOptions, groupSummaries, total } =
-    useTagsData();
+  const { q, setQ, data, groupOptions, groupSummaries, total } = useTagsData();
   const tagsLoaded = useTagsLoaded();
   const [allTags, patchAllTags] = usePrefs("allTags");
   const scope = useTagsScope();
@@ -305,7 +304,8 @@ export function TagsPage() {
     ]) {
       if (row.kind !== "tag" || (scope === "starred" && !row.tag.starred))
         continue;
-      if (!unique.has(row.tag.id)) unique.set(row.tag.id, row);
+      const prior = unique.get(row.tag.id);
+      unique.set(row.tag.id, prior ? { ...prior, inGroup: null } : row);
     }
     return [...unique.values()];
   }, [activeGroupRow, groups, scope, ungrouped]);
@@ -644,7 +644,7 @@ export function TagsPage() {
           </div>
         </TagsTableContext>
       </div>
-      <TagsBulkActionBar namesFromIds={namesFromIds} />
+      <TagsBulkActionBar rows={selectionRows} />
     </DataTable.Provider>
   );
 }

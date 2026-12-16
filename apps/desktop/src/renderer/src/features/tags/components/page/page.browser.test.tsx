@@ -306,6 +306,29 @@ describe("library Tags page", () => {
     expect(host.querySelector('[aria-label="Bulk Actions"]')).toBeNull();
   });
 
+  it("does not choose a group for a shared tag from All", async () => {
+    await mount();
+    const button = host.querySelector(
+      '[data-tag-row][title="Animation"] [aria-label="More Actions"]',
+    );
+    if (!isHTMLElement(button)) throw new Error("Missing tag menu");
+    await act(async () => button.click());
+    const remove = [...document.querySelectorAll('[role="menuitem"]')].find(
+      (item) => item.textContent?.includes("Remove from this Group"),
+    );
+    expect(remove?.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("hides bulk actions when no selected tag remains visible", async () => {
+    await mount();
+    await select("Animation");
+    const search = host.querySelector('input[aria-label="Search Tags"]');
+    if (!isHTMLTag(search, "input")) throw new Error("Missing tag search");
+    await fill(search, "Typography");
+    expect(host.querySelector('[data-tag-row][title="Animation"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Bulk Actions"]')).toBeNull();
+  });
+
   it("selects the visible range across groups and leaves tags outside it alone", async () => {
     await mount();
     await select("Animation");
