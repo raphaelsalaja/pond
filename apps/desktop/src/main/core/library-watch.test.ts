@@ -24,15 +24,17 @@ describe("libraryChangeAt", () => {
       kind: "organization",
     });
     expect(libraryChangeAt("tags.json")).toEqual({ kind: "tags" });
+    expect(libraryChangeAt("settings.json")).toEqual({ kind: "settings" });
   });
 
   it("ignores files Pond writes beside a record and other Library files", () => {
     expect(libraryChangeAt("items/abc.info/photo_thumbnail.png")).toBeNull();
     expect(libraryChangeAt("items/._abc.info")).toBeNull();
     expect(libraryChangeAt("items")).toBeNull();
-    expect(libraryChangeAt("settings.json")).toBeNull();
+    expect(libraryChangeAt("metadata.json")).toBeNull();
     expect(libraryChangeAt(".organization.json.tmp")).toBeNull();
     expect(libraryChangeAt(".tags.json.tmp")).toBeNull();
+    expect(libraryChangeAt(".settings.json.tmp")).toBeNull();
   });
 
   it("maps any visible path under requests/ to a requests change", () => {

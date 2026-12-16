@@ -13,6 +13,8 @@ export interface LibraryChanges {
   organization: boolean;
   /** `tags.json` changed. */
   tags?: boolean;
+  /** `settings.json` changed. */
+  settings?: boolean;
   /** Something under `memory/` changed. */
   memory?: boolean;
   /** A phone added or changed something under `requests/`. */
@@ -49,6 +51,7 @@ export function libraryChangeAt(
   | { kind: "save"; id: string }
   | { kind: "organization" }
   | { kind: "tags" }
+  | { kind: "settings" }
   | { kind: "memory" }
   | { kind: "requests" }
   | { kind: "excerpts" }
@@ -59,6 +62,9 @@ export function libraryChangeAt(
   }
   if (parts.length === 1 && parts[0] === "tags.json") {
     return { kind: "tags" };
+  }
+  if (parts.length === 1 && parts[0] === "settings.json") {
+    return { kind: "settings" };
   }
   if (parts[0] === MEMORY_DIR) {
     const name = parts.at(-1) ?? "";
@@ -121,6 +127,7 @@ export function createChangeBatcher(input: {
       (pending.saves.size === 0 &&
         !pending.organization &&
         !pending.tags &&
+        !pending.settings &&
         !pending.memory &&
         !pending.requests &&
         !pending.excerpts)
@@ -155,6 +162,7 @@ export function createChangeBatcher(input: {
     add(change) {
       if (change.kind === "organization") pending.organization = true;
       else if (change.kind === "tags") pending.tags = true;
+      else if (change.kind === "settings") pending.settings = true;
       else if (change.kind === "memory") pending.memory = true;
       else if (change.kind === "requests") pending.requests = true;
       else if (change.kind === "excerpts") pending.excerpts = true;
@@ -171,8 +179,8 @@ export function createChangeBatcher(input: {
 }
 
 /**
- * Applies `info.json`, `organization.json`, `tags.json` and `memory/` changes that arrive while
- * Pond runs, such as those synced from another Mac. macOS and Windows watch the whole Library.
+ * Applies `info.json`, `organization.json`, `tags.json`, `settings.json` and `memory/` changes that
+ * arrive while Pond runs, such as those synced from another Mac. macOS and Windows watch the whole Library.
  * Linux has no native recursive watch, so it watches the Library's top-level files and walks
  * records every two minutes.
  */
