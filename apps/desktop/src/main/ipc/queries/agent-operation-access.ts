@@ -119,6 +119,7 @@ export const queryOperationAccess = {
   "fishMcp.test": "hidden",
   "notifications.openSettings": "hidden",
   "folders.addSaves": "saveIds",
+  "folders.arrangeSaves": "review",
   "folders.assign": "review",
   "folders.create": "review",
   "folders.createBatch": "review",

@@ -87,6 +87,21 @@ export const foldersQueries = {
       return moveFoldersBatch(params);
     },
   ),
+  "folders.arrangeSaves": query(
+    z.object({
+      folderId: StringParam,
+      saveIds: StringListParam,
+      target: z.union([
+        z.enum(["start", "end", "earlier", "later"]),
+        z.object({ id: z.string(), place: z.enum(["before", "after"]) }),
+      ]),
+    }),
+    async (params) => {
+      const { arrangeFolderSaves } =
+        await import("../../core/folder-arrangement");
+      return arrangeFolderSaves(params);
+    },
+  ),
   "folders.rules.get": query(z.object({ id: StringParam }), async (params) => {
     const { getFolderRules } = await import("../../core/folders");
     return getFolderRules(params.id);

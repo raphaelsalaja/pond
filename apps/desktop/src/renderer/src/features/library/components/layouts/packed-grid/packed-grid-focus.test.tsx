@@ -1,10 +1,13 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
+import { endSaveDrag } from "@/features/saves";
+import { beginSaveDrag } from "@/features/saves/lib/start-drag";
 import { resultNavigation, selection } from "@/features/saves/navigation";
 import { PackedGrid } from ".";
 
 afterEach(() => {
+  endSaveDrag();
   selection.clear();
   resultNavigation.setSource({ key: "empty", ids: [] });
 });
@@ -276,6 +279,55 @@ it("moves the cursor without re-rendering mounted cards", async () => {
     await act(async () => {
       root.unmount();
     });
+    host.remove();
+  }
+});
+
+it("keeps a dragged card mounted after the list scrolls away from it", async () => {
+  const items = Array.from({ length: 100 }, (_, index) => ({
+    id: String(index),
+    left: 0,
+    top: index * 100,
+    width: 100,
+    height: 100,
+    mediaHeight: 100,
+  }));
+  const host = document.createElement("div");
+  host.style.overflowY = "auto";
+  Object.defineProperties(host, {
+    offsetHeight: { value: 600 },
+    offsetWidth: { value: 600 },
+    clientHeight: { value: 600 },
+  });
+  host.scrollTo = () => {};
+  document.body.append(host);
+  const root = createRoot(host);
+  const mounted = (id: string) => host.querySelector(`[data-item="${id}"]`);
+  const scrollTo = (top: number) =>
+    act(async () => {
+      host.scrollTop = top;
+      host.dispatchEvent(new Event("scroll"));
+    });
+  try {
+    await act(async () =>
+      root.render(
+        <PackedGrid
+          layout="grid"
+          totalHeight={10_000}
+          items={items}
+          renderItem={(item) => <li key={item.id} data-item={item.id} />}
+        />,
+      ),
+    );
+    await act(async () => beginSaveDrag("0"));
+    await scrollTo(8000);
+    expect(mounted("80")).not.toBeNull();
+    expect(mounted("0")).not.toBeNull();
+
+    await act(async () => endSaveDrag());
+    expect(mounted("0")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
     host.remove();
   }
 });

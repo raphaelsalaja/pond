@@ -14,6 +14,7 @@ import {
   folderColorMenuItems,
   folderIconMenuItems,
 } from "@/features/library/lib/folder-appearance-menu";
+import { folderSortMenuItems } from "@/features/library/lib/folder-sort-menu";
 import { saveFolderPresentation } from "@/features/library/state/folder-presentation";
 import { useFolders } from "@/features/library/state/folders";
 import {
@@ -117,21 +118,11 @@ function Breadcrumbs() {
         {
           type: "submenu" as const,
           label: "Sort By",
-          items: (
-            [
-              ["savedAt", "Date Saved"],
-              ["createdAt", "Date Added"],
-              ["title", "Title"],
-              ["type", "Type"],
-              ["random", "Random"],
-            ] as const
-          ).map(([sortKey, label]) => ({
-            type: "checkbox" as const,
-            label,
-            checked: (presentation?.sortKey ?? "savedAt") === sortKey,
-            onCheckedChange: () =>
-              void saveFolderPresentation(folder.id, { sortKey }),
-          })),
+          items: folderSortMenuItems({
+            folderId: folder.id,
+            sortKey: presentation?.sortKey,
+            glyphs: false,
+          }),
         },
         {
           label: "Customize Folder",

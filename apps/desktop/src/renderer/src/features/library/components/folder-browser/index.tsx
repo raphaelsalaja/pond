@@ -14,6 +14,7 @@ import {
   folderIconMenuItems,
 } from "@/features/library/lib/folder-appearance-menu";
 import { folderCoverUrl } from "@/features/library/lib/folder-cover";
+import { folderSortMenuItems } from "@/features/library/lib/folder-sort-menu";
 import { buildMoveFolderItems } from "@/features/library/lib/move-folders-menu";
 import {
   enterFolder,
@@ -57,7 +58,6 @@ function FolderCard({
   presentation: {
     icon?: FolderIconId;
     sortKey: string;
-    sortDir: "asc" | "desc";
     quickAccess?: boolean;
     includeSubfolders: boolean;
   };
@@ -154,19 +154,11 @@ function FolderCard({
           {
             type: "submenu",
             label: "Sort By",
-            items: [
-              ["savedAt", "Date Saved"],
-              ["createdAt", "Date Added"],
-              ["title", "Title"],
-              ["type", "Type"],
-              ["random", "Random"],
-            ].map(([sortKey, label]) => ({
-              type: "checkbox",
-              label,
-              checked: presentation.sortKey === sortKey,
-              onCheckedChange: () =>
-                void saveFolderPresentation(folder.id, { sortKey }),
-            })),
+            items: folderSortMenuItems({
+              folderId: folder.id,
+              sortKey: presentation.sortKey,
+              glyphs: false,
+            }),
           },
           {
             type: "checkbox",
@@ -393,7 +385,6 @@ export function FolderBrowser({
                   presentation={{
                     icon: folderViews[folder.id]?.icon,
                     sortKey: folderViews[folder.id]?.sortKey ?? "savedAt",
-                    sortDir: folderViews[folder.id]?.sortDir ?? "desc",
                     quickAccess: folderViews[folder.id]?.quickAccess,
                     includeSubfolders:
                       folderViews[folder.id]?.includeSubfolders ?? true,

@@ -31,6 +31,21 @@ function sortControl(): Element | null {
   return document.querySelector(`${POPUP} [aria-label="Sort By"]`);
 }
 
+function directionControl(): Element | null {
+  return document.querySelector(
+    `${POPUP} [aria-label="Toggle Sort Direction"]`,
+  );
+}
+
+async function sortOptions(): Promise<Array<string | null>> {
+  await act(async () =>
+    document.querySelector<HTMLElement>(`${POPUP} [role="combobox"]`)?.click(),
+  );
+  return Array.from(document.querySelectorAll('[role="option"]')).map(
+    (option) => option.textContent,
+  );
+}
+
 function subfoldersControl(): Element | null {
   return document.querySelector(
     `${POPUP} [aria-label="Show Subfolder Contents"]`,
@@ -89,6 +104,26 @@ describe("view menu per destination", () => {
 
     expect(sortControl()).not.toBeNull();
     expect(subfoldersControl()).not.toBeNull();
+  });
+
+  it("offers Custom Order in a folder and nowhere else", async () => {
+    const router = await openAt("/folders/f1");
+    expect(await sortOptions()).toContain("Custom Order");
+    await act(async () => router.navigate({ to: "/notes" }));
+    const elsewhere = await sortOptions();
+    expect(elsewhere).toContain("Date Saved");
+    expect(elsewhere).not.toContain("Custom Order");
+  });
+
+  it("has no direction to toggle in Custom Order", async () => {
+    await openAt("/folders/f1");
+    expect(directionControl()).not.toBeNull();
+
+    await act(async () => setSort({ key: "manual", dir: "desc" }));
+    expect(directionControl()).toBeNull();
+
+    toggleSortDir();
+    expect(currentSort()).toEqual({ key: "manual", dir: "desc" });
   });
 
   it.each([

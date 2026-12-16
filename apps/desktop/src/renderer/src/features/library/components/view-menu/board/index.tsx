@@ -16,7 +16,6 @@ import {
   QUALITIES,
   SIZE_MAX,
   SIZE_MIN,
-  SORTS,
 } from "../options";
 import { useViewOptions } from "../use-view-options";
 import styles from "./styles.module.css";
@@ -98,19 +97,21 @@ function SortBy() {
   const ascending = view.sortDir === "asc";
   return (
     <Row label="Sort By">
-      <Button
-        icon
-        size="xs"
-        variant="ghost"
-        aria-label="Toggle Sort Direction"
-        onClick={() => view.setSortDir(ascending ? "desc" : "asc")}
-      >
-        {ascending ? <IconAscendingSorting /> : <IconDescendingSorting />}
-      </Button>
+      {view.sortKey === "manual" ? null : (
+        <Button
+          icon
+          size="xs"
+          variant="ghost"
+          aria-label="Toggle Sort Direction"
+          onClick={() => view.setSortDir(ascending ? "desc" : "asc")}
+        >
+          {ascending ? <IconAscendingSorting /> : <IconDescendingSorting />}
+        </Button>
+      )}
       <Control>
         <Fields.Select
           label="Sort By"
-          items={SORTS}
+          items={view.sorts}
           value={view.sortKey}
           onValueChange={view.setSortKey}
         />

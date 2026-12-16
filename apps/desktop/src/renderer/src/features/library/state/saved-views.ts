@@ -177,7 +177,8 @@ export const savedViews = {
       query: input.query ?? (input.parentId ? EMPTY_QUERY : currentQuery()),
     };
     if (input.kind === "saved_view") {
-      payload.sortKey = sortKey;
+      /** A Folder's Custom Order stays with the Folder. */
+      payload.sortKey = sortKey === "manual" ? "savedAt" : sortKey;
       payload.sortDir = sortDir;
       payload.layout = layout;
     }

@@ -264,6 +264,32 @@ export function removeFolderPrefs(ids: ReadonlyArray<string>): Promise<Prefs> {
   );
 }
 
+type FolderView = Prefs["folderViews"][string];
+
+/**
+ * Changes one Folder's view from what the Library holds when the change's turn comes,
+ * so an order that arrived from another Mac a moment ago is built on, not written over.
+ */
+export function updateFolderView(
+  id: string,
+  change: (view: FolderView | undefined) => Promise<Partial<FolderView> | null>,
+): Promise<boolean> {
+  return enqueuePrefs(async () => {
+    const patch = await change((await storedPondPrefs()).folderViews[id]);
+    if (!patch) return false;
+    await applyPrefs({ folderViews: { [id]: patch } });
+    return true;
+  });
+}
+
+async function storedPondPrefs(): Promise<PondPrefs> {
+  if (isUnboundLibraryId(currentLibraryId())) {
+    const stored = normalizeStoredPrefs(await readRawStoredPrefs());
+    return mergePondSlice(stored.pending ?? {});
+  }
+  return mergePondSlice(readBundlePondPrefs() ?? {});
+}
+
 async function applyPrefs(
   patch: DeepPartial<Prefs>,
   prune?: PondPrune,

@@ -101,7 +101,7 @@ export function useLibraryLayoutTransition(
 
     const arrivalOffscreen =
       arrivalInserted && landing.length === 0 && viewportTop > 1;
-    /** Only an arrival or a pane toggle glides the grid; a sort, filter, edit or window resize re-packs in place. */
+    /** Only an arrival, a pane toggle or a Custom Order move glides the grid; a sort, filter, edit or window resize re-packs in place. */
     const deliberate = arrivedIds.length > 0 || libraryLayoutMarked(container);
     if (continuous && deliberate && !burst && !arrivalOffscreen) {
       playLibraryLayoutTransition(container, {

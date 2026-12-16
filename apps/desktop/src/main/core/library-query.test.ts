@@ -748,7 +748,7 @@ describe.skipIf(!nativeAvailable())("authoritative library query", () => {
     ).toEqual(ids);
   });
 
-  it("pages manual ranks before unordered saves and rejects stale arrangements", async () => {
+  it("pages arranged Saves first, then the rest with the newest last, and rejects stale arrangements", async () => {
     const { db } = setup();
     const order = ["0003", "0199", "0001"];
     const request = {
@@ -777,7 +777,7 @@ describe.skipIf(!nativeAvailable())("authoritative library query", () => {
       );
       ids.push(...page.ids);
     }
-    expect(ids.slice(0, 4)).toEqual(["0003", "0199", "0001", "1199"]);
+    expect(ids.slice(0, 4)).toEqual(["0003", "0199", "0001", "0000"]);
     expect(new Set(ids).size).toBe(1200);
     expect((await queryLibraryIds(db, "library", request, order)).ids).toEqual(
       ids,
