@@ -28,7 +28,7 @@ import {
 import { useHasActiveSearch } from "@/features/library/state/view-store";
 import { useSave } from "@/features/saves/hooks/use-saves";
 import { closeSave, useOpenSaveId } from "@/features/saves/lib/save-nav";
-import { useViewFilteredCount } from "@/features/saves/state/view-context";
+import { useViewTotal } from "@/features/saves/state/view-context";
 import { useSourceDetailName } from "@/features/sources/state/source-detail";
 import { SpecContextMenu } from "@/shared/components/spec-context-menu";
 import { useRouteLocation } from "@/shared/hooks/use-route-location";
@@ -56,7 +56,7 @@ function Breadcrumbs() {
   const sourceName = useSourceDetailName();
   const postLabel = useSplitPostTitle(nav?.kind === "post" ? nav.key : null);
   const hasActiveSearch = useHasActiveSearch();
-  const filteredCount = useViewFilteredCount();
+  const viewTotal = useViewTotal();
   const crumbs = buildBreadcrumbs({
     meta,
     pathname,
@@ -68,7 +68,7 @@ function Breadcrumbs() {
       source: sourceName ?? undefined,
       post: postLabel,
     },
-    searchResultCount: hasActiveSearch ? filteredCount : undefined,
+    searchResultCount: hasActiveSearch ? viewTotal : undefined,
   });
   const hidden = crumbs.length > 3 ? crumbs.slice(1, -2) : [];
   const customizingFolder = customizingFolderId

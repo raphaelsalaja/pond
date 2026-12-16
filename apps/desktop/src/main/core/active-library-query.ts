@@ -34,8 +34,12 @@ export async function queryActiveLibraryIds(request: LibraryQueryRequest) {
 /** The Saves to list under the word matches: close in meaning, closest first, and none of them a word match. */
 export async function queryActiveRelatedIds(
   request: LibraryQueryRequest,
-): Promise<{ ids: Array<string> }> {
-  if (!isRelatedSearch(request)) return { ids: [] };
+): Promise<{ ids: Array<string>; ready: boolean }> {
+  if (!isRelatedSearch(request)) return { ids: [], ready: true };
   const search = await encodeDistinctSearch(request.keywords ?? "");
-  return { ids: search ? queryRelatedIds(await getDb(), request, search) : [] };
+  if (search === "loading") return { ids: [], ready: false };
+  return {
+    ids: search ? queryRelatedIds(await getDb(), request, search) : [],
+    ready: true,
+  };
 }

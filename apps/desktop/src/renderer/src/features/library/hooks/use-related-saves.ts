@@ -18,22 +18,25 @@ const RELATED_DEBOUNCE_MS = 350;
 const RELATED_SYNC_DELAY_MS = 1000;
 const RELATED_MODELS = ["save", "save_folder", "folder", "tag"] as const;
 const NO_IDS: ReadonlyArray<string> = [];
+/** Waits between tries while the search model loads. A first download can take minutes, so it gives up after these. */
+const RETRY_DELAYS_MS = [250, 1000, 2000, 4000, 8000] as const;
 
 interface Answer {
   key: string;
   scope: string;
   ids: ReadonlyArray<string>;
+  /** Tries that found the model still loading. Zero once the search was answered. */
+  misses: number;
 }
 
 async function queryRelated(
   request: LibraryQueryRequest,
-): Promise<ReadonlyArray<string>> {
+): Promise<{ ids: ReadonlyArray<string>; ready: boolean }> {
   try {
-    const { ids } = await window.pond.query("saves.queryRelated", request);
-    return ids;
+    return await window.pond.query("saves.queryRelated", request);
   } catch (error) {
     log.warn("[pond library] related search failed", error);
-    return NO_IDS;
+    return { ids: NO_IDS, ready: true };
   }
 }
 
@@ -78,33 +81,41 @@ export function useRelatedSaves({
   const [held, setHeld] = useState<Answer | null>(null);
   if (held && (!enabled || held.scope !== scope)) setHeld(null);
   const answer = enabled && held?.scope === scope ? held : null;
-  const answeredIds = answer?.key === key ? answer.ids : null;
-  const answered = answeredIds !== null;
+  const misses = answer?.key === key ? answer.misses : 0;
+  const answeredIds = answer?.key === key && misses === 0 ? answer.ids : null;
+  const settled = answeredIds !== null || misses > RETRY_DELAYS_MS.length;
   const ticket = useRef(0);
 
   const load = useCallback(async () => {
     const current = ++ticket.current;
-    const ids = await queryRelated(request);
+    const { ids, ready } = await queryRelated(request);
     if (current !== ticket.current) return;
     /** The total counts these, so the rows come first: the last page of words leaves no room for one still loading. */
     await loadRows(ids);
-    if (current === ticket.current) setHeld({ key, scope, ids });
+    if (current !== ticket.current) return;
+    setHeld((previous) => {
+      if (ready) return { key, scope, ids, misses: 0 };
+      if (previous?.key !== key) return { key, scope, ids, misses: 1 };
+      return previous.misses === 0
+        ? previous
+        : { ...previous, misses: previous.misses + 1 };
+    });
   }, [key, request, scope]);
 
   const wordless = page !== null && page.ids.length === 0;
   useEffect(() => {
     /** Each page of words loads too, and none of them changes the answer. */
-    if (!enabled || loading || answered) return;
+    if (!enabled || loading || settled) return;
     /** With no word matches there is nothing to read meanwhile, so the wait would only show as an empty grid. */
     const timer = setTimeout(
       () => void load(),
-      wordless ? 0 : RELATED_DEBOUNCE_MS,
+      RETRY_DELAYS_MS[misses - 1] ?? (wordless ? 0 : RELATED_DEBOUNCE_MS),
     );
     return () => {
       clearTimeout(timer);
       ticket.current += 1;
     };
-  }, [answered, enabled, loading, load, wordless]);
+  }, [enabled, load, loading, misses, settled, wordless]);
 
   useEffect(
     () =>
@@ -120,22 +131,24 @@ export function useRelatedSaves({
 
   const ids = useMemo(() => {
     if (!answer || answer.ids.length === 0) return NO_IDS;
+    /** Left over from other words, and some may be word matches on a page still to come, so the total can't count them. */
+    if (answeredIds === null && !loading && page?.nextCursor) return NO_IDS;
     const matched = new Set(page?.ids);
     return answer.ids.filter((id) => !matched.has(id));
-  }, [answer, page]);
+  }, [answer, answeredIds, loading, page]);
   /** A page of word matches still to come would push these down, so they wait for the last one. */
   const shown = page?.nextCursor ? NO_IDS : ids;
 
   /** The related Saves for the search as typed, for Select All. */
   const all = useCallback(async () => {
     if (!enabled) return NO_IDS;
-    return answeredIds ?? (await queryRelated(request));
+    return answeredIds ?? (await queryRelated(request)).ids;
   }, [answeredIds, enabled, request]);
 
   return {
     shown,
     total: ids.length,
-    /** True while the first answer for this collection is on its way. */
+    /** True until the first reply for this collection, even one that says the model is still loading. */
     pending: enabled && answer === null,
     all,
   };

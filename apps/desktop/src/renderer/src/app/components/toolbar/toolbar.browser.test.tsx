@@ -198,6 +198,12 @@ describe("breadcrumb toolbar", () => {
     expect(host.querySelector('[aria-current="page"]')?.textContent).toBe(
       "Search results (2)",
     );
+    await act(async () =>
+      libraryViewContext.set(["one", "two"], "library", 702),
+    );
+    expect(host.querySelector('[aria-current="page"]')?.textContent).toBe(
+      "Search results (702)",
+    );
   });
 
   it("navigates to parent folders and back to All", async () => {
