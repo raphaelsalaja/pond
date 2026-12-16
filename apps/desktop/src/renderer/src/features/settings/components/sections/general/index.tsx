@@ -36,7 +36,7 @@ export function WhatsNewRow() {
       <Settings.ItemDetails>
         <Settings.ItemTitle>What&apos;s New</Settings.ItemTitle>
         <Settings.ItemDescription>
-          Read the release notes for every version of Pond.
+          Read the release notes for the latest version of Pond.
         </Settings.ItemDescription>
       </Settings.ItemDetails>
       <Settings.ItemControl>
