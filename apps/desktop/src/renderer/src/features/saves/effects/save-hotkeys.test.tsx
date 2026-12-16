@@ -14,6 +14,7 @@ import {
   closeSnoozeDialog,
   useSnoozeDialog,
 } from "@/features/saves/state/snooze-dialog";
+import { libraryViewContext } from "@/features/saves/state/view-context";
 import type { Save, SaveFile } from "@/features/saves/types";
 import {
   bindingKeys,
@@ -288,6 +289,7 @@ describe("Triage hotkeys", () => {
     host.remove();
     resultNavigation.setSource({ ids: [] });
     document.documentElement.removeAttribute("data-reduce-motion");
+    libraryViewContext.set([], "library");
     pool.clear();
     clearSaveSelection();
   });
@@ -365,7 +367,19 @@ describe("Triage hotkeys", () => {
     ]);
   });
 
+  it("never restores a trashed Save that the grid still shows", async () => {
+    bridge.use({ tx: async () => {} });
+    await press("Backspace", { code: "Backspace" });
+    await press("Backspace", { code: "Backspace" });
+    await act(async () => selection.set(["a"]));
+    await press("Backspace", { code: "Backspace" });
+    expect(bulkEdits()).toHaveLength(1);
+    expect(window.pond.tx).not.toHaveBeenCalled();
+    expect(pool.get("a")?.deletedAt).not.toBeNull();
+  });
+
   it("restores a selected Save that is already in Trash", async () => {
+    libraryViewContext.set(["a", "b", "c"], "trash");
     pool.upsert(save("a", [image("a")], { deletedAt: 5 }));
     await press("Backspace", { code: "Backspace" });
     await vi.waitFor(() => expect(bulkEdits()).toHaveLength(1));

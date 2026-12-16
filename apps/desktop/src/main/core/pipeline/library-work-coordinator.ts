@@ -1,6 +1,6 @@
 export interface LibraryWorkOperations {
   stopAutoImport: () => Promise<void>;
-  stopLibraryTransfers: () => Promise<void>;
+  stopLibraryTransfers: (mode: LibraryWorkSuspension) => Promise<void>;
   pauseAndDrainReconciler: () => Promise<boolean>;
   interruptAndDrainReconciler: () => Promise<boolean>;
   suspendMutations: () => Promise<void>;
@@ -11,7 +11,7 @@ export interface LibraryWorkOperations {
   warn: (message: string, error: Error) => void;
 }
 
-/** `drain` lets running downloads finish; `interrupt` puts them back in the queue so a switch never waits on one. */
+/** `drain` lets running downloads and scans finish; `interrupt` puts them back for later so a switch never waits on one. */
 export type LibraryWorkSuspension = "drain" | "interrupt";
 
 export function createLibraryWorkCoordinator(ops: LibraryWorkOperations) {
@@ -20,7 +20,7 @@ export function createLibraryWorkCoordinator(ops: LibraryWorkOperations) {
   return {
     async suspend(mode: LibraryWorkSuspension = "drain"): Promise<void> {
       await ops.stopAutoImport();
-      await ops.stopLibraryTransfers();
+      await ops.stopLibraryTransfers(mode);
       if (reconcilerWasPaused === null) {
         reconcilerWasPaused =
           mode === "interrupt"

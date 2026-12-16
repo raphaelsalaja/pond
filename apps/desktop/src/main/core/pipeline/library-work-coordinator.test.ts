@@ -13,7 +13,9 @@ function setup(wasPaused: boolean) {
   };
   const operations: LibraryWorkOperations = {
     stopAutoImport: asyncStep("stop-auto-import"),
-    stopLibraryTransfers: asyncStep("stop-transfers"),
+    stopLibraryTransfers: async (mode) => {
+      order.push(`stop-transfers:${mode}`);
+    },
     pauseAndDrainReconciler: async () => {
       order.push("pause-and-drain");
       return wasPaused;
@@ -48,7 +50,7 @@ it("drains queue work before a Library switch and restores admission afterward",
 
   expect(order).toEqual([
     "stop-auto-import",
-    "stop-transfers",
+    "stop-transfers:drain",
     "pause-and-drain",
     "suspend-mutations",
     "resume-mutations",
@@ -67,7 +69,7 @@ it("interrupts running downloads instead of waiting on them when asked", async (
 
   expect(order.slice(0, 4)).toEqual([
     "stop-auto-import",
-    "stop-transfers",
+    "stop-transfers:interrupt",
     "interrupt-and-drain",
     "suspend-mutations",
   ]);

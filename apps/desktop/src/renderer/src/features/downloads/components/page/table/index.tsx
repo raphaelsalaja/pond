@@ -129,6 +129,7 @@ export function DownloadTable({
       <DataTable.Root
         className={styles.grid}
         rows="inset"
+        scrollbar
         aria-label="Downloads"
       >
         {extra ? <DataTable.ExtraRow>{extra}</DataTable.ExtraRow> : null}

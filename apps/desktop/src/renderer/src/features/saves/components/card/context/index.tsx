@@ -25,21 +25,30 @@ export function useMultiSelectActive(): boolean {
   return use(MultiSelectContext);
 }
 
+const FadeTrashedContext = createContext(false);
+
+/** Whether a trashed Save is on its way out of this collection, so its card fades. */
+export function useFadeTrashed(): boolean {
+  return use(FadeTrashedContext);
+}
+
 interface ProviderProps {
   callbacks: LibraryCardCallbacks;
   multiSelectActive: boolean;
+  fadeTrashed?: boolean;
   children: ReactNode;
 }
 
 export function LibraryGridProvider({
   callbacks,
   multiSelectActive,
+  fadeTrashed = false,
   children,
 }: ProviderProps) {
   return (
     <CallbacksContext value={callbacks}>
       <MultiSelectContext value={multiSelectActive}>
-        {children}
+        <FadeTrashedContext value={fadeTrashed}>{children}</FadeTrashedContext>
       </MultiSelectContext>
     </CallbacksContext>
   );

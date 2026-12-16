@@ -6,6 +6,7 @@ import {
   recallScroll,
   recallScrollAnchor,
   rememberScroll,
+  rememberScrollAnchor,
   ScrollRestorationContext,
   useScrollRestoration,
 } from "@/shared/hooks/use-scroll-restoration";
@@ -64,7 +65,7 @@ function RestorationHarness({
   if (detail) return <div data-detail />;
   return (
     <ScrollRestorationContext.Provider value={restoration}>
-      <div ref={attachScroller} data-restoration-scroller>
+      <div ref={attachScroller} data-restoration-scroller data-scrollbar="">
         <PackedGrid
           layout="grid"
           totalHeight={rowHeight * 1000}
@@ -300,6 +301,30 @@ describe("PackedGrid", () => {
       );
       expect(restoredScroller?.scrollTop).toBe(1500);
     });
+  });
+
+  it("stops restoring an offset once the scrollbar is pressed", async () => {
+    rememberScrollAnchor("live-tab:/", 2500, { id: "25", offset: 0 });
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root?.render(<RestorationHarness detail={false} />);
+    });
+    const scroller = container.querySelector<HTMLDivElement>(
+      "[data-restoration-scroller]",
+    );
+    if (!scroller) throw new Error("Missing scroller");
+    expect(scroller.dataset.restoringScroll).toBe("");
+
+    await act(async () => {
+      scroller.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      scroller.scrollTop = 4000;
+      root?.render(<RestorationHarness detail={false} rowHeight={60} />);
+    });
+
+    expect(scroller.dataset.restoringScroll).toBeUndefined();
+    expect(scroller.scrollTop).toBe(4000);
   });
 
   it("keeps the exact offset when a repack only changes by a pixel", async () => {

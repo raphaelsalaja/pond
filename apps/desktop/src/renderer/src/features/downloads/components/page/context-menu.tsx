@@ -20,9 +20,11 @@ import type { ReactElement } from "react";
 import {
   canCancelDownload,
   cancelDownloadRows,
+  canResumeDownload,
   canRetryDownload,
   canSkipDownload,
   canTrashDownload,
+  resumeDownloadRows,
   retryDownloadRows,
   skipDownloadRows,
   trashDownloadRows,
@@ -107,6 +109,7 @@ export function buildDownloadMenuItems(
   );
   const error = single ? downloadErrorText(single) : "";
   const retryable = rows.some(canRetryDownload);
+  const resumable = rows.some(canResumeDownload);
   const cancellable = rows.some(canCancelDownload);
   const skippable = rows.some(canSkipDownload);
   const trashable = rows.some(canTrashDownload);
@@ -125,6 +128,12 @@ export function buildDownloadMenuItems(
       icon: <IconArrowRotateClockwise />,
       disabled: !retryable,
       onClick: () => void retryDownloadRows(rows),
+    },
+    {
+      label: plural ? "Resume Selected" : "Resume Download",
+      icon: <IconMediaPlay />,
+      disabled: !resumable,
+      onClick: () => void resumeDownloadRows(rows),
     },
     {
       label: plural ? "Cancel Selected" : "Cancel Download",

@@ -119,13 +119,15 @@ export async function importSessionCookies(
   const account = resolution.account;
   if (agent) rememberBrowserAgent(partitionForAccount(account.id), agent);
 
-  const { written, skipped } = await writePartitionCookies({
+  /** The identity check above ran in an empty partition; without the leftovers, the fetch sends the same cookies it did. */
+  const { written, skipped, cleared } = await writePartitionCookies({
     cookies: filtered,
     partition: partitionForAccount(account.id),
+    replaceHost: allowedHost,
   });
   log.info(
     `[pond session-import] ${source} → @${account.handle ?? "?"} (${account.id}, ${resolution.kind}): ` +
-      `wrote ${written} (skipped ${skipped}, filtered out ${cookies.length - filtered.length})`,
+      `wrote ${written} (skipped ${skipped}, filtered out ${cookies.length - filtered.length}, cleared ${cleared} left over)`,
   );
 
   const patch: AccountIdentityPatch = {};

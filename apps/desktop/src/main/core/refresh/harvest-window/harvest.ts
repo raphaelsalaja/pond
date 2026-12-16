@@ -4,7 +4,9 @@ import { isJsonValue } from "@pond/schema/json";
 import type { Capture } from "@pond/schema/raw";
 import { sourceLabel } from "@pond/schema/sources";
 import type { ReportDownloadActivity } from "@shared/download-activity";
+import type { BrowserWindow } from "electron";
 import log from "electron-log/main.js";
+import { untilAborted } from "../../../lib/until-aborted";
 import {
   AuthRequiredError,
   ChallengedError,
@@ -80,7 +82,11 @@ export type PageReadResult =
       sourceId: string;
     };
 
-/** Runs one in-page expression in a leased harvest window and hands back what it returned. */
+/**
+ * Runs one in-page expression in a leased harvest window and hands back what it returned.
+ * An abort gives the window back at once: a page can take over a minute to time out, and opening
+ * another Library waits for every running harvest.
+ */
 export async function readHarvestPage(
   args: HarvestArgs,
   expression: (sourceId: string) => string,
@@ -93,17 +99,40 @@ export async function readHarvestPage(
   const lease = await leaseWindow(args.source, {
     partition,
     reportActivity: args.reportActivity,
+    signal: args.signal,
   });
   args.reportActivity?.({ phase: "harvesting" });
-  const { challengeExpression } = harv;
+  try {
+    return await untilAborted(
+      readLeasedPage(lease.win, args, expression, { navUrl, sourceId }),
+      args.signal,
+    );
+  } finally {
+    lease.release();
+  }
+}
+
+async function readLeasedPage(
+  win: BrowserWindow,
+  args: HarvestArgs,
+  expression: (sourceId: string) => string,
+  { navUrl, sourceId }: { navUrl: string; sourceId: string },
+): Promise<PageReadResult> {
+  const { challengeExpression } = harvesterFor(args.source);
   const challenged = (kind: PageChallenge): PageReadResult => {
+    args.signal?.throwIfAborted();
     markAtRisk(args.source, kind, `item harvest met a ${kind}`);
     return { ok: false, reason: "challenged", sourceId };
   };
 
   try {
-    const contents = lease.win.webContents;
-    const navOk = await navigateWithTimeout(lease.win, navUrl, NAV_TIMEOUT_MS);
+    const contents = win.webContents;
+    const navOk = await navigateWithTimeout(
+      win,
+      navUrl,
+      NAV_TIMEOUT_MS,
+      args.signal,
+    );
     if (!navOk) {
       log.warn("[pond refresh:window] navigate failed", {
         originalUrl: args.url,
@@ -111,14 +140,14 @@ export async function readHarvestPage(
       });
       return { ok: false, reason: "navigate_failed", sourceId };
     }
-    if (!(await waitPastInterstitial(lease.win, 20_000))) {
+    if (!(await waitPastInterstitial(win, 20_000))) {
       return { ok: false, reason: "timeout", sourceId };
     }
 
-    if (looksLikeAuthWall(lease.win.webContents.getURL())) {
+    if (looksLikeAuthWall(win.webContents.getURL())) {
       log.info(
         "[pond refresh:window] auth wall detected",
-        lease.win.webContents.getURL(),
+        win.webContents.getURL(),
       );
       return { ok: false, reason: "auth_required", sourceId };
     }
@@ -134,6 +163,8 @@ export async function readHarvestPage(
       return challenged("challenge");
     }
 
+    /** An aborted harvest has given its window back, and must not run in whatever page it shows next. */
+    args.signal?.throwIfAborted();
     const raw: unknown = await Promise.race([
       contents.executeJavaScript(expression(sourceId), true),
       sleep(HARVEST_TIMEOUT_MS).then(() => "__pond_harvest_timeout__"),
@@ -159,10 +190,10 @@ export async function readHarvestPage(
     }
     return { ok: true, raw, sourceId };
   } catch (error) {
-    log.warn("[pond refresh:window] unexpected error", args.url, error);
+    if (!args.signal?.aborted) {
+      log.warn("[pond refresh:window] unexpected error", args.url, error);
+    }
     return { ok: false, reason: "harvest_failed", sourceId };
-  } finally {
-    lease.release();
   }
 }
 

@@ -18,6 +18,8 @@ import {
   setSourceCooldown,
   sourcePausedUntil,
 } from "./rate-governor";
+import { cancelSavesIngest } from "./reconciler";
+import { resumeStoppedSaves } from "./resume-stopped";
 import { claimDueTasks } from "./task-queue";
 
 function nativeSqliteAvailable(): boolean {
@@ -83,7 +85,12 @@ describe.skipIf(!nativeSqliteAvailable())("pausing a source", () => {
     await resumeSource("instagram");
     closeDb();
     invalidatePaths();
-    rmSync(directory, { recursive: true, force: true });
+    try {
+      rmSync(directory, { recursive: true, force: true });
+    } catch (error) {
+      /** Pond keeps `global.db` open until the process ends, and Windows can't delete an open file. */
+      if (process.platform !== "win32") throw error;
+    }
   });
 
   it("lets other sources go first, then picks the paused one up again", async () => {
@@ -161,6 +168,22 @@ describe.skipIf(!nativeSqliteAvailable())("pausing a source", () => {
 
     await resumeAll();
     expect(await claim()).toEqual(["other"]);
+  });
+
+  it("leaves a canceled download waiting when it resumes before its source", async () => {
+    await seed("canceled", "instagram");
+    await pauseSource("instagram");
+    expect(await cancelSavesIngest(["canceled"])).toBe(1);
+
+    expect(await resumeStoppedSaves(["canceled"])).toBe(1);
+    const { $raw } = await getDb();
+    expect(
+      $raw.prepare("SELECT status, deferred_reason FROM tasks").all(),
+    ).toEqual([{ status: "pending", deferred_reason: null }]);
+    expect(await claim()).toEqual([]);
+
+    await resumeSource("instagram");
+    expect(await claim()).toEqual(["canceled"]);
   });
 
   it("skips its fetches, and says so only when the user asked for one", async () => {

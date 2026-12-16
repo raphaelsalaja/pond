@@ -117,7 +117,8 @@
 
 .excerpt-mark {
   position: absolute;
-  background: var(--ds-accent-tint);
+  /* Some themes solve --ds-accent-tint to an opaque color, which would hide the image. */
+  background: color-mix(in srgb, var(--ds-accent) 15%, transparent);
   border-radius: var(--ds-radius-xs);
   box-shadow: 0 0 0 2px var(--ds-accent);
 }

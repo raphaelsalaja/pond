@@ -2,7 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { ConnectedAccount, Source } from "@pond/schema/db";
 import { connectsByHandle } from "@pond/schema/sources";
 import { session, shell } from "electron";
-import type { Cookie } from "electron";
+import type { Cookie, Session } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
 import { readMymindCredential } from "../../mymind/credentials";
@@ -83,11 +83,52 @@ export interface ImportableCookie {
   hostOnly?: boolean;
 }
 
+function cookieKey(c: {
+  name: string;
+  domain?: string;
+  path?: string;
+}): string {
+  return [c.name, c.domain?.toLowerCase(), c.path ?? "/"].join("\0");
+}
+
+/**
+ * Removes the cookies under `host` that the incoming session doesn't have. Runs before the write, because
+ * Electron removes by name and URL, which can also match a fresh cookie of the same name.
+ */
+async function clearLeftoverCookies(
+  persistent: Session,
+  host: string,
+  incoming: Array<ImportableCookie>,
+): Promise<number> {
+  const fresh = new Set(incoming.map(cookieKey));
+  let cleared = 0;
+  try {
+    for (const held of await persistent.cookies.get({})) {
+      const domain = (held.domain ?? "").replace(/^\./, "").toLowerCase();
+      if (domain !== host && !domain.endsWith(`.${host}`)) continue;
+      if (fresh.has(cookieKey(held))) continue;
+      await persistent.cookies.remove(
+        `https://${domain}${held.path ?? "/"}`,
+        held.name,
+      );
+      cleared += 1;
+    }
+  } catch (error) {
+    log.warn("[pond refresh:cookies] clearing leftovers failed", host, error);
+  }
+  return cleared;
+}
+
 export async function writePartitionCookies(args: {
   cookies: Array<ImportableCookie>;
   partition: string;
-}): Promise<{ written: number; skipped: number }> {
+  /** Set when `cookies` is all the browser holds for this host, so anything else the partition kept is from an older session. */
+  replaceHost?: string;
+}): Promise<{ written: number; skipped: number; cleared: number }> {
   const persistent = session.fromPartition(args.partition);
+  const cleared = args.replaceHost
+    ? await clearLeftoverCookies(persistent, args.replaceHost, args.cookies)
+    : 0;
   let written = 0;
   let skipped = 0;
   for (const c of args.cookies) {
@@ -117,7 +158,7 @@ export async function writePartitionCookies(args: {
       );
     }
   }
-  return { written, skipped };
+  return { written, skipped, cleared };
 }
 
 const ProbeHandleSchema = z.string().catch("");

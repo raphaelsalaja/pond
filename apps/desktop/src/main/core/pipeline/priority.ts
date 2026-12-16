@@ -8,6 +8,8 @@ export const TaskPayloadSchema = z
   .looseObject({
     priority: z.string().optional(),
     force: z.boolean().optional(),
+    /** Set when you resumed this download, so an import filter doesn't skip it again. */
+    resumed: z.boolean().optional(),
   })
   .catch({});
 
@@ -44,6 +46,14 @@ export type TaskWithPayload = Pick<Task, "payload">;
 export function isInteractiveTask(task: TaskWithPayload): boolean {
   return (
     TaskPayloadSchema.parse(task.payload).priority === INTERACTIVE_PRIORITY
+  );
+}
+
+/** A download you started, refreshed or resumed yourself, which no import filter may skip. */
+export function isTaskAskedFor(task: TaskWithPayload): boolean {
+  return (
+    isInteractiveTask(task) ||
+    TaskPayloadSchema.parse(task.payload).resumed === true
   );
 }
 

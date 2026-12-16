@@ -21,9 +21,13 @@ import {
   harvestSourceCollections,
   harvestSourceList,
   harvestYoutubeLikedList,
+  isPartitionSignedIn,
   listSourceCollections,
 } from "../refresh/harvest-window";
-import type { ListHarvestResult } from "../refresh/harvest/list-types";
+import type {
+  ListFailure,
+  ListHarvestResult,
+} from "../refresh/harvest/list-types";
 import { harvestSubstackSubscriptions } from "../refresh/harvest/substack/api";
 import { resolveAccountHandle } from "./account-key";
 import { getAccountSync, partitionForAccount } from "./accounts";
@@ -76,6 +80,36 @@ export const LIST_HARVEST_SOURCES = new Set<Source>([
   "marked",
   "linkedin",
 ]);
+
+/** The sign-in cookie is only ever reported as held or missing, never by value. */
+async function logTurnedAway(
+  source: Source,
+  partition: string,
+  { stage, cause, status }: ListFailure,
+): Promise<void> {
+  const signInCookie = (await isPartitionSignedIn(source, partition))
+    ? "held"
+    : "missing";
+  log.warn(
+    `[pond sync:${source}] list turned away: stage=${stage} cause=${cause} status=${status ?? "none"} sign-in-cookie=${signInCookie}`,
+  );
+}
+
+/** Says what to do about a list that signing in again alone won't bring back; null when signing in is the fix. */
+function turnedAwayNote(
+  source: Source,
+  failure: ListFailure | undefined,
+): string | null {
+  const label = sourceLabel(source);
+  if (failure?.cause === "checkpoint") {
+    return `Confirm your account on ${label}, then sign in again here.`;
+  }
+  if (failure?.cause === "refused") {
+    const status = failure.status ? ` (${failure.status})` : "";
+    return `${label} refused the list${status}. Signing in again may not help.`;
+  }
+  return null;
+}
 
 export async function syncListSource(
   account: ConnectedAccount,
@@ -186,6 +220,23 @@ export async function syncListSource(
   }
 
   if (!harvest.ok) {
+    if (harvest.failure) {
+      await logTurnedAway(source, partition, harvest.failure);
+    }
+    const turnedAway = turnedAwayNote(source, harvest.failure);
+    if (turnedAway) {
+      await patchAccountSync(accountId, { lastError: turnedAway });
+      emit({
+        accountId,
+        source,
+        state: "error",
+        message: turnedAway,
+        lastError: turnedAway,
+      });
+      ev.outcome = "error";
+      ev.error = { name: "HarvestError", message: turnedAway };
+      return;
+    }
     if (harvest.reason === "auth_required") {
       await patchAccountSync(accountId, { lastError: "auth_required" });
       emit({

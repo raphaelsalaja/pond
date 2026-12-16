@@ -228,6 +228,8 @@ export async function backfillEnrichmentSidecars(): Promise<void> {
   while (page.length > 0) {
     for (const { id } of page) {
       if (await fileExists(sidecarPath(id))) continue;
+      /** Another Library opened during the check. The next launch carries on with this one. */
+      if (!db.$raw.open) return;
       const save = db
         .select()
         .from(savesTable)

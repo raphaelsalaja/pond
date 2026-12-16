@@ -1,4 +1,6 @@
 .page {
+  /* Marks sit over the drawn page, and some themes solve --ds-accent-tint to an opaque color. */
+  --pdf-mark: color-mix(in srgb, var(--ds-accent) 15%, transparent);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -91,18 +93,18 @@
 }
 
 ::highlight(pond-pdf-find) {
-  background-color: var(--ds-accent-tint);
+  background-color: var(--pdf-mark);
 }
 
 ::highlight(pond-pdf-excerpt) {
-  background-color: var(--ds-accent-tint);
+  background-color: var(--pdf-mark);
 }
 
 .mark {
   position: absolute;
   z-index: 2;
   pointer-events: none;
-  background: var(--ds-accent-tint);
+  background: var(--pdf-mark);
   border-radius: var(--ds-radius-xs);
   box-shadow: 0 0 0 2px var(--ds-accent);
 }
@@ -117,6 +119,6 @@
 
 .dragged {
   position: absolute;
-  background: var(--ds-accent-tint);
+  background: var(--pdf-mark);
   box-shadow: 0 0 0 1px var(--ds-accent);
 }

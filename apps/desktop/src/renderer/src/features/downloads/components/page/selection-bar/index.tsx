@@ -1,6 +1,7 @@
 import {
   IconArrowRotateClockwise,
   IconBan,
+  IconMediaPlay,
   IconTrashXmark,
   IconXmark,
 } from "@pond/icons";
@@ -9,9 +10,11 @@ import type { ReactNode } from "react";
 import {
   canCancelDownload,
   cancelDownloadRows,
+  canResumeDownload,
   canRetryDownload,
   canSkipDownload,
   canTrashDownload,
+  resumeDownloadRows,
   retryDownloadRows,
   skipDownloadRows,
   trashDownloadRows,
@@ -20,7 +23,7 @@ import type { DownloadRow } from "@/features/downloads/lib/status-feed";
 import { downloadsSelection } from "@/features/downloads/state/downloads-selection";
 import { SelectionBar } from "@/shared/components/selection-bar";
 
-type BulkActionId = "retry" | "cancel" | "skip" | "trash";
+type BulkActionId = "retry" | "resume" | "cancel" | "skip" | "trash";
 
 interface BulkAction {
   id: BulkActionId;
@@ -37,6 +40,13 @@ const BULK_ACTIONS: ReadonlyArray<BulkAction> = [
     icon: <IconArrowRotateClockwise />,
     applies: canRetryDownload,
     run: retryDownloadRows,
+  },
+  {
+    id: "resume",
+    label: "Resume",
+    icon: <IconMediaPlay />,
+    applies: canResumeDownload,
+    run: resumeDownloadRows,
   },
   {
     id: "cancel",

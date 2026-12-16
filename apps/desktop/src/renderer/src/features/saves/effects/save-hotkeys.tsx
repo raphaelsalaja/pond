@@ -47,6 +47,7 @@ import {
   splitTargetIds,
 } from "@/features/saves/lib/split-save";
 import {
+  isLeavingForTrash,
   moveSavesToTrash,
   moveSelectionToTrash,
   showResult,
@@ -377,6 +378,8 @@ export function SaveHotkeys() {
         callback: () => {
           const ids = selection.snapshot();
           if (ids.length > 0) {
+            /** A second press lands before the grid drops the Saves and must not bring them back. */
+            if (ids.every(isLeavingForTrash)) return;
             if (ids.every((id) => pool.get(id)?.deletedAt)) {
               void restoreSelection(ids);
             } else {
@@ -385,7 +388,7 @@ export function SaveHotkeys() {
             return;
           }
           const save = primarySave();
-          if (!save) return;
+          if (!save || isLeavingForTrash(save.id)) return;
           if (save.deletedAt) void untrashSave(save);
           else void moveSavesToTrash([save.id]);
         },
