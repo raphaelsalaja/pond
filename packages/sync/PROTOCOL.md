@@ -65,7 +65,9 @@ Snapshot { device, seq, last, entries: Entry[] }
 - `sha256` is the hex SHA-256 of the whole file, and is empty for a deletion.
 - `basedOn` lists the versions the writer's copy came from: empty for a new file, and several when the writer had already settled a conflict.
 - Only `tags.json` entries carry `tagRenames`. Compare the local catalog with the versions in `basedOn`. Record the old and new names of each tag whose ID stayed the same. Skip ambiguous names and names that changed owners. These optional records travel inside the sealed log and snapshots. Older entries without them still use format 1.
-- A Save entry may carry `tagRefs` in the same order as its `tags` array. Before applying incoming changes, look up each name in the writer's local catalog. Record the ID and the catalog's spelling at the time of the edit. Use `null` for unknown tags and omit the field if none are known. Both new fields are optional. The Library files keep their existing format.
+- A Save entry may carry `tagRefs` in the same order as its `tags` array. Record the ID and catalog spelling of each known tag. Use `null` for unknown tags and omit the field if none are known. The Library files keep their existing format.
+
+Both desktop and iPhone look up these references whenever they write Save metadata, including a title change. Use the catalog the device saw when editing the Save. If the batch includes `tags.json`, use that version regardless of entry order. A deleted or ambiguous catalog supplies no references. Never use an incoming rename the writer hasn't seen to interpret an old name.
 
 ## Writing
 
