@@ -65,7 +65,10 @@ import {
 import { startLibraryWatch } from "./library-watch";
 import type { LibraryChanges } from "./library-watch";
 import { reconcileLibraryMemory } from "./memory/library-memory";
-import { reloadOrganizationBundle } from "./organization-bundle";
+import {
+  reloadOrganizationBundle,
+  takeFoldersReloaded,
+} from "./organization-bundle";
 import { libraryMediaMetadata } from "./storage/library-media-storage";
 import { reloadTagsWithActions } from "./tags-bundle";
 
@@ -193,28 +196,11 @@ export async function applyLibraryChanges(
   runtime: LibraryScanRuntime,
   changes: LibraryChanges,
 ): Promise<number> {
-  const { db, root } = runtime;
+  const { db } = runtime;
   const ids = new Set(changes.saves);
   if (changes.organization) {
-    const action = await runtime.mutate(async () => {
-      if (!reloadOrganizationBundle(db, root)) return null;
-      return (
-        db
-          .insert(syncActions)
-          .values({
-            modelName: "folder",
-            modelId: "organization",
-            action: "U",
-            data: null,
-            actor: "system",
-            actorReason: SCAN_REASON,
-          })
-          .returning()
-          .all()[0] ?? null
-      );
-    });
-    if (action) {
-      runtime.changed(action);
+    await reconcileOrganizationBundle(runtime);
+    if (takeFoldersReloaded(db)) {
       for (const id of savesAwaitingFolders(db)) ids.add(id);
     }
   }
@@ -222,6 +208,16 @@ export async function applyLibraryChanges(
     await reconcileTagsBundle(runtime);
   }
   return reconcileSavesIndex(runtime, ids);
+}
+
+async function reconcileOrganizationBundle(
+  runtime: LibraryScanRuntime,
+): Promise<void> {
+  const { db, root } = runtime;
+  const actions = await runtime.mutate(async () =>
+    reloadOrganizationBundle(db, root, SCAN_REASON),
+  );
+  for (const action of actions) runtime.changed(action);
 }
 
 async function reconcileTagsBundle(runtime: LibraryScanRuntime): Promise<void> {
@@ -256,6 +252,7 @@ export async function reconcileLibraryIndex(
   total: number;
   missingFiles: Array<MissingOriginal>;
 }> {
+  await reconcileOrganizationBundle(runtime);
   await reconcileTagsBundle(runtime);
   const copies = { found: false };
   try {

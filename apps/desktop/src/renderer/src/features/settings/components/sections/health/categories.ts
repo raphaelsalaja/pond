@@ -7,7 +7,7 @@ import type {
 } from "@shared/library-health-contracts";
 import type { LibraryRepairKind } from "@shared/library-repair-contracts";
 import type { DownloadHealthRow } from "@/features/downloads/health";
-import { humanizeError } from "@/features/downloads/health";
+import { humanizeError, isDownloadStopped } from "@/features/downloads/health";
 import type { EnrichmentFailure } from "@/features/enrichment/status";
 import { formatBytes, formatNumber, formatPlural } from "@/shared/lib/format";
 
@@ -589,6 +589,7 @@ const USER_DEFERRALS = new Set([
 
 function downloadStatus(item: DownloadHealthRow): HealthStatus | null {
   const { row } = item;
+  if (isDownloadStopped(row, false, item.gate)) return "blocked";
   switch (row.status) {
     case "running":
       return "processing";

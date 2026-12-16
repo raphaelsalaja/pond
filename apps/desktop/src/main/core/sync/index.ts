@@ -29,7 +29,7 @@ import { isImportPending } from "./import-scope";
 import { LIST_HARVEST_SOURCES, syncListSource } from "./run-list";
 import { syncThreads } from "./run-threads";
 import { syncTwitter } from "./run-twitter";
-import { emit, inFlight } from "./sync-status";
+import { emit, inFlight, skipsPausedSource } from "./sync-status";
 import { listWatches } from "./watches";
 
 export { getAccountSync } from "./accounts";
@@ -245,6 +245,7 @@ export async function syncAccount(
     });
     return;
   }
+  if (skipsPausedSource(accountId, source, opts.trigger)) return;
   if (isSyncBlockedByStorageGuard()) {
     log.info(
       "[pond sync] blocked by storage guard, skipping",

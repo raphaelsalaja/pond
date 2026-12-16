@@ -48,7 +48,7 @@ import {
 import { uniqueFilterOptions } from "@/shared/components/table-filters/chip-label";
 import { shortcutGlyphs } from "@/shared/lib/shortcuts";
 import { useDownloadActivity } from "../../hooks/use-download-activity";
-import { useSourceGates } from "../../hooks/use-source-gates";
+import { useSourceGates, useSourcePause } from "../../hooks/use-source-gates";
 import { transferActive, transferToDownloadRow } from "../../lib/transfer-rows";
 import { buildDownloadMenuItems } from "./context-menu";
 import { DownloadOptionsMenu } from "./options";
@@ -66,7 +66,7 @@ export function DownloadsPage() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const activity = useDownloadActivity();
   const live = useMemo(() => projectLiveDownloads(saves), [saves]);
-  const gates = useSourceGates(live.some((row) => row.status === "parked"));
+  const gates = useSourceGates();
   const history = useDownloadHistory(filters.q);
   const transferJobs = useQuery({
     queryKey: TRANSFER_JOBS_KEY,
@@ -148,10 +148,11 @@ export function DownloadsPage() {
   }, [rows, visibleCompleted]);
   useEffect(() => () => downloadsSelection.clear(), []);
   const selectedCount = downloadsSelection.useSize();
+  const sourcePause = useSourcePause();
   useCommandContext(
     "Selected Downloads",
     selectedCount > 0
-      ? () => buildDownloadMenuItems(downloadsSelection.snapshot())
+      ? () => buildDownloadMenuItems(downloadsSelection.snapshot(), sourcePause)
       : null,
   );
 
