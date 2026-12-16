@@ -11,7 +11,7 @@ export const MCP_ACCESS_OFF = {
     "Export Files is off. Turn it on in Pond Settings, Model Context Protocol.",
   remember:
     "Write Memory is off. Ask the person to turn it on in Pond Settings, Model Context Protocol.",
-  edit: "Edit Library is off. Turn it on in Pond Settings, Model Context Protocol.",
+  edit: "Edit Library is off. Ask the person to turn it on in Pond Settings, Model Context Protocol.",
 } satisfies Record<McpAccessGroup, string>;
 
 export function mcpAccessAllowed(prefs: Prefs, group: McpAccessGroup): boolean {

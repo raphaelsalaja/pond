@@ -333,6 +333,7 @@ describe("operation tools", () => {
     expect(body).toMatchObject({
       error: "edit is off.",
       reason: "edit_library_off",
+      userActionRequired: true,
     });
     expect(pond.runs).toEqual([]);
   });
