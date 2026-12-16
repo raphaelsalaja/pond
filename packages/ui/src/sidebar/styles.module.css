@@ -57,8 +57,9 @@
 
   position: relative;
   display: block;
-  max-width: calc(100% - 24px);
-  padding: var(--ds-space-sm) var(--ds-space-sm) var(--ds-space-sm) 30px;
+  max-width: calc(100% - var(--ds-space-2xl));
+  padding: var(--ds-space-sm);
+  margin-inline-start: var(--ds-space-2xl);
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: var(--sidebar-text);
