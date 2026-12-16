@@ -23,6 +23,10 @@ public struct Version: Codable, Hashable, Sendable {
   }
 }
 
+struct TagRef: Codable, Hashable, Sendable {
+  let id, name: String
+}
+
 struct TagRename: Codable, Hashable, Sendable {
   let id, from, to: String
 }
@@ -44,7 +48,7 @@ public struct Entry: Codable, Hashable, Sendable {
   /// Base64 of the whole file, for files of 8 KiB or less.
   public var inline: String?
   var tagRenames: [TagRename]?
-  var tagIds: [String?]?
+  var tagRefs: [TagRef?]?
 }
 
 /// `v1/devices/<device>/log/<seq>`: what one device changed in one sync.

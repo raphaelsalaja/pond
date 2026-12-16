@@ -82,7 +82,7 @@ import Testing
     let save = Save()
     let first = try save.catalog("a", 1, [], ["sea"])
     let renamed = try save.catalog("a", 2, [first], ["ocean"], from: "sea")
-    let base = try save.write("a", 1, [], ["sea"], tagIDs: ["tag0"])
+    let base = try save.write("a", 1, [], ["sea"], tagRefs: [("tag0", "sea")])
     try save.write("a", 2, [base], ["ocean"])
     try save.write("b", 2, [base], [])
     #expect(try await save.tags() == [])
@@ -95,7 +95,7 @@ import Testing
     let tag = try save.catalog("a", 1, [], ["sea"])
     let renamed = try save.catalog("a", 2, [tag], ["ocean"], from: "sea")
     try save.catalog("a", 3, [renamed], ["ocean", "sea"])
-    let base = try save.write("a", 1, [], ["sea"], tagIDs: ["tag1"])
+    let base = try save.write("a", 1, [], ["sea"], tagRefs: [("tag1", "sea")])
     try save.write("a", 2, [base], ["ocean"])
     try save.write("b", 2, [base], [])
     #expect(try await save.tags() == ["ocean"])
@@ -156,7 +156,7 @@ import Testing
     let save = Save()
     let tag = try save.catalog("a", 1, [], ["sea"])
     let base = try save.write("a", 1, [], [])
-    try save.write("b", 2, [base], ["sea"], tagIDs: ["tag0"])
+    try save.write("b", 2, [base], ["sea"], tagRefs: [("tag0", "sea")])
     #expect(try await save.tags() == ["sea"])
     let renamed = try save.catalog("a", 2, [tag], ["ocean"], from: "sea")
     if reuse { try save.catalog("a", 3, [renamed], ["ocean", "sea"]) }
@@ -170,24 +170,23 @@ import Testing
     let renamed = try save.catalog("a", 2, [tag], ["ocean"], from: "sea")
     try save.catalog("a", 3, [renamed], ["ocean", other])
     let base = try save.write("a", 1, [], [])
-    try save.write("a", 2, [base], [other], tagIDs: ["tag1"])
-    try save.write("b", 2, [base], ["sea"], tagIDs: ["tag0"])
+    try save.write("a", 2, [base], [other], tagRefs: [("tag1", other)])
+    try save.write("b", 2, [base], ["sea"], tagRefs: [("tag0", "sea")])
     #expect(try await save.tags() == [other, "ocean"])
   }
 
   @Test(arguments: [true, false])
-  func preservesStoredCaseUnlessTheCatalogRecordsASpellingChange(renamed: Bool) async throws {
+  func caseOnlyRenameWithoutHistoryUsesTheRecordedCatalogSpelling(renamed: Bool) async throws {
     let save = Save()
-    let tag = try save.catalog("a", 1, [], [renamed ? "sea" : "Sea"])
-    try save.write("b", 1, [], ["sea"], tagIDs: ["tag0"])
-    if renamed { try save.catalog("a", 2, [tag], ["Sea"], from: "sea") }
+    try save.catalog("a", 2, [], ["Sea"])
+    try save.write("b", 1, [], ["sea"], tagRefs: [("tag0", renamed ? "sea" : "Sea")])
     #expect(try await save.tags() == [renamed ? "Sea" : "sea"])
   }
 
   @Test func recordedIdentityWorksWithoutRenameHistory() async throws {
     let save = Save()
     try save.catalog("a", 2, [], ["ocean", "sea"])
-    try save.write("b", 1, [], ["sea"], tagIDs: ["tag0"])
+    try save.write("b", 1, [], ["sea"], tagRefs: [("tag0", "sea")])
     #expect(try await save.tags() == ["ocean"])
   }
 
@@ -196,7 +195,7 @@ import Testing
     let tag = try save.catalog("a", 1, [], ["sea"])
     let renamed = try save.catalog("a", 2, [tag], ["ocean"], from: "sea")
     try save.catalog("a", 3, [renamed], [])
-    try save.write("b", 2, [], ["sea", "blue"], tagIDs: ["tag0", "other"])
+    try save.write("b", 2, [], ["sea", "blue"], tagRefs: [("tag0", "sea"), nil])
     #expect(try await save.tags() == ["sea", "blue"])
   }
 
@@ -204,14 +203,14 @@ import Testing
   func lateCatalogSnapshotRevisitsAffectedSavesAndFindsEarlierRenames(conflict: Bool) async throws {
     let save = Save(state: try SQLiteState(Database(path: ":memory:")))
     let tag = try save.catalog("a", 1, [], ["sea"])
-    let base = try save.write("a", 1, [], ["sea"], tagIDs: ["tag0"])
+    let base = try save.write("a", 1, [], ["sea"], tagRefs: [("tag0", "sea")])
     if conflict {
       try save.write("a", 2, [base], ["ocean"])
       try save.write("b", 2, [base], [])
     }
     #expect(try await save.tags() == (conflict ? ["ocean"] : ["sea"]))
     let other = Save(folder: "trash", state: save.state)
-    try other.write("d", 1, [], ["blue"], tagIDs: ["other"])
+    try other.write("d", 1, [], ["blue"], tagRefs: [("other", "blue")])
 
     let source = Save()
     let rename = try source.catalog("c", 1, [tag], ["ocean"], from: "sea")
@@ -248,11 +247,11 @@ import Testing
 
     @discardableResult
     func write(
-      _ device: String, _ counter: Int, _ parents: [Version], _ tags: [String], title: String? = nil, tagIDs: [String]? = nil
+      _ device: String, _ counter: Int, _ parents: [Version], _ tags: [String], title: String? = nil, tagRefs: [(id: String, name: String)?]? = nil
     ) throws -> Version {
       var value = JSON.object(["tags": .array(tags.map(JSON.string))])
       if let title { value["title"] = .string(title) }
-      return try add(path, Version(device: device, counter: counter), parents, value, Double(counter), tagIDs: tagIDs)
+      return try add(path, Version(device: device, counter: counter), parents, value, Double(counter), tagRefs: tagRefs)
     }
 
     @discardableResult
@@ -270,7 +269,7 @@ import Testing
     }
 
     func add(
-      _ path: String, _ version: Version, _ parents: [Version], _ value: JSON, _ time: Double, _ from: String? = nil, tagIDs: [String]? = nil
+      _ path: String, _ version: Version, _ parents: [Version], _ value: JSON, _ time: Double, _ from: String? = nil, tagRefs: [(id: String, name: String)?]? = nil
     ) throws -> Version {
       let data = try value.encoded()
       var entry = Entry(
@@ -283,9 +282,12 @@ import Testing
         ])])
         entry = try JSONDecoder().decode(Entry.self, from: wire.encoded())
       }
-      if let tagIDs {
+      if let tagRefs {
         var wire = try JSONDecoder().decode(JSON.self, from: JSONEncoder().encode(entry))
-        wire["tagIds"] = .array(tagIDs.map(JSON.string))
+        wire["tagRefs"] = .array(tagRefs.map { ref in
+          guard let ref else { return .null }
+          return .object(["id": .string(ref.id), "name": .string(ref.name)])
+        })
         entry = try JSONDecoder().decode(Entry.self, from: wire.encoded())
       }
       try History.add(state, entry)

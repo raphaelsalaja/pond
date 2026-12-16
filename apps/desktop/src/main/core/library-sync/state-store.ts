@@ -78,6 +78,16 @@ export function openSqliteStateStore(file: string): SqliteStateStore {
     conflictedPaths: db.prepare(
       "SELECT path FROM heads WHERE json_array_length(heads) > 1",
     ),
+    pathsWithTagIds: db.prepare(
+      `SELECT h.path FROM heads h
+       JOIN entries e ON e.id = json_extract(h.heads, '$[0]')
+       WHERE json_array_length(h.heads) = 1
+       AND (h.path GLOB 'items/*.info/info.json' OR h.path GLOB 'trash/*.info/info.json')
+       AND EXISTS (
+         SELECT 1 FROM json_each(e.body, '$.tagRefs') AS tag
+         WHERE json_extract(tag.value, '$.id') IN (SELECT value FROM json_each(?))
+       )`,
+    ),
     getCursor: db.prepare("SELECT seq FROM cursors WHERE device = ?"),
     setCursor: db.prepare(
       "INSERT INTO cursors (device, seq) VALUES (?, ?) ON CONFLICT(device) DO UPDATE SET seq = excluded.seq",
@@ -132,6 +142,8 @@ export function openSqliteStateStore(file: string): SqliteStateStore {
     },
     headPaths: () => paths(statements.headPaths.all()),
     conflictedPaths: () => paths(statements.conflictedPaths.all()),
+    pathsWithTagIds: (ids) =>
+      paths(statements.pathsWithTagIds.all(JSON.stringify(ids))),
     getCursor(device) {
       const row = SeqRowSchema.safeParse(statements.getCursor.get(device));
       return row.success ? row.data.seq : 0;

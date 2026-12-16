@@ -12,6 +12,7 @@ public protocol StateStore: AnyObject, Sendable {
   func setHeads(_ path: String, _ heads: [String]) throws
   func headPaths() throws -> [String]
   func conflictedPaths() throws -> [String]
+  func pathsWithTagIDs(_ ids: Set<String>) throws -> [String]
   func cursor(_ device: String) throws -> Int
   func setCursor(_ device: String, _ seq: Int) throws
   func transaction<T>(_ run: () throws -> T) throws -> T
@@ -20,6 +21,14 @@ public protocol StateStore: AnyObject, Sendable {
 public extension StateStore {
   func conflictedPaths() throws -> [String] {
     try headPaths().filter { try heads($0).count > 1 }
+  }
+
+  func pathsWithTagIDs(_ ids: Set<String>) throws -> [String] {
+    try headPaths().filter { path in
+      let versions = try heads(path)
+      guard versions.count == 1, let head = versions.first, let tags = try entry(head)?.tagRefs else { return false }
+      return !ids.isDisjoint(with: tags.compactMap { $0?.id })
+    }
   }
 }
 

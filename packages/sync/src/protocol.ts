@@ -102,8 +102,12 @@ export const EntrySchema = z.object({
   inline: z.string().optional(),
   /** Name changes for existing IDs in this version of tags.json. */
   tagRenames: z.array(TagRenameSchema).optional(),
-  /** One catalog ID per tag on a Save. Null means that name had no unambiguous ID. */
-  tagIds: z.array(z.string().min(1).nullable()).optional(),
+  /** The catalog ID and spelling at assignment, or null for an unrecognized tag. */
+  tagRefs: z
+    .array(
+      z.object({ id: z.string().min(1), name: z.string().min(1) }).nullable(),
+    )
+    .optional(),
 });
 export type Entry = z.infer<typeof EntrySchema>;
 

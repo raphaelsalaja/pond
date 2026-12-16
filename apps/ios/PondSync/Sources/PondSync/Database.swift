@@ -174,6 +174,19 @@ final class SQLiteState: StateStore, @unchecked Sendable {
     try db.rows("SELECT path FROM heads").compactMap { $0.first?.text }
   }
 
+  func pathsWithTagIDs(_ ids: Set<String>) throws -> [String] {
+    let tags = String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
+    return try db.rows(
+      """
+      SELECT h.path FROM heads h JOIN entries e ON e.id = json_extract(h.ids, '$[0]')
+      WHERE json_array_length(h.ids) = 1 AND h.path LIKE '%.info/info.json'
+        AND EXISTS (
+          SELECT 1 FROM json_each(e.body, '$.tagRefs')
+          WHERE json_extract(value, '$.id') IN (SELECT value FROM json_each(?))
+        )
+      """, [.text(tags)]).compactMap { $0.first?.text }
+  }
+
   func conflictedPaths() throws -> [String] {
     try db.rows("SELECT path FROM heads WHERE json_array_length(ids) > 1").compactMap { $0.first?.text }
   }

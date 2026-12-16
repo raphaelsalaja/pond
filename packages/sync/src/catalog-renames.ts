@@ -92,11 +92,10 @@ export type TagAliases = (
 
 /** Index recorded names once per catalog, then look up only tags on the shared Save. */
 export function catalogAliases(
-  catalog: Json,
+  current: ReturnType<typeof indexCatalog>,
   changes: Array<TagRename>,
 ): TagAliases | undefined {
-  const current = indexCatalog(catalog);
-  if (!current) return undefined;
+  if (!current || !changes.length) return undefined;
   const groups = groupRenames(changes);
   const sources = new Map<string, Set<string>>();
   const aliases = new Map<string, Set<string>>();
@@ -120,7 +119,7 @@ export function catalogAliases(
       const owners = sources.get(key);
       const recorded = baseIds?.length === base.length ? baseIds[index] : null;
       const id = recorded ?? (owners?.size === 1 ? [...owners][0] : undefined);
-      if (!id || !owners?.has(id)) continue;
+      if (!id || !aliases.get(id)?.has(key)) continue;
       if (!recorded && current.keys.has(key) && current.keys.get(key) !== id)
         continue;
       const name = current.names.get(id) ?? groups.get(id)?.[0]?.to;
@@ -136,7 +135,20 @@ export function catalogAliases(
         )
       )
         continue;
-      for (const alias of names) identified.set(alias, name);
+      if (
+        current.keys.has(tagKey(name)) &&
+        current.keys.get(tagKey(name)) !== id
+      )
+        continue;
+      for (const alias of names) {
+        if (
+          recorded &&
+          current.keys.has(alias) &&
+          current.keys.get(alias) !== id
+        )
+          continue;
+        identified.set(alias, name);
+      }
     }
     return identified;
   };

@@ -30,6 +30,8 @@ export interface StateStore {
   headPaths(): Array<string>;
   /** Paths with multiple current versions, if the store can select them directly. */
   conflictedPaths?(): Array<string>;
+  /** Paths whose sole current version references any of these tag IDs. */
+  pathsWithTagIds?(ids: Array<string>): Array<string>;
   getCursor(device: string): number;
   setCursor(device: string, seq: number): void;
   hasChunk(id: string): boolean;

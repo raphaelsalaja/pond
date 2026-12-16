@@ -143,46 +143,62 @@ enum JSONMerge {
   }
 
   struct TagAliases {
-    private let names: [String: String]
+    let names: [String: String]
+    private var lastNames: [String: String] = [:]
     private let owners: [String: String]
     private var sources: [String: Set<String>] = [:]
     private var aliases: [String: Set<String>] = [:]
 
     init?(_ catalog: JSON, _ changes: [TagRename]) {
-      guard var names = catalogNames(catalog) else { return nil }
+      guard let names = catalogNames(catalog) else { return nil }
       owners = Dictionary(uniqueKeysWithValues: names.map { (tagKey($0.value), $0.key) })
-      for change in changes where names[change.id] == nil { names[change.id] = change.to }
       self.names = names
       for change in changes {
+        if lastNames[change.id] == nil { lastNames[change.id] = change.to }
         let key = tagKey(change.from)
         sources[key, default: []].insert(change.id)
         aliases[change.id, default: []].formUnion([key, tagKey(change.to)])
       }
     }
 
-    func resolve(_ base: [String], _ left: [String], _ right: [String], _ baseIds: [String?]?) -> [String: String] {
+    func project(_ value: JSON, _ refs: [TagRef?]?) -> JSON {
+      guard let refs, let tags = tagNames(value["tags"]), tags.count == refs.count else { return value }
+      let projected = zip(tags, refs).map { tag, ref in
+        guard let ref, let name = names[ref.id], !name.utf8.elementsEqual(ref.name.utf8) else { return tag }
+        return name
+      }
+      guard !sameSpellings(projected, tags), Set(projected.map(tagKey)).count == tags.count else { return value }
+      var result = value
+      result["tags"] = .array(projected.map(JSON.string))
+      return result
+    }
+
+    func resolve(_ base: [String], _ left: [String], _ right: [String], _ baseRefs: [TagRef?]?) -> [String: String] {
       var result: [String: String] = [:]
       let lists = [base, left, right].map { $0.map(tagKey) }
       for (index, key) in lists[0].enumerated() {
-        let recorded = baseIds?.count == base.count ? baseIds?[index] : nil
-        guard let ids = sources[key], let id = recorded ?? (ids.count == 1 ? ids.first : nil),
-          ids.contains(id), recorded != nil || owners[key] == nil || owners[key] == id,
-          let name = names[id],
-          let keys = aliases[id], keys.contains(tagKey(name)),
+        let recorded = baseRefs?.count == base.count ? baseRefs?[index]?.id : nil
+        let ids = sources[key] ?? []
+        guard let id = recorded ?? (ids.count == 1 ? ids.first : nil),
+          recorded != nil || owners[key] == nil || owners[key] == id,
+          let name = names[id] ?? lastNames[id], owners[tagKey(name)] == nil || owners[tagKey(name)] == id,
+          let keys = aliases[id], keys.contains(key), keys.contains(tagKey(name)),
           lists.allSatisfy({ $0.filter(keys.contains).count <= 1 }),
           lists.dropFirst().joined().contains(where: { $0 != key && keys.contains($0) })
         else { continue }
-        for alias in keys { result[alias] = name }
+        for alias in keys where recorded == nil || owners[alias] == nil || owners[alias] == id {
+          result[alias] = name
+        }
       }
       return result
     }
   }
 
   static func mergeSaveTags(
-    _ prior: JSON?, _ ours: [String], _ theirs: [String], _ catalog: TagAliases?, _ baseIds: [String?]?
+    _ prior: JSON?, _ ours: [String], _ theirs: [String], _ catalog: TagAliases?, _ baseRefs: [TagRef?]?
   ) -> [String]? {
     guard let base = tagNames(prior ?? .array([])) else { return nil }
-    let aliases = catalog?.resolve(base, ours, theirs, baseIds) ?? [:]
+    let aliases = catalog?.resolve(base, ours, theirs, baseRefs) ?? [:]
     func resolve(_ names: [String]) -> [String] {
       aliases.isEmpty ? names : names.map { aliases[tagKey($0)] ?? $0 }
     }

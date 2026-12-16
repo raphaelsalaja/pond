@@ -62,6 +62,7 @@ public actor LibraryReader {
   /// Reads what's new from every device and returns the paths whose heads moved.
   @discardableResult
   public func pull() async throws -> Set<String> {
+    let previous = try state.heads("tags.json")
     let found = try await remote.listFolders(RemoteKeys.devices)
     let known = try decodeDevices(try state.meta("devices"))
     let devices = Array(Set(known).union(found)).sorted()
@@ -74,10 +75,18 @@ public actor LibraryReader {
       changed.formUnion(try await readDevice(device, head: head))
     }
     if changed.contains("tags.json") {
-      catalog = nil
       changed.formUnion(try state.conflictedPaths().filter(Self.isSaveInfo))
     }
     try await backfill(changed)
+    if changed.contains("tags.json") {
+      let before = try await catalogAliases(previous)?.names ?? [:]
+      let after = try await catalogAliases()?.names ?? [:]
+      let ids = Set(before.keys).union(after.keys).filter { id in
+        guard let old = before[id], let new = after[id] else { return true }
+        return !old.utf8.elementsEqual(new.utf8)
+      }
+      if !ids.isEmpty { changed.formUnion(try state.pathsWithTagIDs(ids).filter(Self.isSaveInfo)) }
+    }
     try state.setMeta("pulledAt", ISO8601DateFormatter().string(from: Date()))
     return changed
   }
@@ -88,8 +97,10 @@ public actor LibraryReader {
     /// An edit beats a delete, so a file only goes when every side deleted it.
     let live = entries.filter { !$0.deleted }.sorted(by: Self.newerFirst)
     guard let winner = live.first else { return .deleted }
-    if Set(live.map(\.sha256)).count == 1 { return .entry(winner) }
     let save = Self.isSaveInfo(path)
+    if Set(live.map(\.sha256)).count == 1 && !(save && live.contains { $0.tagRefs != nil }) {
+      return .entry(winner)
+    }
     var bases: [[String]: JSON] = [:]
     if path.hasSuffix(".json"), let merged = try await mergeLive(live, save: save, bases: &bases) {
       let tags = save ? JSONMerge.tagNames(merged["tags"]) : nil
@@ -249,6 +260,7 @@ public actor LibraryReader {
         try await readLog(device, from: 1, to: skipped, chain: "", end: end) { batch, _ in
           for entry in batch.entries { try take(entry, from: device, into: &ignored) }
         }
+        catalog = nil
         try state.setMeta("skipped:\(device)", "0")
       }
     }
@@ -277,12 +289,12 @@ public actor LibraryReader {
     path.wholeMatch(of: /(?:items|trash)\/[^\/]+\.info\/info\.json/) != nil
   }
 
-  private func catalogAliases() async throws -> JSONMerge.TagAliases? {
-    let heads = try state.heads("tags.json")
+  private func catalogAliases(_ versions: [String]? = nil) async throws -> JSONMerge.TagAliases? {
+    let heads = try versions ?? state.heads("tags.json")
     if let catalog, catalog.heads == heads { return catalog.aliases }
     let changes = try History.tagRenames(state, heads)
     var aliases: JSONMerge.TagAliases?
-    if !changes.isEmpty {
+    if !heads.isEmpty {
       let live = try heads.compactMap { try state.entry($0) }.filter { !$0.deleted }
       var bases: [[String]: JSON] = [:]
       if let merged = try await mergeLive(live, save: false, bases: &bases) {
@@ -298,17 +310,22 @@ public actor LibraryReader {
     let oldestFirst = live.sorted { Self.newerFirst($1, $0) }
     let key = oldestFirst.map(\.version.id)
     if let cached = bases[key] { return cached }
-    guard let first = oldestFirst.first, var merged = try await json(first) else { return nil }
+    let aliases = save ? try await catalogAliases() : nil
+    func projected(_ entry: Entry) async throws -> JSON? {
+      guard let value = try await json(entry) else { return nil }
+      return aliases?.project(value, entry.tagRefs) ?? value
+    }
+    guard let first = oldestFirst.first, var merged = try await projected(first) else { return nil }
     var folded = [first.version.id]
     for entry in oldestFirst.dropFirst() {
-      guard let theirs = try await json(entry) else { return nil }
+      guard let theirs = try await projected(entry) else { return nil }
       let id = entry.version.id
       var base: JSON?
       var baseID: String?
       for done in folded {
         if let found = try History.commonAncestor(state, done, id) {
           baseID = found
-          if let baseEntry = try state.entry(found) { base = try await json(baseEntry) }
+          if let baseEntry = try state.entry(found) { base = try await projected(baseEntry) }
           break
         }
       }
@@ -325,9 +342,8 @@ public actor LibraryReader {
         let shared = try History.sharedHeads(state, folded, id)
         let prior = shared.count == 1 && shared.first?.version.id == baseID
           ? base : try await mergeLive(shared, save: save, bases: &bases)
-        let aliases = shared.isEmpty ? nil : try await catalogAliases()
-        let ids = shared.count == 1 ? shared.first?.tagIds : nil
-        if let tags = JSONMerge.mergeSaveTags(prior?["tags"], left, right, aliases, ids) {
+        let refs = shared.count == 1 ? shared.first?.tagRefs : nil
+        if let tags = JSONMerge.mergeSaveTags(prior?["tags"], left, right, aliases, refs) {
           merged["tags"] = .array(tags.map(JSON.string))
         }
       }
