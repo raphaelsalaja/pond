@@ -8,16 +8,19 @@ import {
 } from "./params";
 import type { QueryHandlerMap } from "./params";
 
-const NameParams = z.object({ name: StringParam });
-const RenameParams = z.object({ from: StringParam, to: StringParam });
+const TagName = z.string().trim().min(1);
+const NameParams = z.strictObject({ name: TagName });
+const RenameParams = z.strictObject({ from: TagName, to: TagName });
 
 export const tagsQueries = {
   "tags.list": query(
-    z.object({ limit: z.number().int().nonnegative().optional() }),
-    async ({ limit }) => {
+    z.object({
+      limit: z.number().int().nonnegative().optional(),
+      offset: z.number().int().nonnegative().optional(),
+    }),
+    async (page) => {
       const { listTags } = await import("../../core/tags");
-      const tags = await listTags();
-      return limit === undefined ? tags : tags.slice(0, limit);
+      return listTags(page);
     },
   ),
 
@@ -71,7 +74,7 @@ export const tagsQueries = {
       if (!name) return { ok: false, error: "Enter a tag name." };
       const created = await createGroup({ name });
       if (!created.ok) return created;
-      await deleteTag(name);
+      await deleteTag(name, "convertToGroup");
       return { ok: true };
     },
   ),

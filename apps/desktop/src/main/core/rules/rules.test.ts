@@ -181,6 +181,21 @@ describe.skipIf(!nativeSqliteAvailable())("Rules", () => {
   });
 
   describe("new Saves", () => {
+    it("adds a tag without changing the Save's existing spellings", async () => {
+      createRule(newSaveRule());
+      const { id } = await enqueue("https://example.org/legacy", {
+        trigger: "user:quickAdd",
+      });
+      const db = await getDb();
+      db.update(saves)
+        .set({ tags: ["C", "C++"] })
+        .where(eq(saves.id, id))
+        .run();
+      await settle(id);
+      await drainSettledSaves();
+      expect(await tagsOf(id)).toEqual(["C", "C++", "Filed"]);
+    });
+
     it("files a matching Save once it settles, and only then", async () => {
       await folder("dev");
       createRule(
