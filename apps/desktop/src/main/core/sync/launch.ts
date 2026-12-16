@@ -30,7 +30,7 @@ export async function startLaunchSync(
   deps: LaunchSyncDeps = liveDeps,
 ): Promise<LaunchSyncResult> {
   const prefs = await deps.getPrefs();
-  if (!prefs.sync.launch) return "disabled";
+  if (!prefs.system.fetchOnThisDevice || !prefs.sync.launch) return "disabled";
   if (deps.isBlocked()) return "storage_blocked";
   if (!deps.isOnline()) return "offline";
   void deps

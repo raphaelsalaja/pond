@@ -7,9 +7,20 @@ function prefs(launch: boolean): Prefs {
   return { ...DEFAULT_PREFS, sync: { ...DEFAULT_PREFS.sync, launch } };
 }
 
-function deps(input: { launch: boolean; online?: boolean; blocked?: boolean }) {
+function deps(input: {
+  launch: boolean;
+  fetchOnThisDevice?: boolean;
+  online?: boolean;
+  blocked?: boolean;
+}) {
   const d = {
-    getPrefs: async () => prefs(input.launch),
+    getPrefs: async () => ({
+      ...prefs(input.launch),
+      system: {
+        ...DEFAULT_PREFS.system,
+        fetchOnThisDevice: input.fetchOnThisDevice ?? true,
+      },
+    }),
     isOnline: () => input.online ?? true,
     isBlocked: () => input.blocked ?? false,
     syncAll: async () => {},
@@ -21,6 +32,12 @@ function deps(input: { launch: boolean; online?: boolean; blocked?: boolean }) {
 describe("startLaunchSync", () => {
   it("does nothing while the preference is disabled", async () => {
     const d = deps({ launch: false });
+    await expect(startLaunchSync(d)).resolves.toBe("disabled");
+    expect(d.syncAll).not.toHaveBeenCalled();
+  });
+
+  it("skips launch fetches on a computer that opted out", async () => {
+    const d = deps({ launch: true, fetchOnThisDevice: false });
     await expect(startLaunchSync(d)).resolves.toBe("disabled");
     expect(d.syncAll).not.toHaveBeenCalled();
   });

@@ -1,10 +1,12 @@
+import { PrefsSchema } from "@pond/schema";
 import { isHTMLElement } from "@pond/ui/dom";
 import type { SyncSchedule } from "@shared/sync-schedule";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { LaunchFetchControl, ScheduleEditor } from "./";
+import { bridge } from "@/shared/test/pond-bridge";
+import { LaunchFetchControl, ScheduleEditor, ScheduleSection } from "./";
 
 let root: Root;
 let host: HTMLDivElement;
@@ -48,6 +50,39 @@ async function toggleSchedule() {
   if (!toggle) throw new Error("Missing schedule switch");
   await act(async () => toggle.click());
 }
+
+it("lets you edit the Library’s launch setting with fetching off on this computer", async () => {
+  let prefs = PrefsSchema.parse({ sync: { launch: true } });
+  bridge.use({
+    query: {
+      "settings.getPrefs": () => prefs,
+      "settings.setPrefs": (patch) => {
+        prefs = PrefsSchema.parse({ ...prefs, ...patch });
+        return { ok: true, prefs };
+      },
+    },
+  });
+  await act(async () => root.render(<ScheduleSection />));
+  const device = host.querySelector<HTMLButtonElement>(
+    '[aria-labelledby="device-fetch-title"]',
+  );
+  const launch = host.querySelector<HTMLButtonElement>(
+    '[aria-labelledby="fetch-on-launch-title"]',
+  );
+  if (!device || !launch) throw new Error("Missing fetch controls");
+
+  await act(async () => device.click());
+  expect(window.pond.query).toHaveBeenCalledWith("settings.setPrefs", {
+    system: { fetchOnThisDevice: false },
+  });
+
+  await act(async () => launch.click());
+  expect(window.pond.query).toHaveBeenCalledWith("settings.setPrefs", {
+    sync: { launch: false },
+  });
+  expect(device.getAttribute("aria-checked")).toBe("false");
+});
+
 it("saves edits automatically without saving on mount", async () => {
   await render({ enabled: true, intervalHours: 12 });
   expect(save).not.toHaveBeenCalled();
