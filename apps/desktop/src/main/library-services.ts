@@ -104,7 +104,10 @@ export async function startLibraryBackgroundWork(): Promise<void> {
 
   void scanModule
     .reconcileLibrary()
-    .catch((cause: unknown) => log.warn("[pond] scan failed", cause))
+    .catch((cause: unknown) => {
+      /** Opening another Library stops this scan on purpose. */
+      if (live()) log.warn("[pond] scan failed", cause);
+    })
     .finally(() => {
       if (!live()) {
         return;
