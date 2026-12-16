@@ -7,7 +7,7 @@ import { eq } from "drizzle-orm";
 import { app } from "electron";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { closeDb, getDb } from "../../db";
+import { closeDb, getDb, getGlobalDb } from "../../db";
 import { nativeOperations } from "../../native/operations";
 import { invalidatePaths, resolvePaths } from "../../paths";
 import { executeBatch } from "../executor";
@@ -102,9 +102,10 @@ describe.skipIf(!nativeAvailable())("agent link intake", () => {
       actions: [{ kind: "favorite" }],
     });
   });
-  afterAll(() => {
+  afterAll(async () => {
     registerPondOperations(original);
     closeDb();
+    (await getGlobalDb()).$raw.close();
     invalidatePrefs();
     invalidatePaths();
     rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
