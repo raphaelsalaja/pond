@@ -30,7 +30,11 @@ import { closeDb, initializePondSchema } from "../../../db";
 import { writeBundleJson } from "../../../lib/library-config";
 import { writeLibraryPointer } from "../../../lib/library-pointer";
 import { invalidatePaths } from "../../../paths";
-import { invalidatePrefs } from "../../prefs";
+import { getPrefs, invalidatePrefs, setPrefs } from "../../prefs";
+import {
+  recordRecentLibrary,
+  removeRecentLibrary,
+} from "../../recent-libraries";
 import { MCP_APP_MIME_TYPE, SAVES_VIEW_URI } from "./saves-view";
 import { createPondServer, loadPondSkills } from "./server";
 
@@ -427,7 +431,65 @@ it.skipIf(!nativeSqliteAvailable())(
         saves: 1,
       });
       expect(await read()).toMatchObject({ save: { title: "Save A" } });
+      const { defaults } = (await getPrefs()).agent.mcpAccess;
+      await setPrefs({
+        agent: {
+          mcpAccess: {
+            libraries: { B: { ...defaults, search: false, remember: true } },
+          },
+        },
+      });
+      expect(await tool("list_libraries")).toMatchObject({
+        libraries: [
+          { id: "A", access: defaults },
+          {
+            id: "B",
+            access: {
+              search: false,
+              export: true,
+              remember: true,
+              edit: false,
+            },
+          },
+          { id: "C" },
+          { id: "D" },
+        ],
+      });
+      const deniedB = () =>
+        tool("read_save", { id: "shared", library: "B" }, true);
+      expect(await deniedB()).toMatchObject({
+        error: expect.stringMatching(/Pond B.*Search Saves is off/),
+      });
+      expect(await read()).toMatchObject({ save: { title: "Save A" } });
+      const history = join(appData, "recent-libraries.json");
+      removeRecentLibrary(history, b);
+      expect(await deniedB()).toMatchObject({ reason: "library_unknown" });
+      recordRecentLibrary(history, b);
+      expect(await deniedB()).toMatchObject({
+        error: expect.stringContaining("Search Saves is off"),
+      });
+      await setPrefs({
+        agent: {
+          mcpAccess: { libraries: { A: { ...defaults, search: false } } },
+        },
+      });
+      expect(await tool("list_libraries")).toMatchObject({
+        libraries: expect.arrayContaining([
+          expect.objectContaining({
+            id: "B",
+            access: expect.objectContaining({ search: false }),
+          }),
+        ]),
+      });
+      expect(await tool("read_save", { id: "shared" }, true)).toMatchObject({
+        error: expect.stringContaining("Search Saves is off"),
+      });
+      expect(await read("C")).toMatchObject({ save: { title: "Save C" } });
+      await setPrefs({
+        agent: { mcpAccess: { libraries: { A: defaults, B: defaults } } },
+      });
       writeLibraryPointer(c);
+      expect(await read("C")).toMatchObject({ save: { title: "Save C" } });
       expect(
         await Promise.all([read("B"), read(), read("A"), read("B")]),
       ).toMatchObject([
@@ -532,7 +594,6 @@ it.skipIf(!nativeSqliteAvailable())(
         error: expect.stringMatching(/open.*Pond/i),
       });
       expect(existsSync(join(indexDir, "D.db"))).toBe(false);
-      const history = join(appData, "recent-libraries.json");
       writeFileSync(history, "[]");
       expect(
         await tool("read_save", { id: "shared", library: "B" }, true),

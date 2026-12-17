@@ -2,6 +2,8 @@ import { IconCopy, IconPlus } from "@pond/icons";
 import type { Prefs } from "@pond/schema";
 import { Button, Settings, Switch } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
+import { libraryAccess } from "@shared/mcp-access";
+import type { LibraryAccess } from "@shared/mcp-access";
 import { isMcpInstallHost, MCP_HOST_CATALOG } from "@shared/mcp-hosts";
 import type { McpClientStatus, McpHostDefinition } from "@shared/mcp-hosts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,33 +21,33 @@ import { addPondToHost, HostPopover, mcpSnippetQuery } from "./host-popover";
 
 const ACCESS = [
   {
-    key: "mcpSearch",
+    key: "search",
     title: "Search Saves",
     verb: "search",
     description: "Let connected apps search and read your saves and folders.",
   },
   {
-    key: "mcpOpen",
+    key: "open",
     title: "Open in Pond",
     verb: "open",
     description:
-      "Let connected apps open a save or filter your library in Pond.",
+      "Let connected apps open a save or filter your library in Pond. Applies to all libraries.",
   },
   {
-    key: "mcpExport",
+    key: "export",
     title: "Export Files",
     verb: "export",
     description:
       "Let connected apps export converted copies and compress images.",
   },
   {
-    key: "mcpRemember",
+    key: "remember",
     title: "Write Memory",
     verb: "write memory",
     description: "Let connected apps add to and update your memory.",
   },
   {
-    key: "mcpEdit",
+    key: "edit",
     title: "Edit Library",
     verb: "edit your library",
     description:
@@ -53,8 +55,31 @@ const ACCESS = [
   },
 ] as const;
 
-/** Turn On brings back the access Pond starts with; Write Memory and Edit Library stay opt-in. */
-const TURN_ON = { mcpSearch: true, mcpOpen: true, mcpExport: true };
+function useAccess() {
+  const [agent, patch, loaded] = usePrefs("agent");
+  const id = window.pond.libraryId();
+  const access = libraryAccess(agent, id);
+  function update({
+    open,
+    ...changes
+  }: Partial<LibraryAccess & { open: boolean }>) {
+    const delta: Partial<Prefs["agent"]> = {};
+    if (open !== undefined) delta.mcpOpen = open;
+    if (Object.keys(changes).length) {
+      delta.mcpAccess = {
+        defaults: agent.mcpAccess.defaults,
+        libraries: { [id]: { ...access, ...changes } },
+      };
+    }
+    return patch(delta);
+  }
+  return {
+    access: { ...access, open: agent.mcpOpen },
+    update,
+    loaded,
+    bound: !!id && id !== "unbound",
+  };
+}
 
 const listFormat = new Intl.ListFormat("en", {
   style: "long",
@@ -62,17 +87,18 @@ const listFormat = new Intl.ListFormat("en", {
 });
 
 /** What connected apps may do, or null when every kind of access is off. */
-export function mcpAccessLine(agent: Prefs["agent"]): string | null {
+function mcpAccessLine(
+  agent: LibraryAccess & { open: boolean },
+): string | null {
   const allowed = ACCESS.flatMap((item) => {
-    if (item.key === "mcpEdit" && !agent.mcpSearch) return [];
     return agent[item.key] ? [item.verb] : [];
   });
   return allowed.length ? `On · Apps can ${listFormat.format(allowed)}` : null;
 }
 
 export function McpSection() {
-  const [agent, patch, loaded] = usePrefs("agent");
-  const access = mcpAccessLine(agent);
+  const { access: switches, update, loaded, bound } = useAccess();
+  const access = mcpAccessLine(switches);
 
   return (
     <Settings.Page>
@@ -92,8 +118,10 @@ export function McpSection() {
               <Button
                 size="sm"
                 variant="secondary"
-                disabled={!loaded}
-                onClick={() => void patch(TURN_ON)}
+                disabled={!loaded || !bound}
+                onClick={() =>
+                  void update({ search: true, open: true, export: true })
+                }
               >
                 Turn On
               </Button>
@@ -111,18 +139,22 @@ export function McpSection() {
 }
 
 function AccessSection() {
-  const [agent, patch, loaded] = usePrefs("agent");
+  const { access: agent, update, loaded, bound } = useAccess();
+  const { data: info } = useQuery({
+    queryKey: ["library-info"],
+    queryFn: () => window.pond.query("library.info", {}),
+  });
   return (
     <Settings.Section>
       <Settings.SectionDetails>
         <Settings.SectionTitle>Settings</Settings.SectionTitle>
         <Settings.SectionDescription>
-          Changes apply to the next request from a connected app.
+          Applies to {info?.name ?? "this library"} on this Mac.
         </Settings.SectionDescription>
       </Settings.SectionDetails>
       <Settings.List>
         {ACCESS.map((item) => {
-          const needsSearch = item.key === "mcpEdit" && !agent.mcpSearch;
+          const needsSearch = item.key === "edit" && !agent.search;
           return (
             <Settings.Item key={item.key}>
               <Settings.ItemDetails>
@@ -137,11 +169,13 @@ function AccessSection() {
                 <Switch.Root
                   aria-label={item.title}
                   checked={!needsSearch && agent[item.key]}
-                  disabled={!loaded || needsSearch}
+                  disabled={
+                    !loaded || needsSearch || (!bound && item.key !== "open")
+                  }
                   onCheckedChange={(checked) => {
-                    void patch(
-                      item.key === "mcpSearch" && !checked
-                        ? { mcpSearch: false, mcpEdit: false }
+                    void update(
+                      item.key === "search" && !checked
+                        ? { search: false, edit: false }
                         : { [item.key]: checked },
                     );
                   }}

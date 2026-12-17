@@ -6,11 +6,21 @@ import { expect, it } from "vitest";
 import { bridge } from "@/shared/test/pond-bridge";
 import { McpSection } from "./index";
 
+const libraryInfo = () => ({
+  path: "/Fonts.pond",
+  name: "Fonts",
+  icon: null,
+  mark: null,
+  accent: null,
+});
+
 /** Runs first: prefs load once per file, and this test needs them still loading. */
 it("keeps the access switches off limits until settings load", async () => {
   const prefs = Promise.withResolvers<typeof DEFAULT_PREFS>();
   bridge.use({
+    libraryId: () => "fonts",
     query: {
+      "library.info": libraryInfo,
       "settings.getPrefs": () => prefs.promise,
       "fishMcp.list": () => [],
       "agent.mcpSnippet": () => {
@@ -50,7 +60,9 @@ it("keeps the access switches off limits until settings load", async () => {
 
 it("shows all setup hosts without detecting installs or expanding a disclosure", async () => {
   bridge.use({
+    libraryId: () => "fonts",
     query: {
+      "library.info": libraryInfo,
       "settings.getPrefs": () => DEFAULT_PREFS,
       "fishMcp.list": () => [],
       "agent.mcpSnippet": () => {
@@ -103,7 +115,9 @@ it("shows all setup hosts without detecting installs or expanding a disclosure",
 
 it("says what connected apps can do and which clients use Pond", async () => {
   bridge.use({
+    libraryId: () => "fonts",
     query: {
+      "library.info": libraryInfo,
       "settings.getPrefs": () => DEFAULT_PREFS,
       "fishMcp.list": () => [],
       "agent.mcpSnippet": () => {
@@ -145,9 +159,7 @@ it("says what connected apps can do and which clients use Pond", async () => {
     expect(card?.textContent).toBe("On · Apps can search, open, and export");
     expect(host.textContent).toContain("8 Clients");
     expect(host.textContent).toContain("Settings");
-    expect(host.textContent).toContain(
-      "Changes apply to the next request from a connected app.",
-    );
+    expect(host.textContent).toContain("Applies to Fonts on this Mac.");
 
     const cursor = host.querySelector('[aria-label="Cursor Actions"]');
     expect(cursor).not.toBeNull();

@@ -10,10 +10,13 @@ const OFF = {
   ...DEFAULT_PREFS,
   agent: {
     ...DEFAULT_PREFS.agent,
-    mcpSearch: false,
     mcpOpen: false,
-    mcpExport: false,
-    mcpRemember: false,
+    mcpAccess: {
+      defaults: DEFAULT_PREFS.agent.mcpAccess.defaults,
+      libraries: {
+        fonts: { search: false, export: false, remember: false, edit: false },
+      },
+    },
   },
 };
 
@@ -28,7 +31,15 @@ async function settle() {
 
 it("shows one row with Turn On instead of the clients while every access is off", async () => {
   bridge.use({
+    libraryId: () => "fonts",
     query: {
+      "library.info": () => ({
+        path: "/Fonts.pond",
+        name: "Fonts",
+        icon: null,
+        mark: null,
+        accent: null,
+      }),
       "settings.getPrefs": () => OFF,
       "settings.setPrefs": () => ({
         ok: true,
@@ -36,9 +47,8 @@ it("shows one row with Turn On instead of the clients while every access is off"
           ...OFF,
           agent: {
             ...OFF.agent,
-            mcpSearch: true,
             mcpOpen: true,
-            mcpExport: true,
+            mcpAccess: DEFAULT_PREFS.agent.mcpAccess,
           },
         },
       }),
@@ -66,6 +76,7 @@ it("shows one row with Turn On instead of the clients while every access is off"
     );
     await settle();
     const card = () => host.querySelector('[class*="item-description"]');
+    expect(host.textContent).toContain("Applies to Fonts on this Mac.");
     expect(host.textContent).toContain("MCP Is Off");
     expect(card()?.hasAttribute("data-error")).toBe(false);
     expect(card()?.textContent).toBe(
@@ -84,7 +95,13 @@ it("shows one row with Turn On instead of the clients while every access is off"
     await act(async () => turnOn.click());
     await settle();
     expect(window.pond.query).toHaveBeenCalledWith("settings.setPrefs", {
-      agent: { mcpSearch: true, mcpOpen: true, mcpExport: true },
+      agent: {
+        mcpOpen: true,
+        mcpAccess: {
+          defaults: DEFAULT_PREFS.agent.mcpAccess.defaults,
+          libraries: { fonts: DEFAULT_PREFS.agent.mcpAccess.defaults },
+        },
+      },
     });
     expect(card()?.hasAttribute("data-error")).toBe(false);
     expect(host.textContent).toContain("8 Clients");

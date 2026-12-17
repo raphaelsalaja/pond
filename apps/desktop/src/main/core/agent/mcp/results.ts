@@ -74,15 +74,16 @@ async function followActiveLibrary(): Promise<void> {
 }
 
 export async function accessError(
-  group: McpAccessGroup,
+  group: McpAccessGroup | "switcher",
 ): Promise<string | null> {
   await followActiveLibrary();
   invalidatePrefs();
+  if (group === "switcher") return null;
   return (await mcpToolAllowed(group)) ? null : MCP_ACCESS_OFF[group];
 }
 
 export function withAccess<Args>(
-  group: McpAccessGroup,
+  group: McpAccessGroup | "switcher",
   run: (
     args: Args,
     ctx: ServerContext,
@@ -104,9 +105,11 @@ export function withAccess<Args>(
 export function withLibrary<Args extends { library?: string }>(
   run: (args: Args) => Promise<CallToolResult>,
 ) {
-  return withAccess<Args>("search", (args) =>
-    args.library === undefined
+  return withAccess<Args>("switcher", async (args) => {
+    if (args.library !== undefined)
+      return readLibrary(args.library, () => run(args));
+    return (await mcpToolAllowed("search"))
       ? run(args)
-      : readLibrary(args.library, () => run(args)),
-  );
+      : errorResult(MCP_ACCESS_OFF.search);
+  });
 }

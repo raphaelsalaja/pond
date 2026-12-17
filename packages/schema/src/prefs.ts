@@ -524,6 +524,13 @@ export const AgentRunControlsSchema = z.object({
 });
 export type AgentRunControls = z.infer<typeof AgentRunControlsSchema>;
 
+const libraryAccess = z.object({
+  search: z.boolean().catch(true),
+  export: z.boolean().catch(true),
+  remember: z.boolean().catch(false),
+  edit: z.boolean().catch(false),
+});
+
 const agent = z.object({
   userProfile: z.string().max(8000).optional(),
   responseInstructions: z.string().max(8000).optional(),
@@ -540,12 +547,13 @@ const agent = z.object({
   enabledKeys: z.record(z.string(), z.boolean()).catch({}),
   addedProviders: z.array(z.string()).catch([]),
   connectedLocalProviders: z.record(z.string(), z.boolean()).optional(),
-  mcpSearch: z.boolean().catch(true),
   mcpOpen: z.boolean().catch(true),
-  mcpExport: z.boolean().catch(true),
-  /** Off until the person turns it on: an agent that writes memory shapes what every other agent reads. */
-  mcpRemember: z.boolean().catch(false),
-  mcpEdit: z.boolean().catch(false),
+  mcpAccess: z
+    .object({
+      defaults: libraryAccess,
+      libraries: z.record(z.string(), libraryAccess),
+    })
+    .catch({ defaults: libraryAccess.parse({}), libraries: {} }),
 });
 
 const ai = z.object({

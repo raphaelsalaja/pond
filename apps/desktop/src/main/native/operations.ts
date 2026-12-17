@@ -8,6 +8,8 @@ import {
   TagNameSchema,
   TagSelectionSchema,
 } from "../../shared/bulk-contracts";
+import { libraryAccess } from "../../shared/mcp-access";
+import type { LibraryAccess } from "../../shared/mcp-access";
 import { MCP_ACCESS_OFF } from "../core/agent/mcp-access";
 import {
   listOperations,
@@ -49,8 +51,8 @@ function libraryOperations() {
   );
 }
 
-function requireEdit(agent: Prefs["agent"]) {
-  if (!agent.mcpEdit) throw new PondError("forbidden", MCP_ACCESS_OFF.edit);
+function requireEdit(access: LibraryAccess) {
+  if (!access.edit) throw new PondError("forbidden", MCP_ACCESS_OFF.edit);
 }
 
 export function nativeOperations(
@@ -62,9 +64,9 @@ export function nativeOperations(
 ): OperationPorts {
   async function searchAccess() {
     const { agent } = await readPrefs();
-    if (!agent.mcpSearch)
-      throw new PondError("forbidden", MCP_ACCESS_OFF.search);
-    return agent;
+    const access = libraryAccess(agent, pondOperationCatalog().libraryId());
+    if (!access.search) throw new PondError("forbidden", MCP_ACCESS_OFF.search);
+    return access;
   }
 
   const checkAccess = async () => requireEdit(await searchAccess());

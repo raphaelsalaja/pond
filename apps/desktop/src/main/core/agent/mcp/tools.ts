@@ -183,11 +183,11 @@ function registerSearchTools(server: McpServer): void {
     {
       title: "List Libraries",
       description:
-        "List the Libraries in Pond’s switcher. Pass an available, indexed Library’s id as library on each read. Results can lag edits made on another computer until the Library is opened in Pond on this Mac.",
+        "List the Libraries in Pond’s switcher and their access. Pass an available, indexed Library’s id with search enabled as library on each read. Results can lag edits made on another computer until the Library is opened in Pond on this Mac.",
       inputSchema: z.object({}),
       annotations: READ,
     },
-    withAccess("search", async () => jsonResult(await listLibraries())),
+    withAccess("switcher", async () => jsonResult(await listLibraries())),
   );
   server.registerTool(
     "library_overview",

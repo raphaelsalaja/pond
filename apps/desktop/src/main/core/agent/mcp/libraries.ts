@@ -9,14 +9,17 @@ import {
 import { join } from "node:path";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import Database from "better-sqlite3";
+import { libraryAccess } from "../../../../shared/mcp-access";
 import { wrapSqlite } from "../../../database/client";
 import { guestLibrary } from "../../../database/guest";
 import { registerPondFunctions } from "../../../database/pond-schema";
 import { readLibraryId } from "../../../lib/library-id";
 import { libraryPaths, resolvePaths } from "../../../paths";
 import { isProcessAlive } from "../../../single-instance";
+import { getPrefs } from "../../prefs";
 import { listRecentLibraries } from "../../recent-libraries";
 import { loadSqliteVec } from "../../vec-index";
+import { MCP_ACCESS_OFF } from "../mcp-access";
 
 const knownIds = new Map<string, string>();
 
@@ -26,6 +29,7 @@ async function switcher() {
     join(appData, "recent-libraries.json"),
     libraryRoot,
   );
+  const { agent } = await getPrefs();
   return entries.map(({ path, name, active, lastOpened, available }) => {
     let current: string | null = null;
     try {
@@ -50,6 +54,7 @@ async function switcher() {
       path,
       info: {
         id,
+        access: libraryAccess(agent, id),
         name,
         open: active,
         available: available && !!current,
@@ -64,7 +69,7 @@ export async function listLibraries() {
   return { libraries: (await switcher()).map(({ info }) => info) };
 }
 
-function failure(reason: string, error: string): CallToolResult {
+function failure(reason: string | undefined, error: string): CallToolResult {
   return {
     isError: true,
     content: [{ type: "text", text: JSON.stringify({ reason, error }) }],
@@ -122,6 +127,8 @@ export async function readLibrary(
   let snapshot = snapshots.get(index);
   if (snapshot && (info.open || !info.available || !info.indexed))
     discard(index, snapshot);
+  if (!info.access.search)
+    return failure(undefined, info.name + ": " + MCP_ACCESS_OFF.search);
   if (info.open) return run();
   if (!info.available)
     return failure(
