@@ -9,6 +9,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,7 +25,7 @@ import type {
 import type { JsonObject } from "@pond/schema/json";
 import Database from "better-sqlite3";
 import { app } from "electron";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { closeDb, initializePondSchema } from "../../../db";
 import { writeBundleJson } from "../../../lib/library-config";
@@ -37,6 +38,25 @@ import {
 } from "../../recent-libraries";
 import { MCP_APP_MIME_TYPE, SAVES_VIEW_URI } from "./saves-view";
 import { createPondServer, loadPondSkills } from "./server";
+
+// Earlier server calls can open the global preferences database, which
+// stays connected across Library switches. Isolate it before the first call.
+beforeAll(() => {
+  const root = mkdtempSync(join(tmpdir(), "pond-mcp-libraries-"));
+  const appData = join(root, "app-data");
+  const oldPath = app.getPath("userData");
+  const oldHome = app.getPath("home");
+  mkdirSync(join(appData, "indexes"), { recursive: true });
+  app.setPath("userData", appData);
+  app.setPath("home", root);
+  invalidatePaths();
+  invalidatePrefs();
+  return () => {
+    app.setPath("userData", oldPath);
+    app.setPath("home", oldHome);
+    rmSync(root, { recursive: true, force: true });
+  };
+});
 
 const ToolsSchema = z.object({
   tools: z.array(
@@ -339,14 +359,11 @@ function seed(root: string, appData: string, id: string, indexed = true) {
 it.skipIf(!nativeSqliteAvailable())(
   "reads each selected Library without changing its files or the open Library",
   async () => {
-    const root = mkdtempSync(join(tmpdir(), "pond-mcp-libraries-"));
-    const appData = join(root, "app-data");
-    const oldPath = app.getPath("userData");
-    mkdirSync(join(appData, "indexes"), { recursive: true });
     closeDb();
-    app.setPath("userData", appData);
     invalidatePaths();
     invalidatePrefs();
+    const root = app.getPath("home");
+    const appData = app.getPath("userData");
     try {
       const a = seed(root, appData, "A");
       const b = seed(root, appData, "B");
@@ -418,6 +435,19 @@ it.skipIf(!nativeSqliteAvailable())(
         await tool("show_saves", cards),
       );
       expect(copies()).toEqual([]);
+      const { defaults } = (await getPrefs()).agent.mcpAccess;
+      const off = { ...defaults, search: false };
+      await setPrefs({ agent: { mcpAccess: { libraries: { B: off } } } });
+      // Even a stat of this index would fail with ELOOP.
+      renameSync(index, index + ".saved");
+      symlinkSync(index, index);
+      expect(
+        await tool("read_save", { id: "shared", library: "B" }, true),
+      ).toMatchObject({ reason: "library_unknown" });
+      expect(copies()).toEqual([]);
+      rmSync(index);
+      renameSync(index + ".saved", index);
+      await setPrefs({ agent: { mcpAccess: { libraries: { B: defaults } } } });
       const orphan = join(appData, "pond-cache", "mcp-index-2147483647-abcdef");
       mkdirSync(orphan);
       const guest = { id: "B", name: "Pond B" };
@@ -431,7 +461,6 @@ it.skipIf(!nativeSqliteAvailable())(
         saves: 1,
       });
       expect(await read()).toMatchObject({ save: { title: "Save A" } });
-      const { defaults } = (await getPrefs()).agent.mcpAccess;
       await setPrefs({
         agent: {
           mcpAccess: {
@@ -440,53 +469,44 @@ it.skipIf(!nativeSqliteAvailable())(
         },
       });
       expect(await tool("list_libraries")).toMatchObject({
-        libraries: [
-          { id: "A", access: defaults },
-          {
-            id: "B",
-            access: {
-              search: false,
-              export: true,
-              remember: true,
-              edit: false,
-            },
-          },
-          { id: "C" },
-          { id: "D" },
-        ],
+        libraries: [{ id: "A", access: defaults }, { id: "C" }, { id: "D" }],
       });
       const deniedB = () =>
         tool("read_save", { id: "shared", library: "B" }, true);
-      expect(await deniedB()).toMatchObject({
-        error: expect.stringMatching(/Pond B.*Search Saves is off/),
-      });
+      expect(await deniedB()).toMatchObject({ reason: "library_unknown" });
       expect(await read()).toMatchObject({ save: { title: "Save A" } });
       const history = join(appData, "recent-libraries.json");
       removeRecentLibrary(history, b);
       expect(await deniedB()).toMatchObject({ reason: "library_unknown" });
       recordRecentLibrary(history, b);
-      expect(await deniedB()).toMatchObject({
-        error: expect.stringContaining("Search Saves is off"),
-      });
+      expect(await deniedB()).toMatchObject({ reason: "library_unknown" });
       await setPrefs({
         agent: {
           mcpAccess: { libraries: { A: { ...defaults, search: false } } },
         },
       });
       expect(await tool("list_libraries")).toMatchObject({
-        libraries: expect.arrayContaining([
-          expect.objectContaining({
-            id: "B",
-            access: expect.objectContaining({ search: false }),
-          }),
-        ]),
+        libraries: [{ id: "C" }, { id: "D" }],
       });
       expect(await tool("read_save", { id: "shared" }, true)).toMatchObject({
         error: expect.stringContaining("Search Saves is off"),
       });
+      expect(
+        await tool("read_save", { id: "shared", library: "A" }, true),
+      ).toMatchObject({ reason: "library_unknown" });
       expect(await read("C")).toMatchObject({ save: { title: "Save C" } });
       await setPrefs({
-        agent: { mcpAccess: { libraries: { A: defaults, B: defaults } } },
+        agent: { mcpAccess: { libraries: { C: off, D: off } } },
+      });
+      expect(await tool("list_libraries", {}, true)).toEqual({
+        error: expect.stringContaining("Search Saves is off"),
+      });
+      await setPrefs({
+        agent: {
+          mcpAccess: {
+            libraries: { A: defaults, B: defaults, C: defaults, D: defaults },
+          },
+        },
       });
       writeLibraryPointer(c);
       expect(await read("C")).toMatchObject({ save: { title: "Save C" } });
@@ -578,13 +598,26 @@ it.skipIf(!nativeSqliteAvailable())(
       utimesSync(index, 1, 1);
       const stale = indexFiles();
       expect(await tool("query_library", { library: "B" }, true)).toMatchObject(
-        { reason: "library_index_stale" },
+        {
+          reason: "library_index_stale",
+        },
       );
       expect(indexFiles()).toEqual(stale);
       expect(copies()).toHaveLength(1);
+      await setPrefs({
+        agent: { mcpAccess: { libraries: { B: off, D: off } } },
+      });
+      expect(await tool("list_libraries")).toMatchObject({
+        libraries: [{ id: "A" }, { id: "C" }],
+      });
+      await setPrefs({
+        agent: { mcpAccess: { libraries: { B: defaults, D: defaults } } },
+      });
       for (const library of ["unknown", "hidden", "Pond B", b]) {
         expect(await tool("library_overview", { library }, true)).toMatchObject(
-          { reason: "library_unknown" },
+          {
+            reason: "library_unknown",
+          },
         );
       }
       expect(
@@ -607,8 +640,6 @@ it.skipIf(!nativeSqliteAvailable())(
       closeDb();
       invalidatePaths();
       invalidatePrefs();
-      app.setPath("userData", oldPath);
-      rmSync(root, { recursive: true, force: true });
     }
   },
 );

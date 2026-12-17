@@ -524,12 +524,15 @@ export const AgentRunControlsSchema = z.object({
 });
 export type AgentRunControls = z.infer<typeof AgentRunControlsSchema>;
 
-const libraryAccess = z.object({
-  search: z.boolean().catch(true),
-  export: z.boolean().catch(true),
-  remember: z.boolean().catch(false),
-  edit: z.boolean().catch(false),
-});
+const noAccess = { search: false, export: false, remember: false, edit: false };
+const libraryAccess = z
+  .object({
+    search: z.boolean(),
+    export: z.boolean(),
+    remember: z.boolean(),
+    edit: z.boolean(),
+  })
+  .catch(noAccess);
 
 const agent = z.object({
   userProfile: z.string().max(8000).optional(),
@@ -553,7 +556,11 @@ const agent = z.object({
       defaults: libraryAccess,
       libraries: z.record(z.string(), libraryAccess),
     })
-    .catch({ defaults: libraryAccess.parse({}), libraries: {} }),
+    .catch({ defaults: noAccess, libraries: {} })
+    .default({
+      defaults: { ...noAccess, search: true, export: true },
+      libraries: {},
+    }),
 });
 
 const ai = z.object({

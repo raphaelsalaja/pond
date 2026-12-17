@@ -29,8 +29,9 @@ async function switcher() {
     join(appData, "recent-libraries.json"),
     libraryRoot,
   );
-  const { agent } = await getPrefs();
-  return entries.map(({ path, name, active, lastOpened, available }) => {
+  const prefs = await getPrefs().catch(() => null);
+  if (!prefs) return [];
+  return entries.flatMap(({ path, name, active, lastOpened, available }) => {
     let current: string | null = null;
     try {
       current = readLibraryId(path);
@@ -45,6 +46,8 @@ async function switcher() {
       current = null;
     if (current) knownIds.set(path, current);
     const id = current ?? knownIds.get(path) ?? null;
+    const access = libraryAccess(prefs.agent, id);
+    if (!access.search) return [];
     const indexed =
       !!id &&
       !!statSync(join(indexesDir, id + ".db"), {
@@ -54,7 +57,7 @@ async function switcher() {
       path,
       info: {
         id,
-        access: libraryAccess(agent, id),
+        access,
         name,
         open: active,
         available: available && !!current,
@@ -66,10 +69,11 @@ async function switcher() {
 }
 
 export async function listLibraries() {
-  return { libraries: (await switcher()).map(({ info }) => info) };
+  const libraries = (await switcher()).map(({ info }) => info);
+  return libraries.length ? { libraries } : { error: MCP_ACCESS_OFF.search };
 }
 
-function failure(reason: string | undefined, error: string): CallToolResult {
+function failure(reason: string, error: string): CallToolResult {
   return {
     isError: true,
     content: [{ type: "text", text: JSON.stringify({ reason, error }) }],
@@ -127,8 +131,6 @@ export async function readLibrary(
   let snapshot = snapshots.get(index);
   if (snapshot && (info.open || !info.available || !info.indexed))
     discard(index, snapshot);
-  if (!info.access.search)
-    return failure(undefined, info.name + ": " + MCP_ACCESS_OFF.search);
   if (info.open) return run();
   if (!info.available)
     return failure(

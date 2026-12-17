@@ -16,8 +16,12 @@ export const MCP_ACCESS_OFF = {
 } satisfies Record<McpAccessGroup, string>;
 
 export async function mcpToolAllowed(group: McpAccessGroup): Promise<boolean> {
-  const { agent } = await getPrefs();
-  return group === "open"
-    ? agent.mcpOpen
-    : libraryAccess(agent, libraryId())[group];
+  try {
+    const { agent } = await getPrefs();
+    return group === "open"
+      ? agent.mcpOpen
+      : libraryAccess(agent, libraryId())[group];
+  } catch {
+    return false;
+  }
 }

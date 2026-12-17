@@ -10,6 +10,7 @@ import type {
 import type { ExternalSource } from "@pond/schema/sources";
 import { eq } from "drizzle-orm";
 import log from "electron-log/main.js";
+import { NO_LIBRARY_ACCESS } from "../../shared/mcp-access";
 import { guestLibrary } from "../database/guest";
 import { getGlobalDb } from "../db";
 import { createMemoCache } from "../lib/memo-cache";
@@ -198,7 +199,17 @@ async function loadSettings(): Promise<SettingsCache> {
     log.warn("[pond prefs] failed to read settings, using defaults", error);
     return {
       libraryId: currentLibraryId(),
-      prefs: DEFAULT_PREFS,
+      prefs: {
+        ...DEFAULT_PREFS,
+        agent: {
+          ...DEFAULT_PREFS.agent,
+          mcpOpen: false,
+          mcpAccess: {
+            defaults: NO_LIBRARY_ACCESS,
+            libraries: {},
+          },
+        },
+      },
       ...readDownloadConfig({}),
     };
   }
