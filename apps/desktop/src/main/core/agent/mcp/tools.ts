@@ -183,7 +183,7 @@ function registerSearchTools(server: McpServer): void {
     {
       title: "List Libraries",
       description:
-        "List the Libraries in Pond’s switcher. Pass an available, indexed Library’s id as library on each read.",
+        "List the Libraries in Pond’s switcher. Pass an available, indexed Library’s id as library on each read. Results can lag edits made on another computer until the Library is opened in Pond on this Mac.",
       inputSchema: z.object({}),
       annotations: READ,
     },
@@ -368,7 +368,7 @@ function registerSearchTools(server: McpServer): void {
     {
       title: "Show Saves",
       description:
-        "Show Saves to the person as a visual grid. Omit library to let the person open Saves in Pond. Hosts without MCP Apps get the list as text. Use after a search when the person wants to see the results.",
+        "Show Saves to the person as a visual grid. The person can open Saves from the open Library in Pond. Hosts without MCP Apps get the list as text. Use after a search when the person wants to see the results.",
       inputSchema: z.object({ library, ids: saveIds(60) }),
       outputSchema: z.object({
         library: LibraryAnswer,

@@ -2,6 +2,7 @@ import {
   constants,
   copyFileSync,
   mkdtempSync,
+  readdirSync,
   rmSync,
   statSync,
 } from "node:fs";
@@ -13,6 +14,7 @@ import { guestLibrary } from "../../../database/guest";
 import { registerPondFunctions } from "../../../database/pond-schema";
 import { readLibraryId } from "../../../lib/library-id";
 import { libraryPaths, resolvePaths } from "../../../paths";
+import { isProcessAlive } from "../../../single-instance";
 import { listRecentLibraries } from "../../recent-libraries";
 import { loadSqliteVec } from "../../vec-index";
 
@@ -69,6 +71,35 @@ function failure(reason: string, error: string): CallToolResult {
   };
 }
 
+interface Snapshot {
+  dir: string;
+  version: string;
+  readers: number;
+}
+
+const snapshots = new Map<string, Snapshot>();
+const roots = new Map<string, string>();
+
+function snapshotRoot(cache: string) {
+  const existing = roots.get(cache);
+  if (existing) return existing;
+  /** Other MCP hosts may still be reading their own snapshots. */
+  for (const name of readdirSync(cache)) {
+    const owner = /^mcp-index-(\d+)-[a-zA-Z0-9]{6}$/.exec(name);
+    if (owner && !isProcessAlive(Number(owner[1])))
+      rmSync(join(cache, name), { recursive: true, force: true });
+  }
+  const root = mkdtempSync(join(cache, `mcp-index-${process.pid}-`));
+  roots.set(cache, root);
+  process.once("exit", () => rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+function discard(index: string, snapshot: Snapshot) {
+  if (snapshots.get(index) === snapshot) snapshots.delete(index);
+  if (!snapshot.readers) rmSync(snapshot.dir, { recursive: true, force: true });
+}
+
 export async function readLibrary(
   id: string,
   run: () => CallToolResult | Promise<CallToolResult>,
@@ -86,6 +117,12 @@ export async function readLibrary(
       "Call list_libraries and choose a Library id from the list.",
     );
   const { path, info } = entry;
+  const { appData, indexesDir } = resolvePaths();
+  const index = join(indexesDir, id + ".db");
+  let snapshot = snapshots.get(index);
+  if (snapshot && (info.open || !info.available || !info.indexed))
+    discard(index, snapshot);
+  if (info.open) return run();
   if (!info.available)
     return failure(
       "library_unavailable",
@@ -96,8 +133,7 @@ export async function readLibrary(
       "library_unindexed",
       "Ask the person to open this Library in Pond once on this Mac.",
     );
-  const paths = libraryPaths(resolvePaths().appData, path, id);
-  const index = paths.indexDb;
+  const paths = libraryPaths(appData, path, id);
   const wal = index + "-wal";
   const dbStat = statSync(index, { throwIfNoEntry: false });
   const walStat = statSync(wal, { throwIfNoEntry: false });
@@ -105,20 +141,30 @@ export async function readLibrary(
     dbStat?.mtimeMs ?? 0,
     walStat?.size ? walStat.mtimeMs : 0,
   );
-  if (
+  const version = JSON.stringify([
+    dbStat?.size,
+    dbStat?.mtimeMs,
+    walStat?.size,
+    walStat?.mtimeMs,
+  ]);
+  const stale =
     !dbStat?.size ||
     [path, paths.savesDir, paths.trashDir, paths.libraryMetadata].some(
       (file) =>
         (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0) > lastWrite,
-    )
-  )
-    return staleIndex();
+    );
+  if (snapshot && (stale || snapshot.version !== version)) {
+    discard(index, snapshot);
+    snapshot = undefined;
+  }
+  if (stale) return staleIndex();
 
   /** SQLite can create shared memory even for a readonly WAL connection. Keep recovery and sidecars private. */
-  const dir = mkdtempSync(join(paths.cache, "mcp-index-"));
+  const dir =
+    snapshot?.dir ?? mkdtempSync(join(snapshotRoot(paths.cache), "read-"));
   const copy = join(dir, "index.db");
   let sqlite: Database.Database | undefined;
-  try {
+  if (!snapshot) {
     try {
       copyFileSync(index, copy, constants.COPYFILE_FICLONE);
       if (walStat?.size)
@@ -127,23 +173,31 @@ export async function readLibrary(
         statSync(index).ctimeMs !== dbStat.ctimeMs ||
         statSync(wal, { throwIfNoEntry: false })?.ctimeMs !== walStat?.ctimeMs
       ) {
+        rmSync(dir, { recursive: true, force: true });
         return failure(
           "library_busy",
           "The index changed during the read. Try again.",
         );
       }
     } catch {
+      rmSync(dir, { recursive: true, force: true });
       return failure(
         "library_index_unavailable",
         "Could not copy the index. Check disk space and try again.",
       );
     }
+    snapshot = { dir, version, readers: 0 };
+    snapshots.set(index, snapshot);
+  }
+  snapshot.readers++;
+  try {
     try {
       sqlite = new Database(copy, { readonly: true, fileMustExist: true });
       registerPondFunctions(sqlite);
       loadSqliteVec(sqlite);
       sqlite.prepare("SELECT id, inbox_state FROM saves LIMIT 0").all();
     } catch {
+      discard(index, snapshot);
       return staleIndex();
     }
     return await guestLibrary.run(
@@ -152,13 +206,14 @@ export async function readLibrary(
     );
   } finally {
     sqlite?.close();
-    rmSync(dir, { recursive: true, force: true });
+    snapshot.readers--;
+    if (snapshots.get(index) !== snapshot) discard(index, snapshot);
   }
 }
 
 function staleIndex() {
   return failure(
     "library_index_stale",
-    "The index is out of date. Ask the person to open this Library in Pond once on this Mac.",
+    "The local index may be out of date. Open this Library in Pond on this Mac to pick up changes from another computer.",
   );
 }

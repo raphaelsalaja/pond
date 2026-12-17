@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   existsSync,
   utimesSync,
@@ -273,7 +274,9 @@ function snapshot(root: string) {
         file,
         size: stat.size,
         mtime: stat.mtimeMs,
-        bytes: stat.isFile() ? readFileSync(path) : null,
+        sha256: stat.isFile()
+          ? createHash("sha256").update(readFileSync(path)).digest("hex")
+          : null,
       };
     });
 }
@@ -286,6 +289,15 @@ function seed(root: string, appData: string, id: string, indexed = true) {
     JSON.stringify({ id, name: "Pond " + id }),
   );
   writeBundleJson(join(path, "settings.json"), {});
+  const image = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
+  if (id === "B") {
+    const item = join(path, "items", "shared.info");
+    mkdirSync(item, { recursive: true });
+    writeFileSync(join(item, "cover.png"), image);
+  }
   if (indexed) {
     const db = new Database(join(appData, "indexes", id + ".db"));
     try {
@@ -293,6 +305,26 @@ function seed(root: string, appData: string, id: string, indexed = true) {
       db.prepare(
         "INSERT INTO saves (id, source, source_id, url, title, status, saved_at) VALUES ('shared','web','shared','https://example.com',?,'complete',1700000000000)",
       ).run("Save " + id);
+      if (id === "B") {
+        db.exec(`
+          INSERT INTO folders (id, name) VALUES ('folder', 'Folder B');
+          INSERT INTO saved_views (id, name) VALUES ('view', 'View B');
+          INSERT INTO saves (id, source, source_id, url, title, status, saved_at)
+            VALUES ('copy-B','web','copy','https://example.org','Copy B','complete',1600000000000);
+        `);
+        db.prepare("UPDATE saves SET tags = ?, files = ?").run(
+          JSON.stringify(["Tag B"]),
+          JSON.stringify([
+            {
+              path: "cover.png",
+              kind: "image",
+              mimeType: "image/png",
+              sha256: "b".repeat(64),
+              size: image.length,
+            },
+          ]),
+        );
+      }
     } finally {
       db.close();
     }
@@ -370,11 +402,26 @@ it.skipIf(!nativeSqliteAvailable())(
           "read_save",
           library ? { id: "shared", library } : { id: "shared" },
         );
+      const copies = () =>
+        readdirSync(join(appData, "pond-cache"), {
+          recursive: true,
+          encoding: "utf8",
+        })
+          .filter((file) => file.endsWith("index.db"))
+          .sort();
+      const cards = { ids: ["shared"] };
+      expect(await tool("show_saves", { ...cards, library: "A" })).toEqual(
+        await tool("show_saves", cards),
+      );
+      expect(copies()).toEqual([]);
+      const orphan = join(appData, "pond-cache", "mcp-index-2147483647-abcdef");
+      mkdirSync(orphan);
       const guest = { id: "B", name: "Pond B" };
       expect(await read("B")).toMatchObject({
         library: guest,
         save: { title: "Save B" },
       });
+      expect(existsSync(orphan)).toBe(false);
       expect(await tool("library_overview")).toMatchObject({
         library: { id: "A" },
         saves: 1,
@@ -389,24 +436,65 @@ it.skipIf(!nativeSqliteAvailable())(
         { save: { title: "Save A" } },
         { save: { title: "Save B" } },
       ]);
-      const reads = {
-        library_overview: {},
-        query_library: { include: ["saves"], orderFolderId: "unused" },
-        search_library: {},
-        grep_library: { query: "Save" },
-        list_folders: {},
-        list_tags: {},
-        list_views: {},
-        find_duplicates: {},
-        view_saves: { ids: ["shared"] },
-        show_saves: { ids: ["shared"] },
-        preview_save: { id: "shared" },
-      };
-      for (const [name, args] of Object.entries(reads)) {
-        expect(await tool(name, { ...args, library: "B" }), name).toMatchObject(
-          { library: guest },
-        );
-      }
+      const indexes = snapshot(indexDir);
+      const cached = copies();
+      expect(cached).toHaveLength(2);
+      const selected = (name: string, args: JsonObject = {}) =>
+        tool(name, { ...args, library: "B" });
+      const save = { title: "Save B" };
+      expect(await read("B")).toMatchObject({ save });
+      expect(await selected("library_overview")).toMatchObject({ saves: 2 });
+      expect(
+        await selected("query_library", {
+          include: ["saves"],
+          orderFolderId: "unused",
+        }),
+      ).toMatchObject({
+        ids: ["shared", "copy-B"],
+      });
+      expect(await selected("search_library")).toMatchObject({
+        saves: expect.arrayContaining([expect.objectContaining(save)]),
+      });
+      expect(await selected("grep_library", { query: "Copy" })).toMatchObject({
+        hits: [{ id: "copy-B" }],
+      });
+      expect(await selected("list_folders")).toMatchObject({
+        folders: [{ name: "Folder B" }],
+      });
+      expect(await selected("list_tags")).toMatchObject({
+        tags: [{ name: "Tag B", count: 2 }],
+      });
+      expect(await selected("list_views")).toMatchObject({
+        views: [{ name: "View B" }],
+      });
+      expect(await selected("find_duplicates")).toMatchObject({
+        groups: [{ ids: expect.arrayContaining(["shared", "copy-B"]) }],
+      });
+      expect(await selected("show_saves", cards)).toMatchObject({
+        library: guest,
+        saves: [save],
+      });
+      const view = await call("tools/call", {
+        name: "view_saves",
+        arguments: { ...cards, size: "small", library: "B" },
+      });
+      const [, image] = z
+        .object({
+          content: z.tuple([
+            z.object({ text: z.string().includes("Save B") }),
+            z.object({
+              type: z.literal("image"),
+              mimeType: z.literal("image/webp"),
+              data: z.string().min(1),
+            }),
+          ]),
+        })
+        .parse(view).content;
+      expect(await selected("preview_save", { id: "shared" })).toMatchObject({
+        dataUrl: "data:image/webp;base64," + image.data,
+      });
+      expect(copies()).toEqual(cached);
+      expect(snapshot(indexDir)).toEqual(indexes);
       expect(snapshot(b)).toEqual(before);
       expect(indexFiles()).toEqual(original);
       const writer = new Database(index);
@@ -416,6 +504,12 @@ it.skipIf(!nativeSqliteAvailable())(
         const live = indexFiles();
         expect(await read("B")).toMatchObject({ save: { title: "New title" } });
         expect(indexFiles()).toEqual(live);
+        const refreshed = copies();
+        expect(refreshed).toHaveLength(2);
+        expect(refreshed).not.toEqual(cached);
+        writer.exec("UPDATE saves SET title = 'WAL edit'");
+        expect(await read("B")).toMatchObject({ save: { title: "WAL edit" } });
+        expect(copies()).not.toEqual(refreshed);
       } finally {
         writer.close();
       }
@@ -425,6 +519,7 @@ it.skipIf(!nativeSqliteAvailable())(
         { reason: "library_index_stale" },
       );
       expect(indexFiles()).toEqual(stale);
+      expect(copies()).toHaveLength(1);
       for (const library of ["unknown", "hidden", "Pond B", b]) {
         expect(await tool("library_overview", { library }, true)).toMatchObject(
           { reason: "library_unknown" },

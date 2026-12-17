@@ -49,6 +49,7 @@ export function resolvePaths(
   appDataOverride?: string,
 ): PondPaths {
   const guest = guestLibrary.getStore();
+  /** Keep guest paths paired with their database because overrides create folders and replace the open path cache. */
   if (guest) return guest.paths;
   if (cached && !libraryRootOverride && !appDataOverride) {
     return cached;
