@@ -26,8 +26,10 @@ export async function startStandaloneMcp(version: string): Promise<void> {
   else log.transports.file.level = false;
 
   /** Without Electron's `app`, the resolver can't tell a packaged build, so ffmpeg and ffprobe are handed over the way queue workers receive them. */
-  process.env[FFMPEG_PATH_ENV] ??= bundledFfmpegPath();
-  process.env[FFPROBE_PATH_ENV] ??= bundledFfprobePath();
+  if (process.resourcesPath) {
+    process.env[FFMPEG_PATH_ENV] ??= bundledFfmpegPath();
+    process.env[FFPROBE_PATH_ENV] ??= bundledFfprobePath();
+  }
   /** An app bundle's MacOS folder holds only its main executable, whatever the bundle is named. */
   if (process.platform === "darwin" && process.resourcesPath) {
     const macos = join(process.resourcesPath, "..", "MacOS");

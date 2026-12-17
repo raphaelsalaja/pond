@@ -1,4 +1,6 @@
 import {
+  existsSync,
+  utimesSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -316,6 +318,10 @@ it.skipIf(!nativeSqliteAvailable())(
       const d = seed(root, appData, "D", false);
       const hidden = seed(root, appData, "hidden", false);
       writeFileSync(
+        join(d, "metadata.json"),
+        JSON.stringify({ id: "D", name: "Pond B" }),
+      );
+      writeFileSync(
         join(appData, "recent-libraries.json"),
         JSON.stringify(
           [a, b, c, d, hidden].map((path, lastOpened) => ({
@@ -326,6 +332,11 @@ it.skipIf(!nativeSqliteAvailable())(
         ),
       );
       writeLibraryPointer(a);
+      const indexDir = join(appData, "indexes");
+      const index = join(indexDir, "B.db");
+      const indexFiles = () =>
+        snapshot(indexDir).filter(({ file }) => file.startsWith("B.db"));
+      const original = indexFiles();
       const before = snapshot(b);
       const { call } = await connect();
       async function tool(name: string, args: JsonObject = {}, error = false) {
@@ -397,7 +408,24 @@ it.skipIf(!nativeSqliteAvailable())(
         );
       }
       expect(snapshot(b)).toEqual(before);
-      for (const library of ["unknown", "hidden"]) {
+      expect(indexFiles()).toEqual(original);
+      const writer = new Database(index);
+      try {
+        writer.pragma("journal_mode = WAL");
+        writer.exec("UPDATE saves SET title = 'New title'");
+        const live = indexFiles();
+        expect(await read("B")).toMatchObject({ save: { title: "New title" } });
+        expect(indexFiles()).toEqual(live);
+      } finally {
+        writer.close();
+      }
+      utimesSync(index, 1, 1);
+      const stale = indexFiles();
+      expect(await tool("query_library", { library: "B" }, true)).toMatchObject(
+        { reason: "library_index_stale" },
+      );
+      expect(indexFiles()).toEqual(stale);
+      for (const library of ["unknown", "hidden", "Pond B", b]) {
         expect(await tool("library_overview", { library }, true)).toMatchObject(
           { reason: "library_unknown" },
         );
@@ -408,6 +436,13 @@ it.skipIf(!nativeSqliteAvailable())(
         reason: "library_unindexed",
         error: expect.stringMatching(/open.*Pond/i),
       });
+      expect(existsSync(join(indexDir, "D.db"))).toBe(false);
+      const history = join(appData, "recent-libraries.json");
+      writeFileSync(history, "[]");
+      expect(
+        await tool("read_save", { id: "shared", library: "B" }, true),
+      ).toMatchObject({ reason: "library_unknown" });
+      writeFileSync(history, JSON.stringify([{ path: b, lastOpened: 1 }]));
       renameSync(b, join(root, "offline"));
       expect(
         await tool("library_overview", { library: "B" }, true),

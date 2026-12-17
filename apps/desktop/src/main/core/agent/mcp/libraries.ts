@@ -1,12 +1,20 @@
-import { statSync } from "node:fs";
+import {
+  constants,
+  copyFileSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { join } from "node:path";
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import { openSqlite, wrapSqlite } from "../../../database/client";
+import Database from "better-sqlite3";
+import { wrapSqlite } from "../../../database/client";
 import { guestLibrary } from "../../../database/guest";
-import { initializePondSchema } from "../../../database/pond-schema";
+import { registerPondFunctions } from "../../../database/pond-schema";
 import { readLibraryId } from "../../../lib/library-id";
 import { libraryPaths, resolvePaths } from "../../../paths";
 import { listRecentLibraries } from "../../recent-libraries";
+import { loadSqliteVec } from "../../vec-index";
 
 const knownIds = new Map<string, string>();
 
@@ -65,7 +73,13 @@ export async function readLibrary(
   id: string,
   run: () => CallToolResult | Promise<CallToolResult>,
 ): Promise<CallToolResult> {
-  const entry = (await switcher()).find(({ info }) => info.id === id);
+  const matches = (await switcher()).filter(({ info }) => info.id === id);
+  if (matches.length > 1)
+    return failure(
+      "library_ambiguous",
+      "More than one Library has this id. Ask the person to remove the duplicate from the switcher.",
+    );
+  const [entry] = matches;
   if (!entry)
     return failure(
       "library_unknown",
@@ -83,14 +97,68 @@ export async function readLibrary(
       "Ask the person to open this Library in Pond once on this Mac.",
     );
   const paths = libraryPaths(resolvePaths().appData, path, id);
-  const sqlite = openSqlite(paths.indexDb);
+  const index = paths.indexDb;
+  const wal = index + "-wal";
+  const dbStat = statSync(index, { throwIfNoEntry: false });
+  const walStat = statSync(wal, { throwIfNoEntry: false });
+  const lastWrite = Math.max(
+    dbStat?.mtimeMs ?? 0,
+    walStat?.size ? walStat.mtimeMs : 0,
+  );
+  if (
+    !dbStat?.size ||
+    [path, paths.savesDir, paths.trashDir, paths.libraryMetadata].some(
+      (file) =>
+        (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0) > lastWrite,
+    )
+  )
+    return staleIndex();
+
+  /** SQLite can create shared memory even for a readonly WAL connection. Keep recovery and sidecars private. */
+  const dir = mkdtempSync(join(paths.cache, "mcp-index-"));
+  const copy = join(dir, "index.db");
+  let sqlite: Database.Database | undefined;
   try {
-    initializePondSchema(sqlite);
+    try {
+      copyFileSync(index, copy, constants.COPYFILE_FICLONE);
+      if (walStat?.size)
+        copyFileSync(wal, copy + "-wal", constants.COPYFILE_FICLONE);
+      if (
+        statSync(index).ctimeMs !== dbStat.ctimeMs ||
+        statSync(wal, { throwIfNoEntry: false })?.ctimeMs !== walStat?.ctimeMs
+      ) {
+        return failure(
+          "library_busy",
+          "The index changed during the read. Try again.",
+        );
+      }
+    } catch {
+      return failure(
+        "library_index_unavailable",
+        "Could not copy the index. Check disk space and try again.",
+      );
+    }
+    try {
+      sqlite = new Database(copy, { readonly: true, fileMustExist: true });
+      registerPondFunctions(sqlite);
+      loadSqliteVec(sqlite);
+      sqlite.prepare("SELECT id, inbox_state FROM saves LIMIT 0").all();
+    } catch {
+      return staleIndex();
+    }
     return await guestLibrary.run(
       { paths, db: wrapSqlite(sqlite), library: { id, name: info.name } },
       run,
     );
   } finally {
-    sqlite.close();
+    sqlite?.close();
+    rmSync(dir, { recursive: true, force: true });
   }
+}
+
+function staleIndex() {
+  return failure(
+    "library_index_stale",
+    "The index is out of date. Ask the person to open this Library in Pond once on this Mac.",
+  );
 }

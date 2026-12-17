@@ -20,10 +20,7 @@ import {
 import { manualOrderRank } from "../lib/folder-order";
 import { migratePond } from "./migrations";
 
-export function initializePondSchema(
-  sqlite: Database.Database,
-  loadVectorExtension = loadSqliteVec,
-): boolean {
+export function registerPondFunctions(sqlite: Database.Database): void {
   sqlite.function(
     "pond_source_identity",
     { deterministic: true },
@@ -66,6 +63,13 @@ export function initializePondSchema(
       ? manualOrderRank(z.string().parse(key), z.string().parse(id))
       : null,
   );
+}
+
+export function initializePondSchema(
+  sqlite: Database.Database,
+  loadVectorExtension = loadSqliteVec,
+): boolean {
+  registerPondFunctions(sqlite);
   const vectorEnabled = loadVectorExtension(sqlite);
   if (vectorEnabled) ensureVecTables(sqlite);
   migratePond(sqlite);

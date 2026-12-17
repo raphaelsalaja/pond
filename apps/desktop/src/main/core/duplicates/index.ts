@@ -54,7 +54,7 @@ export function scanDuplicatesIn(
     scope,
     dismissed: separateRelations(sqlite),
   });
-  recordDuplicatePairs(sqlite, pairs, scope);
+  if (!sqlite.readonly) recordDuplicatePairs(sqlite, pairs, scope);
   return { pairs, groups, index: fingerprintIndexStatus(sqlite) };
 }
 
@@ -83,7 +83,7 @@ export async function scanDuplicates(input: {
   ]);
   const db = await getDb();
   /** `dismissed.json` stays the record of Keep Separate; the index is refreshed from it before each scan. */
-  syncSeparateRelations(db.$raw, readDismissals());
+  if (!db.$raw.readonly) syncSeparateRelations(db.$raw, readDismissals());
   return scanDuplicatesIn(db.$raw, {
     ids: input.ids,
     classifyUrl: await defaultClassifyUrl(),
