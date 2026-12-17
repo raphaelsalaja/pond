@@ -1,4 +1,16 @@
 import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
   InMemoryTransport,
   isJSONRPCResultResponse,
 } from "@modelcontextprotocol/server";
@@ -6,8 +18,16 @@ import type {
   JSONRPCRequest,
   JSONRPCResultResponse,
 } from "@modelcontextprotocol/server";
+import type { JsonObject } from "@pond/schema/json";
+import Database from "better-sqlite3";
+import { app } from "electron";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { closeDb, initializePondSchema } from "../../../db";
+import { writeBundleJson } from "../../../lib/library-config";
+import { writeLibraryPointer } from "../../../lib/library-pointer";
+import { invalidatePaths } from "../../../paths";
+import { invalidatePrefs } from "../../prefs";
 import { MCP_APP_MIME_TYPE, SAVES_VIEW_URI } from "./saves-view";
 import { createPondServer, loadPondSkills } from "./server";
 
@@ -230,3 +250,174 @@ describe("pond mcp server", () => {
     expect(wrapUp).toContain(String.raw`scope \"project:pond\"`);
   });
 });
+
+function nativeSqliteAvailable() {
+  try {
+    new Database(":memory:").close();
+    return true;
+  } catch (error) {
+    if (process.versions.electron) throw error;
+    return false;
+  }
+}
+
+function snapshot(root: string) {
+  return readdirSync(root, { recursive: true, encoding: "utf8" })
+    .sort()
+    .map((file) => {
+      const path = join(root, file);
+      const stat = statSync(path);
+      return {
+        file,
+        size: stat.size,
+        mtime: stat.mtimeMs,
+        bytes: stat.isFile() ? readFileSync(path) : null,
+      };
+    });
+}
+
+function seed(root: string, appData: string, id: string, indexed = true) {
+  const path = join(root, id + ".pond");
+  mkdirSync(path);
+  writeFileSync(
+    join(path, "metadata.json"),
+    JSON.stringify({ id, name: "Pond " + id }),
+  );
+  writeBundleJson(join(path, "settings.json"), {});
+  if (indexed) {
+    const db = new Database(join(appData, "indexes", id + ".db"));
+    try {
+      initializePondSchema(db, () => false);
+      db.prepare(
+        "INSERT INTO saves (id, source, source_id, url, title, status, saved_at) VALUES ('shared','web','shared','https://example.com',?,'complete',1700000000000)",
+      ).run("Save " + id);
+    } finally {
+      db.close();
+    }
+  }
+  return path;
+}
+
+it.skipIf(!nativeSqliteAvailable())(
+  "reads each selected Library without changing its files or the open Library",
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), "pond-mcp-libraries-"));
+    const appData = join(root, "app-data");
+    const oldPath = app.getPath("userData");
+    mkdirSync(join(appData, "indexes"), { recursive: true });
+    closeDb();
+    app.setPath("userData", appData);
+    invalidatePaths();
+    invalidatePrefs();
+    try {
+      const a = seed(root, appData, "A");
+      const b = seed(root, appData, "B");
+      const c = seed(root, appData, "C");
+      const d = seed(root, appData, "D", false);
+      const hidden = seed(root, appData, "hidden", false);
+      writeFileSync(
+        join(appData, "recent-libraries.json"),
+        JSON.stringify(
+          [a, b, c, d, hidden].map((path, lastOpened) => ({
+            path,
+            lastOpened,
+            hidden: path === hidden,
+          })),
+        ),
+      );
+      writeLibraryPointer(a);
+      const before = snapshot(b);
+      const { call } = await connect();
+      async function tool(name: string, args: JsonObject = {}, error = false) {
+        const reply = z
+          .object({
+            isError: z.boolean().optional(),
+            content: z.array(z.object({ text: z.string() })),
+          })
+          .parse(await call("tools/call", { name, arguments: args }));
+        const text = reply.content[0]?.text ?? "";
+        expect(Boolean(reply.isError), name + " " + text).toBe(error);
+        return z.json().parse(JSON.parse(text));
+      }
+      expect(await tool("list_libraries")).toMatchObject({
+        libraries: [
+          { id: "A", open: true },
+          {
+            id: "B",
+            name: "Pond B",
+            open: false,
+            indexed: true,
+            available: true,
+            lastOpened: 1,
+          },
+          { id: "C", open: false },
+          { id: "D", indexed: false },
+        ],
+      });
+      const read = (library?: string) =>
+        tool(
+          "read_save",
+          library ? { id: "shared", library } : { id: "shared" },
+        );
+      const guest = { id: "B", name: "Pond B" };
+      expect(await read("B")).toMatchObject({
+        library: guest,
+        save: { title: "Save B" },
+      });
+      expect(await tool("library_overview")).toMatchObject({
+        library: { id: "A" },
+        saves: 1,
+      });
+      expect(await read()).toMatchObject({ save: { title: "Save A" } });
+      writeLibraryPointer(c);
+      expect(
+        await Promise.all([read("B"), read(), read("A"), read("B")]),
+      ).toMatchObject([
+        { save: { title: "Save B" } },
+        { save: { title: "Save C" } },
+        { save: { title: "Save A" } },
+        { save: { title: "Save B" } },
+      ]);
+      const reads = {
+        library_overview: {},
+        query_library: { include: ["saves"], orderFolderId: "unused" },
+        search_library: {},
+        grep_library: { query: "Save" },
+        list_folders: {},
+        list_tags: {},
+        list_views: {},
+        find_duplicates: {},
+        view_saves: { ids: ["shared"] },
+        show_saves: { ids: ["shared"] },
+        preview_save: { id: "shared" },
+      };
+      for (const [name, args] of Object.entries(reads)) {
+        expect(await tool(name, { ...args, library: "B" }), name).toMatchObject(
+          { library: guest },
+        );
+      }
+      expect(snapshot(b)).toEqual(before);
+      for (const library of ["unknown", "hidden"]) {
+        expect(await tool("library_overview", { library }, true)).toMatchObject(
+          { reason: "library_unknown" },
+        );
+      }
+      expect(
+        await tool("library_overview", { library: "D" }, true),
+      ).toMatchObject({
+        reason: "library_unindexed",
+        error: expect.stringMatching(/open.*Pond/i),
+      });
+      renameSync(b, join(root, "offline"));
+      expect(
+        await tool("library_overview", { library: "B" }, true),
+      ).toMatchObject({ reason: "library_unavailable" });
+    } finally {
+      closeDb();
+      invalidatePaths();
+      invalidatePrefs();
+      app.setPath("userData", oldPath);
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);

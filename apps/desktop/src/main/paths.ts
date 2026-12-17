@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { appPath } from "./app-paths";
+import { guestLibrary } from "./database/guest";
 import { resolveLibraryId } from "./lib/library-id";
 import {
   classifyLibraryPlacement,
@@ -47,15 +48,13 @@ export function resolvePaths(
   libraryRootOverride?: string,
   appDataOverride?: string,
 ): PondPaths {
+  const guest = guestLibrary.getStore();
+  if (guest) return guest.paths;
   if (cached && !libraryRootOverride && !appDataOverride) {
     return cached;
   }
 
   const appData = ensureDir(appDataOverride ?? appPath("userData"));
-  /** Keep Pond derivatives separate from Chromium's case-insensitive `Cache` directory. */
-  const cache = ensureDir(join(appData, "pond-cache"));
-  const indexesDir = ensureDir(join(appData, "indexes"));
-
   const pointer = readLibraryPointer();
   const root = libraryRootOverride ?? pointer ?? defaultLibraryRoot();
   const open = currentLibraryAnchor();
@@ -73,7 +72,20 @@ export function resolvePaths(
   const libraryId =
     displaced && open ? open.libraryId : resolveLibraryId(root, committed);
 
-  const paths: PondPaths = {
+  cached = libraryPaths(appData, root, libraryId);
+  return cached;
+}
+
+export function libraryPaths(
+  appData: string,
+  root: string,
+  libraryId: string,
+): PondPaths {
+  /** Keep Pond derivatives separate from Chromium's case-insensitive `Cache` directory. */
+  const cache = ensureDir(join(appData, "pond-cache"));
+  const indexesDir = ensureDir(join(appData, "indexes"));
+
+  return {
     appData,
     cache,
     globalDb: join(appData, "global.db"),
@@ -90,9 +102,6 @@ export function resolvePaths(
     tagsFile: join(root, "tags.json"),
     backupDir: join(root, "backup"),
   };
-
-  cached = paths;
-  return paths;
 }
 
 function ensureLibraryDirs(root: string): void {

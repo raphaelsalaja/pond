@@ -7,6 +7,7 @@ import log from "electron-log/main.js";
 import { z } from "zod";
 import type { ConversionQueryResults } from "../../../../shared/conversion-contracts";
 import type { LibraryQueryPage } from "../../../../shared/library-query";
+import { guestLibrary } from "../../../database/guest";
 import { closeDb } from "../../../db";
 import { readLibraryPointer } from "../../../lib/library-pointer";
 import { invalidatePaths, resolvePaths } from "../../../paths";
@@ -14,6 +15,7 @@ import { invalidatePrefs } from "../../prefs";
 import type { ToolResult } from "../complete";
 import { MCP_ACCESS_OFF, mcpToolAllowed } from "../mcp-access";
 import type { McpAccessGroup } from "../mcp-access";
+import { readLibrary } from "./libraries";
 import type { listSavedViews } from "./library";
 
 export type McpToolBody =
@@ -32,7 +34,13 @@ export function jsonResult(value: McpToolBody): CallToolResult {
     : { content: [{ type: "text", text }] };
 }
 
+export function identified<T extends object>(value: T) {
+  const library = guestLibrary.getStore()?.library;
+  return library ? { ...value, library } : value;
+}
+
 export function structuredResult(value: JsonObject): CallToolResult {
+  value = identified(value);
   return ErrorBodySchema.safeParse(value).success
     ? jsonResult(value)
     : {
@@ -45,19 +53,30 @@ export function errorResult(error: string): CallToolResult {
   return jsonResult({ error });
 }
 
-/** MCP hosts keep this process alive across Library switches in the app, so reopen the index when the pointer moves. */
-function followActiveLibrary(): void {
+const activeCalls = new Set<Promise<CallToolResult>>();
+
+let switching: Promise<void> | undefined;
+
+async function followActiveLibrary(): Promise<void> {
+  if (switching) return switching;
   const pointer = readLibraryPointer();
   if (!pointer || pointer === resolvePaths().libraryRoot) return;
-  log.info("[pond mcp] following Library switch", pointer);
-  closeDb();
-  invalidatePaths();
+  switching = Promise.allSettled(activeCalls)
+    .then(() => {
+      closeDb();
+      invalidatePaths();
+      log.info("[pond mcp] following Library switch", pointer);
+    })
+    .finally(() => {
+      switching = undefined;
+    });
+  return switching;
 }
 
 export async function accessError(
   group: McpAccessGroup,
 ): Promise<string | null> {
-  followActiveLibrary();
+  await followActiveLibrary();
   invalidatePrefs();
   return (await mcpToolAllowed(group)) ? null : MCP_ACCESS_OFF[group];
 }
@@ -70,8 +89,24 @@ export function withAccess<Args>(
   ) => CallToolResult | Promise<CallToolResult>,
 ) {
   return async (args: Args, ctx: ServerContext): Promise<CallToolResult> => {
-    const denied = await accessError(group);
-    if (denied) return errorResult(denied);
-    return run(args, ctx);
+    const call = accessError(group).then((denied) =>
+      denied ? errorResult(denied) : run(args, ctx),
+    );
+    activeCalls.add(call);
+    try {
+      return await call;
+    } finally {
+      activeCalls.delete(call);
+    }
   };
+}
+
+export function withLibrary<Args extends { library?: string }>(
+  run: (args: Args) => Promise<CallToolResult>,
+) {
+  return withAccess<Args>("search", (args) =>
+    args.library === undefined
+      ? run(args)
+      : readLibrary(args.library, () => run(args)),
+  );
 }

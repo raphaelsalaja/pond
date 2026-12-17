@@ -11,6 +11,8 @@ Pond keeps every Save on the person's own computer. Nothing you read leaves it u
 
 ## Find
 
+Reads use the open Library by default. When the person names a Library, call \`list_libraries\` and pass its id as \`library\` on every read, including previews and later pages. Keep Save ids with their Library. Navigation, edits, exports and memory use the open Library.
+
 - Start with \`library_overview\` to learn the size, sources, folders and tags.
 - Use \`search_library\` for requests by meaning, such as "that poster with the blue gradient". Pass \`detail: "concise"\` when you only need ids and titles.
 - Use \`query_library\` for exact lists: a folder, a tag, a source, a date range, or a sort. Follow \`nextCursor\` to page.
@@ -60,4 +62,4 @@ Pond keeps every Save on the person's own computer. Nothing you read leaves it u
 `;
 
 export const POND_INSTRUCTIONS =
-  "Pond is the person's local library of saved posts, images, videos, articles and files, stored on their computer. Start with library_overview. Use search_library for requests by meaning, query_library for exact filters and paging, grep_library for exact words, and read_save for a Save's text. Use view_saves to look at images and show_saves to show results. open_save and apply_filter move the Pond window. Read pond://memory/overview at the start of a session, call recall before you say you don't know the person's preferences or a project's state, and save distilled facts and decisions with remember. Use list_operations to discover Library actions, run_read_operation for reads and run_operation for edits. To save links, check saves.intakeSettings and use saves.addLinks. A tool group that's off in Settings returns an error naming the setting.";
+  "Pond is the person's local library of saved posts, images, videos, articles and files, stored on their computer. Use list_libraries to find a named Library and pass its id as library on every read. Otherwise start with library_overview for the open Library. Use search_library for requests by meaning, query_library for exact filters and paging, grep_library for exact words, and read_save for a Save's text. Use view_saves to look at images and show_saves to show results. open_save and apply_filter move the Pond window. Read pond://memory/overview at the start of a session, call recall before you say you don't know the person's preferences or a project's state, and save distilled facts and decisions with remember. Use list_operations to discover Library actions, run_read_operation for reads and run_operation for edits. To save links, check saves.intakeSettings and use saves.addLinks. A tool group that's off in Settings returns an error naming the setting.";
