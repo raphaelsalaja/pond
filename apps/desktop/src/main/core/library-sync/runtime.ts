@@ -2,6 +2,7 @@
 import { hostname } from "node:os";
 import { createS3Store } from "@pond/sync";
 import { net } from "electron";
+import log from "electron-log/main.js";
 import { deleteSecret, getSecret, setSecret } from "../../keychain";
 import { appDataRoot } from "../../paths";
 import { machineId } from "./machine-id";
@@ -32,6 +33,9 @@ export const librarySync = createLibrarySyncService({
   appData: appDataRoot(),
   isOnline: () => net.isOnline(),
   deviceName,
-  machineId,
+  machineId: () =>
+    machineId((cause) =>
+      log.warn("[pond sync] couldn't read this computer's id", cause),
+    ),
   afterSync: (root) => processRequests(root, requestHandlers),
 });

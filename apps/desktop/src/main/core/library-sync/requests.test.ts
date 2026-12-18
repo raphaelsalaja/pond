@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { machineId } from "./machine-id";
 import { pendingRequests, publishRequest } from "./publish-request";
 import { processRequests } from "./requests";
 import type { RequestHandlers } from "./requests";
@@ -209,3 +210,40 @@ it("keeps staged bytes invisible and cleans up an interrupted publication", asyn
     "sample",
   );
 });
+
+it.skipIf(!machineId())(
+  "sweeps only dead local stages after checking edit access",
+  async () => {
+    const root = library({});
+    const dir = join(root, "requests");
+    const filePath = join(root, "example.txt");
+    writeFileSync(filePath, "example");
+    await publishRequest(root, { filePath }, async () => {
+      const [live] = readdirSync(dir);
+      if (!live) throw new Error("Expected a staging folder");
+      const dead = live.replace(`-${process.pid}-`, "-2147483647-");
+      expect(dead).not.toBe(live);
+      const foreign = dead.replace(
+        /^\.mcp-[a-f0-9]{24}/,
+        ".mcp-" + "0".repeat(24),
+      );
+      const legacy = ".mcp-abcdef";
+      for (const name of [dead, foreign, legacy]) {
+        mkdirSync(join(dir, name));
+        writeFileSync(join(dir, name, "partial"), "bytes");
+      }
+      const capture = { url: "https://example.org/sweep" };
+      await expect(
+        publishRequest(root, capture, async () => {
+          throw new Error("revoked");
+        }),
+      ).rejects.toThrow("revoked");
+      expect(existsSync(join(dir, dead, "partial"))).toBe(true);
+      await publishRequest(root, capture, async () => {});
+      expect(existsSync(join(dir, dead))).toBe(false);
+      expect(readdirSync(dir)).toEqual(
+        expect.arrayContaining([live, foreign, legacy]),
+      );
+    });
+  },
+);

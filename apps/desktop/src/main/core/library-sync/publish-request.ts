@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { constants, createWriteStream } from "node:fs";
 import {
   open,
@@ -13,6 +13,8 @@ import {
 import { basename, isAbsolute, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { PondError } from "../../lib/pond-error";
+import { isProcessAlive } from "../../single-instance";
+import { machineId } from "./machine-id";
 import {
   MCP_DEVICE,
   REQUEST_FILE,
@@ -98,6 +100,29 @@ export async function pendingRequests(root: string) {
   return pending;
 }
 
+/** A synced folder can belong to a live writer on another machine. Only local PIDs are meaningful here. */
+async function stageRequest(dir: string, authorize: () => Promise<void>) {
+  const machine = machineId();
+  if (!machine) return mkdtemp(join(dir, ".mcp-"));
+  const host = createHash("sha256")
+    .update(machine)
+    .update(dir)
+    .digest("hex")
+    .slice(0, 24);
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const owner = /^\.mcp-([a-f0-9]{24})-([1-9]\d{0,9})-[a-zA-Z0-9]{6}$/.exec(
+      entry.name,
+    );
+    if (owner?.[1] !== host) continue;
+    const pid = Number(owner[2]);
+    if (pid > 2_147_483_647 || isProcessAlive(pid)) continue;
+    await authorize();
+    await rm(join(dir, entry.name), { recursive: true, force: true });
+  }
+  return mkdtemp(join(dir, `.mcp-${host}-${process.pid}-`));
+}
+
 /** Serialize link lookup and publication across concurrent calls on this server. */
 let links = Promise.resolve();
 export function publishRequest(
@@ -151,7 +176,7 @@ async function publish(
       if (!(await requestDirectory(root))) throw error;
     }
   }
-  const stage = await mkdtemp(join(dir, ".mcp-"));
+  const stage = await stageRequest(dir, authorize);
   const target = join(dir, id);
   try {
     if (file)
