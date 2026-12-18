@@ -76,7 +76,7 @@ it("shows one row with Turn On instead of the clients while every access is off"
     );
     await settle();
     const card = () => host.querySelector('[class*="item-description"]');
-    expect(host.textContent).toContain("Applies to Fonts on this Mac.");
+    expect(host.textContent).toContain("Applies to Fonts on this computer.");
     expect(host.textContent).toContain("MCP Is Off");
     expect(card()?.hasAttribute("data-error")).toBe(false);
     expect(card()?.textContent).toBe(

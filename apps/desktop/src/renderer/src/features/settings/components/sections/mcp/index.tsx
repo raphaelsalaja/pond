@@ -149,7 +149,7 @@ function AccessSection() {
       <Settings.SectionDetails>
         <Settings.SectionTitle>Settings</Settings.SectionTitle>
         <Settings.SectionDescription>
-          Applies to {info?.name ?? "this library"} on this Mac.
+          Applies to {info?.name ?? "this library"} on this computer.
         </Settings.SectionDescription>
       </Settings.SectionDetails>
       <Settings.List>

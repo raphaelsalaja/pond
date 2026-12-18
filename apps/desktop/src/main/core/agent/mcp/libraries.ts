@@ -150,7 +150,7 @@ export async function editLibrary(
   if (!entry.info.available)
     return failure(
       "library_unavailable",
-      "Make this Library available on this Mac.",
+      "Make this Library available on this computer.",
     );
   if (!entry.info.access.edit) return failure("forbidden", MCP_ACCESS_OFF.edit);
   if (entry.info.open) {
@@ -199,12 +199,12 @@ export async function readLibrary(
   if (!info.available)
     return failure(
       "library_unavailable",
-      "Ask the person to make this Library available on this Mac.",
+      "Ask the person to make this Library available on this computer.",
     );
   if (!info.indexed)
     return failure(
       "library_unindexed",
-      "Ask the person to open this Library in Pond once on this Mac.",
+      "Ask the person to open this Library in Pond once on this computer.",
     );
   const paths = libraryPaths(appData, path, id);
   const wal = index + "-wal";
@@ -287,6 +287,6 @@ export async function readLibrary(
 function staleIndex() {
   return failure(
     "library_index_stale",
-    "The local index may be out of date. Open this Library in Pond on this Mac to pick up changes from another computer.",
+    "The local index may be out of date. Open this Library in Pond on this computer to pick up changes from another computer.",
   );
 }

@@ -159,7 +159,7 @@ it("says what connected apps can do and which clients use Pond", async () => {
     expect(card?.textContent).toBe("On · Apps can search, open, and export");
     expect(host.textContent).toContain("8 Clients");
     expect(host.textContent).toContain("Settings");
-    expect(host.textContent).toContain("Applies to Fonts on this Mac.");
+    expect(host.textContent).toContain("Applies to Fonts on this computer.");
 
     const cursor = host.querySelector('[aria-label="Cursor Actions"]');
     expect(cursor).not.toBeNull();

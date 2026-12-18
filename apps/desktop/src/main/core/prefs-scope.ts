@@ -117,7 +117,7 @@ export function normalizeStoredPrefs(stored: StoredPrefsInput): StoredPrefs {
   if (!isStoredPrefs(stored)) return { version: 3, app: {}, pending: null };
   const agent = stored.app.agent;
   if (!agent || agent.mcpAccess) return stored;
-  /** Every Library inherits the old switches until its first change on this Mac. */
+  /** Every Library inherits the old switches until its first change on this computer. */
   const legacy = LegacyAccessSchema.parse(agent);
   const defaults = {
     search: legacy.mcpSearch,
