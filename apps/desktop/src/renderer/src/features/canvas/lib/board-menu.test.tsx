@@ -26,6 +26,28 @@ function labels(target: MenuTarget): Array<unknown> {
   );
 }
 
+describe("the background grid in the board menu", () => {
+  const PANE = { kind: "pane", minimap: true, grid: true } as const;
+
+  it("offers to hide the grid while it shows", () => {
+    expect(labels(PANE)).toContain("Hide Background Grid");
+    expect(labels(PANE)).not.toContain("Show Background Grid");
+  });
+
+  it("offers to show the grid once it is hidden", () => {
+    expect(labels({ ...PANE, grid: false })).toContain("Show Background Grid");
+  });
+
+  it("runs the grid command", () => {
+    const run = vi.fn();
+    const hide = boardItems(PANE, run).find(
+      (entry) => "label" in entry && entry.label === "Hide Background Grid",
+    );
+    if (hide && "onClick" in hide) hide.onClick?.();
+    expect(run).toHaveBeenCalledWith({ type: "grid" });
+  });
+});
+
 describe("save details in the board menu", () => {
   it("offers to hide details while a selected Save shows them", () => {
     expect(labels(NODES)).toContain("Hide Details");

@@ -252,6 +252,8 @@ export function saveGridColumns(count: number): number {
 }
 
 const contentFields = {
+  /** Shows the dotted background. Canvases written before the toggle existed keep it. */
+  grid: z.boolean().default(true),
   viewport: CanvasViewportSchema,
   items: z.array(CanvasItemSchema).max(CANVAS_ITEM_LIMIT),
   connectors: z.array(CanvasConnectorSchema).max(10_000),

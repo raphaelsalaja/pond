@@ -1,4 +1,4 @@
-import type { Entry } from "./protocol";
+import type { Entry, TagRename, Version } from "./protocol";
 import { versionId } from "./protocol";
 
 /** What the file on disk was when this device last synced it. */
@@ -28,6 +28,10 @@ export interface StateStore {
   getHeads(path: string): Array<string>;
   setHeads(path: string, heads: Array<string>): void;
   headPaths(): Array<string>;
+  /** Paths with multiple current versions, if the store can select them directly. */
+  conflictedPaths?(): Array<string>;
+  /** Paths whose sole current version references any of these tag IDs. */
+  pathsWithTagIds?(ids: Array<string>): Array<string>;
   getCursor(device: string): number;
   setCursor(device: string, seq: number): void;
   hasChunk(id: string): boolean;
@@ -116,6 +120,55 @@ export function commonAncestor(
     if (fromA.has(id)) return id;
   }
   return null;
+}
+
+export function sharedHeads(
+  state: StateStore,
+  folded: Array<string>,
+  next: string,
+): Array<Entry> {
+  const previous = new Set<string>();
+  for (const head of folded) {
+    for (const id of ancestry(state, head)) previous.add(id);
+  }
+  const shared: Array<Entry> = [];
+  const replaced = new Set<string>();
+  for (const id of ancestry(state, next)) {
+    if (!previous.has(id)) continue;
+    const entry = state.getEntry(id);
+    if (!entry) continue;
+    shared.push(entry);
+    for (const parent of entry.basedOn) replaced.add(versionId(parent));
+  }
+  return shared.filter(
+    (entry) => !entry.deleted && !replaced.has(versionId(entry.version)),
+  );
+}
+
+export function catalogHistory(
+  state: StateStore,
+  shared: Array<Entry> = [],
+  heads = state.getHeads("tags.json"),
+) {
+  const seen = new Set(shared.map((entry) => versionId(entry.version)));
+  const changes: Array<TagRename & { version: Version; mtimeMs: number }> = [];
+  const pending = [...heads];
+  while (pending.length) {
+    const id = pending.pop();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const entry = state.getEntry(id);
+    if (!entry || entry.path !== "tags.json" || entry.deleted) continue;
+    for (const rename of entry.tagRenames ?? []) {
+      changes.push({
+        ...rename,
+        version: entry.version,
+        mtimeMs: entry.mtimeMs,
+      });
+    }
+    pending.push(...entry.basedOn.map(versionId));
+  }
+  return changes;
 }
 
 /**

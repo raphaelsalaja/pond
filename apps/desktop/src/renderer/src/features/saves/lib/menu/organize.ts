@@ -67,7 +67,7 @@ function buildFolderItems(
       label: "New Folder",
       icon: glyph(IconFolderPlus),
       hidden: batch,
-      onClick: () => createFolderWithSaves(ids),
+      onClick: () => void createFolderWithSaves(ids),
     },
   ];
 }
@@ -145,7 +145,7 @@ function buildAddItems(
       label: `New Folder with ${formatPlural(ids.length, { one: "Save", other: "Saves" })}`,
       icon: glyph(IconFolderPlus),
       hidden: !batch || allTrashed,
-      onClick: () => createFolderWithSaves(ids),
+      onClick: () => void createFolderWithSaves(ids),
     },
     {
       type: "submenu",

@@ -71,13 +71,14 @@ it("shows the folder tree and assigns a folder as soon as it is picked", async (
   });
 });
 
-it("creates a folder from the search", async () => {
-  const created = Promise.withResolvers<QueryInput<"folders.create">>();
+it("creates a folder from the search with the Saves in one step", async () => {
+  const created =
+    Promise.withResolvers<QueryInput<"folders.createWithSaves">>();
   bridge.use({
     query: {
-      "folders.create": (input) => {
+      "folders.createWithSaves": (input) => {
         created.resolve(input);
-        return folder(input.name, input.parentId ?? null);
+        return { ...folder(input.name, input.parentId ?? null), undoId: null };
       },
     },
   });
@@ -102,7 +103,11 @@ it("creates a folder from the search", async () => {
     throw new Error("Missing Create row");
   }
   await act(async () => create.click());
-  expect(await created.promise).toEqual({ name: "Moodboards" });
+  expect(await created.promise).toEqual({
+    name: "Moodboards",
+    parentId: null,
+    saveIds: ["save-1"],
+  });
 });
 
 async function reopen(mode: "multiple" | "recent") {

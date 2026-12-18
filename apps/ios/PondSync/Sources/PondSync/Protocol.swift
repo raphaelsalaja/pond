@@ -23,6 +23,14 @@ public struct Version: Codable, Hashable, Sendable {
   }
 }
 
+struct TagRef: Codable, Hashable, Sendable {
+  let id, name: String
+}
+
+struct TagRename: Codable, Hashable, Sendable {
+  let id, from, to: String
+}
+
 /// One state of one file: its content, or that it was deleted.
 public struct Entry: Codable, Hashable, Sendable {
   /// Relative to the Library root, `/`-separated, NFC.
@@ -39,6 +47,8 @@ public struct Entry: Codable, Hashable, Sendable {
   public var chunks: [String]
   /// Base64 of the whole file, for files of 8 KiB or less.
   public var inline: String?
+  var tagRenames: [TagRename]?
+  var tagRefs: [TagRef?]?
 }
 
 /// `v1/devices/<device>/log/<seq>`: what one device changed in one sync.

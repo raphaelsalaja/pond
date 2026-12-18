@@ -12,6 +12,7 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { customOrder } from "../../shared/custom-order";
 import { writeBundleJson } from "../lib/library-config";
 import { StoredInfoDocSchema } from "../lib/library-format";
 import { exportFiles } from "./export-files";
@@ -164,13 +165,9 @@ describe("copy into an inactive library", () => {
     const preferences = JSON.parse(
       await readFile(join(target, "settings.json"), "utf8"),
     ).data;
-    expect(
-      preferences.folderViews[info.folderIds[0] ?? "missing"],
-    ).toMatchObject({
-      icon: "bookmark",
-      layout: "grid",
-      manualOrder: [info.id],
-    });
+    const folderView = preferences.folderViews[info.folderIds[0] ?? "missing"];
+    expect(folderView).toMatchObject({ icon: "bookmark", layout: "grid" });
+    expect(customOrder(folderView)).toEqual([info.id]);
     expect(preferences.folderRules[info.folderIds[0] ?? "missing"]).toEqual({
       automaticTags: ["Research"],
     });

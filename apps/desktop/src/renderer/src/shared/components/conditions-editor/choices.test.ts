@@ -30,6 +30,7 @@ describe("smart folder rule choices", () => {
         { value: "Motion", label: "Motion", crumb: "Craft" },
         { value: "Design", label: "Design" },
       ],
+      sources: [],
     });
   });
 });

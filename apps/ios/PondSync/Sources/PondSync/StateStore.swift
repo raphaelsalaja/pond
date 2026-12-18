@@ -11,9 +11,25 @@ public protocol StateStore: AnyObject, Sendable {
   func heads(_ path: String) throws -> [String]
   func setHeads(_ path: String, _ heads: [String]) throws
   func headPaths() throws -> [String]
+  func conflictedPaths() throws -> [String]
+  func pathsWithTagIDs(_ ids: Set<String>) throws -> [String]
   func cursor(_ device: String) throws -> Int
   func setCursor(_ device: String, _ seq: Int) throws
   func transaction<T>(_ run: () throws -> T) throws -> T
+}
+
+public extension StateStore {
+  func conflictedPaths() throws -> [String] {
+    try headPaths().filter { try heads($0).count > 1 }
+  }
+
+  func pathsWithTagIDs(_ ids: Set<String>) throws -> [String] {
+    try headPaths().filter { path in
+      let versions = try heads(path)
+      guard versions.count == 1, let head = versions.first, let tags = try entry(head)?.tagRefs else { return false }
+      return !ids.isDisjoint(with: tags.compactMap { $0?.id })
+    }
+  }
 }
 
 /// A `StateStore` in memory, for tests and previews.
@@ -64,6 +80,32 @@ enum History {
   static func commonAncestor(_ state: StateStore, _ a: String, _ b: String) throws -> String? {
     let fromA = Set(try ancestry(state, a))
     return try ancestry(state, b).first { fromA.contains($0) }
+  }
+
+  static func sharedHeads(_ state: StateStore, _ folded: [String], _ next: String) throws -> [Entry] {
+    let previous = Set(try folded.flatMap { try ancestry(state, $0) })
+    var shared: [Entry] = []
+    var replaced = Set<String>()
+    for id in try ancestry(state, next) where previous.contains(id) {
+      guard let entry = try state.entry(id) else { continue }
+      shared.append(entry)
+      replaced.formUnion(entry.basedOn.map(\.id))
+    }
+    return shared.filter { !$0.deleted && !replaced.contains($0.version.id) }
+  }
+
+  static func tagRenames(
+    _ state: StateStore, _ heads: [String], since shared: [Entry] = []
+  ) throws -> [TagRename] {
+    var seen = Set(shared.map(\.version.id))
+    var pending = heads
+    var changes: [Entry] = []
+    while let id = pending.popLast() {
+      guard seen.insert(id).inserted, let entry = try state.entry(id), entry.path == "tags.json", !entry.deleted else { continue }
+      if entry.tagRenames != nil { changes.append(entry) }
+      pending.append(contentsOf: entry.basedOn.map(\.id))
+    }
+    return changes.sorted(by: LibraryReader.newerFirst).flatMap { $0.tagRenames ?? [] }
   }
 
   /// Versions the ancestry of `ids` names but this device has no entry for.

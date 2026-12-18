@@ -73,6 +73,39 @@ import Testing
     #expect(merged.tags == ["phone"])
   }
 
+  @Test(arguments: [0, LibraryWriter.inlineBytes])
+  func phoneAssignmentFollowsARenameItHasNotReceived(noteLength: Int) async throws {
+    let (library, store, keys) = try await open()
+    let computer = try LibraryWriter(remote: store, keys: keys, state: MemoryState(), deviceName: "Studio")
+    let staged = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: staged) }
+    func catalog(_ tags: String) async throws {
+      try Data(#"{"tags":[\#(tags)]}"#.utf8).write(to: staged)
+      try await computer.commit([.write(path: "tags.json", file: staged)])
+    }
+
+    try await catalog(#"{"id":"t1","name":"sea"}"#)
+    try await library.refresh()
+    try await catalog(#"{"id":"t1","name":"ocean"},{"id":"t2","name":"sea"}"#)
+
+    let folder = "items/s3.info"
+    let notes = String(repeating: "x", count: noteLength)
+    let local = try await library.edit(folder: folder, [.notes(notes), .tags(["dusk", "Sea"])])
+    #expect(local.tags == ["dusk", "Sea"])
+    try await library.edit(folder: folder, [.title("Waves")])
+    try await library.edit(folder: "items/s1.info", [.title("Tide")])
+    try await library.refresh()
+
+    let synced = try #require(try await library.save(folder: folder))
+    #expect(synced.tags == ["dusk", "ocean"])
+    #expect(synced.title == "Waves")
+    let retitled = try #require(try await library.save(folder: "items/s1.info"))
+    #expect(retitled.tags == ["ocean", "blue"])
+    let fresh = try #require(try await read(store, keys, "\(folder)/info.json"))
+    #expect(fresh["tags"] == .array([.string("dusk"), .string("ocean")]))
+    #expect(try await library.refresh() == 0)
+  }
+
   @Test func trashRestoreAndDeleteForever() async throws {
     let (library, store, keys) = try await open()
     let total = try await library.count()

@@ -306,8 +306,10 @@ export function contentOf(
   nodes: ReadonlyArray<CanvasNode>,
   edges: ReadonlyArray<ConnectorEdge>,
   viewport: CanvasViewport,
+  grid: boolean,
 ): CanvasContent {
   return {
+    grid,
     viewport: {
       x: round(viewport.x),
       y: round(viewport.y),

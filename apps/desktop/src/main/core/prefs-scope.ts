@@ -62,6 +62,7 @@ const APP_PREF_KEYS = [
   "extension",
   "folderAppearance",
   "folderTemplates",
+  "canvas",
 ] as const satisfies ReadonlyArray<AppPrefKey>;
 
 const _DEFAULT_APP_PREFS: AppPrefs = pickPrefs(DEFAULT_PREFS, APP_PREF_KEYS);
@@ -155,6 +156,7 @@ function mergeAll(base: Prefs, patch: DeepPartial<Prefs>): Prefs {
       channels: { ...base.inbox.channels, ...patch.inbox?.channels },
     },
     inboxDisplay: { ...base.inboxDisplay, ...patch.inboxDisplay },
+    canvas: { ...base.canvas, ...patch.canvas },
     window: { ...base.window, ...patch.window },
     system: { ...base.system, ...patch.system },
     quickCapture: { ...base.quickCapture, ...patch.quickCapture },

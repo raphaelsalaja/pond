@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { mergeJson } from "./merge";
+import tagCases from "../test-vectors/save-tags.json";
+import { mergeJson, mergeSaveTags } from "./merge";
 
 describe("mergeJson", () => {
   it("keeps edits to different keys from both sides", () => {
@@ -99,5 +100,22 @@ describe("mergeJson", () => {
       both: "ours",
       b: 2,
     });
+  });
+});
+
+describe("mergeSaveTags", () => {
+  it.each(tagCases)("$name", ({ base, older, newer, expected }) => {
+    expect(mergeSaveTags(base, older, newer)).toEqual(expected);
+  });
+
+  it("keeps both initial lists without a shared version", () => {
+    expect(mergeSaveTags(undefined, ["red"], ["blue"])).toEqual([
+      "red",
+      "blue",
+    ]);
+  });
+
+  it("leaves malformed tags to the normal JSON merge", () => {
+    expect(mergeSaveTags([42], [], ["sky"])).toBeUndefined();
   });
 });

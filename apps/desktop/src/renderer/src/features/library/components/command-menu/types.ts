@@ -23,6 +23,8 @@ export type MenuPage =
       /** What the title names, shown before it in the breadcrumb. */
       context?: string;
       entries: ReadonlyArray<MenuEntry>;
+      /** Builds an entry from the typed text, offered below the matches, such as Create “Name”. */
+      create?: (query: string) => MenuEntry | null;
     }
   | { kind: "views"; key: string; title: string };
 
@@ -42,6 +44,8 @@ export interface MenuEntry {
   /** Key glyphs for entries that come from a menu spec rather than a shortcut id. */
   keys?: ReadonlyArray<string>;
   checked?: boolean;
+  /** Left out once a query is typed, for an action the page's typed-text entry replaces. */
+  hideWhileSearching?: boolean;
   /** Lowest score while a query is active, for entries matched on text the label doesn't show. */
   scoreFloor?: number;
   /** Multiplies the label score, so near ties go to commands. */

@@ -1,11 +1,12 @@
 import { saves, tags } from "@pond/schema/db";
 import { applyInboxChange } from "@pond/schema/inbox";
+import { tagKey } from "@pond/schema/label-name";
 import type { Transaction } from "@pond/schema/tx";
 import { inArray } from "drizzle-orm";
 import type { BulkEdit } from "../../shared/bulk-contracts";
 import type { UndoableChange } from "../../shared/query-contracts-shared";
 import type { Db } from "../db";
-import { appendTags, indexTags, planTagRegistryUpdates, tagKey } from "./tags";
+import { appendTags, indexTags, planTagRegistryUpdates } from "./tags";
 
 export async function bulkEditSaves(
   input: BulkEdit,

@@ -1,11 +1,26 @@
 import { createHash, randomBytes } from "node:crypto";
+import { isJsonObject } from "@pond/schema/json";
+import { tagKey } from "@pond/schema/label-name";
 import { z } from "zod";
+import {
+  catalogRenames,
+  indexCatalog,
+  catalogAliases,
+  resolveCatalogNames,
+} from "./catalog-renames";
 import type { LibraryKeys } from "./crypto";
 import { chunkId, open, seal } from "./crypto";
 import type { FileStat, LocalFiles } from "./files";
 import { OutsideLibraryError, syncsByDefault } from "./files";
 import type { Json } from "./merge";
-import { formatJson, jsonEqual, mergeJson, parseJson } from "./merge";
+import {
+  formatJson,
+  jsonEqual,
+  mergeJson,
+  mergeSaveTags,
+  saveTags,
+  parseJson,
+} from "./merge";
 import type { Batch, Entry, Head, Snapshot, Version } from "./protocol";
 import {
   BatchSchema,
@@ -18,7 +33,14 @@ import {
 } from "./protocol";
 import type { RemoteStore } from "./remote";
 import type { LocalRecord, StateStore } from "./state";
-import { addEntry, commonAncestor, missingAncestors, sameHeads } from "./state";
+import {
+  addEntry,
+  commonAncestor,
+  missingAncestors,
+  sameHeads,
+  sharedHeads,
+  catalogHistory,
+} from "./state";
 
 export interface SyncEngineOptions {
   remote: RemoteStore;
@@ -151,12 +173,19 @@ function parseVersion(id: string): Version {
 }
 
 /** Newest first: later mtime, then the higher device id, then the higher counter. Every device orders the same way. */
-function compareNewest(a: Entry, b: Entry): number {
+function compareNewest(
+  a: Pick<Entry, "mtimeMs" | "version">,
+  b: Pick<Entry, "mtimeMs" | "version">,
+): number {
   if (a.mtimeMs !== b.mtimeMs) return b.mtimeMs - a.mtimeMs;
   if (a.version.device !== b.version.device) {
     return a.version.device < b.version.device ? 1 : -1;
   }
   return b.version.counter - a.version.counter;
+}
+
+function isSaveInfo(path: string): boolean {
+  return /^(?:items|trash)\/[^/]+\.info\/info\.json$/.test(path);
 }
 
 /**
@@ -226,6 +255,18 @@ function entryTarget(
     bytes: null,
     losers,
     merged,
+  };
+}
+
+function mergedTarget(merged: Json): Target {
+  const bytes = new Uint8Array(Buffer.from(formatJson(merged), "utf8"));
+  return {
+    deleted: false,
+    sha256: sha256Hex(bytes),
+    entry: null,
+    bytes,
+    losers: [],
+    merged: true,
   };
 }
 
@@ -409,6 +450,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     const conflicted = [...paths].filter(
       (path) => state.getHeads(path).length > 1,
     );
+    if (conflicted.some(isSaveInfo)) conflicted.push("tags.json");
     for (;;) {
       const heads = conflicted.flatMap((path) => state.getHeads(path));
       const devices = new Set(
@@ -459,7 +501,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       if (!head || head.seq <= state.getCursor(id)) continue;
       for (const path of await readDevice(id, head)) changed.add(path);
     }
-    await backfill(changed);
     return changed;
   }
 
@@ -586,27 +627,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         state.setRecord(file.path, { ...record, mtimeMs: file.mtimeMs });
         return;
       }
-      const heads = state.getHeads(file.path);
-      const same = heads
-        .map((id) => state.getEntry(id))
-        .find(
-          (entry) =>
-            entry && !entry.deleted && entry.sha256 === prepared.sha256,
-        );
-      if (same) {
-        /**
-         * A current version already holds this exact file: another device sent it, as when two
-         * computers shared one Library before syncing, or this one did and quit before recording it.
-         */
-        state.setRecord(file.path, {
-          size: file.size,
-          mtimeMs: file.mtimeMs,
-          sha256: prepared.sha256,
-          deleted: false,
-          heads: [versionId(same.version)],
-        });
-        return;
-      }
       changes.push({
         path: file.path,
         version: { device: self, counter: 0 },
@@ -617,7 +637,132 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         ...prepared,
       });
     });
-    return changes.sort((a, b) => (a.path < b.path ? -1 : 1));
+    await recordTagIdentities(changes);
+    return changes
+      .filter(needsUpload)
+      .sort((a, b) => (a.path < b.path ? -1 : 1));
+  }
+
+  /** The same bytes can mean a new removal, or a different tag assigned under a reused name. */
+  function needsUpload(change: Entry) {
+    if (change.deleted) return true;
+    const parents = change.basedOn.map(versionId);
+    const same = state
+      .getHeads(change.path)
+      .map((id) => state.getEntry(id))
+      .find(
+        (entry) =>
+          entry &&
+          !entry.deleted &&
+          entry.sha256 === change.sha256 &&
+          (!parents.length ||
+            (sameHeads(entry.basedOn.map(versionId).sort(), parents) &&
+              !change.tagRefs?.some((ref, index) => {
+                const other = entry.tagRefs?.[index];
+                return ref && other && ref.id !== other.id;
+              }))),
+      );
+    if (!same) return true;
+    state.setRecord(change.path, {
+      size: change.size,
+      mtimeMs: change.mtimeMs,
+      sha256: change.sha256,
+      deleted: false,
+      heads: [versionId(same.version)],
+    });
+    return false;
+  }
+
+  /** Reuse local bytes for chunked metadata unless the file changed since preparation. */
+  async function preparedJson(entry: Entry): Promise<Json | null> {
+    if (entry.inline !== undefined) return entryJson(entry);
+    const bytes = await files.read(entry.path, 0, entry.size);
+    if (sha256Hex(bytes) !== entry.sha256) return entryJson(entry);
+    return parseJson(Buffer.from(bytes).toString("utf8"));
+  }
+
+  async function recordTagIdentities(changes: Array<Entry>) {
+    const catalog = changes.find((entry) => entry.path === "tags.json");
+    const saves = changes.filter(
+      (entry) => !entry.deleted && isSaveInfo(entry.path),
+    );
+    if (catalog?.deleted || (!catalog && !saves.length)) return;
+
+    /** Use the local catalog, before applying any other device's changes. */
+    let current: Json;
+    if (catalog) {
+      current = await preparedJson(catalog);
+      if (catalog.basedOn.length) {
+        const previous = catalog.basedOn.flatMap(
+          (version) => state.getEntry(versionId(version)) ?? [],
+        );
+        if (previous.length === catalog.basedOn.length) {
+          const live = previous.filter((entry) => !entry.deleted);
+          const renames = catalogRenames(await mergeLive(live), current);
+          if (renames.length) catalog.tagRenames = renames;
+        }
+      }
+    } else {
+      const record = state.getRecord("tags.json");
+      if (!record || record.deleted || !(await files.stat("tags.json"))) return;
+      const bytes = await files.read("tags.json", 0, record.size);
+      if (sha256Hex(bytes) !== record.sha256) return;
+      current = parseJson(Buffer.from(bytes).toString("utf8"));
+    }
+    const index = indexCatalog(current);
+    if (!index?.keys.size) return;
+    await mapLimit(saves, concurrency, async (entry) => {
+      const tags = saveTags(await preparedJson(entry));
+      if (!tags?.length) return;
+      const refs = tags.map((tag) => {
+        const id = index.keys.get(tagKey(tag));
+        const name = id && index.names.get(id);
+        return id && name ? { id, name } : null;
+      });
+      if (refs.some((ref) => ref !== null)) entry.tagRefs = refs;
+    });
+  }
+
+  async function readCatalog(heads: Array<string>) {
+    const live = heads
+      .flatMap((id) => state.getEntry(id) ?? [])
+      .filter((entry) => !entry.deleted);
+    return indexCatalog(await mergeLive(live));
+  }
+
+  async function loadTagCatalog() {
+    const index = await readCatalog(state.getHeads("tags.json"));
+    if (!index) return undefined;
+    const history = catalogHistory(state).sort(compareNewest);
+    const aliases = catalogAliases(index, history);
+    return { ...index, aliases };
+  }
+
+  let catalog: ReturnType<typeof loadTagCatalog> | undefined;
+  function currentCatalog() {
+    return (catalog ??= loadTagCatalog());
+  }
+
+  /** A Save's assignment and a rename can arrive in either order, even without a Save conflict. */
+  async function projectTags(entry: Entry, value: Json) {
+    const refs = entry.tagRefs;
+    if (!refs || !isSaveInfo(entry.path) || !isJsonObject(value)) return value;
+    const tags = saveTags(value);
+    if (!tags || refs.length !== tags.length) return value;
+    const index = await currentCatalog();
+    if (!index) return value;
+    const names = tags.map((name, i) => {
+      const ref = refs[i];
+      if (!ref) return name;
+      const current = index.names.get(ref.id);
+      return current && current !== ref.name ? current : name;
+    });
+    if (
+      jsonEqual(tags, names) ||
+      new Set(names.map(tagKey)).size !== names.length
+    )
+      return value;
+    return { ...value, tags: names };
   }
 
   async function writeSnapshot(seq: number): Promise<void> {
@@ -734,25 +879,65 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   }
 
   /** Merges every live version of a JSON file, oldest first, so the newest edit wins where two touched the same value. */
-  async function mergeLive(live: Array<Entry>): Promise<Json | null> {
+  async function mergeLive(
+    live: Array<Entry>,
+    bases = new Map<string, Json>(),
+  ): Promise<Json | null> {
     const oldestFirst = [...live].sort((a, b) => compareNewest(b, a));
     const [first, ...rest] = oldestFirst;
+    const key = JSON.stringify(
+      oldestFirst.map((entry) => versionId(entry.version)),
+    );
+    const cached = bases.get(key);
+    if (cached !== undefined) return cached;
     if (!first) return null;
-    let merged = await entryJson(first);
+    let merged = await projectTags(first, await entryJson(first));
     if (merged === null) return null;
+    const save = isSaveInfo(first.path);
     const folded = [versionId(first.version)];
     for (const entry of rest) {
-      const theirs = await entryJson(entry);
+      const theirs = await projectTags(entry, await entryJson(entry));
       if (theirs === null) return null;
       const id = versionId(entry.version);
       const baseId = folded
         .map((done) => commonAncestor(state, done, id))
         .find((found) => found !== null);
       const baseEntry = baseId ? state.getEntry(baseId) : null;
-      const base = baseEntry ? await entryJson(baseEntry) : null;
-      merged = mergeJson(base, merged, theirs, false);
+      const base = baseEntry
+        ? await projectTags(baseEntry, await entryJson(baseEntry))
+        : null;
+      const left = save ? saveTags(merged) : undefined;
+      const right = save ? saveTags(theirs) : undefined;
+      const ours = merged;
+      merged = mergeJson(base, ours, theirs, false);
+      if (first.path === "tags.json" && baseEntry) {
+        const shared = sharedHeads(state, folded, id);
+        const changes = catalogHistory(state, shared, [...folded, id]).sort(
+          compareNewest,
+        );
+        merged = resolveCatalogNames(merged, ours, theirs, changes);
+      }
+      if (left && right && !jsonEqual(left, right) && isJsonObject(merged)) {
+        const shared = sharedHeads(state, folded, id);
+        const [only] = shared;
+        const prior =
+          shared.length === 1 && only && versionId(only.version) === baseId
+            ? base
+            : await mergeLive(shared, bases);
+        const tags = mergeSaveTags(
+          isJsonObject(prior) ? prior.tags : undefined,
+          left,
+          right,
+          shared.length ? (await currentCatalog())?.aliases : undefined,
+          shared.length === 1
+            ? only?.tagRefs?.map((ref) => ref?.id ?? null)
+            : undefined,
+        );
+        if (tags) merged = { ...merged, tags };
+      }
       folded.push(id);
     }
+    bases.set(key, merged);
     return merged;
   }
 
@@ -772,7 +957,22 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       };
     }
     const contents = new Set(live.map((entry) => entry.sha256));
-    if (contents.size === 1) return entryTarget(winner, [], false);
+    if (contents.size === 1) {
+      if (!isSaveInfo(path) || !live.some((entry) => entry.tagRefs))
+        return entryTarget(winner, [], false);
+      if (
+        live.every((entry) =>
+          jsonEqual(entry.tagRefs ?? [], winner.tagRefs ?? []),
+        )
+      ) {
+        const bytes = await entryBytes(winner);
+        const value = parseJson(Buffer.from(bytes).toString("utf8"));
+        const projected = await projectTags(winner, value);
+        if (value === projected)
+          return { ...entryTarget(winner, [], false), bytes, entry: null };
+        return mergedTarget(projected);
+      }
+    }
     if (path.endsWith(".json")) {
       const merged = await mergeLive(live);
       if (merged !== null) {
@@ -780,15 +980,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           if (jsonEqual(merged, await entryJson(entry)))
             return entryTarget(entry, [], true);
         }
-        const bytes = new Uint8Array(Buffer.from(formatJson(merged), "utf8"));
-        return {
-          deleted: false,
-          sha256: createHash("sha256").update(bytes).digest("hex"),
-          entry: null,
-          bytes,
-          losers: [],
-          merged: true,
-        };
+        return mergedTarget(merged);
       }
     }
     const losers: Array<Entry> = [];
@@ -835,12 +1027,16 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       .some((id) => state.getEntry(id)?.deleted === false);
   }
 
-  async function applyPath(path: string, report: SyncReport): Promise<void> {
+  async function applyPath(
+    path: string,
+    report: SyncReport,
+    refreshTags: boolean,
+  ): Promise<void> {
     if (!files.includes(path)) return;
     const heads = state.getHeads(path);
     const record = state.getRecord(path);
-    if (heads.length === 0 || (record && sameHeads(heads, record.heads)))
-      return;
+    if (heads.length === 0) return;
+    if (!refreshTags && record && sameHeads(heads, record.heads)) return;
     const target = await resolve(path, heads);
     let local = await files.stat(path);
     let clean = isClean(record, local);
@@ -921,10 +1117,14 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
   /** Paths that fold to one name on a case-insensitive disk are applied one at a time. */
   const folding = new Map<string, Promise<void>>();
-  function applyFolded(path: string, report: SyncReport): Promise<void> {
+  function applyFolded(
+    path: string,
+    report: SyncReport,
+    refreshTags: boolean,
+  ): Promise<void> {
     const key = path.toLowerCase();
     const next = (folding.get(key) ?? Promise.resolve())
-      .then(() => applyPath(path, report))
+      .then(() => applyPath(path, report, refreshTags))
       .catch((cause: unknown) => {
         if (
           !isFileFolderClash(cause) &&
@@ -951,6 +1151,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       conflicts: 0,
       deferred: 0,
     };
+    const priorCatalog = state.getRecord("tags.json")?.heads ?? [];
     const changed = new Set<string>();
     /** Every sync, so a head that landed while its write reported failure is never written twice. */
     for (const path of await recoverOwn()) changed.add(path);
@@ -959,7 +1160,58 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     }
     /** Reading first lets the scan recognize files another device already sent. */
     for (const path of await pull()) changed.add(path);
-    report.sent = await commit(await scan());
+    const changes = await scan();
+    report.sent = await commit(changes);
+    catalog = undefined;
+    const refresh = new Set<string>();
+    const catalogChanged = !sameHeads(
+      priorCatalog,
+      state.getHeads("tags.json"),
+    );
+    if (catalogChanged) {
+      const conflicts =
+        state.conflictedPaths?.() ??
+        state.headPaths().filter((path) => state.getHeads(path).length > 1);
+      for (const path of conflicts) {
+        if (isSaveInfo(path)) refresh.add(path);
+      }
+    }
+    await backfill([...changed, ...refresh]);
+    if (catalogChanged) {
+      const before = (await readCatalog(priorCatalog))?.names;
+      const after = (await currentCatalog())?.names;
+      const ids = new Set([
+        ...(before?.keys() ?? []),
+        ...(after?.keys() ?? []),
+      ]);
+      for (const id of ids) {
+        if (before?.get(id) === after?.get(id)) ids.delete(id);
+      }
+      if (ids.size) {
+        const paths =
+          state.pathsWithTagIds?.([...ids]) ??
+          state.headPaths().filter((path) => {
+            if (!isSaveInfo(path)) return false;
+            const heads = state.getHeads(path);
+            return heads.some((head) =>
+              state
+                .getEntry(head)
+                ?.tagRefs?.some((ref) => ref && ids.has(ref.id)),
+            );
+          });
+        /** Initial uploads already used this catalog. Don't download every Save again. */
+        const uploaded =
+          !priorCatalog.length &&
+          state.getHeads("tags.json").length === 1 &&
+          changes.some((entry) => entry.path === "tags.json")
+            ? new Set(changes.map((entry) => entry.path))
+            : undefined;
+        for (const path of paths) {
+          if (isSaveInfo(path) && !uploaded?.has(path)) refresh.add(path);
+        }
+      }
+    }
+    for (const path of refresh) changed.add(path);
     const files: Array<string> = [];
     const records: Array<string> = [];
     for (const path of [...changed].sort()) {
@@ -968,7 +1220,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     let applied = 0;
     const total = changed.size;
     const apply = async (path: string) => {
-      await applyFolded(path, report);
+      await applyFolded(path, report, refresh.has(path));
       applied += 1;
       progress("receiving", applied, total);
     };

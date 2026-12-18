@@ -31,6 +31,7 @@ import {
 import { savesStore } from "@/features/saves/pool";
 import type { Save } from "@/features/saves/types";
 import { tagClipboard } from "@/features/tags";
+import { withFolderCreate } from "./folder-create";
 import { offerEntries } from "./offer-entries";
 import { usePageEntries } from "./page-entries";
 import { specEntries } from "./spec-entries";
@@ -76,6 +77,7 @@ function saveEntries(
     return [];
   }
   const group = opened ? "Current Save" : `${saves.length} Selected`;
+  const ids = saves.map((save) => save.id);
   const items = buildSaveMenu(saves, {
     clipboardEmpty: tagClipboard.get().length === 0,
     opened,
@@ -83,7 +85,9 @@ function saveEntries(
   return offerEntries({
     group,
     key: "focus",
-    entries: specEntries(items, group, "focus"),
+    entries: specEntries(items, group, "focus").map((entry) =>
+      withFolderCreate(entry, ids),
+    ),
     suggested: SUGGESTED,
     searching,
   });

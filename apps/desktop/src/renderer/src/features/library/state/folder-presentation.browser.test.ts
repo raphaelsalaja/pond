@@ -1,6 +1,7 @@
 import { PrefsSchema } from "@pond/schema";
 import type { Prefs } from "@pond/schema";
 import { EMPTY_QUERY } from "@pond/schema/filters/types";
+import { customOrder } from "@shared/custom-order";
 import type { QueryInput } from "@shared/query-contracts";
 import type { WirePrefsPatch } from "@shared/wire";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -159,9 +160,9 @@ describe("folder view settings", () => {
       sortDir: "asc",
       scope: { folderIds: ["a"] },
     });
-    expect(writes).toEqual([
-      { a: { sortKey: "manual", manualOrder: ["three", "one", "two"] } },
-    ]);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.a?.sortKey).toBe("manual");
+    expect(customOrder(writes[0]?.a)).toEqual(["three", "one", "two"]);
     expect(getViewState().sortKey).toBe("manual");
   });
 
@@ -204,7 +205,7 @@ describe("folder view settings", () => {
     await sortFolder("b", "manual");
 
     expect(listed[0]).toMatchObject({ sortKey: "type", sortDir: "asc" });
-    expect(stored.folderViews.b?.manualOrder).toEqual(["three", "one", "two"]);
+    expect(customOrder(stored.folderViews.b)).toEqual(["three", "one", "two"]);
     expect(getViewState().sortKey).toBe("savedAt");
   });
 
