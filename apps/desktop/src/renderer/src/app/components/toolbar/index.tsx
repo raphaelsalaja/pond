@@ -29,6 +29,7 @@ import {
 import { useHasActiveSearch } from "@/features/library/state/view-store";
 import { useSave } from "@/features/saves/hooks/use-saves";
 import { closeSave, useOpenSaveId } from "@/features/saves/lib/save-nav";
+import { useSaveSplitLayout } from "@/features/saves/state/save-split";
 import { useViewTotal } from "@/features/saves/state/view-context";
 import { useSourceDetailName } from "@/features/sources/state/source-detail";
 import { SpecContextMenu } from "@/shared/components/spec-context-menu";
@@ -267,8 +268,11 @@ function Bar() {
 function Trailing() {
   const detailsOpen = useDetailsOpen();
   const details = useShellDetails();
+  const grid = useRouteMeta().surface === "grid";
+  const split = useSaveSplitLayout() !== "off";
   return (
     <Window.Trailing>
+      {grid ? <SidebarToggle side="split" open={split} /> : null}
       <SidebarToggle
         side="right"
         open={details ? detailsOpen : false}
