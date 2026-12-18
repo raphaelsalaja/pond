@@ -19,6 +19,7 @@ import {
 import { pondOperationCatalog } from "../core/agent/operations";
 import type { PondOperation } from "../core/agent/operations";
 import { withMutationScope } from "../core/executor";
+import { captureFileName } from "../core/library-sync/publish-request";
 import { PondError } from "../lib/pond-error";
 import type { OperationPorts } from "./rpc";
 
@@ -121,6 +122,24 @@ export function nativeOperations(
   }
 
   return {
+    async saveFile(libraryId, filePath) {
+      await checkAccess();
+      await captureFileName(filePath);
+      const { createManualSave } = await import("../core/manual-import");
+      await checkAccess();
+      if (pondOperationCatalog().libraryId() !== libraryId)
+        throw new PondError(
+          "library_mismatch",
+          "The open Library changed. Try again.",
+        );
+      const result = await createManualSave({
+        filePaths: [filePath],
+        importedFrom: "files",
+        inboxChannel: "captures",
+      });
+      if (!result.ok) throw new PondError("operation_failed", result.error);
+      return { id: result.id };
+    },
     async list() {
       await searchAccess();
       return listOperations(libraryOperations());

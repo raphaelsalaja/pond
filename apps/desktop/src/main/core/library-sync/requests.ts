@@ -8,7 +8,6 @@ import { join } from "node:path";
 import log from "electron-log/main.js";
 import { REQUESTS_DIR, isPlainName, readRequest } from "./request-format";
 export { REQUESTS_DIR } from "./request-format";
-export type { SaveRequest } from "./request-format";
 
 export interface RequestHandlers {
   /** Captures a link the way the browser extension does. */
