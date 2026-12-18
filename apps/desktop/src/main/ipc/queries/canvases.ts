@@ -18,6 +18,7 @@ import {
   renameCanvas,
   updateCanvas,
 } from "../../core/canvases";
+import { getPrefs } from "../../core/prefs";
 import { query } from "./params";
 
 const Id = z.object({ id: CanvasIdSchema });
@@ -47,7 +48,10 @@ export const canvasesQueries = {
       name: z.string().max(200).optional(),
       saveIds: SaveIds.optional(),
     }),
-    (input) => createCanvas(input),
+    async (input) => {
+      const { canvas } = await getPrefs();
+      return createCanvas({ ...input, grid: canvas.grid });
+    },
   ),
   "canvases.rename": query(
     Id.extend({ name: z.string().max(200) }),

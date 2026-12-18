@@ -141,6 +141,14 @@ describe("splitPrefsPatch", () => {
     expect(pond).toEqual({});
   });
 
+  it("starts new Canvases with the grid and keeps the default with this computer", () => {
+    expect(PrefsSchema.parse({}).canvas.grid).toBe(true);
+    const { app, pond } = splitPrefsPatch({ canvas: { grid: false } });
+    expect(app).toEqual({ canvas: { grid: false } });
+    expect(pond).toEqual({});
+    expect(mergeAppSlice({}, app).canvas.grid).toBe(false);
+  });
+
   it("keeps the setup acknowledgement with this computer, not the library", () => {
     expect(PrefsSchema.parse({}).setup.version).toBe(0);
     const { app, pond } = splitPrefsPatch({ setup: { version: 1 } });

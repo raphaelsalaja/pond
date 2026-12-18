@@ -163,7 +163,7 @@ export function listCanvases(root = libraryRoot()): Array<CanvasSummary> {
 }
 
 export function createCanvas(
-  input: { name?: string; saveIds?: ReadonlyArray<string> },
+  input: { name?: string; saveIds?: ReadonlyArray<string>; grid?: boolean },
   root = libraryRoot(),
   now = Date.now(),
 ): Canvas {
@@ -176,6 +176,7 @@ export function createCanvas(
     name,
     createdAt: now,
     updatedAt: now,
+    grid: input.grid ?? true,
     viewport: { x: 0, y: 0, zoom: 1 },
     items: [],
     connectors: [],

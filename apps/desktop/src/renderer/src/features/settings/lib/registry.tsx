@@ -1,5 +1,6 @@
 import {
   IconPalette as Appearance,
+  IconCanvas as Canvas,
   IconDownload as Downloads,
   IconPuzzle as Extension,
   IconNut as General,
@@ -37,6 +38,7 @@ import { BrandTile } from "@/features/sources";
 const ICONS = new Map<string, IconComponent>([
   ["general", General],
   ["viewer", Preview],
+  ["canvas", Canvas],
   ["appearance", Appearance],
   ["shortcuts", Shortcuts],
   ["extension", Extension],

@@ -362,6 +362,7 @@ export function Board({ canvas }: BoardProps) {
   const [savesReady, setSavesReady] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [history] = useState(() => createHistory());
+  const [grid, setGrid] = useState(canvas.grid);
   const minimapShown = useMinimapShown();
   const minimapItems = useMemo(
     () =>
@@ -383,10 +384,10 @@ export function Board({ canvas }: BoardProps) {
     [nodes],
   );
 
-  const latest = useRef({ nodes, edges });
+  const latest = useRef({ nodes, edges, grid });
   useLayoutEffect(() => {
-    latest.current = { nodes, edges };
-  }, [nodes, edges]);
+    latest.current = { nodes, edges, grid };
+  }, [nodes, edges, grid]);
   const {
     guides,
     settle,
@@ -587,7 +588,7 @@ export function Board({ canvas }: BoardProps) {
   }, [saveIdsKey]);
 
   const [initialContent] = useState(() =>
-    JSON.stringify(contentOf(nodes, edges, canvas.viewport)),
+    JSON.stringify(contentOf(nodes, edges, canvas.viewport, grid)),
   );
   const lastSaved = useRef(initialContent);
   const save = useCallback(
@@ -613,18 +614,23 @@ export function Board({ canvas }: BoardProps) {
   const flush = useCallback(
     () =>
       save(
-        contentOf(latest.current.nodes, latest.current.edges, viewport.current),
+        contentOf(
+          latest.current.nodes,
+          latest.current.edges,
+          viewport.current,
+          latest.current.grid,
+        ),
       ),
     [save],
   );
 
   useEffect(() => {
     const handle = window.setTimeout(
-      () => save(contentOf(nodes, edges, viewport.current)),
+      () => save(contentOf(nodes, edges, viewport.current, grid)),
       SAVE_DELAY_MS,
     );
     return () => window.clearTimeout(handle);
-  }, [edges, nodes, save]);
+  }, [edges, grid, nodes, save]);
 
   useEffect(() => () => flush(), [flush]);
 
@@ -1349,6 +1355,9 @@ export function Board({ canvas }: BoardProps) {
       case "minimap":
         minimap.toggle();
         return;
+      case "grid":
+        setGrid((shown) => !shown);
+        return;
       case "nudge":
         nudge(command.x, command.y);
         return;
@@ -1554,7 +1563,10 @@ export function Board({ canvas }: BoardProps) {
 
   const menuItems = () => {
     if (menuKind.current === "pane") {
-      return boardItems({ kind: "pane", minimap: minimap.shown() }, run);
+      return boardItems(
+        { kind: "pane", minimap: minimap.shown(), grid: latest.current.grid },
+        run,
+      );
     }
     if (menuKind.current === "edge") {
       return boardItems({ kind: "edge" }, run);
@@ -2142,12 +2154,14 @@ export function Board({ canvas }: BoardProps) {
                 if (croppingId) setCroppingId(null);
               }}
             >
-              <Background
-                variant={BackgroundVariant.Dots}
-                gap={GRID}
-                size={1.5}
-                className={styles.dots}
-              />
+              {grid ? (
+                <Background
+                  variant={BackgroundVariant.Dots}
+                  gap={GRID}
+                  size={1.5}
+                  className={styles.dots}
+                />
+              ) : null}
               {tool === "pen" ? (
                 <DrawLayer
                   color={color}

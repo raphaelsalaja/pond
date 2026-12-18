@@ -232,6 +232,11 @@ const trash = z.object({
   autoEmptyDays: z.number().nullable().catch(null),
 });
 
+/** Defaults a new Canvas starts with; each Canvas keeps its own copy afterwards. */
+const canvas = z.object({
+  grid: z.boolean().catch(true),
+});
+
 const inbox = z.object({
   /** Off stops new Saves entering the Inbox from every path; Saves already there stay. */
   enabled: z.boolean().catch(true),
@@ -597,6 +602,7 @@ const PrefsObject = z.object({
   trash: trash.catch(trash.parse({})),
   inbox: inbox.catch(inbox.parse({})),
   inboxDisplay: inboxDisplay.catch(inboxDisplay.parse({})),
+  canvas: canvas.catch(canvas.parse({})),
   window: windowSlice.catch(windowSlice.parse({})),
   system: system.catch(system.parse({})),
   quickCapture: quickCapture.catch(quickCapture.parse({})),

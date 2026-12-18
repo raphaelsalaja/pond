@@ -20,6 +20,7 @@ export interface SettingsSection {
 export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
   { id: "general", path: "general", label: "Preferences", group: "general" },
   { id: "viewer", path: "viewer", label: "Preview", group: "general" },
+  { id: "canvas", path: "canvas", label: "Canvas", group: "general" },
   {
     id: "appearance",
     path: "appearance",

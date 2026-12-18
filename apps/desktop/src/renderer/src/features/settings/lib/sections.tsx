@@ -1,6 +1,7 @@
 import { DOWNLOAD_SOURCE_IDS } from "@pond/schema/sources";
 import type { SectionConfig } from "@/features/settings/components/engine";
 import { appearanceSection } from "@/features/settings/lib/config-appearance";
+import { canvasSection } from "@/features/settings/lib/config-canvas";
 import { downloadsSection } from "@/features/settings/lib/config-downloads";
 import { extensionSection } from "@/features/settings/lib/config-extension";
 import { generalSection } from "@/features/settings/lib/config-general";
@@ -75,6 +76,7 @@ export const SECTION_PRELOADS = [
 export const SECTION_CONFIGS = new Map<string, SectionConfig>([
   ["general", generalSection],
   ["viewer", viewerSection],
+  ["canvas", canvasSection],
   ["appearance", appearanceSection],
   ["extension", extensionSection],
   ["local-api", { ...localApiSection, component: LocalApiSection }],
