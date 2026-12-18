@@ -22,6 +22,7 @@ import type {
   ShellLayout,
 } from "@/features/library/state/shell-layout";
 import { ShortcutKeys } from "@/shared/components/shortcut-keys";
+import { usePrefs } from "@/shared/state/prefs";
 import styles from "./styles.module.css";
 
 const t = messages("library");
@@ -65,6 +66,7 @@ function Root({ className, style, ...props }: RootProps) {
     paintedShellLayout(layout, deferred);
   const sidebarWidth = useSidebarWidth();
   const detailsWidth = useDetailsWidth();
+  const [{ interfaceZoom }] = usePrefs("window");
   const instant = useInstantOnChange(details, railOnly, sidebarHidden);
 
   return (
@@ -78,6 +80,7 @@ function Root({ className, style, ...props }: RootProps) {
         ...cssVars({
           "--window-left-track": `${sidebarWidth}px`,
           "--window-right-track": `${detailsWidth}px`,
+          "--window-chrome-zoom-compensation": 100 / interfaceZoom,
         }),
         ...style,
       }}

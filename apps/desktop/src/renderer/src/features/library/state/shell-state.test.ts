@@ -10,4 +10,9 @@ describe("grid width prediction", () => {
     expect(closed).toBe(0);
     expect(predictGridWidth(600, open, closed)).toBe(820);
   });
+
+  it("compares pane state with zoom-compensated measurements in the same units", () => {
+    expect(predictGridWidth(331.5, 312, 624, 0.5)).toBe(331.5);
+    expect(predictGridWidth(1470, 1248, 624, 2)).toBe(1470);
+  });
 });
