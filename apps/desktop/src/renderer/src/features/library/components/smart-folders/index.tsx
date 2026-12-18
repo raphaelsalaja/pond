@@ -26,10 +26,12 @@ import {
 } from "@/features/library/state/saved-views";
 import { useActiveViewId } from "@/features/library/state/view-store";
 import { savesStore } from "@/features/saves/pool";
+import { useNlFacets } from "@/features/search";
 import {
   SidebarSectionMenu,
   useRevealSidebarSection,
 } from "@/features/settings";
+import { sourceRuleChoices } from "@/features/sources";
 import { useTagGroups, useTags } from "@/features/tags";
 import { newRule } from "@/shared/components/conditions-editor";
 import { ruleChoices } from "@/shared/components/conditions-editor/choices";
@@ -274,6 +276,17 @@ function SmartFolderEditor({
   const folders = useFolders();
   const tags = useTags();
   const tagGroups = useTagGroups();
+  const { sources } = useNlFacets();
+  const choices = useMemo(
+    () =>
+      ruleChoices({
+        folders,
+        tags,
+        tagGroups,
+        sources: sourceRuleChoices(sources),
+      }),
+    [folders, sources, tagGroups, tags],
+  );
   const view = request.mode === "edit" ? request.view : null;
   const parentId =
     request.mode === "edit" ? request.view.parentId : request.parentId;
@@ -303,7 +316,7 @@ function SmartFolderEditor({
       query={initialQuery}
       inheritedQuery={inheritedQuery}
       parentName={parent?.name}
-      choices={ruleChoices({ folders, tags, tagGroups })}
+      choices={choices}
       count={countMatches}
       onClose={onClose}
       onSave={async (name, query) => {

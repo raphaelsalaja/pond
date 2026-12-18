@@ -26,6 +26,8 @@ import {
   useState,
 } from "react";
 import { useFolders } from "@/features/library";
+import { useNlFacets } from "@/features/search";
+import { sourceRuleChoices } from "@/features/sources";
 import { useTagGroups, useTags } from "@/features/tags";
 import {
   RuleEditor,
@@ -84,9 +86,16 @@ export function RuleDialog({
   const folders = useFolders();
   const tags = useTags();
   const tagGroups = useTagGroups();
+  const { sources } = useNlFacets();
   const choices = useMemo(
-    () => ruleChoices({ folders, tags, tagGroups }),
-    [folders, tags, tagGroups],
+    () =>
+      ruleChoices({
+        folders,
+        tags,
+        tagGroups,
+        sources: sourceRuleChoices(sources),
+      }),
+    [folders, sources, tagGroups, tags],
   );
   useLayoutEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- The dialog mounts closed and opens before paint so its enter transition runs.
