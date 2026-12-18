@@ -154,8 +154,27 @@ export function saveTags(record: Json) {
   return isRecord(record) ? TagNames.safeParse(record.tags).data : undefined;
 }
 
-function tagsByName(names: Array<string>) {
-  return new Map(names.map((name) => [tagKey(name), name]));
+/** A tag's exact spelling, for telling apart case variants such as Motion and motion. */
+export function tagSpelling(name: string) {
+  return name.normalize("NFC").trim();
+}
+
+/** Compare by spelling only where one list holds two variants of a name, as `keyFor` does in a Library. */
+function tagKeys(lists: Array<Array<string>>) {
+  const variants = new Set<string>();
+  for (const list of lists) {
+    const spellings = new Map<string, string>();
+    for (const name of list) {
+      const key = tagKey(name);
+      const seen = spellings.get(key);
+      if (seen === undefined) spellings.set(key, tagSpelling(name));
+      else if (seen !== tagSpelling(name)) variants.add(key);
+    }
+  }
+  return (name: string) => {
+    const key = tagKey(name);
+    return variants.has(key) ? tagSpelling(name) : key;
+  };
 }
 
 export function mergeSaveTags(
@@ -177,6 +196,9 @@ export function mergeSaveTags(
   if (prior !== undefined && jsonEqual(before, left)) return right;
   if (prior !== undefined && jsonEqual(before, right)) return left;
 
+  const keyFor = tagKeys([before, left, right]);
+  const tagsByName = (names: Array<string>) =>
+    new Map(names.map((name) => [keyFor(name), name]));
   const original = tagsByName(before);
   const tags = tagsByName(left);
   const incoming = tagsByName(right);

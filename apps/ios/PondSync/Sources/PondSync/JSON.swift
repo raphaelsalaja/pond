@@ -95,9 +95,33 @@ enum JSONMerge {
   }
 
   private static func tagKey(_ name: String) -> String {
+    tagSpelling(name).lowercased()
+  }
+
+  /// A tag's exact spelling, for telling apart case variants such as Motion and motion.
+  private static func tagSpelling(_ name: String) -> String {
     name.precomposedStringWithCanonicalMapping
       .trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}")))
-      .lowercased()
+  }
+
+  /// Compare by spelling only where one list holds two variants of a name.
+  private static func tagKeys(_ lists: [[String]]) -> (String) -> String {
+    var variants = Set<String>()
+    for list in lists {
+      var spellings: [String: String] = [:]
+      for name in list {
+        let key = tagKey(name)
+        if let seen = spellings[key] {
+          if !seen.utf8.elementsEqual(tagSpelling(name).utf8) { variants.insert(key) }
+        } else {
+          spellings[key] = tagSpelling(name)
+        }
+      }
+    }
+    return { name in
+      let key = tagKey(name)
+      return variants.contains(key) ? tagSpelling(name) : key
+    }
   }
 
   static func tagNames(_ value: JSON?) -> [String]? {
@@ -126,13 +150,20 @@ enum JSONMerge {
       updated["name"] = .string(winner.to)
       return updated
     })
-    return TagCatalog(result) == nil ? merged : result
+    guard let resolved = TagCatalog(result) else { return merged }
+    /// Never turn two names into case variants of each other.
+    if let before = TagCatalog(merged), resolved.variantCount > before.variantCount { return merged }
+    return result
   }
+
+  /// Owns a name that several tags share in different cases, such as Motion and motion. No tag ID is empty.
+  private static let variantsOwner = ""
 
   struct TagCatalog: Sendable {
     private(set) var names: [String: String] = [:]
     private var orderedIDs: [String] = []
     private var owners: [String: String] = [:]
+    private var spellings: [String: String] = [:]
     private var lastNames: [String: String] = [:]
     private var sources: [String: Set<String>] = [:]
     private var aliases: [String: Set<String>] = [:]
@@ -143,9 +174,11 @@ enum JSONMerge {
         guard let id = tag["id"]?.string, !id.isEmpty, names[id] == nil,
           let name = tag["name"]?.string else { return nil }
         let key = tagKey(name)
-        guard !key.isEmpty, owners[key] == nil else { return nil }
+        let spelling = tagSpelling(name)
+        guard !key.isEmpty, spellings[spelling] == nil else { return nil }
         names[id] = name
-        owners[key] = id
+        spellings[spelling] = id
+        owners[key] = owners[key] == nil ? id : variantsOwner
         orderedIDs.append(id)
       }
       for change in changes {
@@ -156,9 +189,17 @@ enum JSONMerge {
       }
     }
 
+    var variantCount: Int { owners.values.filter { $0 == variantsOwner }.count }
+
+    /// A variant such as Motion or motion is known only by its exact spelling.
+    func id(of tag: String) -> String? {
+      let id = owners[tagKey(tag)]
+      return id == variantsOwner ? spellings[tagSpelling(tag)] : id
+    }
+
     func references(for tags: [String]) -> [TagRef?]? {
       let refs = tags.map { tag -> TagRef? in
-        guard let id = owners[tagKey(tag)], let name = names[id] else { return nil }
+        guard let id = id(of: tag), let name = names[id] else { return nil }
         return TagRef(id: id, name: name)
       }
       return refs.contains(where: { $0 != nil }) ? refs : nil
@@ -181,7 +222,10 @@ enum JSONMerge {
         guard let ref, let name = names[ref.id], !name.utf8.elementsEqual(ref.name.utf8) else { return tag }
         return name
       }
-      guard !sameSpellings(projected, tags), Set(projected.map(tagKey)).count == tags.count else { return value }
+      /// A Save can already hold variants such as Motion and motion. Only refuse to merge two names.
+      guard !sameSpellings(projected, tags),
+        Set(projected.map(tagKey)).count >= Set(tags.map(tagKey)).count,
+        Set(projected.map(tagSpelling)).count >= Set(tags.map(tagSpelling)).count else { return value }
       var result = value
       result["tags"] = .array(projected.map(JSON.string))
       return result
@@ -222,8 +266,9 @@ enum JSONMerge {
     if prior != nil && sameSpellings(original, left) { return right }
     if prior != nil && sameSpellings(original, right) { return left }
 
+    let keyFor = tagKeys([original, left, right])
     func byName(_ names: [String]) -> [String: String] {
-      Dictionary(names.map { (tagKey($0), $0) }, uniquingKeysWith: { _, last in last })
+      Dictionary(names.map { (keyFor($0), $0) }, uniquingKeysWith: { _, last in last })
     }
     let before = byName(original)
     let incoming = byName(right)
@@ -234,7 +279,7 @@ enum JSONMerge {
       if before[key]?.utf8.elementsEqual(name.utf8) != true { tags[key] = name }
     }
     var seen = Set<String>()
-    let keys = (left + right).map(tagKey).filter { seen.insert($0).inserted }
+    let keys = (left + right).map(keyFor).filter { seen.insert($0).inserted }
     return keys.compactMap { tags[$0] }
   }
 

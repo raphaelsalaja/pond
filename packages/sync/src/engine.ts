@@ -6,6 +6,7 @@ import {
   catalogRenames,
   indexCatalog,
   catalogAliases,
+  tagId,
   resolveCatalogNames,
 } from "./catalog-renames";
 import type { LibraryKeys } from "./crypto";
@@ -20,6 +21,7 @@ import {
   mergeSaveTags,
   saveTags,
   parseJson,
+  tagSpelling,
 } from "./merge";
 import type { Batch, Entry, Head, Snapshot, Version } from "./protocol";
 import {
@@ -268,6 +270,10 @@ function mergedTarget(merged: Json): Target {
     losers: [],
     merged: true,
   };
+}
+
+function distinct(list: Array<string>, key: (name: string) => string) {
+  return new Set(list.map(key)).size;
 }
 
 export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
@@ -710,12 +716,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       current = parseJson(Buffer.from(bytes).toString("utf8"));
     }
     const index = indexCatalog(current);
-    if (!index?.keys.size) return;
+    if (!index?.names.size) return;
     await mapLimit(saves, concurrency, async (entry) => {
       const tags = saveTags(await preparedJson(entry));
       if (!tags?.length) return;
       const refs = tags.map((tag) => {
-        const id = index.keys.get(tagKey(tag));
+        const id = tagId(index, tag);
         const name = id && index.names.get(id);
         return id && name ? { id, name } : null;
       });
@@ -757,9 +763,11 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       const current = index.names.get(ref.id);
       return current && current !== ref.name ? current : name;
     });
+    /** A Save can already hold variants such as Motion and motion. Only refuse to merge two names. */
     if (
       jsonEqual(tags, names) ||
-      new Set(names.map(tagKey)).size !== names.length
+      distinct(names, tagKey) < distinct(tags, tagKey) ||
+      distinct(names, tagSpelling) < distinct(tags, tagSpelling)
     )
       return value;
     return { ...value, tags: names };

@@ -2,23 +2,43 @@ import { isJsonObject } from "@pond/schema/json";
 import { tagKey } from "@pond/schema/label-name";
 import { z } from "zod";
 import type { Json } from "./merge";
+import { tagSpelling } from "./merge";
 import type { TagRename } from "./protocol";
 
 const Tag = z.object({ id: z.string().min(1), name: z.string() });
 const Catalog = z.object({ tags: z.array(Tag) });
 
+/** Owns a name that several tags share in different cases, such as Motion and motion. No tag ID is empty. */
+const VARIANTS = "";
+
+/** Maps each name to its tag ID, or to `VARIANTS` when only the exact spelling tells the tags apart. */
 export function indexCatalog(value: Json) {
   const rows = Catalog.safeParse(value).data?.tags;
   if (!rows) return undefined;
   const names = new Map<string, string>();
   const keys = new Map<string, string>();
+  const spellings = new Map<string, string>();
   for (const { id, name } of rows) {
     const key = tagKey(name);
-    if (!key || names.has(id) || keys.has(key)) return undefined;
+    const spelling = tagSpelling(name);
+    if (!key || names.has(id) || spellings.has(spelling)) return undefined;
     names.set(id, name);
-    keys.set(key, id);
+    spellings.set(spelling, id);
+    keys.set(key, keys.has(key) ? VARIANTS : id);
   }
-  return { names, keys };
+  return { names, keys, spellings };
+}
+
+type CatalogIndex = NonNullable<ReturnType<typeof indexCatalog>>;
+
+/** A variant such as Motion or motion is known only by its exact spelling. */
+export function tagId(index: CatalogIndex, name: string) {
+  const id = index.keys.get(tagKey(name));
+  return id === VARIANTS ? index.spellings.get(tagSpelling(name)) : id;
+}
+
+function variantCount(index: CatalogIndex) {
+  return [...index.keys.values()].filter((id) => id === VARIANTS).length;
 }
 
 export function catalogRenames(before: Json, after: Json) {
@@ -70,7 +90,12 @@ export function resolveCatalogNames(
     return winner ? { ...row, name: winner.to } : row;
   });
   const candidate = { ...merged, tags };
-  return indexCatalog(candidate) ? candidate : merged;
+  const resolved = indexCatalog(candidate);
+  const before = indexCatalog(merged);
+  /** Never turn two names into case variants of each other. */
+  if (!resolved || (before && variantCount(resolved) > variantCount(before)))
+    return merged;
+  return candidate;
 }
 
 function groupRenames(changes: Array<TagRename>) {
@@ -92,7 +117,7 @@ export type TagAliases = (
 
 /** Index recorded names once per catalog, then look up only tags on the shared Save. */
 export function catalogAliases(
-  current: ReturnType<typeof indexCatalog>,
+  current: CatalogIndex | undefined,
   changes: Array<TagRename>,
 ): TagAliases | undefined {
   if (!current || !changes.length) return undefined;
