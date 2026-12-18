@@ -130,6 +130,8 @@ export type MenuActionId =
   | "selection.invert"
   | "view.inspector.toggle"
   | "view.split.toggle"
+  | "view.split.side"
+  | "view.split.filmstrip"
   | "view.layout.cycle"
   | "view.zoom-in"
   | "view.zoom-out"

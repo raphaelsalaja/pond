@@ -282,6 +282,12 @@ describe("gallery keyboard interaction", () => {
   });
 });
 
+/** Turns on Side by Side on a grid surface, as the Library page does. */
+function showBeside(layout: "side" | "filmstrip" = "side") {
+  saveSplit.setLayout(layout);
+  saveSplit.setActive(true);
+}
+
 describe("gallery keys beside an open Save", () => {
   let host: HTMLDivElement;
   let root: Root;
@@ -317,6 +323,7 @@ describe("gallery keys beside an open Save", () => {
     });
     host.remove();
     saveSplit.setActive(false);
+    saveSplit.setLayout("off");
     resultNavigation.setSource({ key: "empty", ids: [] });
     selection.clear();
     primarySelection.set(null);
@@ -331,15 +338,22 @@ describe("gallery keys beside an open Save", () => {
 
   it("moves through the grid while the Save shows beside it", async () => {
     await openLibraryAt("/?save=A");
-    saveSplit.setActive(true);
+    showBeside();
     await press("ArrowRight");
     expect(selection.getCursor()).toBe("B");
     expect(document.activeElement).toBe(collection());
   });
 
+  it("leaves the keys to the viewer above the Filmstrip, which covers the grid", async () => {
+    await openLibraryAt("/?save=A");
+    showBeside("filmstrip");
+    await press("ArrowRight");
+    expect(selection.getCursor()).toBe("A");
+  });
+
   it("closes the Save beside the grid on Esc and keeps the selection", async () => {
     const router = await openLibraryAt("/?save=A");
-    saveSplit.setActive(true);
+    showBeside();
     await press("Escape");
     await vi.waitFor(() =>
       expect(currentLocation(router).search.save).toBeUndefined(),
@@ -349,7 +363,7 @@ describe("gallery keys beside an open Save", () => {
 
   it("moves focus into the viewer beside the grid on Enter", async () => {
     await openLibraryAt("/?save=A");
-    saveSplit.setActive(true);
+    showBeside();
     const pane = document.createElement("aside");
     pane.dataset.saveSplit = "";
     const viewer = document.createElement("section");

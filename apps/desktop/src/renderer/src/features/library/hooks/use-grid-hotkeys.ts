@@ -32,7 +32,7 @@ function canNavigate(event: KeyboardEvent): boolean {
     !event.isComposing &&
     !eventFromEditable(event) &&
     collectionOwnsKeyboard() &&
-    (!openSaveId() || saveSplit.active())
+    (!openSaveId() || saveSplit.besideGrid())
   );
 }
 
@@ -255,7 +255,8 @@ export function useGridHotkeys(filteredIds: ReadonlyArray<string>): void {
           const cursor = selection.getCursor();
           if (!cursor || !idsRef.current.includes(cursor)) return;
           event.preventDefault();
-          if (saveSplit.active() && openSaveId() === cursor) focusSplitViewer();
+          if (saveSplit.besideGrid() && openSaveId() === cursor)
+            focusSplitViewer();
           else openSave(cursor);
         },
       },

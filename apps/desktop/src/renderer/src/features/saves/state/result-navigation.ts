@@ -178,6 +178,11 @@ export const resultNavigation = {
   },
 };
 
+/** The results the view has loaded, in the order it shows them, kept current as pages load. */
+export function useLoadedResults(): ReadonlyArray<string> {
+  return useSyncExternalStore(subscribe, () => resultNavigation.loaded());
+}
+
 export function useResultTotal(): number {
   return useSyncExternalStore(subscribe, resultNavigation.total);
 }
