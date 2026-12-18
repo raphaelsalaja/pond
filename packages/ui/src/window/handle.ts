@@ -37,6 +37,7 @@ interface WindowHandleState {
   minWidth: number;
   maxWidth: number;
   controls: string | undefined;
+  customTrack: boolean;
   width: number;
   draft: ResizeDraft | null;
 }
@@ -79,6 +80,21 @@ const shownWidth = (state: WindowHandleState) =>
     state.draft ? clampWidth(state.draft.box.width, state) : state.width,
   );
 
+export function chromeZoomCompensation(element?: HTMLElement): number {
+  const root =
+    element?.closest<HTMLElement>('[data-slot="window"]') ??
+    element?.ownerDocument.querySelector<HTMLElement>('[data-slot="window"]') ??
+    (typeof document !== "undefined"
+      ? document.querySelector<HTMLElement>('[data-slot="window"]')
+      : null);
+  const value = Number.parseFloat(
+    root?.ownerDocument.defaultView
+      ?.getComputedStyle(root)
+      .getPropertyValue("--window-chrome-zoom-compensation") ?? "",
+  );
+  return Number.isFinite(value) && value > 0 ? value : 1;
+}
+
 function trackPointer(event: PointerEvent, handle: HTMLElement) {
   const y = event.clientY - handle.getBoundingClientRect().top;
   handle
@@ -105,6 +121,7 @@ export const windowHandle = definePrimitive({
     minWidth: options.minWidth,
     maxWidth: options.maxWidth,
     controls: options.controls,
+    customTrack: options.track !== undefined,
     width: startWidth(options),
     draft: null,
   }),
@@ -113,6 +130,7 @@ export const windowHandle = definePrimitive({
     minWidth: options.minWidth,
     maxWidth: options.maxWidth,
     controls: options.controls,
+    customTrack: options.track !== undefined,
   }),
   live: ["draft"],
   api: (context) => {
@@ -123,6 +141,7 @@ export const windowHandle = definePrimitive({
     let release: (() => void) | undefined;
     let shown: ResizeDraft | null = null;
     let resolved = startWidth(context.options());
+    let dragScale = 1;
 
     context.onOptions((options) => {
       const next = startWidth(options);
@@ -156,6 +175,9 @@ export const windowHandle = definePrimitive({
         ? { element: pane, name: track }
         : { element: root, name: trackOf(store.get().edge) };
     };
+
+    const widthScale = () =>
+      context.options().track ? 1 : chromeZoomCompensation(elements().root);
 
     const writeTrack = (value: string) => {
       const { element, name } = trackTarget();
@@ -213,6 +235,7 @@ export const windowHandle = definePrimitive({
       max: () => ({ width: store.get().maxWidth, height: 1 }),
       step: () => (pointer ? 1 : STEP),
       largeStep: () => LARGE_STEP,
+      scale: () => dragScale,
       message: () => "",
     });
 
@@ -263,8 +286,9 @@ export const windowHandle = definePrimitive({
           collapsed: false,
           committed: false,
         };
+        dragScale = widthScale();
         const measured = pane?.getBoundingClientRect().width;
-        if (measured) store.set({ width: measured });
+        if (measured) store.set({ width: measured / dragScale });
         resize.pointerdown(event, PANE, compassOf(store.get().edge), el);
         event.preventDefault();
         event.stopPropagation();
@@ -334,6 +358,7 @@ export const windowHandle = definePrimitive({
         "aria-controls": state.controls,
         "aria-keyshortcuts": KEYS.join(" "),
         "data-edge": state.edge,
+        "data-custom-track": state.customTrack ? "" : undefined,
       }),
       live: live((state) => {
         const width = shownWidth(state);

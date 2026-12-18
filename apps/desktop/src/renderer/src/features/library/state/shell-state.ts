@@ -1,3 +1,4 @@
+import { chromeZoomCompensation } from "@pond/ui/window";
 import { useDeferredValue, useLayoutEffect, useState } from "react";
 import {
   useDetailsWidth,
@@ -33,21 +34,26 @@ export function predictGridWidth(
   measuredWidth: number,
   measuredOccupiedWidth: number,
   currentOccupiedWidth: number,
+  paneWidthScale = 1,
 ): number {
   return Math.max(
     0,
-    measuredWidth + measuredOccupiedWidth - currentOccupiedWidth,
+    measuredWidth +
+      measuredOccupiedWidth -
+      currentOccupiedWidth * paneWidthScale,
   );
 }
 
 const RAIL_WIDTH = 64;
 
 /** Before the first measurement, leave room for the panes the shell already shows. */
-function fallbackWidth(occupiedWidth: number): number {
+function fallbackWidth(occupiedWidth: number, paneWidthScale: number): number {
   if (!globalThis.window) return 0;
   return Math.max(
     0,
-    window.innerWidth - RAIL_WIDTH - occupiedWidth - GRID_PADDING,
+    window.innerWidth -
+      (RAIL_WIDTH + occupiedWidth) * paneWidthScale -
+      GRID_PADDING,
   );
 }
 
@@ -75,10 +81,11 @@ function useGridWidth() {
     detailsOpen: rightOpen,
     detailsWidth,
   });
+  const paneWidthScale = chromeZoomCompensation();
   const [measurement, setMeasurement] = useState<GridMeasurement>(() => ({
     measured: false,
     occupiedWidth,
-    width: fallbackWidth(occupiedWidth),
+    width: fallbackWidth(occupiedWidth, paneWidthScale),
   }));
 
   useLayoutEffect(() => {
@@ -110,6 +117,7 @@ function useGridWidth() {
       measurement.width,
       measurement.occupiedWidth,
       occupiedWidth,
+      paneWidthScale,
     ),
   };
 }
