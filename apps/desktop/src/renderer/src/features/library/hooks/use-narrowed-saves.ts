@@ -1,4 +1,5 @@
 import { splitPostPredicate } from "@pond/schema/filters/fields";
+import { customOrder } from "@shared/custom-order";
 import type { LibraryQueryRequest } from "@shared/library-query";
 import { recentlyAddedSince } from "@shared/recently-added";
 import {
@@ -243,8 +244,12 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
       }),
     [session],
   );
+  const folderView = folderId ? folderViews[folderId] : undefined;
   const manualOrder = useStableStrings(
-    (folderId ? folderViews[folderId]?.manualOrder : undefined) ?? NO_ORDER,
+    useMemo(
+      () => (folderView ? customOrder(folderView) : NO_ORDER),
+      [folderView],
+    ),
   );
   const previousOrder = useRef(manualOrder);
   useEffect(() => {

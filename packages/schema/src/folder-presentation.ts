@@ -192,7 +192,10 @@ export const FolderPresentationSchema = z.object({
   zoom: z.number().finite().catch(130),
   includeSubfolders: z.boolean().catch(true),
   randomSeed: z.string().catch("pond"),
+  /** Custom Order as one list of Save ids, from before `positions`. Kept for older versions, and read only while `positions` is missing. */
   manualOrder: z.array(z.string()).catch([]),
+  /** Each placed Save's position key in Custom Order, so a move writes only the Saves that moved and two Macs' moves both stay. */
+  positions: z.record(z.string(), z.string()).optional().catch(undefined),
   pinnedIds: z.array(z.string()).catch([]),
   pinnedCollapsed: z.boolean().optional(),
   coverSaveId: z.string().nullable().catch(null),

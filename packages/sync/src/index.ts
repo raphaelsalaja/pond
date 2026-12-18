@@ -13,6 +13,7 @@ export {
   MissingObjectError,
 } from "./engine";
 export type { FileStat, LocalFiles, NodeFilesOptions } from "./files";
+export { mergeJson } from "./merge";
 export {
   createNodeFiles,
   LibraryFolderMissingError,

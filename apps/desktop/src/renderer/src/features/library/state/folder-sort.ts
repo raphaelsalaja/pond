@@ -1,5 +1,6 @@
 import { EMPTY_QUERY } from "@pond/schema/filters/types";
 import type { ArrangeTarget } from "@shared/arrange-target";
+import { appendedPositions, hasCustomOrder } from "@shared/custom-order";
 import { dequal } from "dequal/lite";
 import { descendantFolderIds } from "@/features/saves";
 import { errorCopy } from "@/shared/lib/error-copy";
@@ -43,7 +44,7 @@ async function startCustomOrder(
   id: string,
 ): Promise<Partial<FolderPresentation>> {
   const stored = (await loadPrefs()).folderViews[id];
-  if (stored?.manualOrder.length) return { sortKey: "manual" };
+  if (hasCustomOrder(stored)) return { sortKey: "manual" };
   const shown = shownSettings(id, stored);
   const { ids } = await window.pond.query("saves.queryIds", {
     query: EMPTY_QUERY,
@@ -56,7 +57,7 @@ async function startCustomOrder(
         : [id],
     },
   });
-  return { sortKey: "manual", manualOrder: ids };
+  return { sortKey: "manual", positions: appendedPositions({}, ids) };
 }
 
 /** Sorts one Folder, whether or not it is open. Custom Order leaves the direction alone for the next sort. */
