@@ -23,6 +23,7 @@ public actor LibraryWriter {
   private let remote: RemoteStore
   private let keys: LibraryKeys
   private let state: StateStore
+  let reader: LibraryReader
   public nonisolated let device: String
   private let deviceName: String
   private let now: @Sendable () -> Date
@@ -35,6 +36,7 @@ public actor LibraryWriter {
     self.remote = remote
     self.keys = keys
     self.state = state
+    reader = LibraryReader(remote: remote, keys: keys, state: state)
     self.deviceName = deviceName
     self.now = now
     if let stored = try state.meta("writer:device") {
@@ -56,6 +58,8 @@ public actor LibraryWriter {
     try await recover()
     var counter = Int(try state.meta("writer:counter") ?? "0") ?? 0
     var entries: [Entry] = []
+    var catalog: JSONMerge.TagCatalog?
+    var saves: [Int: [String]] = [:]
     for change in changes {
       counter += 1
       let version = Version(device: device, counter: counter)
@@ -68,9 +72,17 @@ public actor LibraryWriter {
             path: path, version: version, basedOn: basedOn, deleted: true, size: 0,
             mtimeMs: mtimeMs, sha256: "", chunks: [], inline: nil))
       case .write(let path, let file):
-        entries.append(try await prepare(path: path, file: file, version: version, basedOn: basedOn, mtimeMs: mtimeMs))
+        let (entry, metadata) = try await prepare(
+          path: path, file: file, version: version, basedOn: basedOn, mtimeMs: mtimeMs)
+        if path == "tags.json" {
+          catalog = metadata.flatMap { JSONMerge.TagCatalog($0) }
+        } else if let tags = JSONMerge.tagNames(metadata?["tags"]), !tags.isEmpty {
+          saves[entries.count] = tags
+        }
+        entries.append(entry)
       }
     }
+    try await recordTagIdentities(&entries, catalog: catalog, saves: saves)
     let seq = (Int(try state.meta("writer:seq") ?? "0") ?? 0) + 1
     var snapshotSeq = Int(try state.meta("writer:snapshotSeq") ?? "0") ?? 0
     let batch = Batch(
@@ -122,24 +134,48 @@ public actor LibraryWriter {
     }
   }
 
+  private func recordTagIdentities(
+    _ entries: inout [Entry], catalog: JSONMerge.TagCatalog?, saves: [Int: [String]]
+  ) async throws {
+    let current: JSONMerge.TagCatalog
+    if let index = entries.lastIndex(where: { $0.path == "tags.json" }) {
+      guard !entries[index].deleted, let catalog else { return }
+      current = catalog
+      let parents = entries[index].basedOn.map(\.id)
+      if !parents.isEmpty, let previous = try await reader.tagCatalog(parents) {
+        entries[index].tagRenames = current.renames(since: previous)
+      }
+    } else {
+      guard !saves.isEmpty, let seen = try await reader.tagCatalog() else { return }
+      current = seen
+    }
+    for (index, tags) in saves {
+      entries[index].tagRefs = current.references(for: tags)
+    }
+  }
+
   /// Small files travel inside the batch; larger ones go up in sealed chunks the bucket doesn't have yet.
   private func prepare(
     path: String, file: URL, version: Version, basedOn: [Version], mtimeMs: Double
-  ) async throws -> Entry {
+  ) async throws -> (Entry, JSON?) {
     let handle = try FileHandle(forReadingFrom: file)
     defer { try? handle.close() }
     let size = Int(try handle.seekToEnd())
     try handle.seek(toOffset: 0)
+    let metadata = path == "tags.json" || LibraryReader.isSaveInfo(path)
     if size <= Self.inlineBytes {
       let data = try handle.readToEnd() ?? Data()
-      return Entry(
+      let entry = Entry(
         path: path, version: version, basedOn: basedOn, deleted: false, size: data.count,
         mtimeMs: mtimeMs, sha256: Crypto.sha256(data), chunks: [], inline: data.base64EncodedString())
+      return (entry, metadata ? JSON.parse(data) : nil)
     }
+    var bytes = metadata ? Data(capacity: size) : nil
     var hash = SHA256()
     var chunks: [String] = []
     while let part = try handle.read(upToCount: Self.chunkBytes), !part.isEmpty {
       hash.update(data: part)
+      bytes?.append(part)
       let id = Crypto.chunkId(keys, part)
       let key = RemoteKeys.chunk(id)
       if try await !remote.exists(key) {
@@ -147,9 +183,10 @@ public actor LibraryWriter {
       }
       chunks.append(id)
     }
-    return Entry(
+    let entry = Entry(
       path: path, version: version, basedOn: basedOn, deleted: false, size: size,
       mtimeMs: mtimeMs, sha256: Crypto.hex(Data(hash.finalize())), chunks: chunks, inline: nil)
+    return (entry, bytes.flatMap(JSON.parse))
   }
 
   /// This device's entries that are still current, so a new device can start from here.
