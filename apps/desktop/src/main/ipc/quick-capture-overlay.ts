@@ -64,6 +64,15 @@ async function openWithSnapshot(): Promise<void> {
   });
 }
 
+export async function showQuickCapture(): Promise<void> {
+  const win = quickCaptureWindow();
+  if (win) {
+    win.focus();
+    return;
+  }
+  await openWithSnapshot();
+}
+
 export async function toggleQuickCapture(): Promise<void> {
   if (isQuickCaptureOpen()) closeQuickCapture();
   else await openWithSnapshot();

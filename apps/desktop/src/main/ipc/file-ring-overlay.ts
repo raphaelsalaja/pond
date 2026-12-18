@@ -9,6 +9,7 @@ import {
   closeFileRingOverlay,
   fileRingOverlayOwnsSender,
   fileRingOverlaySnapshot,
+  fileRingOverlayWindow,
   isFileRingOverlayOpen,
   openFileRingOverlay,
   presentFileRingOverlay,
@@ -60,6 +61,15 @@ async function loadSnapshot(): Promise<FileRingOverlaySnapshot> {
 
 async function openFileRing(): Promise<void> {
   await openFileRingOverlay(await loadSnapshot());
+}
+
+export async function showFileRing(): Promise<void> {
+  const win = fileRingOverlayWindow();
+  if (win) {
+    win.focus();
+    return;
+  }
+  await openFileRing();
 }
 
 export async function toggleFileRing(): Promise<void> {

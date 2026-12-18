@@ -144,6 +144,7 @@ const SMALL_WINDOWS = {
   "combine-images": resolve(__dirname, "src/renderer/combine-images.html"),
   "file-ring": resolve(__dirname, "src/renderer/file-ring.html"),
   "quick-capture": resolve(__dirname, "src/renderer/quick-capture.html"),
+  "tray-panel": resolve(__dirname, "src/renderer/tray-panel.html"),
   "missing-library": resolve(__dirname, "src/renderer/missing-library.html"),
   "remote-library": resolve(__dirname, "src/renderer/remote-library.html"),
   preview: resolve(__dirname, "src/renderer/preview.html"),
@@ -200,6 +201,7 @@ export default defineConfig({
           "combine-images": resolve(__dirname, "src/preload/combine-images.ts"),
           "file-ring": resolve(__dirname, "src/preload/file-ring.ts"),
           "quick-capture": resolve(__dirname, "src/preload/quick-capture.ts"),
+          "tray-panel": resolve(__dirname, "src/preload/tray-panel.ts"),
           "missing-library": resolve(
             __dirname,
             "src/preload/missing-library.ts",
