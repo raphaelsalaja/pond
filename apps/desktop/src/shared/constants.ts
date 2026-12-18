@@ -79,6 +79,8 @@ export const IPC = {
   libraryId: "pond:library-id",
   librarySwitch: "pond:library-switch",
   libraryArrival: "pond:library-arrival",
+  interfaceLocale: "pond:interface-locale",
+  interfaceLocaleChanged: "pond:interface-locale-changed",
   menuRecents: "pond:menu-recents",
   haptic: "pond:haptic",
   menuOpenSave: "pond:menu-open-save",

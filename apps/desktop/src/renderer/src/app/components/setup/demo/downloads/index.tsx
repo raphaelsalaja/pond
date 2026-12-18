@@ -4,10 +4,13 @@ import {
   IconXTwitter,
   IconYoutube,
 } from "@pond/icons/social-media";
+import { messages } from "@shared/i18n";
 import type { CSSProperties, ReactNode } from "react";
 import { Art } from "../art";
 import type { ArtKind } from "../art";
 import styles from "./styles.module.css";
+
+const t = messages("onboarding");
 
 interface ProgressStyle extends CSSProperties {
   "--progress": string;
@@ -69,19 +72,19 @@ const downloads: ReadonlyArray<{
   },
 ];
 const statusLabel = {
-  progress: "Downloading",
-  complete: "Complete",
-  waiting: "Waiting",
+  progress: t("demoDownloadingLabel"),
+  complete: t("demoCompleteLabel"),
+  waiting: t("demoWaitingLabel"),
 } as const;
 
 export function Downloads() {
   return (
     <div className={styles.table}>
       <span className={styles.header}>
-        <span>Name</span>
-        <span>Source</span>
-        <span>Status</span>
-        <span>Progress</span>
+        <span>{t("demoNameLabel")}</span>
+        <span>{t("demoSourceLabel")}</span>
+        <span>{t("demoStatusLabel")}</span>
+        <span>{t("demoProgressLabel")}</span>
       </span>
       {downloads.map((item, index) => {
         const live = index === 0;
@@ -112,7 +115,9 @@ export function Downloads() {
             </span>
             <span className={styles.status}>
               <span data-status={item.status}>{statusLabel[item.status]}</span>
-              {live ? <span data-status="complete">Complete</span> : null}
+              {live ? (
+                <span data-status="complete">{t("demoCompleteLabel")}</span>
+              ) : null}
             </span>
             <span className={styles.track}>
               <span className={styles.fill} />

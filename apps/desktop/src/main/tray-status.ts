@@ -1,14 +1,18 @@
 import { SOURCES } from "@pond/schema/source-ids";
 import { EXTERNAL_SOURCE_IDS, sourceLabel } from "@pond/schema/sources";
-import { isWatchableSource, watchSourceLabel } from "@pond/schema/watches";
+import { isWatchableSource } from "@pond/schema/watches";
 import type { BlankDocumentKind } from "../shared/blank-documents";
 import type { MenuActionId } from "../shared/constants";
+import { messages } from "../shared/i18n";
+import { watchSourceName } from "../shared/watch-source";
 import {
-  FILE_MENU_AUTO_IMPORT_LABELS,
-  FILE_MENU_DUPLICATES_LABELS,
-  FILE_MENU_IMPORT_LABELS,
-  FILE_MENU_NEW_LABELS,
+  fileMenuAutoImportLabels,
+  fileMenuDuplicatesLabels,
+  fileMenuImportLabels,
+  fileMenuNewLabels,
 } from "./file-menu";
+
+const t = messages("appMenu");
 
 export interface TrayStatusInput {
   libraryName: string;
@@ -58,7 +62,10 @@ export interface TrayBlankDocument {
 export function trayHeaderLabel(
   input: Pick<TrayStatusInput, "libraryName" | "active">,
 ): string {
-  return `${input.libraryName} · ${input.active} saves`;
+  return t("trayLibraryStatus", {
+    library: input.libraryName,
+    count: input.active,
+  });
 }
 
 export function traySavingLabel(
@@ -66,15 +73,9 @@ export function traySavingLabel(
 ): string | null {
   const { ingesting, inflight } = input;
   if (ingesting <= 0) return null;
-  if (inflight <= 0) {
-    return ingesting === 1
-      ? "Waiting to save 1 item"
-      : `Waiting to save ${ingesting} items`;
-  }
-  if (inflight >= ingesting) {
-    return ingesting === 1 ? "Saving 1 item" : `Saving ${ingesting} items`;
-  }
-  return `Saving ${inflight} of ${ingesting} items`;
+  if (inflight <= 0) return t("trayWaitingStatus", { count: ingesting });
+  if (inflight >= ingesting) return t("traySavingStatus", { count: ingesting });
+  return t("traySavingProgressStatus", { inflight, total: ingesting });
 }
 
 /** The menu bar icon shows a dot while Saves are running, not while they only wait in the queue. */
@@ -85,7 +86,7 @@ export function trayShowsDot(
 }
 
 export function trayVersionLabel(version: string): string {
-  return `Pond v${version}`;
+  return t("trayVersionStatus", { version });
 }
 
 export function buildTrayTemplate(
@@ -98,6 +99,9 @@ export function buildTrayTemplate(
   },
 ): Array<TrayTemplateItem> {
   const accelerators = options.accelerators ?? {};
+  const newLabels = fileMenuNewLabels();
+  const importLabels = fileMenuImportLabels();
+  const duplicatesLabels = fileMenuDuplicatesLabels();
   const run = (
     label: string,
     id: MenuActionId,
@@ -127,116 +131,105 @@ export function buildTrayTemplate(
   template.push(
     { type: "separator" },
     {
-      label: "New",
+      label: t("fileNewLabel"),
       submenu: [
-        run(
-          FILE_MENU_NEW_LABELS[0],
-          "library.new-folder",
-          accelerators.newFolder,
-        ),
-        run(FILE_MENU_NEW_LABELS[1], "library.new-smart-folder"),
-        run(FILE_MENU_NEW_LABELS[2], "library.new-smart-folder-group"),
+        run(newLabels[0], "library.new-folder", accelerators.newFolder),
+        run(newLabels[1], "library.new-smart-folder"),
+        run(newLabels[2], "library.new-smart-folder-group"),
         { type: "separator" },
-        run(FILE_MENU_NEW_LABELS[4], "library.new-note", accelerators.newNote),
+        run(newLabels[4], "library.new-note", accelerators.newNote),
         ...(options.blankDocuments ?? []).map((doc) =>
           run(doc.label, `library.new-blank-${doc.kind}`),
         ),
         { type: "separator" },
-        run("New Tag", "library.new-tag", accelerators.newTag),
-        run("New Tag Group", "library.new-tag-group", accelerators.newTagGroup),
+        run(t("fileNewTagLabel"), "library.new-tag", accelerators.newTag),
+        run(
+          t("fileNewTagGroupLabel"),
+          "library.new-tag-group",
+          accelerators.newTagGroup,
+        ),
       ],
     },
     {
-      label: "Import",
+      label: t("fileImportLabel"),
       submenu: [
+        run(importLabels[0], "library.import-files", accelerators.importFiles),
         run(
-          FILE_MENU_IMPORT_LABELS[0],
-          "library.import-files",
-          accelerators.importFiles,
-        ),
-        run(
-          FILE_MENU_IMPORT_LABELS[1],
+          importLabels[1],
           "library.import-folders",
           accelerators.importFolders,
         ),
-        run(
-          FILE_MENU_IMPORT_LABELS[2],
-          "library.import-links",
-          accelerators.importLinks,
-        ),
-        run("Download Video or Audio", "library.download"),
-        run("Import from Clipboard", "library.import-clipboard"),
+        run(importLabels[2], "library.import-links", accelerators.importLinks),
+        run(t("fileDownloadMediaLabel"), "library.download"),
+        run(t("fileImportClipboardLabel"), "library.import-clipboard"),
         { type: "separator" },
-        run("Import Bookmarks", "library.import-bookmarks"),
-        run("Import mymind", "library.import-mymind"),
-        run("Import Zotero", "library.import-zotero"),
-        run("Import Data Export", "library.import-data-export"),
-        run("Import Page Assets", "library.import-page-assets"),
+        run(t("fileImportBookmarksLabel"), "library.import-bookmarks"),
+        run(t("fileImportMymindLabel"), "library.import-mymind"),
+        run(t("fileImportZoteroLabel"), "library.import-zotero"),
+        run(t("fileImportDataExportLabel"), "library.import-data-export"),
+        run(t("fileImportPageAssetsLabel"), "library.import-page-assets"),
         { type: "separator" },
-        run(FILE_MENU_IMPORT_LABELS[3], "library.import-eagle"),
-        run(FILE_MENU_IMPORT_LABELS[4], "library.import-package"),
+        run(importLabels[3], "library.import-eagle"),
+        run(importLabels[4], "library.import-package"),
         { type: "separator" },
         {
-          label: "Auto Import",
+          label: t("trayAutoImportLabel"),
           submenu: [
-            run(FILE_MENU_AUTO_IMPORT_LABELS[0], "library.auto-import-folder"),
+            run(fileMenuAutoImportLabels()[0], "library.auto-import-folder"),
           ],
         },
       ],
     },
     {
-      label: "Sources",
+      label: t("goSourcesLabel"),
       submenu: [
         {
-          label: "New Source",
+          label: t("libraryNewSourceLabel"),
           submenu: EXTERNAL_SOURCE_IDS.map((source) =>
             run(sourceLabel(source), `library.connect-${source}`),
           ),
         },
         {
-          label: "New Watch",
+          label: t("libraryNewWatchLabel"),
           submenu: SOURCES.filter(isWatchableSource).map((source) =>
-            run(watchSourceLabel(source), `library.watch-${source}`),
+            run(watchSourceName(source), `library.watch-${source}`),
           ),
         },
       ],
     },
     {
-      label: "Library",
+      label: t("libraryMenuLabel"),
       submenu: [
         {
-          label: "Find Duplicates",
+          label: t("libraryFindDuplicatesLabel"),
           submenu: [
-            run(FILE_MENU_DUPLICATES_LABELS[0], "library.find-duplicates-all"),
-            run(FILE_MENU_DUPLICATES_LABELS[1], "library.find-duplicates-list"),
-            run(
-              FILE_MENU_DUPLICATES_LABELS[2],
-              "library.find-duplicates-selected",
-            ),
+            run(duplicatesLabels[0], "library.find-duplicates-all"),
+            run(duplicatesLabels[1], "library.find-duplicates-list"),
+            run(duplicatesLabels[2], "library.find-duplicates-selected"),
           ],
         },
         { type: "separator" },
-        run("Rescan Library", "library.rescan", accelerators.rescan),
-        run("Verify Integrity", "library.verify-integrity"),
+        run(t("libraryRescanLabel"), "library.rescan", accelerators.rescan),
+        run(t("libraryVerifyIntegrityLabel"), "library.verify-integrity"),
       ],
     },
     {
-      label: "Navigate",
+      label: t("trayNavigateLabel"),
       submenu: [
-        run("Inbox", "nav.inbox"),
-        run("Library", "nav.library"),
-        run("Search", "library.search", accelerators.search),
-        run("Sources", "nav.sources", accelerators.sources),
-        run("Downloads", "nav.downloads", accelerators.downloads),
-        run("Tags", "nav.tags"),
-        run("Fish", "nav.agent"),
+        run(t("goInboxLabel"), "nav.inbox"),
+        run(t("libraryMenuLabel"), "nav.library"),
+        run(t("traySearchLabel"), "library.search", accelerators.search),
+        run(t("goSourcesLabel"), "nav.sources", accelerators.sources),
+        run(t("goDownloadsLabel"), "nav.downloads", accelerators.downloads),
+        run(t("goTagsLabel"), "nav.tags"),
+        run(t("trayFishLabel"), "nav.agent"),
         { type: "separator" },
-        run("Trash", "nav.trash", accelerators.trash),
-        run("Uncategorized", "nav.uncategorized"),
-        run("Untagged", "nav.untagged"),
+        run(t("goTrashLabel"), "nav.trash", accelerators.trash),
+        run(t("goUncategorizedLabel"), "nav.uncategorized"),
+        run(t("goUntaggedLabel"), "nav.untagged"),
         { type: "separator" },
         {
-          label: "Settings",
+          label: t("appSettingsLabel"),
           accelerator: accelerators.settings,
           registerAccelerator: false,
           click: () => void actions.onOpenSettings(),
@@ -245,7 +238,7 @@ export function buildTrayTemplate(
     },
     { type: "separator" },
     {
-      label: "Quit",
+      label: t("trayQuitLabel"),
       accelerator: "CommandOrControl+Q",
       role: "quit",
     },

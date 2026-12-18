@@ -1,7 +1,11 @@
+import { messages } from "@shared/i18n";
+import { fieldLabel } from "@/features/search/field-labels";
 import { InspectorTextField } from "@/shared/components/inspector-text-field";
 import type { InspectorDrafts } from "@/shared/components/inspector-text-field";
 import { DetailSection } from "../detail-section";
 import styles from "./styles.module.css";
+
+const t = messages("saveDetails");
 
 export function SaveNote({
   value,
@@ -15,17 +19,17 @@ export function SaveNote({
   commit: (value: string) => Promise<void>;
 }) {
   return (
-    <DetailSection title="Note">
+    <DetailSection title={fieldLabel("note")}>
       <InspectorTextField
         className={styles.field}
         drafts={drafts}
         cacheKey={cacheKey}
-        label="Notes"
+        label={t("notesLabel")}
         value={value}
         multiline
         variant="raised"
         padding="compact"
-        placeholder="Add a note"
+        placeholder={t("notePlaceholder")}
         commit={commit}
       />
     </DetailSection>

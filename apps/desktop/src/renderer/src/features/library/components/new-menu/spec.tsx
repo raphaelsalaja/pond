@@ -39,6 +39,7 @@ import type {
   BlankDocumentIcons,
   BlankDocumentKind,
 } from "@shared/blank-documents";
+import { messages } from "@shared/i18n";
 import { downloadDialog } from "@/features/downloads";
 import { newMenuDialog } from "@/features/library/state/new-menu-dialog";
 import {
@@ -75,6 +76,8 @@ import {
   verifyIntegrity,
 } from "./actions";
 
+const t = messages("libraryMenus");
+
 const DOCUMENT_LOGO_STYLE = { width: 22, height: 22 } as const;
 
 /**
@@ -97,7 +100,7 @@ export function buildNewMenuItems(
   const documents: Array<MenuItemSpec> = [
     {
       id: "note",
-      label: "New Note",
+      label: t("newNoteLabel"),
       icon: <IconNotepad />,
       keywords: "text document write markdown",
       shortcut: shortcutGlyphs("library.new-note"),
@@ -126,13 +129,13 @@ export function buildNewMenuItems(
     {
       type: "submenu",
       id: "new",
-      label: "New",
+      label: t("newMenuLabel"),
       icon: <IconFolder />,
       keywords: "create folder tag document",
       items: [
         {
           id: "folder",
-          label: "New Folder",
+          label: t("newFolderLabel"),
           icon: <IconFolder />,
           keywords: "organize directory",
           shortcut: libraryShortcut("library.new-folder"),
@@ -142,7 +145,7 @@ export function buildNewMenuItems(
         },
         {
           id: "folder-template",
-          label: "New Folder from Template",
+          label: t("newFolderFromTemplateLabel"),
           icon: <IconFolderTree />,
           keywords: "organize template preset structure",
           onClick: () =>
@@ -154,21 +157,21 @@ export function buildNewMenuItems(
         ...libraryOnly([
           {
             id: "smart-folder",
-            label: "New Smart Folder",
+            label: t("newSmartFolderLabel"),
             icon: <IconFolderSearch />,
             keywords: "filter rules saved view",
             onClick: () => newSmartFolder(),
           },
           {
             id: "watched-folder",
-            label: "New Watched Folder",
+            label: t("newWatchedFolderLabel"),
             icon: <IconFolderRefresh />,
             keywords: "auto import directory local files copy",
             onClick: () => void runNewAction(pickWatchedFolder),
           },
           {
             id: "tag",
-            label: "New Tag",
+            label: t("newTagLabel"),
             icon: <IconTag />,
             keywords: "label organize",
             shortcut: shortcutGlyphs("library.new-tag"),
@@ -176,7 +179,7 @@ export function buildNewMenuItems(
           },
           {
             id: "tag-group",
-            label: "New Tag Group",
+            label: t("newTagGroupLabel"),
             icon: <IconWindow />,
             keywords: "labels organize",
             shortcut: shortcutGlyphs("library.new-tag-group"),
@@ -189,13 +192,13 @@ export function buildNewMenuItems(
     {
       type: "submenu",
       id: "import",
-      label: "Import",
+      label: t("importLabel"),
       icon: <IconDownload />,
       keywords: "files folders links clipboard bookmarks packages library",
       items: [
         {
           id: "files",
-          label: "Import Files",
+          label: t("newImportFilesLabel"),
           icon: <IconFile />,
           keywords: "from image video audio pdf font document text file media",
           shortcut: libraryShortcut("library.import-files"),
@@ -204,7 +207,7 @@ export function buildNewMenuItems(
         },
         {
           id: "folders",
-          label: "Import Folders",
+          label: t("newImportFoldersLabel"),
           icon: <IconFolderOpen />,
           keywords: "from directory media",
           shortcut: libraryShortcut("library.import-folders"),
@@ -213,7 +216,7 @@ export function buildNewMenuItems(
         },
         {
           id: "links",
-          label: "Import from Links",
+          label: t("newImportLinksLabel"),
           icon: <IconLink2 />,
           keywords: "url website bookmark save",
           shortcut: libraryShortcut("library.import-links"),
@@ -221,7 +224,7 @@ export function buildNewMenuItems(
         },
         {
           id: "download",
-          label: "Download Video or Audio",
+          label: t("newDownloadLabel"),
           icon: <IconArchiveDownload />,
           keywords: "youtube yt-dlp clip trim mp3 m4a transcript playlist",
           shortcut: libraryShortcut("library.download"),
@@ -229,7 +232,7 @@ export function buildNewMenuItems(
         },
         {
           id: "clipboard",
-          label: "Import from Clipboard",
+          label: t("newImportClipboardLabel"),
           icon: <IconClipboardArrowIn />,
           keywords: "paste image files",
           onClick: () => void runNewAction(() => importClipboard(folderId)),
@@ -237,28 +240,28 @@ export function buildNewMenuItems(
         ...libraryOnly([
           {
             id: "bookmarks",
-            label: "Import Bookmarks",
+            label: t("newImportBookmarksLabel"),
             icon: <IconGlobe />,
             keywords: "netscape chrome safari html bookmark file",
             onClick: () => void runNewAction(() => importBookmarks()),
           },
           {
             id: "mymind",
-            label: "Import mymind",
+            label: t("newImportMymindLabel"),
             icon: <IconFolderImport />,
             keywords: "mymind cards csv export migrate",
             onClick: () => void runNewAction(importMymind),
           },
           {
             id: "zotero",
-            label: "Import Zotero",
+            label: t("newImportZoteroLabel"),
             icon: <IconFolderImport />,
             keywords: "zotero papers research pdf citations references library",
             onClick: () => void runNewAction(importZotero),
           },
           {
             id: "data-export",
-            label: "Import Data Export",
+            label: t("newImportDataExportLabel"),
             icon: <IconFolderImport />,
             keywords:
               "archive takeout zip twitter x instagram tiktok youtube reddit likes migrate",
@@ -266,17 +269,16 @@ export function buildNewMenuItems(
           },
           {
             id: "page-assets",
-            label: "Import Page Assets",
+            label: t("newImportPageAssetsLabel"),
             icon: <IconImageSparkle />,
             keywords: "extract images website scrape batch",
             onClick: () => {
               Dialog.prompt({
-                title: "Import Page Assets",
-                description:
-                  "Pond saves the images and files from the page you enter.",
-                confirmLabel: "Import",
+                title: t("newImportPageAssetsLabel"),
+                description: t("newPageAssetsDescription"),
+                confirmLabel: t("importLabel"),
                 placeholder: "https://",
-                emptyError: "Enter a page link to import.",
+                emptyError: t("newPageAssetsEmptyMessage"),
                 onConfirm: (url) =>
                   void runNewAction(() => importPageAssets(url)),
               });
@@ -284,21 +286,21 @@ export function buildNewMenuItems(
           },
           {
             id: "eagle-package",
-            label: "Import Eagle Package",
+            label: t("newImportEaglePackageLabel"),
             icon: <IconArchiveDownload />,
             keywords: "eagle archive package migrate",
             onClick: () => void runNewAction(importEaglePackage),
           },
           {
             id: "pond-package",
-            label: "Import Pond Package",
+            label: t("newImportPondPackageLabel"),
             icon: <IconArchiveDownload />,
             keywords: "archive package migrate",
             onClick: () => void runNewAction(importPondPackage),
           },
           {
             id: "eagle",
-            label: "Import Eagle Library",
+            label: t("newImportEagleLibraryLabel"),
             icon: <IconDownload />,
             keywords: "migrate archive package",
             onClick: () => void runNewAction(importEagle),
@@ -306,13 +308,13 @@ export function buildNewMenuItems(
           {
             type: "submenu",
             id: "legacy-library",
-            label: "Import Legacy Library",
+            label: t("newImportLegacyLibraryLabel"),
             icon: <IconFolderImport />,
             keywords: "artstation huaban pixave inboard migrate export",
             items: (["ArtStation", "Huaban", "Pixave", "Inboard"] as const).map(
               (source) => ({
                 id: `legacy-${source.toLowerCase()}`,
-                label: `Import ${source} Export`,
+                label: t("newImportLegacyExportLabel", { source }),
                 icon: <IconFolderImport />,
                 onClick: () =>
                   void runNewAction(() => importLegacyLibrary(source)),
@@ -326,14 +328,14 @@ export function buildNewMenuItems(
       {
         type: "submenu",
         id: "sources",
-        label: "Sources",
+        label: t("newSourcesLabel"),
         icon: <IconUserPlus />,
         keywords: "connect watch accounts",
         items: [
           {
             type: "submenu",
             id: "connect",
-            label: "New Source",
+            label: t("newSourceLabel"),
             icon: <IconUserPlus />,
             keywords: "new account sync auto import connect",
             layout: "grid",
@@ -344,7 +346,7 @@ export function buildNewMenuItems(
           {
             type: "submenu",
             id: "watch",
-            label: "New Watch",
+            label: t("newWatchLabel"),
             icon: <IconEye />,
             keywords: "new source public auto import someone watch",
             layout: "grid",
@@ -355,7 +357,7 @@ export function buildNewMenuItems(
       {
         type: "submenu",
         id: "library",
-        label: "Library",
+        label: t("newLibraryLabel"),
         icon: <IconLibrary />,
         keywords: "duplicates rescan verify repair diagnostics",
         items: libraryMenuItems(),
@@ -370,27 +372,27 @@ export function libraryMenuItems(): Array<MenuItemSpec> {
     {
       type: "submenu",
       id: "find-duplicates",
-      label: "Find Duplicates",
+      label: t("newFindDuplicatesLabel"),
       icon: <IconDuplicate />,
       keywords: "scan similar exact",
       items: [
         {
           id: "duplicates-all",
-          label: "Scan All",
+          label: t("newScanAllLabel"),
           icon: <IconScan />,
           keywords: "library",
           onClick: () => findDuplicates("all"),
         },
         {
           id: "duplicates-list",
-          label: "Current List",
+          label: t("newCurrentListLabel"),
           icon: <IconBulletList />,
           keywords: "folder view filter",
           onClick: () => findDuplicates("list"),
         },
         {
           id: "duplicates-selected",
-          label: "Selected",
+          label: t("newSelectedLabel"),
           icon: <IconCheckboxChecked />,
           keywords: "selection",
           onClick: () => findDuplicates("selected"),
@@ -400,25 +402,25 @@ export function libraryMenuItems(): Array<MenuItemSpec> {
     {
       type: "submenu",
       id: "review-organization",
-      label: "Review Organization",
+      label: t("newReviewOrganizationLabel"),
       icon: <IconFolderSearch />,
       keywords: "cluster classify labels folders related",
       items: [
         {
           id: "organization-all",
-          label: "All Saves",
+          label: t("newAllSavesLabel"),
           icon: <IconLibrary />,
           onClick: () => reviewOrganization("all"),
         },
         {
           id: "organization-list",
-          label: "Current List",
+          label: t("newCurrentListLabel"),
           icon: <IconBulletList />,
           onClick: () => reviewOrganization("list"),
         },
         {
           id: "organization-selected",
-          label: "Selected",
+          label: t("newSelectedLabel"),
           icon: <IconCheckboxChecked />,
           onClick: () => reviewOrganization("selected"),
         },
@@ -426,7 +428,7 @@ export function libraryMenuItems(): Array<MenuItemSpec> {
     },
     {
       id: "rescan",
-      label: "Rescan Library",
+      label: t("newRescanLibraryLabel"),
       icon: <IconRefresh />,
       keywords: "reconcile index files disk",
       shortcut: shortcutGlyphs("library.rescan"),
@@ -434,14 +436,14 @@ export function libraryMenuItems(): Array<MenuItemSpec> {
     },
     {
       id: "health",
-      label: "Library Health",
+      label: t("newLibraryHealthLabel"),
       icon: <IconShieldCheck />,
       keywords: "status problems failed missing thumbnails posters check",
       onClick: () => openSettings("health"),
     },
     {
       id: "verify",
-      label: "Verify Integrity",
+      label: t("newVerifyIntegrityLabel"),
       icon: <IconShieldCheck />,
       keywords: "check missing orphan files disk",
       onClick: () => void runNewAction(verifyIntegrity),
@@ -449,13 +451,13 @@ export function libraryMenuItems(): Array<MenuItemSpec> {
     {
       type: "submenu",
       id: "repair-library",
-      label: "Repair Library",
+      label: t("newRepairLibraryLabel"),
       icon: <IconSettingsWrench />,
       keywords: "fix maintenance metadata filenames thumbnails content",
       items: [
         {
           id: "repair-thumbnails",
-          label: "Repair Thumbnails",
+          label: t("newRepairThumbnailsLabel"),
           icon: <IconImage />,
           onClick: () =>
             newMenuDialog.open({
@@ -465,7 +467,7 @@ export function libraryMenuItems(): Array<MenuItemSpec> {
         },
         {
           id: "repair-physical-file-names",
-          label: "Repair Physical File Names",
+          label: t("newRepairFileNamesLabel"),
           icon: <IconRename />,
           onClick: () =>
             newMenuDialog.open({
@@ -475,7 +477,7 @@ export function libraryMenuItems(): Array<MenuItemSpec> {
         },
         {
           id: "repair-invalid-content",
-          label: "Repair Invalid Content",
+          label: t("newRepairInvalidContentLabel"),
           icon: <IconFileAlert />,
           onClick: () =>
             newMenuDialog.open({
@@ -485,7 +487,7 @@ export function libraryMenuItems(): Array<MenuItemSpec> {
         },
         {
           id: "repair-save-metadata",
-          label: "Repair Save Metadata",
+          label: t("newRepairMetadataLabel"),
           icon: <IconFileSettings />,
           onClick: () =>
             newMenuDialog.open({
@@ -495,7 +497,7 @@ export function libraryMenuItems(): Array<MenuItemSpec> {
         },
         {
           id: "repair-eagle-previews",
-          label: "Remove Duplicate Eagle Previews",
+          label: t("newRemoveEaglePreviewsLabel"),
           icon: <IconCopy />,
           keywords: "eagle thumbnail duplicate",
           onClick: () =>
@@ -508,7 +510,7 @@ export function libraryMenuItems(): Array<MenuItemSpec> {
     },
     {
       id: "debug-report",
-      label: "Export Debug Report",
+      label: t("newExportDebugReportLabel"),
       icon: <IconReportFile />,
       keywords: "diagnostics support privacy redacted",
       onClick: () => void runNewAction(exportDebugReport),

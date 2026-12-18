@@ -4,13 +4,17 @@ import type {
   Announcements,
   CollisionDetection,
   Over,
+  UniqueIdentifier,
 } from "@dnd-kit/core";
 import type { SortingStrategy } from "@dnd-kit/sortable";
 import type { Folder } from "@pond/schema/db";
+import { messages } from "@shared/i18n";
 import type { RefObject } from "react";
 import { FOLDER_ROOT_DROP_ID, folderDropKind } from "../folder-drop";
 import type { FolderDropKind } from "../folder-drop";
 import type { FolderDropState } from "../use-folder-drag-drop";
+
+const t = messages("library");
 
 /** The row under the pointer is the target, so drop zones match what it rests on. Keyboard drags have no pointer. */
 export const folderCollisionDetection: CollisionDetection = (args) => {
@@ -47,38 +51,47 @@ export function dndFolderDropKind(
   );
 }
 
-function relationFor(kind: FolderDropKind) {
-  return kind === "into" ? "inside" : kind === "before" ? "before" : "after";
-}
+const MOVE_MESSAGES = {
+  into: "folderDragMoveInsideMessage",
+  before: "folderDragMoveBeforeMessage",
+  after: "folderDragMoveAfterMessage",
+} as const satisfies Record<FolderDropKind, string>;
+
+const MOVED_MESSAGES = {
+  into: "folderDragMovedInsideMessage",
+  before: "folderDragMovedBeforeMessage",
+  after: "folderDragMovedAfterMessage",
+} as const satisfies Record<FolderDropKind, string>;
 
 export function folderDndAnnouncements(
   folderRows: Array<Folder>,
   drop: RefObject<FolderDropState | null>,
 ): Announcements {
-  const destination = (target: FolderDropState) => {
-    if (target.id === FOLDER_ROOT_DROP_ID) return "to the end of Folders";
-    const folder = folderRows.find((item) => item.id === target.id);
-    return `${relationFor(target.kind)} ${folder?.name ?? "folder"}`;
+  const folderName = (id: UniqueIdentifier) =>
+    folderRows.find((item) => item.id === id)?.name ??
+    t("folderDragFallbackName");
+  const announce = (target: FolderDropState, moved: boolean) => {
+    if (target.id === FOLDER_ROOT_DROP_ID) {
+      return t(
+        moved ? "folderDragMovedToEndMessage" : "folderDragMoveToEndMessage",
+      );
+    }
+    const keys = moved ? MOVED_MESSAGES : MOVE_MESSAGES;
+    return t(keys[target.kind], { name: folderName(target.id) });
   };
   return {
-    onDragStart: ({ active }) => {
-      const folder = folderRows.find((item) => item.id === active.id);
-      return `Picked up ${folder?.name ?? "folder"}.`;
-    },
+    onDragStart: ({ active }) =>
+      t("folderDragPickedUpMessage", { name: folderName(active.id) }),
     onDragOver: ({ over }) => {
-      if (!over) return "The folder is no longer over a target.";
-      if (!drop.current) return "The folder can't move here.";
-      return `Move folder ${destination(drop.current)}.`;
+      if (!over) return t("folderDragNoTargetMessage");
+      if (!drop.current) return t("folderDragCannotMoveMessage");
+      return announce(drop.current, false);
     },
     onDragEnd: ({ over }) => {
-      if (!over || !drop.current) {
-        return "The folder was dropped without moving.";
-      }
-      return `Moved folder ${destination(drop.current)}.`;
+      if (!over || !drop.current) return t("folderDragDroppedMessage");
+      return announce(drop.current, true);
     },
-    onDragCancel: ({ active }) => {
-      const folder = folderRows.find((item) => item.id === active.id);
-      return `Moving ${folder?.name ?? "folder"} was canceled.`;
-    },
+    onDragCancel: ({ active }) =>
+      t("folderDragCanceledMessage", { name: folderName(active.id) }),
   };
 }

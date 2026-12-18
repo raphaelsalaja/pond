@@ -16,6 +16,7 @@ import {
   IconUser,
 } from "@pond/icons";
 import { Sidebar } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import type { ReactNode } from "react";
@@ -31,6 +32,8 @@ import {
 } from "@/features/sources/state/sources-filters";
 import { SpecMoreMenu } from "@/shared/components/spec-context-menu";
 
+const t = messages("sources");
+
 const STATUS_ICONS = {
   active: <IconCircleCheck />,
   syncing: <IconRefresh />,
@@ -40,15 +43,15 @@ const STATUS_ICONS = {
 } satisfies Record<SourceStatusId, ReactNode>;
 
 const TYPES: Array<{ label: string; icon: ReactNode }> = [
-  { label: "Account", icon: <IconUser /> },
-  { label: "Folder", icon: <IconFolder /> },
-  { label: "Channel", icon: <IconTv /> },
-  { label: "Group", icon: <IconCircleUser /> },
-  { label: "Playlist", icon: <IconMediaPlay /> },
-  { label: "Board", icon: <IconGrid /> },
-  { label: "Cluster", icon: <IconLayers /> },
-  { label: "Feed", icon: <IconBulletList /> },
-  { label: "List", icon: <IconOrderedList /> },
+  { label: t("kindAccountLabel"), icon: <IconUser /> },
+  { label: t("kindFolderLabel"), icon: <IconFolder /> },
+  { label: t("kindChannelLabel"), icon: <IconTv /> },
+  { label: t("kindGroupLabel"), icon: <IconCircleUser /> },
+  { label: t("kindPlaylistLabel"), icon: <IconMediaPlay /> },
+  { label: t("kindBoardLabel"), icon: <IconGrid /> },
+  { label: t("kindClusterLabel"), icon: <IconLayers /> },
+  { label: t("kindFeedLabel"), icon: <IconBulletList /> },
+  { label: t("kindListLabel"), icon: <IconOrderedList /> },
 ];
 
 function only<T>(set: ReadonlySet<T>, value: T): boolean {
@@ -103,9 +106,9 @@ export function SourcesSidebar() {
     <>
       <Sidebar.Group>
         <Sidebar.GroupHeader>
-          <Sidebar.GroupLabel>Sources</Sidebar.GroupLabel>
+          <Sidebar.GroupLabel>{t("sourcesLabel")}</Sidebar.GroupLabel>
           <SpecMoreMenu
-            label="More Source Actions"
+            label={t("moreSourceActionsLabel")}
             buildItems={() =>
               buildSourceNewMenuItems({
                 onConnect: (source) => void startConnect(source),
@@ -118,9 +121,9 @@ export function SourcesSidebar() {
             }
           />
         </Sidebar.GroupHeader>
-        <Sidebar.GroupContent aria-label="Status">
+        <Sidebar.GroupContent aria-label={t("statusLabel")}>
           <Row
-            label="All"
+            label={t("allLabel")}
             icon={<IconNodes3 />}
             count={rows.length}
             active={unfiltered}
@@ -142,9 +145,9 @@ export function SourcesSidebar() {
       </Sidebar.Group>
       <Sidebar.Group>
         <Sidebar.GroupHeader>
-          <Sidebar.GroupLabel>Type</Sidebar.GroupLabel>
+          <Sidebar.GroupLabel>{t("typeLabel")}</Sidebar.GroupLabel>
         </Sidebar.GroupHeader>
-        <Sidebar.GroupContent aria-label="Type">
+        <Sidebar.GroupContent aria-label={t("typeLabel")}>
           {TYPES.map((type) => (
             <Row
               key={type.label}

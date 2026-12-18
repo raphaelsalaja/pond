@@ -1,21 +1,24 @@
+import { messages } from "../shared/i18n";
+
+const t = messages("appMenu");
+
+/** Read when the menu is built, so it follows the interface language. */
 export function libraryMenuLabels(isMac: boolean) {
   return [
-    "New Library",
-    "Open Library",
-    "Connect to Server",
-    isMac ? "Reveal Library in Finder" : "Reveal Library in File Explorer",
-    "Move Library",
-    "Rescan Library",
-    "Reload Library",
-    "Verify Integrity",
-    "Backup",
-    "Restore",
-    "Merge Library",
-    "Empty Trash",
-    "Restore All from Trash",
+    t("libraryNewLabel"),
+    t("libraryOpenLabel"),
+    t("libraryConnectToServerLabel"),
+    isMac
+      ? t("libraryRevealInFinderLabel")
+      : t("libraryRevealInFileExplorerLabel"),
+    t("libraryMoveLabel"),
+    t("libraryRescanLabel"),
+    t("libraryReloadLabel"),
+    t("libraryVerifyIntegrityLabel"),
+    t("libraryBackupLabel"),
+    t("libraryRestoreLabel"),
+    t("libraryMergeLabel"),
+    t("libraryEmptyTrashLabel"),
+    t("libraryRestoreAllFromTrashLabel"),
   ] as const;
 }
-
-export const LIBRARY_MENU_LABELS = libraryMenuLabels(
-  process.platform === "darwin",
-);

@@ -1,4 +1,5 @@
 import { canConvertImageToWebp } from "@shared/file-format";
+import { messages } from "@shared/i18n";
 import { isNoteSaveRow } from "@shared/note-saves";
 import { isAuxiliaryKind } from "@shared/save-file-names";
 import { isWebPageSave } from "@shared/web-page-save";
@@ -21,6 +22,8 @@ import { selection } from "@/features/saves/state/selection";
 import type { Save, SaveFile } from "@/features/saves/types";
 import { getPrefsSnapshot } from "@/shared/state/prefs";
 import type { BuildSaveMenuOptions, SaveMenuContext } from "./types";
+
+const t = messages("saveMenu");
 
 function isSaveList(
   value: Save | ReadonlyArray<Save>,
@@ -142,7 +145,7 @@ export function createSaveMenuContext(
     isVideo,
     canDownloadVideo: incomplete || saves.some(needsVideoDownload),
     canRemoveVideo: incomplete || saves.some(canRemoveVideo),
-    copyLabel: isVideo ? "Copy Video" : "Copy",
+    copyLabel: isVideo ? t("copyVideoLabel") : t("copyLabel"),
     archivable:
       incomplete ||
       saves.some(

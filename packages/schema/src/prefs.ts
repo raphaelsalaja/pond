@@ -292,7 +292,13 @@ const windowSlice = z.object({
   translucentTint: z.number().int().min(0).max(100).catch(60),
 });
 
+/** The interface languages Pond ships. `system` follows the operating system's preferred languages. */
+export const INTERFACE_LANGUAGES = ["system", "en", "zh-CN"] as const;
+
+export type InterfaceLanguage = (typeof INTERFACE_LANGUAGES)[number];
+
 const system = z.object({
+  language: z.enum(INTERFACE_LANGUAGES).catch("system"),
   fetchOnThisDevice: z.boolean().catch(true),
   proxyMode: z.enum(["system", "direct", "manual"]).catch("system"),
   proxyUrl: z.string().catch(""),

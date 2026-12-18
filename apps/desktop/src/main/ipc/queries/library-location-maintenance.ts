@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { app, BrowserWindow, dialog } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
+import { messages } from "../../../shared/i18n";
 import { LibraryMarkSourceSchema } from "../../../shared/library-mark";
 import type { QueryResult } from "../../../shared/query-contracts";
 import { restoreLibraryBackup } from "../../core/library-backup";
@@ -35,6 +36,8 @@ import {
 import { query, StringParam } from "./params";
 import type { QueryHandlerMap } from "./params";
 
+const t = messages("dialogs");
+
 const PathParams = z.object({ path: StringParam });
 
 export const libraryLocationMaintenanceQueries = {
@@ -44,8 +47,8 @@ export const libraryLocationMaintenanceQueries = {
       let source = params.source?.trim();
       if (!source) {
         const picked = await dialog.showOpenDialog({
-          title: "Merge Library",
-          buttonLabel: "Merge",
+          title: t("mergeLibraryTitle"),
+          buttonLabel: t("mergeButtonLabel"),
           properties: ["openDirectory", "openFile"],
         });
         source = picked.filePaths[0];
@@ -136,10 +139,14 @@ export const libraryLocationMaintenanceQueries = {
       if (!dest) {
         const win = BrowserWindow.getFocusedWindow() ?? undefined;
         const dialogOpts = {
-          title: "Move Library",
-          nameFieldLabel: "Pond Name:",
-          buttonLabel: "Move",
-          defaultPath: join(app.getPath("home"), "Pond", "My Pond.pond"),
+          title: t("moveLibraryTitle"),
+          nameFieldLabel: t("pondNamePrompt"),
+          buttonLabel: t("moveButtonLabel"),
+          defaultPath: join(
+            app.getPath("home"),
+            "Pond",
+            `${t("movedLibraryFileName")}.pond`,
+          ),
           properties: ["createDirectory" as const],
         };
         const result = win

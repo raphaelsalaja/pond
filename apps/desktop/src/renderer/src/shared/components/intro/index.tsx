@@ -1,6 +1,9 @@
+import { messages } from "@shared/i18n";
 import { clsx as cn } from "clsx";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import styles from "./styles.module.css";
+
+const t = messages("onboarding");
 
 type PageProps = ComponentPropsWithoutRef<"div">;
 
@@ -197,7 +200,7 @@ function Cursor({ className, ...props }: CursorProps) {
       >
         <path d="M1 1v11.5l3-3 2.25 4.75 2-1-2.25-4.5H10.5z" />
       </svg>
-      <span className={styles.you}>You</span>
+      <span className={styles.you}>{t("introCursorLabel")}</span>
     </span>
   );
 }

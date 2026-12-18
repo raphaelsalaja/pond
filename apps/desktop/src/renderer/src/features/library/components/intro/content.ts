@@ -1,33 +1,32 @@
 import { IconAlbum2, IconFolder, IconMagnifier, IconText } from "@pond/icons";
+import { messages } from "@shared/i18n";
+
+const t = messages("onboarding");
 
 export const FEATURES = [
   {
-    title: "Every Source in One Grid",
-    description:
-      "Saves from your accounts, watches and folders land side by side.",
+    title: t("libraryIntroGridTitle"),
+    description: t("libraryIntroGridDescription"),
     Icon: IconAlbum2,
   },
   {
-    title: "Search in Plain Words",
-    description: "Describe what a save shows or says, and Pond finds it.",
+    title: t("libraryIntroSearchTitle"),
+    description: t("libraryIntroSearchDescription"),
     Icon: IconMagnifier,
   },
   {
-    title: "Text in Images",
-    description:
-      "Pond reads text in images and transcribes audio, so search finds both.",
+    title: t("libraryIntroTextTitle"),
+    description: t("libraryIntroTextDescription"),
     Icon: IconText,
   },
   {
-    title: "Folders and Smart Folders",
-    description:
-      "Sort saves by hand, or let a smart folder gather them by rule.",
+    title: t("libraryIntroFoldersTitle"),
+    description: t("libraryIntroFoldersDescription"),
     Icon: IconFolder,
   },
 ];
 
 export const INTRO = {
-  title: "Library",
-  description:
-    "Your Library holds everything you save, from every source. It all stays on this Mac.",
+  title: t("libraryIntroTitle"),
+  description: t("libraryIntroDescription"),
 };

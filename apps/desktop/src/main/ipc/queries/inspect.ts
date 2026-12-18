@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { z } from "zod";
+import { messages } from "../../../shared/i18n";
 import type { QueryResult } from "../../../shared/query-contracts";
 import { autoImportStatus, editWatchedFolders } from "../../core/auto-import";
 import { saveCropCopy } from "../../core/crop-copy";
@@ -16,6 +17,8 @@ import { libraryRoot } from "../../paths";
 import { resolveSaveFilePath } from "../helpers";
 import { query } from "./params";
 import type { QueryHandlerMap } from "./params";
+
+const t = messages("dialogs");
 
 export const inspectQueries = {
   "saves.cropAsCopy": query(
@@ -107,7 +110,7 @@ export const inspectQueries = {
       const win = BrowserWindow.getFocusedWindow();
       const options = {
         properties: ["openDirectory" as const],
-        message: "Choose a folder to watch",
+        message: t("watchFolderPrompt"),
       };
       const result = win
         ? await dialog.showOpenDialog(win, options)

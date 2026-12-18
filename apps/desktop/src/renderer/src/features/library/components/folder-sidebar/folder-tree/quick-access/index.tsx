@@ -3,6 +3,7 @@ import type { Prefs } from "@pond/schema";
 import type { Folder } from "@pond/schema/db";
 import { Sidebar } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import {
   enterAll,
   enterFolder,
@@ -26,6 +27,8 @@ import { folderIdsForExport } from "../../../folder-context-menu";
 import { buildQuickAccessFolderMenuItems } from "../../folder-row-menu";
 import { Row } from "../../sidebar-row";
 import { quickAccessRows } from "./order";
+
+const t = messages("library");
 
 const SAVED_VIEW_ICONS = {
   smart_folder: IconFolderSearch,
@@ -124,23 +127,23 @@ export function QuickAccess({
       .map((view) => view.id);
     return [
       {
-        label: `Open ${ids.length} Selected Items`,
+        label: t("quickAccessOpenSelectedLabel", { count: ids.length }),
         onClick: () => void openQuickSelection(ids),
       },
       {
-        label: "Batch Rename Folders",
+        label: t("folderBatchRenameLabel"),
         hidden: selectedFolderIds.length === 0,
         onClick: () =>
           openOrganizationRenameDialog("folders", selectedFolderIds),
       },
       {
-        label: "Batch Rename Smart Folders",
+        label: t("quickAccessBatchRenameSmartFoldersLabel"),
         hidden: selectedViewIds.length === 0,
         onClick: () =>
           openOrganizationRenameDialog("saved-views", selectedViewIds),
       },
       {
-        label: "Remove from Quick Access",
+        label: t("quickAccessRemoveLabel"),
         onClick: () =>
           void Promise.all([
             ...selectedFolderIds.map((id) =>
@@ -175,10 +178,10 @@ export function QuickAccess({
     <Sidebar.Group
       ref={quickRoot}
       role="tree"
-      aria-label="Quick Access"
+      aria-label={t("quickAccessLabel")}
       aria-multiselectable
     >
-      <Sidebar.GroupLabel>Quick Access</Sidebar.GroupLabel>
+      <Sidebar.GroupLabel>{t("quickAccessLabel")}</Sidebar.GroupLabel>
       {quickViews.map((view, index) => {
         const presentation = savedViewViews[view.id];
         const color = folderColorCss(presentation?.color);
@@ -192,21 +195,20 @@ export function QuickAccess({
                 ? quickSelectionItems()
                 : [
                     {
-                      label: `Open ${
+                      label:
                         view.kind === "saved_view"
-                          ? "Saved View"
+                          ? t("quickAccessOpenSavedViewLabel")
                           : view.kind === "group"
-                            ? "Group"
-                            : "Smart Folder"
-                      }`,
+                            ? t("quickAccessOpenGroupLabel")
+                            : t("quickAccessOpenSmartFolderLabel"),
                       onClick: () => savedViews.select(view.id),
                     },
                     {
-                      label: "Copy Link",
+                      label: t("quickAccessCopyLinkLabel"),
                       onClick: () => copySavedViewLink(view.id),
                     },
                     {
-                      label: "Remove from Quick Access",
+                      label: t("quickAccessRemoveLabel"),
                       onClick: () =>
                         void saveSavedViewPresentation(view.id, {
                           quickAccess: false,
@@ -215,12 +217,12 @@ export function QuickAccess({
                     },
                     { type: "separator" },
                     {
-                      label: "Move Up",
+                      label: t("quickAccessMoveUpLabel"),
                       disabled: index === 0,
                       onClick: () => void moveQuickView(view.id, -1),
                     },
                     {
-                      label: "Move Down",
+                      label: t("quickAccessMoveDownLabel"),
                       disabled: index === quickViews.length - 1,
                       onClick: () => void moveQuickView(view.id, 1),
                     },

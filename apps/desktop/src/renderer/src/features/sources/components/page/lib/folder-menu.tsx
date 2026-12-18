@@ -11,12 +11,15 @@ import {
 } from "@pond/icons";
 import { Dialog } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { viewAccountItems } from "@/features/library";
 import type { SourceActionSections } from "@/features/sources/lib/source-menu";
 import { pickWatchedFolder } from "@/features/sources/lib/watched-folder";
-import { formatPlural } from "@/shared/lib/format";
+import { formatNumber } from "@/shared/lib/format";
 import { REVEAL_LABEL } from "@/shared/lib/platform";
 import { notify } from "@/shared/lib/toast";
+
+const t = messages("sources");
 
 interface FolderMenuTarget {
   id: string;
@@ -34,7 +37,7 @@ async function revealFolder(target: FolderMenuTarget): Promise<void> {
   if (result.ok) return;
   notify({
     id: "folder-reveal",
-    title: `Couldn't find ${target.name}. Change the folder to keep importing.`,
+    title: t("folderRevealFailedMessage", { name: target.name }),
   });
 }
 
@@ -46,7 +49,7 @@ async function copyText(
   const result = await window.pond.query("clipboard.writeText", { text });
   notify({
     id,
-    title: result.ok ? successTitle : "Couldn't copy. Try again.",
+    title: result.ok ? successTitle : t("copyFailedMessage"),
   });
 }
 
@@ -76,21 +79,25 @@ function setDeleteAfterImport(
     return;
   }
   Dialog.confirm({
-    title: "Delete After Import",
-    description: `Pond moves each file in ${target.name} to the Trash once it's in your library, including files it already imported.`,
-    confirmLabel: "Turn On",
+    title: t("deleteAfterImportTitle"),
+    description: t("deleteAfterImportConfirmDescription", {
+      name: target.name,
+    }),
+    confirmLabel: t("turnOnLabel"),
     confirmVariant: "destructive",
     onConfirm: apply,
   });
 }
 
 function confirmStop(target: FolderMenuTarget, onChanged: () => void): void {
-  const count = target.imported;
-  const fileCount = formatPlural(count, { one: "file", other: "files" });
   Dialog.confirm({
-    title: "Stop Watching",
-    description: `Pond stops importing new files from ${target.name}. The ${fileCount} already imported stay in your library.`,
-    confirmLabel: "Stop",
+    title: t("folderStopWatchingLabel"),
+    description: t("folderStopDescription", {
+      count: target.imported,
+      amount: formatNumber(target.imported),
+      name: target.name,
+    }),
+    confirmLabel: t("stopLabel"),
     onConfirm: async () => {
       await window.pond.query("autoImport.remove", { id: target.id });
       onChanged();
@@ -104,11 +111,11 @@ export function buildFolderRows(
   onChanged: () => void,
 ): SourceActionSections {
   return {
-    kind: "Folder",
+    kind: t("kindFolderLabel"),
     profile: [
       {
         id: "location",
-        title: "Location",
+        title: t("locationTitle"),
         value: target.path,
         actions: [
           {
@@ -116,19 +123,19 @@ export function buildFolderRows(
             onClick: () => void revealFolder(target),
           },
           {
-            label: "Change",
-            name: "Change Folder",
+            label: t("changeLabel"),
+            name: t("changeFolderLabel"),
             onClick: () => void pickWatchedFolder(target.id).then(onChanged),
           },
         ],
       },
       {
         id: "delete-after-import",
-        title: "Delete After Import",
+        title: t("deleteAfterImportTitle"),
         description:
           target.mode === "move"
-            ? "Pond moves each file to the Trash once it's in your library."
-            : "Files stay in the folder after Pond imports them.",
+            ? t("deleteAfterImportOnDescription")
+            : t("deleteAfterImportOffDescription"),
         actions: [],
         toggle: {
           checked: target.mode === "move",
@@ -141,14 +148,18 @@ export function buildFolderRows(
     connection: [
       {
         id: "watching",
-        title: target.watching ? "Pause Watching" : "Resume Watching",
+        title: target.watching
+          ? t("pauseWatchingLabel")
+          : t("resumeWatchingLabel"),
         description: target.watching
-          ? "Pond stops importing new files until you resume."
-          : "Pond imports new files from the folder again.",
+          ? t("pauseWatchingDescription")
+          : t("resumeWatchingDescription"),
         actions: [
           {
-            label: target.watching ? "Pause" : "Resume",
-            name: target.watching ? "Pause Watching" : "Resume Watching",
+            label: target.watching ? t("pauseLabel") : t("resumeLabel"),
+            name: target.watching
+              ? t("pauseWatchingLabel")
+              : t("resumeWatchingLabel"),
             onClick: () =>
               void setWatching(target, !target.watching, onChanged),
           },
@@ -156,11 +167,11 @@ export function buildFolderRows(
       },
       {
         id: "remove",
-        title: "Stop Watching",
-        description: "Files already in your library stay.",
+        title: t("folderStopWatchingLabel"),
+        description: t("filesStayDescription"),
         actions: [
           {
-            label: "Stop",
+            label: t("stopLabel"),
             variant: "destructive",
             onClick: () => confirmStop(target, onChanged),
           },
@@ -184,12 +195,12 @@ export function buildFolderMenu(
           onClick: () => void revealFolder(target),
         },
         {
-          label: "Change Folder",
+          label: t("changeFolderLabel"),
           icon: <IconFolderPen />,
           onClick: () => void pickWatchedFolder(target.id).then(onChanged),
         },
         {
-          label: "Show Saved Items",
+          label: t("showSavedItemsLabel"),
           icon: <IconGrid />,
           onClick: () => viewAccountItems(target.id),
         },
@@ -200,23 +211,23 @@ export function buildFolderMenu(
       type: "group",
       items: [
         {
-          label: "Copy Folder Path",
+          label: t("copyFolderPathLabel"),
           icon: <IconCopy />,
           onClick: () =>
             void copyText(
               target.path,
               "source-copy-folder-path",
-              "Folder path copied",
+              t("folderPathCopiedMessage"),
             ),
         },
         {
-          label: "Copy Connection ID",
+          label: t("copyConnectionIdLabel"),
           icon: <IconCopyId />,
           onClick: () =>
             void copyText(
               target.id,
               "source-copy-connection-id",
-              "Connection ID copied",
+              t("connectionIdCopiedMessage"),
             ),
         },
       ],
@@ -226,12 +237,14 @@ export function buildFolderMenu(
       type: "group",
       items: [
         {
-          label: target.watching ? "Pause Watching" : "Resume Watching",
+          label: target.watching
+            ? t("pauseWatchingLabel")
+            : t("resumeWatchingLabel"),
           icon: target.watching ? <IconMediaPause /> : <IconMediaPlay />,
           onClick: () => void setWatching(target, !target.watching, onChanged),
         },
         {
-          label: "Stop Watching",
+          label: t("folderStopWatchingLabel"),
           icon: <IconFolderXmark />,
           variant: "destructive",
           onClick: () => confirmStop(target, onChanged),
@@ -244,7 +257,7 @@ export function buildFolderMenu(
       items: [
         {
           type: "checkbox",
-          label: "Delete After Import",
+          label: t("deleteAfterImportTitle"),
           icon: <IconTrash />,
           checked: target.mode === "move",
           onCheckedChange: (checked) =>

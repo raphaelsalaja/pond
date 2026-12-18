@@ -1,4 +1,5 @@
 import type { Folder } from "@pond/schema/db";
+import { messages } from "@shared/i18n";
 import { useRef, useState } from "react";
 import { rememberFolderDestinations } from "@/features/library/lib/recent-folders";
 import { folders } from "@/features/library/state/folders";
@@ -13,6 +14,8 @@ import { errorCopy } from "@/shared/lib/error-copy";
 import { notify } from "@/shared/lib/toast";
 import { planFolderDrop } from "./folder-drop";
 import type { FolderDropKind, FolderDropTarget } from "./folder-drop";
+
+const t = messages("library");
 
 export interface FolderDropState {
   id: string;
@@ -45,8 +48,8 @@ async function addSavesToFolder(
   } catch (error) {
     notify({
       id: "add-saves-to-folder",
-      title: `Couldn't add ${count === 1 ? "Save" : "Saves"} to folder`,
-      description: errorCopy(error, "Try again."),
+      title: t("folderAddSavesFailedMessage", { count }),
+      description: errorCopy(error, t("tryAgainMessage")),
     });
   }
 }
@@ -109,8 +112,8 @@ export function useFolderDragDrop({
     } catch (error) {
       notify({
         id: "move-folder",
-        title: "Couldn't move folder",
-        description: errorCopy(error, "Try again."),
+        title: t("folderMoveFailedMessage"),
+        description: errorCopy(error, t("tryAgainMessage")),
       });
     }
   }

@@ -5,10 +5,14 @@ import {
 } from "@pond/schema/filters/color";
 import type { Predicate } from "@pond/schema/filters/types";
 import { Button, Chip, ColorField, Input, Slider } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useState } from "react";
 import { z } from "zod";
+import { colorPresetLabel } from "@/features/search/field-labels";
 import { stopMenuKeys } from "../menu-keys";
 import styles from "./styles.module.css";
+
+const t = messages("libraryMenus");
 
 export function ColorFilter({
   current,
@@ -39,12 +43,12 @@ export function ColorFilter({
   return (
     <fieldset
       className={styles.root}
-      aria-label="Color Filter"
+      aria-label={t("filterColorLabel")}
       onKeyDown={stopMenuKeys}
     >
       <ColorField.PickerRoot
         value={hex}
-        ariaLabel="Filter Color"
+        ariaLabel={t("filterColorPickerLabel")}
         onChange={apply}
       >
         <div className={styles.picker}>
@@ -62,13 +66,16 @@ export function ColorFilter({
           />
         </div>
       </ColorField.PickerRoot>
-      <fieldset className={styles.palette} aria-label="Preset Colors">
+      <fieldset
+        className={styles.palette}
+        aria-label={t("filterPresetColorsLabel")}
+      >
         <Button
           icon
           variant="bare"
           className={styles.clear}
-          aria-label="Clear Color Filter"
-          title="Clear Color Filter"
+          aria-label={t("filterClearColorLabel")}
+          title={t("filterClearColorLabel")}
           aria-pressed={!match}
           onClick={() => {
             setText("");
@@ -80,9 +87,9 @@ export function ColorFilter({
             key={preset}
             icon
             variant="bare"
-            aria-label={label}
+            aria-label={colorPresetLabel({ label, hex: preset })}
             aria-pressed={!!match && preset === match.hex}
-            title={label}
+            title={colorPresetLabel({ label, hex: preset })}
             data-color={label}
             style={{ backgroundColor: preset }}
             onClick={() => apply(preset)}
@@ -108,7 +115,7 @@ export function ColorFilter({
           </Input.Icon>
           <Input.Field
             className={styles.value}
-            aria-label="Color Hex"
+            aria-label={t("filterColorHexLabel")}
             value={text}
             placeholder="#FF0000"
             spellCheck={false}
@@ -128,8 +135,8 @@ export function ColorFilter({
             <Chip.Swatch />
             <input
               type="color"
-              aria-label="Choose Color"
-              title="Choose Color"
+              aria-label={t("filterChooseColorLabel")}
+              title={t("filterChooseColorLabel")}
               value={hex}
               onChange={(event) => apply(event.target.value)}
             />
@@ -149,12 +156,14 @@ export function ColorFilter({
           if (next.success) apply(hex, 150 - next.data);
         }}
       >
-        <Slider.Label className={styles.label}>Accuracy</Slider.Label>
+        <Slider.Label className={styles.label}>
+          {t("filterAccuracyLabel")}
+        </Slider.Label>
         <Slider.Control className={styles.control}>
           <Slider.Track className={styles.track}>
             <Slider.Thumb
               className={styles.thumb}
-              aria-label="Color Accuracy"
+              aria-label={t("filterColorAccuracyLabel")}
             />
           </Slider.Track>
         </Slider.Control>

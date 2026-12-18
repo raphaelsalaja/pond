@@ -1,158 +1,161 @@
+import { messages } from "../../shared/i18n";
 import type { AppMenuContext, AppMenuItem } from "./types";
 
+const t = messages("appMenu");
+
 const FILTERS = [
-  ["Color", "color"],
-  ["Date Saved", "savedAt"],
-  ["Folder", "folder"],
-  ["Rating", "rating"],
-  ["Shape", "shape"],
-  ["Tag", "tags"],
-  ["Type", "type"],
-  ["Format", "format"],
-  ["File Size", "fileSize"],
-  ["Resolution", "width"],
-  ["Duration", "duration"],
-  ["Annotation", "caption"],
-  ["Note", "note"],
-  ["URL", "url"],
-  ["BPM", "bpm"],
-  ["Camera", "cameraModel"],
-  ["Font", "fontFamily"],
+  ["viewFilterColorLabel", "color"],
+  ["viewFilterDateSavedLabel", "savedAt"],
+  ["viewFilterFolderLabel", "folder"],
+  ["viewFilterRatingLabel", "rating"],
+  ["viewFilterOrientationLabel", "shape"],
+  ["viewFilterTagLabel", "tags"],
+  ["viewFilterTypeLabel", "type"],
+  ["viewFilterFormatLabel", "format"],
+  ["viewFilterFileSizeLabel", "fileSize"],
+  ["viewFilterResolutionLabel", "width"],
+  ["viewFilterDurationLabel", "duration"],
+  ["viewFilterAnnotationLabel", "caption"],
+  ["viewFilterNoteLabel", "note"],
+  ["viewFilterUrlLabel", "url"],
+  ["viewFilterBpmLabel", "bpm"],
+  ["viewFilterCameraLabel", "cameraModel"],
+  ["viewFilterFontLabel", "fontFamily"],
 ] as const;
 
 export function buildViewSection(context: AppMenuContext): AppMenuItem {
   const { accelerator, sendMenuAction } = context;
 
   return {
-    label: "View",
+    label: t("viewMenuLabel"),
     submenu: [
       {
-        label: "Waterfall",
+        label: t("viewWaterfallLabel"),
         accelerator: accelerator("view.layout-waterfall"),
         registerAccelerator: false,
         click: sendMenuAction("view.layout.waterfall"),
       },
       {
-        label: "Grid",
+        label: t("viewGridLabel"),
         accelerator: accelerator("view.layout-grid"),
         registerAccelerator: false,
         click: sendMenuAction("view.layout.grid"),
       },
       {
-        label: "Justified",
+        label: t("viewJustifiedLabel"),
         accelerator: accelerator("view.layout-justified"),
         registerAccelerator: false,
         click: sendMenuAction("view.layout.justified"),
       },
       {
-        label: "List",
+        label: t("viewListLabel"),
         accelerator: accelerator("view.layout-list"),
         registerAccelerator: false,
         click: sendMenuAction("view.layout.list"),
       },
       {
-        label: "Cycle Layout",
+        label: t("viewCycleLayoutLabel"),
         accelerator: accelerator("view.layout-cycle"),
         registerAccelerator: false,
         click: sendMenuAction("view.layout.cycle"),
       },
       {
-        label: "Random",
+        label: t("viewRandomLabel"),
         click: sendMenuAction("view.random"),
       },
       { type: "separator" },
       {
-        label: "Toggle Sidebar",
+        label: t("viewToggleSidebarLabel"),
         accelerator: accelerator("view.sidebar"),
         registerAccelerator: false,
         click: sendMenuAction("view.sidebar.toggle"),
       },
       {
-        label: "Toggle Details",
+        label: t("viewToggleDetailsLabel"),
         accelerator: accelerator("view.inspector"),
         registerAccelerator: false,
         click: sendMenuAction("view.inspector.toggle"),
       },
       {
-        label: "Toggle Split View",
+        label: t("viewToggleSplitViewLabel"),
         accelerator: accelerator("view.split"),
         registerAccelerator: false,
         click: sendMenuAction("view.split.toggle"),
       },
       {
-        label: "Side by Side",
+        label: t("viewSideBySideLabel"),
         click: sendMenuAction("view.split.side"),
       },
       {
-        label: "Filmstrip",
+        label: t("viewFilmstripLabel"),
         click: sendMenuAction("view.split.filmstrip"),
       },
       { type: "separator" },
       {
-        label: "Toggle Filters",
+        label: t("viewToggleFiltersLabel"),
         click: sendMenuAction("find.filters.toggle"),
       },
       {
-        label: "Reset Filters",
+        label: t("viewResetFiltersLabel"),
         click: sendMenuAction("find.filters.reset"),
       },
       {
-        label: "Filter By",
-        submenu: FILTERS.map(([label, field]) => ({
-          label,
+        label: t("viewFilterByLabel"),
+        submenu: FILTERS.map(([key, field]) => ({
+          label: t(key),
           click: sendMenuAction(`find.filter.${field}`),
         })),
       },
       { type: "separator" },
       {
-        label: "Show Subfolder Content",
+        label: t("viewShowSubfolderContentLabel"),
         click: sendMenuAction("view.subfolders.toggle"),
       },
       {
-        label: "Grayscale Overlay",
+        label: t("viewGrayscaleOverlayLabel"),
         accelerator: accelerator("view.grayscale"),
         registerAccelerator: false,
         click: sendMenuAction("view.grayscale"),
       },
       { type: "separator" },
       {
-        label: "Zoom In",
+        label: t("viewZoomInLabel"),
         accelerator: accelerator("view.zoom-in"),
         registerAccelerator: false,
         click: sendMenuAction("view.zoom-in"),
       },
       {
-        label: "Zoom Out",
+        label: t("viewZoomOutLabel"),
         accelerator: accelerator("view.zoom-out"),
         registerAccelerator: false,
         click: sendMenuAction("view.zoom-out"),
       },
       {
-        label: "Reset Zoom",
+        label: t("viewResetZoomLabel"),
         accelerator: accelerator("view.zoom-reset"),
         registerAccelerator: false,
         click: sendMenuAction("view.zoom-reset"),
       },
       { type: "separator" },
       {
-        label: "Appearance",
+        label: t("viewAppearanceLabel"),
         submenu: [
           {
-            label: "Light",
+            label: t("viewLightLabel"),
             click: sendMenuAction("theme.light"),
           },
           {
-            label: "Dark",
+            label: t("viewDarkLabel"),
             click: sendMenuAction("theme.dark"),
           },
           {
-            label: "Match System",
+            label: t("viewMatchSystemLabel"),
             click: sendMenuAction("theme.system"),
           },
         ],
       },
       { type: "separator" },
-      { role: "togglefullscreen" },
+      { role: "togglefullscreen", label: t("viewToggleFullScreenLabel") },
     ],
   };
 }

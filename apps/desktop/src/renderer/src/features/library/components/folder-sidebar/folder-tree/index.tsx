@@ -5,6 +5,7 @@ import { IconPlus, IconSortArrows } from "@pond/icons";
 import type { Folder } from "@pond/schema/db";
 import { Button, Sidebar } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useReducedMotionConfig } from "motion/react";
 import {
   useCallback,
@@ -24,7 +25,7 @@ import {
   SIDEBAR_SORTABLE_SCREEN_READER_INSTRUCTIONS,
   SORTABLE_DROP_ANIMATION,
 } from "@/shared/lib/dnd-kit";
-import { formatNumber, formatPlural } from "@/shared/lib/format";
+import { formatNumber } from "@/shared/lib/format";
 import { usePrefs } from "@/shared/state/prefs";
 import { useOrganizationTree } from "../../../hooks/use-organization-tree";
 import { useSidebarCounts } from "../../../hooks/use-sidebar-counts";
@@ -53,6 +54,8 @@ import { useFolderTreeDrag } from "./use-folder-tree-drag";
 import { FOLDER_ROW_SLOT, useVirtualWindow } from "./use-virtual-window";
 import styles from "./styles.module.css";
 
+const t = messages("library");
+
 interface FolderTreeProps {
   destination: LibraryNav | null;
   folderRows: Array<Folder>;
@@ -62,9 +65,9 @@ const FOLDER_SORT_OPTIONS: Array<{
   value: FolderListSort;
   label: string;
 }> = [
-  { value: "manual", label: "Custom Order" },
-  { value: "createdAt", label: "Date Added" },
-  { value: "title", label: "Title" },
+  { value: "manual", label: t("folderSortCustomLabel") },
+  { value: "createdAt", label: t("folderSortDateAddedLabel") },
+  { value: "title", label: t("folderSortTitleLabel") },
 ];
 
 function folderGroupMenuItems(
@@ -74,7 +77,7 @@ function folderGroupMenuItems(
   return [
     {
       type: "submenu",
-      label: "Sort By",
+      label: t("folderSortByLabel"),
       icon: <IconSortArrows />,
       items: FOLDER_SORT_OPTIONS.map((option) => ({
         type: "checkbox",
@@ -288,18 +291,20 @@ export function FolderTree({ destination, folderRows }: FolderTreeProps) {
           >
             <Sidebar.GroupHeader>
               <Sidebar.CollapsibleGroupLabel>
-                Folders
+                {t("foldersLabel")}
               </Sidebar.CollapsibleGroupLabel>
               {organization.selected.length > 1 ? (
                 <Sidebar.Count aria-live="polite">
-                  {`${formatNumber(organization.selected.length)} selected`}
+                  {t("folderSelectedCount", {
+                    number: formatNumber(organization.selected.length),
+                  })}
                 </Sidebar.Count>
               ) : null}
               <Button
                 icon
                 size="sm"
                 variant="ghost"
-                aria-label="New Folder"
+                aria-label={t("folderNewLabel")}
                 disabled={creatingFolder}
                 onClick={() => void createFolder()}
               >
@@ -325,7 +330,7 @@ export function FolderTree({ destination, folderRows }: FolderTreeProps) {
               <Sidebar.CollapsibleGroupContent
                 ref={treeRoot}
                 role="tree"
-                aria-label="Folders"
+                aria-label={t("foldersLabel")}
                 aria-multiselectable
                 inert={!foldersOpen}
                 aria-hidden={!foldersOpen}
@@ -446,7 +451,7 @@ export function FolderTree({ destination, folderRows }: FolderTreeProps) {
                 <Sidebar.Icon>
                   <IconPlus />
                 </Sidebar.Icon>
-                <Sidebar.ItemLabel>New Folder</Sidebar.ItemLabel>
+                <Sidebar.ItemLabel>{t("folderNewLabel")}</Sidebar.ItemLabel>
               </Sidebar.Item>
             ) : null}
             <FolderRootDrop
@@ -470,9 +475,9 @@ export function FolderTree({ destination, folderRows }: FolderTreeProps) {
                     status={
                       organization.selected.includes(activeFolder.id) &&
                       organization.selected.length > 1
-                        ? formatPlural(organization.selected.length, {
-                            one: "folder",
-                            other: "folders",
+                        ? t("folderDragCount", {
+                            count: organization.selected.length,
+                            number: formatNumber(organization.selected.length),
                           })
                         : undefined
                     }

@@ -1,4 +1,7 @@
 import type { Prefs, SourceSyncPrefs } from "@pond/schema";
+import { getLocale, messages } from "./i18n";
+
+const t = messages("sources");
 
 export type SyncSchedule = Prefs["sync"]["cron"];
 
@@ -54,18 +57,36 @@ export function isSyncScheduleDue(
 }
 
 export function describeSyncSchedule(schedule: SyncSchedule): string {
-  if (!schedule.enabled) return "Manual only";
+  if (!schedule.enabled) return t("scheduleManualStatus");
   if (schedule.recurrence) {
     const { every, unit, time } = schedule.recurrence;
-    return `Every ${every} ${unit}${every === 1 ? "" : "s"}${unit === "hour" ? "" : ` at ${time}`}`;
+    if (unit === "hour") return t("scheduleEveryHoursStatus", { count: every });
+    const key = {
+      day: "scheduleEveryDaysStatus",
+      week: "scheduleEveryWeeksStatus",
+      month: "scheduleEveryMonthsStatus",
+    } as const;
+    return t(key[unit], { count: every, time });
   }
   if (!schedule.calendar) {
-    return `Every ${schedule.intervalHours} ${schedule.intervalHours === 1 ? "hour" : "hours"}`;
+    return t("scheduleEveryHoursStatus", { count: schedule.intervalHours });
   }
   const { calendar } = schedule;
-  if (calendar.kind === "daily") return `Daily at ${calendar.time}`;
-  const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  return `${calendar.days.map((day) => names[day]).join(", ")} at ${calendar.time}`;
+  if (calendar.kind === "daily") {
+    return t("scheduleDailyStatus", { time: calendar.time });
+  }
+  const weekday = new Intl.DateTimeFormat(getLocale(), {
+    weekday: "short",
+    timeZone: "UTC",
+  });
+  /** 4 January 1970 was a Sunday, so day n of the week is that date plus n days. */
+  const days = calendar.days.map((day) =>
+    weekday.format(Date.UTC(1970, 0, 4 + day)),
+  );
+  return t("scheduleWeekdaysStatus", {
+    days: days.join(t("scheduleDaySeparator")),
+    time: calendar.time,
+  });
 }
 
 function dayNumber(date: Date): number {

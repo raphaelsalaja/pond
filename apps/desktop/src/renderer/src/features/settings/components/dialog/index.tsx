@@ -1,4 +1,5 @@
 import { Dialog, Sidebar } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { SettingsDetail } from "@/features/settings/components/detail";
@@ -11,6 +12,8 @@ import {
   useSettingsDialog,
 } from "@/shared/state/settings-dialog";
 import styles from "./styles.module.css";
+
+const t = messages("settings");
 
 /** Settings opens over the page the user was on; closing it leaves them there. */
 export function SettingsDialog() {
@@ -30,7 +33,7 @@ export function SettingsDialog() {
     >
       <Dialog.Portal>
         <Dialog.Backdrop />
-        <Dialog.Popup className={styles.popup} aria-label="Settings">
+        <Dialog.Popup className={styles.popup} aria-label={t("dialogLabel")}>
           <Sidebar.Root className={styles.sidebar}>
             <SettingsSidebar activeSection={section} />
           </Sidebar.Root>

@@ -9,6 +9,7 @@ import {
   Toggle,
   ToggleGroup,
 } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import type {
   Rule,
   RuleInput,
@@ -30,6 +31,8 @@ import { useApplyState, useRuleList, useRuleWrites } from "../../state/rules";
 import { RuleActivity } from "../rule-activity";
 import { RuleDialog } from "../rule-dialog";
 import styles from "./styles.module.css";
+
+const searchText = messages("search");
 
 type Filter = "all" | "on" | "off";
 
@@ -191,7 +194,7 @@ export function RulesSection() {
               </Input.Icon>
               <Input.Field
                 aria-label="Search Rules"
-                placeholder="Search…"
+                placeholder={searchText("placeholder")}
                 spellCheck={false}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}

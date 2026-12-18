@@ -4,14 +4,17 @@ import type {
   SidebarDestination,
   SidebarSection,
 } from "@pond/schema";
+import { messages } from "@shared/i18n";
 import { useEffect } from "react";
 import { getPrefsSnapshot, patchPrefsSection } from "@/shared/state/prefs";
 
+const t = messages("libraryMenus");
+
 export const SIDEBAR_SECTION_LABELS = {
-  smartFolders: "Smart Folders",
-  fish: "Fish",
-  canvases: "Canvases",
-  folders: "Folders",
+  smartFolders: t("sidebarSectionSmartFoldersLabel"),
+  fish: t("sidebarSectionFishLabel"),
+  canvases: t("sidebarSectionCanvasesLabel"),
+  folders: t("sidebarSectionFoldersLabel"),
 } as const satisfies Record<SidebarSection, string>;
 
 export function setSidebarSectionVisible(
@@ -37,7 +40,8 @@ export function useRevealSidebarSection(
 
 export const SIDEBAR_DESTINATION_GROUPS = [
   {
-    label: "Library",
+    id: "library",
+    label: t("sidebarGroupLibraryLabel"),
     heading: false,
     destinations: [
       "all",
@@ -54,30 +58,32 @@ export const SIDEBAR_DESTINATION_GROUPS = [
     ],
   },
   {
-    label: "Harvesting",
+    id: "harvesting",
+    label: t("sidebarGroupHarvestingLabel"),
     heading: true,
     destinations: ["sources", "downloads"],
   },
 ] as const satisfies ReadonlyArray<{
+  id: string;
   label: string;
   heading: boolean;
   destinations: ReadonlyArray<SidebarDestination>;
 }>;
 
 export const SIDEBAR_DESTINATION_LABELS = {
-  all: "All",
-  inbox: "Inbox",
-  uncategorized: "Uncategorized",
-  untagged: "Untagged",
-  recentlyAdded: "Recently Added",
-  recentlyUsed: "Recently Used",
-  tags: "Tags",
-  random: "Random",
-  splitPosts: "Split Posts",
-  notes: "Notes",
-  trash: "Trash",
-  downloads: "Downloads",
-  sources: "Sources",
+  all: t("sidebarDestinationAllLabel"),
+  inbox: t("sidebarDestinationInboxLabel"),
+  uncategorized: t("sidebarDestinationUncategorizedLabel"),
+  untagged: t("sidebarDestinationUntaggedLabel"),
+  recentlyAdded: t("sidebarDestinationRecentlyAddedLabel"),
+  recentlyUsed: t("sidebarDestinationRecentlyUsedLabel"),
+  tags: t("sidebarDestinationTagsLabel"),
+  random: t("sidebarDestinationRandomLabel"),
+  splitPosts: t("sidebarDestinationSplitPostsLabel"),
+  notes: t("sidebarDestinationNotesLabel"),
+  trash: t("sidebarDestinationTrashLabel"),
+  downloads: t("sidebarDestinationDownloadsLabel"),
+  sources: t("sidebarDestinationSourcesLabel"),
 } as const satisfies Record<SidebarDestination, string>;
 
 export function moveVisibleSidebarDestination(

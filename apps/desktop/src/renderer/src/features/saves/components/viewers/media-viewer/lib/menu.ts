@@ -1,5 +1,7 @@
 import { IconCopy, IconFloppyDisk, IconImagePlus } from "@pond/icons";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
+import { SHORTCUTS } from "@shared/shortcuts";
 import { createElement } from "react";
 import {
   copyVideoFrame,
@@ -10,6 +12,8 @@ import { buildSaveMenu } from "@/features/saves/lib/menu";
 import type { OpenWithApp } from "@/features/saves/lib/menu";
 import type { Save } from "@/features/saves/types";
 import { shortcutGlyphs } from "@/shared/lib/shortcuts";
+
+const t = messages("saveMenu");
 
 interface BuildViewerMenuOptions {
   clipboardEmpty: boolean;
@@ -38,15 +42,15 @@ function adaptVideoItems(
   return items.map((item): MenuItemSpec => {
     if ("id" in item && item.id === "copy-primary") {
       return {
-        label: "Copy Current Frame",
+        label: SHORTCUTS["viewer.copy-frame"].label,
         icon: createElement(IconCopy),
         shortcut: shortcutGlyphs("viewer.copy-frame"),
         onClick: () => void copyVideoFrame(video),
       };
     }
-    if ("label" in item && item.label === "Set Thumbnail from File") {
+    if ("label" in item && item.label === t("setThumbnailFromFileLabel")) {
       return {
-        label: "Set Current Frame as Thumbnail",
+        label: t("setCurrentFrameAsThumbnailLabel"),
         icon: createElement(IconImagePlus),
         onClick: () => void setVideoThumbnail(save.id, video),
       };
@@ -54,12 +58,12 @@ function adaptVideoItems(
     if (item.type !== "submenu" && item.type !== "group") return item;
 
     const nested = adaptVideoItems(item.items, save, video);
-    return item.type === "submenu" && item.label === "Export"
+    return item.type === "submenu" && item.label === t("exportLabel")
       ? {
           ...item,
           items: [
             {
-              label: "Save Current Frame",
+              label: SHORTCUTS["viewer.save-frame"].label,
               icon: createElement(IconFloppyDisk),
               shortcut: shortcutGlyphs("viewer.save-frame"),
               onClick: () => void saveVideoFrame(video),

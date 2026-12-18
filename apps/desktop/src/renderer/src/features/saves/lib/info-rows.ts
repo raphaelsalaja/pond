@@ -1,10 +1,12 @@
 import { FILE_DATE_ORIGINS } from "@pond/schema/import-origin";
 import { normalizeListKinds } from "@pond/schema/list-kinds";
+import { messages } from "@shared/i18n";
 import {
   deriveTypeLabel,
   pickPrimaryFile,
 } from "@/features/saves/lib/media/units";
 import type { Save } from "@/features/saves/types";
+import { dateFieldLabel, fieldLabel } from "@/features/search/field-labels";
 import { listKindLabel } from "@/features/sources/list-kind";
 import {
   formatBytes,
@@ -13,6 +15,8 @@ import {
   formatTimestampLine,
 } from "@/shared/lib/format";
 import { prettifyType } from "./presentation";
+
+const t = messages("saveDetails");
 
 interface PaneRow {
   id: string;
@@ -28,7 +32,7 @@ export function collectInfoRows(save: Save): Array<PaneRow> {
   if (type) {
     out.push({
       id: "type",
-      label: "Type",
+      label: fieldLabel("type"),
       value: prettifyType(type),
     });
   }
@@ -37,7 +41,7 @@ export function collectInfoRows(save: Save): Array<PaneRow> {
   if (kinds.length) {
     out.push({
       id: "list",
-      label: "List",
+      label: fieldLabel("list"),
       value: kinds.map((kind) => listKindLabel(save.source, kind)).join(", "),
     });
   }
@@ -53,7 +57,7 @@ export function collectInfoRows(save: Save): Array<PaneRow> {
   if (durationSec && Number.isFinite(durationSec)) {
     out.push({
       id: "duration",
-      label: "Duration",
+      label: fieldLabel("duration"),
       value: formatDuration(durationSec),
     });
   }
@@ -63,7 +67,7 @@ export function collectInfoRows(save: Save): Array<PaneRow> {
   if (views !== null && views !== undefined) {
     out.push({
       id: "views",
-      label: "Views",
+      label: t("rowViewsLabel"),
       value: formatCount(views),
     });
   }
@@ -72,7 +76,7 @@ export function collectInfoRows(save: Save): Array<PaneRow> {
   if (likes !== null && likes !== undefined) {
     out.push({
       id: "likes",
-      label: "Likes",
+      label: t("rowLikesLabel"),
       value: formatCount(likes),
     });
   }
@@ -82,7 +86,7 @@ export function collectInfoRows(save: Save): Array<PaneRow> {
   if (comments !== null && comments !== undefined) {
     out.push({
       id: "comments",
-      label: "Comments",
+      label: t("rowCommentsLabel"),
       value: formatCount(comments),
     });
   }
@@ -90,7 +94,7 @@ export function collectInfoRows(save: Save): Array<PaneRow> {
   if (metrics.retweets !== null && metrics.retweets !== undefined) {
     out.push({
       id: "retweets",
-      label: "Reposts",
+      label: t("rowRepostsLabel"),
       value: formatCount(metrics.retweets),
     });
   }
@@ -98,7 +102,7 @@ export function collectInfoRows(save: Save): Array<PaneRow> {
   if (metrics.quotes !== null && metrics.quotes !== undefined) {
     out.push({
       id: "quotes",
-      label: "Quotes",
+      label: t("rowQuotesLabel"),
       value: formatCount(metrics.quotes),
     });
   }
@@ -107,7 +111,7 @@ export function collectInfoRows(save: Save): Array<PaneRow> {
   if (bookmarks !== null && bookmarks !== undefined) {
     out.push({
       id: "bookmarks",
-      label: "Bookmarks",
+      label: t("rowBookmarksLabel"),
       value: formatCount(bookmarks),
     });
   }
@@ -115,7 +119,7 @@ export function collectInfoRows(save: Save): Array<PaneRow> {
   if (metrics.shares !== null && metrics.shares !== undefined) {
     out.push({
       id: "shares",
-      label: "Shares",
+      label: t("rowSharesLabel"),
       value: formatCount(metrics.shares),
     });
   }
@@ -123,7 +127,7 @@ export function collectInfoRows(save: Save): Array<PaneRow> {
   if (save.width && save.height) {
     out.push({
       id: "dimensions",
-      label: "Dimensions",
+      label: fieldLabel("width"),
       value: `${save.width} × ${save.height}`,
     });
   }
@@ -131,79 +135,95 @@ export function collectInfoRows(save: Save): Array<PaneRow> {
   if (save.fileSize) {
     out.push({
       id: "size",
-      label: "Size",
+      label: fieldLabel("fileSize"),
       value: formatBytes(save.fileSize),
     });
   }
 
   if (save.container) {
-    out.push({ id: "container", label: "Container", value: save.container });
+    out.push({
+      id: "container",
+      label: t("rowContainerLabel"),
+      value: save.container,
+    });
   }
   if (save.videoCodec) {
     out.push({
       id: "videoCodec",
-      label: "Video Codec",
+      label: t("rowVideoCodecLabel"),
       value: save.videoCodec,
     });
   }
   if (save.audioCodec) {
     out.push({
       id: "audioCodec",
-      label: "Audio Codec",
+      label: t("rowAudioCodecLabel"),
       value: save.audioCodec,
     });
   }
   if (save.bitrate) {
     out.push({
       id: "bitrate",
-      label: "Bitrate",
+      label: t("rowBitrateLabel"),
       value: `${Math.round(save.bitrate / 1000)} kbps`,
     });
   }
   if (save.colorSpace) {
     out.push({
       id: "colorSpace",
-      label: "Color Space",
+      label: t("rowColorSpaceLabel"),
       value: save.colorSpace,
     });
   }
   if (save.cameraMake) {
-    out.push({ id: "cameraMake", label: "Make", value: save.cameraMake });
+    out.push({
+      id: "cameraMake",
+      label: t("rowMakeLabel"),
+      value: save.cameraMake,
+    });
   }
   if (save.cameraModel) {
-    out.push({ id: "cameraModel", label: "Camera", value: save.cameraModel });
+    out.push({
+      id: "cameraModel",
+      label: t("rowCameraLabel"),
+      value: save.cameraModel,
+    });
   }
   if (save.lensModel) {
-    out.push({ id: "lensModel", label: "Lens", value: save.lensModel });
+    out.push({
+      id: "lensModel",
+      label: fieldLabel("lensModel"),
+      value: save.lensModel,
+    });
   }
   if (save.focalLength) {
     out.push({
       id: "focalLength",
-      label: "Focal Length",
+      label: fieldLabel("focalLength"),
       value: `${save.focalLength} mm`,
     });
   }
   if (save.aperture) {
     out.push({
       id: "aperture",
-      label: "Aperture",
+      label: fieldLabel("aperture"),
       value: `ƒ/${save.aperture}`,
     });
   }
   if (save.exposureTime) {
     out.push({
       id: "exposureTime",
-      label: "Exposure",
+      label: t("rowExposureLabel"),
       value: `${save.exposureTime} s`,
     });
   }
   if (save.iso) {
-    out.push({ id: "iso", label: "ISO", value: String(save.iso) });
+    out.push({ id: "iso", label: fieldLabel("iso"), value: String(save.iso) });
   }
   if (save.takenAt) {
     out.push({
       id: "taken",
-      label: "Taken",
+      label: dateFieldLabel("takenAt"),
       value: formatTimestampLine(save.takenAt),
     });
   }
@@ -211,7 +231,7 @@ export function collectInfoRows(save: Save): Array<PaneRow> {
   if (capture?.publishedAt) {
     out.push({
       id: "published",
-      label: "Published",
+      label: dateFieldLabel("publishedAt"),
       value: formatTimestampLine(capture.publishedAt),
     });
   } else if (save.publishedAt) {
@@ -219,8 +239,8 @@ export function collectInfoRows(save: Save): Array<PaneRow> {
       id: "published",
       label:
         save.importedFrom && FILE_DATE_ORIGINS.has(save.importedFrom)
-          ? "Created"
-          : "Published",
+          ? t("rowCreatedLabel")
+          : dateFieldLabel("publishedAt"),
       value: formatTimestampLine(save.publishedAt),
     });
   }
@@ -228,7 +248,7 @@ export function collectInfoRows(save: Save): Array<PaneRow> {
   if (save.savedAt) {
     out.push({
       id: "imported",
-      label: "Imported",
+      label: t("rowImportedLabel"),
       value: formatTimestampLine(save.savedAt),
     });
   }
@@ -236,7 +256,7 @@ export function collectInfoRows(save: Save): Array<PaneRow> {
   if (save.createdAt) {
     out.push({
       id: "modified",
-      label: "Modified",
+      label: dateFieldLabel("modifiedAt"),
       value: formatTimestampLine(save.createdAt),
     });
   }

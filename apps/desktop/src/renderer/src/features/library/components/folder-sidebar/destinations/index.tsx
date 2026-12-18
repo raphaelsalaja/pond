@@ -165,7 +165,7 @@ function RecentlyAddedDestination({
         }
       >
         <Row
-          label="Recently Added"
+          label={SIDEBAR_DESTINATION_LABELS.recentlyAdded}
           icon={<IconClockPlus />}
           count={count}
           badgeStyle={badgeStyle}
@@ -343,7 +343,7 @@ export function LibraryDestinations({
         return (
           <BuiltInVisibilityMenu destination={destination} key={destination}>
             <Row
-              label="All"
+              label={SIDEBAR_DESTINATION_LABELS.all}
               icon={<IconAlbum2 />}
               count={counts.library}
               badgeStyle={badgeStyle}
@@ -360,7 +360,7 @@ export function LibraryDestinations({
         return (
           <BuiltInVisibilityMenu destination={destination} key={destination}>
             <Row
-              label="Inbox"
+              label={SIDEBAR_DESTINATION_LABELS.inbox}
               icon={<IconInbox />}
               count={counts.inbox}
               badgeStyle={badgeStyle}
@@ -374,7 +374,7 @@ export function LibraryDestinations({
         return (
           <BuiltInVisibilityMenu destination={destination} key={destination}>
             <Row
-              label="Uncategorized"
+              label={SIDEBAR_DESTINATION_LABELS.uncategorized}
               icon={<IconFolderBan />}
               count={counts.uncategorized}
               badgeStyle={badgeStyle}
@@ -391,7 +391,7 @@ export function LibraryDestinations({
         return (
           <BuiltInVisibilityMenu destination={destination} key={destination}>
             <Row
-              label="Untagged"
+              label={SIDEBAR_DESTINATION_LABELS.untagged}
               icon={<IconTagSlash />}
               count={counts.untagged}
               badgeStyle={badgeStyle}
@@ -415,7 +415,7 @@ export function LibraryDestinations({
         return (
           <BuiltInVisibilityMenu destination={destination} key={destination}>
             <Row
-              label="Recently Used"
+              label={SIDEBAR_DESTINATION_LABELS.recentlyUsed}
               icon={<IconHistory />}
               count={counts.recentlyUsed}
               badgeStyle={badgeStyle}
@@ -429,7 +429,7 @@ export function LibraryDestinations({
         return (
           <BuiltInVisibilityMenu destination={destination} key={destination}>
             <Row
-              label="Tags"
+              label={SIDEBAR_DESTINATION_LABELS.tags}
               icon={<IconTag />}
               count={tags.length}
               badgeStyle={badgeStyle}
@@ -443,7 +443,7 @@ export function LibraryDestinations({
         return (
           <BuiltInVisibilityMenu destination={destination} key={destination}>
             <Row
-              label="Random"
+              label={SIDEBAR_DESTINATION_LABELS.random}
               icon={<IconShuffle />}
               active={isDestinationActive(destination)}
               {...dragProps}
@@ -459,7 +459,7 @@ export function LibraryDestinations({
         return (
           <BuiltInVisibilityMenu destination={destination} key={destination}>
             <Row
-              label="Split Posts"
+              label={SIDEBAR_DESTINATION_LABELS.splitPosts}
               icon={<IconLayers />}
               count={counts.splitPosts}
               badgeStyle={badgeStyle}
@@ -473,7 +473,7 @@ export function LibraryDestinations({
         return (
           <BuiltInVisibilityMenu destination={destination} key={destination}>
             <Row
-              label="Notes"
+              label={SIDEBAR_DESTINATION_LABELS.notes}
               icon={<IconNotepad />}
               count={counts.notes}
               badgeStyle={badgeStyle}
@@ -491,7 +491,7 @@ export function LibraryDestinations({
             key={destination}
           >
             <Row
-              label="Trash"
+              label={SIDEBAR_DESTINATION_LABELS.trash}
               icon={<IconTrashXmark />}
               count={counts.trash}
               badgeStyle={badgeStyle}
@@ -505,7 +505,7 @@ export function LibraryDestinations({
         return (
           <BuiltInVisibilityMenu destination={destination} key={destination}>
             <Row
-              label="Downloads"
+              label={SIDEBAR_DESTINATION_LABELS.downloads}
               icon={<IconWindowDownload />}
               count={downloadsCount}
               downloading={downloadingCount}
@@ -520,7 +520,7 @@ export function LibraryDestinations({
         return (
           <BuiltInVisibilityMenu destination={destination} key={destination}>
             <Row
-              label="Sources"
+              label={SIDEBAR_DESTINATION_LABELS.sources}
               icon={<IconNodes3 />}
               count={accounts.length}
               badgeStyle={badgeStyle}
@@ -534,7 +534,7 @@ export function LibraryDestinations({
   };
 
   const visibleGroups = SIDEBAR_DESTINATION_GROUPS.filter(
-    (group) => group.label === "Library",
+    (group) => group.id === "library",
   )
     .map((group) => ({
       label: group.label,

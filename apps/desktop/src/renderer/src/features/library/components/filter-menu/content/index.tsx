@@ -1,8 +1,11 @@
 import { IconMagnifier } from "@pond/icons";
-import { FIELD_META } from "@pond/schema/filters/meta";
 import type { FieldId, Predicate } from "@pond/schema/filters/types";
 import { Menu } from "@pond/ui";
+import { messages } from "@shared/i18n";
+import { fieldLabel } from "@/features/search/field-labels";
 import { fieldIcon } from "@/features/search/query";
+
+const t = messages("libraryMenus");
 
 export function ContentFilter({
   field,
@@ -15,7 +18,7 @@ export function ContentFilter({
   search: string;
   onChange: (rows: Array<Predicate>) => void;
 }) {
-  const label = FIELD_META[field].label;
+  const label = fieldLabel(field);
   const Icon = fieldIcon(field);
   const rules = rows.filter((row) => row.field === field);
   const contains = rules.find((row) => row.operator === "contains")?.value;
@@ -29,7 +32,10 @@ export function ContentFilter({
     ]);
   return (
     <>
-      <Menu.Input aria-label={`Search ${label}`} placeholder="Search…" />
+      <Menu.Input
+        aria-label={t("filterSearchInFieldLabel", { field: label })}
+        placeholder={t("searchPlaceholder")}
+      />
       <Menu.FilterList>
         {draft && draft !== phrase ? (
           <Menu.Item
@@ -39,9 +45,9 @@ export function ContentFilter({
             <Menu.ItemIcon>
               <IconMagnifier />
             </Menu.ItemIcon>
-            <Menu.ItemLabel
-              title={draft}
-            >{`Contains “${draft}”`}</Menu.ItemLabel>
+            <Menu.ItemLabel title={draft}>
+              {t("filterContains", { text: draft })}
+            </Menu.ItemLabel>
           </Menu.Item>
         ) : null}
         {phrase ? (
@@ -54,9 +60,9 @@ export function ContentFilter({
             <Menu.ItemIcon>
               <IconMagnifier />
             </Menu.ItemIcon>
-            <Menu.ItemLabel
-              title={phrase}
-            >{`Contains “${phrase}”`}</Menu.ItemLabel>
+            <Menu.ItemLabel title={phrase}>
+              {t("filterContains", { text: phrase })}
+            </Menu.ItemLabel>
           </Menu.CheckboxItem>
         ) : null}
         {[true, false].map((value) => (
@@ -76,7 +82,9 @@ export function ContentFilter({
               <Icon />
             </Menu.ItemIcon>
             <Menu.ItemLabel>
-              {value ? `With ${label}` : `Without ${label}`}
+              {value
+                ? t("filterWithField", { field: label })
+                : t("filterWithoutField", { field: label })}
             </Menu.ItemLabel>
           </Menu.CheckboxItem>
         ))}

@@ -1,7 +1,10 @@
 import { Select } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useView } from "@/features/library/hooks/use-view";
 import { nearestZoomIndex, ZOOM_STEPS } from "@/features/library/lib/zoom";
 import { ViewMenuRow } from "../row";
+
+const t = messages("libraryMenus");
 
 const options = [...ZOOM_STEPS];
 
@@ -19,7 +22,7 @@ export function ZoomSection() {
     >
       <ViewMenuRow.Root>
         <Select.Label className={ViewMenuRow.Label}>
-          Thumbnail Size
+          {t("viewThumbnailSizeLabel")}
         </Select.Label>
         <Select.Trigger size="sm" className={ViewMenuRow.Select}>
           <Select.Value />

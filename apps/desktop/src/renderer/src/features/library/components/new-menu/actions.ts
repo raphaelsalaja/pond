@@ -1,6 +1,7 @@
 import type { Source } from "@pond/schema/db";
 import { sourceLabel } from "@pond/schema/sources";
 import type { BlankDocumentKind } from "@shared/blank-documents";
+import { getLocale, messages } from "@shared/i18n";
 import type { EagleImportProgress } from "@shared/saves-import-contracts";
 import { z } from "zod";
 import { showSavesInLibrary } from "@/features/library/lib/show-saves";
@@ -23,7 +24,7 @@ import { openSources } from "@/features/sources";
 import { tagCreation } from "@/features/tags";
 import { getAppHistory } from "@/shared/lib/app-router";
 import { errorCopy } from "@/shared/lib/error-copy";
-import { formatNumber, formatPlural } from "@/shared/lib/format";
+import { formatNumber } from "@/shared/lib/format";
 import { REVEAL_LABEL } from "@/shared/lib/platform";
 import { notify, updateNotification } from "@/shared/lib/toast";
 
@@ -34,10 +35,14 @@ const SaveResultSchema = z.object({
   reason: z.string().optional(),
 });
 
-const LIST_FORMAT = new Intl.ListFormat("en", { type: "conjunction" });
-const SAVES = { one: "Save", other: "Saves" };
-const ITEMS = { one: "item", other: "items" };
-const FILES = { one: "file", other: "files" };
+const t = messages("libraryMenus");
+
+const LIST_FORMAT = new Intl.ListFormat(getLocale(), { type: "conjunction" });
+
+/** A count for a plural message: `count` picks the form, `number` is what shows. */
+function counted(count: number) {
+  return { count, number: formatNumber(count) };
+}
 
 function parseImportLinks(text: string): Array<string> {
   const urls = asUrlList(text);
@@ -52,7 +57,7 @@ function parseImportLinks(text: string): Array<string> {
       }
     })
   ) {
-    throw new Error("Enter valid website links, one per line.");
+    throw new Error(t("newLinksInvalidMessage"));
   }
   return [...new Set(urls)];
 }
@@ -91,10 +96,7 @@ export function createNewActions({
   function reportSaved(ids: Array<string>, folderId?: string): void {
     notify({
       id: "new-import",
-      title:
-        ids.length === 1
-          ? "Saved to Pond"
-          : `Saved ${formatNumber(ids.length)} items to Pond`,
+      title: t("newSavedToPond", counted(ids.length)),
       ...showImportedAction(
         ids,
         folderId ? (shown) => showSaves(shown, folderId) : showSaves,
@@ -105,10 +107,7 @@ export function createNewActions({
   function reportDownloading(ids: Array<string>): void {
     notify({
       id: "new-import",
-      title:
-        ids.length === 1
-          ? "Downloading"
-          : `Downloading ${formatNumber(ids.length)} links`,
+      title: t("newDownloading", counted(ids.length)),
       ...showImportedAction(ids, showSaves),
     });
   }
@@ -119,8 +118,8 @@ export function createNewActions({
     } catch (error) {
       notify({
         id: "new-import",
-        title: "Couldn't complete action",
-        description: errorCopy(error, "Try again."),
+        title: t("newActionFailedMessage"),
+        description: errorCopy(error, t("tryAgainMessage")),
         timeout: 5000,
       });
     }
@@ -128,9 +127,8 @@ export function createNewActions({
 
   function newFolder(parentId?: string): Promise<void> {
     return runNewAction(async () => {
-      const input = parentId
-        ? { name: "Untitled", parentId }
-        : { name: "Untitled" };
+      const name = t("untitledName");
+      const input = parentId ? { name, parentId } : { name };
       const folder = await window.pond.query("folders.create", input);
       await refreshFolders();
       startEditingFolder(folder.id);
@@ -167,9 +165,7 @@ export function createNewActions({
     );
     if (result.reason === "cancelled") return;
     if (!result.ok || !result.ids?.length) {
-      throw new Error(
-        "No files were imported. Choose readable, non-empty files.",
-      );
+      throw new Error(t("newNoFilesImportedMessage"));
     }
     reportSaved(result.ids, folderId);
   }
@@ -186,9 +182,7 @@ export function createNewActions({
     );
     if (result.reason === "cancelled") return;
     if (!result.ok || !result.ids?.length) {
-      throw new Error(
-        `No files were imported from the ${source} export. Choose its exported media folder.`,
-      );
+      throw new Error(t("newNoLegacyFilesMessage", { source }));
     }
     reportSaved(result.ids);
   }
@@ -201,9 +195,7 @@ export function createNewActions({
     );
     if (result.reason === "cancelled") return;
     if (!result.ok || !result.ids?.length) {
-      throw new Error(
-        "Copy an image or files first. Use Import from Links for URLs.",
-      );
+      throw new Error(t("newClipboardEmptyMessage"));
     }
     reportSaved(result.ids, folderId);
   }
@@ -220,9 +212,12 @@ export function createNewActions({
     notify({
       id: "new-import",
       title: result.imported
-        ? `Imported ${formatPlural(result.imported, { one: "bookmark", other: "bookmarks" })}`
-        : "Nothing new to import",
-      description: result.skipped > 0 ? `${result.skipped} skipped` : undefined,
+        ? t("newImportedBookmarks", counted(result.imported))
+        : t("nothingToImportMessage"),
+      description:
+        result.skipped > 0
+          ? t("skippedCountMessage", { count: result.skipped })
+          : undefined,
       timeout: 5000,
     });
   }
@@ -236,9 +231,12 @@ export function createNewActions({
     notify({
       id: "new-import",
       title: result.imported
-        ? `Imported ${formatPlural(result.imported, SAVES)} from mymind`
-        : "Nothing new to import",
-      description: result.skipped > 0 ? `${result.skipped} skipped` : undefined,
+        ? t("newImportedFromMymind", counted(result.imported))
+        : t("nothingToImportMessage"),
+      description:
+        result.skipped > 0
+          ? t("skippedCountMessage", { count: result.skipped })
+          : undefined,
       timeout: 5000,
     });
   }
@@ -248,8 +246,8 @@ export function createNewActions({
     if (!picked.ok) return;
     const notificationId = notify({
       id: "new-import",
-      title: "Importing Zotero library",
-      progress: { label: "Zotero library import progress" },
+      title: t("newImportingZoteroMessage"),
+      progress: { label: t("newZoteroProgressName") },
       timeout: 0,
     });
     const result = await window.pond.query("saves.importZotero", {
@@ -258,7 +256,7 @@ export function createNewActions({
     if (!result.ok) {
       updateNotification({
         id: notificationId,
-        title: "Couldn't import the Zotero library",
+        title: t("newZoteroFailedMessage"),
         description: result.error,
         timeout: 5000,
       });
@@ -268,14 +266,16 @@ export function createNewActions({
     updateNotification({
       id: notificationId,
       title: result.imported
-        ? `Imported ${formatPlural(result.imported, SAVES)} from Zotero`
-        : "Nothing new to import",
+        ? t("newImportedFromZotero", counted(result.imported))
+        : t("nothingToImportMessage"),
       description:
         [
-          result.skipped > 0 && `${result.skipped} skipped`,
-          result.failed > 0 && `${result.failed} failed`,
+          result.skipped > 0 &&
+            t("skippedCountMessage", { count: result.skipped }),
+          result.failed > 0 &&
+            t("failedCountMessage", { count: result.failed }),
           result.missingFiles > 0 &&
-            `${formatPlural(result.missingFiles, FILES)} not found`,
+            t("newFilesNotFound", counted(result.missingFiles)),
         ]
           .filter(Boolean)
           .join(" · ") || undefined,
@@ -295,13 +295,16 @@ export function createNewActions({
     notify({
       id: "new-import",
       title: result.imported
-        ? `Imported ${formatPlural(result.imported, SAVES)} from ${from}`
-        : "Nothing new to import",
+        ? t("newImportedFromPlatforms", {
+            ...counted(result.imported),
+            platforms: from,
+          })
+        : t("nothingToImportMessage"),
       description:
         result.imported && connect
-          ? `Connect ${connect} so Pond can capture them.`
+          ? t("newConnectToCaptureMessage", { sources: connect })
           : result.skipped > 0
-            ? `${result.skipped} skipped`
+            ? t("skippedCountMessage", { count: result.skipped })
             : undefined,
       timeout: 8000,
     });
@@ -309,10 +312,10 @@ export function createNewActions({
 
   async function importPageAssets(url: string): Promise<void> {
     const href = url.trim();
-    if (!href) throw new Error("Enter a website link.");
+    if (!href) throw new Error(t("newPageLinkMissingMessage"));
     const notificationId = notify({
       id: "new-import",
-      title: "Extracting page assets",
+      title: t("newExtractingAssetsMessage"),
       timeout: 0,
     });
     const result = await window.pond.query("saves.extractPageAssets", {
@@ -321,8 +324,8 @@ export function createNewActions({
     if (!result.ok && !result.queued && !result.imported) {
       updateNotification({
         id: notificationId,
-        title: "Couldn't extract images from that page",
-        description: "Try again.",
+        title: t("newExtractFailedMessage"),
+        description: t("tryAgainMessage"),
         timeout: 5000,
       });
       return;
@@ -330,8 +333,8 @@ export function createNewActions({
     updateNotification({
       id: notificationId,
       title: result.queued
-        ? `Queued ${formatPlural(result.queued, { one: "image", other: "images" })}`
-        : "No images large enough",
+        ? t("newQueuedImages", counted(result.queued))
+        : t("newNoLargeImagesMessage"),
       timeout: 5000,
     });
   }
@@ -342,9 +345,9 @@ export function createNewActions({
     const progressId = crypto.randomUUID();
     const notificationId = notify({
       id: "new-import",
-      title: "Importing Eagle library",
-      description: "Preparing library",
-      progress: { label: "Eagle library import progress" },
+      title: t("newImportingEagleMessage"),
+      description: t("newPreparingLibraryMessage"),
+      progress: { label: t("newEagleProgressName") },
       timeout: 0,
     });
     const unsubscribe = onEagleImportProgress((progress) => {
@@ -352,13 +355,20 @@ export function createNewActions({
       const hasItems = progress.total > 0;
       updateNotification({
         id: notificationId,
-        title: "Importing Eagle library",
+        title: t("newImportingEagleMessage"),
         description: hasItems
-          ? `${formatNumber(progress.processed)} of ${formatPlural(progress.total, ITEMS)}`
-          : "Checking library",
+          ? t("newEagleProgress", {
+              ...counted(progress.total),
+              processed: formatNumber(progress.processed),
+            })
+          : t("newCheckingLibraryMessage"),
         progress: {
-          label: "Eagle library import progress",
-          detail: `${progress.imported} imported · ${progress.skipped} skipped · ${progress.failed} failed`,
+          label: t("newEagleProgressName"),
+          detail: t("newEagleProgressDetail", {
+            imported: progress.imported,
+            skipped: progress.skipped,
+            failed: progress.failed,
+          }),
           value: hasItems ? progress.processed : undefined,
           max: hasItems ? progress.total : undefined,
         },
@@ -376,10 +386,12 @@ export function createNewActions({
         id: notificationId,
         title:
           result.error === "not_eagle_library"
-            ? "That folder doesn't look like an Eagle library"
-            : "Couldn't import the Eagle library",
+            ? t("newNotEagleLibraryMessage")
+            : t("newEagleFailedMessage"),
         description:
-          result.error === "not_eagle_library" ? undefined : "Try again.",
+          result.error === "not_eagle_library"
+            ? undefined
+            : t("tryAgainMessage"),
         timeout: 5000,
       });
       return;
@@ -388,9 +400,12 @@ export function createNewActions({
     updateNotification({
       id: notificationId,
       title: result.imported
-        ? `Imported ${formatPlural(result.imported, ITEMS)}`
-        : "Nothing new to import",
-      description: `${result.skipped} skipped, ${result.failed} failed`,
+        ? t("newImportedItems", counted(result.imported))
+        : t("nothingToImportMessage"),
+      description: t("newSkippedFailedMessage", {
+        skipped: result.skipped,
+        failed: result.failed,
+      }),
       timeout: 5000,
     });
   }
@@ -399,17 +414,17 @@ export function createNewActions({
     const result = await window.pond.query("saves.importPackage", {});
     if (!result.ok) {
       if (result.reason === "cancelled") return;
-      throw new Error(
-        result.error || "Couldn't import the package. Try again.",
-      );
+      throw new Error(result.error || t("newPackageFailedMessage"));
     }
     await refreshFolders();
     notify({
       id: "new-import",
       title: result.imported
-        ? `Imported ${formatPlural(result.imported, SAVES)}`
-        : "Nothing new to import",
-      description: result.skipped ? `${result.skipped} skipped` : undefined,
+        ? t("newImportedSaves", counted(result.imported))
+        : t("nothingToImportMessage"),
+      description: result.skipped
+        ? t("skippedCountMessage", { count: result.skipped })
+        : undefined,
       timeout: 5000,
     });
   }
@@ -418,17 +433,17 @@ export function createNewActions({
     const result = await window.pond.query("saves.importEaglePackage", {});
     if (!result.ok) {
       if (result.reason === "cancelled") return;
-      throw new Error(
-        result.error || "Couldn't import the Eagle package. Try again.",
-      );
+      throw new Error(result.error || t("newEaglePackageFailedMessage"));
     }
     await refreshFolders();
     notify({
       id: "new-import",
       title: result.imported
-        ? `Imported ${formatPlural(result.imported, SAVES)}`
-        : "Nothing new to import",
-      description: result.skipped ? `${result.skipped} skipped` : undefined,
+        ? t("newImportedSaves", counted(result.imported))
+        : t("nothingToImportMessage"),
+      description: result.skipped
+        ? t("skippedCountMessage", { count: result.skipped })
+        : undefined,
       timeout: 5000,
     });
   }
@@ -447,7 +462,7 @@ export function createNewActions({
       }),
     );
     if (!result.ok || !result.id) {
-      throw new Error("Couldn't create the document. Try again.");
+      throw new Error(t("newDocumentFailedMessage"));
     }
     selectSave(result.id);
   }
@@ -480,8 +495,8 @@ export function createNewActions({
     if (ids.length === 0) {
       notify({
         id: "new-import",
-        title: "Select Saves first",
-        description: "Choose items in the library, then scan selected.",
+        title: t("newSelectSavesFirstMessage"),
+        description: t("newSelectSavesFirstDescription"),
       });
       return;
     }
@@ -500,8 +515,8 @@ export function createNewActions({
     if (ids.length < 3) {
       notify({
         id: "organization-review",
-        title: "Select at least 3 Saves",
-        description: "Choose more Saves, then review organization.",
+        title: t("newSelectMoreSavesMessage"),
+        description: t("newSelectMoreSavesDescription"),
       });
       return;
     }
@@ -511,7 +526,7 @@ export function createNewActions({
   async function rescanLibrary(): Promise<void> {
     const notificationId = notify({
       id: "new-import",
-      title: "Rescanning library",
+      title: t("newRescanningMessage"),
       timeout: 0,
     });
     const result = await window.pond.query("library.rescan", {});
@@ -519,22 +534,25 @@ export function createNewActions({
       id: notificationId,
       title:
         result.updated === 0
-          ? "Library is up to date"
-          : `Updated ${formatNumber(result.updated)} of ${formatPlural(result.total, { one: "save", other: "saves" })}`,
+          ? t("newLibraryUpToDateMessage")
+          : t("newRescanUpdated", {
+              ...counted(result.total),
+              updated: formatNumber(result.updated),
+            }),
     });
   }
 
   async function verifyIntegrity(): Promise<void> {
     const notificationId = notify({
       id: "new-import",
-      title: "Verifying library",
+      title: t("newVerifyingMessage"),
       timeout: 0,
     });
     const result = await window.pond.query("library.verifyIntegrity", {});
     if (!result.ok) {
       updateNotification({
         id: notificationId,
-        title: "Couldn't verify the library",
+        title: t("newVerifyFailedMessage"),
         description: result.error,
         timeout: 5000,
       });
@@ -546,30 +564,29 @@ export function createNewActions({
     if (missing === 0 && orphans === 0 && errorCount === 0) {
       updateNotification({
         id: notificationId,
-        title: "Library looks healthy",
+        title: t("newLibraryHealthyMessage"),
       });
       return;
     }
-    const happened: Array<string> = [];
-    if (missing > 0) {
-      happened.push(
-        `${formatPlural(missing, { one: "save is", other: "saves are" })} missing from disk`,
-      );
-    }
-    if (orphans > 0) {
-      happened.push(
-        `${formatPlural(orphans, { one: "file isn't", other: "files aren't" })} in the index`,
-      );
-    }
-    if (errorCount > 0 && happened.length === 0) {
-      happened.push("Couldn't verify every file");
-    }
+    const missingText =
+      missing > 0 ? t("newMissingSaves", counted(missing)) : undefined;
+    const orphansText =
+      orphans > 0 ? t("newOrphanFiles", counted(orphans)) : undefined;
+    const title =
+      missingText && orphansText
+        ? t("newVerifyProblemsMessage", {
+            missing: missingText,
+            orphans: orphansText,
+          })
+        : (missingText ??
+          orphansText ??
+          (errorCount > 0 ? t("newVerifyErrorsMessage") : ""));
     updateNotification({
       id: notificationId,
-      title: happened.join(". "),
+      title,
       description:
         result.errors?.library ??
-        `${REVEAL_LABEL} to check the Library, or rescan.`,
+        t("newVerifyRevealDescription", { reveal: REVEAL_LABEL }),
       timeout: 5000,
     });
   }
@@ -577,10 +594,10 @@ export function createNewActions({
   async function exportDebugReport(): Promise<void> {
     const result = await window.pond.query("library.exportDebugReport", {});
     if (!result.ok && result.reason !== "cancelled") {
-      throw new Error("Couldn't export the debug report.");
+      throw new Error(t("newDebugReportFailedMessage"));
     }
     if (result.ok) {
-      notify({ id: "debug-report", title: "Debug Report Exported" });
+      notify({ id: "debug-report", title: t("newDebugReportExportedTitle") });
     }
   }
 

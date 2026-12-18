@@ -1,5 +1,6 @@
 import { Select, Settings, Switch } from "@pond/ui";
 import type { SourceTargetInput } from "@shared/account-contracts";
+import { messages } from "@shared/i18n";
 import { describeSyncSchedule } from "@shared/sync-schedule";
 import { useState } from "react";
 import type { ReactNode } from "react";
@@ -11,6 +12,8 @@ import type { SourceFetchPrefs } from "@/features/sources/lib/fetch-prefs";
 import { openSettings } from "@/shared/lib/open-settings";
 import { notify } from "@/shared/lib/toast";
 import { usePrefs } from "@/shared/state/prefs";
+
+const t = messages("sources");
 
 const DEFAULT = "default";
 
@@ -47,7 +50,7 @@ export function SourceSchedule({
       setDraft(previous);
       notify({
         id: "source-schedule",
-        title: "Couldn't save the schedule. Try again.",
+        title: t("scheduleSaveFailedMessage"),
       });
       return;
     }
@@ -55,7 +58,7 @@ export function SourceSchedule({
   };
   const off = !schedule.enabled;
   const items = [
-    { value: DEFAULT, label: "Default" },
+    { value: DEFAULT, label: t("scheduleDefaultLabel") },
     ...FETCH_INTERVAL_HOURS.map((hours) => ({
       value: String(hours),
       label: intervalLabel(hours),
@@ -63,30 +66,31 @@ export function SourceSchedule({
   ];
   const value =
     draft.intervalHours === null ? DEFAULT : String(draft.intervalHours);
-  const relation = value === DEFAULT ? "Follows" : "Overrides";
+  const follows = value === DEFAULT;
+  const scheduleText = describeSyncSchedule(schedule);
+  /** Keyed because `t.parts` hands it back inside an array. */
+  const scheduleLink = (
+    <Settings.InlineLink key="link" onClick={() => openSettings("schedule")}>
+      {t("globalScheduleLinkText")}
+    </Settings.InlineLink>
+  );
   return (
     <>
       <Settings.List>
         <Settings.Item>
           <Settings.ItemDetails>
-            <Settings.ItemTitle>Automatic Fetching</Settings.ItemTitle>
+            <Settings.ItemTitle>
+              {t("automaticFetchingTitle")}
+            </Settings.ItemTitle>
             <Settings.ItemDescription>
-              {off ? (
-                <>
-                  Automatic fetching is off in the{" "}
-                  <Settings.InlineLink onClick={() => openSettings("schedule")}>
-                    global schedule
-                  </Settings.InlineLink>
-                  .
-                </>
-              ) : (
-                "Turn off to fetch this source only when you ask."
-              )}
+              {off
+                ? t.parts("automaticOffDescription", { link: scheduleLink })
+                : t("automaticOnDescription")}
             </Settings.ItemDescription>
           </Settings.ItemDetails>
           <Settings.ItemControl>
             <Switch.Root
-              aria-label="Automatic Fetching"
+              aria-label={t("automaticFetchingTitle")}
               checked={!off && !draft.paused}
               disabled={off}
               onCheckedChange={(checked) =>
@@ -97,21 +101,23 @@ export function SourceSchedule({
         </Settings.Item>
         <Settings.Item disabled={off || draft.paused}>
           <Settings.ItemDetails>
-            <Settings.ItemTitle>Fetch Interval</Settings.ItemTitle>
+            <Settings.ItemTitle>{t("fetchIntervalTitle")}</Settings.ItemTitle>
             <Settings.ItemDescription>
-              {off ? (
-                "Inactive while the global schedule is off."
-              ) : draft.paused ? (
-                `${relation} the global schedule (${describeSyncSchedule(schedule)}).`
-              ) : (
-                <>
-                  {relation} the{" "}
-                  <Settings.InlineLink onClick={() => openSettings("schedule")}>
-                    global schedule
-                  </Settings.InlineLink>{" "}
-                  ({describeSyncSchedule(schedule)}).
-                </>
-              )}
+              {off
+                ? t("intervalInactiveDescription")
+                : draft.paused
+                  ? t(
+                      follows
+                        ? "intervalFollowsDescription"
+                        : "intervalOverridesDescription",
+                      { schedule: scheduleText },
+                    )
+                  : t.parts(
+                      follows
+                        ? "intervalFollowsLinkDescription"
+                        : "intervalOverridesLinkDescription",
+                      { link: scheduleLink, schedule: scheduleText },
+                    )}
             </Settings.ItemDescription>
           </Settings.ItemDetails>
           <Settings.ItemControl>
@@ -126,7 +132,7 @@ export function SourceSchedule({
                 });
               }}
             >
-              <Select.Trigger aria-label="Fetch Interval">
+              <Select.Trigger aria-label={t("fetchIntervalTitle")}>
                 <Select.Value>
                   {(selected: string) =>
                     items.find((item) => item.value === selected)?.label ??
@@ -146,7 +152,7 @@ export function SourceSchedule({
         </Settings.Item>
       </Settings.List>
       <Settings.Section>
-        <Settings.SectionTitle>Fetch Now</Settings.SectionTitle>
+        <Settings.SectionTitle>{t("fetchNowTitle")}</Settings.SectionTitle>
         {actions}
       </Settings.Section>
     </>

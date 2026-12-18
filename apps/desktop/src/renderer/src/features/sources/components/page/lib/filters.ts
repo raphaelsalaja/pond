@@ -1,5 +1,8 @@
 import type { Source } from "@pond/schema/db";
+import { messages } from "@shared/i18n";
 import type { CardModel } from "@/features/sources/components/sync-monitor/lib/helpers";
+
+const t = messages("sources");
 
 export type SourceKind = "account" | "watch" | "folder";
 
@@ -40,11 +43,11 @@ export const SOURCE_STATUS_OPTIONS: ReadonlyArray<{
   id: SourceStatusId;
   label: string;
 }> = [
-  { id: "active", label: "Active" },
-  { id: "syncing", label: "Fetching" },
-  { id: "failed", label: "Failed" },
-  { id: "paused", label: "Paused" },
-  { id: "offline", label: "Offline" },
+  { id: "active", label: t("statusActiveLabel") },
+  { id: "syncing", label: t("statusFetchingLabel") },
+  { id: "failed", label: t("statusFailedLabel") },
+  { id: "paused", label: t("statusPausedLabel") },
+  { id: "offline", label: t("statusOfflineLabel") },
 ];
 
 export function sourceFiltersActive(filters: SourceFilters): boolean {

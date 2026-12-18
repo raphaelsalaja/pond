@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { SOURCES } from "@pond/schema/source-ids";
+import { sourceLabel } from "@pond/schema/sources";
+import { afterEach, describe, expect, it } from "vitest";
+import { setLocale } from "../../shared/i18n";
 import { resolveShortcuts } from "../../shared/shortcuts";
 import { menuAccelerator } from "../lib/menu-accelerator";
 import { buildEditSection } from "./edit-section";
@@ -14,6 +17,7 @@ import {
   buildWindowSection,
 } from "./system-sections";
 import { buildAppMenuTemplate } from "./template";
+import type { AppMenuItem } from "./types";
 import type { AppMenuContext } from "./types";
 import { buildViewSection } from "./view-section";
 
@@ -387,6 +391,50 @@ describe("app menu sections", () => {
     if (!Array.isArray(edit)) throw new Error("Missing Edit submenu");
     expect(edit.find((item) => item.label === "Search Pond")?.accelerator).toBe(
       "CommandOrControl+K",
+    );
+  });
+});
+
+function menuLabels(items: ReadonlyArray<AppMenuItem>): Array<string> {
+  return items.flatMap((item) => {
+    const own = item.label === undefined ? [] : [item.label];
+    const submenu = Array.isArray(item.submenu) ? menuLabels(item.submenu) : [];
+    return [...own, ...submenu];
+  });
+}
+
+/** Names that read the same in every language: Pond's own names, units and other products. */
+const UNTRANSLATED = new Set([
+  "Pond",
+  "Fish",
+  "BPM",
+  "URL",
+  "Google Lens",
+  "Yandex",
+  "TinEye",
+  "SauceNAO",
+  ...SOURCES.map((source) => sourceLabel(source)),
+]);
+
+describe("app menu in Simplified Chinese", () => {
+  afterEach(() => setLocale("en"));
+
+  it.each([
+    { platform: "macOS", isMac: true },
+    { platform: "Windows", isMac: false },
+  ])("translates every label on $platform", ({ isMac }) => {
+    const context = createContext({ isMac, isPackaged: false });
+    const english = menuLabels(buildAppMenuTemplate(context, []));
+    setLocale("zh-CN");
+    const chinese = menuLabels(buildAppMenuTemplate(context, []));
+
+    expect(chinese).toHaveLength(english.length);
+    const untranslated = chinese.filter(
+      (label, index) => label === english[index] && !UNTRANSLATED.has(label),
+    );
+    expect(untranslated).toEqual([]);
+    expect(chinese).toEqual(
+      expect.arrayContaining(["文件", "编辑", "前往", "窗口", "帮助"]),
     );
   });
 });

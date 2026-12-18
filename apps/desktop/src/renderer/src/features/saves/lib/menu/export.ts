@@ -18,6 +18,7 @@ import {
 } from "@pond/icons";
 import { Dialog } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { isAuxiliaryKind } from "@shared/save-file-names";
 import { saveLibraryBridge } from "@/features/saves/lib/library-bridge";
 import {
@@ -26,12 +27,14 @@ import {
   exportSelectionSharePage,
 } from "@/features/saves/lib/selection";
 import { shareSaves } from "@/features/share-links";
-import { formatBytes, formatPlural } from "@/shared/lib/format";
+import { formatBytes, formatNumber } from "@/shared/lib/format";
 import { IS_MAC } from "@/shared/lib/platform";
 import { shortcutGlyphs } from "@/shared/lib/shortcuts";
 import { notify } from "@/shared/lib/toast";
-import { glyph } from "./shared";
+import { glyph, withNotes } from "./shared";
 import type { SaveMenuContext } from "./types";
+
+const t = messages("saveMenu");
 
 /** A Note's generated `thumbnail.png` is not an image to compress. */
 function compressibleImageCount(context: SaveMenuContext): number {
@@ -52,10 +55,9 @@ function compressibleVideoCount(context: SaveMenuContext): number {
 
 function confirmCompressVideos(ids: Array<string>): void {
   Dialog.confirm({
-    title: "Compress Videos",
-    description:
-      "Pond replaces the original videos with smaller copies. This can't be undone.",
-    confirmLabel: "Compress",
+    title: t("compressVideosConfirmTitle"),
+    description: t("compressVideosConfirmDescription"),
+    confirmLabel: t("compressConfirmLabel"),
     onConfirm: () => compressVideos(ids),
   });
 }
@@ -66,14 +68,14 @@ function compressVideos(ids: Array<string>): void {
     .then((job) => {
       notify({
         id: `video-compression-${job.id}`,
-        title: "Compressing Videos",
+        title: t("compressingVideosTitle"),
       });
       void pollVideoCompression(job.id);
     })
     .catch(() => {
       notify({
         id: "video-compression",
-        title: "Couldn't compress these videos.",
+        title: t("compressVideosFailedMessage"),
       });
     });
 }
@@ -84,21 +86,36 @@ async function pollVideoCompression(id: string): Promise<void> {
   if (job.status === "running") {
     notify({
       id: `video-compression-${id}`,
-      title: `Compressing Videos ${job.completed} of ${job.total}`,
+      title: t("compressingVideosProgressTitle", {
+        completed: job.completed,
+        total: job.total,
+      }),
     });
     setTimeout(() => void pollVideoCompression(id), 1000);
     return;
   }
-  const count = formatPlural(job.changed, { one: "Save", other: "Saves" });
   const saved = formatBytes(Math.max(0, job.bytesBefore - job.bytesAfter));
+  const notes = [
+    job.skipped > 0 ? t("skippedCountMessage", { count: job.skipped }) : "",
+    job.failed > 0
+      ? t("compressFailedCountMessage", { count: job.failed })
+      : "",
+  ].filter(Boolean);
   notify({
     id: `video-compression-${id}`,
     title:
       job.status === "complete"
-        ? `Compressed ${count}, saved ${saved}${job.skipped > 0 ? `. Skipped ${job.skipped}.` : ""}${job.failed > 0 ? ` Couldn't compress ${job.failed}.` : ""}`
+        ? withNotes(
+            t("videosCompressedMessage", {
+              count: job.changed,
+              number: formatNumber(job.changed),
+              size: saved,
+            }),
+            notes,
+          )
         : job.status === "cancelled"
-          ? "Video Compression Canceled"
-          : job.error || "Couldn't compress these videos.",
+          ? t("videoCompressionCanceledTitle")
+          : job.error || t("compressVideosFailedMessage"),
   });
 }
 
@@ -127,8 +144,18 @@ function startWebpConvert(
 
 interface CompressionCopy {
   busy: string;
-  done: string;
+  done: (changed: number) => string;
   failed: string;
+}
+
+function doneMessage(
+  key:
+    | "imagesConvertedMessage"
+    | "imagesUpscaledMessage"
+    | "imagesUpdatedMessage"
+    | "imagesCompressedMessage",
+): (changed: number) => string {
+  return (changed) => t(key, { count: changed, number: formatNumber(changed) });
 }
 
 function compressionCopy(
@@ -136,29 +163,29 @@ function compressionCopy(
 ): CompressionCopy {
   if (mode === "webp") {
     return {
-      busy: "Converting to WebP",
-      done: "Converted",
-      failed: "Couldn't convert these images.",
+      busy: t("convertingToWebpTitle"),
+      done: doneMessage("imagesConvertedMessage"),
+      failed: t("convertImagesFailedMessage"),
     };
   }
   if (mode === "upscale") {
     return {
-      busy: "Upscaling Images",
-      done: "Upscaled",
-      failed: "Couldn't upscale these images.",
+      busy: t("upscalingImagesTitle"),
+      done: doneMessage("imagesUpscaledMessage"),
+      failed: t("upscaleImagesFailedMessage"),
     };
   }
   if (mode === "remove-background") {
     return {
-      busy: "Removing Backgrounds",
-      done: "Updated",
-      failed: "Couldn't remove these backgrounds.",
+      busy: t("removingBackgroundsTitle"),
+      done: doneMessage("imagesUpdatedMessage"),
+      failed: t("removeBackgroundsFailedMessage"),
     };
   }
   return {
-    busy: "Compressing Images",
-    done: "Compressed",
-    failed: "Couldn't compress these images.",
+    busy: t("compressingImagesTitle"),
+    done: doneMessage("imagesCompressedMessage"),
+    failed: t("compressImagesFailedMessage"),
   };
 }
 
@@ -189,7 +216,7 @@ function compressImages(
 
 async function pollCompression(
   id: string,
-  copy: { done: string; failed: string },
+  copy: Pick<CompressionCopy, "done" | "failed">,
 ): Promise<void> {
   const job = await window.pond.query("conversion.status", { id });
   if (!job) return;
@@ -197,19 +224,23 @@ async function pollCompression(
     setTimeout(() => void pollCompression(id, copy), 500);
     return;
   }
-  const count = formatPlural(job.changed, { one: "image", other: "images" });
   notify({
     id: `image-compression-${id}`,
     title:
       job.status === "complete"
-        ? `${copy.done} ${count}${job.skipped > 0 ? `. Skipped ${job.skipped}.` : ""}`
+        ? withNotes(
+            copy.done(job.changed),
+            job.skipped > 0
+              ? [t("skippedCountMessage", { count: job.skipped })]
+              : [],
+          )
         : job.status === "cancelled"
-          ? "Image Compression Canceled"
+          ? t("imageCompressionCanceledTitle")
           : job.error || copy.failed,
     action:
       job.status === "complete" && job.changed > 0
         ? {
-            label: "Undo",
+            label: t("undoLabel"),
             onClick: () => {
               void window.pond.undo();
             },
@@ -225,19 +256,26 @@ export async function exportWebp(ids: Array<string>): Promise<void> {
     notify({ id: "webp-export", title: result.error });
     return;
   }
-  const images = formatPlural(result.exported, {
-    one: "image",
-    other: "images",
-  });
   const notes = [
-    result.failed > 0 ? `Couldn't export ${result.failed}.` : "",
+    result.failed > 0
+      ? t("exportFailedCountMessage", { count: result.failed })
+      : "",
     result.skipped > 0
-      ? `Skipped ${formatPlural(result.skipped, { one: "Save", other: "Saves" })} with no image.`
+      ? t("skippedSavesWithoutImageMessage", {
+          count: result.skipped,
+          number: formatNumber(result.skipped),
+        })
       : "",
   ].filter(Boolean);
   notify({
     id: "webp-export",
-    title: `Exported ${images} as WebP${notes.length > 0 ? `. ${notes.join(" ")}` : ""}`,
+    title: withNotes(
+      t("webpExportedMessage", {
+        count: result.exported,
+        number: formatNumber(result.exported),
+      }),
+      notes,
+    ),
   });
 }
 
@@ -256,7 +294,7 @@ export function buildExportItems(
   return [
     {
       id: "export-files",
-      label: "Export Files",
+      label: t("exportFilesLabel"),
       icon: glyph(IconFileExport),
       keywords: "files",
       hidden: !hasFiles,
@@ -267,7 +305,7 @@ export function buildExportItems(
     },
     {
       id: "export-files-zip",
-      label: "Export Files as ZIP",
+      label: t("exportFilesAsZipLabel"),
       icon: glyph(IconFileZip),
       keywords: "files zip archive compress",
       hidden: !hasFiles,
@@ -277,36 +315,36 @@ export function buildExportItems(
     },
     {
       id: "export-converted",
-      label: "Export Converted Files",
+      label: t("exportConvertedFilesLabel"),
       icon: glyph(IconConversion),
       hidden: !hasFiles || textOnly,
       onClick: () => saveLibraryBridge.openConversion(ids, fileIndex ?? 0),
     },
     {
       type: "submenu",
-      label: "Compress Images",
+      label: t("compressImagesLabel"),
       icon: glyph(IconFileZip),
       hidden: compressibleImageCount(context) === 0,
       items: [
         {
-          label: "Convert to WebP",
+          label: t("convertToWebpLabel"),
           icon: glyph(IconImage),
           onClick: () => compressImages(ids, fileIndex ?? 0, "webp"),
         },
         {
-          label: "Lossless",
+          label: t("losslessLabel"),
           icon: glyph(IconShieldCheck),
           onClick: () => compressImages(ids, fileIndex ?? 0, "lossless"),
         },
         {
-          label: "Quality 85",
+          label: t("quality85Label"),
           icon: glyph(IconGauge),
           onClick: () => compressImages(ids, fileIndex ?? 0, "quality"),
         },
       ],
     },
     {
-      label: "Compress Videos",
+      label: t("compressVideosLabel"),
       icon: glyph(IconVideo),
       /** Windows and Linux may lack the HEVC decoder the compressed copies need. */
       hidden: !isMac || compressibleVideoCount(context) === 0,
@@ -314,25 +352,25 @@ export function buildExportItems(
     },
     {
       type: "submenu",
-      label: "Image Tools",
+      label: t("imageToolsLabel"),
       icon: glyph(IconImageSparkle),
       hidden: compressibleImageCount(context) === 0,
       items: [
         {
-          label: "Remove Background",
+          label: t("removeBackgroundLabel"),
           icon: glyph(IconImageMinus),
           onClick: () =>
             compressImages(ids, fileIndex ?? 0, "remove-background"),
         },
         {
-          label: "Upscale 2×",
+          label: t("upscale2xLabel"),
           icon: glyph(IconImageUpscale),
           onClick: () => compressImages(ids, fileIndex ?? 0, "upscale"),
         },
       ],
     },
     {
-      label: "Export as WebP",
+      label: t("exportAsWebpLabel"),
       icon: glyph(IconImage),
       hidden: !hasWebpConvertibleImage,
       onClick: () => {
@@ -340,7 +378,7 @@ export function buildExportItems(
       },
     },
     {
-      label: "Convert to PNG",
+      label: t("convertToPngLabel"),
       icon: glyph(IconImageBinary),
       hidden: !isWebp,
       onClick: () => {
@@ -348,7 +386,7 @@ export function buildExportItems(
       },
     },
     {
-      label: "Convert to JPG",
+      label: t("convertToJpgLabel"),
       icon: glyph(IconImage),
       hidden: !isWebp,
       onClick: () => {
@@ -357,7 +395,7 @@ export function buildExportItems(
     },
     {
       id: "export-eagle-package",
-      label: "Export Eagle Package",
+      label: t("exportEaglePackageLabel"),
       icon: glyph(IconArchive),
       keywords: "eagle package",
       onClick: () => {
@@ -367,19 +405,19 @@ export function buildExportItems(
             if (!result.ok && result.reason !== "cancelled") {
               notify({
                 id: "eagle-package-export",
-                title: result.error || "Couldn't export Eagle package.",
+                title: result.error || t("exportEaglePackageFailedMessage"),
               });
             } else if (result.ok) {
               notify({
                 id: "eagle-package-export",
-                title: "Eagle package exported",
+                title: t("eaglePackageExportedMessage"),
               });
             }
           });
       },
     },
     {
-      label: "Export Pond Package",
+      label: t("exportPondPackageLabel"),
       icon: glyph(IconArchiveExport),
       keywords: "package",
       onClick: () => {
@@ -389,37 +427,34 @@ export function buildExportItems(
             if (!result.ok && result.reason !== "cancelled") {
               notify({
                 id: "package-export",
-                title: result.error || "Couldn't export package.",
+                title: result.error || t("exportPackageFailedMessage"),
               });
             } else if (result.ok) {
-              notify({ id: "package-export", title: "Pond package exported" });
+              notify({
+                id: "package-export",
+                title: t("pondPackageExportedMessage"),
+              });
             }
           });
       },
     },
     {
       id: "export-share-page",
-      label: "Export Share Page",
+      label: t("exportSharePageLabel"),
       icon: glyph(IconGlobe),
       keywords: "share page web html site browser",
       onClick: () => void exportSelectionSharePage(ids),
     },
     {
       id: "create-share-link",
-      label: "Create Share Link",
+      label: t("createShareLinkLabel"),
       icon: glyph(IconLink2),
       keywords: "share link public publish url",
-      onClick: () =>
-        void shareSaves(ids, {
-          subject:
-            ids.length === 1
-              ? "this Save"
-              : `these ${formatPlural(ids.length, { one: "Save", other: "Saves" })}`,
-        }),
+      onClick: () => void shareSaves(ids),
     },
     {
       id: "export-csv",
-      label: "Export to CSV",
+      label: t("exportToCsvLabel"),
       icon: glyph(IconTableDownload),
       keywords: "csv",
       onClick: () => void exportSelectionCsv(ids),

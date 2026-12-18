@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { ClipboardItem, clipboard, dialog, nativeImage } from "electron";
 import type { NativeImage } from "electron";
 import { z } from "zod";
+import { messages } from "../../../shared/i18n";
 import type { QueryResult } from "../../../shared/query-contracts";
 import type { OkFailure } from "../../../shared/query-contracts-shared";
 import { persistSaveThumbnail } from "../../core/save-thumbnail";
@@ -18,6 +19,8 @@ import { resolvePondSavePath } from "../helpers";
 import { toWireSave } from "../wire";
 import { NumberParam, query, StringParam } from "./params";
 import type { QueryHandlerMap } from "./params";
+
+const t = messages("dialogs");
 
 async function frameImage(
   resolved: { path: string } | null,
@@ -117,7 +120,7 @@ export const videoQueries = {
       if (!resolved) return FILE_NOT_FOUND;
       const result = await dialog.showSaveDialog({
         defaultPath: `frame-${Date.now()}.png`,
-        filters: [{ name: "Images", extensions: ["png"] }],
+        filters: [{ name: t("imagesFilterName"), extensions: ["png"] }],
       });
       if (result.canceled || !result.filePath) {
         return { ok: false, reason: "cancelled" };

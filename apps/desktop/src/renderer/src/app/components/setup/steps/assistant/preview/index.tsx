@@ -1,4 +1,5 @@
 import { IconXmark } from "@pond/icons";
+import { messages } from "@shared/i18n";
 import { motion, useReducedMotionConfig } from "motion/react";
 import { useEffect, useState } from "react";
 import { Composer } from "./composer";
@@ -16,6 +17,8 @@ import {
 import type { Phase } from "./script";
 import { Step } from "./step";
 import styles from "./styles.module.css";
+
+const t = messages("onboarding");
 
 /** Reduced motion holds on the review so every part of the run stays visible. */
 function useTimeline(): Phase {
@@ -67,7 +70,7 @@ export function AssistantPreview() {
   return (
     <div className={styles.preview} aria-hidden>
       <div className={styles.header}>
-        Beach Photos
+        {t("assistantPreviewChatTitle")}
         <IconXmark size={12} />
       </div>
       <motion.div

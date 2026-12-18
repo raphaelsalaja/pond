@@ -1,62 +1,65 @@
 import type { RecentMenuEntry } from "../../shared/constants";
+import { messages } from "../../shared/i18n";
 import type { AppMenuContext, AppMenuItem } from "./types";
+
+const t = messages("appMenu");
 
 export function buildGoSection(context: AppMenuContext): AppMenuItem {
   const { accelerator, sendMenuAction } = context;
 
   return {
-    label: "Go",
+    label: t("goMenuLabel"),
     submenu: [
       {
-        label: "Back",
+        label: t("goBackLabel"),
         accelerator: accelerator("nav.back"),
         registerAccelerator: false,
         click: sendMenuAction("history.back"),
       },
       {
-        label: "Forward",
+        label: t("goForwardLabel"),
         accelerator: accelerator("nav.forward"),
         registerAccelerator: false,
         click: sendMenuAction("history.forward"),
       },
       { type: "separator" },
       {
-        label: "Inbox",
+        label: t("goInboxLabel"),
         click: sendMenuAction("nav.inbox"),
       },
       {
-        label: "All Saves",
+        label: t("goAllSavesLabel"),
         accelerator: accelerator("nav.library"),
         registerAccelerator: false,
         click: sendMenuAction("nav.library"),
       },
       {
-        label: "Uncategorized",
+        label: t("goUncategorizedLabel"),
         click: sendMenuAction("nav.uncategorized"),
       },
       {
-        label: "Untagged",
+        label: t("goUntaggedLabel"),
         click: sendMenuAction("nav.untagged"),
       },
       {
-        label: "Tags",
+        label: t("goTagsLabel"),
         click: sendMenuAction("nav.tags"),
       },
       { type: "separator" },
       {
-        label: "Sources",
+        label: t("goSourcesLabel"),
         accelerator: accelerator("nav.sources"),
         registerAccelerator: false,
         click: sendMenuAction("nav.sources"),
       },
       {
-        label: "Downloads",
+        label: t("goDownloadsLabel"),
         accelerator: accelerator("nav.downloads"),
         registerAccelerator: false,
         click: sendMenuAction("nav.downloads"),
       },
       {
-        label: "Trash",
+        label: t("goTrashLabel"),
         accelerator: accelerator("nav.trash"),
         registerAccelerator: false,
         click: sendMenuAction("nav.trash"),
@@ -70,10 +73,10 @@ export function buildHistorySection(
   recentEntries: Array<RecentMenuEntry>,
 ): AppMenuItem {
   return {
-    label: "History",
+    label: t("historyMenuLabel"),
     submenu:
       recentEntries.length === 0
-        ? [{ label: "No Recent Items", enabled: false }]
+        ? [{ label: t("historyEmptyLabel"), enabled: false }]
         : [
             ...recentEntries.map((entry) => ({
               label: entry.title,
@@ -81,7 +84,7 @@ export function buildHistorySection(
             })),
             { type: "separator" },
             {
-              label: "Clear History",
+              label: t("historyClearLabel"),
               click: context.sendMenuAction("history.clear"),
             },
           ],

@@ -1,4 +1,7 @@
 import type { Source } from "@pond/schema/db";
+import { messages } from "@shared/i18n";
+
+const t = messages("sources");
 
 interface WatchKind {
   label: string;
@@ -15,79 +18,93 @@ const TARGETS = new Map<Source, WatchTargets>([
     "web",
     {
       placeholder: "https://example.com/feed.xml",
-      kinds: [{ label: "RSS and Atom feeds", example: "Feed URL" }],
+      kinds: [
+        { label: t("watchFeedsKind"), example: t("watchFeedUrlExample") },
+      ],
     },
   ],
   [
     "arena",
     {
-      placeholder: "Channel name or are.na link",
+      placeholder: t("watchChannelNamePlaceholder", { domain: "are.na" }),
       kinds: [
-        { label: "Channels", example: "channel-name" },
-        { label: "Users", example: "username" },
-        { label: "Groups", example: "group-name" },
+        {
+          label: t("watchChannelsKind"),
+          example: t("watchChannelNameExample"),
+        },
+        { label: t("watchUsersKind"), example: t("watchUsernameExample") },
+        { label: t("watchGroupsKind"), example: t("watchGroupNameExample") },
       ],
     },
   ],
   [
     "cosmos",
     {
-      placeholder: "Username or cosmos.so link",
+      placeholder: t("watchUsernamePlaceholder", { domain: "cosmos.so" }),
       kinds: [
-        { label: "Profiles", example: "username" },
-        { label: "Clusters", example: "username/cluster" },
+        { label: t("watchProfilesKind"), example: t("watchUsernameExample") },
+        { label: t("watchClustersKind"), example: t("watchClusterExample") },
       ],
     },
   ],
   [
     "instagram",
     {
-      placeholder: "@handle or instagram.com link",
-      kinds: [{ label: "Accounts", example: "@handle" }],
+      placeholder: t("watchHandlePlaceholder", { domain: "instagram.com" }),
+      kinds: [
+        { label: t("watchAccountsKind"), example: t("watchHandleExample") },
+      ],
     },
   ],
   [
     "pinterest",
     {
-      placeholder: "Username or pinterest.com link",
+      placeholder: t("watchUsernamePlaceholder", { domain: "pinterest.com" }),
       kinds: [
-        { label: "Profiles", example: "username" },
-        { label: "Boards", example: "username/board" },
+        { label: t("watchProfilesKind"), example: t("watchUsernameExample") },
+        { label: t("watchBoardsKind"), example: t("watchBoardExample") },
       ],
     },
   ],
   [
     "tiktok",
     {
-      placeholder: "@handle or tiktok.com link",
-      kinds: [{ label: "Accounts", example: "@handle" }],
+      placeholder: t("watchHandlePlaceholder", { domain: "tiktok.com" }),
+      kinds: [
+        { label: t("watchAccountsKind"), example: t("watchHandleExample") },
+      ],
     },
   ],
   [
     "twitter",
     {
-      placeholder: "@handle or x.com link",
+      placeholder: t("watchHandlePlaceholder", { domain: "x.com" }),
       kinds: [
-        { label: "Accounts", example: "@handle" },
-        { label: "Lists", example: "x.com/i/lists/123" },
+        { label: t("watchAccountsKind"), example: t("watchHandleExample") },
+        { label: t("watchListsKind"), example: "x.com/i/lists/123" },
       ],
     },
   ],
   [
     "youtube",
     {
-      placeholder: "@channel or youtube.com link",
+      placeholder: t("watchChannelPlaceholder", { domain: "youtube.com" }),
       kinds: [
-        { label: "Channels", example: "@channel" },
-        { label: "Playlists", example: "Playlist link" },
+        { label: t("watchChannelsKind"), example: t("watchChannelExample") },
+        {
+          label: t("watchPlaylistsKind"),
+          example: t("watchPlaylistLinkExample"),
+        },
       ],
     },
   ],
 ]);
 
 const FALLBACK: WatchTargets = {
-  placeholder: "Paste a link or enter a handle",
-  kinds: [{ label: "Profiles", example: "Profile link" }],
+  placeholder: t("watchFallbackPlaceholder"),
+  kinds: [
+    { label: t("watchProfilesKind"), example: t("watchProfileLinkExample") },
+  ],
 };
 
 export function watchTargets(source: Source): WatchTargets {

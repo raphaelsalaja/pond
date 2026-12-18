@@ -1,5 +1,6 @@
 import { IconDots as Ellipsis } from "@pond/icons";
 import { Menu } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useState } from "react";
 import {
   buildSaveDetailMenu,
@@ -10,6 +11,9 @@ import {
 import type { OpenWithApp } from "@/features/saves/lib/menu";
 import type { Save } from "@/features/saves/types";
 import { SpecMenu } from "@/shared/components/spec-context-menu";
+
+const t = messages("saveDetails");
+const saveMenu = messages("saveMenu");
 
 export function KebabMenu({
   save,
@@ -23,7 +27,7 @@ export function KebabMenu({
   return (
     <SpecMenu
       search
-      searchLabel="Search save operations"
+      searchLabel={saveMenu("searchSaveOperationsHint")}
       minWidth="280px"
       buildItems={() => {
         const peeked = peekOpenWithApps(openWithKind(save, fileIndex));
@@ -43,7 +47,12 @@ export function KebabMenu({
         });
       }}
     >
-      <Menu.Trigger variant="ghost" size="sm" icon aria-label="Save Actions">
+      <Menu.Trigger
+        variant="ghost"
+        size="sm"
+        icon
+        aria-label={t("saveActionsLabel")}
+      >
         <Ellipsis />
       </Menu.Trigger>
     </SpecMenu>

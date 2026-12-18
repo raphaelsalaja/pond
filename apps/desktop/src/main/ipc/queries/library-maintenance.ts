@@ -4,6 +4,7 @@ import { MEDIA_TYPES } from "@pond/schema/db";
 import { dialog, session, shell } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
+import { messages } from "../../../shared/i18n";
 import { LibraryMarkSourceSchema } from "../../../shared/library-mark";
 import type { QueryResult } from "../../../shared/query-contracts";
 import {
@@ -36,6 +37,8 @@ import { proxyConfig, proxySessions } from "../../proxy";
 import { runtimeControls } from "../../runtime";
 import { query } from "./params";
 import type { QueryHandlerMap } from "./params";
+
+const t = messages("dialogs");
 
 const StorageOrderSchema = z.enum(["largest", "smallest"]);
 
@@ -96,9 +99,9 @@ export const libraryMaintenanceQueries = {
     QueryResult<"library.exportDebugReport">
   > {
     const picked = await dialog.showSaveDialog({
-      title: "Export Debug Report",
-      defaultPath: `Pond Debug Report ${new Date().toISOString().slice(0, 10)}.zip`,
-      filters: [{ name: "ZIP Archive", extensions: ["zip"] }],
+      title: t("exportDebugReportTitle"),
+      defaultPath: `${t("debugReportFileName", { date: new Date().toISOString().slice(0, 10) })}.zip`,
+      filters: [{ name: t("zipArchiveFilterName"), extensions: ["zip"] }],
     });
     if (picked.canceled || !picked.filePath) {
       return { ok: false as const, reason: "cancelled" as const };

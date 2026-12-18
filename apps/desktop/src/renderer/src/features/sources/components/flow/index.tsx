@@ -1,4 +1,5 @@
 import { Dialog } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useState } from "react";
 import type { CSSProperties, JSX } from "react";
 import { ConnectGlow } from "@/features/sources/components/flow/connect/glow";
@@ -29,6 +30,8 @@ import {
 import type { SourceFlowPage } from "@/features/sources/state/source-flow";
 import { useWatchSource, watchFlow } from "@/features/sources/state/watch-flow";
 
+const t = messages("sources");
+
 const PAGES = {
   "connect-wait": ConnectWaitSection,
   "watch-target": WatchTargetSection,
@@ -55,15 +58,19 @@ function usePageTitle(page: SourceFlowPage): string {
 
   switch (page) {
     case "connect-mymind":
-      return "Connect mymind";
+      return t("connectMymindTitle");
     case "connect-wait":
-      return connectingSource ? "Connection Request" : "Add Connection";
+      return connectingSource
+        ? t("connectionRequestTitle")
+        : t("addConnectionTitle");
     case "watch-target":
       return watchSource
         ? watchSource === "web"
-          ? "Watch an RSS Feed"
-          : `Watch on ${getSourceDef(watchSource).label}`
-        : "New Watch";
+          ? t("watchRssTitle")
+          : t("watchOnSourceTitle", {
+              source: getSourceDef(watchSource).label,
+            })
+        : t("newWatchLabel");
   }
 }
 

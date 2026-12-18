@@ -1,12 +1,15 @@
 import { IconMagnifier } from "@pond/icons";
 import { Button, Checkbox, Dialog, Input, Loader, Settings } from "@pond/ui";
 import type { AssistantProvider } from "@shared/assistant";
+import { messages } from "@shared/i18n";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { savePrefsSection } from "@/shared/state/prefs";
 import { PREFS_LOAD_FAILED, useAgentPrefs } from "../load-failed";
 import { selectedIds, useModelsCatalog } from "./use-models-catalog";
 import styles from "./styles.module.css";
+
+const searchText = messages("search");
 
 /** Picks which of one provider's models fish can choose, from the provider's ••• menu. */
 export function EditModelsDialog({
@@ -114,7 +117,7 @@ export function EditModelsDialog({
                 </Input.Icon>
                 <Input.Field
                   aria-label="Search Models"
-                  placeholder="Search…"
+                  placeholder={searchText("placeholder")}
                   value={search}
                   onValueChange={setSearch}
                 />

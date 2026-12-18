@@ -1,6 +1,7 @@
 import { IconSliders } from "@pond/icons";
 import { INBOX_GROUPINGS, INBOX_ORDERINGS } from "@pond/schema";
 import { Button, Popover, Select, Switch, Tooltip } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useId } from "react";
 import type { ReactNode } from "react";
 import { selectLibraryNav } from "@/features/library/components/folder-sidebar/navigation";
@@ -9,13 +10,15 @@ import type { InboxScope } from "@/features/library/state/inbox-review";
 import { usePrefs } from "@/shared/state/prefs";
 import styles from "./styles.module.css";
 
-const LABEL = "Display Options";
+const t = messages("library");
+
+const LABEL = t("inboxDisplayOptionsLabel");
 
 type Ordering = (typeof INBOX_ORDERINGS)[number];
 
 const ORDERING_LABELS = {
-  newest: "Newest",
-  priority: "Priority",
+  newest: t("inboxOrderingNewestLabel"),
+  priority: t("inboxOrderingPriorityLabel"),
 } satisfies Record<Ordering, string>;
 
 const ORDERINGS = INBOX_ORDERINGS.map((value) => ({
@@ -24,10 +27,10 @@ const ORDERINGS = INBOX_ORDERINGS.map((value) => ({
 }));
 
 const GROUPING_LABELS = {
-  none: "None",
-  type: "Type",
-  source: "Source",
-  date: "Date",
+  none: t("inboxGroupNoneLabel"),
+  type: t("inboxGroupTypeLabel"),
+  source: t("inboxGroupSourceLabel"),
+  date: t("inboxGroupDateLabel"),
 } satisfies Record<(typeof INBOX_GROUPINGS)[number], string>;
 
 const GROUPINGS = INBOX_GROUPINGS.map((value) => ({
@@ -124,13 +127,13 @@ export function InboxDisplayMenu({ scope }: { scope: InboxScope }) {
           <Popover.Popup className={styles.popup} aria-label={LABEL}>
             <Section>
               <SelectRow
-                label="Ordering"
+                label={t("inboxOrderingLabel")}
                 items={ORDERINGS}
                 value={display.ordering}
                 onValueChange={(ordering) => void patch({ ordering })}
               />
               <SelectRow
-                label="Group By"
+                label={t("inboxGroupByLabel")}
                 items={GROUPINGS}
                 value={display.groupBy}
                 onValueChange={(groupBy) => void patch({ groupBy })}
@@ -138,12 +141,12 @@ export function InboxDisplayMenu({ scope }: { scope: InboxScope }) {
             </Section>
             <Section>
               <SwitchRow
-                label="Show Snoozed"
+                label={t("inboxShowSnoozedLabel")}
                 checked={scope === "snoozed"}
                 onCheckedChange={showSnoozed}
               />
               <SwitchRow
-                label="Show Unread First"
+                label={t("inboxShowUnreadFirstLabel")}
                 checked={display.unreadFirst}
                 onCheckedChange={(unreadFirst) => void patch({ unreadFirst })}
               />

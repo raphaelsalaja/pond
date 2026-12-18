@@ -1,10 +1,13 @@
 import { IconPlus, IconXmark } from "@pond/icons";
 import { Button, Chip, Empty, Menu } from "@pond/ui";
 import { FISH_SCOPE_CAP } from "@shared/fish-contracts";
+import { messages } from "@shared/i18n";
 import { useId } from "react";
 import type { ReactNode } from "react";
 import { useMenuFilterQuery } from "@/shared/hooks/use-menu-filter-query";
 import styles from "./styles.module.css";
+
+const searchText = messages("search");
 
 export interface ScopeItem {
   value: string;
@@ -128,7 +131,7 @@ function Picker({
             <Chip.Popup className={styles.popup} aria-label={plural}>
               <Menu.Input
                 aria-label={`Search ${plural}`}
-                placeholder="Search…"
+                placeholder={searchText("placeholder")}
               />
               <Menu.FilterList className={styles.menu}>
                 {matches.map((item) => (

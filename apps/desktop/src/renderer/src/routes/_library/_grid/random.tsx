@@ -1,9 +1,12 @@
 import { IconAlbum2 } from "@pond/icons";
+import { messages } from "@shared/i18n";
 import { createFileRoute } from "@tanstack/react-router";
+
+const t = messages("libraryMenus");
 
 export const Route = createFileRoute("/_library/_grid/random")({
   staticData: {
     nav: () => ({ kind: "random" }),
-    crumb: { label: "Random", icon: IconAlbum2 },
+    crumb: { label: t("sidebarDestinationRandomLabel"), icon: IconAlbum2 },
   },
 });

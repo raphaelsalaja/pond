@@ -1,9 +1,12 @@
 import { Button, Dialog, Field, Input } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useRef, useState } from "react";
 import { errorCopy } from "@/shared/lib/error-copy";
-import { formatPlural } from "@/shared/lib/format";
+import { formatNumber } from "@/shared/lib/format";
 import { importLinks } from "../actions";
 import styles from "./styles.module.css";
+
+const t = messages("libraryMenus");
 
 export function SaveDialog({
   open,
@@ -24,7 +27,7 @@ export function SaveDialog({
   async function submit() {
     if (submitting.current) return;
     if (!text.trim()) {
-      setError("Add at least one link.");
+      setError(t("newLinksEmptyMessage"));
       field.current?.focus();
       return;
     }
@@ -36,13 +39,16 @@ export function SaveDialog({
       if (failed.length > 0) {
         setText(failed.join("\n"));
         setError(
-          `Couldn't import ${formatPlural(failed.length, { one: "link", other: "links" })}. Retry the remaining links.`,
+          t("newLinksFailedMessage", {
+            count: failed.length,
+            number: formatNumber(failed.length),
+          }),
         );
         return;
       }
       onClose();
     } catch (error_) {
-      setError(errorCopy(error_, "Couldn't save. Try again."));
+      setError(errorCopy(error_, t("newLinksSaveFailedMessage")));
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -66,14 +72,14 @@ export function SaveDialog({
             }}
           >
             <Dialog.Header>
-              <Dialog.Title>Import from Links</Dialog.Title>
+              <Dialog.Title>{t("newImportLinksLabel")}</Dialog.Title>
             </Dialog.Header>
             <Dialog.Content className={styles.content}>
               <Dialog.Description>
-                Add website links, one per line.
+                {t("newLinksDescription")}
               </Dialog.Description>
               <Field.Root>
-                <Field.Label>Links</Field.Label>
+                <Field.Label>{t("newLinksFieldLabel")}</Field.Label>
                 <Input.Root size="md" className={styles.control}>
                   <Field.Control
                     render={<Input.Textarea ref={field} />}
@@ -106,7 +112,7 @@ export function SaveDialog({
             <Dialog.Footer>
               <Dialog.Cancel disabled={busy} />
               <Button type="submit" loading={busy}>
-                Import
+                {t("importLabel")}
               </Button>
             </Dialog.Footer>
           </form>

@@ -6,6 +6,7 @@ import { inArray } from "drizzle-orm";
 import { app, BrowserWindow, clipboard, dialog, nativeImage } from "electron";
 import type { NativeImage } from "electron";
 import { z } from "zod";
+import { messages } from "../../../shared/i18n";
 import { librarySaveLink } from "../../../shared/library-links";
 import type { QueryResult } from "../../../shared/query-contracts";
 import { runLibraryTransfer } from "../../core/library-transfers";
@@ -21,6 +22,8 @@ import { libraryId as activeLibraryId } from "../../paths";
 import { resolveOriginalFilePaths, resolveSaveFilePath } from "../helpers";
 import { query } from "./params";
 import type { QueryHandlerMap } from "./params";
+
+const t = messages("dialogs");
 
 const run = promisify(execFile);
 const listedAppsByKind = new Map<string, Array<OpenWithAppInfo>>();
@@ -261,11 +264,13 @@ export const openWithQueries = {
             return await openFilesWith(files, application);
           }
           const picked = await dialog.showOpenDialog({
-            title: "Open With",
-            buttonLabel: "Open",
+            title: t("openWithTitle"),
+            buttonLabel: t("openButtonLabel"),
             defaultPath: "/Applications",
             properties: ["openFile"],
-            filters: [{ name: "Applications", extensions: ["app"] }],
+            filters: [
+              { name: t("applicationsFilterName"), extensions: ["app"] },
+            ],
           });
           if (picked.canceled || !picked.filePaths[0]) {
             return { ok: false, reason: "cancelled" };

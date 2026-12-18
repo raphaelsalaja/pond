@@ -7,11 +7,15 @@ import { FIELD_META } from "@pond/schema/filters/meta";
 import type { FieldId, Predicate } from "@pond/schema/filters/types";
 import { webTypeKey } from "@pond/schema/media-type";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import log from "electron-log/renderer";
 import { copyId, copyValue } from "@/features/saves/lib/actions";
 import { saveLibraryBridge } from "@/features/saves/lib/library-bridge";
 import { pickPrimaryFile } from "@/features/saves/lib/media/units";
 import type { Save } from "@/features/saves/types";
+import { presetLabel as translatedPresetLabel } from "@/features/search/field-labels";
+
+const t = messages("saveMenu");
 
 export interface FactAction {
   label: string;
@@ -24,28 +28,39 @@ type SaveTime = Save["savedAt"] | Save["takenAt"];
 
 interface DateField {
   field: FieldId;
-  verb: string;
+  label: (date: string) => string;
   at: (save: Save) => SaveTime;
 }
 
 const DATE_FIELDS = new Map<string, DateField>([
-  ["imported", { field: "savedAt", verb: "from", at: (save) => save.savedAt }],
+  [
+    "imported",
+    {
+      field: "savedAt",
+      label: (date) => t("factShowSavesFromDateLabel", { date }),
+      at: (save) => save.savedAt,
+    },
+  ],
   [
     "modified",
     {
       field: "modifiedAt",
-      verb: "Modified",
+      label: (date) => t("factShowSavesModifiedDateLabel", { date }),
       at: (save) => save.createdAt ?? save.savedAt,
     },
   ],
-  ["taken", { field: "takenAt", verb: "Taken", at: (save) => save.takenAt }],
+  [
+    "taken",
+    {
+      field: "takenAt",
+      label: (date) => t("factShowSavesTakenDateLabel", { date }),
+      at: (save) => save.takenAt,
+    },
+  ],
 ]);
 
-function presetLabel(field: FieldId, value: string): string | null {
-  return (
-    FIELD_META[field].presets?.find((preset) => preset.value === value)
-      ?.label ?? null
-  );
+function findPreset(field: FieldId, value: string) {
+  return FIELD_META[field].presets?.find((preset) => preset.value === value);
 }
 
 function extensionOf(path: string | undefined): string | null {
@@ -85,7 +100,7 @@ export function factFilters(
       const extension = extensionOf(pickPrimaryFile(save)?.path);
       if (extension) {
         out.push(
-          show(`Show ${fact.value} Saves`, {
+          show(t("factShowFormatSavesLabel", { format: fact.value }), {
             field: "format",
             operator: "some",
             value: [extension],
@@ -96,14 +111,19 @@ export function factFilters(
         save.source === "web"
           ? webTypeKey(save)
           : (save.mediaType ?? "").toLowerCase();
-      const typeLabel = presetLabel("type", type);
-      if (typeLabel && typeLabel !== fact.value) {
+      const typePreset = findPreset("type", type);
+      if (typePreset && typePreset.label !== fact.value) {
         out.push(
-          show(`Show ${typeLabel} Saves`, {
-            field: "type",
-            operator: "eq",
-            value: type,
-          }),
+          show(
+            t("factShowTypeSavesLabel", {
+              type: translatedPresetLabel("type", typePreset),
+            }),
+            {
+              field: "type",
+              operator: "eq",
+              value: type,
+            },
+          ),
         );
       }
       return out;
@@ -111,22 +131,27 @@ export function factFilters(
     case "dimensions": {
       const out: Array<FactAction> = [];
       const orientation = orientationFromDims(save.width, save.height);
-      const orientationLabel = orientation
-        ? presetLabel("shape", orientation)
-        : null;
-      if (orientation && orientationLabel) {
+      const orientationPreset = orientation
+        ? findPreset("shape", orientation)
+        : undefined;
+      if (orientation && orientationPreset) {
         out.push(
-          show(`Show ${orientationLabel} Saves`, {
-            field: "shape",
-            operator: "eq",
-            value: orientation,
-          }),
+          show(
+            t("factShowOrientationSavesLabel", {
+              orientation: translatedPresetLabel("shape", orientationPreset),
+            }),
+            {
+              field: "shape",
+              operator: "eq",
+              value: orientation,
+            },
+          ),
         );
       }
       const aspect = aspectFromDims(save.width, save.height);
       if (aspect) {
         out.push(
-          show(`Show ${aspect} Saves`, {
+          show(t("factShowAspectSavesLabel", { aspect }), {
             field: "aspect",
             operator: "eq",
             value: aspect,
@@ -143,7 +168,7 @@ export function factFilters(
       }
       if (size < MB) {
         return [
-          show("Show Saves Under 1 MB", {
+          show(t("factShowSavesUnder1MbLabel"), {
             field: "fileSize",
             operator: "lt",
             value: MB,
@@ -152,7 +177,7 @@ export function factFilters(
       }
       if (size < 10 * MB) {
         return [
-          show("Show Saves Under 10 MB", {
+          show(t("factShowSavesUnder10MbLabel"), {
             field: "fileSize",
             operator: "lt",
             value: 10 * MB,
@@ -160,7 +185,7 @@ export function factFilters(
         ];
       }
       return [
-        show("Show Saves Over 10 MB", {
+        show(t("factShowSavesOver10MbLabel"), {
           field: "fileSize",
           operator: "gte",
           value: 10 * MB,
@@ -172,7 +197,7 @@ export function factFilters(
       const range = date ? dayRange(date.at(save)) : null;
       if (!date || !range) return [];
       return [
-        show(`Show Saves ${date.verb} ${fact.display}`, {
+        show(date.label(fact.display), {
           field: date.field,
           operator: "between",
           value: range,
@@ -188,7 +213,9 @@ export function ratingMenu(
 ): Array<MenuItemSpec> {
   return [
     {
-      label: rating ? `Show ${rating}-Star Saves` : "Show Unrated Saves",
+      label: rating
+        ? t("factShowRatingSavesLabel", { rating })
+        : t("factShowUnratedSavesLabel"),
       icon: <IconMagnifier />,
       onClick: () =>
         saveLibraryBridge.showMatching({
@@ -199,7 +226,7 @@ export function ratingMenu(
     },
     { type: "separator" },
     {
-      label: "Clear Rating",
+      label: t("factClearRatingLabel"),
       icon: <IconXmark />,
       disabled: rating === 0,
       onClick: () => setRating(0),
@@ -228,7 +255,7 @@ export function factMenu(
     })),
     ...(filters.length > 0 ? [{ type: "separator" as const }] : []),
     {
-      label: `Copy ${label}`,
+      label: t("factCopyLabel", { label }),
       icon: <IconCopy />,
       onClick: () => copyFact(label, value),
     },

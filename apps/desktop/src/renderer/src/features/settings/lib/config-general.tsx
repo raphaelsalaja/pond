@@ -15,8 +15,11 @@ import {
   group,
 } from "@/features/settings/lib/engine-types";
 
+import { messages } from "@shared/i18n";
 import { SHORTCUT_PLATFORM } from "@/shared/lib/shortcuts";
 import { notify } from "@/shared/lib/toast";
+
+const t = messages("settingsGeneral");
 
 const IS_MAC = SHORTCUT_PLATFORM === "mac";
 const IS_WINDOWS = SHORTCUT_PLATFORM === "windows";
@@ -24,8 +27,8 @@ const IS_WINDOWS = SHORTCUT_PLATFORM === "windows";
 function applyFailed(): void {
   notify({
     id: "settings-apply-error",
-    title: "Couldn't Apply This Setting",
-    description: "Try again or restart Pond.",
+    title: t("applyFailedTitle"),
+    description: t("applyFailedDescription"),
   });
 }
 
@@ -43,123 +46,141 @@ function runApply(
 }
 
 export const generalSection = defineCustomSection({
-  title: "Preferences",
+  title: t("sectionTitle"),
   description: IS_WINDOWS
-    ? "Window behavior, notification area, and updates."
-    : "Window behavior, menu bar, and updates.",
+    ? t("sectionDescriptionNotificationArea")
+    : t("sectionDescriptionMenuBar"),
   groups: [
+    group.prefs("system", {
+      title: t("languageGroupTitle"),
+      items: [
+        {
+          control: "select",
+          key: "language",
+          title: t("languageTitle"),
+          description: t("languageDescription"),
+          keywords: ["language", "locale", "translation", "Chinese", "中文"],
+          /** Each language keeps its own name, so a reader can find theirs in any interface language. */
+          options: [
+            { value: "system", label: t("languageSystemLabel") },
+            { value: "en", label: "English" },
+            { value: "zh-CN", label: "简体中文" },
+          ],
+        },
+      ],
+    }),
     group.prefs("window", {
-      title: "Startup",
+      title: t("startupGroupTitle"),
       items: [
         {
           control: "select",
           key: "startupPage",
-          title: "Startup Behavior",
-          description: "Where Pond opens when you launch.",
+          title: t("startupPageTitle"),
+          description: t("startupPageDescription"),
           options: [
-            { value: "continue", label: "Last Screen" },
-            { value: "library", label: "Library" },
-            { value: "sources", label: "Sources" },
-            { value: "trash", label: "Trash" },
-            { value: "settings", label: "Settings" },
+            { value: "continue", label: t("startupLastScreenLabel") },
+            { value: "library", label: t("startupLibraryLabel") },
+            { value: "sources", label: t("startupSourcesLabel") },
+            { value: "trash", label: t("startupTrashLabel") },
+            { value: "settings", label: t("startupSettingsLabel") },
           ],
         },
         {
           control: "switch",
           key: "launchAtLogin",
-          title: "Launch at Login",
-          description: "Start Pond when you sign in.",
+          title: t("launchAtLoginTitle"),
+          description: t("launchAtLoginDescription"),
           prefsKey: "quickCapture",
           apply: () => runApply("quickCapture.applyPrefs"),
         },
         {
           control: "switch",
           key: "launchHidden",
-          title: "Launch in Background",
-          description: "Start Pond without opening its window.",
+          title: t("launchHiddenTitle"),
+          description: t("launchHiddenDescription"),
           apply: () => runApply("window.applyPrefs"),
         },
       ],
     }),
     group.prefs("system", {
-      title: "System",
+      title: t("systemGroupTitle"),
       items: [
         {
           control: "select",
           key: "proxyMode",
-          title: "Proxy",
-          description: "How Pond reaches the network.",
+          title: t("proxyTitle"),
+          description: t("proxyDescription"),
           options: [
-            { value: "system", label: "System Settings" },
-            { value: "direct", label: "Direct" },
-            { value: "manual", label: "Manual" },
+            { value: "system", label: t("proxySystemLabel") },
+            { value: "direct", label: t("proxyDirectLabel") },
+            { value: "manual", label: t("proxyManualLabel") },
           ],
           apply: () => runApply("system.applyPrefs"),
         },
         {
           control: "custom",
           key: "proxy-url",
-          title: "Manual Proxy",
+          title: t("manualProxyTitle"),
           visible: (v) => v.proxyMode === "manual",
           render: () => <SystemPreferences />,
         },
         {
           control: "switch",
           key: "hardwareAcceleration",
-          title: "Hardware Acceleration",
-          description: "Use the GPU after you restart Pond.",
+          title: t("hardwareAccelerationTitle"),
+          description: t("hardwareAccelerationDescription"),
           apply: () => runApply("system.applyPrefs"),
         },
         {
           control: "select",
           key: "dockVisibility",
-          title: "Dock Visibility",
-          description: "Stay visible, or hide when windows close.",
+          title: t("dockVisibilityTitle"),
+          description: t("dockVisibilityDescription"),
           visible: () => IS_MAC,
           options: [
-            { value: "automatic", label: "Automatic" },
-            { value: "always", label: "Always Visible" },
+            { value: "automatic", label: t("dockAutomaticLabel") },
+            { value: "always", label: t("dockAlwaysLabel") },
           ],
           apply: () => runApply("system.applyPrefs"),
         },
         {
           control: "custom",
           key: "markdown-default-app",
-          title: "Open Markdown Files with Pond",
+          title: t("markdownDefaultAppTitle"),
           visible: () => IS_MAC,
           render: () => <MarkdownDefaultAppRow />,
         },
         {
           control: "custom",
           key: "markdown-quick-look",
-          title: "Markdown Quick Look",
+          title: t("markdownQuickLookTitle"),
           visible: () => IS_MAC,
           render: () => <MarkdownQuickLookRow />,
         },
       ],
     }),
     group.prefs("window", {
-      title: "Window",
+      title: t("windowGroupTitle"),
       items: [
         {
           control: "switch",
           key: "restorePosition",
-          title: "Restore Window Position",
-          description: "Reopen Pond where you last left it.",
+          title: t("restorePositionTitle"),
+          description: t("restorePositionDescription"),
           apply: () => runApply("window.applyPrefs"),
         },
         {
           control: "switch",
           key: "closeToTray",
-          title: "Keep Running When Closed",
-          description: "Fetch with the window closed, until you quit.",
+          title: t("closeToTrayTitle"),
+          description: t("closeToTrayDescription"),
           apply: () => runApply("window.applyPrefs"),
         },
         {
           control: "range",
           key: "interfaceZoom",
-          title: "Interface Zoom",
-          description: "Doesn't change photo or video zoom.",
+          title: t("interfaceZoomTitle"),
+          description: t("interfaceZoomDescription"),
           min: 50,
           max: 200,
           step: 5,
@@ -172,7 +193,7 @@ export const generalSection = defineCustomSection({
         {
           control: "custom",
           key: "sidebar",
-          title: "Sidebar",
+          title: t("sidebarTitle"),
           keywords: ["destinations", "counts", "double-click"],
           standalone: true,
           render: () => <SidebarPreferences />,
@@ -180,71 +201,71 @@ export const generalSection = defineCustomSection({
       ],
     }),
     group.prefs("tagPicker", {
-      title: "Tag Picker",
+      title: t("tagPickerGroupTitle"),
       items: [
         {
           control: "select",
           key: "layout",
-          title: "Layout",
-          description: "A list or grid for tagging Saves.",
+          title: t("tagLayoutTitle"),
+          description: t("tagLayoutDescription"),
           options: [
-            { value: "list", label: "List" },
-            { value: "grid", label: "Grid" },
+            { value: "list", label: t("tagLayoutListLabel") },
+            { value: "grid", label: t("tagLayoutGridLabel") },
           ],
         },
         {
           control: "select",
           key: "gridSize",
-          title: "Grid Size",
+          title: t("tagGridSizeTitle"),
           visible: (v) => v.layout === "grid",
-          description: "Set the density of tags in the grid layout.",
+          description: t("tagGridSizeDescription"),
           options: [
-            { value: "sm", label: "Small" },
-            { value: "md", label: "Medium" },
-            { value: "lg", label: "Large" },
+            { value: "sm", label: t("sizeSmallLabel") },
+            { value: "md", label: t("sizeMediumLabel") },
+            { value: "lg", label: t("sizeLargeLabel") },
           ],
         },
         {
           control: "switch",
           key: "showStarred",
-          title: "Starred Tags",
+          title: t("starredTagsTitle"),
           visible: (v) => v.layout === "grid",
-          description: "Show starred tags in their own section.",
+          description: t("starredTagsDescription"),
         },
         {
           control: "switch",
           key: "showRecently",
-          title: "Recent Tags",
+          title: t("recentTagsTitle"),
           visible: (v) => v.layout === "grid",
-          description: "Show tags you used recently.",
+          description: t("recentTagsDescription"),
         },
         {
           control: "switch",
           key: "showRecommended",
-          title: "Recommended Tags",
-          description: "Local suggestions for the selected Saves.",
+          title: t("recommendedTagsTitle"),
+          description: t("recommendedTagsDescription"),
         },
         {
           control: "switch",
           key: "showCounts",
-          title: "Tag Counts",
-          description: "Show how many Saves use each tag.",
+          title: t("tagCountsTitle"),
+          description: t("tagCountsDescription"),
         },
         {
           control: "switch",
           key: "pinned",
-          title: "Keep Tag Picker Open",
-          description: "Stays open while you tag more than one Save.",
+          title: t("keepTagPickerOpenTitle"),
+          description: t("keepTagPickerOpenDescription"),
         },
       ],
     }),
     group.plain({
-      title: "Notifications",
+      title: t("notificationsTitle"),
       items: [
         {
           control: "custom",
           key: "notifications",
-          title: "Notifications",
+          title: t("notificationsTitle"),
           keywords: ["alerts", "extension", "auto import"],
           standalone: true,
           render: () => <NotificationPreferences />,
@@ -252,67 +273,70 @@ export const generalSection = defineCustomSection({
       ],
     }),
     group.prefs("quickCapture", {
-      title: IS_WINDOWS ? "Notification Area" : "Menu Bar",
+      title: IS_WINDOWS
+        ? t("notificationAreaGroupTitle")
+        : t("menuBarGroupTitle"),
       items: [
         {
           control: "switch",
           key: "menuBarIcon",
-          title: IS_WINDOWS ? "Notification Area Icon" : "Menu Bar Icon",
+          title: IS_WINDOWS
+            ? t("notificationAreaIconTitle")
+            : t("menuBarIconTitle"),
           description: IS_WINDOWS
-            ? "Show Pond in the notification area."
-            : "Show Pond in the menu bar.",
+            ? t("notificationAreaIconDescription")
+            : t("menuBarIconDescription"),
           apply: () => runApply("quickCapture.applyPrefs"),
         },
         {
           control: "select",
           key: "menuBarDotSize",
-          title: "Activity Dot",
-          description: "Set the size of the dot shown while Saves run.",
+          title: t("activityDotTitle"),
+          description: t("activityDotDescription"),
           keywords: ["indicator", "badge", "running", "saving"],
           visible: () => IS_MAC,
           options: [
-            { value: "small", label: "Small" },
-            { value: "medium", label: "Medium" },
-            { value: "large", label: "Large" },
+            { value: "small", label: t("sizeSmallLabel") },
+            { value: "medium", label: t("sizeMediumLabel") },
+            { value: "large", label: t("sizeLargeLabel") },
           ],
           apply: () => runApply("quickCapture.applyPrefs"),
         },
       ],
     }),
     group.plain({
-      title: "Integrations",
+      title: t("integrationsGroupTitle"),
       visible: () => IS_MAC,
       items: [
         {
           control: "custom",
           key: "localApiToken",
-          title: "Local API Token",
+          title: t("localApiTokenTitle"),
           keywords: ["local API", "token", "scripts"],
           render: () => <LocalApiTokenRow />,
         },
       ],
     }),
     group.prefs("updates", {
-      title: "Updates",
+      title: t("updatesGroupTitle"),
       items: [
         {
           control: "switch",
           key: "autoInstall",
-          title: "Automatic Updates",
-          description:
-            "Download updates in the background and install them when Pond quits.",
+          title: t("automaticUpdatesTitle"),
+          description: t("automaticUpdatesDescription"),
           apply: () => runApply("updates.applyPrefs"),
         },
         {
           control: "custom",
           key: "check-now",
-          title: "Check for Updates",
+          title: t("checkForUpdatesTitle"),
           render: () => <CheckNowRow />,
         },
         {
           control: "custom",
           key: "whats-new",
-          title: "What's New",
+          title: t("whatsNewTitle"),
           keywords: ["changelog", "release notes", "version"],
           render: () => <WhatsNewRow />,
         },

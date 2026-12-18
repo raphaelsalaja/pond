@@ -1,10 +1,14 @@
 import { IconFolderPlus } from "@pond/icons";
+import { messages } from "@shared/i18n";
 import { folders } from "@/features/library/state/folders";
 import { createFolderWithSaves, hasFolderNamed } from "@/features/saves";
 import type { MenuEntry } from "./types";
 
-const ADD_TO_FOLDERS = "Add to Folders";
-const NEW_FOLDER = "New Folder";
+const t = messages("commandMenu");
+const saveMenu = messages("saveMenu");
+
+const ADD_TO_FOLDERS = saveMenu("addToFoldersLabel");
+const NEW_FOLDER = saveMenu("newFolderLabel");
 
 /** Add to Folders offers Create “Name” for a name no folder has, as the Folder Picker does, and New Folder steps aside once you type. */
 export function withFolderCreate(
@@ -31,7 +35,7 @@ export function withFolderCreate(
           return {
             id: `${next.key}:create`,
             group: "",
-            label: `Create “${name}”`,
+            label: t("createFolderLabel", { name }),
             icon: <IconFolderPlus aria-hidden />,
             run: () => void createFolderWithSaves(ids, name),
           };

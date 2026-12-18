@@ -1,6 +1,7 @@
 import type { Folder } from "@pond/schema/db";
 import { Dialog } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useState } from "react";
 import { buildMoveFolderItems } from "@/features/library/lib/move-folders-menu";
 import { errorCopy } from "@/shared/lib/error-copy";
@@ -14,6 +15,8 @@ import {
   folderIdsForExport,
 } from "../../folder-context-menu";
 import type { FolderTool } from "../../folder-tools";
+
+const t = messages("library");
 
 interface FolderTreeActionsOptions {
   folderRows: Array<Folder>;
@@ -38,7 +41,7 @@ export function useFolderTreeActions({
     onCreateStart();
     try {
       const folder = await window.pond.query("folders.create", {
-        name: "Untitled",
+        name: t("folderUntitledName"),
         parentId,
       });
       await folders.refresh();
@@ -46,8 +49,8 @@ export function useFolderTreeActions({
     } catch (error) {
       notify({
         id: "create-folder",
-        title: "Couldn't create folder",
-        description: errorCopy(error, "Try again."),
+        title: t("folderCreateFailedMessage"),
+        description: errorCopy(error, t("tryAgainMessage")),
       });
     } finally {
       setCreatingFolder(false);
@@ -68,15 +71,15 @@ export function useFolderTreeActions({
     return [
       {
         type: "submenu",
-        label: `Move ${selected.length} Folders To`,
+        label: t("folderMoveFoldersToLabel", { count: selected.length }),
         items: buildMoveFolderItems(selected),
       },
       {
-        label: "Batch Rename Folders",
+        label: t("folderBatchRenameLabel"),
         onClick: () => openOrganizationRenameDialog("folders", selected),
       },
       {
-        label: "Add to Quick Access",
+        label: t("folderAddToQuickAccessLabel"),
         onClick: () =>
           void Promise.all(
             selected.map((id) =>
@@ -87,14 +90,13 @@ export function useFolderTreeActions({
           ),
       },
       {
-        label: "Remove Folders",
+        label: t("folderRemoveFoldersLabel"),
         variant: "destructive",
         onClick: () =>
           Dialog.confirm({
-            title: `Remove ${selected.length} Folders`,
-            description:
-              "The folders and their subfolders are removed. Your Saves stay in the Library.",
-            confirmLabel: "Remove",
+            title: t("folderRemoveFoldersTitle", { count: selected.length }),
+            description: t("folderRemoveFoldersDescription"),
+            confirmLabel: t("folderRemoveConfirmLabel"),
             confirmVariant: "destructive",
             onConfirm: async () => {
               const roots = selected.filter(
@@ -116,11 +118,11 @@ export function useFolderTreeActions({
           }),
       },
       {
-        label: "Export Files",
+        label: t("folderExportFilesLabel"),
         onClick: () => void exportFolderFiles(exportIdsFor(selected)),
       },
       {
-        label: "Export to CSV",
+        label: t("folderExportCsvLabel"),
         onClick: () => void exportFolderCsv(exportIdsFor(selected)),
       },
     ];

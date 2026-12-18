@@ -11,10 +11,13 @@ import {
   DownloadStartInputSchema,
   extractLinks,
 } from "../../../shared/downloader-contracts";
+import { messages } from "../../../shared/i18n";
 import type { createDownloadExports } from "../../core/download-export";
 import { addSavesToFolder } from "../../core/folders";
 import { writeFileRefsToClipboard } from "../../lib/clipboard-files";
 import { query } from "./params";
+
+const t = messages("dialogs");
 
 /** Startup never needs the downloader, so its modules load on first use to keep the main graph small. */
 const loadDownloader = () => import("../../core/downloader");
@@ -108,7 +111,7 @@ export const downloaderQueries = {
   "downloader.pickExportFolder": query(z.object({}), async () => {
     const downloads = await loadExports();
     const options: Electron.OpenDialogOptions = {
-      title: "Export Folder",
+      title: t("exportFolderTitle"),
       defaultPath: downloads.folder().path,
       properties: ["openDirectory", "createDirectory"],
     };

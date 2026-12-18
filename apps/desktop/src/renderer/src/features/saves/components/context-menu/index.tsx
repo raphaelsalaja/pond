@@ -1,5 +1,6 @@
 import type { MenuItemSpec } from "@pond/ui";
 import { isElement } from "@pond/ui/dom";
+import { messages } from "@shared/i18n";
 import type { ReactElement } from "react";
 import { createContext, useContext, useState } from "react";
 import { useSave } from "@/features/saves/hooks/use-saves";
@@ -19,7 +20,8 @@ import { tagClipboard } from "@/features/tags";
 import { SpecContextMenu } from "@/shared/components/spec-context-menu";
 
 const SAVE_MENU_WIDTH = "280px";
-const SAVE_MENU_SEARCH_LABEL = "Search save operations";
+const t = messages("saveMenu");
+const SAVE_MENU_SEARCH_LABEL = t("searchSaveOperationsHint");
 
 const HostedContext = createContext(false);
 
@@ -96,7 +98,9 @@ export function SaveCollectionContextMenu({
     <HostedContext.Provider value>
       <SpecContextMenu
         search
-        searchLabel={target ? SAVE_MENU_SEARCH_LABEL : "Search operations"}
+        searchLabel={
+          target ? SAVE_MENU_SEARCH_LABEL : t("searchOperationsHint")
+        }
         minWidth={target ? SAVE_MENU_WIDTH : undefined}
         onOpen={(eventDetails) => {
           const element = eventDetails.event?.target ?? null;

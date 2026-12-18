@@ -1,21 +1,24 @@
 import { IconFolder } from "@pond/icons";
 import { Button, Field, Input, Toggle, ToggleGroup } from "@pond/ui";
-import { formatPlural } from "@/shared/lib/format";
+import { messages } from "@shared/i18n";
+import { formatNumber } from "@/shared/lib/format";
 import { prettyPath } from "@/shared/lib/pretty-path";
 import type { StepProps } from "../../model";
 import styles from "./styles.module.css";
 
+const t = messages("onboarding");
+
 const LINKS = [
   {
-    label: "Star on GitHub",
+    label: t("libraryStarLabel"),
     url: "https://github.com/raphaelsalaja/pond",
   },
   {
-    label: "Follow on X",
+    label: t("libraryFollowLabel"),
     url: "https://x.com/raphaelsalaja",
   },
   {
-    label: "Buy Me a Coffee",
+    label: t("libraryCoffeeLabel"),
     url: "https://buymeacoffee.com/raphaelsalaja",
   },
 ] as const;
@@ -24,7 +27,7 @@ function Location({ profile, library, choices, update }: StepProps) {
   const unchosen =
     profile === "existing" && choices.libraryLocation === library.parent;
   const location = unchosen
-    ? "Choose Folder"
+    ? t("libraryChooseFolderLabel")
     : prettyPath(choices.libraryLocation);
   return (
     <Button
@@ -32,7 +35,9 @@ function Location({ profile, library, choices, update }: StepProps) {
       variant="secondary"
       className={styles.location}
       aria-label={
-        unchosen ? "Choose a folder" : `Library location: ${location}`
+        unchosen
+          ? t("libraryChooseFolderName")
+          : t("libraryLocationName", { location })
       }
       onClick={async () => {
         const result = await window.pond.query("library.pickFolder", {});
@@ -46,7 +51,7 @@ function Location({ profile, library, choices, update }: StepProps) {
 }
 
 function savesLabel(count: number): string {
-  return formatPlural(count, { one: "Save", other: "Saves" });
+  return t("saveCount", { count, number: formatNumber(count) });
 }
 
 export function Library(props: StepProps) {
@@ -61,7 +66,7 @@ export function Library(props: StepProps) {
           <span className={styles.path}>{prettyPath(library.path)}</span>
         </div>
         <ToggleGroup
-          aria-label="Library location"
+          aria-label={t("libraryLocationChoiceName")}
           className={styles.choice}
           value={[choices.moveLibrary ? "move" : "keep"]}
           onValueChange={(value) => {
@@ -75,10 +80,10 @@ export function Library(props: StepProps) {
           }}
         >
           <Toggle type="button" size="sm" value="keep">
-            Keep Here
+            {t("libraryKeepHereLabel")}
           </Toggle>
           <Toggle type="button" size="sm" value="move">
-            Move Library
+            {t("libraryMoveLabel")}
           </Toggle>
         </ToggleGroup>
         {choices.moveLibrary ? <Location {...props} /> : null}
@@ -89,7 +94,9 @@ export function Library(props: StepProps) {
   return (
     <div className={styles.row}>
       <Field.Root className={styles.field}>
-        <Field.Label className={styles["sr-only"]}>Library Name</Field.Label>
+        <Field.Label className={styles["sr-only"]}>
+          {t("libraryNameLabel")}
+        </Field.Label>
         <Input.Root size="md" className={styles.input}>
           <Field.Control
             render={<Input.Field />}

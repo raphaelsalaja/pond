@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { BrowserWindow, dialog, shell } from "electron";
 import { z } from "zod";
+import { messages } from "../../../shared/i18n";
 import type { LibrarySyncQueryResults } from "../../../shared/library-sync-contracts";
 import type { PondSyncQueryResults } from "../../../shared/pond-sync-contracts";
 import { cloudDriveAt } from "../../core/library-sync/cloud-drive";
@@ -10,6 +11,8 @@ import { libraryRoot } from "../../paths";
 import { ensurePondSuffix } from "./library-location-paths";
 import { query } from "./params";
 import type { QueryHandlerMap } from "./params";
+
+const t = messages("dialogs");
 
 const runtime = () => import("../../core/library-sync/runtime");
 const load = async () => (await runtime()).librarySync;
@@ -41,10 +44,13 @@ async function pickJoinFolder(): Promise<string | null> {
   const win = BrowserWindow.getFocusedWindow() ?? undefined;
   const current = libraryRoot();
   const options = {
-    title: "Download Synced Library",
-    nameFieldLabel: "Library Name:",
-    buttonLabel: "Download",
-    defaultPath: join(current ? dirname(current) : homedir(), "Synced.pond"),
+    title: t("downloadSyncedLibraryTitle"),
+    nameFieldLabel: t("libraryNamePrompt"),
+    buttonLabel: t("downloadButtonLabel"),
+    defaultPath: join(
+      current ? dirname(current) : homedir(),
+      `${t("syncedLibraryFileName")}.pond`,
+    ),
     properties: ["createDirectory" as const],
   };
   const picked = win

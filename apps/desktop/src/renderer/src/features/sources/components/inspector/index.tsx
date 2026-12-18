@@ -9,14 +9,12 @@ import {
 } from "@pond/icons";
 import type { Source } from "@pond/schema/db";
 import { DOWNLOAD_SOURCE_IDS, sourceLabel } from "@pond/schema/sources";
-import {
-  watchHandleLabel,
-  watchKindLabel,
-  watchSourceLabel,
-} from "@pond/schema/watches";
+import { watchHandleLabel } from "@pond/schema/watches";
 import { Button, Input, Settings, Sidebar, Switch } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
 import type { SourceTargetInput } from "@shared/account-contracts";
+import { messages } from "@shared/i18n";
+import { watchSourceName } from "@shared/watch-source";
 import { useQueryClient } from "@tanstack/react-query";
 import Fuse from "fuse.js";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -43,6 +41,7 @@ import {
   buildFolderMenu,
   buildFolderRows,
 } from "@/features/sources/components/page/lib/folder-menu";
+import { watchTypeLabel } from "@/features/sources/components/page/lib/helpers";
 import { BrandTile } from "@/features/sources/components/sync-monitor-source-tile";
 import { cardModel } from "@/features/sources/components/sync-monitor/lib/helpers";
 import type { CardModel } from "@/features/sources/components/sync-monitor/lib/helpers";
@@ -90,6 +89,8 @@ import { openSettings } from "@/shared/lib/open-settings";
 import { relativeTimeFromMs } from "@/shared/lib/relative-time";
 import styles from "./styles.module.css";
 
+const t = messages("sources");
+
 /** Loaded on demand: Rules read Accounts and Watches from this feature, so a static import would be a cycle. */
 const OwnerRules = lazy(() =>
   import("@/features/rules").then((module) => ({ default: module.OwnerRules })),
@@ -98,8 +99,8 @@ const OwnerRules = lazy(() =>
 type SourceDetailGroup = "import" | "fetching" | "end";
 
 const GROUP_LABELS = {
-  import: "Import",
-  fetching: "Fetching",
+  import: t("groupImportLabel"),
+  fetching: t("groupFetchingLabel"),
   end: undefined,
 } satisfies Record<SourceDetailGroup, string | undefined>;
 
@@ -304,14 +305,17 @@ export function SourceDetailNavView({
           {model.name}
         </Sidebar.GroupLabel>
         {model.menu ? (
-          <SpecMoreMenu label="More Source Actions" buildItems={model.menu} />
+          <SpecMoreMenu
+            label={t("moreSourceActionsLabel")}
+            buildItems={model.menu}
+          />
         ) : null}
       </Sidebar.GroupHeader>
       <SearchChrome.Root>
         <SearchChrome.Field
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          aria-label="Search Source Settings"
+          aria-label={t("searchSourceSettingsLabel")}
         />
       </SearchChrome.Root>
       {results === null ? (
@@ -326,7 +330,7 @@ export function SourceDetailNavView({
         })
       ) : results.length === 0 ? (
         <Sidebar.Group>
-          <Sidebar.Empty>No settings match.</Sidebar.Empty>
+          <Sidebar.Empty>{t("noSettingsMatchMessage")}</Sidebar.Empty>
         </Sidebar.Group>
       ) : (
         results.map(({ page: result, items }) => (
@@ -360,8 +364,8 @@ export function SourceDetailView({
       <div className={styles.page} data-scroll-fade="vertical">
         <p className={styles.unavailable} role="status">
           {model.status === "loading"
-            ? "Loading source details"
-            : "This source is unavailable."}
+            ? t("detailLoadingMessage")
+            : t("detailUnavailableMessage")}
         </p>
       </div>
     );
@@ -389,9 +393,9 @@ export function SourceDetailView({
 }
 
 function fetchedLabel(model: CardModel): string {
-  if (model.lastText === "now") return "Fetching now";
-  if (model.lastText === "—") return "Not fetched yet";
-  return `Last fetched ${model.lastText}`;
+  if (model.lastText === "now") return t("fetchingNowStatus");
+  if (model.lastText === "—") return t("notFetchedYetStatus");
+  return t("lastFetchedStatus", { time: model.lastText });
 }
 
 function FolderData({
@@ -418,7 +422,7 @@ function FolderData({
       }
     : null;
   const menu = target ? () => buildFolderMenu(target, changed) : null;
-  useCommandContext("Current Source", menu);
+  useCommandContext(t("currentSourceLabel"), menu);
   if (!status || !target) {
     return children({ status: folders.isPending ? "loading" : "missing" });
   }
@@ -430,16 +434,24 @@ function FolderData({
       handle: pathName,
       description:
         lastMs === null
-          ? "Nothing imported yet"
-          : `Last imported ${relativeTimeFromMs(lastMs)}`,
+          ? t("nothingImportedYetStatus")
+          : t("lastImportedStatus", { time: relativeTimeFromMs(lastMs) }),
       source: "local",
       nickname: status.label ?? "",
       actions: buildFolderRows(target, changed),
       properties: [
-        { label: "Source", value: "Local" },
-        { label: "Type", value: "Folder" },
-        { label: "Imported Items", value: formatNumber(target.imported) },
-        { label: "Status", value: status.enabled ? "Watching" : "Paused" },
+        { label: t("sourceLabel"), value: t("localLabel") },
+        { label: t("typeLabel"), value: t("kindFolderLabel") },
+        {
+          label: t("importedItemsLabel"),
+          value: formatNumber(target.imported),
+        },
+        {
+          label: t("statusLabel"),
+          value: status.enabled
+            ? t("statusWatchingLabel")
+            : t("statusPausedLabel"),
+        },
       ],
       overview: overviewPage(
         id,
@@ -453,8 +465,7 @@ function FolderData({
         {
           ...activityPage(id, "local"),
           group: "import",
-          description:
-            "Every file Pond imported from this folder, newest first.",
+          description: t("folderActivityDescription"),
           content: <FolderActivity imports={status.history} />,
         },
       ],
@@ -493,7 +504,7 @@ function AccountData({
           },
         )
     : null;
-  useCommandContext("Current Source", menu);
+  useCommandContext(t("currentSourceLabel"), menu);
   if (!account) {
     return children({ status: loading ? "loading" : "missing" });
   }
@@ -515,26 +526,28 @@ function AccountData({
   if (imports) {
     pages.push({
       id: "filters",
-      label: "Filters",
+      label: t("filtersPageLabel"),
       icon: <IconSliders />,
       group: "import",
-      description: "Only what passes here reaches your library.",
+      description: t("filtersPageDescription"),
       items: [
-        ...(lists ? ["Lists", "Collections", "Add to Folders"] : []),
-        ...(filters ? ["Post Types", "Date"] : []),
+        ...(lists
+          ? [t("listsTitle"), t("collectionsTitle"), t("addToFoldersLabel")]
+          : []),
+        ...(filters ? [t("postTypesLabel"), t("dateLabel")] : []),
       ],
       content: (
         <>
           <ImportScopeStatus />
           {lists ? (
             <Settings.Section>
-              <Settings.SectionTitle>Lists</Settings.SectionTitle>
+              <Settings.SectionTitle>{t("listsTitle")}</Settings.SectionTitle>
               <ImportScopeLists accountId={account.id} />
             </Settings.Section>
           ) : null}
           {filters ? (
             <Settings.Section>
-              <Settings.SectionTitle>Posts</Settings.SectionTitle>
+              <Settings.SectionTitle>{t("postsTitle")}</Settings.SectionTitle>
               <ImportScopeFilters accountId={account.id} />
             </Settings.Section>
           ) : null}
@@ -604,7 +617,7 @@ function WatchData({
           },
         )
     : null;
-  useCommandContext("Current Source", menu);
+  useCommandContext(t("currentSourceLabel"), menu);
   if (!watch) {
     return children({ status: loading ? "loading" : "missing" });
   }
@@ -668,15 +681,17 @@ function watchProperties(
   watch: WatchRow,
   accounts: ReadonlyArray<AccountRow>,
 ): Array<SourceInspectorProperty> {
-  const kind = watchKindLabel(watch.kind);
   const properties: Array<SourceInspectorProperty> = [
-    { label: "Source", value: watchSourceLabel(watch.source) },
-    { label: "Type", value: kind.charAt(0).toUpperCase() + kind.slice(1) },
-    { label: "Added", value: addedLabel(watch.addedAt) },
+    { label: t("sourceLabel"), value: watchSourceName(watch.source) },
+    { label: t("typeLabel"), value: watchTypeLabel(watch.kind) },
+    { label: t("addedLabel"), value: addedLabel(watch.addedAt) },
   ];
   const via = accounts.find((account) => account.id === watch.via);
   if (via) {
-    properties.push({ label: "Connected Via", value: accountLabel(via) });
+    properties.push({
+      label: t("connectedViaLabel"),
+      value: accountLabel(via),
+    });
   }
   return properties;
 }
@@ -742,14 +757,14 @@ export function sourceDetailModel({
 }: SourceDetailsProps): SourceDetailModel {
   const general: SourceDetailPageDef = {
     id: "general",
-    label: "General",
+    label: t("generalPageLabel"),
     icon: <IconNut />,
     description,
     items: [
       ...(source !== "local" && source !== "web"
-        ? ["Profile Picture", "Image and Video Downloads"]
+        ? [t("profilePictureTitle"), t("mediaDownloadsTitle")]
         : []),
-      ...(onNicknameSave ? ["Nickname"] : []),
+      ...(onNicknameSave ? [t("nicknameTitle")] : []),
       ...(actions?.profile ?? []).map((row) => row.title),
       ...properties.map((property) => property.label),
     ],
@@ -769,7 +784,7 @@ export function sourceDetailModel({
     actions && actions.connection.length > 0
       ? {
           id: "connection",
-          label: "Connection",
+          label: t("connectionPageLabel"),
           icon: <IconLink2 />,
           group: "end",
           items: actions.connection.map((row) => row.title),
@@ -845,10 +860,15 @@ function overviewPage(
 ): SourceDetailPageDef {
   return {
     id: "overview",
-    label: "Overview",
+    label: t("overviewPageLabel"),
     icon: <IconGauge />,
     bare: true,
-    items: ["Saves", "On Disk", "Success Rate", "Recent Saves"],
+    items: [
+      t("savesLabel"),
+      t("onDiskLabel"),
+      t("successRateLabel"),
+      t("recentSavesTitle"),
+    ],
     content: (
       <SourceOverview
         id={id}
@@ -864,11 +884,11 @@ function overviewPage(
 function organizePage(ownerId: string, ownerName: string): SourceDetailPageDef {
   return {
     id: "organize",
-    label: "Organize",
+    label: t("organizePageLabel"),
     icon: <IconFolder />,
     group: "import",
-    description: "Rules that file Saves new to your library as they arrive.",
-    items: ["Rules", "New Rule"],
+    description: t("organizePageDescription"),
+    items: [t("rulesTitle"), t("newRuleLabel")],
     content: (
       <Suspense fallback={null}>
         <OwnerRules key={ownerId} ownerId={ownerId} ownerName={ownerName} />
@@ -886,13 +906,13 @@ function schedulePage(
 ): SourceDetailPageDef {
   return {
     id: "schedule",
-    label: "Schedule",
+    label: t("schedulePageLabel"),
     icon: <IconCalendar />,
     group: "fetching",
     description: fetchedLabel(model),
     items: [
-      "Automatic Fetching",
-      "Fetch Interval",
+      t("automaticFetchingTitle"),
+      t("fetchIntervalTitle"),
       ...rows.map((row) => row.title),
     ],
     content: (
@@ -910,10 +930,10 @@ function schedulePage(
 function activityPage(id: string, source: Source): SourceDetailPageDef {
   return {
     id: "activity",
-    label: "Activity",
+    label: t("activityPageLabel"),
     icon: <IconHistory />,
     group: "fetching",
-    description: "Every fetch from this source, newest first.",
+    description: t("activityPageDescription"),
     content: <SourceActivity id={id} source={source} />,
   };
 }
@@ -942,7 +962,9 @@ function GeneralPage({
           {picture ? (
             <Settings.Item>
               <Settings.ItemDetails>
-                <Settings.ItemTitle>Profile Picture</Settings.ItemTitle>
+                <Settings.ItemTitle>
+                  {t("profilePictureTitle")}
+                </Settings.ItemTitle>
               </Settings.ItemDetails>
               <Settings.ItemControl>
                 <HeroAvatar
@@ -957,7 +979,7 @@ function GeneralPage({
           {onNicknameSave ? (
             <NicknameItem
               nickname={nickname}
-              placeholder={handle ?? "Add a nickname"}
+              placeholder={handle ?? t("nicknamePlaceholder")}
               onSave={onNicknameSave}
             />
           ) : null}
@@ -971,7 +993,7 @@ function GeneralPage({
       ) : null}
       {properties.length > 0 ? (
         <Settings.Section>
-          <Settings.SectionTitle>Properties</Settings.SectionTitle>
+          <Settings.SectionTitle>{t("propertiesTitle")}</Settings.SectionTitle>
           <ActionRows
             rows={properties.map((property) => ({
               id: property.label,
@@ -984,26 +1006,29 @@ function GeneralPage({
       ) : null}
       {downloads ? (
         <Settings.Section>
-          <Settings.SectionTitle>Downloads</Settings.SectionTitle>
+          <Settings.SectionTitle>{t("downloadsTitle")}</Settings.SectionTitle>
           <Settings.List>
             <Settings.Item>
               <Settings.ItemDetails>
                 <Settings.ItemTitle>
-                  Image and Video Downloads
+                  {t("mediaDownloadsTitle")}
                 </Settings.ItemTitle>
                 <Settings.ItemDescription>
-                  Quality and formats for every {getSourceDef(source).label}{" "}
-                  save.
+                  {t("mediaDownloadsDescription", {
+                    source: getSourceDef(source).label,
+                  })}
                 </Settings.ItemDescription>
               </Settings.ItemDetails>
               <Settings.ItemControl>
                 <Button
                   size="sm"
                   variant="secondary"
-                  aria-label={`Open ${getSourceDef(source).label} Download Settings`}
+                  aria-label={t("openDownloadSettingsLabel", {
+                    source: getSourceDef(source).label,
+                  })}
                   onClick={() => openSettings(`sources-${source}`)}
                 >
-                  Open
+                  {t("openLabel")}
                 </Button>
               </Settings.ItemControl>
             </Settings.Item>
@@ -1042,21 +1067,21 @@ function NicknameItem({
   return (
     <Settings.Item>
       <Settings.ItemDetails>
-        <Settings.ItemTitle>Nickname</Settings.ItemTitle>
+        <Settings.ItemTitle>{t("nicknameTitle")}</Settings.ItemTitle>
         {status === "error" ? (
           <span className={styles["field-status"]} role="alert">
-            Couldn&apos;t save. Focus the field and press Enter to try again.
+            {t("nicknameSaveFailedMessage")}
           </span>
         ) : (
           <Settings.ItemDescription>
-            Shown instead of the handle across Pond.
+            {t("nicknameDescription")}
           </Settings.ItemDescription>
         )}
       </Settings.ItemDetails>
       <Settings.ItemControl>
         <Input.Root className={styles.nickname}>
           <Input.Field
-            aria-label="Nickname"
+            aria-label={t("nicknameTitle")}
             aria-invalid={status === "error" || undefined}
             defaultValue={nickname}
             placeholder={placeholder}

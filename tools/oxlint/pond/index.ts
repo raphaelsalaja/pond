@@ -2,6 +2,8 @@ import { definePlugin, defineRule } from "@oxlint/plugins";
 import type { ESTree } from "@oxlint/plugins";
 
 const ELLIPSIS = /(?:…|\.{3})$/;
+/** A search field's placeholder is the one place text trails off, in each interface language. */
+const SEARCH_PLACEHOLDERS = new Set(["Search…", "搜索…"]);
 const BANNED_WORDS = /\b(?:fishes|magical|powerful|seamless(?:ly)?|simply)\b/i;
 
 function isText(node: ESTree.Expression): node is ESTree.StringLiteral {
@@ -15,7 +17,7 @@ const uiCopy = defineRule({
     messages: {
       dash: "Interface text has no em dashes. Use a period, comma, or colon.",
       ellipsis:
-        'Interface text has no trailing ellipsis. Only "Search…" placeholders and truncated content keep one.',
+        'Interface text has no trailing ellipsis. Only "Search…" (搜索…) placeholders and truncated content keep one.',
       word: 'Interface text avoids "{{word}}". Say what happens instead.',
     },
   },
@@ -25,7 +27,11 @@ const uiCopy = defineRule({
       if (text.length > 1 && text.includes("—")) {
         context.report({ node, messageId: "dash" });
       }
-      if (text.length > 1 && ELLIPSIS.test(text) && text !== "Search…") {
+      if (
+        text.length > 1 &&
+        ELLIPSIS.test(text) &&
+        !SEARCH_PLACEHOLDERS.has(text)
+      ) {
         context.report({ node, messageId: "ellipsis" });
       }
       const word = BANNED_WORDS.exec(text)?.[0];

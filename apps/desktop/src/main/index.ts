@@ -26,6 +26,7 @@ import {
   syncHardwareAcceleration,
 } from "./hardware-acceleration";
 import type { RunningServer } from "./http/server";
+import { syncInterfaceLocale } from "./interface-locale";
 import { registerIpc } from "./ipc";
 import { loadQueryRegistry } from "./ipc/queries";
 import { ensureIngestToken } from "./keychain";
@@ -50,7 +51,7 @@ import {
 } from "./lifecycle";
 import { resolveLogFile } from "./logging";
 import { handOffMcpToLauncher } from "./mcp-handoff";
-import { installAppMenu, setMenuRecents } from "./menu";
+import { installAppMenu, rebuildAppMenu, setMenuRecents } from "./menu";
 import { closeMissingLibraryWindow } from "./missing-library-window";
 import { flushOpenFiles, queueOpenFile } from "./open-files";
 import { resolvePaths } from "./paths";
@@ -69,6 +70,7 @@ import {
   markStartup,
   watchMainThreadStalls,
 } from "./startup-timing";
+import { queueTrayRefresh } from "./tray";
 import { setUpdateInstallPreparation } from "./update-restart";
 import { registerAutoUpdater } from "./updater";
 import {
@@ -355,6 +357,16 @@ void app
     });
     registerCombineImagesWindowIpc();
     const menuPrefs = await getPrefs();
+    syncInterfaceLocale({
+      prefs: menuPrefs,
+      subscribePrefs,
+      preferredLanguages: () => app.getPreferredSystemLanguages(),
+      onChange: (locale) => {
+        rebuildAppMenu();
+        queueTrayRefresh();
+        broadcast(IPC.interfaceLocaleChanged, locale);
+      },
+    });
     installAppMenu({
       shortcuts: menuPrefs.shortcuts,
       focusedOrMain,

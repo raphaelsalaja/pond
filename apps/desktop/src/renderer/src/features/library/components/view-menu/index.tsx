@@ -1,5 +1,6 @@
 import { IconSliders } from "@pond/icons";
 import { Button, Popover, Tooltip } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import {
   libraryHeader,
   useViewPopover,
@@ -8,7 +9,9 @@ import { ShortcutKeys } from "@/shared/components/shortcut-keys";
 import { ViewOptions } from "./board";
 import styles from "./styles.module.css";
 
-const LABEL = "View Options";
+const t = messages("libraryMenus");
+
+const LABEL = t("viewOptionsLabel");
 
 export function ViewMenu() {
   const open = useViewPopover() === "view";

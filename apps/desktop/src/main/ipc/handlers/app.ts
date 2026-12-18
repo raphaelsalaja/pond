@@ -4,6 +4,7 @@ import { app, ipcMain, shell } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
 import { IPC } from "../../../shared/constants";
+import { getLocale } from "../../../shared/i18n";
 import { executeBatch, executeTransaction } from "../../core/executor";
 import { currentLibraryId } from "../../core/prefs-scope";
 import {
@@ -32,6 +33,9 @@ export function registerAppHandlers(): void {
     } catch {
       event.returnValue = "unbound";
     }
+  });
+  ipcMain.on(IPC.interfaceLocale, (event) => {
+    event.returnValue = getLocale();
   });
   ipcMain.on(IPC.libraryArrival, (event) => {
     event.returnValue =

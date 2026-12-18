@@ -1,5 +1,8 @@
 import { Input } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import type { RefObject } from "react";
+
+const t = messages("sources");
 
 export function WatchTargetField({
   inputRef,
@@ -21,7 +24,7 @@ export function WatchTargetField({
       <Input.Field
         ref={inputRef}
         type="text"
-        aria-label="Link or handle"
+        aria-label={t("watchFieldName")}
         aria-invalid={invalid || undefined}
         placeholder={placeholder}
         value={value}

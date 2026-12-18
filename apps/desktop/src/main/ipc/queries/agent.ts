@@ -4,10 +4,13 @@ import { z } from "zod";
 import { assistantProvider, assistantSend } from "../../../shared/assistant";
 import { conversationMarkdown } from "../../../shared/conversation-markdown";
 import { FishIdSchema } from "../../../shared/fish-contracts";
+import { messages } from "../../../shared/i18n";
 import { MCP_HOST_IDS, MCP_INSTALL_HOSTS } from "../../../shared/mcp-hosts";
 import type { QueryResult } from "../../../shared/query-contracts";
 import { query } from "./params";
 import type { QueryHandlerMap } from "./params";
+
+const t = messages("dialogs");
 
 const Params = z.looseObject({});
 
@@ -128,10 +131,10 @@ export const agentQueries = {
         await listMessages(chatId),
       );
       const picked = await dialog.showSaveDialog({
-        title: "Export Conversation",
-        defaultPath: "Conversation.md",
+        title: t("exportConversationTitle"),
+        defaultPath: `${t("conversationFileName")}.md`,
         filters: [{ name: "Markdown", extensions: ["md"] }],
-        buttonLabel: "Export",
+        buttonLabel: t("exportButtonLabel"),
       });
       if (picked.canceled || !picked.filePath) {
         return { ok: false, reason: "cancelled" };

@@ -1,3 +1,8 @@
+import { messages } from "./i18n";
+
+/** Labels read the catalog when a menu asks, so the main process builds the tray in the current language. */
+const t = messages("libraryMenus");
+
 export const BLANK_DOCUMENT_KINDS = [
   "photoshop",
   "illustrator",
@@ -16,7 +21,7 @@ export type BlankDocumentIcons = Partial<Record<BlankDocumentKind, string>>;
 
 export interface BlankDocumentDef {
   kind: BlankDocumentKind;
-  label: string;
+  readonly label: string;
   extension: string;
   filename: string;
   matchApp: (name: string) => boolean;
@@ -25,7 +30,9 @@ export interface BlankDocumentDef {
 export const BLANK_DOCUMENTS: ReadonlyArray<BlankDocumentDef> = [
   {
     kind: "photoshop",
-    label: "Photoshop Document",
+    get label() {
+      return t("newPhotoshopDocumentLabel");
+    },
     extension: "psd",
     filename: "Untitled.psd",
     matchApp: (name) =>
@@ -33,7 +40,9 @@ export const BLANK_DOCUMENTS: ReadonlyArray<BlankDocumentDef> = [
   },
   {
     kind: "illustrator",
-    label: "Illustrator Document",
+    get label() {
+      return t("newIllustratorDocumentLabel");
+    },
     extension: "ai",
     filename: "Untitled.ai",
     matchApp: (name) =>
@@ -41,49 +50,63 @@ export const BLANK_DOCUMENTS: ReadonlyArray<BlankDocumentDef> = [
   },
   {
     kind: "xd",
-    label: "XD Document",
+    get label() {
+      return t("newXdDocumentLabel");
+    },
     extension: "xd",
     filename: "Untitled.xd",
     matchApp: (name) => name === "Adobe XD.app",
   },
   {
     kind: "word",
-    label: "Word Document",
+    get label() {
+      return t("newWordDocumentLabel");
+    },
     extension: "docx",
     filename: "Untitled.docx",
     matchApp: (name) => name === "Microsoft Word.app",
   },
   {
     kind: "powerpoint",
-    label: "PowerPoint Document",
+    get label() {
+      return t("newPowerPointDocumentLabel");
+    },
     extension: "pptx",
     filename: "Untitled.pptx",
     matchApp: (name) => name === "Microsoft PowerPoint.app",
   },
   {
     kind: "excel",
-    label: "Excel Document",
+    get label() {
+      return t("newExcelDocumentLabel");
+    },
     extension: "xlsx",
     filename: "Untitled.xlsx",
     matchApp: (name) => name === "Microsoft Excel.app",
   },
   {
     kind: "keynote",
-    label: "Keynote Document",
+    get label() {
+      return t("newKeynoteDocumentLabel");
+    },
     extension: "key",
     filename: "Untitled.key",
     matchApp: (name) => name === "Keynote.app",
   },
   {
     kind: "pages",
-    label: "Pages Document",
+    get label() {
+      return t("newPagesDocumentLabel");
+    },
     extension: "pages",
     filename: "Untitled.pages",
     matchApp: (name) => name === "Pages.app",
   },
   {
     kind: "numbers",
-    label: "Numbers Document",
+    get label() {
+      return t("newNumbersDocumentLabel");
+    },
     extension: "numbers",
     filename: "Untitled.numbers",
     matchApp: (name) => name === "Numbers.app",

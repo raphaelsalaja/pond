@@ -1,53 +1,66 @@
+import { messages } from "../../shared/i18n";
 import {
-  FILE_MENU_EXPORT_LABELS,
-  FILE_MENU_IMPORT_LABELS,
-  FILE_MENU_NEW_LABELS,
+  fileMenuExportLabels,
+  fileMenuImportLabels,
+  fileMenuNewLabels,
 } from "../file-menu";
 import type { AppMenuContext, AppMenuItem } from "./types";
 
+const t = messages("appMenu");
+
+/** Electron's quit role says Exit on Windows and Quit on Linux. */
+function quitLabel(): string {
+  return process.platform === "win32"
+    ? t("fileExitWindowsLabel")
+    : t("fileQuitLinuxLabel");
+}
+
 export function buildFileSection(context: AppMenuContext): AppMenuItem {
   const { accelerator, sendMenuAction } = context;
+  const newLabels = fileMenuNewLabels();
+  const importLabels = fileMenuImportLabels();
+  const exportLabels = fileMenuExportLabels();
 
   return {
-    label: "File",
+    label: t("fileMenuLabel"),
     submenu: [
       {
-        label: "New",
+        label: t("fileNewLabel"),
         submenu: [
           {
-            label: FILE_MENU_NEW_LABELS[0],
+            label: newLabels[0],
             accelerator: accelerator("library.new-folder"),
             registerAccelerator: false,
             click: sendMenuAction("library.new-folder"),
           },
           {
-            label: FILE_MENU_NEW_LABELS[1],
+            label: newLabels[1],
             click: sendMenuAction("library.new-smart-folder"),
           },
           {
-            label: FILE_MENU_NEW_LABELS[2],
+            label: newLabels[2],
             click: sendMenuAction("library.new-smart-folder-group"),
           },
           {
-            label: FILE_MENU_NEW_LABELS[3],
+            label: newLabels[3],
             click: sendMenuAction("library.auto-import-folder"),
           },
           { type: "separator" },
           {
-            label: FILE_MENU_NEW_LABELS[4],
+            label: newLabels[4],
             accelerator: accelerator("library.new-note"),
             registerAccelerator: false,
             click: sendMenuAction("library.new-note"),
           },
           { type: "separator" },
           {
-            label: "New Tag",
+            label: t("fileNewTagLabel"),
             accelerator: accelerator("library.new-tag"),
             registerAccelerator: false,
             click: sendMenuAction("library.new-tag"),
           },
           {
-            label: "New Tag Group",
+            label: t("fileNewTagGroupLabel"),
             accelerator: accelerator("library.new-tag-group"),
             registerAccelerator: false,
             click: sendMenuAction("library.new-tag-group"),
@@ -55,141 +68,143 @@ export function buildFileSection(context: AppMenuContext): AppMenuItem {
         ],
       },
       {
-        label: "Import",
+        label: t("fileImportLabel"),
         submenu: [
           {
-            label: FILE_MENU_IMPORT_LABELS[0],
+            label: importLabels[0],
             accelerator: accelerator("library.import-files"),
             registerAccelerator: false,
             click: sendMenuAction("library.import-files"),
           },
           {
-            label: FILE_MENU_IMPORT_LABELS[1],
+            label: importLabels[1],
             accelerator: accelerator("library.import-folders"),
             registerAccelerator: false,
             click: sendMenuAction("library.import-folders"),
           },
           {
-            label: FILE_MENU_IMPORT_LABELS[2],
+            label: importLabels[2],
             accelerator: accelerator("library.import-links"),
             registerAccelerator: false,
             click: sendMenuAction("library.import-links"),
           },
           {
-            label: "Download Video or Audio",
+            label: t("fileDownloadMediaLabel"),
             accelerator: accelerator("library.download"),
             registerAccelerator: false,
             click: sendMenuAction("library.download"),
           },
           {
-            label: "Import from Clipboard",
+            label: t("fileImportClipboardLabel"),
             click: sendMenuAction("library.import-clipboard"),
           },
           { type: "separator" },
           {
-            label: "Import Bookmarks",
+            label: t("fileImportBookmarksLabel"),
             click: sendMenuAction("library.import-bookmarks"),
           },
           {
-            label: "Import mymind",
+            label: t("fileImportMymindLabel"),
             click: sendMenuAction("library.import-mymind"),
           },
           {
-            label: "Import Zotero",
+            label: t("fileImportZoteroLabel"),
             click: sendMenuAction("library.import-zotero"),
           },
           {
-            label: "Import Data Export",
+            label: t("fileImportDataExportLabel"),
             click: sendMenuAction("library.import-data-export"),
           },
           {
-            label: "Import Page Assets",
+            label: t("fileImportPageAssetsLabel"),
             click: sendMenuAction("library.import-page-assets"),
           },
           { type: "separator" },
           {
-            label: FILE_MENU_IMPORT_LABELS[3],
+            label: importLabels[3],
             click: sendMenuAction("library.import-eagle"),
           },
           {
-            label: FILE_MENU_IMPORT_LABELS[4],
+            label: importLabels[4],
             click: sendMenuAction("library.import-package"),
           },
         ],
       },
       {
-        label: "Export",
+        label: t("fileExportLabel"),
         submenu: [
           {
-            label: FILE_MENU_EXPORT_LABELS[0],
+            label: exportLabels[0],
             accelerator: accelerator("save.export"),
             registerAccelerator: false,
             click: sendMenuAction("save.export-files"),
           },
           {
-            label: FILE_MENU_EXPORT_LABELS[1],
+            label: exportLabels[1],
             click: sendMenuAction("save.export-converted"),
           },
           { type: "separator" },
           {
-            label: FILE_MENU_EXPORT_LABELS[2],
+            label: exportLabels[2],
             click: sendMenuAction("save.export-eagle-package"),
           },
           {
-            label: FILE_MENU_EXPORT_LABELS[3],
+            label: exportLabels[3],
             click: sendMenuAction("save.export-pond-package"),
           },
           {
-            label: FILE_MENU_EXPORT_LABELS[4],
+            label: exportLabels[4],
             click: sendMenuAction("save.export-csv"),
           },
         ],
       },
       { type: "separator" },
       {
-        label: "Open with Default App",
+        label: t("fileOpenWithDefaultAppLabel"),
         accelerator: accelerator("save.open"),
         registerAccelerator: false,
         click: sendMenuAction("save.open-with-default"),
       },
       {
-        label: "Open Original in Browser",
+        label: t("fileOpenOriginalLabel"),
         accelerator: accelerator("save.open-url"),
         registerAccelerator: false,
         click: sendMenuAction("save.open-original"),
       },
       {
-        label: context.isMac ? "Reveal in Finder" : "Reveal in File Explorer",
+        label: context.isMac
+          ? t("fileRevealInFinderLabel")
+          : t("fileRevealInFileExplorerLabel"),
         accelerator: accelerator("save.reveal"),
         registerAccelerator: false,
         click: sendMenuAction("save.reveal"),
       },
       { type: "separator" },
       {
-        label: "Rename",
+        label: t("fileRenameLabel"),
         accelerator: accelerator("save.rename"),
         registerAccelerator: false,
         click: sendMenuAction("save.rename"),
       },
       {
-        label: "Refresh from Source",
+        label: t("fileRefreshFromSourceLabel"),
         accelerator: accelerator("save.refresh"),
         registerAccelerator: false,
         click: sendMenuAction("save.refresh"),
       },
       { type: "separator" },
       {
-        label: "Move to Trash",
+        label: t("fileMoveToTrashLabel"),
         accelerator: accelerator("save.trash"),
         registerAccelerator: false,
         click: sendMenuAction("save.trash"),
       },
       {
-        label: "Restore from Trash",
+        label: t("fileRestoreFromTrashLabel"),
         click: sendMenuAction("save.untrash"),
       },
       {
-        label: "Delete Forever",
+        label: t("fileDeleteForeverLabel"),
         accelerator: accelerator("save.delete-forever"),
         registerAccelerator: false,
         click: sendMenuAction("save.delete-forever"),
@@ -198,10 +213,10 @@ export function buildFileSection(context: AppMenuContext): AppMenuItem {
       context.isMac
         ? {
             role: "close",
-            label: "Close Window",
+            label: t("fileCloseWindowLabel"),
             accelerator: accelerator("app.close-window"),
           }
-        : { role: "quit" },
+        : { role: "quit", label: quitLabel() },
     ],
   };
 }

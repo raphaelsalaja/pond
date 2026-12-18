@@ -1,56 +1,88 @@
 import type { ImportMediaKind, ImportScope, Source } from "@pond/schema/db";
+import { messages } from "@shared/i18n";
 import { importScopeOptions } from "@shared/import-scope";
 import type { ImportCollectionKind } from "@shared/import-scope";
 import type { OkResult } from "@shared/query-contracts-shared";
 import { refetchAccounts } from "@/features/sources/hooks/use-accounts";
 import { syncMonitor } from "@/features/sources/state/sync-monitor";
 
+const t = messages("sources");
+
 const MEDIA_KIND_LABELS = {
-  image: "Images",
-  video: "Videos",
-  text: "Text Posts",
+  image: t("mediaImagesLabel"),
+  video: t("mediaVideosLabel"),
+  text: t("mediaTextPostsLabel"),
 } satisfies Record<ImportMediaKind, string>;
 
-interface CollectionNouns {
-  one: string;
-  many: string;
+/** Each sentence about a collection kind is whole, so a translation can word it its own way. */
+interface CollectionCopy {
   title: string;
   all: string;
+  pick: string;
+  loading: string;
+  notFound: string;
+  noMatch: string;
+  /** Add to Folders, before any collection is picked where an empty pick means one default list. */
+  folderPick: string;
+  folderEach: string;
+  folderDescription: (source: string) => string;
 }
 
-const COLLECTION_NOUNS = {
+const COLLECTION_COPY = {
   board: {
-    one: "board",
-    many: "boards",
-    title: "Boards",
-    all: "All Pins",
+    title: t("boardsTitle"),
+    all: t("boardsAllLabel"),
+    pick: t("boardsPickDescription"),
+    loading: t("boardsLoadingMessage"),
+    notFound: t("boardsNotFoundMessage"),
+    noMatch: t("boardsNoMatchMessage"),
+    folderPick: t("boardsFolderPickHint"),
+    folderEach: t("boardsFolderEachHint"),
+    folderDescription: (source) => t("boardsFolderDescription", { source }),
   },
   collection: {
-    one: "collection",
-    many: "collections",
-    title: "Collections",
-    all: "All Saved Posts",
+    title: t("collectionsTitle"),
+    all: t("collectionsAllLabel"),
+    pick: t("collectionsPickDescription"),
+    loading: t("collectionsLoadingMessage"),
+    notFound: t("collectionsNotFoundMessage"),
+    noMatch: t("collectionsNoMatchMessage"),
+    folderPick: t("collectionsFolderPickHint"),
+    folderEach: t("collectionsFolderEachHint"),
+    folderDescription: (source) =>
+      t("collectionsFolderDescription", { source }),
   },
   folder: {
-    one: "bookmark folder",
-    many: "folders",
-    title: "Folders",
-    all: "All Bookmarks",
+    title: t("bookmarkFoldersTitle"),
+    all: t("bookmarkFoldersAllLabel"),
+    pick: t("bookmarkFoldersPickDescription"),
+    loading: t("bookmarkFoldersLoadingMessage"),
+    notFound: t("bookmarkFoldersNotFoundMessage"),
+    noMatch: t("bookmarkFoldersNoMatchMessage"),
+    folderPick: t("bookmarkFoldersFolderPickHint"),
+    folderEach: t("bookmarkFoldersFolderEachHint"),
+    folderDescription: (source) =>
+      t("bookmarkFoldersFolderDescription", { source }),
   },
   playlist: {
-    one: "playlist",
-    many: "playlists",
-    title: "Playlists",
-    all: "Watch Later",
+    title: t("playlistsTitle"),
+    all: t("playlistsAllLabel"),
+    pick: t("playlistsPickDescription"),
+    loading: t("playlistsLoadingMessage"),
+    notFound: t("playlistsNotFoundMessage"),
+    noMatch: t("playlistsNoMatchMessage"),
+    folderPick: t("playlistsFolderPickHint"),
+    folderEach: t("playlistsFolderEachHint"),
+    folderDescription: (source) => t("playlistsFolderDescription", { source }),
   },
-} satisfies Record<ImportCollectionKind, CollectionNouns>;
+} satisfies Record<ImportCollectionKind, CollectionCopy>;
 
 export function mediaKindLabel(kind: ImportMediaKind): string {
   return MEDIA_KIND_LABELS[kind];
 }
 
-export function collectionNouns(kind: ImportCollectionKind): CollectionNouns {
-  return COLLECTION_NOUNS[kind];
+export function collectionCopy(kind: ImportCollectionKind): CollectionCopy {
+  return COLLECTION_COPY[kind];
 }
 
 /** Whether the Source offers any choice beyond importing everything. */
@@ -91,17 +123,17 @@ const SINCE_PRESET_MONTHS = {
 } satisfies Record<Exclude<SincePreset, "any" | "today" | "custom">, number>;
 
 const SINCE_PRESETS = [
-  { value: "any", label: "Any Time" },
-  { value: "month", label: "Past Month" },
-  { value: "quarter", label: "Past 3 Months" },
-  { value: "half", label: "Past 6 Months" },
-  { value: "year", label: "Past Year" },
-  { value: "custom", label: "Custom Date" },
+  { value: "any", label: t("sinceAnyLabel") },
+  { value: "month", label: t("sinceMonthLabel") },
+  { value: "quarter", label: t("sinceQuarterLabel") },
+  { value: "half", label: t("sinceHalfLabel") },
+  { value: "year", label: t("sinceYearLabel") },
+  { value: "custom", label: t("sinceCustomLabel") },
 ] as const satisfies ReadonlyArray<{ value: SincePreset; label: string }>;
 
 const SAVED_SINCE_PRESETS = [
-  { value: "any", label: "Any Time" },
-  { value: "today", label: "From Today" },
+  { value: "any", label: t("sinceAnyLabel") },
+  { value: "today", label: t("sinceTodayLabel") },
   ...SINCE_PRESETS.slice(1),
 ] as const satisfies ReadonlyArray<{ value: SincePreset; label: string }>;
 
@@ -111,6 +143,10 @@ interface SinceCopy {
   presets: ReadonlyArray<{ value: SincePreset; label: string }>;
   /** Shown beside the title when some items have no date to compare. */
   info?: string;
+  /** Names the info button beside the title. */
+  infoLabel: string;
+  /** Describes the date field, used when the preset is Custom Date. */
+  dateDescription: string;
 }
 
 /** Sources without publish dates compare the day you saved an item, and can start from today. */
@@ -118,20 +154,24 @@ export function sinceCopy(source: Source): SinceCopy {
   const options = importScopeOptions(source);
   if (options.sinceDate === "saved") {
     const copy: SinceCopy = {
-      title: "Saved Since",
-      description: "Skips items you saved before this date.",
+      title: t("savedSinceTitle"),
+      description: t("savedSinceDescription"),
       presets: SAVED_SINCE_PRESETS,
+      infoLabel: t("savedSinceAboutLabel"),
+      dateDescription: t("savedSinceDateDescription"),
     };
     if (options.sincePageSize) {
-      copy.info = `Dates are read a page of ${options.sincePageSize} at a time, so up to ${options.sincePageSize} older items can come in.`;
+      copy.info = t("savedSinceHint", { size: options.sincePageSize });
     }
     return copy;
   }
   return {
-    title: "Posted Since",
-    description: "Skips older posts by publish date.",
+    title: t("postedSinceTitle"),
+    description: t("postedSinceDescription"),
     presets: SINCE_PRESETS,
-    info: "Posts without a publish date are always imported.",
+    info: t("postedSinceHint"),
+    infoLabel: t("postedSinceAboutLabel"),
+    dateDescription: t("postedSinceDateDescription"),
   };
 }
 

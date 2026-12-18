@@ -1,5 +1,6 @@
 import { Loader, Sidebar } from "@pond/ui";
 import { isElement } from "@pond/ui/dom";
+import { messages } from "@shared/i18n";
 import type { InboxNotification } from "@shared/notification-contracts";
 import { useDeferredValue, useId, useRef } from "react";
 import type { ReactNode } from "react";
@@ -37,6 +38,8 @@ import { compactAge } from "@/shared/lib/relative-time";
 import { InboxHeader } from "./header";
 import { SourceMark } from "./source-mark";
 import styles from "./styles.module.css";
+
+const t = messages("library");
 
 function Lines({
   title,
@@ -294,7 +297,7 @@ export function InboxList() {
   const collapsed = useCollapsedInboxSections();
   const navigation = useInboxNavigation();
   const menuNotification = useRef<InboxNotification | null>(null);
-  const label = scope === "snoozed" ? "Snoozed" : "Inbox";
+  const label = scope === "snoozed" ? t("inboxSnoozedLabel") : t("inboxLabel");
   const settled = useDeferredValue(items.length, 0);
   const list = runs(items);
   const drawn = drawnRows(list, collapsed, Math.max(FIRST_ROWS, settled));
@@ -348,7 +351,9 @@ export function InboxList() {
         })}
         {queue && items.length === 0 ? (
           <Sidebar.Empty>
-            {scope === "snoozed" ? "Nothing snoozed" : "Nothing to review"}
+            {scope === "snoozed"
+              ? t("inboxNothingSnoozedMessage")
+              : t("inboxNothingToReviewMessage")}
           </Sidebar.Empty>
         ) : null}
       </Sidebar.Group>

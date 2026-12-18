@@ -2,19 +2,22 @@ import { Input, Select, Settings, Toggle, ToggleGroup } from "@pond/ui";
 import type { SelectItemSpec } from "@pond/ui";
 import { assistantCatalog, offeredProviders } from "@shared/assistant";
 import type { AssistantProvider, ProviderGroup } from "@shared/assistant";
+import { messages } from "@shared/i18n";
 import type { ReactNode } from "react";
 import { ProviderLogo } from "@/features/settings";
-import { IS_MAC, THIS_DEVICE } from "@/shared/lib/platform";
+import { IS_MAC } from "@/shared/lib/platform";
 import type { AssistantChoice, StepProps } from "../../model";
 import styles from "./styles.module.css";
 
 export { AssistantPreview } from "./preview";
 
+const t = messages("onboarding");
+
 const CHOICES: ReadonlyArray<{ value: AssistantChoice; label: string }> = [
-  { value: "later", label: "Not Now" },
-  { value: "cloud", label: "API Key" },
-  { value: "subscription", label: "Subscription" },
-  { value: "local", label: "Local Host" },
+  { value: "later", label: t("assistantLaterLabel") },
+  { value: "cloud", label: t("assistantCloudLabel") },
+  { value: "subscription", label: t("assistantSubscriptionLabel") },
+  { value: "local", label: t("assistantLocalLabel") },
 ];
 
 function defaultEndpoint(id: AssistantProvider) {
@@ -60,7 +63,7 @@ function ProviderSelect({
         if (match) onChange(match.id);
       }}
     >
-      <Select.Trigger aria-label="Provider">
+      <Select.Trigger aria-label={t("assistantProviderTitle")}>
         <Select.Value>
           {(id: AssistantProvider) => (
             <span className={styles.option}>
@@ -119,7 +122,7 @@ export function AssistantOptions({ choices, update }: StepProps) {
   return (
     <div className={styles.options}>
       <ToggleGroup
-        aria-label="Connect With"
+        aria-label={t("assistantConnectWithLabel")}
         value={[assistant]}
         onValueChange={(value) => {
           const next = CHOICES.find((choice) => choice.value === value[0]);
@@ -135,25 +138,30 @@ export function AssistantOptions({ choices, update }: StepProps) {
       <Settings.List className={styles.list}>
         {assistant === "later" ? (
           <Row
-            title="Set Up Later"
-            description="Pond works fully without a model."
+            title={t("assistantSetUpLaterTitle")}
+            description={t("assistantSetUpLaterDescription")}
           />
         ) : null}
         {assistant === "cloud" ? (
           <>
-            <Row title="Provider" description="Requests go straight to them.">
+            <Row
+              title={t("assistantProviderTitle")}
+              description={t("assistantProviderDescription")}
+            >
               <ProviderSelect
                 group="cloud"
                 value={provider}
                 onChange={(next) => update({ provider: next })}
               />
             </Row>
-            <Row title="API Key">
+            <Row title={t("assistantApiKeyTitle")}>
               <Input.Root className={styles.input}>
                 <Input.Field
                   type="password"
-                  aria-label="API Key"
-                  placeholder={`Enter your ${providerName(provider)} API Key`}
+                  aria-label={t("assistantApiKeyTitle")}
+                  placeholder={t("assistantApiKeyPlaceholder", {
+                    provider: providerName(provider),
+                  })}
                   value={apiKey}
                   onChange={(event) =>
                     update({ apiKey: event.currentTarget.value })
@@ -166,7 +174,14 @@ export function AssistantOptions({ choices, update }: StepProps) {
           </>
         ) : null}
         {assistant === "subscription" ? (
-          <Row title="Account" description={`Signed in on ${THIS_DEVICE}.`}>
+          <Row
+            title={t("assistantAccountTitle")}
+            description={
+              IS_MAC
+                ? t("assistantAccountDescriptionMac")
+                : t("assistantAccountDescriptionComputer")
+            }
+          >
             <ProviderSelect
               group="subscription"
               value={provider}
@@ -177,11 +192,11 @@ export function AssistantOptions({ choices, update }: StepProps) {
         {assistant === "local" ? (
           <>
             <Row
-              title="Server"
+              title={t("assistantServerTitle")}
               description={
                 provider === "apple"
-                  ? "Built into macOS. Nothing leaves your Mac."
-                  : "A model server you run."
+                  ? t("assistantServerAppleDescription")
+                  : t("assistantServerDescription")
               }
             >
               <ProviderSelect
@@ -193,11 +208,11 @@ export function AssistantOptions({ choices, update }: StepProps) {
               />
             </Row>
             {provider === "apple" ? null : (
-              <Row title="Address">
+              <Row title={t("assistantAddressTitle")}>
                 <Input.Root className={styles.input}>
                   <Input.Field
                     type="url"
-                    aria-label="Address"
+                    aria-label={t("assistantAddressTitle")}
                     value={endpoint}
                     onChange={(event) =>
                       update({ endpoint: event.currentTarget.value })

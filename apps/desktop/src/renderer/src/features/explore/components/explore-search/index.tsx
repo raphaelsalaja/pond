@@ -1,9 +1,12 @@
 import { IconXmark } from "@pond/icons";
 import { Button, Input } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { motion } from "motion/react";
 import { useState } from "react";
 import { gentleSpring } from "@/shared/lib/motion";
 import styles from "./styles.module.css";
+
+const searchText = messages("search");
 
 /**
  * The search along the bottom of the map: what's typed gathers the Saves that match it, by words and meaning, into the
@@ -78,7 +81,7 @@ export function ExploreSearch({
           <Input.Root size="md" rounding="full" className={styles.field}>
             <Input.Field
               aria-label="Search the map"
-              placeholder="Search…"
+              placeholder={searchText("placeholder")}
               value={query}
               disabled={busy}
               onChange={(event) => setQuery(event.currentTarget.value)}

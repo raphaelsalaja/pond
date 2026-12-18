@@ -13,6 +13,7 @@ import {
 import { IconGithub, IconXTwitterGlyph } from "@pond/icons/social-media";
 import { Logo, Menu, Tooltip } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useState } from "react";
 import {
   exportDebugReport,
@@ -23,6 +24,8 @@ import { BrowserExtensionDialog } from "@/shared/components/browser-extension-di
 import { openSettings } from "@/shared/lib/open-settings";
 import { shortcutGlyphs } from "@/shared/lib/shortcuts";
 import { whatsNewDialog } from "@/shared/state/whats-new";
+
+const t = messages("library");
 
 const HELP_CENTER = "https://github.com/raphaelsalaja/pond/wiki";
 const ISSUES = "https://github.com/raphaelsalaja/pond/issues";
@@ -42,45 +45,45 @@ export function buildHelpMenuItems({
 }): Array<MenuItemSpec> {
   return [
     {
-      label: "Settings",
+      label: t("helpSettingsLabel"),
       icon: <IconNut />,
       shortcut: shortcutGlyphs("app.settings"),
       onClick: () => openSettings(),
     },
     {
-      label: "Keyboard Shortcuts",
+      label: t("helpKeyboardShortcutsLabel"),
       icon: <IconKeyboard />,
       onClick: () => openSettings("shortcuts"),
     },
     { type: "separator" },
     {
-      label: "Check for Updates",
+      label: t("helpCheckForUpdatesLabel"),
       icon: <IconRefresh />,
       onClick: onCheckForUpdates,
     },
     {
-      label: "Browser Extension",
+      label: t("helpBrowserExtensionLabel"),
       icon: <IconWindowDownload />,
       onClick: onBrowserExtension,
     },
     { type: "separator" },
     {
-      label: "Help Center",
+      label: t("helpCenterLabel"),
       icon: <IconBookOpen />,
       onClick: () => void window.pond.openExternal(HELP_CENTER),
     },
     {
-      label: "What's New",
+      label: t("helpWhatsNewLabel"),
       icon: <IconGift />,
       onClick: () => whatsNewDialog.open(),
     },
     {
-      label: "Report an Issue",
+      label: t("helpReportIssueLabel"),
       icon: <IconBug />,
       onClick: () => void window.pond.openExternal(ISSUES),
     },
     {
-      label: "Export Debug Report",
+      label: t("helpExportDebugReportLabel"),
       icon: <IconFileExport />,
       onClick: () => void runNewAction(exportDebugReport),
     },
@@ -96,7 +99,7 @@ export function buildHelpMenuItems({
       onClick: () => void window.pond.openExternal(GITHUB),
     },
     {
-      label: "Email",
+      label: t("helpEmailLabel"),
       icon: <IconEnvelope />,
       onClick: () => void window.pond.openExternal(EMAIL),
     },
@@ -119,12 +122,12 @@ export function HelpMenu() {
   return (
     <>
       <Menu.Root>
-        <Tooltip label="Help" side="right">
+        <Tooltip label={t("helpLabel")} side="right">
           <Menu.Trigger
             icon
             variant="ghost"
             rounding="rounded"
-            aria-label="Help"
+            aria-label={t("helpLabel")}
           >
             <Logo size={16} aria-hidden />
           </Menu.Trigger>

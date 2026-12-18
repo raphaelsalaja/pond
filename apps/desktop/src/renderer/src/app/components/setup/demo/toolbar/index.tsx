@@ -4,7 +4,10 @@ import {
   IconArrowRight,
   IconWindowDownload,
 } from "@pond/icons";
+import { messages } from "@shared/i18n";
 import styles from "./styles.module.css";
+
+const t = messages("onboarding");
 
 function PanelGlyph() {
   return (
@@ -41,7 +44,7 @@ export function Toolbar() {
       </span>
       <span className={styles.crumbs} data-view="library">
         <IconAlbum2 />
-        <span>All</span>
+        <span>{t("demoAllLabel")}</span>
         <span className={styles.leaf}>
           <span className={styles.slash}>/</span>
           Sunset over the bay
@@ -49,9 +52,9 @@ export function Toolbar() {
       </span>
       <span className={styles.crumbs} data-view="harvest">
         <IconWindowDownload />
-        <span>Downloads</span>
+        <span>{t("demoDownloadsLabel")}</span>
         <span className={styles.slash}>/</span>
-        <span>Active</span>
+        <span>{t("demoActiveLabel")}</span>
       </span>
     </div>
   );

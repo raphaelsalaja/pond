@@ -1,0 +1,242 @@
+import type { MessageArea } from "../types";
+
+export const onboarding = {
+  saveCount: { one: "{number} Save", other: "{number} Saves" },
+
+  dialogTitle: "Set Up Pond",
+  dialogProgressName: "Setup progress",
+  dialogProgressValue: "Step {step} of {total}",
+  dialogBackLabel: "Back",
+  dialogOpenExistingLabel: "Open Existing Library",
+  continueLabel: "Continue",
+
+  welcomeNewTitle: "Everyone Deserves Their Own Pond",
+  welcomeExistingTitle: "Welcome Back",
+  welcomeNewDescriptionMac:
+    "Keep what you save on X, Instagram, Pinterest, and more in one folder on this Mac. Free, open source, and yours to keep.",
+  welcomeNewDescriptionComputer:
+    "Keep what you save on X, Instagram, Pinterest, and more in one folder on this computer. Free, open source, and yours to keep.",
+  welcomeExistingDescription:
+    "See what's new and check your setup. Nothing changes until you finish.",
+  welcomeStartLabel: "Get Started",
+
+  customizeTitle: "Make It Yours",
+  customizeDescriptionMac:
+    "Choose what Pond does with your Saves. Everything runs on this Mac, and you can change it later in Settings.",
+  customizeDescriptionComputer:
+    "Choose what Pond does with your Saves. Everything runs on this computer, and you can change it later in Settings.",
+  customizeSemanticSearchTitle: "Semantic Search",
+  customizeOcrTitle: "Text in Images",
+  customizeSoundsTitle: "Sounds",
+  customizeLaunchAtLoginTitle: "Launch at Login",
+  customizeTranscriptTitle: "Transcription",
+  customizeCaptionTitle: "Image Captions",
+  customizeSimilarTitle: "Visual Similarity",
+  customizeSuggestedTagsTitle: "Suggested Tags",
+  customizeAutoTitleTitle: "Generated Titles",
+  customizeMenuBarTitle: "Menu Bar Icon",
+  customizeNotificationAreaTitle: "Notification Area Icon",
+  customizeSoundToastText: "Moved to Trash",
+  customizeClockText: "Sun 9:41",
+  customizeMenuNewLabel: "New",
+  customizeMenuImportLabel: "Import",
+  customizeMenuSourcesLabel: "Sources",
+
+  appearanceTitle: "Pick a Look",
+  appearanceDescription:
+    "Follow your system or choose light or dark. Each mode has its own theme.",
+  appearanceModeTitle: "Mode",
+  appearanceSystemLabel: "System",
+  appearanceLightLabel: "Light",
+  appearanceDarkLabel: "Dark",
+  appearanceLightThemeTitle: "Light Theme",
+  appearanceLightThemeDescription: "Used in light mode.",
+  appearanceDarkThemeTitle: "Dark Theme",
+  appearanceDarkThemeDescription: "Used in dark mode.",
+
+  assistantTitle: "Fish",
+  assistantDescription:
+    "Fish answer questions about your Library and tidy it on request. Pond doesn't bundle a chat model, so connect one you already use.",
+  assistantConnectWithLabel: "Connect With",
+  assistantLaterLabel: "Not Now",
+  assistantCloudLabel: "API Key",
+  assistantSubscriptionLabel: "Subscription",
+  assistantLocalLabel: "Local Host",
+  assistantSetUpLaterTitle: "Set Up Later",
+  assistantSetUpLaterDescription: "Pond works fully without a model.",
+  assistantProviderTitle: "Provider",
+  assistantProviderDescription: "Requests go straight to them.",
+  assistantApiKeyTitle: "API Key",
+  assistantApiKeyPlaceholder: "Enter your {provider} API Key",
+  assistantAccountTitle: "Account",
+  assistantAccountDescriptionMac: "Signed in on this Mac.",
+  assistantAccountDescriptionComputer: "Signed in on this computer.",
+  assistantServerTitle: "Server",
+  assistantServerAppleDescription: "Built into macOS. Nothing leaves your Mac.",
+  assistantServerDescription: "A model server you run.",
+  assistantAddressTitle: "Address",
+  assistantKeyMissingMessage: "Enter an API key to connect, or choose Not Now.",
+  assistantEndpointMissingMessage: "Enter the address of your model server.",
+  assistantConnectFailedMessage:
+    "Couldn't connect. Check the details and try again.",
+
+  assistantPreviewChatTitle: "Beach Photos",
+  assistantPreviewAsk:
+    "Find my beach photos from last summer and put them in a folder",
+  assistantPreviewReply:
+    "I found 3 beach photos from July. Review the changes before I apply them.",
+  assistantPreviewSearchingStatus: "Searching your library",
+  assistantPreviewSearchedStatus: "Searched your library",
+  assistantPreviewSearchedDetail: "beach, last summer · 3 Saves",
+  assistantPreviewExaminingStatus: "Examining images",
+  assistantPreviewExaminedStatus: "Examined images",
+  assistantPreviewExaminedDetail: "3 Saves",
+  assistantPreviewPreparingStatus: "Preparing changes for review",
+  assistantPreviewPreparedStatus: "Prepared changes",
+  assistantPreviewPreparedDetail: "2 changes",
+  assistantPreviewComposerPlaceholder: "Ask about your Saves",
+  assistantPreviewAppliedTitle: "Changes Applied",
+  assistantPreviewReviewTitle: "Review Changes",
+  assistantPreviewCreateFolderText: "Create folder",
+  assistantPreviewFolderName: "Summer",
+  assistantPreviewMoveText: "Move 3 Saves",
+  assistantPreviewMovedMessage: "Moved 3 Saves to Summer",
+  assistantPreviewUndoLabel: "Undo",
+  assistantPreviewDiscardLabel: "Discard",
+  assistantPreviewApplyLabel: "Apply",
+
+  libraryNewTitle: "Create Your Library",
+  libraryExistingTitle: "Your Library",
+  libraryNewDescriptionMac:
+    "Your originals stay as regular files in this folder. Open them in Finder or back them up like any other folder.",
+  libraryNewDescriptionWindows:
+    "Your originals stay as regular files in this folder. Open them in File Explorer or back them up like any other folder.",
+  libraryNewDescriptionOther:
+    "Your originals stay as regular files in this folder. Open them in your file manager or back them up like any other folder.",
+  libraryExistingDescription:
+    "Your Library stays where it is unless you move it. Every Save moves with it.",
+  libraryCreateLabel: "Create Library",
+  libraryOpenLabel: "Open Library",
+  libraryChooseFolderLabel: "Choose Folder",
+  libraryChooseFolderName: "Choose a folder",
+  libraryLocationName: "Library location: {location}",
+  libraryLocationChoiceName: "Library location",
+  libraryKeepHereLabel: "Keep Here",
+  libraryMoveLabel: "Move Library",
+  libraryNameLabel: "Library Name",
+  libraryStarLabel: "Star on GitHub",
+  libraryFollowLabel: "Follow on X",
+  libraryCoffeeLabel: "Buy Me a Coffee",
+  librarySamePathMessage: "Pick a different location than the open library.",
+  libraryNestedPathMessage: "Can't move into a folder inside the library.",
+  libraryDestinationExistsMessage:
+    "That folder already has a library with this name. Pick another name or location.",
+  libraryNotWritableMessage:
+    "Pond can't write to that folder. Pick another location.",
+  libraryMoveFailedMessage: "Couldn't move the library. Try again.",
+  libraryOpenInvalidMessage:
+    "Couldn't open that Library. Choose a .pond Library.",
+  libraryOpenFailedMessage: "Couldn't open that Library. Try again.",
+  saveChoicesFailedMessage: "Couldn't save your choices. Try again.",
+  libraryUpdateFailedMessage:
+    "Couldn't update the library. Try again from Settings.",
+
+  importTitle: "Bring Your Saves",
+  importDescriptionMac:
+    "Import from Eagle, mymind, your browser, or files on this Mac. Imports keep running after you finish, and you can import more from the New menu.",
+  importDescriptionComputer:
+    "Import from Eagle, mymind, your browser, or files on this computer. Imports keep running after you finish, and you can import more from the New menu.",
+  importStartLabel: "Start Using Pond",
+  importDoneLabel: "Done",
+  importEagleTitle: "Eagle Library",
+  importEagleDescription: "Folders, tags, notes, and ratings come along.",
+  importMymindDescription: "Your cards come with their tags and notes.",
+  importBookmarksTitle: "Bookmarks",
+  importBookmarksDescription: "Any browser's HTML export. Folders stay intact.",
+  importFilesTitle: "Files",
+  importFilesDescription: "Images, videos, PDFs, and anything else.",
+  importDataExportTitle: "Data Export",
+  importFoldersTitle: "Folders",
+  importEaglePackageTitle: "Eagle Package",
+  importPondPackageTitle: "Pond Package",
+  importSourceName: "Import {source}",
+  importMoreHint: "Also from",
+
+  demoTimeMinutes: "2m ago",
+  demoTimeNow: "Now",
+  demoTimeHour: "1h ago",
+  demoTimeYesterday: "Yesterday",
+  demoTimeMonday: "Monday",
+  demoAllLabel: "All",
+  demoUncategorizedLabel: "Uncategorized",
+  demoRecentlyUsedLabel: "Recently Used",
+  demoTagsLabel: "Tags",
+  demoRandomLabel: "Random",
+  demoTrashLabel: "Trash",
+  demoFoldersLabel: "Folders",
+  demoHarvesterLabel: "Harvester",
+  demoSourcesLabel: "Sources",
+  demoAccountsLabel: "Accounts",
+  demoWatchesLabel: "Watches",
+  demoDownloadsLabel: "Downloads",
+  demoActiveLabel: "Active",
+  demoWaitingLabel: "Waiting",
+  demoFailedLabel: "Failed",
+  demoChatAsk: "Show me beach photos",
+  demoChatReply: "Here's one from your library.",
+  demoChatEmptyMessage:
+    "Connect a provider in Settings to ask about your Library.",
+  demoInspectorTitleLabel: "Title",
+  demoInspectorTagsLabel: "Tags",
+  demoNameLabel: "Name",
+  demoSourceLabel: "Source",
+  demoStatusLabel: "Status",
+  demoProgressLabel: "Progress",
+  demoDownloadingLabel: "Downloading",
+  demoCompleteLabel: "Complete",
+
+  introCursorLabel: "You",
+  introNewSourceLabel: "New Source",
+
+  libraryIntroTitle: "Library",
+  libraryIntroDescription:
+    "Your Library holds everything you save, from every source. It all stays on this Mac.",
+  libraryIntroImportLabel: "Import Files",
+  libraryIntroGridTitle: "Every Source in One Grid",
+  libraryIntroGridDescription:
+    "Saves from your accounts, watches and folders land side by side.",
+  libraryIntroSearchTitle: "Search in Plain Words",
+  libraryIntroSearchDescription:
+    "Describe what a save shows or says, and Pond finds it.",
+  libraryIntroTextTitle: "Text in Images",
+  libraryIntroTextDescription:
+    "Pond reads text in images and transcribes audio, so search finds both.",
+  libraryIntroFoldersTitle: "Folders and Smart Folders",
+  libraryIntroFoldersDescription:
+    "Sort saves by hand, or let a smart folder gather them by rule.",
+  libraryIntroQuery: "chairs by a window",
+
+  sourcesIntroTitle: "Sources",
+  sourcesIntroDescription:
+    "Sources bring what you save across the web into your Library. Pond fetches each one on this Mac.",
+  sourcesIntroExtensionLabel: "Get Extension",
+  sourcesIntroConnectTitle: "Connect an Account",
+  sourcesIntroConnectDescription:
+    "Sign in through the Pond browser extension to sync the posts you save there.",
+  sourcesIntroWatchTitle: "Watch a Public Account",
+  sourcesIntroWatchDescription:
+    "Follow a public profile, channel or board and save each new post.",
+  sourcesIntroFolderTitle: "Watch a Folder",
+  sourcesIntroFolderDescription:
+    "Pick a folder on your Mac, and files you add to it join your Library.",
+  sourcesIntroScheduleTitle: "Fetch on a Schedule",
+  sourcesIntroScheduleDescription:
+    "Check every source when Pond opens or at the times you choose.",
+  sourcesIntroAccountLabel: "Account",
+  sourcesIntroWatchLabel: "Watch",
+  sourcesIntroFolderLabel: "Folder",
+  sourcesIntroSyncedLabel: "Synced",
+  sourcesIntroFetchingLabel: "Fetching",
+  sourcesIntroNewWatchLabel: "New Watch",
+  sourcesIntroNewFolderLabel: "New Folder",
+} as const satisfies MessageArea;

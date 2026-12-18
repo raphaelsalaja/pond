@@ -1,9 +1,39 @@
 import { IconPlus } from "@pond/icons";
 import { Button, Chip, Menu } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import type { ReactNode } from "react";
+import { fieldLabel } from "@/features/search/field-labels";
 import { useMenuFilterQuery } from "@/shared/hooks/use-menu-filter-query";
 import { placeCreateOptionLast } from "@/shared/lib/picker-order";
 import styles from "./styles.module.css";
+
+const t = messages("saveDetails");
+
+type Noun = "tag" | "folder";
+
+/** What the menu says for each kind of thing it assigns. */
+const COPY: Record<
+  Noun,
+  {
+    add: () => string;
+    plural: () => string;
+    search: () => string;
+    none: () => string;
+  }
+> = {
+  tag: {
+    add: () => t("addTagLabel"),
+    plural: () => fieldLabel("tags"),
+    search: () => t("searchTagsLabel"),
+    none: () => t("noTagsMessage"),
+  },
+  folder: {
+    add: () => t("addFolderLabel"),
+    plural: () => fieldLabel("folder"),
+    search: () => t("searchFoldersLabel"),
+    none: () => t("noFoldersMessage"),
+  },
+};
 
 export interface AssignOption {
   key: string;
@@ -14,7 +44,7 @@ export interface AssignOption {
 }
 
 interface AssignMenuProps {
-  noun: "Tag" | "Folder";
+  noun: Noun;
   options: ReadonlyArray<AssignOption>;
   suggested?: ReadonlySet<string>;
   onToggle: (option: AssignOption) => void;
@@ -35,7 +65,7 @@ export function AssignMenu({
   onSelectMultiple,
 }: AssignMenuProps) {
   const { query, onValueChange, reset } = useMenuFilterQuery();
-  const plural = `${noun}s`;
+  const copy = COPY[noun];
   const needle = query.trim().toLowerCase();
   const matches = options
     .filter(
@@ -68,7 +98,7 @@ export function AssignMenu({
         closeOnClick={false}
         checked={option.state === "on"}
         data-selection={option.state}
-        aria-description={mixed ? "Some selected" : undefined}
+        aria-description={mixed ? t("someSelectedMessage") : undefined}
         onCheckedChange={() => onToggle(option)}
       >
         <Menu.CheckboxItemIndicator reveal="active" indeterminate={mixed} />
@@ -112,7 +142,7 @@ export function AssignMenu({
               icon
               variant="ghost"
               size="xs"
-              aria-label={`Add ${noun}`}
+              aria-label={copy.add()}
             />
           }
         >
@@ -120,15 +150,15 @@ export function AssignMenu({
         </Menu.Trigger>
         <Menu.Portal>
           <Menu.Positioner side="left" align="start" sideOffset={8}>
-            <Chip.Popup className={styles.popup} aria-label={plural}>
+            <Chip.Popup className={styles.popup} aria-label={copy.plural()}>
               <Menu.Input
-                aria-label={`Search ${plural}`}
-                placeholder="Search…"
+                aria-label={copy.search()}
+                placeholder={t("searchPlaceholder")}
               />
               <Menu.FilterList className={styles.list}>
                 {picks.length ? (
                   <>
-                    <Menu.SectionLabel>Suggested</Menu.SectionLabel>
+                    <Menu.SectionLabel>{t("suggestedLabel")}</Menu.SectionLabel>
                     {picks.map(row)}
                     {rest.length ? <Menu.Separator /> : null}
                   </>
@@ -147,14 +177,16 @@ export function AssignMenu({
                       <Menu.ItemIcon>
                         <IconPlus />
                       </Menu.ItemIcon>
-                      <Menu.ItemLabel>{`Create “${entry.name}”`}</Menu.ItemLabel>
+                      <Menu.ItemLabel>
+                        {t("createNamedLabel", { name: entry.name })}
+                      </Menu.ItemLabel>
                     </Menu.Item>
                   );
                 })}
                 {!matches.length && !creatable ? (
                   <Menu.Item disabled>
                     <Menu.ItemLabel>
-                      {needle ? "No matches" : `No ${plural.toLowerCase()}`}
+                      {needle ? t("noMatchesMessage") : copy.none()}
                     </Menu.ItemLabel>
                   </Menu.Item>
                 ) : null}
@@ -163,7 +195,7 @@ export function AssignMenu({
                 <>
                   <Menu.Separator />
                   <Menu.Item onClick={onSelectMultiple}>
-                    <Menu.ItemLabel>Select Multiple</Menu.ItemLabel>
+                    <Menu.ItemLabel>{t("selectMultipleLabel")}</Menu.ItemLabel>
                   </Menu.Item>
                 </>
               ) : null}

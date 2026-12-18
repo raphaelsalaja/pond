@@ -1,4 +1,5 @@
 import { ContentRow, Input, Settings } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import type { StorageOrder } from "@shared/storage-insights";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -10,6 +11,8 @@ import { ORDER_OPTIONS } from "../lib/order";
 import { STORAGE_INSIGHTS_KEY } from "../lib/queries";
 import { ListEmpty } from "../list-empty";
 import styles from "./styles.module.css";
+
+const searchText = messages("search");
 
 const LIMIT = 50;
 
@@ -57,7 +60,7 @@ export function LargestFiles() {
           <Input.Root size="sm" className={styles.search}>
             <Input.Field
               aria-label="Search Largest Files"
-              placeholder="Search…"
+              placeholder={searchText("placeholder")}
               value={search}
               onChange={(event) => setSearch(event.currentTarget.value)}
             />

@@ -8,9 +8,11 @@ import type {
   PredicateValue,
 } from "@pond/schema/filters/types";
 import { Menu } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useState } from "react";
+import { fieldLabel } from "@/features/search/field-labels";
 import { FIELD_ICONS } from "@/features/search/query";
-import { formatNumber, formatPlural } from "@/shared/lib/format";
+import { formatNumber } from "@/shared/lib/format";
 import { choiceIsSearchable } from "../layout";
 import type { FilterOption } from "../options";
 import { isChoiceSelected } from "../selection";
@@ -20,14 +22,26 @@ import { EmptyChoice } from "./empty";
 import { ChoiceOption } from "./option";
 import styles from "./styles.module.css";
 
-const NOUNS = new Map<FieldId, readonly [string, string]>([
-  ["tags", ["tag", "tags"]],
-  ["folder", ["folder", "folders"]],
-  ["list", ["list", "lists"]],
-  ["format", ["format", "formats"]],
-  ["source", ["source", "sources"]],
-  ["creator", ["creator", "creators"]],
-  ["account", ["account", "accounts"]],
+const t = messages("libraryMenus");
+
+type UnusedKey =
+  | "filterUnusedTags"
+  | "filterUnusedFolders"
+  | "filterUnusedLists"
+  | "filterUnusedFormats"
+  | "filterUnusedSources"
+  | "filterUnusedCreators"
+  | "filterUnusedAccounts"
+  | "filterUnusedOptions";
+
+const UNUSED = new Map<FieldId, UnusedKey>([
+  ["tags", "filterUnusedTags"],
+  ["folder", "filterUnusedFolders"],
+  ["list", "filterUnusedLists"],
+  ["format", "filterUnusedFormats"],
+  ["source", "filterUnusedSources"],
+  ["creator", "filterUnusedCreators"],
+  ["account", "filterUnusedAccounts"],
 ]);
 
 const EMPTY_ICONS: Partial<Record<FieldId, IconComponent>> = {
@@ -151,12 +165,15 @@ export function ChoiceFilter({
   const shown = collapsed
     ? matches.filter((option) => !unused.includes(option))
     : matches;
-  const [one, many] = NOUNS.get(field) ?? ["option", "options"];
+  const unusedKey = UNUSED.get(field) ?? "filterUnusedOptions";
 
   return (
     <>
       {choiceIsSearchable(field, options.length) ? (
-        <Menu.Input aria-label={`Filter ${meta.label}`} placeholder="Search…" />
+        <Menu.Input
+          aria-label={t("filterSearchFieldLabel", { field: fieldLabel(field) })}
+          placeholder={t("searchPlaceholder")}
+        />
       ) : null}
       <Menu.FilterList className={styles.list}>
         {showEmpty ? (
@@ -191,7 +208,10 @@ export function ChoiceFilter({
                 <FieldIcon />
               </Menu.ItemIcon>
               <Menu.ItemLabel>
-                {`${formatPlural(unused.length, { one, other: many })} with no matching Saves`}
+                {t(unusedKey, {
+                  count: unused.length,
+                  number: formatNumber(unused.length),
+                })}
               </Menu.ItemLabel>
             </Menu.Item>
           </>
@@ -199,7 +219,7 @@ export function ChoiceFilter({
         {!shown.length && !showEmpty ? (
           <Menu.Item disabled>
             <Menu.ItemLabel>
-              {needle ? "No matches" : "None available"}
+              {needle ? t("noMatchesMessage") : t("noneAvailableMessage")}
             </Menu.ItemLabel>
           </Menu.Item>
         ) : null}

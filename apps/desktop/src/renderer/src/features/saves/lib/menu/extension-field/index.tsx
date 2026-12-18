@@ -1,8 +1,11 @@
 import { Input } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useState } from "react";
-import { formatPlural } from "@/shared/lib/format";
+import { formatNumber } from "@/shared/lib/format";
 import { notify } from "@/shared/lib/toast";
 import styles from "./styles.module.css";
+
+const t = messages("saveMenu");
 
 export function ExtensionField({ ids }: { ids: Array<string> }) {
   const [value, setValue] = useState("");
@@ -19,8 +22,11 @@ export function ExtensionField({ ids }: { ids: Array<string> }) {
       });
       notify({
         id: "batch-extension",
-        title: "Extensions changed",
-        description: `${formatPlural(result.changedFiles, { one: "file", other: "files" })} changed. Use Undo to reverse this action.`,
+        title: t("extensionsChangedMessage"),
+        description: t("filesChangedDescription", {
+          count: result.changedFiles,
+          number: formatNumber(result.changedFiles),
+        }),
       });
     } finally {
       setBusy(false);
@@ -37,7 +43,7 @@ export function ExtensionField({ ids }: { ids: Array<string> }) {
     >
       <Input.Root size="sm">
         <Input.Field
-          aria-label="Extension"
+          aria-label={t("extensionLabel")}
           placeholder="png"
           value={value}
           disabled={busy}

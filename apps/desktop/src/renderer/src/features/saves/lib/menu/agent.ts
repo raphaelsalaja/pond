@@ -4,6 +4,7 @@ import {
   IconMediaPlay,
 } from "@pond/icons";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { addSavesToChat } from "@/features/agent";
 import {
   failedIdsIn,
@@ -13,6 +14,8 @@ import { selectableTasks } from "@/features/saves/lib/tasks";
 import { getPrefsSnapshot } from "@/shared/state/prefs";
 import { glyph } from "./shared";
 import type { SaveMenuContext } from "./types";
+
+const t = messages("saveMenu");
 
 export interface AgentMenuItems {
   agent: Array<MenuItemSpec>;
@@ -27,7 +30,7 @@ export function buildAgentItems({
   const prefs = getPrefsSnapshot();
   const agent: Array<MenuItemSpec> = [
     {
-      label: "Add to Chat",
+      label: t("addToChatLabel"),
       icon: glyph(IconChatBubble),
       hidden: allTrashed,
       onClick: () => addSavesToChat(ids),
@@ -52,7 +55,7 @@ export function buildAgentItems({
   }
   if (incomplete || failedIdsIn(ids).length > 0) {
     agent.push({
-      label: "Retry Failed",
+      label: t("retryFailedLabel"),
       icon: glyph(IconArrowRotateClockwise),
       onClick: () => void retryFailedSelection(ids),
     });

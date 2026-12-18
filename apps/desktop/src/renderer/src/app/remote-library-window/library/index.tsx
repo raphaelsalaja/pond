@@ -1,5 +1,6 @@
 import type { ApiSaveText } from "@pond/schema/api";
 import { Button, Empty, Input } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import type {
   RemoteLibraryApi,
   RemoteSave,
@@ -8,6 +9,8 @@ import type {
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import styles from "./styles.module.css";
+
+const searchText = messages("search");
 
 interface RemoteLibraryProps {
   api: RemoteLibraryApi;
@@ -269,7 +272,7 @@ export function RemoteLibrary({
             <Input.Field
               type="search"
               aria-label="Search"
-              placeholder="Search…"
+              placeholder={searchText("placeholder")}
               value={search}
               onValueChange={setSearch}
             />

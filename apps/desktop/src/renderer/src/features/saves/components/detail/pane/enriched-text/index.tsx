@@ -1,13 +1,19 @@
 import { IconCopy } from "@pond/icons";
 import { Button } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { notify } from "@/shared/lib/toast";
 import { DetailSection } from "../detail-section";
 import styles from "./styles.module.css";
 
+const t = messages("saveDetails");
+
 export function EnrichedText({ title, text }: { title: string; text: string }) {
   async function copy() {
     await window.pond.query("clipboard.writeText", { text });
-    notify({ id: "copy-enriched-text", title: `Copied ${title}` });
+    notify({
+      id: "copy-enriched-text",
+      title: t("textCopiedMessage", { title }),
+    });
   }
 
   return (
@@ -19,7 +25,7 @@ export function EnrichedText({ title, text }: { title: string; text: string }) {
           icon
           size="xs"
           variant="ghost"
-          aria-label={`Copy ${title}`}
+          aria-label={t("copyTextLabel", { title })}
           onClick={() => void copy()}
         >
           <IconCopy size={12} />

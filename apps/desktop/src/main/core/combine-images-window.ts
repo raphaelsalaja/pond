@@ -9,6 +9,7 @@ import type {
   CombineImagesWindowLoad,
   CombineImagesWindowOpen,
 } from "../../shared/combine-images-contracts";
+import { messages } from "../../shared/i18n";
 import { attachEditableContextMenu } from "../context-menu";
 import { safeHandle } from "../ipc/helpers";
 import {
@@ -20,6 +21,8 @@ import { lockRendererZoom } from "../lib/lock-renderer-zoom";
 import { resolveMainOut, resolvePreload } from "../lib/resolve-preload";
 import { getPrefs, subscribePrefs } from "./prefs";
 import { resolveSaveDrop } from "./save-drag-session";
+
+const t = messages("dialogs");
 
 let combineWindow: BrowserWindow | null = null;
 let opening: Promise<void> | null = null;
@@ -75,7 +78,7 @@ async function createCombineImagesWindow(): Promise<void> {
   const height = Math.min(720, display.height);
   const win = new BrowserWindow({
     ...detachedWindowChrome(),
-    title: detachedWindowTitle("Combine Images"),
+    title: detachedWindowTitle(t("combineImagesWindowTitle")),
     width,
     height,
     x: display.x + Math.round((display.width - width) / 2),

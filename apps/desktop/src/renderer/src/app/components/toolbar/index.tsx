@@ -1,5 +1,6 @@
 import { IconAlbum2, IconDots } from "@pond/icons";
 import { Button, Menu, Window } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { ChromeHistoryNav } from "@/app/components/chrome-toolbar";
@@ -41,6 +42,9 @@ import { buildBreadcrumbs } from "./breadcrumbs";
 import type { Breadcrumb } from "./breadcrumbs";
 import { saveLabel } from "./labels";
 import styles from "./styles.module.css";
+
+const t = messages("library");
+const menus = messages("libraryMenus");
 
 function Breadcrumbs() {
   const router = useRouter();
@@ -92,19 +96,19 @@ function Breadcrumbs() {
       folder,
       items: [
         {
-          label: "Open Folder",
+          label: t("folderOpenLabel"),
           onClick: () => navigate(crumb),
         },
         {
           type: "checkbox" as const,
-          label: "Quick Access",
+          label: t("quickAccessLabel"),
           checked: presentation?.quickAccess ?? false,
           onCheckedChange: (quickAccess: boolean) =>
             void saveFolderPresentation(folder.id, { quickAccess }),
         },
         {
           type: "submenu" as const,
-          label: "Icon",
+          label: t("folderIconLabel"),
           items: folderIconMenuItems({
             folderId: folder.id,
             icon: presentation?.icon,
@@ -113,12 +117,12 @@ function Breadcrumbs() {
         },
         {
           type: "submenu" as const,
-          label: "Color",
+          label: t("folderColorLabel"),
           items: folderColorMenuItems({ folder, glyphs: false }),
         },
         {
           type: "submenu" as const,
-          label: "Sort By",
+          label: t("folderSortByLabel"),
           items: folderSortMenuItems({
             folderId: folder.id,
             sortKey: presentation?.sortKey,
@@ -126,7 +130,7 @@ function Breadcrumbs() {
           }),
         },
         {
-          label: "Customize Folder",
+          label: menus("folderCustomizeLabel"),
           onClick: () => setCustomizingFolderId(folder.id),
         },
       ],
@@ -134,7 +138,7 @@ function Breadcrumbs() {
   }
 
   return (
-    <nav className={styles.breadcrumbs} aria-label="Breadcrumb">
+    <nav className={styles.breadcrumbs} aria-label={t("breadcrumbLabel")}>
       <ol className={styles.trail}>
         {crumbs.map((crumb, index) => {
           if (hidden.length && index > 1 && index < crumbs.length - 2) {
@@ -152,7 +156,7 @@ function Breadcrumbs() {
                     variant="ghost"
                     size="sm"
                     className={styles.more}
-                    aria-label="Show Parent Folders"
+                    aria-label={t("breadcrumbShowParentsLabel")}
                   >
                     <IconDots />
                   </Menu.Trigger>

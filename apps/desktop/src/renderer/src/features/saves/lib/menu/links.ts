@@ -1,5 +1,6 @@
 import { IconExternalLink, IconGlobe, IconLink2 } from "@pond/icons";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import {
   copyUrlsForSelection,
   openInBrowserForSelection,
@@ -10,17 +11,19 @@ import { shortcutGlyphs } from "@/shared/lib/shortcuts";
 import { notify } from "@/shared/lib/toast";
 import { glyph, notifyCopy } from "./shared";
 
+const t = messages("saveMenu");
+
 export function copyPondLinks(ids: ReadonlyArray<string>): void {
   void window.pond
     .query("saves.copyInternalLinks", { ids: [...ids] })
     .then(() =>
       notify({
         id: "copy-pond-link",
-        title: ids.length > 1 ? "Pond links copied" : "Pond link copied",
+        title: t("pondLinksCopiedMessage", { count: ids.length }),
       }),
     )
     .catch(() =>
-      notify({ id: "copy-pond-link", title: "Couldn't copy Pond link" }),
+      notify({ id: "copy-pond-link", title: t("copyPondLinkFailedMessage") }),
     );
 }
 
@@ -31,21 +34,21 @@ export function buildSaveLinkItems(
   const ids = saves.map((save) => save.id);
   return [
     {
-      label: "Open Original in Browser",
+      label: t("openOriginalInBrowserLabel"),
       icon: glyph(IconExternalLink),
       hidden: !saves.some((save) => isHttpUrl(save.url)),
       shortcut: shortcutGlyphs("save.open-url"),
       onClick: () => void openInBrowserForSelection(ids),
     },
     {
-      label: "Copy URL",
+      label: t("copyUrlLabel"),
       icon: glyph(IconGlobe),
       hidden: !saves.some((save) => sourceUrl(save.url) !== null),
       shortcut: shortcutGlyphs("save.copy-url"),
       onClick: () => void copyUrlsForSelection(ids).then(notifyCopy),
     },
     {
-      label: "Copy Pond Link",
+      label: t("copyPondLinkLabel"),
       icon: glyph(IconLink2),
       hidden: saves.length === 0,
       onClick: () => copyPondLinks(ids),

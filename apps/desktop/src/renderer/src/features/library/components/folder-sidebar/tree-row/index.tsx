@@ -5,6 +5,7 @@ import { IconCaretRight } from "@pond/icons";
 import type { Folder, SidebarBadgeStyle } from "@pond/schema/db";
 import { Button, cssVars } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useReducedMotionConfig } from "motion/react";
 import { memo } from "react";
 import { FolderContextMenu } from "@/features/library/components/folder-context-menu";
@@ -13,7 +14,7 @@ import { enterFolder } from "@/features/library/operations/enter-folder";
 import { folders } from "@/features/library/state/folders";
 import { folderColorCss } from "@/shared/lib/folder-icons";
 import type { FolderIconId } from "@/shared/lib/folder-icons";
-import { formatPlural } from "@/shared/lib/format";
+import { formatNumber } from "@/shared/lib/format";
 import { FolderCover } from "../cover";
 import { buildFolderRowMenuItems } from "../folder-row-menu";
 import { FolderNameEditor } from "../name-editor";
@@ -23,6 +24,8 @@ import type {
   useFolderDragDrop,
 } from "../use-folder-drag-drop";
 import styles from "./styles.module.css";
+
+const t = messages("library");
 
 type FolderDragHandlers = ReturnType<
   ReturnType<typeof useFolderDragDrop>["handlersFor"]
@@ -83,7 +86,10 @@ function FolderTreeRowInner(props: FolderTreeRowProps) {
   const saveDropCount =
     props.folderDrop?.id === folder.id ? props.folderDrop.saveCount : undefined;
   const saveDropLabel = saveDropCount
-    ? `Add ${formatPlural(saveDropCount, { one: "Save", other: "Saves" })}`
+    ? t("folderDropAddSavesStatus", {
+        count: saveDropCount,
+        number: formatNumber(saveDropCount),
+      })
     : undefined;
   const icon = (
     <span
@@ -148,7 +154,10 @@ function FolderTreeRowInner(props: FolderTreeRowProps) {
             size="xs"
             variant="ghost"
             className={styles.disclosure}
-            aria-label={`${props.collapsed ? "Expand" : "Collapse"} ${folder.name}`}
+            aria-label={t(
+              props.collapsed ? "folderExpandLabel" : "folderCollapseLabel",
+              { name: folder.name },
+            )}
             aria-expanded={!props.collapsed}
             data-expanded={!props.collapsed || undefined}
             tabIndex={-1}

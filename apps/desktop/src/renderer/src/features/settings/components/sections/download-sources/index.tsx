@@ -1,6 +1,7 @@
 import { DOWNLOAD_SOURCE_IDS, sourceLabel } from "@pond/schema/sources";
 import type { ExternalSource } from "@pond/schema/sources";
 import { Button, Settings } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useDownloadSettings } from "@/features/settings/components/sections/downloads";
@@ -13,11 +14,15 @@ import {
 import { openSettings } from "@/shared/lib/open-settings";
 import { notify } from "@/shared/lib/toast";
 
+const t = messages("sources");
+
 export function DownloadSources() {
   const { data } = useDownloadSettings();
   return (
     <Settings.List>
-      <Settings.ListHeader>{`${DOWNLOAD_SOURCE_IDS.length} Sites`}</Settings.ListHeader>
+      <Settings.ListHeader>
+        {t("downloadSitesLabel", { count: DOWNLOAD_SOURCE_IDS.length })}
+      </Settings.ListHeader>
       {DOWNLOAD_SOURCE_IDS.map((source) => (
         <Settings.ItemButton
           key={source}
@@ -55,14 +60,14 @@ export function MissingVideos({ source }: { source?: ExternalSource }) {
           id: "download-missing-videos",
           title: result.ok
             ? queuedVideosTitle(result.queued)
-            : "Couldn't Download Videos",
+            : t("downloadVideosFailedTitle"),
         });
         if (result.ok && result.queued > 0) setQueued(true);
       })
       .catch(() =>
         notify({
           id: "download-missing-videos",
-          title: "Couldn't Download Videos",
+          title: t("downloadVideosFailedTitle"),
         }),
       )
       .finally(() => {
@@ -75,7 +80,9 @@ export function MissingVideos({ source }: { source?: ExternalSource }) {
     <Settings.List>
       <Settings.Item>
         <Settings.ItemDetails>
-          <Settings.ItemTitle>Download Missing Videos</Settings.ItemTitle>
+          <Settings.ItemTitle>
+            {t("downloadMissingVideosTitle")}
+          </Settings.ItemTitle>
           <Settings.ItemDescription>
             {data ? missingVideosDescription(count) : null}
           </Settings.ItemDescription>
@@ -87,7 +94,7 @@ export function MissingVideos({ source }: { source?: ExternalSource }) {
             disabled={!data || count === 0 || queued || pending}
             onClick={download}
           >
-            {queued ? "Queued" : "Download"}
+            {queued ? t("queuedLabel") : t("downloadLabel")}
           </Button>
         </Settings.ItemControl>
       </Settings.Item>

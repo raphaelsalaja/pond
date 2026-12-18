@@ -1,7 +1,10 @@
 import { IconArrowLeft, IconArrowRight } from "@pond/icons";
 import { Button, Tooltip } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { ShortcutKeys } from "@/shared/components/shortcut-keys";
 import styles from "./styles.module.css";
+
+const t = messages("saveDetails");
 
 export interface FilePager {
   index: number;
@@ -24,7 +27,7 @@ export function FileSwitcher({
   return (
     <div className={styles.switcher}>
       <Tooltip
-        label="Previous Slide"
+        label={t("previousSlideLabel")}
         shortcut={
           shortcuts ? <ShortcutKeys id="viewer.prev-slide" /> : undefined
         }
@@ -33,7 +36,7 @@ export function FileSwitcher({
           icon
           size="sm"
           variant="ghost"
-          aria-label="Previous Slide"
+          aria-label={t("previousSlideLabel")}
           disabled={index <= 0}
           onClick={onPrevious}
         >
@@ -44,7 +47,7 @@ export function FileSwitcher({
         {index + 1} / {count}
       </span>
       <Tooltip
-        label="Next Slide"
+        label={t("nextSlideLabel")}
         shortcut={
           shortcuts ? <ShortcutKeys id="viewer.next-slide" /> : undefined
         }
@@ -53,7 +56,7 @@ export function FileSwitcher({
           icon
           size="sm"
           variant="ghost"
-          aria-label="Next Slide"
+          aria-label={t("nextSlideLabel")}
           disabled={index >= count - 1}
           onClick={onNext}
         >

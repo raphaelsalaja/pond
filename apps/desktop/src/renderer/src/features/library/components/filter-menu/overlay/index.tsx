@@ -6,6 +6,7 @@ import {
   IconTextToImage,
 } from "@pond/icons";
 import { Menu } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useEffect, useRef, useState } from "react";
 import {
   loadImage,
@@ -27,13 +28,15 @@ import { usePrefs } from "@/shared/state/prefs";
 import { FilterChip, FilterPopup } from "../chip";
 import styles from "./styles.module.css";
 
+const t = messages("libraryMenus");
+
 export function SemanticPanel({ search }: { search: string }) {
   const [ai] = usePrefs("ai");
   return ai.semanticSearch === true ? (
     <SemanticEditor search={search} />
   ) : (
     <IndexOff
-      title="Semantic Search is off"
+      title={t("filterSemanticOffMessage")}
       hash="setting-processing-semanticSearch"
     />
   );
@@ -46,7 +49,7 @@ export function VisualPanel() {
     <VisualEditor probe={probe} />
   ) : (
     <IndexOff
-      title="Visual Similarity is off"
+      title={t("filterVisualOffMessage")}
       hash="setting-processing-enableClip"
     />
   );
@@ -56,14 +59,19 @@ export function SemanticChip() {
   const query = useSemanticQuery();
   const { query: search, onValueChange, reset } = useMenuFilterQuery();
   const active = Boolean(query);
+  const name = t("filterSemanticLabel");
   return (
     <FilterChip
       icon={<IconTextToImage />}
-      label={query ?? "Semantic"}
+      label={query ?? name}
       active={active}
-      ariaLabel={active ? `Semantic: ${query}` : "Semantic"}
+      ariaLabel={
+        active
+          ? t("filterChipSummary", { field: name, summary: query ?? "" })
+          : name
+      }
       onClear={active ? () => setSemanticQuery(null) : undefined}
-      clearLabel="Clear Semantic Filter"
+      clearLabel={t("filterClearFieldLabel", { field: name })}
       search={{
         filter: null,
         value: search,
@@ -72,7 +80,10 @@ export function SemanticChip() {
       }}
       onOpen={reset}
     >
-      <FilterPopup layout="content" aria-label="Semantic Filter">
+      <FilterPopup
+        layout="content"
+        aria-label={t("filterFieldPopupLabel", { field: name })}
+      >
         <SemanticPanel search={search} />
       </FilterPopup>
     </FilterChip>
@@ -85,8 +96,8 @@ function SemanticEditor({ search }: { search: string }) {
   return (
     <>
       <Menu.Input
-        aria-label="Semantic Query"
-        placeholder="Describe what you're looking for"
+        aria-label={t("filterSemanticQueryLabel")}
+        placeholder={t("filterSemanticPlaceholder")}
       />
       <Menu.FilterList>
         {draft && draft !== current ? (
@@ -94,7 +105,9 @@ function SemanticEditor({ search }: { search: string }) {
             <Menu.ItemIcon>
               <IconMagnifier />
             </Menu.ItemIcon>
-            <Menu.ItemLabel title={draft}>{`Find “${draft}”`}</Menu.ItemLabel>
+            <Menu.ItemLabel title={draft}>
+              {t("filterFind", { text: draft })}
+            </Menu.ItemLabel>
           </Menu.Item>
         ) : null}
         {current ? (
@@ -112,9 +125,7 @@ function SemanticEditor({ search }: { search: string }) {
         ) : null}
         {!draft && !current ? (
           <Menu.Item disabled>
-            <Menu.ItemLabel>
-              For example, a black cat by a window
-            </Menu.ItemLabel>
+            <Menu.ItemLabel>{t("filterSemanticExampleHint")}</Menu.ItemLabel>
           </Menu.Item>
         ) : null}
       </Menu.FilterList>
@@ -125,16 +136,27 @@ function SemanticEditor({ search }: { search: string }) {
 export function VisualChip() {
   const probe = useVisualProbe();
   const active = Boolean(probe);
+  const name = t("filterVisualMatchLabel");
   return (
     <FilterChip
       icon={<IconImageSparkle />}
-      label={probe?.label ?? "Visual Match"}
+      label={probe?.label ?? name}
       active={active}
-      ariaLabel={active ? `Visual Match: ${probe?.label}` : "Visual Match"}
+      ariaLabel={
+        active
+          ? t("filterChipSummary", {
+              field: name,
+              summary: String(probe?.label),
+            })
+          : name
+      }
       onClear={active ? () => setVisualProbe(null) : undefined}
-      clearLabel="Clear Visual Match Filter"
+      clearLabel={t("filterClearFieldLabel", { field: name })}
     >
-      <FilterPopup layout="content" aria-label="Visual Match Filter">
+      <FilterPopup
+        layout="content"
+        aria-label={t("filterFieldPopupLabel", { field: name })}
+      >
         <VisualPanel />
       </FilterPopup>
     </FilterChip>
@@ -167,7 +189,7 @@ function VisualEditor({ probe }: { probe: VisualProbe | null }) {
   }, []);
   return (
     <fieldset
-      aria-label="Image to Match"
+      aria-label={t("filterImageToMatchLabel")}
       className={styles.drop}
       data-over={over || undefined}
       onDragOver={(event) => {
@@ -184,7 +206,7 @@ function VisualEditor({ probe }: { probe: VisualProbe | null }) {
           setVisualProbe({
             kind: "saveId",
             id: dragged,
-            label: save?.title?.trim() || "Selected Save",
+            label: save?.title?.trim() || t("filterSelectedSaveLabel"),
           });
           return;
         }
@@ -214,12 +236,16 @@ function VisualEditor({ probe }: { probe: VisualProbe | null }) {
           <IconImagePlus />
         </Menu.ItemIcon>
         <Menu.ItemLabel>
-          {busy ? "Matching" : probe ? "Choose Another Image" : "Choose Image"}
+          {busy
+            ? t("filterMatchingLabel")
+            : probe
+              ? t("filterChooseAnotherImageLabel")
+              : t("filterChooseImageLabel")}
         </Menu.ItemLabel>
       </Menu.Item>
       <Menu.Separator />
       <p className={styles.hint} data-error={error ? "" : undefined}>
-        {error ?? "Drop or paste an image, or drag a save here."}
+        {error ?? t("filterVisualDropHint")}
       </p>
       <input
         ref={inputRef}
@@ -246,7 +272,9 @@ function IndexOff({ title, hash }: { title: string; hash: string }) {
         <Menu.ItemIcon>
           <IconNut />
         </Menu.ItemIcon>
-        <Menu.ItemLabel>Open Processing Settings</Menu.ItemLabel>
+        <Menu.ItemLabel>
+          {t("filterOpenProcessingSettingsLabel")}
+        </Menu.ItemLabel>
       </Menu.Item>
     </>
   );
@@ -267,10 +295,10 @@ async function encodeFile(
       kind: "vector",
       model: mediaModelVersion(),
       values: Array.from(vec),
-      label: file.name || "Dropped image",
+      label: file.name || t("filterDroppedImageName"),
     });
   } catch {
-    setError("Couldn't match this image. Try another one.");
+    setError(t("filterVisualMatchFailedMessage"));
   } finally {
     URL.revokeObjectURL(url);
     setBusy(false);

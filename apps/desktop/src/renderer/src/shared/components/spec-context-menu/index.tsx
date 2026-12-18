@@ -2,6 +2,7 @@ import { IconDots } from "@pond/icons";
 import { ContextMenu, Menu } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
 import { isElement, isHTMLElement } from "@pond/ui/dom";
+import { messages } from "@shared/i18n";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   ComponentProps,
@@ -13,6 +14,9 @@ import type {
 import { useMenuFilterQuery } from "@/shared/hooks/use-menu-filter-query";
 import { filterMenuItems } from "./filter";
 import styles from "./styles.module.css";
+
+const t = messages("library");
+const searchText = messages("search");
 
 type RootProps = ComponentProps<typeof ContextMenu.Root>;
 type OpenChangeDetails = Parameters<NonNullable<RootProps["onOpenChange"]>>[1];
@@ -149,7 +153,7 @@ function SearchResults({
     >
       <div ref={contentRef}>
         <Items items={items} />
-        <Menu.Empty>No matching operations</Menu.Empty>
+        <Menu.Empty>{t("menuNoMatchesMessage")}</Menu.Empty>
       </div>
     </Menu.FilterList>
   );
@@ -182,7 +186,7 @@ function SearchFilter({
 export function SpecContextMenu({
   buildItems,
   search = false,
-  searchLabel = "Search operations",
+  searchLabel = t("menuSearchHint"),
   onOpen,
   className,
   minWidth,
@@ -223,7 +227,7 @@ export function SpecContextMenu({
                   <ContextMenu.Input
                     autoFocus
                     aria-label={searchLabel}
-                    placeholder="Search…"
+                    placeholder={searchText("placeholder")}
                   />
                   <SearchResults items={items} Items={ContextMenu.Items} />
                 </>
@@ -254,7 +258,7 @@ interface SpecMenuProps {
 export function SpecMenu({
   buildItems,
   search = false,
-  searchLabel = "Search operations",
+  searchLabel = t("menuSearchHint"),
   onOpen,
   className,
   align = "start",
@@ -292,7 +296,7 @@ export function SpecMenu({
                   <Menu.Input
                     autoFocus
                     aria-label={searchLabel}
-                    placeholder="Search…"
+                    placeholder={searchText("placeholder")}
                   />
                   <SearchResults items={items} Items={Menu.Items} />
                 </>

@@ -15,6 +15,7 @@ import {
 } from "@shared/agent-model-options";
 import { ASSISTANT_MODELS } from "@shared/assistant";
 import type { AssistantProvider } from "@shared/assistant";
+import { messages } from "@shared/i18n";
 import { displayName } from "@shared/provider-models";
 import type { ProviderModel } from "@shared/provider-models";
 import type { QueryResult } from "@shared/query-contracts";
@@ -24,6 +25,8 @@ import type { ReactNode } from "react";
 import { useMenuFilterQuery } from "@/shared/hooks/use-menu-filter-query";
 import { openSettings } from "@/shared/lib/open-settings";
 import styles from "./styles.module.css";
+
+const searchText = messages("search");
 
 const { contains } = Menu.getFilter();
 
@@ -336,7 +339,10 @@ export function ModelPicker({
             alignOffset={-6}
           >
             <Menu.Popup className={styles.models}>
-              <Menu.Input aria-label="Search models" placeholder="Search…" />
+              <Menu.Input
+                aria-label="Search models"
+                placeholder={searchText("placeholder")}
+              />
               <Menu.FilterList className={styles.content} aria-label="Models">
                 <Menu.List className={styles.list}>
                   {catalog.isPending ? (

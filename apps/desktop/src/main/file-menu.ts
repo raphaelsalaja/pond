@@ -1,31 +1,46 @@
-export const FILE_MENU_NEW_LABELS = [
-  "New Folder",
-  "New Smart Folder",
-  "New Smart Folder Group",
-  "New Watched Folder",
-  "New Note",
-] as const;
+import { messages } from "../shared/i18n";
 
-export const FILE_MENU_IMPORT_LABELS = [
-  "Import Files",
-  "Import Folders",
-  "Import from Links",
-  "Import Eagle Library",
-  "Import Pond Package",
-] as const;
+const t = messages("appMenu");
 
-export const FILE_MENU_AUTO_IMPORT_LABELS = ["Watched Folder"] as const;
+/** Each list is read when a menu is built, so it follows the interface language. */
+export function fileMenuNewLabels() {
+  return [
+    t("fileNewFolderLabel"),
+    t("fileNewSmartFolderLabel"),
+    t("fileNewSmartFolderGroupLabel"),
+    t("fileNewWatchedFolderLabel"),
+    t("fileNewNoteLabel"),
+  ] as const;
+}
 
-export const FILE_MENU_DUPLICATES_LABELS = [
-  "Scan All",
-  "Current List",
-  "Selected",
-] as const;
+export function fileMenuImportLabels() {
+  return [
+    t("fileImportFilesLabel"),
+    t("fileImportFoldersLabel"),
+    t("fileImportLinksLabel"),
+    t("fileImportEagleLibraryLabel"),
+    t("fileImportPondPackageLabel"),
+  ] as const;
+}
 
-export const FILE_MENU_EXPORT_LABELS = [
-  "Export Files",
-  "Export Converted Files",
-  "Export Eagle Package",
-  "Export Pond Package",
-  "Export to CSV",
-] as const;
+export function fileMenuAutoImportLabels() {
+  return [t("fileAutoImportWatchedFolderLabel")] as const;
+}
+
+export function fileMenuDuplicatesLabels() {
+  return [
+    t("libraryDuplicatesScanAllLabel"),
+    t("libraryDuplicatesCurrentListLabel"),
+    t("libraryDuplicatesSelectedLabel"),
+  ] as const;
+}
+
+export function fileMenuExportLabels() {
+  return [
+    t("fileExportFilesLabel"),
+    t("fileExportConvertedFilesLabel"),
+    t("fileExportEaglePackageLabel"),
+    t("fileExportPondPackageLabel"),
+    t("fileExportCsvLabel"),
+  ] as const;
+}

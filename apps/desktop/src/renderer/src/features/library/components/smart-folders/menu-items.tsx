@@ -231,7 +231,7 @@ export function entryItems({
       items: exportMenuItems(
         savedViewExportActions({
           id: view.id,
-          subject: `the ${ENTRY_TYPES[view.kind].label} ${view.name}`,
+          subject: { kind: view.kind, name: view.name },
           emptyTitle: `This ${ENTRY_TYPES[view.kind].label} has no Saves.`,
           saveIds: () => saveIdsForView(view, views),
         }),

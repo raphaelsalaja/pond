@@ -1,6 +1,10 @@
 import { normalizeHotkey, validateHotkey } from "@tanstack/hotkeys";
 import type { Hotkey } from "@tanstack/hotkeys";
 import { GLOBAL_SHORTCUTS, LAYOUT_CYCLE_SHORTCUT } from "./global-shortcuts";
+import { messages } from "./i18n";
+import type { shortcuts as english } from "./i18n/en/shortcuts";
+
+const t = messages("shortcuts");
 
 /** An unknown platform (such as jsdom's empty string) keeps the original macOS behavior. */
 export function shortcutPlatformFromName(
@@ -16,13 +20,13 @@ export const SHORTCUT_PLATFORM = shortcutPlatformFromName(
   globalThis.navigator?.platform ?? "",
 );
 
-const REVEAL_SHORTCUT_LABEL = {
-  mac: "Reveal in Finder",
-  windows: "Reveal in File Explorer",
-  linux: "Show in File Manager",
+const REVEAL_LABEL_KEY = {
+  mac: "saveRevealFinderLabel",
+  windows: "saveRevealFileExplorerLabel",
+  linux: "saveRevealFileManagerLabel",
 } as const;
 
-type ShortcutGroup =
+export type ShortcutGroup =
   | "Global"
   | "Navigate"
   | "View"
@@ -40,451 +44,454 @@ export interface ShortcutDef {
   sequence?: ReadonlyArray<Hotkey>;
 }
 
+const GROUP_TITLE_KEY = {
+  Global: "groupGlobalTitle",
+  Navigate: "groupNavigateTitle",
+  View: "groupViewTitle",
+  Selection: "groupSelectionTitle",
+  Saves: "groupSavesTitle",
+  Preview: "groupPreviewTitle",
+  Sources: "groupSourcesTitle",
+  Tags: "groupTagsTitle",
+  Library: "groupLibraryTitle",
+} as const satisfies Record<ShortcutGroup, keyof typeof english>;
+
+/** Groups stay English in code; this is the name a person reads. */
+export function shortcutGroupTitle(group: ShortcutGroup): string {
+  return t(GROUP_TITLE_KEY[group]);
+}
+
+type LabelKey = {
+  [
+    Key in keyof typeof english
+  ]: (typeof english)[Key] extends `${string}{${string}` ? never : Key;
+}[keyof typeof english];
+
+/** The label is a getter so the main process reads it in the language active when it builds a menu. */
+function shortcut<const Def extends Omit<ShortcutDef, "label">>(
+  key: LabelKey,
+  definition: Def,
+): Def & { readonly label: string } {
+  return {
+    ...definition,
+    get label() {
+      return t(key);
+    },
+  };
+}
+
 export const SHORTCUTS = {
   ...GLOBAL_SHORTCUTS,
-  "nav.library": {
+  "nav.library": shortcut("navLibraryLabel", {
     sequence: ["G", "L"],
-    label: "Go to Library",
     group: "Navigate",
-  },
-  "nav.inbox": {
+  }),
+  "nav.inbox": shortcut("navInboxLabel", {
     sequence: ["G", "I"],
-    label: "Go to Inbox",
     group: "Navigate",
-  },
-  "nav.fish": {
+  }),
+  "nav.fish": shortcut("navFishLabel", {
     sequence: ["G", "F"],
-    label: "Go to Fish",
     group: "Navigate",
-  },
-  "nav.canvases": {
+  }),
+  "nav.canvases": shortcut("navCanvasesLabel", {
     sequence: ["G", "C"],
-    label: "Go to Canvases",
     group: "Navigate",
-  },
-  "nav.sources": {
+  }),
+  "nav.sources": shortcut("navSourcesLabel", {
     sequence: ["G", "S"],
-    label: "Go to Sources",
     group: "Navigate",
-  },
-  "nav.downloads": {
+  }),
+  "nav.downloads": shortcut("navDownloadsLabel", {
     sequence: ["G", "D"],
-    label: "Go to Downloads",
     group: "Navigate",
-  },
-  "nav.trash": {
+  }),
+  "nav.trash": shortcut("navTrashLabel", {
     sequence: ["G", "T"],
-    label: "Go to Trash",
     group: "Navigate",
-  },
-  "nav.settings": {
+  }),
+  "nav.settings": shortcut("navSettingsLabel", {
     sequence: ["G", ","],
-    label: "Go to Settings",
     group: "Navigate",
-  },
-  "nav.back": { keys: "Mod+[", label: "Back", group: "Navigate" },
-  "nav.forward": { keys: "Mod+]", label: "Forward", group: "Navigate" },
-  "nav.scroll-top": {
+  }),
+  "nav.back": shortcut("navBackLabel", { keys: "Mod+[", group: "Navigate" }),
+  "nav.forward": shortcut("navForwardLabel", {
+    keys: "Mod+]",
+    group: "Navigate",
+  }),
+  "nav.scroll-top": shortcut("navScrollTopLabel", {
     keys: "Mod+ArrowUp",
-    label: "Scroll to Top",
     group: "Navigate",
-  },
-  "nav.scroll-bottom": {
+  }),
+  "nav.scroll-bottom": shortcut("navScrollBottomLabel", {
     keys: "Mod+ArrowDown",
-    label: "Scroll to Bottom",
     group: "Navigate",
-  },
-  "library.search": { keys: "Mod+K", label: "Search Pond", group: "Navigate" },
-  "library.find": {
+  }),
+  "library.search": shortcut("librarySearchLabel", {
+    keys: "Mod+K",
+    group: "Navigate",
+  }),
+  "library.find": shortcut("libraryFindLabel", {
     keys: "Mod+F",
-    label: "Search Current View",
     group: "Navigate",
-  },
-  "app.settings": {
+  }),
+  "app.settings": shortcut("appSettingsLabel", {
     keys: "Mod+,",
-    label: "Settings",
     group: "Navigate",
-  },
+  }),
 
-  "app.close-window": {
+  "app.close-window": shortcut("appCloseWindowLabel", {
     keys: "Mod+W",
-    label: "Close Window",
     group: "Navigate",
-  },
+  }),
 
-  "view.zoom-in": { keys: "Mod+=", label: "Zoom In", group: "View" },
-  "view.zoom-out": { keys: "Mod+-", label: "Zoom Out", group: "View" },
-  "view.zoom-reset": { keys: "Mod+0", label: "Reset Zoom", group: "View" },
+  "view.zoom-in": shortcut("viewZoomInLabel", { keys: "Mod+=", group: "View" }),
+  "view.zoom-out": shortcut("viewZoomOutLabel", {
+    keys: "Mod+-",
+    group: "View",
+  }),
+  "view.zoom-reset": shortcut("viewZoomResetLabel", {
+    keys: "Mod+0",
+    group: "View",
+  }),
   "view.layout-cycle": LAYOUT_CYCLE_SHORTCUT,
-  "view.layout-waterfall": {
+  "view.layout-waterfall": shortcut("viewLayoutWaterfallLabel", {
     keys: "1",
-    label: "Waterfall Layout",
     group: "View",
-  },
-  "view.layout-grid": { keys: "2", label: "Grid Layout", group: "View" },
-  "view.layout-justified": {
+  }),
+  "view.layout-grid": shortcut("viewLayoutGridLabel", {
+    keys: "2",
+    group: "View",
+  }),
+  "view.layout-justified": shortcut("viewLayoutJustifiedLabel", {
     keys: "3",
-    label: "Justified Layout",
     group: "View",
-  },
-  "view.layout-list": { keys: "4", label: "List Layout", group: "View" },
-  "view.inspector": { keys: "Mod+I", label: "Toggle Details", group: "View" },
-  "view.split": {
+  }),
+  "view.layout-list": shortcut("viewLayoutListLabel", {
+    keys: "4",
+    group: "View",
+  }),
+  "view.inspector": shortcut("viewInspectorLabel", {
+    keys: "Mod+I",
+    group: "View",
+  }),
+  "view.split": shortcut("viewSplitLabel", {
     keys: "Mod+Alt+S",
-    label: "Toggle Split View",
     group: "View",
-  },
-  "view.sidebar": { keys: "[", label: "Toggle Sidebar", group: "View" },
-  "view.grayscale": {
+  }),
+  "view.sidebar": shortcut("viewSidebarLabel", { keys: "[", group: "View" }),
+  "view.grayscale": shortcut("viewGrayscaleLabel", {
     keys: "Mod+Alt+G",
-    label: "Grayscale Overlay",
     group: "View",
-  },
-  "view.options": { keys: "V", label: "Layout", group: "View" },
-  "view.display": { keys: "D", label: "Display", group: "View" },
-  "view.sort-dir": {
-    keys: "Y",
-    label: "Toggle Sort Direction",
-    group: "View",
-  },
-  "view.sort-key": {
+  }),
+  "view.options": shortcut("viewOptionsLabel", { keys: "V", group: "View" }),
+  "view.display": shortcut("viewDisplayLabel", { keys: "D", group: "View" }),
+  "view.sort-dir": shortcut("viewSortDirLabel", { keys: "Y", group: "View" }),
+  "view.sort-key": shortcut("viewSortKeyLabel", {
     keys: "Shift+Y",
-    label: "Cycle Sort Key",
     group: "View",
-  },
-  "view.theme-cycle": {
+  }),
+  "view.theme-cycle": shortcut("viewThemeCycleLabel", {
     keys: "Mod+Shift+D",
-    label: "Cycle Appearance",
     group: "View",
-  },
+  }),
 
-  "grid.prev": {
+  "grid.prev": shortcut("gridPrevLabel", {
     keys: "ArrowLeft",
-    label: "Previous Save",
     group: "Selection",
-  },
-  "grid.next": { keys: "ArrowRight", label: "Next Save", group: "Selection" },
-  "grid.extend-prev": {
-    keys: "Shift+ArrowLeft",
-    label: "Extend Selection Left",
-    group: "Selection",
-  },
-  "grid.extend-next": {
-    keys: "Shift+ArrowRight",
-    label: "Extend Selection Right",
-    group: "Selection",
-  },
-  "grid.up": { keys: "ArrowUp", label: "Save Above", group: "Selection" },
-  "grid.down": { keys: "ArrowDown", label: "Save Below", group: "Selection" },
-  "grid.extend-up": {
-    keys: "Shift+ArrowUp",
-    label: "Extend Selection Up",
-    group: "Selection",
-  },
-  "grid.extend-down": {
-    keys: "Shift+ArrowDown",
-    label: "Extend Selection Down",
-    group: "Selection",
-  },
-  "grid.open": { keys: "Enter", label: "Open Save", group: "Selection" },
-  "grid.preview": { keys: "Space", label: "Preview Save", group: "Selection" },
-  "grid.select-all": {
-    keys: "Mod+A",
-    label: "Select All",
-    group: "Selection",
-  },
-  "grid.clear": {
-    keys: "Escape",
-    label: "Clear Selection",
-    group: "Selection",
-  },
-  "selection.export": {
-    keys: "X",
-    label: "Export Selection",
-    group: "Selection",
-  },
-
-  "trash.empty": {
-    keys: "Mod+Shift+Backspace",
-    label: "Empty Trash",
-    group: "Saves",
-  },
-
-  "save.open": { keys: "O", label: "Open with Default App", group: "Saves" },
-  "save.copy-image": {
-    keys: "Mod+C",
-    label: "Copy Image or Video",
-    group: "Saves",
-  },
-  "save.copy-url": { keys: "Mod+Shift+C", label: "Copy URL", group: "Saves" },
-  "save.copy-id": { keys: "I", label: "Copy Save ID", group: "Saves" },
-  "save.copy-tags": {
-    keys: "Mod+Shift+T",
-    label: "Copy Tags",
-    group: "Saves",
-  },
-  "save.paste-tags": {
-    keys: "Mod+Shift+V",
-    label: "Paste Tags",
-    group: "Saves",
-  },
-  "save.export": { keys: "Mod+E", label: "Export", group: "Saves" },
-  "save.refresh": { keys: "R", label: "Refresh from Source", group: "Saves" },
-  "save.split": { keys: "S", label: "Split Into Saves", group: "Saves" },
-  "save.add-tag": { keys: "A", label: "Add Tags", group: "Saves" },
-  "save.rate-0": { keys: "Alt+0", label: "Clear Rating", group: "Saves" },
-  "save.rate-1": { keys: "Alt+1", label: "Rate 1 Star", group: "Saves" },
-  "save.rate-2": { keys: "Alt+2", label: "Rate 2 Stars", group: "Saves" },
-  "save.rate-3": { keys: "Alt+3", label: "Rate 3 Stars", group: "Saves" },
-  "save.rate-4": { keys: "Alt+4", label: "Rate 4 Stars", group: "Saves" },
-  "save.rate-5": { keys: "Alt+5", label: "Rate 5 Stars", group: "Saves" },
-  "save.rate-next-0": {
-    keys: "Alt+Shift+0",
-    label: "Clear Rating and Advance",
-    group: "Saves",
-  },
-  "save.rate-next-1": {
-    keys: "Alt+Shift+1",
-    label: "Rate 1 Star and Advance",
-    group: "Saves",
-  },
-  "save.rate-next-2": {
-    keys: "Alt+Shift+2",
-    label: "Rate 2 Stars and Advance",
-    group: "Saves",
-  },
-  "save.rate-next-3": {
-    keys: "Alt+Shift+3",
-    label: "Rate 3 Stars and Advance",
-    group: "Saves",
-  },
-  "save.rate-next-4": {
-    keys: "Alt+Shift+4",
-    label: "Rate 4 Stars and Advance",
-    group: "Saves",
-  },
-  "save.rate-next-5": {
-    keys: "Alt+Shift+5",
-    label: "Rate 5 Stars and Advance",
-    group: "Saves",
-  },
-  "save.rename": { keys: "N", label: "Rename", group: "Saves" },
-  "save.open-url": {
-    keys: "U",
-    label: "Open Original in Browser",
-    group: "Saves",
-  },
-  "save.reveal": {
-    keys: "F",
-    label: REVEAL_SHORTCUT_LABEL[SHORTCUT_PLATFORM],
-    group: "Saves",
-  },
-  "save.trash": { keys: "Backspace", label: "Move to Trash", group: "Saves" },
-  "save.restore": {
-    keys: "Backspace",
-    label: "Restore from Trash",
-    group: "Saves",
-  },
-  "save.mark-processed": {
-    keys: "P",
-    label: "Mark Processed",
-    group: "Saves",
-  },
-  "save.snooze": { keys: "H", label: "Snooze", group: "Saves" },
-  "save.delete-forever": {
-    keys: "Mod+Backspace",
-    label: "Delete Forever",
-    group: "Saves",
-  },
-
-  "viewer.step-prev": {
-    keys: "ArrowLeft",
-    label: "Previous Image or Save",
-    group: "Preview",
-  },
-  "viewer.step-next": {
+  }),
+  "grid.next": shortcut("gridNextLabel", {
     keys: "ArrowRight",
-    label: "Next Image or Save",
-    group: "Preview",
-  },
-  "viewer.prev-save": {
-    keys: "Mod+ArrowLeft",
-    label: "Previous Save",
-    group: "Preview",
-  },
-  "viewer.next-save": {
-    keys: "Mod+ArrowRight",
-    label: "Next Save",
-    group: "Preview",
-  },
-  "viewer.copy-frame": {
-    keys: "Shift+C",
-    label: "Copy Current Frame",
-    group: "Preview",
-  },
-  "viewer.save-frame": {
-    keys: "Shift+S",
-    label: "Save Current Frame",
-    group: "Preview",
-  },
-  "viewer.prev-slide": {
-    keys: "[",
-    label: "Previous Slide",
-    group: "Preview",
-  },
-  "viewer.next-slide": {
-    keys: "]",
-    label: "Next Slide",
-    group: "Preview",
-  },
-  "viewer.mute": { keys: "M", label: "Mute", group: "Preview" },
-  "viewer.zoom-fit": { keys: "`", label: "Zoom to Fit", group: "Preview" },
-  "viewer.actual-size": {
-    keys: "Mod+1",
-    label: "Actual Size",
-    group: "Preview",
-  },
-
-  "sources.new": { keys: "Mod+N", label: "New Source", group: "Sources" },
-  "sources.sync-all": {
-    keys: "Mod+Shift+S",
-    label: "Sync All",
-    group: "Sources",
-  },
-
-  "viewer.play-pause": {
-    keys: "Space",
-    label: "Play or Pause",
-    group: "Preview",
-  },
-  "viewer.frame-prev": { keys: "[", label: "Previous Frame", group: "Preview" },
-  "viewer.frame-next": { keys: "]", label: "Next Frame", group: "Preview" },
-  "viewer.frame-prev-ten": {
-    keys: normalizeHotkey("Shift+[", SHORTCUT_PLATFORM),
-    label: "Back Ten Frames",
-    group: "Preview",
-  },
-  "viewer.frame-next-ten": {
-    keys: normalizeHotkey("Shift+]", SHORTCUT_PLATFORM),
-    label: "Forward Ten Frames",
-    group: "Preview",
-  },
-  "viewer.seek-back": {
-    keys: "ArrowLeft",
-    label: "Seek Back",
-    group: "Preview",
-  },
-  "viewer.seek-forward": {
-    keys: "ArrowRight",
-    label: "Seek Forward",
-    group: "Preview",
-  },
-  "viewer.video-step-prev": {
+    group: "Selection",
+  }),
+  "grid.extend-prev": shortcut("gridExtendPrevLabel", {
     keys: "Shift+ArrowLeft",
-    label: "Previous Image or Save from Video",
-    group: "Preview",
-  },
-  "viewer.video-step-next": {
+    group: "Selection",
+  }),
+  "grid.extend-next": shortcut("gridExtendNextLabel", {
     keys: "Shift+ArrowRight",
-    label: "Next Image or Save from Video",
-    group: "Preview",
-  },
-  "viewer.speed-up": {
-    keys: ".",
-    label: "Speed Up",
-    group: "Preview",
-  },
-  "viewer.speed-down": {
-    keys: ",",
-    label: "Slow Down",
-    group: "Preview",
-  },
-  "viewer.volume-up": {
-    keys: "ArrowUp",
-    label: "Volume Up",
-    group: "Preview",
-  },
-  "viewer.volume-down": {
+    group: "Selection",
+  }),
+  "grid.up": shortcut("gridUpLabel", { keys: "ArrowUp", group: "Selection" }),
+  "grid.down": shortcut("gridDownLabel", {
     keys: "ArrowDown",
-    label: "Volume Down",
+    group: "Selection",
+  }),
+  "grid.extend-up": shortcut("gridExtendUpLabel", {
+    keys: "Shift+ArrowUp",
+    group: "Selection",
+  }),
+  "grid.extend-down": shortcut("gridExtendDownLabel", {
+    keys: "Shift+ArrowDown",
+    group: "Selection",
+  }),
+  "grid.open": shortcut("gridOpenLabel", { keys: "Enter", group: "Selection" }),
+  "grid.preview": shortcut("gridPreviewLabel", {
+    keys: "Space",
+    group: "Selection",
+  }),
+  "grid.select-all": shortcut("gridSelectAllLabel", {
+    keys: "Mod+A",
+    group: "Selection",
+  }),
+  "grid.clear": shortcut("gridClearLabel", {
+    keys: "Escape",
+    group: "Selection",
+  }),
+  "selection.export": shortcut("selectionExportLabel", {
+    keys: "X",
+    group: "Selection",
+  }),
+
+  "trash.empty": shortcut("trashEmptyLabel", {
+    keys: "Mod+Shift+Backspace",
+    group: "Saves",
+  }),
+
+  "save.open": shortcut("saveOpenLabel", { keys: "O", group: "Saves" }),
+  "save.copy-image": shortcut("saveCopyImageLabel", {
+    keys: "Mod+C",
+    group: "Saves",
+  }),
+  "save.copy-url": shortcut("saveCopyUrlLabel", {
+    keys: "Mod+Shift+C",
+    group: "Saves",
+  }),
+  "save.copy-id": shortcut("saveCopyIdLabel", { keys: "I", group: "Saves" }),
+  "save.copy-tags": shortcut("saveCopyTagsLabel", {
+    keys: "Mod+Shift+T",
+    group: "Saves",
+  }),
+  "save.paste-tags": shortcut("savePasteTagsLabel", {
+    keys: "Mod+Shift+V",
+    group: "Saves",
+  }),
+  "save.export": shortcut("saveExportLabel", { keys: "Mod+E", group: "Saves" }),
+  "save.refresh": shortcut("saveRefreshLabel", { keys: "R", group: "Saves" }),
+  "save.split": shortcut("saveSplitLabel", { keys: "S", group: "Saves" }),
+  "save.add-tag": shortcut("saveAddTagLabel", { keys: "A", group: "Saves" }),
+  "save.rate-0": shortcut("saveRate0Label", { keys: "Alt+0", group: "Saves" }),
+  "save.rate-1": shortcut("saveRate1Label", { keys: "Alt+1", group: "Saves" }),
+  "save.rate-2": shortcut("saveRate2Label", { keys: "Alt+2", group: "Saves" }),
+  "save.rate-3": shortcut("saveRate3Label", { keys: "Alt+3", group: "Saves" }),
+  "save.rate-4": shortcut("saveRate4Label", { keys: "Alt+4", group: "Saves" }),
+  "save.rate-5": shortcut("saveRate5Label", { keys: "Alt+5", group: "Saves" }),
+  "save.rate-next-0": shortcut("saveRateNext0Label", {
+    keys: "Alt+Shift+0",
+    group: "Saves",
+  }),
+  "save.rate-next-1": shortcut("saveRateNext1Label", {
+    keys: "Alt+Shift+1",
+    group: "Saves",
+  }),
+  "save.rate-next-2": shortcut("saveRateNext2Label", {
+    keys: "Alt+Shift+2",
+    group: "Saves",
+  }),
+  "save.rate-next-3": shortcut("saveRateNext3Label", {
+    keys: "Alt+Shift+3",
+    group: "Saves",
+  }),
+  "save.rate-next-4": shortcut("saveRateNext4Label", {
+    keys: "Alt+Shift+4",
+    group: "Saves",
+  }),
+  "save.rate-next-5": shortcut("saveRateNext5Label", {
+    keys: "Alt+Shift+5",
+    group: "Saves",
+  }),
+  "save.rename": shortcut("saveRenameLabel", { keys: "N", group: "Saves" }),
+  "save.open-url": shortcut("saveOpenUrlLabel", { keys: "U", group: "Saves" }),
+  "save.reveal": shortcut(REVEAL_LABEL_KEY[SHORTCUT_PLATFORM], {
+    keys: "F",
+    group: "Saves",
+  }),
+  "save.trash": shortcut("saveTrashLabel", {
+    keys: "Backspace",
+    group: "Saves",
+  }),
+  "save.restore": shortcut("saveRestoreLabel", {
+    keys: "Backspace",
+    group: "Saves",
+  }),
+  "save.mark-processed": shortcut("saveMarkProcessedLabel", {
+    keys: "P",
+    group: "Saves",
+  }),
+  "save.snooze": shortcut("saveSnoozeLabel", { keys: "H", group: "Saves" }),
+  "save.delete-forever": shortcut("saveDeleteForeverLabel", {
+    keys: "Mod+Backspace",
+    group: "Saves",
+  }),
+
+  "viewer.step-prev": shortcut("viewerStepPrevLabel", {
+    keys: "ArrowLeft",
     group: "Preview",
-  },
+  }),
+  "viewer.step-next": shortcut("viewerStepNextLabel", {
+    keys: "ArrowRight",
+    group: "Preview",
+  }),
+  "viewer.prev-save": shortcut("viewerPrevSaveLabel", {
+    keys: "Mod+ArrowLeft",
+    group: "Preview",
+  }),
+  "viewer.next-save": shortcut("viewerNextSaveLabel", {
+    keys: "Mod+ArrowRight",
+    group: "Preview",
+  }),
+  "viewer.copy-frame": shortcut("viewerCopyFrameLabel", {
+    keys: "Shift+C",
+    group: "Preview",
+  }),
+  "viewer.save-frame": shortcut("viewerSaveFrameLabel", {
+    keys: "Shift+S",
+    group: "Preview",
+  }),
+  "viewer.prev-slide": shortcut("viewerPrevSlideLabel", {
+    keys: "[",
+    group: "Preview",
+  }),
+  "viewer.next-slide": shortcut("viewerNextSlideLabel", {
+    keys: "]",
+    group: "Preview",
+  }),
+  "viewer.mute": shortcut("viewerMuteLabel", { keys: "M", group: "Preview" }),
+  "viewer.zoom-fit": shortcut("viewerZoomFitLabel", {
+    keys: "`",
+    group: "Preview",
+  }),
+  "viewer.actual-size": shortcut("viewerActualSizeLabel", {
+    keys: "Mod+1",
+    group: "Preview",
+  }),
 
-  "save.assign-folders": {
+  "sources.new": shortcut("sourcesNewLabel", {
+    keys: "Mod+N",
+    group: "Sources",
+  }),
+  "sources.sync-all": shortcut("sourcesSyncAllLabel", {
+    keys: "Mod+Shift+S",
+    group: "Sources",
+  }),
+
+  "viewer.play-pause": shortcut("viewerPlayPauseLabel", {
+    keys: "Space",
+    group: "Preview",
+  }),
+  "viewer.frame-prev": shortcut("viewerFramePrevLabel", {
+    keys: "[",
+    group: "Preview",
+  }),
+  "viewer.frame-next": shortcut("viewerFrameNextLabel", {
+    keys: "]",
+    group: "Preview",
+  }),
+  "viewer.frame-prev-ten": shortcut("viewerFramePrevTenLabel", {
+    keys: normalizeHotkey("Shift+[", SHORTCUT_PLATFORM),
+    group: "Preview",
+  }),
+  "viewer.frame-next-ten": shortcut("viewerFrameNextTenLabel", {
+    keys: normalizeHotkey("Shift+]", SHORTCUT_PLATFORM),
+    group: "Preview",
+  }),
+  "viewer.seek-back": shortcut("viewerSeekBackLabel", {
+    keys: "ArrowLeft",
+    group: "Preview",
+  }),
+  "viewer.seek-forward": shortcut("viewerSeekForwardLabel", {
+    keys: "ArrowRight",
+    group: "Preview",
+  }),
+  "viewer.video-step-prev": shortcut("viewerVideoStepPrevLabel", {
+    keys: "Shift+ArrowLeft",
+    group: "Preview",
+  }),
+  "viewer.video-step-next": shortcut("viewerVideoStepNextLabel", {
+    keys: "Shift+ArrowRight",
+    group: "Preview",
+  }),
+  "viewer.speed-up": shortcut("viewerSpeedUpLabel", {
+    keys: ".",
+    group: "Preview",
+  }),
+  "viewer.speed-down": shortcut("viewerSpeedDownLabel", {
+    keys: ",",
+    group: "Preview",
+  }),
+  "viewer.volume-up": shortcut("viewerVolumeUpLabel", {
+    keys: "ArrowUp",
+    group: "Preview",
+  }),
+  "viewer.volume-down": shortcut("viewerVolumeDownLabel", {
+    keys: "ArrowDown",
+    group: "Preview",
+  }),
+
+  "save.assign-folders": shortcut("saveAssignFoldersLabel", {
     keys: "Alt+F",
-    label: "Assign Folders",
     group: "Saves",
-  },
-  "save.add-to-last-folder": {
+  }),
+  "save.add-to-last-folder": shortcut("saveAddToLastFolderLabel", {
     keys: "Shift+D",
-    label: "Add to Last Used Folder",
     group: "Saves",
-  },
-  "save.add-to-recent-folder": {
+  }),
+  "save.add-to-recent-folder": shortcut("saveAddToRecentFolderLabel", {
     keys: "Alt+D",
-    label: "Add to Recent Folder",
     group: "Saves",
-  },
-  "save.assign-multiple-folders": {
+  }),
+  "save.assign-multiple-folders": shortcut("saveAssignMultipleFoldersLabel", {
     keys: "Alt+Shift+F",
-    label: "Add to Multiple Folders",
     group: "Saves",
-  },
-  "save.favorite": { keys: "Shift+F", label: "Favorite", group: "Saves" },
-  "save.skip": { keys: "J", label: "Skip to Next Save", group: "Saves" },
-  "save.skip-back": {
+  }),
+  "save.favorite": shortcut("saveFavoriteLabel", {
+    keys: "Shift+F",
+    group: "Saves",
+  }),
+  "save.skip": shortcut("saveSkipLabel", { keys: "J", group: "Saves" }),
+  "save.skip-back": shortcut("saveSkipBackLabel", {
     keys: "K",
-    label: "Back to Previous Save",
     group: "Saves",
-  },
+  }),
 
-  "tags.rename": { keys: "E", label: "Rename", group: "Tags" },
+  "tags.rename": shortcut("tagsRenameLabel", { keys: "E", group: "Tags" }),
 
-  "library.rescan": {
+  "library.rescan": shortcut("libraryRescanLabel", {
     keys: "Mod+Shift+R",
-    label: "Rescan Library",
     group: "Library",
-  },
-  "library.new-folder": {
+  }),
+  "library.new-folder": shortcut("libraryNewFolderLabel", {
     keys: "Mod+Shift+N",
-    label: "New Folder",
     group: "Library",
-  },
-  "library.new-tag": {
+  }),
+  "library.new-tag": shortcut("libraryNewTagLabel", {
     keys: "Mod+T",
-    label: "New Tag",
     group: "Library",
-  },
-  "library.new-tag-group": {
+  }),
+  "library.new-tag-group": shortcut("libraryNewTagGroupLabel", {
     keys: "Mod+Alt+T",
-    label: "New Tag Group",
     group: "Library",
-  },
-  "library.new-note": {
+  }),
+  "library.new-note": shortcut("libraryNewNoteLabel", {
     keys: "Mod+Alt+N",
-    label: "New Note",
     group: "Library",
-  },
-  "library.import-files": {
+  }),
+  "library.import-files": shortcut("libraryImportFilesLabel", {
     keys: "Mod+O",
-    label: "Import Files",
     group: "Library",
-  },
-  "library.import-folders": {
+  }),
+  "library.import-folders": shortcut("libraryImportFoldersLabel", {
     keys: "Mod+Shift+O",
-    label: "Import Folders",
     group: "Library",
-  },
-  "library.import-links": {
+  }),
+  "library.import-links": shortcut("libraryImportLinksLabel", {
     keys: "Mod+Shift+U",
-    label: "Import from Links",
     group: "Library",
-  },
-  "library.download": {
+  }),
+  "library.download": shortcut("libraryDownloadLabel", {
     keys: "Mod+Shift+J",
-    label: "Download Video or Audio",
     group: "Library",
-  },
+  }),
 } as const satisfies Record<string, ShortcutDef>;
 
 export type ShortcutId = keyof typeof SHORTCUTS;

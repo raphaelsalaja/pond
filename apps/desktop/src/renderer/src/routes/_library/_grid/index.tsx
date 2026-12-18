@@ -1,14 +1,17 @@
 import { IconAlbum2 } from "@pond/icons";
+import { messages } from "@shared/i18n";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import type { z } from "zod";
 import { isLayoutValue } from "@/features/library/lib/view-prefs";
 import { legacyIndexSearchSchema } from "@/features/search/lib/schemas";
 import { pathForLibraryNav, savedViewPath } from "@/shared/lib/library-nav";
 
+const t = messages("libraryMenus");
+
 export const Route = createFileRoute("/_library/_grid/")({
   staticData: {
     nav: () => ({ kind: "all" }),
-    crumb: { label: "All", icon: IconAlbum2 },
+    crumb: { label: t("sidebarDestinationAllLabel"), icon: IconAlbum2 },
   },
   validateSearch: legacyIndexSearchSchema,
   beforeLoad: ({ search }) => redirectLegacyIndexSearch(search),

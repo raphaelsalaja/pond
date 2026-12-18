@@ -1,7 +1,10 @@
 import { SOURCES, sourceLabel } from "@pond/schema";
 import log from "electron-log/main.js";
 import type { MenuActionId } from "../shared/constants";
+import { messages } from "../shared/i18n";
 import type { ShortcutId } from "../shared/shortcuts";
+
+const t = messages("appMenu");
 
 /** Sync pulls in every source's client, so it loads on the first click rather than with the menu at launch. */
 const loadSync = () => import("./core/sync");
@@ -20,7 +23,7 @@ export function sourcesSubmenu({
   const syncItems: Array<Electron.MenuItemConstructorOptions> = SOURCES.filter(
     (source) => source !== "local",
   ).map((source) => ({
-    label: `Sync ${sourceLabel(source)}`,
+    label: t("syncSourceLabel", { source: sourceLabel(source) }),
     click: () => {
       void loadSync()
         .then(({ syncSource }) => syncSource(source, { trigger: "manual" }))
@@ -31,7 +34,7 @@ export function sourcesSubmenu({
   }));
   return [
     {
-      label: "Sync All",
+      label: t("syncAllLabel"),
       accelerator: accelerator("sources.sync-all"),
       registerAccelerator: false,
       click: () =>
@@ -44,11 +47,11 @@ export function sourcesSubmenu({
     ...syncItems,
     { type: "separator" },
     {
-      label: "Refresh All Metadata",
+      label: t("syncRefreshAllMetadataLabel"),
       click: sendMenuAction("refresh.all"),
     },
     {
-      label: "Cancel Metadata Refresh",
+      label: t("syncCancelMetadataRefreshLabel"),
       click: sendMenuAction("refresh.cancel"),
     },
   ];

@@ -9,6 +9,7 @@ import {
 } from "@pond/icons";
 import { ToggleGroup, Tooltip } from "@pond/ui";
 import { FISH_COLORS, FISH_SPECIES } from "@shared/fish-contracts";
+import { messages } from "@shared/i18n";
 import { QueueSummarySchema } from "@shared/queue-contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -28,6 +29,8 @@ import { Item } from "./item";
 import { WhatsNewButton } from "./whats-new-button";
 import styles from "./styles.module.css";
 
+const t = messages("library");
+
 export type RailSection = "library" | "fish" | "canvases";
 export type RailPage = "inbox" | "tags" | "sources" | "downloads";
 /** Explore is a page of its own, not a section with a panel, and the rail always shows it. */
@@ -37,14 +40,14 @@ const SECTIONS: Array<RailSection> = ["fish", "library", "canvases"];
 const PAGES: Array<RailPage> = ["inbox", "tags", "sources", "downloads"];
 
 const LABELS = {
-  library: "Library",
-  fish: "Fish",
-  canvases: "Canvases",
-  explore: "Explore",
-  inbox: "Inbox",
-  tags: "Tags",
-  sources: "Sources",
-  downloads: "Downloads",
+  library: t("railLibraryLabel"),
+  fish: t("railFishLabel"),
+  canvases: t("railCanvasesLabel"),
+  explore: t("railExploreLabel"),
+  inbox: t("railInboxLabel"),
+  tags: t("railTagsLabel"),
+  sources: t("railSourcesLabel"),
+  downloads: t("railDownloadsLabel"),
 } satisfies Record<RailItem, string>;
 
 const SHORTCUTS = new Map<RailItem, ShortcutId>([
@@ -144,7 +147,7 @@ export function Rail({ value, sections, onSectionChange }: RailProps) {
   }
 
   return (
-    <nav className={styles.rail} aria-label="Sidebar Sections">
+    <nav className={styles.rail} aria-label={t("railSectionsLabel")}>
       <Tooltip.Group>
         <WorkspaceMenu />
         <hr className={styles.divider} />
@@ -152,7 +155,7 @@ export function Rail({ value, sections, onSectionChange }: RailProps) {
           className={styles.items}
           variant="rail"
           orientation="vertical"
-          aria-label="Section"
+          aria-label={t("railSectionLabel")}
           value={value ? [value] : []}
         >
           {SECTIONS.flatMap((section) =>

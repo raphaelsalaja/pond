@@ -4,9 +4,11 @@ import { FIELD_META } from "@pond/schema/filters/meta";
 import { isPredicateList } from "@pond/schema/filters/types";
 import type { FieldId, Predicate } from "@pond/schema/filters/types";
 import { Menu, SplitButton, Tooltip } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
 import { libraryHeader } from "@/features/library/state/library-header";
+import { fieldLabel } from "@/features/search/field-labels";
 import { fieldIcon } from "@/features/search/query";
 import { useMenuFilterQuery } from "@/shared/hooks/use-menu-filter-query";
 import { FilterEditor } from "../category";
@@ -36,9 +38,15 @@ import { useFieldCounts } from "../use-choice-counts";
 import { usePresentFields } from "../use-present-fields";
 import styles from "./styles.module.css";
 
+const t = messages("libraryMenus");
+
 const OVERLAYS = [
-  { id: "visual", label: "Visual Match", icon: IconImageSparkle },
-  { id: "semantic", label: "Semantic", icon: IconTextToImage },
+  {
+    id: "visual",
+    label: t("filterVisualMatchLabel"),
+    icon: IconImageSparkle,
+  },
+  { id: "semantic", label: t("filterSemanticLabel"), icon: IconTextToImage },
 ] as const satisfies ReadonlyArray<{
   id: OverlayId;
   label: string;
@@ -89,7 +97,7 @@ export function AddFilter({
   );
   const entryItems = (entry: FilterMenuEntry): Array<ReactNode> => {
     if (isFieldEntry(entry)) {
-      return applies(entry) && matchesName(FIELD_META[entry].label)
+      return applies(entry) && matchesName(fieldLabel(entry))
         ? [fieldItem(entry)]
         : [];
     }
@@ -97,7 +105,7 @@ export function AddFilter({
     if (needle) {
       const matched = matchesName(entry.label)
         ? fields
-        : fields.filter((field) => matchesName(FIELD_META[field].label));
+        : fields.filter((field) => matchesName(fieldLabel(field)));
       return matched.map((field) => fieldItem(field, entry.label));
     }
     if (fields.length < 2) return fields.map((field) => fieldItem(field));
@@ -186,14 +194,14 @@ export function AddFilter({
           reset();
         }}
       >
-        <Tooltip label="Add Filter" side="bottom">
+        <Tooltip label={t("filterAddLabel")} side="bottom">
           <Menu.Trigger
             icon
             size="sm"
             variant="ghost"
-            aria-label="Add Filter"
+            aria-label={t("filterAddLabel")}
             {...(segment && {
-              render: <SplitButton.Trigger aria-label="Add Filter" />,
+              render: <SplitButton.Trigger aria-label={t("filterAddLabel")} />,
             })}
           >
             <IconBarsFilter />
@@ -202,7 +210,10 @@ export function AddFilter({
         <Menu.Portal>
           <Menu.Positioner side="bottom" align="end" sideOffset={8}>
             <FilterPopup className={styles.popup}>
-              <Menu.Input aria-label="Add Filter" placeholder="Search…" />
+              <Menu.Input
+                aria-label={t("filterAddLabel")}
+                placeholder={t("searchPlaceholder")}
+              />
               <Menu.FilterList className={styles.content}>
                 {groups.map((group, index) => (
                   <Fragment key={group.key}>
@@ -212,7 +223,7 @@ export function AddFilter({
                 ))}
                 {groups.length === 0 ? (
                   <Menu.Item disabled>
-                    <Menu.ItemLabel>No matches</Menu.ItemLabel>
+                    <Menu.ItemLabel>{t("noMatchesMessage")}</Menu.ItemLabel>
                   </Menu.Item>
                 ) : null}
               </Menu.FilterList>
@@ -299,7 +310,10 @@ export function OverlaySubmenu({
       label={overlay.label}
       detail={detail}
       popup={
-        <FilterPopup layout="content" aria-label={`${overlay.label} Filter`}>
+        <FilterPopup
+          layout="content"
+          aria-label={t("filterFieldPopupLabel", { field: overlay.label })}
+        >
           {overlay.id === "semantic" ? (
             <SemanticPanel search={query} />
           ) : (
@@ -344,7 +358,9 @@ function GroupSubmenu({
       icon={group.icon}
       label={group.label}
       popup={
-        <FilterPopup aria-label={`${group.label} Filters`}>
+        <FilterPopup
+          aria-label={t("filterGroupPopupLabel", { group: group.label })}
+        >
           {fields.map((field) => (
             <FieldSubmenu
               key={field}
@@ -374,7 +390,7 @@ export function FieldSubmenu({
     options: Array<FilterOption>;
   }) {
   const { query, onValueChange } = useMenuFilterQuery();
-  const label = FIELD_META[field].label;
+  const label = fieldLabel(field);
   const submenu = (
     <Submenu
       icon={fieldIcon(field)}
@@ -384,7 +400,7 @@ export function FieldSubmenu({
       popup={
         <FilterPopup
           layout={filterLayout(field, options.length)}
-          aria-label={`${label} Filter`}
+          aria-label={t("filterFieldPopupLabel", { field: label })}
         >
           <FilterEditor
             field={field}
@@ -484,7 +500,7 @@ function FieldValues({
           <Icon />
         </Menu.ItemIcon>
         <Menu.ItemLabel>
-          <span data-menu-breadcrumb="">{FIELD_META[field].label}</span>
+          <span data-menu-breadcrumb="">{fieldLabel(field)}</span>
           <span aria-hidden data-menu-breadcrumb-separator="">
             ›
           </span>

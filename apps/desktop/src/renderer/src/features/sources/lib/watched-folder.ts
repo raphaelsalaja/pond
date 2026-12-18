@@ -1,12 +1,15 @@
+import { messages } from "@shared/i18n";
 import { watchedFolderFlow } from "@/features/sources/state/watched-folder-flow";
 import { notify } from "@/shared/lib/toast";
 
+const t = messages("sources");
+
 /** Why a picked folder can't be watched. Nested folders would scan the same files twice. */
 const REFUSED: Record<"watched" | "inside" | "contains" | "library", string> = {
-  watched: "Pond already watches that folder.",
-  inside: "That folder is inside one Pond already watches.",
-  contains: "That folder holds one Pond already watches.",
-  library: "Pond can't watch its own library folder.",
+  watched: t("folderAlreadyWatchedMessage"),
+  inside: t("folderInsideWatchedMessage"),
+  contains: t("folderContainsWatchedMessage"),
+  library: t("folderIsLibraryMessage"),
 };
 
 /**

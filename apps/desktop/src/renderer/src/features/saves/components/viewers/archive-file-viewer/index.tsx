@@ -1,4 +1,5 @@
 import { Input } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { z } from "zod";
@@ -9,6 +10,8 @@ import { errorCopy } from "@/shared/lib/error-copy";
 import { formatBytes, formatPlural } from "@/shared/lib/format";
 import { archiveSafety } from "./archive";
 import styles from "./styles.module.css";
+
+const searchText = messages("search");
 
 interface ArchiveFileViewerProps {
   url: string;
@@ -146,7 +149,7 @@ export function ArchiveFileViewer({
                   <Input.Field
                     type="search"
                     value={query}
-                    placeholder="Search…"
+                    placeholder={searchText("placeholder")}
                     aria-label="Filter archive files"
                     onChange={(event) => setQuery(event.target.value)}
                   />

@@ -1,13 +1,16 @@
+import { messages } from "@shared/i18n";
 import { createTableColumnLayout } from "@/shared/lib/table-column-layout";
 
+const t = messages("sources");
+
 export const SOURCE_COLUMN_CATALOG = [
-  { id: "name", label: "Name" },
-  { id: "recent", label: "Recent Saves", sortable: false },
-  { id: "items", label: "Saves" },
-  { id: "lastSynced", label: "Last Fetch" },
-  { id: "status", label: "Status" },
-  { id: "source", label: "Source" },
-  { id: "type", label: "Type" },
+  { id: "name", label: t("nameLabel") },
+  { id: "recent", label: t("recentSavesTitle"), sortable: false },
+  { id: "items", label: t("savesLabel") },
+  { id: "lastSynced", label: t("lastFetchLabel") },
+  { id: "status", label: t("statusLabel") },
+  { id: "source", label: t("sourceLabel") },
+  { id: "type", label: t("typeLabel") },
 ] as const;
 
 export type SourceColumnId = (typeof SOURCE_COLUMN_CATALOG)[number]["id"];

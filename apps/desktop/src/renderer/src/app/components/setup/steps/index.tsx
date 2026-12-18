@@ -1,5 +1,7 @@
+import { messages } from "@shared/i18n";
+import { SHORTCUT_PLATFORM } from "@shared/shortcuts";
 import type { ComponentType, ReactNode } from "react";
-import { FILE_MANAGER, THIS_DEVICE } from "@/shared/lib/platform";
+import { IS_MAC } from "@/shared/lib/platform";
 import type { StepId, StepProps } from "../model";
 import { ThemeOptions, ThemePreview } from "./appearance";
 import { AssistantOptions, AssistantPreview } from "./assistant";
@@ -8,6 +10,8 @@ import { Features } from "./features";
 import { Imports } from "./import";
 import { Library, Links } from "./library";
 import { Mark, Owner } from "./welcome";
+
+const t = messages("onboarding");
 
 interface ProfileCopy {
   new: string;
@@ -37,70 +41,73 @@ export function stepSpec(id: StepId): StepSpec {
   return STEPS[id];
 }
 
+/** Names the file manager of this platform, as `FILE_MANAGER` does. */
+function libraryNewDescription(): string {
+  if (IS_MAC) return t("libraryNewDescriptionMac");
+  if (SHORTCUT_PLATFORM === "windows") return t("libraryNewDescriptionWindows");
+  return t("libraryNewDescriptionOther");
+}
+
 const STEPS = {
   welcome: {
     layout: "split",
     title: {
-      new: "Everyone Deserves Their Own Pond",
-      existing: "Welcome Back",
+      new: t("welcomeNewTitle"),
+      existing: t("welcomeExistingTitle"),
     },
     description: {
-      new: `Keep what you save on X, Instagram, Pinterest, and more in one folder on ${THIS_DEVICE}. Free, open source, and yours to keep.`,
-      existing:
-        "See what's new and check your setup. Nothing changes until you finish.",
+      new: IS_MAC
+        ? t("welcomeNewDescriptionMac")
+        : t("welcomeNewDescriptionComputer"),
+      existing: t("welcomeExistingDescription"),
     },
-    primary: same("Get Started"),
+    primary: same(t("welcomeStartLabel")),
     Lead: Mark,
     Aside: Owner,
     Body: Features,
   },
   customize: {
     layout: "bento",
-    title: same("Make It Yours"),
+    title: same(t("customizeTitle")),
     description: same(
-      `Choose what Pond does with your Saves. Everything runs on ${THIS_DEVICE}, and you can change it later in Settings.`,
+      IS_MAC ? t("customizeDescriptionMac") : t("customizeDescriptionComputer"),
     ),
-    primary: same("Continue"),
+    primary: same(t("continueLabel")),
     Body: Customize,
   },
   appearance: {
     layout: "split",
-    title: same("Pick a Look"),
-    description: same(
-      "Follow your system or choose light or dark. Each mode has its own theme.",
-    ),
-    primary: same("Continue"),
+    title: same(t("appearanceTitle")),
+    description: same(t("appearanceDescription")),
+    primary: same(t("continueLabel")),
     Aside: ThemeOptions,
     Body: ThemePreview,
   },
   assistant: {
     layout: "split",
-    title: same("Fish"),
-    description: same(
-      "Fish answer questions about your Library and tidy it on request. Pond doesn't bundle a chat model, so connect one you already use.",
-    ),
-    primary: same("Continue"),
+    title: same(t("assistantTitle")),
+    description: same(t("assistantDescription")),
+    primary: same(t("continueLabel")),
     Aside: AssistantOptions,
     Body: AssistantPreview,
   },
   library: {
     layout: "hero",
-    title: { new: "Create Your Library", existing: "Your Library" },
+    title: { new: t("libraryNewTitle"), existing: t("libraryExistingTitle") },
     description: {
-      new: `Your originals stay as regular files in this folder. Open them in ${FILE_MANAGER} or back them up like any other folder.`,
-      existing:
-        "Your Library stays where it is unless you move it. Every Save moves with it.",
+      new: libraryNewDescription(),
+      existing: t("libraryExistingDescription"),
     },
-    primary: { new: "Create Library", existing: "Open Library" },
+    primary: { new: t("libraryCreateLabel"), existing: t("libraryOpenLabel") },
     Body: Library,
   },
   import: {
     layout: "hero",
-    title: same("Bring Your Saves"),
+    title: same(t("importTitle")),
     description: same(
-      `Import from Eagle, mymind, your browser, or files on ${THIS_DEVICE}. Imports keep running after you finish, and you can import more from the New menu.`,
+      IS_MAC ? t("importDescriptionMac") : t("importDescriptionComputer"),
     ),
-    primary: { new: "Start Using Pond", existing: "Done" },
+    primary: { new: t("importStartLabel"), existing: t("importDoneLabel") },
     Body: Imports,
     Extras: Links,
   },

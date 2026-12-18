@@ -5,6 +5,7 @@ import {
   lightPresets,
 } from "@pond/schema/db";
 import { Settings, Toggle, ToggleGroup } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useId } from "react";
 import { ThemePresetSelect } from "@/features/settings";
 import { useResolvedTheme } from "@/shared/hooks/use-resolved-theme";
@@ -13,10 +14,12 @@ import { previewThemes } from "../../model";
 import type { Appearance, StepProps } from "../../model";
 import styles from "./styles.module.css";
 
+const t = messages("onboarding");
+
 const MODES: ReadonlyArray<{ value: Appearance; label: string }> = [
-  { value: "system", label: "System" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
+  { value: "system", label: t("appearanceSystemLabel") },
+  { value: "light", label: t("appearanceLightLabel") },
+  { value: "dark", label: t("appearanceDarkLabel") },
 ];
 
 const LIGHT_PRESETS = lightPresets();
@@ -28,7 +31,9 @@ export function ThemeOptions({ choices, update }: StepProps) {
     <Settings.List className={styles.list}>
       <Settings.Item>
         <Settings.ItemDetails>
-          <Settings.ItemTitle id={modeId}>Mode</Settings.ItemTitle>
+          <Settings.ItemTitle id={modeId}>
+            {t("appearanceModeTitle")}
+          </Settings.ItemTitle>
         </Settings.ItemDetails>
         <Settings.ItemControl>
           <ToggleGroup
@@ -49,14 +54,16 @@ export function ThemeOptions({ choices, update }: StepProps) {
       </Settings.Item>
       <Settings.Item disabled={choices.appearance === "dark"}>
         <Settings.ItemDetails>
-          <Settings.ItemTitle>Light Theme</Settings.ItemTitle>
+          <Settings.ItemTitle>
+            {t("appearanceLightThemeTitle")}
+          </Settings.ItemTitle>
           <Settings.ItemDescription>
-            Used in light mode.
+            {t("appearanceLightThemeDescription")}
           </Settings.ItemDescription>
         </Settings.ItemDetails>
         <Settings.ItemControl>
           <ThemePresetSelect
-            aria-label="Light Theme"
+            aria-label={t("appearanceLightThemeTitle")}
             presets={LIGHT_PRESETS}
             value={choices.lightPreset}
             customDef={
@@ -74,14 +81,16 @@ export function ThemeOptions({ choices, update }: StepProps) {
       </Settings.Item>
       <Settings.Item disabled={choices.appearance === "light"}>
         <Settings.ItemDetails>
-          <Settings.ItemTitle>Dark Theme</Settings.ItemTitle>
+          <Settings.ItemTitle>
+            {t("appearanceDarkThemeTitle")}
+          </Settings.ItemTitle>
           <Settings.ItemDescription>
-            Used in dark mode.
+            {t("appearanceDarkThemeDescription")}
           </Settings.ItemDescription>
         </Settings.ItemDetails>
         <Settings.ItemControl>
           <ThemePresetSelect
-            aria-label="Dark Theme"
+            aria-label={t("appearanceDarkThemeTitle")}
             presets={DARK_PRESETS}
             value={choices.darkPreset}
             customDef={
