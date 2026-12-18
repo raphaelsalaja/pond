@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import {
   mkdtemp,
+  open,
   readFile,
   rm,
   stat,
@@ -25,6 +26,17 @@ async function lockPath(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "pond-file-lock-"));
   dirs.push(dir);
   return join(dir, "index.db.memory-lock");
+}
+
+/** The error Windows gives when opening a file another holder is still deleting. */
+function deletePending(): Error {
+  return Object.assign(new Error("EPERM: operation not permitted"), {
+    code: "EPERM",
+  });
+}
+
+async function refuseOpen(): Promise<never> {
+  throw deletePending();
 }
 
 /** The pid of a process that has already exited. */
@@ -156,6 +168,33 @@ describe("file lock", () => {
       locked: true,
       value: "mine",
     });
+  });
+
+  it("retries an open Windows refuses while another holder deletes the lock", async () => {
+    const path = await lockPath();
+    let opens = 0;
+    const openNewFile = async (file: string) => {
+      opens += 1;
+      if (opens === 1) throw deletePending();
+      return open(file, "wx");
+    };
+    expect(
+      await withFileLock(path, async () => "mine", { openNewFile }),
+    ).toEqual({
+      locked: true,
+      value: "mine",
+    });
+    expect(opens).toBe(2);
+  });
+
+  it("throws a permission error that outlasts the wait", async () => {
+    const path = await lockPath();
+    await expect(
+      withFileLock(path, async () => "never", {
+        waitMs: 50,
+        openNewFile: refuseOpen,
+      }),
+    ).rejects.toThrow("EPERM");
   });
 
   it("gives up when a live process keeps the lock", async () => {

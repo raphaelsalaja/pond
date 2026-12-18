@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { FileHandle } from "node:fs/promises";
 import { open, readFile, rm, stat, utimes } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import log from "electron-log/main.js";
@@ -10,8 +11,20 @@ const WAIT_MS = 10_000;
 const STALE_MS = 30_000;
 
 type RemoveFile = (path: string) => Promise<void>;
+type OpenNewFile = (path: string) => Promise<FileHandle>;
+
+/** How lock files are made and deleted; tests swap these to widen races and inject errors. */
+type LockFiles = { openNewFile: OpenNewFile; removeFile: RemoveFile };
 
 const removeLockFile: RemoveFile = (path) => rm(path, { force: true });
+const openNewLockFile: OpenNewFile = (path) => open(path, "wx");
+
+/**
+ * Windows refuses to open a file another holder is still deleting with EPERM
+ * or EBUSY, not EEXIST. That clears in milliseconds; a real permission error
+ * doesn't, so these are retried only until the wait runs out.
+ */
+const DELETING_CODES = new Set(["EPERM", "EBUSY"]);
 
 const ErrorCodeSchema = z.object({ code: z.string() });
 
@@ -67,9 +80,13 @@ async function removeIfStill(
 }
 
 /** Creates the file at `path` holding `text`, or reports that one is already there. */
-async function create(path: string, text: string): Promise<boolean> {
+async function create(
+  path: string,
+  text: string,
+  openNewFile: OpenNewFile,
+): Promise<boolean> {
   try {
-    const handle = await open(path, "wx");
+    const handle = await openNewFile(path);
     try {
       await handle.writeFile(text, "utf8");
     } finally {
@@ -96,11 +113,11 @@ function ownText(): string {
 async function takeOver(
   path: string,
   stale: string,
-  removeFile: RemoveFile,
+  { openNewFile, removeFile }: LockFiles,
 ): Promise<boolean> {
   const guard = `${path}.takeover`;
   const text = ownText();
-  if (!(await create(guard, text))) {
+  if (!(await create(guard, text, openNewFile))) {
     /** A takeover takes milliseconds; a takeover file whose owner died is cleared like a lock. */
     const abandoned = await staleText(guard);
     if (abandoned === null) return false;
@@ -119,14 +136,19 @@ async function takeOver(
 async function acquire(
   path: string,
   waitMs: number,
-  removeFile: RemoveFile,
+  files: LockFiles,
 ): Promise<string | null> {
   const deadline = Date.now() + waitMs;
   const text = ownText();
   for (;;) {
-    if (await create(path, text)) return text;
-    const stale = await staleText(path);
-    if (stale !== null && (await takeOver(path, stale, removeFile))) continue;
+    try {
+      if (await create(path, text, files.openNewFile)) return text;
+      const stale = await staleText(path);
+      if (stale !== null && (await takeOver(path, stale, files))) continue;
+    } catch (cause) {
+      const deleting = DELETING_CODES.has(errorCode(cause) ?? "");
+      if (!deleting || Date.now() >= deadline) throw cause;
+    }
     if (Date.now() >= deadline) return null;
     await sleep(RETRY_MS);
   }
@@ -142,15 +164,18 @@ export async function withFileLock<T>(
   {
     waitMs = WAIT_MS,
     removeFile = removeLockFile,
+    openNewFile = openNewLockFile,
     heartbeatMs,
   }: {
     waitMs?: number;
     /** How lock files are deleted; a test slows it to widen the gap a takeover must close. */
     removeFile?: RemoveFile;
+    /** How lock files are created; a test fails it the way Windows does mid-delete. */
+    openNewFile?: OpenNewFile;
     heartbeatMs?: number;
   } = {},
 ): Promise<{ locked: true; value: T } | { locked: false }> {
-  const held = await acquire(path, waitMs, removeFile);
+  const held = await acquire(path, waitMs, { openNewFile, removeFile });
   if (held === null) return { locked: false };
   const heartbeat = heartbeatMs
     ? setInterval(() => {
