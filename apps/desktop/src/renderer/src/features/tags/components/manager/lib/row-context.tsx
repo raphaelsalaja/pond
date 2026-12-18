@@ -123,9 +123,7 @@ export function TagRowProvider({
     const actions: TagMenuActions = {
       name,
       groups,
-      mergeTargets: tags.filter(
-        (candidate) => candidate.toLowerCase() !== name.toLowerCase(),
-      ),
+      mergeTargets: tags.filter((candidate) => candidate !== name),
       inGroup,
       starred: row.kind === "tag" && row.tag.starred,
       onFilter: openTagItems,

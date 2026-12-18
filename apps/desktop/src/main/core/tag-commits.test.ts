@@ -218,6 +218,26 @@ describe.skipIf(!nativeSqliteAvailable())(
       },
     );
 
+    it("keeps a group membership another Mac added before a merge and Undo", async () => {
+      await createTag({ name: "second" });
+      await createGroup({ name: "Ideas" });
+      await addTagsToGroup(["first"], "Ideas");
+      const data = readTagsFile();
+      const [group] = await listGroups();
+      const second = data.tags.find((tag) => tag.name === "second");
+      if (!group || !second) throw new Error("Missing tag fixture");
+      const member = { tagId: second.id, groupId: group.id, sortOrder: 7 };
+      writeBundleJson(tagsFile(), {
+        ...data,
+        members: [...data.members, member],
+      });
+
+      await mergeTags(["first"], "second");
+      expect(await undo()).toBe(true);
+      expect(readTagsFile().members).toContainEqual(member);
+      expect((await listGroups())[0]?.tagNames).toEqual(["first", "second"]);
+    });
+
     it("keeps a tag another Mac added", async () => {
       syncFromAnotherMac((tags) => [...tags, remoteTag]);
 

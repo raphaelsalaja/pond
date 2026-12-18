@@ -5,8 +5,8 @@ export type TagEntity = "tag" | "group";
 export interface TagClient {
   create: (kind: TagEntity, name: string) => Promise<void>;
   rename: (kind: TagEntity, from: string, to: string) => Promise<void>;
-  deleteTag: (name: string) => Promise<void>;
-  merge: (from: string, to: string) => Promise<void>;
+  deleteTags: (names: Array<string>) => Promise<void>;
+  merge: (from: Array<string>, to: string) => Promise<void>;
   addToGroup: (tag: string, group: string) => Promise<void>;
   removeFromGroup: (tag: string, group: string) => Promise<void>;
 }
@@ -28,18 +28,13 @@ export function createTagOperations(client: TagClient) {
       await client.rename(kind, from, to);
     },
     async deleteTags(names: Array<string>) {
-      for (const name of names) {
-        await client.deleteTag(name);
-      }
+      if (names.length) await client.deleteTags(names);
     },
     async mergeTags(names: Array<string>, raw: string) {
-      const to = normalizeLabelName(raw);
+      const to = raw.trim();
       if (!to) return;
-      for (const name of names) {
-        if (name.toLowerCase() !== to.toLowerCase()) {
-          await client.merge(name, to);
-        }
-      }
+      const sources = names.filter((name) => name !== to);
+      if (sources.length) await client.merge(sources, to);
     },
     async addToGroup(tag: string, group: string) {
       await client.addToGroup(tag, group);

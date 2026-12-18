@@ -280,12 +280,12 @@ export interface QueryInputs
   "folders.fileFromInbox": { saveIds: Array<string>; folderIds: Array<string> };
   "tags.create": NameInput;
   "tags.rename": RenameInput;
-  "tags.merge": RenameInput;
+  "tags.merge": { from: string | Array<string>; to: string };
   "tags.update": {
     name: string;
     patch: { starred?: boolean; description?: string | null };
   };
-  "tags.delete": NameInput;
+  "tags.delete": { name: string | Array<string> };
   "tags.convertToGroup": NameInput;
   "tags.setForSave": { saveId: string; tags: Array<string> };
   "settings.setVideoDownload": Partial<VideoDownloadSettings> & {

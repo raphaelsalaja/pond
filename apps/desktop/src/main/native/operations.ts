@@ -2,7 +2,11 @@ import { createHash } from "node:crypto";
 import type { Prefs } from "@pond/schema";
 import type { ApiOperationRequest } from "@pond/schema/api";
 import { z } from "zod";
-import { ReversibleBulkEditSchema } from "../../shared/bulk-contracts";
+import {
+  ReversibleBulkEditSchema,
+  TagNameSchema,
+  TagSelectionSchema,
+} from "../../shared/bulk-contracts";
 import { MCP_ACCESS_OFF } from "../core/agent/mcp-access";
 import {
   listOperations,
@@ -49,7 +53,10 @@ function requireEdit(agent: Prefs["agent"]) {
 
 export function nativeOperations(
   readPrefs: () => Promise<Prefs>,
-  tagSaveIds: (name: string) => Promise<Array<string>>,
+  tagSaveIds: (
+    names: string | Array<string>,
+    to?: string,
+  ) => Promise<Array<string>>,
 ): OperationPorts {
   async function searchAccess() {
     const { agent } = await readPrefs();
@@ -83,14 +90,14 @@ export function nativeOperations(
     if (effect === "links" && Array.isArray(args.urls))
       return { count: args.urls.length, scope: "mcp" };
     if (effect === "tagName" || effect === "tagSource") {
-      const tag = z
-        .string()
-        .trim()
-        .min(1)
-        .safeParse(effect === "tagName" ? args.name : args.from);
+      const tag = TagSelectionSchema.safeParse(
+        effect === "tagName" ? args.name : args.from,
+      );
       if (!tag.success)
         throw new PondError("invalid_request", "Enter a tag name.");
-      const ids = await tagSaveIds(tag.data);
+      const to =
+        entry.name === "tags.merge" ? TagNameSchema.parse(args.to) : undefined;
+      const ids = await tagSaveIds(tag.data, to);
       return {
         count: ids.length,
         scope:
