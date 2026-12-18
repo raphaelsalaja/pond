@@ -5,7 +5,7 @@
   flex-direction: column;
 
   /* The dragged width, kept between a viewing measure and what leaves the grid a column of cards. */
-  width: clamp(320px, var(--save-split-track, 50%), calc(100% - 280px));
+  width: clamp(440px, var(--save-split-track, 50%), calc(100% - 280px));
   min-width: 0;
   min-height: 0;
   background: var(--ds-background-primary);

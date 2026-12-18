@@ -1,6 +1,6 @@
 /**
  * Turns on Split View (#1360) and browses the Library beside the open Save:
- * a click opens the card beside the grid, arrows move through the grid and
+ * Enter opens the selected card beside the grid, arrows move through the grid and
  * the viewer follows, Enter moves into the viewer, Esc hands focus back to
  * the grid and a second Esc closes the viewer. Then drags the pane's edge as
  * wide as it goes, leaving the grid a column of cards. Throws when the viewer
@@ -40,9 +40,10 @@ exports.run = async (ctx) => {
 
   await ctx.key("Mod+Alt+S");
   await ctx.click("[data-save-id]");
+  await ctx.key("Enter");
   await ctx.waitFor(VIEWER);
   await ctx.wait(1200);
-  const first = await expectState("click opens beside the grid", (s) =>
+  const first = await expectState("Enter opens beside the grid", (s) =>
     s.open ? (s.focus === "grid" ? null : "focus left the grid") : "no viewer",
   );
   await ctx.shot(`01-side-by-side-${ctx.theme}`);

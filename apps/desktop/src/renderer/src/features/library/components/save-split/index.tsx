@@ -6,8 +6,8 @@ import styles from "./styles.module.css";
 
 export { useSaveSplitMemory } from "./memory";
 
-/** The narrowest the viewer gets beside the grid. */
-export const SAVE_SPLIT_MIN_WIDTH = 320;
+/** The narrowest the viewer gets beside the grid, where its tools still fit in one row. */
+export const SAVE_SPLIT_MIN_WIDTH = 440;
 /** What the grid keeps beside the widest viewer, room for a column of cards. */
 const GRID_MIN_WIDTH = 280;
 /** The viewer's share of the row until its edge is dragged. */
