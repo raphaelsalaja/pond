@@ -97,8 +97,11 @@ describe("portable library organization", () => {
       layout: "list",
       icon: "album",
       randomSeed: "source-seed",
-      manualOrder: ["target-save"],
+      manualOrder: [],
     });
+    expect(
+      Object.keys(merged.folderViews["new-folder"]?.positions ?? {}),
+    ).toEqual(["target-save"]);
     expect(merged.folderRules["new-folder"]).toEqual({
       automaticTags: ["Print"],
     });

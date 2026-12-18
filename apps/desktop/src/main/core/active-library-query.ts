@@ -1,3 +1,4 @@
+import { customOrder } from "../../shared/custom-order";
 import type { LibraryQueryRequest } from "../../shared/library-query";
 import { getDb } from "../db";
 import { resolvePaths } from "../paths";
@@ -18,7 +19,7 @@ async function activeScope(request: LibraryQueryRequest) {
     await getDb(),
     activeLibraryId(),
     request,
-    request.sortKey === "manual" ? (view?.manualOrder ?? []) : [],
+    request.sortKey === "manual" ? customOrder(view) : [],
     view?.pinnedIds ?? [],
   ] as const;
 }

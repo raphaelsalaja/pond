@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DeepPartial } from "@pond/schema/db";
 import { EMPTY_QUERY } from "@pond/schema/filters";
+import { mergeJson } from "@pond/sync";
 import Database from "better-sqlite3";
 import { app } from "electron";
 import {
@@ -14,10 +15,13 @@ import {
   expect,
   it,
 } from "vitest";
+import { z } from "zod";
 import type { ArrangeTarget } from "../../shared/arrange-target";
+import { customOrder } from "../../shared/custom-order";
 import { closeDb, getDb, getGlobalDb } from "../db";
+import { writeBundleJson } from "../lib/library-config";
 import { writeLibraryPointer } from "../lib/library-pointer";
-import { invalidatePaths } from "../paths";
+import { invalidatePaths, resolvePaths } from "../paths";
 import { queryActiveLibraryPage } from "./active-library-query";
 import { arrangeFolderSaves } from "./folder-arrangement";
 import {
@@ -81,7 +85,16 @@ const view = (folder: FolderView) =>
   setPrefs({ folderViews: { folder: { sortKey: "manual", ...folder } } });
 
 const order = async () =>
-  (await getPrefs()).folderViews.folder?.manualOrder.join(" ");
+  customOrder((await getPrefs()).folderViews.folder).join(" ");
+
+/** The Library's preferences as Library Sync sees them in `settings.json`. */
+const settings = () => z.json().parse(readBundlePondPrefs());
+
+/** Puts back what `settings.json` held, as a Mac that hasn't heard of a change would have it. */
+function restore(value: z.infer<ReturnType<typeof z.json>>) {
+  writeBundleJson(resolvePaths().settingsFile, value);
+  invalidatePrefs();
+}
 
 const move = (saveIds: Array<string>, target: ArrangeTarget) =>
   arrangeFolderSaves({ folderId: "folder", saveIds, target });
@@ -152,7 +165,11 @@ describe.skipIf(!nativeSqliteAvailable())("arranging a Folder", () => {
 
     expect(await shown()).toBe("d c b a e f");
     await move(["f"], "start");
-    expect(await order()).toBe("f d c b a e");
+    expect(await order()).toBe("f d c b a");
+    expect(await shown()).toBe("f d c b a e");
+
+    await move(["a"], "end");
+    expect(await order()).toBe("f d c b e a");
   });
 
   it("leaves pinned Saves out of a move and shows them first", async () => {
@@ -200,6 +217,67 @@ describe.skipIf(!nativeSqliteAvailable())("arranging a Folder", () => {
     await move(["a"], "start");
 
     expect(await order()).toBe("a d c b");
+  });
+
+  it("keeps the order of a Folder arranged before Saves had keys", async () => {
+    await view({ manualOrder: ["c", "b", "elsewhere", "d", "a"] });
+    (await getDb()).$raw.exec("update saves set deleted_at = 1 where id = 'b'");
+    expect(await shown()).toBe("c d a");
+
+    await move(["a"], { id: "d", place: "before" });
+    await move(["a"], { id: "d", place: "after" });
+
+    const stored = (await getPrefs()).folderViews.folder;
+    expect(stored?.manualOrder).toEqual(["c", "b", "elsewhere", "d", "a"]);
+    expect(Object.keys(stored?.positions ?? {})).toEqual(["a"]);
+    expect(await order()).toBe("c b elsewhere d a");
+    expect(await shown()).toBe("c d a");
+  });
+
+  it("writes keys only for the Saves that moved", async () => {
+    await view({ manualOrder: ["a", "b", "c", "d"] });
+    await move(["a"], "end");
+    const before = (await getPrefs()).folderViews.folder?.positions ?? {};
+
+    await move(["b", "c"], { id: "a", place: "after" });
+
+    const after = (await getPrefs()).folderViews.folder?.positions ?? {};
+    expect(await order()).toBe("d a b c");
+    expect(Object.keys(after).filter((id) => after[id] !== before[id])).toEqual(
+      ["b", "c"],
+    );
+  });
+
+  it.each([
+    ["before Saves had keys", { manualOrder: ["a", "b", "c", "d"] }],
+    ["with keys", { positions: { a: "1", b: "2", c: "3", d: "4" } }],
+  ])("keeps the moves two Macs made at the same time, %s", async (_, start) => {
+    await view(start);
+    const base = settings();
+    await move(["d"], "start");
+    const first = settings();
+    restore(base);
+    await move(["b"], "end");
+    const second = settings();
+
+    for (const merged of [
+      mergeJson(base, first, second, false),
+      mergeJson(base, second, first, false),
+    ]) {
+      restore(merged);
+      expect(await shown()).toBe("d a c b");
+    }
+  });
+
+  it("keeps two Saves another Mac gave the same key apart, and moves between them", async () => {
+    await view({ positions: { a: "1", c: "V", b: "V", d: "z" } });
+    expect(await shown()).toBe("a b c d");
+
+    await move(["d"], { id: "c", place: "before" });
+
+    expect(await shown()).toBe("a b d c");
+    const positions = (await getPrefs()).folderViews.folder?.positions ?? {};
+    expect(new Set(Object.values(positions)).size).toBe(4);
   });
 
   it("changes nothing when the target left the Folder or the Folder is gone", async () => {
