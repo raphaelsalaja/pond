@@ -5,18 +5,52 @@ import type { SyncSchedule } from "@shared/sync-schedule";
 import { useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { AnimateHeight } from "@/shared/components/animate-height";
+import { THIS_DEVICE } from "@/shared/lib/platform";
 import { savePrefsSection, usePrefs } from "@/shared/state/prefs";
 import styles from "./styles.module.css";
 
 export function ScheduleSection() {
   const [sync, , loaded] = usePrefs("sync");
   return (
-    <ScheduleEditor
-      initial={loaded ? (sync.cron ?? DEFAULT_SYNC_CRON) : null}
-      onSave={(cron) => savePrefsSection("sync", { cron })}
-    >
-      <LaunchFetchItem initial={loaded ? sync.launch : null} />
-    </ScheduleEditor>
+    <div className={styles.editor}>
+      <ScheduleEditor
+        initial={loaded ? (sync.cron ?? DEFAULT_SYNC_CRON) : null}
+        onSave={(cron) => savePrefsSection("sync", { cron })}
+      >
+        <LaunchFetchItem initial={loaded ? sync.launch : null} />
+      </ScheduleEditor>
+      <Settings.List>
+        <DeviceFetchItem />
+      </Settings.List>
+    </div>
+  );
+}
+
+function DeviceFetchItem() {
+  const [system, patch, loaded] = usePrefs("system");
+  return (
+    <Settings.Item>
+      <Settings.ItemDetails>
+        <Settings.ItemTitle id="device-fetch-title">
+          Fetch on {THIS_DEVICE}
+        </Settings.ItemTitle>
+        <Settings.ItemDescription id="device-fetch-description">
+          Set separately on each computer. When off, manual and extension saves
+          still work.
+        </Settings.ItemDescription>
+      </Settings.ItemDetails>
+      <Settings.ItemControl>
+        <Switch.Root
+          aria-labelledby="device-fetch-title"
+          aria-describedby="device-fetch-description"
+          checked={system.fetchOnThisDevice}
+          disabled={!loaded}
+          onCheckedChange={(fetchOnThisDevice) =>
+            void patch({ fetchOnThisDevice })
+          }
+        />
+      </Settings.ItemControl>
+    </Settings.Item>
   );
 }
 

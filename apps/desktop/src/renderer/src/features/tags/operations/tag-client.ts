@@ -14,11 +14,13 @@ const client: TagClient = {
       { from, to },
     );
   },
-  async deleteTag(name) {
-    await window.pond.query("tags.delete", { name });
+  async deleteTags(name) {
+    const result = await window.pond.query("tags.delete", { name });
+    if (!result.ok) throw new Error(result.error);
   },
   async merge(from, to) {
-    await window.pond.query("tags.merge", { from, to });
+    const result = await window.pond.query("tags.merge", { from, to });
+    if (!result.ok) throw new Error(result.error);
   },
   async addToGroup(tag, group) {
     await window.pond.query("tagGroups.addTags", { tags: [tag], group });

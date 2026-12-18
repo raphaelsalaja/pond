@@ -282,6 +282,7 @@ const windowSlice = z.object({
 });
 
 const system = z.object({
+  fetchOnThisDevice: z.boolean().catch(true),
   proxyMode: z.enum(["system", "direct", "manual"]).catch("system"),
   proxyUrl: z.string().catch(""),
   hardwareAcceleration: z.boolean().catch(true),

@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  TagNameSchema,
+  TagSelectionSchema,
+} from "../../../shared/bulk-contracts";
 import type { QueryResult } from "../../../shared/query-contracts";
 import {
   NullableStringParam,
@@ -8,9 +12,8 @@ import {
 } from "./params";
 import type { QueryHandlerMap } from "./params";
 
-const TagName = z.string().trim().min(1);
-const NameParams = z.strictObject({ name: TagName });
-const RenameParams = z.strictObject({ from: TagName, to: TagName });
+const NameParams = z.strictObject({ name: TagNameSchema });
+const RenameParams = z.strictObject({ from: TagNameSchema, to: TagNameSchema });
 
 export const tagsQueries = {
   "tags.list": query(
@@ -34,10 +37,13 @@ export const tagsQueries = {
     return await renameTag(params.from, params.to);
   }),
 
-  "tags.merge": query(RenameParams, async (params) => {
-    const { mergeTags } = await import("../../core/tags");
-    return await mergeTags(params.from, params.to);
-  }),
+  "tags.merge": query(
+    RenameParams.extend({ from: TagSelectionSchema }),
+    async (params) => {
+      const { mergeTags } = await import("../../core/tags");
+      return await mergeTags(params.from, params.to);
+    },
+  ),
 
   "tags.update": query(
     z.object({
@@ -60,10 +66,13 @@ export const tagsQueries = {
     },
   ),
 
-  "tags.delete": query(NameParams, async (params) => {
-    const { deleteTag } = await import("../../core/tags");
-    return await deleteTag(params.name);
-  }),
+  "tags.delete": query(
+    NameParams.extend({ name: TagSelectionSchema }),
+    async (params) => {
+      const { deleteTag } = await import("../../core/tags");
+      return await deleteTag(params.name);
+    },
+  ),
 
   "tags.convertToGroup": query(
     NameParams,

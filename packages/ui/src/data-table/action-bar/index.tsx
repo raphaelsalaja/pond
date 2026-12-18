@@ -27,20 +27,22 @@ export function DataTableActionBar<T extends RowData>({
   className?: string;
 }) {
   const { selectionStore, actions } = useDataTable<T>();
-  const count = useSelector(selectionStore, (s) => s.selectedIds.size);
-  if (count === 0) return null;
+  const selectedIds = useSelector(selectionStore, (s) => s.selectedIds);
+  if (selectedIds.size === 0) return null;
   const selection: ActionBarSelection = {
-    count,
-    ids: Array.from(selectionStore.state.selectedIds),
+    count: selectedIds.size,
+    ids: Array.from(selectedIds),
     clear: actions.clearSelection,
   };
+  const content = isActionBarRender(children) ? children(selection) : children;
+  if (content === null) return null;
   return (
     <div
       className={cn(styles.bar, className)}
       role="toolbar"
       aria-label="Bulk Actions"
     >
-      {isActionBarRender(children) ? children(selection) : children}
+      {content}
     </div>
   );
 }

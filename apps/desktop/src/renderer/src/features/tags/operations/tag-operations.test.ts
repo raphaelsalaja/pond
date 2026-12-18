@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createTagOperations } from "./tag-operations";
 import type { TagClient, TagEntity } from "./tag-operations";
 
@@ -29,15 +29,19 @@ function setup() {
         groups.set(to, members);
       }
     },
-    async deleteTag(name) {
-      tags.delete(name);
-      for (const members of groups.values()) members.delete(name);
+    async deleteTags(names) {
+      for (const name of names) {
+        tags.delete(name);
+        for (const members of groups.values()) members.delete(name);
+      }
     },
-    async merge(from, to) {
-      tags.delete(from);
-      tags.add(to);
-      for (const members of groups.values())
-        if (members.delete(from)) members.add(to);
+    async merge(sources, to) {
+      for (const from of sources) {
+        tags.delete(from);
+        tags.add(to);
+        for (const members of groups.values())
+          if (members.delete(from)) members.add(to);
+      }
     },
     async addToGroup(tag, group) {
       const members = groups.get(group);
@@ -48,7 +52,7 @@ function setup() {
       groups.get(group)?.delete(tag);
     },
   };
-  return { tags, groups, operations: createTagOperations(client) };
+  return { tags, groups, client, operations: createTagOperations(client) };
 }
 
 describe("tag operations", () => {
@@ -91,6 +95,33 @@ describe("tag operations", () => {
     expect(groups.get("Motion")).toEqual(new Set(["Animation"]));
     await operations.moveToGroup("Animation", "Motion", "Motion");
     expect(groups.get("Motion")).toEqual(new Set(["Animation"]));
+  });
+
+  it("submits the selection in one call for each cleanup", async () => {
+    const { client, operations } = setup();
+    const merge = vi.spyOn(client, "merge");
+    const remove = vi.spyOn(client, "deleteTags");
+    await operations.mergeTags(["Animation", "Typography", "Design"], "Design");
+    expect(merge).toHaveBeenCalledExactlyOnceWith(
+      ["Animation", "Typography"],
+      "Design",
+    );
+    await operations.deleteTags(["Design", "Motion"]);
+    expect(remove).toHaveBeenCalledExactlyOnceWith(["Design", "Motion"]);
+  });
+
+  it("passes a legacy destination to the Library without renaming it", async () => {
+    const { client, operations } = setup();
+    const merge = vi.spyOn(client, "merge");
+    await operations.mergeTags(["C", "Cpp", "C++"], " C++ ");
+    expect(merge).toHaveBeenCalledExactlyOnceWith(["C", "Cpp"], "C++");
+  });
+
+  it("lets the Library distinguish existing tags that differ only in case", async () => {
+    const { client, operations } = setup();
+    const merge = vi.spyOn(client, "merge");
+    await operations.mergeTags(["Motion", "motion"], "Motion");
+    expect(merge).toHaveBeenCalledExactlyOnceWith(["motion"], "Motion");
   });
 
   it("merges selected tags without merging the target into itself", async () => {

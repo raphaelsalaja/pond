@@ -133,6 +133,10 @@ const badEdits: Array<[string, JsonObject]> = [
   ["folders.addSaves", { saveIds: ["a"], folderId: null }],
   ["folders.createWithSaves", { saveIds: ["a"], name: false }],
   ["tags.rename", { from: "old" }],
+  ["tags.rename", { from: ["a", "b"], to: "new" }],
+  ["tags.merge", { from: ["a", " "], to: "new" }],
+  ["tags.delete", { name: [] }],
+  ["tags.delete", { name: ["a", "b"], dryRun: true }],
   ["tags.merge", { from: "old", to: 1 }],
   ["tags.delete", { name: "old", dryRun: true }],
   [
@@ -256,6 +260,22 @@ it.each([
     expect(changes).toEqual(["saves.bulkEdit"]);
   },
 );
+
+it("rejects a bulk tag preview if the affected Saves change but the count stays the same", async () => {
+  const { ports, tagged, changes } = fixture();
+  const request = {
+    operation: "tags.delete",
+    arguments: { name: ["red", "blue"] },
+  };
+  const { token } = tokenSchema.parse(await ports.preview(request));
+  tagged[0] = "b";
+  await expect(
+    ports.run({ ...request, token, expectedCount: 1 }),
+  ).rejects.toMatchObject({
+    code: "stale_preview",
+  });
+  expect(changes).toEqual([]);
+});
 
 it("counts the Saves behind a tag", async () => {
   const { ports, tagged } = fixture();

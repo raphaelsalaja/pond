@@ -6,6 +6,13 @@
   outline: none;
 }
 
+/* UI SDK's trigger menu registers these properties as non-inheriting for the
+   whole document. Base UI measures the positioner and sizes the popup inside it. */
+:where(.positioner) > * {
+  --available-height: inherit;
+  --available-width: inherit;
+}
+
 .backdrop {
   position: fixed;
   inset: 0;
