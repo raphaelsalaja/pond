@@ -1,5 +1,6 @@
 import { IconNote } from "@pond/icons";
 import { Chip } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useMentionedBy } from "@/features/saves/hooks/use-mentioned-by";
 import {
   useRetainedSaves,
@@ -10,6 +11,8 @@ import { displayTitleForSave } from "@/features/saves/lib/text";
 import { DetailSection } from "../detail-section";
 import styles from "./styles.module.css";
 
+const t = messages("saveDetails");
+
 /** The Notes that link to this Save with an `@` mention or a `[[` link. */
 export function MentionedIn({ saveId }: { saveId: string }) {
   const ids = useMentionedBy(saveId);
@@ -17,8 +20,8 @@ export function MentionedIn({ saveId }: { saveId: string }) {
   const notes = useSavesById(ids);
   if (notes.length === 0) return null;
   return (
-    <DetailSection title="Mentioned In">
-      <ul className={styles.list} aria-label="Mentioned In">
+    <DetailSection title={t("mentionedInLabel")}>
+      <ul className={styles.list} aria-label={t("mentionedInLabel")}>
         {notes.map((note) => (
           <li key={note.id} className={styles.item}>
             <Chip.Link
@@ -31,7 +34,9 @@ export function MentionedIn({ saveId }: { saveId: string }) {
               <Chip.Icon>
                 <IconNote />
               </Chip.Icon>
-              <Chip.Label>{displayTitleForSave(note) || "Untitled"}</Chip.Label>
+              <Chip.Label>
+                {displayTitleForSave(note) || t("untitledPlaceholder")}
+              </Chip.Label>
             </Chip.Link>
           </li>
         ))}

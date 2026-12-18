@@ -1,6 +1,7 @@
 import { IconEyeSlash, IconSidebarEdit } from "@pond/icons";
 import type { SidebarSection } from "@pond/schema";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useState } from "react";
 import {
   SIDEBAR_SECTION_LABELS,
@@ -12,6 +13,8 @@ import {
 } from "@/shared/components/spec-context-menu";
 import type { SpecMenuChromeProps } from "@/shared/components/spec-context-menu";
 import { SidebarCustomizationDialog } from "../sidebar-customization-dialog";
+
+const t = messages("libraryMenus");
 
 interface SidebarSectionMenuProps extends SpecMenuChromeProps {
   section: SidebarSection;
@@ -28,12 +31,14 @@ function useSectionMenu(
       ...buildItems(),
       { type: "separator" },
       {
-        label: `Hide ${SIDEBAR_SECTION_LABELS[section]}`,
+        label: t("sidebarHideSectionLabel", {
+          section: SIDEBAR_SECTION_LABELS[section],
+        }),
         icon: <IconEyeSlash />,
         onClick: () => setSidebarSectionVisible(section, false),
       },
       {
-        label: "Customize Sidebar",
+        label: t("customizeSidebarLabel"),
         icon: <IconSidebarEdit />,
         onClick: () => setCustomizing(true),
       },

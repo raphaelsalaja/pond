@@ -13,6 +13,7 @@ import {
 import type { Prefs } from "@pond/schema";
 import { Sidebar } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useState } from "react";
 import type { ReactElement } from "react";
 import {
@@ -31,6 +32,8 @@ import {
 } from "@/shared/components/spec-context-menu";
 import { shortcutGlyphs } from "@/shared/lib/shortcuts";
 import { usePrefs } from "@/shared/state/prefs";
+
+const t = messages("libraryMenus");
 
 type SidebarPrefs = Prefs["sidebar"];
 
@@ -58,14 +61,14 @@ export function sidebarMenuItems({
 
   return [
     {
-      label: "Customize Sidebar",
+      label: t("customizeSidebarLabel"),
       icon: <IconSidebarEdit />,
       onClick: customize,
     },
     { type: "separator" },
     {
       type: "submenu",
-      label: "Sections",
+      label: t("sidebarSectionsLabel"),
       icon: <IconLayers />,
       items: SIDEBAR_SECTIONS.map((section) => ({
         type: "checkbox",
@@ -78,7 +81,7 @@ export function sidebarMenuItems({
     },
     {
       type: "submenu",
-      label: "Show Hidden",
+      label: t("sidebarShowHiddenLabel"),
       icon: <IconEye />,
       disabled: hidden.length === 0,
       items: [
@@ -89,20 +92,20 @@ export function sidebarMenuItems({
         ...(hidden.length > 1
           ? [
               { type: "separator" as const },
-              { label: "Show All", onClick: () => show(hidden) },
+              { label: t("sidebarShowAllLabel"), onClick: () => show(hidden) },
             ]
           : []),
       ],
     },
     { type: "separator" },
     {
-      label: "New Folder",
+      label: t("newFolderLabel"),
       icon: <IconFolder />,
       shortcut: shortcutGlyphs("library.new-folder"),
       onClick: () => void newFolder(),
     },
     {
-      label: "New Smart Folder",
+      label: t("newSmartFolderLabel"),
       icon: <IconFolderSearch />,
       onClick: newSmartFolder,
     },
@@ -148,9 +151,9 @@ export function LibraryHeader() {
   return (
     <>
       <Sidebar.GroupHeader>
-        <Sidebar.GroupLabel>Library</Sidebar.GroupLabel>
+        <Sidebar.GroupLabel>{t("sidebarLibraryLabel")}</Sidebar.GroupLabel>
         <SpecMoreMenu
-          label="More Library Actions"
+          label={t("sidebarMoreLibraryActionsLabel")}
           buildItems={() => [
             ...libraryMenuItems(),
             { type: "separator" },

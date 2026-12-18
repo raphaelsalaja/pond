@@ -6,16 +6,21 @@ import type {
   Predicate,
   PredicateValue,
 } from "@pond/schema/filters/types";
+import { messages } from "@shared/i18n";
+import { dateFieldLabel } from "@/features/search/field-labels";
 import { describePredicate } from "@/features/search/query";
-import { formatPlural } from "@/shared/lib/format";
+import { formatNumber } from "@/shared/lib/format";
+import { systemLocale } from "@/shared/lib/system-locale";
 import type { FilterOption } from "./options";
 import { isFilterSelected } from "./selection";
 
+const t = messages("libraryMenus");
+
 export function emptyChoiceLabel(field: FieldId): string {
-  if (field === "tags") return "Untagged";
-  if (field === "folder") return "No Folder";
-  if (field === "format") return "No Format";
-  return "No List";
+  if (field === "tags") return t("filterUntaggedLabel");
+  if (field === "folder") return t("filterNoFolderLabel");
+  if (field === "format") return t("filterNoFormatLabel");
+  return t("filterNoListLabel");
 }
 
 const COMPARATOR_SYMBOLS = new Map<ComparatorId, string>([
@@ -26,17 +31,30 @@ const COMPARATOR_SYMBOLS = new Map<ComparatorId, string>([
   ["neq", "≠"],
 ]);
 
-const DATE_COMPARATOR_WORDS = new Map<ComparatorId, string>([
-  ["gte", "Since"],
-  ["gt", "After"],
-  ["lte", "Until"],
-  ["lt", "Before"],
-  ["eq", "On"],
+type DateComparatorKey =
+  | "filterDateSince"
+  | "filterDateAfter"
+  | "filterDateUntil"
+  | "filterDateBefore"
+  | "filterDateOn";
+
+const DATE_COMPARATORS = new Map<ComparatorId, DateComparatorKey>([
+  ["gte", "filterDateSince"],
+  ["gt", "filterDateAfter"],
+  ["lte", "filterDateUntil"],
+  ["lt", "filterDateBefore"],
+  ["eq", "filterDateOn"],
 ]);
 
-const NOUNS = new Map<FieldId, readonly [string, string]>([
-  ["rating", ["Star", "Stars"]],
-  ["fileCount", ["File", "Files"]],
+const NOUNS = new Map<
+  FieldId,
+  {
+    count: "filterStarCount" | "filterFileCount";
+    range: "filterStarRange" | "filterFileRange";
+  }
+>([
+  ["rating", { count: "filterStarCount", range: "filterStarRange" }],
+  ["fileCount", { count: "filterFileCount", range: "filterFileRange" }],
 ]);
 
 const SUFFIXES = new Map<FieldId, string>([
@@ -51,16 +69,19 @@ const PREFIXES = new Map<FieldId, string>([
   ["iso", "ISO "],
 ]);
 
-const DURATION_UNITS = new Map([
-  ["D", "Day"],
-  ["W", "Week"],
-  ["M", "Month"],
-  ["Y", "Year"],
+const DURATION_UNITS = new Map<
+  string,
+  "filterPastDays" | "filterPastWeeks" | "filterPastMonths" | "filterPastYears"
+>([
+  ["D", "filterPastDays"],
+  ["W", "filterPastWeeks"],
+  ["M", "filterPastMonths"],
+  ["Y", "filterPastYears"],
 ]);
 
 const integer = new Intl.NumberFormat("en-US");
 const decimal = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
-const calendar = new Intl.DateTimeFormat("en-US", {
+const calendar = new Intl.DateTimeFormat(systemLocale, {
   month: "short",
   day: "numeric",
   year: "numeric",
@@ -91,10 +112,10 @@ function bare(field: FieldId, value: number): string {
 }
 
 function quantity(field: FieldId, value: number): string {
-  if (field === "rating" && value === 0) return "Unrated";
+  if (field === "rating" && value === 0) return t("filterUnratedLabel");
   const noun = NOUNS.get(field);
   if (!noun) return bare(field, value);
-  return formatPlural(value, { one: noun[0], other: noun[1] });
+  return t(noun.count, { count: value, number: formatNumber(value) });
 }
 
 function numberSummary(rule: Predicate): string {
@@ -103,7 +124,10 @@ function numberSummary(rule: Predicate): string {
     const [low, high] = value.map(Number);
     const noun = NOUNS.get(field);
     return noun
-      ? `${integer.format(low ?? 0)}–${integer.format(high ?? 0)} ${noun[1]}`
+      ? t(noun.range, {
+          low: integer.format(low ?? 0),
+          high: integer.format(high ?? 0),
+        })
       : `${bare(field, low ?? 0)}–${bare(field, high ?? 0)}`;
   }
   const symbol = COMPARATOR_SYMBOLS.get(operator);
@@ -116,8 +140,7 @@ function dateText(value: PredicateValue | undefined): string {
   const relative = /^-P(\d+)([DWMY])$/i.exec(text);
   const unit = DURATION_UNITS.get(relative?.[2]?.toUpperCase() ?? "");
   if (relative && unit) {
-    const count = Number(relative[1]);
-    return count === 1 ? `Past ${unit}` : `Past ${count} ${unit}s`;
+    return t(unit, { count: Number(relative[1]) });
   }
   const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
   const date = day
@@ -127,19 +150,24 @@ function dateText(value: PredicateValue | undefined): string {
 }
 
 function dateSummary(rule: Predicate, exact: string | undefined): string {
-  const name = FIELD_META[rule.field].label.replace(/^Date\s+/i, "");
-  if (exact) return `${name} ${exact}`;
+  const name = dateFieldLabel(rule.field);
+  if (exact) return t("filterDateValue", { field: name, date: exact });
   const { operator, value } = rule;
   if (operator === "between" && isPredicateList(value)) {
     const from = dateText(value[0]);
     const to = dateText(value[1]);
-    return from === to ? `${name} On ${from}` : `${name} ${from}–${to}`;
+    return from === to
+      ? t("filterDateOn", { field: name, date: from })
+      : t("filterDateRange", { field: name, from, to });
   }
   if (operator === "gte" && /^-P/i.test(String(value))) {
-    return `${name} ${dateText(value)}`;
+    return t("filterDateValue", { field: name, date: dateText(value) });
   }
-  const word = DATE_COMPARATOR_WORDS.get(operator);
-  return `${name} ${word ? `${word} ` : ""}${dateText(value)}`;
+  const comparator = DATE_COMPARATORS.get(operator);
+  return t(comparator ?? "filterDateValue", {
+    field: name,
+    date: dateText(value),
+  });
 }
 
 function optionLabel(option: FilterOption): string {
@@ -153,7 +181,9 @@ export function filterSummary(
   return rules
     .map((rule) => {
       if (rule.negate) {
-        return `Not ${filterSummary([{ ...rule, negate: false }], options)}`;
+        return t("filterNot", {
+          summary: filterSummary([{ ...rule, negate: false }], options),
+        });
       }
       const type = FIELD_META[rule.field].type;
       const exact = options.find(
@@ -179,11 +209,11 @@ export function filterSummary(
               ? String(value).toUpperCase()
               : String(value);
           })
-          .join(", ");
+          .join(t("filterValueSeparator"));
         return ["neq", "nin", "none"].includes(rule.operator)
-          ? `Not ${label}`
+          ? t("filterNot", { summary: label })
           : rule.operator === "every"
-            ? `All: ${label}`
+            ? t("filterAll", { values: label })
             : label;
       }
       return describePredicate(rule).label;

@@ -1,5 +1,6 @@
 import { IconMagnifier } from "@pond/icons";
 import { Input, Sidebar } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import Fuse from "fuse.js";
 import { useMemo, useState } from "react";
 import {
@@ -12,6 +13,8 @@ import { SETTINGS_SEARCH_INDEX } from "@/features/settings/lib/search-index";
 import type { SettingsSearchEntry } from "@/features/settings/lib/search-index";
 import { openSettings } from "@/shared/lib/open-settings";
 import styles from "./styles.module.css";
+
+const t = messages("settings");
 
 interface SectionResult {
   section: SectionDef;
@@ -87,8 +90,8 @@ export function SettingsSidebar({
           <IconMagnifier size={12} />
         </Input.Icon>
         <Input.Field
-          aria-label="Search Settings"
-          placeholder="Search…"
+          aria-label={t("searchLabel")}
+          placeholder={t("searchPlaceholder")}
           value={query}
           onValueChange={setQuery}
         />

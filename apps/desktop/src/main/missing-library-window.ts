@@ -1,4 +1,5 @@
 import { BrowserWindow, ipcMain, nativeTheme, screen } from "electron";
+import { messages } from "../shared/i18n";
 import {
   MISSING_LIBRARY_WINDOW_IPC,
   MissingLibraryChoiceSchema,
@@ -10,6 +11,8 @@ import type {
 import { safeHandle } from "./ipc/helpers";
 import { lockRendererZoom } from "./lib/lock-renderer-zoom";
 import { resolveMainOut, resolvePreload } from "./lib/resolve-preload";
+
+const t = messages("dialogs");
 
 const WIDTH = 760;
 const HEIGHT = 620;
@@ -49,7 +52,7 @@ export function openMissingLibraryWindow(
     const height = Math.min(HEIGHT, display.height);
     const isMac = process.platform === "darwin";
     const next = new BrowserWindow({
-      title: "Library not found",
+      title: t("missingLibraryWindowCaption"),
       width,
       height,
       x: display.x + Math.round((display.width - width) / 2),

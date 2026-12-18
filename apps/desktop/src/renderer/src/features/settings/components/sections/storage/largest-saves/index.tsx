@@ -1,5 +1,6 @@
 import { MEDIA_TYPES } from "@pond/schema/db";
 import { Button, Input, Settings } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import type { StorageOrder } from "@shared/storage-insights";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -11,6 +12,8 @@ import { STORAGE_INSIGHTS_KEY } from "../lib/queries";
 import { ListEmpty } from "../list-empty";
 import { SaveList, useSaveSelection } from "../save-list";
 import styles from "./styles.module.css";
+
+const searchText = messages("search");
 
 const LIMIT = 50;
 
@@ -59,7 +62,7 @@ export function LargestSaves() {
           <Input.Root size="sm" className={styles.search}>
             <Input.Field
               aria-label="Search Largest Saves"
-              placeholder="Search…"
+              placeholder={searchText("placeholder")}
               value={search}
               onChange={(event) => setSearch(event.currentTarget.value)}
             />

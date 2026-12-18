@@ -9,6 +9,7 @@ import type {
   AssistantProvider,
   ProviderGroup,
 } from "@shared/assistant";
+import { messages } from "@shared/i18n";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { AnimateHeight } from "@/shared/components/animate-height";
@@ -17,6 +18,8 @@ import { ProviderLogo } from "./icons";
 import { ProviderConnection } from "./provider";
 import type { AgentPrefs, KeyRow } from "./types";
 import styles from "./styles.module.css";
+
+const searchText = messages("search");
 
 export const GROUPS = [
   {
@@ -247,7 +250,7 @@ function AddProviderMenu({
               <Menu.Input
                 autoFocus
                 aria-label="Search Providers"
-                placeholder="Search…"
+                placeholder={searchText("placeholder")}
               />
               <Menu.FilterList className={styles["add-options"]}>
                 <Menu.Items

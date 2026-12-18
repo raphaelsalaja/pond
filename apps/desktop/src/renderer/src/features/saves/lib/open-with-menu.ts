@@ -1,5 +1,6 @@
 import { IconApplications } from "@pond/icons";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { createElement } from "react";
 import type { Save } from "@/features/saves/types";
 import { notify } from "@/shared/lib/toast";
@@ -10,6 +11,8 @@ export interface OpenWithApp {
   icon: string | null;
   isDefault: boolean;
 }
+
+const t = messages("saveMenu");
 
 const appsByKind = new Map<string, Array<OpenWithApp>>();
 
@@ -38,7 +41,7 @@ function notifyOpenWith(result: {
   if (!result.ok && result.reason !== "cancelled") {
     notify({
       id: "open-with",
-      title: "Couldn't open Save",
+      title: t("openSaveFailedMessage"),
       description: result.error,
     });
   }
@@ -56,7 +59,9 @@ function openWith(
       application,
     })
     .then(notifyOpenWith)
-    .catch(() => notify({ id: "open-with", title: "Couldn't open Save" }));
+    .catch(() =>
+      notify({ id: "open-with", title: t("openSaveFailedMessage") }),
+    );
 }
 
 export function openWithMenuItems(
@@ -66,7 +71,9 @@ export function openWithMenuItems(
 ): Array<MenuItemSpec> {
   return apps.map((entry) => ({
     id: entry.path,
-    label: entry.isDefault ? `${entry.name} (Default)` : entry.name,
+    label: entry.isDefault
+      ? t("openWithDefaultNamedLabel", { app: entry.name })
+      : entry.name,
     icon: entry.icon
       ? createElement("img", {
           src: entry.icon,

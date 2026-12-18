@@ -1,5 +1,6 @@
 import { IconTrash, IconTrashXmark, IconUndo } from "@pond/icons";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { purgeSave, untrashSave } from "@/features/saves/lib/mutate";
 import {
   deleteSelectionForever,
@@ -13,6 +14,8 @@ import { shortcutGlyphs } from "@/shared/lib/shortcuts";
 import { glyph } from "./shared";
 import type { SaveMenuContext } from "./types";
 
+const t = messages("saveMenu");
+
 export function buildTrashItems({
   save,
   ids,
@@ -22,7 +25,7 @@ export function buildTrashItems({
   return allTrashed
     ? [
         {
-          label: "Restore from Trash",
+          label: t("restoreFromTrashLabel"),
           icon: glyph(IconUndo),
           shortcut: shortcutGlyphs("save.restore"),
           onClick: () => {
@@ -31,7 +34,7 @@ export function buildTrashItems({
           },
         },
         {
-          label: "Delete Forever",
+          label: t("deleteForeverLabel"),
           icon: glyph(IconTrash),
           variant: "destructive",
           shortcut: shortcutGlyphs("save.delete-forever"),
@@ -43,7 +46,7 @@ export function buildTrashItems({
       ]
     : [
         {
-          label: "Move to Trash",
+          label: t("moveToTrashLabel"),
           icon: glyph(IconTrashXmark),
           variant: "destructive",
           shortcut: shortcutGlyphs("save.trash"),

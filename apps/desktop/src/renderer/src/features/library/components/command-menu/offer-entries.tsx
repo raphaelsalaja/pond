@@ -1,5 +1,8 @@
 import { IconLayers } from "@pond/icons";
+import { messages } from "@shared/i18n";
 import type { MenuEntry } from "./types";
+
+const t = messages("commandMenu");
 
 const FALLBACK_COUNT = 3;
 
@@ -29,12 +32,12 @@ export function offerEntries({
     {
       id: `${key}:all-actions`,
       group,
-      label: "All Actions",
+      label: t("allActionsLabel"),
       icon: <IconLayers aria-hidden />,
       page: () => ({
         kind: "actions",
         key: `${key}:all-actions`,
-        title: "All Actions",
+        title: t("allActionsLabel"),
         context: group,
         entries: entries.map((entry) => ({ ...entry, group: "" })),
       }),

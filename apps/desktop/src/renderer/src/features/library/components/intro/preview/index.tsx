@@ -1,8 +1,11 @@
 import { IconGrid, IconMagnifier } from "@pond/icons";
 import type { Source } from "@pond/schema/db";
+import { messages } from "@shared/i18n";
 import { BrandTile } from "@/features/sources";
 import { Intro } from "@/shared/components/intro";
 import styles from "./styles.module.css";
+
+const t = messages("onboarding");
 
 const COLUMNS: ReadonlyArray<
   ReadonlyArray<{ height: number; source?: Source }>
@@ -19,10 +22,12 @@ export function LibraryPreview() {
     <Intro.Preview>
       <Intro.Window>
         <span className={styles.header}>
-          <Intro.Heading icon={<IconGrid size={12} />}>Library</Intro.Heading>
+          <Intro.Heading icon={<IconGrid size={12} />}>
+            {t("libraryIntroTitle")}
+          </Intro.Heading>
           <Intro.Pill>
             <IconMagnifier size={12} />
-            chairs by a window
+            {t("libraryIntroQuery")}
           </Intro.Pill>
         </span>
         <span className={styles.grid}>

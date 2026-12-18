@@ -1,5 +1,6 @@
 import { BrowserWindow, screen } from "electron";
 import type { BrowserWindowConstructorOptions } from "electron";
+import { messages } from "../../../shared/i18n";
 import type {
   QuickCaptureSnapshot,
   QuickCaptureSubmit,
@@ -7,6 +8,8 @@ import type {
 import { lockRendererZoom } from "../../lib/lock-renderer-zoom";
 import { resolveMainOut, resolvePreload } from "../../lib/resolve-preload";
 import { overlayBehavior } from "../file-ring-overlay/placement";
+
+const t = messages("dialogs");
 
 const WIDTH = 560;
 const HEIGHT = 420;
@@ -136,7 +139,7 @@ export async function openQuickCapture(
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const options: BrowserWindowConstructorOptions = {
     ...quickCaptureBounds(display.workArea),
-    title: "Quick Capture",
+    title: t("quickCaptureWindowTitle"),
     show: false,
     frame: false,
     transparent: true,

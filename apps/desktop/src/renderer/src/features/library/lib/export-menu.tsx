@@ -14,6 +14,7 @@ import {
   exportSelectionSharePage,
 } from "@/features/saves";
 import { shareSaves } from "@/features/share-links";
+import type { ShareSubject } from "@/features/share-links";
 import { errorCopy } from "@/shared/lib/error-copy";
 import { notify } from "@/shared/lib/toast";
 
@@ -117,8 +118,8 @@ export async function exportSavesEaglePackage(
 /** A Smart Folder, Group, or Saved View, and the Saves it matches right now. */
 export interface SavedViewExportSource {
   id: string;
-  /** How the confirm dialog names it, e.g. "the Smart Folder Moodboard". */
-  subject: string;
+  /** What the Share Link confirm dialog names, e.g. the Smart Folder Moodboard. */
+  subject: ShareSubject;
   /** Shown when it matches no Saves. */
   emptyTitle: string;
   saveIds: () => Promise<Array<string>>;

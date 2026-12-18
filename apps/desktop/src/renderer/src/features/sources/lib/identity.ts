@@ -1,7 +1,10 @@
+import { messages } from "@shared/i18n";
 import { createElement } from "react";
 import type { ReactNode } from "react";
 import { BrandTile } from "../components/sync-monitor-source-tile";
 import { getSourceDefForIdentity } from "./registry";
+
+const t = messages("sources");
 
 export interface SourceIdentityView {
   /** The identity Saves are filtered by, such as `instagram.com`. */
@@ -17,7 +20,9 @@ export function describeSourceIdentity(identity: string): SourceIdentityView {
   return {
     value: identity,
     label:
-      source?.source === "local" ? "Local Files" : (source?.label ?? identity),
+      source?.source === "local"
+        ? t("localFilesLabel")
+        : (source?.label ?? identity),
     icon: source
       ? createElement(BrandTile, {
           source: source.source,

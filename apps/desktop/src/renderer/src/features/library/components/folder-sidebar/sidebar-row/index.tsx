@@ -1,9 +1,12 @@
 import { IconWindowDownload } from "@pond/icons";
 import type { SidebarBadgeStyle } from "@pond/schema";
 import { Sidebar, VisuallyHidden } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { forwardRef } from "react";
 import { formatCount } from "../counts";
 import styles from "./styles.module.css";
+
+const t = messages("library");
 
 interface RowProps extends Omit<
   React.ComponentPropsWithoutRef<typeof Sidebar.Item>,
@@ -34,7 +37,9 @@ export const Row = forwardRef<HTMLButtonElement, RowProps>(function Row(
   ref,
 ) {
   const downloadingLabel =
-    downloading > 0 ? `${formatCount(downloading)} downloading` : undefined;
+    downloading > 0
+      ? t("rowDownloadingStatus", { number: formatCount(downloading) })
+      : undefined;
   return (
     <Sidebar.Item
       data-status={active ? "active" : undefined}

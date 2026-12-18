@@ -1,5 +1,8 @@
 import { IconMagnifier } from "@pond/icons";
 import { Button, Empty, EmptyPreview, Input, Settings } from "@pond/ui";
+import { messages } from "@shared/i18n";
+import { shortcutGroupTitle } from "@shared/shortcuts";
+import type { ShortcutGroup } from "@shared/shortcuts";
 import log from "electron-log/renderer";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -15,6 +18,8 @@ import {
 import type { ShortcutId } from "@/shared/lib/shortcuts";
 import { savePrefsSection, usePrefs } from "@/shared/state/prefs";
 import styles from "./styles.module.css";
+
+const t = messages("shortcuts");
 
 /** What the row being recorded says after a refused or failed change. */
 type Notice =
@@ -71,18 +76,13 @@ export function ShortcutSettings({
         .query("settings.globalShortcutStatus", {})
         .then((status) => setNativeErrors(status.errors))
         .catch(() => {
-          setNativeErrors([
-            "Couldn't check global shortcut availability. Reopen Hotkeys to retry.",
-          ]);
+          setNativeErrors([t("settingsStatusFailedMessage")]);
         });
     } catch (error_) {
       setNotice({
         kind: "error",
         id,
-        message: errorCopy(
-          error_,
-          "Couldn't change this shortcut. Your previous shortcut is unchanged.",
-        ),
+        message: errorCopy(error_, t("settingsChangeFailedMessage")),
       });
     } finally {
       pendingRef.current = false;
@@ -100,11 +100,11 @@ export function ShortcutSettings({
     .filter(
       (id) =>
         (only ? only.includes(id) : isRecordable(bindings[id])) &&
-        `${bindings[id].group} ${bindings[id].label}`
+        `${shortcutGroupTitle(bindings[id].group)} ${bindings[id].label}`
           .toLowerCase()
           .includes(search.toLowerCase()),
     );
-  const groups = new Map<string, Array<ShortcutId>>();
+  const groups = new Map<ShortcutGroup, Array<ShortcutId>>();
   for (const id of matching) {
     const group = bindings[id].group;
     const ids = groups.get(group) ?? [];
@@ -126,12 +126,14 @@ export function ShortcutSettings({
           <Input.Root className={styles.recorder} variant="secondary">
             <Input.Field
               readOnly
-              placeholder="Record Shortcut"
+              placeholder={t("settingsRecordPlaceholder")}
               disabled={!loaded || pending || disabled}
-              aria-label={`Change ${bindings[id].label} Shortcut`}
+              aria-label={t("settingsChangeLabel", {
+                shortcut: bindings[id].label,
+              })}
               value={
                 recording === id
-                  ? "Press keys"
+                  ? t("settingsRecordingValue")
                   : chordGlyphs(bindings[id].keys ?? "").join(" ")
               }
               onFocus={() => {
@@ -186,7 +188,7 @@ export function ShortcutSettings({
                   setNotice({
                     kind: "error",
                     id,
-                    message: "Choose a supported key combination.",
+                    message: t("settingsUnsupportedMessage"),
                   });
                   return;
                 }
@@ -209,13 +211,18 @@ export function ShortcutSettings({
                       ? {
                           kind: "swap",
                           id,
-                          message: `Already used by ${other}. Swap to give ${other} ${chordGlyphs(previous).join(" ")}.`,
+                          message: t("settingsSwapMessage", {
+                            shortcut: other,
+                            keys: chordGlyphs(previous).join(" "),
+                          }),
                           exchange,
                         }
                       : {
                           kind: "error",
                           id,
-                          message: `Already used by ${other}. Choose another shortcut.`,
+                          message: t("settingsConflictMessage", {
+                            shortcut: other,
+                          }),
                         },
                   );
                   return;
@@ -233,7 +240,12 @@ export function ShortcutSettings({
             <Button
               variant="ghost"
               size="sm"
-              aria-label={`${defaults[id].keys ? "Reset" : "Clear"} ${bindings[id].label} Shortcut`}
+              aria-label={t(
+                defaults[id].keys
+                  ? "settingsResetShortcutLabel"
+                  : "settingsClearShortcutLabel",
+                { shortcut: bindings[id].label },
+              )}
               disabled={pending || disabled}
               onClick={() => {
                 const overrides = { ...current.overrides };
@@ -241,7 +253,9 @@ export function ShortcutSettings({
                 void patch(id, { overrides });
               }}
             >
-              {defaults[id].keys ? "Reset" : "Clear"}
+              {defaults[id].keys
+                ? t("settingsResetLabel")
+                : t("settingsClearLabel")}
             </Button>
           ) : null}
         </Settings.ItemControl>
@@ -261,7 +275,7 @@ export function ShortcutSettings({
                   })
                 }
               >
-                Swap
+                {t("settingsSwapLabel")}
               </Button>
             ) : null}
           </div>
@@ -277,8 +291,8 @@ export function ShortcutSettings({
             <IconMagnifier size={12} />
           </Input.Icon>
           <Input.Field
-            aria-label="Search Shortcuts"
-            placeholder="Search…"
+            aria-label={t("settingsSearchLabel")}
+            placeholder={t("settingsSearchPlaceholder")}
             value={search}
             onValueChange={setSearch}
           />
@@ -295,7 +309,10 @@ export function ShortcutSettings({
             <Settings.Section key={group}>
               {!only && (
                 <Settings.SectionTitle>
-                  {group} ({ids.length})
+                  {t("settingsGroupTitle", {
+                    group: shortcutGroupTitle(group),
+                    count: ids.length,
+                  })}
                 </Settings.SectionTitle>
               )}
               {renderList ? (
@@ -320,7 +337,9 @@ export function ShortcutSettings({
               </EmptyPreview.Row>
             </EmptyPreview.Root>
           </Empty.Media>
-          <Empty.Title>{`No Shortcuts for “${search.trim()}”`}</Empty.Title>
+          <Empty.Title>
+            {t("settingsEmptyTitle", { search: search.trim() })}
+          </Empty.Title>
         </Empty.Root>
       )}
     </div>

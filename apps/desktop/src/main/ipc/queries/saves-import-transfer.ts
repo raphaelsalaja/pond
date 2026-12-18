@@ -1,6 +1,7 @@
 import { dialog } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
+import { messages } from "../../../shared/i18n";
 import type { QueryResult } from "../../../shared/query-contracts";
 import {
   resolveDuplicateDecisions,
@@ -23,6 +24,8 @@ import {
   saveDragFileIconSize,
 } from "./save-drag-icon";
 
+const t = messages("dialogs");
+
 export const savesImportTransferQueries = {
   "saves.reviewImportDuplicates": query(
     z.object({ paths: StringListParam }),
@@ -34,8 +37,8 @@ export const savesImportTransferQueries = {
     QueryResult<"saves.importEaglePackage">
   > {
     const picked = await dialog.showOpenDialog({
-      title: "Import Eagle Package",
-      buttonLabel: "Import",
+      title: t("importEaglePackageTitle"),
+      buttonLabel: t("importButtonLabel"),
       properties: ["openDirectory", "openFile"],
     });
     if (picked.canceled || !picked.filePaths[0]) {
@@ -70,8 +73,8 @@ export const savesImportTransferQueries = {
     z.object({ ids: StringListParam }),
     async ({ ids }): Promise<QueryResult<"saves.copyToLibrary">> => {
       const picked = await dialog.showOpenDialog({
-        title: "Copy to Library",
-        buttonLabel: "Copy",
+        title: t("copyToLibraryTitle"),
+        buttonLabel: t("copyButtonLabel"),
         properties: ["openDirectory", "openFile"],
       });
       const target = picked.filePaths[0];
@@ -103,8 +106,8 @@ export const savesImportTransferQueries = {
     z.object({}),
     async (): Promise<QueryResult<"saves.importPackage">> => {
       const picked = await dialog.showOpenDialog({
-        title: "Import Pond Package",
-        buttonLabel: "Import",
+        title: t("importPondPackageTitle"),
+        buttonLabel: t("importButtonLabel"),
         properties: ["openDirectory", "openFile"],
       });
       if (picked.canceled || !picked.filePaths[0]) {

@@ -1,5 +1,6 @@
 import type { MenuItemSpec } from "@pond/ui";
 import { useDataTable } from "@pond/ui/data-table";
+import { messages } from "@shared/i18n";
 import type { QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ReactElement } from "react";
@@ -12,6 +13,8 @@ import { SpecContextMenu } from "@/shared/components/spec-context-menu";
 import { buildFolderMenu } from "./lib/folder-menu";
 import type { SourceTableRow } from "./lib/helpers";
 import { buildSourceMenu, contextMenuSources } from "./lib/menu";
+
+const t = messages("sources");
 
 interface MenuDeps {
   accounts: ReadonlyArray<AccountRow>;
@@ -75,7 +78,7 @@ export function useSourcesCommandContext(): void {
   const client = useQueryClient();
   const selectedCount = sourcesSelection.useSize();
   useCommandContext(
-    "Selected Sources",
+    t("selectedSourcesLabel"),
     selectedCount > 0
       ? () => buildRowsMenu(sourcesSelection.snapshot(), { accounts, client })
       : null,

@@ -4,6 +4,7 @@ import { app, BrowserWindow, dialog } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
 import { IPC } from "../../../shared/constants";
+import { messages } from "../../../shared/i18n";
 import type { QueryResult } from "../../../shared/query-contracts";
 import { importBookmarkFile, parseBookmarkFile } from "../../core/bookmarks";
 import {
@@ -29,6 +30,8 @@ import {
   QuickAddParamsSchema,
 } from "./saves-import-input";
 import type { QuickAddInput } from "./saves-import-input";
+
+const t = messages("dialogs");
 
 const EAGLE_IMPORT_PROGRESS_INTERVAL_MS = 100;
 
@@ -99,7 +102,7 @@ export const savesImportSourceQueries = {
     const win = BrowserWindow.getFocusedWindow() ?? undefined;
     const options = {
       properties: ["openDirectory" as const],
-      message: "Choose an Eagle library folder",
+      message: t("chooseEagleLibraryPrompt"),
     };
     const result = win
       ? await dialog.showOpenDialog(win, options)
@@ -222,10 +225,13 @@ export const savesImportSourceQueries = {
       const win = BrowserWindow.getFocusedWindow();
       const options = {
         properties: ["openFile" as const],
-        message: "Choose a bookmark export or a Chromium Bookmarks file",
+        message: t("chooseBookmarksPrompt"),
         filters: [
-          { name: "Bookmarks", extensions: ["html", "htm", "json"] },
-          { name: "All Files", extensions: ["*"] },
+          {
+            name: t("bookmarksFilterName"),
+            extensions: ["html", "htm", "json"],
+          },
+          { name: t("allFilesFilterName"), extensions: ["*"] },
         ],
       };
       const picked = win
@@ -249,7 +255,7 @@ export const savesImportSourceQueries = {
     const win = BrowserWindow.getFocusedWindow();
     const options = {
       properties: ["openDirectory" as const],
-      message: "Choose your mymind export folder",
+      message: t("chooseMymindPrompt"),
     };
     const picked = win
       ? await dialog.showOpenDialog(win, options)
@@ -265,7 +271,7 @@ export const savesImportSourceQueries = {
     const win = BrowserWindow.getFocusedWindow();
     const options: Electron.OpenDialogOptions = {
       properties: ["openDirectory"],
-      message: "Choose your Zotero data directory",
+      message: t("chooseZoteroPrompt"),
       defaultPath: join(app.getPath("home"), "Zotero"),
     };
     const picked = win
@@ -294,9 +300,9 @@ export const savesImportSourceQueries = {
       /** Only macOS lets one dialog pick either a file or a folder. */
       properties: darwin ? ["openFile", "openDirectory"] : ["openFile"],
       message: darwin
-        ? "Choose the .zip or folder you downloaded from X, Instagram, TikTok, Google Takeout, or Reddit"
-        : "Choose the .zip you downloaded from X, Instagram, TikTok, Google Takeout, or Reddit",
-      filters: [{ name: "Data Export", extensions: ["zip"] }],
+        ? t("chooseDataExportFileOrFolderPrompt")
+        : t("chooseDataExportFilePrompt"),
+      filters: [{ name: t("dataExportFilterName"), extensions: ["zip"] }],
     };
     const picked = win
       ? await dialog.showOpenDialog(win, options)

@@ -1,1 +1,1 @@
-export { shareSaves } from "./lib/share";
+export { type ShareSubject, shareSaves } from "./lib/share";

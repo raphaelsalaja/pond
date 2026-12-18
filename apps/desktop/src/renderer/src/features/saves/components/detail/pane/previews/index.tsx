@@ -1,6 +1,7 @@
 import { IconEyeSlash } from "@pond/icons";
 import { Button } from "@pond/ui";
 import { typeLabelForPath } from "@shared/file-format";
+import { messages } from "@shared/i18n";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { BlurHash } from "@/features/saves/components/card/media/blur-hash";
@@ -39,12 +40,14 @@ import type { Save } from "@/features/saves/types";
 import { usePrefs } from "@/shared/state/prefs";
 import styles from "./styles.module.css";
 
+const t = messages("saveDetails");
+
 function inspectorFormat(save: Save): string {
   const file = pickPrimaryFile(save);
   return (
     (file ? typeLabelForPath(file.path) : null) ??
     deriveTypeLabel(file, save) ??
-    "File"
+    t("fileTypeName")
   );
 }
 
@@ -139,7 +142,7 @@ function Preview({
       <img
         ref={image}
         src={url}
-        alt={save.title || "Save preview"}
+        alt={save.title || t("previewAlt")}
         draggable={false}
         onLoad={(event) => {
           const { naturalWidth, naturalHeight } = event.currentTarget;
@@ -163,13 +166,15 @@ function Preview({
         </span>
       ) : null}
       {!img ? (
-        <span className={styles.placeholder}>{save.title || "No preview"}</span>
+        <span className={styles.placeholder}>
+          {save.title || t("noPreviewMessage")}
+        </span>
       ) : viewable && cardThumbnailUrl(save) !== null ? (
         <Button
           variant="bare"
           rounding="rounded"
           className={styles.open}
-          aria-label="View Thumbnail"
+          aria-label={t("viewThumbnailLabel")}
           onClick={() => openThumbnailViewer(save.id)}
         >
           {img}

@@ -1,5 +1,6 @@
 import { IconAscendingSorting, IconDescendingSorting } from "@pond/icons";
 import { Button, Switch, Toggle, ToggleGroup } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useId } from "react";
 import type { ReactNode } from "react";
 import { LIBRARY_SAVE_RADIUS_MAX } from "@/features/library/components/layouts/save-radius";
@@ -19,6 +20,8 @@ import {
 } from "../options";
 import { useViewOptions } from "../use-view-options";
 import styles from "./styles.module.css";
+
+const t = messages("libraryMenus");
 
 function Section({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -46,7 +49,7 @@ function Layouts() {
   return (
     <ToggleGroup
       variant="pills"
-      aria-label="Layout"
+      aria-label={t("viewLayoutLabel")}
       className={styles.layouts}
       value={[view.layout]}
       onValueChange={([next]) => {
@@ -68,9 +71,9 @@ function Presets() {
   const view = useViewOptions();
   const title = useId();
   return (
-    <Section label="Presets">
+    <Section label={t("viewPresetsLabel")}>
       <h3 id={title} className={styles.title}>
-        Presets
+        {t("viewPresetsLabel")}
       </h3>
       <ToggleGroup
         variant="pills"
@@ -96,13 +99,13 @@ function SortBy() {
   const view = useViewOptions();
   const ascending = view.sortDir === "asc";
   return (
-    <Row label="Sort By">
+    <Row label={t("viewSortByLabel")}>
       {view.sortKey === "manual" ? null : (
         <Button
           icon
           size="xs"
           variant="ghost"
-          aria-label="Toggle Sort Direction"
+          aria-label={t("viewToggleSortDirectionLabel")}
           onClick={() => view.setSortDir(ascending ? "desc" : "asc")}
         >
           {ascending ? <IconAscendingSorting /> : <IconDescendingSorting />}
@@ -110,7 +113,7 @@ function SortBy() {
       )}
       <Control>
         <Fields.Select
-          label="Sort By"
+          label={t("viewSortByLabel")}
           items={view.sorts}
           value={view.sortKey}
           onValueChange={view.setSortKey}
@@ -123,12 +126,12 @@ function SortBy() {
 function CardOptions() {
   const view = useViewOptions();
   return (
-    <Section label="Card Options">
-      <h3 className={styles.title}>Card Options</h3>
-      <Row label="Shown Information">
+    <Section label={t("viewCardOptionsLabel")}>
+      <h3 className={styles.title}>{t("viewCardOptionsLabel")}</h3>
+      <Row label={t("viewShownInformationLabel")}>
         <Control>
           <Fields.Select
-            label="Shown Information"
+            label={t("viewShownInformationLabel")}
             items={INFO_FIELDS}
             value={view.infoField}
             disabled={!view.details.info}
@@ -136,10 +139,10 @@ function CardOptions() {
           />
         </Control>
       </Row>
-      <Row label="Corner Radius">
+      <Row label={t("viewCornerRadiusLabel")}>
         <Control>
           <Fields.Measure
-            label="Corner Radius"
+            label={t("viewCornerRadiusLabel")}
             value={view.rounding}
             min={0}
             max={LIBRARY_SAVE_RADIUS_MAX}
@@ -147,20 +150,20 @@ function CardOptions() {
           />
         </Control>
       </Row>
-      <Row label="Thumbnail Fit">
+      <Row label={t("viewThumbnailFitLabel")}>
         <Control>
           <Fields.Select
-            label="Thumbnail Fit"
+            label={t("viewThumbnailFitLabel")}
             items={FITS}
             value={view.fit}
             onValueChange={view.setFit}
           />
         </Control>
       </Row>
-      <Row label="Thumbnail Quality">
+      <Row label={t("viewThumbnailQualityLabel")}>
         <Control>
           <Fields.Select
-            label="Thumbnail Quality"
+            label={t("viewThumbnailQualityLabel")}
             items={QUALITIES}
             value={view.quality}
             onValueChange={view.setQuality}
@@ -174,8 +177,8 @@ function CardOptions() {
 function DisplayProperties() {
   const view = useViewOptions();
   return (
-    <Section label="Display Properties">
-      <h3 className={styles.title}>Display Properties</h3>
+    <Section label={t("viewDisplayPropertiesLabel")}>
+      <h3 className={styles.title}>{t("viewDisplayPropertiesLabel")}</h3>
       {DETAILS.map((detail) => (
         <Row key={detail.value} label={detail.label}>
           <Switch.Root
@@ -195,16 +198,20 @@ export function ViewOptions() {
   const list = view.layout === "list";
   return (
     <div className={styles.panel}>
-      <Section label="Layout">
+      <Section label={t("viewLayoutLabel")}>
         <Layouts />
       </Section>
       <Presets />
-      <Section label={controls.sort ? "Sorting and Size" : "Size"}>
+      <Section
+        label={
+          controls.sort ? t("viewSortingAndSizeLabel") : t("viewSizeLabel")
+        }
+      >
         {controls.sort ? <SortBy /> : null}
-        <Row label="Size">
+        <Row label={t("viewSizeLabel")}>
           <Control>
             <Fields.Measure
-              label="Size"
+              label={t("viewSizeLabel")}
               value={view.size}
               min={SIZE_MIN}
               max={SIZE_MAX}
@@ -213,10 +220,10 @@ export function ViewOptions() {
             />
           </Control>
         </Row>
-        <Row label="Gap">
+        <Row label={t("viewGapLabel")}>
           <Control>
             <Fields.Measure
-              label="Gap"
+              label={t("viewGapLabel")}
               value={view.gap}
               min={0}
               max={GAP_MAX}
@@ -227,11 +234,11 @@ export function ViewOptions() {
         </Row>
       </Section>
       {controls.subfolders ? (
-        <Section label="Folders">
-          <h3 className={styles.title}>Folders</h3>
-          <Row label="Show Subfolder Contents">
+        <Section label={t("viewFoldersLabel")}>
+          <h3 className={styles.title}>{t("viewFoldersLabel")}</h3>
+          <Row label={t("viewShowSubfolderContentsLabel")}>
             <Switch.Root
-              aria-label="Show Subfolder Contents"
+              aria-label={t("viewShowSubfolderContentsLabel")}
               checked={view.subfolders}
               onCheckedChange={view.setSubfolders}
             />

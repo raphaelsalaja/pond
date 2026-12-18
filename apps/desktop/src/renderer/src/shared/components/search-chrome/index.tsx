@@ -1,11 +1,14 @@
 import { IconMagnifier } from "@pond/icons";
 import { Input as Base } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { clsx as cn } from "clsx";
 import { forwardRef } from "react";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { usePageToolbarHost } from "@/shared/state/page-toolbar";
 import styles from "./styles.module.css";
+
+const searchText = messages("search");
 
 interface RootProps {
   children?: ReactNode;
@@ -71,7 +74,7 @@ const Field = forwardRef<
       <Base.Field
         ref={ref}
         spellCheck={false}
-        placeholder="Search…"
+        placeholder={searchText("placeholder")}
         {...props}
       />
     </Shell>

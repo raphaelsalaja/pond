@@ -1,5 +1,8 @@
 import { Combobox } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import styles from "./styles.module.css";
+
+const t = messages("sources");
 
 export function ChipsField<Value extends string>({
   label,
@@ -43,7 +46,9 @@ export function ChipsField<Value extends string>({
               {selected.map((item) => (
                 <Combobox.Chip key={item} aria-label={labelOf(item)}>
                   {labelOf(item)}
-                  <Combobox.ChipRemove aria-label={`Remove ${labelOf(item)}`} />
+                  <Combobox.ChipRemove
+                    aria-label={t("removeChipLabel", { item: labelOf(item) })}
+                  />
                 </Combobox.Chip>
               ))}
               <Combobox.ChipsInput

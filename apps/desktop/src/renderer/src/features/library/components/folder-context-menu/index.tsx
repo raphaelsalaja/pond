@@ -22,6 +22,7 @@ import {
 import { EMPTY_QUERY } from "@pond/schema/filters/types";
 import { Dialog } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import type { ReactElement } from "react";
 import {
   addFolderSavesToCanvas,
@@ -45,6 +46,8 @@ import { SpecContextMenu } from "@/shared/components/spec-context-menu";
 import { shortcutGlyphs } from "@/shared/lib/shortcuts";
 import { emitFeedback } from "@/shared/lib/sounds";
 import { notify } from "@/shared/lib/toast";
+
+const t = messages("libraryMenus");
 
 export interface FolderMenuActions extends ExportMenuActions {
   hasChildren: boolean;
@@ -78,92 +81,92 @@ export function buildFolderMenuItems(
 ): Array<MenuItemSpec> {
   return [
     {
-      label: "New Folder",
+      label: t("newFolderLabel"),
       icon: <IconFolderPlus />,
       shortcut: shortcutGlyphs("library.new-folder"),
       disabled: a.creating,
       onClick: a.onNewFolder,
     },
     {
-      label: "New Subfolder",
+      label: t("folderNewSubfolderLabel"),
       icon: <IconFolder />,
       disabled: a.creating,
       onClick: a.onNewSubfolder,
     },
     {
-      label: "New Subfolder from Template",
+      label: t("folderNewSubfolderFromTemplateLabel"),
       icon: <IconFolderTree />,
       disabled: a.creating,
       onClick: a.onNewSubfolderFromTemplate,
     },
     {
       type: "submenu",
-      label: "Move To",
+      label: t("folderMoveToLabel"),
       icon: <IconFolderSend />,
       items: a.moveItems,
     },
     { type: "separator" },
     {
-      label: "Rename",
+      label: t("folderRenameLabel"),
       icon: <IconFolderPen />,
       onClick: a.onRename,
     },
     {
-      label: "Batch Rename Folders",
+      label: t("folderBatchRenameLabel"),
       icon: <IconRename />,
       onClick: a.onBatchRename,
     },
     {
-      label: "Set Auto-Tag",
+      label: t("folderAutoTagLabel"),
       icon: <IconFolderBolt />,
       onClick: a.onAutoTag,
     },
     { type: "separator" },
     {
-      label: "Expand/Collapse Folder",
+      label: t("folderToggleLabel"),
       icon: <IconBulletList />,
       disabled: !a.hasChildren,
       onClick: a.onToggleFolder,
     },
     {
-      label: "Expand/Collapse Same Level Folders",
+      label: t("folderToggleSameLevelLabel"),
       icon: <IconFolderDots />,
       disabled: !a.sameLevelHasChildren,
       onClick: a.onToggleSameLevel,
     },
     {
-      label: "Expand/Collapse All Folders",
+      label: t("folderToggleAllLabel"),
       icon: <IconFolderTree />,
       onClick: a.onToggleAll,
     },
     { type: "separator" },
     {
-      label: "Duplicate",
+      label: t("folderDuplicateLabel"),
       icon: <IconDuplicate />,
       disabled: a.creating,
       onClick: a.onDuplicate,
     },
     {
-      label: "Save as Template",
+      label: t("folderSaveAsTemplateLabel"),
       icon: <IconLayers />,
       onClick: a.onSaveAsTemplate,
     },
     { type: "separator" },
     {
-      label: "Open in Explore",
+      label: t("folderOpenInExploreLabel"),
       icon: <IconMap />,
       keywords: "explore map wander",
       onClick: a.onOpenInExplore,
     },
     {
-      label: "Create Canvas from Folder",
+      label: t("folderCreateCanvasLabel"),
       icon: <IconCanvas />,
       keywords: "canvas board",
       onClick: a.onCreateCanvas,
     },
     {
       type: "submenu",
-      label: "Add Folder Saves to Canvas",
+      label: t("folderAddToCanvasLabel"),
       icon: <IconGridPlus />,
       keywords: "canvas board",
       disabled: !a.canvasItems.length,
@@ -172,17 +175,17 @@ export function buildFolderMenuItems(
     { type: "separator" },
     {
       type: "submenu",
-      label: "Export",
+      label: t("folderExportLabel"),
       icon: <IconFileExport />,
       items: exportMenuItems(a),
     },
     {
-      label: "Add to Other Library",
+      label: t("folderAddToOtherLibraryLabel"),
       icon: <IconFolderImport />,
       onClick: a.onCopyToLibrary,
     },
     {
-      label: "Copy Folder Link",
+      label: t("folderCopyLinkLabel"),
       icon: <IconLink2 />,
       onClick: a.onCopyLink,
       disabled: !a.onCopyLink,
@@ -190,7 +193,7 @@ export function buildFolderMenuItems(
     { type: "separator" },
     {
       type: "checkbox",
-      label: "Show Subfolder Content",
+      label: t("folderShowSubfolderContentLabel"),
       icon: <IconFolderTree />,
       indicator: "check",
       checked: a.includeSubfolders,
@@ -198,13 +201,13 @@ export function buildFolderMenuItems(
     },
     { type: "separator" },
     {
-      label: "Customize Folder",
+      label: t("folderCustomizeLabel"),
       icon: <IconFaceSmile />,
       onClick: a.onCustomize,
     },
     { type: "separator" },
     {
-      label: "Remove Folder",
+      label: t("folderRemoveLabel"),
       icon: <IconFolderXmark />,
       variant: "destructive",
       onClick: a.onRemove,
@@ -219,7 +222,7 @@ export async function duplicateFolder(folder: {
   color: string | null;
 }): Promise<string> {
   const copy = await window.pond.query("folders.create", {
-    name: `${folder.name} Copy`,
+    name: t("folderCopyName", { name: folder.name }),
     parentId: folder.parentId,
     color: folder.color,
   });
@@ -259,7 +262,7 @@ async function withFolderSaves(
   if (!ids.length) {
     notify({
       id: "folder-saves",
-      title: "This folder has no Saves.",
+      title: t("folderEmptyMessage"),
     });
     return;
   }
@@ -297,7 +300,7 @@ export async function shareFolder(
   await withFolderSaves(folderIds, (ids) =>
     shareSaves(ids, {
       folderId: folder.id,
-      subject: `the folder ${folder.name}`,
+      subject: { kind: "folder", name: folder.name },
     }),
   );
 }
@@ -350,17 +353,20 @@ export async function copyFolderToLibrary(
       if (result.ok) {
         notify({
           id: "folder-copy",
-          title: "Saves copied to library",
-          description: `${result.imported ?? 0} copied, ${result.skipped ?? 0} already in this library.`,
+          title: t("folderCopiedMessage"),
+          description: t("folderCopiedDescription", {
+            copied: result.imported ?? 0,
+            skipped: result.skipped ?? 0,
+          }),
         });
       } else if (result.reason !== "cancelled") {
         notify({
           id: "folder-copy",
-          title: result.error || "Couldn't copy Saves.",
+          title: result.error || t("folderCopyFailedMessage"),
         });
       }
     } catch {
-      notify({ id: "folder-copy", title: "Couldn't copy Saves." });
+      notify({ id: "folder-copy", title: t("folderCopyFailedMessage") });
     }
   });
 }
@@ -371,13 +377,12 @@ export function confirmRemoveFolder(input: {
   onRemoved: () => void | Promise<void>;
 }): void {
   Dialog.confirm({
-    title: `Remove "${input.name}"`,
-    description:
-      "Saves stay in the Library and move to Uncategorized unless you select the option below.",
-    confirmLabel: "Remove",
+    title: t("folderRemoveTitle", { name: input.name }),
+    description: t("folderRemoveDescription"),
+    confirmLabel: t("folderRemoveConfirmLabel"),
     confirmVariant: "destructive",
     checkbox: {
-      label: "Move Saves in this folder and its subfolders to Trash",
+      label: t("folderRemoveTrashOption"),
     },
     onConfirm: async ({ checked }) => {
       await window.pond.query("folders.delete", {
@@ -402,7 +407,7 @@ export function FolderContextMenu({
   return (
     <SpecContextMenu
       search
-      searchLabel="Search folder operations"
+      searchLabel={t("folderSearchHint")}
       minWidth="280px"
       buildItems={buildItems}
     >

@@ -1,8 +1,11 @@
 import type { FieldId, Predicate } from "@pond/schema/filters/types";
 import { Menu } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import type { ReactNode } from "react";
 import { excludeGestures } from "./exclude";
 import { ChoiceIndicator } from "./indicator";
+
+const t = messages("libraryMenus");
 
 export function EmptyChoice({
   field,
@@ -36,7 +39,7 @@ export function EmptyChoice({
       closeOnClick={false}
       checked={!!current}
       data-excluded={current?.negate || undefined}
-      aria-description={current?.negate ? "Excluded" : undefined}
+      aria-description={current?.negate ? t("filterExcludedLabel") : undefined}
       onCheckedChange={(checked) => change(checked)}
       {...excludeGestures(() => change(!current, true))}
     >

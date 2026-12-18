@@ -3,8 +3,10 @@ import { FIELD_META } from "@pond/schema/filters/meta";
 import { isPredicateList } from "@pond/schema/filters/types";
 import type { FieldId, Predicate } from "@pond/schema/filters/types";
 import { Chip } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useState } from "react";
 import type { ReactNode } from "react";
+import { fieldLabel } from "@/features/search/field-labels";
 import { FIELD_ICONS } from "@/features/search/query";
 import { useMenuFilterQuery } from "@/shared/hooks/use-menu-filter-query";
 import { FilterChip, FilterIcons, FilterPopup } from "../chip";
@@ -23,6 +25,8 @@ import {
 } from "../selection";
 import { filterSummary } from "../summary";
 
+const t = messages("libraryMenus");
+
 export function FilterCategory({
   field,
   options,
@@ -34,7 +38,7 @@ export function FilterCategory({
   rows: Array<Predicate>;
   onChange: (rows: Array<Predicate>) => void;
 }) {
-  const meta = FIELD_META[field];
+  const name = fieldLabel(field);
   const Icon = FIELD_ICONS[field];
   const categoryFields = new Set<FieldId>(
     field === "width" ? ["width", "height"] : [field],
@@ -48,17 +52,21 @@ export function FilterCategory({
   const summary =
     field === "width"
       ? activeRules
-          .map(
-            (row) =>
-              `${row.field === "width" ? "Width" : "Height"} ${filterSummary([row], [])}`,
+          .map((row) =>
+            t(
+              row.field === "width"
+                ? "filterWidthSummary"
+                : "filterHeightSummary",
+              { summary: filterSummary([row], []) },
+            ),
           )
           .join(" · ")
       : filterSummary(activeRules, options);
   const label = active
-    ? summary.startsWith(`${meta.label}: `)
+    ? summary.startsWith(t("filterChipSummary", { field: name, summary: "" }))
       ? summary
-      : `${meta.label}: ${summary}`
-    : meta.label;
+      : t("filterChipSummary", { field: name, summary })
+    : name;
   const layout = filterLayout(field, options.length);
   const matching = selectedChoiceMode(rows, field);
   const [editorVersion, setEditorVersion] = useState(0);
@@ -82,12 +90,12 @@ export function FilterCategory({
           <Icon />
         )
       }
-      label={summary || meta.label}
+      label={summary || name}
       title={label}
       active={active}
       ariaLabel={label}
       onClear={active ? clear : undefined}
-      clearLabel={`Clear ${meta.label} Filter`}
+      clearLabel={t("filterClearFieldLabel", { field: name })}
       search={
         searchable
           ? { filter: null, value: query, onValueChange, autoHighlight: true }
@@ -95,7 +103,10 @@ export function FilterCategory({
       }
       onOpen={reset}
     >
-      <FilterPopup layout={layout} aria-label={`${meta.label} Filter`}>
+      <FilterPopup
+        layout={layout}
+        aria-label={t("filterFieldPopupLabel", { field: name })}
+      >
         <FilterEditor
           key={editorVersion}
           field={field}

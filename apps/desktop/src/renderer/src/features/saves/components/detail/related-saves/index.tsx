@@ -1,4 +1,5 @@
 import { Button } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
 import { CardThumb } from "@/features/saves/components/card/media";
@@ -15,8 +16,12 @@ import { layoutAspectFor } from "@/features/saves/state/aspect";
 import type { Save } from "@/features/saves/types";
 import styles from "./styles.module.css";
 
+const t = messages("saveDetails");
+
 function reasonLabel(reason: RelatedItem["reason"]): string {
-  return reason === "already-organized" ? "Same folder" : "Related content";
+  return reason === "already-organized"
+    ? t("sameFolderReason")
+    : t("relatedContentReason");
 }
 
 interface FrameStyle extends CSSProperties {
@@ -34,7 +39,7 @@ function RelatedCard({ item, save }: { item: RelatedItem; save: Save }) {
   return (
     <Card.Root className={styles.item}>
       <Card.Select
-        aria-label={`Open ${title}`}
+        aria-label={t("openSaveLabel", { title })}
         onClick={() => openSave(save.id)}
       >
         <Card.Media className={styles.media}>
@@ -103,13 +108,13 @@ export function RelatedSaves({ saveId }: { saveId: string }) {
   if (failed) {
     return (
       <div className={styles.message} role="alert">
-        <span>Couldn&apos;t load related Saves.</span>
+        <span>{t("loadRelatedFailedMessage")}</span>
         <Button
           size="xs"
           variant="ghost"
           onClick={() => setAttempt((n) => n + 1)}
         >
-          Try Again
+          {t("tryAgainLabel")}
         </Button>
       </div>
     );
@@ -117,17 +122,17 @@ export function RelatedSaves({ saveId }: { saveId: string }) {
   if (items === null) {
     return slow ? (
       <p className={styles.message} role="status">
-        Finding related Saves
+        {t("findingRelatedMessage")}
       </p>
     ) : null;
   }
   if (items.length === 0) {
-    return <p className={styles.message}>No related Saves found.</p>;
+    return <p className={styles.message}>{t("noRelatedMessage")}</p>;
   }
 
   const byId = new Map(saves.map((save) => [save.id, save]));
   return (
-    <ul className={styles.list} aria-label="Related Saves">
+    <ul className={styles.list} aria-label={t("relatedSavesLabel")}>
       {items.flatMap((item) => {
         const save = byId.get(item.id);
         return save

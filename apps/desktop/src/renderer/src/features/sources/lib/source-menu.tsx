@@ -16,6 +16,7 @@ import type { Source, WatchKind } from "@pond/schema/db";
 import { watchHandleLabel } from "@pond/schema/watches";
 import { Dialog } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { viewAccountItems } from "@/features/library";
 import type { CardModel } from "@/features/sources/components/sync-monitor/lib/helpers";
 import type { AccountRow } from "@/features/sources/hooks/use-accounts";
@@ -28,8 +29,10 @@ import { connectFlow } from "@/features/sources/state/connect-flow";
 import { mymindConnectFlow } from "@/features/sources/state/mymind-connect-flow";
 import { sourceDetail } from "@/features/sources/state/source-detail";
 import { sourceFlow } from "@/features/sources/state/source-flow";
-import { formatNumber, formatPlural } from "@/shared/lib/format";
+import { formatNumber } from "@/shared/lib/format";
 import { notify } from "@/shared/lib/toast";
+
+const t = messages("sources");
 
 export interface SourceMenuTarget {
   id: string;
@@ -86,42 +89,42 @@ export function watchMenuTarget(
 function targetKind(target: SourceMenuTarget): string {
   switch (target.watchKind) {
     case "feed":
-      return "Feed";
+      return t("kindFeedLabel");
     case "playlist":
-      return "Playlist";
+      return t("kindPlaylistLabel");
     case "list":
-      return "List";
+      return t("kindListLabel");
     case "board":
-      return "Board";
+      return t("kindBoardLabel");
     case "cluster":
-      return "Cluster";
+      return t("kindClusterLabel");
     case "channel":
-      return "Channel";
+      return t("kindChannelLabel");
     case "group":
-      return "Group";
+      return t("kindGroupLabel");
     default:
-      return "Profile";
+      return t("kindProfileLabel");
   }
 }
 
 function identityKind(target: SourceMenuTarget): string {
   switch (target.watchKind) {
     case "feed":
-      return "Feed URL";
+      return t("identityFeedUrlLabel");
     case "playlist":
-      return "Playlist ID";
+      return t("identityPlaylistIdLabel");
     case "list":
-      return "List ID";
+      return t("identityListIdLabel");
     case "board":
-      return "Board Path";
+      return t("identityBoardPathLabel");
     case "cluster":
-      return "Cluster Path";
+      return t("identityClusterPathLabel");
     case "channel":
-      return "Channel Handle";
+      return t("identityChannelHandleLabel");
     case "group":
-      return "Group Handle";
+      return t("identityGroupHandleLabel");
     default:
-      return "Username";
+      return t("identityUsernameLabel");
   }
 }
 
@@ -141,7 +144,7 @@ async function copyText(
   const result = await window.pond.query("clipboard.writeText", { text });
   notify({
     id,
-    title: result.ok ? successTitle : "Couldn't copy. Try again.",
+    title: result.ok ? successTitle : t("copyFailedMessage"),
   });
 }
 
@@ -155,7 +158,7 @@ function profileItems(target: SourceMenuTarget): Array<MenuItemSpec> {
   });
   return [
     {
-      label: `Open ${sourceLabel} ${kind}`,
+      label: t("menuOpenProfileLabel", { source: sourceLabel, kind }),
       icon: <IconArrowUpRight />,
       hidden: !url,
       onClick: url
@@ -164,14 +167,14 @@ function profileItems(target: SourceMenuTarget): Array<MenuItemSpec> {
               if (result.ok) return;
               notify({
                 id: "source-open-profile",
-                title: `Couldn't open ${sourceLabel}. Try again.`,
+                title: t("menuOpenFailedMessage", { source: sourceLabel }),
               });
             });
           }
         : undefined,
     },
     {
-      label: "Show Saved Items",
+      label: t("showSavedItemsLabel"),
       icon: <IconGrid />,
       onClick: () => viewAccountItems(target.id),
     },
@@ -188,15 +191,20 @@ function copyItems(target: SourceMenuTarget): Array<MenuItemSpec> {
   });
   return [
     {
-      label: `Copy ${kind} Link`,
+      label: t("menuCopyLinkLabel", { kind }),
       icon: <IconLink2 />,
       hidden: !url,
       onClick: url
-        ? () => void copyText(url, "source-copy-link", `${kind} link copied`)
+        ? () =>
+            void copyText(
+              url,
+              "source-copy-link",
+              t("menuLinkCopiedMessage", { kind }),
+            )
         : undefined,
     },
     {
-      label: `Copy ${identity}`,
+      label: t("menuCopyIdentityLabel", { identity }),
       icon: <IconCopy />,
       hidden: !target.handle,
       onClick: target.handle
@@ -204,18 +212,18 @@ function copyItems(target: SourceMenuTarget): Array<MenuItemSpec> {
             void copyText(
               target.handle ?? "",
               "source-copy-identity",
-              `${identity} copied`,
+              t("menuIdentityCopiedMessage", { identity }),
             )
         : undefined,
     },
     {
-      label: "Copy Connection ID",
+      label: t("copyConnectionIdLabel"),
       icon: <IconCopyId />,
       onClick: () =>
         void copyText(
           target.id,
           "source-copy-connection-id",
-          "Connection ID copied",
+          t("connectionIdCopiedMessage"),
         ),
     },
   ];
@@ -224,13 +232,16 @@ function copyItems(target: SourceMenuTarget): Array<MenuItemSpec> {
 function primaryFetchItem(target: SourceMenuTarget): MenuItemSpec {
   if (target.model.tone === "run") {
     return {
-      label: "Cancel Fetch",
+      label: t("cancelFetchLabel"),
       icon: <IconXmark />,
       onClick: () => void window.pond.syncCancel(target.id),
     };
   }
   return {
-    label: target.model.tone === "err" ? "Retry Fetch" : "Fetch New Saves",
+    label:
+      target.model.tone === "err"
+        ? t("retryFetchLabel")
+        : t("fetchNewSavesLabel"),
     icon: <IconRefresh />,
     disabled: !target.model.connected,
     onClick: () => void window.pond.syncRunNow(target.id),
@@ -241,7 +252,7 @@ function importScopeItem(target: SourceMenuTarget): MenuItemSpec | null {
   if (target.type !== "account") return null;
   if (!target.importPending && !hasImportChoices(target.source)) return null;
   return {
-    label: "Choose What to Import",
+    label: t("menuChooseImportLabel"),
     icon: <IconSliders />,
     onClick: () => sourceDetail.openAccount(target.id, "filters"),
   };
@@ -249,7 +260,7 @@ function importScopeItem(target: SourceMenuTarget): MenuItemSpec | null {
 
 function olderFetchItem(target: SourceMenuTarget): MenuItemSpec {
   return {
-    label: "Fetch Older Saves",
+    label: t("fetchOlderSavesLabel"),
     icon: <IconArchive />,
     disabled:
       !target.model.connected ||
@@ -269,7 +280,7 @@ function fetchItems(target: SourceMenuTarget): Array<MenuItemSpec> {
     items.push(olderFetchItem(target));
   } else if (target.source === "mymind") {
     items.push({
-      label: "Import Older Saves",
+      label: t("importOlderSavesLabel"),
       icon: <IconArchive />,
       onClick: () => void importMymindExport(),
     });
@@ -277,14 +288,14 @@ function fetchItems(target: SourceMenuTarget): Array<MenuItemSpec> {
     items.push(
       olderFetchItem(target),
       {
-        label: "Fetch Save Details",
+        label: t("fetchSaveDetailsLabel"),
         icon: <IconNotepad />,
         disabled: !target.model.connected,
         onClick: () =>
           void window.pond.refreshBackfillStart({ source: target.source }),
       },
       {
-        label: "Fetch Original Media",
+        label: t("fetchOriginalMediaLabel"),
         icon: <IconTableDownload />,
         disabled: !target.model.connected,
         onClick: () => confirmOriginalMedia(target.source),
@@ -293,13 +304,13 @@ function fetchItems(target: SourceMenuTarget): Array<MenuItemSpec> {
   }
   if (target.model.tone === "err" && target.lastError) {
     items.push({
-      label: "Copy Last Fetch Error",
+      label: t("copyLastFetchErrorLabel"),
       icon: <IconCopy />,
       onClick: () =>
         void copyText(
           target.lastError ?? "",
           "source-copy-fetch-error",
-          "Fetch error copied",
+          t("fetchErrorCopiedMessage"),
         ),
     });
   }
@@ -309,9 +320,9 @@ function fetchItems(target: SourceMenuTarget): Array<MenuItemSpec> {
 function confirmOriginalMedia(source: Source): void {
   const sourceLabel = getSourceDef(source).label;
   Dialog.confirm({
-    title: "Fetch Original Media",
-    description: `Pond deletes the media on every ${sourceLabel} save and downloads it again. Each save shows no media until its download finishes.`,
-    confirmLabel: "Fetch",
+    title: t("fetchOriginalMediaLabel"),
+    description: t("originalMediaDescription", { source: sourceLabel }),
+    confirmLabel: t("fetchLabel"),
     onConfirm: async () => {
       await window.pond.refreshBackfillStart({ source, overwrite: true });
     },
@@ -335,13 +346,16 @@ function startSourceSignIn(
 }
 
 function confirmRemove(target: SourceMenuTarget, onChanged: () => void): void {
-  const count = target.knownCount;
-  const itemCount = formatPlural(count, { one: "item", other: "items" });
+  const values = {
+    count: target.knownCount,
+    amount: formatNumber(target.knownCount),
+    name: targetName(target),
+  };
   if (target.type === "watch") {
     Dialog.confirm({
-      title: "Stop Watching",
-      description: `Pond stops checking ${targetName(target)} for new posts. The ${itemCount} already saved stay in your library.`,
-      confirmLabel: "Stop",
+      title: t("stopWatchingLabel"),
+      description: t("stopWatchingDescription", values),
+      confirmLabel: t("stopLabel"),
       onConfirm: async () => {
         await window.pond.query("watches.remove", { watchId: target.id });
         onChanged();
@@ -352,9 +366,9 @@ function confirmRemove(target: SourceMenuTarget, onChanged: () => void): void {
   }
 
   Dialog.confirm({
-    title: "Disconnect",
-    description: `Pond signs ${targetName(target)} out and stops its syncing. The ${itemCount} already saved stay in your library.`,
-    confirmLabel: "Disconnect",
+    title: t("disconnectTitle"),
+    description: t("disconnectDescription", values),
+    confirmLabel: t("disconnectLabel"),
     onConfirm: async () => {
       await window.pond.query("accounts.disconnect", { accountId: target.id });
       onChanged();
@@ -371,7 +385,10 @@ function connectionItems(
   const items: Array<MenuItemSpec> = [];
   if (target.type === "account") {
     items.push({
-      label: target.source === "mymind" ? "Reconnect" : "Sign In Again",
+      label:
+        target.source === "mymind"
+          ? t("reconnectLabel")
+          : t("signInAgainLabel"),
       icon: <IconLink2 />,
       onClick: () =>
         startSourceSignIn(target.source, options.accounts ?? [], target.id),
@@ -379,7 +396,9 @@ function connectionItems(
   }
   items.push({
     label:
-      target.type === "account" ? `Disconnect ${sourceLabel}` : "Stop Watching",
+      target.type === "account"
+        ? t("menuDisconnectSourceLabel", { source: sourceLabel })
+        : t("stopWatchingLabel"),
     icon: <IconTrash />,
     variant: "destructive",
     onClick: () =>
@@ -453,24 +472,28 @@ function profileRows(target: SourceMenuTarget): Array<SourceActionRow> {
   if (url) {
     rows.push({
       id: "link",
-      title: `${sourceLabel} ${kind}`,
+      title: t("profileLinkTitle", { source: sourceLabel, kind }),
       value: displayUrl(url),
       actions: [
         {
-          label: "Copy",
-          name: `Copy ${kind} Link`,
+          label: t("copyLabel"),
+          name: t("menuCopyLinkLabel", { kind }),
           onClick: () =>
-            void copyText(url, "source-copy-link", `${kind} link copied`),
+            void copyText(
+              url,
+              "source-copy-link",
+              t("menuLinkCopiedMessage", { kind }),
+            ),
         },
         {
-          label: "Open",
-          name: `Open ${sourceLabel} ${kind}`,
+          label: t("openLabel"),
+          name: t("menuOpenProfileLabel", { source: sourceLabel, kind }),
           onClick: () => {
             void window.pond.openExternal(url).then((result) => {
               if (result.ok) return;
               notify({
                 id: "source-open-profile",
-                title: `Couldn't open ${sourceLabel}. Try again.`,
+                title: t("menuOpenFailedMessage", { source: sourceLabel }),
               });
             });
           },
@@ -486,10 +509,14 @@ function profileRows(target: SourceMenuTarget): Array<SourceActionRow> {
       value: handle,
       actions: [
         {
-          label: "Copy",
-          name: `Copy ${identity}`,
+          label: t("copyLabel"),
+          name: t("menuCopyIdentityLabel", { identity }),
           onClick: () =>
-            void copyText(handle, "source-copy-identity", `${identity} copied`),
+            void copyText(
+              handle,
+              "source-copy-identity",
+              t("menuIdentityCopiedMessage", { identity }),
+            ),
         },
       ],
     });
@@ -497,29 +524,29 @@ function profileRows(target: SourceMenuTarget): Array<SourceActionRow> {
   rows.push(
     {
       id: "connection-id",
-      title: "Connection ID",
+      title: t("connectionIdTitle"),
       value: target.id,
       actions: [
         {
-          label: "Copy",
-          name: "Copy Connection ID",
+          label: t("copyLabel"),
+          name: t("copyConnectionIdLabel"),
           onClick: () =>
             void copyText(
               target.id,
               "source-copy-connection-id",
-              "Connection ID copied",
+              t("connectionIdCopiedMessage"),
             ),
         },
       ],
     },
     {
       id: "saved",
-      title: "Saved Items",
+      title: t("savedItemsTitle"),
       value: formatNumber(target.knownCount),
       actions: [
         {
-          label: "Show",
-          name: "Show Saved Items",
+          label: t("showLabel"),
+          name: t("showSavedItemsLabel"),
           onClick: () => viewAccountItems(target.id),
         },
       ],
@@ -537,17 +564,17 @@ function fetchRows(target: SourceMenuTarget): Array<SourceActionRow> {
     const error = target.lastError;
     rows.push({
       id: "error",
-      title: "Last Fetch Error",
+      title: t("lastFetchErrorTitle"),
       description: error,
       actions: [
         {
-          label: "Copy",
-          name: "Copy Last Fetch Error",
+          label: t("copyLabel"),
+          name: t("copyLastFetchErrorLabel"),
           onClick: () =>
             void copyText(
               error,
               "source-copy-fetch-error",
-              "Fetch error copied",
+              t("fetchErrorCopiedMessage"),
             ),
         },
       ],
@@ -555,38 +582,39 @@ function fetchRows(target: SourceMenuTarget): Array<SourceActionRow> {
   }
   rows.push({
     id: "new",
-    title: "Fetch New Saves",
+    title: t("fetchNewSavesLabel"),
     description:
       tone === "run"
-        ? "A fetch is running now."
-        : `Checks ${sourceLabel} for posts saved since the last fetch.`,
+        ? t("fetchRunningDescription")
+        : t("fetchNewDescription", { source: sourceLabel }),
     disabled: pending || (tone !== "run" && !connected),
     actions: [
       tone === "run"
         ? {
-            label: "Cancel",
-            name: "Cancel Fetch",
+            label: t("cancelLabel"),
+            name: t("cancelFetchLabel"),
             onClick: () => void window.pond.syncCancel(target.id),
           }
         : {
-            label: tone === "err" ? "Retry" : "Fetch",
-            name: tone === "err" ? "Retry Fetch" : "Fetch New Saves",
+            label: tone === "err" ? t("retryLabel") : t("fetchLabel"),
+            name:
+              tone === "err" ? t("retryFetchLabel") : t("fetchNewSavesLabel"),
             onClick: () => void window.pond.syncRunNow(target.id),
           },
     ],
   });
   const olderRow: SourceActionRow = {
     id: "older",
-    title: "Fetch Older Saves",
+    title: t("fetchOlderSavesLabel"),
     description:
       target.type === "watch"
-        ? "Reads back through older posts instead of only the newest."
-        : "Walks your whole history instead of stopping early.",
+        ? t("fetchOlderWatchDescription")
+        : t("fetchOlderAccountDescription"),
     disabled: pending || !connected || tone === "run",
     actions: [
       {
-        label: "Fetch",
-        name: "Fetch Older Saves",
+        label: t("fetchLabel"),
+        name: t("fetchOlderSavesLabel"),
         onClick: () =>
           void window.pond.syncRunNow(target.id, { forceFull: true }),
       },
@@ -599,12 +627,11 @@ function fetchRows(target: SourceMenuTarget): Array<SourceActionRow> {
   if (target.source === "mymind") {
     rows.push({
       id: "older",
-      title: "Import Older Saves",
-      description:
-        "Use your mymind export to import items saved before you connected.",
+      title: t("importOlderSavesLabel"),
+      description: t("importOlderDescription"),
       actions: [
         {
-          label: "Import Export",
+          label: t("importExportLabel"),
           onClick: () => void importMymindExport(),
         },
       ],
@@ -615,13 +642,13 @@ function fetchRows(target: SourceMenuTarget): Array<SourceActionRow> {
     olderRow,
     {
       id: "details",
-      title: "Fetch Save Details",
-      description: `Reads text, authors, and dates again for every ${sourceLabel} save.`,
+      title: t("fetchSaveDetailsLabel"),
+      description: t("fetchDetailsDescription", { source: sourceLabel }),
       disabled: pending || !connected,
       actions: [
         {
-          label: "Fetch",
-          name: "Fetch Save Details",
+          label: t("fetchLabel"),
+          name: t("fetchSaveDetailsLabel"),
           onClick: () =>
             void window.pond.refreshBackfillStart({ source: target.source }),
         },
@@ -629,13 +656,13 @@ function fetchRows(target: SourceMenuTarget): Array<SourceActionRow> {
     },
     {
       id: "media",
-      title: "Fetch Original Media",
-      description: `Replaces the media on every ${sourceLabel} save with a fresh download.`,
+      title: t("fetchOriginalMediaLabel"),
+      description: t("fetchMediaDescription", { source: sourceLabel }),
       disabled: pending || !connected,
       actions: [
         {
-          label: "Fetch",
-          name: "Fetch Original Media",
+          label: t("fetchLabel"),
+          name: t("fetchOriginalMediaLabel"),
           onClick: () => confirmOriginalMedia(target.source),
         },
       ],
@@ -655,23 +682,29 @@ function connectionRows(
     return [
       {
         id: "remove",
-        title: "Stop Watching",
-        description: "Saves already in your library stay.",
-        actions: [{ label: "Stop", variant: "destructive", onClick: remove }],
+        title: t("stopWatchingLabel"),
+        description: t("savesStayDescription"),
+        actions: [
+          { label: t("stopLabel"), variant: "destructive", onClick: remove },
+        ],
       },
     ];
   }
   return [
     {
       id: "sign-in",
-      title: target.source === "mymind" ? "Reconnect" : "Sign In Again",
+      title:
+        target.source === "mymind"
+          ? t("reconnectLabel")
+          : t("signInAgainLabel"),
       description:
         target.source === "mymind"
-          ? "Replace the access key. Your import start date stays the same."
-          : `Use this when ${sourceLabel} signs you out.`,
+          ? t("mymindReconnectDescription")
+          : t("signInAgainDescription", { source: sourceLabel }),
       actions: [
         {
-          label: target.source === "mymind" ? "Reconnect" : "Sign In",
+          label:
+            target.source === "mymind" ? t("reconnectLabel") : t("signInLabel"),
           onClick: () =>
             startSourceSignIn(target.source, options.accounts ?? [], target.id),
         },
@@ -679,10 +712,14 @@ function connectionRows(
     },
     {
       id: "remove",
-      title: `Disconnect ${sourceLabel}`,
-      description: "Saves already in your library stay.",
+      title: t("menuDisconnectSourceLabel", { source: sourceLabel }),
+      description: t("savesStayDescription"),
       actions: [
-        { label: "Disconnect", variant: "destructive", onClick: remove },
+        {
+          label: t("disconnectLabel"),
+          variant: "destructive",
+          onClick: remove,
+        },
       ],
     },
   ];
@@ -721,7 +758,7 @@ function batchSourceMenu(
       type: "group",
       items: [
         {
-          label: "Show Saved Items",
+          label: t("showSavedItemsLabel"),
           icon: <IconGrid />,
           onClick: () => viewAccountItems(targets.map((target) => target.id)),
         },
@@ -732,7 +769,7 @@ function batchSourceMenu(
       type: "group",
       items: [
         {
-          label: "Fetch New Saves",
+          label: t("fetchNewSavesLabel"),
           icon: <IconRefresh />,
           disabled: fetchable.length === 0,
           onClick: () => {

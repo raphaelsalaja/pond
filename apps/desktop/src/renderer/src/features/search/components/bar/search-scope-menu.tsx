@@ -1,28 +1,43 @@
 import type { Prefs } from "@pond/schema";
 import type { KeywordSearchScope } from "@pond/schema/api";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
+
+const t = messages("search");
 
 export type SearchScopes = Prefs["search"]["scopes"];
 
 const OPTIONS = [
-  { key: "title", scope: "title", label: "Name" },
-  { key: "description", scope: "description", label: "Description" },
-  { key: "creator", scope: "creator", label: "Creator" },
-  { key: "folder", scope: "folder", label: "Folder Name" },
+  { key: "title", scope: "title", label: () => t("scopeNameLabel") },
+  {
+    key: "description",
+    scope: "description",
+    label: () => t("scopeDescriptionLabel"),
+  },
+  { key: "creator", scope: "creator", label: () => t("scopeCreatorLabel") },
+  { key: "folder", scope: "folder", label: () => t("scopeFolderNameLabel") },
   {
     key: "folderDescription",
     scope: "folder-description",
-    label: "Folder Description",
+    label: () => t("scopeFolderDescriptionLabel"),
   },
-  { key: "extension", scope: "extension", label: "Extension" },
-  { key: "tags", scope: "tags", label: "Tags" },
-  { key: "url", scope: "url", label: "URL" },
-  { key: "annotation", scope: "annotation", label: "Annotations" },
-  { key: "notes", scope: "notes", label: "Notes" },
+  {
+    key: "extension",
+    scope: "extension",
+    label: () => t("scopeExtensionLabel"),
+  },
+  { key: "tags", scope: "tags", label: () => t("scopeTagsLabel") },
+  { key: "url", scope: "url", label: () => t("scopeUrlLabel") },
+  {
+    key: "annotation",
+    scope: "annotation",
+    label: () => t("scopeAnnotationsLabel"),
+  },
+  { key: "notes", scope: "notes", label: () => t("scopeNotesLabel") },
 ] as const satisfies ReadonlyArray<{
   key: keyof SearchScopes;
   scope: KeywordSearchScope;
-  label: string;
+  label: () => string;
 }>;
 
 export function keywordScopesFromPrefs(
@@ -46,7 +61,7 @@ export function buildSearchScopeItems({
   return [
     {
       type: "checkbox",
-      label: "Search All Fields",
+      label: t("scopeAllFieldsLabel"),
       indicator: "check",
       checked: all,
       onCheckedChange: (checked) => {
@@ -68,7 +83,7 @@ export function buildSearchScopeItems({
     { type: "separator" },
     ...OPTIONS.map((option): MenuItemSpec => ({
       type: "checkbox",
-      label: option.label,
+      label: option.label(),
       indicator: "check",
       checked: scopes[option.key],
       disabled: scopes[option.key] && activeCount === 1,

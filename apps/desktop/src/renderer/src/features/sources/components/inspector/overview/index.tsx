@@ -1,5 +1,6 @@
 import type { Source } from "@pond/schema/db";
 import { Button, Settings } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import log from "electron-log/renderer";
 import { useEffect, useMemo, useState } from "react";
 import { viewAccountItems } from "@/features/library";
@@ -18,6 +19,8 @@ import { formatBytes, formatNumber } from "@/shared/lib/format";
 import { relativeTimeFromMs } from "@/shared/lib/relative-time";
 import styles from "./styles.module.css";
 
+const t = messages("sources");
+
 const RECENT_COUNT = 8;
 const MONTH_MS = 30 * 86_400_000;
 
@@ -28,9 +31,9 @@ export interface SourceIdentity {
 }
 
 function lastFetchLabel(model: CardModel): string {
-  if (model.tone === "run") return "Fetching";
-  if (model.tone === "err") return "Failed";
-  if (model.lastText === "—") return "Never";
+  if (model.tone === "run") return t("statusFetchingLabel");
+  if (model.tone === "err") return t("statusFailedLabel");
+  if (model.lastText === "—") return t("neverLabel");
   return model.lastText.charAt(0).toUpperCase() + model.lastText.slice(1);
 }
 
@@ -42,7 +45,7 @@ export interface SourceImport {
 
 function lastImportLabel(imports: ReadonlyArray<SourceImport>): string {
   const last = imports.find((entry) => entry.ok);
-  if (!last) return "Never";
+  if (!last) return t("neverLabel");
   const text = relativeTimeFromMs(last.at);
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
@@ -115,30 +118,30 @@ export function SourceOverview({
 
       <dl className={styles.stats}>
         <Stat
-          label="Saves"
+          label={t("savesLabel")}
           value={overview.data ? formatNumber(overview.data.saves) : "—"}
         />
         <Stat
-          label="On Disk"
+          label={t("onDiskLabel")}
           value={overview.data ? formatBytes(overview.data.bytes) : "—"}
         />
-        <Stat label="Last 30 Days" value={formatNumber(month)} />
+        <Stat label={t("last30DaysLabel")} value={formatNumber(month)} />
         <Stat
-          label="Success Rate"
+          label={t("successRateLabel")}
           value={
             attempts > 0 ? `${Math.round((succeeded / attempts) * 100)}%` : "—"
           }
         />
         {imports ? (
-          <Stat label="Last Import" value={lastImportLabel(imports)} />
+          <Stat label={t("lastImportLabel")} value={lastImportLabel(imports)} />
         ) : (
-          <Stat label="Last Fetch" value={lastFetchLabel(model)} />
+          <Stat label={t("lastFetchLabel")} value={lastFetchLabel(model)} />
         )}
       </dl>
 
       <Settings.Section>
         <Settings.SectionDetails>
-          <Settings.SectionTitle>Recent Saves</Settings.SectionTitle>
+          <Settings.SectionTitle>{t("recentSavesTitle")}</Settings.SectionTitle>
           <Settings.SectionAction>
             <Button
               size="sm"
@@ -146,15 +149,17 @@ export function SourceOverview({
               disabled={recent.length === 0}
               onClick={() => viewAccountItems(id)}
             >
-              Show All
+              {t("showAllLabel")}
             </Button>
           </Settings.SectionAction>
         </Settings.SectionDetails>
         {recent.length > 0 ? (
-          <SaveStrip ids={recent} label="Recent saves" />
+          <SaveStrip ids={recent} label={t("recentSavesName")} />
         ) : (
           <p className={styles.empty}>
-            {recentSaves.isPending ? "Loading saves" : "No saves yet"}
+            {recentSaves.isPending
+              ? t("loadingSavesMessage")
+              : t("noSavesMessage")}
           </p>
         )}
       </Settings.Section>

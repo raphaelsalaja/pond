@@ -15,6 +15,7 @@ import {
 } from "@pond/icons";
 import type { MenuItemSpec } from "@pond/ui";
 import type { ArrangeTarget } from "@shared/arrange-target";
+import { messages } from "@shared/i18n";
 import {
   focusPaneTitle,
   openTagPicker,
@@ -29,11 +30,13 @@ import { saveLibraryBridge } from "@/features/saves/lib/library-bridge";
 import { pasteTagsForSelection } from "@/features/saves/lib/selection";
 import { toggleFavorite } from "@/features/saves/lib/triage";
 import { buildFolderTreeMenu } from "@/shared/lib/folder-tree-menu";
-import { formatPlural } from "@/shared/lib/format";
+import { formatNumber } from "@/shared/lib/format";
 import { shortcutGlyphs } from "@/shared/lib/shortcuts";
 import { notify } from "@/shared/lib/toast";
 import { glyph } from "./shared";
 import type { SaveMenuContext } from "./types";
+
+const t = messages("saveMenu");
 
 function buildFolderItems(
   ids: Array<string>,
@@ -64,7 +67,7 @@ function buildFolderItems(
     ),
     { type: "separator" },
     {
-      label: "New Folder",
+      label: t("newFolderLabel"),
       icon: glyph(IconFolderPlus),
       hidden: batch,
       onClick: () => void createFolderWithSaves(ids),
@@ -89,7 +92,7 @@ export function buildCanvasItems(ids: Array<string>): Array<MenuItemSpec> {
     }),
     { type: "separator" },
     {
-      label: "New Canvas",
+      label: t("newCanvasLabel"),
       icon: glyph(IconPlus),
       onClick: () => saveLibraryBridge.createCanvasWithSaves(ids),
     },
@@ -110,7 +113,7 @@ function buildAddItems(
 
   return [
     {
-      label: "Add Tags",
+      label: t("addTagsLabel"),
       icon: glyph(IconTagPlus),
       hidden: allTrashed,
       shortcut: shortcutGlyphs("save.add-tag"),
@@ -118,8 +121,8 @@ function buildAddItems(
     },
     {
       label: lastFolder
-        ? `Add to "${lastFolder.name}"`
-        : "Add to Last Used Folder",
+        ? t("addToNamedFolderLabel", { folder: lastFolder.name })
+        : t("addToLastUsedFolderLabel"),
       icon: glyph(IconFolderPlus),
       hidden: !lastFolder || allTrashed,
       shortcut: shortcutGlyphs("save.add-to-last-folder"),
@@ -129,33 +132,36 @@ function buildAddItems(
     },
     {
       type: "submenu",
-      label: "Add to Folders",
+      label: t("addToFoldersLabel"),
       icon: glyph(IconFolder),
       hidden: allTrashed,
       items: buildFolderItems(ids, batch),
     },
     {
-      label: "Add to Multiple Folders",
+      label: t("addToMultipleFoldersLabel"),
       icon: glyph(IconFolderPlus),
       hidden: allTrashed,
       shortcut: shortcutGlyphs("save.assign-multiple-folders"),
       onClick: () => saveLibraryBridge.openFolderPicker(ids, "multiple"),
     },
     {
-      label: `New Folder with ${formatPlural(ids.length, { one: "Save", other: "Saves" })}`,
+      label: t("newFolderWithSavesLabel", {
+        count: ids.length,
+        number: formatNumber(ids.length),
+      }),
       icon: glyph(IconFolderPlus),
       hidden: !batch || allTrashed,
       onClick: () => void createFolderWithSaves(ids),
     },
     {
       type: "submenu",
-      label: "Add to Canvas",
+      label: t("addToCanvasLabel"),
       icon: glyph(IconCanvas),
       hidden: allTrashed,
       items: buildCanvasItems(ids),
     },
     {
-      label: "Add to Other Library",
+      label: t("addToOtherLibraryLabel"),
       icon: glyph(IconFolderSend),
       onClick: () => {
         void window.pond
@@ -164,18 +170,21 @@ function buildAddItems(
             if (result.ok) {
               notify({
                 id: "library-copy",
-                title: "Saves copied to library",
-                description: `${result.imported ?? 0} copied, ${result.skipped ?? 0} already in this library.`,
+                title: t("savesCopiedToLibraryMessage"),
+                description: t("savesCopiedToLibraryDescription", {
+                  copied: result.imported ?? 0,
+                  skipped: result.skipped ?? 0,
+                }),
               });
             } else if (result.reason !== "cancelled") {
               notify({
                 id: "library-copy",
-                title: result.error || "Couldn't copy saves",
+                title: result.error || t("copySavesFailedMessage"),
               });
             }
           })
           .catch(() =>
-            notify({ id: "library-copy", title: "Couldn't copy saves" }),
+            notify({ id: "library-copy", title: t("copySavesFailedMessage") }),
           );
       },
     },
@@ -183,10 +192,10 @@ function buildAddItems(
 }
 
 const MOVES: ReadonlyArray<{ label: string; target: ArrangeTarget }> = [
-  { label: "Move to Start", target: "start" },
-  { label: "Move Earlier", target: "earlier" },
-  { label: "Move Later", target: "later" },
-  { label: "Move to End", target: "end" },
+  { label: t("moveToStartLabel"), target: "start" },
+  { label: t("moveEarlierLabel"), target: "earlier" },
+  { label: t("moveLaterLabel"), target: "later" },
+  { label: t("moveToEndLabel"), target: "end" },
 ];
 
 /** The keyboard's way to do what dragging does in Custom Order. Pinned Saves have their own order above it. */
@@ -197,7 +206,7 @@ function buildReorderItem(context: SaveMenuContext): MenuItemSpec {
   const ids = context.ids.filter((id) => !context.resolvedPinned.includes(id));
   return {
     type: "submenu",
-    label: "Reorder",
+    label: t("reorderLabel"),
     icon: glyph(IconSortArrows),
     hidden: !arrangeable || ids.length === 0,
     items: MOVES.map(({ label, target }) => ({
@@ -235,27 +244,27 @@ export function buildOrganizeItems(
     destinations: buildAddItems(ids, batch, context.allTrashed),
     editing: [
       {
-        label: favorited ? "Unfavorite" : "Favorite",
+        label: favorited ? t("unfavoriteLabel") : t("favoriteLabel"),
         icon: glyph(IconHeart),
         hidden: context.allTrashed,
         shortcut: shortcutGlyphs("save.favorite"),
         onClick: () => void toggleFavorite(ids),
       },
       {
-        label: "Rename",
+        label: t("renameLabel"),
         icon: glyph(IconPencil),
         hidden: !context.canRename,
         shortcut: shortcutGlyphs("save.rename"),
         onClick: () => focusPaneTitle(),
       },
       {
-        label: "Rename Saves",
+        label: t("renameSavesLabel"),
         icon: glyph(IconRename),
         hidden: !batch,
         onClick: () => saveLibraryBridge.openRename(ids),
       },
       {
-        label: "Paste Tags",
+        label: t("pasteTagsLabel"),
         icon: glyph(IconClipboard),
         disabled: clipboardEmpty,
         shortcut: shortcutGlyphs("save.paste-tags"),
@@ -265,7 +274,7 @@ export function buildOrganizeItems(
         },
       },
       {
-        label: isPinned ? "Unpin from Top" : "Pin to Top",
+        label: isPinned ? t("unpinFromTopLabel") : t("pinToTopLabel"),
         icon: glyph(IconPinTack),
         hidden: !inFolder || batch,
         onClick: () => {
@@ -280,7 +289,9 @@ export function buildOrganizeItems(
       },
       buildReorderItem(context),
       {
-        label: isCover ? "Remove Folder Cover" : "Set as Folder Cover",
+        label: isCover
+          ? t("removeFolderCoverLabel")
+          : t("setAsFolderCoverLabel"),
         icon: glyph(IconImage),
         hidden: !inFolder || batch,
         onClick: () => {

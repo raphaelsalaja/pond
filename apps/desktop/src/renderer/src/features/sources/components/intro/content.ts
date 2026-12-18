@@ -1,34 +1,32 @@
 import { IconClock, IconEye, IconFolderOpen, IconUserPlus } from "@pond/icons";
+import { messages } from "@shared/i18n";
+
+const t = messages("onboarding");
 
 export const FEATURES = [
   {
-    title: "Connect an Account",
-    description:
-      "Sign in through the Pond browser extension to sync the posts you save there.",
+    title: t("sourcesIntroConnectTitle"),
+    description: t("sourcesIntroConnectDescription"),
     Icon: IconUserPlus,
   },
   {
-    title: "Watch a Public Account",
-    description:
-      "Follow a public profile, channel or board and save each new post.",
+    title: t("sourcesIntroWatchTitle"),
+    description: t("sourcesIntroWatchDescription"),
     Icon: IconEye,
   },
   {
-    title: "Watch a Folder",
-    description:
-      "Pick a folder on your Mac, and files you add to it join your Library.",
+    title: t("sourcesIntroFolderTitle"),
+    description: t("sourcesIntroFolderDescription"),
     Icon: IconFolderOpen,
   },
   {
-    title: "Fetch on a Schedule",
-    description:
-      "Check every source when Pond opens or at the times you choose.",
+    title: t("sourcesIntroScheduleTitle"),
+    description: t("sourcesIntroScheduleDescription"),
     Icon: IconClock,
   },
 ];
 
 export const INTRO = {
-  title: "Sources",
-  description:
-    "Sources bring what you save across the web into your Library. Pond fetches each one on this Mac.",
+  title: t("sourcesIntroTitle"),
+  description: t("sourcesIntroDescription"),
 };

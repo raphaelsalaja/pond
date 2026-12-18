@@ -1,5 +1,9 @@
 import type { Folder } from "@pond/schema/db";
+import { messages } from "@shared/i18n";
 import type { LibraryNav } from "@/shared/lib/library-nav";
+
+const t = messages("library");
+const menus = messages("libraryMenus");
 
 export type SearchScope = "all" | "current";
 
@@ -55,22 +59,25 @@ export function searchViewName(
 ): string {
   switch (view.kind) {
     case "library":
-      return "Library";
+      return t("libraryLabel");
     case "folder":
-      return folders.find((folder) => folder.id === view.id)?.name ?? "Folder";
+      return (
+        folders.find((folder) => folder.id === view.id)?.name ??
+        t("searchViewFolderName")
+      );
     case "tag":
       return view.name;
     case "uncategorized":
-      return "Uncategorized";
+      return menus("sidebarDestinationUncategorizedLabel");
     case "untagged":
-      return "Untagged";
+      return menus("sidebarDestinationUntaggedLabel");
     case "notes":
-      return "Notes";
+      return menus("sidebarDestinationNotesLabel");
     case "recentlyAdded":
-      return "Recently Added";
+      return menus("sidebarDestinationRecentlyAddedLabel");
     case "recents":
-      return "Recently Used";
+      return menus("sidebarDestinationRecentlyUsedLabel");
     case "trash":
-      return "Trash";
+      return menus("sidebarDestinationTrashLabel");
   }
 }

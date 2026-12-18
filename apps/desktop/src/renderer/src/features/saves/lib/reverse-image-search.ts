@@ -1,9 +1,13 @@
+import { messages } from "@shared/i18n";
 import { isAuxiliaryKind } from "@shared/save-file-names";
 import { z } from "zod";
 import { statusFeed } from "@/features/downloads/status-feed";
 import { isImageFile } from "@/features/saves/lib/media/units";
 import type { Save } from "@/features/saves/types";
 
+const t = messages("saveMenu");
+
+/** Engines with an official Chinese name read it from the catalog when the menu is built. */
 export const REVERSE_SEARCH_ENGINES = [
   {
     key: "google-lens",
@@ -17,7 +21,9 @@ export const REVERSE_SEARCH_ENGINES = [
   },
   {
     key: "bing",
-    label: "Bing",
+    get label() {
+      return t("reverseImageBingLabel");
+    },
     url: (u) =>
       `https://www.bing.com/images/search?view=detailv2&iss=sbi&form=SBIVSP&q=imgurl:${u}`,
   },
@@ -33,13 +39,17 @@ export const REVERSE_SEARCH_ENGINES = [
   },
   {
     key: "baidu",
-    label: "Baidu",
+    get label() {
+      return t("reverseImageBaiduLabel");
+    },
     url: (_u) => "https://graph.baidu.com/pcpage/index",
     usesImageUrl: false,
   },
   {
     key: "sogou",
-    label: "Sogou",
+    get label() {
+      return t("reverseImageSogouLabel");
+    },
     url: (_u) => "https://pic.sogou.com/ris",
     usesImageUrl: false,
   },
@@ -73,8 +83,8 @@ export async function reverseImageSearch(
   if ("usesImageUrl" in engine && !engine.usesImageUrl) {
     if (!hasUploadableImage(save)) {
       statusFeed.error(
-        "Reverse Image Search",
-        "This save has no image to search with.",
+        t("reverseImageSearchLabel"),
+        t("reverseSearchNoImageMessage"),
       );
       return;
     }
@@ -86,8 +96,8 @@ export async function reverseImageSearch(
   );
   if (!result.ok || !result.url) {
     statusFeed.error(
-      "Reverse Image Search",
-      "No public image URL is available for this save.",
+      t("reverseImageSearchLabel"),
+      t("reverseSearchNoPublicUrlMessage"),
     );
     return;
   }

@@ -9,6 +9,7 @@ import {
   IconWindowShare,
 } from "@pond/icons";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { previewMediaType } from "@shared/preview-window-contracts";
 import {
   openDefaultApp,
@@ -30,6 +31,8 @@ import { shortcutGlyphs } from "@/shared/lib/shortcuts";
 import { glyph } from "./shared";
 import type { SaveMenuContext } from "./types";
 
+const t = messages("saveMenu");
+
 function openFolderLocation(folderId: string): void {
   saveLibraryBridge.showNav({ kind: "folder", id: folderId });
 }
@@ -43,7 +46,7 @@ function fileLocationItems(
 ): Array<MenuItemSpec> {
   return [
     {
-      label: "All",
+      label: t("openAllLabel"),
       icon: glyph(IconGrid),
       onClick: openAllSaves,
     },
@@ -73,14 +76,14 @@ export function buildOpenItems({
 
   return [
     {
-      label: "Open Save",
+      label: t("openSaveLabel"),
       icon: glyph(IconArrowUpRight),
       hidden: batch || opened,
       shortcut: shortcutGlyphs("grid.open"),
       onClick: () => openSave(save.id),
     },
     {
-      label: "Open in New Window",
+      label: t("openInNewWindowLabel"),
       icon: glyph(IconOpenInNewWindow),
       hidden: batch || !targetFile || previewMediaType(targetFile) === null,
       onClick: () => {
@@ -89,7 +92,7 @@ export function buildOpenItems({
       },
     },
     {
-      label: "Open with Default App",
+      label: t("openWithDefaultAppLabel"),
       icon: glyph(IconWindowShare),
       hidden: !hasFiles,
       shortcut: shortcutGlyphs("save.open"),
@@ -100,7 +103,7 @@ export function buildOpenItems({
     },
     {
       type: "submenu",
-      label: "Open With",
+      label: t("openWithLabel"),
       icon: glyph(IconApplications),
       hidden: openWithItems.length === 0,
       items: openWithItems,
@@ -119,14 +122,14 @@ export function buildOpenItems({
     },
     {
       type: "submenu",
-      label: "Navigate to Folder",
+      label: t("navigateToFolderLabel"),
       icon: glyph(IconFolder),
       hidden: batch || saveLibraryBridge.foldersForSave(save.id).length === 0,
       items: fileLocationItems(saveLibraryBridge.foldersForSave(save.id)),
     },
     batch
       ? {
-          label: "Open Original in Browser",
+          label: t("openOriginalInBrowserLabel"),
           icon: glyph(IconExternalLink),
           hidden: !hasHttpUrl,
           shortcut: shortcutGlyphs("save.open-url"),
@@ -134,7 +137,7 @@ export function buildOpenItems({
         }
       : {
           type: "link",
-          label: "Open Original in Browser",
+          label: t("openOriginalInBrowserLabel"),
           icon: glyph(IconExternalLink),
           hidden: !hasHttpUrl,
           shortcut: shortcutGlyphs("save.open-url"),

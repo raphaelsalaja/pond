@@ -17,6 +17,7 @@ import type { IconComponent } from "@pond/icons/types";
 import { COLOR_PRESETS } from "@pond/schema/filters/color";
 import { FIELD_IDS, FIELD_META } from "@pond/schema/filters/meta";
 import type { FieldId, Predicate } from "@pond/schema/filters/types";
+import { messages } from "@shared/i18n";
 import { createElement } from "react";
 import type { ReactNode } from "react";
 import { z } from "zod";
@@ -26,7 +27,16 @@ import {
   localDayPredicate,
   startOfLocalDay,
 } from "@/features/library/lib/local-day";
+import {
+  colorPresetLabel,
+  datePresetLabel,
+  fieldLabel,
+  presetLabel,
+} from "@/features/search/field-labels";
 import { DATE_PRESETS } from "@/features/search/query";
+import { systemLocale } from "@/shared/lib/system-locale";
+
+const t = messages("libraryMenus");
 
 export interface FilterOption {
   label: string;
@@ -40,11 +50,13 @@ export interface FilterOption {
 
 export const FILTER_SECTIONS = [
   {
-    label: "Organize",
+    id: "organize",
+    label: t("filterSectionOrganizeLabel"),
     fields: ["tags", "folder", "source", "importedFrom", "inbox", "list"],
   },
   {
-    label: "Media",
+    id: "media",
+    label: t("filterSectionMediaLabel"),
     fields: [
       "type",
       "format",
@@ -67,7 +79,8 @@ export const FILTER_SECTIONS = [
     ],
   },
   {
-    label: "Details",
+    id: "details",
+    label: t("filterSectionDetailsLabel"),
     fields: [
       "rating",
       "favorite",
@@ -81,10 +94,12 @@ export const FILTER_SECTIONS = [
     ],
   },
   {
-    label: "Dates",
+    id: "dates",
+    label: t("filterSectionDatesLabel"),
     fields: ["savedAt", "modifiedAt", "publishedAt", "takenAt"],
   },
 ] as const satisfies ReadonlyArray<{
+  id: string;
   label: string;
   fields: ReadonlyArray<FieldId>;
 }>;
@@ -125,15 +140,19 @@ export const FILTER_MENU: ReadonlyArray<ReadonlyArray<FilterMenuEntry>> = [
     "rating",
     "favorite",
     {
-      label: "Dates",
+      label: t("filterGroupDatesLabel"),
       icon: IconCalendar,
       fields: ["savedAt", "modifiedAt", "publishedAt", "takenAt"],
     },
   ],
   [
-    { label: "Image", icon: IconImage, fields: ["shape", "aspect", "width"] },
     {
-      label: "Camera",
+      label: t("filterGroupImageLabel"),
+      icon: IconImage,
+      fields: ["shape", "aspect", "width"],
+    },
+    {
+      label: t("filterGroupCameraLabel"),
       icon: IconCamera,
       fields: [
         "cameraMake",
@@ -145,23 +164,27 @@ export const FILTER_MENU: ReadonlyArray<ReadonlyArray<FilterMenuEntry>> = [
       ],
     },
     {
-      label: "Audio & Video",
+      label: t("filterGroupAudioVideoLabel"),
       icon: IconMovie,
       fields: ["duration", "bpm"],
     },
     {
-      label: "Fonts",
+      label: t("filterGroupFontsLabel"),
       icon: IconTypography,
       fields: ["fontFamily", "fontActivated"],
     },
-    { label: "File", icon: IconFile, fields: ["fileCount", "fileSize"] },
+    {
+      label: t("filterGroupFileLabel"),
+      icon: IconFile,
+      fields: ["fileCount", "fileSize"],
+    },
   ],
   [
     "creator",
     "account",
     "sensitiveContent",
     {
-      label: "Text",
+      label: t("filterGroupTextLabel"),
       icon: IconNotepad,
       fields: ["note", "caption", "transcript", "url"],
     },
@@ -193,7 +216,7 @@ export function fieldMatchesQuery(
 ): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
-  if (FIELD_META[field].label.toLowerCase().includes(needle)) return true;
+  if (fieldLabel(field).toLowerCase().includes(needle)) return true;
   return options.some((option) => option.label.toLowerCase().includes(needle));
 }
 
@@ -214,21 +237,26 @@ export function choiceOptions(
 function calendarDateOptions(field: FieldId): Array<FilterOption> {
   const now = new Date();
   const options: Array<FilterOption> = [
-    { label: "Today", predicate: localDayPredicate(field, now, now) },
     {
-      label: "Yesterday",
+      label: t("filterTodayLabel"),
+      predicate: localDayPredicate(field, now, now),
+    },
+    {
+      label: t("filterYesterdayLabel"),
       predicate: localDayPredicate(field, addLocalDays(now, -1), now),
     },
-    ...DATE_PRESETS.map(({ label, iso }) => ({
+    ...DATE_PRESETS.map((preset) => ({
       label:
-        iso === "-P1D"
-          ? "Past 24 Hours"
-          : label.replaceAll(/\b\w/g, (character) => character.toUpperCase()),
-      predicate: { field, operator: "gte" as const, value: iso },
+        preset.iso === "-P1D"
+          ? t("filterPast24HoursLabel")
+          : datePresetLabel(preset).replaceAll(/\b\w/g, (character) =>
+              character.toUpperCase(),
+            ),
+      predicate: { field, operator: "gte" as const, value: preset.iso },
     })),
   ];
   if (field !== "modifiedAt") return options;
-  const monthFormatter = new Intl.DateTimeFormat("en-US", {
+  const monthFormatter = new Intl.DateTimeFormat(systemLocale, {
     month: "long",
     year: "numeric",
   });
@@ -272,43 +300,51 @@ export function presetOptions(field: FieldId): Array<FilterOption> {
   if (meta.type === "optional") {
     return [
       {
-        label: `With ${meta.label}`,
+        label: t("filterWithField", { field: fieldLabel(field) }),
         predicate: { field, operator: "exists", value: true },
       },
       {
-        label: `Without ${meta.label}`,
+        label: t("filterWithoutField", { field: fieldLabel(field) }),
         predicate: { field, operator: "exists", value: false },
       },
     ];
   }
   if (field === "color") {
-    return COLOR_PRESETS.map(({ label, hex }) => ({
-      label,
-      swatch: hex,
-      predicate: { field, operator: "near", value: hex },
+    return COLOR_PRESETS.map((preset) => ({
+      label: colorPresetLabel(preset),
+      swatch: preset.hex,
+      predicate: { field, operator: "near", value: preset.hex },
     }));
   }
   if (field === "fileCount") {
     return [
-      { label: "One File", predicate: { field, operator: "eq", value: 1 } },
       {
-        label: "Multiple Files",
+        label: t("filterOneFileLabel"),
+        predicate: { field, operator: "eq", value: 1 },
+      },
+      {
+        label: t("filterMultipleFilesLabel"),
         predicate: { field, operator: "gt", value: 1 },
       },
     ];
   }
   if (field === "duration" || field === "fileSize") {
-    return (meta.presets ?? []).map(({ id, label, value }) => ({
-      label: label.replaceAll(/\b[a-z]/g, (c) => c.toUpperCase()),
+    return (meta.presets ?? []).map((preset) => ({
+      label: presetLabel(field, preset).replaceAll(/\b[a-z]/g, (c) =>
+        c.toUpperCase(),
+      ),
       predicate: {
         field,
-        operator: id === "longer" || id === "large" ? "gte" : "lt",
-        value,
+        operator:
+          preset.id === "longer" || preset.id === "large" ? "gte" : "lt",
+        value: preset.value,
       },
     }));
   }
-  return (meta.presets ?? []).map(({ label, value }) => ({
-    label: label.replaceAll(/\b[a-z]/g, (c) => c.toUpperCase()),
+  return (meta.presets ?? []).map(({ id, label, value }) => ({
+    label: presetLabel(field, { id, label }).replaceAll(/\b[a-z]/g, (c) =>
+      c.toUpperCase(),
+    ),
     icon: field === "type" ? typeIcon(String(value)) : undefined,
     predicate: {
       field,

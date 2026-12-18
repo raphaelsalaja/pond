@@ -1,4 +1,5 @@
 import { Dialog } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import {
   useCallback,
   useEffect,
@@ -14,7 +15,6 @@ import {
 import { openSave } from "@/features/saves/navigation";
 import { useSaveLookup } from "@/features/search";
 import { getAppRouter } from "@/shared/lib/app-router";
-import { formatPlural } from "@/shared/lib/format";
 import { usePrefs } from "@/shared/state/prefs";
 import { ResultsList } from "./results-list";
 import { SearchField } from "./search-field";
@@ -25,10 +25,12 @@ import styles from "./styles.module.css";
 
 const PAGE_STEP = 8;
 
+const t = messages("commandMenu");
+
 const PLACEHOLDERS = {
-  root: "Search…",
-  actions: "Search…",
-  views: "Search…",
+  root: t("searchPlaceholder"),
+  actions: t("searchPlaceholder"),
+  views: t("searchPlaceholder"),
 } satisfies Record<MenuPage["kind"] | "root", string>;
 
 interface Frame {
@@ -62,8 +64,8 @@ function actionsPage(entry: MenuEntry): MenuPage | null {
 
 function resultsAnnouncement(query: string, count: number): string {
   if (!query) return "";
-  if (count === 0) return "No results found";
-  return formatPlural(count, { one: "result", other: "results" });
+  if (count === 0) return t("noResultsStatus");
+  return t("resultsAnnouncement", { count });
 }
 
 function CommandMenu({
@@ -286,8 +288,10 @@ export function CommandMenuHost({
     >
       <Dialog.Portal>
         <Dialog.Backdrop />
-        <Dialog.Popup className={styles.popup} aria-label="Search Pond">
-          <Dialog.Title className={styles["sr-only"]}>Search Pond</Dialog.Title>
+        <Dialog.Popup className={styles.popup} aria-label={t("dialogTitle")}>
+          <Dialog.Title className={styles["sr-only"]}>
+            {t("dialogTitle")}
+          </Dialog.Title>
           <CommandMenu
             backRef={backRef}
             useLookup={useLookup}

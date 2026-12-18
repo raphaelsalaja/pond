@@ -9,6 +9,7 @@ import {
   Popover,
   Tooltip,
 } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useState } from "react";
 import { useFolderAppearanceRecents } from "@/features/library/state/folder-appearance";
 import {
@@ -19,6 +20,8 @@ import {
 } from "@/shared/lib/folder-icons";
 import type { FolderIconId, FolderIconOption } from "@/shared/lib/folder-icons";
 import styles from "./styles.module.css";
+
+const searchText = messages("search");
 
 interface AppearancePickerProps {
   icon: FolderIconId;
@@ -119,7 +122,7 @@ function IconChoices({
         </Input.Icon>
         <Input.Field
           aria-label="Search Icons"
-          placeholder="Search…"
+          placeholder={searchText("placeholder")}
           spellCheck={false}
           autoComplete="off"
           value={query}

@@ -7,6 +7,9 @@ import type {
   GlobalShortcutId,
   GlobalShortcutStatus,
 } from "../../shared/global-shortcuts";
+import { messages } from "../../shared/i18n";
+
+const t = messages("shortcuts");
 
 interface NativeShortcuts {
   register(accelerator: string, callback: () => void): boolean;
@@ -48,7 +51,7 @@ function accelerator(chord: string, isMac: boolean): string {
         modifiers.add("Shift");
         break;
       default:
-        throw new Error("Choose a supported global key combination.");
+        throw new Error(t("globalUnsupportedKeyMessage"));
     }
   }
   if (
@@ -57,7 +60,7 @@ function accelerator(chord: string, isMac: boolean): string {
       key,
     )
   ) {
-    throw new Error("Global shortcuts need a modifier and a supported key.");
+    throw new Error(t("globalNeedsModifierMessage"));
   }
   return [...modifiers]
     .sort()
@@ -105,7 +108,10 @@ export class GlobalShortcutController {
       const conflict = desired.get(key);
       if (conflict) {
         throw new Error(
-          `${GLOBAL_SHORTCUTS[id].label} shares a shortcut with ${GLOBAL_SHORTCUTS[conflict].label}. Choose another shortcut.`,
+          t("globalSharedMessage", {
+            shortcut: GLOBAL_SHORTCUTS[id].label,
+            other: GLOBAL_SHORTCUTS[conflict].label,
+          }),
         );
       }
       desired.set(key, id);
@@ -121,7 +127,7 @@ export class GlobalShortcutController {
       this.errors = [
         error instanceof Error
           ? error.message
-          : "Couldn't register global shortcuts.",
+          : t("globalRegisterFailedMessage"),
       ];
       return;
     }
@@ -135,7 +141,10 @@ export class GlobalShortcutController {
         this.active.set(key, id);
       } catch {
         this.errors.push(
-          `${GLOBAL_SHORTCUTS[id].label} (${key}) is unavailable. Choose another shortcut.`,
+          t("globalUnavailableMessage", {
+            shortcut: GLOBAL_SHORTCUTS[id].label,
+            keys: key,
+          }),
         );
       }
     }
@@ -166,7 +175,10 @@ export class GlobalShortcutController {
       } catch {
         rollback();
         throw new Error(
-          `${GLOBAL_SHORTCUTS[id].label} (${key}) is unavailable. Your shortcuts were not changed.`,
+          t("globalUnavailableUnchangedMessage", {
+            shortcut: GLOBAL_SHORTCUTS[id].label,
+            keys: key,
+          }),
         );
       }
     }
@@ -184,7 +196,10 @@ export class GlobalShortcutController {
           this.active.has(key)
             ? []
             : [
-                `${GLOBAL_SHORTCUTS[id].label} (${key}) is unavailable. Choose another shortcut.`,
+                t("globalUnavailableMessage", {
+                  shortcut: GLOBAL_SHORTCUTS[id].label,
+                  keys: key,
+                }),
               ],
         );
         for (const key of previous.keys()) {

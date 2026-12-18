@@ -1,5 +1,6 @@
 import type { Source } from "@pond/schema/db";
 import type { TableColumn } from "@pond/ui/data-table";
+import { messages } from "@shared/i18n";
 import { HeroAvatar } from "@/features/sources/components/flow/detail/hero-avatar";
 import { BrandTile } from "@/features/sources/components/sync-monitor-source-tile";
 import { formatNumber } from "@/shared/lib/format";
@@ -8,6 +9,8 @@ import type { SourceStatusId } from "../lib/filters";
 import type { SourceTableRow } from "../lib/helpers";
 import { RecentCell } from "./recent";
 import styles from "./styles.module.css";
+
+const t = messages("sources");
 
 /** Platform as a muted breadcrumb before the name, dropped when the name already is the platform. */
 function NameCell({ row }: { row: SourceTableRow }) {
@@ -129,8 +132,8 @@ function SourceMark({
 export const sourcesColumns: Array<TableColumn<SourceTableRow>> = [
   {
     id: "name",
-    header: "Name",
-    sortLabel: "Name",
+    header: t("nameLabel"),
+    sortLabel: t("nameLabel"),
     accessor: (row) => row.name,
     width: "minmax(220px, 1fr)",
     reorderable: true,
@@ -138,15 +141,15 @@ export const sourcesColumns: Array<TableColumn<SourceTableRow>> = [
   },
   {
     id: "recent",
-    header: "Recent Saves",
+    header: t("recentSavesTitle"),
     width: "minmax(240px, 1.2fr)",
     reorderable: true,
     cell: (row) => <RecentCell row={row} />,
   },
   {
     id: "items",
-    header: "Saves",
-    sortLabel: "Saves",
+    header: t("savesLabel"),
+    sortLabel: t("savesLabel"),
     accessor: (row) => row.items,
     width: "minmax(88px, 96px)",
     reorderable: true,
@@ -156,8 +159,8 @@ export const sourcesColumns: Array<TableColumn<SourceTableRow>> = [
   },
   {
     id: "lastSynced",
-    header: "Last Fetch",
-    sortLabel: "Last Fetch",
+    header: t("lastFetchLabel"),
+    sortLabel: t("lastFetchLabel"),
     accessor: (row) => row.lastSyncedMs,
     width: "minmax(120px, 136px)",
     reorderable: true,
@@ -169,8 +172,8 @@ export const sourcesColumns: Array<TableColumn<SourceTableRow>> = [
   },
   {
     id: "status",
-    header: "Status",
-    sortLabel: "Status",
+    header: t("statusLabel"),
+    sortLabel: t("statusLabel"),
     accessor: (row) => row.statusLabel,
     width: "minmax(112px, 120px)",
     reorderable: true,
@@ -178,8 +181,8 @@ export const sourcesColumns: Array<TableColumn<SourceTableRow>> = [
   },
   {
     id: "source",
-    header: "Source",
-    sortLabel: "Source",
+    header: t("sourceLabel"),
+    sortLabel: t("sourceLabel"),
     accessor: (row) => row.sourceLabel,
     width: "minmax(128px, 140px)",
     reorderable: true,
@@ -187,8 +190,8 @@ export const sourcesColumns: Array<TableColumn<SourceTableRow>> = [
   },
   {
     id: "type",
-    header: "Type",
-    sortLabel: "Type",
+    header: t("typeLabel"),
+    sortLabel: t("typeLabel"),
     accessor: (row) => row.kindLabel,
     width: "minmax(96px, 100px)",
     reorderable: true,

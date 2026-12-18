@@ -1,5 +1,6 @@
 import { Button, Dialog } from "@pond/ui";
 import { isElement } from "@pond/ui/dom";
+import { messages } from "@shared/i18n";
 import { Calligraph } from "calligraph";
 import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -16,6 +17,8 @@ import type { Session, SetupChoices } from "../model";
 import { setupResume } from "../resume";
 import { stepSpec } from "../steps";
 import styles from "./styles.module.css";
+
+const t = messages("onboarding");
 
 const EASE = [0.26, 0.08, 0.25, 1] as const;
 
@@ -161,7 +164,9 @@ export function SetupDialog({
           initialFocus={primaryRef}
           onKeyDown={onKeyDown}
         >
-          <Dialog.Title className={styles["sr-only"]}>Set Up Pond</Dialog.Title>
+          <Dialog.Title className={styles["sr-only"]}>
+            {t("dialogTitle")}
+          </Dialog.Title>
           <div className={styles.viewport}>
             <AnimatePresence
               mode="popLayout"
@@ -206,11 +211,14 @@ export function SetupDialog({
             <div
               className={styles.progress}
               role="progressbar"
-              aria-label="Setup progress"
+              aria-label={t("dialogProgressName")}
               aria-valuemin={1}
               aria-valuemax={STEP_IDS.length}
               aria-valuenow={index + 1}
-              aria-valuetext={`Step ${index + 1} of ${STEP_IDS.length}`}
+              aria-valuetext={t("dialogProgressValue", {
+                step: index + 1,
+                total: STEP_IDS.length,
+              })}
             >
               {STEP_IDS.map((stepId, i) => (
                 <span
@@ -237,7 +245,7 @@ export function SetupDialog({
                   disabled={busy}
                   onClick={() => go(-1)}
                 >
-                  Back
+                  {t("dialogBackLabel")}
                 </Button>
               ) : null}
               {canOpenExisting ? (
@@ -248,7 +256,7 @@ export function SetupDialog({
                   loading={opening}
                   onClick={() => void openExisting()}
                 >
-                  Open Existing Library
+                  {t("dialogOpenExistingLabel")}
                 </Button>
               ) : null}
               <Button

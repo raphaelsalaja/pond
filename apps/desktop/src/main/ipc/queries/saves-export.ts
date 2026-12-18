@@ -5,6 +5,7 @@ import { BrowserWindow, dialog } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
 import { canConvertImageToWebp } from "../../../shared/file-format";
+import { messages } from "../../../shared/i18n";
 import type { QueryResult } from "../../../shared/query-contracts";
 import { isAuxiliaryKind } from "../../../shared/save-file-names";
 import { copyExportFile, writeExportFile } from "../../core/export-files";
@@ -34,6 +35,8 @@ import { resolvePickedSaveFilePath, resolveSaveFilePath } from "../helpers";
 import { FileIndexParam, query, StringListParam, StringParam } from "./params";
 import type { QueryHandlerMap } from "./params";
 
+const t = messages("dialogs");
+
 const IdListParams = z.object({ ids: StringListParam });
 
 export const savesExportQueries = {
@@ -41,9 +44,9 @@ export const savesExportQueries = {
     IdListParams,
     async ({ ids }): Promise<QueryResult<"saves.exportEaglePackage">> => {
       const picked = await dialog.showSaveDialog({
-        title: "Export Eagle Package",
-        defaultPath: "Saves.eaglepack",
-        buttonLabel: "Export",
+        title: t("exportEaglePackageTitle"),
+        defaultPath: `${t("packageFileName")}.eaglepack`,
+        buttonLabel: t("exportButtonLabel"),
       });
       if (picked.canceled || !picked.filePath) {
         return { ok: false, reason: "cancelled" };
@@ -80,9 +83,9 @@ export const savesExportQueries = {
     IdListParams,
     async ({ ids }): Promise<QueryResult<"saves.exportPackage">> => {
       const picked = await dialog.showSaveDialog({
-        title: "Export Pond Package",
-        defaultPath: "Saves.pondpack",
-        buttonLabel: "Export",
+        title: t("exportPondPackageTitle"),
+        defaultPath: `${t("packageFileName")}.pondpack`,
+        buttonLabel: t("exportButtonLabel"),
       });
       if (picked.canceled || !picked.filePath) {
         return { ok: false, reason: "cancelled" };
@@ -182,9 +185,9 @@ export const savesExportQueries = {
       }
 
       const picked = await dialog.showOpenDialog({
-        title: params.zip ? "Export Files as ZIP" : "Export Files",
-        message: "Choose where to save the export.",
-        buttonLabel: "Export",
+        title: params.zip ? t("exportFilesAsZipTitle") : t("exportFilesTitle"),
+        message: t("exportLocationMessage"),
+        buttonLabel: t("exportButtonLabel"),
         properties: ["openDirectory", "createDirectory"],
       });
       if (picked.canceled || !picked.filePaths[0]) {
@@ -223,9 +226,9 @@ export const savesExportQueries = {
         },
         async pickFolder() {
           const picked = await dialog.showOpenDialog({
-            title: "Export as WebP",
-            message: "Choose where to save the WebP images.",
-            buttonLabel: "Export",
+            title: t("exportAsWebpTitle"),
+            message: t("webpLocationMessage"),
+            buttonLabel: t("exportButtonLabel"),
             properties: ["openDirectory", "createDirectory"],
           });
           return picked.canceled ? null : (picked.filePaths[0] ?? null);
@@ -262,9 +265,9 @@ export const savesExportQueries = {
         const viewer = await loadSharePageViewer();
         const { title } = await resolveSharePageTarget(target);
         const picked = await dialog.showOpenDialog({
-          title: "Export Share Page",
-          message: "Choose where to save the Share Page.",
-          buttonLabel: "Export",
+          title: t("exportSharePageTitle"),
+          message: t("sharePageLocationMessage"),
+          buttonLabel: t("exportButtonLabel"),
           properties: ["openDirectory", "createDirectory"],
         });
         if (picked.canceled || !picked.filePaths[0]) {

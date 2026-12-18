@@ -5,6 +5,9 @@ import { dialog } from "electron";
 import mime from "mime-types";
 import { ASSISTANT_FILE_ATTACH_CAP } from "../../../shared/assistant";
 import type { AssistantFileAttachment } from "../../../shared/assistant";
+import { messages } from "../../../shared/i18n";
+
+const t = messages("dialogs");
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 50 * 1024 * 1024;
@@ -138,8 +141,8 @@ export function createLocalAttachmentService(
 const localAttachmentService = createLocalAttachmentService({
   pickFiles: () =>
     dialog.showOpenDialog({
-      title: "Attach Files",
-      buttonLabel: "Attach",
+      title: t("attachFilesTitle"),
+      buttonLabel: t("attachButtonLabel"),
       properties: ["openFile", "multiSelections"],
     }),
 });

@@ -1,8 +1,11 @@
 import { IconCopy, IconDots } from "@pond/icons";
 import type { IconComponent } from "@pond/icons/types";
 import { sensitiveContentBand } from "@pond/schema/content-safety";
+import type { SensitiveContentBand } from "@pond/schema/content-safety";
+import { FIELD_META } from "@pond/schema/filters/meta";
 import { Menu, Rating } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { ColorSwatch } from "@/features/saves/components/detail/color-swatch";
 import { useSaveDetail } from "@/features/saves/hooks/use-save-detail";
 import { groupDetailRows } from "@/features/saves/lib/detail";
@@ -13,6 +16,7 @@ import {
 } from "@/features/saves/lib/media/units";
 import { sensitiveContentMenuItem } from "@/features/saves/lib/menu/sensitive";
 import type { Save } from "@/features/saves/types";
+import { fieldLabel, presetLabel } from "@/features/search/field-labels";
 import { PropertyList } from "@/shared/components/property-list";
 import { SpecMenu } from "@/shared/components/spec-context-menu";
 import { formatBytes } from "@/shared/lib/format";
@@ -22,6 +26,9 @@ import { AuthorAvatar, ControlRow, FactRow, SourceMark } from "./fact-row";
 import { buildRowMenu, primaryRowAction } from "./row-actions";
 import { totalSize } from "./total-size";
 import styles from "./styles.module.css";
+
+const t = messages("saveDetails");
+const saveMenu = messages("saveMenu");
 
 const METRIC_IDS = new Set([
   "views",
@@ -67,21 +74,21 @@ function propertyRows(rows: Array<DetailRow>, save: Save): Array<DetailRow> {
       return [];
     }
     if (row.id === "imported") {
-      return [{ ...row, label: "Added" }];
+      return [{ ...row, label: t("rowAddedLabel") }];
     }
     return [row];
   });
   out.push({
     id: "type",
-    label: "Type",
-    value: deriveTypeLabel(pickPrimaryFile(save), save) ?? "File",
+    label: fieldLabel("type"),
+    value: deriveTypeLabel(pickPrimaryFile(save), save) ?? t("fileTypeName"),
     kind: "text",
   });
   const size = totalSize(save);
   if (size) {
     out.push({
       id: "size",
-      label: "Size",
+      label: fieldLabel("fileSize"),
       value: formatBytes(size),
       kind: "text",
     });
@@ -93,10 +100,21 @@ function propertyRows(rows: Array<DetailRow>, save: Save): Array<DetailRow> {
   );
 }
 
-const GROUP_TITLES = new Map([
-  ["Origin", "Source"],
-  ["File", "Metadata"],
+/** Keyed by the group's id from `groupDetailRows`. */
+const GROUP_TITLES = new Map<string, () => string>([
+  ["Origin", () => fieldLabel("source")],
+  ["File", () => t("groupMetadataTitle")],
+  ["Camera", () => t("groupCameraTitle")],
+  ["Dates", () => t("groupDatesTitle")],
+  ["Activity", () => t("groupActivityTitle")],
 ]);
+
+function sensitivityText(band: SensitiveContentBand): string {
+  const preset = FIELD_META.sensitiveContent.presets?.find(
+    (option) => option.id === band,
+  );
+  return preset ? presetLabel("sensitiveContent", preset) : band;
+}
 
 interface MenuEntry {
   label: string;
@@ -109,11 +127,13 @@ function groupMenu(
   entries: ReadonlyArray<MenuEntry>,
 ): Array<MenuItemSpec> {
   const text = entries
-    .map((entry) => `${entry.label}: ${entry.value}`)
+    .map((entry) =>
+      t("groupCopyLine", { label: entry.label, value: entry.value }),
+    )
     .join("\n");
   return [
     {
-      label: `Copy ${title}`,
+      label: saveMenu("factCopyLabel", { label: title }),
       icon: <IconCopy />,
       onClick: () => copyFact(title, text),
     },
@@ -137,7 +157,7 @@ function Group({
   entries: ReadonlyArray<MenuEntry>;
   children: React.ReactNode;
 }) {
-  const title = GROUP_TITLES.get(label) ?? label;
+  const title = GROUP_TITLES.get(label)?.() ?? label;
   return (
     <DetailSection
       title={title}
@@ -147,7 +167,7 @@ function Group({
             icon
             size="xs"
             variant="ghost"
-            aria-label={`${title} Actions`}
+            aria-label={t("groupActionsLabel", { title })}
           >
             <IconDots size={12} />
           </Menu.Trigger>
@@ -182,8 +202,8 @@ function ratingEntry(
   }
   return [
     {
-      label: "Rating",
-      value: rating ? `${rating} of 5` : "Not Rated",
+      label: fieldLabel("rating"),
+      value: rating ? t("ratingValue", { rating }) : t("notRatedLabel"),
       items: () => ratingMenu(rating, onRate),
     },
   ];
@@ -199,7 +219,7 @@ function RatingRow({
 }) {
   return (
     <ControlRow
-      label="Rating"
+      label={fieldLabel("rating")}
       menu={rating === null ? undefined : () => ratingMenu(rating, onRate)}
     >
       <Rating size="sm" value={rating} onValueChange={onRate} />
@@ -268,10 +288,7 @@ function SaveGroups({ save, rating, onRate }: RatingProps & { save: Save }) {
   const sensitive =
     sensitivity === "likely-sensitive" || sensitivity === "possible-sensitive";
   const colors = save.dominantColors?.slice(0, 8) ?? [];
-  const sensitivityLabel =
-    sensitivity === "likely-sensitive"
-      ? "Likely Sensitive"
-      : "Possibly Sensitive";
+  const sensitivityLabel = sensitivityText(sensitivity);
   const sensitivityMenu = (): Array<MenuItemSpec> => [
     sensitiveContentMenuItem({
       ids: [save.id],
@@ -292,7 +309,7 @@ function SaveGroups({ save, rating, onRate }: RatingProps & { save: Save }) {
     ...(title === "File" && sensitive
       ? [
           {
-            label: "Sensitivity",
+            label: t("rowSensitivityLabel"),
             value: sensitivityLabel,
             items: sensitivityMenu,
           },
@@ -320,12 +337,12 @@ function SaveGroups({ save, rating, onRate }: RatingProps & { save: Save }) {
         />
       ))}
       {group.title === "File" && sensitive ? (
-        <FactRow label="Sensitivity" menu={sensitivityMenu}>
+        <FactRow label={t("rowSensitivityLabel")} menu={sensitivityMenu}>
           {sensitivityLabel}
         </FactRow>
       ) : null}
       {group.title === "File" && colors.length ? (
-        <ControlRow label="Colors">
+        <ControlRow label={t("rowColorsLabel")}>
           <span className={styles.colors}>
             {colors.map((color) => (
               <ColorSwatch
@@ -350,11 +367,12 @@ function SelectionGroups({
   const size = formatBytes(
     saves.reduce((total, save) => total + totalSize(save), 0),
   );
+  const sizeLabel = fieldLabel("fileSize");
   const sizeMenu = (): Array<MenuItemSpec> => [
     {
-      label: "Copy Size",
+      label: saveMenu("factCopyLabel", { label: sizeLabel }),
       icon: <IconCopy />,
-      onClick: () => copyFact("Size", size),
+      onClick: () => copyFact(sizeLabel, size),
     },
   ];
   return (
@@ -362,11 +380,11 @@ function SelectionGroups({
       label="File"
       entries={[
         ...ratingEntry(rating, onRate),
-        { label: "Size", value: size, items: sizeMenu },
+        { label: sizeLabel, value: size, items: sizeMenu },
       ]}
     >
       <RatingRow rating={rating} onRate={onRate} />
-      <FactRow label="Size" menu={sizeMenu}>
+      <FactRow label={sizeLabel} menu={sizeMenu}>
         {size}
       </FactRow>
     </Group>

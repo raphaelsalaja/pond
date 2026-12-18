@@ -4,14 +4,18 @@ import {
 } from "@pond/icons";
 import { Button, Keyboard, PickerPanel, usePickerCursor } from "@pond/ui";
 import type { PickerSelectionState } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent } from "react";
 import { hasFolderNamed } from "@/features/saves/lib/folder-actions";
+import { fieldLabel } from "@/features/search/field-labels";
 import { FolderIcon, folderColorCss } from "@/shared/lib/folder-icons";
 import type { FolderIconId } from "@/shared/lib/folder-icons";
-import { formatPlural } from "@/shared/lib/format";
+import { formatNumber } from "@/shared/lib/format";
 import { chordGlyphs } from "@/shared/lib/shortcuts";
 import styles from "./styles.module.css";
+
+const t = messages("saveDetails");
 
 export interface FolderMenuItem {
   id: string;
@@ -250,8 +254,8 @@ export function FolderMenu({
           {...cursor.inputProps}
           ref={search}
           onKeyDown={onSearchKeyDown}
-          aria-label="Search Folders"
-          placeholder="Search…"
+          aria-label={t("searchFoldersLabel")}
+          placeholder={t("searchPlaceholder")}
           value={query}
           autoFocus
           onChange={(event) => setQuery(event.target.value)}
@@ -262,7 +266,7 @@ export function FolderMenu({
         id={cursor.collectionId}
         className={styles.list}
         role={showTree ? "tree" : "listbox"}
-        aria-label="Folders"
+        aria-label={fieldLabel("folder")}
         aria-multiselectable={!single}
       >
         {rows.map((row) => {
@@ -279,8 +283,10 @@ export function FolderMenu({
                 <PickerPanel.ItemIcon>
                   <Plus />
                 </PickerPanel.ItemIcon>
-                <PickerPanel.ItemLabel title={`Create “${row.name}”`}>
-                  Create “{row.name}”
+                <PickerPanel.ItemLabel
+                  title={t("createNamedLabel", { name: row.name })}
+                >
+                  {t("createNamedLabel", { name: row.name })}
                 </PickerPanel.ItemLabel>
               </PickerPanel.Item>
             );
@@ -300,7 +306,9 @@ export function FolderMenu({
             "--folder-depth": showTree ? folder.depth : 0,
           };
           const accessibleName =
-            state === "mixed" ? `${folder.name}, some selected` : folder.name;
+            state === "mixed"
+              ? t("folderSomeSelectedAccessibleName", { name: folder.name })
+              : folder.name;
           return (
             <PickerPanel.Item
               {...itemProps}
@@ -317,7 +325,9 @@ export function FolderMenu({
                   : undefined
               }
               aria-disabled={inert || undefined}
-              aria-description={batch && assigned ? "Already added" : undefined}
+              aria-description={
+                batch && assigned ? t("alreadyAddedMessage") : undefined
+              }
               selected={state}
               data-depth={folder.depth}
               data-disabled={inert || undefined}
@@ -358,7 +368,9 @@ export function FolderMenu({
 
         {!rows.length ? (
           <PickerPanel.Empty>
-            {normalizedQuery ? "No matching folders." : "No folders yet."}
+            {normalizedQuery
+              ? t("noMatchingFoldersMessage")
+              : t("noFoldersYetMessage")}
           </PickerPanel.Empty>
         ) : null}
       </PickerPanel.Collection>
@@ -367,14 +379,14 @@ export function FolderMenu({
         <PickerPanel.Footer className={styles.footer}>
           <PickerPanel.Hint>
             <Keyboard.Cluster keys={chordGlyphs(APPLY_CHORD)} density="flat" />
-            Add
+            {t("addLabel")}
           </PickerPanel.Hint>
           <Button
             size="xs"
             variant="ghost"
             onClick={() => switchMode(batch.onCancel)}
           >
-            Cancel
+            {t("cancelLabel")}
           </Button>
           <Button
             size="xs"
@@ -383,10 +395,10 @@ export function FolderMenu({
             loading={batch.applying}
             onClick={batch.onApply}
           >
-            {`Add to ${formatPlural(batch.staged.size, {
-              one: "Folder",
-              other: "Folders",
-            })}`}
+            {t("addToFoldersLabel", {
+              count: batch.staged.size,
+              number: formatNumber(batch.staged.size),
+            })}
           </Button>
         </PickerPanel.Footer>
       ) : onStartBatch ? (
@@ -396,7 +408,7 @@ export function FolderMenu({
             variant="ghost"
             onClick={() => switchMode(onStartBatch)}
           >
-            Select Multiple
+            {t("selectMultipleLabel")}
           </Button>
         </PickerPanel.Footer>
       ) : null}

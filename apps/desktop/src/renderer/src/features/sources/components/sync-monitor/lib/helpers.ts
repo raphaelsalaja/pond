@@ -1,5 +1,8 @@
+import { messages } from "@shared/i18n";
 import type { SyncSourceStatus } from "@/features/sources/state/sync-monitor";
 import { relativeTime } from "@/shared/lib/relative-time";
+
+const t = messages("sources");
 
 type CardTone = "run" | "ok" | "err" | "idle" | "paused";
 
@@ -21,7 +24,7 @@ export function cardModel(status: SyncSourceStatus | undefined): CardModel {
   if (state === "running") {
     return {
       tone: "run",
-      statusText: status?.message ?? "Syncing",
+      statusText: status?.message ?? t("syncSyncingStatus"),
       connected: true,
       meta: "now",
       lastText: "now",
@@ -30,53 +33,55 @@ export function cardModel(status: SyncSourceStatus | undefined): CardModel {
   if (state === "auth_required") {
     return {
       tone: "paused",
-      statusText: "Expired",
+      statusText: t("syncExpiredStatus"),
       connected,
-      meta: "Sign in again",
+      meta: t("syncSignInAgainHint"),
       lastText,
     };
   }
   if (state === "paused") {
     return {
       tone: "paused",
-      statusText: "Paused",
+      statusText: t("statusPausedLabel"),
       connected,
-      meta: status?.message ?? "Backing off",
+      meta: status?.message ?? t("syncBackingOffHint"),
       lastText,
     };
   }
   if (state === "error") {
     return {
       tone: "err",
-      statusText: "Failed",
+      statusText: t("statusFailedLabel"),
       connected,
-      meta: status?.lastError ?? "Sync failed. Try again.",
+      meta: status?.lastError ?? t("syncFailedMessage"),
       lastText,
     };
   }
   if (!connected) {
     return {
       tone: "idle",
-      statusText: "Offline",
+      statusText: t("statusOfflineLabel"),
       connected: false,
-      meta: "Set up to sync",
+      meta: t("syncSetUpHint"),
       lastText: "—",
     };
   }
   if (state === "done") {
     return {
       tone: "ok",
-      statusText: "Synced",
+      statusText: t("syncSyncedStatus"),
       connected,
-      meta: "Manual",
+      meta: t("syncManualHint"),
       lastText,
     };
   }
   return {
     tone: "idle",
-    statusText: status?.lastSyncedAt ? "Ready" : "Connected",
+    statusText: status?.lastSyncedAt
+      ? t("syncReadyStatus")
+      : t("syncConnectedStatus"),
     connected,
-    meta: "Manual",
+    meta: t("syncManualHint"),
     lastText,
   };
 }

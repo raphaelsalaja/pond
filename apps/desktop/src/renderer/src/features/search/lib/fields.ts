@@ -48,8 +48,18 @@ import type {
   FieldId,
   Predicate,
 } from "@pond/schema/filters/types";
+import { messages } from "@shared/i18n";
+import {
+  colorPresetLabel,
+  dateFieldLabel,
+  datePresetLabel,
+  fieldLabel,
+  presetLabel,
+} from "@/features/search/field-labels";
 import { accountChipLabel } from "@/features/search/lib/account-aliases";
 import { DATE_PRESETS, serializePredicate } from "@/features/search/lib/syntax";
+
+const t = messages("filters");
 
 const orientationField = "shape";
 export const FIELD_ICONS = {
@@ -116,22 +126,19 @@ interface PredicateChip {
 
 function dateLabel(iso: string): string {
   const preset = DATE_PRESETS.find((d) => d.iso === iso);
-  return preset ? preset.label : iso;
+  return preset ? datePresetLabel(preset) : iso;
 }
 
 function isDatePreset(iso: string): boolean {
   return DATE_PRESETS.some((d) => d.iso === iso);
 }
 
-function shortDateField(field: FieldId): string {
-  return FIELD_META[field].label.replace(/^Date\s+/i, "");
-}
-
 export function describePredicate(predicate: Predicate): PredicateChip {
   const { field, operator, value } = predicate;
   const meta = FIELD_META[field];
+  const name = fieldLabel(field);
   const icon = FIELD_ICONS[field];
-  const title = serializePredicate(predicate) ?? meta.label;
+  const title = serializePredicate(predicate) ?? name;
 
   const base: Omit<PredicateChip, "label" | "negated"> & {
     label?: string;
@@ -141,33 +148,33 @@ export function describePredicate(predicate: Predicate): PredicateChip {
   switch (meta.type) {
     case "enum": {
       const negated = operator === "neq" || operator === "nin";
-      if (field === "post") return { ...base, label: meta.label, negated };
+      if (field === "post") return { ...base, label: name, negated };
       const list = (Array.isArray(value) ? value : [value]).map((v) =>
         field === "account" ? accountChipLabel(String(v)) : String(v),
       );
-      return { ...base, label: list.join(", "), negated };
+      return { ...base, label: list.join(t("chipValueSeparator")), negated };
     }
     case "stringArray": {
       const negated = operator === "none";
       const list = (Array.isArray(value) ? value : [value]).map((v) => {
         const preset = meta.presets?.find((p) => String(p.value) === String(v));
-        return preset?.label ?? String(v);
+        return preset ? presetLabel(field, preset) : String(v);
       });
-      return { ...base, label: list.join(", "), negated };
+      return { ...base, label: list.join(t("chipValueSeparator")), negated };
     }
     case "optional": {
       if (operator === "contains") {
         return {
           ...base,
-          label: `${meta.label}: ${String(value)}`,
+          label: t("chipFieldValue", { field: name, value: String(value) }),
           negated: false,
         };
       }
       const has = value !== false;
-      const noun = meta.label.toLowerCase();
+      const noun = name.toLowerCase();
       return {
         ...base,
-        label: has ? `has ${noun}` : `no ${noun}`,
+        label: t(has ? "chipHasField" : "chipNoField", { field: noun }),
         negated: !has,
       };
     }
@@ -178,7 +185,7 @@ export function describePredicate(predicate: Predicate): PredicateChip {
       );
       return {
         ...base,
-        label: preset ? preset.label : hex,
+        label: preset ? colorPresetLabel(preset) : hex,
         swatch: hex,
         negated: Boolean(predicate.negate),
       };
@@ -195,11 +202,15 @@ export function describePredicate(predicate: Predicate): PredicateChip {
       };
     }
     case "date": {
-      const name = shortDateField(field);
+      const dateField = dateFieldLabel(field);
       if (operator === "between" && Array.isArray(value)) {
         return {
           ...base,
-          label: `${name} · ${dateLabel(String(value[0] ?? ""))}–${dateLabel(String(value[1] ?? ""))}`,
+          label: t("chipDateRange", {
+            field: dateField,
+            from: dateLabel(String(value[0] ?? "")),
+            to: dateLabel(String(value[1] ?? "")),
+          }),
           negated: false,
         };
       }
@@ -212,7 +223,7 @@ export function describePredicate(predicate: Predicate): PredicateChip {
           : text;
       return {
         ...base,
-        label: `${name} · ${valuePart}`,
+        label: t("chipDate", { field: dateField, date: valuePart }),
         negated: false,
       };
     }
@@ -220,7 +231,7 @@ export function describePredicate(predicate: Predicate): PredicateChip {
       const preset = meta.presets?.find((p) => p.value === value);
       return {
         ...base,
-        label: preset?.label ?? meta.label,
+        label: preset ? presetLabel(field, preset) : name,
         negated: value === false,
       };
     }

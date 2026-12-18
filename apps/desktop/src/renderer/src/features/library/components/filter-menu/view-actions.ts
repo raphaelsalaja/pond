@@ -1,3 +1,4 @@
+import { messages } from "@shared/i18n";
 import { savedViews } from "@/features/library/state/saved-views";
 import {
   setSemanticQuery,
@@ -7,8 +8,10 @@ import {
 import { errorCopy } from "@/shared/lib/error-copy";
 import { notify } from "@/shared/lib/toast";
 
+const t = messages("libraryMenus");
+
 export function saveViewLabel(activeViewId: string | null): string {
-  return activeViewId ? "Update View" : "Save View";
+  return activeViewId ? t("filterUpdateViewLabel") : t("filterSaveViewLabel");
 }
 
 function fail(title: string) {
@@ -16,7 +19,7 @@ function fail(title: string) {
     notify({
       id: "save-filter-view",
       title,
-      description: errorCopy(cause, "Try again."),
+      description: errorCopy(cause, t("tryAgainMessage")),
     });
 }
 
@@ -24,13 +27,13 @@ export function saveFilterView(activeViewId: string | null): void {
   if (activeViewId) {
     void savedViews
       .updateCurrent(activeViewId)
-      .catch(fail("Couldn't update the saved view"));
+      .catch(fail(t("filterUpdateViewFailedMessage")));
     return;
   }
   void savedViews
-    .create({ kind: "saved_view", name: "Untitled" })
+    .create({ kind: "saved_view", name: t("untitledName") })
     .then((view) => savedViews.startEditing(view.id))
-    .catch(fail("Couldn't save the view"));
+    .catch(fail(t("filterSaveViewFailedMessage")));
 }
 
 export function clearFilters(): void {

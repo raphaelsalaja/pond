@@ -1,5 +1,6 @@
 import { IconPlus } from "@pond/icons";
 import { Menu } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useQueryClient } from "@tanstack/react-query";
 import { startConnect, startWatch } from "@/features/sources/lib/create";
 import { buildSourceNewMenuItems } from "@/features/sources/lib/create-menu";
@@ -8,6 +9,8 @@ import {
   sourceNewMenu,
   useSourceNewMenuOpen,
 } from "@/features/sources/state/source-new-menu";
+
+const t = messages("sources");
 
 export function NewSourcePopup({
   align = "end",
@@ -46,7 +49,7 @@ export function NewSourcePopup({
 }
 
 export function NewSourceMenu({
-  children: label = "New Source",
+  children: label = t("newSourceLabel"),
   controlled = false,
   onWatchedFolder,
 }: {

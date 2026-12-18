@@ -1,6 +1,9 @@
+import { messages } from "@shared/i18n";
 import { Art } from "../art";
 import { PaneHeader } from "../pane-header";
 import styles from "./styles.module.css";
+
+const t = messages("onboarding");
 
 export function Chat({ connected = true }: { connected?: boolean }) {
   return (
@@ -10,16 +13,14 @@ export function Chat({ connected = true }: { connected?: boolean }) {
       </PaneHeader>
       {connected ? (
         <div className={styles.thread}>
-          <span className={styles.ask}>Show me beach photos</span>
+          <span className={styles.ask}>{t("demoChatAsk")}</span>
           <span className={styles.turn}>
             <span className={styles.typing}>
               <span />
               <span />
               <span />
             </span>
-            <span className={styles.reply}>
-              Here&apos;s one from your library.
-            </span>
+            <span className={styles.reply}>{t("demoChatReply")}</span>
           </span>
           <span className={styles.attachment}>
             <span className={styles.thumb}>
@@ -33,9 +34,7 @@ export function Chat({ connected = true }: { connected?: boolean }) {
         </div>
       ) : (
         <div className={styles.thread}>
-          <span className={styles.empty}>
-            Connect a provider in Settings to ask about your Library.
-          </span>
+          <span className={styles.empty}>{t("demoChatEmptyMessage")}</span>
         </div>
       )}
     </div>

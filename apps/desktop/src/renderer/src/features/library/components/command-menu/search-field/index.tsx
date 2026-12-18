@@ -1,5 +1,6 @@
 import { IconMagnifier } from "@pond/icons";
 import { Button, Keyboard, Loader } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import type {
   ChangeEventHandler,
   FocusEventHandler,
@@ -9,6 +10,8 @@ import type {
 import { SearchChrome } from "@/shared/components/search-chrome";
 import { RESULTS_ID } from "../results-list";
 import styles from "./styles.module.css";
+
+const t = messages("commandMenu");
 
 interface Crumb {
   title: string;
@@ -51,7 +54,7 @@ export function SearchField({
             variant="tertiary"
             size="xs"
             rounding="full"
-            aria-label={`Back from ${crumb.title}`}
+            aria-label={t("backLabel", { title: crumb.title })}
             onMouseDown={(event) => event.preventDefault()}
             onClick={onBack}
           >
@@ -78,7 +81,7 @@ export function SearchField({
           onFocus={onFocus}
           onBlur={onBlur}
           placeholder={placeholder}
-          aria-label={crumb?.title ?? "Search Pond"}
+          aria-label={crumb?.title ?? t("dialogTitle")}
           role="combobox"
           aria-expanded="true"
           aria-controls={RESULTS_ID}
@@ -86,7 +89,10 @@ export function SearchField({
           spellCheck={false}
         />
         {busy ? (
-          <Loader.Spinner className={styles.spinner} aria-label="Searching" />
+          <Loader.Spinner
+            className={styles.spinner}
+            aria-label={t("searchingStatus")}
+          />
         ) : null}
         <Keyboard.Key aria-hidden>esc</Keyboard.Key>
       </div>

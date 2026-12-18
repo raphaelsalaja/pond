@@ -1,6 +1,7 @@
 import { IconCursor, IconScanImage, IconTag } from "@pond/icons";
 import { Button, Empty, EmptyPreview, Pane, Tabs } from "@pond/ui";
 import { mediaEmbeddingVersion } from "@shared/embeddings";
+import { messages } from "@shared/i18n";
 import log from "electron-log/renderer";
 import { useEffect, useMemo, useState } from "react";
 import { DISABLED_HINTS, TASK_ENABLED } from "@/features/enrichment";
@@ -27,6 +28,7 @@ import {
   useSaveViewerFileIndex,
   useSaveViewerNavigation,
 } from "@/features/saves/state/save-viewer";
+import { fieldLabel } from "@/features/search/field-labels";
 import { useTagGroups, useTags } from "@/features/tags";
 import { InspectorTextField } from "@/shared/components/inspector-text-field";
 import type { InspectorDrafts } from "@/shared/components/inspector-text-field";
@@ -50,6 +52,9 @@ import { SaveNote } from "./note";
 import { SavePreviews, stackCards } from "./previews";
 import { SaveProperties } from "./properties";
 import styles from "./styles.module.css";
+
+const t = messages("saveDetails");
+
 export interface SaveInspectorProps {
   saveId: string;
   saveIds?: ReadonlyArray<string>;
@@ -90,7 +95,7 @@ function folderOptions(
 
 export function EmptySaveInspector() {
   return (
-    <section className={styles.root} aria-label="Details">
+    <section className={styles.root} aria-label={t("detailsLabel")}>
       <Empty.Root size="card" role="status">
         <Empty.Media>
           <EmptyPreview.Root kind="panel" layout="single">
@@ -104,8 +109,8 @@ export function EmptySaveInspector() {
             </EmptyPreview.Column>
           </EmptyPreview.Root>
         </Empty.Media>
-        <Empty.Title>Nothing Selected</Empty.Title>
-        <Empty.Description>Select a save to see its details.</Empty.Description>
+        <Empty.Title>{t("emptyTitle")}</Empty.Title>
+        <Empty.Description>{t("emptyDescription")}</Empty.Description>
       </Empty.Root>
     </section>
   );
@@ -178,11 +183,11 @@ export function SaveInspector({
     void ensureSaves(targets)
       .then(() => {
         if (targets.some((id) => !pool.get(id))) {
-          fail("A selected Save is no longer available.");
+          fail(t("saveUnavailableMessage"));
         }
       })
       .catch((cause: unknown) => {
-        fail(errorCopy(cause, "Couldn't load the selected saves."));
+        fail(errorCopy(cause, t("loadSavesFailedMessage")));
       });
     return () => {
       active = false;
@@ -195,7 +200,7 @@ export function SaveInspector({
       await action();
     } catch (error) {
       setFailure({
-        message: errorCopy(error, "Couldn't update the selection."),
+        message: errorCopy(error, t("updateSelectionFailedMessage")),
         retry: action,
       });
     }
@@ -302,7 +307,7 @@ export function SaveInspector({
 
   const tagMenu = (
     <AssignMenu
-      noun="Tag"
+      noun="tag"
       options={tagOptions}
       suggested={suggestedTags}
       onToggle={(option) => void run(() => changeTag(option.label))}
@@ -313,7 +318,7 @@ export function SaveInspector({
   const assignedFolders = folderEntries.filter((folder) => folder.count > 0);
   const folderMenu = (
     <AssignMenu
-      noun="Folder"
+      noun="folder"
       options={folderAssignOptions}
       onToggle={(option) => {
         const folder = folders.find(({ id }) => id === option.key);
@@ -332,16 +337,18 @@ export function SaveInspector({
         <div role="alert">
           {loadError}
           <Button onClick={() => setAttempt((value) => value + 1)}>
-            Try Again
+            {t("tryAgainLabel")}
           </Button>
         </div>
       ) : !complete ? (
-        <p role="status">Loading save details</p>
+        <p role="status">{t("loadingMessage")}</p>
       ) : null}
       {failure ? (
         <div role="alert">
           {failure.message}
-          <Button onClick={() => void run(failure.retry)}>Try Again</Button>
+          <Button onClick={() => void run(failure.retry)}>
+            {t("tryAgainLabel")}
+          </Button>
         </div>
       ) : null}
     </>
@@ -357,7 +364,10 @@ export function SaveInspector({
       {single ? <FileSwitcher pager={pager} shortcuts={viewing} /> : null}
       {!single ? (
         <p className={styles.count}>
-          <strong>{ids.length}</strong> items selected
+          {t.parts("selectedCountMessage", {
+            count: ids.length,
+            number: <strong key="number">{ids.length}</strong>,
+          })}
         </p>
       ) : null}
       <SaveIdentity
@@ -371,9 +381,9 @@ export function SaveInspector({
 
   const texts = single
     ? [
-        { title: "Caption", text: single.caption },
-        { title: "Detected Text", text: single.ocrText },
-        { title: "Transcript", text: single.transcript },
+        { title: fieldLabel("caption"), text: single.caption },
+        { title: t("detectedTextLabel"), text: single.ocrText },
+        { title: fieldLabel("transcript"), text: single.transcript },
       ].filter((entry): entry is { title: string; text: string } =>
         Boolean(entry.text?.trim()),
       )
@@ -387,21 +397,21 @@ export function SaveInspector({
     <div className={styles.sections}>
       {single ? (
         description ? (
-          <EnrichedText title="Description" text={description} />
+          <EnrichedText title={t("descriptionLabel")} text={description} />
         ) : null
       ) : (
-        <DetailSection title="Description">
+        <DetailSection title={t("descriptionLabel")}>
           <InspectorTextField
             className={styles.prose}
             drafts={drafts}
             cacheKey={`${targetKey}:description`}
-            label="Description"
+            label={t("descriptionLabel")}
             value={null}
             multiline
             disabled
             variant="borderless"
             padding="compact"
-            mixedPlaceholder="Multiple descriptions"
+            mixedPlaceholder={t("multipleDescriptionsPlaceholder")}
             commit={async () => {}}
           />
         </DetailSection>
@@ -417,7 +427,7 @@ export function SaveInspector({
           });
         }}
       />
-      <DetailSection title="Folders" action={folderMenu}>
+      <DetailSection title={fieldLabel("folder")} action={folderMenu}>
         {assignedFolders.length ? (
           <AssignmentChip.List>
             {assignedFolders.map((folder) => (
@@ -430,18 +440,20 @@ export function SaveInspector({
                 title={folder.path}
                 count={folder.count}
                 total={ids.length}
-                removeLabel={`Remove folder ${folder.path}`}
+                removeLabel={t("removeFolderAccessibleName", {
+                  path: folder.path,
+                })}
                 onRemove={() => void run(() => assignFolder(folder, false))}
               />
             ))}
           </AssignmentChip.List>
         ) : (
           <Empty.Root size="inline" variant="dashed">
-            <Empty.Description>No Folders Selected</Empty.Description>
+            <Empty.Description>{t("noFoldersSelectedLabel")}</Empty.Description>
           </Empty.Root>
         )}
       </DetailSection>
-      <DetailSection title="Tags" action={tagMenu}>
+      <DetailSection title={fieldLabel("tags")} action={tagMenu}>
         {tagCounts.size > 0 ? (
           <AssignmentChip.List>
             {[...tagCounts].map(([key, tag]) => (
@@ -451,7 +463,9 @@ export function SaveInspector({
                 crumb={tagGroupOf.get(key)}
                 count={tag.count}
                 total={ids.length}
-                removeLabel={`Remove tag ${tag.name}`}
+                removeLabel={t("removeTagAccessibleName", {
+                  name: tag.name,
+                })}
                 onRemove={() => void run(() => changeTag(tag.name, true))}
                 onOpen={() => saveLibraryBridge.openTaggedItems(tag.name)}
               />
@@ -459,7 +473,7 @@ export function SaveInspector({
           </AssignmentChip.List>
         ) : (
           <Empty.Root size="inline" variant="dashed">
-            <Empty.Description>No Tags Selected</Empty.Description>
+            <Empty.Description>{t("noTagsSelectedLabel")}</Empty.Description>
           </Empty.Root>
         )}
       </DetailSection>
@@ -495,10 +509,10 @@ export function SaveInspector({
             </EmptyPreview.Column>
           </EmptyPreview.Root>
         </Empty.Media>
-        <Empty.Title>Not Indexed Yet</Empty.Title>
+        <Empty.Title>{t("notIndexedTitle")}</Empty.Title>
         <Empty.Description>
           {TASK_ENABLED.clip(getPrefsSnapshot())
-            ? "Related saves appear once Visual Similarity indexes this save."
+            ? t("notIndexedDescription")
             : DISABLED_HINTS.clip}
         </Empty.Description>
       </Empty.Root>
@@ -531,9 +545,9 @@ export function SaveInspector({
       <section
         className={styles.root}
         data-save-inspector={saveId}
-        aria-label="Details"
+        aria-label={t("detailsLabel")}
       >
-        <Pane.Header className={styles.header} title="Details">
+        <Pane.Header className={styles.header} title={t("detailsLabel")}>
           {actions}
         </Pane.Header>
         {details}
@@ -547,7 +561,7 @@ export function SaveInspector({
         <section
           className={styles.root}
           data-save-inspector={saveId}
-          aria-label="Details"
+          aria-label={t("detailsLabel")}
         />
       }
       value={view}
@@ -556,14 +570,14 @@ export function SaveInspector({
       <Pane.Header
         className={styles.header}
         title={
-          <Tabs.List variant="secondary" aria-label="Details Views">
-            <Tabs.Tab value="details">Details</Tabs.Tab>
+          <Tabs.List variant="secondary" aria-label={t("detailsViewsLabel")}>
+            <Tabs.Tab value="details">{t("detailsLabel")}</Tabs.Tab>
             <Tabs.Tab
               value="related"
               onPointerEnter={prefetchRelated}
               onFocus={prefetchRelated}
             >
-              Related
+              {t("relatedLabel")}
             </Tabs.Tab>
           </Tabs.List>
         }

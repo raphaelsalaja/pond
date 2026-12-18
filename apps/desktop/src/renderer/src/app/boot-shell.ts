@@ -1,4 +1,5 @@
 import { initScrollFade } from "@pond/ui/scroll-fade";
+import { getLocale } from "@shared/i18n";
 import { ShellHintSchema } from "@shared/shell-hint";
 import type { ShellHint } from "@shared/shell-hint";
 import { dismissBootCover } from "@/shared/lib/boot-cover";
@@ -47,6 +48,8 @@ function armBootFailsafe(): void {
 }
 
 paintShell({ ...readStoredShell(), ...window.__pondShell });
+/** Chromium picks Simplified or Traditional Chinese glyphs, and hyphenation, from the page language. */
+document.documentElement.lang = getLocale();
 performance.mark("pondAppStart");
 armBootFailsafe();
 initScrollFade();

@@ -1,5 +1,6 @@
 import { IconCalendar, IconCalendarCheck, IconCalendarDate } from "@pond/icons";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { recentlyAddedSince } from "@shared/recently-added";
 import { filterToolbar } from "@/features/library/components/filter-menu/toolbar-state";
 import {
@@ -9,6 +10,8 @@ import {
 } from "@/features/library/lib/local-day";
 import { setQuery } from "@/features/library/state/view-store";
 import { selectLibraryNav } from "./navigation";
+
+const t = messages("library");
 
 /** First and last local days that overlap Recently Added's rolling window. */
 export function recentlyAddedDays(now = new Date()) {
@@ -36,19 +39,19 @@ export function buildRecentlyAddedMenuItems({
 }): Array<MenuItemSpec> {
   return [
     {
-      label: "Added Today",
+      label: t("recentlyAddedTodayLabel"),
       icon: <IconCalendarCheck />,
       disabled: !hasItems,
       onClick: () => showRecentlyAddedOn(new Date()),
     },
     {
-      label: "Added Yesterday",
+      label: t("recentlyAddedYesterdayLabel"),
       icon: <IconCalendarDate />,
       disabled: !hasItems,
       onClick: () => showRecentlyAddedOn(addLocalDays(new Date(), -1)),
     },
     {
-      label: "Choose Date",
+      label: t("recentlyAddedChooseDateLabel"),
       icon: <IconCalendar />,
       disabled: !hasItems,
       onClick: onChooseDate,

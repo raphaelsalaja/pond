@@ -1,7 +1,10 @@
+import { messages } from "@shared/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { z } from "zod";
 import { useWatchedFolderRevision } from "@/features/sources/state/watched-folder-flow";
+
+const t = messages("sources");
 
 const WatchedFolderSchema = z.object({
   id: z.string().min(1),
@@ -41,7 +44,7 @@ export function watchedFolderName(path: string): string {
     .replace(/[/\\]+$/, "")
     .split(/[/\\]/)
     .pop();
-  return name || "Folder";
+  return name || t("folderNameFallback");
 }
 
 /** The folder's nickname, or else the last part of its path. */

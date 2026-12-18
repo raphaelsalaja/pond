@@ -1,11 +1,14 @@
 import { IconCopy, IconMagnifier, IconPalette } from "@pond/icons";
 import { Chip, Menu } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useEffect, useState } from "react";
 import { saveLibraryBridge } from "@/features/saves/lib/library-bridge";
 import { pool } from "@/features/saves/state/pool";
 import { SpecMenu } from "@/shared/components/spec-context-menu";
 import { colorCopyFormats } from "@/shared/lib/color";
+
+const t = messages("saveDetails");
 
 const COPIED_HOLD_MS = 1200;
 
@@ -19,14 +22,14 @@ export function buildColorSwatchMenu(
   if (!formats) return [];
   return [
     {
-      label: "Find Similar Color Items",
+      label: t("findSimilarColorLabel"),
       icon: <IconMagnifier />,
       keywords: "color similar",
       onClick: () => saveLibraryBridge.findSimilarColor(color),
     },
     {
       type: "checkbox",
-      label: "Set Primary Color",
+      label: t("setPrimaryColorLabel"),
       icon: <IconPalette />,
       indicator: "check",
       checked: primary,
@@ -34,13 +37,13 @@ export function buildColorSwatchMenu(
     },
     { type: "separator" },
     ...formats.primary.map((format) => ({
-      label: `Copy ${format.label}`,
+      label: t("copyColorFormatLabel", { format: format.label }),
       icon: <IconCopy />,
       onClick: () => copyValue(format.value),
     })),
     { type: "separator" },
     ...formats.secondary.map((format) => ({
-      label: `Copy ${format.label}`,
+      label: t("copyColorFormatLabel", { format: format.label }),
       icon: <IconCopy />,
       onClick: () => copyValue(format.value),
     })),
@@ -99,7 +102,11 @@ export function ColorSwatch({
         variant="ghost"
         rounding="full"
         title={color}
-        aria-label={copied ? `Copied ${color}` : `Color ${color}`}
+        aria-label={
+          copied
+            ? t("colorCopiedMessage", { color })
+            : t("colorSwatchLabel", { color })
+        }
       >
         <Chip.Swatch color={color} selected={primary} />
       </Menu.Trigger>

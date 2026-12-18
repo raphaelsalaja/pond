@@ -5,6 +5,7 @@ import {
   IconGlobe,
 } from "@pond/icons";
 import { Button, ContentRow, Loader } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import {
@@ -21,6 +22,8 @@ import {
 } from "@/features/library/components/new-menu/actions";
 import styles from "./styles.module.css";
 
+const t = messages("onboarding");
+
 interface ImportSource {
   id: string;
   title: string;
@@ -35,40 +38,56 @@ interface FeaturedSource extends ImportSource {
 const FEATURED: ReadonlyArray<FeaturedSource> = [
   {
     id: "eagle",
-    title: "Eagle Library",
-    description: "Folders, tags, notes, and ratings come along.",
+    title: t("importEagleTitle"),
+    description: t("importEagleDescription"),
     icon: <IconDownload />,
     run: importEagle,
   },
   {
     id: "mymind",
     title: "mymind",
-    description: "Your cards come with their tags and notes.",
+    description: t("importMymindDescription"),
     icon: <IconFolderImport />,
     run: importMymind,
   },
   {
     id: "bookmarks",
-    title: "Bookmarks",
-    description: "Any browser's HTML export. Folders stay intact.",
+    title: t("importBookmarksTitle"),
+    description: t("importBookmarksDescription"),
     icon: <IconGlobe />,
     run: importBookmarks,
   },
   {
     id: "files",
-    title: "Files",
-    description: "Images, videos, PDFs, and anything else.",
+    title: t("importFilesTitle"),
+    description: t("importFilesDescription"),
     icon: <IconFile />,
     run: () => importPaths("files"),
   },
 ];
 
 const MORE: ReadonlyArray<ImportSource> = [
-  { id: "data-export", title: "Data Export", run: importDataExport },
+  {
+    id: "data-export",
+    title: t("importDataExportTitle"),
+    run: importDataExport,
+  },
   { id: "zotero", title: "Zotero", run: importZotero },
-  { id: "folders", title: "Folders", run: () => importPaths("folders") },
-  { id: "eagle-package", title: "Eagle Package", run: importEaglePackage },
-  { id: "pond-package", title: "Pond Package", run: importPondPackage },
+  {
+    id: "folders",
+    title: t("importFoldersTitle"),
+    run: () => importPaths("folders"),
+  },
+  {
+    id: "eagle-package",
+    title: t("importEaglePackageTitle"),
+    run: importEaglePackage,
+  },
+  {
+    id: "pond-package",
+    title: t("importPondPackageTitle"),
+    run: importPondPackage,
+  },
   ...(["ArtStation", "Huaban", "Pixave", "Inboard"] as const).map((source) => ({
     id: source.toLowerCase(),
     title: source,
@@ -101,7 +120,7 @@ export function Imports() {
               variant="bare"
               width="full"
               className={styles.card}
-              aria-label={`Import ${source.title}`}
+              aria-label={t("importSourceName", { source: source.title })}
               aria-busy={busy || undefined}
               disabled={busy}
               onClick={() => void start(source)}
@@ -121,14 +140,14 @@ export function Imports() {
         })}
       </div>
       <div className={styles.more}>
-        <span className={styles.label}>Also from</span>
+        <span className={styles.label}>{t("importMoreHint")}</span>
         {MORE.map((source) => (
           <Button
             key={source.id}
             size="sm"
             variant="secondary"
             loading={running.has(source.id)}
-            aria-label={`Import ${source.title}`}
+            aria-label={t("importSourceName", { source: source.title })}
             onClick={() => void start(source)}
           >
             {source.title}

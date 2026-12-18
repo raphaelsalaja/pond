@@ -9,6 +9,7 @@ import type { SavedView } from "@pond/schema/db";
 import { EMPTY_QUERY } from "@pond/schema/filters/types";
 import type { Query } from "@pond/schema/filters/types";
 import { Menu, Sidebar } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useSelector } from "@tanstack/react-store";
 import { useMemo, useState } from "react";
 import {
@@ -44,6 +45,8 @@ import { smartFolderRows, smartFolderSortableIds } from "./reorder";
 import { RuleDialog } from "./rule-dialog";
 import type { EditorRequest } from "./types";
 import { useSmartFolderDrag } from "./use-smart-folder-drag";
+
+const t = messages("library");
 
 async function countMatches(query: Query): Promise<number> {
   const result = await window.pond.query("saves.queryCount", { query });
@@ -161,16 +164,18 @@ export function SmartFoldersSection({ active = true }: { active?: boolean }) {
         <SidebarSectionMenu
           section="smartFolders"
           search
-          searchLabel="Search Smart Folder operations"
+          searchLabel={t("smartFoldersSearchHint")}
           buildItems={items}
         >
           <Sidebar.GroupHeader>
             <Sidebar.CollapsibleGroupLabel>
-              Smart Folders
+              {t("smartFoldersLabel")}
             </Sidebar.CollapsibleGroupLabel>
             {organization.selected.length > 1 ? (
               <Sidebar.Count aria-live="polite">
-                {organization.selected.length} selected
+                {t("folderSelectedCount", {
+                  number: organization.selected.length,
+                })}
               </Sidebar.Count>
             ) : null}
             <Menu.Root>
@@ -178,7 +183,7 @@ export function SmartFoldersSection({ active = true }: { active?: boolean }) {
                 icon
                 size="sm"
                 variant="ghost"
-                aria-label="New Smart Folder, Group, or Saved View"
+                aria-label={t("smartFoldersNewMenuLabel")}
               >
                 <IconPlus />
               </Menu.Trigger>
@@ -214,7 +219,7 @@ export function SmartFoldersSection({ active = true }: { active?: boolean }) {
             <Sidebar.CollapsibleGroupContent
               ref={treeRoot}
               role="tree"
-              aria-label="Smart Folders"
+              aria-label={t("smartFoldersLabel")}
               aria-multiselectable
               inert={!open}
               aria-hidden={!open}
@@ -255,7 +260,7 @@ export function SmartFoldersSection({ active = true }: { active?: boolean }) {
             <Sidebar.Icon>
               <IconPlus />
             </Sidebar.Icon>
-            <Sidebar.ItemLabel>New Smart Folder</Sidebar.ItemLabel>
+            <Sidebar.ItemLabel>{t("smartFolderNewLabel")}</Sidebar.ItemLabel>
           </Sidebar.Item>
         ) : null}
       </Sidebar.CollapsibleGroup>

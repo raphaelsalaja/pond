@@ -7,6 +7,7 @@ import {
   Switch,
   Tooltip,
 } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { importScopeOptions, importsAnyList } from "@shared/import-scope";
 import type { ImportCollectionKind } from "@shared/import-scope";
 import type { OkResult } from "@shared/query-contracts-shared";
@@ -15,7 +16,7 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { ChipsField } from "@/features/sources/components/chips-field";
 import {
-  collectionNouns,
+  collectionCopy,
   localDay,
   mediaKindLabel,
   saveImportScope,
@@ -42,6 +43,8 @@ import type {
 import { formatNumber } from "@/shared/lib/format";
 import { BlueskySignIn, useBlueskySignedIn } from "./bluesky-sign-in";
 import styles from "./styles.module.css";
+
+const t = messages("sources");
 
 /** Loads the Account's saved choices into the draft and saves each change, like Settings. */
 export function useImportScopeDraft(account: ImportScopeAccount): void {
@@ -121,8 +124,7 @@ export function ImportScopeLists({ accountId }: { accountId: string }) {
   }
   return (
     <p className={styles.note}>
-      Pond imports everything you&apos;ve saved on {label}. Choosing specific
-      lists isn&apos;t available for {label} yet.
+      {t("importEverythingNote", { source: label })}
     </p>
   );
 }
@@ -153,7 +155,7 @@ export function ImportScopeStatus() {
   const problem =
     draft.error ??
     (scope === null || (empty && draft.starts)
-      ? "Turn on at least one list to import from this Account."
+      ? t("importNoListMessage")
       : null);
   const alert = problem ? (
     <p className={styles.error} role="alert">
@@ -166,9 +168,11 @@ export function ImportScopeStatus() {
       <Settings.List>
         <Settings.Item>
           <Settings.ItemDetails>
-            <Settings.ItemTitle>Not imported yet</Settings.ItemTitle>
+            <Settings.ItemTitle>
+              {t("importNotImportedStatus")}
+            </Settings.ItemTitle>
             <Settings.ItemDescription>
-              Nothing syncs until you start.
+              {t("importNothingSyncsDescription")}
             </Settings.ItemDescription>
           </Settings.ItemDetails>
           <Settings.ItemControl>
@@ -178,7 +182,7 @@ export function ImportScopeStatus() {
               disabled={!ready || draft.saving}
               onClick={() => void confirmImportScope(flow, { start: true })}
             >
-              Start Import
+              {t("importStartLabel")}
             </Button>
           </Settings.ItemControl>
         </Settings.Item>
@@ -205,7 +209,7 @@ async function confirmImportScope(
       start,
     });
   } catch {
-    flow.fail("Pond couldn't save your choice. Try again.");
+    flow.fail(t("importSaveFailedMessage"));
     return;
   }
   if (!result.ok) {
@@ -274,7 +278,7 @@ function CollectionRows({
 }) {
   const flow = useImportScopeFlowActions();
   const draft = useImportScopeFlow();
-  const nouns = collectionNouns(kind);
+  const copy = collectionCopy(kind);
   const label = getSourceDef(source).label;
   const options = importScopeOptions(source);
   const savedOff =
@@ -308,15 +312,13 @@ function CollectionRows({
     <>
       <Settings.Item disabled={savedOff}>
         <Settings.ItemDetails>
-          <Settings.ItemTitle>{nouns.title}</Settings.ItemTitle>
+          <Settings.ItemTitle>{copy.title}</Settings.ItemTitle>
           {failed ? (
             <Settings.ItemDescription role="alert" title={failed}>
               {failed}
             </Settings.ItemDescription>
           ) : (
-            <Settings.ItemDescription>
-              Pick {nouns.many} to import only those.
-            </Settings.ItemDescription>
+            <Settings.ItemDescription>{copy.pick}</Settings.ItemDescription>
           )}
         </Settings.ItemDetails>
         <Settings.ItemControl>
@@ -328,22 +330,22 @@ function CollectionRows({
               loading={query.isFetching}
               onClick={() => void query.refetch({ cancelRefetch: false })}
             >
-              Try Again
+              {t("tryAgainLabel")}
             </Button>
           ) : (
             <ChipsField
-              label={nouns.title}
-              placeholder={nouns.all}
+              label={copy.title}
+              placeholder={copy.all}
               items={ids}
               value={draft.collections.map((c) => c.id)}
               labelOf={(id) => names.get(id) ?? id}
               detailOf={(id) => details.get(id)}
               empty={
                 !requested || query.isPending
-                  ? `Loading ${nouns.many}`
+                  ? copy.loading
                   : available.length === 0
-                    ? `No ${nouns.many} found`
-                    : `No ${nouns.many} match`
+                    ? copy.notFound
+                    : copy.noMatch
               }
               disabled={savedOff}
               onOpen={() => setRequested(true)}
@@ -359,23 +361,23 @@ function CollectionRows({
       <Settings.Item disabled={filingOff}>
         <Settings.ItemDetails>
           <Settings.ItemTitle className={styles.titled}>
-            Add to Folders
+            {t("addToFoldersLabel")}
             <Tooltip.Info
               label={
                 nonePicked && !options.fileEveryCollection
-                  ? `Pick a ${nouns.one} to put its saves in a matching Folder.`
-                  : `Each save goes in a Folder named after its ${nouns.one}. Pond creates any Folder that's missing.`
+                  ? copy.folderPick
+                  : copy.folderEach
               }
-              aria-label="About Add to Folders"
+              aria-label={t("aboutAddToFoldersLabel")}
             />
           </Settings.ItemTitle>
           <Settings.ItemDescription>
-            Mirrors your {label} {nouns.one}s in Pond.
+            {copy.folderDescription(label)}
           </Settings.ItemDescription>
         </Settings.ItemDetails>
         <Settings.ItemControl>
           <Switch.Root
-            aria-label="Add to Folders"
+            aria-label={t("addToFoldersLabel")}
             checked={!filingOff && draftFiles(draft)}
             disabled={filingOff}
             onCheckedChange={(next) => flow.setAddToFolders(next)}
@@ -392,19 +394,19 @@ function MediaKindsRow({ kinds }: { kinds: ReadonlyArray<ImportMediaKind> }) {
   return (
     <Settings.Item>
       <Settings.ItemDetails>
-        <Settings.ItemTitle>Post Types</Settings.ItemTitle>
+        <Settings.ItemTitle>{t("postTypesLabel")}</Settings.ItemTitle>
         <Settings.ItemDescription>
-          Leave empty to import every type.
+          {t("postTypesDescription")}
         </Settings.ItemDescription>
       </Settings.ItemDetails>
       <Settings.ItemControl>
         <ChipsField
-          label="Post Types"
-          placeholder="All Types"
+          label={t("postTypesLabel")}
+          placeholder={t("allTypesLabel")}
           items={[...kinds]}
           value={[...draft.mediaKinds]}
           labelOf={(kind) => mediaKindLabel(kind)}
-          empty="No types match"
+          empty={t("noTypesMatchMessage")}
           onValueChange={(next) =>
             flow.setMediaKinds(kinds.filter((kind) => next.includes(kind)))
           }
@@ -427,10 +429,7 @@ function SinceRows({ source }: { source: Source }) {
           <Settings.ItemTitle className={styles.titled}>
             {copy.title}
             {copy.info ? (
-              <Tooltip.Info
-                label={copy.info}
-                aria-label={`About ${copy.title}`}
-              />
+              <Tooltip.Info label={copy.info} aria-label={copy.infoLabel} />
             ) : null}
           </Settings.ItemTitle>
           <Settings.ItemDescription>
@@ -464,14 +463,14 @@ function SinceRows({ source }: { source: Source }) {
       </Settings.Item>
       <Settings.Item disabled={!custom}>
         <Settings.ItemDetails>
-          <Settings.ItemTitle>Date</Settings.ItemTitle>
+          <Settings.ItemTitle>{t("dateLabel")}</Settings.ItemTitle>
           <Settings.ItemDescription>
-            Used when {copy.title} is Custom Date.
+            {copy.dateDescription}
           </Settings.ItemDescription>
         </Settings.ItemDetails>
         <Settings.ItemControl>
           <DatePicker
-            aria-label="Date"
+            aria-label={t("dateLabel")}
             className={styles.date}
             value={draft.since}
             max={today}

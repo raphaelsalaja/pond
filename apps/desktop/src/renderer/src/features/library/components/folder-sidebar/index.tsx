@@ -1,5 +1,6 @@
 import { Sidebar } from "@pond/ui";
 import { isNode } from "@pond/ui/dom";
+import { messages } from "@shared/i18n";
 import { useLayoutEffect } from "react";
 import type { MouseEvent } from "react";
 import {
@@ -57,6 +58,8 @@ import { isRailPage, Rail } from "./rail";
 import type { RailItem, RailSection } from "./rail";
 import { LibraryHeader, SidebarMenu } from "./sidebar-menu";
 import styles from "./styles.module.css";
+
+const t = messages("library");
 
 /** Dialogs rendered from sidebar rows portal out of the sidebar, but React still bubbles their right-clicks here. */
 function keepPortaledContextMenus(event: MouseEvent<HTMLDivElement>) {
@@ -282,7 +285,7 @@ export function FolderSidebar() {
       className={styles.root}
       width="full"
       role="navigation"
-      aria-label="Library"
+      aria-label={t("libraryLabel")}
     >
       {panel === "library" ? (
         <SidebarMenu>

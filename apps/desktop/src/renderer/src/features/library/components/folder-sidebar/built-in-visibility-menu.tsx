@@ -7,6 +7,7 @@ import {
 import { isLockedSidebarDestination } from "@pond/schema";
 import type { SidebarBadgeStyle, SidebarDestination } from "@pond/schema";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useState } from "react";
 import type { ReactElement } from "react";
 import { clearRecents, useRecents } from "@/features/saves";
@@ -14,9 +15,11 @@ import { SidebarCustomizationDialog } from "@/features/settings";
 import { SpecContextMenu } from "@/shared/components/spec-context-menu";
 import { usePrefs } from "@/shared/state/prefs";
 
+const t = messages("libraryMenus");
+
 const BADGE_STYLES: ReadonlyArray<[SidebarBadgeStyle, string]> = [
-  ["count", "Count"],
-  ["none", "None"],
+  ["count", t("sidebarBadgeCountLabel")],
+  ["none", t("sidebarBadgeNoneLabel")],
 ];
 
 export function BuiltInVisibilityMenu({
@@ -55,20 +58,20 @@ export function BuiltInVisibilityMenu({
     return [
       {
         type: "submenu",
-        label: "Visibility",
+        label: t("sidebarVisibilityLabel"),
         icon: <IconEyeSlash />,
         items: [
           {
             type: "checkbox",
             indicator: "check",
-            label: "Always Show",
+            label: t("sidebarAlwaysShowLabel"),
             checked: sidebar.destinations[destination],
             onCheckedChange: () => setVisible(true),
           },
           {
             type: "checkbox",
             indicator: "check",
-            label: "Hide",
+            label: t("sidebarHideLabel"),
             checked: !sidebar.destinations[destination],
             onCheckedChange: () => setVisible(false),
           },
@@ -83,13 +86,13 @@ export function BuiltInVisibilityMenu({
           ...buildVisibilityItems(destination),
           {
             type: "submenu",
-            label: "Badge",
+            label: t("sidebarBadgeLabel"),
             icon: <IconBadgeCheck />,
             items: [
               {
                 type: "checkbox",
                 indicator: "check",
-                label: "Use Default",
+                label: t("sidebarBadgeDefaultLabel"),
                 checked: sidebar.badgeOverrides[destination] === undefined,
                 onCheckedChange: () => setBadgeStyle("default"),
               },
@@ -109,7 +112,7 @@ export function BuiltInVisibilityMenu({
       ...visibilityItems,
       ...(visibilityItems.length > 0 ? [{ type: "separator" as const }] : []),
       {
-        label: "Customize Sidebar",
+        label: t("customizeSidebarLabel"),
         icon: <IconSidebarEdit />,
         onClick: () => setCustomizing(true),
       },
@@ -117,7 +120,7 @@ export function BuiltInVisibilityMenu({
         ? [
             { type: "separator" as const },
             {
-              label: "Clear History",
+              label: t("sidebarClearHistoryLabel"),
               icon: <IconHistory />,
               disabled: recents.length === 0,
               onClick: clearRecents,

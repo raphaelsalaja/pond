@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { setLocale } from "../shared/i18n";
 import {
   buildTrayTemplate,
   trayHeaderLabel,
@@ -187,5 +188,38 @@ describe("buildTrayTemplate", () => {
     expect(actions.onMenuAction).toHaveBeenCalledWith("library.watch-web");
     expect(actions.onMenuAction).toHaveBeenCalledWith("library.search");
     expect(actions.onMenuAction).toHaveBeenCalledWith("nav.sources");
+  });
+});
+
+describe("tray menu in Simplified Chinese", () => {
+  afterEach(() => setLocale("en"));
+
+  it("reads every label in the language Pond shows when it builds", () => {
+    setLocale("zh-CN");
+    const template = buildTrayTemplate(
+      { ...library, ingesting: 248, inflight: 4 },
+      actions,
+      { version: "0.0.1" },
+    );
+
+    expect(
+      template.flatMap((item) => (item.label === undefined ? [] : item.label)),
+    ).toEqual([
+      "Pond · 1200 项收藏",
+      "248 项中正在保存 4 项",
+      "新建",
+      "导入",
+      "来源",
+      "资源库",
+      "导航",
+      "退出",
+      "Pond v0.0.1",
+    ]);
+    expect(labelsOf(findByLabel(template, "导航")?.submenu ?? [])).toEqual(
+      expect.arrayContaining(["收件箱", "无标签", "设置"]),
+    );
+    expect(traySavingLabel({ ingesting: 1, inflight: 0 })).toBe(
+      "等待保存 1 项",
+    );
   });
 });

@@ -1,11 +1,14 @@
 import { IconEye, IconFolderOpen, IconUserPlus } from "@pond/icons";
 import type { Source } from "@pond/schema/db";
-import { watchSourceLabel } from "@pond/schema/watches";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
+import { watchSourceName } from "@shared/watch-source";
 import type { ReactNode } from "react";
 import { BrandTile } from "@/features/sources/components/sync-monitor-source-tile";
 import { getSourceDef } from "@/features/sources/lib/registry";
 import { CONNECTABLE, WATCH_MENU_SOURCES } from "./create";
+
+const t = messages("sources");
 
 function sourceMenuIcon(source: Source): ReactNode {
   return <BrandTile source={source} size={16} />;
@@ -30,7 +33,7 @@ export function watchableSourceItems(
   onPick: (source: Source) => void,
 ): Array<MenuItemSpec> {
   return WATCH_MENU_SOURCES.map((source) => {
-    const label = watchSourceLabel(source);
+    const label = watchSourceName(source);
     return {
       id: `watch-${source}`,
       label,
@@ -50,7 +53,7 @@ export function buildSourceNewMenuItems(handlers: {
     {
       type: "submenu",
       id: "new-source",
-      label: "New Source",
+      label: t("newSourceLabel"),
       icon: <IconUserPlus />,
       keywords: "connect account sync",
       layout: "grid",
@@ -59,7 +62,7 @@ export function buildSourceNewMenuItems(handlers: {
     {
       type: "submenu",
       id: "new-watch",
-      label: "New Watch",
+      label: t("newWatchLabel"),
       icon: <IconEye />,
       keywords: "public account follow",
       layout: "grid",
@@ -67,7 +70,7 @@ export function buildSourceNewMenuItems(handlers: {
     },
     {
       id: "new-folder",
-      label: "New Folder",
+      label: t("newFolderLabel"),
       icon: <IconFolderOpen />,
       keywords: "watched folder auto import directory",
       onClick: handlers.onFolder,

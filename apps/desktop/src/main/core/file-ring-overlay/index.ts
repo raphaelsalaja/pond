@@ -1,9 +1,12 @@
 import { BrowserWindow, screen } from "electron";
 import type { BrowserWindowConstructorOptions } from "electron";
 import type { FileRingOverlaySnapshot } from "../../../shared/file-ring-overlay-contracts";
+import { messages } from "../../../shared/i18n";
 import { lockRendererZoom } from "../../lib/lock-renderer-zoom";
 import { resolveMainOut, resolvePreload } from "../../lib/resolve-preload";
 import { areaCenter, overlayBehavior, overlayBounds } from "./placement";
+
+const t = messages("dialogs");
 
 let overlay: BrowserWindow | null = null;
 let snapshot: FileRingOverlaySnapshot | null = null;
@@ -50,7 +53,7 @@ export async function openFileRingOverlay(
   if (!bounds) return;
   const options: BrowserWindowConstructorOptions = {
     ...bounds,
-    title: "File To",
+    title: t("fileToWindowTitle"),
     show: false,
     frame: false,
     transparent: true,

@@ -1,7 +1,10 @@
 import { IconArrowUp, IconChevronDown, IconPaperclip } from "@pond/icons";
+import { messages } from "@shared/i18n";
 import { AnimatePresence, motion } from "motion/react";
 import { POP } from "../script";
 import styles from "./styles.module.css";
+
+const t = messages("onboarding");
 
 export function Composer({
   typed,
@@ -18,7 +21,9 @@ export function Composer({
           <span className={styles.caret} />
         </span>
       ) : (
-        <span className={styles.placeholder}>Ask about your Saves</span>
+        <span className={styles.placeholder}>
+          {t("assistantPreviewComposerPlaceholder")}
+        </span>
       )}
       <span className={styles.toolbar}>
         <span className={styles.model}>

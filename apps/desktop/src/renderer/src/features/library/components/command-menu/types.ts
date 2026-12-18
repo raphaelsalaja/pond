@@ -6,7 +6,7 @@ export type CommandIcon = ComponentType<{ "aria-hidden"?: boolean }>;
 
 export interface CommandSpec {
   id: string;
-  group: "Create" | "Import" | "Navigate" | "App";
+  group: string;
   label: string;
   detail?: string;
   icon: CommandIcon;

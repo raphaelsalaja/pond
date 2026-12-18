@@ -1,26 +1,28 @@
-export const ASK =
-  "Find my beach photos from last summer and put them in a folder";
+import { messages } from "@shared/i18n";
 
-export const REPLY =
-  "I found 3 beach photos from July. Review the changes before I apply them."
-    .split(" ")
-    .map((text, index) => ({ id: `${index}-${text}`, text }));
+const t = messages("onboarding");
+
+export const ASK = t("assistantPreviewAsk");
+
+export const REPLY = t("assistantPreviewReply")
+  .split(" ")
+  .map((text, index) => ({ id: `${index}-${text}`, text }));
 
 export const STEPS = [
   {
-    running: "Searching your library",
-    done: "Searched your library",
-    detail: "beach, last summer · 3 Saves",
+    running: t("assistantPreviewSearchingStatus"),
+    done: t("assistantPreviewSearchedStatus"),
+    detail: t("assistantPreviewSearchedDetail"),
   },
   {
-    running: "Examining images",
-    done: "Examined images",
-    detail: "3 Saves",
+    running: t("assistantPreviewExaminingStatus"),
+    done: t("assistantPreviewExaminedStatus"),
+    detail: t("assistantPreviewExaminedDetail"),
   },
   {
-    running: "Preparing changes for review",
-    done: "Prepared changes",
-    detail: "2 changes",
+    running: t("assistantPreviewPreparingStatus"),
+    done: t("assistantPreviewPreparedStatus"),
+    detail: t("assistantPreviewPreparedDetail"),
   },
 ] as const;
 

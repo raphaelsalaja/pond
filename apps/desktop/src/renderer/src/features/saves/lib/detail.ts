@@ -1,9 +1,13 @@
 import { IMPORT_ORIGIN_LABELS } from "@pond/schema/import-origin";
+import { messages } from "@shared/i18n";
 import { collectInfoRows } from "@/features/saves/lib/info-rows";
 import { getSourceLabel } from "@/features/saves/lib/source-labels";
 import type { Save } from "@/features/saves/types";
+import { fieldLabel, presetLabel } from "@/features/search/field-labels";
 import { accountDisplayName, findAccountRef } from "@/features/search/query";
 import type { AccountRef } from "@/features/search/query";
+
+const t = messages("saveDetails");
 
 type RowKind = "author" | "account" | "platform" | "text";
 
@@ -134,7 +138,11 @@ function pickFromRow(
   if (!ref) return null;
   const row: DetailRow = {
     id: "from",
-    label: ref.folder ? "Folder" : ref.watch ? "Watch" : "Account",
+    label: ref.folder
+      ? t("rowFolderLabel")
+      : ref.watch
+        ? t("rowWatchLabel")
+        : fieldLabel("account"),
     value: accountDisplayName(ref),
     kind: "account",
     accountId: ref.id,
@@ -145,17 +153,24 @@ function pickFromRow(
   return row;
 }
 
+/** Brand names stay as written; Pond's own Web and Local read in the interface language. */
+function platformLabel(source: string): string {
+  if (source === "local") return t("localSourceName");
+  if (source === "web") return t("webSourceName");
+  return getSourceLabel(source);
+}
+
 export function collectIdentityRows(
   save: Save,
   refs: ReadonlyArray<AccountRef> = [],
 ): Array<DetailRow> {
   const rows: Array<DetailRow> = [
-    { id: "id", label: "ID", value: save.id, kind: "text" },
+    { id: "id", label: t("rowIdLabel"), value: save.id, kind: "text" },
   ];
   if (save.author) {
     const author: DetailRow = {
       id: "author",
-      label: "Posted By",
+      label: t("rowPostedByLabel"),
       value: save.author,
       kind: "author",
     };
@@ -167,15 +182,18 @@ export function collectIdentityRows(
   if (from) rows.push(from);
   rows.push({
     id: "platform",
-    label: "Source",
-    value: getSourceLabel(save.source),
+    label: fieldLabel("source"),
+    value: platformLabel(save.source),
     kind: "platform",
   });
   if (save.importedFrom) {
     rows.push({
       id: "importedFrom",
-      label: "Imported From",
-      value: IMPORT_ORIGIN_LABELS[save.importedFrom],
+      label: fieldLabel("importedFrom"),
+      value: presetLabel("importedFrom", {
+        id: save.importedFrom,
+        label: IMPORT_ORIGIN_LABELS[save.importedFrom],
+      }),
       kind: "text",
     });
   }

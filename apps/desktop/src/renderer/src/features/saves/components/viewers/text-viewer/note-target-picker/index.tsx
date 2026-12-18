@@ -1,6 +1,7 @@
 import { IconNote } from "@pond/icons";
 import { EMPTY_QUERY } from "@pond/schema/filters/types";
 import { Dialog, PickerPanel, usePickerCursor } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { isLockedNote } from "@shared/locked-note";
 import log from "electron-log/renderer";
 import { useEffect, useState } from "react";
@@ -13,6 +14,8 @@ import type { Save } from "@/features/saves/types";
 import { relativeTimeFromMs } from "@/shared/lib/relative-time";
 import { lockedNotes } from "../locked-notes";
 import styles from "./styles.module.css";
+
+const searchText = messages("search");
 
 const LIMIT = 50;
 const DELAY_MS = 60;
@@ -150,7 +153,7 @@ export function NoteTargetPicker({
               <PickerPanel.Search
                 {...cursor.inputProps}
                 aria-label="Search Notes"
-                placeholder="Search…"
+                placeholder={searchText("placeholder")}
                 value={query}
                 autoFocus
                 onChange={(event) => setQuery(event.target.value)}

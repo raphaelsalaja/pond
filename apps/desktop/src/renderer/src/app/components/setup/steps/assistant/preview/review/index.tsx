@@ -1,10 +1,13 @@
 import { IconCheck, IconFolderPlus } from "@pond/icons";
+import { messages } from "@shared/i18n";
 import { Calligraph } from "calligraph";
 import { AnimatePresence, motion } from "motion/react";
 import { Art } from "../../../../demo";
 import { POP, REPLY, SPRING, SWAP, WORD_S } from "../script";
 import type { Phase } from "../script";
 import styles from "./styles.module.css";
+
+const t = messages("onboarding");
 
 export function Review({ phase }: { phase: Phase }) {
   const applied = phase === "applied" || phase === "clearing";
@@ -19,7 +22,9 @@ export function Review({ phase }: { phase: Phase }) {
     >
       <span className={styles.heading}>
         <Calligraph>
-          {applied ? "Changes Applied" : "Review Changes"}
+          {applied
+            ? t("assistantPreviewAppliedTitle")
+            : t("assistantPreviewReviewTitle")}
         </Calligraph>
         <AnimatePresence mode="popLayout" initial={false}>
           {applied ? (
@@ -42,8 +47,8 @@ export function Review({ phase }: { phase: Phase }) {
         <span className={styles.folder}>
           <IconFolderPlus size={12} />
         </span>
-        Create folder
-        <span className={styles.target}>Summer</span>
+        {t("assistantPreviewCreateFolderText")}
+        <span className={styles.target}>{t("assistantPreviewFolderName")}</span>
       </motion.span>
       <motion.span
         className={styles.change}
@@ -62,24 +67,28 @@ export function Review({ phase }: { phase: Phase }) {
             <Art kind="sunset" size="slot" />
           </span>
         </span>
-        Move 3 Saves
-        <span className={styles.target}>Summer</span>
+        {t("assistantPreviewMoveText")}
+        <span className={styles.target}>{t("assistantPreviewFolderName")}</span>
       </motion.span>
       <span className={styles.actions}>
         <AnimatePresence mode="popLayout" initial={false}>
           {applied ? (
             <motion.span key="applied" className={styles.result} {...SWAP}>
-              Moved 3 Saves to Summer
-              <span className={styles.undo}>Undo</span>
+              {t("assistantPreviewMovedMessage")}
+              <span className={styles.undo}>
+                {t("assistantPreviewUndoLabel")}
+              </span>
             </motion.span>
           ) : (
             <motion.span key="pending" className={styles.buttons} {...SWAP}>
-              <span className={styles.discard}>Discard</span>
+              <span className={styles.discard}>
+                {t("assistantPreviewDiscardLabel")}
+              </span>
               <span
                 className={styles.apply}
                 data-pressed={phase === "applying" || undefined}
               >
-                Apply
+                {t("assistantPreviewApplyLabel")}
               </span>
             </motion.span>
           )}

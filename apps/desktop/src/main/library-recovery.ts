@@ -5,6 +5,7 @@ import { app, dialog } from "electron";
 import type { OpenDialogOptions } from "electron";
 import log from "electron-log/main.js";
 import { DEFAULT_LIBRARY_NAME } from "../shared/constants";
+import { messages } from "../shared/i18n";
 import type { MissingLibraryChoice } from "../shared/missing-library-contracts";
 import { createPondBundle } from "./core/ensure-default-library";
 import {
@@ -13,7 +14,6 @@ import {
 } from "./core/recent-libraries";
 import { recentLibrariesFile } from "./ipc/queries/library-location-paths";
 import {
-  LIBRARY_METADATA_RECOVERY,
   LibraryMetadataError,
   libraryNameFromPath,
   readLibraryId,
@@ -23,33 +23,37 @@ import { normalizeLibraryPath } from "./lib/path-identity";
 import { relaunchApp } from "./lib/relaunch-app";
 import { openMissingLibraryWindow } from "./missing-library-window";
 
+const t = messages("dialogs");
+
 export interface OpenProblem {
   message: string;
   detail: string;
 }
 
 function metadataProblem(error: LibraryMetadataError): OpenProblem {
-  return { message: error.summary, detail: LIBRARY_METADATA_RECOVERY };
+  return { message: error.summary, detail: t("libraryMetadataRecoveryDetail") };
 }
 
-const UNUSABLE_LIBRARY: OpenProblem = {
-  message: "Couldn't open that Library.",
-  detail: "Choose another Library.",
-};
+function unusableLibrary(): OpenProblem {
+  return {
+    message: t("unusableLibraryMessage"),
+    detail: t("unusableLibraryDetail"),
+  };
+}
 
 function checkLibrary(path: string): OpenProblem | null {
   try {
     if (readLibraryId(path) === null) {
-      return UNUSABLE_LIBRARY;
+      return unusableLibrary();
     }
   } catch (error) {
     if (error instanceof LibraryMetadataError) {
       return metadataProblem(error);
     }
     log.warn("[pond library-recovery] Library check failed", error);
-    return UNUSABLE_LIBRARY;
+    return unusableLibrary();
   }
-  return checkPointerSafety(path).ok ? null : UNUSABLE_LIBRARY;
+  return checkPointerSafety(path).ok ? null : unusableLibrary();
 }
 
 function displayPath(path: string): string {
@@ -75,8 +79,8 @@ function windowMissingLibraryPorts(missing: string): MissingLibraryPorts {
     ask: (detail) => page.ask(detail),
     async pick() {
       const options: OpenDialogOptions = {
-        title: `Locate ${name}`,
-        buttonLabel: "Open",
+        title: t("locateLibraryTitle", { name }),
+        buttonLabel: t("openButtonLabel"),
         properties: ["openFile", "openDirectory"],
       };
       const parent = page.window();
@@ -123,20 +127,18 @@ async function recoverMissingLibraryLoop(
   missing: string,
   ports: MissingLibraryPorts,
 ): Promise<boolean> {
-  let detail =
-    "If you moved it, locate it. If it's on a drive or in iCloud, wait until it's available, then try again.";
+  let detail = t("missingLibraryDetail");
   for (;;) {
     const choice = await ports.ask(detail);
     if (choice === "quit") return false;
     if (choice === "retry") {
       if (existsSync(missing)) return true;
-      detail =
-        "It's still missing. Connect the drive it's on and try again, or locate it.";
+      detail = t("stillMissingLibraryDetail");
       continue;
     }
     if (choice === "new") {
       if (ports.create()) return true;
-      detail = "Couldn't create a new Library. Locate an existing one instead.";
+      detail = t("newLibraryFailedDetail");
       continue;
     }
     const path = await ports.pick();
@@ -144,7 +146,10 @@ async function recoverMissingLibraryLoop(
     const located = normalizeLibraryPath(path);
     const problem = ports.check(located);
     if (problem) {
-      detail = `${problem.message} ${problem.detail}`;
+      detail = t("libraryProblemDetail", {
+        message: problem.message,
+        detail: problem.detail,
+      });
       continue;
     }
     ports.adopt(missing, located);
@@ -160,10 +165,10 @@ export async function recoverUnreadableLibrary(
   for (;;) {
     const { response } = await dialog.showMessageBox({
       type: "error",
-      title: "Library can't be opened",
+      title: t("unreadableLibraryCaption"),
       message: problem.message,
       detail: problem.detail,
-      buttons: ["Choose Another Library", "Quit"],
+      buttons: [t("chooseAnotherLibraryButtonLabel"), t("quitButtonLabel")],
       defaultId: 0,
       cancelId: 1,
     });
@@ -172,8 +177,8 @@ export async function recoverUnreadableLibrary(
       return;
     }
     const picked = await dialog.showOpenDialog({
-      title: "Open an Existing Pond",
-      buttonLabel: "Open",
+      title: t("openExistingPondTitle"),
+      buttonLabel: t("openButtonLabel"),
       properties: ["openFile", "openDirectory"],
     });
     const path = picked.filePaths[0];

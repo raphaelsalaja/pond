@@ -1,5 +1,6 @@
 import { BrowserWindow, nativeTheme, shell } from "electron";
 import type { IpcMainInvokeEvent } from "electron";
+import { messages } from "../../shared/i18n";
 import {
   REMOTE_LIBRARY_IPC,
   RemoteConnectInputSchema,
@@ -14,6 +15,8 @@ import { lockRendererZoom } from "../lib/lock-renderer-zoom";
 import { resolveMainOut, resolvePreload } from "../lib/resolve-preload";
 import { createServerStore } from "./connection";
 import { createRemoteSession, linkToSave } from "./session";
+
+const t = messages("dialogs");
 
 const WIDTH = 1040;
 const HEIGHT = 720;
@@ -92,7 +95,7 @@ export function openRemoteLibraryWindow(): void {
   registerHandlers();
   const isMac = process.platform === "darwin";
   const win = new BrowserWindow({
-    title: "Remote Library",
+    title: t("remoteLibraryWindowTitle"),
     width: WIDTH,
     height: HEIGHT,
     minWidth: 560,

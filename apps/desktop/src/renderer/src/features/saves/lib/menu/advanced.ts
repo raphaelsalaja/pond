@@ -1,6 +1,7 @@
 import { IconCopyId, IconFile, IconImage } from "@pond/icons";
 import type { MenuItemSpec } from "@pond/ui";
 import { clipEmbeddingVersion, embeddingDimensions } from "@shared/embeddings";
+import { messages } from "@shared/i18n";
 import { createElement } from "react";
 import bingLogo from "@/assets/logos/reverse-search/bing.png";
 import googleLensLogo from "@/assets/logos/reverse-search/google-lens.svg";
@@ -24,6 +25,8 @@ import { buildDetailItems } from "./details";
 import { ExtensionField } from "./extension-field";
 import { glyph, notifyCopy } from "./shared";
 import type { SaveMenuContext } from "./types";
+
+const t = messages("saveMenu");
 
 function reverseSearchLogo(
   key: (typeof REVERSE_SEARCH_ENGINES)[number]["key"],
@@ -74,13 +77,13 @@ export function buildReverseSearchItems({
 }: SaveMenuContext): Array<MenuItemSpec> {
   return [
     {
-      label: "Find Similar Saves",
+      label: t("findSimilarSavesLabel"),
       icon: glyph(IconImage),
       hidden: batch || !hasCompatibleMediaEmbedding(save),
       onClick: () =>
         saveLibraryBridge.setVisualProbe({
           id: save.id,
-          label: save.title?.trim() || "Selected Save",
+          label: save.title?.trim() || t("selectedSaveLabel"),
         }),
     },
     ...REVERSE_SEARCH_ENGINES.map((engine): MenuItemSpec => {
@@ -132,7 +135,7 @@ export function buildSupplementalItems(
   return {
     copy: [
       {
-        label: "Copy Save ID",
+        label: t("copySaveIdLabel"),
         icon: glyph(IconCopyId),
         shortcut: shortcutGlyphs("save.copy-id"),
         onClick: () => {
@@ -147,7 +150,7 @@ export function buildSupplementalItems(
     details,
     organization: [
       {
-        label: "Combine Images",
+        label: t("combineImagesLabel"),
         icon: glyph(IconImage),
         hidden: combinableImageCount(saves) < 2,
         onClick: () => {
@@ -162,7 +165,9 @@ export function buildSupplementalItems(
     ],
     file: [
       {
-        label: fontActivated ? "Deactivate Font" : "Activate Font",
+        label: fontActivated
+          ? t("deactivateFontLabel")
+          : t("activateFontLabel"),
         icon: glyph(IconFile),
         hidden: batch || save.mediaType !== "font",
         onClick: () => {
@@ -176,7 +181,7 @@ export function buildSupplementalItems(
       { type: "separator" },
       {
         type: "submenu",
-        label: "Change Extension",
+        label: t("changeExtensionLabel"),
         icon: glyph(IconFile),
         hidden: allNotes || !saves.some((item) => item.files.length > 0),
         items: [

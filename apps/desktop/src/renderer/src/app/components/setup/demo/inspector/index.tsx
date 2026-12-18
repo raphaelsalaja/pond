@@ -1,14 +1,24 @@
 import { IconChatBubble, IconCircleInfo, IconSliders } from "@pond/icons";
+import { messages } from "@shared/i18n";
 import { PaneHeader } from "../pane-header";
 import styles from "./styles.module.css";
+
+const t = messages("onboarding");
 
 export type InspectorField =
   | { label: string; value: string; from?: string }
   | { label: string; chips: ReadonlyArray<string> };
 
 const DEFAULT_FIELDS: ReadonlyArray<InspectorField> = [
-  { label: "Title", value: "Sunset over the bay", from: "IMG_4821.jpg" },
-  { label: "Tags", chips: ["Sunset", "Beach", "Golden Hour"] },
+  {
+    label: t("demoInspectorTitleLabel"),
+    value: "Sunset over the bay",
+    from: "IMG_4821.jpg",
+  },
+  {
+    label: t("demoInspectorTagsLabel"),
+    chips: ["Sunset", "Beach", "Golden Hour"],
+  },
 ];
 
 export function Inspector({

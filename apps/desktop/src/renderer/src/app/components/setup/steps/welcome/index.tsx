@@ -1,8 +1,11 @@
 import { IconAlbum2 } from "@pond/icons";
 import { Logo } from "@pond/ui";
-import { formatPlural } from "@/shared/lib/format";
+import { messages } from "@shared/i18n";
+import { formatNumber } from "@/shared/lib/format";
 import type { StepProps } from "../../model";
 import styles from "./styles.module.css";
+
+const t = messages("onboarding");
 
 export function Mark() {
   return <Logo size={36} className={styles.mark} aria-hidden />;
@@ -15,7 +18,10 @@ export function Owner({ profile, library }: StepProps) {
       <IconAlbum2 size={14} aria-hidden />
       <span className={styles.name}>{library.name}</span>
       <span className={styles.meta}>
-        {formatPlural(library.saves, { one: "Save", other: "Saves" })}
+        {t("saveCount", {
+          count: library.saves,
+          number: formatNumber(library.saves),
+        })}
       </span>
     </p>
   );

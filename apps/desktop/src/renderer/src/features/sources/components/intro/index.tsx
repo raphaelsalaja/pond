@@ -1,4 +1,5 @@
 import { Button, Menu } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useState } from "react";
 import { NewSourcePopup } from "@/features/sources/components/new-menu";
 import {
@@ -9,6 +10,8 @@ import { BrowserExtensionDialog } from "@/shared/components/browser-extension-di
 import { Intro } from "@/shared/components/intro";
 import { FEATURES, INTRO } from "./content";
 import { SourcesPreview } from "./preview";
+
+const t = messages("onboarding");
 
 /** Owns the New Source menu while the toolbar is gone, so openSources() still opens it. */
 export function SourcesIntro() {
@@ -27,7 +30,7 @@ export function SourcesIntro() {
               onOpenChange={(next: boolean) => sourceNewMenu.setOpen(next)}
             >
               <Menu.Trigger variant="primary" size="sm">
-                New Source
+                {t("introNewSourceLabel")}
               </Menu.Trigger>
               <NewSourcePopup align="start" />
             </Menu.Root>
@@ -36,7 +39,7 @@ export function SourcesIntro() {
               size="sm"
               onClick={() => setExtensionOpen(true)}
             >
-              Get Extension
+              {t("sourcesIntroExtensionLabel")}
             </Button>
           </Intro.Actions>
         </Intro.Copy>

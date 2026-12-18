@@ -1,5 +1,6 @@
 import { IconPlus } from "@pond/icons";
 import { Menu, Tooltip } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useEffect, useState } from "react";
 import {
   blankDocuments,
@@ -16,6 +17,8 @@ import { LibraryRepairDialog } from "../repair-dialog";
 import { SaveDialog } from "./save-dialog";
 import { buildNewMenuItems } from "./spec";
 import styles from "./styles.module.css";
+
+const t = messages("libraryMenus");
 
 export function NewMenu() {
   const { query, onValueChange, reset } = useMenuFilterQuery();
@@ -44,8 +47,13 @@ export function NewMenu() {
           if (next) reset();
         }}
       >
-        <Tooltip label="New">
-          <Menu.Trigger icon size="sm" variant="ghost" aria-label="New">
+        <Tooltip label={t("newMenuLabel")}>
+          <Menu.Trigger
+            icon
+            size="sm"
+            variant="ghost"
+            aria-label={t("newMenuLabel")}
+          >
             <IconPlus />
           </Menu.Trigger>
         </Tooltip>
@@ -54,13 +62,13 @@ export function NewMenu() {
             <Menu.Popup className={styles.popup}>
               <Menu.Input
                 autoFocus
-                aria-label="Search Actions"
-                placeholder="Search…"
+                aria-label={t("newSearchActionsLabel")}
+                placeholder={t("searchPlaceholder")}
               />
               <Menu.FilterList>
                 <Menu.Items items={items} />
               </Menu.FilterList>
-              <Menu.Empty>No matches</Menu.Empty>
+              <Menu.Empty>{t("noMatchesMessage")}</Menu.Empty>
             </Menu.Popup>
           </Menu.Positioner>
         </Menu.Portal>

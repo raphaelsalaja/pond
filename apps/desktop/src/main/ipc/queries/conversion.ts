@@ -6,6 +6,7 @@ import {
   ImageCompressionRequestSchema,
   VideoCompressionRequestSchema,
 } from "../../../shared/conversion-contracts";
+import { messages } from "../../../shared/i18n";
 import { conversionCapabilities } from "../../core/conversion-capabilities";
 import {
   conversionJobs,
@@ -14,6 +15,8 @@ import {
   saveConversionPreset,
 } from "../../core/conversion-jobs";
 import { query } from "./params";
+
+const t = messages("dialogs");
 
 const Id = z.object({ id: z.string().min(1) });
 export const conversionQueries = {
@@ -31,7 +34,7 @@ export const conversionQueries = {
   }),
   "conversion.start": query(ConversionRequestSchema, async (request) => {
     const picked = await dialog.showOpenDialog({
-      title: "Export Converted Files",
+      title: t("exportConvertedFilesTitle"),
       properties: ["openDirectory", "createDirectory"],
     });
     const directory = picked.filePaths[0];

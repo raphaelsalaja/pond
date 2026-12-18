@@ -1,4 +1,5 @@
 import { sourceLabel } from "@pond/schema/sources";
+import { messages } from "@shared/i18n";
 import type { WireSyncAction } from "@shared/wire";
 import { useEffect } from "react";
 import { pool } from "@/features/saves/pool";
@@ -6,6 +7,8 @@ import { startConnect } from "@/features/sources/lib/create";
 import { connectFlow } from "@/features/sources/state/connect-flow";
 import { sourceFlow } from "@/features/sources/state/source-flow";
 import { notify, toastManager } from "@/shared/lib/toast";
+
+const t = messages("sources");
 
 const REFRESH_BLOCKED_TIMEOUT_MS = 10_000;
 /** Long enough to see the connected state before the dialog closes. */
@@ -60,8 +63,8 @@ export function notifyRefreshBlocked(
   };
   const toastId = deps.notify({
     id: "refresh-blocked",
-    title: `${sourceLabel(source)} needs a sign-in`,
-    action: { label: "Sign In", onClick: signIn },
+    title: t("refreshBlockedMessage", { source: sourceLabel(source) }),
+    action: { label: t("signInLabel"), onClick: signIn },
     timeout: REFRESH_BLOCKED_TIMEOUT_MS,
   });
 }

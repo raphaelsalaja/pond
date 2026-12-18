@@ -18,6 +18,8 @@ import { FILE_RING_OVERLAY_IPC } from "../shared/file-ring-overlay-contracts";
 import { FilterQuery } from "../shared/filter-query";
 import type { FishEvent, FishOpen } from "../shared/fish-contracts";
 import type { HapticPattern } from "../shared/haptics";
+import { isLocale } from "../shared/i18n/locales";
+import type { Locale } from "../shared/i18n/locales";
 import type { LibrarySwitchEvent } from "../shared/library-switch-contracts";
 import { LibraryArrivalSchema } from "../shared/library-zoom";
 import type { LibraryArrival } from "../shared/library-zoom";
@@ -138,8 +140,26 @@ function readSystemLocale(): string | undefined {
   return canonicalLocale(arg?.slice(SYSTEM_LOCALE_ARG.length));
 }
 
+/** Asked once per page load, so a reload after a language change picks up the new one. */
+function readInterfaceLocale(): Locale {
+  try {
+    const value: unknown = ipcRenderer.sendSync(IPC.interfaceLocale);
+    return isString(value) && isLocale(value) ? value : "en";
+  } catch {
+    return "en";
+  }
+}
+
 const api = {
   systemLocale: readSystemLocale(),
+  interfaceLocale: readInterfaceLocale(),
+  onInterfaceLocaleChange(callback: (locale: Locale) => void): () => void {
+    const listener = (_event: IpcRendererEvent, locale: string) => {
+      if (isLocale(locale)) callback(locale);
+    };
+    ipcRenderer.on(IPC.interfaceLocaleChanged, listener);
+    return () => ipcRenderer.off(IPC.interfaceLocaleChanged, listener);
+  },
   openCombineImagesWindow(input: CombineImagesWindowOpen): Promise<void> {
     return ipcRenderer.invoke(COMBINE_IMAGES_WINDOW_IPC.open, input);
   },

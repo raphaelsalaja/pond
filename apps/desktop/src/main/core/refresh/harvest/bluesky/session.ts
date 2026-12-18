@@ -2,6 +2,7 @@ import type { ConnectedAccount } from "@pond/schema/db";
 import { BrowserWindow, session, shell } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
+import { messages } from "../../../../../shared/i18n";
 import { report } from "../../../pipeline/rate-governor";
 import { refusedTurn } from "../../../pipeline/request-pace";
 import { partitionForAccount } from "../../../sync/accounts";
@@ -15,6 +16,8 @@ import { sleep } from "../lib/sleep";
 import type { ListHarvestArgs, ListHarvestResult } from "../list-types";
 import { readBlueskyBookmarks } from "./bookmarks";
 import type { BookmarkPage } from "./bookmarks";
+
+const t = messages("dialogs");
 
 const WEB = "https://bsky.app";
 const SETTLE_MS = 20_000;
@@ -243,7 +246,10 @@ function createSignInWindow(account: ConnectedAccount): BrowserWindow {
   const win = new BrowserWindow({
     width: 520,
     height: 760,
-    title: `Sign In to Bluesky as @${account.handle ?? "you"}`,
+    title:
+      account.handle === null
+        ? t("blueskySignInAsYouWindowTitle")
+        : t("blueskySignInWindowTitle", { handle: account.handle }),
     webPreferences: {
       session: ses,
       contextIsolation: true,

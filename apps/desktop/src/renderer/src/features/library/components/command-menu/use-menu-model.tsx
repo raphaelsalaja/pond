@@ -1,4 +1,5 @@
 import { IconFolder, IconLayers, IconMagnifier } from "@pond/icons";
+import { messages } from "@shared/i18n";
 import { useMemo } from "react";
 import { selectLibraryNav } from "@/features/library/components/folder-sidebar/navigation";
 import { useFolders } from "@/features/library/state/folders";
@@ -29,19 +30,21 @@ import { useViewLookup } from "./use-view-lookup";
 import { useViewScope } from "./use-view-scope";
 import type { ViewScope } from "./use-view-scope";
 
+const t = messages("commandMenu");
+
 const RECENT_LIMIT = 5;
-const ROOT_LIMITS = { Folders: 5, "Saved Views": 5 };
+const ROOT_LIMITS = { [t("foldersHeading")]: 5, [t("savedViewsHeading")]: 5 };
 const PAGE_LIMITS = { "": 50 };
 const KEYWORD_SAVE_WEIGHT = 0.95;
 /** Lifts Saves from the view you're on above equally good matches elsewhere in the Library. */
 const IN_VIEW_BOOST = 0.04;
-const SEARCHING = { label: "Searching", busy: true };
-const NO_RESULTS = { label: "No results found", busy: false };
+const SEARCHING = { label: t("searchingStatus"), busy: true };
+const NO_RESULTS = { label: t("noResultsStatus"), busy: false };
 
 const VIEWS_PAGE: MenuPage = {
   kind: "views",
   key: "views",
-  title: "Apply Saved View",
+  title: t("applySavedViewLabel"),
 };
 
 const COMMAND_ENTRIES: ReadonlyArray<MenuEntry> = COMMANDS.map((command) => {
@@ -59,8 +62,8 @@ const COMMAND_ENTRIES: ReadonlyArray<MenuEntry> = COMMANDS.map((command) => {
 
 const APPLY_VIEW_ENTRY: MenuEntry = {
   id: "command:apply-saved-view",
-  group: "Navigate",
-  label: "Apply Saved View",
+  group: t("navigateHeading"),
+  label: t("applySavedViewLabel"),
   keywords: "smart folder filter",
   icon: <IconLayers aria-hidden />,
   page: () => VIEWS_PAGE,
@@ -82,7 +85,7 @@ function saveEntry(
     group: options.group,
     label: saveLabel(save),
     tall: true,
-    noun: "Save",
+    noun: t("saveNoun"),
     detail: saveDetail(save),
     icon: <SaveThumb save={save} />,
     scoreFloor: options.floor,
@@ -95,8 +98,10 @@ function saveEntry(
 function searchLibraryEntry(query: string, scope: ViewScope | null): MenuEntry {
   return {
     id: "search:library",
-    group: "Search",
-    label: scope ? `Search ${scope.name}` : "Search Library",
+    group: t("searchHeading"),
+    label: scope
+      ? t("searchScopeLabel", { name: scope.name })
+      : t("searchLibraryLabel"),
     detail: query,
     icon: <IconMagnifier aria-hidden />,
     run: () => {
@@ -152,7 +157,7 @@ export function useMenuModel({
     () =>
       folderRows.map((folder) => ({
         id: `folder:${folder.id}`,
-        group: "Folders",
+        group: t("foldersHeading"),
         label: folder.name,
         icon: <IconFolder aria-hidden />,
         run: () => selectLibraryNav({ kind: "folder", id: folder.id }),
@@ -166,7 +171,7 @@ export function useMenuModel({
         .filter((view) => view.kind !== "group")
         .map((view) => ({
           id: `view:${view.id}`,
-          group: "Saved Views",
+          group: t("savedViewsHeading"),
           label: view.name,
           icon: <IconMagnifier aria-hidden />,
           run: () => savedViews.select(view.id),
@@ -186,7 +191,10 @@ export function useMenuModel({
     const entry = (save: Save, rank: number, boost: number) =>
       saveEntry(save, {
         id: `save:${save.id}`,
-        group: boost && scope ? `In ${scope.name}` : "Saves",
+        group:
+          boost && scope
+            ? t("inScopeHeading", { name: scope.name })
+            : t("savesHeading"),
         openId,
         onOpenSave,
         ...(via.get(save.id) === "semantic"
@@ -209,7 +217,7 @@ export function useMenuModel({
       recentSaves.slice(0, RECENT_LIMIT).map((save) =>
         saveEntry(save, {
           id: `recent:${save.id}`,
-          group: "Recent",
+          group: t("recentHeading"),
           openId,
           onOpenSave,
         }),

@@ -1,91 +1,113 @@
 import type { ListKind, Source } from "@pond/schema/db";
-import { LIST_KIND_LABELS } from "@pond/schema/list-kinds";
+import { messages } from "@shared/i18n";
+
+const t = messages("sources");
 
 type ListKindCopy = Partial<Record<ListKind, string>>;
 
+const LIST_KIND_LABELS = {
+  liked: t("listLikedLabel"),
+  saved: t("listSavedLabel"),
+  subscription: t("listSubscriptionLabel"),
+} satisfies Record<ListKind, string>;
+
 const SOURCE_LIST_KIND_LABELS = new Map<Source, ListKindCopy>([
-  ["instagram", { saved: "Saved Posts", liked: "Liked Posts" }],
-  ["youtube", { saved: "Saved Videos", liked: "Liked Videos" }],
-  ["tiktok", { saved: "Favorites", liked: "Liked Videos" }],
-  ["reddit", { saved: "Saved Posts", liked: "Upvoted Posts" }],
-  ["threads", { saved: "Saved Posts", liked: "Liked Posts" }],
-  ["twitter", { saved: "Bookmarks", liked: "Likes" }],
+  [
+    "instagram",
+    { saved: t("listSavedPostsLabel"), liked: t("listLikedPostsLabel") },
+  ],
+  [
+    "youtube",
+    { saved: t("listSavedVideosLabel"), liked: t("listLikedVideosLabel") },
+  ],
+  [
+    "tiktok",
+    { saved: t("listFavoritesLabel"), liked: t("listLikedVideosLabel") },
+  ],
+  [
+    "reddit",
+    { saved: t("listSavedPostsLabel"), liked: t("listUpvotedPostsLabel") },
+  ],
+  [
+    "threads",
+    { saved: t("listSavedPostsLabel"), liked: t("listLikedPostsLabel") },
+  ],
+  ["twitter", { saved: t("listBookmarksLabel"), liked: t("listLikesLabel") }],
   [
     "substack",
     {
-      saved: "Saved Posts",
-      liked: "Liked Posts",
-      subscription: "Subscriptions",
+      saved: t("listSavedPostsLabel"),
+      liked: t("listLikedPostsLabel"),
+      subscription: t("listSubscriptionsLabel"),
     },
   ],
-  ["vimeo", { saved: "Watch Later", liked: "Likes" }],
-  ["bluesky", { saved: "Bookmarks", liked: "Likes" }],
+  ["vimeo", { saved: t("listWatchLaterLabel"), liked: t("listLikesLabel") }],
+  ["bluesky", { saved: t("listBookmarksLabel"), liked: t("listLikesLabel") }],
 ]);
 
 const SOURCE_LIST_KIND_DESCRIPTIONS = new Map<Source, ListKindCopy>([
   [
     "instagram",
     {
-      saved: "Posts you've saved on Instagram.",
-      liked: "Posts you've liked on Instagram.",
+      saved: t("listPostsSavedDescription", { source: "Instagram" }),
+      liked: t("listPostsLikedDescription", { source: "Instagram" }),
     },
   ],
   [
     "youtube",
     {
-      saved: "Videos you've saved on YouTube.",
-      liked: "Videos you've liked on YouTube.",
+      saved: t("listVideosSavedDescription", { source: "YouTube" }),
+      liked: t("listVideosLikedDescription", { source: "YouTube" }),
     },
   ],
   [
     "tiktok",
     {
-      saved: "Videos you've added to Favorites on TikTok.",
-      liked: "Videos you've liked on TikTok.",
+      saved: t("listVideosFavoritesDescription", { source: "TikTok" }),
+      liked: t("listVideosLikedDescription", { source: "TikTok" }),
     },
   ],
   [
     "reddit",
     {
-      saved: "Posts you've saved on Reddit.",
-      liked: "Posts you've upvoted on Reddit.",
+      saved: t("listPostsSavedDescription", { source: "Reddit" }),
+      liked: t("listPostsUpvotedDescription", { source: "Reddit" }),
     },
   ],
   [
     "threads",
     {
-      saved: "Posts you've saved on Threads.",
-      liked: "Posts you've liked on Threads.",
+      saved: t("listPostsSavedDescription", { source: "Threads" }),
+      liked: t("listPostsLikedDescription", { source: "Threads" }),
     },
   ],
   [
     "twitter",
     {
-      saved: "Posts you've bookmarked on Twitter.",
-      liked: "Posts you've liked on Twitter.",
+      saved: t("listPostsBookmarkedDescription", { source: "Twitter" }),
+      liked: t("listPostsLikedDescription", { source: "Twitter" }),
     },
   ],
   [
     "substack",
     {
-      saved: "Posts you've saved on Substack.",
-      liked: "Posts you've liked on Substack.",
-      subscription:
-        "New posts from publications you subscribe to, from the week you connect onward.",
+      saved: t("listPostsSavedDescription", { source: "Substack" }),
+      liked: t("listPostsLikedDescription", { source: "Substack" }),
+      subscription: t("listSubscriptionsDescription"),
     },
   ],
   [
     "vimeo",
     {
-      saved: "Videos you've added to Watch Later on Vimeo.",
-      liked: "Videos you've liked on Vimeo.",
+      saved: t("listVideosWatchLaterDescription", { source: "Vimeo" }),
+      liked: t("listVideosLikedDescription", { source: "Vimeo" }),
     },
   ],
   [
     "bluesky",
     {
-      saved: "Posts you've bookmarked on Bluesky.",
-      liked: "Posts you've liked on Bluesky.",
+      saved: t("listPostsBookmarkedDescription", { source: "Bluesky" }),
+      liked: t("listPostsLikedDescription", { source: "Bluesky" }),
     },
   ],
 ]);

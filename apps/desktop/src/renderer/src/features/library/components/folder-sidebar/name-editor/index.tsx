@@ -1,8 +1,11 @@
 import { IconFolder } from "@pond/icons";
 import { Sidebar } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import type { ReactNode } from "react";
 import { InlineNameEditor } from "@/shared/components/inline-name-editor";
 import styles from "./styles.module.css";
+
+const t = messages("library");
 
 export function FolderNameEditor({
   name,
@@ -23,8 +26,8 @@ export function FolderNameEditor({
       <InlineNameEditor
         name={name}
         className={styles.field}
-        ariaLabel="Folder name"
-        errorTitle="Couldn't rename folder. Try again."
+        ariaLabel={t("folderNameAccessibleName")}
+        errorTitle={t("folderRenameFailedMessage")}
         onSave={onSave}
         onFinish={onFinish}
       />

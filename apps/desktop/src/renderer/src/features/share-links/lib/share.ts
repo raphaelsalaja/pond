@@ -1,7 +1,11 @@
 import { Dialog } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { statusFeed } from "@/features/downloads/status-feed";
+import { formatNumber } from "@/shared/lib/format";
 import { openSettings } from "@/shared/lib/open-settings";
 import { notify } from "@/shared/lib/toast";
+
+const t = messages("saveMenu");
 
 const SHARE_LINKS_SECTION = "share-links";
 
@@ -21,6 +25,29 @@ interface ShareLinkOwner {
   savedViewId?: string;
 }
 
+/** A named Folder, Smart Folder, Group or Saved View the Share Link is made from. */
+export interface ShareSubject {
+  kind: "folder" | "smart_folder" | "group" | "saved_view";
+  name: string;
+}
+
+const SUBJECT_DESCRIPTIONS = {
+  folder: "shareLinkFolderDescription",
+  smart_folder: "shareLinkSmartFolderDescription",
+  group: "shareLinkGroupDescription",
+  saved_view: "shareLinkSavedViewDescription",
+} as const satisfies Record<ShareSubject["kind"], string>;
+
+/** Names what visitors can open: the subject when there is one, otherwise the Saves by count. */
+function shareDescription(count: number, subject: ShareSubject | undefined) {
+  if (subject) {
+    return t(SUBJECT_DESCRIPTIONS[subject.kind], { name: subject.name });
+  }
+  return count === 1
+    ? t("shareLinkOneSaveDescription")
+    : t("shareLinkSavesDescription", { count, number: formatNumber(count) });
+}
+
 /**
  * Publishes the Saves, or the Folder or Smart Folder they came from, as a Share Link. A target
  * that already has one is republished at the same address. Asks first: the page becomes public
@@ -28,26 +55,26 @@ interface ShareLinkOwner {
  */
 export async function shareSaves(
   ids: ReadonlyArray<string>,
-  options: ShareLinkOwner & { subject: string },
+  options: ShareLinkOwner & { subject?: ShareSubject } = {},
 ): Promise<void> {
   if (ids.length === 0) return;
   const { host } = await window.pond.query("shareHost.get", {});
   if (!host) {
     notify({
       id: "share-link",
-      title: "Set Up a Share Host First",
-      description: "Share Links upload to storage you own.",
+      title: t("shareHostMissingTitle"),
+      description: t("shareHostMissingDescription"),
       action: {
-        label: "Open Settings",
+        label: t("openSettingsLabel"),
         onClick: () => openSettings(SHARE_LINKS_SECTION),
       },
     });
     return;
   }
   Dialog.confirm({
-    title: "Create Share Link",
-    description: `Anyone with the link can open ${options.subject} and keep copies. Notes and tags stay private. Pond uploads the page to your Share Host.`,
-    confirmLabel: "Create Link",
+    title: t("shareLinkConfirmTitle"),
+    description: shareDescription(ids.length, options.subject),
+    confirmLabel: t("shareLinkCreateLabel"),
     onConfirm: () => {
       void publish(ids, {
         folderId: options.folderId,
@@ -61,7 +88,7 @@ async function publish(
   ids: ReadonlyArray<string>,
   owner: ShareLinkOwner,
 ): Promise<void> {
-  const job = statusFeed.start("Publishing Share Link");
+  const job = statusFeed.start(t("publishingShareLinkMessage"));
   const result = await window.pond.query("shareLinks.publish", {
     ids: [...ids],
     ...owner,
@@ -74,26 +101,28 @@ async function publish(
     statusFeed.fail(job, result.error);
     notify({
       id: "share-link",
-      title: "Couldn't Publish the Share Link",
+      title: t("publishShareLinkFailedTitle"),
       description: result.error,
       action: {
-        label: "Open Settings",
+        label: t("openSettingsLabel"),
         onClick: () => openSettings(SHARE_LINKS_SECTION),
       },
     });
     return;
   }
   const copied = await copyShareLink(result.url);
-  const done = result.updated ? "Share Link updated" : "Share Link published";
+  const done = result.updated
+    ? t("shareLinkUpdatedMessage")
+    : t("shareLinkPublishedMessage");
   statusFeed.done(job, done);
   notify({
     id: "share-link",
     title: copied
       ? result.updated
-        ? "Share Link Updated and Copied"
-        : "Share Link Copied"
+        ? t("shareLinkUpdatedAndCopiedTitle")
+        : t("shareLinkCopiedTitle")
       : done,
     description: result.url,
-    action: { label: "Open", onClick: () => openShareLink(result.url) },
+    action: { label: t("openLabel"), onClick: () => openShareLink(result.url) },
   });
 }

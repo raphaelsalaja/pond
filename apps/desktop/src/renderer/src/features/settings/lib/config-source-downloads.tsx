@@ -1,6 +1,7 @@
 import { sourceLabel } from "@pond/schema/sources";
 import type { ExternalSource } from "@pond/schema/sources";
 import { Settings } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import type { ReactNode } from "react";
 import type { SectionConfig } from "@/features/settings/components/engine";
 import {
@@ -14,9 +15,17 @@ import { sourceDownloadControls } from "@/features/settings/lib/download-sources
 import { group } from "@/features/settings/lib/engine-types";
 import { openSettings } from "@/shared/lib/open-settings";
 
-function downloadKinds(images: boolean, videos: boolean): string {
-  if (images && videos) return "Image and video";
-  return videos ? "Video" : "Image";
+const t = messages("sources");
+
+function sectionDescription(
+  images: boolean,
+  videos: boolean,
+  source: string,
+): string {
+  if (images && videos) return t("downloadsImageVideoDescription", { source });
+  return videos
+    ? t("downloadsVideoDescription", { source })
+    : t("downloadsImageDescription", { source });
 }
 
 function globalSettingsDescription(
@@ -26,11 +35,16 @@ function globalSettingsDescription(
   const anchor = videos && !images ? "videos" : undefined;
   return (
     <>
-      Switching this off overrides{" "}
-      <Settings.InlineLink onClick={() => openSettings("downloads", anchor)}>
-        global download settings
-      </Settings.InlineLink>
-      .
+      {t.parts("useGlobalSettingsDescription", {
+        link: (
+          <Settings.InlineLink
+            key="link"
+            onClick={() => openSettings("downloads", anchor)}
+          >
+            {t("globalDownloadSettingsLinkText")}
+          </Settings.InlineLink>
+        ),
+      })}
     </>
   );
 }
@@ -41,7 +55,7 @@ export function sourceDownloadsSection(source: ExternalSource): SectionConfig {
   const useCustom = () => useSourceCustomBinding(source);
   return {
     title: label,
-    description: `${downloadKinds(images, videos)} downloads for Saves from ${label}.`,
+    description: sectionDescription(images, videos, label),
     keywords: [
       "downloads",
       "harvesting",
@@ -57,7 +71,7 @@ export function sourceDownloadsSection(source: ExternalSource): SectionConfig {
           {
             control: "switch",
             key: "useGlobal",
-            title: "Use Global Settings",
+            title: t("useGlobalSettingsTitle"),
             description: globalSettingsDescription(images, videos),
           },
         ],

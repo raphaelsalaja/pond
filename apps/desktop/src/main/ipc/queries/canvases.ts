@@ -6,6 +6,7 @@ import {
   CanvasIdSchema,
 } from "../../../shared/canvas-contracts";
 import { ExcerptIdSchema } from "../../../shared/excerpt-contracts";
+import { messages } from "../../../shared/i18n";
 import type { QueryResult } from "../../../shared/query-contracts";
 import { saveLookFor } from "../../core/canvas-look";
 import { canvasPdf } from "../../core/canvas-pdf";
@@ -22,6 +23,8 @@ import {
 import { getPrefs } from "../../core/prefs";
 import { query } from "./params";
 
+const t = messages("dialogs");
+
 const Id = z.object({ id: CanvasIdSchema });
 const SaveIds = z.array(z.string().min(1).max(200)).max(10_000);
 const Length = z.number().positive().max(20_000);
@@ -32,10 +35,11 @@ const Rect = z.object({
   height: Length,
 });
 
-const EXPORT_FILTERS = {
-  png: { name: "PNG Image", extensions: ["png"] },
-  pdf: { name: "PDF Document", extensions: ["pdf"] },
-};
+function exportFilter(format: "png" | "pdf"): Electron.FileFilter {
+  return format === "png"
+    ? { name: t("pngImageFilterName"), extensions: ["png"] }
+    : { name: t("pdfDocumentFilterName"), extensions: ["pdf"] };
+}
 
 function fileNameOf(name: string): string {
   return name.replaceAll(/[/\\:*?"<>|]/g, "-").trim() || "Canvas";
@@ -109,10 +113,10 @@ export const canvasesQueries = {
     }),
     async (input, event): Promise<QueryResult<"canvases.export">> => {
       const options = {
-        title: "Export Canvas",
+        title: t("exportCanvasTitle"),
         defaultPath: `${fileNameOf(input.name)}.${input.format}`,
-        buttonLabel: "Export",
-        filters: [EXPORT_FILTERS[input.format]],
+        buttonLabel: t("exportButtonLabel"),
+        filters: [exportFilter(input.format)],
       };
       const owner = event ? BrowserWindow.fromWebContents(event.sender) : null;
       const picked = owner

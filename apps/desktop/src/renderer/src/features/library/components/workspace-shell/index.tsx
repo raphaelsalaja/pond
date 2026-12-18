@@ -1,4 +1,5 @@
 import { cn, cssVars, Window } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useDeferredValue, useEffect, useState } from "react";
 import type { ComponentPropsWithoutRef } from "react";
 import {
@@ -22,6 +23,8 @@ import type {
 } from "@/features/library/state/shell-layout";
 import { ShortcutKeys } from "@/shared/components/shortcut-keys";
 import styles from "./styles.module.css";
+
+const t = messages("library");
 
 /** A route that swaps or removes a column snaps it, so the new page mounts at its final width instead of reflowing through the push. */
 function useInstantOnChange(
@@ -97,7 +100,7 @@ function Sidebar(props: ColumnProps) {
   const width = useSidebarWidth();
   return (
     <Window.Left
-      aria-label="Sidebar"
+      aria-label={t("shellSidebarLabel")}
       minWidth={SIDEBAR_WIDTH_MIN}
       maxWidth={SIDEBAR_WIDTH_MAX}
       defaultWidth={SIDEBAR_WIDTH_DEFAULT}
@@ -114,12 +117,12 @@ function Details(props: ColumnProps) {
   const width = useDetailsWidth();
   return (
     <Window.Right
-      aria-label="Details"
+      aria-label={t("shellDetailsLabel")}
       minWidth={DETAILS_WIDTH_MIN}
       maxWidth={DETAILS_WIDTH_MAX}
       defaultWidth={DETAILS_WIDTH_DEFAULT}
       width={width}
-      resizeLabel="Resize Details"
+      resizeLabel={t("shellResizeDetailsLabel")}
       collapseShortcut={<ShortcutKeys id="view.inspector" />}
       onResize={(next) => libraryChrome.setDetailsWidth(next)}
       onCollapse={() => libraryChrome.setDetailsOpen(false)}

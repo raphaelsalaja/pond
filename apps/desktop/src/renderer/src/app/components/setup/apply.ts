@@ -1,11 +1,14 @@
 import type { Prefs } from "@pond/schema/db";
 import { providerGroup } from "@shared/assistant";
+import { messages } from "@shared/i18n";
 import { addedProvidersWith } from "@/features/settings/components/sections/agent/provider-settings";
 import { keyRowsSchema } from "@/features/settings/components/sections/agent/types";
 import { loadPrefs, savePrefsSection } from "@/shared/state/prefs";
 import type { SetupProfile } from "@/shared/state/setup";
 import { AI_OPTION_IDS, SETUP_VERSION } from "./model";
 import type { LibraryFacts, SetupChoices } from "./model";
+
+const t = messages("onboarding");
 
 function failure(cause: unknown, fallback: string): string {
   return cause instanceof Error && cause.message ? cause.message : fallback;
@@ -30,10 +33,10 @@ export async function connectAssistant(choices: SetupChoices): Promise<string> {
       (row) => row.provider === provider && row.hasKey,
     );
     if (group === "cloud" && !key && !connected) {
-      return "Enter an API key to connect, or choose Not Now.";
+      return t("assistantKeyMissingMessage");
     }
     if (group === "local" && provider !== "apple" && !choices.endpoint.trim()) {
-      return "Enter the address of your model server.";
+      return t("assistantEndpointMissingMessage");
     }
     if (group === "local") {
       await savePrefsSection("agent", endpointPatch(choices));
@@ -53,7 +56,7 @@ export async function connectAssistant(choices: SetupChoices): Promise<string> {
     await savePrefsSection("agent", agentPatch);
     return "";
   } catch (error) {
-    return failure(error, "Couldn't connect. Check the details and try again.");
+    return failure(error, t("assistantConnectFailedMessage"));
   }
 }
 
@@ -94,15 +97,15 @@ async function savePreferences(
 function moveError(failure: { reason?: string; error?: string }): string {
   switch (failure.reason) {
     case "same_path":
-      return "Pick a different location than the open library.";
+      return t("librarySamePathMessage");
     case "nested_path":
-      return "Can't move into a folder inside the library.";
+      return t("libraryNestedPathMessage");
     case "destination_exists":
-      return "That folder already has a library with this name. Pick another name or location.";
+      return t("libraryDestinationExistsMessage");
     case "not_writable":
-      return "Pond can't write to that folder. Pick another location.";
+      return t("libraryNotWritableMessage");
     default:
-      return failure.error ?? "Couldn't move the library. Try again.";
+      return failure.error ?? t("libraryMoveFailedMessage");
   }
 }
 
@@ -177,11 +180,9 @@ export async function openExistingLibrary(): Promise<string | null> {
     });
     if (result.ok) return "";
     if (result.reason === "cancelled") return null;
-    return (
-      result.error ?? "Couldn't open that Library. Choose a .pond Library."
-    );
+    return result.error ?? t("libraryOpenInvalidMessage");
   } catch (error) {
-    return failure(error, "Couldn't open that Library. Try again.");
+    return failure(error, t("libraryOpenFailedMessage"));
   }
 }
 
@@ -196,14 +197,11 @@ export async function finishSetup(
     await savePreferences(choices, initial);
     await savePrefsSection("setup", { version: SETUP_VERSION });
   } catch (error) {
-    return failure(error, "Couldn't save your choices. Try again.");
+    return failure(error, t("saveChoicesFailedMessage"));
   }
   try {
     return await saveLibrary(choices, library, profile);
   } catch (error) {
-    return failure(
-      error,
-      "Couldn't update the library. Try again from Settings.",
-    );
+    return failure(error, t("libraryUpdateFailedMessage"));
   }
 }

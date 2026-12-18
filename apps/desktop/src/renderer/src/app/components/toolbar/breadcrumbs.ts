@@ -1,9 +1,13 @@
 import { IconAlbum2, IconCanvas, IconLayers, IconNodes3 } from "@pond/icons";
 import type { IconComponent } from "@pond/icons/types";
 import type { Folder } from "@pond/schema/db";
+import { messages } from "@shared/i18n";
 import { pathForLibraryNav } from "@/shared/lib/library-nav";
 import type { LibraryNav } from "@/shared/lib/library-nav";
 import type { RouteMeta } from "@/shared/lib/route-meta";
+
+const t = messages("library");
+const menus = messages("libraryMenus");
 
 export interface Breadcrumb {
   label: string;
@@ -35,15 +39,18 @@ function crumbFor(nav: LibraryNav, label: string): Breadcrumb {
 }
 
 const ALL: Breadcrumb = {
-  ...crumbFor({ kind: "all" }, "All"),
+  ...crumbFor({ kind: "all" }, menus("sidebarDestinationAllLabel")),
   icon: IconAlbum2,
 };
 const SOURCES: Breadcrumb = {
-  ...crumbFor({ kind: "sources" }, "Sources"),
+  ...crumbFor({ kind: "sources" }, menus("sidebarDestinationSourcesLabel")),
   icon: IconNodes3,
 };
 const SPLIT_POSTS: Breadcrumb = {
-  ...crumbFor({ kind: "splitPosts" }, "Split Posts"),
+  ...crumbFor(
+    { kind: "splitPosts" },
+    menus("sidebarDestinationSplitPostsLabel"),
+  ),
   icon: IconLayers,
 };
 
@@ -62,7 +69,7 @@ function folderCrumbs(
   }
   return ancestors.length
     ? ancestors
-    : [crumbFor({ kind: "folder", id }, "Folder")];
+    : [crumbFor({ kind: "folder", id }, t("breadcrumbFolderName"))];
 }
 
 function navCrumbs(
@@ -76,17 +83,25 @@ function navCrumbs(
       return [ALL, ...folderCrumbs(nav.id, input.folders)];
     case "inbox": {
       const inbox = {
-        ...crumbFor({ kind: "inbox" }, "Inbox"),
+        ...crumbFor({ kind: "inbox" }, menus("sidebarDestinationInboxLabel")),
         icon: IconAlbum2,
       };
-      return nav.snoozed ? [inbox, crumbFor(nav, "Snoozed")] : [inbox];
+      return nav.snoozed
+        ? [inbox, crumbFor(nav, t("breadcrumbSnoozedName"))]
+        : [inbox];
     }
     case "uncategorized":
-      return [ALL, crumbFor(nav, "Uncategorized")];
+      return [
+        ALL,
+        crumbFor(nav, menus("sidebarDestinationUncategorizedLabel")),
+      ];
     case "tag":
       return [ALL, crumbFor(nav, nav.name)];
     case "post":
-      return [SPLIT_POSTS, crumbFor(nav, labels.post || "Post")];
+      return [
+        SPLIT_POSTS,
+        crumbFor(nav, labels.post || t("breadcrumbPostName")),
+      ];
     default:
       return meta.crumb
         ? [{ ...crumbFor(nav, meta.crumb.label), icon: meta.crumb.icon }]
@@ -99,14 +114,21 @@ function routeCrumbs(input: BreadcrumbInput): Array<Breadcrumb> {
   const routeId = meta.routeId ?? "";
   if (routeId === "/_library/canvas/$id") {
     return [
-      { label: labels.canvas || "Canvas", path: pathname, icon: IconCanvas },
+      {
+        label: labels.canvas || t("breadcrumbCanvasName"),
+        path: pathname,
+        icon: IconCanvas,
+      },
     ];
   }
   if (routeId === "/_library/fish/$fishId") {
     return [{ label: labels.fish || "Fish", path: pathname }];
   }
   if (routeId === "/_library/sources_/$kind/$id") {
-    return [SOURCES, { label: labels.source || "Source", path: pathname }];
+    return [
+      SOURCES,
+      { label: labels.source || t("breadcrumbSourceName"), path: pathname },
+    ];
   }
   if (meta.nav) {
     return navCrumbs(meta.nav, meta, input);
@@ -125,12 +147,17 @@ export function buildBreadcrumbs(input: BreadcrumbInput): Array<Breadcrumb> {
     input.searchResultCount !== undefined
   ) {
     crumbs.push({
-      label: `Search results (${input.searchResultCount})`,
+      label: t("breadcrumbSearchResults", {
+        count: input.searchResultCount,
+      }),
       path: input.pathname,
     });
   }
   if (input.saveOpen) {
-    crumbs.push({ label: input.labels?.save || "Save", path: input.pathname });
+    crumbs.push({
+      label: input.labels?.save || t("breadcrumbSaveName"),
+      path: input.pathname,
+    });
   }
   return crumbs;
 }

@@ -1,8 +1,11 @@
+import { messages } from "@shared/i18n";
 import { mutateSave } from "@/features/saves/lib/mutate";
 import type { Save } from "@/features/saves/types";
 import { InspectorTextField } from "@/shared/components/inspector-text-field";
 import type { InspectorDrafts } from "@/shared/components/inspector-text-field";
 import styles from "./styles.module.css";
+
+const t = messages("saveDetails");
 
 export function SaveIdentity({
   save,
@@ -18,14 +21,14 @@ export function SaveIdentity({
       className={styles.title}
       drafts={drafts}
       cacheKey={`${cacheKey}:title`}
-      label="Title"
+      label={t("titleLabel")}
       value={save ? (save.title ?? "") : null}
       multiline
       disabled={!save}
       variant="borderless"
       padding="compact"
-      placeholder="Untitled"
-      mixedPlaceholder="Multiple titles"
+      placeholder={t("untitledPlaceholder")}
+      mixedPlaceholder={t("multipleTitlesPlaceholder")}
       commit={async (value) => {
         if (!save) return;
         await mutateSave(

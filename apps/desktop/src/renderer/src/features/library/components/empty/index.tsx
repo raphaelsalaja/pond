@@ -9,6 +9,7 @@ import {
   IconTrash,
 } from "@pond/icons";
 import { Button, Empty, EmptyPreview } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import {
   importPaths,
   runNewAction,
@@ -17,8 +18,10 @@ import { useLibraryNav } from "@/features/library/state/library-chrome";
 import type { SaveListMode } from "@/features/saves";
 import { openSources } from "@/features/sources";
 import { ButtonLink } from "@/shared/components/button-link";
-import { formatPlural } from "@/shared/lib/format";
+import { formatNumber } from "@/shared/lib/format";
 import styles from "./styles.module.css";
+
+const t = messages("library");
 
 export function LibraryEmpty() {
   return (
@@ -32,17 +35,15 @@ export function LibraryEmpty() {
           </EmptyPreview.Column>
         </EmptyPreview.Root>
       </Empty.Media>
-      <Empty.Title>No Saves Yet</Empty.Title>
-      <Empty.Description>
-        Connect your first source to start building your library.
-      </Empty.Description>
+      <Empty.Title>{t("emptyLibraryTitle")}</Empty.Title>
+      <Empty.Description>{t("emptyLibraryDescription")}</Empty.Description>
       <Empty.Action>
         <Button
           variant="secondary"
           size="sm"
           onClick={() => openSources({ type: "new-source" })}
         >
-          New Source
+          {t("emptyNewSourceLabel")}
         </Button>
       </Empty.Action>
     </Empty.Root>
@@ -62,13 +63,11 @@ export function TrashEmpty() {
           </EmptyPreview.Column>
         </EmptyPreview.Root>
       </Empty.Media>
-      <Empty.Title>Trash Is Empty</Empty.Title>
-      <Empty.Description>
-        Deleted saves appear here until they are removed permanently.
-      </Empty.Description>
+      <Empty.Title>{t("emptyTrashTitle")}</Empty.Title>
+      <Empty.Description>{t("emptyTrashDescription")}</Empty.Description>
       <Empty.Action>
         <ButtonLink to="/" variant="secondary" size="sm">
-          Open Library
+          {t("emptyOpenLibraryLabel")}
         </ButtonLink>
       </Empty.Action>
     </Empty.Root>
@@ -81,8 +80,8 @@ export function LibraryLoading() {
       <Empty.Media>
         <div className={styles.spinner} aria-hidden="true" />
       </Empty.Media>
-      <Empty.Title>Loading Library</Empty.Title>
-      <Empty.Description>Getting your saves ready.</Empty.Description>
+      <Empty.Title>{t("emptyLoadingTitle")}</Empty.Title>
+      <Empty.Description>{t("emptyLoadingDescription")}</Empty.Description>
     </Empty.Root>
   );
 }
@@ -101,13 +100,13 @@ export function UncategorizedEmpty() {
           </EmptyPreview.Column>
         </EmptyPreview.Root>
       </Empty.Media>
-      <Empty.Title>No Uncategorized Saves</Empty.Title>
+      <Empty.Title>{t("emptyUncategorizedTitle")}</Empty.Title>
       <Empty.Description>
-        Saves that aren&apos;t in a folder appear here.
+        {t("emptyUncategorizedDescription")}
       </Empty.Description>
       <Empty.Action>
         <ButtonLink to="/" variant="secondary" size="sm">
-          Open Library
+          {t("emptyOpenLibraryLabel")}
         </ButtonLink>
       </Empty.Action>
     </Empty.Root>
@@ -131,10 +130,8 @@ export function InboxEmpty() {
             </EmptyPreview.Row>
           </EmptyPreview.Root>
         </Empty.Media>
-        <Empty.Title>No Snoozed Saves</Empty.Title>
-        <Empty.Description>
-          Saves you snooze wait here, then return to the Inbox on time.
-        </Empty.Description>
+        <Empty.Title>{t("emptySnoozedTitle")}</Empty.Title>
+        <Empty.Description>{t("emptySnoozedDescription")}</Empty.Description>
       </Empty.Root>
     );
   }
@@ -149,10 +146,8 @@ export function InboxEmpty() {
           </EmptyPreview.Column>
         </EmptyPreview.Root>
       </Empty.Media>
-      <Empty.Title>You&apos;re All Caught Up</Empty.Title>
-      <Empty.Description>
-        New saves wait here until you process them.
-      </Empty.Description>
+      <Empty.Title>{t("emptyInboxTitle")}</Empty.Title>
+      <Empty.Description>{t("emptyInboxDescription")}</Empty.Description>
     </Empty.Root>
   );
 }
@@ -180,14 +175,17 @@ export function FolderEmpty({
           </EmptyPreview.Root>
         </Empty.Media>
         <Empty.Title>
-          {`Downloading ${formatPlural(downloading, { one: "Save", other: "Saves" })}`}
+          {t("emptyDownloadingTitle", {
+            count: downloading,
+            number: formatNumber(downloading),
+          })}
         </Empty.Title>
         <Empty.Description>
-          They appear in this folder as each download finishes.
+          {t("emptyDownloadingDescription")}
         </Empty.Description>
         <Empty.Action>
           <ButtonLink to="/downloads" variant="secondary" size="sm">
-            Open Downloads
+            {t("emptyOpenDownloadsLabel")}
           </ButtonLink>
         </Empty.Action>
       </Empty.Root>
@@ -205,10 +203,8 @@ export function FolderEmpty({
           </EmptyPreview.Column>
         </EmptyPreview.Root>
       </Empty.Media>
-      <Empty.Title>No Saves in This Folder</Empty.Title>
-      <Empty.Description>
-        Paste or drop files, images, and links here.
-      </Empty.Description>
+      <Empty.Title>{t("emptyFolderTitle")}</Empty.Title>
+      <Empty.Description>{t("emptyFolderDescription")}</Empty.Description>
       {folderId ? (
         <Empty.Action>
           <Button
@@ -218,7 +214,7 @@ export function FolderEmpty({
               void runNewAction(() => importPaths("files", folderId))
             }
           >
-            Add Files
+            {t("emptyAddFilesLabel")}
           </Button>
         </Empty.Action>
       ) : null}
@@ -243,8 +239,8 @@ export function LibrarySectionEmpty({ mode }: { mode: LibrarySection }) {
               </EmptyPreview.Column>
             </EmptyPreview.Root>
           ),
-          title: "No Untagged Saves",
-          description: "Saves without tags appear here.",
+          title: t("emptyUntaggedTitle"),
+          description: t("emptyUntaggedDescription"),
         }
       : mode === "notes"
         ? {
@@ -259,8 +255,8 @@ export function LibrarySectionEmpty({ mode }: { mode: LibrarySection }) {
                 </EmptyPreview.Column>
               </EmptyPreview.Root>
             ),
-            title: "No Notes",
-            description: "Notes and Markdown files appear here.",
+            title: t("emptyNotesTitle"),
+            description: t("emptyNotesDescription"),
           }
         : mode === "recents"
           ? {
@@ -274,8 +270,8 @@ export function LibrarySectionEmpty({ mode }: { mode: LibrarySection }) {
                   </EmptyPreview.Row>
                 </EmptyPreview.Root>
               ),
-              title: "No Recent Saves",
-              description: "Recently opened saves appear here.",
+              title: t("emptyRecentsTitle"),
+              description: t("emptyRecentsDescription"),
             }
           : {
               visual: (
@@ -289,8 +285,8 @@ export function LibrarySectionEmpty({ mode }: { mode: LibrarySection }) {
                   </EmptyPreview.Column>
                 </EmptyPreview.Root>
               ),
-              title: "No New Saves",
-              description: "Saves from the last 7 days appear here.",
+              title: t("emptyNewSavesTitle"),
+              description: t("emptyNewSavesDescription"),
             };
 
   return (
@@ -300,7 +296,7 @@ export function LibrarySectionEmpty({ mode }: { mode: LibrarySection }) {
       <Empty.Description>{content.description}</Empty.Description>
       <Empty.Action>
         <ButtonLink to="/" variant="secondary" size="sm">
-          Open Library
+          {t("emptyOpenLibraryLabel")}
         </ButtonLink>
       </Empty.Action>
     </Empty.Root>

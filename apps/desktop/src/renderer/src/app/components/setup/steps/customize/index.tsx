@@ -1,3 +1,4 @@
+import { messages } from "@shared/i18n";
 import type { ReactNode } from "react";
 import { IS_MAC } from "@/shared/lib/platform";
 import type { StepProps } from "../../model";
@@ -10,64 +11,68 @@ import type { TileSpec } from "./tile";
 import { TranscriptPlayer } from "./transcript";
 import styles from "./styles.module.css";
 
+const t = messages("onboarding");
+
 const TILES: ReadonlyArray<TileSpec> = [
   {
     id: "semanticSearch",
-    title: "Semantic Search",
+    title: t("customizeSemanticSearchTitle"),
     area: "search",
     visual: <SearchPalette />,
   },
   {
     id: "enableOcr",
-    title: "Text in Images",
+    title: t("customizeOcrTitle"),
     area: "ocr",
     visual: <ScannedText />,
   },
   {
     id: "soundsEnabled",
-    title: "Sounds",
+    title: t("customizeSoundsTitle"),
     area: "sounds",
     visual: <SoundToast />,
   },
   {
     id: "launchAtLogin",
-    title: "Launch at Login",
+    title: t("customizeLaunchAtLoginTitle"),
     area: "launch",
     visual: <LoginDock />,
   },
   {
     id: "enableTranscript",
-    title: "Transcription",
+    title: t("customizeTranscriptTitle"),
     area: "transcript",
     visual: <TranscriptPlayer />,
   },
   {
     id: "enableCaption",
-    title: "Image Captions",
+    title: t("customizeCaptionTitle"),
     area: "caption",
     visual: <CaptionedPhoto />,
   },
   {
     id: "enableClip",
-    title: "Visual Similarity",
+    title: t("customizeSimilarTitle"),
     area: "similar",
     visual: <SimilarPhotos />,
   },
   {
     id: "enableSuggestedTags",
-    title: "Suggested Tags",
+    title: t("customizeSuggestedTagsTitle"),
     area: "tags",
     visual: <SuggestedTags />,
   },
   {
     id: "enableAutoTitle",
-    title: "Generated Titles",
+    title: t("customizeAutoTitleTitle"),
     area: "titles",
     visual: <TitlesPalette />,
   },
   {
     id: "menuBarIcon",
-    title: IS_MAC ? "Menu Bar Icon" : "Notification Area Icon",
+    title: IS_MAC
+      ? t("customizeMenuBarTitle")
+      : t("customizeNotificationAreaTitle"),
     area: "menu",
     visual: <MenuBarStatus />,
   },

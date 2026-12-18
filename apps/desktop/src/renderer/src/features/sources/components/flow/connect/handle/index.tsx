@@ -1,7 +1,10 @@
 import { Button, Field, Input } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useRef, useState } from "react";
 import { connectFlow } from "@/features/sources/state/connect-flow";
 import styles from "./styles.module.css";
+
+const t = messages("sources");
 
 interface HandleFormProps {
   label: string;
@@ -33,7 +36,7 @@ export function HandleForm({ label, notFound }: HandleFormProps) {
       }}
     >
       <Field.Root invalid={missing || notFound || undefined}>
-        <Field.Label>Your {label} Handle</Field.Label>
+        <Field.Label>{t("handleFieldLabel", { source: label })}</Field.Label>
         <Input.Root>
           <Input.Prefix>@</Input.Prefix>
           <Input.Field
@@ -50,20 +53,17 @@ export function HandleForm({ label, notFound }: HandleFormProps) {
           />
         </Input.Root>
         {missing ? (
-          <Field.Error match>Enter your {label} handle.</Field.Error>
-        ) : notFound ? (
           <Field.Error match>
-            Pond couldn&apos;t find that handle. Check the spelling and try
-            again.
+            {t("handleMissingMessage", { source: label })}
           </Field.Error>
+        ) : notFound ? (
+          <Field.Error match>{t("handleNotFoundMessage")}</Field.Error>
         ) : (
-          <Field.Description>
-            Pond reads your public likes. You don&apos;t sign in.
-          </Field.Description>
+          <Field.Description>{t("handleDescription")}</Field.Description>
         )}
       </Field.Root>
       <Button type="submit" loading={busy}>
-        Connect
+        {t("connectLabel")}
       </Button>
     </form>
   );

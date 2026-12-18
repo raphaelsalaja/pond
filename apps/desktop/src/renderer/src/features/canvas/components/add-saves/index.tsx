@@ -1,11 +1,14 @@
 import { IconMagnifier } from "@pond/icons";
 import { domainFromUrl } from "@pond/schema/domain";
 import { Button, Empty, EmptyPreview, Input, Popover, Tooltip } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
 import { SaveTile } from "@/features/saves";
 import { ensureSaves, useSave } from "@/features/saves/pool";
 import styles from "./styles.module.css";
+
+const searchText = messages("search");
 
 const LIMIT = 48;
 
@@ -100,7 +103,7 @@ function Picker({ onCanvas, onAdd }: PickerProps) {
         <Input.Field
           autoFocus
           aria-label="Search saves"
-          placeholder="Search…"
+          placeholder={searchText("placeholder")}
           value={query}
           onChange={(event) => setQuery(event.currentTarget.value)}
         />

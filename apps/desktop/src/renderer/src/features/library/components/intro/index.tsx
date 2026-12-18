@@ -1,4 +1,5 @@
 import { Button } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import {
   importPaths,
   runNewAction,
@@ -7,6 +8,8 @@ import { openSources } from "@/features/sources";
 import { Intro } from "@/shared/components/intro";
 import { FEATURES, INTRO } from "./content";
 import { LibraryPreview } from "./preview";
+
+const t = messages("onboarding");
 
 export function LibraryIntro() {
   return (
@@ -21,14 +24,14 @@ export function LibraryIntro() {
               size="sm"
               onClick={() => openSources({ type: "new-source" })}
             >
-              New Source
+              {t("introNewSourceLabel")}
             </Button>
             <Button
               variant="secondary"
               size="sm"
               onClick={() => void runNewAction(() => importPaths("files"))}
             >
-              Import Files
+              {t("libraryIntroImportLabel")}
             </Button>
           </Intro.Actions>
         </Intro.Copy>

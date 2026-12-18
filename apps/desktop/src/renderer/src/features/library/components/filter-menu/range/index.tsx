@@ -6,12 +6,15 @@ import type {
   PredicateValue,
 } from "@pond/schema/filters/types";
 import { Input } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useId, useState } from "react";
 import { z } from "zod";
 import { stopMenuKeys } from "../menu-keys";
 import { FilterSelect } from "../select";
 import { useFilterDraft } from "../use-filter-draft";
 import styles from "./styles.module.css";
+
+const t = messages("libraryMenus");
 
 export type RangeUnit =
   | "seconds"
@@ -35,14 +38,14 @@ const UNIT_FACTORS = {
 function unitItems(field: FieldId): Array<{ value: RangeUnit; label: string }> {
   if (field === "duration") {
     return [
-      { value: "seconds", label: "Seconds" },
-      { value: "minutes", label: "Minutes" },
-      { value: "hours", label: "Hours" },
+      { value: "seconds", label: t("filterUnitSecondsLabel") },
+      { value: "minutes", label: t("filterUnitMinutesLabel") },
+      { value: "hours", label: t("filterUnitHoursLabel") },
     ];
   }
   if (field === "fileSize") {
     return [
-      { value: "bytes", label: "Bytes" },
+      { value: "bytes", label: t("filterUnitBytesLabel") },
       { value: "kilobytes", label: "KB" },
       { value: "megabytes", label: "MB" },
       { value: "gigabytes", label: "GB" },
@@ -201,7 +204,7 @@ export function CustomFilter({
       {date ? (
         <div className={styles.row} data-date>
           <label className={styles.field} htmlFor={startId}>
-            From
+            {t("filterRangeFromLabel")}
             <Input.Root size="sm">
               <Input.Field
                 id={startId}
@@ -212,7 +215,7 @@ export function CustomFilter({
             </Input.Root>
           </label>
           <label className={styles.field} htmlFor={endId}>
-            To
+            {t("filterRangeToLabel")}
             <Input.Root size="sm">
               <Input.Field
                 id={endId}
@@ -233,11 +236,11 @@ export function CustomFilter({
               step={field === "fileCount" ? 1 : "any"}
               value={start}
               onValueChange={(value) => edit(value, end)}
-              placeholder="Min"
+              placeholder={t("filterMinPlaceholder")}
               aria-label={
                 unchanged && current?.operator === "gt"
-                  ? "More Than"
-                  : "Minimum"
+                  ? t("filterMoreThanLabel")
+                  : t("filterMinimumLabel")
               }
             />
           </Input.Root>
@@ -252,18 +255,22 @@ export function CustomFilter({
               step={field === "fileCount" ? 1 : "any"}
               value={end}
               onValueChange={(value) => edit(start, value)}
-              placeholder="Max"
+              placeholder={t("filterMaxPlaceholder")}
               aria-label={
                 unchanged && current?.operator === "lt"
-                  ? "Less Than"
-                  : "Maximum"
+                  ? t("filterLessThanLabel")
+                  : t("filterMaximumLabel")
               }
             />
           </Input.Root>
           {units.length ? (
             <FilterSelect
               className={styles.unit}
-              label={field === "duration" ? "Duration Unit" : "Size Unit"}
+              label={
+                field === "duration"
+                  ? t("filterDurationUnitLabel")
+                  : t("filterSizeUnitLabel")
+              }
               value={unit}
               items={units}
               onChange={(next) => {
@@ -289,7 +296,7 @@ export function CustomFilter({
       )}
       {(start || end) && !predicate ? (
         <p className={styles.error} role="status">
-          Enter a valid range with the minimum first.
+          {t("filterRangeInvalidMessage")}
         </p>
       ) : null}
     </form>

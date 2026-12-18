@@ -1,10 +1,11 @@
+import type { SavedView } from "@pond/schema/db";
 import { Dialog } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useMemo } from "react";
 import { canvasIdFromPath, canvasItems, useCanvas } from "@/features/canvas";
 import { fishIdFromPath, fishPaneItems, useFish } from "@/features/fish";
 import { selectLibraryNav } from "@/features/library/components/folder-sidebar/navigation";
 import {
-  ENTRY_TYPES,
   entryItems,
   quickAccessIdsFor,
 } from "@/features/library/components/smart-folders/menu-items";
@@ -26,6 +27,14 @@ import { offerEntries } from "./offer-entries";
 import { specEntries } from "./spec-entries";
 import type { MenuEntry } from "./types";
 import { useOnCollection } from "./use-on-collection";
+
+const t = messages("commandMenu");
+
+const CURRENT_VIEW_HEADINGS: Record<SavedView["kind"], string> = {
+  smart_folder: t("currentSmartFolderHeading"),
+  group: t("currentGroupHeading"),
+  saved_view: t("currentSavedViewHeading"),
+};
 
 const TAG_SUGGESTED = new Set(["Rename Tag", "Merge Into", "Remove Tag"]);
 const VIEW_SUGGESTED = new Set(["Edit Filters", "Rename", "Duplicate"]);
@@ -82,10 +91,10 @@ function useTagEntries(
           .then(() => selectLibraryNav({ kind: "tag", name: target })),
       onRename: () =>
         Dialog.prompt({
-          title: "Rename Tag",
-          confirmLabel: "Rename",
+          title: t("renameTagTitle"),
+          confirmLabel: t("renameTagConfirmLabel"),
           initialValue: tag.name,
-          emptyError: "Enter a tag name.",
+          emptyError: t("renameTagEmptyMessage"),
           onConfirm: async (value) => {
             const next = value.trim();
             if (next === tag.name) return;
@@ -95,16 +104,16 @@ function useTagEntries(
         }),
       onRemove: () =>
         Dialog.confirm({
-          title: "Remove Tag",
-          description: `"${tag.name}" will be removed from every save.`,
-          confirmLabel: "Remove",
+          title: t("removeTagTitle"),
+          description: t("removeTagDescription", { name: tag.name }),
+          confirmLabel: t("removeTagConfirmLabel"),
           onConfirm: () =>
             void window.pond
               .query("tags.delete", { name: tag.name })
               .then(() => selectLibraryNav({ kind: "all" })),
         }),
     });
-    const group = "Current Tag";
+    const group = t("currentTagHeading");
     return offerEntries({
       group,
       key: "tag",
@@ -147,7 +156,7 @@ function useSavedViewEntries(
       presentation: presentations[view.id] ?? {},
       quickAccessIds: quickAccessIdsFor(views, presentations),
     });
-    const group = `Current ${ENTRY_TYPES[view.kind].label}`;
+    const group = CURRENT_VIEW_HEADINGS[view.kind];
     return offerEntries({
       group,
       key: "saved-view",
@@ -165,7 +174,7 @@ function useCanvasEntries(
   const canvas = useCanvas(canvasIdFromPath(pathname));
   return useMemo(() => {
     if (!canvas) return [];
-    const group = "Current Canvas";
+    const group = t("currentCanvasHeading");
     return offerEntries({
       group,
       key: "canvas",
@@ -184,7 +193,7 @@ function useFishEntries(
   const target = useFish(fishIdFromPath(pathname));
   return useMemo(() => {
     if (!target) return [];
-    const group = "Current Fish";
+    const group = t("currentFishHeading");
     return offerEntries({
       group,
       key: "fish",

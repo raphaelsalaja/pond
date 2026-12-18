@@ -1,7 +1,9 @@
 import { IconCircleCheck } from "@pond/icons";
 import type { Source } from "@pond/schema/db";
-import { WATCH_NEEDS_SESSION, watchSourceLabel } from "@pond/schema/watches";
+import { WATCH_NEEDS_SESSION } from "@pond/schema/watches";
 import { Button, Dialog } from "@pond/ui";
+import { messages } from "@shared/i18n";
+import { watchSourceName } from "@shared/watch-source";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { z } from "zod";
@@ -14,6 +16,8 @@ import { WatchTargetField } from "../target-field";
 import { watchInputSource } from "./input-source";
 import { watchTargets } from "./targets";
 import styles from "./styles.module.css";
+
+const t = messages("sources");
 
 const FORM_ID = "watch-target";
 /** Long enough for the merge into the check to settle before the dialog closes. */
@@ -36,23 +40,23 @@ interface WatchTargetProviderProps {
 }
 
 function watchErrorMessage(reason: string | undefined, source: Source): string {
-  const label = watchSourceLabel(source);
+  const label = watchSourceName(source);
   switch (reason) {
     case "already_watching":
-      return "You're already watching this.";
+      return t("watchAlreadyMessage");
     case "needs_account":
-      return `Connect an account on ${label} first.`;
+      return t("watchNeedsAccountMessage", { source: label });
     case "board_private":
-      return `This board isn't public. Connect a ${label} account that can see it, then try again.`;
+      return t("watchBoardPrivateMessage", { source: label });
     case "board_hidden":
-      return `Your ${label} account couldn't open this board. Check that it's signed in and follows the board's owner, then try again.`;
+      return t("watchBoardHiddenMessage", { source: label });
     case "invalid":
       if (source === "web") {
-        return "No RSS or Atom feed was found. Check the feed URL.";
+        return t("watchNoFeedMessage");
       }
-      return `Couldn't find that profile on ${label}. Check the link or handle.`;
+      return t("watchProfileNotFoundMessage", { source: label });
     default:
-      return "Couldn't start watching. Try again.";
+      return t("watchFailedMessage");
   }
 }
 
@@ -62,7 +66,7 @@ function useWatchTargetState({
   addWatch,
   onAdded,
 }: Omit<WatchTargetProviderProps, "children">) {
-  const label = watchSourceLabel(source);
+  const label = watchSourceName(source);
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
@@ -78,8 +82,8 @@ function useWatchTargetState({
     detected.type === "unsupported" ||
     (detected.type === "link" && detected.source !== source)
       ? source === "web"
-        ? "Enter a feed URL that starts with http:// or https://."
-        : `This link isn't from ${label}. Paste a ${label} link or enter a handle.`
+        ? t("watchFeedUrlMessage")
+        : t("watchLinkMismatchMessage", { source: label })
       : null;
   const needsSession =
     WATCH_NEEDS_SESSION.includes(source) && !connectedSources.includes(source);
@@ -210,7 +214,7 @@ export function WatchTargetSection() {
   const message =
     error ??
     (missing
-      ? `Enter a handle or paste a ${label} link.`
+      ? t("watchHandleMessage", { source: label })
       : value.trim()
         ? mismatch
         : null);
@@ -238,14 +242,16 @@ export function WatchTargetSection() {
       />
       <div className={styles.copy}>
         <h2 className={styles.title}>
-          {source === "web" ? "Watch an RSS Feed" : `Watch on ${label}`}
+          {source === "web"
+            ? t("watchRssTitle")
+            : t("watchOnSourceTitle", { source: label })}
         </h2>
         <p className={styles.description}>
           {source === "web"
-            ? "Paste an RSS or Atom feed URL."
-            : `Enter a handle or paste a ${label} link.`}
+            ? t("watchFeedDescription")
+            : t("watchHandleMessage", { source: label })}
           <br />
-          Pond adds new posts to your Library.
+          {t("watchAddsPostsDescription")}
         </p>
       </div>
       <div className={styles.field}>
@@ -264,7 +270,7 @@ export function WatchTargetSection() {
         ) : null}
       </div>
       <div className={styles.details}>
-        <p className={styles.heading}>You can watch</p>
+        <p className={styles.heading}>{t("watchKindsHeading")}</p>
         <ul className={styles.list}>
           {kinds.map((kind) => (
             <li key={kind.label} className={styles.kind}>
@@ -277,14 +283,16 @@ export function WatchTargetSection() {
       </div>
       {needsSession ? (
         <div className={styles.notice}>
-          <p className={styles.text}>Watching needs your {label} account.</p>
+          <p className={styles.text}>
+            {t("watchNeedsSessionMessage", { source: label })}
+          </p>
           <Button
             type="button"
             size="sm"
             variant="secondary"
             onClick={() => void startConnect(source)}
           >
-            Connect
+            {t("connectLabel")}
           </Button>
         </div>
       ) : null}
@@ -301,7 +309,7 @@ export function WatchTargetSubmit() {
       loading={busy}
       disabled={!canSubmit}
     >
-      Watch
+      {t("watchLabel")}
     </Dialog.Confirm>
   );
 }

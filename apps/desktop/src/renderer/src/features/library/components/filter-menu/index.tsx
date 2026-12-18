@@ -2,6 +2,7 @@ import { IconBookmark, IconFilterOff } from "@pond/icons";
 import { isPredicate } from "@pond/schema/filters/types";
 import type { FieldId, Predicate } from "@pond/schema/filters/types";
 import { Button, SplitButton, Tooltip } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useMemo } from "react";
 import { useFolders } from "@/features/library/state/folders";
 import { libraryHeader } from "@/features/library/state/library-header";
@@ -34,6 +35,8 @@ import { sourceOptions } from "./source-options";
 import { filterToolbar, useFilterToolbar } from "./toolbar-state";
 import type { FilterChipId, OverlayId } from "./toolbar-state";
 import { clearFilters, saveFilterView, saveViewLabel } from "./view-actions";
+
+const t = messages("libraryMenus");
 
 interface FilterChoices {
   tags: Array<FilterOption>;
@@ -105,7 +108,11 @@ export function FilterToggleView(data: FilterBarData) {
     ];
     const props = { choices, rows, onChange: updateLocalFilters, applied };
     return applied.length ? (
-      <SplitButton.Root variant="ghost" size="sm" aria-label="Filters">
+      <SplitButton.Root
+        variant="ghost"
+        size="sm"
+        aria-label={t("filterFiltersLabel")}
+      >
         <AppliedFilters {...props} />
         <AddFilter {...props} segment />
       </SplitButton.Root>
@@ -235,7 +242,7 @@ export function FilterBarView(data: FilterBarData) {
     <FilterToolbar.Bar
       open={open}
       id="library-filter-toolbar"
-      label="Library Filters"
+      label={t("filterToolbarLabel")}
       actions={
         <>
           <CustomizeFilters
@@ -255,12 +262,12 @@ export function FilterBarView(data: FilterBarData) {
               <IconBookmark />
             </Button>
           </Tooltip>
-          <Tooltip label="Clear Filters" side="bottom">
+          <Tooltip label={t("filterClearLabel")} side="bottom">
             <Button
               icon
               size="sm"
               variant="ghost"
-              aria-label="Clear Filters"
+              aria-label={t("filterClearLabel")}
               disabled={!hasActiveFilters}
               onClick={clearFilters}
             >

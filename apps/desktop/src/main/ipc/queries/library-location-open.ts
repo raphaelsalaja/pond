@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { app, BrowserWindow, dialog, nativeImage, shell } from "electron";
 import type { NativeImage } from "electron";
 import { z } from "zod";
+import { messages } from "../../../shared/i18n";
 import { PondTintSchema } from "../../../shared/library-mark";
 import {
   centeredFrame,
@@ -38,6 +39,8 @@ import {
 } from "./library-location-runtime";
 import { query, StringParam } from "./params";
 import type { QueryHandlerMap } from "./params";
+
+const t = messages("dialogs");
 
 const PathParams = z.object({ path: StringParam });
 /** Caps the image sent to the renderer for cropping; the logo itself is only 256px. */
@@ -77,12 +80,12 @@ function cropSource(image: NativeImage): NativeImage {
 async function pickLibraryImage() {
   const win = BrowserWindow.getFocusedWindow() ?? undefined;
   const options = {
-    title: "Choose Library Logo",
-    buttonLabel: "Choose",
+    title: t("chooseLibraryLogoTitle"),
+    buttonLabel: t("chooseButtonLabel"),
     properties: ["openFile" as const],
     filters: [
       {
-        name: "Images",
+        name: t("imagesFilterName"),
         extensions: ["png", "jpg", "jpeg", "webp", "gif", "tiff", "bmp"],
       },
     ],
@@ -228,8 +231,8 @@ export const libraryLocationOpenQueries = {
   async "library.pickFolder"(): Promise<QueryResult<"library.pickFolder">> {
     const win = BrowserWindow.getFocusedWindow() ?? undefined;
     const dialogOpts = {
-      title: "Choose Where to Save Your Pond",
-      buttonLabel: "Select",
+      title: t("chooseLibraryFolderTitle"),
+      buttonLabel: t("selectButtonLabel"),
       defaultPath: join(app.getPath("home"), "Pond"),
       properties: ["openDirectory" as const, "createDirectory" as const],
     };
@@ -246,8 +249,8 @@ export const libraryLocationOpenQueries = {
   async "library.pickExisting"(): Promise<QueryResult<"library.pickExisting">> {
     const win = BrowserWindow.getFocusedWindow() ?? undefined;
     const dialogOpts = {
-      title: "Open an Existing Pond",
-      buttonLabel: "Open",
+      title: t("openExistingPondTitle"),
+      buttonLabel: t("openButtonLabel"),
       properties: ["openFile" as const, "openDirectory" as const],
     };
     const result = win

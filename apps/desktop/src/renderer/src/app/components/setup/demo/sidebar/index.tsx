@@ -15,8 +15,11 @@ import {
   IconWindowDownload,
 } from "@pond/icons";
 import type { SidebarDestination } from "@pond/schema";
+import { messages } from "@shared/i18n";
 import type { ReactNode } from "react";
 import styles from "./styles.module.css";
+
+const t = messages("onboarding");
 
 const library: ReadonlyArray<{
   id: SidebarDestination;
@@ -24,36 +27,46 @@ const library: ReadonlyArray<{
   count: string;
   icon: ReactNode;
 }> = [
-  { id: "all", label: "All", count: "1,284", icon: <IconAlbum2 /> },
+  { id: "all", label: t("demoAllLabel"), count: "1,284", icon: <IconAlbum2 /> },
   {
     id: "uncategorized",
-    label: "Uncategorized",
+    label: t("demoUncategorizedLabel"),
     count: "36",
     icon: <IconFolderBan />,
   },
   {
     id: "recentlyUsed",
-    label: "Recently Used",
+    label: t("demoRecentlyUsedLabel"),
     count: "18",
     icon: <IconHistory />,
   },
-  { id: "tags", label: "Tags", count: "58", icon: <IconTag /> },
-  { id: "random", label: "Random", count: "", icon: <IconShuffle /> },
-  { id: "trash", label: "Trash", count: "3", icon: <IconTrashXmark /> },
+  { id: "tags", label: t("demoTagsLabel"), count: "58", icon: <IconTag /> },
+  {
+    id: "random",
+    label: t("demoRandomLabel"),
+    count: "",
+    icon: <IconShuffle />,
+  },
+  {
+    id: "trash",
+    label: t("demoTrashLabel"),
+    count: "3",
+    icon: <IconTrashXmark />,
+  },
 ];
 const folders = [
   { label: "Inspiration", count: "248" },
   { label: "Photography", count: "96" },
 ] as const;
 const sources = [
-  { label: "Accounts", count: "4", icon: <IconUser /> },
-  { label: "Watches", count: "2", icon: <IconEye /> },
-  { label: "Folders", count: "1", icon: <IconFolderOpen /> },
+  { label: t("demoAccountsLabel"), count: "4", icon: <IconUser /> },
+  { label: t("demoWatchesLabel"), count: "2", icon: <IconEye /> },
+  { label: t("demoFoldersLabel"), count: "1", icon: <IconFolderOpen /> },
 ] as const;
 const queues = [
-  { label: "Active", count: "2", icon: <IconWindowDownload /> },
-  { label: "Waiting", count: "2", icon: <IconHistory /> },
-  { label: "Failed", count: "0", icon: <IconCircleWarning /> },
+  { label: t("demoActiveLabel"), count: "2", icon: <IconWindowDownload /> },
+  { label: t("demoWaitingLabel"), count: "2", icon: <IconHistory /> },
+  { label: t("demoFailedLabel"), count: "0", icon: <IconCircleWarning /> },
 ] as const;
 
 function Row({
@@ -107,7 +120,7 @@ function LibraryNav({
         />
       ))}
       <span className={styles.section}>
-        Folders
+        {t("demoFoldersLabel")}
         <IconPlus />
       </span>
       {folders.map((item) => (
@@ -126,10 +139,10 @@ function HarvesterNav() {
   return (
     <nav className={styles.nav} data-view="harvest">
       <span className={styles.brand}>
-        Harvester
+        {t("demoHarvesterLabel")}
         <IconPlus />
       </span>
-      <span className={styles.section}>Sources</span>
+      <span className={styles.section}>{t("demoSourcesLabel")}</span>
       {sources.map((item) => (
         <Row
           count={item.count}
@@ -138,7 +151,7 @@ function HarvesterNav() {
           label={item.label}
         />
       ))}
-      <span className={styles.section}>Downloads</span>
+      <span className={styles.section}>{t("demoDownloadsLabel")}</span>
       {queues.map((item, index) => (
         <Row
           active={index === 0}

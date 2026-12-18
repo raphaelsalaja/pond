@@ -2,6 +2,7 @@ import { IconArrowLeft, IconArrowRight, IconDots } from "@pond/icons";
 import type { SidebarDestination } from "@pond/schema";
 import { buildThemeTokens } from "@pond/theme/tokens";
 import type { ThemeInput } from "@pond/theme/tokens";
+import { messages } from "@shared/i18n";
 import { useReducedMotionConfig } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
@@ -17,6 +18,8 @@ import { Toolbar } from "./toolbar";
 import styles from "./styles.module.css";
 
 export { Art, type ArtKind } from "./art";
+
+const t = messages("onboarding");
 
 const DEMO_STATES = [
   "harvest",
@@ -62,12 +65,42 @@ const saves: ReadonlyArray<{
   title: string;
   meta: string;
 }> = [
-  { id: "trail", kind: "mountain", title: "Mountain trail", meta: "2m ago" },
-  { id: "sunset", kind: "sunset", title: "Sunset over the bay", meta: "Now" },
-  { id: "brand", kind: "doc", title: "Brand guidelines", meta: "1h ago" },
-  { id: "tour", kind: "video", title: "Studio tour", meta: "Yesterday" },
-  { id: "font", kind: "font", title: "Inter Display", meta: "Yesterday" },
-  { id: "palette", kind: "swatch", title: "Spring palette", meta: "Monday" },
+  {
+    id: "trail",
+    kind: "mountain",
+    title: "Mountain trail",
+    meta: t("demoTimeMinutes"),
+  },
+  {
+    id: "sunset",
+    kind: "sunset",
+    title: "Sunset over the bay",
+    meta: t("demoTimeNow"),
+  },
+  {
+    id: "brand",
+    kind: "doc",
+    title: "Brand guidelines",
+    meta: t("demoTimeHour"),
+  },
+  {
+    id: "tour",
+    kind: "video",
+    title: "Studio tour",
+    meta: t("demoTimeYesterday"),
+  },
+  {
+    id: "font",
+    kind: "font",
+    title: "Inter Display",
+    meta: t("demoTimeYesterday"),
+  },
+  {
+    id: "palette",
+    kind: "swatch",
+    title: "Spring palette",
+    meta: t("demoTimeMonday"),
+  },
 ];
 
 export function Demo({

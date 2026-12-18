@@ -21,14 +21,11 @@ import {
   IconTag as Tags,
 } from "@pond/icons";
 import type { IconComponent } from "@pond/icons/types";
-import {
-  SETTINGS_GROUP_LABELS,
-  SETTINGS_GROUP_ORDER,
-  SETTINGS_SECTIONS,
-} from "@pond/schema";
+import { SETTINGS_GROUP_ORDER, SETTINGS_SECTIONS } from "@pond/schema";
 import type { SettingsGroup, SettingsSection } from "@pond/schema";
 import { DOWNLOAD_SOURCE_IDS } from "@pond/schema/sources";
 import type { ExternalSource } from "@pond/schema/sources";
+import { messages } from "@shared/i18n";
 import type { ReactNode } from "react";
 import type { SectionConfig } from "@/features/settings/components/engine";
 import { sourceSectionId } from "@/features/settings/lib/download-sources";
@@ -72,6 +69,40 @@ function sectionIcon(id: string): ReactNode {
   return source ? <BrandTile source={source} size={14} /> : null;
 }
 
+const t = messages("settings");
+
+/** Page names in the interface language. Source pages keep the site's own name. */
+const SECTION_LABELS = new Map<string, string>([
+  ["general", t("generalLabel")],
+  ["viewer", t("viewerLabel")],
+  ["canvas", t("canvasLabel")],
+  ["appearance", t("appearanceLabel")],
+  ["shortcuts", t("shortcutsLabel")],
+  ["library", t("libraryLabel")],
+  ["library-sync", t("librarySyncLabel")],
+  ["tags", t("tagsLabel")],
+  ["rules", t("rulesLabel")],
+  ["health", t("healthLabel")],
+  ["storage", t("storageLabel")],
+  ["processing", t("processingLabel")],
+  ["schedule", t("scheduleLabel")],
+  ["downloads", t("downloadsLabel")],
+  ["models", t("modelsLabel")],
+  ["personalization", t("personalizationLabel")],
+  ["extension", t("extensionLabel")],
+  ["local-api", t("localApiLabel")],
+  ["mcp", t("mcpLabel")],
+  ["share-links", t("shareLinksLabel")],
+]);
+
+const GROUP_LABELS = {
+  general: null,
+  library: t("workspaceGroupLabel"),
+  harvesting: t("harvestingGroupLabel"),
+  ai: t("intelligenceGroupLabel"),
+  connections: t("connectionsGroupLabel"),
+} satisfies Record<SettingsGroup, string | null>;
+
 export interface SectionDef extends SettingsSection {
   icon: ReactNode;
   config: SectionConfig;
@@ -83,7 +114,8 @@ export const SECTIONS: Array<SectionDef> = SETTINGS_SECTIONS.map((section) => {
   if (!icon || !config) {
     throw new Error(`settings registry missing renderer for "${section.id}"`);
   }
-  return { ...section, icon, config };
+  const label = SECTION_LABELS.get(section.id) ?? section.label;
+  return { ...section, label, icon, config };
 });
 
 const BESPOKE_SECTION_IDS = new Set([
@@ -142,5 +174,5 @@ export const SETTINGS_MASTER_GROUPS: Array<SettingsMasterGroup> =
   SETTINGS_GROUP_ORDER.flatMap((group) => {
     const sections = SECTIONS_BY_GROUP.get(group) ?? [];
     if (sections.length === 0) return [];
-    return [{ group, label: SETTINGS_GROUP_LABELS[group], sections }];
+    return [{ group, label: GROUP_LABELS[group], sections }];
   });

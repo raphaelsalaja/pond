@@ -1,6 +1,7 @@
 import { IconCircleCheck, IconFile, IconLink2, IconRefresh } from "@pond/icons";
 import { Button } from "@pond/ui";
 import { DataTable } from "@pond/ui/data-table";
+import { messages } from "@shared/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SourcesIntro } from "@/features/sources/components/intro";
 import { NewSourceMenu } from "@/features/sources/components/new-menu";
@@ -31,7 +32,7 @@ import {
 import { uniqueFilterOptions } from "@/shared/components/table-filters/chip-label";
 import { TableSelectionSync } from "@/shared/components/table-selection-sync";
 import { useClientHeight } from "@/shared/hooks/use-client-height";
-import { formatPlural } from "@/shared/lib/format";
+import { formatNumber } from "@/shared/lib/format";
 import { notify, updateNotification } from "@/shared/lib/toast";
 import { sourcesColumns } from "./columns";
 import { SourcesContextMenu, useSourcesCommandContext } from "./context-menu";
@@ -46,6 +47,8 @@ import { SourcesLoading } from "./loading";
 import { SourceOptionsMenu } from "./options";
 import { SourceSelectionBar } from "./selection-bar";
 import styles from "./styles.module.css";
+
+const t = messages("sources");
 
 function openEntry(entry: SourceEntry): void {
   if (entry.kind === "account") sourceDetail.openAccount(entry.row.id);
@@ -64,7 +67,10 @@ function SourcesMatchesEmpty({
     <MatchesEmpty
       query={filters.q}
       filtered={sourceFiltersActive(filters)}
-      hidden={formatPlural(total, { one: "source", other: "sources" })}
+      hidden={t("hiddenSourcesCount", {
+        count: total,
+        amount: formatNumber(total),
+      })}
       onReset={() => sourcesFilters.reset()}
     />
   );
@@ -152,8 +158,8 @@ export function SourcesPage() {
     setFetchingAll(true);
     const notificationId = notify({
       id: "sources-fetch-all",
-      title: "Fetching sources",
-      description: "Checking eligible sources for new saves.",
+      title: t("fetchAllRunningMessage"),
+      description: t("fetchAllRunningDescription"),
       timeout: 0,
     });
     try {
@@ -161,23 +167,23 @@ export function SourcesPage() {
       if (!result.ok) {
         updateNotification({
           id: notificationId,
-          title: "Sources are already fetching",
-          description: "Check the source rows for progress.",
+          title: t("fetchAllBusyMessage"),
+          description: t("fetchAllBusyDescription"),
           timeout: 5000,
         });
         return;
       }
       updateNotification({
         id: notificationId,
-        title: "Finished fetching sources",
-        description: "Check a source row if it needs attention.",
+        title: t("fetchAllDoneMessage"),
+        description: t("fetchAllDoneDescription"),
         timeout: 5000,
       });
     } catch {
       updateNotification({
         id: notificationId,
-        title: "Couldn't fetch sources",
-        description: "Try again in a moment.",
+        title: t("fetchAllFailedMessage"),
+        description: t("fetchAllFailedDescription"),
         timeout: 8000,
       });
     } finally {
@@ -197,7 +203,7 @@ export function SourcesPage() {
             size="sm"
             icon
             loading={fetchingAll}
-            aria-label="Fetch All"
+            aria-label={t("fetchAllLabel")}
             onClick={() => void fetchAll()}
           >
             <IconRefresh />
@@ -216,24 +222,24 @@ export function SourcesPage() {
         <TableFilterBar
           open={filtersOpen}
           id="sources-filter-toolbar"
-          label="Source Filters"
+          label={t("sourceFiltersLabel")}
         >
           <TableFilterChip
-            name="Status"
+            name={t("statusLabel")}
             icon={<IconCircleCheck />}
             options={SOURCE_STATUS_OPTIONS}
             selected={filters.statuses}
             onChange={(next) => sourcesFilters.setStatuses(next)}
           />
           <TableFilterChip
-            name="Source"
+            name={t("sourceLabel")}
             icon={<IconLink2 />}
             options={sourceOptions}
             selected={filters.sources}
             onChange={(next) => sourcesFilters.setSources(next)}
           />
           <TableFilterChip
-            name="Type"
+            name={t("typeLabel")}
             icon={<IconFile />}
             options={typeOptions}
             selected={filters.types}
@@ -245,7 +251,7 @@ export function SourcesPage() {
       <SearchChrome.Field
         value={filters.q}
         onChange={(e) => sourcesFilters.setQ(e.target.value)}
-        aria-label="Search Sources"
+        aria-label={t("searchSourcesLabel")}
         data-sources-search=""
       />
     </SearchChrome.Root>
@@ -304,7 +310,7 @@ export function SourcesPage() {
               <DataTable.Root
                 className={styles.grid}
                 rows="inset"
-                aria-label="Sources"
+                aria-label={t("sourcesLabel")}
               >
                 <DataTable.Empty>
                   <SourcesMatchesEmpty

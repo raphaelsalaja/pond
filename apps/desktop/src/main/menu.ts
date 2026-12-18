@@ -64,6 +64,11 @@ export function installAppMenu(deps: AppMenuDeps): void {
   buildAndSetMenu(deps);
 }
 
+/** Builds the menu again with the current labels, such as after the interface language changes. */
+export function rebuildAppMenu(): void {
+  if (activeDeps) buildAndSetMenu(activeDeps);
+}
+
 function buildAndSetMenu(deps: AppMenuDeps): void {
   applyAppMenu(deps, recentEntries);
 }

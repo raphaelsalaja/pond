@@ -1,10 +1,10 @@
 import { Button, Settings } from "@pond/ui";
 import type { AccountQueryResults } from "@shared/account-contracts";
+import { messages } from "@shared/i18n";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-const DESCRIPTION =
-  "Bookmarks are private, so Pond reads them from bsky.app with you signed in.";
+const t = messages("sources");
 
 /** Checking loads bsky.app in a hidden window, so the answer is kept for a few minutes. */
 function sessionQuery(accountId: string) {
@@ -50,7 +50,7 @@ export function BlueskySignIn({ accountId }: { accountId: string }) {
         setError(result.error);
       }
     } catch {
-      setError("Pond couldn't open the sign-in window. Try again.");
+      setError(t("blueskySignInFailedMessage"));
     } finally {
       setBusy(false);
     }
@@ -66,19 +66,19 @@ export function BlueskySignIn({ accountId }: { accountId: string }) {
       if (!result.ok) setError(result.error);
       await client.invalidateQueries({ queryKey: options.queryKey });
     } catch {
-      setError("Pond couldn't sign out. Try again.");
+      setError(t("blueskySignOutFailedMessage"));
     } finally {
       setBusy(false);
     }
   }
 
   const title = session.isPending
-    ? "Checking sign-in"
+    ? t("blueskyCheckingStatus")
     : signedIn
       ? handle
-        ? `Signed in as @${handle}`
-        : "Signed in"
-      : "Not signed in";
+        ? t("blueskySignedInAsStatus", { handle })
+        : t("blueskySignedInStatus")
+      : t("blueskyNotSignedInStatus");
 
   return (
     <Settings.Item>
@@ -89,7 +89,9 @@ export function BlueskySignIn({ accountId }: { accountId: string }) {
             {error}
           </Settings.ItemDescription>
         ) : (
-          <Settings.ItemDescription>{DESCRIPTION}</Settings.ItemDescription>
+          <Settings.ItemDescription>
+            {t("blueskyDescription")}
+          </Settings.ItemDescription>
         )}
       </Settings.ItemDetails>
       <Settings.ItemControl>
@@ -100,7 +102,7 @@ export function BlueskySignIn({ accountId }: { accountId: string }) {
           disabled={session.isPending}
           onClick={() => void (signedIn ? signOut() : signIn())}
         >
-          {signedIn ? "Sign Out" : "Sign In"}
+          {signedIn ? t("signOutLabel") : t("signInLabel")}
         </Button>
       </Settings.ItemControl>
     </Settings.Item>

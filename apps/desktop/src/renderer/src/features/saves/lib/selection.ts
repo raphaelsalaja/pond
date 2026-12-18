@@ -1,3 +1,4 @@
+import { messages } from "@shared/i18n";
 import { isWebPageSave } from "@shared/web-page-save";
 import { z } from "zod";
 import { statusFeed } from "@/features/downloads/status-feed";
@@ -18,8 +19,10 @@ import { sourceUrl } from "@/features/saves/lib/url-list";
 import { pool } from "@/features/saves/state/pool";
 import type { Save } from "@/features/saves/types";
 import { mergeUniqueTags, tagClipboard } from "@/features/tags";
-import { formatPlural } from "@/shared/lib/format";
+import { formatNumber } from "@/shared/lib/format";
 import { notify } from "@/shared/lib/toast";
+
+const t = messages("saveMenu");
 
 const OkSchema = z
   .object({ ok: z.boolean().catch(false) })
@@ -55,6 +58,11 @@ const PublicUrlReplySchema = z
     url: z.string().nullish().catch(null),
   })
   .catch({ ok: false, url: null });
+
+/** The values a counted message takes: `count` picks the form, `number` shows it formatted. */
+function counted(count: number) {
+  return { count, number: formatNumber(count) };
+}
 
 export interface SelectionActionResult {
   ok: boolean;
@@ -100,7 +108,10 @@ export async function retryFailedSelection(
     await window.pond.query("saves.retryFailed", { ids: [...ids] }),
   );
   if (!result.ok) {
-    statusFeed.error("Retry failed items", "Couldn't retry failed items.");
+    statusFeed.error(
+      t("retryFailedItemsMessage"),
+      t("retryFailedItemsFailedMessage"),
+    );
   }
 }
 
@@ -157,15 +168,12 @@ export async function copyIdsForSelection(
   ids: ReadonlyArray<string>,
 ): Promise<SelectionActionResult> {
   if (ids.length === 0) {
-    return { ok: false, message: "Nothing selected" };
+    return { ok: false, message: t("nothingSelectedMessage") };
   }
   const ok = await writeClipboard(ids.join("\n"));
   return ok
-    ? {
-        ok: true,
-        message: `Copied ${formatPlural(ids.length, { one: "ID", other: "IDs" })}`,
-      }
-    : { ok: false, message: "Couldn't copy" };
+    ? { ok: true, message: t("idsCopiedMessage", counted(ids.length)) }
+    : { ok: false, message: t("copyFailedMessage") };
 }
 
 export async function copyNamesForSelection(
@@ -180,11 +188,8 @@ export async function copyNamesForSelection(
   );
   const ok = await writeClipboard(names.join("\n"));
   return ok
-    ? {
-        ok: true,
-        message: `Copied ${formatPlural(names.length, { one: "name", other: "names" })}`,
-      }
-    : { ok: false, message: "Couldn't copy" };
+    ? { ok: true, message: t("namesCopiedMessage", counted(names.length)) }
+    : { ok: false, message: t("copyFailedMessage") };
 }
 
 export async function copyUrlsForSelection(
@@ -194,15 +199,12 @@ export async function copyUrlsForSelection(
     .map((s) => sourceUrl(s.url))
     .filter((u): u is string => u !== null);
   if (urls.length === 0) {
-    return { ok: false, message: "No links in selection" };
+    return { ok: false, message: t("noLinksInSelectionMessage") };
   }
   const ok = await writeClipboard(urls.join("\n"));
   return ok
-    ? {
-        ok: true,
-        message: `Copied ${formatPlural(urls.length, { one: "link", other: "links" })}`,
-      }
-    : { ok: false, message: "Couldn't copy" };
+    ? { ok: true, message: t("linksCopiedMessage", counted(urls.length)) }
+    : { ok: false, message: t("copyFailedMessage") };
 }
 
 export async function copyFilePathsForSelection(
@@ -225,26 +227,25 @@ export async function copyFilePathsForSelection(
     result.ok && result.path ? [result.path] : [],
   );
   if (paths.length === 0) {
-    return { ok: false, message: "No files in selection" };
+    return { ok: false, message: t("noFilesInSelectionMessage") };
   }
   const ok = await writeClipboard(paths.join("\n"));
   return ok
     ? {
         ok: true,
-        message: `Copied ${formatPlural(paths.length, {
-          one: "file path",
-          other: "file paths",
-        })}`,
+        message: t("filePathsCopiedMessage", counted(paths.length)),
       }
-    : { ok: false, message: "Couldn't copy" };
+    : { ok: false, message: t("copyFailedMessage") };
 }
 
 export async function exportSelectionFiles(
   ids: ReadonlyArray<string>,
   options: { zip?: boolean; fromFolders?: boolean } = {},
 ): Promise<SelectionActionResult> {
-  if (ids.length === 0) return { ok: false, message: "Nothing selected" };
-  const job = statusFeed.start("Exporting files");
+  if (ids.length === 0) {
+    return { ok: false, message: t("nothingSelectedMessage") };
+  }
+  const job = statusFeed.start(t("exportingFilesMessage"));
   const result = ExportReplySchema.parse(
     await window.pond.query("saves.exportFiles", {
       ids: [...ids],
@@ -255,12 +256,12 @@ export async function exportSelectionFiles(
   if (!result.ok) {
     if (result.reason === "cancelled") {
       statusFeed.dismiss(job);
-      return { ok: true, message: "Export canceled" };
+      return { ok: true, message: t("exportCanceledMessage") };
     }
-    statusFeed.fail(job, "Export failed.");
-    return { ok: false, message: "Export failed" };
+    statusFeed.fail(job, t("exportFailedDescription"));
+    return { ok: false, message: t("exportFailedMessage") };
   }
-  const message = `Exported ${formatPlural(result.exported, { one: "file", other: "files" })}`;
+  const message = t("filesExportedMessage", counted(result.exported));
   statusFeed.done(job, message);
   const { path } = result;
   notify({
@@ -268,7 +269,7 @@ export async function exportSelectionFiles(
     title: message,
     action: path
       ? {
-          label: "Show in Finder",
+          label: t("showInFinderLabel"),
           onClick: () =>
             void window.pond.query("transferJobs.reveal", { path }),
         }
@@ -282,8 +283,10 @@ export async function exportSelectionSharePage(
   ids: ReadonlyArray<string>,
   options: { folderId?: string; savedViewId?: string } = {},
 ): Promise<SelectionActionResult> {
-  if (ids.length === 0) return { ok: false, message: "Nothing selected" };
-  const job = statusFeed.start("Exporting Share Page");
+  if (ids.length === 0) {
+    return { ok: false, message: t("nothingSelectedMessage") };
+  }
+  const job = statusFeed.start(t("exportingSharePageMessage"));
   const result = await window.pond.query("saves.exportSharePage", {
     ids: [...ids],
     folderId: options.folderId,
@@ -292,23 +295,23 @@ export async function exportSelectionSharePage(
   if (!result.ok) {
     if ("reason" in result && result.reason === "cancelled") {
       statusFeed.dismiss(job);
-      return { ok: true, message: "Export canceled" };
+      return { ok: true, message: t("exportCanceledMessage") };
     }
     const message =
       "error" in result && result.error
         ? result.error
-        : "Couldn't export the Share Page.";
+        : t("exportSharePageFailedMessage");
     statusFeed.fail(job, message);
     notify({ id: "export-share-page", title: message });
     return { ok: false, message };
   }
-  const message = `Exported a Share Page of ${formatPlural(result.exported, { one: "Save", other: "Saves" })}`;
+  const message = t("sharePageExportedMessage", counted(result.exported));
   statusFeed.done(job, message);
   notify({
     id: "export-share-page",
     title: message,
     action: {
-      label: "Show in Finder",
+      label: t("showInFinderLabel"),
       onClick: () =>
         void window.pond.query("transferJobs.reveal", { path: result.path }),
     },
@@ -319,20 +322,22 @@ export async function exportSelectionSharePage(
 export async function exportSelectionCsv(
   ids: ReadonlyArray<string>,
 ): Promise<SelectionActionResult> {
-  if (ids.length === 0) return { ok: false, message: "Nothing selected" };
-  const job = statusFeed.start("Exporting CSV");
+  if (ids.length === 0) {
+    return { ok: false, message: t("nothingSelectedMessage") };
+  }
+  const job = statusFeed.start(t("exportingCsvMessage"));
   const result = ExportReplySchema.parse(
     await window.pond.query("saves.exportCsv", { ids: [...ids] }),
   );
   if (!result.ok) {
     if (result.reason === "cancelled") {
       statusFeed.dismiss(job);
-      return { ok: true, message: "Export canceled" };
+      return { ok: true, message: t("exportCanceledMessage") };
     }
-    statusFeed.fail(job, "Export failed.");
-    return { ok: false, message: "Export failed" };
+    statusFeed.fail(job, t("exportFailedDescription"));
+    return { ok: false, message: t("exportFailedMessage") };
   }
-  const message = `Exported ${formatPlural(result.count, { one: "row", other: "rows" })} to CSV`;
+  const message = t("csvExportedMessage", counted(result.count));
   statusFeed.done(job, message);
   return { ok: true, message };
 }
@@ -355,10 +360,7 @@ export async function copyFilesForSelection(
   if (!result.ok) return;
   notify({
     id: "copy-media",
-    title:
-      files.length === 1
-        ? "File copied to clipboard"
-        : "Files copied to clipboard",
+    title: t("filesCopiedToClipboardMessage", { count: files.length }),
   });
 }
 
@@ -371,7 +373,7 @@ export async function copyTagsForSelection(
   }
   if (tags.length === 0) return;
   tagClipboard.set(tags);
-  notify({ id: "copy-tags", title: "Tags copied" });
+  notify({ id: "copy-tags", title: t("tagsCopiedMessage") });
 }
 
 export async function pasteTagsForSelection(
@@ -400,10 +402,10 @@ export async function openDefaultAppForSelection(
   }
   if (attempted === 0 || failed === 0) return;
   statusFeed.error(
-    "Open",
+    t("openStatusLabel"),
     failed === attempted
-      ? "Couldn't open these files."
-      : "Couldn't open some files.",
+      ? t("openAllFilesFailedMessage")
+      : t("openSomeFilesFailedMessage"),
   );
 }
 
@@ -425,10 +427,10 @@ export async function revealFilesForSelection(
   }
   if (attempted === 0 || failed === 0) return;
   statusFeed.error(
-    "Reveal",
+    t("revealStatusLabel"),
     failed === attempted
-      ? "Couldn't find these files on disk."
-      : "Couldn't find some files on disk.",
+      ? t("revealAllFilesFailedMessage")
+      : t("revealSomeFilesFailedMessage"),
   );
 }
 
@@ -458,8 +460,8 @@ export async function reverseImageSearchForSelection(
   if ("usesImageUrl" in engine && !engine.usesImageUrl) {
     if (!(await resolve(ids)).some(hasUploadableImage)) {
       statusFeed.error(
-        "Reverse Image Search",
-        "These saves have no image to search with.",
+        t("reverseImageSearchLabel"),
+        t("reverseSearchNoImagesMessage"),
       );
       return;
     }
@@ -477,8 +479,8 @@ export async function reverseImageSearchForSelection(
   }
   if (opened === 0) {
     statusFeed.error(
-      "Reverse Image Search",
-      "No public image URL is available.",
+      t("reverseImageSearchLabel"),
+      t("reverseSearchNoPublicUrlsMessage"),
     );
   }
 }

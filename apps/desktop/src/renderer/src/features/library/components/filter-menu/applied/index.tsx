@@ -1,6 +1,7 @@
 import { IconBookmark, IconFilterOff } from "@pond/icons";
 import type { FieldId, Predicate } from "@pond/schema/filters/types";
 import { Menu, SplitButton } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { libraryHeader } from "@/features/library/state/library-header";
 import {
   setSemanticQuery,
@@ -17,6 +18,8 @@ import { filterSummary } from "../summary";
 import type { FilterChipId } from "../toolbar-state";
 import { clearFilters, saveFilterView, saveViewLabel } from "../view-actions";
 import styles from "./styles.module.css";
+
+const t = messages("libraryMenus");
 
 interface AppliedFiltersProps {
   choices: Partial<Record<FieldId, Array<FilterOption>>>;
@@ -37,7 +40,7 @@ function removeItem(onRemove: () => void) {
         <Menu.ItemIcon>
           <IconFilterOff />
         </Menu.ItemIcon>
-        <Menu.ItemLabel>Remove Filter</Menu.ItemLabel>
+        <Menu.ItemLabel>{t("filterRemoveLabel")}</Menu.ItemLabel>
       </Menu.Item>
     </>
   );
@@ -52,7 +55,7 @@ export function AppliedFilters({
   const semantic = useSemanticQuery();
   const visual = useVisualProbe();
   const activeViewId = useActiveViewId();
-  const label = applied.length === 1 ? "1 Filter" : `${applied.length} Filters`;
+  const label = t("filterAppliedCount", { count: applied.length });
   const optionsFor = (field: FieldId) => choices[field] ?? presetOptions(field);
   return (
     <Menu.Root
@@ -63,7 +66,10 @@ export function AppliedFilters({
       <Menu.Trigger render={<SplitButton.Action />}>{label}</Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner side="bottom" align="end" sideOffset={8}>
-          <FilterPopup className={styles.popup} aria-label="Applied Filters">
+          <FilterPopup
+            className={styles.popup}
+            aria-label={t("filterAppliedLabel")}
+          >
             <Menu.Group>
               {applied.map((id) =>
                 id === "semantic" || id === "visual" ? (
@@ -110,7 +116,7 @@ export function AppliedFilters({
               <Menu.ItemIcon>
                 <IconFilterOff />
               </Menu.ItemIcon>
-              <Menu.ItemLabel>Clear Filters</Menu.ItemLabel>
+              <Menu.ItemLabel>{t("filterClearLabel")}</Menu.ItemLabel>
             </Menu.Item>
           </FilterPopup>
         </Menu.Positioner>

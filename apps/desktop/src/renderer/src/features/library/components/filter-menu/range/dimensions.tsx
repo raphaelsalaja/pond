@@ -1,10 +1,26 @@
 import type { Predicate, PredicateValue } from "@pond/schema/filters/types";
 import { Input } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useState } from "react";
 import { stopMenuKeys } from "../menu-keys";
 import { useFilterDraft } from "../use-filter-draft";
 import { rangeBounds, rangePredicate } from "./";
 import styles from "./styles.module.css";
+
+const t = messages("libraryMenus");
+
+const DIMENSION_LABELS = {
+  width: {
+    short: t("filterWidthShortLabel"),
+    minimum: t("filterWidthMinimumLabel"),
+    maximum: t("filterWidthMaximumLabel"),
+  },
+  height: {
+    short: t("filterHeightShortLabel"),
+    minimum: t("filterHeightMinimumLabel"),
+    maximum: t("filterHeightMaximumLabel"),
+  },
+};
 
 function numberText(value: PredicateValue | undefined): string {
   return value === "" ? "" : String(value);
@@ -24,15 +40,16 @@ function currentPredicate(
 }
 
 function dimensionRow(
-  label: string,
+  dimension: "width" | "height",
   minimum: string,
   maximum: string,
   setMinimum: (value: string) => void,
   setMaximum: (value: string) => void,
 ) {
+  const labels = DIMENSION_LABELS[dimension];
   return (
     <div className={styles.dimension}>
-      <span className={styles.label}>{label}</span>
+      <span className={styles.label}>{labels.short}</span>
       <Input.Root size="sm">
         <Input.Field
           type="number"
@@ -40,8 +57,8 @@ function dimensionRow(
           step={1}
           value={minimum}
           onValueChange={setMinimum}
-          placeholder="Min"
-          aria-label={`${label === "W" ? "Width" : "Height"} Minimum`}
+          placeholder={t("filterMinPlaceholder")}
+          aria-label={labels.minimum}
         />
       </Input.Root>
       <span className={styles.separator} aria-hidden>
@@ -54,8 +71,8 @@ function dimensionRow(
           step={1}
           value={maximum}
           onValueChange={setMaximum}
-          placeholder="Max"
-          aria-label={`${label === "W" ? "Width" : "Height"} Maximum`}
+          placeholder={t("filterMaxPlaceholder")}
+          aria-label={labels.maximum}
         />
       </Input.Root>
       <span className={styles.suffix}>px</span>
@@ -141,14 +158,14 @@ export function DimensionsFilter({
       }}
     >
       {dimensionRow(
-        "W",
+        "width",
         minimumWidth,
         maximumWidth,
         (v) => edit(v, maximumWidth, minimumHeight, maximumHeight),
         (v) => edit(minimumWidth, v, minimumHeight, maximumHeight),
       )}
       {dimensionRow(
-        "H",
+        "height",
         minimumHeight,
         maximumHeight,
         (v) => edit(minimumWidth, maximumWidth, v, maximumHeight),
@@ -156,7 +173,7 @@ export function DimensionsFilter({
       )}
       {!valid && (widthDrafted || heightDrafted) ? (
         <p className={styles.error} role="status">
-          Enter a valid range with the minimum first.
+          {t("filterRangeInvalidMessage")}
         </p>
       ) : null}
     </form>

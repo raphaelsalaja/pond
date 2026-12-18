@@ -20,6 +20,7 @@ import {
 } from "@pond/icons";
 import { splitPostKey } from "@pond/schema/filters/fields";
 import type { MenuItemSpec } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { createElement } from "react";
 import { groupSaves } from "@/features/saves/lib/group-saves";
 import { saveLibraryBridge } from "@/features/saves/lib/library-bridge";
@@ -39,16 +40,18 @@ import { getPrefsSnapshot, savePrefsSection } from "@/shared/state/prefs";
 import { glyph } from "./shared";
 import type { SaveMenuContext } from "./types";
 
+const t = messages("saveMenu");
+
 function buildThumbnailBackgroundItems(): Array<MenuItemSpec> {
   const thumbnailBackground =
     getPrefsSnapshot()?.viewer?.thumbnailBackground ?? "none";
   return (
     [
-      ["none", "None"],
-      ["black", "Black"],
-      ["gray", "Gray"],
-      ["white", "White"],
-      ["grid", "Grid"],
+      ["none", t("thumbnailBackgroundNoneLabel")],
+      ["black", t("thumbnailBackgroundBlackLabel")],
+      ["gray", t("thumbnailBackgroundGrayLabel")],
+      ["white", t("thumbnailBackgroundWhiteLabel")],
+      ["grid", t("thumbnailBackgroundGridLabel")],
     ] as const
   ).map(([value, label]) => ({
     type: "checkbox",
@@ -87,7 +90,7 @@ export function buildViewerDisplayItems(
   return [
     {
       type: "checkbox",
-      label: "Navigator",
+      label: t("navigatorLabel"),
       icon: glyph(IconFocus),
       indicator: "check",
       hidden: !visible,
@@ -96,7 +99,7 @@ export function buildViewerDisplayItems(
     },
     {
       type: "checkbox",
-      label: "Grayscale",
+      label: t("grayscaleLabel"),
       icon: glyph(IconContrast),
       indicator: "check",
       hidden: !visible,
@@ -107,15 +110,13 @@ export function buildViewerDisplayItems(
 }
 
 function downloadVideoTitle(queued: number): string {
-  if (queued === 0) return "No videos to download";
-  if (queued === 1) return "Downloading video";
-  return `Downloading ${queued} videos`;
+  if (queued === 0) return t("noVideosToDownloadMessage");
+  return t("downloadingVideosMessage", { count: queued });
 }
 
 function removeVideoTitle(removed: number): string {
-  if (removed === 0) return "No videos to remove";
-  if (removed === 1) return "Video removed";
-  return `${removed} videos removed`;
+  if (removed === 0) return t("noVideosToRemoveMessage");
+  return t("videosRemovedMessage", { count: removed });
 }
 
 export interface DetailMenuItems {
@@ -149,34 +150,34 @@ export function buildDetailItems({
   return {
     organization: [
       {
-        label: "Find Duplicates",
+        label: t("findDuplicatesLabel"),
         icon: glyph(IconCopy),
         hidden: batch,
         onClick: () =>
           saveLibraryBridge.openDuplicateReview({ saveId: save.id }),
       },
       {
-        label: "Merge Duplicates",
+        label: t("mergeDuplicatesLabel"),
         icon: glyph(IconMerge),
         hidden: batch,
         onClick: () =>
           saveLibraryBridge.openDuplicateReview({ saveId: save.id }),
       },
       {
-        label: "Group Saves",
+        label: t("groupSavesLabel"),
         icon: glyph(IconGroup),
         hidden: !canGroup,
         onClick: () => void groupSaves(ids),
       },
       {
-        label: "Split Into Saves",
+        label: t("splitIntoSavesLabel"),
         icon: glyph(IconUngroup),
         hidden: !canSplit,
         shortcut: shortcutGlyphs("save.split"),
         onClick: () => splitIntoSaves(ids),
       },
       {
-        label: "Show Post",
+        label: t("showPostLabel"),
         icon: glyph(IconGroup),
         hidden: !post,
         onClick: () => {
@@ -186,7 +187,7 @@ export function buildDetailItems({
     ],
     media: [
       {
-        label: "Re-analyze Colors",
+        label: t("reanalyzeColorsLabel"),
         icon: glyph(IconMagicWand),
         hidden: batch || save.mediaType !== "image",
         onClick: () => {
@@ -195,13 +196,15 @@ export function buildDetailItems({
             .then((result) =>
               notify({
                 id: "analyze-colors",
-                title: result.ok ? "Colors updated" : "Couldn't analyze colors",
+                title: result.ok
+                  ? t("colorsUpdatedMessage")
+                  : t("analyzeColorsFailedMessage"),
               }),
             );
         },
       },
       {
-        label: "Reset Loop Range",
+        label: t("resetLoopRangeLabel"),
         icon: glyph(IconArrowRotateAnticlockwise),
         hidden: !opened || !isGif,
         onClick: () => {
@@ -212,7 +215,7 @@ export function buildDetailItems({
         },
       },
       {
-        label: "Set Current Frame as Thumbnail",
+        label: t("setCurrentFrameAsThumbnailLabel"),
         icon: glyph(IconImagePlus),
         hidden: !opened || !isGif,
         onClick: () => {
@@ -233,14 +236,14 @@ export function buildDetailItems({
               if (!result.ok) {
                 notify({
                   id: "gif-thumb",
-                  title: "Couldn't set the current frame as thumbnail",
+                  title: t("setCurrentFrameAsThumbnailFailedMessage"),
                 });
               }
             });
         },
       },
       {
-        label: "Load Subtitles",
+        label: t("loadSubtitlesLabel"),
         icon: glyph(IconFile),
         hidden: !isVideo,
         onClick: () => {
@@ -250,14 +253,14 @@ export function buildDetailItems({
               if (!result.ok && result.reason !== "cancelled") {
                 notify({
                   id: "subtitles",
-                  title: "Couldn't load subtitles",
+                  title: t("loadSubtitlesFailedMessage"),
                 });
               }
             });
         },
       },
       {
-        label: "Download Video",
+        label: t("downloadVideoLabel"),
         icon: glyph(IconDownload),
         hidden: !canDownloadVideo,
         onClick: () => {
@@ -268,13 +271,13 @@ export function buildDetailItems({
                 id: "download-video",
                 title: result.ok
                   ? downloadVideoTitle(result.queued)
-                  : "Couldn't download video",
+                  : t("downloadVideoFailedMessage"),
               }),
             );
         },
       },
       {
-        label: "Remove Video",
+        label: t("removeVideoLabel"),
         icon: glyph(IconTrash),
         variant: "destructive",
         hidden: !canRemoveVideo,
@@ -284,13 +287,13 @@ export function buildDetailItems({
               id: "remove-video",
               title: result.ok
                 ? removeVideoTitle(result.removed)
-                : "Couldn't remove video",
+                : t("removeVideoFailedMessage"),
             }),
           );
         },
       },
       {
-        label: "Refresh Video Poster",
+        label: t("refreshVideoPosterLabel"),
         icon: glyph(IconRefresh),
         hidden: batch || !isVideo,
         onClick: () => {
@@ -300,8 +303,8 @@ export function buildDetailItems({
               notify({
                 id: "video-poster",
                 title: result.ok
-                  ? "Video poster refreshed"
-                  : "Couldn't refresh video poster",
+                  ? t("videoPosterRefreshedMessage")
+                  : t("refreshVideoPosterFailedMessage"),
               }),
             );
         },
@@ -309,7 +312,7 @@ export function buildDetailItems({
     ],
     file: [
       {
-        label: "Replace File",
+        label: t("replaceFileLabel"),
         icon: glyph(IconFile),
         hidden: batch || !hasFiles || allNotes,
         onClick: () => {
@@ -329,7 +332,7 @@ export function buildDetailItems({
     ],
     source: [
       {
-        label: "Refresh from Source",
+        label: t("refreshFromSourceLabel"),
         icon: glyph(IconRefresh),
         hidden: !hasUrl,
         shortcut: shortcutGlyphs("save.refresh"),
@@ -342,7 +345,7 @@ export function buildDetailItems({
         },
       },
       {
-        label: "Archive Site",
+        label: t("archiveSiteLabel"),
         icon: glyph(IconArchive),
         hidden: !archivable,
         onClick: () => {
@@ -353,14 +356,14 @@ export function buildDetailItems({
     ],
     thumbnail: [
       {
-        label: "View Thumbnail",
+        label: t("viewThumbnailLabel"),
         icon: glyph(IconArrowsExpandDiagonal),
         hidden: !canViewThumbnail,
         onClick: () => openThumbnailViewer(save.id),
       },
       { type: "separator" },
       {
-        label: "Set Thumbnail from File",
+        label: t("setThumbnailFromFileLabel"),
         icon: glyph(IconImagePlus),
         hidden: batch,
         onClick: () => {
@@ -368,7 +371,7 @@ export function buildDetailItems({
         },
       },
       {
-        label: "Set Thumbnail from Clipboard",
+        label: t("setThumbnailFromClipboardLabel"),
         icon: glyph(IconClipboardArrowIn),
         hidden: batch,
         onClick: () => {
@@ -378,14 +381,14 @@ export function buildDetailItems({
               if (!result.ok) {
                 notify({
                   id: "thumbnail-clipboard",
-                  title: "No image found on the clipboard",
+                  title: t("noClipboardImageMessage"),
                 });
               }
             });
         },
       },
       {
-        label: "Reset Thumbnail",
+        label: t("resetThumbnailLabel"),
         icon: glyph(IconImageMinus),
         variant: "destructive",
         hidden: batch || !canResetThumbnail,
@@ -397,7 +400,7 @@ export function buildDetailItems({
       },
       {
         type: "submenu",
-        label: "Thumbnail Background",
+        label: t("thumbnailBackgroundLabel"),
         icon: glyph(IconGrid),
         hidden: opened || batch,
         items: buildThumbnailBackgroundItems(),

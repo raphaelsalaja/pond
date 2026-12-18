@@ -1,10 +1,13 @@
 import { IconMagnifier } from "@pond/icons";
 import { Button, Empty, EmptyPreview } from "@pond/ui";
+import { messages } from "@shared/i18n";
+
+const t = messages("search");
 
 interface MatchesEmptyProps {
   query?: string;
   filtered?: boolean;
-  /** Counted noun the filters hide, like "12 sources". */
+  /** Counted noun the filters hide, like "12 sources", in the active language. */
   hidden?: string;
   onReset?: () => void;
 }
@@ -12,27 +15,27 @@ interface MatchesEmptyProps {
 function copy(query: string, filtered: boolean, hidden?: string) {
   if (query && filtered) {
     return {
-      description: "Nothing matches this search with your filters on.",
-      action: "Clear Search and Filters",
+      description: t("searchAndFiltersDescription"),
+      action: t("clearSearchAndFiltersLabel"),
     };
   }
   if (filtered) {
     return {
       description: hidden
-        ? `Your filters hide ${hidden}.`
-        : "Nothing matches your filters.",
-      action: "Clear Filters",
+        ? t("filtersHideDescription", { hidden })
+        : t("filtersDescription"),
+      action: t("clearFiltersLabel"),
     };
   }
   if (query) {
     return {
-      description: "Check the spelling or try another word.",
-      action: "Clear Search",
+      description: t("searchDescription"),
+      action: t("clearSearchLabel"),
     };
   }
   return {
-    description: "Try a different search or clear the filters.",
-    action: "Clear Search and Filters",
+    description: t("emptyDescription"),
+    action: t("clearSearchAndFiltersLabel"),
   };
 }
 
@@ -58,7 +61,9 @@ export function MatchesEmpty({
         </EmptyPreview.Root>
       </Empty.Media>
       <Empty.Title>
-        {trimmed ? `No Results for “${trimmed}”` : "No Results Found"}
+        {trimmed
+          ? t("noResultsForTitle", { query: trimmed })
+          : t("noResultsTitle")}
       </Empty.Title>
       <Empty.Description>{content.description}</Empty.Description>
       {onReset ? (

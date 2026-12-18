@@ -1,9 +1,12 @@
 import { Button, Keyboard, PickerPanel } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import { useEffect, useId, useState } from "react";
 import type { CSSProperties, KeyboardEvent } from "react";
 import { FolderIcon, folderColorCss } from "@/shared/lib/folder-icons";
 import type { FolderMenuItem } from "../folder-menu";
 import styles from "./styles.module.css";
+
+const t = messages("saveDetails");
 
 /** Digit keys 1 through 9 each pick one destination, so the list stops there. */
 const RECENT_FOLDER_LIMIT = 9;
@@ -72,13 +75,13 @@ export function RecentFolderMenu({
   return (
     <PickerPanel.Surface className={styles.root}>
       <PickerPanel.Header className={styles.header}>
-        <span className={styles.title}>Add to Recent Folder</span>
+        <span className={styles.title}>{t("addToRecentFolderTitle")}</span>
       </PickerPanel.Header>
       <PickerPanel.Collection
         id={listId}
         className={styles.list}
         role="listbox"
-        aria-label="Recent Folders"
+        aria-label={t("recentFoldersLabel")}
         aria-activedescendant={activeOption}
         tabIndex={0}
         onKeyDown={onKeyDown}
@@ -92,7 +95,7 @@ export function RecentFolderMenu({
               active={index === activeIndex}
               aria-selected={index === activeIndex}
               aria-disabled={added || undefined}
-              aria-description={added ? "Already added" : undefined}
+              aria-description={added ? t("alreadyAddedMessage") : undefined}
               data-disabled={added || undefined}
               className={styles.row}
               onPointerMove={() => setActive(index)}
@@ -112,13 +115,13 @@ export function RecentFolderMenu({
         })}
         {!shown.length ? (
           <PickerPanel.Empty>
-            Folders you add Saves to show up here.
+            {t("recentFoldersEmptyMessage")}
           </PickerPanel.Empty>
         ) : null}
       </PickerPanel.Collection>
       <PickerPanel.Footer className={styles.footer}>
         <Button size="xs" variant="ghost" onClick={onShowAll}>
-          All Folders
+          {t("allFoldersLabel")}
         </Button>
       </PickerPanel.Footer>
     </PickerPanel.Surface>

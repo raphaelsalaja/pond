@@ -1,4 +1,5 @@
 import { Button, Dialog, Field, Input } from "@pond/ui";
+import { messages } from "@shared/i18n";
 import type { QueryInput, QueryResult } from "@shared/query-contracts";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
@@ -9,6 +10,8 @@ import { sourceDetail } from "@/features/sources/state/source-detail";
 import { sourceFlow } from "@/features/sources/state/source-flow";
 import { gentleSpring } from "@/shared/lib/motion";
 import styles from "./styles.module.css";
+
+const t = messages("sources");
 
 type ConnectInput = QueryInput<"accounts.connectMymind">;
 type ConnectResult = QueryResult<"accounts.connectMymind">;
@@ -81,7 +84,7 @@ export function MymindConnectForm({
       onConnected(result.account.id);
     } catch {
       if (revision === request.current) {
-        setError("Pond could not connect to mymind. Try again.");
+        setError(t("mymindConnectFailedMessage"));
       }
     } finally {
       submitting.current = false;
@@ -93,23 +96,20 @@ export function MymindConnectForm({
     <>
       <Dialog.Header>
         <Dialog.Title>
-          {accountId ? "Reconnect mymind" : "Connect mymind"}
+          {accountId ? t("mymindReconnectTitle") : t("connectMymindTitle")}
         </Dialog.Title>
         <Dialog.Close />
       </Dialog.Header>
       <Dialog.Viewport>
         <div className={styles.body}>
-          <p className={styles.description}>
-            Pond imports items you save in mymind after you connect. To import
-            older items, use your mymind export.
-          </p>
+          <p className={styles.description}>{t("mymindIntroDescription")}</p>
           <Button
             size="sm"
             variant="secondary"
             disabled={busy}
             onClick={() => void importOlder()}
           >
-            Import mymind Export
+            {t("importMymindExportLabel")}
           </Button>
           <form
             id={FORM_ID}
@@ -120,18 +120,18 @@ export function MymindConnectForm({
             }}
           >
             <p className={styles.description}>
-              Create a read-only key in mymind, then enter its ID and secret.{" "}
+              {t("mymindKeyDescription")}{" "}
               <Button
                 type="button"
                 size="xs"
                 variant="link"
                 onClick={openExtensions}
               >
-                Open mymind Extensions
+                {t("openMymindExtensionsLabel")}
               </Button>
             </p>
             <Field.Root>
-              <Field.Label>Key ID</Field.Label>
+              <Field.Label>{t("keyIdLabel")}</Field.Label>
               <Input.Root>
                 <Input.Field
                   autoFocus
@@ -145,7 +145,7 @@ export function MymindConnectForm({
               </Input.Root>
             </Field.Root>
             <Field.Root>
-              <Field.Label>Key Secret</Field.Label>
+              <Field.Label>{t("keySecretLabel")}</Field.Label>
               <Input.Root>
                 <Input.Field
                   type="password"
@@ -180,7 +180,7 @@ export function MymindConnectForm({
           loading={busy}
           disabled={!active || busy || !kid.trim() || !secret.trim()}
         >
-          {accountId ? "Reconnect" : "Connect"}
+          {accountId ? t("reconnectLabel") : t("connectLabel")}
         </Button>
       </Dialog.Footer>
     </>
