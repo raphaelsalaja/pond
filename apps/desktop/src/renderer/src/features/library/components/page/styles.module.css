@@ -57,3 +57,27 @@
   min-height: 0;
   background: var(--ds-background-primary);
 }
+
+/* Beside the viewer, the search bar keeps the grid's width and the viewer's tools sit above the viewer. */
+.split {
+  display: flex;
+  flex-direction: row;
+  min-width: 0;
+}
+
+.split > .search {
+  flex: 1;
+  min-width: 0;
+}
+
+.split > .viewer-pane {
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  width: var(--save-split-width, 50%);
+  height: var(--window-header-height);
+  padding-inline: var(--window-inset);
+  border-bottom: var(--ds-border-width) solid var(--ds-border-subtle);
+  border-left: var(--ds-border-width) solid var(--ds-border-subtle);
+}

@@ -1,6 +1,7 @@
 import { ensureSaves } from "@/features/saves/lib/ensure-saves";
 import { noteDock } from "@/features/saves/state/note-dock";
 import { resultNavigation } from "@/features/saves/state/result-navigation";
+import { saveSplit } from "@/features/saves/state/save-split";
 import { primarySelection, selection } from "@/features/saves/state/selection";
 import { searchText } from "@/features/search/schemas";
 import { useRouteLocation } from "@/shared/hooks/use-route-location";
@@ -24,6 +25,11 @@ export function openSaveId(): string | null {
   return saveIdFromSearch(latestSearch());
 }
 
+/** The docked Note while its pane shows. The split hides the pane, so there the Note opens in the viewer like any Save. */
+function paneNoteId(): string | null {
+  return saveSplit.active() ? null : noteDock.get();
+}
+
 /**
  * Opens over the current route, so closing returns to exactly what was behind it.
  * The docked Note keeps its one editing session in the pane, so opening it focuses the pane instead.
@@ -32,7 +38,7 @@ export function openSave(
   id: string,
   options: { replace?: boolean } = {},
 ): void {
-  if (id === noteDock.get()) {
+  if (id === paneNoteId()) {
     noteDock.focus();
     return;
   }
@@ -46,7 +52,7 @@ export function openSave(
 export function followDeparture(id: string): () => void {
   return resultNavigation.watchDeparture(id, (next) => {
     if (selection.getCursor() !== id) return;
-    if (next && next !== noteDock.get()) openSave(next, { replace: true });
+    if (next && next !== paneNoteId()) openSave(next, { replace: true });
     else closeSave();
   });
 }
@@ -58,7 +64,7 @@ export function followDeparture(id: string): () => void {
 export function stepSave(id: string, delta: number): void {
   void resultNavigation.next(id, delta).then(async (found) => {
     const next =
-      found !== null && found === noteDock.get()
+      found !== null && found === paneNoteId()
         ? await resultNavigation.next(found, delta)
         : found;
     if (!next || selection.getCursor() !== id) return;

@@ -2,12 +2,11 @@ import { Button, Tooltip } from "@pond/ui";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { libraryChrome } from "@/features/library/state/library-chrome";
+import { saveSplit } from "@/features/saves/navigation";
 import { ShortcutKeys } from "@/shared/components/shortcut-keys";
 import styles from "./styles.module.css";
 
 const EASE = [0.25, 0.1, 0.25, 1] as const;
-
-type Side = "left" | "right";
 
 const SIDES = {
   left: {
@@ -22,7 +21,16 @@ const SIDES = {
     shortcut: "view.inspector",
     toggle: () => libraryChrome.toggleDetails(),
   },
+  /** The divider between the grid and an open Save beside it. */
+  split: {
+    x: 9,
+    label: "Toggle Split View",
+    shortcut: "view.split",
+    toggle: () => saveSplit.toggle(),
+  },
 } as const;
+
+type Side = keyof typeof SIDES;
 
 function Glyph({ open, side }: { open: boolean; side: Side }) {
   const inset = open ? 5.75 : 7.5;

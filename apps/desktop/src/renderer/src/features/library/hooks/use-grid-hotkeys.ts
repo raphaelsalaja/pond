@@ -9,11 +9,13 @@ import {
   selectResults,
 } from "@/features/saves";
 import {
+  closeSave,
   noteDock,
   openSave,
   openSaveId,
   primarySelection,
   resultNavigation,
+  saveSplit,
   selection,
 } from "@/features/saves/navigation";
 import { ensureSaves } from "@/features/saves/pool";
@@ -30,8 +32,15 @@ function canNavigate(event: KeyboardEvent): boolean {
     !event.isComposing &&
     !eventFromEditable(event) &&
     collectionOwnsKeyboard() &&
-    !openSaveId()
+    (!openSaveId() || saveSplit.active())
   );
+}
+
+/** Moves focus into the viewer beside the grid. */
+function focusSplitViewer(): void {
+  document
+    .querySelector<HTMLElement>("[data-save-split] [data-save-details]")
+    ?.focus({ preventScroll: true });
 }
 
 export function useGridHotkeys(filteredIds: ReadonlyArray<string>): void {
@@ -246,7 +255,8 @@ export function useGridHotkeys(filteredIds: ReadonlyArray<string>): void {
           const cursor = selection.getCursor();
           if (!cursor || !idsRef.current.includes(cursor)) return;
           event.preventDefault();
-          openSave(cursor);
+          if (saveSplit.active() && openSaveId() === cursor) focusSplitViewer();
+          else openSave(cursor);
         },
       },
       {
@@ -263,6 +273,11 @@ export function useGridHotkeys(filteredIds: ReadonlyArray<string>): void {
         callback: (event) => {
           if (!canNavigate(event)) return;
           event.preventDefault();
+          /** Beside the viewer, Esc closes it first and keeps the selection. */
+          if (openSaveId()) {
+            closeSave();
+            return;
+          }
           clearSaveSelection();
           noteDock.focus();
         },

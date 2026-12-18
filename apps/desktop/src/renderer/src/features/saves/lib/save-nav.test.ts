@@ -4,6 +4,7 @@ import { normalise, SavePatchSchema } from "@/features/saves/lib/reconcile";
 import { noteDock } from "@/features/saves/state/note-dock";
 import { pool } from "@/features/saves/state/pool";
 import { resultNavigation } from "@/features/saves/state/result-navigation";
+import { saveSplit } from "@/features/saves/state/save-split";
 import { primarySelection, selection } from "@/features/saves/state/selection";
 import { openSave, stepSave } from "./save-nav";
 
@@ -23,6 +24,7 @@ describe("opening Saves beside a docked Note", () => {
 
   afterEach(() => {
     noteDock.undock();
+    saveSplit.setActive(false);
     pool.clear();
     resultNavigation.setSource({ key: "empty", ids: [] });
     selection.clear();
@@ -61,6 +63,34 @@ describe("opening Saves beside a docked Note", () => {
 
   it("steps onto a Note that is not docked", async () => {
     const router = await openLibraryAt("/?save=a");
+    selection.setCursor("a");
+    stepSave("a", 1);
+    await vi.waitFor(() =>
+      expect(currentLocation(router).search.save).toBe("note"),
+    );
+  });
+
+  it("opens the docked Note in the viewer while the split hides its pane", async () => {
+    const router = await openLibraryAt("/?save=a");
+    const focus = vi.fn();
+    noteDock.dock("note");
+    saveSplit.setActive(true);
+    const stop = noteDock.onFocus("note", focus);
+    try {
+      openSave("note");
+      expect(focus).not.toHaveBeenCalled();
+      await vi.waitFor(() =>
+        expect(currentLocation(router).search.save).toBe("note"),
+      );
+    } finally {
+      stop();
+    }
+  });
+
+  it("steps onto the docked Note while the split hides its pane", async () => {
+    const router = await openLibraryAt("/?save=a");
+    noteDock.dock("note");
+    saveSplit.setActive(true);
     selection.setCursor("a");
     stepSave("a", 1);
     await vi.waitFor(() =>

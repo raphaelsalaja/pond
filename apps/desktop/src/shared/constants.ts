@@ -129,6 +129,7 @@ export type MenuActionId =
   | "selection.clear"
   | "selection.invert"
   | "view.inspector.toggle"
+  | "view.split.toggle"
   | "view.layout.cycle"
   | "view.zoom-in"
   | "view.zoom-out"

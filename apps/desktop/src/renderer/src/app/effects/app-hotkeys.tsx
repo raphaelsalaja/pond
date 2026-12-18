@@ -35,6 +35,7 @@ import {
   saveOwnsKeyboard,
 } from "@/features/saves/lib/keyboard-owner";
 import { inspect } from "@/features/saves/state/inspect";
+import { saveSplit } from "@/features/saves/state/save-split";
 import { openSources } from "@/features/sources/lib/open";
 import { getAppHistory } from "@/shared/lib/app-router";
 import {
@@ -250,6 +251,11 @@ export function AppHotkeys() {
       {
         hotkey: bindingKeys(shortcuts, "view.inspector"),
         callback: () => libraryChrome.toggleDetails(),
+        options: { ignoreInputs: true },
+      },
+      {
+        hotkey: bindingKeys(shortcuts, "view.split"),
+        callback: () => saveSplit.toggle(),
         options: { ignoreInputs: true },
       },
       {

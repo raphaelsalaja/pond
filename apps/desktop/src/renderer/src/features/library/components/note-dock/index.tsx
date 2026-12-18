@@ -113,12 +113,12 @@ function Pane({ children }: { children: ReactNode }) {
 /**
  * The Save the viewer shows. The docked Note keeps its one editing session in
  * the pane, so a link or history entry that opens it in the viewer focuses
- * the pane instead.
+ * the pane instead. The split hides the pane, so there it opens like any Save.
  */
-export function useViewerSaveId(): string | null {
+export function useViewerSaveId(split = false): string | null {
   const open = useOpenSaveId();
   const docked = useDockedNoteId();
-  const toDock = open !== null && open === docked;
+  const toDock = !split && open !== null && open === docked;
   useEffect(() => {
     if (!toDock) return;
     closeSave({ replace: true });

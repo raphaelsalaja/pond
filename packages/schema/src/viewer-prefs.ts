@@ -62,4 +62,8 @@ export const ViewerPrefsSchema = z.object({
   noteTypeface: z.enum(["sans", "serif", "mono"]).catch("sans"),
   noteTextSize: z.enum(["small", "default", "large"]).catch("default"),
   noteWidth: z.enum(["readable", "full"]).catch("readable"),
+  /** How an open Save shares the Library: `off` covers the grid, `side` shows it beside the grid. */
+  splitLayout: z.enum(["off", "side"]).catch("off"),
+  /** The viewer pane's width in the split, in pixels; `null` keeps its default share of the row. */
+  splitWidth: z.number().int().positive().nullable().catch(null),
 });
