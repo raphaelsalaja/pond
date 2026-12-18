@@ -6,6 +6,7 @@ import { Button, Keyboard, PickerPanel, usePickerCursor } from "@pond/ui";
 import type { PickerSelectionState } from "@pond/ui";
 import { useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent } from "react";
+import { hasFolderNamed } from "@/features/saves/lib/folder-actions";
 import { FolderIcon, folderColorCss } from "@/shared/lib/folder-icons";
 import type { FolderIconId } from "@/shared/lib/folder-icons";
 import { formatPlural } from "@/shared/lib/format";
@@ -167,9 +168,7 @@ export function FolderMenu({
     if (normalizedQuery) return searchFolders(flat, normalizedQuery);
     return visibleTree(tree, collapsed);
   }, [collapsed, flat, normalizedQuery, tree]);
-  const exactMatch = flat.some(
-    (folder) => folder.name.toLowerCase() === normalizedQuery,
-  );
+  const exactMatch = hasFolderNamed(flat, normalizedQuery);
   const rows = useMemo<Array<FolderPickerRow>>(() => {
     const folderRows = foldersForScope.map((folder) => ({
       id: `folder-${folder.id}`,

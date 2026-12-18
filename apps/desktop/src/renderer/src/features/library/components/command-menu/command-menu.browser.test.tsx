@@ -9,6 +9,7 @@ import "@/app/effects/save-library-bridge";
 import { createLibraryTestRouter } from "@/app/test/library-router";
 import { useCommandContext } from "@/features/library/state/command-context";
 import { commandMenu } from "@/features/library/state/command-menu";
+import { folders } from "@/features/library/state/folders";
 import { clearRecents, normalise, useTrackVisit } from "@/features/saves";
 import { resultNavigation, selection } from "@/features/saves/navigation";
 import { pool } from "@/features/saves/pool";
@@ -138,6 +139,23 @@ function active(): string | null {
 
 function optionIds(): Array<string> {
   return [...document.querySelectorAll('[role="option"]')].map((el) => el.id);
+}
+
+function optionLabels(): Array<string> {
+  return [...document.querySelectorAll('[role="option"]')].map(
+    (el) => el.textContent ?? "",
+  );
+}
+
+function folder(id: string, name: string, parentId: string | null) {
+  return {
+    id,
+    name,
+    parentId,
+    color: null,
+    sortOrder: 0,
+    createdAt: new Date(0),
+  };
 }
 
 async function type(value: string) {
@@ -295,6 +313,72 @@ describe("command menu", () => {
     expect(first?.textContent).toContain("Copy Pond Link");
     expect(first?.textContent).toContain("Copy Options");
     expect(document.body.textContent).toContain("1 Selected");
+  });
+
+  describe("Add to Folders", () => {
+    const created: Array<unknown> = [];
+
+    beforeEach(async () => {
+      created.length = 0;
+      bridge.use({
+        query: {
+          "folders.list": () => [
+            folder("design", "Design", null),
+            folder("work", "Work", null),
+            folder("refs", "Refs", "work"),
+          ],
+          "folders.memberships": () => [],
+          "folders.createWithSaves": (request) => {
+            created.push(request);
+            return {
+              ...folder("new", request.name, null),
+              undoId: null,
+            };
+          },
+        },
+      });
+      await act(async () => folders.refresh());
+      selection.set(["save-1"]);
+      await open();
+      await type("add to folders");
+      await press("Enter");
+      expect(document.body.textContent).toContain("Design");
+    });
+
+    it("creates a folder named by the search with the Saves in one step", async () => {
+      await type("Moodboards");
+      expect(optionLabels()).toEqual(["Create “Moodboards”"]);
+      await press("Enter");
+      await nextFrame();
+      await wait(0);
+      expect(created).toEqual([
+        { name: "Moodboards", parentId: null, saveIds: ["save-1"] },
+      ]);
+    });
+
+    it("offers Create below partial matches", async () => {
+      await type("des");
+      expect(optionLabels().at(-1)).toBe("Create “des”");
+      expect(optionLabels()[0]).toContain("Design");
+    });
+
+    it("hides Create when a folder has the name, nested or in another case", async () => {
+      await type("design");
+      expect(optionLabels().some((label) => label.startsWith("Create"))).toBe(
+        false,
+      );
+      await type("REFS");
+      expect(optionLabels().some((label) => label.startsWith("Create"))).toBe(
+        false,
+      );
+    });
+
+    it("keeps New Folder only while the search is empty", async () => {
+      expect(optionLabels()).toContain("New Folder");
+      await type("new folder");
+      expect(optionLabels()).not.toContain("New Folder");
+      expect(optionLabels().at(-1)).toBe("Create “new folder”");
+    });
   });
 
   it("acts on the open Save without a selection", async () => {

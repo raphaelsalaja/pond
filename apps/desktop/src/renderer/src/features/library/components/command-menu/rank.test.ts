@@ -60,4 +60,15 @@ describe("rankEntries", () => {
       "1 Selected: Copy Pond Link (Copy Options)",
     );
   });
+
+  it("drops entries hidden while searching once you type", () => {
+    const idle: MenuEntry = {
+      ...folder,
+      id: "new",
+      label: "New Folder",
+      hideWhileSearching: true,
+    };
+    expect(rankEntries([idle], "")).toHaveLength(1);
+    expect(rankEntries([idle], "new folder")).toEqual([]);
+  });
 });
