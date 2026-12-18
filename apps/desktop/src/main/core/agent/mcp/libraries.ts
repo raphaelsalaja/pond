@@ -14,6 +14,7 @@ import { wrapSqlite } from "../../../database/client";
 import { guestLibrary } from "../../../database/guest";
 import { registerPondFunctions } from "../../../database/pond-schema";
 import { readLibraryId } from "../../../lib/library-id";
+import { PondError } from "../../../lib/pond-error";
 import { libraryPaths, mcpPaths } from "../../../paths";
 import { isProcessAlive } from "../../../single-instance";
 import { pendingRequests } from "../../library-sync/publish-request";
@@ -170,12 +171,13 @@ export async function editLibrary(
         denied = failure("forbidden", MCP_ACCESS_OFF.edit);
       if (denied) throw new Error("Library access changed.");
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof PondError) return failure(error.code, error.message);
     return (
       denied ??
       failure(
         "operation_failed",
-        "Could not queue the request. Check the file and Library permissions.",
+        "Could not complete the change. Check Library permissions and try again.",
       )
     );
   }

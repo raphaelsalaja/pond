@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
+import { constants, createWriteStream } from "node:fs";
 import {
-  copyFile,
+  open,
   lstat,
   mkdir,
   mkdtemp,
@@ -10,6 +11,8 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { basename, isAbsolute, join } from "node:path";
+import { pipeline } from "node:stream/promises";
+import { PondError } from "../../lib/pond-error";
 import {
   MCP_DEVICE,
   REQUEST_FILE,
@@ -21,16 +24,52 @@ import type { SaveRequest } from "./request-format";
 
 export type Capture = { url: string } | { filePath: string };
 
-export async function captureFileName(path: string) {
+function invalidFile() {
+  return new PondError(
+    "invalid_request",
+    "Provide an absolute path to an existing, readable, non-hidden regular file. Symbolic links and request.json are not supported.",
+  );
+}
+
+export async function validateCaptureFile(path: string) {
   const name = basename(path);
   if (
     !isAbsolute(path) ||
     !isPlainName(name) ||
-    name.toLowerCase() === REQUEST_FILE ||
-    !(await lstat(path)).isFile()
+    name.toLowerCase() === REQUEST_FILE
   )
-    throw new Error("Choose a regular, visible file.");
-  return name;
+    throw invalidFile();
+  const stat = await lstat(path).catch(() => null);
+  if (!stat?.isFile()) throw invalidFile();
+  return stat;
+}
+
+async function copyCapture(
+  path: string,
+  target: string,
+  expected: Awaited<ReturnType<typeof validateCaptureFile>>,
+) {
+  /** Pin the checked file through the copy, even if the path is replaced. */
+  const source = await open(
+    path,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  ).catch(() => null);
+  if (!source) throw invalidFile();
+  try {
+    const stat = await source.stat();
+    if (
+      !stat.isFile() ||
+      stat.dev !== expected.dev ||
+      stat.ino !== expected.ino
+    )
+      throw invalidFile();
+    await pipeline(
+      source.createReadStream({ autoClose: false }),
+      createWriteStream(target, { flags: "wx" }),
+    );
+  } finally {
+    await source.close();
+  }
 }
 
 async function requestDirectory(root: string) {
@@ -80,13 +119,20 @@ async function publish(
   capture: Capture,
   authorize: () => Promise<void>,
 ) {
+  const file =
+    "filePath" in capture
+      ? {
+          path: capture.filePath,
+          stat: await validateCaptureFile(capture.filePath),
+        }
+      : null;
   const createdAt = new Date().toISOString();
   const request: SaveRequest =
     "url" in capture
       ? { kind: "link", url: capture.url, createdAt, deviceName: MCP_DEVICE }
       : {
           kind: "files",
-          files: [await captureFileName(capture.filePath)],
+          files: [basename(capture.filePath)],
           createdAt,
           deviceName: MCP_DEVICE,
         };
@@ -108,8 +154,8 @@ async function publish(
   const stage = await mkdtemp(join(dir, ".mcp-"));
   const target = join(dir, id);
   try {
-    if ("filePath" in capture)
-      await copyFile(capture.filePath, join(stage, basename(capture.filePath)));
+    if (file)
+      await copyCapture(file.path, join(stage, basename(file.path)), file.stat);
     await writeFile(join(stage, REQUEST_FILE), JSON.stringify(request), {
       flag: "wx",
     });

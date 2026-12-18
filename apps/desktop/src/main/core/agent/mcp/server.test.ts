@@ -725,6 +725,27 @@ it.skipIf(!nativeSqliteAvailable())(
       })
         .png()
         .toFile(filePath);
+      const hidden = join(root, ".hidden.png");
+      const symlink = join(root, "linked.png");
+      writeFileSync(hidden, "hidden");
+      symlinkSync(filePath, symlink);
+      for (const invalid of [
+        join(root, "missing.png"),
+        symlink,
+        root,
+        hidden,
+        "sample.png",
+      ]) {
+        for (const library of ["active", "closed"]) {
+          expect(
+            await tool("save", { library, filePath: invalid }),
+            invalid,
+          ).toMatchObject({
+            reason: "invalid_request",
+            error: expect.stringContaining("absolute path"),
+          });
+        }
+      }
       expect(await tool("save", { library: "active", filePath })).toMatchObject(
         { status: "saved", saveId: expect.any(String) },
       );
