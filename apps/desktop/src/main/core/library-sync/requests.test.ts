@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from "node:fs";
 import {
   existsSync,
   mkdirSync,
@@ -8,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { pendingRequests, publishRequest } from "./publish-request";
 import { processRequests } from "./requests";
 import type { RequestHandlers } from "./requests";
 
@@ -165,4 +167,45 @@ describe("processRequests", () => {
     const { handlers } = recorder();
     expect(await processRequests(library({}), handlers)).toBe(0);
   });
+});
+
+it("publishes one pending link and lets the existing consumer take it", async () => {
+  const root = library({});
+  const url = "https://example.org/article";
+  const submit = () => publishRequest(root, { url }, async () => {});
+  const [first, second] = await Promise.all([submit(), submit()]);
+  expect(first).toMatch(/^[a-f0-9]{32}$/);
+  expect(second).toBe(first);
+  expect(await pendingRequests(root)).toEqual([
+    {
+      requestId: first,
+      kind: "link",
+      url,
+      createdAt: expect.any(String),
+      deviceName: "Pond MCP",
+    },
+  ]);
+  const { handlers, links } = recorder();
+  expect(await processRequests(root, handlers)).toBe(1);
+  expect(links).toEqual([url]);
+  expect(await pendingRequests(root)).toEqual([]);
+});
+
+it("keeps staged bytes invisible and cleans up an interrupted publication", async () => {
+  const root = library({});
+  const filePath = join(root, "sample.txt");
+  writeFileSync(filePath, "sample");
+  await expect(
+    publishRequest(root, { filePath }, async () => {
+      expect(await pendingRequests(root)).toEqual([]);
+      expect(await processRequests(root, recorder().handlers)).toBe(0);
+      throw new Error("interrupted");
+    }),
+  ).rejects.toThrow("interrupted");
+  expect(readdirSync(join(root, "requests"))).toEqual([]);
+  const id = await publishRequest(root, { filePath }, async () => {});
+  rmSync(filePath);
+  expect(readFileSync(join(root, "requests", id, "sample.txt"), "utf8")).toBe(
+    "sample",
+  );
 });
