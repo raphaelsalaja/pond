@@ -21,6 +21,7 @@ import {
   noteAt,
   pasteOf,
   placeExcerpts,
+  originalFrame,
   placeSaves,
   placeSavesBeside,
   reorder,
@@ -159,6 +160,58 @@ describe("canvas document", () => {
       [312, -240],
       [-552, 24],
     ]);
+  });
+
+  it("shapes each Save like its image and stacks each under the shortest column", () => {
+    const look = {
+      hideDetails: true,
+      lockAspect: true,
+      aspects: new Map([
+        ["wide", 1.5],
+        ["tall", 0.5],
+        ["square", 1],
+      ]),
+    };
+    const ids = ["wide", "tall", "square", "plain", "next"];
+    const placed = placeSaves(ids, { x: 0, y: 0 }, look);
+    expect(placed.map((item) => [item.width, item.height])).toEqual([
+      [240, 160],
+      [240, 480],
+      [240, 240],
+      [240, 158],
+      [240, 158],
+    ]);
+    for (const item of placed) {
+      expect(item).toMatchObject({ hideDetails: true, lockAspect: true });
+    }
+    const [, , , plain, next] = placed;
+    expect(next?.x).toBe(plain?.x);
+    expect(next?.y).toBe((plain?.y ?? 0) + 158 + 48);
+  });
+
+  it("keeps the caption under a shaped Save while details show", () => {
+    const look = {
+      hideDetails: false,
+      lockAspect: false,
+      aspects: new Map([["wide", 2]]),
+    };
+    const [card] = placeSaves(["wide"], { x: 0, y: 0 }, look);
+    expect(card).toMatchObject({ width: 240, height: 120 + 58 });
+    expect(card).not.toHaveProperty("hideDetails");
+    expect(card).not.toHaveProperty("lockAspect");
+  });
+
+  it("puts a Save back at its image's shape, as cropped, under the same caption", () => {
+    const box = { x: 10, y: 20, width: 300, height: 400 };
+    expect(originalFrame(box, 1.5, undefined, 40)).toEqual({
+      ...box,
+      height: 200 + 40,
+    });
+    const halfWide = { x: 0, y: 0, width: 0.5, height: 1 };
+    expect(originalFrame(box, 1.5, halfWide, 0)).toEqual({
+      ...box,
+      height: 400,
+    });
   });
 
   it("places a folder's Saves to the right of existing work without covering it", () => {

@@ -4,6 +4,7 @@ import {
   aspectDimsFor,
   aspectFor,
   clampRatio,
+  knownAspectFor,
   layoutAspectFor,
   recordAspect,
 } from "./aspect";
@@ -181,5 +182,20 @@ describe("clampRatio", () => {
   it("clamps extreme panoramas and portraits", () => {
     expect(clampRatio(4000, 100)).toBeCloseTo(2.5);
     expect(clampRatio(100, 4000)).toBeCloseTo(0.4);
+  });
+});
+
+describe("knownAspectFor", () => {
+  it("gives the stored shape and nothing while the size is unknown", () => {
+    expect(
+      knownAspectFor(save({ id: "known-wide", width: 1600, height: 800 })),
+    ).toBe(2);
+    expect(knownAspectFor(save({ id: "known-none" }))).toBeNull();
+  });
+
+  it("gives a thumbnail's measured shape once it has loaded", () => {
+    const measured = save({ id: "known-measured" });
+    recordAspect("known-measured", 900, 1200);
+    expect(knownAspectFor(measured)).toBeCloseTo(0.75);
   });
 });

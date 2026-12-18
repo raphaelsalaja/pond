@@ -68,7 +68,11 @@ export function cornerAt(box: Box, rotation: number, corner: Corner) {
   };
 }
 
-/** Resizes a turned box from one corner while the opposite corner stays put on screen. */
+/**
+ * Resizes a turned box from one corner while the opposite corner stays put on screen.
+ * Keeping the aspect scales everything but `fixed`, a strip of the height that stays
+ * as tall at any size, such as a Save's caption under its image.
+ */
 export function resizeTurned(
   box: Box,
   rotation: number,
@@ -76,6 +80,7 @@ export function resizeTurned(
   point: XYPosition,
   min: Size,
   keepAspect: boolean,
+  fixed = 0,
 ): Box {
   const radians = (rotation * Math.PI) / 180;
   const signs = signsOf(corner);
@@ -87,14 +92,16 @@ export function resizeTurned(
   let width = Math.max(min.width, signs.x * local.x);
   let height = Math.max(min.height, signs.y * local.y);
   if (keepAspect) {
+    const strip = fixed < box.height ? fixed : 0;
+    const media = box.height - strip;
     const scale = Math.max(
       width / box.width,
-      height / box.height,
+      (height - strip) / media,
       min.width / box.width,
-      min.height / box.height,
+      (min.height - strip) / media,
     );
     width = box.width * scale;
-    height = box.height * scale;
+    height = media * scale + strip;
   }
   const offset = turn(
     { x: (signs.x * width) / 2, y: (signs.y * height) / 2 },

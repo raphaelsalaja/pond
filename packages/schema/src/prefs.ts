@@ -235,6 +235,12 @@ const trash = z.object({
 /** Defaults a new Canvas starts with; each Canvas keeps its own copy afterwards. */
 const canvas = z.object({
   grid: z.boolean().catch(true),
+  /** New Saves show only their image. */
+  hideDetails: z.boolean().catch(false),
+  /** New Saves take their image's shape instead of the default card. */
+  originalAspect: z.boolean().catch(false),
+  /** New Saves keep their shape while resized. */
+  lockAspect: z.boolean().catch(false),
 });
 
 const inbox = z.object({

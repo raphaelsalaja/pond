@@ -15,6 +15,10 @@ interface AffordanceProps {
   frame: Box;
   rotation: number | undefined;
   min: Size;
+  /** Resizes keep the item's proportions, as if Shift were held. */
+  keepAspect?: boolean;
+  /** Height that stays as tall while the rest scales, read when a resize starts. */
+  fixedHeight?: () => number;
   onStart: () => void;
   onRotate: (rotation: number | undefined) => void;
   onResize: (frame: Box) => void;
@@ -22,13 +26,15 @@ interface AffordanceProps {
 
 type Grab =
   | { kind: "turn"; angle: number; rotation: number }
-  | { kind: "size"; corner: Corner; frame: Box };
+  | { kind: "size"; corner: Corner; frame: Box; fixed: number };
 
 /** Rotation zones sit past each corner; a turned item also gets corner handles that turn with it. */
 export function Affordance({
   frame,
   rotation,
   min,
+  keepAspect = false,
+  fixedHeight,
   onStart,
   onRotate,
   onResize,
@@ -77,7 +83,8 @@ export function Affordance({
         current.corner,
         pointAt(event),
         min,
-        event.shiftKey,
+        keepAspect || event.shiftKey,
+        keepAspect ? current.fixed : 0,
       ),
     );
   };
@@ -122,7 +129,7 @@ export function Affordance({
           />
         );
       })}
-      {angle
+      {angle || keepAspect
         ? CORNERS.map((corner) => {
             const point = cornerAt(frame, angle, corner);
             return (
@@ -136,7 +143,12 @@ export function Affordance({
                   transform: `translate(${point.x}px, ${point.y}px) translate(-50%, -50%) scale(${1 / zoom}) rotate(${angle}deg)`,
                 }}
                 onPointerDown={(event) =>
-                  begin(event, { kind: "size", corner, frame })
+                  begin(event, {
+                    kind: "size",
+                    corner,
+                    frame,
+                    fixed: fixedHeight?.() ?? 0,
+                  })
                 }
                 onPointerMove={move}
                 onPointerUp={end}

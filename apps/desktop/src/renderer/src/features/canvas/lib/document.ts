@@ -1,4 +1,5 @@
 import { CANVAS_SIDES, saveGridColumns } from "@shared/canvas-contracts";
+import type { CanvasCrop } from "@shared/canvas-contracts";
 import type {
   CanvasCap,
   CanvasColor,
@@ -9,6 +10,14 @@ import type {
   CanvasSide,
   CanvasViewport,
 } from "@shared/canvas-contracts";
+import {
+  PLAIN_LOOK,
+  saveFlagsFor,
+  saveHeightFor,
+  saveSizeFor,
+  stackSaves,
+} from "@shared/canvas-saves";
+import type { SaveLook } from "@shared/canvas-saves";
 import type { Edge, Node, NodeChange, XYPosition } from "@xyflow/react";
 
 type Frame = "id" | "kind" | "x" | "y" | "width" | "height" | "locked";
@@ -63,7 +72,6 @@ export interface CanvasSnapshot {
 
 export const GRID = 24;
 
-const SAVE_SIZE = { width: 240, height: 216 };
 const EXCERPT_SIZE = { width: 280, height: 200 };
 const NOTE_SIZE = { width: 192, height: 192 };
 const TEXT_SIZE = { width: 264, height: 48 };
@@ -149,6 +157,17 @@ export function withBox(
       ]),
     },
   };
+}
+
+/** A Save's frame back at its image's own shape, as cropped: same place and width, with the caption kept under it. */
+export function originalFrame(
+  box: Pick<Bounds, "x" | "y" | "width" | "height">,
+  aspect: number,
+  crop: CanvasCrop | undefined,
+  caption: number,
+): Pick<Bounds, "x" | "y" | "width" | "height"> {
+  const shown = crop ? (aspect * crop.width) / crop.height : aspect;
+  return { ...box, height: saveHeightFor(box.width, shown, caption) };
 }
 
 export function withGroup<Entry extends CanvasNode>(
@@ -319,37 +338,50 @@ export function contentOf(
   };
 }
 
-function saveGrid(
-  saveIds: ReadonlyArray<string>,
-  origin: XYPosition,
-  columns: number,
-): Array<CanvasItem> {
-  return saveIds.map((saveId, index) => ({
-    kind: "save",
-    id: newId(),
+interface SaveGrid {
+  at: (origin: XYPosition) => Array<CanvasItem>;
+  width: number;
+  height: number;
+}
+
+/** Saves in columns from the origin, each at the size and with the flags the look gives it. */
+function saveGrid(saveIds: ReadonlyArray<string>, look: SaveLook): SaveGrid {
+  const placed = saveIds.map((saveId) => ({
     saveId,
-    x: origin.x + (index % columns) * (SAVE_SIZE.width + GAP),
-    y: origin.y + Math.floor(index / columns) * (SAVE_SIZE.height + GAP),
-    ...SAVE_SIZE,
+    size: saveSizeFor(saveId, look),
   }));
+  const stack = stackSaves(
+    placed.map(({ size }) => size),
+    saveGridColumns(saveIds.length),
+    GAP,
+  );
+  return {
+    width: stack.width,
+    height: stack.height,
+    at: (origin) =>
+      placed.map(({ saveId, size }, index) => ({
+        kind: "save",
+        id: newId(),
+        saveId,
+        x: origin.x + (stack.offsets[index]?.x ?? 0),
+        y: origin.y + (stack.offsets[index]?.y ?? 0),
+        ...size,
+        ...saveFlagsFor(look),
+      })),
+  };
 }
 
 /** Saves dropped together fan out in a grid centred on the drop point. */
 export function placeSaves(
   saveIds: ReadonlyArray<string>,
   center: XYPosition,
+  look: SaveLook = PLAIN_LOOK,
 ): Array<CanvasItem> {
-  const columns = saveGridColumns(saveIds.length);
-  const across = Math.min(columns, saveIds.length);
-  const rows = Math.ceil(saveIds.length / columns);
-  return saveGrid(
-    saveIds,
-    {
-      x: snap(center.x - (across * SAVE_SIZE.width + (across - 1) * GAP) / 2),
-      y: snap(center.y - (rows * SAVE_SIZE.height + (rows - 1) * GAP) / 2),
-    },
-    columns,
-  );
+  const grid = saveGrid(saveIds, look);
+  return grid.at({
+    x: snap(center.x - grid.width / 2),
+    y: snap(center.y - grid.height / 2),
+  });
 }
 
 /** Excerpt cards in a row centred on the point. */
@@ -381,18 +413,15 @@ export function placeSavesBeside(
     height: number;
   }>,
   fallback: XYPosition,
+  look: SaveLook = PLAIN_LOOK,
 ): Array<CanvasItem> {
   if (!frames.length) {
-    return placeSaves(saveIds, fallback);
+    return placeSaves(saveIds, fallback, look);
   }
-  return saveGrid(
-    saveIds,
-    {
-      x: snap(Math.max(...frames.map((frame) => frame.x + frame.width)) + GAP),
-      y: snap(Math.min(...frames.map((frame) => frame.y))),
-    },
-    saveGridColumns(saveIds.length),
-  );
+  return saveGrid(saveIds, look).at({
+    x: snap(Math.max(...frames.map((frame) => frame.x + frame.width)) + GAP),
+    y: snap(Math.min(...frames.map((frame) => frame.y))),
+  });
 }
 
 export function noteAt(point: XYPosition, color: CanvasColor): CanvasItem {
@@ -1045,6 +1074,7 @@ export function createHistory(limit = 100) {
 function saveFromNote(
   note: Extract<CanvasItem, { kind: "note" }>,
   saveId: string,
+  look: SaveLook,
 ): Extract<CanvasItem, { kind: "save" }> {
   const save: Extract<CanvasItem, { kind: "save" }> = {
     kind: "save",
@@ -1052,7 +1082,8 @@ function saveFromNote(
     saveId,
     x: note.x,
     y: note.y,
-    ...SAVE_SIZE,
+    ...saveSizeFor(saveId, look),
+    ...saveFlagsFor(look),
   };
   if (note.group) save.group = note.group;
   if (note.rotation) save.rotation = note.rotation;
@@ -1066,6 +1097,7 @@ function saveFromNote(
 export function withPromotedNotes(
   nodes: ReadonlyArray<CanvasNode>,
   promoted: ReadonlyMap<string, { text: string; saveId: string }>,
+  look: SaveLook = PLAIN_LOOK,
 ): Array<CanvasNode> {
   return nodes.map((node) => {
     const entry = promoted.get(node.id);
@@ -1074,6 +1106,9 @@ export function withPromotedNotes(
     }
     const item = toItem(node);
     if (item.kind !== "note") return node;
-    return { ...toNode(saveFromNote(item, entry.saveId)), selected: true };
+    return {
+      ...toNode(saveFromNote(item, entry.saveId, look)),
+      selected: true,
+    };
   });
 }

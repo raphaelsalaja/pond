@@ -149,6 +149,17 @@ describe("splitPrefsPatch", () => {
     expect(mergeAppSlice({}, app).canvas.grid).toBe(false);
   });
 
+  it("places new Saves on a Canvas as before until the defaults are turned on", () => {
+    expect(PrefsSchema.parse({}).canvas).toEqual({
+      grid: true,
+      hideDetails: false,
+      originalAspect: false,
+      lockAspect: false,
+    });
+    const merged = mergeAppSlice({}, { canvas: { lockAspect: true } }).canvas;
+    expect(merged).toMatchObject({ grid: true, lockAspect: true });
+  });
+
   it("keeps the setup acknowledgement with this computer, not the library", () => {
     expect(PrefsSchema.parse({}).setup.version).toBe(0);
     const { app, pond } = splitPrefsPatch({ setup: { version: 1 } });

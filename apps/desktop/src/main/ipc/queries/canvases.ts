@@ -7,6 +7,7 @@ import {
 } from "../../../shared/canvas-contracts";
 import { ExcerptIdSchema } from "../../../shared/excerpt-contracts";
 import type { QueryResult } from "../../../shared/query-contracts";
+import { saveLookFor } from "../../core/canvas-look";
 import { canvasPdf } from "../../core/canvas-pdf";
 import {
   addExcerptsToCanvas,
@@ -50,7 +51,13 @@ export const canvasesQueries = {
     }),
     async (input) => {
       const { canvas } = await getPrefs();
-      return createCanvas({ ...input, grid: canvas.grid });
+      const look = await saveLookFor(input.saveIds ?? []);
+      return createCanvas(
+        { ...input, grid: canvas.grid },
+        undefined,
+        undefined,
+        look,
+      );
     },
   ),
   "canvases.rename": query(
@@ -69,7 +76,14 @@ export const canvasesQueries = {
   ),
   "canvases.addSaves": query(
     Id.extend({ saveIds: SaveIds.min(1) }),
-    ({ id, saveIds }) => addSavesToCanvas(id, saveIds),
+    async ({ id, saveIds }) =>
+      addSavesToCanvas(
+        id,
+        saveIds,
+        undefined,
+        undefined,
+        await saveLookFor(saveIds),
+      ),
   ),
   "canvases.addExcerpts": query(
     Id.extend({ excerptIds: z.array(ExcerptIdSchema).min(1).max(500) }),
