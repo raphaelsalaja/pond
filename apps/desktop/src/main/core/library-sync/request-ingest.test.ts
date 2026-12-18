@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { saves } from "@pond/schema/db";
@@ -22,7 +22,7 @@ function nativeAvailable() {
 }
 
 it.skipIf(!nativeAvailable())(
-  "imports queued bytes as a local Save after the original disappears",
+  "imports queued bytes after the original disappears and preserves iPhone attribution",
   async () => {
     const dir = mkdtempSync(join(tmpdir(), "pond-request-ingest-"));
     try {
@@ -47,6 +47,37 @@ it.skipIf(!nativeAvailable())(
           files: [{ kind: "image" }, { kind: "thumbnail" }],
         },
       ]);
+      for (const deviceName of ["iPhone", undefined]) {
+        const phoneId = deviceName ? "1".repeat(32) : "2".repeat(32);
+        const folder = join(root, "requests", phoneId);
+        mkdirSync(folder);
+        await sharp({
+          create: {
+            width: 14,
+            height: 14,
+            channels: 3,
+            background: deviceName ? "green" : "blue",
+          },
+        })
+          .png()
+          .toFile(join(folder, "phone.png"));
+        writeFileSync(
+          join(folder, "request.json"),
+          JSON.stringify({
+            kind: "files",
+            files: ["phone.png"],
+            createdAt: new Date().toISOString(),
+            deviceName,
+          }),
+        );
+        expect(await processRequests(root, requestHandlers)).toBe(1);
+        expect(db.select().from(saves).all()).toContainEqual(
+          expect.objectContaining({
+            sourceId: `iphone:${phoneId}`,
+            importedFrom: "iphone",
+          }),
+        );
+      }
     } finally {
       closeDb();
       invalidatePaths();
