@@ -58,6 +58,15 @@
   background: var(--ds-background-primary);
 }
 
+/* The open Save, above the Filmstrip when there is one. */
+.view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
 /* Beside the viewer, the search bar keeps the grid's width and the viewer's tools sit above the viewer. */
 .split {
   display: flex;

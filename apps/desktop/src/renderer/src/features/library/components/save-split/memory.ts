@@ -4,8 +4,8 @@ import { saveSplit } from "@/features/saves/navigation";
 import { loadPrefs, patchPrefsSection } from "@/shared/state/prefs";
 
 /**
- * Brings back the split's layout and the viewer pane's width, then remembers
- * every change to either. Both belong to the app, not the Library, so every
+ * Brings back the split's layout, the one it turns back on with, and the
+ * viewer pane's width, then remembers every change to them. Both belong to the app, not the Library, so every
  * Library opens Saves the same way.
  */
 export function useSaveSplitMemory(): void {
@@ -19,6 +19,7 @@ export function useSaveSplitMemory(): void {
     const remember = () =>
       void patchPrefsSection("viewer", {
         splitLayout: saveSplit.layout(),
+        splitLastLayout: saveSplit.last(),
         splitWidth: saveSplit.width(),
       });
 
@@ -35,6 +36,7 @@ export function useSaveSplitMemory(): void {
           remember();
           return;
         }
+        saveSplit.setLast(viewer.splitLastLayout);
         saveSplit.setLayout(viewer.splitLayout);
         saveSplit.setWidth(viewer.splitWidth);
         restoring = false;

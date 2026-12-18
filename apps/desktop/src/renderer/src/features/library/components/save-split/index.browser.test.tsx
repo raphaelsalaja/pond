@@ -65,12 +65,14 @@ describe("save split", () => {
   async function restart(): Promise<void> {
     await act(async () => root.unmount());
     saveSplit.setLayout("off");
+    saveSplit.setLast("side");
     saveSplit.setWidth(null);
     await mount();
   }
 
   beforeEach(async () => {
     saveSplit.setLayout("off");
+    saveSplit.setLast("side");
     saveSplit.setWidth(null);
     viewer = PrefsSchema.parse({}).viewer;
     bridge.use({
@@ -83,7 +85,11 @@ describe("save split", () => {
         },
       },
     });
-    await savePrefsSection("viewer", { splitLayout: "off", splitWidth: null });
+    await savePrefsSection("viewer", {
+      splitLayout: "off",
+      splitLastLayout: "side",
+      splitWidth: null,
+    });
     host = document.createElement("div");
     document.body.append(host);
   });
@@ -92,6 +98,7 @@ describe("save split", () => {
     await act(async () => root.unmount());
     host.remove();
     saveSplit.setLayout("off");
+    saveSplit.setLast("side");
     saveSplit.setWidth(null);
   });
 
@@ -139,5 +146,23 @@ describe("save split", () => {
     await vi.waitFor(() => expect(saveSplit.layout()).toBe("side"));
     expect(saveSplit.width()).toBe(ROW_WIDTH / 2 + 20);
     await vi.waitFor(() => expect(paneWidth()).toBe(ROW_WIDTH / 2 + 20));
+  });
+
+  it("turns back on with the layout it was last in", async () => {
+    await mount();
+    await act(async () => saveSplit.setLayout("filmstrip"));
+    await act(async () => saveSplit.toggle());
+    expect(saveSplit.layout()).toBe("off");
+    await vi.waitFor(() =>
+      expect(viewer).toMatchObject({
+        splitLayout: "off",
+        splitLastLayout: "filmstrip",
+      }),
+    );
+
+    await restart();
+    await vi.waitFor(() => expect(saveSplit.last()).toBe("filmstrip"));
+    await act(async () => saveSplit.toggle());
+    expect(saveSplit.layout()).toBe("filmstrip");
   });
 });

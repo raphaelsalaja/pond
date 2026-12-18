@@ -10,7 +10,7 @@ export type GridCommand = "search" | "view";
  * Beside the viewer in the split, the grid stays in view and takes them.
  */
 export function gridTakes(command: GridCommand): boolean {
-  if (openSaveId() !== null && !saveSplit.active()) return false;
+  if (openSaveId() !== null && !saveSplit.besideGrid()) return false;
   const meta = currentRouteMeta();
   if (meta?.surface !== "grid") return false;
   return command === "search" || meta.nav?.kind !== "inbox";

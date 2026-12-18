@@ -6,6 +6,7 @@ import {
   LibrarySearch,
   LibrarySearchActions,
 } from "@/features/library/components/chrome";
+import { Filmstrip } from "@/features/library/components/filmstrip";
 import { InboxReview } from "@/features/library/components/inbox-review";
 import {
   NoteDock,
@@ -75,7 +76,8 @@ export function Library() {
   const { surface, nav } = useRouteMeta();
   const grid = surface === "grid";
   const reviewing = grid && nav?.kind === "inbox";
-  const splitActive = useSaveSplitLayout() !== "off" && grid && !reviewing;
+  const layout = useSaveSplitLayout();
+  const splitActive = layout !== "off" && grid && !reviewing;
   useLayoutEffect(() => {
     saveSplit.setActive(splitActive);
     return () => saveSplit.setActive(false);
@@ -85,9 +87,12 @@ export function Library() {
   useSaveSplitMemory();
   useEffect(() => preloadWhenIdle(SaveDetailPage.preload), []);
   const saveOpen = saveId !== null;
-  /** The open Save shows beside the grid instead of over it, and the docked Note waits until it closes. */
-  const split = splitActive && saveOpen;
-  useSplitFollow(split, saveId);
+  /** The open Save shows beside the grid instead of over it. */
+  const split = splitActive && saveOpen && layout === "side";
+  /** The open Save shows over the grid, above a strip of its thumbnails. */
+  const filmstrip = splitActive && saveOpen && layout === "filmstrip";
+  /** Either way the docked Note waits until the Save closes. */
+  useSplitFollow(split || filmstrip, saveId);
 
   const wasOpen = useRef(saveOpen);
   /**
@@ -145,9 +150,12 @@ export function Library() {
           {grid ? <InboxReview /> : null}
           {saveId !== null && !split ? (
             <div className={styles.overlay}>
-              <Suspense fallback={null}>
-                <SaveDetailPage id={saveId} />
-              </Suspense>
+              <div className={styles.view}>
+                <Suspense fallback={null}>
+                  <SaveDetailPage id={saveId} />
+                </Suspense>
+              </div>
+              {filmstrip ? <Filmstrip saveId={saveId} /> : null}
             </div>
           ) : null}
           <RailPages />
@@ -159,7 +167,7 @@ export function Library() {
               <SaveDetailPage id={saveId} split />
             </Suspense>
           </SaveSplitPane>
-        ) : (
+        ) : filmstrip ? null : (
           <NoteDock />
         )}
       </Window.Body>

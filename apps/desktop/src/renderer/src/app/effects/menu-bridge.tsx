@@ -167,6 +167,14 @@ export function MenuBridge() {
           saveSplit.toggle();
           return;
 
+        case "view.split.side":
+          saveSplit.setLayout("side");
+          return;
+
+        case "view.split.filmstrip":
+          saveSplit.setLayout("filmstrip");
+          return;
+
         case "view.layout.cycle":
           if (gridTakes("view")) cycleLayout();
           return;

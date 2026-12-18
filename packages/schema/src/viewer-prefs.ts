@@ -62,8 +62,13 @@ export const ViewerPrefsSchema = z.object({
   noteTypeface: z.enum(["sans", "serif", "mono"]).catch("sans"),
   noteTextSize: z.enum(["small", "default", "large"]).catch("default"),
   noteWidth: z.enum(["readable", "full"]).catch("readable"),
-  /** How an open Save shares the Library: `off` covers the grid, `side` shows it beside the grid. */
-  splitLayout: z.enum(["off", "side"]).catch("off"),
+  /**
+   * How an open Save shares the Library: `off` covers the grid, `side` shows it beside the grid,
+   * `filmstrip` shows it above a strip of the grid's thumbnails.
+   */
+  splitLayout: z.enum(["off", "side", "filmstrip"]).catch("off"),
+  /** The layout Split View turns back on with. */
+  splitLastLayout: z.enum(["side", "filmstrip"]).catch("side"),
   /** The viewer pane's width in the split, in pixels; `null` keeps its default share of the row. */
   splitWidth: z.number().int().positive().nullable().catch(null),
 });
