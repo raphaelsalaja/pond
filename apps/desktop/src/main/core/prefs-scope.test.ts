@@ -102,6 +102,16 @@ it("keeps a saved sidebar layout that names a retired destination", () => {
 });
 
 describe("splitPrefsPatch", () => {
+  it("defaults to fetching on each computer and keeps the switch out of the Library", () => {
+    expect(
+      mergePrefs({ system: { proxyMode: "direct" } }, {}).system
+        .fetchOnThisDevice,
+    ).toBe(true);
+    const patch = { system: { fetchOnThisDevice: false } };
+    expect(splitPrefsPatch(patch)).toEqual({ app: patch, pond: {} });
+    expect(mergeAppSlice({}, patch).system.fetchOnThisDevice).toBe(false);
+  });
+
   it("routes appearance (preferences) to the library slice", () => {
     const { app, pond } = splitPrefsPatch({
       preferences: { lightPresetId: "mint" },
