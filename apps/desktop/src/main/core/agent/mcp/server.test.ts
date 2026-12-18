@@ -25,17 +25,22 @@ import type {
 import type { JsonObject } from "@pond/schema/json";
 import Database from "better-sqlite3";
 import { app } from "electron";
-import { beforeAll, describe, expect, it } from "vitest";
+import sharp from "sharp";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { closeDb, initializePondSchema } from "../../../db";
 import { writeBundleJson } from "../../../lib/library-config";
 import { writeLibraryPointer } from "../../../lib/library-pointer";
+import { startNativeServer, stopNativeServer } from "../../../native/server";
+import { libraryId } from "../../../paths";
 import { invalidatePaths } from "../../../paths";
 import { getPrefs, invalidatePrefs, setPrefs } from "../../prefs";
 import {
   recordRecentLibrary,
   removeRecentLibrary,
 } from "../../recent-libraries";
+import { intakeOperations } from "../intake";
+import { pondOperationCatalog, registerPondOperations } from "../operations";
 import { MCP_APP_MIME_TYPE, SAVES_VIEW_URI } from "./saves-view";
 import { createPondServer, loadPondSkills } from "./server";
 
@@ -185,7 +190,7 @@ describe("pond mcp server", () => {
     for (const tool of tools) {
       expect(tool.title, tool.name).toBeTruthy();
       expect(tool.annotations?.openWorldHint, tool.name).toBe(
-        tool.name === "run_operation",
+        tool.name === "run_operation" || tool.name === "save",
       );
     }
     const destructive = tools
@@ -637,6 +642,109 @@ it.skipIf(!nativeSqliteAvailable())(
         await tool("library_overview", { library: "B" }, true),
       ).toMatchObject({ reason: "library_unavailable" });
     } finally {
+      closeDb();
+      invalidatePaths();
+      invalidatePrefs();
+    }
+  },
+);
+
+it.skipIf(!nativeSqliteAvailable())(
+  "routes one capture by Library and publishes only the request for a closed Library",
+  async () => {
+    const root = app.getPath("home");
+    const data = app.getPath("userData");
+    const active = seed(root, data, "active");
+    const closed = seed(root, data, "closed", false);
+    const before = snapshot(closed);
+    const original = pondOperationCatalog();
+    vi.stubEnv("POND_SANDBOX", root);
+    let server: Awaited<ReturnType<typeof startNativeServer>> | null = null;
+    try {
+      writeLibraryPointer(active);
+      writeFileSync(
+        join(data, "recent-libraries.json"),
+        JSON.stringify([{ path: closed, lastOpened: 1 }]),
+      );
+      invalidatePaths();
+      invalidatePrefs();
+      const { defaults } = (await getPrefs()).agent.mcpAccess;
+      const grant = async (edit: boolean, search = true) =>
+        setPrefs({
+          agent: {
+            mcpAccess: {
+              libraries: {
+                active: { ...defaults, edit: true },
+                closed: { ...defaults, edit, search },
+              },
+            },
+          },
+        });
+      await grant(false);
+      const { call } = await connect();
+      async function tool(name: string, args: JsonObject = {}) {
+        const reply = z
+          .object({ content: z.array(z.object({ text: z.string() })) })
+          .parse(await call("tools/call", { name, arguments: args }));
+        return z.json().parse(JSON.parse(reply.content[0]?.text ?? ""));
+      }
+      const url = "https://example.org/queued";
+      const args = { url, library: "closed" };
+      expect(await tool("save", args)).toMatchObject({ reason: "forbidden" });
+      await grant(true, false);
+      expect(await tool("save", args)).toMatchObject({
+        reason: "library_unknown",
+      });
+      expect(snapshot(closed)).toEqual(before);
+      await grant(true);
+      const queued = await tool("save", args);
+      const { requestId } = z
+        .object({ requestId: z.string(), status: z.literal("queued") })
+        .parse(queued);
+      expect(await tool("save", args)).toEqual(queued);
+      expect(await tool("list_libraries")).toMatchObject({
+        libraries: [
+          { id: "active" },
+          { id: "closed", pending: [{ requestId, url }] },
+        ],
+      });
+      expect(
+        snapshot(closed).filter((item) => !item.file.startsWith("requests")),
+      ).toEqual(before);
+      registerPondOperations({ libraryId, operations: intakeOperations });
+      server = await startNativeServer();
+      expect(await tool("save", { url })).toMatchObject({
+        status: "saved",
+        libraryId: "active",
+        saveId: expect.any(String),
+        requestId: null,
+      });
+      const filePath = join(root, "sample.png");
+      await sharp({
+        create: { width: 10, height: 10, channels: 3, background: "blue" },
+      })
+        .png()
+        .toFile(filePath);
+      expect(await tool("save", { library: "active", filePath })).toMatchObject(
+        { status: "saved", saveId: expect.any(String) },
+      );
+      expect(existsSync(join(active, "requests"))).toBe(false);
+      await stopNativeServer(server);
+      server = null;
+      writeLibraryPointer(closed);
+
+      expect(await tool("save", { filePath })).toMatchObject({
+        status: "queued",
+        libraryId: "closed",
+      });
+      expect(
+        snapshot(closed).filter((item) => !item.file.startsWith("requests")),
+      ).toEqual(before);
+      expect(existsSync(join(data, "indexes", "closed.db"))).toBe(false);
+    } finally {
+      await stopNativeServer(server);
+      vi.unstubAllEnvs();
+      registerPondOperations(original);
       closeDb();
       invalidatePaths();
       invalidatePrefs();

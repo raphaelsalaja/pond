@@ -10,7 +10,7 @@ import type { LibraryQueryPage } from "../../../../shared/library-query";
 import { guestLibrary } from "../../../database/guest";
 import { closeDb } from "../../../db";
 import { readLibraryPointer } from "../../../lib/library-pointer";
-import { invalidatePaths, resolvePaths } from "../../../paths";
+import { invalidatePaths, mcpPaths } from "../../../paths";
 import { invalidatePrefs } from "../../prefs";
 import type { ToolResult } from "../complete";
 import { MCP_ACCESS_OFF, mcpToolAllowed } from "../mcp-access";
@@ -60,11 +60,12 @@ let switching: Promise<void> | undefined;
 async function followActiveLibrary(): Promise<void> {
   if (switching) return switching;
   const pointer = readLibraryPointer();
-  if (!pointer || pointer === resolvePaths().libraryRoot) return;
+  if (!pointer || pointer === mcpPaths().libraryRoot) return;
   switching = Promise.allSettled(activeCalls)
     .then(() => {
       closeDb();
       invalidatePaths();
+      mcpPaths();
       log.info("[pond mcp] following Library switch", pointer);
     })
     .finally(() => {

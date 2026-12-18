@@ -13,7 +13,7 @@ import {
 import { closeDb } from "./db";
 import { readLibraryPointer } from "./lib/library-pointer";
 import { resolveLogFile } from "./logging";
-import { resolvePaths } from "./paths";
+import { mcpPaths } from "./paths";
 
 export async function startStandaloneMcp(version: string): Promise<void> {
   /** stdout carries JSON-RPC, so nothing logs to the console. */
@@ -46,7 +46,7 @@ export async function startStandaloneMcp(version: string): Promise<void> {
       process.exit(1);
     }
     ensureDefaultLibrary();
-    resolvePaths();
+    mcpPaths();
   } catch (error) {
     log.error("[pond mcp] Library is unreadable", error);
     process.exit(1);

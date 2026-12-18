@@ -62,6 +62,12 @@ export function invalidatePrefs(): void {
   settingsCache.invalidate();
 }
 
+/** Switcher access is app-wide. Reading it must never seed preferences in the selected Library. */
+export async function readAgentPrefs() {
+  return mergePrefs(normalizeStoredPrefs(await readRawStoredPrefs()).app, {})
+    .agent;
+}
+
 async function fetchSettings(): Promise<SettingsCache> {
   const libraryId = currentLibraryId();
   const db = await getGlobalDb();

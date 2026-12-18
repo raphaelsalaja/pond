@@ -11,7 +11,7 @@ Pond keeps every Save on the person's own computer. Nothing you read leaves it u
 
 ## Find
 
-Reads use the open Library by default. When the person names a Library, call \`list_libraries\` and pass its id as \`library\` on every read, including previews and later pages. Keep Save ids with their Library. Navigation, edits, exports and memory use the open Library.
+Reads use the open Library by default. When the person names a Library, call \`list_libraries\` and pass its id as \`library\` on every read, including previews and later pages. Keep Save ids with their Library. Use \`save\` with the same Library id for one link or local file. Check \`list_libraries\` for pending requests. Other edits, navigation, exports and memory use the open Library.
 
 - Start with \`library_overview\` to learn the size, sources, folders and tags.
 - Use \`search_library\` for requests by meaning, such as "that poster with the blue gradient". Pass \`detail: "concise"\` when you only need ids and titles.
@@ -43,10 +43,12 @@ Reads use the open Library by default. When the person names a Library, call \`l
 - \`start_conversion\` writes converted copies and never touches originals. \`compress_images\` replaces originals, with Undo in Pond. \`compress_videos\` replaces originals with no Undo, so confirm first.
 - Poll \`conversion_status\` with \`waitSeconds\` instead of calling it in a loop.
 
-## Save links
+## Save links and files
+
+- Use \`save\` for one link or local file. A queued request has a request id. Wait until Pond opens the Library before looking for a Save id.
 
 - Read \`saves.intakeSettings\` with \`run_read_operation\` for Inbox preferences and Rules. Pond applies matching Rules after a new Save settles.
-- Use \`run_operation\` with \`saves.addLinks\`. Pass \`urls\` and choose \`intent: "capture"\` for links the person picked, or \`intent: "import"\` for a collection such as a bookmark export. A capture can restore a link from the Trash. An import leaves it there.
+- For batches in the open Library, use \`run_operation\` with \`saves.addLinks\`. Pass \`urls\` and choose \`intent: "capture"\` for links the person picked, or \`intent: "import"\` for a collection such as a bookmark export. A capture can restore a link from the Trash. An import leaves it there.
 - Check each result. A Save marked \`ingesting\` is still in the queue. Use \`read_save\` with the returned id to check its status.
 
 ## Change the Library
@@ -62,4 +64,4 @@ Reads use the open Library by default. When the person names a Library, call \`l
 `;
 
 export const POND_INSTRUCTIONS =
-  "Pond is the person's local library of saved posts, images, videos, articles and files, stored on their computer. Use list_libraries to find a named Library and pass its id as library on every read. Otherwise start with library_overview for the open Library. Use search_library for requests by meaning, query_library for exact filters and paging, grep_library for exact words, and read_save for a Save's text. Use view_saves to look at images and show_saves to show results. open_save and apply_filter move the Pond window. Read pond://memory/overview at the start of a session, call recall before you say you don't know the person's preferences or a project's state, and save distilled facts and decisions with remember. Use list_operations to discover Library actions, run_read_operation for reads and run_operation for edits. To save links, check saves.intakeSettings and use saves.addLinks. A tool group that's off in Settings returns an error naming the setting.";
+  "Pond is the person's local library of saved posts, images, videos, articles and files, stored on their computer. Use list_libraries to find a named Library and pass its id as library on every read. Otherwise start with library_overview for the open Library. Use search_library for requests by meaning, query_library for exact filters and paging, grep_library for exact words, and read_save for a Save's text. Use view_saves to look at images and show_saves to show results. open_save and apply_filter move the Pond window. Read pond://memory/overview at the start of a session, call recall before you say you don't know the person's preferences or a project's state, and save distilled facts and decisions with remember. Use list_operations to discover Library actions, run_read_operation for reads and run_operation for edits. Use save for one link or local file. Pass library to target a named Library. Queued requests appear in list_libraries until processed. Use saves.addLinks for batches in the open Library. A tool group that's off in Settings returns an error naming the setting.";

@@ -2,7 +2,11 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { appPath } from "./app-paths";
 import { guestLibrary } from "./database/guest";
-import { resolveLibraryId } from "./lib/library-id";
+import {
+  resolveLibraryId,
+  readLibraryId,
+  UNBOUND_LIBRARY_ID,
+} from "./lib/library-id";
 import {
   classifyLibraryPlacement,
   currentLibraryAnchor,
@@ -42,6 +46,18 @@ function defaultLibraryRoot(): string {
 
 export function invalidatePaths(): void {
   cached = null;
+}
+
+/** A standalone MCP client can target the last selected Library while Pond is closed. */
+export function mcpPaths() {
+  if (cached) return cached;
+  const root = readLibraryPointer() ?? defaultLibraryRoot();
+  cached = libraryPaths(
+    appPath("userData"),
+    root,
+    readLibraryId(root) ?? UNBOUND_LIBRARY_ID,
+  );
+  return cached;
 }
 
 export function resolvePaths(

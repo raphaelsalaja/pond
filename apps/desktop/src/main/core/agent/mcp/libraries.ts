@@ -14,9 +14,10 @@ import { wrapSqlite } from "../../../database/client";
 import { guestLibrary } from "../../../database/guest";
 import { registerPondFunctions } from "../../../database/pond-schema";
 import { readLibraryId } from "../../../lib/library-id";
-import { libraryPaths, resolvePaths } from "../../../paths";
+import { libraryPaths, mcpPaths } from "../../../paths";
 import { isProcessAlive } from "../../../single-instance";
-import { getPrefs } from "../../prefs";
+import { pendingRequests } from "../../library-sync/publish-request";
+import { readAgentPrefs } from "../../prefs";
 import { listRecentLibraries } from "../../recent-libraries";
 import { loadSqliteVec } from "../../vec-index";
 import { MCP_ACCESS_OFF } from "../mcp-access";
@@ -24,13 +25,13 @@ import { MCP_ACCESS_OFF } from "../mcp-access";
 const knownIds = new Map<string, string>();
 
 async function switcher() {
-  const { appData, libraryRoot, indexesDir } = resolvePaths();
+  const { appData, libraryRoot, indexesDir } = mcpPaths();
   const entries = await listRecentLibraries(
     join(appData, "recent-libraries.json"),
     libraryRoot,
   );
-  const prefs = await getPrefs().catch(() => null);
-  if (!prefs) return [];
+  const agent = await readAgentPrefs().catch(() => null);
+  if (!agent) return [];
   return entries.flatMap(({ path, name, active, lastOpened, available }) => {
     let current: string | null = null;
     try {
@@ -46,7 +47,7 @@ async function switcher() {
       current = null;
     if (current) knownIds.set(path, current);
     const id = current ?? knownIds.get(path) ?? null;
-    const access = libraryAccess(prefs.agent, id);
+    const access = libraryAccess(agent, id);
     if (!access.search) return [];
     const indexed =
       !!id &&
@@ -69,7 +70,14 @@ async function switcher() {
 }
 
 export async function listLibraries() {
-  const libraries = (await switcher()).map(({ info }) => info);
+  const libraries = await Promise.all(
+    (await switcher()).map(async ({ path, info }) => ({
+      ...info,
+      pending: info.available
+        ? await pendingRequests(path).catch(() => null)
+        : null,
+    })),
+  );
   return libraries.length ? { libraries } : { error: MCP_ACCESS_OFF.search };
 }
 
@@ -109,10 +117,7 @@ function discard(index: string, snapshot: Snapshot) {
   if (!snapshot.readers) rmSync(snapshot.dir, { recursive: true, force: true });
 }
 
-export async function readLibrary(
-  id: string,
-  run: () => CallToolResult | Promise<CallToolResult>,
-): Promise<CallToolResult> {
+async function selectLibrary(id: string) {
   const matches = (await switcher()).filter(({ info }) => info.id === id);
   if (matches.length > 1)
     return failure(
@@ -125,8 +130,65 @@ export async function readLibrary(
       "library_unknown",
       "Call list_libraries and choose a Library id from the list.",
     );
+  return entry;
+}
+
+/** A disconnected desktop leaves its last Library selected. Only fall back before dispatch. */
+export async function editLibrary(
+  library: string | undefined,
+  open: (id: string) => Promise<CallToolResult | null>,
+  closed: (
+    id: string,
+    path: string,
+    authorize: () => Promise<void>,
+  ) => Promise<CallToolResult>,
+): Promise<CallToolResult> {
+  const id = library ?? mcpPaths().libraryId;
+  const entry = await selectLibrary(id);
+  if ("content" in entry) return entry;
+  if (!entry.info.available)
+    return failure(
+      "library_unavailable",
+      "Make this Library available on this Mac.",
+    );
+  if (!entry.info.access.edit) return failure("forbidden", MCP_ACCESS_OFF.edit);
+  if (entry.info.open) {
+    const result = await open(id);
+    if (result) return result;
+  }
+  let denied: CallToolResult | undefined;
+  try {
+    return await closed(id, entry.path, async () => {
+      const current = await selectLibrary(id);
+      if ("content" in current) denied = current;
+      else if (!current.info.available || current.path !== entry.path)
+        denied = failure(
+          "library_unavailable",
+          "The Library moved. Try again.",
+        );
+      else if (!current.info.access.edit)
+        denied = failure("forbidden", MCP_ACCESS_OFF.edit);
+      if (denied) throw new Error("Library access changed.");
+    });
+  } catch {
+    return (
+      denied ??
+      failure(
+        "operation_failed",
+        "Could not queue the request. Check the file and Library permissions.",
+      )
+    );
+  }
+}
+
+export async function readLibrary(
+  id: string,
+  run: () => CallToolResult | Promise<CallToolResult>,
+): Promise<CallToolResult> {
+  const entry = await selectLibrary(id);
+  if ("content" in entry) return entry;
   const { path, info } = entry;
-  const { appData, indexesDir } = resolvePaths();
+  const { appData, indexesDir } = mcpPaths();
   const index = join(indexesDir, id + ".db");
   let snapshot = snapshots.get(index);
   if (snapshot && (info.open || !info.available || !info.indexed))

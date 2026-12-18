@@ -24,6 +24,7 @@ import {
   conversionPresets,
   saveConversionPreset,
 } from "../../conversion-jobs";
+import { publishRequest } from "../../library-sync/publish-request";
 import {
   applyFilterInput,
   findDuplicateSaves,
@@ -36,8 +37,8 @@ import {
   searchLibrary,
   searchLibraryInput,
 } from "../tools";
-import { navigatePond } from "./app-client";
-import { listLibraries } from "./libraries";
+import { navigatePond, saveInPond } from "./app-client";
+import { editLibrary, listLibraries } from "./libraries";
 import { listSavedViews, listTags, saveCards } from "./library";
 import { registerOperationTools } from "./operation-tools";
 import { savePreview } from "./previews";
@@ -174,16 +175,67 @@ const library = z
   .string()
   .min(1)
   .optional()
-  .describe("Library id from list_libraries. Omit to read the open Library.");
+  .describe(
+    "Library id from list_libraries. Omit to use the selected Library.",
+  );
 const LibraryAnswer = z.object({ id: z.string(), name: z.string() }).optional();
 
 function registerSearchTools(server: McpServer): void {
+  server.registerTool(
+    "save",
+    {
+      title: "Save to Pond",
+      description:
+        "Save one HTTP or HTTPS link or one local file the person selected. Provide either url or an absolute filePath. Closed Libraries queue requests until opened. Check list_libraries for pending requests.",
+      inputSchema: z.strictObject({
+        library,
+        url: z.httpUrl().max(8192).optional(),
+        filePath: z.string().min(1).optional(),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        openWorldHint: true,
+      },
+    },
+    withAccess("switcher", async ({ library, url, filePath }) => {
+      if (!!url === !!filePath)
+        return errorResult("Provide either url or filePath.");
+      if (url && (new URL(url).username || new URL(url).password))
+        return errorResult("Provide a link without credentials.");
+      const capture = url ? { url } : { filePath: filePath ?? "" };
+      return editLibrary(
+        library,
+        async (libraryId) => {
+          const result = await saveInPond(libraryId, capture);
+          if (!result) return null;
+          if ("error" in result) return jsonResult(result);
+          const { id } = z.object({ id: z.string() }).parse(result.data);
+          return structuredResult({
+            status: "saved",
+            libraryId,
+            saveId: id,
+            requestId: null,
+          });
+        },
+        async (libraryId, path, authorize) => {
+          const requestId = await publishRequest(path, capture, authorize);
+          return structuredResult({
+            status: "queued",
+            libraryId,
+            requestId,
+            message: "Pond will process this request when the Library opens.",
+          });
+        },
+      );
+    }),
+  );
   server.registerTool(
     "list_libraries",
     {
       title: "List Libraries",
       description:
-        "List Libraries with Search Saves on in Pond’s switcher. Pass an available, indexed Library’s id as library on each read. Results can lag edits made on another computer until the Library is opened in Pond on this Mac.",
+        "List Libraries with Search Saves on and their pending capture requests. Pass an available, indexed Library’s id as library on each read. Results can lag edits made on another computer until the Library is opened in Pond on this Mac.",
       inputSchema: z.object({}),
       annotations: READ,
     },
