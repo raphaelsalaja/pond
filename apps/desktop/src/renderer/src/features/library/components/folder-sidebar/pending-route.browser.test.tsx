@@ -10,7 +10,7 @@ describe("folder sidebar while a route loads", () => {
   beforeEach(() => harness.setup());
   afterEach(() => harness.cleanup());
 
-  it("keeps the outgoing panel until the Canvas route commits", async () => {
+  it("lights Canvases in the rail only once the intro route commits", async () => {
     const loaded = Promise.withResolvers<void>();
     const router = await harness.mount("/sources", {
       routes: (library) => [
@@ -25,12 +25,15 @@ describe("folder sidebar while a route loads", () => {
     });
     await act(async () => {});
     const text = () => harness.host.textContent ?? "";
+    const pressed = () =>
+      harness.button("Canvases").getAttribute("aria-pressed") === "true";
     expect(text()).not.toContain("No canvases yet");
 
     await act(async () => harness.button("Canvases").click());
     expect(router.state.location.pathname).toBe("/canvases");
     expect(router.state.resolvedLocation?.pathname).toBe("/sources");
     expect(text()).not.toContain("No canvases yet");
+    expect(pressed()).toBe(false);
 
     await act(async () => {
       loaded.resolve();
@@ -38,6 +41,8 @@ describe("folder sidebar while a route loads", () => {
         expect(router.state.resolvedLocation?.pathname).toBe("/canvases"),
       );
     });
-    expect(text()).toContain("No canvases yet");
+    expect(pressed()).toBe(true);
+    /** The intro is rail-only, so the Sidebar keeps the panel the grid will show again. */
+    expect(text()).not.toContain("No canvases yet");
   });
 });
