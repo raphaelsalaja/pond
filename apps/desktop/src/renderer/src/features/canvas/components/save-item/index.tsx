@@ -47,7 +47,13 @@ export function SaveItem({
   return (
     <div className={styles.bounds}>
       <NodeResizer
-        isVisible={selected && draggable && !cropping && !data.rotation}
+        isVisible={
+          selected &&
+          draggable &&
+          !cropping &&
+          !data.rotation &&
+          !data.lockAspect
+        }
         minWidth={MIN_SIZE.save.width}
         minHeight={MIN_SIZE.save.height}
         onResizeStart={board.record}

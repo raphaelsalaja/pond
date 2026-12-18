@@ -79,6 +79,10 @@ export type MenuTarget =
       cropped: boolean;
       /** Whether the selected Saves show their title and domain, or null with no Saves selected. */
       details: "shown" | "hidden" | null;
+      /** Whether the selected Saves keep their proportions, or null with no Saves selected. */
+      aspect: "locked" | "free" | null;
+      /** Whether a selected Save knows its image's shape to go back to. */
+      canResetAspect: boolean;
       canQuick: boolean;
     };
 
@@ -262,6 +266,14 @@ export function boardItems(target: MenuTarget, run: Run): Array<MenuItemSpec> {
       : target.details === "hidden"
         ? [item("Show Details", { type: "details", show: true }, run)]
         : []),
+    ...(target.aspect === "free"
+      ? [item("Lock Aspect Ratio", { type: "aspect", lock: true }, run)]
+      : target.aspect === "locked"
+        ? [item("Unlock Aspect Ratio", { type: "aspect", lock: false }, run)]
+        : []),
+    ...(target.canResetAspect
+      ? [item("Reset to Original Aspect Ratio", { type: "reset-aspect" }, run)]
+      : []),
     { type: "separator" },
     ...exportItems("selection", run),
     { type: "separator" },

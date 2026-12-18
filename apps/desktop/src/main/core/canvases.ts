@@ -15,12 +15,19 @@ import type {
   CanvasItem,
   CanvasSummary,
 } from "../../shared/canvas-contracts";
+import {
+  clampAspect,
+  PLAIN_LOOK,
+  SAVE_GAP,
+  saveFlagsFor,
+  saveSizeFor,
+  stackSaves,
+} from "../../shared/canvas-saves";
+import type { SaveLook } from "../../shared/canvas-saves";
 import { readBundleJson, writeBundleJson } from "../lib/library-config";
 import { resolvePaths } from "../paths";
 
-const SAVE_WIDTH = 240;
-const SAVE_HEIGHT = 220;
-const GAP = 40;
+const GAP = SAVE_GAP;
 
 function libraryRoot(): string {
   return resolvePaths().libraryRoot;
@@ -71,6 +78,7 @@ function uniqueName(base: string, taken: ReadonlyArray<string>): string {
 function placeSaves(
   canvas: Canvas,
   saveIds: ReadonlyArray<string>,
+  look: SaveLook,
 ): Array<CanvasItem> {
   const present = new Set(
     canvas.items.flatMap((item) => (item.kind === "save" ? [item.saveId] : [])),
@@ -85,15 +93,38 @@ function placeSaves(
   const top = canvas.items.length
     ? Math.min(...canvas.items.map((item) => item.y))
     : 0;
-  return incoming.map((saveId, index) => ({
+  const placed = incoming.map((saveId) => ({
+    saveId,
+    size: saveSizeFor(saveId, look),
+  }));
+  const { offsets } = stackSaves(
+    placed.map(({ size }) => size),
+    columns,
+  );
+  return placed.map(({ saveId, size }, index) => ({
     kind: "save",
     id: randomUUID(),
     saveId,
-    x: left + (index % columns) * (SAVE_WIDTH + GAP),
-    y: top + Math.floor(index / columns) * (SAVE_HEIGHT + GAP),
-    width: SAVE_WIDTH,
-    height: SAVE_HEIGHT,
+    x: left + (offsets[index]?.x ?? 0),
+    y: top + (offsets[index]?.y ?? 0),
+    ...size,
+    ...saveFlagsFor(look),
   }));
+}
+
+/** The image a Save shows, as the Library stores it. */
+export interface SaveImage {
+  width: number | null;
+  height: number | null;
+  rotate: number;
+}
+
+/** Width over height of a Save's image as it shows, or null when its size isn't known. */
+export function imageAspect(image: SaveImage): number | null {
+  const { width, height } = image;
+  if (!width || !height || width <= 0 || height <= 0) return null;
+  const turned = Math.abs(image.rotate) % 180 === 90;
+  return clampAspect(turned ? height / width : width / height);
 }
 
 const EXCERPT_WIDTH = 280;
@@ -166,6 +197,7 @@ export function createCanvas(
   input: { name?: string; saveIds?: ReadonlyArray<string>; grid?: boolean },
   root = libraryRoot(),
   now = Date.now(),
+  look: SaveLook = PLAIN_LOOK,
 ): Canvas {
   const name = uniqueName(
     input.name?.trim() || "Untitled",
@@ -183,7 +215,7 @@ export function createCanvas(
   };
   return write(root, {
     ...empty,
-    items: placeSaves(empty, input.saveIds ?? []),
+    items: placeSaves(empty, input.saveIds ?? [], look),
   });
 }
 
@@ -214,9 +246,10 @@ export function addSavesToCanvas(
   saveIds: ReadonlyArray<string>,
   root = libraryRoot(),
   now = Date.now(),
+  look: SaveLook = PLAIN_LOOK,
 ): Canvas {
   const canvas = requireCanvas(id, root);
-  const added = placeSaves(canvas, saveIds);
+  const added = placeSaves(canvas, saveIds, look);
   if (!added.length) return canvas;
   return write(root, {
     ...canvas,

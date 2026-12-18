@@ -43,6 +43,32 @@ describe("resizeTurned", () => {
     expect(even.width).toBeCloseTo(200);
     expect(even.height).toBeCloseTo(100);
   });
+
+  it("keeps an image's shape above a caption that stays as tall", () => {
+    /** A 2:1 image, 100 by 50, over a 40-unit caption. */
+    const card = { x: 0, y: 0, width: 100, height: 90 };
+    const next = resizeTurned(card, 0, "se", { x: 300, y: 0 }, MIN, true, 40);
+    expect(next.width).toBeCloseTo(300);
+    expect(next.height - 40).toBeCloseTo(150);
+  });
+
+  it("keeps a turned image's shape and its far corner in place", () => {
+    const card = { x: 0, y: 0, width: 100, height: 90 };
+    const anchor = cornerAt(card, 30, "nw");
+    const dragged = cornerAt(card, 30, "se");
+    const next = resizeTurned(
+      card,
+      30,
+      "se",
+      { x: dragged.x + 80, y: dragged.y + 80 },
+      MIN,
+      true,
+      40,
+    );
+    expect(next.width / (next.height - 40)).toBeCloseTo(2);
+    expect(next.width).toBeGreaterThan(100);
+    close(cornerAt(next, 30, "nw"), anchor.x, anchor.y);
+  });
 });
 
 describe("groupScale", () => {

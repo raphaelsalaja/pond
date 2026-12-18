@@ -34,6 +34,8 @@ export type CanvasCommand =
   | { type: "crop" }
   | { type: "reset-crop" }
   | { type: "details"; show: boolean }
+  | { type: "aspect"; lock: boolean }
+  | { type: "reset-aspect" }
   | { type: "quick"; side: CanvasSide };
 
 export type KeyChord = Pick<
