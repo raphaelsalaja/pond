@@ -6,6 +6,7 @@ import { DEFAULT_SOURCE_SYNC_PREFS } from "@pond/schema/db";
 import type { Source } from "@pond/schema/db";
 import Database from "better-sqlite3";
 import { app, BrowserWindow, session } from "electron";
+import log from "electron-log/main.js";
 import { JSDOM } from "jsdom";
 import {
   afterAll,
@@ -18,12 +19,14 @@ import {
   vi,
 } from "vitest";
 import { closeDb, getDb, getGlobalDb } from "../../db";
+import { startSyncEvent } from "../../lib/wide-event";
 import { invalidatePaths, resolvePaths } from "../../paths";
 import {
   setSourceCooldown,
   sourcePausedUntil,
 } from "../pipeline/rate-governor";
-import { governed } from "../pipeline/request-pace";
+import { governed, unpaced } from "../pipeline/request-pace";
+import { stopSourceForSignIn } from "../pipeline/source-admission";
 import { invalidatePrefs } from "../prefs";
 import {
   harvestInstagramLikedList,
@@ -32,10 +35,12 @@ import {
   harvestThreadsList,
   harvestTwitterBookmarks,
   listSourceCollections,
+  probeUserHandle,
 } from "../refresh/harvest-window";
 import { disposeHiddenWindow } from "../refresh/harvest-window/pool";
 import {
   clusterReply,
+  renderedResult,
   SAVED_QUERY,
   savedPost,
 } from "../refresh/harvest/linkedin/fixture";
@@ -44,7 +49,10 @@ import { harvestSubstackSubscriptions } from "../refresh/harvest/substack/api";
 import { listArenaWatch } from "../watch/arena";
 import { listPinterestWatch } from "../watch/pinterest-rss";
 import { ensureAccountHandle } from "./account-key";
-import { LIST_HARVEST_SOURCES } from "./run-list";
+import { createAccount, getAccountSync } from "./accounts";
+import { LIST_HARVEST_SOURCES, syncListSource } from "./run-list";
+import { subscribeToSyncStatus } from "./sync-status";
+import type { SyncStatusUpdate } from "./sync-status";
 
 /** Each test signs in to its own partition, so a walk that outlives its test can only reach that test's network. */
 let partition = "persist:pond-test-0";
@@ -122,6 +130,10 @@ interface InPageWalk {
   html?: string;
   /** The nth reply, which always offers another page. */
   reply: (n: number) => object | string;
+  /** The HTTP status the site answers with, when it isn't 200. */
+  status?: (url: string) => number;
+  /** Where the site sends the page instead of the one Pond asked for. */
+  landed?: string;
 }
 
 const bloks = (n: number) =>
@@ -320,11 +332,12 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
   let page: (url: string) => Promise<Response>;
 
   let site: InPageWalk | null = null;
+  let cookies: Array<{ name: string; value: string; domain: string }> = [];
 
   /** Opens the page an in-page walk runs on. Its own `fetch` counts against the permits too. */
   function openSite(
     url: string,
-    { html, globals, reply }: InPageWalk,
+    { html, globals, reply, status }: InPageWalk,
     send: (url: string) => Response,
   ): JSDOM {
     const dom = new JSDOM(`<main></main>${html ?? ""}`, {
@@ -347,6 +360,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
         const body = reply(sent.length);
         return new Response(
           Object(body) === body ? JSON.stringify(body) : String(body),
+          { status: status?.(path) ?? 200 },
         );
       },
       ...globals,
@@ -366,7 +380,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
     async loadURL(url: string): Promise<void> {
       if (url === "about:blank") return;
       this.send(url);
-      if (site) this.dom = openSite(url, site, this.send);
+      if (site) this.dom = openSite(site.landed ?? url, site, this.send);
       else if (!url.startsWith("https://bsky.app")) throw new Error("offline");
       this.emit("did-finish-load");
     }
@@ -404,11 +418,12 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
     page = async (url: string) => network(url);
     sent = [];
     ungoverned = [];
+    cookies = [];
     site = null;
     const jar = {
       fetch: page,
       setUserAgent: () => {},
-      cookies: { get: async () => [], set: async () => {} },
+      cookies: { get: async () => cookies, set: async () => {} },
       webRequest: { onBeforeRequest: () => {}, onBeforeSendHeaders: () => {} },
     };
     jars.set(partition, jar);
@@ -554,6 +569,130 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
     await walk.read();
     expect(ungoverned).toEqual([]);
     expect(sent.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("tells Pond's own sign-in stop from LinkedIn's answer", async () => {
+    await track("linkedin");
+    site = {
+      name: "LinkedIn saved posts",
+      source: "linkedin",
+      read: async () => ({ ok: true }),
+      html: `<code>{"request":"${SAVED_QUERY}"}</code>`,
+      reply: () => {
+        void stopSourceForSignIn("linkedin");
+        return clusterReply([savedPost("7212345678901234561")], {
+          start: 0,
+          count: 1,
+        });
+      },
+    };
+    const result = await harvestSourceList("linkedin", IN_PAGE, opts());
+    expect(result).toMatchObject({
+      reason: "auth_required",
+      failure: { stage: "list_request", cause: "held", status: 401 },
+    });
+  });
+
+  /** Answers the account check, then turns the saved-posts list away. */
+  async function fetchAfterCheck(
+    turnAway: Pick<InPageWalk, "landed"> & { status?: number; shown?: string },
+  ) {
+    await track("linkedin");
+    const warned = vi.spyOn(log, "warn");
+    const statuses: Array<SyncStatusUpdate> = [];
+    const unsubscribe = subscribeToSyncStatus((next) => statuses.push(next));
+    const walk: InPageWalk = {
+      name: "LinkedIn saved posts",
+      source: "linkedin",
+      read: async () => ({ ok: true }),
+      html: `<code>{"request":"${SAVED_QUERY}"}</code>${turnAway.shown ?? ""}`,
+      reply: () => ({ included: [{ publicIdentifier: "janedoe" }] }),
+      status: (url) =>
+        url.endsWith("/voyager/api/me") ? 200 : (turnAway.status ?? 200),
+    };
+    site = walk;
+    const handle = await probeUserHandle("linkedin", partition, unpaced);
+    expect(handle).toBe("janedoe");
+    const account = await createAccount({ source: "linkedin", handle });
+    site = { ...walk, landed: turnAway.landed };
+    const ev = startSyncEvent({ source: "linkedin", accountId: account.id });
+    await syncListSource(account, new AbortController().signal, ev);
+    unsubscribe();
+    const line = warned.mock.calls
+      .map((call) => call.join(" "))
+      .find((text) => text.includes("turned away"));
+    return {
+      line,
+      ev,
+      status: statuses.at(-1),
+      lastError: (await getAccountSync(account.id)).lastError,
+    };
+  }
+
+  describe("a LinkedIn fetch after its account check passed", () => {
+    const LI_AT = { name: "li_at", value: "s3cret", domain: ".linkedin.com" };
+
+    it("names a refused list and keeps the sign-in out of it", async () => {
+      cookies = [LI_AT];
+      const { line, ev, status, lastError } = await fetchAfterCheck({
+        status: 403,
+      });
+      expect(line).toBe(
+        "[pond sync:linkedin] list turned away: stage=list_request cause=refused status=403 sign-in-cookie=held",
+      );
+      const note =
+        "LinkedIn refused the list (403). Signing in again may not help.";
+      expect(status).toMatchObject({ state: "error", lastError: note });
+      expect(lastError).toBe(note);
+      expect(ev).toMatchObject({ outcome: "error", error: { message: note } });
+    });
+
+    it("imports the posts the page shows when LinkedIn refuses the list", async () => {
+      cookies = [LI_AT];
+      const { line, ev, status, lastError } = await fetchAfterCheck({
+        status: 403,
+        shown: renderedResult("7212345678901234561"),
+      });
+      expect(line).toBe(
+        "[pond sync:linkedin] list turned away: stage=list_request cause=refused status=403 sign-in-cookie=held",
+      );
+      expect(ev).toMatchObject({
+        harvest: { seen: 1, fresh: 1 },
+        enqueue: { succeeded: 1, failed: 0 },
+      });
+      expect(status).toMatchObject({
+        state: "done",
+        message:
+          "Queued 1 item. More remain for the next sync. LinkedIn refused the rest of the list, so older posts may be missing.",
+      });
+      expect(lastError).toBeNull();
+    });
+
+    it("asks for a sign-in when the page lands on one", async () => {
+      const { line, ev, status, lastError } = await fetchAfterCheck({
+        landed: "https://www.linkedin.com/uas/login?session_redirect=A",
+      });
+      expect(line).toBe(
+        "[pond sync:linkedin] list turned away: stage=page_load cause=sign_in status=none sign-in-cookie=missing",
+      );
+      expect(status).toMatchObject({ state: "auth_required" });
+      expect(lastError).toBe("auth_required");
+      expect(ev.outcome).toBe("auth_required");
+    });
+
+    it("asks you to confirm the account at a checkpoint", async () => {
+      cookies = [LI_AT];
+      const { line, status } = await fetchAfterCheck({
+        landed: "https://www.linkedin.com/checkpoint/challenge/A",
+      });
+      expect(line).toBe(
+        "[pond sync:linkedin] list turned away: stage=page_load cause=checkpoint status=none sign-in-cookie=held",
+      );
+      expect(status).toMatchObject({
+        state: "error",
+        lastError: "Confirm your account on LinkedIn, then sign in again here.",
+      });
+    });
   });
 
   /** GitHub's stars page, with a cooldown after every request. */

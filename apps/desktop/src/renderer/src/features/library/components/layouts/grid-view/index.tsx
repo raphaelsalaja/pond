@@ -13,13 +13,17 @@ interface GridViewProps {
   saves: ReadonlyArray<Save>;
   lead?: ReadonlyArray<Save>;
   divider?: ReactNode;
-  onEndReached?: () => void;
+  related?: ReadonlyArray<Save>;
+  remaining?: number;
+  onEndReached?: (jumped: boolean) => void;
 }
 
 export function GridView({
   saves,
   lead,
   divider,
+  related,
+  remaining,
   onEndReached,
 }: GridViewProps) {
   const width = useDeferredGridWidth();
@@ -38,8 +42,12 @@ export function GridView({
         gap,
         chromeHeight,
       );
-    return { rest: pack(saves), lead: lead?.length ? pack(lead) : undefined };
-  }, [saves, lead, width, colMin, gap, chromeHeight]);
+    return {
+      rest: pack(saves),
+      lead: lead?.length ? pack(lead) : undefined,
+      related: related?.length ? pack(related) : undefined,
+    };
+  }, [saves, lead, related, width, colMin, gap, chromeHeight]);
 
   return (
     <SavePackedGrid
@@ -48,6 +56,8 @@ export function GridView({
       totalHeight={packs.rest.totalHeight}
       lead={packs.lead}
       divider={divider}
+      related={packs.related}
+      remaining={remaining}
       onEndReached={onEndReached}
     />
   );

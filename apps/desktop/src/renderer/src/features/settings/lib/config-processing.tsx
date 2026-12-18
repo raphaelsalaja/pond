@@ -141,7 +141,7 @@ export const processingSection = defineSection("ai", {
           control: "switch",
           key: "enableClip",
           title: "Visual Similarity",
-          description: "Match a Save or a dropped picture.",
+          description: "Find pictures by what they show or look like.",
           keywords: ["clip", "embeddings", "look alike", "visual match"],
         },
         {

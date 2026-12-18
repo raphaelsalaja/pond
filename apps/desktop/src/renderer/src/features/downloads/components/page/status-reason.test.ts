@@ -218,3 +218,12 @@ describe("downloadStatusReason", () => {
     expect(reason(row("complete"))).toBeNull();
   });
 });
+
+it("names a source the user paused, even for a link they added", () => {
+  const paused = gate({ state: "paused", reason: "manual" });
+  const expected =
+    "You paused Twitter. Right-click any Twitter download to resume it.";
+  expect(reason(row("waiting"), paused)).toBe(expected);
+  expect(reason(row("waiting", { interactive: true }), paused)).toBe(expected);
+  expect(reason(parked("source_paused"), paused)).toBe(expected);
+});

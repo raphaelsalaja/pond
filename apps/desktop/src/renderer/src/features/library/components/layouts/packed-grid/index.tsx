@@ -1,3 +1,4 @@
+import { isScrollbarPress } from "@pond/ui/dom";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   useCallback,
@@ -9,22 +10,32 @@ import {
   useState,
 } from "react";
 import type { ComponentProps, ReactNode } from "react";
+import { ArrangeLayer } from "@/features/library/components/layouts/arrange-layer";
 import { LibraryGrid } from "@/features/library/components/layouts/grid";
 import type { GridLayout } from "@/features/library/components/layouts/grid";
-import { stackSections } from "@/features/library/components/layouts/packing";
+import {
+  reservedHeightFor,
+  stackSections,
+} from "@/features/library/components/layouts/packing";
 import type {
   CardLayoutItem,
   CardLayoutResult,
 } from "@/features/library/components/layouts/packing";
 import { useLibrarySaveRadius } from "@/features/library/components/layouts/save-radius";
 import { useLibraryLayoutTransition } from "@/features/library/hooks/use-library-layout-transition";
-import { SaveCard, useMultiSelectActive } from "@/features/saves";
+import {
+  SaveCard,
+  useDraggedSaveId,
+  useMultiSelectActive,
+} from "@/features/saves";
 import {
   resultNavigation,
   selection,
   useResultTotal,
   useSelectionCursor,
 } from "@/features/saves/navigation";
+import { UnloadedRoom } from "@/shared/components/unloaded-room";
+import { useHeldScrollShare } from "@/shared/hooks/use-held-scroll-share";
 import {
   recallScroll,
   recallScrollAnchor,
@@ -39,6 +50,7 @@ import {
   indicesForVirtualBands,
   PACKED_GRID_BAND_PX,
 } from "./virtual-bands";
+import styles from "./styles.module.css";
 
 export type PackedItem = CardLayoutItem;
 
@@ -95,7 +107,9 @@ interface PackedGridProps {
   layout: GridLayout;
   items: Array<PackedItem>;
   totalHeight: number;
-  onEndReached?: () => void;
+  /** Room kept below the items for Saves that haven't loaded yet. */
+  reservedHeight?: number;
+  onEndReached?: (jumped: boolean) => void;
   renderItem: (item: PackedItem) => ReactNode;
   onRunwayChange?: (itemIndexes: ReadonlyArray<number>) => void;
 }
@@ -124,6 +138,7 @@ export function PackedGrid({
   layout,
   items,
   totalHeight,
+  reservedHeight = 0,
   onEndReached,
   renderItem,
   onRunwayChange,
@@ -133,6 +148,7 @@ export function PackedGrid({
   const activeId = items.some((item) => item.id === cursor)
     ? cursor
     : undefined;
+  const draggedId = useDraggedSaveId();
   useLayoutEffect(() => resultNavigation.setLayout(items), [items]);
   const restoration = useContext(ScrollRestorationContext);
   const restorationKey = restoration?.key ?? null;
@@ -161,10 +177,10 @@ export function PackedGrid({
   const style = useMemo(
     () =>
       ({
-        height: `${totalHeight}px`,
+        height: `${totalHeight + reservedHeight}px`,
         "--card-radius": `${radius}px`,
       }) as React.CSSProperties,
-    [totalHeight, radius],
+    [totalHeight, reservedHeight, radius],
   );
   const bands = useMemo(
     () => buildVirtualBands(items, totalHeight),
@@ -274,9 +290,14 @@ export function PackedGrid({
       }
       delete parent.dataset.restoringScroll;
     };
+    const pressed = (event: PointerEvent) => {
+      if (isScrollbarPress(event)) cancel();
+    };
+    parent.addEventListener("pointerdown", pressed);
     parent.addEventListener("wheel", cancel, { passive: true });
     parent.addEventListener("touchstart", cancel, { passive: true });
     return () => {
+      parent.removeEventListener("pointerdown", pressed);
       parent.removeEventListener("wheel", cancel);
       parent.removeEventListener("touchstart", cancel);
       if (restorationSettleTimer.current !== null) {
@@ -286,6 +307,12 @@ export function PackedGrid({
       delete parent.dataset.restoringScroll;
     };
   }, [getScrollElement]);
+
+  useHeldScrollShare({
+    getScrollElement,
+    loadedEnd: scrollMargin + totalHeight,
+    height: totalHeight + reservedHeight,
+  });
 
   useLayoutEffect(
     () =>
@@ -359,11 +386,14 @@ export function PackedGrid({
   );
   const visible = useMemo(() => {
     const indexes = mountedIndexes;
-    const activeIndex = items.findIndex((item) => item.id === activeId);
-    return activeIndex >= 0 && !indexes.includes(activeIndex)
-      ? [...indexes, activeIndex].sort((a, b) => a - b)
+    const held = [activeId, draggedId].flatMap((id) => {
+      const index = items.findIndex((item) => item.id === id);
+      return index >= 0 && !indexes.includes(index) ? [index] : [];
+    });
+    return held.length > 0
+      ? [...new Set([...indexes, ...held])].sort((a, b) => a - b)
       : indexes;
-  }, [activeId, items, mountedIndexes]);
+  }, [activeId, draggedId, items, mountedIndexes]);
   const runway = useMemo(() => {
     if (!onRunwayChange) return [];
     const mounted = new Set(visible);
@@ -386,13 +416,24 @@ export function PackedGrid({
   useEffect(() => {
     const nearEnd =
       (mountedIndexes.at(-1) ?? -1) >= items.length - END_THRESHOLD_ITEMS;
-    if (!nearEnd) {
+    /** No callback means a page is loading. A jump can land many pages ahead, so each one that arrives asks for the next. */
+    if (!nearEnd || !onEndReached) {
       endReached.current = false;
-    } else if (!endReached.current && onEndReached) {
+    } else if (!endReached.current) {
       endReached.current = true;
-      onEndReached?.();
+      const parent = getScrollElement();
+      onEndReached(
+        parent !== null && parent.scrollTop > scrollMargin + totalHeight,
+      );
     }
-  }, [mountedIndexes, items.length, onEndReached]);
+  }, [
+    getScrollElement,
+    mountedIndexes,
+    items.length,
+    onEndReached,
+    scrollMargin,
+    totalHeight,
+  ]);
 
   return (
     <LibraryGrid.Grid
@@ -464,9 +505,28 @@ interface SavePackedGridProps {
   layout: GridLayout;
   items: Array<PackedItem>;
   totalHeight: number;
-  onEndReached?: () => void;
+  remaining?: number;
+  onEndReached?: (jumped: boolean) => void;
   lead?: CardLayoutResult;
   divider?: ReactNode;
+  related?: CardLayoutResult;
+}
+
+/** A heading between sections floats over the packed grid, which leaves it this much room. */
+function useDividerHeight(present: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(0);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!present || !node) return;
+    const measure = () => setHeight(node.offsetHeight);
+    measure();
+    const observer =
+      "ResizeObserver" in globalThis ? new ResizeObserver(measure) : null;
+    observer?.observe(node);
+    return () => observer?.disconnect();
+  }, [present]);
+  return [ref, present ? height : 0] as const;
 }
 
 type CardSlot = ComponentProps<typeof SaveCard>["slot"];
@@ -520,31 +580,37 @@ export function SavePackedGrid({
   layout,
   items: restItems,
   totalHeight: restHeight,
+  remaining = 0,
   onEndReached,
   lead,
   divider,
+  related,
 }: SavePackedGridProps) {
-  const dividerRef = useRef<HTMLDivElement>(null);
-  const [dividerHeight, setDividerHeight] = useState(0);
   const hasDivider = divider !== null && divider !== undefined;
-  useLayoutEffect(() => {
-    const node = dividerRef.current;
-    if (!hasDivider || !node) return;
-    const measure = () => setDividerHeight(node.offsetHeight);
-    measure();
-    const observer =
-      "ResizeObserver" in globalThis ? new ResizeObserver(measure) : null;
-    observer?.observe(node);
-    return () => observer?.disconnect();
-  }, [hasDivider]);
-  const { items, totalHeight, dividerTop } = useMemo(
-    () =>
-      stackSections(
-        lead,
-        { items: restItems, totalHeight: restHeight },
-        hasDivider ? dividerHeight : 0,
-      ),
-    [lead, restItems, restHeight, hasDivider, dividerHeight],
+  const [dividerRef, dividerHeight] = useDividerHeight(hasDivider);
+  const [headingRef, headingHeight] = useDividerHeight(related !== undefined);
+  const { items, totalHeight, dividerTop, relatedTop } = useMemo(() => {
+    const main = stackSections(
+      lead,
+      { items: restItems, totalHeight: restHeight },
+      dividerHeight,
+    );
+    if (!related) return { ...main, relatedTop: 0 };
+    const { dividerTop: end, ...all } = stackSections(
+      main,
+      related,
+      headingHeight,
+    );
+    return { ...all, dividerTop: main.dividerTop, relatedTop: end };
+  }, [lead, restItems, restHeight, related, dividerHeight, headingHeight]);
+  const leadCount = lead?.items.length ?? 0;
+  const contents = useMemo(
+    () => items.slice(leadCount, leadCount + restItems.length),
+    [items, leadCount, restItems.length],
+  );
+  const reservedHeight = reservedHeightFor(
+    remaining,
+    restItems.length > 0 ? { items: restItems, totalHeight: restHeight } : lead,
   );
   const total = useResultTotal();
   const positions = useMemo(
@@ -572,12 +638,34 @@ export function SavePackedGrid({
         layout={layout}
         items={items}
         totalHeight={totalHeight}
+        reservedHeight={reservedHeight}
         onEndReached={onEndReached}
         renderItem={renderItem}
       />
+      <ArrangeLayer
+        layout={layout}
+        items={contents}
+        complete={remaining === 0}
+      />
+      {reservedHeight > 0 ? (
+        <UnloadedRoom
+          className={styles.unloaded}
+          style={{ top: totalHeight, height: reservedHeight }}
+        />
+      ) : null}
       {hasDivider ? (
         <LibraryGrid.Divider ref={dividerRef} style={{ top: dividerTop }}>
           {divider}
+        </LibraryGrid.Divider>
+      ) : null}
+      {related ? (
+        <LibraryGrid.Divider ref={headingRef} style={{ top: relatedTop }}>
+          <h2
+            className={styles.related}
+            data-first={relatedTop === 0 ? "" : undefined}
+          >
+            Related
+          </h2>
         </LibraryGrid.Divider>
       ) : null}
     </LibraryGrid.Sections>

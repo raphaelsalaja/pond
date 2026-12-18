@@ -24,6 +24,7 @@ export type CanvasCommand =
     }
   | { type: "zoom"; to: "fit" | "actual" | "selection" }
   | { type: "minimap" }
+  | { type: "grid" }
   | { type: "nudge"; x: number; y: number }
   | { type: "rotate"; delta: number }
   | { type: "flip"; axis: "horizontal" | "vertical" }
@@ -33,6 +34,8 @@ export type CanvasCommand =
   | { type: "crop" }
   | { type: "reset-crop" }
   | { type: "details"; show: boolean }
+  | { type: "aspect"; lock: boolean }
+  | { type: "reset-aspect" }
   | { type: "quick"; side: CanvasSide };
 
 export type KeyChord = Pick<

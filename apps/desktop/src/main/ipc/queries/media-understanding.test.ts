@@ -55,6 +55,7 @@ function prefs(
       mcpOpen: true,
       mcpExport: true,
       mcpRemember: false,
+      mcpEdit: false,
       ...agent,
     },
   };

@@ -1,0 +1,44 @@
+[
+  {
+    "name": "keep additions from both devices",
+    "base": ["sea"],
+    "older": ["sea", "red"],
+    "newer": ["sea", "blue"],
+    "expected": ["sea", "red", "blue"]
+  },
+  {
+    "name": "clear old tags and keep a concurrent addition",
+    "base": ["sea", "sand"],
+    "older": [],
+    "newer": ["sea", "sand", "sky"],
+    "expected": ["sky"]
+  },
+  {
+    "name": "remove old tags on the newer device",
+    "base": ["sea", "sand"],
+    "older": ["sea", "sand", "sky"],
+    "newer": [],
+    "expected": ["sky"]
+  },
+  {
+    "name": "preserve legacy punctuation and match equivalent names",
+    "base": ["sea"],
+    "older": ["Sea", "C++", "Cafe\u0301"],
+    "newer": ["sea", "C", "CAFÉ"],
+    "expected": ["Sea", "C++", "CAFÉ", "C"]
+  },
+  {
+    "name": "keep a spelling change when the newer list adds a tag",
+    "base": ["Café"],
+    "older": ["Cafe\u0301"],
+    "newer": ["Café", "blue"],
+    "expected": ["Cafe\u0301", "blue"]
+  },
+  {
+    "name": "keep the newer spelling when both devices change it",
+    "base": ["Café"],
+    "older": ["CAFÉ", "red"],
+    "newer": ["Cafe\u0301", "blue"],
+    "expected": ["Cafe\u0301", "red", "blue"]
+  }
+]

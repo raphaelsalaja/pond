@@ -140,7 +140,7 @@ export function registerSyncCron() {
         const prefs = await getPrefs();
         const cron = prefs.sync.cron;
         const rule = JSON.stringify({
-          enabled: cron.enabled,
+          enabled: cron.enabled && prefs.system.fetchOnThisDevice,
           calendar: cron.calendar,
           recurrence: cron.recurrence,
         });
@@ -148,7 +148,7 @@ export function registerSyncCron() {
           calendarSince = Date.now();
         }
         calendarRule = rule;
-        if (!cron.enabled) return;
+        if (!cron.enabled || !prefs.system.fetchOnThisDevice) return;
         if (isSyncBlockedByStorageGuard()) {
           log.info("[pond sync-cron] storage guard active, skipping");
           return;
@@ -170,8 +170,9 @@ export function registerSyncCron() {
               setTimeout(resolve, jitter);
             });
           }
-          const latest = (await getPrefs()).sync.cron;
-          if (JSON.stringify(latest) !== JSON.stringify(cron)) return;
+          const latest = await getPrefs();
+          if (!latest.system.fetchOnThisDevice) return;
+          if (JSON.stringify(latest.sync.cron) !== JSON.stringify(cron)) return;
           if (!net.isOnline() || isSyncBlockedByStorageGuard()) return;
           lastSyncCronRunAt = Date.now();
           log.info("[pond sync-cron] starting background sync", {

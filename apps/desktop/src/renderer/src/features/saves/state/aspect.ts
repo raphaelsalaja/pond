@@ -209,6 +209,19 @@ export function aspectFor(save: Save, opts: MediaPickOptions = {}): number {
   return ratio;
 }
 
+/** The tile aspect once the Save's stored size or a loaded thumbnail gives it, else null. */
+export function knownAspectFor(save: Save): number | null {
+  const unit = pickCardUnit(save);
+  const measured = measuredAspects.has(
+    measuredKey(save.id, aspectCoverKey(unit)),
+  );
+  if (!measured && !isNoteCard(save)) {
+    const { w, h } = aspectDimsFor(save, {}, unit);
+    if (!w || !h) return null;
+  }
+  return layoutAspectFor(save);
+}
+
 const versionStore = new Store(0);
 let rafScheduled = 0;
 let burstTimer: ReturnType<typeof setTimeout> | 0 = 0;

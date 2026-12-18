@@ -46,8 +46,8 @@ export const CHANGELOG: ReadonlyArray<ChangelogEntry> = parseAll(sources);
 
 export const CHANGELOG_FILE_COUNT = Object.keys(sources).length;
 
-/** Entries released after `lastSeen` up to `current`. A first run only shows `current`, and only for an existing Library. */
-export function unseenVersions({
+/** Whether any entry came out after `lastSeen`, up to `current`. A first run counts only `current`, and only for an existing Library. */
+export function hasUnseenEntry({
   entries,
   current,
   lastSeen,
@@ -57,20 +57,16 @@ export function unseenVersions({
   current: string;
   lastSeen: string | null;
   hasSaves: boolean;
-}): Array<string> {
+}): boolean {
   if (current.includes("-")) {
-    return [];
+    return false;
   }
   if (lastSeen === null) {
-    return hasSaves
-      ? entries.filter((e) => e.version === current).map((e) => e.version)
-      : [];
+    return hasSaves && entries.some((e) => e.version === current);
   }
-  return entries
-    .filter(
-      (e) =>
-        compareVersions(e.version, lastSeen) > 0 &&
-        compareVersions(e.version, current) <= 0,
-    )
-    .map((e) => e.version);
+  return entries.some(
+    (e) =>
+      compareVersions(e.version, lastSeen) > 0 &&
+      compareVersions(e.version, current) <= 0,
+  );
 }

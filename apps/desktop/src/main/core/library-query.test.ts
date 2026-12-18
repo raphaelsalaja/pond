@@ -1,7 +1,7 @@
 import { saves } from "@pond/schema/db";
 import { EMPTY_QUERY } from "@pond/schema/filters";
 import Database from "better-sqlite3";
-import { count, desc } from "drizzle-orm";
+import { and, count, desc } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { SQLiteSyncDialect } from "drizzle-orm/sqlite-core";
@@ -18,6 +18,7 @@ import {
   queryLibraryIds,
   queryLibraryPage,
 } from "./library-query";
+import { noteSaveWhere } from "./note-saves";
 import { querySidebarCounts } from "./sidebar-counts";
 import { countSplitPosts, querySplitPosts } from "./split-posts";
 import { syncBaselineWhere } from "./sync/sync-baseline";
@@ -215,8 +216,10 @@ describe.skipIf(!nativeAvailable())("authoritative library query", () => {
       foldersDownloading: {},
     });
   });
-  it("reads live counts, the default page order and Account counts from narrow indexes", () => {
+  it("reads live counts, the default page order, Notes and Account counts from narrow indexes", () => {
     const { db, sqlite } = setup();
+    /** Notes are a small share of a real Library; with nothing but Notes their index saves no reads. */
+    sqlite.exec("update saves set media_type='image' where id > '0020'");
     const plan = (query: SQL) => {
       const compiled = new SQLiteSyncDialect().sqlToQuery(query);
       return sqlite
@@ -243,6 +246,14 @@ describe.skipIf(!nativeAvailable())("authoritative library query", () => {
       );
       expect(ordered).toContain("saves_live_idx");
       expect(ordered).not.toContain("TEMP B-TREE");
+      const notes = plan(
+        db
+          .select({ n: count() })
+          .from(saves)
+          .where(and(live, noteSaveWhere()))
+          .getSQL(),
+      );
+      expect(notes).toContain("INDEX saves_note_idx");
       const account = plan(
         db
           .select({ n: count() })
@@ -670,6 +681,16 @@ describe.skipIf(!nativeAvailable())("authoritative library query", () => {
     );
     expect(second.total).toBe(1201);
   });
+  it("returns every row a reload asks for in one page", async () => {
+    const { db } = setup();
+    const page = await queryLibraryPage(db, "library", {
+      query: EMPTY_QUERY,
+      sortKey: "title",
+      limit: 1100,
+    });
+    expect(page.ids).toHaveLength(1100);
+    expect(page.nextCursor?.id).toBe(page.ids.at(-1));
+  });
   it("pages through pinned saves without repeating or skipping", async () => {
     const { db } = setup();
     const pins = ["0003", "0001", "0500"];
@@ -738,7 +759,7 @@ describe.skipIf(!nativeAvailable())("authoritative library query", () => {
     ).toEqual(ids);
   });
 
-  it("pages manual ranks before unordered saves and rejects stale arrangements", async () => {
+  it("pages arranged Saves first, then the rest with the newest last, and rejects stale arrangements", async () => {
     const { db } = setup();
     const order = ["0003", "0199", "0001"];
     const request = {
@@ -767,7 +788,7 @@ describe.skipIf(!nativeAvailable())("authoritative library query", () => {
       );
       ids.push(...page.ids);
     }
-    expect(ids.slice(0, 4)).toEqual(["0003", "0199", "0001", "1199"]);
+    expect(ids.slice(0, 4)).toEqual(["0003", "0199", "0001", "0000"]);
     expect(new Set(ids).size).toBe(1200);
     expect((await queryLibraryIds(db, "library", request, order)).ids).toEqual(
       ids,

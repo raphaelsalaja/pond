@@ -28,10 +28,8 @@ public actor SyncedLibrary {
     self.manifest = manifest
     self.state = state
     self.db = db
-    source = BucketSource(
-      reader: LibraryReader(remote: remote, keys: keys, state: state),
-      writer: try LibraryWriter(remote: remote, keys: keys, state: state, deviceName: deviceName),
-      state: state)
+    let writer = try LibraryWriter(remote: remote, keys: keys, state: state, deviceName: deviceName)
+    source = BucketSource(reader: writer.reader, writer: writer, state: state)
     index = try SaveIndex(db)
     reader = try LibraryIndex(database: database, folder: nil)
     /// The index changed shape and was emptied: index every record again on the next refresh.

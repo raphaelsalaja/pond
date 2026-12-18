@@ -1,4 +1,5 @@
 import { splitPostPredicate } from "@pond/schema/filters/fields";
+import { customOrder } from "@shared/custom-order";
 import type { LibraryQueryRequest } from "@shared/library-query";
 import { recentlyAddedSince } from "@shared/recently-added";
 import {
@@ -9,9 +10,14 @@ import {
   useRef,
   useState,
 } from "react";
+import { markLibraryLayoutTransition } from "@/features/library/lib/library-layout-transition";
 import { searchViewFor } from "@/features/library/lib/search-view";
 import { combineQueries } from "@/features/library/lib/smart-folders";
 import { createRowJoiner } from "@/features/library/lib/stable-rows";
+import {
+  rememberFirstPage,
+  takeFirstPage,
+} from "@/features/library/state/first-page";
 import {
   useFolderMemberships,
   useFolders,
@@ -48,22 +54,34 @@ import { useStableStrings } from "@/shared/hooks/use-stable-array";
 import { inboxScope } from "@/shared/lib/library-nav";
 import type { LibraryNav } from "@/shared/lib/library-nav";
 import { onSyncRefetch } from "@/shared/lib/sync-refetch";
+import { whenIdle } from "@/shared/lib/when-idle";
 import { usePrefs } from "@/shared/state/prefs";
 import { useRetainedTagPickerSaves } from "./retain-tag-picker-saves";
+import { useRelatedSaves } from "./use-related-saves";
 
 /** Long enough to span a pause between keystrokes, so results swap once typing stops. */
 const KEYWORD_DEBOUNCE_MS = 250;
 const NO_PINS: ReadonlyArray<string> = [];
+const NO_ORDER: ReadonlyArray<string> = [];
 /** Results depend on Save rows, folder membership, the folder tree, and tag names. */
 const LIBRARY_PAGE_MODELS = ["save", "save_folder", "folder", "tag"] as const;
 
 const ALL: LibraryNav = { kind: "all" };
 
 const runtime: QuerySessionRuntime = {
-  page: (request) => window.pond.query("saves.queryPage", request),
+  page: async (request) => {
+    const asked = takeFirstPage(request);
+    try {
+      if (asked) return await asked;
+    } catch {
+      /** Already logged; the list asks for itself. */
+    }
+    return window.pond.query("saves.queryPage", request);
+  },
   ids: (request) => window.pond.query("saves.queryIds", request),
   refresh: reloadSaves,
   ensure: ensureSaves,
+  idle: () => whenIdle(),
 };
 
 export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
@@ -73,7 +91,7 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
   const keywords = useSearchText();
   const nav = useLibraryNav() ?? ALL;
   const searchScope = useSearchScope(searchViewFor(nav));
-  const sortKey = useSortKey();
+  const viewSortKey = useSortKey();
   const sortDir = useSortDir();
   const randomSeed = useRandomSeed();
   const [folderViews, , viewsReady] = usePrefs("folderViews");
@@ -83,6 +101,11 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
   const folders = useFolders();
   const folderId = nav.kind === "folder" ? nav.id : null;
   const searchEverywhere = searchScope === "all" && keywords.trim().length > 0;
+  /** Custom Order belongs to the Folder, so a search of every Save falls back to the newest. */
+  const sortKey =
+    viewSortKey === "manual" && (searchEverywhere || !folderId)
+      ? "savedAt"
+      : viewSortKey;
   const recentlyAdded = !searchEverywhere && mode === "recentlyAdded";
   const postKey = !searchEverywhere && nav.kind === "post" ? nav.key : null;
   /** Random shuffles on its own seed, so entering it never rewrites the sort every other destination shares. */
@@ -200,6 +223,7 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
   const [session] = useState(() => createQuerySession(runtime, setState));
   useEffect(() => {
     const retyped = session.setRequest(request);
+    rememberFirstPage(request);
     const timer = setTimeout(
       () => {
         void session.load();
@@ -220,11 +244,18 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
       }),
     [session],
   );
-  const manualOrder = folderId ? folderViews[folderId]?.manualOrder : undefined;
+  const folderView = folderId ? folderViews[folderId] : undefined;
+  const manualOrder = useStableStrings(
+    useMemo(
+      () => (folderView ? customOrder(folderView) : NO_ORDER),
+      [folderView],
+    ),
+  );
   const previousOrder = useRef(manualOrder);
   useEffect(() => {
     if (previousOrder.current !== manualOrder && sortKey === "manual") {
-      void session.load();
+      markLibraryLayoutTransition();
+      void session.reload();
     }
     previousOrder.current = manualOrder;
   }, [manualOrder, sortKey, session]);
@@ -242,9 +273,13 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
   }, [pinScope, pinnedIds, session]);
   const { page, loading, error } = state;
   const [joinRows] = useState(createRowJoiner);
+  const [joinRelatedRows] = useState(createRowJoiner);
+  const byId = useMemo(
+    () => new Map(saves.map((save) => [save.id, save])),
+    [saves],
+  );
   const filtered = useMemo(() => {
     const listed: Array<Save> = [];
-    const byId = new Map(saves.map((save) => [save.id, save]));
     for (const id of page?.ids ?? []) {
       const save = byId.get(id);
       if (save) listed.push(save);
@@ -256,10 +291,23 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
       listed.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
     }
     return joinRows(listed, memberships);
-  }, [page, saves, memberships, mode, recents, joinRows]);
+  }, [page, byId, memberships, mode, recents, joinRows]);
   const ranked = useRetrievalOverlay(filtered, request);
+  const related = useRelatedSaves({ request, page, loading });
+  const relatedRows = useMemo(
+    () =>
+      joinRelatedRows(
+        related.shown.flatMap((id) => byId.get(id) ?? []),
+        memberships,
+      ),
+    [byId, joinRelatedRows, memberships, related.shown],
+  );
+  const listed = useMemo(
+    () => (relatedRows.length === 0 ? ranked : [...ranked, ...relatedRows]),
+    [ranked, relatedRows],
+  );
   const heldIds = useTagPickerIds();
-  const retained = useRetainedTagPickerSaves(ranked, heldIds);
+  const retained = useRetainedTagPickerSaves(listed, heldIds);
   const departedKey = retained.departedIds.join("\0");
   const departedRef = useRef(retained.departedIds);
   useLayoutEffect(() => {
@@ -270,29 +318,44 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
     syncDepartingSaveIds(ids);
     return () => syncDepartingSaveIds([]);
   }, [departedKey]);
-  const loadMore = useCallback(() => session.load(true), [session]);
-  const allIds = useCallback(
-    async () =>
-      ranked !== filtered ? ranked.map((save) => save.id) : session.allIds(),
-    [ranked, filtered, session],
+  const loadMore = useCallback(
+    (limit?: number) => session.load(true, limit),
+    [session],
   );
+  const allRelated = related.all;
+  const allIds = useCallback(async () => {
+    if (ranked !== filtered) return ranked.map((save) => save.id);
+    const [matches, others] = await Promise.all([
+      session.allIds(),
+      allRelated(),
+    ]);
+    return matches && [...new Set([...matches, ...others])];
+  }, [ranked, filtered, session, allRelated]);
+  const firstRelated = relatedRows[0]?.id;
+  const relatedAt = firstRelated
+    ? retained.rows.findIndex((save) => save.id === firstRelated)
+    : -1;
+  const empty = page !== null && page.ids.length === 0;
   return {
     queryKey: JSON.stringify(request),
     loadedIds: () => {
       const pageIds = session.snapshot().page?.ids ?? [];
-      const extra = departedRef.current;
+      const extra = [...departedRef.current, ...related.shown];
       if (extra.length === 0) return pageIds;
       const seen = new Set(pageIds);
       const missing = extra.filter((id) => !seen.has(id));
       return missing.length === 0 ? pageIds : [...pageIds, ...missing];
     },
+    /** Word matches, then the related Saves once every word match is loaded. */
     filtered: retained.rows,
-    loading,
-    settledEmpty: page !== null && page.ids.length === 0,
+    relatedTotal: related.total,
+    relatedCount: relatedAt < 0 ? 0 : retained.rows.length - relatedAt,
+    loading: loading || (empty && related.pending),
+    settledEmpty: empty && !related.pending,
     error,
     total:
       ranked === filtered
-        ? (page?.total ?? 0) + retained.departedIds.length
+        ? (page?.total ?? 0) + related.total + retained.departedIds.length
         : retained.rows.length,
     hasMore: ranked === filtered && !!page?.nextCursor,
     pinnedIds,

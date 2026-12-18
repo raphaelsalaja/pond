@@ -20,6 +20,7 @@ import {
 import { descendantFolderIds } from "@/features/saves";
 import { getAppHistory } from "@/shared/lib/app-router";
 import { inboxScope, savedViewPath } from "@/shared/lib/library-nav";
+import { onSyncRefetch } from "@/shared/lib/sync-refetch";
 
 export type SavedViewEditorRequest =
   | {
@@ -176,7 +177,8 @@ export const savedViews = {
       query: input.query ?? (input.parentId ? EMPTY_QUERY : currentQuery()),
     };
     if (input.kind === "saved_view") {
-      payload.sortKey = sortKey;
+      /** A Folder's Custom Order stays with the Folder. */
+      payload.sortKey = sortKey === "manual" ? "savedAt" : sortKey;
       payload.sortDir = sortDir;
       payload.layout = layout;
     }
@@ -290,5 +292,10 @@ export function useSavedViewEditorRequest(): SavedViewEditorRequest {
 export function useHydrateSavedViews(): void {
   useEffect(() => {
     void savedViews.refresh();
+    return onSyncRefetch({
+      models: ["saved_view"],
+      delayMs: 16,
+      run: () => savedViews.refresh(),
+    });
   }, []);
 }

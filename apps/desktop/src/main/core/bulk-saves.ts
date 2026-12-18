@@ -1,11 +1,12 @@
 import { saves, tags } from "@pond/schema/db";
 import { applyInboxChange } from "@pond/schema/inbox";
+import { tagKey } from "@pond/schema/label-name";
 import type { Transaction } from "@pond/schema/tx";
 import { inArray } from "drizzle-orm";
 import type { BulkEdit } from "../../shared/bulk-contracts";
 import type { UndoableChange } from "../../shared/query-contracts-shared";
 import type { Db } from "../db";
-import { normalizeTagList, planTagRegistryUpdates } from "./tags";
+import { appendTags, indexTags, planTagRegistryUpdates } from "./tags";
 
 export async function bulkEditSaves(
   input: BulkEdit,
@@ -15,6 +16,17 @@ export async function bulkEditSaves(
 ): Promise<{ changed: number } & UndoableChange> {
   const ids = [...new Set(input.ids)];
   const transactions: Array<Transaction> = [];
+  const operation = input.operation;
+  const registry =
+    operation.kind === "tags" || operation.kind === "suggested-tags"
+      ? db.select().from(tags).all()
+      : [];
+  const { targetName } = indexTags(registry);
+  const removed = new Set(
+    operation.kind === "tags" && operation.mode === "remove"
+      ? operation.tags.map(tagKey)
+      : [],
+  );
   const meta = {
     actor: "user",
     actorReason: input.actorReason ?? `selection:${input.operation.kind}`,
@@ -22,7 +34,6 @@ export async function bulkEditSaves(
   for (let offset = 0; offset < ids.length; offset += 1000) {
     const wanted = ids.slice(offset, offset + 1000);
     const condition = inArray(saves.id, wanted);
-    const operation = input.operation;
     if (operation.kind === "purge") {
       const rows = db.select().from(saves).where(condition).all();
       if (rows.length !== wanted.length) {
@@ -63,22 +74,18 @@ export async function bulkEditSaves(
     }
     for (const row of rows) {
       if (operation.kind === "tags" || operation.kind === "suggested-tags") {
-        const removed = new Set(
-          operation.kind === "tags"
-            ? normalizeTagList(operation.tags).map((tag) => tag.toLowerCase())
-            : [],
-        );
         const next =
           operation.kind === "tags" && operation.mode === "remove"
-            ? row.tags.filter((tag) => !removed.has(tag.toLowerCase()))
-            : operation.kind === "tags" && operation.mode === "replace"
-              ? normalizeTagList(operation.tags)
-              : normalizeTagList([
-                  ...row.tags,
-                  ...(operation.kind === "tags"
-                    ? operation.tags
-                    : (row.suggestedTags ?? [])),
-                ]);
+            ? row.tags.filter((tag) => !removed.has(tagKey(tag)))
+            : appendTags(
+                operation.kind === "tags" && operation.mode === "replace"
+                  ? []
+                  : row.tags,
+                operation.kind === "tags"
+                  ? operation.tags
+                  : (row.suggestedTags ?? []),
+                targetName,
+              );
         if (JSON.stringify(next) !== JSON.stringify(row.tags)) {
           transactions.push({
             kind: "update",
@@ -158,7 +165,7 @@ export async function bulkEditSaves(
             ? (tx.patch.tags ?? [])
             : [],
         ),
-        db.select().from(tags).all(),
+        registry,
       ),
     );
   }

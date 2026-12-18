@@ -1,4 +1,6 @@
+import type { Source } from "@pond/schema/db";
 import { expect, it } from "vitest";
+import type { SourcePause } from "@/features/downloads/hooks/use-source-gates";
 import type { DownloadRow } from "@/features/downloads/lib/status-feed";
 import { bridge } from "@/shared/test/pond-bridge";
 import { buildDownloadMenuItems } from "./context-menu";
@@ -25,8 +27,19 @@ function row(
   };
 }
 
-function visible(rows: Array<DownloadRow>) {
-  return buildDownloadMenuItems(rows).flatMap((item) =>
+function pauseOf(...sources: Array<Source>) {
+  const changes: Array<[Source, boolean]> = [];
+  const pause: SourcePause = {
+    paused: () => sources,
+    set: async (source, paused) => {
+      changes.push([source, paused]);
+    },
+  };
+  return { ...pause, changes };
+}
+
+function visible(rows: Array<DownloadRow>, pause = pauseOf()) {
+  return buildDownloadMenuItems(rows, pause).flatMap((item) =>
     "label" in item && !item.hidden ? [item] : [],
   );
 }
@@ -41,6 +54,7 @@ it("keeps download actions in the row context menu", () => {
   const failed = visible([row("failed", "Network error")]);
   expect(failed.map((item) => item.label)).toEqual([
     "Retry Download",
+    "Resume Download",
     "Cancel Download",
     "Skip Download",
     "Open Link",
@@ -51,6 +65,7 @@ it("keeps download actions in the row context menu", () => {
   ]);
   expect(disabled(failed)).toEqual([
     false,
+    true,
     true,
     false,
     false,
@@ -63,8 +78,10 @@ it("keeps download actions in the row context menu", () => {
   const running = visible([row("running")]);
   expect(running.map((item) => item.label)).toEqual([
     "Retry Download",
+    "Resume Download",
     "Cancel Download",
     "Skip Download",
+    "Pause Web",
     "Open Link",
     "Copy Link",
     "Move to Trash",
@@ -72,6 +89,8 @@ it("keeps download actions in the row context menu", () => {
   ]);
   expect(disabled(running)).toEqual([
     true,
+    true,
+    false,
     false,
     false,
     false,
@@ -81,8 +100,8 @@ it("keeps download actions in the row context menu", () => {
   ]);
 });
 
-function click(rows: Array<DownloadRow>, label: string) {
-  const item = visible(rows).find((entry) => entry.label === label);
+function click(rows: Array<DownloadRow>, label: string, pause = pauseOf()) {
+  const item = visible(rows, pause).find((entry) => entry.label === label);
   if (item && "onClick" in item) item.onClick?.();
 }
 
@@ -131,6 +150,32 @@ it("retries downloads that ran out of attempts but not canceled ones", () => {
   });
 });
 
+it("resumes canceled and skipped downloads but not failed or waiting ones", () => {
+  for (const status of ["cancelled", "skipped"] as const) {
+    expect(actionStates(status)).toMatchObject({ "Resume Download": false });
+  }
+  for (const status of ["dead", "waiting", "running", "complete"] as const) {
+    expect(actionStates(status)).toMatchObject({ "Resume Download": true });
+  }
+});
+
+it("resumes only the stopped downloads in a selection", async () => {
+  const sent = Promise.withResolvers<Array<string>>();
+  bridge.use({
+    query: {
+      "saves.resumeIngest": ({ ids }) => {
+        sent.resolve(ids);
+        return { ok: true, resumed: ids.length };
+      },
+    },
+  });
+  click(
+    [row("cancelled"), row("failed"), row("skipped"), row("running")],
+    "Resume Selected",
+  );
+  expect(await sent.promise).toEqual(["cancelled", "skipped"]);
+});
+
 it("offers Open Save only for a finished download", () => {
   expect(visible([row("complete")])[0]?.label).toBe("Open Save");
   expect(
@@ -160,5 +205,48 @@ it("copies every selected link and Pond links for finished downloads", () => {
   });
   expect(visible([row("failed")]).map((item) => item.label)).not.toContain(
     "Copy Pond Link",
+  );
+});
+
+it("pauses and resumes the source every selected download came from", () => {
+  const rows: Array<DownloadRow> = [
+    { ...row("waiting"), source: "instagram" },
+    { ...row("running"), source: "instagram" },
+  ];
+  const open = pauseOf("tiktok");
+  click(rows, "Pause Instagram", open);
+  expect(open.changes).toEqual([["instagram", true]]);
+
+  const paused = pauseOf("instagram");
+  click(rows, "Resume Instagram", paused);
+  expect(paused.changes).toEqual([["instagram", false]]);
+});
+
+it("leaves the source alone when it has nothing to pause or isn't the only one", () => {
+  for (const rows of [
+    [row("complete")],
+    [row("waiting"), { ...row("running"), source: "instagram" as const }],
+  ]) {
+    expect(
+      visible(rows).filter((item) =>
+        /^(Pause|Resume) (Web|Instagram)$/.test(`${item.label}`),
+      ),
+    ).toEqual([]);
+  }
+});
+
+it("resumes a canceled download and its paused source separately", () => {
+  const canceled: DownloadRow = { ...row("cancelled"), source: "youtube" };
+  const paused = visible([canceled], pauseOf("youtube"));
+  expect(
+    paused.flatMap((item) =>
+      `${item.label}`.startsWith("Resume ") &&
+      !("disabled" in item && item.disabled)
+        ? [item.label]
+        : [],
+    ),
+  ).toEqual(["Resume Download", "Resume YouTube"]);
+  expect(visible([canceled]).map((item) => item.label)).not.toContain(
+    "Pause YouTube",
   );
 });

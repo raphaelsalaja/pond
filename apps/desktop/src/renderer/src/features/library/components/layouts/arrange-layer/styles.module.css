@@ -1,0 +1,12 @@
+.anchor {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.line {
+  position: absolute;
+  background: var(--ds-accent);
+  border-radius: var(--ds-radius-full);
+}

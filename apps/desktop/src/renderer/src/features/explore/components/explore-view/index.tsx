@@ -23,6 +23,7 @@ import {
 } from "@/features/explore/components/organize";
 import type { Organization } from "@/features/explore/components/organize";
 import { cellBounds, fitCamera } from "@/features/explore/lib/cards";
+import { closeExplore } from "@/features/explore/lib/close-explore";
 import {
   attachControls,
   prefersReducedMotion,
@@ -55,7 +56,6 @@ import { randomCard } from "@/features/explore/lib/serendipity";
 import { useLibrarySaveRadius } from "@/features/library/view-state";
 import { getSourceLabel, SaveSelectionBar } from "@/features/saves";
 import { SelectionBar } from "@/shared/components/selection-bar";
-import { getAppHistory } from "@/shared/lib/app-router";
 import { onSyncRefetch } from "@/shared/lib/sync-refetch";
 import styles from "./styles.module.css";
 
@@ -757,7 +757,7 @@ export function ExploreView({
           variant="secondary"
           className={styles.close}
           aria-label="Close Explore"
-          onClick={() => getAppHistory()?.push("/")}
+          onClick={closeExplore}
         >
           <IconXmark />
         </Button>

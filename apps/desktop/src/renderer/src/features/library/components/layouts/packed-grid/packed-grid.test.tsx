@@ -6,6 +6,7 @@ import {
   recallScroll,
   recallScrollAnchor,
   rememberScroll,
+  rememberScrollAnchor,
   ScrollRestorationContext,
   useScrollRestoration,
 } from "@/shared/hooks/use-scroll-restoration";
@@ -64,7 +65,7 @@ function RestorationHarness({
   if (detail) return <div data-detail />;
   return (
     <ScrollRestorationContext.Provider value={restoration}>
-      <div ref={attachScroller} data-restoration-scroller>
+      <div ref={attachScroller} data-restoration-scroller data-scrollbar="">
         <PackedGrid
           layout="grid"
           totalHeight={rowHeight * 1000}
@@ -165,6 +166,52 @@ describe("PackedGrid", () => {
     });
 
     expect(onEndReached).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps loading until the pages reach a jump past the loaded Saves", () => {
+    container = document.createElement("div");
+    Object.defineProperty(container, "clientHeight", { value: 600 });
+    Object.defineProperty(container, "offsetHeight", { value: 600 });
+    Object.defineProperty(container, "offsetWidth", { value: 1000 });
+    document.body.append(container);
+    root = createRoot(container);
+    const restoration = { key: "jump-test", ref: { current: container } };
+    const loadMore = vi.fn();
+    const render = (count: number, onEndReached?: (jumped: boolean) => void) =>
+      act(() =>
+        root?.render(
+          <ScrollRestorationContext.Provider value={restoration}>
+            <PackedGrid
+              layout="grid"
+              totalHeight={count * 100}
+              reservedHeight={(100 - count) * 100}
+              onEndReached={onEndReached}
+              items={Array.from({ length: count }, (_, i) => ({
+                id: String(i),
+                top: i * 100,
+                left: 0,
+                width: 100,
+                height: 100,
+                mediaHeight: 100,
+              }))}
+              renderItem={() => null}
+            />
+          </ScrollRestorationContext.Provider>,
+        ),
+      );
+    render(8);
+    expect(container.querySelector("ul")?.style.height).toBe("10000px");
+    act(() => {
+      if (!container) return;
+      container.scrollTop = 9000;
+      container.dispatchEvent(new Event("scroll"));
+    });
+    render(8, loadMore);
+    expect(loadMore.mock.calls).toEqual([[true]]);
+
+    render(8);
+    render(16, loadMore);
+    expect(loadMore.mock.calls).toEqual([[true], [true]]);
   });
 
   it("mounts only the cards intersecting the virtualized viewport", async () => {
@@ -300,6 +347,30 @@ describe("PackedGrid", () => {
       );
       expect(restoredScroller?.scrollTop).toBe(1500);
     });
+  });
+
+  it("stops restoring an offset once the scrollbar is pressed", async () => {
+    rememberScrollAnchor("live-tab:/", 2500, { id: "25", offset: 0 });
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root?.render(<RestorationHarness detail={false} />);
+    });
+    const scroller = container.querySelector<HTMLDivElement>(
+      "[data-restoration-scroller]",
+    );
+    if (!scroller) throw new Error("Missing scroller");
+    expect(scroller.dataset.restoringScroll).toBe("");
+
+    await act(async () => {
+      scroller.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      scroller.scrollTop = 4000;
+      root?.render(<RestorationHarness detail={false} rowHeight={60} />);
+    });
+
+    expect(scroller.dataset.restoringScroll).toBeUndefined();
+    expect(scroller.scrollTop).toBe(4000);
   });
 
   it("keeps the exact offset when a repack only changes by a pixel", async () => {

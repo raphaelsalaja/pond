@@ -1,5 +1,6 @@
 import { DEFAULT_PREFS } from "@pond/schema";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { embedModelVersion } from "@/features/enrichment/lib/embeddings";
 import { enrichmentMonitor } from "@/features/enrichment/state/enrichment-monitor";
 import { normalise } from "@/features/saves/lib/reconcile";
 import { bulkUpsertSaves, pool } from "@/features/saves/state/pool";
@@ -7,13 +8,13 @@ import type { Save } from "@/features/saves/types";
 import { loadPrefs } from "@/shared/state/prefs";
 import { bridge } from "@/shared/test/pond-bridge";
 import { wireSave } from "@/shared/test/wire-save";
-import { startEnrichmentSweep } from "./sweep";
+import { rescanEnrichment, startEnrichmentSweep } from "./sweep";
 
 const LIBRARY_SIZE = 600;
 /** What the renderer pool holds after boot: its first page. */
 const POOL_FIRST_PAGE = 250;
 
-const library = Array.from({ length: LIBRARY_SIZE }, (_, index) =>
+const unembedded = Array.from({ length: LIBRARY_SIZE }, (_, index) =>
   wireSave({
     id: `save-${String(index).padStart(4, "0")}`,
     title: `Save ${index}`,
@@ -22,13 +23,20 @@ const library = Array.from({ length: LIBRARY_SIZE }, (_, index) =>
   }),
 );
 
+let library = unembedded;
 let pageSizes: Array<number> = [];
+/** How many timers queued by earlier pages had run by the time each page was read. */
+let turnsBefore: Array<number> = [];
+let turns = 0;
 let stop: () => void = () => {};
 
 beforeEach(async () => {
   vi.useFakeTimers();
   pool.clear();
+  library = unembedded;
   pageSizes = [];
+  turnsBefore = [];
+  turns = 0;
   bridge.use({
     machinePace: async () => ({ thermal: "nominal", onBattery: false }),
     query: {
@@ -41,6 +49,10 @@ beforeEach(async () => {
         const size = params?.limit ?? 250;
         const cursor = params?.cursor;
         pageSizes.push(size);
+        turnsBefore.push(turns);
+        setTimeout(() => {
+          turns += 1;
+        }, 0);
         const start = cursor
           ? library.findIndex((row) => row.id === cursor.id) + 1
           : 0;
@@ -82,4 +94,27 @@ it("finds every Save in the Library, not only the rows the pool has paged in", a
   expect(queued.has(`textEmbedding:${library.at(-1)?.id}`)).toBe(true);
   expect([...pool.ids()].length).toBe(POOL_FIRST_PAGE);
   expect(Math.max(...pageSizes)).toBeLessThanOrEqual(POOL_FIRST_PAGE);
+});
+
+it("lets the app catch up between pages", async () => {
+  rescanEnrichment();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(turnsBefore).toEqual([0, 1, 2]);
+});
+
+it("queues only the Saves whose text changed since they were embedded", async () => {
+  pool.clear();
+  library = ["current", "changed"].map((id) =>
+    wireSave({
+      id,
+      title: id,
+      embeddingModel: embedModelVersion(),
+      embeddingInput: id === "current" ? "input-1" : null,
+    }),
+  );
+  rescanEnrichment();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect([...enrichmentMonitor.snapshot().activeKeys]).toEqual([
+    "textEmbedding:changed",
+  ]);
 });

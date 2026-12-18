@@ -10,18 +10,15 @@ interface RootProps extends React.ComponentPropsWithRef<"li"> {
   selected?: boolean;
   multi?: boolean;
   dimmed?: boolean;
-  /** Native dragstart under a non-colliding name: Motion wrappers consume `onDragStart` as their pan-gesture prop. */
-  onNativeDragStart?: React.DragEventHandler<HTMLLIElement>;
-  onNativeDragEnd?: React.DragEventHandler<HTMLLIElement>;
+  leaving?: boolean;
 }
 
 function Root({
   selected,
   multi,
   dimmed,
+  leaving,
   className,
-  onNativeDragStart,
-  onNativeDragEnd,
   ...props
 }: RootProps) {
   return (
@@ -30,8 +27,7 @@ function Root({
       data-selected={selected ? "true" : undefined}
       data-multi={multi ? "true" : undefined}
       data-dimmed={dimmed ? "true" : undefined}
-      onDragStart={onNativeDragStart}
-      onDragEnd={onNativeDragEnd}
+      data-leaving={leaving ? "true" : undefined}
       {...props}
     />
   );
@@ -66,13 +62,17 @@ function cancelPress(event: React.MouseEvent) {
   event.stopPropagation();
 }
 
-/** Pointer-only: the keyboard selects through the listbox, so the circle never takes a tab stop. */
+/**
+ * Pointer-only: the keyboard selects through the listbox, so the circle never takes a tab stop. Its own name keeps the
+ * checkbox from searching the whole page for a `<label>` each time a card mounts.
+ */
 function Pick({ className, onClick, ...props }: PickProps) {
   return (
     <Checkbox.Root
       variant="media"
       tabIndex={-1}
       aria-hidden
+      aria-label="Select"
       className={cn(styles.pick, className)}
       onPointerDown={stopPropagation}
       onMouseDown={cancelPress}

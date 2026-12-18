@@ -85,7 +85,7 @@ export function TagRowProvider({
     }
     Dialog.confirm({
       title: "Remove Tag",
-      description: `"${name}" will be removed from every save. This cannot be undone.`,
+      description: `"${name}" will be removed from every save.`,
       confirmLabel: "Remove",
       onConfirm: () => void window.pond.query("tags.delete", { name }),
     });
@@ -123,9 +123,7 @@ export function TagRowProvider({
     const actions: TagMenuActions = {
       name,
       groups,
-      mergeTargets: tags.filter(
-        (candidate) => candidate.toLowerCase() !== name.toLowerCase(),
-      ),
+      mergeTargets: tags.filter((candidate) => candidate !== name),
       inGroup,
       starred: row.kind === "tag" && row.tag.starred,
       onFilter: openTagItems,

@@ -38,6 +38,7 @@ import {
 } from "../tools";
 import { navigatePond } from "./app-client";
 import { listSavedViews, listTags, saveCards } from "./library";
+import { registerOperationTools } from "./operation-tools";
 import { savePreview } from "./previews";
 import type { PreviewSize } from "./previews";
 import {
@@ -218,7 +219,7 @@ function registerSearchTools(server: McpServer): void {
     {
       title: "Read Save",
       description:
-        "Read stored caption, OCR, transcript, notes, and metadata for one save. Pass field with offset and limit to page through one long field in tokens.",
+        "Read the ingest status, Inbox state, tags, folders, caption, OCR, transcript, notes and metadata for one save. Pass field with offset and limit to page through one long field in tokens.",
       inputSchema: readSaveInput,
       annotations: READ,
     },
@@ -567,4 +568,5 @@ export function registerPondTools(server: McpServer): void {
   registerSearchTools(server);
   registerOpenTools(server);
   registerExportTools(server);
+  registerOperationTools(server);
 }

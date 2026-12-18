@@ -138,7 +138,7 @@ function useSidebarNav() {
     if (editingCanvas) return "canvases";
     if (editingView || editingFolder) return "library";
     if (activeFishId) return "fish";
-    if (activeCanvasId || canvasIntro) return "canvases";
+    if (activeCanvasId) return "canvases";
     return route;
   }
 
@@ -150,16 +150,20 @@ function useSidebarNav() {
   const panel = section;
   const railPage =
     destination && isRailPage(destination.kind) ? destination.kind : null;
+  /** The empty Canvases intro is rail-only, so it lights Canvases in the rail without taking the Sidebar's panel: the grid it leaves for keeps its own. */
   const railValue: RailItem | null = exploring
     ? "explore"
-    : panel === "library"
-      ? (railPage ?? "library")
-      : panel;
+    : canvasIntro
+      ? "canvases"
+      : panel === "library"
+        ? (railPage ?? "library")
+        : panel;
 
   /** A Canvas or fish route picks its own panel through `follow` when it commits, so the panel never swaps beside the outgoing page while the route loads. */
   function pickSection(next: RailSection) {
     if (next === "canvases") {
-      if (activeCanvasId || canvasIntro) {
+      if (canvasIntro) return;
+      if (activeCanvasId) {
         libraryChrome.setSidebarPanel(next);
         return;
       }

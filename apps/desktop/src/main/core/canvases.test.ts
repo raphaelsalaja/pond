@@ -7,6 +7,7 @@ import {
   addSavesToCanvas,
   createCanvas,
   deleteCanvas,
+  imageAspect,
   listCanvases,
   readCanvas,
   renameCanvas,
@@ -58,6 +59,48 @@ it("places added Saves to the right of existing content and skips Saves already 
   expect(next.items).toHaveLength(3);
   expect(added[0]?.x).toBeGreaterThan(right);
   expect(listCanvases(root)[0]?.saveIds).toEqual(["a", "b", "c"]);
+});
+
+it("places Saves with the Canvas defaults: shaped like their images, captions hidden, proportions locked", async () => {
+  const root = await library();
+  const look = {
+    hideDetails: true,
+    lockAspect: true,
+    aspects: new Map([["wide", 2]]),
+  };
+  const canvas = createCanvas({ saveIds: ["wide", "unknown"] }, root, 1, look);
+  expect(canvas.items).toMatchObject([
+    {
+      saveId: "wide",
+      width: 240,
+      height: 120,
+      hideDetails: true,
+      lockAspect: true,
+    },
+    {
+      saveId: "unknown",
+      width: 240,
+      height: 158,
+      hideDetails: true,
+      lockAspect: true,
+    },
+  ]);
+
+  const next = addSavesToCanvas(canvas.id, ["more"], root, 2);
+  expect(next.items.at(-1)).toMatchObject({ width: 240, height: 216 });
+  expect(next.items.at(-1)).not.toHaveProperty("lockAspect");
+});
+
+it("reads an image's shape from its stored size, turned with it, and only once it is known", () => {
+  expect(imageAspect({ width: 1600, height: 900, rotate: 0 })).toBeCloseTo(
+    16 / 9,
+  );
+  expect(imageAspect({ width: 1600, height: 900, rotate: 90 })).toBeCloseTo(
+    9 / 16,
+  );
+  expect(imageAspect({ width: 4000, height: 500, rotate: 0 })).toBe(2.5);
+  expect(imageAspect({ width: null, height: 900, rotate: 0 })).toBeNull();
+  expect(imageAspect({ width: 0, height: 0, rotate: 0 })).toBeNull();
 });
 
 it("places Excerpt cards to the right of existing content, once each, and reads them back", async () => {
@@ -158,6 +201,28 @@ const blankNote = (id: string) => ({
   height: 200,
   text: "",
   color: "yellow",
+});
+
+it("starts a Canvas with the background grid it is given and keeps a change to it", async () => {
+  const root = await library();
+  const plain = createCanvas({ grid: false }, root, 1);
+  expect(readCanvas(plain.id, root)?.grid).toBe(false);
+
+  const dotted = createCanvas({}, root, 2);
+  expect(dotted.grid).toBe(true);
+  updateCanvas(dotted.id, { ...dotted, grid: false }, root, 3);
+  expect(readCanvas(dotted.id, root)?.grid).toBe(false);
+});
+
+it("shows the grid on a Canvas stored before it could be hidden", async () => {
+  const root = await library();
+  const canvas = createCanvas({ grid: false }, root, 1);
+  const { grid: _grid, ...older } = canvas;
+  await writeFile(
+    join(root, "canvases", `${canvas.id}.json`),
+    JSON.stringify({ schemaVersion: 1, updatedAt: 1, data: older }),
+  );
+  expect(readCanvas(canvas.id, root)?.grid).toBe(true);
 });
 
 it("reads connectors saved before they had a style", async () => {

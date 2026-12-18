@@ -74,6 +74,7 @@ import {
 import { sourceUrl } from "@/features/saves/lib/url-list";
 import { inspect } from "@/features/saves/state/inspect";
 import { pool } from "@/features/saves/state/pool";
+import { saveSplit } from "@/features/saves/state/save-split";
 import { CONNECTABLE, WATCH_MENU_SOURCES } from "@/features/sources/lib/create";
 import { openSources } from "@/features/sources/lib/open";
 import { pickWatchedFolder } from "@/features/sources/lib/watched-folder";
@@ -160,6 +161,18 @@ export function MenuBridge() {
 
         case "view.inspector.toggle":
           libraryChrome.toggleDetails();
+          return;
+
+        case "view.split.toggle":
+          saveSplit.toggle();
+          return;
+
+        case "view.split.side":
+          saveSplit.setLayout("side");
+          return;
+
+        case "view.split.filmstrip":
+          saveSplit.setLayout("filmstrip");
           return;
 
         case "view.layout.cycle":

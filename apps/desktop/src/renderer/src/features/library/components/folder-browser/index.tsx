@@ -14,6 +14,7 @@ import {
   folderIconMenuItems,
 } from "@/features/library/lib/folder-appearance-menu";
 import { folderCoverUrl } from "@/features/library/lib/folder-cover";
+import { folderSortMenuItems } from "@/features/library/lib/folder-sort-menu";
 import { buildMoveFolderItems } from "@/features/library/lib/move-folders-menu";
 import {
   enterFolder,
@@ -57,7 +58,6 @@ function FolderCard({
   presentation: {
     icon?: FolderIconId;
     sortKey: string;
-    sortDir: "asc" | "desc";
     quickAccess?: boolean;
     includeSubfolders: boolean;
   };
@@ -154,19 +154,11 @@ function FolderCard({
           {
             type: "submenu",
             label: "Sort By",
-            items: [
-              ["savedAt", "Date Saved"],
-              ["createdAt", "Date Added"],
-              ["title", "Title"],
-              ["type", "Type"],
-              ["random", "Random"],
-            ].map(([sortKey, label]) => ({
-              type: "checkbox",
-              label,
-              checked: presentation.sortKey === sortKey,
-              onCheckedChange: () =>
-                void saveFolderPresentation(folder.id, { sortKey }),
-            })),
+            items: folderSortMenuItems({
+              folderId: folder.id,
+              sortKey: presentation.sortKey,
+              glyphs: false,
+            }),
           },
           {
             type: "checkbox",
@@ -244,12 +236,15 @@ export function FolderBrowser({
   contentCount,
   downloading = 0,
   pinned,
+  onlyRelated = false,
   children: renderContent,
 }: {
   parentId: string;
   contentCount: number;
   downloading?: number;
   pinned?: { count: number; collapsed: boolean; onToggle: () => void };
+  /** A search found nothing by its words, and the Related section below has its own heading. */
+  onlyRelated?: boolean;
   /** Receives the Contents header when it sits inside the grid, between pinned Saves and the rest. */
   children?: (divider: ReactNode) => ReactNode;
 }) {
@@ -310,7 +305,8 @@ export function FolderBrowser({
   const summaryById = new Map(
     summaries.map((summary) => [summary.id, summary]),
   );
-  const showContents = contentCount > 0 || downloading > 0 || !pinned;
+  const showContents =
+    contentCount > 0 || downloading > 0 || (!pinned && !onlyRelated);
   const divided = pinned !== undefined && !pinned.collapsed && showContents;
   const contentsHeader = (
     <div className={styles.header}>
@@ -389,7 +385,6 @@ export function FolderBrowser({
                   presentation={{
                     icon: folderViews[folder.id]?.icon,
                     sortKey: folderViews[folder.id]?.sortKey ?? "savedAt",
-                    sortDir: folderViews[folder.id]?.sortDir ?? "desc",
                     quickAccess: folderViews[folder.id]?.quickAccess,
                     includeSubfolders:
                       folderViews[folder.id]?.includeSubfolders ?? true,

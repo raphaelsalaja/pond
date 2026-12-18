@@ -19,6 +19,8 @@ export interface RuleChoiceSource {
   folders: ReadonlyArray<RuleChoiceFolder>;
   tags: ReadonlyArray<RuleChoiceTag>;
   tagGroups: ReadonlyArray<RuleChoiceTagGroup>;
+  /** Already ranked by how many Saves each source holds. */
+  sources?: ReadonlyArray<RuleChoice>;
 }
 
 /** Parent or group, then name. Matches the details panel and Add Filter lists. */
@@ -69,5 +71,6 @@ export function ruleChoices(source: RuleChoiceSource): RuleChoices {
         choice(tag.name, tag.name, tagGroupOf.get(tag.name.toLowerCase())),
       ),
     ),
+    sources: source.sources ?? [],
   };
 }

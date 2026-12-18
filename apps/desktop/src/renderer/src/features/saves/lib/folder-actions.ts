@@ -168,31 +168,42 @@ export async function fileFromInbox(
   }
 }
 
-export function createFolderWithSaves(ids: ReadonlyArray<string>): void {
-  void (async () => {
-    try {
-      const folder = await window.pond.query("folders.createWithSaves", {
-        name: "Untitled",
-        parentId: null,
-        saveIds: [...ids],
-      });
-      saveLibraryBridge.rememberFolderDestinations([folder.id]);
-      await saveLibraryBridge.refreshFolders();
-      saveLibraryBridge.startEditingFolder(folder.id);
-      notifyUndoableFolderChange(
-        "create-folder-with-saves",
-        `Created "${folder.name}" with ${formatPlural(ids.length, { one: "save", other: "saves" })}`,
-        folder.undoId,
-        "Folder creation undone",
-      );
-    } catch (error) {
-      notify({
-        id: "create-folder-with-saves",
-        title: "Couldn't create folder",
-        description: errorCopy(error, "Try again."),
-      });
-    }
-  })();
+/** True when a folder anywhere in the tree already has the typed name, ignoring case, so Create would only make a duplicate. */
+export function hasFolderNamed(
+  folders: ReadonlyArray<Pick<SaveFolderReference, "name">>,
+  name: string,
+): boolean {
+  const wanted = name.trim().toLowerCase();
+  return folders.some((folder) => folder.name.toLowerCase() === wanted);
+}
+
+/** Creates a top-level folder holding the Saves in one step, so one Undo removes both. Without a name it starts as Untitled, ready to rename. */
+export async function createFolderWithSaves(
+  ids: ReadonlyArray<string>,
+  name?: string,
+): Promise<void> {
+  try {
+    const folder = await window.pond.query("folders.createWithSaves", {
+      name: name?.trim() || "Untitled",
+      parentId: null,
+      saveIds: [...ids],
+    });
+    saveLibraryBridge.rememberFolderDestinations([folder.id]);
+    await saveLibraryBridge.refreshFolders();
+    if (!name) saveLibraryBridge.startEditingFolder(folder.id);
+    notifyUndoableFolderChange(
+      "create-folder-with-saves",
+      `Created "${folder.name}" with ${formatPlural(ids.length, { one: "save", other: "saves" })}`,
+      folder.undoId,
+      "Folder creation undone",
+    );
+  } catch (error) {
+    notify({
+      id: "create-folder-with-saves",
+      title: "Couldn't create folder",
+      description: errorCopy(error, "Try again."),
+    });
+  }
 }
 
 export async function removeSavesFromFolder(

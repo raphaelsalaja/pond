@@ -94,6 +94,150 @@ enum JSONMerge {
     slot(base, ours, theirs, oursWins) ?? ours
   }
 
+  private static func tagKey(_ name: String) -> String {
+    name.precomposedStringWithCanonicalMapping
+      .trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}")))
+      .lowercased()
+  }
+
+  static func tagNames(_ value: JSON?) -> [String]? {
+    guard let list = value?.array else { return nil }
+    let names = list.compactMap(\.string)
+    return names.count == list.count ? names : nil
+  }
+
+  static func sameSpellings(_ left: [String], _ right: [String]) -> Bool {
+    left.elementsEqual(right) { $0.utf8.elementsEqual($1.utf8) }
+  }
+
+  static func resolveCatalogNames(
+    _ merged: JSON, _ ours: JSON, _ theirs: JSON, _ newestFirst: [TagRename]
+  ) -> JSON {
+    guard newestFirst.count >= 2, let rows = merged["tags"]?.array,
+      let left = TagCatalog(ours)?.names, let right = TagCatalog(theirs)?.names else { return merged }
+    let groups = Dictionary(grouping: newestFirst, by: \.id)
+    var result = merged
+    result["tags"] = .array(rows.map { row in
+      guard let id = row["id"]?.string, let group = groups[id], let a = left[id], let b = right[id],
+        let current = row["name"]?.string, group.contains(where: { $0.to.utf8.elementsEqual(current.utf8) }),
+        let winner = group.first(where: { $0.to.utf8.elementsEqual(a.utf8) || $0.to.utf8.elementsEqual(b.utf8) })
+      else { return row }
+      var updated = row
+      updated["name"] = .string(winner.to)
+      return updated
+    })
+    return TagCatalog(result) == nil ? merged : result
+  }
+
+  struct TagCatalog: Sendable {
+    private(set) var names: [String: String] = [:]
+    private var orderedIDs: [String] = []
+    private var owners: [String: String] = [:]
+    private var lastNames: [String: String] = [:]
+    private var sources: [String: Set<String>] = [:]
+    private var aliases: [String: Set<String>] = [:]
+
+    init?(_ catalog: JSON, _ changes: [TagRename] = []) {
+      guard let tags = catalog["tags"]?.array else { return nil }
+      for tag in tags {
+        guard let id = tag["id"]?.string, !id.isEmpty, names[id] == nil,
+          let name = tag["name"]?.string else { return nil }
+        let key = tagKey(name)
+        guard !key.isEmpty, owners[key] == nil else { return nil }
+        names[id] = name
+        owners[key] = id
+        orderedIDs.append(id)
+      }
+      for change in changes {
+        if lastNames[change.id] == nil { lastNames[change.id] = change.to }
+        let key = tagKey(change.from)
+        sources[key, default: []].insert(change.id)
+        aliases[change.id, default: []].formUnion([key, tagKey(change.to)])
+      }
+    }
+
+    func references(for tags: [String]) -> [TagRef?]? {
+      let refs = tags.map { tag -> TagRef? in
+        guard let id = owners[tagKey(tag)], let name = names[id] else { return nil }
+        return TagRef(id: id, name: name)
+      }
+      return refs.contains(where: { $0 != nil }) ? refs : nil
+    }
+
+    func renames(since previous: Self) -> [TagRename]? {
+      let changes = orderedIDs.compactMap { id -> TagRename? in
+        guard let from = previous.names[id], let to = names[id], !from.utf8.elementsEqual(to.utf8) else { return nil }
+        let oldKey = tagKey(from)
+        let newKey = tagKey(to)
+        guard oldKey == newKey || (previous.owners[newKey] == nil && owners[oldKey] == nil) else { return nil }
+        return TagRename(id: id, from: from, to: to)
+      }
+      return changes.isEmpty ? nil : changes
+    }
+
+    func project(_ value: JSON, _ refs: [TagRef?]?) -> JSON {
+      guard let refs, let tags = tagNames(value["tags"]), tags.count == refs.count else { return value }
+      let projected = zip(tags, refs).map { tag, ref in
+        guard let ref, let name = names[ref.id], !name.utf8.elementsEqual(ref.name.utf8) else { return tag }
+        return name
+      }
+      guard !sameSpellings(projected, tags), Set(projected.map(tagKey)).count == tags.count else { return value }
+      var result = value
+      result["tags"] = .array(projected.map(JSON.string))
+      return result
+    }
+
+    func resolve(_ base: [String], _ left: [String], _ right: [String], _ baseRefs: [TagRef?]?) -> [String: String] {
+      var result: [String: String] = [:]
+      let lists = [base, left, right].map { $0.map(tagKey) }
+      for (index, key) in lists[0].enumerated() {
+        let recorded = baseRefs?.count == base.count ? baseRefs?[index]?.id : nil
+        let ids = sources[key] ?? []
+        guard let id = recorded ?? (ids.count == 1 ? ids.first : nil),
+          recorded != nil || owners[key] == nil || owners[key] == id,
+          let name = names[id] ?? lastNames[id], owners[tagKey(name)] == nil || owners[tagKey(name)] == id,
+          let keys = aliases[id], keys.contains(key), keys.contains(tagKey(name)),
+          lists.allSatisfy({ $0.filter(keys.contains).count <= 1 }),
+          lists.dropFirst().joined().contains(where: { $0 != key && keys.contains($0) })
+        else { continue }
+        for alias in keys where recorded == nil || owners[alias] == nil || owners[alias] == id {
+          result[alias] = name
+        }
+      }
+      return result
+    }
+  }
+
+  static func mergeSaveTags(
+    _ prior: JSON?, _ ours: [String], _ theirs: [String], _ catalog: TagCatalog?, _ baseRefs: [TagRef?]?
+  ) -> [String]? {
+    guard let base = tagNames(prior ?? .array([])) else { return nil }
+    let aliases = catalog?.resolve(base, ours, theirs, baseRefs) ?? [:]
+    func resolve(_ names: [String]) -> [String] {
+      aliases.isEmpty ? names : names.map { aliases[tagKey($0)] ?? $0 }
+    }
+    let original = resolve(base)
+    let left = resolve(ours)
+    let right = resolve(theirs)
+    if prior != nil && sameSpellings(original, left) { return right }
+    if prior != nil && sameSpellings(original, right) { return left }
+
+    func byName(_ names: [String]) -> [String: String] {
+      Dictionary(names.map { (tagKey($0), $0) }, uniquingKeysWith: { _, last in last })
+    }
+    let before = byName(original)
+    let incoming = byName(right)
+    var tags = byName(left)
+    for key in before.keys where incoming[key] == nil { tags[key] = nil }
+    for (key, name) in incoming {
+      if before[key] != nil && tags[key] == nil { continue }
+      if before[key]?.utf8.elementsEqual(name.utf8) != true { tags[key] = name }
+    }
+    var seen = Set<String>()
+    let keys = (left + right).map(tagKey).filter { seen.insert($0).inserted }
+    return keys.compactMap { tags[$0] }
+  }
+
   private static func slot(_ base: JSON?, _ ours: JSON?, _ theirs: JSON?, _ oursWins: Bool) -> JSON? {
     if ours == theirs { return ours }
     if base == ours { return theirs }

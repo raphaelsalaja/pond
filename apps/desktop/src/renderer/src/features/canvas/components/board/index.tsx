@@ -34,6 +34,7 @@ import type {
   CanvasValign,
   CanvasWeight,
 } from "@shared/canvas-contracts";
+import type { SaveLook } from "@shared/canvas-saves";
 import {
   addEdge,
   applyEdgeChanges,
@@ -58,6 +59,7 @@ import type {
   Viewport,
   XYPosition,
 } from "@xyflow/react";
+import log from "electron-log/renderer";
 import "@xyflow/react/dist/base.css";
 import {
   useCallback,
@@ -82,12 +84,13 @@ import {
   primarySelection,
   selection,
 } from "@/features/saves/navigation";
-import { ensureSaves, pool } from "@/features/saves/pool";
+import { ensureSaves, knownAspectFor, pool } from "@/features/saves/pool";
 import { SpecContextMenu } from "@/shared/components/spec-context-menu";
 import { isEditableTarget } from "@/shared/lib/editable-target";
 import { errorCopy } from "@/shared/lib/error-copy";
 import { notify } from "@/shared/lib/toast";
 import { claimUndo } from "@/shared/lib/undo-owner";
+import { usePrefs } from "@/shared/state/prefs";
 import {
   alignIcon,
   alignItems,
@@ -120,6 +123,7 @@ import {
   duplicateOf,
   figureAt,
   frameOf,
+  originalFrame,
   GRID,
   isLocked,
   newId,
@@ -362,6 +366,12 @@ export function Board({ canvas }: BoardProps) {
   const [savesReady, setSavesReady] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [history] = useState(() => createHistory());
+  const [grid, setGrid] = useState(canvas.grid);
+  const [canvasPrefsNow] = usePrefs("canvas");
+  const canvasPrefs = useRef(canvasPrefsNow);
+  useLayoutEffect(() => {
+    canvasPrefs.current = canvasPrefsNow;
+  }, [canvasPrefsNow]);
   const minimapShown = useMinimapShown();
   const minimapItems = useMemo(
     () =>
@@ -383,10 +393,10 @@ export function Board({ canvas }: BoardProps) {
     [nodes],
   );
 
-  const latest = useRef({ nodes, edges });
+  const latest = useRef({ nodes, edges, grid });
   useLayoutEffect(() => {
-    latest.current = { nodes, edges };
-  }, [nodes, edges]);
+    latest.current = { nodes, edges, grid };
+  }, [nodes, edges, grid]);
   const {
     guides,
     settle,
@@ -407,8 +417,33 @@ export function Board({ canvas }: BoardProps) {
   const groupResize = useRef<{
     corner: Corner;
     bounds: Box;
-    members: Array<{ id: string; box: Box; min: Size }>;
+    /** `fixed` is the caption of a Save that keeps its aspect, null for every other member. */
+    members: Array<{ id: string; box: Box; min: Size; fixed: number | null }>;
   } | null>(null);
+
+  /** The shape of a Save's image, unless it is locked in place or its size isn't known. */
+  const aspectOf = useCallback((node: CanvasNode): number | null => {
+    if (node.type !== "save" || isLocked(node)) return null;
+    const save = pool.get(node.data.saveId);
+    return save ? knownAspectFor(save) : null;
+  }, []);
+
+  /** A Save's caption stays laid out even while hidden, so the board reads its height from the page. */
+  const captionHeight = useCallback(
+    (id: string): number =>
+      wrapper.current?.querySelector<HTMLElement>(
+        `.react-flow__node[data-id="${CSS.escape(id)}"] [data-caption]`,
+      )?.offsetHeight ?? 0,
+    [],
+  );
+  /** The height under a Save's image that its caption takes, nothing while details are hidden. */
+  const captionOf = useCallback(
+    (node: CanvasNode): number =>
+      node.type === "save" && !node.data.hideDetails
+        ? captionHeight(node.id)
+        : 0,
+    [captionHeight],
+  );
 
   const current = useCallback(
     () => snapshotOf(latest.current.nodes, latest.current.edges),
@@ -464,6 +499,38 @@ export function Board({ canvas }: BoardProps) {
     });
   }, [flow]);
 
+  /** How Saves land here, from Settings › Canvas; with original shapes on, it waits for their sizes. */
+  const withLook = useCallback(
+    (saveIds: ReadonlyArray<string>, place: (look: SaveLook) => void) => {
+      const prefs = canvasPrefs.current;
+      const look = (aspects: ReadonlyMap<string, number>): SaveLook => ({
+        hideDetails: prefs.hideDetails,
+        lockAspect: prefs.lockAspect,
+        aspects,
+      });
+      if (!prefs.originalAspect || !saveIds.length) {
+        place(look(new Map()));
+        return;
+      }
+      /** Saves that don't load land at the default card, so they still arrive. */
+      void (async () => {
+        try {
+          await ensureSaves(saveIds);
+        } catch (cause) {
+          log.warn("[pond canvas] loading Saves to shape them failed", cause);
+        }
+        const aspects = new Map<string, number>();
+        for (const id of saveIds) {
+          const save = pool.get(id);
+          const aspect = save ? knownAspectFor(save) : null;
+          if (aspect) aspects.set(id, aspect);
+        }
+        place(look(aspects));
+      })();
+    },
+    [],
+  );
+
   const addSaves = useCallback(
     (saveIds: ReadonlyArray<string>, at?: XYPosition | "beside") => {
       const onBoard = new Set(
@@ -475,18 +542,25 @@ export function Board({ canvas }: BoardProps) {
         .filter((id) => !onBoard.has(id))
         .slice(0, Math.max(0, CANVAS_ITEM_LIMIT - latest.current.nodes.length));
       if (at === "beside") {
-        const items = placeSavesBeside(fresh, current().items, viewCenter());
-        insert(items);
-        if (items.length) {
-          requestAnimationFrame(
-            () =>
-              void flow.fitView({
-                nodes: items.map(({ id }) => ({ id })),
-                duration: 200,
-                padding: 0.2,
-              }),
+        withLook(fresh, (look) => {
+          const items = placeSavesBeside(
+            fresh,
+            current().items,
+            viewCenter(),
+            look,
           );
-        }
+          insert(items);
+          if (items.length) {
+            requestAnimationFrame(
+              () =>
+                void flow.fitView({
+                  nodes: items.map(({ id }) => ({ id })),
+                  duration: 200,
+                  padding: 0.2,
+                }),
+            );
+          }
+        });
         return;
       }
       if (!fresh.length) {
@@ -499,9 +573,11 @@ export function Board({ canvas }: BoardProps) {
         );
         return;
       }
-      insert(placeSaves(fresh, at ?? viewCenter()));
+      withLook(fresh, (look) =>
+        insert(placeSaves(fresh, at ?? viewCenter(), look)),
+      );
     },
-    [current, flow, insert, viewCenter],
+    [current, flow, insert, viewCenter, withLook],
   );
 
   useEffect(
@@ -587,7 +663,7 @@ export function Board({ canvas }: BoardProps) {
   }, [saveIdsKey]);
 
   const [initialContent] = useState(() =>
-    JSON.stringify(contentOf(nodes, edges, canvas.viewport)),
+    JSON.stringify(contentOf(nodes, edges, canvas.viewport, grid)),
   );
   const lastSaved = useRef(initialContent);
   const save = useCallback(
@@ -613,18 +689,23 @@ export function Board({ canvas }: BoardProps) {
   const flush = useCallback(
     () =>
       save(
-        contentOf(latest.current.nodes, latest.current.edges, viewport.current),
+        contentOf(
+          latest.current.nodes,
+          latest.current.edges,
+          viewport.current,
+          latest.current.grid,
+        ),
       ),
     [save],
   );
 
   useEffect(() => {
     const handle = window.setTimeout(
-      () => save(contentOf(nodes, edges, viewport.current)),
+      () => save(contentOf(nodes, edges, viewport.current, grid)),
       SAVE_DELAY_MS,
     );
     return () => window.clearTimeout(handle);
-  }, [edges, nodes, save]);
+  }, [edges, grid, nodes, save]);
 
   useEffect(() => () => flush(), [flush]);
 
@@ -1278,8 +1359,13 @@ export function Board({ canvas }: BoardProps) {
     await ensureSaves([...promoted.values()].map(({ saveId }) => saveId)).catch(
       () => undefined,
     );
-    record();
-    setNodes((existing) => withPromotedNotes(existing, promoted));
+    withLook(
+      [...promoted.values()].map(({ saveId }) => saveId),
+      (look) => {
+        record();
+        setNodes((existing) => withPromotedNotes(existing, promoted, look));
+      },
+    );
   };
 
   const run = (command: CanvasCommand) => {
@@ -1348,6 +1434,9 @@ export function Board({ canvas }: BoardProps) {
       }
       case "minimap":
         minimap.toggle();
+        return;
+      case "grid":
+        setGrid((shown) => !shown);
         return;
       case "nudge":
         nudge(command.x, command.y);
@@ -1454,6 +1543,60 @@ export function Board({ canvas }: BoardProps) {
         );
         return;
       }
+      case "aspect": {
+        const ids = new Set(
+          latest.current.nodes
+            .filter(
+              (node) =>
+                node.selected &&
+                node.type === "save" &&
+                Boolean(node.data.lockAspect) !== command.lock,
+            )
+            .map((node) => node.id),
+        );
+        if (!ids.size) return;
+        record();
+        setNodes((existing) =>
+          existing.map((node) => {
+            if (!ids.has(node.id) || node.type !== "save") return node;
+            const { lockAspect: _locked, ...data } = node.data;
+            return {
+              ...node,
+              data: command.lock ? { ...data, lockAspect: true } : data,
+            };
+          }),
+        );
+        return;
+      }
+      case "reset-aspect": {
+        const frames = new Map(
+          latest.current.nodes.flatMap((node) => {
+            if (!node.selected || node.type !== "save") return [];
+            const aspect = aspectOf(node);
+            if (aspect === null) return [];
+            return [
+              [
+                node.id,
+                originalFrame(
+                  frameOf(node),
+                  aspect,
+                  node.data.crop,
+                  captionOf(node),
+                ),
+              ] as const,
+            ];
+          }),
+        );
+        if (!frames.size) return;
+        record();
+        setNodes((existing) =>
+          existing.map((node) => {
+            const frame = frames.get(node.id);
+            return frame ? withBox(node, frame) : node;
+          }),
+        );
+        return;
+      }
       case "details": {
         const saves = latest.current.nodes.filter(
           (node) =>
@@ -1465,12 +1608,7 @@ export function Board({ canvas }: BoardProps) {
         record();
         /** The caption stays laid out while hidden, so its height is there to give back or take away and the image keeps its place. */
         const captions = new Map(
-          saves.map((node) => [
-            node.id,
-            wrapper.current?.querySelector<HTMLElement>(
-              `.react-flow__node[data-id="${CSS.escape(node.id)}"] [data-caption]`,
-            )?.offsetHeight ?? 0,
-          ]),
+          saves.map((node) => [node.id, captionHeight(node.id)]),
         );
         setNodes((existing) =>
           existing.map((node) => {
@@ -1507,6 +1645,8 @@ export function Board({ canvas }: BoardProps) {
         id: node.id,
         box: frameOf(node),
         min: MIN_SIZE[node.type],
+        fixed:
+          node.type === "save" && node.data.lockAspect ? captionOf(node) : null,
       }));
     const left = Math.min(...members.map(({ box }) => box.x));
     const top = Math.min(...members.map(({ box }) => box.y));
@@ -1528,10 +1668,18 @@ export function Board({ canvas }: BoardProps) {
       resize.corner,
       point,
       resize.members.map(({ box, min }) => ({ ...box, min })),
-      keepAspect,
+      keepAspect || resize.members.some(({ fixed }) => fixed !== null),
     );
     const boxes = new Map(
-      resize.members.map(({ id, box }) => [id, scaleBox(box, scale)]),
+      resize.members.map(({ id, box, fixed }) => {
+        const scaled = scaleBox(box, scale);
+        return [
+          id,
+          fixed
+            ? { ...scaled, height: (box.height - fixed) * scale.y + fixed }
+            : scaled,
+        ];
+      }),
     );
     setNodes((existing) =>
       existing.map((node) => {
@@ -1554,7 +1702,10 @@ export function Board({ canvas }: BoardProps) {
 
   const menuItems = () => {
     if (menuKind.current === "pane") {
-      return boardItems({ kind: "pane", minimap: minimap.shown() }, run);
+      return boardItems(
+        { kind: "pane", minimap: minimap.shown(), grid: latest.current.grid },
+        run,
+      );
     }
     if (menuKind.current === "edge") {
       return boardItems({ kind: "edge" }, run);
@@ -1618,6 +1769,16 @@ export function Board({ canvas }: BoardProps) {
                 )
               ? "shown"
               : "hidden",
+          aspect: !picked.some((node) => node.type === "save")
+            ? null
+            : picked.some(
+                  (node) => node.type === "save" && !node.data.lockAspect,
+                )
+              ? "free"
+              : "locked",
+          canResetAspect: picked.some(
+            (node) => node.type === "save" && aspectOf(node) !== null,
+          ),
           canQuick:
             picked.length === 1 && picked.some((node) => canQuickCreate(node)),
         },
@@ -2142,12 +2303,14 @@ export function Board({ canvas }: BoardProps) {
                 if (croppingId) setCroppingId(null);
               }}
             >
-              <Background
-                variant={BackgroundVariant.Dots}
-                gap={GRID}
-                size={1.5}
-                className={styles.dots}
-              />
+              {grid ? (
+                <Background
+                  variant={BackgroundVariant.Dots}
+                  gap={GRID}
+                  size={1.5}
+                  className={styles.dots}
+                />
+              ) : null}
               {tool === "pen" ? (
                 <DrawLayer
                   color={color}
@@ -2176,6 +2339,8 @@ export function Board({ canvas }: BoardProps) {
                   frame={frameOf(only)}
                   rotation={only.data.rotation}
                   min={MIN_SIZE[only.type]}
+                  keepAspect={only.type === "save" && only.data.lockAspect}
+                  fixedHeight={() => captionOf(only)}
                   onStart={record}
                   onRotate={(rotation) => {
                     const id = only.id;

@@ -5,6 +5,7 @@ import { COMBINE_IMAGES_QUERY_NAMES } from "../../../shared/combine-images-contr
 import type { QueryName, QueryResult } from "../../../shared/query-contracts";
 import { fishMcp } from "../../core/agent/fish-mcp/live";
 import { mcpOperations } from "../../core/agent/fish-mcp/operations";
+import { intakeOperations } from "../../core/agent/intake";
 import {
   registerExternalOperations,
   registerPondOperations,
@@ -110,6 +111,7 @@ export function pondOperations() {
   return [
     ...agentOperationsForQueries(queryRegistry),
     ...agentControlOperations,
+    ...intakeOperations,
   ];
 }
 

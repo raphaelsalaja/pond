@@ -17,6 +17,7 @@ const ToolsSchema = z.object({
       name: z.string(),
       title: z.string().optional(),
       annotations: z.record(z.string(), z.unknown()).optional(),
+      inputSchema: z.json(),
       outputSchema: z.unknown().optional(),
       _meta: z.record(z.string(), z.unknown()).optional(),
     }),
@@ -124,16 +125,30 @@ describe("pond mcp server", () => {
     ).toContain("pond://memory/unit/{id}");
   });
 
-  it("marks only the compress tools as destructive", async () => {
+  it("publishes non-recursive arguments for hosts that cannot resolve JSON references", async () => {
+    const tools = await listTools();
+    for (const name of ["run_operation", "run_read_operation"]) {
+      const tool = tools.find((item) => item.name === name);
+      expect(JSON.stringify(tool?.inputSchema)).not.toContain('"$ref"');
+    }
+  });
+
+  it("marks only the compress tools and run_operation as destructive", async () => {
     const tools = await listTools();
     for (const tool of tools) {
       expect(tool.title, tool.name).toBeTruthy();
-      expect(tool.annotations?.openWorldHint, tool.name).toBe(false);
+      expect(tool.annotations?.openWorldHint, tool.name).toBe(
+        tool.name === "run_operation",
+      );
     }
     const destructive = tools
       .filter((tool) => tool.annotations?.destructiveHint === true)
       .map((tool) => tool.name);
-    expect(destructive).toEqual(["compress_images", "compress_videos"]);
+    expect(destructive).toEqual([
+      "compress_images",
+      "compress_videos",
+      "run_operation",
+    ]);
     const search = tools.find((tool) => tool.name === "search_library");
     expect(search?.annotations?.readOnlyHint).toBe(true);
   });

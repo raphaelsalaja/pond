@@ -5,6 +5,8 @@ import {
   captures,
   onCaptureComplete,
 } from "../core/captures";
+import { getPrefs } from "../core/prefs";
+import { tagSaveIds } from "../core/tags";
 import { createFishHandoff } from "../fish-handoff";
 import {
   enqueue,
@@ -14,6 +16,7 @@ import {
   sessionPending,
   sessionRefresh,
 } from "../ops";
+import { nativeOperations } from "./operations";
 import type { NativePorts } from "./rpc";
 import { importSharedFiles } from "./share-inbox";
 
@@ -90,6 +93,7 @@ export function liveNativePorts(): NativePorts {
       const { rememberForAgent } = await import("../core/memory/active-memory");
       return rememberForAgent(input, { embed: true });
     },
+    operations: nativeOperations(getPrefs, tagSaveIds),
     appVersion: () => app.getVersion(),
   };
 }

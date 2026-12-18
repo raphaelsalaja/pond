@@ -1,6 +1,7 @@
 import type { Source } from "@pond/schema/db";
 import { sourceLabel } from "@pond/schema/sources";
 import log from "electron-log/main.js";
+import { getDb } from "../../db";
 import { AuthRequiredError } from "./extractors/errors";
 import {
   AT_RISK_PARK_MS,
@@ -24,6 +25,7 @@ import {
   profile,
   requestLog,
   schedulePersist,
+  snapshotSourceGate,
 } from "./rate-governor-state";
 import type { AtRiskKind } from "./rate-governor-state";
 import { parseRateSignal } from "./rate-headers";
@@ -35,6 +37,7 @@ import {
   noteDurableSourceSuccess,
   recordSourceRequest,
   transitionSourceGate,
+  wakePausedTasksSync,
 } from "./source-admission";
 
 /**
@@ -44,10 +47,16 @@ import {
 
 export {
   isAllPaused,
+  loadManualPauses,
   pauseAll,
   resumeAll,
   snapshotSourceGate,
 } from "./rate-governor-state";
+
+/** True only for a pause the user chose, not one a rate limit or sign-in stop imposed. */
+export function isSourcePausedByUser(source: Source): boolean {
+  return manualPaused.has(source);
+}
 
 export function sourcePausedUntil(source: Source): number {
   loadState();
@@ -155,35 +164,47 @@ export function markAtRisk(source: Source, kind: AtRiskKind, note = ""): void {
   schedulePersist(true);
 }
 
-export function resumeSource(source: Source): void {
-  manualPaused.delete(source);
-  cooldownUntil.delete(source);
-  breakerUntil.delete(source);
-  atRisk.delete(source);
-  breakerCounters.delete(source);
-  multiplier.set(source, MULTIPLIER_MIN);
-  void transitionSourceGate({
-    source,
-    state: "closed",
-    reason: null,
-    retryAt: null,
-    resetFailures: true,
-    overrideAuthStop: true,
-  });
-  void liftSourceAuthStop(source);
+const GATE_REASONS = {
+  cooldown: "rate_limit",
+  breaker: "transient_failures",
+  at_risk: "at_risk",
+  manual: "manual",
+} as const;
+
+/** Lifting a pause keeps any cooldown the source still owes, so pausing can't be a way around a rate limit. */
+export async function resumeSource(source: Source): Promise<void> {
+  loadState();
+  if (!manualPaused.delete(source)) {
+    cooldownUntil.delete(source);
+    breakerUntil.delete(source);
+    atRisk.delete(source);
+    breakerCounters.delete(source);
+    multiplier.set(source, MULTIPLIER_MIN);
+  }
   schedulePersist(true);
+  const owed = snapshotSourceGate().find((gate) => gate.source === source);
+  await transitionSourceGate({
+    source,
+    state: owed ? "open" : "closed",
+    reason: owed ? GATE_REASONS[owed.reason] : null,
+    retryAt: owed?.until ?? null,
+    resetFailures: true,
+    overrideStop: true,
+  });
+  await liftSourceAuthStop(source);
+  const db = await getDb();
+  wakePausedTasksSync(db.$raw, now(), source);
 }
 
-export function pauseSource(source: Source): void {
+export async function pauseSource(source: Source): Promise<void> {
   manualPaused.add(source);
-  void transitionSourceGate({
+  await transitionSourceGate({
     source,
     state: "paused",
     reason: "manual",
     retryAt: null,
-    overrideAuthStop: true,
+    overrideStop: true,
   });
-  schedulePersist(true);
 }
 
 function effectiveDelay(source: Source, firstSync: boolean): number {

@@ -49,7 +49,9 @@ All records are UTF-8 JSON. The zod schemas in `src/protocol.ts` are the source 
 
 ```
 Version  { device, counter }                      counter starts at 1 and only grows, per device
-Entry    { path, version, basedOn: Version[], deleted, size, mtimeMs, sha256, chunks: string[], inline? }
+Entry    { path, version, basedOn: Version[], deleted, size, mtimeMs, sha256, chunks: string[], inline?, tagRenames?: TagRename[], tagRefs?: (TagRef | null)[] }
+TagRef   { id, name }
+TagRename { id, from, to }
 Batch    { device, deviceName, seq, prev, createdAt, entries: Entry[] }
 Head     { seq, last, snapshotSeq, deviceName }
 Snapshot { device, seq, last, entries: Entry[] }
@@ -62,8 +64,14 @@ Snapshot { device, seq, last, entries: Entry[] }
 - Files of 8 KiB or less carry their bytes in `inline` (base64) and have no chunks. Larger files are cut into 4 MiB chunks.
 - `sha256` is the hex SHA-256 of the whole file, and is empty for a deletion.
 - `basedOn` lists the versions the writer's copy came from: empty for a new file, and several when the writer had already settled a conflict.
+- Only `tags.json` entries carry `tagRenames`. Compare the local catalog with the versions in `basedOn`. Record the old and new names of each tag whose ID stayed the same. Skip ambiguous names and names that changed owners. These optional records travel inside the sealed log and snapshots. Older entries without them still use format 1.
+- A Save entry may carry `tagRefs` in the same order as its `tags` array. Record the ID and catalog spelling of each known tag. Use `null` for unknown tags and omit the field if none are known. The Library files keep their existing format.
+
+Both desktop and iPhone look up these references whenever they write Save metadata, including a title change. Use the catalog the device saw when editing the Save. If the batch includes `tags.json`, use that version regardless of entry order. A deleted or ambiguous catalog supplies no references. Never use an incoming rename the writer hasn't seen to interpret an old name.
 
 ## Writing
+
+When a tracked file matches a known version byte for byte, check that the two edits also have the same parents before skipping the upload. For a Save, check for different known tag IDs at the same position. Reusing a name can make two different assignments look identical on disk.
 
 1. Upload any chunk the bucket doesn't have yet.
 2. Write `log/<seq>`, where `seq` is the last committed seq + 1, with `prev` set to the hash of your last batch.
@@ -91,11 +99,12 @@ To get a path's content from its heads:
 
 1. If every head is a deletion, the file is deleted.
 2. Otherwise drop the deletions. An edit beats a delete.
-3. If all remaining heads have the same `sha256`, use that content.
+3. If all remaining heads have the same `sha256`, use that content, except for Save metadata with tag references. Resolve those references first, even for a single head. Identical files can refer to different tags.
 4. Otherwise, sort them newest first: by `mtimeMs`, then the higher `device`, then the higher `counter`. The first is the winner. `mtimeMs` comes from each device's clock, so a device whose clock runs fast wins more often.
 5. For paths ending in `.json` where every version parses, fold the versions oldest first with a three-way merge, using as base the nearest version both sides were built on (null when none is known):
    - Objects merge key by key.
    - Arrays whose items are all objects with unique string `id`s merge by `id`. Our order comes first, then the new ids from their side.
+   - For `tags.json` and Save metadata, apply the tag rules below.
    - An edit beats a delete.
    - Any other value both sides changed takes the newer side.
 
@@ -105,6 +114,19 @@ To get a path's content from its heads:
 On a case-insensitive disk, two paths that differ only in case are one file. When one of them is deleted and the other is current, as after a rename that only changed case, rename the file on disk instead of deleting it. When both are current, leave the file alone; that path waits.
 
 Every device reaches the same result from the same entries, so a settled conflict needs no new entry. The next edit lists every head in `basedOn`, and the heads become one again.
+
+### Save tags
+
+Resolve the catalog in `tags.json` first. When two devices rename the same ID, compare the recorded renames since their shared catalog version by modification time, then device ID and counter. A later edit to a star or description does not decide the name. Keep the normal catalog merge if the choice would duplicate a name.
+
+For the top-level `tags` in `items/<id>.info/info.json` and `trash/<id>.info/info.json`:
+
+1. For each version, including shared versions, look up each recorded ID in the resolved catalog. If the catalog name has changed since the writer recorded it, use the current name. Otherwise keep the spelling on the Save. Leave unknown references alone. Skip the substitution if the list lengths disagree or it would produce duplicate names.
+2. If the edited lists differ, find all shared versions that no other shared version replaced. Ignore deletions. If several remain, merge their tag lists first. Include catalog history when recovering skipped versions for a Save conflict.
+3. When an edit lacks references, use recorded renames to match the old and new names of a shared tag. Prefer the shared version's recorded ID. Without one, require a unique source ID and no different current owner of the shared name. Keep names separate when they occur together in one list. Fall back to comparing names when the history is ambiguous.
+4. Keep additions from either list. Drop a shared tag if either side removed it. With no shared list, keep both sides' additions. Compare names after NFC normalization, trimming whitespace and lowercasing. Keep the older list's order and append new names in the newer list's order. Keep spelling changes from either side. If both changed a spelling, use the newer one. See `test-vectors/save-tags.json`.
+
+When the catalog changes, revisit Saves with conflicting versions and Saves that reference an ID whose name changed, even if the Save itself has no new version.
 
 ## Requests
 

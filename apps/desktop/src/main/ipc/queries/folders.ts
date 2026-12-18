@@ -9,6 +9,9 @@ import {
 } from "./params";
 import type { QueryHandlerMap } from "./params";
 
+const Id = z.string().trim().min(1);
+const Ids = z.array(Id).min(1);
+
 export const foldersQueries = {
   "folders.createBatch": query(
     z.object({ names: StringListParam, parentId: NullableStringParam }),
@@ -63,10 +66,10 @@ export const foldersQueries = {
     },
   ),
   "folders.createWithSaves": query(
-    z.object({
-      name: StringParam,
-      parentId: NullableStringParam,
-      saveIds: StringListParam,
+    z.strictObject({
+      name: z.string().trim().min(1),
+      parentId: Id.nullish(),
+      saveIds: Ids,
     }),
     async (params) => {
       const { createFolderWithSaves } = await import("../../core/folders");
@@ -82,6 +85,21 @@ export const foldersQueries = {
     async (params) => {
       const { moveFoldersBatch } = await import("../../core/folders");
       return moveFoldersBatch(params);
+    },
+  ),
+  "folders.arrangeSaves": query(
+    z.object({
+      folderId: StringParam,
+      saveIds: StringListParam,
+      target: z.union([
+        z.enum(["start", "end", "earlier", "later"]),
+        z.object({ id: z.string(), place: z.enum(["before", "after"]) }),
+      ]),
+    }),
+    async (params) => {
+      const { arrangeFolderSaves } =
+        await import("../../core/folder-arrangement");
+      return arrangeFolderSaves(params);
     },
   ),
   "folders.rules.get": query(z.object({ id: StringParam }), async (params) => {
@@ -239,14 +257,14 @@ export const foldersQueries = {
     },
   ),
   "folders.fileFromInbox": query(
-    z.object({ saveIds: StringListParam, folderIds: StringListParam }),
+    z.strictObject({ saveIds: Ids, folderIds: Ids }),
     async (params) => {
       const { fileSavesFromInbox } = await import("../../core/folders");
       return await fileSavesFromInbox(params);
     },
   ),
   "folders.addSaves": query(
-    z.object({ folderId: StringParam, saveIds: StringListParam }),
+    z.strictObject({ folderId: Id, saveIds: Ids }),
     async (params) => {
       const { addSavesToFolder } = await import("../../core/folders");
       return await addSavesToFolder(params.folderId, params.saveIds);

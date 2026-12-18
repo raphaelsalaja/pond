@@ -11,6 +11,7 @@ export {
   connectableSourceItems,
   watchableSourceItems,
 } from "./lib/create-menu";
+export { describeSourceIdentity, sourceRuleChoices } from "./lib/identity";
 export { openSources } from "./lib/open";
 export {
   getSourceDef,

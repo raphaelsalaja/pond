@@ -137,6 +137,8 @@ export const CanvasItemSchema = z.discriminatedUnion("kind", [
     crop: CanvasCropSchema.optional(),
     /** Hides the title and domain under the image. Omitted while they show. */
     hideDetails: z.boolean().optional(),
+    /** Keeps the image's proportions while the card resizes. Omitted while it resizes freely. */
+    lockAspect: z.boolean().optional(),
   }),
   /** A passage kept from a Save, shown as it was kept with how its source stands. */
   z.object({
@@ -252,6 +254,8 @@ export function saveGridColumns(count: number): number {
 }
 
 const contentFields = {
+  /** Shows the dotted background. Canvases written before the toggle existed keep it. */
+  grid: z.boolean().default(true),
   viewport: CanvasViewportSchema,
   items: z.array(CanvasItemSchema).max(CANVAS_ITEM_LIMIT),
   connectors: z.array(CanvasConnectorSchema).max(10_000),

@@ -17,6 +17,10 @@ describe("mcp access", () => {
     expect(mcpAccessAllowed(prefs, "remember")).toBe(true);
   });
 
+  it("keeps library edits off until the person turns them on", () => {
+    expect(mcpAccessAllowed(DEFAULT_PREFS, "edit")).toBe(false);
+  });
+
   it("turns a group off from prefs", () => {
     const prefs = {
       ...DEFAULT_PREFS,

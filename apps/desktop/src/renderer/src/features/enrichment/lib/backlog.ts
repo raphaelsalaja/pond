@@ -103,7 +103,7 @@ export interface DrainDependencies {
   suspended(): boolean;
   /** Brings evicted rows for one page back into the pool. */
   load(saveIds: ReadonlyArray<string>): Promise<void>;
-  /** Runs one pair, resolving false when it was skipped without running a model. The drain removes it from the backlog afterwards whatever the outcome. */
+  /** Runs one pair, resolving false when it was skipped without running a model. The drain removes it from the backlog afterwards whatever the outcome, unless a pause is what skipped it. */
   run(item: BacklogItem): Promise<boolean>;
   /** Ends the inference worker once its in-flight work has finished. */
   recycle(): Promise<void>;
@@ -139,11 +139,15 @@ export function createBacklogDrain(
       for (const item of batch) {
         if (dependencies.suspended()) return;
         if (!backlog.has(item.enricherId, item.saveId)) continue;
+        let paused = false;
         try {
           if (await dependencies.run(item)) runsSinceRecycle += 1;
+          else paused = dependencies.suspended();
         } finally {
-          backlog.delete(item.enricherId, item.saveId);
-          dependencies.changed();
+          if (!paused) {
+            backlog.delete(item.enricherId, item.saveId);
+            dependencies.changed();
+          }
         }
       }
     }

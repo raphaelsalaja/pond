@@ -9,8 +9,12 @@ import {
 } from "../../core/pipeline/queue-generations";
 import { readQueueSummary } from "../../core/pipeline/queue-summary";
 import { pauseSource, resumeSource } from "../../core/pipeline/rate-governor";
-import { cancelGeneration } from "../../core/pipeline/reconciler-client";
+import {
+  cancelGeneration,
+  kickReconciler,
+} from "../../core/pipeline/reconciler-client";
 import { summarizeSourceGates } from "../../core/pipeline/source-gate-summary";
+import { cancelSourceSyncs } from "../../core/sync/sync-status";
 import { getDb } from "../../db";
 import { query } from "./params";
 import type { QueryHandlerMap } from "./params";
@@ -149,15 +153,17 @@ export const queueQueries = {
   ),
   "queue.source.resume": query(
     z.object({ source: z.enum(SOURCES) }),
-    ({ source }) => {
-      resumeSource(source);
+    async ({ source }) => {
+      await resumeSource(source);
+      kickReconciler();
       return { ok: true };
     },
   ),
   "queue.source.pause": query(
     z.object({ source: z.enum(SOURCES) }),
-    ({ source }) => {
-      pauseSource(source);
+    async ({ source }) => {
+      await pauseSource(source);
+      cancelSourceSyncs(source);
       return { ok: true };
     },
   ),

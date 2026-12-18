@@ -12,11 +12,12 @@ import {
   tags as tagsTable,
 } from "@pond/schema/db";
 import type { SyncActionPayload, Transaction, TxMeta } from "@pond/schema/tx";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { ulid } from "ulid";
 import { IPC } from "../../shared/constants";
 import { getDb } from "../db";
+import type { Db } from "../db";
 import { toWireSyncAction } from "../ipc/wire";
 import { broadcast } from "../lib/broadcast";
 import {
@@ -36,11 +37,20 @@ import {
 } from "./deleted-sources";
 import { syncDeletedSources } from "./deleted-sources-bundle";
 import {
+  EMBEDDING_INPUT_FIELDS,
+  withEmbeddingInputCheck,
+} from "./embedding-input";
+import {
   replaceFolderMemberships,
   writeFolderMemberships,
 } from "./folder-transaction";
 import { createMutationQueue } from "./mutation-queue";
-import { writeOrganizationBundle } from "./organization-bundle";
+import {
+  liftOrphans,
+  organizationFile,
+  reloadOrganizationBundle,
+  writeOrganizationBundle,
+} from "./organization-bundle";
 import { copyLibraryMediaFile } from "./storage/library-media-storage";
 import { trimSyncActions } from "./sync-actions-ring";
 import {
@@ -50,6 +60,7 @@ import {
   writeTagsBundle,
 } from "./tags-bundle";
 import { setUserTitleLock } from "./user-metadata";
+import { syncWrittenVectors } from "./vec-index";
 
 interface ExecuteOptions {
   silent?: boolean;
@@ -209,6 +220,10 @@ async function executeSerializedBatch(
   }));
 
   const editsTags = withBatch.some((tx) => isTagModel(tx.model));
+  const editsOrganization = withBatch.some(
+    (tx) => tx.model === "folder" || tx.model === "saved_view",
+  );
+  let organizationReloads: Array<SyncAction> = [];
   let tagReloads: Array<SyncAction> = [];
 
   const actions = await runRecoverableBatch({
@@ -232,37 +247,27 @@ async function executeSerializedBatch(
     commitIndex: () =>
       raw
         .transaction(() => {
-          /** This batch rewrites `tags.json` from the index, which would drop another Mac's edit that isn't applied yet. */
+          /** This batch rewrites these files from the index, which would drop another Mac's edit that isn't applied yet. */
+          if (editsOrganization) {
+            organizationReloads = reloadOrganizationBundle(
+              db,
+              root,
+              "library-scan",
+            );
+          }
           if (editsTags) {
             tagReloads = reloadTagsWithActions(db, root, "library-scan");
           }
-          const out: Array<SyncAction> = [];
-          for (const tx of withBatch) {
-            applyToIndex(db, tx);
-            const inserted = db
-              .insert(syncActionsTable)
-              .values({
-                batchId,
-                modelName: tx.model,
-                modelId: tx.id,
-                action: toActionKind(tx),
-                data: dataForSyncAction(tx),
-                prevData: "before" in tx ? tx.before : null,
-                actor: resolveActor(tx.meta).actor,
-                actorReason: resolveActor(tx.meta).reason,
-              })
-              .returning()
-              .all()[0];
-            if (!inserted)
-              throw new Error("sync_actions insert returned no row");
-            out.push(inserted);
-          }
-          if (
-            withBatch.some(
-              (tx) => tx.model === "folder" || tx.model === "saved_view",
-            )
-          ) {
-            writeOrganizationBundle(db, libraryRoot());
+          const statements = prepareSaveStatements(db);
+          const applied = withBatch.map((tx) => {
+            const checked = withStaleEmbeddingCleared(statements, tx);
+            applyToIndex(db, statements, checked);
+            return checked;
+          });
+          const out = recordSyncActions(db, batchId, applied);
+          if (editsOrganization) {
+            if (organizationReloads.length > 0) liftOrphans(db);
+            writeOrganizationBundle(db, root);
           }
           if (editsTags) writeTagsBundle(db, root);
           raw
@@ -272,6 +277,7 @@ async function executeSerializedBatch(
         })
         .immediate(),
   }).catch((cause: unknown) => {
+    if (editsOrganization) organizationFile.forget(db, root);
     if (editsTags) forgetTagsText(db, root);
     if (cause instanceof BatchRecoveryError) {
       blockedLibraries.set(root, cause);
@@ -291,7 +297,9 @@ async function executeSerializedBatch(
     }
   }
 
-  for (const action of tagReloads) broadcastSyncAction(action);
+  for (const action of [...organizationReloads, ...tagReloads]) {
+    broadcastSyncAction(action);
+  }
   if (!opts.silent) {
     for (let i = 0; i < actions.length; i += 1) {
       const action = actions[i];
@@ -447,8 +455,77 @@ function joinSaveFile(id: string, filename: string): string {
   return join(saveDir(id), filename);
 }
 
+/** Few enough that one insert stays under SQLite's limit on bound values. */
+const ACTIONS_PER_INSERT = 500;
+
+/** Adds one sync action per transaction, in the same order. */
+function recordSyncActions(
+  db: Db,
+  batchId: string,
+  transactions: ReadonlyArray<Transaction>,
+): Array<SyncAction> {
+  const actions: Array<SyncAction> = [];
+  for (let at = 0; at < transactions.length; at += ACTIONS_PER_INSERT) {
+    const inserted = db
+      .insert(syncActionsTable)
+      .values(
+        transactions.slice(at, at + ACTIONS_PER_INSERT).map((tx) => ({
+          batchId,
+          modelName: tx.model,
+          modelId: tx.id,
+          action: toActionKind(tx),
+          data: dataForSyncAction(tx),
+          prevData: "before" in tx ? tx.before : null,
+          actor: resolveActor(tx.meta).actor,
+          actorReason: resolveActor(tx.meta).reason,
+        })),
+      )
+      .returning()
+      .all();
+    /** SQLite doesn't promise the order of returned rows. */
+    actions.push(...inserted.sort((left, right) => left.id - right.id));
+  }
+  if (actions.length !== transactions.length) {
+    throw new Error("sync_actions insert returned too few rows");
+  }
+  return actions;
+}
+
+/** The statements a batch repeats for every Save. Building one takes longer than running it. */
+function prepareSaveStatements(db: Db) {
+  const thisSave = eq(savesTable.id, sql.placeholder("id"));
+  return {
+    read: db.select().from(savesTable).where(thisSave).prepare(),
+    trash: db
+      .update(savesTable)
+      .set({ deletedAt: new Date() })
+      .where(thisSave)
+      .prepare(),
+    untrash: db
+      .update(savesTable)
+      .set({ deletedAt: null })
+      .where(thisSave)
+      .prepare(),
+  };
+}
+
+/** An edit to text a Save was embedded from clears its recorded input in the same action, so the renderer embeds it again. */
+function withStaleEmbeddingCleared(
+  statements: ReturnType<typeof prepareSaveStatements>,
+  tx: Transaction,
+): Transaction {
+  if (tx.model !== "save" || tx.kind !== "update") return tx;
+  if (!EMBEDDING_INPUT_FIELDS.some((field) => tx.patch[field] !== undefined)) {
+    return tx;
+  }
+  const current = statements.read.get({ id: tx.id });
+  if (!current) return tx;
+  return { ...tx, patch: withEmbeddingInputCheck(current, tx.patch) };
+}
+
 function applyToIndex(
-  db: Awaited<ReturnType<typeof getDb>>,
+  db: Db,
+  statements: ReturnType<typeof prepareSaveStatements>,
   tx: Transaction,
 ): void {
   if (tx.model === "save_folder") {
@@ -479,14 +556,11 @@ function applyToIndex(
             set: values,
           })
           .run();
+        syncWrittenVectors(db.$raw, tx.id, tx.data);
         return;
       }
       case "update": {
-        const current = db
-          .select()
-          .from(savesTable)
-          .where(eq(savesTable.id, tx.id))
-          .get();
+        const current = statements.read.get({ id: tx.id });
         if (!current) throw new Error("The Save no longer exists.");
         const entries = Object.entries(current);
         for (const [key, expected] of Object.entries(tx.before)) {
@@ -500,6 +574,7 @@ function applyToIndex(
           .set(withRawSlim(tx.patch))
           .where(eq(savesTable.id, tx.id))
           .run();
+        syncWrittenVectors(db.$raw, tx.id, tx.patch);
         return;
       }
       case "delete":
@@ -511,16 +586,10 @@ function applyToIndex(
         return;
       }
       case "trash":
-        db.update(savesTable)
-          .set({ deletedAt: new Date() })
-          .where(eq(savesTable.id, tx.id))
-          .run();
+        statements.trash.run({ id: tx.id });
         return;
       case "untrash":
-        db.update(savesTable)
-          .set({ deletedAt: null })
-          .where(eq(savesTable.id, tx.id))
-          .run();
+        statements.untrash.run({ id: tx.id });
         return;
     }
   }

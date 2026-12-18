@@ -2,7 +2,6 @@ import type {
   ConnectedAccount,
   Source,
   SourceSyncPrefs,
-  WatchedAccount,
 } from "@pond/schema/db";
 import type { SyncRunEvent } from "@pond/schema/events";
 import { sourceLabel } from "@pond/schema/sources";
@@ -14,6 +13,7 @@ import {
   liftSourceAuthStop,
   sourceNeedsSignIn,
 } from "../pipeline/source-admission";
+import { getPrefs } from "../prefs";
 import { isAccountConnected } from "../refresh/harvest-window";
 import { isSyncBlockedByStorageGuard } from "../storage-watcher";
 import { watchNow } from "../watch/run";
@@ -29,7 +29,7 @@ import { isImportPending } from "./import-scope";
 import { LIST_HARVEST_SOURCES, syncListSource } from "./run-list";
 import { syncThreads } from "./run-threads";
 import { syncTwitter } from "./run-twitter";
-import { emit, inFlight } from "./sync-status";
+import { emit, inFlight, skipsPausedSource } from "./sync-status";
 import { listWatches } from "./watches";
 
 export { getAccountSync } from "./accounts";
@@ -160,20 +160,17 @@ async function syncAllSourcesImpl(opts: SyncOptions): Promise<void> {
   await Promise.all(
     Array.from(sources).map(async (source) => {
       const group = runnable.filter((account) => account.source === source);
-      for (const account of group) {
-        await syncAccount(account.id, opts).catch((cause: unknown) =>
-          log.warn("[pond sync] syncAccount threw", account.id, cause),
-        );
-      }
+      await runFetchQueue(group, opts, syncAccount);
       if (
         (opts.trigger === "cron" || opts.trigger === "launch") &&
         (await sourceNeedsSignIn(source))
       ) {
         return;
       }
-      await runWatches(
+      await runFetchQueue(
         watches.filter((watch) => watch.source === source),
         opts,
+        watchNow,
       );
     }),
   );
@@ -184,32 +181,26 @@ export async function syncSource(
   opts: SyncOptions = {},
 ): Promise<void> {
   const accounts = await listAccountsForSource(source);
-  for (const account of accounts) {
-    await syncAccount(account.id, opts).catch((cause: unknown) =>
-      log.warn("[pond sync] syncAccount threw", account.id, cause),
-    );
-  }
-  await syncWatchesForSource(source, opts);
-}
-
-async function syncWatchesForSource(
-  source: Source,
-  opts: SyncOptions,
-): Promise<void> {
-  await runWatches(
+  await runFetchQueue(accounts, opts, syncAccount);
+  await runFetchQueue(
     (await listWatches()).filter((watch) => watch.source === source),
     opts,
+    watchNow,
   );
 }
 
-async function runWatches(
-  watches: ReadonlyArray<WatchedAccount>,
+/** A switch flipped during a long fetch applies to the next Account or Watch in the group. */
+export async function runFetchQueue(
+  rows: ReadonlyArray<{ id: string }>,
   opts: SyncOptions,
+  run: (id: string, options: SyncOptions) => Promise<void>,
+  readPrefs = getPrefs,
 ): Promise<void> {
-  for (const watch of watches) {
-    await watchNow(watch.id, { trigger: opts.trigger ?? "manual" }).catch(
-      (cause: unknown) =>
-        log.warn("[pond watch] watchNow threw", watch.id, cause),
+  const scheduled = opts.trigger === "cron" || opts.trigger === "launch";
+  for (const row of rows) {
+    if (scheduled && !(await readPrefs()).system.fetchOnThisDevice) return;
+    await run(row.id, opts).catch((cause: unknown) =>
+      log.warn("[pond sync] fetch failed", row.id, cause),
     );
   }
 }
@@ -245,6 +236,7 @@ export async function syncAccount(
     });
     return;
   }
+  if (skipsPausedSource(accountId, source, opts.trigger)) return;
   if (isSyncBlockedByStorageGuard()) {
     log.info(
       "[pond sync] blocked by storage guard, skipping",

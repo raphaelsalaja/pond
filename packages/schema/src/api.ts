@@ -2,6 +2,12 @@ import { z } from "zod";
 import { QuerySchema } from "./filters/schema";
 import { EMPTY_QUERY } from "./filters/types";
 import { InboxStateSchema } from "./inbox";
+import {
+  ApiOperationRequestSchema,
+  ApiOperationRunSchema,
+} from "./operation-request";
+
+export { ApiOperationRequestSchema, ApiOperationRunSchema };
 
 /** Bumped on every change to the HTTP contract: minor for additions, major for breaks. */
 export const API_VERSION = "2.3.0";
@@ -376,20 +382,11 @@ export const ApiOperationSchema = z.object({
   inputSchema: z.json(),
 });
 
-export const ApiOperationRequestSchema = z.object({
-  operation: z.string().min(1),
-  arguments: z.record(z.string(), z.json()).default({}),
-});
-
 export const ApiOperationPreviewSchema = z.object({
   token: z.string(),
   operation: z.string(),
   libraryId: z.string(),
   expiresAt: z.number(),
-});
-
-export const ApiOperationRunSchema = ApiOperationRequestSchema.extend({
-  token: z.string().optional(),
 });
 
 export type ApiAppInfo = z.infer<typeof ApiAppInfoSchema>;
@@ -420,5 +417,7 @@ export type ApiSwitchLibraryRequest = z.input<
   typeof ApiSwitchLibraryRequestSchema
 >;
 export type ApiOperationRunRequest = z.input<typeof ApiOperationRunSchema>;
+export type ApiOperationRequest = z.infer<typeof ApiOperationRequestSchema>;
+export type ApiOperationRun = z.infer<typeof ApiOperationRunSchema>;
 export type ApiLibrary = z.infer<typeof ApiLibrarySchema>;
 export type ApiThumbnailSize = (typeof API_THUMBNAIL_SIZES)[number];

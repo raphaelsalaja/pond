@@ -122,6 +122,14 @@
   translate: -50% 0;
 }
 
+/* Too narrow to center the zoom between the groups, as beside the Library grid, so it joins the row before the tools. */
+@container (width < 580px) {
+  .bar > .middle {
+    position: static;
+    translate: none;
+  }
+}
+
 .center,
 .end {
   flex: none;

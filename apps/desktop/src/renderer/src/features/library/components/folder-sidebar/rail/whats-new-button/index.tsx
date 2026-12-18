@@ -15,7 +15,7 @@ export function WhatsNewButton() {
         variant="ghost"
         rounding="rounded"
         aria-label="What's New"
-        onClick={() => whatsNewDialog.openOffer()}
+        onClick={() => whatsNewDialog.open()}
       >
         <span className={styles.cutout}>
           <span className={styles.icon}>

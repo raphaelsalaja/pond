@@ -269,6 +269,20 @@ describe("Library Health categories", () => {
         downloads: [
           download("running", { progress: 0.5 }),
           download("waiting"),
+          {
+            ...download("waiting", { id: "paused" }),
+            gate: {
+              source: "web",
+              state: "paused",
+              reason: "manual",
+              retryAt: null,
+              remainingHourly: 10,
+              remainingDaily: 10,
+              maxPerHour: 40,
+              maxPerDay: 600,
+              recoveryProbe: false,
+            },
+          },
           download("retrying", { attempts: 2, nextRunAt: 50 }),
           download("parked", {
             id: "auth",
@@ -305,6 +319,7 @@ describe("Library Health categories", () => {
     ).toEqual([
       ["download:row-running", "processing", "wait"],
       ["download:row-waiting", "pending", "wait"],
+      ["download:paused", "blocked", "user"],
       ["download:row-retrying", "failed", "wait"],
       ["download:auth", "blocked", "user"],
       ["download:budget", "deferred", "wait"],
@@ -321,7 +336,7 @@ describe("Library Health categories", () => {
         ?.nextAttemptAt,
     ).toBe(50);
     expect(downloads.status).toBe("terminal");
-    expect(downloads).toMatchObject({ attention: 4, progress: 3 });
+    expect(downloads).toMatchObject({ attention: 5, progress: 3 });
   });
 
   it("lists a stopped video download as a downloadable terminal row", () => {

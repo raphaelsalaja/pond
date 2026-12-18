@@ -58,11 +58,18 @@ import { withEmbeddingInputCheck } from "./embedding-input";
 import { readEnrichmentSidecar } from "./enrichment-sidecar";
 import { reconcileLibraryExcerpts } from "./excerpts/active-excerpts";
 import { broadcastSyncAction, withMutationScope } from "./executor";
-import { runLibraryTransfer } from "./library-transfers";
+import {
+  runInterruptibleTransfer,
+  runLibraryTransfer,
+} from "./library-transfers";
 import { startLibraryWatch } from "./library-watch";
 import type { LibraryChanges } from "./library-watch";
 import { reconcileLibraryMemory } from "./memory/library-memory";
-import { reloadOrganizationBundle } from "./organization-bundle";
+import {
+  reloadOrganizationBundle,
+  takeFoldersReloaded,
+} from "./organization-bundle";
+import { reloadLibraryPrefs } from "./prefs";
 import { libraryMediaMetadata } from "./storage/library-media-storage";
 import { reloadTagsWithActions } from "./tags-bundle";
 
@@ -76,22 +83,30 @@ export async function reconcileLibrary(): Promise<{
   total: number;
   missingFiles: Array<MissingOriginal>;
 }> {
+  const root = libraryRoot();
   return labelWork("library:scan", () =>
-    runLibraryTransfer(async () => {
-      const db = await getDb();
-      const root = libraryRoot();
-      syncDeletedSources(db, root);
-      /** Memory is a few small files, so it's back before the Saves scan, which can take minutes on a fresh index. */
-      await reconcileMemoryQuietly(db, root);
-      await reconcileExcerptsQuietly(db, root);
-      return reconcileLibraryIndex({
-        db,
-        root,
-        mutate: withMutationScope,
-        changed: broadcastSyncAction,
-        duplicates: notifyDuplicateCopies,
-      });
-    }),
+    runInterruptibleTransfer(
+      async (signal) => {
+        const db = await getDb();
+        syncDeletedSources(db, root);
+        /** Memory is a few small files, so it's back before the Saves scan, which can take minutes on a fresh index. */
+        await reconcileMemoryQuietly(db, root);
+        signal.throwIfAborted();
+        await reconcileExcerptsQuietly(db, root);
+        signal.throwIfAborted();
+        await reloadLibraryPrefs();
+        signal.throwIfAborted();
+        return reconcileLibraryIndex({
+          db,
+          root,
+          signal,
+          mutate: withMutationScope,
+          changed: broadcastSyncAction,
+          duplicates: notifyDuplicateCopies,
+        });
+      },
+      () => libraryRoot() === root,
+    ),
   );
 }
 
@@ -142,6 +157,7 @@ async function reconcileLibraryChanges(
   changes: LibraryChanges,
 ): Promise<void> {
   if (libraryRoot() !== root) return;
+  if (changes.settings) await reloadLibraryPrefs();
   await runLibraryTransfer(async () => {
     const db = await getDb();
     if (changes.memory) await reconcileMemoryQuietly(db, root);
@@ -159,48 +175,36 @@ async function reconcileLibraryChanges(
 /** Walks every record without the originals check a full scan makes, for platforms that can't watch the Library. */
 async function reconcileChangedRecords(root: string): Promise<void> {
   if (libraryRoot() !== root) return;
-  await runLibraryTransfer(async () => {
-    const runtime: LibraryScanRuntime = {
-      db: await getDb(),
-      root,
-      mutate: withMutationScope,
-      changed: broadcastSyncAction,
-    };
-    const copies = { found: false };
-    for await (const entry of scanLibrary(root)) {
-      await reconcileSaveRecord(runtime, entry, copies);
-    }
-    await settleDuplicateCopies(runtime, copies.found);
-    await reconcileMemoryQuietly(runtime.db, root);
-  });
+  await runInterruptibleTransfer(
+    async (signal) => {
+      const runtime: LibraryScanRuntime = {
+        db: await getDb(),
+        root,
+        signal,
+        mutate: withMutationScope,
+        changed: broadcastSyncAction,
+      };
+      const copies = { found: false };
+      try {
+        await walkRecords(runtime, copies);
+      } finally {
+        await settleDuplicateCopies(runtime, copies.found);
+      }
+      await reconcileMemoryQuietly(runtime.db, root);
+    },
+    () => libraryRoot() === root,
+  );
 }
 
 export async function applyLibraryChanges(
   runtime: LibraryScanRuntime,
   changes: LibraryChanges,
 ): Promise<number> {
-  const { db, root } = runtime;
+  const { db } = runtime;
   const ids = new Set(changes.saves);
   if (changes.organization) {
-    const action = await runtime.mutate(async () => {
-      if (!reloadOrganizationBundle(db, root)) return null;
-      return (
-        db
-          .insert(syncActions)
-          .values({
-            modelName: "folder",
-            modelId: "organization",
-            action: "U",
-            data: null,
-            actor: "system",
-            actorReason: SCAN_REASON,
-          })
-          .returning()
-          .all()[0] ?? null
-      );
-    });
-    if (action) {
-      runtime.changed(action);
+    await reconcileOrganizationBundle(runtime);
+    if (takeFoldersReloaded(db)) {
       for (const id of savesAwaitingFolders(db)) ids.add(id);
     }
   }
@@ -208,6 +212,16 @@ export async function applyLibraryChanges(
     await reconcileTagsBundle(runtime);
   }
   return reconcileSavesIndex(runtime, ids);
+}
+
+async function reconcileOrganizationBundle(
+  runtime: LibraryScanRuntime,
+): Promise<void> {
+  const { db, root } = runtime;
+  const actions = await runtime.mutate(async () =>
+    reloadOrganizationBundle(db, root, SCAN_REASON),
+  );
+  for (const action of actions) runtime.changed(action);
 }
 
 async function reconcileTagsBundle(runtime: LibraryScanRuntime): Promise<void> {
@@ -221,6 +235,8 @@ async function reconcileTagsBundle(runtime: LibraryScanRuntime): Promise<void> {
 export interface LibraryScanRuntime {
   db: Db;
   root: string;
+  /** Stops a full scan between two Saves. The next scan skips the Saves this one already read. */
+  signal?: AbortSignal;
   mutate<T>(operation: () => Promise<T>): Promise<T>;
   changed(action: SyncAction): void;
   /** Called after a scan with every live pair of Saves of one post, and whether this scan found a new one. */
@@ -240,25 +256,39 @@ export async function reconcileLibraryIndex(
   total: number;
   missingFiles: Array<MissingOriginal>;
 }> {
+  await reconcileOrganizationBundle(runtime);
   await reconcileTagsBundle(runtime);
+  const copies = { found: false };
+  try {
+    const walk = await walkRecords(runtime, copies);
+    const { total } = walk;
+    let { updated } = walk;
+    updated += await dropSavesWithoutRecords(runtime);
+    await dropStampsWithoutSaves(runtime);
+    const retired = await markRowsWithMissingOriginals(runtime);
+    updated += retired.updated;
+    log.info(
+      `[pond scan] updated=${updated} total=${total} missing=${retired.missingFiles.length}`,
+    );
+    return { updated, total, missingFiles: retired.missingFiles };
+  } finally {
+    /** A stopped scan reports its copies too: the next one skips these records and wouldn't find them again. */
+    await settleDuplicateCopies(runtime, copies.found);
+  }
+}
+
+async function walkRecords(
+  runtime: LibraryScanRuntime,
+  copies: { found: boolean },
+): Promise<{ updated: number; total: number }> {
   let updated = 0;
   let total = 0;
-  const copies = { found: false };
-
   for await (const entry of scanLibrary(runtime.root)) {
+    runtime.signal?.throwIfAborted();
     total++;
     if (await reconcileSaveRecord(runtime, entry, copies)) updated++;
   }
-
-  updated += await dropSavesWithoutRecords(runtime);
-  await dropStampsWithoutSaves(runtime);
-  const retired = await markRowsWithMissingOriginals(runtime);
-  updated += retired.updated;
-  await settleDuplicateCopies(runtime, copies.found);
-  log.info(
-    `[pond scan] updated=${updated} total=${total} missing=${retired.missingFiles.length}`,
-  );
-  return { updated, total, missingFiles: retired.missingFiles };
+  return { updated, total };
 }
 
 /**
@@ -698,6 +728,7 @@ async function dropSavesWithoutRecords(
     .all();
   let dropped = 0;
   for (const { id } of rows) {
+    runtime.signal?.throwIfAborted();
     if (!(await recordGone(root, id))) continue;
     await runtime.mutate(async () => {
       if (!(await recordGone(root, id))) return;
@@ -907,6 +938,7 @@ async function markRowsWithMissingOriginals(
   const missingFiles: Array<MissingOriginal> = [];
   let updated = 0;
   for await (const row of settledSaves(runtime.db)) {
+    runtime.signal?.throwIfAborted();
     if (await originalsPresent(runtime.root, row.id, row.files)) {
       continue;
     }

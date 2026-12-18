@@ -1,4 +1,5 @@
 import type { Predicate } from "@pond/schema/filters/types";
+import type { ArrangeTarget } from "@shared/arrange-target";
 import type { LibraryNav } from "@/shared/lib/library-nav";
 
 export interface SaveFolderReference {
@@ -52,6 +53,13 @@ export interface SaveLibraryBridge {
     folderId: string,
     patch: { pinnedIds?: Array<string>; coverSaveId?: string | null },
   ): Promise<void>;
+  /** The open Folder when its Saves can be moved in Custom Order. */
+  arrangeableFolder(): string | null;
+  moveSaves(
+    folderId: string,
+    ids: ReadonlyArray<string>,
+    target: ArrangeTarget,
+  ): Promise<void>;
   canvasesSnapshot(): ReadonlyArray<SaveCanvasReference>;
   addSavesToCanvas(canvasId: string, ids: ReadonlyArray<string>): void;
   createCanvasWithSaves(ids: ReadonlyArray<string>): void;
@@ -86,6 +94,8 @@ let current: SaveLibraryBridge = {
   refreshFolders: unavailable,
   startEditingFolder: unavailable,
   saveFolderPresentation: unavailable,
+  arrangeableFolder: unavailable,
+  moveSaves: unavailable,
   canvasesSnapshot: unavailable,
   addSavesToCanvas: unavailable,
   createCanvasWithSaves: unavailable,
@@ -122,6 +132,9 @@ export const saveLibraryBridge: SaveLibraryBridge = {
   startEditingFolder: (id) => current.startEditingFolder(id),
   saveFolderPresentation: (folderId, patch) =>
     current.saveFolderPresentation(folderId, patch),
+  arrangeableFolder: () => current.arrangeableFolder(),
+  moveSaves: (folderId, ids, target) =>
+    current.moveSaves(folderId, ids, target),
   canvasesSnapshot: () => current.canvasesSnapshot(),
   addSavesToCanvas: (canvasId, ids) => current.addSavesToCanvas(canvasId, ids),
   createCanvasWithSaves: (ids) => current.createCanvasWithSaves(ids),

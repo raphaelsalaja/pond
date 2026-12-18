@@ -103,7 +103,7 @@ describe("settings sidebar", () => {
         group.sections.map((section) => section.label),
       ]),
     ).toEqual([
-      [null, ["Preferences", "Preview", "Appearance", "Hotkeys"]],
+      [null, ["Preferences", "Preview", "Canvas", "Appearance", "Hotkeys"]],
       [
         "Workspace",
         ["Library", "Sync", "Rules", "Health", "Storage", "Processing"],

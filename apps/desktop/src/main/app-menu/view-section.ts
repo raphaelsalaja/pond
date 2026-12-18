@@ -73,6 +73,20 @@ export function buildViewSection(context: AppMenuContext): AppMenuItem {
         registerAccelerator: false,
         click: sendMenuAction("view.inspector.toggle"),
       },
+      {
+        label: "Toggle Split View",
+        accelerator: accelerator("view.split"),
+        registerAccelerator: false,
+        click: sendMenuAction("view.split.toggle"),
+      },
+      {
+        label: "Side by Side",
+        click: sendMenuAction("view.split.side"),
+      },
+      {
+        label: "Filmstrip",
+        click: sendMenuAction("view.split.filmstrip"),
+      },
       { type: "separator" },
       {
         label: "Toggle Filters",

@@ -34,11 +34,12 @@ type PreviewState = {
   count: number | null;
 };
 
+/** A picker with chips keeps its text input empty, so it marks itself filled and is skipped. */
 function firstIncomplete(editor: HTMLElement | null): HTMLElement | null {
   if (!editor) return null;
-  const empty = [...editor.querySelectorAll("input")].find(
-    (input) => !input.value.trim(),
-  );
+  const empty = [
+    ...editor.querySelectorAll<HTMLInputElement>("input:not([data-filled])"),
+  ].find((input) => !input.value.trim());
   return (
     empty ?? editor.querySelector<HTMLElement>("input, button, [tabindex='0']")
   );

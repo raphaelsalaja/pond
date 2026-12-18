@@ -5,6 +5,7 @@ import type {
   ManualSaveResult,
   SavesImportFilesResult,
 } from "@shared/saves-import-contracts";
+import pLimit from "p-limit";
 import {
   createFolder,
   folderIdsForSave,
@@ -32,6 +33,9 @@ interface FileImportRuntime {
   ): Promise<{ ok: boolean }>;
 }
 
+/** Each file waits mostly on its thumbnail, so a few can be drawn side by side. */
+export const FILES_AT_ONCE = 4;
+
 const runtime: FileImportRuntime = {
   createFolder,
   importFile: createManualSave,
@@ -53,11 +57,62 @@ async function importPaths(
   },
   dependencies: FileImportRuntime = runtime,
 ): Promise<SavesImportFilesResult> {
-  const ids: Array<string> = [];
-  const failedPaths: Array<string> = [];
   const visited = new Set<string>();
+  const limit = pLimit(FILES_AT_ONCE);
+  /** One entry per file or folder in the order they were given: a Save ID, or `null` where it failed. */
+  const outcomes: Array<{ path: string; id: Promise<string | null> }> = [];
   const tags = input.tags ?? [];
   const folderIds = input.folderIds ?? [];
+
+  async function importOne(
+    path: string,
+    parentId: string | null,
+  ): Promise<string> {
+    const assigned = [
+      ...new Set([...folderIds, ...(parentId ? [parentId] : [])]),
+    ];
+    const absolute = resolve(path);
+    const existingId = input.useExisting?.[absolute];
+    if (existingId && input.restore?.has(absolute)) {
+      const folders =
+        assigned.length > 0
+          ? [
+              ...new Set([
+                ...(await dependencies.folderIdsForSave(existingId)),
+                ...assigned,
+              ]),
+            ]
+          : null;
+      const result = await dependencies.restoreIntoFolders(existingId, folders);
+      if (!result.ok) throw new Error("Existing file could not be restored.");
+      return existingId;
+    }
+    if (existingId) {
+      if (assigned.length > 0) {
+        const current = await dependencies.folderIdsForSave(existingId);
+        const result = await dependencies.assignFolders(existingId, [
+          ...new Set([...current, ...assigned]),
+        ]);
+        if (!result.ok) {
+          throw new Error("Existing file folders could not be assigned.");
+        }
+      }
+      return existingId;
+    }
+    const imported = await dependencies.importFile({
+      filePaths: [path],
+      tags,
+      importedFrom: input.origin ?? "files",
+    });
+    if (!imported.ok) throw new Error(imported.error);
+    if (assigned.length > 0) {
+      const result = await dependencies.assignFolders(imported.id, assigned);
+      if (!result.ok) {
+        throw new Error("Imported file folders could not be assigned.");
+      }
+    }
+    return imported.id;
+  }
 
   async function visit(path: string, parentId: string | null) {
     const absolute = resolve(path);
@@ -77,66 +132,24 @@ async function importPaths(
           }
         }
       } else if (details.isFile() && details.size > 0) {
-        const assigned = [
-          ...new Set([...folderIds, ...(parentId ? [parentId] : [])]),
-        ];
-        const existingId = input.useExisting?.[absolute];
-        if (existingId && input.restore?.has(absolute)) {
-          const folders =
-            assigned.length > 0
-              ? [
-                  ...new Set([
-                    ...(await dependencies.folderIdsForSave(existingId)),
-                    ...assigned,
-                  ]),
-                ]
-              : null;
-          const result = await dependencies.restoreIntoFolders(
-            existingId,
-            folders,
-          );
-          if (!result.ok) {
-            throw new Error("Existing file could not be restored.");
-          }
-          ids.push(existingId);
-          return;
-        }
-        if (existingId) {
-          if (assigned.length > 0) {
-            const current = await dependencies.folderIdsForSave(existingId);
-            const result = await dependencies.assignFolders(existingId, [
-              ...new Set([...current, ...assigned]),
-            ]);
-            if (!result.ok) {
-              throw new Error("Existing file folders could not be assigned.");
-            }
-          }
-          ids.push(existingId);
-          return;
-        }
-        const imported = await dependencies.importFile({
-          filePaths: [path],
-          tags,
-          importedFrom: input.origin ?? "files",
+        outcomes.push({
+          path,
+          id: limit(() => importOne(path, parentId)).catch(() => null),
         });
-        if (!imported.ok) throw new Error(imported.error);
-        if (assigned.length > 0) {
-          const result = await dependencies.assignFolders(
-            imported.id,
-            assigned,
-          );
-          if (!result.ok) {
-            throw new Error("Imported file folders could not be assigned.");
-          }
-        }
-        ids.push(imported.id);
       }
     } catch {
-      failedPaths.push(path);
+      outcomes.push({ path, id: Promise.resolve(null) });
     }
   }
 
   for (const path of input.paths) await visit(path, folderIds[0] ?? null);
+  const ids: Array<string> = [];
+  const failedPaths: Array<string> = [];
+  for (const { path, id } of outcomes) {
+    const saved = await id;
+    if (saved === null) failedPaths.push(path);
+    else ids.push(saved);
+  }
   if (ids.length === 0) return { ok: false, failedPaths, error: "no_files" };
   return { ok: true, ids: [...new Set(ids)], failedPaths };
 }

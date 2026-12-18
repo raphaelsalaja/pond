@@ -1,9 +1,10 @@
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { syncActions } from "@pond/schema/db";
+import type { SyncAction } from "@pond/schema/db";
 import { z } from "zod";
 import type { Db } from "../db";
-import { readBundleJson, writeBundleJson } from "../lib/library-config";
+import { parseBundleJson, writeBundleJson } from "../lib/library-config";
+import { createFollowedFile } from "./followed-file";
 
 const FolderRow = z.object({
   id: z.string(),
@@ -37,6 +38,18 @@ export const OrganizationBundleSchema = z.object({
   views: z.array(ViewRow),
 });
 
+export const organizationFile = createFollowedFile("organization.json");
+
+/** Indexes that took in Folders since the Saves waiting for one were last read again. */
+const foldersReloaded = new WeakSet<Db>();
+
+function parseOrganizationText(text: string) {
+  const read = parseBundleJson(text);
+  return read
+    ? (OrganizationBundleSchema.safeParse(read.data).data ?? null)
+    : null;
+}
+
 export function writeOrganizationBundle(db: Db, root: string): void {
   const data = OrganizationBundleSchema.parse({
     folders: db.$raw
@@ -49,60 +62,93 @@ export function writeOrganizationBundle(db: Db, root: string): void {
       .prepare("select * from saved_views order by sort_order,id")
       .all(),
   });
-  const file = join(root, "organization.json");
-  writeBundleJson(file, data);
-  rememberOrganizationText(file);
-}
-
-/** The hash of the `organization.json` text the index reflects, by path, so Pond's own writes don't reload it. */
-const indexedOrganization = new Map<string, string>();
-
-function organizationHash(file: string): string | null {
-  try {
-    return createHash("sha256").update(readFileSync(file)).digest("hex");
-  } catch {
-    return null;
-  }
-}
-
-function rememberOrganizationText(file: string): void {
-  const hash = organizationHash(file);
-  if (hash === null) indexedOrganization.delete(file);
-  else indexedOrganization.set(file, hash);
+  const file = organizationFile.pathIn(root);
+  organizationFile.remember(db, root, writeBundleJson(file, data));
 }
 
 /**
- * Applies an `organization.json` that changed since Pond last wrote or read it, such
- * as one synced from another Mac. Returns false when nothing new was applied; a file
- * that is still arriving and doesn't parse yet is left for the next change.
+ * Writes `organization.json` back when it's missing or can't be read. Every edit already
+ * writes it, so a readable file is current or holds another Mac's change, which stays.
  */
-export function reloadOrganizationBundle(db: Db, root: string): boolean {
-  const file = join(root, "organization.json");
-  const hash = organizationHash(file);
-  if (hash === null || indexedOrganization.get(file) === hash) return false;
-  const envelope = readBundleJson(file);
-  if (!envelope) return false;
-  const parsed = OrganizationBundleSchema.safeParse(envelope.data);
-  if (!parsed.success) return false;
-  applyOrganizationBundle(db, parsed.data);
-  indexedOrganization.set(file, hash);
-  return true;
+export function restoreOrganizationBundle(db: Db, root: string): void {
+  organizationFile.underWriteLock(db, root, () => {
+    const text = organizationFile.read(root);
+    if (text !== null && parseOrganizationText(text)) return;
+    writeOrganizationBundle(db, root);
+  });
+}
+
+/**
+ * Applies an `organization.json` that changed since Pond last wrote or read it, such as
+ * one synced from another Mac, and records the actions that make open windows refetch
+ * Folders and saved views. Returns none when nothing new was applied; a file that is
+ * still arriving and doesn't parse yet is left for the next change.
+ */
+export function reloadOrganizationBundle(
+  db: Db,
+  root: string,
+  actorReason: string,
+): Array<SyncAction> {
+  if (organizationFile.readChanged(db, root) === null) return [];
+  return organizationFile.underWriteLock(db, root, () => {
+    const text = organizationFile.readChanged(db, root);
+    const data = text === null ? null : parseOrganizationText(text);
+    if (text === null || !data) return [];
+    applyOrganizationBundle(db, data);
+    organizationFile.remember(db, root, text);
+    foldersReloaded.add(db);
+    return db
+      .insert(syncActions)
+      .values(
+        (["folder", "saved_view"] as const).map((modelName) => ({
+          modelName,
+          modelId: "organization",
+          action: "U" as const,
+          data: null,
+          actor: "system" as const,
+          actorReason,
+        })),
+      )
+      .returning()
+      .all();
+  });
+}
+
+/** Whether Folders were reloaded since this was last asked. An edit can reload them before the watcher does. */
+export function takeFoldersReloaded(db: Db): boolean {
+  return foldersReloaded.delete(db);
+}
+
+/**
+ * Moves Folders and saved views whose parent is gone to the top level. One Mac can add a
+ * Folder inside another that this Mac deletes, and the sidebar only shows what it reaches from the top.
+ */
+export function liftOrphans(db: Db): void {
+  for (const table of ["folders", "saved_views"]) {
+    db.$raw
+      .prepare(
+        `update ${table} set parent_id = null where parent_id is not null and parent_id not in (select id from ${table})`,
+      )
+      .run();
+  }
 }
 
 export function hydrateOrganizationBundle(db: Db, root: string): void {
-  const file = join(root, "organization.json");
-  if (!existsSync(file)) {
-    writeOrganizationBundle(db, root);
-    return;
-  }
-  const envelope = readBundleJson(file);
-  if (!envelope) {
-    throw new Error(
-      "Library organization could not be read. Restore a verified backup.",
-    );
-  }
-  applyOrganizationBundle(db, OrganizationBundleSchema.parse(envelope.data));
-  rememberOrganizationText(file);
+  organizationFile.underWriteLock(db, root, () => {
+    if (!existsSync(organizationFile.pathIn(root))) {
+      writeOrganizationBundle(db, root);
+      return;
+    }
+    const text = organizationFile.read(root);
+    const read = text === null ? null : parseBundleJson(text);
+    if (text === null || !read) {
+      throw new Error(
+        "Library organization could not be read. Restore a verified backup.",
+      );
+    }
+    applyOrganizationBundle(db, OrganizationBundleSchema.parse(read.data));
+    organizationFile.remember(db, root, text);
+  });
 }
 
 function applyOrganizationBundle(

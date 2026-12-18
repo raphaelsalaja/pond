@@ -54,7 +54,3 @@
   margin: var(--ds-space-2xl) calc(-1 * var(--ds-space-lg)) 0;
   border-top: 1px solid var(--ds-border-subtle);
 }
-
-.earlier {
-  font-size: var(--ds-text-body);
-}

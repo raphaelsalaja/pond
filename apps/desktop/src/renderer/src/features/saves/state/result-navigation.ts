@@ -8,6 +8,7 @@ import type {
   ResultRectangle,
 } from "@/features/saves/lib/spatial-navigation";
 import { protectSaves } from "@/features/saves/state/pool";
+import { selection } from "@/features/saves/state/selection";
 
 interface ResultSource {
   key?: string;
@@ -102,7 +103,15 @@ export const resultNavigation = {
   async ids(): Promise<ReadonlyArray<string>> {
     return (await source.allIds?.()) ?? source.ids;
   },
+  /** The results this view has loaded, in the order it shows them. */
+  loaded(): ReadonlyArray<string> {
+    return source.ids;
+  },
+  /** Stays within the group while Quick Preview shows one Save of several. */
   async next(id: string, delta: number): Promise<string | null> {
+    const group = selection.getGroup();
+    const groupIndex = group.indexOf(id);
+    if (groupIndex >= 0) return group[groupIndex + delta] ?? null;
     const loadedIndex = source.ids.indexOf(id);
     const loaded =
       loadedIndex >= 0 ? source.ids[loadedIndex + delta] : undefined;
@@ -168,6 +177,11 @@ export const resultNavigation = {
     return subscribe(check);
   },
 };
+
+/** The results the view has loaded, in the order it shows them, kept current as pages load. */
+export function useLoadedResults(): ReadonlyArray<string> {
+  return useSyncExternalStore(subscribe, () => resultNavigation.loaded());
+}
 
 export function useResultTotal(): number {
   return useSyncExternalStore(subscribe, resultNavigation.total);

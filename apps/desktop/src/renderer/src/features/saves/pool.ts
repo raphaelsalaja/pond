@@ -13,9 +13,10 @@ export {
   invalidatePendingSaveHydration,
   reloadSaves,
 } from "./lib/ensure-saves";
-export { librarySavePages } from "./lib/library-pages";
+export { librarySavePages, readLibrarySaves } from "./lib/library-pages";
 export { bulkMutation, mutateSave, trashSaves } from "./lib/mutate";
 export { normalise, SavePatchesSchema } from "./lib/reconcile";
+export { knownAspectFor } from "./state/aspect";
 export {
   onPoolDirty,
   pool,

@@ -10,6 +10,7 @@ import {
   scalarValue,
 } from "../predicate-helpers";
 import { RuleSelect } from "../rule-select";
+import { SourceValue } from "../source-value";
 import type { RuleChoice, RuleChoices } from "../types";
 import styles from "./styles.module.css";
 
@@ -171,6 +172,11 @@ export function RuleValue({ rule, choices, onChange }: RuleValueProps) {
   }
   if (field.type === "date") {
     return <DateValue value={rule.value} onChange={onChange} label={label} />;
+  }
+  if (field.id === "source") {
+    return (
+      <SourceValue rule={rule} choices={choices.sources} onChange={onChange} />
+    );
   }
   const options = choicesFor(field, choices);
   if (listOperators.has(rule.operator)) {

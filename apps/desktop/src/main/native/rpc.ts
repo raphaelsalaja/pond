@@ -1,9 +1,15 @@
+import type { ApiOperationRequest } from "@pond/schema/api";
 import type { ExtensionSettings } from "@pond/schema/browser-extension";
 import type { CaptureReceipt, CaptureWebDraft } from "@pond/schema/capture";
 import type { Source } from "@pond/schema/db";
 import type { JsonValue } from "@pond/schema/json";
 import { nativeRequestSchema } from "@pond/schema/native";
-import type { NativeResponse, SaveLookup } from "@pond/schema/native";
+import type {
+  NativeRequest,
+  NativeOperationRun,
+  NativeResponse,
+  SaveLookup,
+} from "@pond/schema/native";
 import type {
   BrowserAgent,
   ExtensionCookie,
@@ -19,6 +25,7 @@ import type {
   RememberResult,
 } from "../core/memory/memory-writer";
 import { UnsupportedError } from "../core/pipeline/extractors/errors";
+import { PondError } from "../lib/pond-error";
 import type { LibraryInfo } from "../ops/library";
 
 export interface EnqueueOpts {
@@ -81,21 +88,59 @@ export interface NativePorts {
   navigate?: (target: AppNavigation) => Promise<void>;
   /** Writes memory for a `Pond --mcp` server, checking the person's setting first. */
   rememberMemory?: (input: RememberInput) => Promise<RememberResult>;
+  operations?: OperationPorts;
   appVersion: () => string;
 }
 
 let lastContactAt: number | null = null;
 
-/** The MCP server navigates and writes memory, and the share extension imports files, over this socket too; neither is a browser extension. */
+/** The MCP server navigates, writes memory and runs operations, and the share extension imports files, over this socket too; neither is a browser extension. */
 const NOT_THE_EXTENSION: ReadonlySet<string> = new Set([
   "app.navigate",
   "memory.remember",
+  "operations.list",
+  "operations.preview",
+  "operations.run",
   "files.import",
 ]);
 
 /** When any browser extension last reached Pond, so Connect can tell a silent extension from a slow sign-in and Settings can say whether it is connected. */
 export function lastNativeContactAt(): number | null {
   return lastContactAt;
+}
+
+export interface OperationPorts {
+  list: () => Promise<JsonValue>;
+  preview: (request: ApiOperationRequest) => Promise<JsonValue>;
+  run: (request: NativeOperationRun) => Promise<JsonValue>;
+}
+
+/** An operation's own failure, such as a stale preview, so the MCP server can report it instead of treating Pond as broken. */
+export type OperationOutcome =
+  | { ok: true; data: JsonValue }
+  | { ok: false; reason: string; error: string };
+
+async function operationOutcome(
+  req: Extract<
+    NativeRequest,
+    { type: "operations.list" | "operations.preview" | "operations.run" }
+  >,
+  ports: OperationPorts,
+): Promise<OperationOutcome> {
+  try {
+    if (req.type === "operations.list") {
+      return { ok: true, data: await ports.list() };
+    }
+    if (req.type === "operations.preview") {
+      return { ok: true, data: await ports.preview(req.request) };
+    }
+    return { ok: true, data: await ports.run(req.request) };
+  } catch (error) {
+    if (error instanceof PondError) {
+      return { ok: false, reason: error.code, error: error.message };
+    }
+    throw error;
+  }
 }
 
 export async function dispatchNative(
@@ -201,6 +246,17 @@ export async function dispatchNative(
           return { ok: true, data: { ok: false, error } };
         }
         return { ok: true, data: await ports.rememberMemory(input.data) };
+      }
+      case "operations.list":
+      case "operations.preview":
+      case "operations.run": {
+        if (!ports.operations) {
+          return { ok: false, error: "operations_unavailable" };
+        }
+        return {
+          ok: true,
+          data: await operationOutcome(req, ports.operations),
+        };
       }
       case "files.import": {
         if (!ports.importSharedFiles) {

@@ -22,6 +22,7 @@ import { LibraryQueryRequestSchema as LibraryQueryParams } from "../../../shared
 import {
   queryActiveLibraryIds,
   queryActiveLibraryPage,
+  queryActiveRelatedIds,
 } from "../../core/active-library-query";
 import {
   DOCUMENT_EXCERPT_CHARS,
@@ -131,6 +132,10 @@ const {
 } = getTableColumns(saves);
 
 const IdParams = z.object({ id: StringParam });
+/** Reloading a long list asks for every row it holds in one query, past the 500 a page is limited to elsewhere. */
+const LibraryPageParams = LibraryQueryParams.extend({
+  limit: z.number().int().min(1).optional(),
+});
 const FileParams = z.object({ id: StringParam, fileIndex: FileIndexParam });
 
 export const savesReadQueries = {
@@ -145,8 +150,9 @@ export const savesReadQueries = {
       return querySidebarCounts(await getDb(), [], ids);
     },
   ),
-  "saves.queryPage": query(LibraryQueryParams, queryActiveLibraryPage),
+  "saves.queryPage": query(LibraryPageParams, queryActiveLibraryPage),
   "saves.queryIds": query(LibraryQueryParams, queryActiveLibraryIds),
+  "saves.queryRelated": query(LibraryQueryParams, queryActiveRelatedIds),
   "saves.queryCount": query(z.object({ query: QueryParam }), async (params) => {
     const db = await getDb();
 
@@ -211,6 +217,7 @@ export const savesReadQueries = {
         .object({ savedAt: z.number(), id: z.string().min(1) })
         .nullable()
         .catch(null),
+      completeOnly: FlagParam,
     }),
     async (params) => {
       const startedAt = Date.now();
@@ -219,11 +226,14 @@ export const savesReadQueries = {
       const after = cursor
         ? sql`(${saves.savedAt}, ${saves.id}) < (${cursor.savedAt}, ${cursor.id})`
         : undefined;
+      const listed = params.completeOnly
+        ? and(isNull(saves.deletedAt), eq(saves.status, "complete"))
+        : undefined;
       const db = await getDb();
       const rows = await db
         .select(SAVE_LIST_COLUMNS)
         .from(saves)
-        .where(after)
+        .where(and(listed, after))
         .orderBy(desc(saves.savedAt), desc(saves.id))
         .limit(limit + 1);
       const pageRows = rows.slice(0, limit);
@@ -233,7 +243,7 @@ export const savesReadQueries = {
       );
       const totalRow = cursor
         ? null
-        : (await db.select({ value: count() }).from(saves))[0];
+        : (await db.select({ value: count() }).from(saves).where(listed))[0];
       const listRows = pageRows.map(({ rawSlim, ...rest }) => ({
         ...rest,
         rawJson: rawSlim,

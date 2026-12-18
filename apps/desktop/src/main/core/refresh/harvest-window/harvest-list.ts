@@ -156,6 +156,15 @@ const ListEntrySchema = z
   .nullable()
   .catch(null);
 
+const FailureSchema = z
+  .object({
+    stage: z.enum(["page_load", "page_read", "list_request"]),
+    cause: z.enum(["sign_in", "checkpoint", "refused", "held"]),
+    status: OptionalCount,
+  })
+  .optional()
+  .catch(undefined);
+
 const ListResultSchema = z
   .union([
     z.object({
@@ -165,6 +174,7 @@ const ListResultSchema = z
       seen: OptionalCount,
       resumeCursor: OptionalText,
       complete: z.boolean().optional().catch(undefined),
+      failure: FailureSchema,
     }),
     z.object({
       ok: z.literal(false),
@@ -180,6 +190,7 @@ const ListResultSchema = z
         .catch("unknown"),
       retryAfterSec: OptionalCount,
       error: OptionalText,
+      failure: FailureSchema,
     }),
   ])
   .nullable()
@@ -276,10 +287,18 @@ export async function harvestSourceList(
     const challenge = looksLikeChallenge(landedUrl);
     if (challenge) {
       markAtRisk(source, challenge.kind, `harvest landed on ${challenge.kind}`);
-      return { ok: false, reason: "auth_required" };
+      return {
+        ok: false,
+        reason: "auth_required",
+        failure: { stage: "page_load", cause: "checkpoint" },
+      };
     }
     if (looksLikeAuthWall(landedUrl)) {
-      return { ok: false, reason: "auth_required" };
+      return {
+        ok: false,
+        reason: "auth_required",
+        failure: { stage: "page_load", cause: "sign_in" },
+      };
     }
     const expr = buildListExpressionFor(source, args);
     if (!expr) {
@@ -387,6 +406,9 @@ export async function harvestSourceList(
     if (parsed.complete) {
       result.complete = true;
     }
+    if (parsed.failure) {
+      result.failure = parsed.failure;
+    }
     if (parsed.seen !== undefined) {
       result.seen = parsed.seen;
     } else {
@@ -398,7 +420,7 @@ export async function harvestSourceList(
     log.info(
       `[pond list] ${source} read ${result.entries.length} (reachedEnd=${result.reachedEnd})`,
     );
-    report(source, { ok: true });
+    if (!result.failure) report(source, { ok: true });
     return result;
   } catch (error) {
     log.warn("[pond list]", source, "unexpected error", error);

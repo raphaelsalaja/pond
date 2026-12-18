@@ -10,6 +10,7 @@
         "resources/**",
         "scripts/prepare-icon-previews.mjs",
         "scripts/prepare-dock-icons.mjs",
+        "start-chunk.ts",
         "tsconfig.node.json",
         "tsconfig.web.json"
       ],

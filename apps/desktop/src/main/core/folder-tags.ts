@@ -1,6 +1,6 @@
 import type { Folder, Prefs, Save } from "@pond/schema/db";
 import type { Transaction } from "@pond/schema/tx";
-import { normalizeTagList } from "./tags";
+import { appendTags, normalizeTagList } from "./tags";
 
 export function inheritedFolderTags(
   folderIds: ReadonlyArray<string>,
@@ -48,7 +48,7 @@ export function planFolderAssignment(
       meta,
     });
   }
-  const tags = normalizeTagList([...(save.tags ?? []), ...automaticTags]);
+  const tags = appendTags(save.tags ?? [], automaticTags);
   if (JSON.stringify(tags) !== JSON.stringify(save.tags ?? [])) {
     txs.push({
       kind: "update",

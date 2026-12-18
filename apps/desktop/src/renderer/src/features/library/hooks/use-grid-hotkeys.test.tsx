@@ -3,13 +3,15 @@ import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { act, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { currentLocation, openLibraryAt } from "@/app/test/library-router";
 import { selectOnlySave } from "@/features/saves";
 import { normalise, SavePatchSchema } from "@/features/saves/lib/reconcile";
 import {
   noteDock,
   primarySelection,
   resultNavigation,
+  saveSplit,
   selection,
 } from "@/features/saves/navigation";
 import { pool } from "@/features/saves/pool";
@@ -277,5 +279,99 @@ describe("gallery keyboard interaction", () => {
     expect(selection.snapshot()).toEqual(allIds);
     expect(selection.getCursor()).toBe("B");
     expect(pool.snapshot()).toHaveLength(6);
+  });
+});
+
+/** Turns on Side by Side on a grid surface, as the Library page does. */
+function showBeside(layout: "side" | "filmstrip" = "side") {
+  saveSplit.setLayout(layout);
+  saveSplit.setActive(true);
+}
+
+describe("gallery keys beside an open Save", () => {
+  let host: HTMLDivElement;
+  let root: Root;
+  function collection() {
+    const element = host.querySelector<HTMLElement>("[data-save-collection]");
+    if (!element) throw new Error("Missing collection");
+    return element;
+  }
+  beforeEach(async () => {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    for (const id of allIds) {
+      const save = normalise(
+        SavePatchSchema.parse({ id, url: `https://example.com/${id}` }),
+      );
+      if (!save) throw new Error("Invalid Save fixture");
+      pool.upsert(save);
+    }
+    await act(async () => {
+      root.render(
+        <HotkeysProvider>
+          <Gallery />
+        </HotkeysProvider>,
+      );
+    });
+    selectOnlySave("A");
+    collection().focus();
+  });
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    host.remove();
+    saveSplit.setActive(false);
+    saveSplit.setLayout("off");
+    resultNavigation.setSource({ key: "empty", ids: [] });
+    selection.clear();
+    primarySelection.set(null);
+    pool.clear();
+  });
+
+  it("leaves the keys to the viewer while the Save covers the grid", async () => {
+    await openLibraryAt("/?save=A");
+    await press("ArrowRight");
+    expect(selection.getCursor()).toBe("A");
+  });
+
+  it("moves through the grid while the Save shows beside it", async () => {
+    await openLibraryAt("/?save=A");
+    showBeside();
+    await press("ArrowRight");
+    expect(selection.getCursor()).toBe("B");
+    expect(document.activeElement).toBe(collection());
+  });
+
+  it("leaves the keys to the viewer above the Filmstrip, which covers the grid", async () => {
+    await openLibraryAt("/?save=A");
+    showBeside("filmstrip");
+    await press("ArrowRight");
+    expect(selection.getCursor()).toBe("A");
+  });
+
+  it("closes the Save beside the grid on Esc and keeps the selection", async () => {
+    const router = await openLibraryAt("/?save=A");
+    showBeside();
+    await press("Escape");
+    await vi.waitFor(() =>
+      expect(currentLocation(router).search.save).toBeUndefined(),
+    );
+    expect(selection.snapshot()).toEqual(["A"]);
+  });
+
+  it("moves focus into the viewer beside the grid on Enter", async () => {
+    await openLibraryAt("/?save=A");
+    showBeside();
+    const pane = document.createElement("aside");
+    pane.dataset.saveSplit = "";
+    const viewer = document.createElement("section");
+    viewer.dataset.saveDetails = "";
+    viewer.tabIndex = -1;
+    pane.append(viewer);
+    host.append(pane);
+    await press("Enter");
+    expect(document.activeElement).toBe(viewer);
   });
 });

@@ -14,12 +14,19 @@ interface LayoutSwitcherProps {
   /** Packed as their own block above `saves`, in the same collection, with `divider` between the two. */
   lead?: ReadonlyArray<Save>;
   divider?: ReactNode;
+  /** Packed last, under a Related heading. */
+  related?: ReadonlyArray<Save>;
   multiSelectActive: boolean;
+  /** Off in the Trash, where a trashed Save is at home. */
+  fadeTrashed: boolean;
   onClick: (id: string, e: React.MouseEvent) => void;
   onPick: (id: string, e: React.MouseEvent) => void;
   onAuxClick: (id: string, e: React.MouseEvent) => void;
   onDoubleClick: (id: string) => void;
-  onEndReached?: () => void;
+  /** Saves in this collection that haven't loaded yet. The grid keeps room for them, so the scrollbar covers the whole list. */
+  remaining?: number;
+  /** `jumped` is true once the viewport is past every loaded Save. */
+  onEndReached?: (jumped: boolean) => void;
 }
 
 export function LayoutSwitcher(props: LayoutSwitcherProps) {
@@ -28,11 +35,14 @@ export function LayoutSwitcher(props: LayoutSwitcherProps) {
     saves,
     lead,
     divider,
+    related,
     multiSelectActive,
+    fadeTrashed,
     onClick,
     onPick,
     onAuxClick,
     onDoubleClick,
+    remaining,
     onEndReached,
   } = props;
 
@@ -40,12 +50,20 @@ export function LayoutSwitcher(props: LayoutSwitcherProps) {
     () => ({ onClick, onPick, onAuxClick, onDoubleClick }),
     [onClick, onPick, onAuxClick, onDoubleClick],
   );
-  const sections = { saves, lead, divider, onEndReached };
+  const sections = {
+    saves,
+    lead,
+    divider,
+    related,
+    remaining,
+    onEndReached,
+  };
 
   return (
     <LibraryGridProvider
       callbacks={callbacks}
       multiSelectActive={multiSelectActive}
+      fadeTrashed={fadeTrashed}
     >
       {viewMode === "justified" ? (
         <JustifiedView {...sections} />

@@ -2,10 +2,13 @@ import { mkdir, mkdtemp, open, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { embeddingDimensions } from "../../shared/embeddings";
 import { EMBEDDING_MODEL } from "../../shared/on-device-models";
 import { reciprocalRankFusion } from "../lib/rank-fusion";
 import {
   cosineSimilarity,
+  createDistinctSearch,
+  distinctSearchVector,
   embeddingModelCacheComplete,
   embeddingQueryText,
   modelCacheDir,
@@ -25,6 +28,12 @@ afterEach(async () => {
   );
 });
 
+function toward(x: number, y: number): Array<number> {
+  return Array.from({ length: embeddingDimensions() }, (_, index) =>
+    index === 0 ? x : index === 1 ? y : 0,
+  );
+}
+
 describe("hybrid retrieval ranking", () => {
   it("uses the explicit retrieval task prefix", () => {
     expect(embeddingQueryText("search", "  ceramic   glaze ")).toBe(
@@ -42,6 +51,16 @@ describe("hybrid retrieval ranking", () => {
     expect(cosineSimilarity([1, 0], [1, 0])).toBe(1);
     expect(cosineSimilarity([1, 0], [0, 1])).toBe(0);
     expect(cosineSimilarity([1, 0], [1])).toBeNull();
+  });
+
+  it("takes out what all searches share, so a bland Save isn't close to each one", () => {
+    const shared = toward(0.8, 0);
+    const bland = toward(1, 0);
+    const kitchen = toward(0.8, 0.6);
+    expect(cosineSimilarity(kitchen, bland)).toBeCloseTo(0.8);
+    const distinct = distinctSearchVector(kitchen, shared);
+    expect(cosineSimilarity(distinct, bland)).toBeCloseTo(0);
+    expect(Math.hypot(...distinct)).toBeCloseTo(1);
   });
 
   it("uses reciprocal-rank fusion across independent channels", () => {
@@ -167,6 +186,45 @@ describe("raceEmbeddingBudget", () => {
     await expect(raced).resolves.toBeNull();
     /** The late rejection must not surface as an unhandled rejection, which vitest would report. */
     await vi.advanceTimersByTimeAsync(30);
+  });
+});
+
+describe("createDistinctSearch", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("answers while the model loads, then joins that load instead of starting another", async () => {
+    const loads: Array<ReadonlyArray<string>> = [];
+    const search = createDistinctSearch(async (texts) => {
+      loads.push(texts);
+      await new Promise((resolve) => {
+        setTimeout(resolve, 5000);
+      });
+      return texts.map((_, index) => toward(index === 0 ? 1 : 0, index));
+    });
+    const first = search("kitchen");
+    await vi.advanceTimersByTimeAsync(4000);
+    await expect(first).resolves.toBeNull();
+    const second = search("kitchen");
+    await vi.advanceTimersByTimeAsync(1000);
+    await expect(second).resolves.toHaveLength(embeddingDimensions());
+    expect(loads).toHaveLength(1);
+  });
+
+  it("loads again after a load that failed", async () => {
+    let fail = true;
+    const search = createDistinctSearch(async (texts) => {
+      if (fail) throw new Error("load failed");
+      return texts.map((_, index) => toward(index === 0 ? 1 : 0, index));
+    });
+    await expect(search("kitchen")).rejects.toThrow("load failed");
+    fail = false;
+    await expect(search("kitchen")).resolves.not.toBeNull();
   });
 });
 

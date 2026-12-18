@@ -10,9 +10,11 @@ import {
   IconPinTack,
   IconPlus,
   IconRename,
+  IconSortArrows,
   IconTagPlus,
 } from "@pond/icons";
 import type { MenuItemSpec } from "@pond/ui";
+import type { ArrangeTarget } from "@shared/arrange-target";
 import {
   focusPaneTitle,
   openTagPicker,
@@ -65,7 +67,7 @@ function buildFolderItems(
       label: "New Folder",
       icon: glyph(IconFolderPlus),
       hidden: batch,
-      onClick: () => createFolderWithSaves(ids),
+      onClick: () => void createFolderWithSaves(ids),
     },
   ];
 }
@@ -143,7 +145,7 @@ function buildAddItems(
       label: `New Folder with ${formatPlural(ids.length, { one: "Save", other: "Saves" })}`,
       icon: glyph(IconFolderPlus),
       hidden: !batch || allTrashed,
-      onClick: () => createFolderWithSaves(ids),
+      onClick: () => void createFolderWithSaves(ids),
     },
     {
       type: "submenu",
@@ -178,6 +180,33 @@ function buildAddItems(
       },
     },
   ];
+}
+
+const MOVES: ReadonlyArray<{ label: string; target: ArrangeTarget }> = [
+  { label: "Move to Start", target: "start" },
+  { label: "Move Earlier", target: "earlier" },
+  { label: "Move Later", target: "later" },
+  { label: "Move to End", target: "end" },
+];
+
+/** The keyboard's way to do what dragging does in Custom Order. Pinned Saves have their own order above it. */
+function buildReorderItem(context: SaveMenuContext): MenuItemSpec {
+  const folderId = context.resolvedFolderId;
+  const arrangeable =
+    folderId !== null && saveLibraryBridge.arrangeableFolder() === folderId;
+  const ids = context.ids.filter((id) => !context.resolvedPinned.includes(id));
+  return {
+    type: "submenu",
+    label: "Reorder",
+    icon: glyph(IconSortArrows),
+    hidden: !arrangeable || ids.length === 0,
+    items: MOVES.map(({ label, target }) => ({
+      label,
+      onClick: () => {
+        if (folderId) void saveLibraryBridge.moveSaves(folderId, ids, target);
+      },
+    })),
+  };
 }
 
 export interface OrganizeMenuItems {
@@ -249,6 +278,7 @@ export function buildOrganizeItems(
           });
         },
       },
+      buildReorderItem(context),
       {
         label: isCover ? "Remove Folder Cover" : "Set as Folder Cover",
         icon: glyph(IconImage),

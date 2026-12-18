@@ -230,11 +230,14 @@ export function useMenuModel({
   const model = useMemo(() => {
     if (page) {
       const ranked = rankEntries(pageEntries, query);
+      const create =
+        query && page.kind === "actions" ? page.create?.(query) : null;
       return buildModel({
         ranked,
         byScore: Boolean(query),
         limits: PAGE_LIMITS,
-        status: ranked.length === 0 ? NO_RESULTS : null,
+        status: ranked.length === 0 && !create ? NO_RESULTS : null,
+        footer: create ? { entry: create, score: 0, ranges: [] } : null,
       });
     }
     const hasViews = viewEntries.length > 0;

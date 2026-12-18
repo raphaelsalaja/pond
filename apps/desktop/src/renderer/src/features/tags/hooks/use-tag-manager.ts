@@ -158,36 +158,12 @@ export function useTagsData() {
     [groups],
   );
 
-  const tagNameById = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const row of data) {
-      if (row.kind === "tag") m.set(row.id, row.tag.name);
-      else
-        for (const child of row.children)
-          if (child.kind === "tag") m.set(child.id, child.tag.name);
-    }
-    return m;
-  }, [data]);
-
-  const namesFromIds = useCallback(
-    (ids: Array<string>) => {
-      const set = new Set<string>();
-      for (const id of ids) {
-        const name = tagNameById.get(id);
-        if (name) set.add(name);
-      }
-      return [...set];
-    },
-    [tagNameById],
-  );
-
   return {
     q,
     setQ,
     data,
     expandedIds,
     onToggleExpand,
-    namesFromIds,
     groupOptions,
     groupSummaries,
     ungroupedTotal,

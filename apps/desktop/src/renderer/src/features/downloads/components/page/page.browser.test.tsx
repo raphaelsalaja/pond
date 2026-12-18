@@ -82,7 +82,7 @@ function defaultQueries(): QueryHandlers {
   return {
     "settings.getPrefs": () => PrefsSchema.parse({}),
     "downloads.activity": () => [],
-    "downloads.history": () => ({ rows: [], nextCursor: null }),
+    "downloads.history": () => ({ rows: [], nextCursor: null, total: 0 }),
     "pipeline.status": () => ({ paused: false, inflight: 0 }),
     "pipeline.inflight": () => [],
     "downloads.ingestingOrFailed": () => [],
@@ -441,6 +441,34 @@ it("shows bulk actions for the selection and cancels it in one request", async (
   expect(downloadsSelection.size()).toBe(0);
 });
 
+it("resumes a skipped row from the selection toolbar, and says when it can't", async () => {
+  let resumed = 0;
+  bridge.use({
+    query: { "saves.resumeIngest": () => ({ ok: true, resumed }) },
+  });
+  setSaves([
+    save("Skipped video", "skipped"),
+    save("Running video", "ingesting", "running"),
+  ]);
+  await render();
+
+  await click('[title="Running video"]');
+  expect(barButton("Resume").hasAttribute("data-disabled")).toBe(true);
+
+  await click('[title="Skipped video"]', { metaKey: true });
+  await act(async () => barButton("Resume").click());
+  await settle();
+  expect(window.pond.query).toHaveBeenCalledWith("saves.resumeIngest", {
+    ids: ["Skipped video"],
+  });
+  expect(downloadsSelection.size()).toBe(2);
+
+  resumed = 1;
+  await act(async () => barButton("Resume").click());
+  await settle();
+  expect(downloadsSelection.size()).toBe(0);
+});
+
 it("retries only failed rows and skips the rest from the selection toolbar", async () => {
   const skipped: Array<Array<string>> = [];
   bridge.use({
@@ -577,6 +605,7 @@ it("shows completed history in the table without opening a group", async () => {
           },
         ],
         nextCursor: null,
+        total: 2,
       }),
     },
   });
@@ -610,6 +639,7 @@ it("hides completed downloads by default and shows them on request", async () =>
           },
         ],
         nextCursor: { ts: 1000, id: 1 },
+        total: 2,
       }),
     },
   });
@@ -619,6 +649,62 @@ it("hides completed downloads by default and shows them on request", async () =>
 
   await clickButton("Show Completed");
   expect(host.querySelector('[title="Saved clip"]')).not.toBeNull();
+});
+
+it("makes the scrollbar cover history that hasn't loaded, and loads it on a jump to the end", async () => {
+  const TOTAL = 1200;
+  const ROW = 48;
+  const cursors: Array<number | null> = [];
+  setSaves([]);
+  bridge.use({
+    query: {
+      "downloads.history": (params) => {
+        cursors.push(params?.cursor?.id ?? null);
+        const start = params?.cursor ? params.cursor.id + 1 : 0;
+        const end = Math.min(TOTAL, start + (params?.limit ?? 50));
+        return {
+          rows: Array.from({ length: end - start }, (_, index) => ({
+            id: start + index,
+            saveId: `done-${start + index}`,
+            title: `Clip ${start + index}`,
+            url: `https://example.com/${start + index}`,
+            source: "youtube" as const,
+            outcome: "complete" as const,
+            durationMs: 3000,
+            attempts: 1,
+            failedOp: null,
+            error: null,
+            ts: TOTAL - start - index,
+          })),
+          nextCursor: end < TOTAL ? { ts: TOTAL - end + 1, id: end - 1 } : null,
+          total: params?.cursor ? null : TOTAL,
+        };
+      },
+    },
+  });
+  host.style.cssText = "display: flex; width: 900px; height: 600px";
+  downloadsFilters.setStatuses(new Set());
+  await render();
+
+  const viewport = await vi.waitFor(() => {
+    const node = host.querySelector<HTMLElement>("[data-viewport]");
+    if (!node || node.scrollHeight < TOTAL * ROW) throw new Error("Too short");
+    return node;
+  });
+  expect(host.querySelector('[title="Clip 1199"]')).toBeNull();
+  await act(async () =>
+    viewport.scrollTo({ top: viewport.scrollHeight, behavior: "instant" }),
+  );
+  await vi.waitFor(() =>
+    expect(host.querySelector('[title="Clip 1199"]')).not.toBeNull(),
+  );
+
+  cursors.length = 0;
+  await act(async () =>
+    client.refetchQueries({ queryKey: ["downloads.history.newest"] }),
+  );
+  expect(cursors).toEqual([null]);
+  expect(host.querySelector('[title="Clip 1199"]')).not.toBeNull();
 });
 
 it("keeps status out of the name", async () => {
@@ -1050,4 +1136,77 @@ it("shows Library Transfers as rows in the Downloads table", async () => {
   ).not.toBeNull();
   expect(host.textContent).toContain("Copying files 3 of 12");
   expect(host.textContent).not.toContain("Library Transfers");
+});
+
+function rowOf(title: string) {
+  return host.querySelector(`[title="${title}"]`)?.closest('[role="row"]');
+}
+
+it("pauses one source from its downloads and resumes it", async () => {
+  setSaves([
+    save("Waiting video", "ingesting", "pending"),
+    save("Waiting post", "ingesting", "pending", { source: "instagram" }),
+  ]);
+  let paused = false;
+  bridge.use({
+    query: {
+      "queue.sourceGates": () =>
+        paused
+          ? [
+              {
+                source: "youtube",
+                state: "paused",
+                reason: "manual",
+                retryAt: null,
+                remainingHourly: 10,
+                remainingDaily: 10,
+                maxPerHour: 40,
+                maxPerDay: 600,
+                recoveryProbe: false,
+              },
+            ]
+          : [],
+      "queue.source.pause": () => {
+        paused = true;
+        return { ok: true };
+      },
+      "queue.source.resume": () => {
+        paused = false;
+        return { ok: true };
+      },
+    },
+  });
+  await render();
+  const choose = async (label: string) => {
+    await act(async () => {
+      rowOf("Waiting video")?.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          clientX: 20,
+          clientY: 20,
+        }),
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 50);
+      });
+    });
+    const item = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ].find((entry) => entry.textContent?.trim() === label);
+    if (!item) throw new Error(`No ${label} item`);
+    await act(async () => {
+      item.click();
+      await new Promise((resolve) => {
+        setTimeout(resolve, 50);
+      });
+    });
+  };
+
+  await choose("Pause YouTube");
+  expect(rowOf("Waiting video")?.textContent).toContain("Paused");
+  expect(rowOf("Waiting post")?.textContent).toContain("Waiting");
+
+  await choose("Resume YouTube");
+  expect(rowOf("Waiting video")?.textContent).toContain("Waiting");
 });

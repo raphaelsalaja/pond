@@ -43,6 +43,7 @@ export {
   changeSaveFolders,
   createFolderWithSaves,
   fileFromInbox,
+  hasFolderNamed,
   notifyFolderMembershipChange,
   notifyUndoableFolderChange,
 } from "./lib/folder-actions";
@@ -86,6 +87,8 @@ export {
   clearSaveSelection,
   createSelectionReconciler,
   isLibraryBackgroundTarget,
+  restoreGroup,
+  selectFromGroup,
   selectOnlySave,
   selectSaves,
 } from "./lib/select";
@@ -102,6 +105,7 @@ export {
   draggingSaveIds,
   endSaveDrag,
   isLibrarySaveDrag,
+  SAVE_DRAG_TYPE,
   type SaveDragDataTransfer,
   saveDropIds,
 } from "./lib/start-drag";
@@ -123,6 +127,7 @@ export {
 export {
   currentSaveDragSession,
   type SaveDragSession,
+  useDraggedSaveId,
   useSaveDragSession,
 } from "./state/drag-session";
 export {

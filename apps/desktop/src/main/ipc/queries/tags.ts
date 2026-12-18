@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  TagNameSchema,
+  TagSelectionSchema,
+} from "../../../shared/bulk-contracts";
 import type { QueryResult } from "../../../shared/query-contracts";
 import {
   NullableStringParam,
@@ -8,14 +12,20 @@ import {
 } from "./params";
 import type { QueryHandlerMap } from "./params";
 
-const NameParams = z.object({ name: StringParam });
-const RenameParams = z.object({ from: StringParam, to: StringParam });
+const NameParams = z.strictObject({ name: TagNameSchema });
+const RenameParams = z.strictObject({ from: TagNameSchema, to: TagNameSchema });
 
 export const tagsQueries = {
-  async "tags.list"() {
-    const { listTags } = await import("../../core/tags");
-    return await listTags();
-  },
+  "tags.list": query(
+    z.object({
+      limit: z.number().int().nonnegative().optional(),
+      offset: z.number().int().nonnegative().optional(),
+    }),
+    async (page) => {
+      const { listTags } = await import("../../core/tags");
+      return listTags(page);
+    },
+  ),
 
   "tags.create": query(NameParams, async (params) => {
     const { createTag } = await import("../../core/tags");
@@ -27,10 +37,13 @@ export const tagsQueries = {
     return await renameTag(params.from, params.to);
   }),
 
-  "tags.merge": query(RenameParams, async (params) => {
-    const { mergeTags } = await import("../../core/tags");
-    return await mergeTags(params.from, params.to);
-  }),
+  "tags.merge": query(
+    RenameParams.extend({ from: TagSelectionSchema }),
+    async (params) => {
+      const { mergeTags } = await import("../../core/tags");
+      return await mergeTags(params.from, params.to);
+    },
+  ),
 
   "tags.update": query(
     z.object({
@@ -53,10 +66,13 @@ export const tagsQueries = {
     },
   ),
 
-  "tags.delete": query(NameParams, async (params) => {
-    const { deleteTag } = await import("../../core/tags");
-    return await deleteTag(params.name);
-  }),
+  "tags.delete": query(
+    NameParams.extend({ name: TagSelectionSchema }),
+    async (params) => {
+      const { deleteTag } = await import("../../core/tags");
+      return await deleteTag(params.name);
+    },
+  ),
 
   "tags.convertToGroup": query(
     NameParams,
@@ -67,7 +83,7 @@ export const tagsQueries = {
       if (!name) return { ok: false, error: "Enter a tag name." };
       const created = await createGroup({ name });
       if (!created.ok) return created;
-      await deleteTag(name);
+      await deleteTag(name, "convertToGroup");
       return { ok: true };
     },
   ),

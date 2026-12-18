@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { DeepPartial } from "@pond/schema/db";
 import { DEFAULT_PREFS, settings as settingsTable } from "@pond/schema/db";
 import type {
@@ -25,6 +26,7 @@ import type { DownloadConfig } from "./download-prefs";
 import { prepareGlobalShortcuts } from "./global-shortcuts";
 import {
   currentLibraryId,
+  hasReadableBundlePrefs,
   isUnboundLibraryId,
   mergeAppSlice,
   mergePondSlice,
@@ -262,6 +264,32 @@ export function removeFolderPrefs(ids: ReadonlyArray<string>): Promise<Prefs> {
   );
 }
 
+type FolderView = Prefs["folderViews"][string];
+
+/**
+ * Changes one Folder's view from what the Library holds when the change's turn comes,
+ * so an order that arrived from another Mac a moment ago is built on, not written over.
+ */
+export function updateFolderView(
+  id: string,
+  change: (view: FolderView | undefined) => Promise<Partial<FolderView> | null>,
+): Promise<boolean> {
+  return enqueuePrefs(async () => {
+    const patch = await change((await storedPondPrefs()).folderViews[id]);
+    if (!patch) return false;
+    await applyPrefs({ folderViews: { [id]: patch } });
+    return true;
+  });
+}
+
+async function storedPondPrefs(): Promise<PondPrefs> {
+  if (isUnboundLibraryId(currentLibraryId())) {
+    const stored = normalizeStoredPrefs(await readRawStoredPrefs());
+    return mergePondSlice(stored.pending ?? {});
+  }
+  return mergePondSlice(readBundlePondPrefs() ?? {});
+}
+
 async function applyPrefs(
   patch: DeepPartial<Prefs>,
   prune?: PondPrune,
@@ -313,14 +341,40 @@ async function applyPrefs(
     videoSources: current.videoSources,
     imageSources: current.imageSources,
   });
+  notifyPrefsListeners(merged);
+  return merged;
+}
+
+function notifyPrefsListeners(prefs: Prefs): void {
   for (const listener of prefsListeners) {
     try {
-      listener(merged);
+      listener(prefs);
     } catch (error) {
       log.warn("[pond prefs] listener failed", error);
     }
   }
-  return merged;
+}
+
+/**
+ * Applies a `settings.json` that changed on disk, such as one synced from another
+ * Mac, and tells listeners. Returns false when nothing differs, which is how Pond's
+ * own writes read back, or when the file is still arriving and doesn't parse yet.
+ */
+export function reloadLibraryPrefs(): Promise<boolean> {
+  return enqueuePrefs(async () => {
+    if (isUnboundLibraryId(currentLibraryId()) || !hasReadableBundlePrefs()) {
+      return false;
+    }
+    const cached = settingsCache.peek();
+    const next = await fetchSettings();
+    if (isDeepStrictEqual(next, cached)) return false;
+    settingsCache.set(next);
+    notifyPrefsListeners(next.prefs);
+    return true;
+  }).catch((cause: unknown) => {
+    log.warn("[pond prefs] reloading Library settings failed", cause);
+    return false;
+  });
 }
 
 async function readRawStoredPrefs(): Promise<StoredPrefsInput> {

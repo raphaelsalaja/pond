@@ -17,6 +17,8 @@ const NODES: Extract<MenuTarget, { kind: "nodes" }> = {
   canCrop: true,
   cropped: false,
   details: "shown",
+  aspect: "free",
+  canResetAspect: false,
   canQuick: false,
 };
 
@@ -25,6 +27,58 @@ function labels(target: MenuTarget): Array<unknown> {
     "label" in entry ? [entry.label] : [],
   );
 }
+
+describe("the background grid in the board menu", () => {
+  const PANE = { kind: "pane", minimap: true, grid: true } as const;
+
+  it("offers to hide the grid while it shows", () => {
+    expect(labels(PANE)).toContain("Hide Background Grid");
+    expect(labels(PANE)).not.toContain("Show Background Grid");
+  });
+
+  it("offers to show the grid once it is hidden", () => {
+    expect(labels({ ...PANE, grid: false })).toContain("Show Background Grid");
+  });
+
+  it("runs the grid command", () => {
+    const run = vi.fn();
+    const hide = boardItems(PANE, run).find(
+      (entry) => "label" in entry && entry.label === "Hide Background Grid",
+    );
+    if (hide && "onClick" in hide) hide.onClick?.();
+    expect(run).toHaveBeenCalledWith({ type: "grid" });
+  });
+});
+
+describe("a Save's aspect ratio in the board menu", () => {
+  it("offers to lock it while a selected Save resizes freely", () => {
+    expect(labels(NODES)).toContain("Lock Aspect Ratio");
+    expect(labels(NODES)).not.toContain("Unlock Aspect Ratio");
+  });
+
+  it("offers to unlock it once every selected Save is locked", () => {
+    const names = labels({ ...NODES, aspect: "locked" });
+    expect(names).toContain("Unlock Aspect Ratio");
+    expect(names).not.toContain("Lock Aspect Ratio");
+  });
+
+  it("leaves both out without a Save in the selection", () => {
+    const names = labels({ ...NODES, aspect: null });
+    expect(names).not.toContain("Lock Aspect Ratio");
+    expect(names).not.toContain("Unlock Aspect Ratio");
+  });
+
+  it("offers the reset only when a Save knows its image's shape", () => {
+    expect(labels(NODES)).not.toContain("Reset to Original Aspect Ratio");
+    const run = vi.fn();
+    const reset = boardItems({ ...NODES, canResetAspect: true }, run).find(
+      (entry) =>
+        "label" in entry && entry.label === "Reset to Original Aspect Ratio",
+    );
+    if (reset && "onClick" in reset) reset.onClick?.();
+    expect(run).toHaveBeenCalledWith({ type: "reset-aspect" });
+  });
+});
 
 describe("save details in the board menu", () => {
   it("offers to hide details while a selected Save shows them", () => {

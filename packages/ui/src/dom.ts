@@ -16,6 +16,16 @@ export function isHTMLElement(target: Target): target is HTMLElement {
   return isElement(target) && target.namespaceURI === XHTML;
 }
 
+/** Chromium reports a press on a `data-scrollbar` scroller's bar as a press on the scroller itself. */
+export function isScrollbarPress(event: MouseEvent): boolean {
+  const scroller = event.target;
+  if (!isHTMLElement(scroller) || scroller.dataset.scrollbar === undefined) {
+    return false;
+  }
+  const { left } = scroller.getBoundingClientRect();
+  return event.clientX >= left + scroller.clientLeft + scroller.clientWidth;
+}
+
 export function isHTMLTag<K extends keyof HTMLElementTagNameMap>(
   target: Target,
   tag: K,

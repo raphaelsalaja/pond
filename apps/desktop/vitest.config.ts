@@ -58,7 +58,7 @@ export default defineConfig({
       {
         test: {
           name: "node",
-          include: ["src/**/*.test.ts"],
+          include: ["src/**/*.test.ts", "start-chunk.test.ts"],
           exclude: [...rendererTypeScriptTests, browserTests],
           environment: "node",
         },

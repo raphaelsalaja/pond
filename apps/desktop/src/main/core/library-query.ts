@@ -14,6 +14,9 @@ import { PondError } from "../lib/pond-error";
 import { compileKeywordWhere } from "./keyword-query";
 import { noteSaveWhere } from "./note-saves";
 
+/** Above any arranged rank, so an undated Save can't land among them. */
+const UNPLACED_RANK = 1_000_000_000;
+
 export function librarySortColumn(
   key = "savedAt",
   options: { randomSeed?: string; orderKey?: string } = {},
@@ -22,7 +25,8 @@ export function librarySortColumn(
     case "random":
       return sql`pond_order_key(${saves.id}, ${options.randomSeed ?? "pond"})`;
     case "manual":
-      return sql`pond_manual_rank(${options.orderKey ?? ""}, ${saves.id})`;
+      /** Saves without a place follow the arranged ones, newest last. */
+      return sql`coalesce(pond_manual_rank(${options.orderKey ?? ""}, ${saves.id}), ${UNPLACED_RANK} + max(${saves.createdAt}, 0))`;
     case "createdAt":
       return saves.createdAt;
     case "deletedAt":
@@ -121,6 +125,11 @@ export function libraryQueryWhere(
 
 const UNPINNED_RANK = 1_000_000_000;
 
+/** Custom Order reads one way; the direction a folder keeps is for the sort it goes back to. */
+function isAscending(request: LibraryQueryRequest): boolean {
+  return request.sortKey === "manual" || request.sortDir === "asc";
+}
+
 function queryOrder(
   request: LibraryQueryRequest,
   manualOrder: ReadonlyArray<string>,
@@ -140,7 +149,7 @@ function queryOrder(
   const pinRank = unpinnedRecency
     ? sql`${UNPINNED_RANK}`
     : sql`coalesce((select cast(key as integer) from json_each(${pinKey}) where value = ${saves.id} limit 1), ${UNPINNED_RANK})`;
-  const direction = request.sortDir === "asc" ? asc(column) : desc(column);
+  const direction = isAscending(request) ? asc(column) : desc(column);
   return {
     column,
     pinRank,
@@ -202,7 +211,7 @@ export async function queryLibraryPage(
       "The sort order changed. Run the search again.",
     );
   }
-  const ascending = request.sortDir === "asc";
+  const ascending = isAscending(request);
   const where = libraryQueryWhere(request, hiddenFolderIds);
   const rank = cursor?.rank ?? UNPINNED_RANK;
   const fastCursor =
@@ -224,7 +233,7 @@ export async function queryLibraryPage(
     : within
       ? sql`(${pinRank} > ${rank} or (${pinRank} = ${rank} and ${within}))`
       : undefined;
-  const limit = Math.min(500, Math.max(1, request.limit ?? 250));
+  const limit = Math.max(1, request.limit ?? 250);
   const result: { total: number; rows: Array<LibraryPageRow> } =
     db.$raw.transaction(() => {
       const total =

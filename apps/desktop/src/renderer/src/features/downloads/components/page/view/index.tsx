@@ -1,12 +1,21 @@
 import { Button } from "@pond/ui";
 import type { DownloadActivity } from "@shared/download-activity";
 import type { QueueSourceGate } from "@shared/queue-contracts";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode } from "react";
+import { UnloadedRoom } from "@/shared/components/unloaded-room";
 import { useClientHeight } from "@/shared/hooks/use-client-height";
+import { useHeldScrollShare } from "@/shared/hooks/use-held-scroll-share";
+import { findScrollParent } from "@/shared/lib/dom";
 import { mergeDownloadRows } from "../../../lib/status-feed";
 import type { DownloadRow } from "../../../lib/status-feed";
-import { DownloadTable } from "../table";
+import { DOWNLOAD_ROW_HEIGHT, DownloadTable } from "../table";
 import styles from "./styles.module.css";
 
 const PRE_MEASUREMENT_ROW_LIMIT = 50;
@@ -20,24 +29,38 @@ export interface DownloadsViewProps {
   historyLoading: boolean;
   historyError: boolean;
   hasMore: boolean;
+  /** Pages of history loaded so far. */
+  pages: number;
+  /** Rows expected after the loaded ones. */
+  remaining: number;
   loadingMore: boolean;
   onLoadMore: () => void;
   onRetryHistory: () => void;
   empty?: ReactNode;
 }
 
+/** As tall as the rows still to load, so it stays on screen and keeps loading wherever the scrollbar lands. */
 function LoadMoreSentinel({
+  height,
+  pages,
   loading,
   onLoadMore,
+  onScroller,
 }: {
+  height: number;
+  pages: number;
   loading: boolean;
   onLoadMore: () => void;
+  onScroller: (scroller: HTMLElement | null) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const load = useRef(onLoadMore);
   useLayoutEffect(() => {
     load.current = onLoadMore;
   }, [onLoadMore]);
+  useLayoutEffect(() => {
+    onScroller(findScrollParent(ref.current));
+  }, [onScroller]);
   useEffect(() => {
     const node = ref.current;
     if (!node || loading || !globalThis.IntersectionObserver) return;
@@ -49,8 +72,9 @@ function LoadMoreSentinel({
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [loading]);
-  return <div ref={ref} className={styles.sentinel} aria-hidden="true" />;
+    /** A page can land before `loading` ever renders, so each one observes again too. */
+  }, [loading, pages]);
+  return <UnloadedRoom ref={ref} style={{ height }} />;
 }
 
 export function DownloadsView(props: DownloadsViewProps) {
@@ -60,6 +84,15 @@ export function DownloadsView(props: DownloadsViewProps) {
   const tableRows = tableMeasured
     ? rows
     : rows.slice(0, PRE_MEASUREMENT_ROW_LIMIT);
+  const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  const getScrollElement = useCallback(() => scroller, [scroller]);
+  const loadedEnd = rows.length * DOWNLOAD_ROW_HEIGHT;
+  const unloaded = props.hasMore ? props.remaining * DOWNLOAD_ROW_HEIGHT : 0;
+  useHeldScrollShare({
+    getScrollElement,
+    loadedEnd,
+    height: loadedEnd + unloaded,
+  });
   const extra = props.historyError ? (
     <div className={styles.message} role="alert">
       Couldn&apos;t load download history.
@@ -69,8 +102,11 @@ export function DownloadsView(props: DownloadsViewProps) {
     </div>
   ) : props.hasMore ? (
     <LoadMoreSentinel
+      height={unloaded}
+      pages={props.pages}
       loading={props.loadingMore}
       onLoadMore={props.onLoadMore}
+      onScroller={setScroller}
     />
   ) : props.historyLoading && rows.length === 0 ? (
     <p className={styles.message} role="status">

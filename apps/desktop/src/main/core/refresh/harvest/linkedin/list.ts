@@ -1,7 +1,9 @@
 /// <reference lib="dom" />
 
+import { HELD_HEADER } from "../../harvest-window/constants";
 import type {
   ListEntry,
+  ListFailure,
   ListHarvestArgs,
   ListHarvestResult,
 } from "../list-types";
@@ -25,12 +27,12 @@ interface SavedPostsWalkArgs extends ListHarvestArgs {
   /** Polls every half second, so the page's own request has time to fire. */
   discoverTries: number;
   pageDelayMs: number;
+  heldHeader: string;
 }
 
 type SavedPostsFetch =
   | { kind: "page"; reply: VoyagerClusterReply }
-  | { kind: "auth" }
-  | { kind: "checkpoint" }
+  | { kind: "stopped"; cause: ListFailure["cause"]; status: number }
   | { kind: "failed" }
   | { kind: "rate_limited"; retryAfterSec: number | null };
 
@@ -50,6 +52,7 @@ export function buildLinkedInListExpression(args: ListHarvestArgs): string {
     maxPages: MAX_PAGES,
     discoverTries: DISCOVER_TRIES,
     pageDelayMs: PAGE_DELAY_MS,
+    heldHeader: HELD_HEADER,
   };
   return `(async () => {
     const norm = ${normSrc};
@@ -69,11 +72,19 @@ async function inPageLinkedInSavedPosts(
   const SAVED_QUERY = "SEARCH_MY_ITEMS_SAVED_POSTS";
   const RESULT = "[data-chameleon-result-urn]";
 
-  if (CHECKPOINT.test(location.pathname)) {
-    return { ok: false, reason: "auth_required", error: "checkpoint" };
+  function turnedAway(failure: ListFailure): ListHarvestResult {
+    return failure.cause === "checkpoint"
+      ? { ok: false, reason: "auth_required", error: "checkpoint", failure }
+      : { ok: false, reason: "auth_required", failure };
   }
+
+  function checkpoint(): ListHarvestResult {
+    return turnedAway({ stage: "page_read", cause: "checkpoint" });
+  }
+
+  if (CHECKPOINT.test(location.pathname)) return checkpoint();
   if (SIGNED_OUT.test(location.pathname)) {
-    return { ok: false, reason: "auth_required" };
+    return turnedAway({ stage: "page_read", cause: "sign_in" });
   }
 
   const known = new Set(args.knownIds);
@@ -125,10 +136,6 @@ async function inPageLinkedInSavedPosts(
       })),
     });
     return added;
-  }
-
-  function checkpoint(): ListHarvestResult {
-    return { ok: false, reason: "auth_required", error: "checkpoint" };
   }
 
   function stopped(reachedEnd: boolean): ListHarvestResult {
@@ -199,15 +206,21 @@ async function inPageLinkedInSavedPosts(
         "x-restli-protocol-version": "2.0.0",
       },
     });
+    const { status } = res;
+    if (res.headers.has(args.heldHeader) && status === 401) {
+      return { kind: "stopped", cause: "held", status };
+    }
     const landed = new URL(res.url || query, location.origin).pathname;
     /** LinkedIn answers 999 when it flags the session as automated. */
-    if (res.status === 999 || CHECKPOINT.test(landed)) {
-      return { kind: "checkpoint" };
+    if (status === 999 || CHECKPOINT.test(landed)) {
+      return { kind: "stopped", cause: "checkpoint", status };
     }
-    if (res.status === 401 || res.status === 403 || SIGNED_OUT.test(landed)) {
-      return { kind: "auth" };
+    if (status === 401 || SIGNED_OUT.test(landed)) {
+      return { kind: "stopped", cause: "sign_in", status };
     }
-    if (res.status === 429) {
+    /** The page itself opened signed in, so a 403 doesn't mean the session ended. */
+    if (status === 403) return { kind: "stopped", cause: "refused", status };
+    if (status === 429) {
       const retryAfter = Number(res.headers.get("retry-after"));
       return {
         kind: "rate_limited",
@@ -225,6 +238,34 @@ async function inPageLinkedInSavedPosts(
     }
   }
 
+  async function waitForResults(): Promise<void> {
+    for (let attempt = 0; attempt < args.discoverTries; attempt++) {
+      if (document.querySelector(RESULT)) return;
+      if (CHECKPOINT.test(location.pathname)) return;
+      await sleep(500);
+    }
+  }
+
+  /**
+   * A page that shows your saved posts is signed in, whatever its API answered, so those posts still count.
+   * Reads only what is already there: LinkedIn restricts accounts that keep asking after a refusal.
+   */
+  async function readShown(
+    failure: ListFailure,
+    start: number,
+  ): Promise<ListHarvestResult> {
+    if (failure.cause !== "refused" && failure.cause !== "sign_in") {
+      return turnedAway(failure);
+    }
+    if (entries.length === 0) await waitForResults();
+    if (CHECKPOINT.test(location.pathname)) return checkpoint();
+    ingest(norm.renderedEntries(document));
+    if (entries.length === 0) return turnedAway(failure);
+    return start > 0
+      ? { ...unfinished(start), failure }
+      : { ...stopped(false), failure };
+  }
+
   /** Returns null when the first page reads no posts, so the rendered list gets a look before anything is concluded. */
   async function walkQuery(query: string): Promise<ListHarvestResult | null> {
     const resumed = Number(args.resumeCursor);
@@ -238,9 +279,15 @@ async function inPageLinkedInSavedPosts(
         return unfinished(start);
       }
       const fetched = await fetchPage(query, start);
-      if (fetched.kind === "checkpoint") return checkpoint();
-      if (fetched.kind === "auth") {
-        return { ok: false, reason: "auth_required" };
+      if (fetched.kind === "stopped") {
+        return readShown(
+          {
+            stage: "list_request",
+            cause: fetched.cause,
+            status: fetched.status,
+          },
+          start,
+        );
       }
       if (fetched.kind === "rate_limited") {
         if (page > 0) return unfinished(start);
@@ -286,11 +333,7 @@ async function inPageLinkedInSavedPosts(
   /** Reads what the page renders and presses its own "Show more results"; it can't tell the list is whole, so it never sets `complete`. */
   async function walkRendered(): Promise<ListHarvestResult> {
     globalThis.__pondHarvestCursor = null;
-    for (let attempt = 0; attempt < args.discoverTries; attempt++) {
-      if (document.querySelector(RESULT)) break;
-      if (CHECKPOINT.test(location.pathname)) return checkpoint();
-      await sleep(500);
-    }
+    await waitForResults();
     let knownStreak = 0;
     let stalls = 0;
     for (let page = 0; page < args.maxPages; page++) {

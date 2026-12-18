@@ -40,6 +40,9 @@ import { usePrefs } from "@/shared/state/prefs";
 import { buildEmptyGalleryMenu } from "./empty-gallery-menu";
 import { importFolderFor } from "./import-folder";
 
+/** Scrolling takes the default page; a jump past the loaded Saves takes the largest one the query allows. */
+const JUMP_PAGE_SIZE = 500;
+
 const NO_SAVES: ReadonlyArray<Save> = [];
 
 const ALL: LibraryNav = { kind: "all" };
@@ -113,9 +116,21 @@ export function LibraryView() {
   const reviewing = nav.kind === "inbox";
   const pinnedIds = data.paging.pinnedIds;
   const { allIds: pagedAllIds, loadMore: loadMorePages } = data.paging;
+  const relatedCount = data.paging.relatedCount;
+  const matches = useMemo(
+    () =>
+      relatedCount === 0
+        ? data.filtered
+        : data.filtered.slice(0, -relatedCount),
+    [data.filtered, relatedCount],
+  );
+  const related = useMemo(
+    () => (relatedCount === 0 ? NO_SAVES : data.filtered.slice(-relatedCount)),
+    [data.filtered, relatedCount],
+  );
   const sections = useMemo(
-    () => splitPinned(data.filtered, pinnedIds),
-    [data.filtered, pinnedIds],
+    () => splitPinned(matches, pinnedIds),
+    [matches, pinnedIds],
   );
   const pinnedCount = sections.pinned.length;
   const collapsed =
@@ -128,17 +143,17 @@ export function LibraryView() {
     () =>
       pinnedCount === 0
         ? data.filteredIds
-        : [...lead, ...sections.contents].map((save) => save.id),
-    [data.filteredIds, lead, pinnedCount, sections.contents],
+        : [...lead, ...sections.contents, ...related].map((save) => save.id),
+    [data.filteredIds, lead, pinnedCount, related, sections.contents],
   );
   const allIds = useMemo(() => {
     if (!collapsed) {
       return pagedAllIds;
     }
-    const hidden = new Set(pinnedIds);
+    const hidden = new Set(sections.pinned.map((save) => save.id));
     return async () =>
       (await pagedAllIds())?.filter((id) => !hidden.has(id)) ?? null;
-  }, [collapsed, pagedAllIds, pinnedIds]);
+  }, [collapsed, pagedAllIds, sections.pinned]);
   const togglePinned = useCallback(() => {
     if (folderId) {
       void saveFolderPresentation(folderId, { pinnedCollapsed: !collapsed });
@@ -161,9 +176,15 @@ export function LibraryView() {
   const downloading = useFolderDownloading(
     nav.kind === "folder" ? nav.id : null,
   );
-  const onEndReached = useCallback(() => {
-    void loadMorePages();
-  }, [loadMorePages]);
+  const onEndReached = useCallback(
+    (jumped: boolean) => {
+      void loadMorePages(jumped ? JUMP_PAGE_SIZE : undefined);
+    },
+    [loadMorePages],
+  );
+  const remaining = data.paging.hasMore
+    ? Math.max(0, data.paging.total - data.filtered.length)
+    : 0;
   /**
    * A new scope clears its page before the first answer arrives. Publishing
    * that empty list under the new key makes an open preview treat the Save as gone.
@@ -182,7 +203,7 @@ export function LibraryView() {
       !data.paging.settledEmpty;
     if (unsettled) return;
     publishedKey.current = key;
-    libraryViewContext.set(data.filteredIds, data.mode);
+    libraryViewContext.set(data.filteredIds, data.mode, data.paging.total);
     /** Inbox review covers this grid and publishes its own queue, so the viewer steps through that instead. */
     if (!reviewing) {
       resultNavigation.setSource({
@@ -191,7 +212,7 @@ export function LibraryView() {
         loadedIds: data.paging.loadedIds,
         ids: visibleIds,
         allIds,
-        loadMore: data.paging.loadMore,
+        loadMore: () => loadMorePages(),
       });
     }
     /** After setSource, so an open preview has already followed a departed Save to its neighbor. */
@@ -205,7 +226,7 @@ export function LibraryView() {
     collapsed,
     data.filteredIds,
     data.mode,
-    data.paging.loadMore,
+    loadMorePages,
     data.paging.loading,
     data.paging.queryKey,
     data.paging.settledEmpty,
@@ -258,7 +279,11 @@ export function LibraryView() {
         ) : nav.kind === "folder" ? (
           <FolderBrowser
             parentId={nav.id}
-            contentCount={Math.max(0, data.paging.total - pinnedCount)}
+            contentCount={Math.max(
+              0,
+              data.paging.total - data.paging.relatedTotal - pinnedCount,
+            )}
+            onlyRelated={matches.length === 0 && relatedCount > 0}
             downloading={filtering ? 0 : downloading}
             pinned={
               pinnedCount > 0
@@ -273,11 +298,14 @@ export function LibraryView() {
                   saves={sections.contents}
                   lead={lead}
                   divider={divider}
+                  related={related}
                   multiSelectActive={actions.multiSelectActive}
+                  fadeTrashed={data.mode !== "trash"}
                   onClick={actions.handleCardClick}
                   onPick={actions.handleCardPick}
                   onAuxClick={actions.handleCardAuxClick}
                   onDoubleClick={actions.focus}
+                  remaining={remaining}
                   onEndReached={canLoadAnotherPage ? onEndReached : undefined}
                 />
               ) : null
@@ -286,12 +314,15 @@ export function LibraryView() {
         ) : (
           <LayoutSwitcher
             viewMode={data.viewMode}
-            saves={data.filtered}
+            saves={matches}
+            related={related}
             multiSelectActive={actions.multiSelectActive}
+            fadeTrashed={data.mode !== "trash"}
             onClick={actions.handleCardClick}
             onPick={actions.handleCardPick}
             onAuxClick={actions.handleCardAuxClick}
             onDoubleClick={actions.focus}
+            remaining={remaining}
             onEndReached={canLoadAnotherPage ? onEndReached : undefined}
           />
         )}

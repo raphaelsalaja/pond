@@ -102,6 +102,16 @@ it("keeps a saved sidebar layout that names a retired destination", () => {
 });
 
 describe("splitPrefsPatch", () => {
+  it("defaults to fetching on each computer and keeps the switch out of the Library", () => {
+    expect(
+      mergePrefs({ system: { proxyMode: "direct" } }, {}).system
+        .fetchOnThisDevice,
+    ).toBe(true);
+    const patch = { system: { fetchOnThisDevice: false } };
+    expect(splitPrefsPatch(patch)).toEqual({ app: patch, pond: {} });
+    expect(mergeAppSlice({}, patch).system.fetchOnThisDevice).toBe(false);
+  });
+
   it("routes appearance (preferences) to the library slice", () => {
     const { app, pond } = splitPrefsPatch({
       preferences: { lightPresetId: "mint" },
@@ -129,6 +139,25 @@ describe("splitPrefsPatch", () => {
       },
     });
     expect(pond).toEqual({});
+  });
+
+  it("starts new Canvases with the grid and keeps the default with this computer", () => {
+    expect(PrefsSchema.parse({}).canvas.grid).toBe(true);
+    const { app, pond } = splitPrefsPatch({ canvas: { grid: false } });
+    expect(app).toEqual({ canvas: { grid: false } });
+    expect(pond).toEqual({});
+    expect(mergeAppSlice({}, app).canvas.grid).toBe(false);
+  });
+
+  it("places new Saves on a Canvas as before until the defaults are turned on", () => {
+    expect(PrefsSchema.parse({}).canvas).toEqual({
+      grid: true,
+      hideDetails: false,
+      originalAspect: false,
+      lockAspect: false,
+    });
+    const merged = mergeAppSlice({}, { canvas: { lockAspect: true } }).canvas;
+    expect(merged).toMatchObject({ grid: true, lockAspect: true });
   });
 
   it("keeps the setup acknowledgement with this computer, not the library", () => {
@@ -302,6 +331,38 @@ it("keeps independent folder presentations in the portable library slice", () =>
   const split = splitPrefsPatch({ folderViews: next.folderViews });
   expect(split.pond.folderViews).toEqual(next.folderViews);
   expect(split.app).not.toHaveProperty("folderViews");
+});
+
+it("merges a folder's view settings field by field", () => {
+  const stored = mergePondSlice(
+    {},
+    {
+      folderViews: {
+        a: {
+          sortKey: "manual",
+          manualOrder: ["two", "one"],
+          quickAccess: true,
+          quickAccessOrder: 3,
+        },
+      },
+      savedViewViews: { reading: { icon: "bookmark", color: "blue" } },
+    },
+  );
+  const next = mergePondSlice(stored, {
+    folderViews: { a: { zoom: 200, quickAccessOrder: undefined } },
+    savedViewViews: { reading: { color: "pink" } },
+  });
+  expect(next.folderViews.a).toMatchObject({
+    sortKey: "manual",
+    manualOrder: ["two", "one"],
+    quickAccess: true,
+    zoom: 200,
+  });
+  expect(next.folderViews.a?.quickAccessOrder).toBeUndefined();
+  expect(next.savedViewViews.reading).toEqual({
+    icon: "bookmark",
+    color: "pink",
+  });
 });
 
 it("keeps Saved View presentations in the portable library slice", () => {

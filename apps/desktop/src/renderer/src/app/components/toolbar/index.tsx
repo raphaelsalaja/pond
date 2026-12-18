@@ -14,6 +14,7 @@ import {
   folderColorMenuItems,
   folderIconMenuItems,
 } from "@/features/library/lib/folder-appearance-menu";
+import { folderSortMenuItems } from "@/features/library/lib/folder-sort-menu";
 import { saveFolderPresentation } from "@/features/library/state/folder-presentation";
 import { useFolders } from "@/features/library/state/folders";
 import {
@@ -28,7 +29,8 @@ import {
 import { useHasActiveSearch } from "@/features/library/state/view-store";
 import { useSave } from "@/features/saves/hooks/use-saves";
 import { closeSave, useOpenSaveId } from "@/features/saves/lib/save-nav";
-import { useViewFilteredCount } from "@/features/saves/state/view-context";
+import { useSaveSplitLayout } from "@/features/saves/state/save-split";
+import { useViewTotal } from "@/features/saves/state/view-context";
 import { useSourceDetailName } from "@/features/sources/state/source-detail";
 import { SpecContextMenu } from "@/shared/components/spec-context-menu";
 import { useRouteLocation } from "@/shared/hooks/use-route-location";
@@ -56,7 +58,7 @@ function Breadcrumbs() {
   const sourceName = useSourceDetailName();
   const postLabel = useSplitPostTitle(nav?.kind === "post" ? nav.key : null);
   const hasActiveSearch = useHasActiveSearch();
-  const filteredCount = useViewFilteredCount();
+  const viewTotal = useViewTotal();
   const crumbs = buildBreadcrumbs({
     meta,
     pathname,
@@ -68,7 +70,7 @@ function Breadcrumbs() {
       source: sourceName ?? undefined,
       post: postLabel,
     },
-    searchResultCount: hasActiveSearch ? filteredCount : undefined,
+    searchResultCount: hasActiveSearch ? viewTotal : undefined,
   });
   const hidden = crumbs.length > 3 ? crumbs.slice(1, -2) : [];
   const customizingFolder = customizingFolderId
@@ -117,21 +119,11 @@ function Breadcrumbs() {
         {
           type: "submenu" as const,
           label: "Sort By",
-          items: (
-            [
-              ["savedAt", "Date Saved"],
-              ["createdAt", "Date Added"],
-              ["title", "Title"],
-              ["type", "Type"],
-              ["random", "Random"],
-            ] as const
-          ).map(([sortKey, label]) => ({
-            type: "checkbox" as const,
-            label,
-            checked: (presentation?.sortKey ?? "savedAt") === sortKey,
-            onCheckedChange: () =>
-              void saveFolderPresentation(folder.id, { sortKey }),
-          })),
+          items: folderSortMenuItems({
+            folderId: folder.id,
+            sortKey: presentation?.sortKey,
+            glyphs: false,
+          }),
         },
         {
           label: "Customize Folder",
@@ -276,8 +268,11 @@ function Bar() {
 function Trailing() {
   const detailsOpen = useDetailsOpen();
   const details = useShellDetails();
+  const grid = useRouteMeta().surface === "grid";
+  const split = useSaveSplitLayout() !== "off";
   return (
     <Window.Trailing>
+      {grid ? <SidebarToggle side="split" open={split} /> : null}
       <SidebarToggle
         side="right"
         open={details ? detailsOpen : false}

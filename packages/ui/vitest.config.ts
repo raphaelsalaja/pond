@@ -2,6 +2,18 @@ import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
 import { parkPointer } from "./test/commands";
 
+const scrollbarTests = "src/**/scrollbar.browser.test.tsx";
+
+/** Vitest names each instance in place, so every project needs its own. */
+const chromium = (launchOptions = {}) => ({
+  enabled: true,
+  headless: true,
+  provider: playwright({ launchOptions }),
+  instances: [{ browser: "chromium" as const }],
+  viewport: { width: 800, height: 600 },
+  commands: { parkPointer },
+});
+
 export default defineConfig({
   test: {
     projects: [
@@ -17,15 +29,18 @@ export default defineConfig({
         test: {
           name: "browser",
           include: ["src/**/*.browser.test.{ts,tsx}"],
+          exclude: [scrollbarTests],
           setupFiles: ["./test/setup.ts"],
-          browser: {
-            enabled: true,
-            headless: true,
-            provider: playwright(),
-            instances: [{ browser: "chromium" }],
-            viewport: { width: 800, height: 600 },
-            commands: { parkPointer },
-          },
+          browser: chromium(),
+        },
+      },
+      {
+        test: {
+          name: "browser-scrollbars",
+          include: [scrollbarTests],
+          setupFiles: ["./test/setup.ts"],
+          /** Playwright hides every scrollbar, so nothing could press one. */
+          browser: chromium({ ignoreDefaultArgs: ["--hide-scrollbars"] }),
         },
       },
     ],

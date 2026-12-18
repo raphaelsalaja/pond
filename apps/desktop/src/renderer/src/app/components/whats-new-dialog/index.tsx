@@ -11,7 +11,7 @@ import {
   whatsNewDialog,
   writeWhatsNewSeen,
 } from "@/shared/state/whats-new";
-import { CHANGELOG, mediaUrl, unseenVersions } from "./entries";
+import { CHANGELOG, hasUnseenEntry, mediaUrl } from "./entries";
 import styles from "./styles.module.css";
 
 const RELEASES_URL = "https://github.com/raphaelsalaja/pond/releases";
@@ -30,18 +30,14 @@ function useAnnounceAfterUpdate(): void {
           lastSeen !== null ||
           (await window.pond.query("saves.sidebarCounts", {})).library > 0;
         if (!active) return;
-        const versions = unseenVersions({
+        const unseen = hasUnseenEntry({
           entries: CHANGELOG,
           current: version,
           lastSeen,
           hasSaves,
         });
-        const latest = CHANGELOG.find((entry) => entry.version === versions[0]);
-        if (!latest) {
-          writeWhatsNewSeen(version);
-          return;
-        }
-        whatsNewDialog.offer(version, versions);
+        if (unseen) whatsNewDialog.offer(version);
+        else writeWhatsNewSeen(version);
       } catch {
         /** The offer is a courtesy; a failed lookup skips it until the next launch. */
       }
@@ -118,21 +114,15 @@ const LABELS = {
   fixed: "Fixed",
 } satisfies Record<ChangelogCategory, string>;
 
-function Details({
-  latest,
-  earlier,
-}: {
-  latest: ChangelogEntry;
-  earlier: ReadonlyArray<ChangelogEntry>;
-}) {
-  const important = latest.sections.some((s) => s.category === "important");
+function Details({ entry }: { entry: ChangelogEntry }) {
+  const important = entry.sections.some((s) => s.category === "important");
 
   return (
     <Accordion.Root
       className={styles.details}
       defaultValue={important ? ["important"] : []}
     >
-      {latest.sections.map(({ category, items }) => (
+      {entry.sections.map(({ category, items }) => (
         <Accordion.Item key={category} value={category}>
           <Accordion.Header>
             <Accordion.Trigger>
@@ -146,44 +136,14 @@ function Details({
           </Accordion.Panel>
         </Accordion.Item>
       ))}
-      {earlier.map((entry) => (
-        <Accordion.Item key={entry.version} value={entry.version}>
-          <Accordion.Header>
-            <Accordion.Trigger>
-              Pond {entry.version}
-              <span className={styles.count}>{formatDate(entry.date)}</span>
-              <IconChevronDown size={12} />
-            </Accordion.Trigger>
-          </Accordion.Header>
-          <Accordion.Panel>
-            <Changelog.Title className={styles.earlier}>
-              {entry.title}
-            </Changelog.Title>
-            <Changelog.Summary>{entry.summary}</Changelog.Summary>
-            {entry.sections.map((section) => (
-              <Changelog.Section
-                key={section.category}
-                category={section.category}
-              >
-                <Changelog.Heading />
-                <Items items={section.items} />
-              </Changelog.Section>
-            ))}
-          </Accordion.Panel>
-        </Accordion.Item>
-      ))}
     </Accordion.Root>
   );
 }
 
 export function WhatsNewDialog() {
-  const { open, versions } = useWhatsNewDialog();
+  const { open } = useWhatsNewDialog();
   useAnnounceAfterUpdate();
-
-  const filtered = versions
-    ? CHANGELOG.filter((entry) => versions.includes(entry.version))
-    : CHANGELOG;
-  const [latest, ...earlier] = filtered.length > 0 ? filtered : CHANGELOG;
+  const latest = CHANGELOG[0];
 
   return (
     <Dialog.Root
@@ -213,7 +173,7 @@ export function WhatsNewDialog() {
           {latest ? (
             <Dialog.Content className={styles.content}>
               <Headline entry={latest} />
-              <Details latest={latest} earlier={earlier} />
+              <Details entry={latest} />
             </Dialog.Content>
           ) : null}
         </Dialog.Popup>

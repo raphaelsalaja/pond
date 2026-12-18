@@ -69,3 +69,24 @@ it("keeps independent paging state for each bootstrap instance", async () => {
   expect(first.pagingStore.state.ready).toBe(true);
   expect(second.pagingStore.state.ready).toBe(false);
 });
+
+it("shows last session's Saves only when the Library doesn't answer", async () => {
+  const last = [
+    SavePatchSchema.parse({ id: "last", url: "https://example.com" }),
+  ];
+  const answered = createSaveBootstrap({
+    ...services(),
+    readSnapshot: async () => last,
+  });
+  await answered.bootPool();
+  expect(pool.get("last")).toBeUndefined();
+
+  const silent = createSaveBootstrap({
+    ...services(),
+    readSnapshot: async () => last,
+    loadPage: () => Promise.reject(new Error("closed")),
+  });
+  await silent.bootPool();
+  expect(pool.get("last")?.url).toBe("https://example.com");
+  expect(silent.pagingStore.state.ready).toBe(true);
+});

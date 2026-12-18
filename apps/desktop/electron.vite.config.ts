@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "electron-vite";
 import type { Plugin } from "vite";
 import { cssComposesHmr } from "./css-composes-hmr";
+import { startChunks } from "./start-chunk";
 
 const require = createRequire(import.meta.url);
 const reactDir = dirname(require.resolve("react/package.json"));
@@ -125,6 +126,30 @@ function reactScanHookPlugin(): Plugin {
   };
 }
 
+const MAIN_WORKERS = {
+  "queue-worker": resolve(__dirname, "src/main/core/pipeline/queue-worker.ts"),
+  "post-render-worker": resolve(
+    __dirname,
+    "src/main/core/render-post/worker.ts",
+  ),
+  "explore-layout-worker": resolve(
+    __dirname,
+    "src/main/core/explore/worker.ts",
+  ),
+  "mcp-server": resolve(__dirname, "src/main/mcp-server.ts"),
+};
+
+const SMALL_WINDOWS = {
+  capture: resolve(__dirname, "src/renderer/capture.html"),
+  "combine-images": resolve(__dirname, "src/renderer/combine-images.html"),
+  "file-ring": resolve(__dirname, "src/renderer/file-ring.html"),
+  "quick-capture": resolve(__dirname, "src/renderer/quick-capture.html"),
+  "tray-panel": resolve(__dirname, "src/renderer/tray-panel.html"),
+  "missing-library": resolve(__dirname, "src/renderer/missing-library.html"),
+  "remote-library": resolve(__dirname, "src/renderer/remote-library.html"),
+  preview: resolve(__dirname, "src/renderer/preview.html"),
+};
+
 export default defineConfig({
   main: {
     plugins: [cjsShimPlugin(), pdfjsWithoutCanvasPlugin()],
@@ -143,19 +168,7 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, "src/main/entry.ts"),
-          "queue-worker": resolve(
-            __dirname,
-            "src/main/core/pipeline/queue-worker.ts",
-          ),
-          "post-render-worker": resolve(
-            __dirname,
-            "src/main/core/render-post/worker.ts",
-          ),
-          "explore-layout-worker": resolve(
-            __dirname,
-            "src/main/core/explore/worker.ts",
-          ),
-          "mcp-server": resolve(__dirname, "src/main/mcp-server.ts"),
+          ...MAIN_WORKERS,
         },
         /** Native modules resolve their platform .node binaries at runtime; `re2` isn't built here, so external lets url-regex-safe fall back to plain RegExp. */
         external: ["electron", "better-sqlite3", "sqlite-vec", "sharp", "re2"],
@@ -164,7 +177,16 @@ export default defineConfig({
           strictExecutionOrder: true,
           codeSplitting: {
             includeDependenciesRecursively: false,
-            groups: [{ name: vendorChunkName }],
+            groups: [
+              {
+                name: startChunks("main-start", {
+                  start: resolve(__dirname, "src/main/index.ts"),
+                  others: Object.values(MAIN_WORKERS),
+                }),
+                priority: 1,
+              },
+              { name: vendorChunkName },
+            ],
           },
         },
       },
@@ -284,33 +306,25 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, "src/renderer/index.html"),
-          capture: resolve(__dirname, "src/renderer/capture.html"),
-          "combine-images": resolve(
-            __dirname,
-            "src/renderer/combine-images.html",
-          ),
-          "file-ring": resolve(__dirname, "src/renderer/file-ring.html"),
-          "quick-capture": resolve(
-            __dirname,
-            "src/renderer/quick-capture.html",
-          ),
-          "tray-panel": resolve(__dirname, "src/renderer/tray-panel.html"),
-          "missing-library": resolve(
-            __dirname,
-            "src/renderer/missing-library.html",
-          ),
-          "remote-library": resolve(
-            __dirname,
-            "src/renderer/remote-library.html",
-          ),
-          preview: resolve(__dirname, "src/renderer/preview.html"),
+          ...SMALL_WINDOWS,
         },
         preserveEntrySignatures: false,
         output: {
           strictExecutionOrder: true,
           codeSplitting: {
             includeDependenciesRecursively: false,
-            groups: [{ name: vendorChunkName }],
+            groups: [
+              {
+                name: startChunks("renderer-start", {
+                  start: resolve(__dirname, "src/renderer/index.html"),
+                  alsoAtStart:
+                    /routes\/_library(?:\/_grid(?:\/index)?)?\.tsx\?/,
+                  others: Object.values(SMALL_WINDOWS),
+                }),
+                priority: 1,
+              },
+              { name: vendorChunkName },
+            ],
           },
         },
       },

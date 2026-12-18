@@ -86,11 +86,11 @@ export function applyActionCoalesced(event: SyncActionEvent): void {
         : { ...patch, id: event.modelId },
     );
     if (merged) {
-      /** Status patches carry no tasks, so a Save that stops between in-flight polls refetches the tasks that explain why. */
+      /** Status patches carry no tasks, so a Save that stops, or is queued again, refetches the tasks that explain its status. */
       if (
         base &&
         base.status !== merged.status &&
-        (merged.status === "failed" || merged.status === "skipped")
+        merged.status !== "complete"
       ) {
         pendingTaskRefresh.add(merged.id);
       }

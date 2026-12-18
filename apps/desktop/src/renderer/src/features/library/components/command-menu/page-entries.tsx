@@ -96,7 +96,7 @@ function useTagEntries(
       onRemove: () =>
         Dialog.confirm({
           title: "Remove Tag",
-          description: `"${tag.name}" will be removed from every save. This cannot be undone.`,
+          description: `"${tag.name}" will be removed from every save.`,
           confirmLabel: "Remove",
           onConfirm: () =>
             void window.pond

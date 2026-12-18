@@ -116,6 +116,21 @@ function tokenize(query: string): Array<Token> {
   return tokens;
 }
 
+/** Whether a search is only words, with no operators, quotes or fields. Those ask for exact matches. */
+export function isPlainKeywordSearch(query: string): boolean {
+  try {
+    const tokens = tokenize(query);
+    return (
+      tokens.length > 0 &&
+      tokens.every(
+        (token) => token.kind === "term" && !token.phrase && !token.scope,
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+
 function parse(query: string, mode: "all" | "any"): Keyword | null {
   const tokens = tokenize(query);
   let position = 0;

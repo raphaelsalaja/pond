@@ -14,6 +14,7 @@ import {
 } from "@/features/library/state/folders";
 import {
   changeSaveFolders,
+  createFolderWithSaves,
   FolderMenu,
   RecentFolderMenu,
 } from "@/features/saves";
@@ -153,13 +154,13 @@ function FolderPicker({ ids, mode: initialMode }: FolderPickerState) {
               }
               onCreate={(name) =>
                 run(async () => {
+                  if (mode !== "multiple") {
+                    await createFolderWithSaves(ids, name);
+                    return;
+                  }
                   const created = await window.pond.query("folders.create", {
                     name: name.trim(),
                   });
-                  if (mode !== "multiple") {
-                    await assign(created, true);
-                    return;
-                  }
                   await folders.refresh();
                   setStaged((current) => new Set(current).add(created.id));
                 })

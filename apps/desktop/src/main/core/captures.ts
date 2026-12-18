@@ -25,7 +25,7 @@ import { createManualSave } from "./manual-import";
 import { enqueue } from "./pipeline/enqueue";
 import type { EnqueueOptions } from "./pipeline/enqueue-input";
 import { fileCapturedCollections } from "./sync/captured-collections";
-import { normalizeTagList, prepareTagRegistryUpdates } from "./tags";
+import { appendTags, prepareTagRegistryUpdates } from "./tags";
 import { recordBatchForUndo } from "./undo";
 import { hasUserTitle } from "./user-metadata";
 
@@ -171,7 +171,7 @@ async function applyCaptureMetadata(
     id,
     before: { tags: row.tags },
     patch: {
-      tags: normalizeTagList([...(row.tags ?? []), ...metadata.tags]),
+      tags: appendTags(row.tags ?? [], metadata.tags),
     },
     meta: { actor: "user", actorReason: "capture:metadata" },
   };

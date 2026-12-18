@@ -4,6 +4,7 @@ import { clsx as cn } from "clsx";
 import { Children, isValidElement, useLayoutEffect, useState } from "react";
 import type { FunctionComponent, ReactNode, RefObject } from "react";
 import { cssVars } from "../css-vars";
+import { isScrollbarPress } from "../dom";
 import { HoverHighlight } from "../hover-highlight";
 import { DataTableBody } from "./body";
 import { useDataTable } from "./context";
@@ -48,6 +49,19 @@ function useHorizontalScrollFlag(scrollRef: RefObject<HTMLDivElement | null>) {
   }, [scrollRef]);
 }
 
+/** A press on the scrollbar would focus the grid, which scrolls its cursor into view and pulls the list away from the drag. */
+function useScrollbarPress(scrollRef: RefObject<HTMLDivElement | null>) {
+  useLayoutEffect(() => {
+    const node = scrollRef.current;
+    if (!node) return;
+    const keepFocus = (event: MouseEvent) => {
+      if (isScrollbarPress(event)) event.preventDefault();
+    };
+    node.addEventListener("mousedown", keepFocus);
+    return () => node.removeEventListener("mousedown", keepFocus);
+  }, [scrollRef]);
+}
+
 interface SlotProps {
   children?: ReactNode;
 }
@@ -60,12 +74,15 @@ export function DataTableRoot<T extends RowData>({
   className,
   variant = "table",
   rows = "divided",
+  scrollbar = false,
   "aria-label": ariaLabel = "Records",
 }: {
   children?: ReactNode;
   className?: string;
   variant?: "table" | "list";
   rows?: "divided" | "inset";
+  /** Shows a draggable scrollbar, for tables that run to hundreds of rows. */
+  scrollbar?: boolean;
   "aria-label"?: string;
 }) {
   const { meta, selectionStore, actions } = useDataTable<T>();
@@ -99,6 +116,7 @@ export function DataTableRoot<T extends RowData>({
   const { gridRef, scrollRef } = meta;
   const scrollMargin = useStickyHeaderOffset(meta.headerRef, showHeader);
   useHorizontalScrollFlag(scrollRef);
+  useScrollbarPress(scrollRef);
 
   return (
     <div
@@ -144,6 +162,7 @@ export function DataTableRoot<T extends RowData>({
         className={styles.viewport}
         data-viewport=""
         data-scroll-fade="vertical"
+        data-scrollbar={scrollbar ? "" : undefined}
         data-header={showHeader || undefined}
         data-sized={sized || undefined}
         style={

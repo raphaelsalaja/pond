@@ -114,9 +114,12 @@ export function useSidebarCounts(): LibrarySidebarCounts {
   }, []);
   useEffect(() => {
     if (loadedKey === recentKey) return;
+    const first = loadedKey === null;
     loadedKey = recentKey;
     recentIds = recentKey ? recentKey.split("\0") : [];
-    void refresh();
+    if (first) void refresh();
+    /** Opening a Save moves it up Recently Used; counting right away would hold up its picture. */
+    else schedule();
   }, [recentKey]);
   return useSelector(store, (state) => state);
 }

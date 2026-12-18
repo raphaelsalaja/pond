@@ -4,6 +4,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { userEvent } from "vitest/browser";
+import { sourceRuleChoices } from "@/features/sources";
 import {
   compileRuleQuery,
   editableQuery,
@@ -74,7 +76,7 @@ describe("smart folder rule dialog", () => {
           kind="smart_folder"
           query={nameQuery("")}
           inheritedQuery={EMPTY_QUERY}
-          choices={{ folders: [], tags: [] }}
+          choices={{ folders: [], tags: [], sources: [] }}
           count={async () => 0}
           onSave={async () => {}}
           onClose={() => {}}
@@ -235,6 +237,7 @@ describe("smart folder rule dialog", () => {
           { value: "Motion", label: "Motion", crumb: "Craft" },
           { value: "Design", label: "Design" },
         ],
+        sources: [],
       },
       onSave: async (_name, query) => {
         saved.push(query);
@@ -268,6 +271,54 @@ describe("smart folder rule dialog", () => {
     expect(saved).toHaveLength(1);
     expect(JSON.stringify(saved[0])).toContain("ig-food");
     expect(JSON.stringify(saved[0])).not.toContain("Instagram");
+  });
+  it("picks Library sources by name or pasted URL and keeps an unknown one as typed", async () => {
+    const saved: Array<Query> = [];
+    await render({
+      name: "Feeds",
+      query: {
+        combinator: "and",
+        rules: [{ field: "source", operator: "in", value: [] }],
+      },
+      choices: {
+        folders: [],
+        tags: [],
+        sources: sourceRuleChoices(["x.com", "instagram.com", "kottke.org"]),
+      },
+      onSave: async (_name, query) => {
+        saved.push(query);
+      },
+    });
+    const input = document.querySelector<HTMLInputElement>(
+      'input[aria-label="Source Value"]',
+    );
+    if (!input) {
+      throw new Error("Missing Source Value");
+    }
+    await userEvent.type(input, "Instagram");
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="option"]')?.textContent).toContain(
+        "Instagram",
+      ),
+    );
+    await userEvent.keyboard("{Enter}");
+    await userEvent.type(input, "https://twitter.com/pond{Enter}");
+    await userEvent.type(input, "Example{Enter}");
+    expect(
+      [
+        ...(input.parentElement?.querySelectorAll("[aria-label^='Remove ']") ??
+          []),
+      ].map((node) => node.getAttribute("aria-label")),
+    ).toEqual(["Remove Instagram", "Remove Twitter", "Remove example"]);
+    await act(async () => button("Create").click());
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.rules).toMatchObject([
+      {
+        field: "source",
+        operator: "in",
+        value: ["instagram.com", "x.com", "example"],
+      },
+    ]);
   });
 });
 

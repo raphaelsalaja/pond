@@ -31,11 +31,8 @@
   transition: color var(--ds-duration-medium) var(--ds-easing-standard);
 }
 
-/** Errors and cancel notes run longer than a line, so they wrap instead of clipping. */
 .detail {
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-  white-space: normal;
 }
 
 .progress {

@@ -6,6 +6,7 @@ import {
   LibrarySearch,
   LibrarySearchActions,
 } from "@/features/library/components/chrome";
+import { Filmstrip } from "@/features/library/components/filmstrip";
 import { InboxReview } from "@/features/library/components/inbox-review";
 import {
   NoteDock,
@@ -14,8 +15,19 @@ import {
   useViewerSaveId,
 } from "@/features/library/components/note-dock";
 import { RailPages } from "@/features/library/components/rail-pages";
+import {
+  SaveSplitPane,
+  useSaveSplitMemory,
+} from "@/features/library/components/save-split";
 import { NotificationBridge } from "@/features/notifications";
-import { resultNavigation, selection } from "@/features/saves/navigation";
+import {
+  openSave,
+  resultNavigation,
+  saveSplit,
+  selection,
+  useSaveSplitLayout,
+  useSelectionCursor,
+} from "@/features/saves/navigation";
 import { setViewerToolbarHost } from "@/features/saves/viewer-toolbar";
 import { SearchChrome } from "@/shared/components/search-chrome";
 import {
@@ -35,15 +47,53 @@ const SaveDetailPage = lazyWithPreload(async () => {
   return module.SaveDetailPage;
 });
 
+/** Whether focus is on the grid's cards, which keep their keys beside the viewer. */
+function gridHasFocus(): boolean {
+  return (
+    isElement(document.activeElement) &&
+    document.activeElement.closest("[data-save-collection]") !== null
+  );
+}
+
+/**
+ * Keeps the grid and the viewer on one Save while they share the row:
+ * selecting a card shows it in the viewer, and stepping in the viewer
+ * scrolls the grid to the Save it moved to.
+ */
+function useSplitFollow(split: boolean, saveId: string | null): void {
+  const cursor = useSelectionCursor();
+  useEffect(() => {
+    if (!split || !cursor || cursor === saveId) return;
+    openSave(cursor, { replace: true });
+  }, [split, cursor, saveId]);
+  useEffect(() => {
+    if (!split || !saveId || gridHasFocus()) return;
+    void resultNavigation.reveal(saveId);
+  }, [split, saveId]);
+}
+
 export function Library() {
   const { surface, nav } = useRouteMeta();
-  const saveId = useViewerSaveId();
+  const grid = surface === "grid";
+  const reviewing = grid && nav?.kind === "inbox";
+  const layout = useSaveSplitLayout();
+  const splitActive = layout !== "off" && grid && !reviewing;
+  useLayoutEffect(() => {
+    saveSplit.setActive(splitActive);
+    return () => saveSplit.setActive(false);
+  }, [splitActive]);
+  const saveId = useViewerSaveId(splitActive);
   useNoteDockMemory();
+  useSaveSplitMemory();
   useEffect(() => preloadWhenIdle(SaveDetailPage.preload), []);
   const saveOpen = saveId !== null;
-  const grid = surface === "grid";
+  /** The open Save shows beside the grid instead of over it. */
+  const split = splitActive && saveOpen && layout === "side";
+  /** The open Save shows over the grid, above a strip of its thumbnails. */
+  const filmstrip = splitActive && saveOpen && layout === "filmstrip";
+  /** Either way the docked Note waits until the Save closes. */
+  useSplitFollow(split || filmstrip, saveId);
 
-  const reviewing = grid && nav?.kind === "inbox";
   const wasOpen = useRef(saveOpen);
   /**
    * Focus only lands once this commit lifts `inert` from the grid, not when the URL changes. Inbox review keeps the grid covered and focuses its own deck.
@@ -61,12 +111,20 @@ export function Library() {
     void resultNavigation.reveal(cursor, { focus: !writing });
   }, [saveOpen, grid, reviewing]);
 
-  const covered = saveOpen || reviewing;
+  const covered = (saveOpen && !split) || reviewing;
 
   return (
     <>
       <Window.Header>
-        {saveOpen ? (
+        {split ? (
+          <div className={styles.split}>
+            <SearchChrome.Bar className={styles.search}>
+              <LibrarySearch />
+              <LibrarySearchActions />
+            </SearchChrome.Bar>
+            <div className={styles["viewer-pane"]} ref={setViewerToolbarHost} />
+          </div>
+        ) : saveOpen ? (
           <div className={styles.viewer} ref={setViewerToolbarHost} />
         ) : grid ? (
           <SearchChrome.Bar>
@@ -82,7 +140,7 @@ export function Library() {
           {surface === "rail" ? null : (
             <div
               className={styles.surface}
-              data-suppressed={saveOpen || undefined}
+              data-suppressed={(saveOpen && !split) || undefined}
               inert={covered || undefined}
               aria-hidden={covered || undefined}
             >
@@ -90,17 +148,28 @@ export function Library() {
             </div>
           )}
           {grid ? <InboxReview /> : null}
-          {saveId !== null ? (
+          {saveId !== null && !split ? (
             <div className={styles.overlay}>
-              <Suspense fallback={null}>
-                <SaveDetailPage id={saveId} />
-              </Suspense>
+              <div className={styles.view}>
+                <Suspense fallback={null}>
+                  <SaveDetailPage id={saveId} />
+                </Suspense>
+              </div>
+              {filmstrip ? <Filmstrip saveId={saveId} /> : null}
             </div>
           ) : null}
           <RailPages />
           <NotificationBridge />
         </div>
-        <NoteDock />
+        {split && saveId !== null ? (
+          <SaveSplitPane>
+            <Suspense fallback={null}>
+              <SaveDetailPage id={saveId} split />
+            </Suspense>
+          </SaveSplitPane>
+        ) : filmstrip ? null : (
+          <NoteDock />
+        )}
       </Window.Body>
     </>
   );

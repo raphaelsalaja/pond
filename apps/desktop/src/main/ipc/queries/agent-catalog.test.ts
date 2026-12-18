@@ -52,3 +52,10 @@ it("describes the production catalog without loading credentials or executing op
     ).toBe(false);
   }
 });
+
+it("can file Saves without processing the Inbox and look up automatic folder tags", () => {
+  const catalog = new Map(pondOperations().map((op) => [op.name, op]));
+  expect(catalog.get("folders.addSaves")?.libraryEffect).toBe("saveIds");
+  expect(catalog.get("folders.rules.get")?.libraryEffect).toBe("libraryRead");
+  expect(catalog.get("folders.rules.set")?.libraryEffect).toBeUndefined();
+});

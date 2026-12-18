@@ -20,6 +20,7 @@ import {
   closeSave,
   followDeparture,
   primarySelection,
+  resultNavigation,
   selection,
   stepSave,
 } from "@/features/saves/navigation";
@@ -53,7 +54,22 @@ interface DetailHotkey {
   action: DetailAction;
 }
 
-export function SaveDetailPage({ id }: { id: string }) {
+/** Whether focus is on the Library grid's cards, which keep their own keys beside the viewer. */
+function gridHasFocus(): boolean {
+  return (
+    isElement(document.activeElement) &&
+    document.activeElement.closest("[data-save-collection]") !== null
+  );
+}
+
+export function SaveDetailPage({
+  id,
+  split = false,
+}: {
+  id: string;
+  /** Shown beside the Library grid, which keeps focus and its keys until the viewer is clicked or entered. */
+  split?: boolean;
+}) {
   const save = useSave(id);
   const shortcuts = useShortcutBindings();
   useTrackVisit(id);
@@ -121,9 +137,10 @@ export function SaveDetailPage({ id }: { id: string }) {
   ];
   const run = (action: DetailAction) => {
     if (action.kind === "close") {
-      if (!viewerEscape.cancel()) {
-        closeSave();
-      }
+      if (viewerEscape.cancel()) return;
+      /** Beside the grid, Esc hands focus back to it; Esc there closes the viewer. */
+      if (split) void resultNavigation.reveal(id, { focus: true });
+      else closeSave();
     } else if (action.withinSave) {
       stepImageOrSave(action.delta);
     } else {
@@ -136,6 +153,7 @@ export function SaveDetailPage({ id }: { id: string }) {
       hotkey,
       callback: (event: KeyboardEvent) => {
         if (!saveOwnsKeyboard(event)) return;
+        if (split && gridHasFocus()) return;
         if (event.key !== "Escape" && controlKeepsKey(event)) return;
         if (when && !when(event)) return;
         event.preventDefault();
@@ -149,24 +167,30 @@ export function SaveDetailPage({ id }: { id: string }) {
     })),
   );
 
-  return <SaveDetailSession save={save} viewerNav={viewerNav} />;
+  return <SaveDetailSession save={save} viewerNav={viewerNav} split={split} />;
 }
 
 function SaveDetailSession({
   save,
   viewerNav,
+  split,
 }: {
   save: Save | undefined;
   viewerNav: RefObject<ViewerNav | null>;
+  split: boolean;
 }) {
   const saveId = save?.id;
   const pageRef = useRef<HTMLElement>(null);
-  /** Runs after the viewer's own effects, so it leaves a field that took focus, like a new Note's title, alone. */
+  /**
+   * Runs after the viewer's own effects, so it leaves a field that took focus, like a new Note's title, alone.
+   * Beside the grid, focus stays on the cards being browsed.
+   */
   useEffect(() => {
     const page = pageRef.current;
     if (!saveId || !page || page.contains(document.activeElement)) return;
+    if (split && gridHasFocus()) return;
     page.focus({ preventScroll: true });
-  }, [saveId]);
+  }, [saveId, split]);
   const [activeFile, setActiveFile] = useState<{
     saveId?: string;
     fileIndex: number | null;

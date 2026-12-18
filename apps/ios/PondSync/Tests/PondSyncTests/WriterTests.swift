@@ -97,6 +97,56 @@ final class LostReplyStore: RemoteStore, @unchecked Sendable {
     #expect(try await reader.paths().contains("items/s1.info/info.json"))
   }
 
+  @Test func writesReferencesFromTheCatalogInTheSameBatch() async throws {
+    let store = MemoryStore()
+    let keys = LibraryKeys(libraryKey: Data(repeating: 1, count: 32))
+    let writer = try LibraryWriter(remote: store, keys: keys, state: MemoryState(), deviceName: "iPhone")
+    let original = try file(Data(#"""
+      {"tags":[{"id":"t1","name":"sea"},{"id":"t2","name":"lake"}]}
+      """#.utf8))
+    try await writer.commit([.write(path: "tags.json", file: original)])
+
+    let catalog = try file(Data(#"""
+      {"tags":[{"id":"t1","name":"Ocean"},{"id":"t2","name":"pond"},{"id":"t3","name":"lake"}]}
+      """#.utf8))
+    let save = try file(Data(#"{"tags":["dusk","ocean"]}"#.utf8))
+    try await writer.commit([
+      .write(path: "trash/s1.info/info.json", file: save),
+      .write(path: "tags.json", file: catalog),
+      .write(path: "requests/r1/info.json", file: save),
+    ])
+
+    let key = RemoteKeys.batch(writer.device, 2)
+    let box = try #require(try await store.get(key))
+    let data = try Crypto.open(keys.logSealKey, box, context: key)
+    let entries = try #require(JSON.parse(data)?["entries"]?.array)
+    let saved = try #require(entries.first { $0["path"] == .string("trash/s1.info/info.json") })
+    #expect(saved["tagRefs"] == .array([.null, .object(["id": .string("t1"), "name": .string("Ocean")])]))
+    let tags = try #require(entries.first { $0["path"] == .string("tags.json") })
+    #expect(tags["tagRenames"] == .array([
+      .object(["id": .string("t1"), "from": .string("sea"), "to": .string("Ocean")])
+    ]))
+    let request = try #require(entries.first { $0["path"] == .string("requests/r1/info.json") })
+    #expect(request["tagRefs"] == nil)
+  }
+
+  @Test func anAmbiguousCatalogDoesNotAssignAnIDByGuessing() async throws {
+    let store = MemoryStore()
+    let keys = LibraryKeys(libraryKey: Data(repeating: 1, count: 32))
+    let writer = try LibraryWriter(remote: store, keys: keys, state: MemoryState(), deviceName: "iPhone")
+    let catalog = try file(Data(#"{"tags":[{"id":"t1","name":"Sea"},{"id":"t2","name":"sea"}]}"#.utf8))
+    let path = "items/s1.info/info.json"
+    let save = try file(Data(#"{"tags":["sea"]}"#.utf8))
+    try await writer.commit([.write(path: "tags.json", file: catalog), .write(path: path, file: save)])
+    let reader = try await fresh(store, keys)
+    guard case .entry(let entry) = try await reader.resolve(path) else {
+      Issue.record("Expected the original Save")
+      return
+    }
+    #expect(entry.tagRefs == nil)
+    #expect(try await reader.content(path) == Data(contentsOf: save))
+  }
+
   @Test func sendsAChunkTheBucketHasOnlyOnce() async throws {
     let store = CountingStore(DirectoryStore(root: try copy()))
     let keys = try await open(store)

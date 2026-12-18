@@ -23,6 +23,7 @@ import type {
   ArenaLinkQueryInputs,
   ArenaLinkQueryResults,
 } from "./arena-link-contracts";
+import type { ArrangeTarget } from "./arrange-target";
 import type { assistantSend } from "./assistant";
 import type { BulkQueryInputs, BulkQueryResults } from "./bulk-contracts";
 import type { CanvasQueryInputs, CanvasQueryResults } from "./canvas-contracts";
@@ -243,6 +244,11 @@ export interface QueryInputs
     parentId: string | null;
     beforeId?: string;
   };
+  "folders.arrangeSaves": {
+    folderId: string;
+    saveIds: Array<string>;
+    target: ArrangeTarget;
+  };
 
   "library.restoreBackup": { source?: string; destination?: string };
   "folders.move": { id: string; parentId: string | null; beforeId?: string };
@@ -274,12 +280,12 @@ export interface QueryInputs
   "folders.fileFromInbox": { saveIds: Array<string>; folderIds: Array<string> };
   "tags.create": NameInput;
   "tags.rename": RenameInput;
-  "tags.merge": RenameInput;
+  "tags.merge": { from: string | Array<string>; to: string };
   "tags.update": {
     name: string;
     patch: { starred?: boolean; description?: string | null };
   };
-  "tags.delete": NameInput;
+  "tags.delete": { name: string | Array<string> };
   "tags.convertToGroup": NameInput;
   "tags.setForSave": { saveId: string; tags: Array<string> };
   "settings.setVideoDownload": Partial<VideoDownloadSettings> & {
@@ -451,7 +457,7 @@ export interface QueryInputs
   "tagGroups.list": EmptyInput;
   "library.pickFolder": EmptyInput;
   "library.pickExisting": EmptyInput;
-  "tags.list": EmptyInput;
+  "tags.list": { limit?: number; offset?: number };
 }
 
 export interface QueryResults
@@ -501,6 +507,7 @@ export interface QueryResults
   "folders.templates.delete": OkSuccess;
   "folders.createWithSaves": Folder & UndoableChange;
   "folders.moveBatch": OkResult<UndoableChange>;
+  "folders.arrangeSaves": OkResult;
 
   "library.recent": Array<{
     path: string;
@@ -565,6 +572,8 @@ export interface QueryResults
       ts: number;
     }>;
     nextCursor: { ts: number; id: number } | null;
+    /** Saves in the whole history. Only the first page counts them. */
+    total: number | null;
   };
   "video.sampleFrames": OkResult<{
     duration: number;

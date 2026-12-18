@@ -7,6 +7,11 @@ import { FolderRulesSchema } from "@pond/schema/folder-rules";
 import type { Transaction } from "@pond/schema/tx";
 import { ulid } from "ulid";
 import { z } from "zod";
+import {
+  appendedPositions,
+  customOrder,
+  folderPositions,
+} from "../../shared/custom-order";
 import { LibraryFilterSchema } from "../../shared/library-query";
 import { getDb } from "../db";
 import { readBundleJson } from "../lib/library-config";
@@ -188,16 +193,20 @@ export function mergePackageOrganization(
     const mapped = folderIds.get(id);
     if (!mapped) throw new Error("A folder view references a missing folder.");
     const existingView = result.folderViews[mapped];
-    const manualOrder = view.manualOrder.flatMap((saveId) => {
+    /** Saves the package placed follow the ones this Library already placed. */
+    const placed = customOrder(view).flatMap((saveId) => {
       const target = saveIds.get(saveId);
       return target ? [target] : [];
     });
+    const positions = {
+      ...existingView?.positions,
+      ...appendedPositions(folderPositions(existingView), placed),
+    };
     result.folderViews[mapped] = {
       ...view,
       ...existingView,
-      manualOrder: [
-        ...new Set([...(existingView?.manualOrder ?? []), ...manualOrder]),
-      ],
+      manualOrder: existingView?.manualOrder ?? [],
+      positions,
     };
   }
   const viewIds = new Map<string, string>();

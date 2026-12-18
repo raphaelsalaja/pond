@@ -11,6 +11,7 @@ import {
   librarySavePages,
   onPoolDirty,
   pool,
+  readLibrarySaves,
   upsertSave,
 } from "@/features/saves/pool";
 import type { Save } from "@/features/saves/types";
@@ -19,6 +20,7 @@ import {
   retainMachinePace,
   subscribeMachinePace,
 } from "@/shared/lib/machine-pace";
+import { whenIdle } from "@/shared/lib/when-idle";
 import { getPrefsSnapshot, subscribePrefsSnapshot } from "@/shared/state/prefs";
 import type { BacklogItem } from "./backlog";
 import { createBacklogDrain, EnrichmentBacklog } from "./backlog";
@@ -120,6 +122,18 @@ function suspended(): boolean {
   return enrichmentSuspended(readMachinePace(), Date.now());
 }
 
+/** Scans wait out a pause here instead of giving up, so they go on from where they were and nothing has to be found twice. */
+async function untilResumed(): Promise<void> {
+  while (suspended()) {
+    await new Promise<void>((resolve) => {
+      const detach = subscribeMachinePace(() => {
+        detach();
+        resolve();
+      });
+    });
+  }
+}
+
 const stats = {
   done: 0,
   totalMs: 0,
@@ -183,16 +197,6 @@ function cooldown(lastRunMs: number): Promise<void> {
   );
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
-  });
-}
-
-function whenIdle(timeout = 2000): Promise<void> {
-  return new Promise((resolve) => {
-    if (globalThis.requestIdleCallback) {
-      globalThis.requestIdleCallback(() => resolve(), { timeout });
-    } else {
-      setTimeout(resolve, 0);
-    }
   });
 }
 
@@ -331,6 +335,8 @@ function startDrain(): void {
 let originalsCheckDue = false;
 let mutationGeneration = 0;
 let lastFullScanGeneration = -1;
+/** The last full scan missed a page, so the next resume repeats it rather than waiting for the timer. */
+let fullScanDue = false;
 
 /** Rows a full scan reads per page. Each page is checked and dropped, so the scan holds this many rows, not the Library. */
 const SCAN_PAGE_SIZE = 250;
@@ -363,6 +369,36 @@ function queueEligible(
   }
 }
 
+/** Rebuilds the backlog for these Saves alone. Rows the pool has evicted or never held are read from the Library, so their work isn't dropped. */
+async function queueScope(
+  scope: ReadonlySet<string>,
+  prefs: PrefsSnapshot,
+  missingIds: ReadonlySet<string>,
+  eligibleCounts: Map<string, number>,
+): Promise<void> {
+  const held: Array<Save> = [];
+  const absent: Array<string> = [];
+  for (const id of scope) {
+    const save = pool.get(id);
+    if (save) held.push(save);
+    else absent.push(id);
+  }
+  held.sort((a, b) => b.savedAt - a.savedAt);
+  backlog.forget(held.map((save) => save.id));
+  queueEligible(held, prefs, missingIds, eligibleCounts);
+  for (let at = 0; at < absent.length; at += SCAN_PAGE_SIZE) {
+    const ids = absent.slice(at, at + SCAN_PAGE_SIZE);
+    try {
+      const rows = await readLibrarySaves(ids);
+      const candidates = rows.map((row) => pool.get(row.id) ?? row);
+      backlog.forget(ids);
+      queueEligible(candidates, prefs, missingIds, eligibleCounts);
+    } catch (error) {
+      log.warn("[enrichment] changed Saves failed to load", error);
+    }
+  }
+}
+
 /** Walks the whole Library a page at a time from the main process, not the pool, which holds only the rows the UI has paged in. Resolves false when a page failed to load, so the scan did not see every Save. */
 async function queueLibrary(
   prefs: PrefsSnapshot,
@@ -371,11 +407,13 @@ async function queueLibrary(
 ): Promise<boolean> {
   try {
     for await (const page of librarySavePages(SCAN_PAGE_SIZE)) {
-      if (suspended()) return false;
       /** The pool's copy carries optimistic results the database may not have yet. */
       const candidates = page.map((row) => pool.get(row.id) ?? row);
       queueEligible(candidates, prefs, missingIds, eligibleCounts);
       startDrain();
+      /** A long Library takes a hundred pages, read right after launch, when someone is starting to use the app. */
+      await whenIdle();
+      await untilResumed();
     }
     return true;
   } catch (error) {
@@ -385,9 +423,7 @@ async function queueLibrary(
 }
 
 async function scan(ids?: ReadonlyArray<string>): Promise<void> {
-  if (suspended()) {
-    return;
-  }
+  await untilResumed();
   const prefs = getPrefsSnapshot();
   const scope = ids && ids.length > 0 ? new Set(ids) : null;
   let missingIds: ReadonlySet<string> = new Set(
@@ -402,19 +438,12 @@ async function scan(ids?: ReadonlyArray<string>): Promise<void> {
     }
   }
   const eligibleCounts = new Map<string, number>();
-  let complete = true;
   if (scope) {
-    backlog.forget(scope);
-    const candidates: Array<Save> = [];
-    for (const id of scope) {
-      const save = pool.get(id);
-      if (save) candidates.push(save);
-    }
-    candidates.sort((a, b) => b.savedAt - a.savedAt);
-    queueEligible(candidates, prefs, missingIds, eligibleCounts);
+    await queueScope(scope, prefs, missingIds, eligibleCounts);
   } else {
     backlog.clear();
-    complete = await queueLibrary(prefs, missingIds, eligibleCounts);
+    fullScanDue = !(await queueLibrary(prefs, missingIds, eligibleCounts));
+    if (!fullScanDue) lastFullScanGeneration = mutationGeneration;
   }
   publishActivity();
   if (eligibleCounts.size > 0) {
@@ -424,7 +453,6 @@ async function scan(ids?: ReadonlyArray<string>): Promise<void> {
     );
   }
   startDrain();
-  if (!scope && complete) lastFullScanGeneration = mutationGeneration;
 }
 
 let sweepStarted = false;
@@ -445,17 +473,20 @@ function scheduleScan(ids?: ReadonlyArray<string>): void {
   scanScheduled = true;
   pendingScope = scoped ? new Set(scoped) : null;
   setTimeout(() => {
-    void whenIdle().then(async () => {
-      scanScheduled = false;
-      const scope = pendingScope ? [...pendingScope] : undefined;
-      pendingScope = null;
-      scanQueue = scanQueue
-        .then(() => scan(scope))
-        .catch((cause: unknown) => {
-          log.warn("[enrichment] scan failed", cause);
-        });
-      await scanQueue;
-    });
+    /** Everything asked for during a pause joins this one scan. */
+    void untilResumed()
+      .then(() => whenIdle())
+      .then(async () => {
+        scanScheduled = false;
+        const scope = pendingScope ? [...pendingScope] : undefined;
+        pendingScope = null;
+        scanQueue = scanQueue
+          .then(() => scan(scope))
+          .catch((cause: unknown) => {
+            log.warn("[enrichment] scan failed", cause);
+          });
+        await scanQueue;
+      });
   }, 250);
 }
 
@@ -504,25 +535,32 @@ export function startEnrichmentSweep(): () => void {
     mutationGeneration += 1;
     scheduleScan(ids);
   });
+  /** The pool ignores edits to Saves it doesn't hold, and an MCP client or a synced Mac can make them while the window is hidden. */
+  const detachSync = window.pond.onSyncAction((action) => {
+    if (action.modelName !== "save" || !suspended()) return;
+    scheduleScan([action.modelId]);
+  });
   const fullScanTimer = setInterval(() => {
+    if (suspended()) return;
     if (lastFullScanGeneration !== mutationGeneration) scheduleScan();
   }, FULL_SCAN_MS);
 
   let wasSuspended = suspended();
   const detachPace = subscribeMachinePace(() => {
     const next = suspended();
-    if (next) {
-      backlog.clear();
-      publishActivity();
-      void releaseIdleInferenceWorker();
+    /** Only the models are heavy. The backlog is keys that runItem checks again, so it stays and the drain picks it up. */
+    if (next) void releaseIdleInferenceWorker();
+    if (wasSuspended && !next) {
+      startDrain();
+      if (fullScanDue) scheduleScan();
     }
-    if (wasSuspended && !next) scheduleScan();
     wasSuspended = next;
   });
   const releasePace = retainMachinePace();
 
   return () => {
     detachDirty();
+    detachSync();
     detachPrefs();
     clearInterval(fullScanTimer);
     detachPace();

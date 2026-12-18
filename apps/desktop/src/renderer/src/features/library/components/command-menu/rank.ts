@@ -43,6 +43,7 @@ export function rankEntries(
   }
   const ranked: Array<RankedEntry> = [];
   for (const { entry, weight: depth } of withNestedEntries(entries)) {
+    if (entry.hideWhileSearching) continue;
     const match = matchItem(entry, trimmed);
     const weight = entry.scoreWeight ?? 1;
     const matched =

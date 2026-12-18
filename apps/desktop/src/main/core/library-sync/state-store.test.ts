@@ -98,6 +98,36 @@ describe.skipIf(!nativeSqliteAvailable())("SQLite sync state", () => {
     );
   });
 
+  it("selects conflicts and current assignments affected by a catalog rename", () => {
+    const state = openSqliteStateStore(":memory:");
+    try {
+      state.setHeads("items/a.info/info.json", ["a:1", "b:1"]);
+      state.setHeads("items/b.info/info.json", ["a:2"]);
+      state.putEntry({
+        path: "items/b.info/info.json",
+        version: { device: "a", counter: 2 },
+        basedOn: [],
+        size: 1,
+        deleted: false,
+        sha256: "ab",
+        mtimeMs: 1,
+        chunks: [],
+        tagRefs: [null, { id: "t2", name: "sea" }],
+      });
+      expect(state.conflictedPaths?.()).toEqual(["items/a.info/info.json"]);
+      expect(state.pathsWithTagIds?.(["t1"])).toEqual([]);
+      expect(state.pathsWithTagIds?.(["t2"])).toEqual([
+        "items/b.info/info.json",
+      ]);
+      state.setHeads("items/a.info/info.json", ["a:3"]);
+      state.setHeads("items/b.info/info.json", ["a:4"]);
+      expect(state.conflictedPaths?.()).toEqual([]);
+      expect(state.pathsWithTagIds?.(["t2"])).toEqual([]);
+    } finally {
+      state.close();
+    }
+  });
+
   it("rolls back every write in a failed transaction", () => {
     const state = openSqliteStateStore(":memory:");
     expect(() =>

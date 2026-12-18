@@ -69,7 +69,7 @@ export async function readBundleJsonAsync(
     }
     throw error;
   }
-  return parseContents(contents);
+  return parseBundleJson(contents);
 }
 
 export function readBundleJson(
@@ -106,10 +106,10 @@ function parseEnvelope(file: string): BundleJsonRead | null {
     return null;
   }
   const contents = readFileSync(file, "utf8");
-  return parseContents(contents);
+  return parseBundleJson(contents);
 }
 
-function parseContents(contents: string): BundleJsonRead | null {
+export function parseBundleJson(contents: string): BundleJsonRead | null {
   try {
     const parsed = EnvelopeSchema.safeParse(JSON.parse(contents));
     if (!parsed.success) {
