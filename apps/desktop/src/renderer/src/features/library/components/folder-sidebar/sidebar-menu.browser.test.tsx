@@ -181,7 +181,7 @@ describe("sidebar background menu", () => {
     ["/tags", "More Tag Actions", "New Tag"],
     ["/downloads", "More Download Actions", "Download Video or Audio"],
     ["/sources", "More Source Actions", "New Source"],
-    ["/canvases", "More Canvas Actions", "New Canvas"],
+    ["/canvas/c1", "More Canvas Actions", "New Canvas"],
   ])(
     "opens the %s panel's actions from its More button",
     async (path, label, item) => {

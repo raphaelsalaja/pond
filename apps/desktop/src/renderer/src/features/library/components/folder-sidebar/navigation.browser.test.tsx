@@ -1,3 +1,4 @@
+import { createRoute } from "@tanstack/react-router";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { currentLocation } from "@/app/test/library-router";
@@ -8,6 +9,7 @@ import {
   getViewState,
   setSort,
 } from "@/features/library/state/view-store";
+import { Route as CanvasesRoute } from "@/routes/_library/canvases";
 import { createFolderSidebarHarness, folder } from "./test-harness";
 
 describe("folder sidebar navigation", () => {
@@ -105,6 +107,39 @@ describe("folder sidebar navigation", () => {
     await act(async () => harness.button("Koi").click());
     expect(router.state.location.pathname).toBe("/fish/default");
     expect(current()).toEqual([harness.button("Koi")]);
+  });
+
+  it("leaves the Library panel beside the grid after the empty Canvases intro", async () => {
+    const router = await harness.mount("/", {
+      routes: (library) => [
+        createRoute({
+          getParentRoute: () => library,
+          path: "canvases",
+          staticData: CanvasesRoute.options.staticData,
+        }),
+      ],
+    });
+    await act(async () => {});
+    const text = () => harness.host.textContent ?? "";
+
+    await act(async () => harness.button("Canvases").click());
+    await vi.waitFor(() =>
+      expect(router.state.resolvedLocation?.pathname).toBe("/canvases"),
+    );
+    expect(harness.button("Canvases").getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    await act(async () => harness.button("Canvases").click());
+    expect(router.state.location.pathname).toBe("/canvases");
+
+    await act(async () => router.history.push("/"));
+    await vi.waitFor(() =>
+      expect(router.state.resolvedLocation?.pathname).toBe("/"),
+    );
+    expect(text()).not.toContain("No canvases yet");
+    expect(harness.button("Canvases").getAttribute("aria-pressed")).not.toBe(
+      "true",
+    );
   });
 
   it("names the Downloads count on its rail button", async () => {
