@@ -55,7 +55,7 @@ const EMPTY_LAYOUT: RingLayout<Folder> = {};
 
 const SAVE_DROPS: RingDropHandlers<Folder, ReadonlyArray<string>> = {
   addToFolder: (ids, folder) => void assignSavesToFolder(ids, folder),
-  createFolder: (ids) => createFolderWithSaves(ids),
+  createFolder: (ids) => void createFolderWithSaves(ids),
   exportFiles: (ids) => void exportSelectionFiles(ids),
 };
 
@@ -64,7 +64,7 @@ const IMPORT_DROPS: RingDropHandlers<Folder, PasteImport> = {
     void runPasteImport(plan, { id: folder.id, name: folder.name }),
   createFolder: (plan) => {
     void runPasteImport(plan).then((ids) => {
-      if (ids.length > 0) createFolderWithSaves(ids);
+      if (ids.length > 0) void createFolderWithSaves(ids);
     });
   },
 };

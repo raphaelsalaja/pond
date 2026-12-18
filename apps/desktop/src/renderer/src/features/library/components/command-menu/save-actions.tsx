@@ -4,6 +4,7 @@ import { buildSaveMenu, selectOnlySave } from "@/features/saves";
 import { selection } from "@/features/saves/navigation";
 import type { Save } from "@/features/saves/types";
 import { tagClipboard } from "@/features/tags";
+import { withFolderCreate } from "./folder-create";
 import { specEntries } from "./spec-entries";
 import type { MenuEntry } from "./types";
 
@@ -51,7 +52,7 @@ export function saveActions(
     if (entry.label === "Rename" && openId && openId !== save.id) {
       return [onSave(entry, () => onOpenSave(save.id))];
     }
-    return [onSave(entry, select)];
+    return [onSave(withFolderCreate(entry, [save.id]), select)];
   });
   return [
     {
