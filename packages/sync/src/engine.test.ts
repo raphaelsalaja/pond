@@ -123,6 +123,13 @@ const info = (fields: JsonObject) =>
 const catalog = (name: string) =>
   JSON.stringify({ tags: [{ id: "t1", name }], groups: [], members: [] });
 
+const variants = (...tags: Array<[string, string]>) =>
+  JSON.stringify({
+    tags: tags.map(([id, name]) => ({ id, name })),
+    groups: [],
+    members: [],
+  });
+
 function intruderEntry(path: string): Entry {
   return {
     path,
@@ -751,6 +758,106 @@ describe("sync engine", () => {
         }
       },
     );
+
+    describe("in a Library with case variants", () => {
+      const before = variants(
+        ["t1", "Motion"],
+        ["t2", "motion"],
+        ["t3", "sea"],
+      );
+      const after = variants(
+        ["t1", "Motion"],
+        ["t2", "motion"],
+        ["t3", "ocean"],
+      );
+      const other = "items/def.info/info.json";
+
+      async function variantSaves() {
+        const devices = await pair();
+        const { a, b } = devices;
+        await a.write("tags.json", before);
+        await a.write(path, info({ tags: ["Motion", "motion", "sea"] }));
+        await a.write(other, info({ tags: ["motion"] }));
+        await a.engine.sync();
+        await b.engine.sync();
+        return devices;
+      }
+
+      it.each(["rename first", "assignment first"])(
+        "keeps a rename on one device and a new assignment on another (%s)",
+        async (order) => {
+          const { a, b, remote, keys } = await variantSaves();
+          await b.write(other, info({ tags: ["motion", "sea"] }));
+          if (order === "assignment first") await b.engine.sync();
+          await a.write("tags.json", after);
+          await a.write(path, info({ tags: ["Motion", "motion", "ocean"] }));
+          await a.engine.sync();
+          await b.engine.sync();
+          await a.engine.sync();
+          const fresh = device("Fresh", remote, keys);
+          await fresh.engine.sync();
+          for (const mac of [a, b, fresh]) {
+            expect(await mac.read("tags.json")).toBe(after);
+            expect(JSON.parse((await mac.read(path)) ?? "").tags).toEqual([
+              "Motion",
+              "motion",
+              "ocean",
+            ]);
+            expect(JSON.parse((await mac.read(other)) ?? "").tags).toEqual([
+              "motion",
+              "ocean",
+            ]);
+            expect(await mac.engine.sync()).toMatchObject({
+              sent: 0,
+              merged: 0,
+            });
+          }
+        },
+      );
+
+      it("merges a rename with a concurrent edit of a Save holding both variants", async () => {
+        const { a, b, remote, keys } = await variantSaves();
+        await a.write("tags.json", after);
+        await a.write(path, info({ tags: ["Motion", "motion", "ocean"] }));
+        await a.engine.sync();
+        await b.write(path, info({ tags: ["Motion", "sea", "blue"] }));
+        await b.engine.sync();
+        await a.engine.sync();
+        const fresh = device("Fresh", remote, keys);
+        await fresh.engine.sync();
+        for (const mac of [a, b, fresh]) {
+          const tags = JSON.parse((await mac.read(path)) ?? "").tags;
+          expect(tags).toHaveLength(3);
+          expect(tags).toEqual(
+            expect.arrayContaining(["Motion", "ocean", "blue"]),
+          );
+        }
+      });
+
+      it("follows a rename of one variant without touching the other", async () => {
+        const { a, b, remote, keys } = await variantSaves();
+        await b.write(other, info({ tags: ["Motion", "motion"] }));
+        await b.engine.sync();
+        const renamed = variants(
+          ["t1", "Animation"],
+          ["t2", "motion"],
+          ["t3", "sea"],
+        );
+        await a.write("tags.json", renamed);
+        await a.write(path, info({ tags: ["Animation", "motion", "sea"] }));
+        await a.engine.sync();
+        await b.engine.sync();
+        const fresh = device("Fresh", remote, keys);
+        await fresh.engine.sync();
+        for (const mac of [a, b, fresh]) {
+          expect(await mac.read("tags.json")).toBe(renamed);
+          expect(JSON.parse((await mac.read(other)) ?? "").tags).toEqual([
+            "Animation",
+            "motion",
+          ]);
+        }
+      });
+    });
 
     it("keeps independent replacements when only the Save changes", async () => {
       const { a, b } = await sharedSave();

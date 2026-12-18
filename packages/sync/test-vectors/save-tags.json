@@ -40,5 +40,19 @@
     "older": ["CAFÉ", "red"],
     "newer": ["Cafe\u0301", "blue"],
     "expected": ["Cafe\u0301", "red", "blue"]
+  },
+  {
+    "name": "keep a case variant added beside its other spelling",
+    "base": ["Motion"],
+    "older": ["Motion", "motion"],
+    "newer": ["Motion", "blue"],
+    "expected": ["Motion", "motion", "blue"]
+  },
+  {
+    "name": "drop case variants that each device removed",
+    "base": ["Motion", "motion"],
+    "older": ["motion", "red"],
+    "newer": ["Motion", "blue"],
+    "expected": ["red", "blue"]
   }
 ]

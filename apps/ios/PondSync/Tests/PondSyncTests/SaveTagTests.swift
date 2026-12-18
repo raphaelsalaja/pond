@@ -190,6 +190,33 @@ import Testing
     #expect(try await save.tags() == ["ocean"])
   }
 
+  @Test func caseVariantsKeepTheirOwnIdentities() async throws {
+    let save = Save()
+    try save.catalog("a", 2, [], ["Animation", "motion", "ocean"])
+    try save.write(
+      "b", 1, [], ["Motion", "motion", "sea"],
+      tagRefs: [("tag0", "Motion"), ("tag1", "motion"), ("tag2", "sea")])
+    #expect(try await save.tags() == ["Animation", "motion", "ocean"])
+  }
+
+  @Test func aRenameNeverDuplicatesASpellingOnTheSave() async throws {
+    let save = Save()
+    try save.catalog("a", 2, [], ["motion"])
+    try save.write("b", 1, [], ["Motion", "motion"], tagRefs: [("tag0", "Motion"), nil])
+    #expect(try await save.tags() == ["Motion", "motion"])
+  }
+
+  @Test func referencesMatchACaseVariantOnlyByItsSpelling() throws {
+    let rows = ["Motion", "motion", "sea"].enumerated().map { index, name in
+      JSON.object(["id": .string("tag\(index)"), "name": .string(name)])
+    }
+    let catalog = try #require(JSONMerge.TagCatalog(.object(["tags": .array(rows)])))
+    let refs = try #require(catalog.references(for: [" Motion", "motion", "MOTION", "Sea"]))
+    #expect(refs.map { $0?.id } == ["tag0", "tag1", nil, "tag2"])
+    let twice = JSON.object(["tags": .array(rows + [.object(["id": .string("tag3"), "name": .string("sea ")])])])
+    #expect(JSONMerge.TagCatalog(twice) == nil)
+  }
+
   @Test func neitherAnUnknownNorADeletedIdentityChangesNames() async throws {
     let save = Save()
     let tag = try save.catalog("a", 1, [], ["sea"])

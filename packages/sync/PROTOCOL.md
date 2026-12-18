@@ -66,6 +66,7 @@ Snapshot { device, seq, last, entries: Entry[] }
 - `basedOn` lists the versions the writer's copy came from: empty for a new file, and several when the writer had already settled a conflict.
 - Only `tags.json` entries carry `tagRenames`. Compare the local catalog with the versions in `basedOn`. Record the old and new names of each tag whose ID stayed the same. Skip ambiguous names and names that changed owners. These optional records travel inside the sealed log and snapshots. Older entries without them still use format 1.
 - A Save entry may carry `tagRefs` in the same order as its `tags` array. Record the ID and catalog spelling of each known tag. Use `null` for unknown tags and omit the field if none are known. The Library files keep their existing format.
+- Tag names match after NFC normalization, trimming whitespace and lowercasing. A catalog may hold case variants such as `Motion` and `motion`: several tags whose names match this way. A variant matches only its exact spelling after NFC and trimming, so a Save's `MOTION` gets `null` there. A catalog with two tags of the same exact spelling, or a duplicate or empty ID, is ambiguous.
 
 Both desktop and iPhone look up these references whenever they write Save metadata, including a title change. Use the catalog the device saw when editing the Save. If the batch includes `tags.json`, use that version regardless of entry order. A deleted or ambiguous catalog supplies no references. Never use an incoming rename the writer hasn't seen to interpret an old name.
 
@@ -117,14 +118,14 @@ Every device reaches the same result from the same entries, so a settled conflic
 
 ### Save tags
 
-Resolve the catalog in `tags.json` first. When two devices rename the same ID, compare the recorded renames since their shared catalog version by modification time, then device ID and counter. A later edit to a star or description does not decide the name. Keep the normal catalog merge if the choice would duplicate a name.
+Resolve the catalog in `tags.json` first. When two devices rename the same ID, compare the recorded renames since their shared catalog version by modification time, then device ID and counter. A later edit to a star or description does not decide the name. Keep the normal catalog merge if the choice would duplicate a name or add case variants.
 
 For the top-level `tags` in `items/<id>.info/info.json` and `trash/<id>.info/info.json`:
 
-1. For each version, including shared versions, look up each recorded ID in the resolved catalog. If the catalog name has changed since the writer recorded it, use the current name. Otherwise keep the spelling on the Save. Leave unknown references alone. Skip the substitution if the list lengths disagree or it would produce duplicate names.
+1. For each version, including shared versions, look up each recorded ID in the resolved catalog. If the catalog name has changed since the writer recorded it, use the current name. Otherwise keep the spelling on the Save. Leave unknown references alone. Skip the substitution if the list lengths disagree or it would leave fewer distinct names, whether compared as below or by exact spelling. A Save can already hold case variants.
 2. If the edited lists differ, find all shared versions that no other shared version replaced. Ignore deletions. If several remain, merge their tag lists first. Include catalog history when recovering skipped versions for a Save conflict.
 3. When an edit lacks references, use recorded renames to match the old and new names of a shared tag. Prefer the shared version's recorded ID. Without one, require a unique source ID and no different current owner of the shared name. Keep names separate when they occur together in one list. Fall back to comparing names when the history is ambiguous.
-4. Keep additions from either list. Drop a shared tag if either side removed it. With no shared list, keep both sides' additions. Compare names after NFC normalization, trimming whitespace and lowercasing. Keep the older list's order and append new names in the newer list's order. Keep spelling changes from either side. If both changed a spelling, use the newer one. See `test-vectors/save-tags.json`.
+4. Keep additions from either list. Drop a shared tag if either side removed it. With no shared list, keep both sides' additions. Compare names after NFC normalization, trimming whitespace and lowercasing. Where one of the three lists holds case variants of a name, compare that name by its exact spelling instead. Keep the older list's order and append new names in the newer list's order. Keep spelling changes from either side. If both changed a spelling, use the newer one. See `test-vectors/save-tags.json`.
 
 When the catalog changes, revisit Saves with conflicting versions and Saves that reference an ID whose name changed, even if the Save itself has no new version.
 

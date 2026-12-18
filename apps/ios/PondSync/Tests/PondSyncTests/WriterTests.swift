@@ -136,14 +136,14 @@ final class LostReplyStore: RemoteStore, @unchecked Sendable {
     let writer = try LibraryWriter(remote: store, keys: keys, state: MemoryState(), deviceName: "iPhone")
     let catalog = try file(Data(#"{"tags":[{"id":"t1","name":"Sea"},{"id":"t2","name":"sea"}]}"#.utf8))
     let path = "items/s1.info/info.json"
-    let save = try file(Data(#"{"tags":["sea"]}"#.utf8))
+    let save = try file(Data(#"{"tags":["sea","SEA"]}"#.utf8))
     try await writer.commit([.write(path: "tags.json", file: catalog), .write(path: path, file: save)])
     let reader = try await fresh(store, keys)
     guard case .entry(let entry) = try await reader.resolve(path) else {
       Issue.record("Expected the original Save")
       return
     }
-    #expect(entry.tagRefs == nil)
+    #expect(entry.tagRefs?.map { $0?.id } == ["t2", nil])
     #expect(try await reader.content(path) == Data(contentsOf: save))
   }
 
