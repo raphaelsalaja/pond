@@ -60,7 +60,7 @@ import {
 import type { TextStyle } from "./text-style";
 
 export type MenuTarget =
-  | { kind: "pane"; minimap: boolean }
+  | { kind: "pane"; minimap: boolean; grid: boolean }
   | { kind: "edge" }
   | {
       kind: "nodes";
@@ -166,6 +166,11 @@ export function boardItems(target: MenuTarget, run: Run): Array<MenuItemSpec> {
       item(
         target.minimap ? "Hide Minimap" : "Show Minimap",
         { type: "minimap" },
+        run,
+      ),
+      item(
+        target.grid ? "Hide Background Grid" : "Show Background Grid",
+        { type: "grid" },
         run,
       ),
       { type: "separator" },

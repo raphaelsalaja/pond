@@ -160,6 +160,28 @@ const blankNote = (id: string) => ({
   color: "yellow",
 });
 
+it("starts a Canvas with the background grid it is given and keeps a change to it", async () => {
+  const root = await library();
+  const plain = createCanvas({ grid: false }, root, 1);
+  expect(readCanvas(plain.id, root)?.grid).toBe(false);
+
+  const dotted = createCanvas({}, root, 2);
+  expect(dotted.grid).toBe(true);
+  updateCanvas(dotted.id, { ...dotted, grid: false }, root, 3);
+  expect(readCanvas(dotted.id, root)?.grid).toBe(false);
+});
+
+it("shows the grid on a Canvas stored before it could be hidden", async () => {
+  const root = await library();
+  const canvas = createCanvas({ grid: false }, root, 1);
+  const { grid: _grid, ...older } = canvas;
+  await writeFile(
+    join(root, "canvases", `${canvas.id}.json`),
+    JSON.stringify({ schemaVersion: 1, updatedAt: 1, data: older }),
+  );
+  expect(readCanvas(canvas.id, root)?.grid).toBe(true);
+});
+
 it("reads connectors saved before they had a style", async () => {
   const root = await library();
   const canvas = createCanvas({}, root, 1);

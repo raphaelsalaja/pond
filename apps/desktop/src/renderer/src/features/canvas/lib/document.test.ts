@@ -111,8 +111,14 @@ describe("canvas document", () => {
       label: "Next",
     } satisfies CanvasSnapshot["connectors"][number];
     const edges = [toEdge(connector)];
-    const content = contentOf(nodes, edges, { x: 12.345, y: -4, zoom: 1.5 });
+    const content = contentOf(
+      nodes,
+      edges,
+      { x: 12.345, y: -4, zoom: 1.5 },
+      true,
+    );
     expect(CanvasContentSchema.parse(content)).toEqual({
+      grid: true,
       viewport: { x: 12.35, y: -4, zoom: 1.5 },
       items,
       connectors: [connector],
@@ -560,8 +566,22 @@ describe("canvas document", () => {
     ];
     const nodes = extra.map(toNode);
     expect(nodes[0]?.zIndex).toBe(-1);
-    const content = contentOf(nodes, [], { x: 0, y: 0, zoom: 1 });
+    const content = contentOf(nodes, [], { x: 0, y: 0, zoom: 1 }, true);
     expect(CanvasContentSchema.parse(content).items).toEqual(extra);
+  });
+
+  it("keeps a hidden background grid with the Canvas", () => {
+    const content = contentOf([], [], { x: 0, y: 0, zoom: 1 }, false);
+    expect(CanvasContentSchema.parse(content).grid).toBe(false);
+  });
+
+  it("shows the grid on Canvases stored before it could be hidden", () => {
+    const parsed = CanvasContentSchema.parse({
+      viewport: { x: 0, y: 0, zoom: 1 },
+      items: [],
+      connectors: [],
+    });
+    expect(parsed.grid).toBe(true);
   });
 
   it("selects and deselects every member of a group together", () => {
