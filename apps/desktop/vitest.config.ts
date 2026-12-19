@@ -23,6 +23,7 @@ const rendererTypeScriptTests = [
   "src/renderer/src/features/saves/lib/viewer-memory.test.ts",
   "src/renderer/src/features/saves/components/viewers/safe-web-viewer/sanitize.test.ts",
   "src/renderer/src/features/library/state/library-chrome.test.ts",
+  "src/renderer/src/features/library/state/shell-state.test.ts",
   "src/renderer/src/features/library/state/saved-views.test.ts",
   "src/renderer/src/features/library/state/view-store.test.ts",
   "src/renderer/src/features/library/state/folder-appearance.test.ts",
