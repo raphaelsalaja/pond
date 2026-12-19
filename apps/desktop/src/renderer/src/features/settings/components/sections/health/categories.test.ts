@@ -107,6 +107,7 @@ const MISSING_VIDEOS = [
     error: "fetch-video-ytdlp: no video produced for video-stopped",
     attempts: 5,
     maxAttempts: 5,
+    cause: "interrupted" as const,
   },
 ];
 
@@ -339,7 +340,7 @@ describe("Library Health categories", () => {
     expect(downloads).toMatchObject({ attention: 5, progress: 3 });
   });
 
-  it("lists a stopped video download as a downloadable terminal row", () => {
+  it("lists a stopped video download as a retryable failed row", () => {
     const downloads = category(
       buildHealthCategories(
         input({
@@ -357,16 +358,77 @@ describe("Library Health categories", () => {
     expect(downloads.entries).toHaveLength(1);
     expect(downloads.entries[0]).toMatchObject({
       saveId: "video-stopped",
-      status: "terminal",
+      status: "failed",
       resolution: "download",
       summary: "No video produced",
       found: "No video file.",
       attempts: { count: 5, max: 5 },
     });
     expect(downloads).toMatchObject({
-      status: "terminal",
+      status: "failed",
       attention: 1,
       progress: 0,
+    });
+  });
+
+  it("lists a video the size limit skipped as a choice, not a failure", () => {
+    const downloads = category(
+      buildHealthCategories(
+        input({
+          overview: {
+            check: CHECK,
+            job: null,
+            media: MEDIA,
+            missingVideos: [
+              {
+                ...MISSING_VIDEOS[0]!,
+                saveId: "video-big",
+                error:
+                  "OversizedVideoError: fetch-video-ytdlp: video is over the 100 MB size limit for video-big",
+                cause: "oversized" as const,
+              },
+            ],
+            missingMedia: [],
+          },
+        }),
+      ),
+      "downloads",
+    );
+    expect(downloads.entries[0]).toMatchObject({
+      saveId: "video-big",
+      status: "blocked",
+      resolution: "download",
+      summary: "Video is over the 100 MB size limit",
+    });
+  });
+
+  it("points a video that can't download at all at Refresh", () => {
+    const downloads = category(
+      buildHealthCategories(
+        input({
+          overview: {
+            check: CHECK,
+            job: null,
+            media: MEDIA,
+            missingVideos: [
+              {
+                ...MISSING_VIDEOS[0]!,
+                saveId: "video-gone",
+                error:
+                  "TerminalError: fetch-video-ytdlp: no video link in the capture for video-gone",
+                cause: "terminal" as const,
+              },
+            ],
+            missingMedia: [],
+          },
+        }),
+      ),
+      "downloads",
+    );
+    expect(downloads.entries[0]).toMatchObject({
+      saveId: "video-gone",
+      status: "terminal",
+      resolution: "refresh",
     });
   });
 

@@ -60,6 +60,12 @@ const HealthMissingVideoSchema = z.object({
   error: z.string(),
   attempts: z.number(),
   maxAttempts: z.number(),
+  /**
+   * `oversized`: the size limit kept the video out and the limit has since risen.
+   * `terminal`: the video can't be downloaded at all. `interrupted`: the download
+   * kept stopping, so a retry may still finish it.
+   */
+  cause: z.enum(["oversized", "terminal", "interrupted"]),
 });
 export type HealthMissingVideo = z.infer<typeof HealthMissingVideoSchema>;
 
