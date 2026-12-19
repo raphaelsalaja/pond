@@ -77,12 +77,6 @@ export function cookieAttempts(
   return source === "youtube" ? [false, true] : [true];
 }
 
-function maxFilesizeArg(prefs: VideoDownloadSettings): string | null {
-  const mb = prefs.maxFileSizeMb;
-  if (mb === null || mb === undefined || mb <= 0) return null;
-  return `${mb}M`;
-}
-
 function sectionArg(range: DownloadRange): string {
   return `*${range.start.toFixed(2)}-${range.end.toFixed(2)}`;
 }
@@ -101,6 +95,26 @@ interface DownloadArgvInput {
   ffmpeg: string | null;
   allowPlaylist: boolean;
   request?: DownloadRequest | undefined;
+}
+
+/** The `-f` selector a download or its sizing extraction shares, so both passes pick the same formats. */
+export function formatSelectionArgs(input: DownloadArgvInput): Array<string> {
+  const audio = input.request?.mode === "audio";
+  const prefs: VideoDownloadSettings = input.request
+    ? {
+        ...input.prefs,
+        maxHeight: input.request.maxHeight,
+        maxFileSizeMb: null,
+      }
+    : input.prefs;
+  return [
+    "-f",
+    audio
+      ? input.ffmpeg
+        ? "ba/b"
+        : "ba[ext=m4a]/ba/b"
+      : formatSelector(input.source, prefs),
+  ];
 }
 
 /** Everything but cookies, the manifest and the output template, which change per attempt. */
@@ -129,18 +143,11 @@ export function downloadArgv(input: DownloadArgvInput): Array<string> {
     "--retries",
     "3",
     ...YTDLP_TRANSFER_FLAGS,
-    "-f",
-    audio
-      ? ffmpeg
-        ? "ba/b"
-        : "ba[ext=m4a]/ba/b"
-      : formatSelector(source, prefs),
+    ...formatSelectionArgs(input),
   ];
   if (request || usesPlatformPoster(source) || prefs.embedThumbnail) {
     argv.push("--write-thumbnail", "--convert-thumbnails", "jpg");
   }
-  const filesize = maxFilesizeArg(prefs);
-  if (filesize) argv.unshift("--max-filesize", filesize);
 
   if (ffmpeg) {
     argv.push("--ffmpeg-location", ffmpeg);

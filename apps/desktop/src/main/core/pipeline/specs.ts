@@ -240,8 +240,11 @@ export function requiredCaptureFields(
     : required;
 }
 
-/** yt-dlp has no extractor for these Sources, so their videos come from the links the harvest put in the Capture. */
-const CAPTURED_VIDEO_SOURCES: ReadonlySet<Source> = new Set(["threads"]);
+/** yt-dlp has no working extractor for these Sources, so their videos come from the links the harvest put in the Capture. */
+const CAPTURED_VIDEO_SOURCES: ReadonlySet<Source> = new Set([
+  "threads",
+  "pinterest",
+]);
 
 export function downloadsCapturedVideo(source: Source | null): boolean {
   return source !== null && CAPTURED_VIDEO_SOURCES.has(source);
