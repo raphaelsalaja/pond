@@ -30,6 +30,7 @@ const VIDEO_FAILURE_FIELDS = {
   files: saves.files,
   mediaType: saves.mediaType,
   rawJson: saves.rawJson,
+  source: saves.source,
   error: tasks.lastError,
   attempts: tasks.attempts,
   maxAttempts: tasks.maxAttempts,
@@ -126,4 +127,8 @@ export const libraryHealthService = createLibraryHealthService({
     return mediaWarmSnapshot();
   },
   folderExists: (saveId) => directoryExists(saveDir(saveId)),
+  async videoSizeLimitMb(source) {
+    const { getVideoDownloadPrefs } = await import("../prefs");
+    return (await getVideoDownloadPrefs(source)).maxFileSizeMb;
+  },
 });

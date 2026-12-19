@@ -14,6 +14,7 @@ import {
 } from "../pipeline/priority";
 import type { TaskPayload } from "../pipeline/priority";
 import { kickReconciler } from "../pipeline/reconciler-client";
+import { isTerminalTaskError } from "../pipeline/retry-policy";
 import { expectedVideoDownloads, maxAttemptsFor } from "../pipeline/specs";
 import {
   sizeLimitRaised,
@@ -94,6 +95,9 @@ export async function findSavesMissingVideo(
     if (skippedAt !== null) {
       const prefs = await runtime.getVideoDownloadPrefs(row.source);
       if (!sizeLimitRaised(skippedAt, prefs.maxFileSizeMb)) continue;
+    } else if (row.error && isTerminalTaskError(row.error)) {
+      /** Downloading again hits the same dead end; only a fresh harvest changes these. */
+      continue;
     }
     missing.push(row.id);
   }

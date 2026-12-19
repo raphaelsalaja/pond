@@ -160,6 +160,31 @@ describe.skipIf(!nativeSqliteAvailable())("findSavesMissingVideo", () => {
     limit.maxFileSizeMb = 250;
     expect(await findSavesMissingVideo("youtube", runtime)).toEqual(["a"]);
   });
+
+  it("leaves out a video whose download can't ever finish", async () => {
+    const { db, runtime } = setup();
+    db.insert(saves)
+      .values([videoSave("gone", "youtube"), videoSave("stopped", "youtube")])
+      .run();
+    db.insert(tasks)
+      .values([
+        {
+          ...taskRow("gone", "fetch_video_ytdlp", "done"),
+          lastError:
+            "TerminalError: fetch-video-ytdlp: no video link in the capture for gone",
+        },
+        {
+          ...taskRow("stopped", "fetch_video_ytdlp", "done"),
+          lastError:
+            "TransientError: fetch-video-ytdlp: no video produced for stopped",
+        },
+      ])
+      .run();
+
+    expect(await findSavesMissingVideo("youtube", runtime)).toEqual([
+      "stopped",
+    ]);
+  });
 });
 
 function taskFor(db: ReturnType<typeof setup>["db"], saveId: string, op: Op) {

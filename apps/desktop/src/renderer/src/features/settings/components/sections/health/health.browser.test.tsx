@@ -78,6 +78,7 @@ const MISSING_VIDEOS = [
     error: "fetch-video-ytdlp: no video produced for video-stopped",
     attempts: 5,
     maxAttempts: 5,
+    cause: "interrupted" as const,
   },
 ];
 

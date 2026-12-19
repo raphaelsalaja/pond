@@ -56,6 +56,7 @@ const OVERVIEW: LibraryHealthOverview = {
         "fetch-video-ytdlp: no video produced for https://private.example/video",
       attempts: 5,
       maxAttempts: 5,
+      cause: "interrupted",
     },
   ],
   missingMedia: [
