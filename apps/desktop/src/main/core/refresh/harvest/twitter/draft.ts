@@ -41,8 +41,22 @@ function postDraft(rich: RichTweet, fallbackHandle = ""): RichPostDraft {
     media: rich.media,
     metrics: rich.metrics,
   };
+  if (rich.linkedArticleUrl) {
+    draft.card = {
+      ...rich.card,
+      url: rich.linkedArticleUrl,
+      domain: "x.com",
+    };
+    if (rich.article?.title) draft.card.title = rich.article.title;
+    if (rich.article?.description)
+      draft.card.description = rich.article.description;
+    if (rich.article?.imageUrl) draft.card.imageUrl = rich.article.imageUrl;
+  } else {
+    if (rich.article?.title) draft.title = rich.article.title;
+    if (rich.article?.description) draft.description = rich.article.description;
+  }
   if (rich.quoted) draft.quoted = postDraft(rich.quoted);
-  if (rich.card) draft.card = rich.card;
+  if (rich.card && !rich.linkedArticleUrl) draft.card = rich.card;
   if (rich.publishedAt) draft.publishedAt = rich.publishedAt;
   return draft;
 }

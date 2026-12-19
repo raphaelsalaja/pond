@@ -15,7 +15,7 @@ import {
 import type { HarvestAdaptCtx } from "../from-page";
 import { draftFromRichTweet } from "./draft";
 import { parseBookmarksResponses, POST_RESPONSE_KEYS } from "./graphql";
-import { harvestSource } from "./item-source";
+import { harvestSource, readTwitterArticle } from "./item-source";
 import { inPageTwitterNormalize } from "./normalize";
 import { inPageTwitterSsr } from "./ssr";
 
@@ -24,21 +24,61 @@ const TweetResponsesSchema = z.object({
   tweetResponses: z.array(z.string()).min(1),
 });
 
+const ArticlePageSchema = z.object({
+  articlePage: z.object({
+    title: z.string().min(1),
+    description: z.string().optional(),
+    imageUrl: z.string().url().optional(),
+    handle: z
+      .string()
+      .regex(/^[A-Za-z0-9_]+$/)
+      .optional(),
+  }),
+});
+
 export function adapt(raw: JsonValue, ctx: HarvestAdaptCtx): Capture | null {
+  const article = ArticlePageSchema.safeParse(raw);
+  const articlePage = article.success ? article.data.articlePage : undefined;
   const responses = TweetResponsesSchema.safeParse(raw);
   if (responses.success) {
     const rich = parseBookmarksResponses(
       responses.data.tweetResponses.map((body) => ({ url: ctx.url, body })),
     ).get(ctx.sourceId);
     if (rich) {
-      return captureFromTweetDraft(draftFromRichPost(draftFromRichTweet(rich)));
+      const draft = draftFromRichPost(draftFromRichTweet(rich));
+      if (articlePage) {
+        if (rich.linkedArticleUrl) {
+          draft.card = {
+            ...draft.card,
+            url: rich.linkedArticleUrl,
+            domain: "x.com",
+            title: draft.card?.title ?? articlePage.title,
+            description: draft.card?.description ?? articlePage.description,
+            imageUrl: draft.card?.imageUrl ?? articlePage.imageUrl,
+          };
+        } else {
+          draft.title ??= articlePage.title;
+          draft.description ??= articlePage.description;
+        }
+        if (!draft.author?.handle && articlePage.handle) {
+          draft.author = {
+            ...draft.author,
+            handle: articlePage.handle,
+            name: draft.author?.name || articlePage.handle,
+            profileUrl: `https://x.com/${articlePage.handle}`,
+          };
+        }
+      }
+      return captureFromTweetDraft(draft);
     }
+    if (articlePage) return captureArticlePage(articlePage, ctx);
     log.warn("[pond twitter] post responses did not hold the post", {
       sourceId: ctx.sourceId,
       dataKeys: responses.data.tweetResponses.map(responseDataKeys),
     });
     return null;
   }
+  if (articlePage) return captureArticlePage(articlePage, ctx);
   const page = parsePageBlob(raw);
   if (!page) return null;
   return captureFromTweetDraft(
@@ -49,6 +89,29 @@ export function adapt(raw: JsonValue, ctx: HarvestAdaptCtx): Capture | null {
       ...page,
     }),
   );
+}
+
+/** Article-only pages still go through the shared tweet capture mapping. */
+function captureArticlePage(
+  page: z.infer<typeof ArticlePageSchema>["articlePage"],
+  ctx: HarvestAdaptCtx,
+): Capture {
+  const draft: Parameters<typeof captureFromTweetDraft>[0] = {
+    source: "twitter",
+    id: ctx.sourceId,
+    url: ctx.url,
+    media: [],
+    title: page.title,
+    description: page.description,
+  };
+  if (page.handle) {
+    draft.author = {
+      handle: page.handle,
+      name: page.handle,
+      profileUrl: `https://x.com/${page.handle}`,
+    };
+  }
+  return captureFromTweetDraft(draft);
 }
 
 /** The top-level `data` keys of a response, so a log says which response it was without the post's content. */
@@ -69,6 +132,7 @@ export function buildExpression(tweetId: string): string {
   const normSrc = `(${inPageTwitterNormalize.toString()})()`;
   const ssrSrc = `(${inPageTwitterSsr.toString()})()`;
   const fnSrc = harvestSource();
+  const articleSrc = readTwitterArticle.toString();
   const notFound = JSON.stringify(HARVEST_NOT_FOUND);
   const rateLimited = JSON.stringify(HARVEST_RATE_LIMITED);
   const postKeys = JSON.stringify(POST_RESPONSE_KEYS);
@@ -76,6 +140,7 @@ export function buildExpression(tweetId: string): string {
     const norm = ${normSrc};
     const ssr = ${ssrSrc};
     const fn = ${fnSrc};
+    const readArticle = ${articleSrc};
     const tweetId = ${JSON.stringify(tweetId)};
     const postKeys = ${postKeys};
     const aboutPost = (b) => typeof b === 'string' && b.includes('"rest_id":"' + tweetId + '"');
@@ -84,6 +149,37 @@ export function buildExpression(tweetId: string): string {
     const tweetCaptures = () => globalThis.__pondTweetCaptures || [];
     const hookedBodies = () => tweetCaptures().map((c) => c && c.body).filter(aboutPost);
     const hooked = () => hookedBodies().filter(readable);
+    const mayHaveArticle = (body) => {
+      try {
+        const pending = [JSON.parse(body)];
+        while (pending.length) {
+          const node = pending.pop();
+          if (!node || typeof node !== 'object') continue;
+          if (node.__typename === 'Tweet' && (node.rest_id === tweetId || node.legacy?.id_str === tweetId)) {
+            const text = node.details?.full_text || node.legacy?.full_text || node.note_tweet?.note_tweet_results?.result?.text;
+            return !!node.article?.article_results?.result || !text?.trim();
+          }
+          for (const value of Object.values(node)) if (value && typeof value === 'object') pending.push(value);
+        }
+      } catch (e) {}
+      return false;
+    };
+    const finish = async (bodies) => {
+      const current = readArticle(document);
+      if (current) return { tweetResponses: bodies, articlePage: current };
+      // Ordinary posts already have their text in GraphQL. Article posts may
+      // expose only a headline in the page or include an article result.
+      if (!bodies.some(mayHaveArticle)) return { tweetResponses: bodies };
+      try {
+        const res = await fetch(location.href, { credentials: 'include' });
+        if (res.ok) {
+          const page = new DOMParser().parseFromString(await res.text(), 'text/html');
+          const articlePage = readArticle(page);
+          if (articlePage) return { tweetResponses: bodies, articlePage };
+        }
+      } catch (e) {}
+      return { tweetResponses: bodies };
+    };
     const failure = () => {
       const statuses = tweetCaptures().map((c) => c && c.status);
       if (statuses.includes(429)) return ${rateLimited};
@@ -94,7 +190,7 @@ export function buildExpression(tweetId: string): string {
     const hookDeadline = Date.now() + 1_500;
     while (Date.now() < hookDeadline) {
       if (failure()) return failure();
-      if (hooked().length > 0) return { tweetResponses: hooked() };
+      if (hooked().length > 0) return await finish(hooked());
       await new Promise(r => setTimeout(r, 250));
     }
     /** A post page opened directly is server-rendered, so its responses only exist in the HTML. */
@@ -102,13 +198,16 @@ export function buildExpression(tweetId: string): string {
       const res = await fetch(location.href, { credentials: 'include' });
       if (res.status === 429) return ${rateLimited};
       if (res.status === 404 || res.status === 410) return ${notFound};
-      const bodies = res.ok ? ssr.ssrResponseBodies(await res.text()).filter(aboutPost).filter(readable) : [];
+      const html = res.ok ? await res.text() : '';
+      const articlePage = readArticle(new DOMParser().parseFromString(html, 'text/html'));
+      const bodies = ssr.ssrResponseBodies(html).filter(aboutPost).filter(readable);
+      if (articlePage) return bodies.length ? { tweetResponses: bodies, articlePage } : { articlePage };
       if (bodies.length > 0) return { tweetResponses: bodies };
     } catch (e) {}
     const responseDeadline = Date.now() + 8_500;
     while (Date.now() < responseDeadline) {
       if (failure()) return failure();
-      if (hooked().length > 0) return { tweetResponses: hooked() };
+      if (hooked().length > 0) return await finish(hooked());
       await new Promise(r => setTimeout(r, 250));
     }
     const articleDeadline = Date.now() + 12_000;

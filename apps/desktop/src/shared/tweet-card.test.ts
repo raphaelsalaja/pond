@@ -2,6 +2,26 @@ import { describe, expect, it } from "vitest";
 import { buildTweetCardData, clampPostText } from "./tweet-card";
 
 describe("buildTweetCardData", () => {
+  it("hides the article URL in the tweet while keeping its card and cover", () => {
+    const data = buildTweetCardData({
+      id: "1",
+      source: "twitter",
+      url: "https://x.com/a/status/1",
+      description: "My commentary https://x.com/b/article/123",
+      media: [],
+      card: {
+        url: "https://x.com/i/article/123",
+        title: "Headline",
+        imageUrl: "https://example.com/cover.jpg",
+      },
+    });
+    expect(data?.text).toBe("My commentary");
+    expect(data?.card).toMatchObject({
+      title: "Headline",
+      imageUrl: "https://example.com/cover.jpg",
+    });
+  });
+
   it("drops blob: video posters so the native card does not paint a dead tile", () => {
     const data = buildTweetCardData({
       id: "1",

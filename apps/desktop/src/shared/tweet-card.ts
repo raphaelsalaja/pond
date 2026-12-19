@@ -1,5 +1,6 @@
 import type { Capture, CaptureMedia } from "@pond/schema/raw";
 import { z } from "zod";
+import { twitterArticleId } from "./twitter-article-url";
 
 const TweetCardAuthorSchema = z.object({
   name: z.string(),
@@ -119,6 +120,21 @@ function visibleTweetText(text: string | undefined): string | undefined {
   if (!text) return undefined;
   const next = stripTwitterShortUrls(text);
   return next.length > 0 ? clampPostText(next) : undefined;
+}
+
+/** The article card already displays this URL, like a quoted post does. */
+function withoutArticleCardUrl(
+  text: string | undefined,
+  card: TweetCardLink | undefined,
+): string | undefined {
+  if (!text || !card?.url) return text;
+  const id = twitterArticleId(card.url);
+  if (!id) return text;
+  return text
+    .replaceAll(/https?:\/\/[^\s]+/gi, (url) =>
+      twitterArticleId(url) === id ? "" : url,
+    )
+    .trim();
 }
 
 function handleFromUrl(url: string): string | undefined {
@@ -242,7 +258,9 @@ export function buildTweetCardData(
   if (author.verified) cardAuthor.verified = true;
 
   const data: TweetCardData = { author: cardAuthor };
-  const text = visibleTweetText(capture.description);
+  const text = visibleTweetText(
+    withoutArticleCardUrl(capture.description, capture.card),
+  );
   if (text) data.text = text;
   if (capture.publishedAt) data.publishedAt = capture.publishedAt;
   if (capture.lang) data.lang = capture.lang;
