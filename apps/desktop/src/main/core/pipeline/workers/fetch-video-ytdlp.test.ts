@@ -688,6 +688,90 @@ describe("fetch_video_ytdlp captured video links", () => {
     expect(capturedDownloads).toEqual([]);
   });
 
+  it("downloads a Pinterest video from its Capture", async () => {
+    const pinterestSave: VideoDownloadSave = {
+      ...threadsSave,
+      source: "pinterest",
+      url: "https://www.pinterest.com/pin/1",
+      rawJson: storedAsRawJson({
+        capture: {
+          media: [
+            {
+              type: "video",
+              url: "https://v1.pinimg.com/videos/clip.mp4",
+              posterUrl: "https://i.pinimg.com/poster.jpg",
+            },
+          ],
+        },
+      }),
+    };
+    const { runtime, videoDownloads, capturedDownloads, persisted } = setup(
+      false,
+      pinterestSave,
+      { captured: await capturedVideo() },
+    );
+
+    await runFetchVideoYtdlp("p1", { requested: true }, undefined, runtime);
+
+    expect(videoDownloads).toEqual([]);
+    expect(capturedDownloads).toEqual([
+      expect.objectContaining({ rawJson: pinterestSave.rawJson }),
+    ]);
+    expect(persisted[0]?.[2]?.newFiles).toContainEqual(
+      expect.objectContaining({ kind: "video" }),
+    );
+  });
+
+  it("settles a captured video over the size limit as a skip", async () => {
+    const { runtime, capturedDownloads } = setup(true, threadsSave, {
+      captured: { ok: false, reason: "oversized" },
+    });
+
+    const [run] = await Promise.allSettled([
+      runFetchVideoYtdlp("t1", {}, undefined, runtime),
+    ]);
+    if (run.status !== "rejected") throw new Error("expected a failure");
+    const { status, lastError } = classifyError(run.reason, {
+      attempts: 0,
+      maxAttempts: 3,
+    });
+    expect(status).toBe("dead");
+    expect(isTerminalTaskError(lastError)).toBe(true);
+    expect(skippedAtSizeLimit(lastError)).not.toBeNull();
+    expect(capturedDownloads).toHaveLength(1);
+  });
+
+  it("caps a captured download at the source's size limit", async () => {
+    const { runtime, capturedDownloads } = setup(true, threadsSave, {
+      captured: { ok: false, reason: "transient" },
+    });
+
+    await expect(
+      runFetchVideoYtdlp("t1", {}, undefined, runtime),
+    ).rejects.toThrow(TransientError);
+    expect(capturedDownloads).toEqual([
+      expect.objectContaining({
+        maxBytes: DEFAULT_VIDEO_DOWNLOAD.maxFileSizeMb! * 1024 * 1024,
+      }),
+    ]);
+  });
+
+  it("drops the size limit from a captured download you ask for", async () => {
+    const { runtime, capturedDownloads } = setup(false, threadsSave, {
+      captured: await capturedVideo(),
+    });
+
+    await runFetchVideoYtdlp(
+      "t1",
+      { requested: true, priority: "interactive" },
+      undefined,
+      runtime,
+    );
+    expect(capturedDownloads).toEqual([
+      expect.not.objectContaining({ maxBytes: expect.anything() }),
+    ]);
+  });
+
   it("asks yt-dlp for a Threads post's upstream link when the Capture has no video file", async () => {
     const linked: VideoDownloadSave = {
       ...threadsSave,
