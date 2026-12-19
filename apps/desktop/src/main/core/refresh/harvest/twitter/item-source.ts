@@ -2,6 +2,39 @@
 
 import type { inPageTwitterNormalize } from "./normalize";
 
+/** X renders long-form articles outside the usual tweet text container. */
+export function readTwitterArticle(doc: Document) {
+  const title = doc
+    .querySelector('[data-article-part="title"]')
+    ?.textContent?.trim();
+  if (!title) return null;
+  const body = doc.querySelector('[data-article-part="body"]');
+  const paragraph = Array.from(body?.querySelectorAll("p") ?? [])
+    .map((p) => p.textContent?.trim() ?? "")
+    .find(Boolean);
+  const description =
+    paragraph ||
+    doc
+      .querySelector<HTMLMetaElement>('meta[property="og:description"]')
+      ?.content?.trim();
+  const authorUrl = doc
+    .querySelector<HTMLMetaElement>('meta[property="article:author"]')
+    ?.content?.trim();
+  const creator = doc
+    .querySelector<HTMLMetaElement>('meta[name="twitter:creator"]')
+    ?.content?.trim();
+  const handle =
+    creator?.match(/^@([A-Za-z0-9_]+)$/)?.[1] ??
+    authorUrl?.match(
+      /^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]+)\/?$/i,
+    )?.[1];
+  const cover = doc
+    .querySelector('[data-article-part="cover"] img')
+    ?.getAttribute("src");
+  const imageUrl = cover && /^https?:\/\//i.test(cover) ? cover : undefined;
+  return { title, description: description || undefined, handle, imageUrl };
+}
+
 interface TweetPageMedia {
   url: string;
   type: "image" | "video";

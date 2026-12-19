@@ -90,6 +90,98 @@ const unreadableHooked = {
 };
 
 describe("buildExpression", () => {
+  it("keeps a sharing tweet separate from its linked X article", () => {
+    const body = tweetResultByRestId
+      .replace(
+        '"__typename":"Tweet"',
+        '"__typename":"Tweet","article":{"article_results":{"result":{"title":"Architecture article","preview_text":"Article introduction.","cover_media_results":{"result":{"media_info":{"original_img_url":"https://pbs.twimg.com/media/cover.jpg"}}}}}}',
+      )
+      .replace(
+        "A post from the new client",
+        "We have been on a mission. https://t.co/example",
+      )
+      .replace(
+        '"url_entities":[]',
+        JSON.stringify({
+          url_entities: [
+            {
+              url: "https://t.co/example",
+              expanded_url: "https://x.com/i/article/123",
+            },
+          ],
+        }).slice(1, -1),
+      );
+    const capture = adapt(
+      {
+        tweetResponses: [body],
+        articlePage: {
+          title: "Architecture article",
+          description: "Article introduction.",
+        },
+      },
+      ctx,
+    );
+    expect(capture?.title).toContain("We have been on a mission.");
+    expect(capture?.description).toContain("We have been on a mission.");
+    expect(capture?.card).toMatchObject({
+      url: "https://x.com/i/article/123",
+      title: "Architecture article",
+      description: "Article introduction.",
+      imageUrl: "https://pbs.twimg.com/media/cover.jpg",
+    });
+    expect(capture?.author?.handle).toBe("mo");
+    expect(adapt({ tweetResponses: [body] }, ctx)?.card).toMatchObject({
+      url: "https://x.com/i/article/123",
+      title: "Architecture article",
+      description: "Article introduction.",
+    });
+  });
+
+  it("supplements a hooked article while preserving tweet metadata", async () => {
+    const raw = await runOnPostPage("42", {
+      captures: [
+        {
+          status: 200,
+          body: tweetResultByRestId.replace(
+            '"__typename":"Tweet"',
+            '"__typename":"Tweet","article":{"article_results":{"result":{}}}',
+          ),
+        },
+      ],
+      html: '<meta name="twitter:creator" content="@alice"><h1 data-article-part="title">Article headline</h1><div data-article-part="body"><p>Article introduction.</p></div>',
+    });
+    if (!raw) throw new Error("Missing article page");
+    expect(adapt(raw, ctx)).toMatchObject({
+      title: "Article headline",
+      description: "Article introduction.",
+      author: { handle: "mo", name: "Mo" },
+      media: [
+        { url: "https://pbs.twimg.com/media/Pic.jpg?name=orig", type: "image" },
+      ],
+      metrics: { likes: 12 },
+    });
+  });
+
+  it("uses the article page when X supplies no readable tweet", async () => {
+    const raw = await runOnPostPage("42", {
+      html: '<meta name="twitter:creator" content="@alice"><h1 data-article-part="title">Article headline</h1><div data-article-part="body"><p>Article introduction.</p></div>',
+    });
+    expect(adapt(raw, ctx)).toMatchObject({
+      title: "Article headline",
+      description: "Article introduction.",
+      author: { handle: "alice" },
+      media: [],
+    });
+  });
+
+  it("keeps ordinary hooked posts without using article page metadata", async () => {
+    const raw = await runOnPostPage("42", {
+      captures: [{ status: 200, body: tweetResultByRestId }],
+      html: '<h1 data-article-part="title">Unrelated article</h1>',
+    });
+    expect(raw).toEqual({ tweetResponses: [tweetResultByRestId] });
+  });
+
   it("reads the server-rendered post when the hook caught a response it can't parse", async () => {
     const raw = await runOnPostPage("42", {
       captures: [unreadableHooked],

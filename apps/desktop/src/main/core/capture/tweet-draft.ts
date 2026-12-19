@@ -15,6 +15,7 @@ export interface TweetDraft {
   url: string;
   text?: string;
   title?: string;
+  description?: string;
   author?: CaptureAuthor;
   publishedAt?: string;
   lang?: string;
@@ -49,7 +50,8 @@ export function captureFromTweetDraft(draft: TweetDraft, depth = 0): Capture {
     media: draft.media,
   };
   if (title) capture.title = title;
-  if (draft.text) capture.description = draft.text;
+  const description = draft.description ?? draft.text;
+  if (description) capture.description = description;
   if (author) capture.author = author;
   if (draft.publishedAt) capture.publishedAt = draft.publishedAt;
   if (draft.lang) capture.lang = draft.lang;
@@ -112,6 +114,8 @@ export interface RichPostDraft {
   id: string;
   url: string;
   text: string;
+  title?: string;
+  description?: string;
   author: {
     handle: string;
     name: string;
@@ -143,6 +147,8 @@ export function draftFromRichPost(rich: RichPostDraft): TweetDraft {
     author,
     media: rich.media.map(mediaFromRich),
   };
+  if (rich.title) draft.title = rich.title;
+  if (rich.description) draft.description = rich.description;
   if (rich.publishedAt) draft.publishedAt = rich.publishedAt;
   if (rich.metrics) draft.metrics = rich.metrics;
   if (rich.quoted) draft.quoted = draftFromRichPost(rich.quoted);

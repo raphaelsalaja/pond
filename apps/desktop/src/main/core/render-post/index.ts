@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { RenderedPost, XPost } from "@pond/render";
 import type { Capture } from "@pond/schema/raw";
 import type { TweetCardData } from "@shared/tweet-card";
+import { twitterArticleId } from "@shared/twitter-article-url";
 import { app, utilityProcess } from "electron";
 import log from "electron-log/main.js";
 import { resolveMainOut } from "../../lib/resolve-preload";
@@ -141,6 +142,7 @@ export async function renderXPostPng(
   scheme: "light" | "dark",
 ): Promise<RenderedPost | null> {
   if (!capture) return null;
+  if (capture.card?.url && twitterArticleId(capture.card.url)) return null;
   const post = captureToXPost(capture, fallbackAuthor);
   if (!post) return null;
   const renderHost = getHost();
