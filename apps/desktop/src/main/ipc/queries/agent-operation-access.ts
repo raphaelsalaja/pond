@@ -251,6 +251,7 @@ export const queryOperationAccess = {
   "saves.batchRename": "review",
   "saves.batchEditExtension": "review",
   "saves.bulkEdit": "bulkEdit",
+  "saves.setDerived": "derivedItems",
   "saves.classifyLabels": "hidden",
   "saves.classifyUrl": "read",
   "saves.clipEmbeddings": "hidden",

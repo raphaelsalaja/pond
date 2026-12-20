@@ -1,3 +1,4 @@
+import { AGENT_DERIVED_MODEL_PREFIX } from "@shared/derived-text";
 import log from "electron-log/renderer";
 import {
   buildPondUrl,
@@ -32,6 +33,8 @@ export const transcriptEnricher: Enricher = {
     if (save.status !== "complete" || save.deletedAt !== null) {
       return false;
     }
+    if (save.transcriptModel?.startsWith(AGENT_DERIVED_MODEL_PREFIX))
+      return false;
     if (!isAudioVisual(save)) {
       return false;
     }

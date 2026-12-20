@@ -68,6 +68,7 @@ describe("OCR enricher", () => {
       false,
     );
     expect(enricher.eligible(save("florence:v2"), gemmaPrefs)).toBe(true);
+    expect(enricher.eligible(save("agent:test-model"), gemmaPrefs)).toBe(false);
     expect(
       enricher.eligible(save("lmstudio/gemma4:e4b:ocr:v1"), gemmaPrefs),
     ).toBe(false);

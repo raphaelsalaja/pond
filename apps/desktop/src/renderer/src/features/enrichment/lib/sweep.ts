@@ -1,5 +1,9 @@
 import { isManualSensitiveDecision } from "@pond/schema/content-safety";
 import {
+  AGENT_DERIVED_MODEL_PREFIX,
+  DERIVED_TEXT_FIELDS,
+} from "@shared/derived-text";
+import {
   enrichmentCooldownFactor,
   enrichmentRestMs,
   enrichmentSuspended,
@@ -231,6 +235,15 @@ async function persist(enricher: Enricher, save: Save): Promise<void> {
     return;
   }
   const current = pool.get(save.id);
+  if (
+    DERIVED_TEXT_FIELDS.some(
+      ([text, model]) =>
+        current?.[model]?.startsWith(AGENT_DERIVED_MODEL_PREFIX) &&
+        result.derived?.[text] !== undefined,
+    )
+  ) {
+    return;
+  }
   /** Classification may still be running when the user corrects the Save. */
   if (
     enricher.id === "sensitive-content" &&

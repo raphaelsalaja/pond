@@ -20,6 +20,8 @@ const descriptions = new Map<string, string>(
       "List available models from configured AI providers.",
     "saves.bulkEdit":
       "Edit rating, favorite or tags, move Saves through the Inbox (add, mark processed, snooze until a time, or remove), trash, restore, or permanently delete explicitly selected Saves. Pass exact IDs and an operation. Purge is permanent; trash is recoverable.",
+    "saves.setDerived":
+      "Set captions, text in images, or transcripts on selected Saves. Pond keeps agent-provided text when local models run.",
     "saves.createManual":
       "Create a Save from a title, URL, note, tags, and optional local files.",
     "saves.createBlankDocument":

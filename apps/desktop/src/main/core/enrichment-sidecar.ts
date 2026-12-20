@@ -1,7 +1,7 @@
 import { access } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { saves as savesTable } from "@pond/schema/db";
-import type { NewSave, Save } from "@pond/schema/db";
+import type { Save } from "@pond/schema/db";
 import { and, eq, gt, isNotNull, or, sql } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { z } from "zod";
@@ -13,32 +13,7 @@ import {
 import { ENRICHMENT_FILE, INFO_FILE } from "../lib/library-format";
 import { nextTurn } from "../lib/next-turn";
 import { saveDirIn, saveFile } from "../paths";
-
-const ENRICHMENT_KEYS = [
-  "phash",
-  "blurhash",
-  "caption",
-  "captionModel",
-  "ocrText",
-  "ocrModel",
-  "transcript",
-  "transcriptModel",
-  "aesthetic",
-  "aestheticModel",
-  "sensitiveScore",
-  "sensitiveModel",
-  "autoTitleModel",
-  "suggestedTags",
-  "suggestedTagsModel",
-  "dominantColors",
-] as const satisfies ReadonlyArray<keyof Save>;
-
-type EnrichmentKey = (typeof ENRICHMENT_KEYS)[number];
-export type EnrichmentFields = Partial<Pick<Save, EnrichmentKey>>;
-
-export function patchTouchesEnrichment(patch: Partial<NewSave>): boolean {
-  return ENRICHMENT_KEYS.some((key) => patch[key] !== undefined);
-}
+import type { EnrichmentFields } from "./enrichment-fields";
 
 function sidecarPath(id: string, root?: string): string {
   return root
@@ -49,6 +24,7 @@ function sidecarPath(id: string, root?: string): string {
 export async function writeEnrichmentSidecar(
   save: Save,
   root?: string,
+  required = false,
 ): Promise<void> {
   const data: EnrichmentFields = {};
   if (save.phash) {
@@ -101,10 +77,14 @@ export async function writeEnrichmentSidecar(
   const file = sidecarPath(save.id, root);
   try {
     /** A folder without its record was purged, possibly on another computer. Writing here would recreate it. */
-    if (!(await fileExists(join(dirname(file), INFO_FILE)))) return;
+    if (!(await fileExists(join(dirname(file), INFO_FILE)))) {
+      if (required) throw new Error("The Save metadata is missing.");
+      return;
+    }
     if (Object.keys(data).length === 0 && !(await fileExists(file))) return;
     await writeBundleJsonAsync(file, data);
   } catch (error) {
+    if (required) throw error;
     log.warn("[pond enrichment] sidecar write failed", save.id, error);
   }
 }

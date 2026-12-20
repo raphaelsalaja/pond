@@ -40,6 +40,8 @@ import {
   EMBEDDING_INPUT_FIELDS,
   withEmbeddingInputCheck,
 } from "./embedding-input";
+import { patchTouchesEnrichment } from "./enrichment-fields";
+import { writeEnrichmentSidecar } from "./enrichment-sidecar";
 import {
   replaceFolderMemberships,
   writeFolderMemberships,
@@ -360,6 +362,20 @@ async function applyToDisk(tx: Transaction): Promise<void> {
         tx.files ?? [],
       );
       if (patched) {
+        if (patchTouchesEnrichment(tx.patch)) {
+          const db = await getDb();
+          const row = db
+            .select()
+            .from(savesTable)
+            .where(eq(savesTable.id, tx.id))
+            .get();
+          if (!row) throw new Error("The Save no longer exists.");
+          await writeEnrichmentSidecar(
+            { ...row, ...tx.patch },
+            libraryRoot(),
+            true,
+          );
+        }
         if (tx.titleLock) setUserTitleLock(tx.id, tx.titleLock.after);
         return;
       }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_CAPTION_CHARACTERS, MAX_OCR_CHARACTERS } from "./derived-text";
 import type { UndoableChange } from "./query-contracts-shared";
 
 export const TagNameSchema = z.string().trim().min(1);
@@ -46,9 +47,41 @@ export const BulkEditSchema = z.object({
   ]),
 });
 export type BulkEdit = z.infer<typeof BulkEditSchema>;
+
+const DerivedItemSchema = z
+  .strictObject({
+    id: z.string().trim().min(1),
+    caption: z.string().trim().min(1).max(MAX_CAPTION_CHARACTERS).optional(),
+    ocrText: z.string().trim().min(1).max(MAX_OCR_CHARACTERS).optional(),
+    transcript: z.string().trim().min(1).max(64_000).optional(),
+  })
+  .refine(
+    ({ caption, ocrText, transcript }) =>
+      caption !== undefined ||
+      ocrText !== undefined ||
+      transcript !== undefined,
+    "Provide a caption, text in images, or a transcript.",
+  );
+
+export const SetDerivedSchema = z.strictObject({
+  model: z.string().trim().min(1).max(100),
+  items: z
+    .array(DerivedItemSchema)
+    .min(1)
+    .max(100)
+    .refine(
+      (items) => new Set(items.map(({ id }) => id)).size === items.length,
+      "Provide each Save ID once.",
+    ),
+});
+
+export type SetDerived = z.infer<typeof SetDerivedSchema>;
+
 export interface BulkQueryInputs {
   "saves.bulkEdit": BulkEdit;
+  "saves.setDerived": SetDerived;
 }
 export interface BulkQueryResults {
   "saves.bulkEdit": { changed: number } & UndoableChange;
+  "saves.setDerived": { changed: number } & UndoableChange;
 }

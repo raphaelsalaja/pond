@@ -4,10 +4,15 @@ import { join } from "node:path";
 import { saves } from "@pond/schema/db";
 import type { Transaction } from "@pond/schema/tx";
 import Database from "better-sqlite3";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeDb, getDb } from "../db";
+import { bulkQueries } from "../ipc/queries/bulk";
+import { savesMutationQueries } from "../ipc/queries/saves-mutation";
 import { invalidatePaths, resolvePaths } from "../paths";
+import { readEnrichmentSidecar } from "./enrichment-sidecar";
 import { executeBatch } from "./executor";
+import { redoLatest, undoLatest } from "./undo";
 
 function nativeAvailable(): boolean {
   try {
@@ -126,5 +131,80 @@ describe.skipIf(!nativeAvailable())("bulk edits", () => {
       ids.map((id): Transaction => ({ kind: "untrash", model: "save", id })),
     );
     expect(trashed()).toBe(0);
+  });
+
+  it("writes agent text to the index and sidecar, with Undo and Redo", async () => {
+    const id = "derived-save";
+    await executeBatch([create(id)]);
+    const setDerived = bulkQueries["saves.setDerived"];
+    const text = {
+      caption: "A red bicycle.",
+      ocrText: "SALE",
+      transcript: "See you tomorrow.",
+    };
+    const stamped = {
+      ...text,
+      captionModel: "agent:test-model",
+      ocrModel: "agent:test-model",
+      transcriptModel: "agent:test-model",
+    };
+    const input = { model: "test-model", items: [{ id, ...text }] };
+    const db = await getDb();
+    const read = () => db.select().from(saves).where(eq(saves.id, id)).get();
+    const search = db.$raw.prepare(
+      "SELECT id FROM saves_fts WHERE saves_fts MATCH ?",
+    );
+    const match = "caption:bicycle AND ocr_text:sale AND transcript:tomorrow";
+    expect(search.get(match)).toBeUndefined();
+    await expect(setDerived(input)).resolves.toEqual({
+      changed: 1,
+      undoId: expect.any(String),
+    });
+    expect(read()).toMatchObject(stamped);
+    expect(search.get(match)).toEqual({ id });
+    await expect(readEnrichmentSidecar(id)).resolves.toMatchObject(stamped);
+    await expect(setDerived(input)).resolves.toEqual({
+      changed: 0,
+      undoId: null,
+    });
+    await savesMutationQueries["saves.patchDerived"]({
+      id,
+      patch: { caption: "Late local result", captionModel: "local-model" },
+    });
+    expect(read()).toMatchObject(stamped);
+    await expect(undoLatest()).resolves.toMatchObject({ ok: true });
+    expect(read()).toMatchObject({
+      caption: null,
+      ocrText: null,
+      transcript: null,
+      captionModel: null,
+    });
+    await expect(readEnrichmentSidecar(id)).resolves.toBeNull();
+    expect(search.get(match)).toBeUndefined();
+    await expect(redoLatest()).resolves.toMatchObject({ ok: true });
+    expect(read()).toMatchObject(stamped);
+    expect(search.get(match)).toEqual({ id });
+    await expect(readEnrichmentSidecar(id)).resolves.toMatchObject(stamped);
+  });
+
+  it("refuses a batch with a Save in Trash before editing another Save", async () => {
+    const active = "derived-active";
+    const trashed = "derived-trashed";
+    await executeBatch([create(active), create(trashed)]);
+    await executeBatch([{ kind: "trash", model: "save", id: trashed }]);
+    await expect(
+      bulkQueries["saves.setDerived"]({
+        model: "test-model",
+        items: [
+          { id: active, caption: "First." },
+          { id: trashed, caption: "Second." },
+        ],
+      }),
+    ).rejects.toThrow("Trash");
+    await expect(readEnrichmentSidecar(active)).resolves.toBeNull();
+    const db = await getDb();
+    expect(
+      db.select().from(saves).where(eq(saves.id, active)).get()?.caption,
+    ).toBeNull();
   });
 });
