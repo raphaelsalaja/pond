@@ -5,6 +5,11 @@ export const search = {
   placeholder: "Search…",
   noResultsTitle: "No Results Found",
   noResultsForTitle: "No Results for “{query}”",
+  noSavesMatchForTitle: "No Saves Match “{query}”",
+  relatedSavesDescription:
+    "Check the spelling or browse the related Saves below.",
+  filteredRelatedSavesDescription:
+    "Nothing matches this search with your filters on, but related Saves are below.",
   searchAndFiltersDescription:
     "Nothing matches this search with your filters on.",
   clearSearchAndFiltersLabel: "Clear Search and Filters",
