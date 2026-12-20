@@ -1,6 +1,6 @@
 import type { InterfaceLanguage } from "@pond/schema/db";
 
-export const LOCALES = ["en", "zh-CN"] as const;
+export const LOCALES = ["en", "zh-CN", "ko"] as const;
 
 export type Locale = (typeof LOCALES)[number];
 
@@ -18,6 +18,7 @@ export function matchLocale(tag: string): Locale | undefined {
   }
   if (parsed.language === "en") return "en";
   if (parsed.language === "zh" && parsed.script === "Hans") return "zh-CN";
+  if (parsed.language === "ko") return "ko";
   return undefined;
 }
 

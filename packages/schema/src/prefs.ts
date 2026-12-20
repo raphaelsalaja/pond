@@ -293,7 +293,7 @@ const windowSlice = z.object({
 });
 
 /** The interface languages Pond ships. `system` follows the operating system's preferred languages. */
-export const INTERFACE_LANGUAGES = ["system", "en", "zh-CN"] as const;
+export const INTERFACE_LANGUAGES = ["system", "en", "zh-CN", "ko"] as const;
 
 export type InterfaceLanguage = (typeof INTERFACE_LANGUAGES)[number];
 

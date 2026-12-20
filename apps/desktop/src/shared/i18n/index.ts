@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { en } from "./en";
+import { ko } from "./ko";
 import { LOCALES } from "./locales";
 import type { Locale } from "./locales";
 import type {
@@ -17,7 +18,7 @@ const ENGLISH: Readonly<Record<string, Readonly<Record<string, Message>>>> = en;
 
 const TRANSLATIONS: Readonly<
   Record<Exclude<Locale, "en">, Readonly<Record<string, AreaEntries>>>
-> = { "zh-CN": zhCN } satisfies Record<
+> = { "zh-CN": zhCN, ko } satisfies Record<
   Exclude<Locale, "en">,
   CatalogTranslation
 >;
