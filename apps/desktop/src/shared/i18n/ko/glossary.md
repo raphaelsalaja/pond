@@ -52,7 +52,7 @@ Every ko string uses these terms, so the same English word never reads two ways.
 | Split View, Side by Side | 분할 보기, 나란히 보기 | |
 | Filmstrip | 하단 썸네일 | Horizontal thumbnail strip below an open Save |
 | File To, File To Ring | 빠른 분류, 빠른 분류 메뉴 | Radial menu for filing Saves into folders |
-| File, Edit, View, Go, Window | 파일, 편집, 보기, 이동, 윈도우 | macOS menu names |
+| File, Edit, View, Go, Window | 파일, 편집, 보기, 이동, 창 | Standard menu names (avoiding `윈도우` so Windows users never confuse it with the OS) |
 | History, Organize, Help | 방문 기록, 정리, 도움말 | |
 | Undo, Redo | 실행 취소, 실행 복귀 | macOS Korean standard |
 | Copy, Cut, Paste, Select All | 복사, 오려두기, 붙여넣기, 모두 선택 | macOS Korean standard |

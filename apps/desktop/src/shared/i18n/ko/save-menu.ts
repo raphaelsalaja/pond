@@ -21,7 +21,7 @@ export const saveMenu = {
   openSaveFailedMessage: "저장 항목을 열 수 없습니다",
   openAllLabel: "모두",
   openSaveLabel: "저장 항목 열기",
-  openInNewWindowLabel: "새 윈도우에서 열기",
+  openInNewWindowLabel: "새 창에서 열기",
   openWithDefaultAppLabel: "기본 앱으로 열기",
   openWithLabel: "다음으로 열기",
   navigateToFolderLabel: "폴더로 이동",

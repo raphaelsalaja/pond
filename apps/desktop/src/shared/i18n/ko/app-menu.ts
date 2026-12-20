@@ -49,7 +49,7 @@ export const appMenu = {
   fileMoveToTrashLabel: "휴지통으로 이동",
   fileRestoreFromTrashLabel: "휴지통에서 복원",
   fileDeleteForeverLabel: "영구 삭제",
-  fileCloseWindowLabel: "윈도우 닫기",
+  fileCloseWindowLabel: "창 닫기",
   fileExitWindowsLabel: "끝내기",
   fileQuitLinuxLabel: "종료",
 
@@ -180,11 +180,11 @@ export const appMenu = {
   syncRefreshAllMetadataLabel: "모든 메타데이터 새로고침",
   syncCancelMetadataRefreshLabel: "메타데이터 새로고침 취소",
 
-  windowMenuLabel: "윈도우",
+  windowMenuLabel: "창",
   windowMinimizeLabel: "최소화",
   windowZoomLabel: "확대/축소",
   windowCloseLabel: "닫기",
-  windowLibraryWindowLabel: "라이브러리 윈도우",
+  windowLibraryWindowLabel: "라이브러리 창",
   windowBringAllToFrontLabel: "모두 앞으로 가져오기",
 
   developerMenuLabel: "개발자",

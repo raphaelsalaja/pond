@@ -5,13 +5,13 @@ export const settingsGeneral = {
   applyFailedTitle: "설정을 적용할 수 없음",
   applyFailedDescription: "다시 시도하거나 Pond를 재시작하세요.",
   sectionTitle: "환경설정",
-  sectionDescriptionMenuBar: "윈도우 동작, 메뉴 막대 및 업데이트를 설정합니다.",
+  sectionDescriptionMenuBar: "창 동작, 메뉴 막대 및 업데이트를 설정합니다.",
   sectionDescriptionNotificationArea:
-    "윈도우 동작, 알림 영역 및 업데이트를 설정합니다.",
+    "창 동작, 알림 영역 및 업데이트를 설정합니다.",
 
   languageGroupTitle: "언어",
   languageTitle: "언어",
-  languageDescription: "Pond 윈도우와 메뉴에 표시할 언어입니다.",
+  languageDescription: "Pond 창과 메뉴에 표시할 언어입니다.",
   languageSystemLabel: "시스템 기본값",
 
   startupGroupTitle: "시작",
@@ -25,7 +25,7 @@ export const settingsGeneral = {
   launchAtLoginTitle: "로그인 시 실행",
   launchAtLoginDescription: "로그인할 때 Pond를 자동으로 시작합니다.",
   launchHiddenTitle: "백그라운드에서 실행",
-  launchHiddenDescription: "윈도우를 열지 않고 Pond를 시작합니다.",
+  launchHiddenDescription: "창을 열지 않고 Pond를 시작합니다.",
 
   systemGroupTitle: "시스템",
   proxyTitle: "프록시",
@@ -37,18 +37,17 @@ export const settingsGeneral = {
   hardwareAccelerationTitle: "하드웨어 가속",
   hardwareAccelerationDescription: "Pond를 재시작한 후 GPU를 사용합니다.",
   dockVisibilityTitle: "Dock 표시",
-  dockVisibilityDescription: "항상 표시하거나 모든 윈도우를 닫으면 숨깁니다.",
+  dockVisibilityDescription: "항상 표시하거나 모든 창을 닫으면 숨깁니다.",
   dockAutomaticLabel: "자동",
   dockAlwaysLabel: "항상 표시",
   markdownDefaultAppTitle: "Pond로 Markdown 파일 열기",
   markdownQuickLookTitle: "Markdown 훑어보기",
 
-  windowGroupTitle: "윈도우",
-  restorePositionTitle: "윈도우 위치 복원",
+  windowGroupTitle: "창",
+  restorePositionTitle: "창 위치 복원",
   restorePositionDescription: "마지막으로 닫은 위치에서 Pond를 다시 엽니다.",
   closeToTrayTitle: "닫아도 백그라운드 실행 유지",
-  closeToTrayDescription:
-    "종료하기 전까지 윈도우가 닫혀 있어도 계속 불러옵니다.",
+  closeToTrayDescription: "종료하기 전까지 창이 닫혀 있어도 계속 불러옵니다.",
   interfaceZoomTitle: "인터페이스 확대/축소",
   interfaceZoomDescription: "사진이나 동영상의 확대 배율은 바뀌지 않습니다.",
 

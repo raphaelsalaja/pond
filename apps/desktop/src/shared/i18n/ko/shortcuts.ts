@@ -31,7 +31,7 @@ export const shortcuts = {
   librarySearchLabel: "Pond 검색",
   libraryFindLabel: "현재 보기 검색",
   appSettingsLabel: "설정",
-  appCloseWindowLabel: "윈도우 닫기",
+  appCloseWindowLabel: "창 닫기",
 
   viewZoomInLabel: "확대",
   viewZoomOutLabel: "축소",
