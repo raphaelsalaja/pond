@@ -6,7 +6,7 @@ import {
 import { useShellLayout } from "@/features/library/state/shell-layout";
 import { observeSettledSize } from "@/shared/lib/settled-resize";
 
-const MAIN_PADDING_INLINE = 20;
+const MAIN_PADDING_INLINE = 24;
 const GRID_PADDING = MAIN_PADDING_INLINE * 2;
 
 interface PaneWidths {
@@ -37,6 +37,16 @@ export function predictGridWidth(
   return Math.max(
     0,
     measuredWidth + measuredOccupiedWidth - currentOccupiedWidth,
+  );
+}
+
+export function gridContentWidth(viewport: HTMLElement): number {
+  const { paddingLeft, paddingRight } = getComputedStyle(viewport);
+  return Math.max(
+    0,
+    viewport.clientWidth -
+      (Number.parseFloat(paddingLeft) || 0) -
+      (Number.parseFloat(paddingRight) || 0),
   );
 }
 
@@ -90,7 +100,7 @@ function useGridWidth() {
     return observeSettledSize(
       viewport,
       () => {
-        const next = Math.max(0, viewport.offsetWidth - GRID_PADDING);
+        const next = gridContentWidth(viewport);
         const nextOccupiedWidth = measuredOccupiedPaneWidth(viewport);
         setMeasurement((current) =>
           current.measured &&
