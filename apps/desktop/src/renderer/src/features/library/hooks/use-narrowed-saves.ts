@@ -349,6 +349,7 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
     /** Word matches, then the related Saves once every word match is loaded. */
     filtered: retained.rows,
     relatedTotal: related.total,
+    relatedSettled: related.settled,
     relatedCount: relatedAt < 0 ? 0 : retained.rows.length - relatedAt,
     loading: loading || (empty && related.pending),
     settledEmpty: empty && !related.pending,
