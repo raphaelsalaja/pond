@@ -60,6 +60,7 @@ function emptyQueueSummary(): QueueSummary {
     cancelled: 0,
     dead: 0,
     actionable: 0,
+    progressing: 0,
   };
 }
 

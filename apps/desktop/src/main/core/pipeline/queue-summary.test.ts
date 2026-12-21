@@ -31,6 +31,7 @@ describe.skipIf(!nativeSqliteAvailable())("queryQueueSummary", () => {
     saveStatus: string,
     taskStatus: string,
     deletedAt: number | null = null,
+    deferredReason: string | null = null,
   ) {
     sqlite
       .prepare(
@@ -42,10 +43,10 @@ describe.skipIf(!nativeSqliteAvailable())("queryQueueSummary", () => {
       .prepare(
         `INSERT INTO tasks (
           id, save_id, source, op, status, attempts, max_attempts,
-          next_run_at, created_at, updated_at
-        ) VALUES (?, ?, 'twitter', 'harvest_metadata', ?, 0, 5, 0, 0, 0)`,
+          next_run_at, created_at, updated_at, deferred_reason
+        ) VALUES (?, ?, 'twitter', 'harvest_metadata', ?, 0, 5, 0, 0, 0, ?)`,
       )
-      .run(`task-${id}`, id, taskStatus);
+      .run(`task-${id}`, id, taskStatus, deferredReason);
   }
 
   it("leaves completed and trashed saves out of the actionable count", () => {
@@ -55,6 +56,26 @@ describe.skipIf(!nativeSqliteAvailable())("queryQueueSummary", () => {
     seed("trashed", "failed", "blocked", 1);
 
     expect(queryQueueSummary(sqlite).actionable).toBe(2);
+  });
+
+  it("counts only work that progresses on its own as progressing", () => {
+    seed("queued", "ingesting", "pending");
+    seed("retrying", "failed", "pending");
+    seed("backoff", "ingesting", "deferred", null, "retry_backoff");
+    seed("budget", "ingesting", "deferred", null, "source_budget");
+    seed("breaker", "ingesting", "deferred", null, "breaker_open");
+    seed("capacity", "ingesting", "deferred", null, "worker_capacity");
+    seed("unreasoned", "ingesting", "deferred");
+    seed("running", "ingesting", "running");
+    seed("terminal", "failed", "dead");
+    seed("signin", "ingesting", "blocked");
+    seed("pausedqueue", "ingesting", "deferred", null, "queue_paused");
+    seed("pausedsource", "ingesting", "deferred", null, "source_paused");
+    seed("authdefer", "ingesting", "deferred", null, "auth_required");
+
+    const summary = queryQueueSummary(sqlite);
+    expect(summary.actionable).toBe(13);
+    expect(summary.progressing).toBe(8);
   });
 
   it("counts a save once when several of its tasks are active", () => {
