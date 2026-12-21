@@ -46,7 +46,8 @@ export const SETUP_STEPS = Object.freeze([
   {
     name: "Mac ffmpeg and ffprobe binaries",
     script: "fetch-mac-ffmpeg.mjs",
-    // Network-dependent and only needed for video downloads in dev; packaging runs it again in dist.
+    args: ["--dev"],
+    // Network-dependent and only needed for video downloads in dev; packaging runs the full fetch in dist.
     required: false,
   },
   {
@@ -62,7 +63,7 @@ export const SETUP_STEPS = Object.freeze([
 function runScript(step) {
   const result = spawnSync(
     process.execPath,
-    [resolve(appRoot, "scripts", step.script)],
+    [resolve(appRoot, "scripts", step.script), ...(step.args ?? [])],
     {
       cwd: appRoot,
       stdio: "inherit",
