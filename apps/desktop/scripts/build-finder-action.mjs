@@ -9,7 +9,7 @@ buildAppex({
   module: "PondFinderAction",
   name: "Pond Finder Action",
   source: "finder-action",
-  sources: ["ActionRequestHandler.swift"],
+  sources: ["ActionRequestHandler.swift", "FinderItemResolver.swift"],
   entitlements: "action.entitlements",
   bundleSuffix: "FinderAction",
   output: "resources/FinderAction",
