@@ -19,7 +19,25 @@ runs:
     - uses: actions/setup-node@v6
       with:
         node-version-file: .nvmrc
-        cache: pnpm
+
+    # setup-node's pnpm cache saves the whole store. With a global virtual
+    # store, the links tree contains Windows junctions that tar cannot
+    # round-trip. Cache only the content-addressed files; install recreates
+    # the links. Keep these steps inline because post steps lose their
+    # context in doubly nested composite actions.
+    - name: Resolve pnpm store
+      id: pnpm-store
+      shell: bash
+      run: |
+        store_path="$(pnpm store path --silent | tr -d '\r')"
+        echo "files=${store_path//\\//}/files" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/cache@v6
+      with:
+        path: ${{ steps.pnpm-store.outputs.files }}
+        key: pnpm-cas-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: |
+          pnpm-cas-${{ runner.os }}-${{ runner.arch }}-
 
     - name: Install dependencies
       shell: bash
