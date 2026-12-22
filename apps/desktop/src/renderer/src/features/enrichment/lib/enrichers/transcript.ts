@@ -1,4 +1,4 @@
-import { AGENT_DERIVED_MODEL_PREFIX } from "@shared/derived-text";
+import { CAPTIONS_TRANSCRIPT_MODEL, isAgentStamp } from "@shared/derived-text";
 import log from "electron-log/renderer";
 import {
   buildPondUrl,
@@ -12,8 +12,6 @@ import {
   transcribeAudio,
   whisperModelVersion,
 } from "../whisper";
-
-const CAPTIONS_TRANSCRIPT_MODEL = "captions";
 
 function isAudioVisual(save: Save): boolean {
   const file = pickPrimaryFile(save);
@@ -33,8 +31,7 @@ export const transcriptEnricher: Enricher = {
     if (save.status !== "complete" || save.deletedAt !== null) {
       return false;
     }
-    if (save.transcriptModel?.startsWith(AGENT_DERIVED_MODEL_PREFIX))
-      return false;
+    if (isAgentStamp(save.transcriptModel)) return false;
     if (!isAudioVisual(save)) {
       return false;
     }

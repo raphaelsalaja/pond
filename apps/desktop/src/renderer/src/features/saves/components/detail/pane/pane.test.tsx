@@ -475,6 +475,41 @@ it("clears a sensitive flag from the Sensitivity property", async () => {
   });
 });
 
+it("marks text an agent wrote and clears it", async () => {
+  const current = pool.get("a");
+  if (!current) throw new Error("Missing Save fixture");
+  bridge.use({ tx: async () => undefined });
+  pool.upsert({
+    ...current,
+    caption: "A red bicycle.",
+    captionModel: "agent:test-model",
+    ocrText: "SALE",
+    ocrModel: "local-model",
+  });
+  await act(async () => root.render(<SaveInspector saveId="a" />));
+  const section = (text: string) =>
+    [...host.querySelectorAll("section")].findLast((node) =>
+      node.textContent?.includes(text),
+    );
+  expect(section("A red bicycle.")?.textContent).toContain("Added by Agent");
+  expect(section("SALE")?.textContent).not.toContain("Added by Agent");
+  expect(host.querySelector('[aria-label="Clear Detected Text"]')).toBeNull();
+
+  const clear = host.querySelector<HTMLElement>('[aria-label="Clear Caption"]');
+  if (!clear) throw new Error("Missing Clear Caption");
+  await act(async () => clear.click());
+
+  expect(bridge.spy("tx")).toHaveBeenCalledWith(
+    expect.objectContaining({
+      id: "a",
+      before: { caption: "A red bicycle.", captionModel: "agent:test-model" },
+      patch: { caption: null, captionModel: null },
+    }),
+  );
+  expect(host.textContent).not.toContain("A red bicycle.");
+  expect(host.textContent).toContain("SALE");
+});
+
 it("assigns a mixed folder immediately from the inspector menu", async () => {
   await act(async () =>
     root.render(

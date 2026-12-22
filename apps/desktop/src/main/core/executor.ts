@@ -16,6 +16,7 @@ import { and, eq, sql } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { ulid } from "ulid";
 import { IPC } from "../../shared/constants";
+import { isLockedNote, withoutNoteText } from "../../shared/locked-note";
 import { getDb } from "../db";
 import type { Db } from "../db";
 import { toWireSyncAction } from "../ipc/wire";
@@ -202,6 +203,23 @@ export function executeBatch(
   return withMutationScope(() => executeSerializedBatch(txs, opts));
 }
 
+/**
+ * A locked Note takes no readable text, even from Undo or Redo of a change
+ * made before the lock. The rest of the change still applies.
+ */
+function withoutLockedText(db: Db, tx: Transaction): Array<Transaction> {
+  if (tx.model !== "save" || tx.kind !== "update") return [tx];
+  const patch = withoutNoteText(tx.patch);
+  if (Object.keys(patch).length === Object.keys(tx.patch).length) return [tx];
+  const row = db
+    .select({ files: savesTable.files })
+    .from(savesTable)
+    .where(eq(savesTable.id, tx.id))
+    .get();
+  if (!row || !isLockedNote(row)) return [tx];
+  return Object.keys(patch).length > 0 ? [{ ...tx, patch }] : [];
+}
+
 async function executeSerializedBatch(
   txs: Array<Transaction>,
   opts: ExecuteOptions = {},
@@ -216,10 +234,10 @@ async function executeSerializedBatch(
   const db = await getDb();
   const raw = db.$raw;
 
-  const withBatch = txs.map((tx) => ({
-    ...tx,
-    meta: { ...tx.meta, batchId },
-  }));
+  const withBatch = txs
+    .flatMap((tx) => withoutLockedText(db, tx))
+    .map((tx) => ({ ...tx, meta: { ...tx.meta, batchId } }));
+  if (withBatch.length === 0) return [];
 
   const editsTags = withBatch.some((tx) => isTagModel(tx.model));
   const editsOrganization = withBatch.some(

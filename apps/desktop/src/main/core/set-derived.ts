@@ -4,12 +4,15 @@ import { inArray } from "drizzle-orm";
 import type { SetDerived } from "../../shared/bulk-contracts";
 import {
   AGENT_DERIVED_MODEL_PREFIX,
+  CAPTIONS_TRANSCRIPT_MODEL,
   DERIVED_TEXT_FIELDS,
 } from "../../shared/derived-text";
+import { isLockedNote } from "../../shared/locked-note";
 import { getDb } from "../db";
 import { PondError } from "../lib/pond-error";
 import type { EnrichmentFields } from "./enrichment-fields";
 import { executeBatch, withMutationScope } from "./executor";
+import { AGENT_LOCKED_NOTE } from "./note-lock/agent-scope";
 import { recordBatchForUndo } from "./undo";
 
 export function setDerived(input: SetDerived) {
@@ -19,6 +22,7 @@ export function setDerived(input: SetDerived) {
       .select({
         id: saves.id,
         deletedAt: saves.deletedAt,
+        files: saves.files,
         caption: saves.caption,
         captionModel: saves.captionModel,
         ocrText: saves.ocrText,
@@ -49,6 +53,19 @@ export function setDerived(input: SetDerived) {
         throw new PondError(
           "invalid_request",
           "Restore selected Saves from the Trash before editing them.",
+        );
+      }
+      if (isLockedNote(row)) {
+        throw new PondError("invalid_request", AGENT_LOCKED_NOTE);
+      }
+      if (
+        item.transcript !== undefined &&
+        row.transcript &&
+        row.transcriptModel === CAPTIONS_TRANSCRIPT_MODEL
+      ) {
+        throw new PondError(
+          "invalid_request",
+          `Save ${row.id} already has a transcript from the site's own captions. Leave out its transcript.`,
         );
       }
       const before: EnrichmentFields = {};

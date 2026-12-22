@@ -1,4 +1,5 @@
 import type { ExternalSource } from "@pond/schema/sources";
+import type { DerivedStamps } from "./derived-text";
 import type {
   DuplicateDismissal,
   DuplicateIndexStatus,
@@ -95,7 +96,11 @@ export interface SavesMutationQueryInputs {
     embeddingModel: string | null;
     embeddingInput: string | null;
   };
-  "saves.patchDerived": { id: string; patch: SavesDerivedPatch };
+  "saves.patchDerived": {
+    id: string;
+    patch: SavesDerivedPatch;
+    replaces?: DerivedStamps;
+  };
   "saves.ensureTextCover": { id: string; force?: boolean };
   "saves.mergeDuplicates": { keepId: string; ids: Array<string> };
   "saves.split": { ids: Array<string> };

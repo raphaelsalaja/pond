@@ -5,13 +5,16 @@ import { saves } from "@pond/schema/db";
 import { EXTERNAL_SOURCE_IDS } from "@pond/schema/sources";
 import type { Transaction } from "@pond/schema/tx";
 import { classifyLibraryFile } from "@shared/file-format";
-import { SavesDerivedPatchSchema } from "@shared/saves-contracts-shared";
+import {
+  DerivedStampsSchema,
+  SavesDerivedPatchSchema,
+} from "@shared/saves-contracts-shared";
 import { decodeTextBytes } from "@shared/text-encoding";
 import { eq, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import {
-  AGENT_DERIVED_MODEL_PREFIX,
   DERIVED_TEXT_FIELDS,
+  withoutAgentHeld,
 } from "../../../shared/derived-text";
 import { DUPLICATE_RELATIONS } from "../../../shared/duplicate-contracts";
 import type { QueryResult } from "../../../shared/query-contracts";
@@ -234,7 +237,11 @@ export const savesMutationQueries = {
   ),
 
   "saves.patchDerived": query(
-    z.object({ id: StringParam, patch: SavesDerivedPatchSchema.catch({}) }),
+    z.object({
+      id: StringParam,
+      patch: SavesDerivedPatchSchema.catch({}),
+      replaces: DerivedStampsSchema.optional(),
+    }),
     async (params): Promise<QueryResult<"saves.patchDerived">> => {
       if (!params.id) {
         return SAVE_NOT_FOUND;
@@ -243,7 +250,7 @@ export const savesMutationQueries = {
         return { ok: false, error: "Nothing to update." };
       }
       return withMutationScope(async () => {
-        const patch = { ...params.patch };
+        let patch = params.patch;
         /** A local model can finish after an agent has already written the result. */
         if (
           DERIVED_TEXT_FIELDS.some(
@@ -260,12 +267,8 @@ export const savesMutationQueries = {
             .from(saves)
             .where(eq(saves.id, params.id))
             .get();
-          for (const [text, model] of DERIVED_TEXT_FIELDS) {
-            if (current?.[model]?.startsWith(AGENT_DERIVED_MODEL_PREFIX)) {
-              delete patch[text];
-              delete patch[model];
-            }
-          }
+          if (current)
+            patch = withoutAgentHeld(patch, current, params.replaces);
           if (Object.keys(patch).length === 0) return { ok: true };
         }
         const updated = await persistSave(params.id, patch, {

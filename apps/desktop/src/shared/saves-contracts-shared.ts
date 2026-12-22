@@ -62,6 +62,13 @@ export const SavesDerivedPatchSchema = z.object({
   suggestedTagsModel: DerivedText,
 });
 
+/** Agent stamps a person asked to replace, per field. */
+export const DerivedStampsSchema = z.object({
+  captionModel: DerivedText,
+  ocrModel: DerivedText,
+  transcriptModel: DerivedText,
+});
+
 export type SavesDerivedPatch = z.infer<typeof SavesDerivedPatchSchema>;
 
 export interface SavesImportCounts {

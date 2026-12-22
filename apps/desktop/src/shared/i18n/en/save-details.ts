@@ -29,6 +29,8 @@ export const saveDetails = {
   detectedTextLabel: "Detected Text",
   copyTextLabel: "Copy {title}",
   textCopiedMessage: "Copied {title}",
+  clearTextLabel: "Clear {title}",
+  agentTextLabel: "Added by Agent",
   mentionedInLabel: "Mentioned In",
   excerptsLabel: "Excerpts",
   excerptName: "Excerpt",

@@ -25,6 +25,8 @@ export const saveDetails = {
   detectedTextLabel: "识别的文本",
   copyTextLabel: "复制{title}",
   textCopiedMessage: "已复制{title}",
+  clearTextLabel: "清除{title}",
+  agentTextLabel: "由智能体添加",
   mentionedInLabel: "被提及于",
   excerptsLabel: "摘录",
   excerptName: "摘录",

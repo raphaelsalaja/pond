@@ -28,6 +28,7 @@ import { decodeTextBytes } from "../../../shared/text-encoding";
 import { getDb } from "../../db";
 import { INFO_FILE } from "../../lib/library-format";
 import { saveDir, saveFile, thumbnailCacheRoot } from "../../paths";
+import { readEnrichmentSidecar } from "../enrichment-sidecar";
 import { serialized } from "../note-file";
 import { lockedNoteWhere } from "../note-saves";
 import { prepareNoteVersions } from "../note-versions";
@@ -62,6 +63,12 @@ const BODY_DERIVED: Partial<Save> = {
   embeddingInput: null,
   suggestedTags: null,
   suggestedTagsModel: null,
+  caption: null,
+  captionModel: null,
+  ocrText: null,
+  ocrModel: null,
+  transcript: null,
+  transcriptModel: null,
 };
 
 /** Keys the change log may hold a Note's words under. */
@@ -70,6 +77,9 @@ const LOGGED_BODY_KEYS = [
   "$.embedding",
   "$.embeddingInput",
   "$.suggestedTags",
+  "$.caption",
+  "$.ocrText",
+  "$.transcript",
 ];
 
 async function loadRow(id: string): Promise<Save | null> {
@@ -320,6 +330,17 @@ async function infoHoldsText(id: string): Promise<boolean> {
   }
 }
 
+/** Whether the Note's enrichment sidecar still holds text made from it. */
+async function sidecarHoldsText(id: string): Promise<boolean> {
+  const stored = await readEnrichmentSidecar(id);
+  return Boolean(
+    stored?.caption ||
+    stored?.ocrText ||
+    stored?.transcript ||
+    stored?.suggestedTags,
+  );
+}
+
 /** Finishes a lock that stopped part way: a crash, or a plain file another app held open. */
 async function sweepLockedNote(id: string): Promise<void> {
   const row = await loadRow(id);
@@ -337,8 +358,15 @@ async function sweepLockedNote(id: string): Promise<void> {
     row.embedding,
     row.embeddingInput,
     row.suggestedTags,
+    row.caption,
+    row.ocrText,
+    row.transcript,
   ].some((value) => value !== null);
-  if (rowHoldsText || (await infoHoldsText(id))) {
+  if (
+    rowHoldsText ||
+    (await infoHoldsText(id)) ||
+    (await sidecarHoldsText(id))
+  ) {
     await persistSave(id, BODY_DERIVED, {
       actorReason: "system:lock-note-sweep",
       writeInfo: true,
@@ -351,7 +379,8 @@ async function sweepLockedNote(id: string): Promise<void> {
 /**
  * Looks over every locked Note once, at startup, and removes text a lock
  * that stopped part way left behind: a plain `note.md`, a description in the
- * row or `info.json`, its vector, and the change log's copies.
+ * row or `info.json`, text made from the Note in its enrichment sidecar, its
+ * vector, and the change log's copies.
  */
 export async function sweepLockedNotes(): Promise<void> {
   const db = await getDb();

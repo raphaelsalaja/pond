@@ -17,3 +17,14 @@
   white-space: pre-wrap;
   user-select: text;
 }
+
+.actions {
+  display: flex;
+}
+
+.author {
+  padding: 0 var(--ds-space-lg) var(--ds-space-md);
+  margin: 0;
+  font-size: var(--ds-text-small);
+  color: var(--ds-foreground-secondary);
+}
