@@ -1,3 +1,4 @@
+import { twitterArticleId } from "@shared/twitter-article-url";
 import log from "electron-log/main.js";
 import { z } from "zod";
 
@@ -9,6 +10,16 @@ let envelopeFailureLogged = false;
 
 const scrapedText = z.string().optional().catch(undefined);
 const scrapedNumber = z.number().optional().catch(undefined);
+
+const ArticleMediaSchema = z
+  .object({
+    media_info: z
+      .object({ original_img_url: scrapedText })
+      .optional()
+      .catch(undefined),
+  })
+  .optional()
+  .catch(undefined);
 
 const MediaEntrySchema = z
   .object({
@@ -178,6 +189,28 @@ const TweetNodeSchema = z
       .optional()
       .catch(undefined),
     views: z.object({ count: scrapedText }).optional().catch(undefined),
+    article: z
+      .object({
+        article_results: z
+          .object({
+            result: z
+              .object({
+                title: scrapedText,
+                preview_text: scrapedText,
+                cover_media: ArticleMediaSchema,
+                cover_media_results: z
+                  .object({ result: ArticleMediaSchema })
+                  .optional()
+                  .catch(undefined),
+              })
+              .optional()
+              .catch(undefined),
+          })
+          .optional()
+          .catch(undefined),
+      })
+      .optional()
+      .catch(undefined),
     card: z
       .object({
         legacy: z
@@ -372,6 +405,8 @@ export interface RichTweet {
   bookmarkedAt?: string;
   publishedAt?: string;
   fullText: string;
+  article?: { title?: string; description?: string; imageUrl?: string };
+  linkedArticleUrl?: string;
   author: {
     handle: string;
     name: string;
@@ -469,6 +504,8 @@ function richTweetFromNode(tweet: TweetNode): RichTweet | null {
   const handle = pickAuthorHandle(tweet);
   const avatarUrl = pickAuthorAvatar(tweet);
   const card = pickCard(tweet);
+  const fullText = pickFullText(tweet);
+  const linkedArticleUrl = findLinkedArticle(fullText, tweetId, card?.url);
 
   const author: RichTweet["author"] = {
     handle: handle ?? "",
@@ -482,7 +519,7 @@ function richTweetFromNode(tweet: TweetNode): RichTweet | null {
     url: handle
       ? `https://x.com/${handle}/status/${tweetId}`
       : `https://x.com/i/status/${tweetId}`,
-    fullText: pickFullText(tweet),
+    fullText,
     author,
     media: pickMedia(tweet),
     metrics: pickMetrics(tweet),
@@ -494,6 +531,20 @@ function richTweetFromNode(tweet: TweetNode): RichTweet | null {
     raw: tweet,
   };
   if (card) rich.card = card;
+  if (linkedArticleUrl) rich.linkedArticleUrl = linkedArticleUrl;
+  const article = tweet.article?.article_results?.result;
+  const title = article?.title?.trim();
+  const description = article?.preview_text?.trim();
+  const imageUrl =
+    article?.cover_media_results?.result?.media_info?.original_img_url ??
+    article?.cover_media?.media_info?.original_img_url;
+  if (title || description || imageUrl) {
+    rich.article = {};
+    if (title) rich.article.title = title;
+    if (description) rich.article.description = description;
+    if (imageUrl && /^https?:\/\//i.test(imageUrl))
+      rich.article.imageUrl = imageUrl;
+  }
   const publishedAt = pickPublishedAt(tweet);
   if (publishedAt) rich.publishedAt = publishedAt;
   const replyId =
@@ -512,6 +563,23 @@ function richTweetFromNode(tweet: TweetNode): RichTweet | null {
     };
   }
   return rich;
+}
+
+/** A shared article has its own ID, distinct from the tweet that links to it. */
+function findLinkedArticle(
+  text: string,
+  tweetId: string,
+  cardUrl?: string,
+): string | undefined {
+  const candidates = [
+    ...(text.match(/https?:\/\/[^\s]+/gi) ?? []),
+    ...(cardUrl ? [cardUrl] : []),
+  ];
+  for (const candidate of candidates) {
+    const id = twitterArticleId(candidate);
+    if (id && id !== tweetId) return `https://x.com/i/article/${id}`;
+  }
+  return undefined;
 }
 
 function cardBindings(raw: BindingValues): Map<string, CardBinding> {
@@ -706,7 +774,7 @@ function pickBestVariant(
   return best?.url ?? null;
 }
 
-function upgradeTwimg(url: string): string {
+export function upgradeTwimg(url: string): string {
   try {
     const u = new URL(url);
     if (u.hostname === "pbs.twimg.com") {

@@ -1,5 +1,40 @@
+import type { CaptureLinkCard, CaptureMedia } from "@pond/schema/raw";
 import type { RichPostDraft } from "../../../capture/tweet-draft";
+import { upgradeTwimg } from "./graphql";
 import type { RichTweet } from "./graphql";
+
+interface ArticleTarget {
+  text?: string;
+  title?: string;
+  description?: string;
+  media: Array<Pick<CaptureMedia, "url" | "type">>;
+  card?: CaptureLinkCard;
+}
+
+/** Adds an article X gave no link for: a card beside the post's own words, or the post itself when it has none. */
+export function attachArticle(
+  draft: ArticleTarget,
+  article: NonNullable<RichTweet["article"]>,
+): void {
+  if (hasOwnWords(draft.text ?? "")) {
+    draft.card ??= { domain: "x.com", ...article };
+    return;
+  }
+  if (article.title) draft.title = article.title;
+  if (article.description) draft.description = article.description;
+  if (article.imageUrl) {
+    const cover = upgradeTwimg(article.imageUrl);
+    draft.media = [
+      { url: cover, type: "image" },
+      ...draft.media.filter((m) => imageKey(m.url) !== imageKey(cover)),
+    ];
+  }
+}
+
+/** X writes one image as both `/media/ID.jpg` and `/media/ID?format=jpg`. */
+function imageKey(url: string): string {
+  return url.replace(/\?.*$/, "").replace(/\.(?:jpe?g|png|webp)$/i, "");
+}
 
 /** Builds a capture draft from a tweet read out of X's GraphQL; `fallbackHandle` names the author when the response left the handle out. */
 export function draftFromRichTweet(
@@ -41,8 +76,28 @@ function postDraft(rich: RichTweet, fallbackHandle = ""): RichPostDraft {
     media: rich.media,
     metrics: rich.metrics,
   };
+  if (rich.linkedArticleUrl) {
+    draft.card = {
+      ...rich.card,
+      url: rich.linkedArticleUrl,
+      domain: "x.com",
+    };
+    if (rich.article?.title) draft.card.title = rich.article.title;
+    if (rich.article?.description)
+      draft.card.description = rich.article.description;
+    if (rich.article?.imageUrl) draft.card.imageUrl = rich.article.imageUrl;
+    if (!hasOwnWords(rich.fullText) && draft.card.title)
+      draft.title = draft.card.title;
+  } else if (rich.article) {
+    attachArticle(draft, rich.article);
+  }
   if (rich.quoted) draft.quoted = postDraft(rich.quoted);
-  if (rich.card) draft.card = rich.card;
+  if (rich.card && !rich.linkedArticleUrl) draft.card = rich.card;
   if (rich.publishedAt) draft.publishedAt = rich.publishedAt;
   return draft;
+}
+
+/** Whether a post says anything besides its links. */
+function hasOwnWords(text: string): boolean {
+  return text.replaceAll(/https?:\/\/\S+/gi, "").trim().length > 0;
 }

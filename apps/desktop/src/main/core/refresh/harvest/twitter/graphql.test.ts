@@ -1,5 +1,10 @@
 import type { JsonObject } from "@pond/schema/json";
 import { describe, expect, it } from "vitest";
+import {
+  captureFromTweetDraft,
+  draftFromRichPost,
+} from "../../../capture/tweet-draft";
+import { draftFromRichTweet } from "./draft";
 import { parseBookmarksResponses } from "./graphql";
 
 function tweetEntry(
@@ -60,6 +65,46 @@ function fullTextOf(entry: ReturnType<typeof tweetEntry>) {
 }
 
 describe("parseBookmarksResponses", () => {
+  it("saves the X article title and preview as capture metadata", () => {
+    const entry = tweetEntry("333", "alice", "https://t.co/article", {
+      node: {
+        article: {
+          article_results: {
+            result: {
+              title: "A useful article",
+              preview_text: "An article preview.",
+            },
+          },
+        },
+      },
+    });
+    const rich = parseBookmarksResponses([
+      {
+        url: "https://x.com/i/api/graphql/abc/Bookmarks",
+        body: JSON.stringify({
+          data: {
+            bookmark_timeline_v2: {
+              timeline: {
+                instructions: [
+                  { type: "TimelineAddEntries", entries: [entry] },
+                ],
+              },
+            },
+          },
+        }),
+      },
+    ]).get("333");
+    expect(rich).toBeDefined();
+    if (!rich) throw new Error("Missing tweet");
+    const capture = captureFromTweetDraft(
+      draftFromRichPost(draftFromRichTweet(rich)),
+    );
+    expect(capture).toMatchObject({
+      title: "A useful article",
+      description: "An article preview.",
+    });
+  });
+
   it("reads tweets from a Bookmarks envelope", () => {
     const rich = parseBookmarksResponses([
       {

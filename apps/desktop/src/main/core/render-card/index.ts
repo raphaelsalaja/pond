@@ -328,7 +328,7 @@ export async function renderTweetCardPng(
   scheme: "light" | "dark",
 ): Promise<RenderedPostCard | null> {
   const data = buildTweetCardData(capture, fallbackAuthor);
-  if (!data || (!data.text && (!data.media || data.media.length === 0))) {
+  if (!data || (!data.text && !data.media?.length && !data.card)) {
     return null;
   }
   const native = await renderXPostPng(capture, fallbackAuthor, scheme);
