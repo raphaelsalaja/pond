@@ -6,6 +6,7 @@ import {
   readFile,
   rename,
   rm,
+  stat,
   symlink,
   utimes,
   writeFile,
@@ -76,8 +77,17 @@ function device(
     state,
     engine,
     async write(path, content) {
-      await mkdir(dirname(join(root, path)), { recursive: true });
-      await writeFile(join(root, path), content);
+      const file = join(root, path);
+      await mkdir(dirname(file), { recursive: true });
+      const before = await stat(file).catch(() => null);
+      await writeFile(file, content);
+      /**
+       * Sync finds edits by size and modified time. On a fast Windows disk a test can write a file
+       * in the same clock tick as the sync before it, which no person's edit does.
+       */
+      if (before && (await stat(file)).mtimeMs === before.mtimeMs) {
+        await utimes(file, before.atime, new Date(before.mtimeMs + 2));
+      }
     },
     async read(path) {
       return readFile(join(root, path), "utf8").catch(() => null);

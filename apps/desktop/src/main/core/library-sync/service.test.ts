@@ -17,6 +17,8 @@ const service = createLibrarySyncService({
   appData,
   isOnline: () => true,
   deviceName: "Test",
+  /** `requests-service.test.ts` covers the real settings, which take about half a second a key on a runner. */
+  kdf: { cost: 1024, blockSize: 8, parallelization: 1 },
   secrets: {
     getSecret: async (account) => secrets.get(account) ?? null,
     async setSecret(account, plain) {

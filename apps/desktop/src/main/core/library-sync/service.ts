@@ -18,7 +18,12 @@ import {
   UnsupportedFormatError,
   WrongSecretError,
 } from "@pond/sync";
-import type { LibraryKeys, RemoteStore, SyncEngine } from "@pond/sync";
+import type {
+  DEFAULT_KDF,
+  LibraryKeys,
+  RemoteStore,
+  SyncEngine,
+} from "@pond/sync";
 import log from "electron-log/main.js";
 import type {
   LibrarySyncBucketContents,
@@ -53,6 +58,8 @@ export interface LibrarySyncDeps {
   /** The bucket's S3 API, or the Library's place in Pond Sync. */
   remoteFor(target: LibrarySyncTarget): RemoteStore;
   secrets: SecretStore;
+  /** scrypt settings for a new Library's password. Only tests set it, since `DEFAULT_KDF` is slow on purpose. */
+  kdf?: typeof DEFAULT_KDF;
   /** Holds one SQLite file per synced Library under `sync/`. */
   appData: string;
   isOnline(): boolean;
@@ -434,6 +441,7 @@ export function createLibrarySyncService(deps: LibrarySyncDeps) {
         remote,
         target.libraryId,
         password,
+        deps.kdf,
       );
       await removeState(target.libraryId);
       await configs.write(target.libraryId, {

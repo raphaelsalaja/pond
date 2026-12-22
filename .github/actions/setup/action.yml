@@ -14,6 +14,17 @@ inputs:
 runs:
   using: composite
   steps:
+    # Temp files default to the Windows runner's system disk, where writing one small file with
+    # fsync takes 5 to 7 ms and sometimes stalls for hundreds. Tests that write a Library there hit
+    # Vitest's 5 s timeout. The workspace disk takes about 0.6 ms.
+    - if: runner.os == 'Windows'
+      name: Keep temp files on the workspace disk
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/tmp"
+        echo "TEMP=$RUNNER_TEMP\\tmp" >> "$GITHUB_ENV"
+        echo "TMP=$RUNNER_TEMP\\tmp" >> "$GITHUB_ENV"
+
     - uses: pnpm/action-setup@v6
 
     - uses: actions/setup-node@v6
