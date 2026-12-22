@@ -21,11 +21,6 @@ runs:
         node-version-file: .nvmrc
         cache: pnpm
 
-    - if: runner.os == 'Windows'
-      uses: actions/setup-python@v6
-      with:
-        python-version: "3.13"
-
     - name: Install dependencies
       shell: bash
       env:

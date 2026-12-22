@@ -2,6 +2,9 @@ packages:
   - "apps/*"
   - "packages/*"
 
+virtualStoreType: global
+addMissingPeerTypes: true
+
 # Single source of truth for versions shared across the workspace. Reference
 # with the `catalog:` protocol in each package.json to prevent version drift.
 catalog:
@@ -31,6 +34,7 @@ overrides:
   "brace-expansion@2": "2.1.7"
   "brace-expansion@5": "5.0.12"
   browserslist: "4.29.0"
+  "electron-vite@5>vite:peer": "8"
   "epubjs>@xmldom/xmldom": "0.8.15"
   "esbuild@0.27": "0.28.2"
   "fast-uri@3": "3.1.6"
@@ -46,24 +50,53 @@ overrides:
   "undici@6": "6.28.1"
   "undici@7": "7.29.1"
 
+packageExtensions:
+  # These packages rely on project-level node_modules to resolve modules named
+  # by their public types or runtime code. The global store has no such shared
+  # ancestor, so the dependency edges have to be explicit.
+  "@ai-sdk/provider":
+    dependencies:
+      "@types/json-schema": 7.0.15
+  "@huggingface/transformers":
+    dependencies:
+      onnxruntime-common: 1.30.0
+  metascraper-author:
+    dependencies:
+      metascraper: "*"
+  metascraper-date:
+    dependencies:
+      metascraper: "*"
+  metascraper-description:
+    dependencies:
+      metascraper: "*"
+  metascraper-image:
+    dependencies:
+      metascraper: "*"
+  metascraper-publisher:
+    dependencies:
+      metascraper: "*"
+  metascraper-title:
+    dependencies:
+      metascraper: "*"
+  metascraper-url:
+    dependencies:
+      metascraper: "*"
+  streamdown:
+    dependencies:
+      "@types/hast": ^3.0.5
+
 patchedDependencies:
+  app-builder-lib@26.17.0: patches/app-builder-lib@26.17.0.patch
   # Works out how to decode each column once per query. Drizzle did it again for every cell, about a
   # quarter of the main process's work at launch. Drop this once a release does the same.
   drizzle-orm@0.45.2: patches/drizzle-orm@0.45.2.patch
 
-peerDependencyRules:
-  allowedVersions:
-    "electron-vite@5>vite": "8"
-
 allowBuilds:
-  # Built solely by electron-rebuild in apps/desktop postinstall (Electron ABI).
-  # Letting pnpm run its own node-gyp build produces a plain-Node binary that
-  # clobbers the Electron build and breaks ELECTRON_RUN_AS_NODE tooling.
   # Icon assets pulled in transitively by replaywebpage; its postinstall is
   # funding output only, nothing needs building.
   "@fortawesome/fontawesome-free": false
-  better-sqlite3: false
-  # v13 ships N-API prebuilds; desktop postinstall verifies the aliased module.
+  # v13 ships ABI-stable N-API prebuilds. Neither pnpm nor Pond needs to
+  # compile this package in place.
   better-sqlite3-multiple-ciphers: false
   core-js: false
   electron: true
@@ -80,3 +113,12 @@ allowBuilds:
   sharp: true
 
 minimumReleaseAge: 1440
+permissions:
+  "@cloudflare/oxlint-config":
+    skills: false
+  "@tanstack/react-table":
+    skills: false
+  "@tanstack/router-plugin":
+    skills: false
+  "@ui-sdk/core":
+    skills: false

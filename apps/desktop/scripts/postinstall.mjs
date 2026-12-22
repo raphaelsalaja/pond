@@ -12,11 +12,6 @@ export const SETUP_STEPS = Object.freeze([
     required: true,
   },
   {
-    name: "Electron native module rebuild",
-    script: "rebuild-native.mjs",
-    required: true,
-  },
-  {
     name: "application icon preparation",
     script: "prepare-app-icon.mjs",
     required: false,
@@ -34,8 +29,8 @@ export const SETUP_STEPS = Object.freeze([
     skipEnv: "POND_SKIP_DOCK_ICONS",
   },
   {
-    name: "development Electron branding",
-    script: "patch-electron-name.mjs",
+    name: "development Electron runtime",
+    script: "prepare-dev-electron.mjs",
     required: false,
   },
   {

@@ -45,10 +45,6 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
 
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.13"
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 

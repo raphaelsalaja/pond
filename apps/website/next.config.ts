@@ -25,6 +25,7 @@ const config: NextConfig = {
   /** TypeScript 7 drops the JS compiler API; next build must shell out to tsc. */
   experimental: {
     useTypeScriptCli: true,
+    turbopackDetectGlobalVirtualStore: true,
   },
   /** Pages the redesign removed, sent where their readers now go so links and rankings carry over. */
   async redirects() {
