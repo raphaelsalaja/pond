@@ -140,9 +140,11 @@ void describe("prepareDevElectron", () => {
       plist,
       /<key>CFBundleDisplayName<\/key>\s*<string>Pond<\/string>/,
     );
-    assert.ok(
-      lstatSync(join(dist, "Pond.app/Contents/MacOS/Electron")).mode & 0o111,
-    );
+    if (process.platform !== "win32") {
+      assert.ok(
+        lstatSync(join(dist, "Pond.app/Contents/MacOS/Electron")).mode & 0o111,
+      );
+    }
   });
 
   void it("keys the cache by the Electron version and Pond icon", async () => {
