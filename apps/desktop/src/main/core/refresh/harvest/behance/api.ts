@@ -11,7 +11,7 @@ import {
   NAV_TIMEOUT_MS,
 } from "../../harvest-window/constants";
 import { navigateWithTimeout } from "../../harvest-window/navigation";
-import { leaseWindow } from "../../harvest-window/pool";
+import { leaseProbeWindow } from "../../harvest-window/pool";
 import { sleep } from "../lib/sleep";
 import type {
   ListEntry,
@@ -153,8 +153,11 @@ async function viewerUsername(
 }
 
 /** Fastly sets its challenge cookie from page JavaScript, so one real page load clears it for the session. */
-async function warmBehance(partition: string): Promise<void> {
-  const lease = await leaseWindow("behance", { partition });
+async function warmBehance(
+  partition: string,
+  pace: RequestPace,
+): Promise<void> {
+  const lease = await leaseProbeWindow("behance", partition, pace);
   try {
     await navigateWithTimeout(lease.win, `${WWW}/`, NAV_TIMEOUT_MS);
     await sleep(3000);
@@ -170,7 +173,7 @@ export async function probeBehanceHandle(
   const post = sessionPost(partition, pace);
   let viewer = await viewerUsername(post);
   if (!viewer.ok && viewer.challenge) {
-    await warmBehance(partition);
+    await warmBehance(partition, pace);
     viewer = await viewerUsername(post);
   }
   return viewer.ok ? viewer.username : null;
@@ -257,9 +260,10 @@ export async function harvestBehanceAppreciations(
   partition?: string,
 ): Promise<ListHarvestResult> {
   const jar = partition ?? (await partitionForIngest("behance"));
-  const post = sessionPost(jar, governed("behance"));
+  const pace = governed("behance");
+  const post = sessionPost(jar, pace);
   const first = await readBehanceAppreciations(args, post);
   if (first.ok || !("challenge" in first)) return first;
-  await warmBehance(jar);
+  await warmBehance(jar, pace);
   return readBehanceAppreciations(args, post);
 }

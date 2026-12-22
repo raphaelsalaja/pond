@@ -1,16 +1,22 @@
+import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_SOURCE_SYNC_PREFS } from "@pond/schema/db";
 import type { ExtensionCookie } from "@pond/schema/session";
 import Database from "better-sqlite3";
-import { app, session } from "electron";
+import { app, BrowserWindow, session } from "electron";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeDb, getGlobalDb } from "../db";
 import { invalidatePaths, resolvePaths } from "../paths";
+import { pauseSource, resumeSource } from "./pipeline/rate-governor";
 import { invalidatePrefs } from "./prefs";
 import { importSessionCookies } from "./session-import";
-import { createAccount, partitionForAccount } from "./sync/accounts";
+import {
+  createAccount,
+  getAccount,
+  partitionForAccount,
+} from "./sync/accounts";
 
 interface HeldCookie {
   name: string;
@@ -101,7 +107,15 @@ describe.skipIf(!nativeSqliteAvailable())("reconnecting an Account", () => {
     invalidatePaths();
     resolvePaths(mkdtempSync(join(directory, "library-")));
     Object.assign(session, {
-      fromPartition: (name: string) => ({ cookies: jarFor(name) }),
+      fromPartition: (name: string) => ({
+        cookies: jarFor(name),
+        clearStorageData: async () => {},
+        setUserAgent: () => {},
+        webRequest: {
+          onBeforeRequest: () => {},
+          onBeforeSendHeaders: () => {},
+        },
+      }),
     });
   });
 
@@ -158,5 +172,33 @@ describe.skipIf(!nativeSqliteAvailable())("reconnecting an Account", () => {
       reason: "no_auth_cookies_in_payload",
     });
     expect(jar.list()).toEqual(["user_session=held .github.com"]);
+  });
+
+  it("connects a new Account while its Source is paused", async () => {
+    const page = Object.assign(new EventEmitter(), {
+      setWindowOpenHandler: () => {},
+      setAudioMuted: () => {},
+      getURL: () => "https://www.instagram.com/",
+      loadURL: async () => page.emit("did-finish-load"),
+      executeJavaScript: async () => "janedoe",
+    });
+    Object.defineProperties(BrowserWindow.prototype, {
+      webContents: { configurable: true, value: page },
+      on: { configurable: true, value: () => {} },
+    });
+    await pauseSource("instagram");
+    try {
+      const result = await importSessionCookies("instagram", [
+        cookie("sessionid", "fresh", ".instagram.com"),
+        cookie("ds_user_id", "42", ".instagram.com"),
+      ]);
+      expect(result).toMatchObject({ ok: true, connected: true });
+      expect(await getAccount(result.accountId ?? "")).toMatchObject({
+        handle: "janedoe",
+        identityKey: "42",
+      });
+    } finally {
+      await resumeSource("instagram");
+    }
   });
 });
