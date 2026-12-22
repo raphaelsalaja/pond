@@ -104,7 +104,9 @@ allowBuilds:
   es5-ext: false
   esbuild: true
   ffmpeg-static: true
-  onnxruntime-node: true
+  # CPU binaries ship in the npm package. Its postinstall only downloads
+  # Linux CUDA/TensorRT providers, and Pond only creates CPU sessions.
+  onnxruntime-node: false
   protobufjs: true
   # Native module pulled in transitively by metascraper (via url-regex-safe).
   # Not built: pnpm's node-gyp would emit a plain-Node binary that can't load in
