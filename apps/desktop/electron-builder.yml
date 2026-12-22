@@ -204,15 +204,16 @@ mac:
       - CFBundleTypeName: Pond Library
         CFBundleTypeRole: Viewer
         LSHandlerRank: Owner
-        LSTypeIsPackage: true
         LSItemContentTypes:
           - so.pond.library
     UTExportedTypeDeclarations:
       - UTTypeIdentifier: so.pond.library
         UTTypeDescription: Pond Library
+        # A Library stays a plain folder. Declaring it a package makes iCloud
+        # Drive (and every other file sync service) transfer it as one atomic
+        # item, so nothing inside can download or evict on its own.
         UTTypeConformsTo:
-          - com.apple.package
-          - public.composite-content
+          - public.folder
         UTTypeTagSpecification:
           public.filename-extension:
             - pond
