@@ -15,10 +15,13 @@ export interface EveryCollectionWalk {
     | { ok: true; collections: ReadonlyArray<ImportCollection> }
     | { ok: false; reason: string }
   >;
-  walk: (
-    collections: ReadonlyArray<ImportCollection>,
-  ) => Promise<
-    | { ok: true; entries: Array<CollectionEntry>; reachedEnd: boolean }
+  walk: (collections: ReadonlyArray<ImportCollection>) => Promise<
+    | {
+        ok: true;
+        entries: Array<CollectionEntry>;
+        reachedEnd: boolean;
+        limited?: boolean;
+      }
     | { ok: false; reason: string }
   >;
 }
@@ -48,7 +51,7 @@ export async function walkEveryCollection(
   return {
     collections,
     entries: walked.entries,
-    gap: null,
+    gap: walked.limited ? listGapNote(label, "rate_limited") : null,
     finished: walked.reachedEnd,
   };
 }

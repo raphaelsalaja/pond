@@ -4,7 +4,7 @@ import { AuthRequiredError, SourceBusyError } from "./extractors/errors";
 import { acquire, report } from "./rate-governor";
 
 /** Outlasts the per-minute window, so only a cooldown, a pause, or a spent budget ends a list walk early. */
-const TURN_WAIT_MS = 90_000;
+export const TURN_WAIT_MS = 90_000;
 /** Shared by one Save's requests, so waiting leaves time to send them before the harvest watchdog. */
 const SAVE_WAIT_MS = 30_000;
 

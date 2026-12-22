@@ -12,7 +12,13 @@ import {
   report,
   sourcePausedUntil,
 } from "../../pipeline/rate-governor";
+import { TURN_WAIT_MS } from "../../pipeline/request-pace";
 import { addCollectionEntry } from "../harvest/collection-entries";
+import {
+  formatCollectionResume,
+  parseCollectionResume,
+} from "../harvest/collection-resume";
+import type { PendingCollection } from "../harvest/collection-resume";
 import { buildCosmosListExpression, COSMOS_LIST_URL } from "../harvest/cosmos";
 import {
   buildDribbbleListExpression,
@@ -765,6 +771,8 @@ export async function harvestSourceCollections(
   args: SourceListArgs,
   opts: { partition: string },
 ): Promise<ListHarvestResult> {
+  const walkEach = (harvestOne: Parameters<typeof harvestEachCollection>[3]) =>
+    harvestEachCollection(source, collections, args.resumeCursor, harvestOne);
   switch (source) {
     case "pinterest": {
       const { harvestPinterestBoards } =
@@ -772,14 +780,14 @@ export async function harvestSourceCollections(
       return harvestPinterestBoards(args, collections, opts.partition);
     }
     case "youtube":
-      return harvestEachCollection(source, collections, (collection) =>
+      return walkEach((collection) =>
         harvestYoutubePlaylist(collection.id, args, opts),
       );
     case "instagram":
-      return harvestEachCollection(source, collections, (collection) =>
+      return walkEach((collection, cursor) =>
         harvestSourceList(
           source,
-          { ...args, collectionId: collection.id },
+          { ...args, collectionId: collection.id, resumeCursor: cursor },
           { partition: opts.partition },
         ),
       );
@@ -799,18 +807,23 @@ export async function harvestSourceCollections(
       const byId = new Map(
         listed.collections.map((collection) => [collection.id, collection]),
       );
-      return harvestEachCollection(source, collections, async (collection) => {
+      return walkEach(async (collection, cursor) => {
         const cosmos = byId.get(collection.id);
         if (!cosmos) return { ok: false, reason: "no_match" };
-        return harvestCosmosCollection(args, opts.partition, cosmos);
+        return harvestCosmosCollection(
+          { ...args, resumeCursor: cursor },
+          opts.partition,
+          cosmos,
+        );
       });
     }
     case "tiktok":
-      return harvestEachCollection(source, collections, (collection) =>
+      return walkEach((collection, cursor) =>
         harvestSourceList(
           source,
           {
             ...args,
+            resumeCursor: cursor,
             collectionId: collection.id,
             collectionName: collection.name,
           },
@@ -822,38 +835,74 @@ export async function harvestSourceCollections(
   }
 }
 
-/** Walks collections one at a time; a missing collection is skipped, while a sign-out or rate limit stops the run. */
-async function harvestEachCollection(
+/**
+ * Walks collections one at a time; a missing collection is skipped and a sign-out stops the run. A rate limit
+ * also stops it, but keeps what was read. `resumeCursor` names the collections the next run still has to read.
+ */
+export async function harvestEachCollection(
   source: Source,
   collections: ReadonlyArray<ImportCollection>,
-  harvestOne: (collection: ImportCollection) => Promise<ListHarvestResult>,
+  resumeCursor: string | undefined,
+  harvestOne: (
+    collection: ImportCollection,
+    cursor: string | undefined,
+  ) => Promise<ListHarvestResult>,
 ): Promise<ListHarvestResult> {
+  const cursors = new Map(
+    parseCollectionResume(resumeCursor).map(({ id, cursor }) => [id, cursor]),
+  );
+  const resumed = collections.filter(({ id }) => cursors.has(id));
+  const queue = resumed.length > 0 ? resumed : collections;
   const entries = new Map<string, ListEntry>();
-  let reachedEnd = true;
+  const pending: Array<PendingCollection> = [];
+  let canContinue = false;
   let failed: Extract<ListHarvestResult, { ok: false }> | null = null;
-  for (const collection of collections) {
-    const result = await harvestOne(collection);
+  let limited = false;
+  for (const collection of queue) {
+    const startedAt = cursors.get(collection.id) ?? "";
+    /** Opening the next collection would hold everything read so far until the Source is free again. */
+    limited ||=
+      entries.size > 0 && sourcePausedUntil(source) - Date.now() > TURN_WAIT_MS;
+    if (limited) {
+      pending.push({ id: collection.id, cursor: startedAt });
+      continue;
+    }
+    const result = await harvestOne(collection, startedAt || undefined);
     if (!result.ok) {
-      if (
-        result.reason === "auth_required" ||
-        result.reason === "rate_limited"
-      ) {
-        return result;
+      if (result.reason === "auth_required") return result;
+      pending.push({ id: collection.id, cursor: startedAt });
+      if (result.reason === "rate_limited") {
+        if (entries.size === 0) return result;
+        limited = true;
+        continue;
       }
       log.warn(
         `[pond list] ${source} collection ${collection.id} failed: ${result.reason}`,
       );
       failed = result;
-      reachedEnd = false;
       continue;
     }
     for (const entry of result.entries) {
       addCollectionEntry(entries, entry.sourceId, entry, collection.id);
     }
-    reachedEnd &&= result.reachedEnd;
+    if (!result.reachedEnd) {
+      pending.push({ id: collection.id, cursor: result.resumeCursor ?? "" });
+      canContinue ||= Boolean(result.resumeCursor);
+    }
   }
-  if (failed && entries.size === 0) return failed;
-  return { ok: true, entries: [...entries.values()], reachedEnd };
+  /** A failed continuation succeeds empty, so the run forgets its place instead of retrying only this. */
+  if (failed && entries.size === 0 && resumed.length === 0) return failed;
+  const walked: Extract<ListHarvestResult, { ok: true }> = {
+    ok: true,
+    entries: [...entries.values()],
+    reachedEnd: pending.length === 0,
+  };
+  /** When every unfinished collection would only fail again, the next run reads them all, so one that's gone can't hold up the rest. */
+  if (limited || canContinue) {
+    walked.resumeCursor = formatCollectionResume(pending);
+  }
+  if (limited) walked.limited = true;
+  return walked;
 }
 
 export async function harvestInstagramLikedList(
