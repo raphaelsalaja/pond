@@ -68,6 +68,17 @@ function fallbackWidth(occupiedWidth: number, paneWidthScale: number): number {
   );
 }
 
+export function estimatedMeasurement(
+  occupiedWidth: number,
+  paneWidthScale: number,
+): GridMeasurement {
+  return {
+    measured: false,
+    occupiedWidth: occupiedWidth * paneWidthScale,
+    width: fallbackWidth(occupiedWidth, paneWidthScale),
+  };
+}
+
 function measuredOccupiedPaneWidth(viewport: HTMLElement): number {
   const shell = viewport.closest("[data-slot=window]");
   let width = 0;
@@ -93,11 +104,9 @@ function useGridWidth() {
     detailsWidth,
   });
   const paneWidthScale = 1 / useInterfaceZoom();
-  const [measurement, setMeasurement] = useState<GridMeasurement>(() => ({
-    measured: false,
-    occupiedWidth,
-    width: fallbackWidth(occupiedWidth, paneWidthScale),
-  }));
+  const [measurement, setMeasurement] = useState<GridMeasurement>(() =>
+    estimatedMeasurement(occupiedWidth, paneWidthScale),
+  );
 
   useLayoutEffect(() => {
     const viewport = document.querySelector<HTMLElement>(

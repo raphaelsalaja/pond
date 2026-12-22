@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  estimatedMeasurement,
   gridContentWidth,
   occupiedPaneWidth,
   predictGridWidth,
@@ -19,6 +20,19 @@ describe("grid width prediction", () => {
     expect(predictGridWidth(331.5, 312, 624, 0.5)).toBe(331.5);
     expect(predictGridWidth(1470, 1248, 624, 2)).toBe(1470);
   });
+
+  it.each([0.5, 1, 2])(
+    "estimates the first width with the panes at a scale of %s",
+    (scale) => {
+      const first = estimatedMeasurement(100, scale);
+      const rail = 64 * Math.max(1, scale);
+      const padding = 48;
+
+      expect(
+        predictGridWidth(first.width, first.occupiedWidth, 100, scale),
+      ).toBe(window.innerWidth - rail - 100 * scale - padding);
+    },
+  );
 
   it("measures the content box inside the scroller padding", () => {
     const viewport = document.createElement("div");
