@@ -66,7 +66,7 @@ async function loadTrayStatus(inflight: number): Promise<TrayStatusInput> {
   return {
     libraryName: await libraryDisplayName(),
     active: Number(activeRow?.n ?? 0),
-    ingesting: queue?.actionable ?? 0,
+    ingesting: queue?.progressing ?? 0,
     inflight: queue?.running ?? inflight,
   };
 }
