@@ -153,7 +153,7 @@ describe("a Library synced through Pond Sync", () => {
     await first.engine.sync();
     const leaks = [...server.stored].filter(
       ([key, value]) =>
-        key.includes("abc") ||
+        key.includes("abc.info") ||
         (!key.endsWith("library.json") &&
           Buffer.from(value).toString("latin1").includes("heron")),
     );

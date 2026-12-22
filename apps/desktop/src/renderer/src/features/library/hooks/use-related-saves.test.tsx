@@ -258,9 +258,11 @@ describe("related Saves in the Library search", () => {
     await open({ semanticSearch: true });
     await search("kitchen");
     expect(paging.settledEmpty).toBe(false);
+    expect(paging.relatedSettled).toBe(false);
     expect(paging.loading).toBe(true);
     await act(async () => answers.at(-1)?.([]));
     expect(paging.settledEmpty).toBe(true);
+    expect(paging.relatedSettled).toBe(true);
     expect(paging.loading).toBe(false);
   });
 
@@ -309,8 +311,10 @@ describe("related Saves in the Library search", () => {
     related = async () => ["w2"];
     await search("kitchens", 300);
     expect(ids()).toEqual(["w1", "r1", "r2"]);
+    expect(paging.relatedSettled).toBe(false);
     await wait(700);
     expect(ids()).toEqual(["w1", "r1", "w2"]);
+    expect(paging.relatedSettled).toBe(true);
   });
 
   it("drops an answer for words since changed", async () => {

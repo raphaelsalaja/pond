@@ -30,6 +30,13 @@ void test("classifies desktop setup steps by runtime requirement", () => {
   );
 });
 
+void test("uses the development ffmpeg fetch during installation", () => {
+  const ffmpeg = SETUP_STEPS.find(
+    ({ script }) => script === "fetch-mac-ffmpeg.mjs",
+  );
+  assert.deepEqual(ffmpeg?.args, ["--dev"]);
+});
+
 void test("fails installation when the Electron native rebuild fails", () => {
   const nativeRebuild = SETUP_STEPS.find(
     ({ script }) => script === "rebuild-native.mjs",
