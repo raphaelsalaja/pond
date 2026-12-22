@@ -7,7 +7,7 @@ import { newSaveInboxForTrigger } from "../inbox";
 import { persistSave } from "../persist-save";
 import type { ImportableCookie } from "../refresh/harvest-window/session";
 import { restoreSave } from "../restore-save";
-import { noteEnqueuedSaves } from "../rules/intake";
+import { prepareEnqueuedArrivals } from "../rules/intake";
 import { listAccounts } from "../sync/accounts";
 import {
   enqueueCandidateKey,
@@ -339,8 +339,12 @@ async function enqueueOne(
     opts.trigger ?? "pipeline:enqueue",
     await newSaveInboxForTrigger(opts.trigger),
   );
-  await noteEnqueuedSaves([bundle.save], opts.trigger, opts.accountId);
-  const insertedAction = persistence.insertBundle(bundle);
+  const recordArrivals = await prepareEnqueuedArrivals(
+    [bundle.save],
+    opts.trigger,
+    opts.accountId,
+  );
+  const insertedAction = persistence.insertBundle(bundle, recordArrivals);
   /** Another caller saved this post since the lookup above, so add to that Save instead. */
   if (!insertedAction) return enqueueOne(normalizedUrl, opts);
   broadcastSyncAction(insertedAction);
@@ -432,7 +436,7 @@ async function enqueueMany(
   const bundles = fresh.map((candidate) =>
     createEnqueueBundle(candidate, opts, now, actorReason, inbox),
   );
-  await noteEnqueuedSaves(
+  const recordArrivals = await prepareEnqueuedArrivals(
     bundles.map((bundle) => bundle.save),
     opts.trigger,
     opts.accountId,
@@ -440,6 +444,7 @@ async function enqueueMany(
   const insertedActions = await persistence.insertBundles(
     bundles,
     BULK_INSERT_CHUNK,
+    recordArrivals,
   );
 
   result.createdIds = insertedActions.map((action) => action.modelId);

@@ -67,6 +67,8 @@ import { syncWrittenVectors } from "./vec-index";
 
 interface ExecuteOptions {
   silent?: boolean;
+  /** Writes index rows that must commit together with the batch. */
+  alongside?: (sqlite: Db["$raw"]) => void;
 }
 
 type TagRow = Tag;
@@ -285,6 +287,7 @@ async function executeSerializedBatch(
             return checked;
           });
           const out = recordSyncActions(db, batchId, applied);
+          opts.alongside?.(raw);
           if (editsOrganization) {
             if (organizationReloads.length > 0) liftOrphans(db);
             writeOrganizationBundle(db, root);
