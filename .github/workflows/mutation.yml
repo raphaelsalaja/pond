@@ -12,6 +12,7 @@ on:
     paths:
       - .github/workflows/mutation.yml
       - apps/desktop/stryker.config.mjs
+      - apps/desktop/vitest.mutation.config.ts
 
 permissions:
   contents: read

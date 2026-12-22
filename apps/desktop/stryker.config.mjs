@@ -2,7 +2,7 @@ export default {
   testRunner: "vitest",
   plugins: ["@stryker-mutator/vitest-runner"],
   /** Only shared code is mutated, so only its tests run; the full desktop suite overruns the initial test run. */
-  vitest: { configFile: "vitest.config.ts", dir: "src/shared", related: true },
+  vitest: { configFile: "vitest.mutation.config.ts", related: true },
   mutate: ["src/shared/**/*.ts", "!src/**/*.test.ts", "!src/**/*.d.ts"],
   /** The Vitest config resolves workspace packages relative to this folder, which a copied sandbox would break. */
   inPlace: true,
