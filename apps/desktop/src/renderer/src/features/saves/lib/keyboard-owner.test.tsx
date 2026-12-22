@@ -4,6 +4,7 @@ import {
   collectionOwnsKeyboard,
   controlKeepsKey,
   saveOwnsKeyboard,
+  windowOwnsKeyboard,
 } from "./keyboard-owner";
 
 const nodes: Array<HTMLElement> = [];
@@ -126,4 +127,21 @@ it("lets a preview own Save commands while ordinary dialogs and text editors blo
   dialog.focus();
   dialog.removeAttribute("data-quick-preview");
   expect(saveOwnsKeyboard(key())).toBe(false);
+});
+
+function windowOwns(target: HTMLElement, name: string) {
+  const event = new KeyboardEvent("keydown", { key: name, bubbles: true });
+  target.dispatchEvent(event);
+  return windowOwnsKeyboard(event);
+}
+
+it("gives window commands every key a focused control does not use", () => {
+  const tab = document.createElement("button");
+  surface("role", "tablist").append(tab);
+  expect(windowOwns(tab, "Tab")).toBe(true);
+  expect(windowOwns(tab, "[")).toBe(true);
+  expect(windowOwns(tab, "ArrowRight")).toBe(false);
+  expect(windowOwns(tab, "Enter")).toBe(false);
+  surface("role", "menu");
+  expect(windowOwns(tab, "Tab")).toBe(false);
 });
