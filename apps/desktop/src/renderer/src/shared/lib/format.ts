@@ -102,3 +102,8 @@ export function formatDayMonth(value: number): string {
   const mm = String(d.getMonth() + 1).padStart(2, "0");
   return `${dd}/${mm}`;
 }
+
+/** A web address without its scheme, `www.` or trailing slash, for showing in a narrow row. */
+export function displayUrl(url: string): string {
+  return url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+}

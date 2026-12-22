@@ -2,12 +2,14 @@ import {
   IconArrowUpRight,
   IconCompass,
   IconCopy,
+  IconExternalLink,
   IconMagnifier,
 } from "@pond/icons";
 import { normalizeListKinds } from "@pond/schema/list-kinds";
 import type { MenuItemSpec } from "@pond/ui";
 import { messages } from "@shared/i18n";
 import log from "electron-log/renderer";
+import { openInBrowser } from "@/features/saves/lib/actions";
 import type { DetailRow } from "@/features/saves/lib/detail";
 import { saveLibraryBridge } from "@/features/saves/lib/library-bridge";
 import type { Save } from "@/features/saves/types";
@@ -33,6 +35,13 @@ function openProfile(row: DetailRow): RowAction | null {
   return {
     label: t("openProfileLabel"),
     run: () => void window.pond.openExternal(href),
+  };
+}
+
+function openOriginal(save: Save): RowAction {
+  return {
+    label: saveMenu("openOriginalInBrowserLabel"),
+    run: () => void openInBrowser(save),
   };
 }
 
@@ -122,6 +131,7 @@ function showMatching(row: DetailRow, save: Save): RowAction | null {
 export function primaryRowAction(row: DetailRow, save: Save): RowAction | null {
   if (row.kind === "author") return openProfile(row) ?? showMatching(row, save);
   if (row.kind === "account") return openAccount(row);
+  if (row.kind === "url") return openOriginal(save);
   return showMatching(row, save);
 }
 
@@ -149,6 +159,14 @@ export function buildRowMenu(row: DetailRow, save: Save): Array<MenuItemSpec> {
       label: account.label,
       icon: <IconCompass />,
       onClick: account.run,
+    });
+  }
+  if (row.kind === "url") {
+    const original = openOriginal(save);
+    items.push({
+      label: original.label,
+      icon: <IconExternalLink />,
+      onClick: original.run,
     });
   }
   if (items.length > 0) items.push({ type: "separator" });

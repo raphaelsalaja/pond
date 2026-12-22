@@ -2,6 +2,7 @@ import { IMPORT_ORIGIN_LABELS } from "@pond/schema/import-origin";
 import { messages } from "@shared/i18n";
 import { collectInfoRows } from "@/features/saves/lib/info-rows";
 import { getSourceLabel } from "@/features/saves/lib/source-labels";
+import { isHttpUrl } from "@/features/saves/lib/url-list";
 import type { Save } from "@/features/saves/types";
 import { fieldLabel, presetLabel } from "@/features/search/field-labels";
 import { accountDisplayName, findAccountRef } from "@/features/search/query";
@@ -9,7 +10,7 @@ import type { AccountRef } from "@/features/search/query";
 
 const t = messages("saveDetails");
 
-type RowKind = "author" | "account" | "platform" | "text";
+type RowKind = "author" | "account" | "platform" | "url" | "text";
 
 export interface DetailRow {
   id: string;
@@ -26,7 +27,7 @@ export interface DetailRow {
 const DETAIL_GROUPS = [
   {
     title: "Origin",
-    ids: ["author", "from", "platform", "importedFrom", "list"],
+    ids: ["author", "from", "platform", "url", "importedFrom", "list"],
   },
   {
     title: "File",
@@ -186,6 +187,14 @@ export function collectIdentityRows(
     value: platformLabel(save.source),
     kind: "platform",
   });
+  if (isHttpUrl(save.url)) {
+    rows.push({
+      id: "url",
+      label: fieldLabel("url"),
+      value: save.url,
+      kind: "url",
+    });
+  }
   if (save.importedFrom) {
     rows.push({
       id: "importedFrom",
