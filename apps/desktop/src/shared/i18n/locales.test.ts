@@ -10,6 +10,9 @@ describe("matchLocale", () => {
     ["zh-Hans", "zh-CN"],
     ["zh-Hans-CN", "zh-CN"],
     ["zh-SG", "zh-CN"],
+    ["ko", "ko"],
+    ["ko-KR", "ko"],
+    ["ko-Hang-KR", "ko"],
   ])("reads %s as %s", (tag, locale) => {
     expect(matchLocale(tag)).toBe(locale);
   });
@@ -30,14 +33,17 @@ describe("matchLocale", () => {
 describe("resolveLocale", () => {
   it("uses the chosen language whatever the system prefers", () => {
     expect(resolveLocale("zh-CN", ["en-US"])).toBe("zh-CN");
+    expect(resolveLocale("ko", ["en-US"])).toBe("ko");
     expect(resolveLocale("en", ["zh-Hans-CN"])).toBe("en");
   });
 
   it("follows the first preferred system language Pond speaks", () => {
     expect(resolveLocale("system", ["zh-Hans-CN", "en-US"])).toBe("zh-CN");
+    expect(resolveLocale("system", ["ko-KR", "en-US"])).toBe("ko");
     expect(resolveLocale("system", ["ja-JP", "zh-Hans-CN", "en-US"])).toBe(
       "zh-CN",
     );
+    expect(resolveLocale("system", ["ja-JP", "ko-KR", "en-US"])).toBe("ko");
     expect(resolveLocale("system", ["en-GB", "zh-Hans-CN"])).toBe("en");
   });
 
@@ -60,10 +66,13 @@ describe("formattingLocale", () => {
 
   it("keeps a region that speaks the interface language", () => {
     expect(formattingLocale("zh-CN", "zh-Hans-SG")).toBe("zh-Hans-SG");
+    expect(formattingLocale("ko", "ko-KR")).toBe("ko-KR");
   });
 
   it("formats in the interface language when the region doesn't speak it", () => {
     expect(formattingLocale("zh-CN", "en-US")).toBe("zh-CN");
     expect(formattingLocale("zh-CN", undefined)).toBe("zh-CN");
+    expect(formattingLocale("ko", "en-US")).toBe("ko");
+    expect(formattingLocale("ko", undefined)).toBe("ko");
   });
 });

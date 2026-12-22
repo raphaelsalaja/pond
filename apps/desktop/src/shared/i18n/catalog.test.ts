@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { en } from "./en";
+import { ko } from "./ko";
 import type { Message, TranslatedPlural } from "./types";
 import { zhCN } from "./zh-CN";
 
@@ -9,6 +10,9 @@ const ENGLISH: Readonly<Record<string, Readonly<Record<string, Message>>>> = en;
 const CHINESE: Readonly<
   Record<string, Readonly<Record<string, Entry | undefined>>>
 > = zhCN;
+const KOREAN: Readonly<
+  Record<string, Readonly<Record<string, Entry | undefined>>>
+> = ko;
 
 function isText(entry: Entry): entry is string {
   return typeof entry === "string";
@@ -39,8 +43,12 @@ function englishEntries(): Array<[string, Message]> {
   );
 }
 
-function chineseEntries(): Array<[string, Entry, Message | undefined]> {
-  return Object.entries(CHINESE).flatMap(([area, entries]) =>
+function catalogEntries(
+  catalog: Readonly<
+    Record<string, Readonly<Record<string, Entry | undefined>>>
+  >,
+): Array<[string, Entry, Message | undefined]> {
+  return Object.entries(catalog).flatMap(([area, entries]) =>
     Object.entries(entries).flatMap(([key, entry]) =>
       entry === undefined
         ? []
@@ -53,6 +61,14 @@ function chineseEntries(): Array<[string, Entry, Message | undefined]> {
           ],
     ),
   );
+}
+
+function chineseEntries(): Array<[string, Entry, Message | undefined]> {
+  return catalogEntries(CHINESE);
+}
+
+function koreanEntries(): Array<[string, Entry, Message | undefined]> {
+  return catalogEntries(KOREAN);
 }
 
 const MINOR_WORDS = new Set([
@@ -198,6 +214,77 @@ describe("简体中文 catalog", () => {
       .flatMap(([key, entry]) =>
         forms(entry)
           .filter((form) => /[。，；：！]$/u.test(form))
+          .map((form) => `${key}: ${form}`),
+      );
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe("한국어 catalog", () => {
+  /** A missing key shows in English inside a Korean window, so a new English message needs its translation in the same change. */
+  it("translates every English message", () => {
+    const missing = englishEntries()
+      .map(([key]) => key)
+      .filter((key) => {
+        const [area = "", name = ""] = key.split(/\.(.*)/);
+        return KOREAN[area]?.[name] === undefined;
+      });
+    expect(missing).toEqual([]);
+  });
+
+  it("translates only keys English has, in the same kind of message", () => {
+    const offenders = koreanEntries()
+      .filter(
+        ([, entry, english]) =>
+          english === undefined || isText(english) !== isText(entry),
+      )
+      .map(([key]) => key);
+    expect(offenders).toEqual([]);
+  });
+
+  it("keeps every placeholder English uses", () => {
+    const offenders = koreanEntries()
+      .filter(
+        ([, entry, english]) =>
+          english !== undefined &&
+          placeholders(entry).join() !== placeholders(english).join(),
+      )
+      .map(([key]) => key);
+    expect(offenders).toEqual([]);
+  });
+
+  it("gives every plural an `other` form", () => {
+    const offenders = koreanEntries()
+      .filter(([, entry]) => !isText(entry) && !entry.other.trim())
+      .map(([key]) => key);
+    expect(offenders).toEqual([]);
+  });
+
+  it("tells the date comparisons apart", () => {
+    const labels = [
+      ko.libraryMenus.filterDateSince,
+      ko.libraryMenus.filterDateAfter,
+      ko.libraryMenus.filterDateUntil,
+      ko.libraryMenus.filterDateBefore,
+    ];
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+
+  it("uses standard half-width punctuation", () => {
+    const offenders = koreanEntries().flatMap(([key, entry]) =>
+      forms(entry)
+        .filter((form) => /[。，；：！？（）]/u.test(form))
+        .map((form) => `${key}: ${form}`),
+    );
+    expect(offenders).toEqual([]);
+  });
+
+  it("ends titles and labels without punctuation", () => {
+    const offenders = koreanEntries()
+      .filter(([key]) => /(?:Title|Label)$/.test(key))
+      .flatMap(([key, entry]) =>
+        forms(entry)
+          .filter((form) => /[.,;:!?]$/u.test(form))
           .map((form) => `${key}: ${form}`),
       );
     expect(offenders).toEqual([]);

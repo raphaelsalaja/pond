@@ -241,7 +241,7 @@ page: what it imports, how it connects, and any limits.
 
 ## Interface languages
 
-Pond's desktop app speaks English and Simplified Chinese (简体中文). Settings › Preferences › Language picks one, or follows the system's preferred languages. The interface text lives in [`apps/desktop/src/shared/i18n`](../apps/desktop/src/shared/i18n): one English file and one file per language for each area of the app, such as `sources` or `appMenu`.
+Pond's desktop app speaks English, Simplified Chinese (简体中文), and Korean (한국어). Settings › Preferences › Language picks one, or follows the system's preferred languages. The interface text lives in [`apps/desktop/src/shared/i18n`](../apps/desktop/src/shared/i18n): one English file and one file per language for each area of the app, such as `sources` or `appMenu`.
 
 ### Add interface text
 
@@ -261,13 +261,13 @@ t.parts("termsNotice", { link: <a href={url}>{t("termsLabel")}</a> });
 - Write whole sentences with `{placeholders}`, so a translation can reorder them. Never join translated pieces into a sentence.
 - A key ending in `Title` or `Label` holds Title Case text. Descriptions and messages are sentence case. Tests check both, and the same copy lint checks every English string.
 - In the main process, call `t()` where a menu is built, not in a module-level constant: the language can change while Pond runs, and Pond rebuilds its menus when it does. A window reloads when the language changes, so renderer code can call `t()` anywhere.
-- Add the Chinese translation in the same change. The catalog test fails while an English message has none, because an untranslated message shows in English inside a Chinese window. If you can't write it, ask in the pull request and a reviewer will.
+- Add the translations for shipped languages in the same change. The catalog test fails while an English message has none, because an untranslated message shows in English inside a translated window. If you can't write one, ask in the pull request and a reviewer will.
 
 The app moves into the catalog area by area. So far that's onboarding, Sources and their settings, the Library's menus and filters, the Save menu, the command menu, the application and tray menus, native dialogs, shortcuts, the Settings sidebar and Settings › Preferences. The rest of the app still shows English in every language until its strings move over.
 
 ### Translate
 
-1. Read the language's glossary (for Chinese, [`zh-CN/glossary.md`](../apps/desktop/src/shared/i18n/zh-CN/glossary.md)). Use its terms so one English word always reads the same way, and change the glossary first when a term should change.
+1. Read the language's glossary (for Chinese, [`zh-CN/glossary.md`](../apps/desktop/src/shared/i18n/zh-CN/glossary.md); for Korean, [`ko/glossary.md`](../apps/desktop/src/shared/i18n/ko/glossary.md)). Use its terms so one English word always reads the same way, and change the glossary first when a term should change.
 2. Edit the language's file for the area, such as `apps/desktop/src/shared/i18n/zh-CN/sources.ts`. Keep each key and each `{placeholder}` as English has them. TypeScript rejects a key English doesn't have.
 3. Run `pnpm --filter @pond/desktop exec vitest run --project node src/shared/i18n`. It lists any message the language is missing and any translation that drops a placeholder, uses half-width punctuation beside Chinese, or leaves out the space between Chinese and Latin text.
 4. Open a pull request with screenshots of the screens you changed, taken with Pond set to that language. A reviewer who reads the language checks the wording before it merges.
