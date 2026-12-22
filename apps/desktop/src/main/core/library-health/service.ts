@@ -23,8 +23,12 @@ import type {
   PayloadInspection,
 } from "../library-integrity";
 import { mediaWarmCandidates } from "../media-warm/candidates";
+import { isTerminalTaskError } from "../pipeline/retry-policy";
 import { expectedVideoDownloads } from "../pipeline/specs";
-import { skippedAtSizeLimit } from "../pipeline/video-size-limit";
+import {
+  sizeLimitRaised,
+  skippedAtSizeLimit,
+} from "../pipeline/video-size-limit";
 
 interface HealthVideoDownloadFailure {
   error: string;
@@ -37,7 +41,7 @@ export type HealthSave = IntegritySave &
 
 export type HealthVideoSave = Pick<
   Save,
-  "id" | "title" | "status" | "files" | "mediaType" | "rawJson"
+  "id" | "title" | "status" | "files" | "mediaType" | "rawJson" | "source"
 > & {
   videoDownload: HealthVideoDownloadFailure;
 };
@@ -61,6 +65,8 @@ export interface LibraryHealthDependencies {
   writeCheck(libraryId: string, check: LibraryHealthCheck): Promise<void>;
   media(): Promise<MediaWarmSnapshot>;
   folderExists(saveId: string): boolean;
+  /** The source's current video size cap in MB; null or undefined means no cap. */
+  videoSizeLimitMb(source: Save["source"]): Promise<number | null | undefined>;
 }
 
 /** Bounds the stored file and IPC payload; counts stay exact past the cap. */
@@ -120,12 +126,18 @@ export function createLibraryHealthService(deps: LibraryHealthDependencies) {
       deps.listVideoDownloadFailures(),
       deps.listMissingMedia(),
     ]);
+    const limits = new Map<Save["source"], number | null | undefined>();
+    for (const row of videoFailures) {
+      if (!limits.has(row.source)) {
+        limits.set(row.source, await deps.videoSizeLimitMb(row.source));
+      }
+    }
     return {
       check: check ? settled(check) : null,
       job: currentJob(),
       media,
       missingVideos: videoFailures.flatMap((row) => {
-        const video = missingVideo(row);
+        const video = missingVideo(row, limits.get(row.source));
         return video ? [video] : [];
       }),
       missingMedia,
@@ -325,11 +337,17 @@ function posterGap(row: HealthSave): HealthPosterGap | null {
   };
 }
 
-function missingVideo(row: HealthVideoSave): HealthMissingVideo | null {
+function missingVideo(
+  row: HealthVideoSave,
+  currentLimitMb: number | null | undefined,
+): HealthMissingVideo | null {
   if (row.status !== "complete") return null;
   const failure = row.videoDownload;
-  /** The size limit left this video out on purpose. */
-  if (skippedAtSizeLimit(failure.error) !== null) return null;
+  const skippedAtMb = skippedAtSizeLimit(failure.error);
+  /** A deliberate skip the current limit still agrees with isn't missing. */
+  if (skippedAtMb !== null && !sizeLimitRaised(skippedAtMb, currentLimitMb)) {
+    return null;
+  }
   const expected = expectedVideoDownloads(row);
   const found = row.files.filter(isVideoFile).length;
   if (expected <= found) return null;
@@ -341,6 +359,12 @@ function missingVideo(row: HealthVideoSave): HealthMissingVideo | null {
     error: failure.error,
     attempts: failure.attempts,
     maxAttempts: failure.maxAttempts,
+    cause:
+      skippedAtMb !== null
+        ? "oversized"
+        : isTerminalTaskError(failure.error)
+          ? "terminal"
+          : "interrupted",
   };
 }
 

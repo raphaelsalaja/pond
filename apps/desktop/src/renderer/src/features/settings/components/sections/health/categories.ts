@@ -621,6 +621,39 @@ function missingVideoSummary(error: string, saveId: string): string {
   return summary.endsWith(suffix) ? summary.slice(0, -suffix.length) : summary;
 }
 
+/** Why a video never made it in decides whether retrying is a choice, a fix, or a dead end. */
+function missingVideoCauseCopy(
+  cause: "oversized" | "terminal" | "interrupted",
+) {
+  switch (cause) {
+    /** Only listed once the limit no longer rules the video out. */
+    case "oversized":
+      return {
+        summary: "Skipped by an earlier size limit",
+        status: "blocked" as const,
+        resolution: "download" as const,
+        reason:
+          "This video was over the size limit when Pond skipped it, and that limit has changed since. Download Video tries it again.",
+      };
+    case "terminal":
+      return {
+        summary: null,
+        status: "terminal" as const,
+        resolution: "refresh" as const,
+        reason:
+          "Pond can't download this video. Refresh reads the post again; if the video is gone for good, the poster is all that remains.",
+      };
+    case "interrupted":
+      return {
+        summary: null,
+        status: "failed" as const,
+        resolution: "download" as const,
+        reason:
+          "The download kept stopping and ran out of retries. Download Video starts it again.",
+      };
+  }
+}
+
 function downloadResolution(
   item: DownloadHealthRow,
   status: HealthStatus,
@@ -671,21 +704,22 @@ function downloadsCategory(input: HealthInput): HealthCategory {
   const activeSaveIds = new Set(entries.map((entry) => entry.saveId));
   for (const missing of input.overview?.missingVideos ?? []) {
     if (activeSaveIds.has(missing.saveId)) continue;
+    const cause = missingVideoCauseCopy(missing.cause);
     entries.push({
       id: `missing-video:${missing.saveId}`,
       saveId: missing.saveId,
       title:
         missing.title?.trim() || input.title(missing.saveId) || missing.saveId,
-      status: "terminal",
-      resolution: "download",
-      summary: missingVideoSummary(missing.error, missing.saveId),
+      status: cause.status,
+      resolution: cause.resolution,
+      summary:
+        cause.summary ?? missingVideoSummary(missing.error, missing.saveId),
       expected: "Every video downloaded and saved.",
       found:
         missing.found === 0
           ? "No video file."
           : `${formatNumber(missing.found)} of ${formatNumber(missing.expected)} videos.`,
-      reason:
-        "Pond stopped retrying after the last attempt. Download Video starts it again.",
+      reason: cause.reason,
       originals: "unknown",
       files: [],
       attempts: { count: missing.attempts, max: missing.maxAttempts },

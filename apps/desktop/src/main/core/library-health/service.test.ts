@@ -76,6 +76,7 @@ function videoFailure(
     files,
     mediaType: "video",
     rawJson: null,
+    source: "youtube",
     videoDownload: { error, attempts: 5, maxAttempts: 5 },
   };
 }
@@ -88,6 +89,7 @@ async function fixture(
     index?: HealthIndexReport;
     gate?: Promise<void>;
     videoFailures?: Array<HealthVideoSave>;
+    videoSizeLimitMb?: number | null;
   } = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), "pond-library-health-"));
@@ -150,6 +152,7 @@ async function fixture(
       writeCheck: store.write,
       media: async () => MEDIA,
       folderExists: (id) => !options.index?.missing.includes(id),
+      videoSizeLimitMb: async () => options.videoSizeLimitMb,
     });
   return { root, missing, create, service: create() };
 }
@@ -298,6 +301,7 @@ describe("Library Health check", () => {
         error: "fetch-video-ytdlp: no video produced for stopped",
         attempts: 5,
         maxAttempts: 5,
+        cause: "interrupted",
       },
     ]);
 
@@ -312,8 +316,37 @@ describe("Library Health check", () => {
       videoFailures: [
         videoFailure("big", [], `${error.name}: ${error.message}`),
       ],
+      videoSizeLimitMb: 100,
     });
     expect((await service.overview()).missingVideos).toEqual([]);
+  });
+
+  it("surfaces a size-limit skip the raised limit makes worth retrying", async () => {
+    const error = new OversizedVideoError("big", 100);
+    const { service } = await fixture([], {
+      videoFailures: [
+        videoFailure("big", [], `${error.name}: ${error.message}`),
+      ],
+      videoSizeLimitMb: 500,
+    });
+    expect((await service.overview()).missingVideos).toEqual([
+      expect.objectContaining({ saveId: "big", cause: "oversized" }),
+    ]);
+  });
+
+  it("reads a video that can't download at all as terminal", async () => {
+    const { service } = await fixture([], {
+      videoFailures: [
+        videoFailure(
+          "gone",
+          [],
+          "TerminalError: fetch-video-ytdlp: no video link in the capture for gone",
+        ),
+      ],
+    });
+    expect((await service.overview()).missingVideos).toEqual([
+      expect.objectContaining({ saveId: "gone", cause: "terminal" }),
+    ]);
   });
 
   it("leaves Saves whose download didn't finish to Downloads", async () => {

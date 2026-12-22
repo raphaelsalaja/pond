@@ -9,8 +9,12 @@ export const QueueSummarySchema = z.object({
   failed: z.number(),
   cancelled: z.number(),
   dead: z.number(),
+  /** Unfinished Saves with work left. The next two split them; the rest wait on a pause. */
   actionable: z.number(),
+  /** Saves whose next step runs without the user. */
   progressing: z.number(),
+  /** Saves whose next step failed for good or needs a sign-in. */
+  stuck: z.number(),
 });
 export type QueueSummary = z.infer<typeof QueueSummarySchema>;
 

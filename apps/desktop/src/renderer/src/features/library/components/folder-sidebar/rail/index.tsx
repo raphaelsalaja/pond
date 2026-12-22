@@ -116,11 +116,16 @@ export function Rail({ value, sections, onSectionChange }: RailProps) {
     ["inbox", counts.inbox + inbox.priority],
     ["downloads", queueSummary.data?.actionable],
   ]);
+  const queue = queueSummary.data;
+  /** A queue the user paused keeps the count's own dot; pausing isn't a problem to fix. */
+  const downloadsStuck =
+    queue !== undefined && queue.stuck > 0 && queue.progressing === 0;
   const dots = new Map<RailPage, "live" | "negative" | undefined>([
     [
       "inbox",
       inbox.attention ? "negative" : inbox.working ? "live" : undefined,
     ],
+    ["downloads", downloadsStuck ? "negative" : undefined],
   ]);
   useEffect(
     () =>

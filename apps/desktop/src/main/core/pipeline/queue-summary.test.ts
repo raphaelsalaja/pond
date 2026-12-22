@@ -76,6 +76,91 @@ describe.skipIf(!nativeSqliteAvailable())("queryQueueSummary", () => {
     const summary = queryQueueSummary(sqlite);
     expect(summary.actionable).toBe(13);
     expect(summary.progressing).toBe(8);
+    expect(summary.stuck).toBe(3);
+  });
+
+  /** A Save as the planner queues it, with the media and finalize steps behind the harvest. */
+  function seedPlanned(
+    id: string,
+    harvest: string,
+    deferredReason: string | null = null,
+  ) {
+    seed(id, "ingesting", harvest, null, deferredReason);
+    for (const op of ["fetch_blobs", "finalize"]) {
+      sqlite
+        .prepare(
+          `INSERT INTO tasks (id, save_id, source, op, status, next_run_at)
+          VALUES (?, ?, 'twitter', ?, 'pending', 0)`,
+        )
+        .run(`${op}-${id}`, id, op);
+    }
+  }
+
+  function gate(state: string, reason: string) {
+    sqlite
+      .prepare(
+        `INSERT INTO source_gates (source, state, reason, version, updated_at)
+        VALUES ('twitter', ?, ?, 1, 0)`,
+      )
+      .run(state, reason);
+  }
+
+  it("holds a paused source's saves without calling them stuck", () => {
+    seedPlanned("harvest", "pending");
+    seedPlanned("media", "done");
+    gate("paused", "manual");
+
+    expect(queryQueueSummary(sqlite)).toMatchObject({
+      actionable: 2,
+      progressing: 0,
+      stuck: 0,
+    });
+  });
+
+  it("holds only the steps that read the site while everything is paused", () => {
+    seedPlanned("harvest", "pending");
+    seedPlanned("held", "deferred", "source_paused");
+    seedPlanned("media", "done");
+    gate("paused", "global_pause");
+
+    expect(queryQueueSummary(sqlite)).toMatchObject({
+      actionable: 3,
+      progressing: 1,
+      stuck: 0,
+    });
+  });
+
+  it("keeps counting a running task after its source is paused", () => {
+    seedPlanned("running", "running");
+    gate("paused", "manual");
+
+    expect(queryQueueSummary(sqlite).progressing).toBe(1);
+  });
+
+  it("counts saves behind a sign-in stop as stuck", () => {
+    seedPlanned("signin", "deferred", "auth_required");
+    gate("open", "auth_required");
+
+    expect(queryQueueSummary(sqlite)).toMatchObject({
+      actionable: 1,
+      progressing: 0,
+      stuck: 1,
+    });
+  });
+
+  it("holds a paused retry without calling it stuck", () => {
+    seedPlanned("retry", "pending");
+    sqlite.exec(`
+      INSERT INTO queue_generations (id, kind, status, created_at, updated_at)
+        VALUES ('retry', 'retry', 'paused', 0, 0);
+      UPDATE tasks SET generation_id = 'retry';
+    `);
+
+    expect(queryQueueSummary(sqlite)).toMatchObject({
+      actionable: 1,
+      progressing: 0,
+      stuck: 0,
+    });
   });
 
   it("counts a save once when several of its tasks are active", () => {

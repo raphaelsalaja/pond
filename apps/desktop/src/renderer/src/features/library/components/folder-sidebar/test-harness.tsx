@@ -61,6 +61,7 @@ function emptyQueueSummary(): QueueSummary {
     dead: 0,
     actionable: 0,
     progressing: 0,
+    stuck: 0,
   };
 }
 
