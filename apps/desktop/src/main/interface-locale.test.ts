@@ -45,6 +45,8 @@ describe("syncInterfaceLocale", () => {
   it("follows the system language when set to System Default", () => {
     harness("system", ["zh-Hans-CN"]);
     expect(getLocale()).toBe("zh-CN");
+    harness("system", ["ko-KR"]);
+    expect(getLocale()).toBe("ko");
   });
 
   it("reports a change once, when the language actually changes", () => {
