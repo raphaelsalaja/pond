@@ -4,22 +4,30 @@ import type { QueueSummary } from "@shared/queue-contracts";
 import type Database from "better-sqlite3";
 import { z } from "zod";
 import { getDb } from "../../db";
+import { SOURCE_TASK_OPS } from "./source-tasks";
 
 export async function readQueueSummary(): Promise<QueueSummary> {
   return queryQueueSummary((await getDb()).$raw);
 }
 
 const QUICK_RETRY = "('retry_backoff', 'worker_capacity')";
-const ACTIVE = "('pending', 'deferred', 'running', 'blocked', 'dead')";
-const USER_GATED_DEFERRAL =
-  "('queue_paused', 'source_paused', 'auth_required')";
+const SOURCE_OPS = `(${SOURCE_TASK_OPS.map((op) => `'${op}'`).join(", ")})`;
 /**
- * Work that advances without the user: dead tasks wait for an explicit retry, blocked ones for a
- * sign-in, and user-gated deferrals resume only when the user unpauses or signs in.
+ * Work the user stopped themself: a source paused by hand starts nothing, a pause of everything
+ * only holds steps that read the site, and a paused retry waits for its resume.
  */
-const SELF_PROGRESSING_TASK = `(tasks.status IN ('pending', 'running')
-                OR (tasks.status = 'deferred' AND (tasks.deferred_reason IS NULL
-                  OR tasks.deferred_reason NOT IN ${USER_GATED_DEFERRAL})))`;
+const PAUSED_TASK = `(tasks.status IN ('pending', 'deferred') AND (
+                COALESCE(tasks.deferred_reason, '') IN ('queue_paused', 'source_paused')
+                OR tasks.source IN (SELECT source FROM source_gates
+                  WHERE state = 'paused' AND reason = 'manual')
+                OR (tasks.op IN ${SOURCE_OPS} AND tasks.source IN (
+                  SELECT source FROM source_gates WHERE state = 'paused'))
+                OR COALESCE(tasks.generation_id, '') IN (
+                  SELECT id FROM queue_generations WHERE status = 'paused')))`;
+/** Dead tasks wait for an explicit retry, and the others for a sign-in. */
+const STUCK_TASK = `(tasks.status IN ('blocked', 'dead')
+                OR (tasks.status = 'deferred' AND
+                  COALESCE(tasks.deferred_reason, '') = 'auth_required'))`;
 const UNFINISHED_SAVE = `(${SAVE_STATUSES.filter(
   (status) => status !== "complete",
 )
@@ -58,7 +66,10 @@ export function queryQueueSummary(sqlite: Database.Database): QueueSummary {
   return summary;
 }
 
-/** Walks unfinished Saves on `saves_live_idx` and stops at each one's first active task. */
+/**
+ * Walks unfinished Saves on `saves_live_idx` and judges each by its next task, since the ones
+ * behind it stay pending however long it waits.
+ */
 function countQueue(sqlite: Database.Database): QueueSummary {
   return QueueSummarySchema.parse(
     sqlite
@@ -75,24 +86,21 @@ function countQueue(sqlite: Database.Database): QueueSummary {
           (SELECT COUNT(*) FROM tasks WHERE status = 'blocked') AS failed,
           (SELECT COUNT(*) FROM tasks WHERE status = 'cancelled') AS cancelled,
           (SELECT COUNT(*) FROM tasks WHERE status = 'dead') AS dead,
-          (
-            SELECT COUNT(*) FROM saves INDEXED BY saves_live_idx
-            WHERE saves.status IN ${UNFINISHED_SAVE}
-              AND saves.deleted_at IS NULL
-              AND EXISTS (
-                SELECT 1 FROM tasks
-                WHERE tasks.save_id = saves.id AND tasks.status IN ${ACTIVE}
-              )
-          ) AS actionable,
-          (
-            SELECT COUNT(*) FROM saves INDEXED BY saves_live_idx
-            WHERE saves.status IN ${UNFINISHED_SAVE}
-              AND saves.deleted_at IS NULL
-              AND EXISTS (
-                SELECT 1 FROM tasks
-                WHERE tasks.save_id = saves.id AND ${SELF_PROGRESSING_TASK}
-              )
-          ) AS progressing`,
+          live.actionable,
+          live.progressing,
+          live.stuck
+        FROM (
+          SELECT
+            COUNT(*) AS actionable,
+            COALESCE(SUM(NOT ${STUCK_TASK} AND NOT ${PAUSED_TASK}), 0) AS progressing,
+            COALESCE(SUM(${STUCK_TASK}), 0) AS stuck
+          FROM saves INDEXED BY saves_live_idx
+          CROSS JOIN tasks ON tasks.save_id = saves.id
+          WHERE saves.status IN ${UNFINISHED_SAVE}
+            AND saves.deleted_at IS NULL
+            AND tasks.is_next = 1
+            AND tasks.status NOT IN ('done', 'cancelled')
+        ) AS live`,
       )
       .get(),
   );

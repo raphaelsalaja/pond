@@ -371,7 +371,7 @@ describe("Library Health categories", () => {
     });
   });
 
-  it("lists a video the size limit skipped as a choice, not a failure", () => {
+  it("lists a video an earlier size limit skipped as ready to download", () => {
     const downloads = category(
       buildHealthCategories(
         input({
@@ -398,7 +398,7 @@ describe("Library Health categories", () => {
       saveId: "video-big",
       status: "blocked",
       resolution: "download",
-      summary: "Video is over the 100 MB size limit",
+      summary: "Skipped by an earlier size limit",
     });
   });
 

@@ -117,22 +117,15 @@ export function Rail({ value, sections, onSectionChange }: RailProps) {
     ["downloads", queueSummary.data?.actionable],
   ]);
   const queue = queueSummary.data;
-  /** Nothing moving means the unfinished saves are stuck or stopped and need a decision. */
-  const downloadsWorking =
-    (queue?.running ?? 0) + (queue?.waiting ?? 0) + (queue?.parked ?? 0) > 0;
+  /** A queue the user paused keeps the count's own dot; pausing isn't a problem to fix. */
+  const downloadsStuck =
+    queue !== undefined && queue.stuck > 0 && queue.progressing === 0;
   const dots = new Map<RailPage, "live" | "negative" | undefined>([
     [
       "inbox",
       inbox.attention ? "negative" : inbox.working ? "live" : undefined,
     ],
-    [
-      "downloads",
-      downloadsWorking
-        ? "live"
-        : (queue?.actionable ?? 0) > 0
-          ? "negative"
-          : undefined,
-    ],
+    ["downloads", downloadsStuck ? "negative" : undefined],
   ]);
   useEffect(
     () =>

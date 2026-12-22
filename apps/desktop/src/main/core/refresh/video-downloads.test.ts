@@ -161,6 +161,19 @@ describe.skipIf(!nativeSqliteAvailable())("findSavesMissingVideo", () => {
     expect(await findSavesMissingVideo("youtube", runtime)).toEqual(["a"]);
   });
 
+  it("keeps an old Pinterest video that never recorded an error", async () => {
+    const { db, runtime } = setup();
+    db.insert(saves).values(videoSave("pin", "pinterest")).run();
+    db.insert(tasks)
+      .values({
+        ...taskRow("pin", "fetch_video_ytdlp", "done"),
+        source: "pinterest",
+      })
+      .run();
+
+    expect(await findSavesMissingVideo("pinterest", runtime)).toEqual(["pin"]);
+  });
+
   it("leaves out a video whose download can't ever finish", async () => {
     const { db, runtime } = setup();
     db.insert(saves)

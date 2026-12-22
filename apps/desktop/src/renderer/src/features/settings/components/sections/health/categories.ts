@@ -626,15 +626,18 @@ function missingVideoCauseCopy(
   cause: "oversized" | "terminal" | "interrupted",
 ) {
   switch (cause) {
+    /** Only listed once the limit no longer rules the video out. */
     case "oversized":
       return {
+        summary: "Skipped by an earlier size limit",
         status: "blocked" as const,
         resolution: "download" as const,
         reason:
-          "The size limit skipped this video on purpose. Download Video fetches it anyway, ignoring the limit.",
+          "This video was over the size limit when Pond skipped it, and that limit has changed since. Download Video tries it again.",
       };
     case "terminal":
       return {
+        summary: null,
         status: "terminal" as const,
         resolution: "refresh" as const,
         reason:
@@ -642,6 +645,7 @@ function missingVideoCauseCopy(
       };
     case "interrupted":
       return {
+        summary: null,
         status: "failed" as const,
         resolution: "download" as const,
         reason:
@@ -708,7 +712,8 @@ function downloadsCategory(input: HealthInput): HealthCategory {
         missing.title?.trim() || input.title(missing.saveId) || missing.saveId,
       status: cause.status,
       resolution: cause.resolution,
-      summary: missingVideoSummary(missing.error, missing.saveId),
+      summary:
+        cause.summary ?? missingVideoSummary(missing.error, missing.saveId),
       expected: "Every video downloaded and saved.",
       found:
         missing.found === 0

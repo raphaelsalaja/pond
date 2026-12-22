@@ -150,6 +150,17 @@ describe("folder sidebar navigation", () => {
     expect(router.state.location.pathname).toBe("/downloads");
   });
 
+  it.each([
+    ["accent", "saves are moving", { progressing: 2, stuck: 1 }],
+    ["accent", "you paused the queue", { progressing: 0, stuck: 0 }],
+    ["negative", "only stuck saves are left", { progressing: 0, stuck: 1 }],
+  ])("gives Downloads the %s dot when %s", async (tone, _when, queue) => {
+    harness.set({ queueSummary: { actionable: 3, ...queue } });
+    await harness.mount();
+    const button = await vi.waitFor(() => harness.button("Downloads, 3"));
+    expect(button.querySelector(`[data-tone="${tone}"]`)).not.toBeNull();
+  });
+
   it("puts Sources before Downloads in the rail", async () => {
     await harness.mount();
     const sources = harness.button("Sources");
