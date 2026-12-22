@@ -77,6 +77,12 @@ export function buildViewSection(context: AppMenuContext): AppMenuItem {
         click: sendMenuAction("view.inspector.toggle"),
       },
       {
+        label: t("viewToggleSidebarsLabel"),
+        accelerator: accelerator("view.sidebars"),
+        registerAccelerator: false,
+        click: sendMenuAction("view.sidebars.toggle"),
+      },
+      {
         label: t("viewToggleSplitViewLabel"),
         accelerator: accelerator("view.split"),
         registerAccelerator: false,

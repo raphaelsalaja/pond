@@ -180,6 +180,10 @@ export const SHORTCUTS = {
     group: "View",
   }),
   "view.sidebar": shortcut("viewSidebarLabel", { keys: "[", group: "View" }),
+  "view.sidebars": shortcut("viewSidebarsLabel", {
+    keys: "Mod+Alt+B",
+    group: "View",
+  }),
   "view.grayscale": shortcut("viewGrayscaleLabel", {
     keys: "Mod+Alt+G",
     group: "View",

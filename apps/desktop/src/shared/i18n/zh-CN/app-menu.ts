@@ -102,6 +102,7 @@ export const appMenu = {
   viewRandomLabel: "随机",
   viewToggleSidebarLabel: "切换边栏",
   viewToggleDetailsLabel: "切换详情",
+  viewToggleSidebarsLabel: "切换两侧边栏",
   viewToggleSplitViewLabel: "切换分屏视图",
   viewSideBySideLabel: "并排",
   viewFilmstripLabel: "胶片",

@@ -135,6 +135,16 @@ export const libraryChrome = {
   toggleDetails(): void {
     libraryChrome.setDetailsOpen(!store.state.detailsOpen);
   },
+  /** Hides the sidebar and Details if either shows, else shows both. A column the page doesn't have keeps its state. */
+  toggleSidebars(): void {
+    const meta = currentRouteMeta();
+    const hasSidebar = !meta?.sidebarHidden && !meta?.railOnly;
+    const hasDetails = meta?.details !== null;
+    const { sidebarOpen, detailsOpen } = store.state;
+    const open = !((hasSidebar && sidebarOpen) || (hasDetails && detailsOpen));
+    if (hasSidebar && sidebarOpen !== open) libraryChrome.toggleSidebar();
+    if (hasDetails) libraryChrome.setDetailsOpen(open);
+  },
   setDetailsWidth(detailsWidth: number): void {
     const next = Math.min(
       DETAILS_WIDTH_MAX,

@@ -254,6 +254,11 @@ export function AppHotkeys() {
         options: { ignoreInputs: true },
       },
       {
+        hotkey: bindingKeys(shortcuts, "view.sidebars"),
+        callback: () => libraryChrome.toggleSidebars(),
+        options: { ignoreInputs: true },
+      },
+      {
         hotkey: bindingKeys(shortcuts, "view.split"),
         callback: () => saveSplit.toggle(),
         options: { ignoreInputs: true },

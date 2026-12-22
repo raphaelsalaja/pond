@@ -44,6 +44,7 @@ export const shortcuts = {
   viewInspectorLabel: "切换详情",
   viewSplitLabel: "切换分屏视图",
   viewSidebarLabel: "切换边栏",
+  viewSidebarsLabel: "切换两侧边栏",
   viewGrayscaleLabel: "灰度叠加",
   viewOptionsLabel: "布局",
   viewDisplayLabel: "显示选项",
