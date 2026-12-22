@@ -1,3 +1,4 @@
+import { IconXTwitterGlyph } from "@pond/icons/social-media";
 import { twitterArticleId } from "@shared/twitter-article-url";
 import type { TweetCardLink } from "@/features/captures/components/tweet/card/lib/data";
 import styles from "./styles.module.css";
@@ -6,8 +7,8 @@ export function LinkCard({ data }: { data: TweetCardLink }) {
   const { domain, title, description, imageUrl, large } = data;
 
   if (data.url && twitterArticleId(data.url)) {
-    const content = (
-      <>
+    return (
+      <div className={styles.article}>
         {imageUrl ? (
           <div className={styles["article-cover"]}>
             <img
@@ -18,7 +19,9 @@ export function LinkCard({ data }: { data: TweetCardLink }) {
               decoding="sync"
               referrerPolicy="no-referrer"
             />
-            <span className={styles["article-badge"]}>𝕏 Article</span>
+            <span className={styles["article-badge"]}>
+              <ArticleLabel />
+            </span>
           </div>
         ) : null}
         <div className={styles["article-detail"]}>
@@ -29,24 +32,12 @@ export function LinkCard({ data }: { data: TweetCardLink }) {
             <span className={styles["article-description"]}>{description}</span>
           ) : null}
           {!imageUrl && !title ? (
-            <span className={styles.domain}>X Article</span>
+            <span className={styles.domain}>
+              <ArticleLabel />
+            </span>
           ) : null}
         </div>
-      </>
-    );
-    return data.url ? (
-      <a
-        className={styles.article}
-        href={data.url}
-        onClick={(event) => {
-          event.preventDefault();
-          if (data.url) void window.pond.openExternal(data.url);
-        }}
-      >
-        {content}
-      </a>
-    ) : (
-      <div className={styles.article}>{content}</div>
+      </div>
     );
   }
 
@@ -95,5 +86,15 @@ export function LinkCard({ data }: { data: TweetCardLink }) {
         ) : null}
       </div>
     </div>
+  );
+}
+
+/** The logo is drawn because fonts render the 𝕏 character differently, or not at all. */
+function ArticleLabel() {
+  return (
+    <span className={styles["article-label"]}>
+      <IconXTwitterGlyph className={styles["article-logo"]} />
+      Article
+    </span>
   );
 }

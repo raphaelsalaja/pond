@@ -3,11 +3,8 @@
 }
 
 .article {
-  display: block;
   margin-top: var(--ds-space-lg);
   overflow: hidden;
-  color: inherit;
-  text-decoration: none;
   border: 1px solid var(--tw-border);
   border-radius: var(--ds-radius-xl);
 }
@@ -30,6 +27,17 @@
   color: white;
   background: var(--ds-media-background);
   border-radius: var(--ds-radius-xs);
+}
+
+.article-label {
+  display: inline-flex;
+  gap: var(--ds-space-xs);
+  align-items: center;
+}
+
+.article-logo {
+  width: 0.8em;
+  height: 0.8em;
 }
 
 .article-detail {
