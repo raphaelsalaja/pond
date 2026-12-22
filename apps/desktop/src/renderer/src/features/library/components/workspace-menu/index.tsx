@@ -22,10 +22,14 @@ import {
   removeRecentLibrary,
   switchLibrary,
 } from "@/features/library/lib/library-location";
-import { useSidebarWidth } from "@/features/library/state/library-chrome";
+import {
+  SIDEBAR_WIDTH_MIN,
+  useSidebarWidth,
+} from "@/features/library/state/library-chrome";
 import defaultAppIcon from "@/generated/app-icon-previews/aqua.png";
 import { openSettings } from "@/shared/lib/open-settings";
 import { FILE_MANAGER } from "@/shared/lib/platform";
+import { useInterfaceZoom } from "@/shared/state/interface-zoom";
 import styles from "./styles.module.css";
 
 const t = messages("libraryMenus");
@@ -187,7 +191,11 @@ function LibraryMenuContent({
 
 export function WorkspaceMenu() {
   const [open, setOpen] = useState(false);
-  const sidebarWidth = useSidebarWidth();
+  /** The menu zooms with the page and the sidebar doesn't, so match the sidebar as it looks on screen. */
+  const sidebarWidth = Math.max(
+    SIDEBAR_WIDTH_MIN,
+    Math.round(useSidebarWidth() / useInterfaceZoom()),
+  );
   const { data: info } = useQuery({
     queryKey: ["library-info"],
     queryFn: () => window.pond.query("library.info", {}),

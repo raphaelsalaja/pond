@@ -83,7 +83,7 @@ export const docs: ComponentDocs = {
     {
       name: "Root",
       description:
-        "The grid. `leftOpen` and `rightOpen` control the columns, `--window-left-track` and `--window-right-track` set their widths, and `instant` skips the animation for one change.",
+        "The grid. `leftOpen` and `rightOpen` control the columns, `--window-left-track` and `--window-right-track` set their widths, `--window-zoom-compensation` takes the inverse of the page zoom so those widths hold on screen, and `instant` skips the animation for one change.",
     },
     {
       name: "Toolbar",

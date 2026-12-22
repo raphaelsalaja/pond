@@ -1,4 +1,3 @@
-import { chromeZoomCompensation } from "@pond/ui/window";
 import { useDeferredValue, useLayoutEffect, useState } from "react";
 import {
   useDetailsWidth,
@@ -6,6 +5,7 @@ import {
 } from "@/features/library/state/library-chrome";
 import { useShellLayout } from "@/features/library/state/shell-layout";
 import { observeSettledSize } from "@/shared/lib/settled-resize";
+import { useInterfaceZoom } from "@/shared/state/interface-zoom";
 
 const MAIN_PADDING_INLINE = 24;
 const GRID_PADDING = MAIN_PADDING_INLINE * 2;
@@ -62,7 +62,8 @@ function fallbackWidth(occupiedWidth: number, paneWidthScale: number): number {
   return Math.max(
     0,
     window.innerWidth -
-      (RAIL_WIDTH + occupiedWidth) * paneWidthScale -
+      RAIL_WIDTH * Math.max(1, paneWidthScale) -
+      occupiedWidth * paneWidthScale -
       GRID_PADDING,
   );
 }
@@ -91,7 +92,7 @@ function useGridWidth() {
     detailsOpen: rightOpen,
     detailsWidth,
   });
-  const paneWidthScale = chromeZoomCompensation();
+  const paneWidthScale = 1 / useInterfaceZoom();
   const [measurement, setMeasurement] = useState<GridMeasurement>(() => ({
     measured: false,
     occupiedWidth,

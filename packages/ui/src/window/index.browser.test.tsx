@@ -91,7 +91,7 @@ function DockedPane() {
     <Window.Root
       style={{
         height: 240,
-        ...cssVars({ "--window-chrome-zoom-compensation": 2 }),
+        ...cssVars({ "--window-zoom-compensation": 2 }),
       }}
     >
       <Window.Panes>
@@ -183,7 +183,7 @@ function CompensatedShell({
         width: 720,
         height: 360,
         ...cssVars({
-          "--window-chrome-zoom-compensation": compensation,
+          "--window-zoom-compensation": compensation,
           "--window-chrome-start": "100px",
           "--window-left-track": `${sidebarWidth}px`,
         }),
@@ -233,8 +233,9 @@ function part<T extends Element>(selector: string): T {
 
 describe("Window chrome zoom compensation", () => {
   it.each([0.5, 1, 2])(
-    "scales fixed shell geometry by %s while logical widths stay constant",
+    "holds columns to their size at %s and never shrinks the chrome",
     async (compensation) => {
+      const chrome = Math.max(1, compensation);
       await render(<CompensatedShell compensation={compensation} />);
 
       const root = part<HTMLElement>('[data-slot="window"]');
@@ -246,24 +247,22 @@ describe("Window chrome zoom compensation", () => {
       const control = part<HTMLElement>('[data-testid="leading-control"]');
       if (!sidebarGrid) throw new Error("Missing sidebar grid");
 
-      expect(toolbar.getBoundingClientRect().height).toBeCloseTo(
-        44 * compensation,
-      );
-      expect(rail.getBoundingClientRect().width).toBeCloseTo(32 * compensation);
+      expect(toolbar.getBoundingClientRect().height).toBeCloseTo(44 * chrome);
+      expect(rail.getBoundingClientRect().width).toBeCloseTo(32 * chrome);
       expect(root.style.getPropertyValue("--window-rail-width")).toBe("32px");
       expect(sidebarGrid.getBoundingClientRect().width).toBeCloseTo(
         240 * compensation,
       );
       expect(
         Number.parseFloat(getComputedStyle(root).paddingBottom),
-      ).toBeCloseTo(8 * compensation);
+      ).toBeCloseTo(8 * chrome);
       expect(
         Number.parseFloat(getComputedStyle(panes).borderTopLeftRadius),
-      ).toBeCloseTo(12 * compensation);
+      ).toBeCloseTo(12 * chrome);
       expect(
         control.getBoundingClientRect().left -
           root.getBoundingClientRect().left,
-      ).toBeCloseTo(100 * compensation);
+      ).toBeCloseTo(Math.max(100 * compensation, 32 * chrome));
     },
   );
 
@@ -285,7 +284,7 @@ describe("Window chrome zoom compensation", () => {
 
   it.each([
     { compensation: 2, handleWidth: 16, dragDistance: 100 },
-    { compensation: 0.5, handleWidth: 4, dragDistance: 25 },
+    { compensation: 0.5, handleWidth: 8, dragDistance: 25 },
   ])(
     "drags shell columns in logical widths at compensation $compensation",
     async ({ compensation, handleWidth, dragDistance }) => {
@@ -298,8 +297,8 @@ describe("Window chrome zoom compensation", () => {
       const box = separator.element().getBoundingClientRect();
       expect(box.width).toBeCloseTo(handleWidth);
       const start = {
-        x: Math.round(box.left + box.width / 2),
-        y: Math.round(box.top + box.height / 2),
+        x: box.left + box.width / 2,
+        y: box.top + box.height / 2,
       };
 
       await userEvent.dragAndDrop(

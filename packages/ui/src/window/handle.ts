@@ -80,17 +80,12 @@ const shownWidth = (state: WindowHandleState) =>
     state.draft ? clampWidth(state.draft.box.width, state) : state.width,
   );
 
-export function chromeZoomCompensation(element?: HTMLElement): number {
-  const root =
-    element?.closest<HTMLElement>('[data-slot="window"]') ??
-    element?.ownerDocument.querySelector<HTMLElement>('[data-slot="window"]') ??
-    (typeof document !== "undefined"
-      ? document.querySelector<HTMLElement>('[data-slot="window"]')
-      : null);
+/** Screen pixels a stored width covers, relative to the zoomed page the window sits in. */
+function zoomCompensation(root: HTMLElement | undefined): number {
   const value = Number.parseFloat(
     root?.ownerDocument.defaultView
       ?.getComputedStyle(root)
-      .getPropertyValue("--window-chrome-zoom-compensation") ?? "",
+      .getPropertyValue("--window-zoom-compensation") ?? "",
   );
   return Number.isFinite(value) && value > 0 ? value : 1;
 }
@@ -177,7 +172,7 @@ export const windowHandle = definePrimitive({
     };
 
     const widthScale = () =>
-      context.options().track ? 1 : chromeZoomCompensation(elements().root);
+      context.options().track ? 1 : zoomCompensation(elements().root);
 
     const writeTrack = (value: string) => {
       const { element, name } = trackTarget();

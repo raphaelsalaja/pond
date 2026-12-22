@@ -10,7 +10,10 @@
   --window-left-track: 352px;
   --window-right-track: 352px;
   --window-rail-width: 0px;
-  --window-chrome-zoom-compensation: 1;
+  /* The inverse of the page zoom: lengths multiplied by it keep one size on screen. */
+  --window-zoom-compensation: 1;
+  /* Chrome grows with the page above 100% but never shrinks below its normal size. */
+  --window-chrome-zoom-compensation: max(1, var(--window-zoom-compensation));
   --window-background: var(--ds-background-primary);
   --window-surface: var(--ds-background-primary);
   --window-edge-duration: var(--ds-duration-medium);
@@ -123,9 +126,7 @@
 
     > .grid {
       right: 0;
-      width: calc(
-        var(--window-left-track) * var(--window-chrome-zoom-compensation)
-      );
+      width: calc(var(--window-left-track) * var(--window-zoom-compensation));
     }
 
     &::after {
@@ -138,9 +139,7 @@
 
     > .grid {
       left: 0;
-      width: calc(
-        var(--window-right-track) * var(--window-chrome-zoom-compensation)
-      );
+      width: calc(var(--window-right-track) * var(--window-zoom-compensation));
     }
 
     &::after {
@@ -183,13 +182,13 @@
 
   .root[data-left-open] > & {
     --window-left-width: calc(
-      var(--window-left-track) * var(--window-chrome-zoom-compensation)
+      var(--window-left-track) * var(--window-zoom-compensation)
     );
   }
 
   .root[data-right-open] > & {
     --window-right-width: calc(
-      var(--window-right-track) * var(--window-chrome-zoom-compensation)
+      var(--window-right-track) * var(--window-zoom-compensation)
     );
   }
 
@@ -226,8 +225,9 @@
   justify-content: space-between;
   padding-inline: max(
       0px,
-      var(--window-chrome-start) - var(--window-gutter-start-chrome) -
-        var(--window-rail-width)
+      var(--window-chrome-start) * var(--window-zoom-compensation) /
+        var(--window-chrome-zoom-compensation) -
+        var(--window-gutter-start-chrome) - var(--window-rail-width)
     )
     var(--window-chrome-end);
 }

@@ -8,7 +8,7 @@ import type {
 } from "react";
 import { Tooltip } from "../tooltip";
 import { useWindow, WindowContext } from "./context";
-import { chromeZoomCompensation, windowHandle } from "./handle";
+import { windowHandle } from "./handle";
 import type { WindowSide } from "./handle";
 import styles from "./styles.module.css";
 
@@ -287,8 +287,6 @@ function Body({ className, ...props }: PartProps) {
     <div className={cn(styles.body, className)} data-slot="body" {...props} />
   );
 }
-
-export { chromeZoomCompensation };
 
 export const Window = {
   Root,
