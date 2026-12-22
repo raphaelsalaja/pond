@@ -27,6 +27,8 @@ export const saveDetails = {
   detectedTextLabel: "인식된 텍스트",
   copyTextLabel: "{title} 복사",
   textCopiedMessage: "{title} 복사됨",
+  clearTextLabel: "{title} 지우기",
+  agentTextLabel: "에이전트가 추가함",
   mentionedInLabel: "언급된 위치",
   excerptsLabel: "발췌",
   excerptName: "발췌",

@@ -1,4 +1,5 @@
 import { isManualSensitiveDecision } from "@pond/schema/content-safety";
+import { withoutAgentHeld } from "@shared/derived-text";
 import {
   enrichmentCooldownFactor,
   enrichmentRestMs,
@@ -22,6 +23,7 @@ import {
 } from "@/shared/lib/machine-pace";
 import { whenIdle } from "@/shared/lib/when-idle";
 import { getPrefsSnapshot, subscribePrefsSnapshot } from "@/shared/state/prefs";
+import { asReplaceable, finishReplacement, replacementFor } from "./agent-text";
 import type { BacklogItem } from "./backlog";
 import { createBacklogDrain, EnrichmentBacklog } from "./backlog";
 import { releaseIdleInferenceWorker } from "./inference-client";
@@ -35,7 +37,7 @@ export function createEnrichmentPreferenceAccess(
 ) {
   return {
     eligible(enricher: Enricher, save: Save, prefs = getPrefs()): boolean {
-      return enricher.eligible(save, prefs?.ai);
+      return enricher.eligible(asReplaceable(save), prefs?.ai);
     },
     run(enricher: Enricher, save: Save) {
       return enricher.run(save, getPrefs()?.ai);
@@ -231,6 +233,11 @@ async function persist(enricher: Enricher, save: Save): Promise<void> {
     return;
   }
   const current = pool.get(save.id);
+  const replaces = replacementFor(save.id);
+  const kept = <T extends object>(patch: T): T =>
+    current ? withoutAgentHeld(patch, current, replaces) : patch;
+  const optimistic = result.optimistic && kept(result.optimistic);
+  const derived = result.derived && kept(result.derived);
   /** Classification may still be running when the user corrects the Save. */
   if (
     enricher.id === "sensitive-content" &&
@@ -238,19 +245,20 @@ async function persist(enricher: Enricher, save: Save): Promise<void> {
   ) {
     return;
   }
-  if (result.optimistic) {
-    if (current) upsertSave({ ...current, ...result.optimistic });
-  }
-  if (result.derived && Object.keys(result.derived).length > 0) {
+  if (optimistic && current) upsertSave({ ...current, ...optimistic });
+  if (derived && Object.keys(derived).length > 0) {
     try {
       await window.pond.query("saves.patchDerived", {
         id: save.id,
-        patch: result.derived,
+        patch: derived,
+        ...(replaces && { replaces }),
       });
     } catch (error) {
       log.warn(`[enrichment] persist failed (${enricher.id})`, error);
+      return;
     }
   }
+  if (result.derived) finishReplacement(save.id, result.derived);
 }
 
 async function loadPage(saveIds: ReadonlyArray<string>): Promise<void> {

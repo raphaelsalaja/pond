@@ -1,10 +1,8 @@
 import type { NewSave, Save } from "@pond/schema/db";
 import { writeSaveInfo } from "../lib/library";
 import { patchTouchesInfo, personFieldsIn } from "../lib/library-format";
-import {
-  patchTouchesEnrichment,
-  writeEnrichmentSidecar,
-} from "./enrichment-sidecar";
+import { patchTouchesEnrichment } from "./enrichment-fields";
+import { writeEnrichmentSidecar } from "./enrichment-sidecar";
 import { withMutationScope } from "./executor";
 import { writeAsSaveWorker } from "./pipeline/save-writer";
 import { applySavePatch, stageSaveFiles } from "./pipeline/workers/apply";

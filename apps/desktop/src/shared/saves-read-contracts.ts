@@ -54,6 +54,7 @@ export interface SavesReadQueryInputs {
   };
   "saves.getMany": SavesIdsInput;
   "saves.rawJson": SavesIdInput;
+  "saves.transcript": SavesIdInput;
   "saves.filePath": SavesFileInput;
   "saves.getEmbedding": SavesIdInput;
   "saves.embeddingInput": SavesIdInput;
@@ -107,6 +108,7 @@ export interface SavesReadQueryResults {
   "saves.query": { ids: Array<string> };
   "saves.getMany": Array<WireSave>;
   "saves.rawJson": { id: string; rawJson: RawJson | null };
+  "saves.transcript": { transcript: string | null };
   "saves.filePath": { ok: true; path: string } | { ok: false; reason: string };
   "saves.getEmbedding": {
     id: string;

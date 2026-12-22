@@ -5,10 +5,17 @@ import { saves } from "@pond/schema/db";
 import { EXTERNAL_SOURCE_IDS } from "@pond/schema/sources";
 import type { Transaction } from "@pond/schema/tx";
 import { classifyLibraryFile } from "@shared/file-format";
-import { SavesDerivedPatchSchema } from "@shared/saves-contracts-shared";
+import {
+  DerivedStampsSchema,
+  SavesDerivedPatchSchema,
+} from "@shared/saves-contracts-shared";
 import { decodeTextBytes } from "@shared/text-encoding";
 import { eq, isNotNull } from "drizzle-orm";
 import { z } from "zod";
+import {
+  DERIVED_TEXT_FIELDS,
+  withoutAgentHeld,
+} from "../../../shared/derived-text";
 import { DUPLICATE_RELATIONS } from "../../../shared/duplicate-contracts";
 import type { QueryResult } from "../../../shared/query-contracts";
 import type { OkFailure } from "../../../shared/query-contracts-shared";
@@ -16,7 +23,7 @@ import {
   embeddingInputFingerprint,
   readEmbeddingInputSave,
 } from "../../core/embedding-input";
-import { executeBatch } from "../../core/executor";
+import { executeBatch, withMutationScope } from "../../core/executor";
 import { extractImageMetadata } from "../../core/image-metadata";
 import { extractMediaMetadata } from "../../core/media-metadata";
 import { mergeDuplicateSaves } from "../../core/merge-duplicates";
@@ -230,7 +237,11 @@ export const savesMutationQueries = {
   ),
 
   "saves.patchDerived": query(
-    z.object({ id: StringParam, patch: SavesDerivedPatchSchema.catch({}) }),
+    z.object({
+      id: StringParam,
+      patch: SavesDerivedPatchSchema.catch({}),
+      replaces: DerivedStampsSchema.optional(),
+    }),
     async (params): Promise<QueryResult<"saves.patchDerived">> => {
       if (!params.id) {
         return SAVE_NOT_FOUND;
@@ -238,21 +249,44 @@ export const savesMutationQueries = {
       if (Object.keys(params.patch).length === 0) {
         return { ok: false, error: "Nothing to update." };
       }
-      const updated = await persistSave(params.id, params.patch, {
-        actorReason: "enrichment:derived",
+      return withMutationScope(async () => {
+        let patch = params.patch;
+        /** A local model can finish after an agent has already written the result. */
+        if (
+          DERIVED_TEXT_FIELDS.some(
+            ([text, model]) => text in patch || model in patch,
+          )
+        ) {
+          const db = await getDb();
+          const current = db
+            .select({
+              captionModel: saves.captionModel,
+              ocrModel: saves.ocrModel,
+              transcriptModel: saves.transcriptModel,
+            })
+            .from(saves)
+            .where(eq(saves.id, params.id))
+            .get();
+          if (current)
+            patch = withoutAgentHeld(patch, current, params.replaces);
+          if (Object.keys(patch).length === 0) return { ok: true };
+        }
+        const updated = await persistSave(params.id, patch, {
+          actorReason: "enrichment:derived",
+        });
+        if (!updated) return SAVE_NOT_FOUND;
+        if (params.patch.clipEmbedding) {
+          const db = await getDb();
+          syncVec(
+            db.$raw,
+            "clip",
+            params.id,
+            parseJsonVector(params.patch.clipEmbedding),
+            updated.clipModel,
+          );
+        }
+        return { ok: true };
       });
-      if (!updated) return SAVE_NOT_FOUND;
-      if (params.patch.clipEmbedding) {
-        const db = await getDb();
-        syncVec(
-          db.$raw,
-          "clip",
-          params.id,
-          parseJsonVector(params.patch.clipEmbedding),
-          updated.clipModel,
-        );
-      }
-      return { ok: true };
     },
   ),
 

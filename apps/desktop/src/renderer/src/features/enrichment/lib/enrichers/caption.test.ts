@@ -5,6 +5,7 @@ import type { Save } from "@/features/saves/types";
 import { florenceModelVersion } from "../florence";
 import type { MediaUnderstandingRouter } from "../media-understanding-router";
 import { captionEnricher, createCaptionEnricher } from "./caption";
+import { transcriptEnricher } from "./transcript";
 
 function prefs(mode: Prefs["ai"]["mediaUnderstandingMode"]): Prefs["ai"] {
   return { ...DEFAULT_PREFS.ai, mediaUnderstandingMode: mode };
@@ -56,6 +57,15 @@ function router(
 }
 
 describe("caption enricher", () => {
+  it("keeps an agent caption when the local model changes", () => {
+    expect(
+      createCaptionEnricher(router()).eligible(
+        save("agent:test-model"),
+        prefs("gemma4"),
+      ),
+    ).toBe(false);
+  });
+
   it("compares eligibility against the active primary model", () => {
     const enricher = createCaptionEnricher(router());
 
@@ -125,4 +135,32 @@ describe("caption enricher", () => {
       "model_unavailable",
     );
   });
+});
+
+it("keeps agent and site transcripts while refreshing old local transcripts", () => {
+  const video: Save = {
+    ...save(),
+    mediaType: "video",
+    files: [
+      {
+        kind: "media",
+        path: "clip.mp4",
+        sha256: "hash",
+        size: 1,
+        mimeType: "video/mp4",
+      },
+    ],
+  };
+  expect(
+    transcriptEnricher.eligible({
+      ...video,
+      transcriptModel: "agent:test-model",
+    }),
+  ).toBe(false);
+  expect(
+    transcriptEnricher.eligible({ ...video, transcriptModel: "captions" }),
+  ).toBe(false);
+  expect(
+    transcriptEnricher.eligible({ ...video, transcriptModel: "old-whisper" }),
+  ).toBe(true);
 });

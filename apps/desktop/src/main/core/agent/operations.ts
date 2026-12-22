@@ -11,6 +11,7 @@ export type LibraryEffect =
   | "tagName"
   | "saveIds"
   | "bulkEdit"
+  | "derivedItems"
   | "permanent";
 
 export interface PondOperation {

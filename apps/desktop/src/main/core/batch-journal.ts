@@ -12,8 +12,10 @@ import {
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Transaction } from "@pond/schema/tx";
 import { z } from "zod";
+import { ENRICHMENT_FILE } from "../lib/library-format";
 import { renameWithRetry } from "../lib/rename-retry";
 import { saveDirIn, trashSaveDirIn } from "../paths";
+import { patchTouchesEnrichment } from "./enrichment-fields";
 import { isTagModel } from "./tags-bundle";
 
 const SnapshotSchema = z.object({
@@ -141,6 +143,13 @@ function targetsFor(
     } else {
       add(join(directory, "info.json"), "file");
       add(join(directory, "source.json"), "file");
+      if (
+        tx.model === "save" &&
+        tx.kind === "update" &&
+        patchTouchesEnrichment(tx.patch)
+      ) {
+        add(join(directory, ENRICHMENT_FILE), "file");
+      }
       if ("titleLock" in tx && tx.titleLock) {
         add(join(directory, "user-title.json"), "file");
       }

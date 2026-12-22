@@ -1,3 +1,5 @@
+import { DERIVED_TEXT_FIELDS, isAgentStamp } from "./derived-text";
+
 /** The Asset a locked Note keeps its encrypted text in, in place of `note.md`. */
 export const LOCKED_NOTE_FILE = "note.locked.json";
 export const LOCKED_NOTE_KIND = "locked_note";
@@ -18,6 +20,12 @@ interface NoteTextFields {
   embedding?: ReadonlyArray<number> | null;
   embeddingInput?: string | null;
   suggestedTags?: ReadonlyArray<string> | null;
+  caption?: string | null;
+  captionModel?: string | null;
+  ocrText?: string | null;
+  ocrModel?: string | null;
+  transcript?: string | null;
+  transcriptModel?: string | null;
 }
 
 /**
@@ -31,6 +39,12 @@ export function withoutNoteText<T extends NoteTextFields>(patch: T): T {
   if (next.embedding) delete next.embedding;
   if (next.embeddingInput) delete next.embeddingInput;
   if (next.suggestedTags) delete next.suggestedTags;
+  for (const [text, model] of DERIVED_TEXT_FIELDS) {
+    if (!next[text]) continue;
+    delete next[text];
+    /** An agent's stamp without its text would keep local models off the field after the lock is removed. */
+    if (isAgentStamp(next[model])) delete next[model];
+  }
   return next;
 }
 

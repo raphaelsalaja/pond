@@ -1,5 +1,6 @@
 import { IconCursor, IconScanImage, IconTag } from "@pond/icons";
 import { Button, Empty, EmptyPreview, Pane, Tabs } from "@pond/ui";
+import { DERIVED_TEXT_FIELDS, isAgentStamp } from "@shared/derived-text";
 import { mediaEmbeddingVersion } from "@shared/embeddings";
 import { messages } from "@shared/i18n";
 import log from "electron-log/renderer";
@@ -15,9 +16,10 @@ import { ensureSaves, reloadSaves } from "@/features/saves/lib/ensure-saves";
 import { changeSaveFolders } from "@/features/saves/lib/folder-actions";
 import { saveLibraryBridge } from "@/features/saves/lib/library-bridge";
 import type { SaveFolderReference } from "@/features/saves/lib/library-bridge";
-import { bulkMutation } from "@/features/saves/lib/mutate";
+import { bulkMutation, mutateSave } from "@/features/saves/lib/mutate";
 import { loadRelated } from "@/features/saves/lib/related";
 import { isTextOnlySave } from "@/features/saves/lib/text";
+import { ensureTranscript } from "@/features/saves/lib/transcript";
 import {
   showInspectorView,
   useInspectorView,
@@ -146,6 +148,8 @@ export function SaveInspector({
   const saves = useSavesById(ids);
   const complete = saves.length === ids.length;
   const single = ids.length === 1 ? saves[0] : undefined;
+  const transcriptId =
+    single?.transcriptModel && !single.transcript ? single.id : null;
   const indexed = single?.clipModel === mediaEmbeddingVersion();
   const folderEntries = useMemo(() => folderOptions(folders), [folders]);
   const viewerNavigation = useSaveViewerNavigation();
@@ -193,6 +197,10 @@ export function SaveInspector({
       active = false;
     };
   }, [ids, attempt]);
+
+  useEffect(() => {
+    if (transcriptId) void ensureTranscript(transcriptId);
+  }, [transcriptId]);
 
   async function run(action: () => Promise<void>) {
     setFailure(null);
@@ -381,12 +389,28 @@ export function SaveInspector({
 
   const texts = single
     ? [
-        { title: fieldLabel("caption"), text: single.caption },
-        { title: t("detectedTextLabel"), text: single.ocrText },
-        { title: fieldLabel("transcript"), text: single.transcript },
-      ].filter((entry): entry is { title: string; text: string } =>
-        Boolean(entry.text?.trim()),
-      )
+        { title: fieldLabel("caption"), fields: DERIVED_TEXT_FIELDS[0] },
+        { title: t("detectedTextLabel"), fields: DERIVED_TEXT_FIELDS[1] },
+        { title: fieldLabel("transcript"), fields: DERIVED_TEXT_FIELDS[2] },
+      ].flatMap(({ title, fields: [textField, modelField] }) => {
+        const text = single[textField];
+        if (!text?.trim()) return [];
+        const clear = () =>
+          void run(() =>
+            mutateSave(
+              single.id,
+              { [textField]: null, [modelField]: null },
+              { actorReason: "user:clear-agent-text", throwOnError: true },
+            ),
+          );
+        return [
+          {
+            title,
+            text,
+            onClear: isAgentStamp(single[modelField]) ? clear : undefined,
+          },
+        ];
+      })
     : [];
 
   /** A text-only Save already shows its description as its body. */
@@ -481,7 +505,7 @@ export function SaveInspector({
       {single ? <Excerpts saveId={single.id} /> : null}
       <SaveProperties saves={saves} rating={rating} onRate={setRating} />
       {texts.map((entry) => (
-        <EnrichedText key={entry.title} title={entry.title} text={entry.text} />
+        <EnrichedText key={entry.title} {...entry} />
       ))}
     </div>
   );

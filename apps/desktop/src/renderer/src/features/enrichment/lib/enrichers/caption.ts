@@ -1,4 +1,5 @@
 import { DEFAULT_PREFS } from "@pond/schema";
+import { isAgentStamp } from "@shared/derived-text";
 import type { Save } from "@/features/saves/types";
 import { representativeImageUrl } from "../image";
 import { mediaUnderstandingRouter } from "../media-understanding-router";
@@ -15,6 +16,7 @@ export function createCaptionEnricher(
       if (save.status !== "complete" || save.deletedAt !== null) {
         return false;
       }
+      if (isAgentStamp(save.captionModel)) return false;
       if (!representativeImageUrl(save)) {
         return false;
       }

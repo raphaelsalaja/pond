@@ -28,8 +28,10 @@ import { z } from "zod";
 import { isNoteSaveRow } from "../../../shared/note-saves";
 import { closeDb, getDb } from "../../db";
 import { agentOperationsForQueries } from "../../ipc/queries/agent-operations";
+import { bulkQueries } from "../../ipc/queries/bulk";
 import { query } from "../../ipc/queries/params";
 import { savesMutationQueries } from "../../ipc/queries/saves-mutation";
+import { ENRICHMENT_FILE } from "../../lib/library-format";
 import {
   invalidatePaths,
   libraryRoot,
@@ -58,6 +60,7 @@ import {
 import { lockedNoteWhere, noteSaveWhere } from "../note-saves";
 import { listNoteVersions } from "../note-versions";
 import { persistSave } from "../persist-save";
+import { redoLatest, undoLatest } from "../undo";
 import { NoteLockedError, runAsAgent } from "./agent-scope";
 import { createLibraryLock, LibraryKey } from "./library-key";
 import type { ScryptParams } from "./library-key";
@@ -479,6 +482,66 @@ describe.skipIf(!nativeSqliteAvailable())("Locked Notes", () => {
     expect(saved?.embeddingInput).toBeNull();
     expect(saved?.embedding).toBeNull();
     expect(await loggedText(id)).toBe(false);
+  });
+
+  it("keeps text an agent made from a Note out of it once it is locked", async () => {
+    await seedNote(id);
+    await writeNote(id, { kind: "body", markdown: "Plain words" });
+    const input = {
+      model: "test-model",
+      items: [{ id, caption: SECRET, ocrText: SECRET, transcript: SECRET }],
+    };
+    await bulkQueries["saves.setDerived"](input);
+    expect(plaintextFiles(id)).not.toEqual([]);
+    await expect(undoLatest()).resolves.toMatchObject({ ok: true });
+    await expect(redoLatest()).resolves.toMatchObject({ ok: true });
+
+    expect(await lockNote(id)).toEqual({ ok: true });
+    const empty = { caption: null, ocrText: null, transcript: null };
+    const expectEmpty = async () => {
+      expect(await row(id)).toMatchObject({ ...empty, captionModel: null });
+      expect(plaintextFiles(id)).toEqual([]);
+      expect(await loggedText(id)).toBe(false);
+    };
+    await expectEmpty();
+
+    await expect(bulkQueries["saves.setDerived"](input)).rejects.toThrow(
+      "locked",
+    );
+    await expectEmpty();
+  });
+
+  it("won't let Redo put an agent's text back into a Note locked since", async () => {
+    await seedNote(id);
+    await writeNote(id, { kind: "body", markdown: "Plain words" });
+    await bulkQueries["saves.setDerived"]({
+      model: "test-model",
+      items: [{ id, caption: SECRET }],
+    });
+    await expect(undoLatest()).resolves.toMatchObject({ ok: true });
+    expect(await lockNote(id)).toEqual({ ok: true });
+
+    await expect(redoLatest()).resolves.toMatchObject({ ok: true });
+
+    expect(await row(id)).toMatchObject({ caption: null, captionModel: null });
+    expect(plaintextFiles(id)).toEqual([]);
+    expect(await loggedText(id)).toBe(false);
+  });
+
+  it("clears an enrichment sidecar a lock that stopped part way left behind", async () => {
+    await lockedNoteWith("Plain words");
+    writeFileSync(
+      join(saveDir(id), ENRICHMENT_FILE),
+      JSON.stringify({
+        schemaVersion: 1,
+        updatedAt: 0,
+        data: { caption: SECRET },
+      }),
+    );
+
+    await sweepLockedNotes();
+
+    expect(plaintextFiles(id)).toEqual([]);
   });
 
   it("refuses an agent read queued behind a lock, and sealed versions, inside the Note's queue", async () => {

@@ -1,5 +1,9 @@
 import type { LanguageModel, ModelMessage } from "ai";
 import log from "electron-log/main.js";
+import {
+  MAX_CAPTION_CHARACTERS,
+  MAX_OCR_CHARACTERS,
+} from "../../shared/derived-text";
 import type {
   MediaUnderstandOperationalMetric,
   MediaUnderstandFailureReason as MediaUnderstandOutcomeFailure,
@@ -119,12 +123,12 @@ const TASK_CONFIG = {
   caption: {
     prompt: CAPTION_PROMPT,
     maxOutputTokens: 96,
-    maxCharacters: 500,
+    maxCharacters: MAX_CAPTION_CHARACTERS,
   },
   ocr: {
     prompt: OCR_PROMPT,
     maxOutputTokens: 2048,
-    maxCharacters: 16_000,
+    maxCharacters: MAX_OCR_CHARACTERS,
   },
 } satisfies Record<
   MediaUnderstandingTask,

@@ -113,4 +113,5 @@ Every zh-CN string uses these terms, so the same English word never reads two wa
 | Group By                        | 分组方式             |                                                                  |
 | Local (stored on this Mac)      | 本地                 |                                                                  |
 | Shares (a post's count)         | 分享                 | Sharing a Save or Library is 共享                                |
+| Agent                           | 智能体               | An AI app connected to Pond                                      |
 | OK                              | 好                   | As in macOS dialogs                                              |

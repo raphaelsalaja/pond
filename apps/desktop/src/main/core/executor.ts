@@ -16,6 +16,7 @@ import { and, eq, sql } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { ulid } from "ulid";
 import { IPC } from "../../shared/constants";
+import { isLockedNote, withoutNoteText } from "../../shared/locked-note";
 import { getDb } from "../db";
 import type { Db } from "../db";
 import { toWireSyncAction } from "../ipc/wire";
@@ -40,6 +41,8 @@ import {
   EMBEDDING_INPUT_FIELDS,
   withEmbeddingInputCheck,
 } from "./embedding-input";
+import { patchTouchesEnrichment } from "./enrichment-fields";
+import { writeEnrichmentSidecar } from "./enrichment-sidecar";
 import {
   replaceFolderMemberships,
   writeFolderMemberships,
@@ -200,6 +203,23 @@ export function executeBatch(
   return withMutationScope(() => executeSerializedBatch(txs, opts));
 }
 
+/**
+ * A locked Note takes no readable text, even from Undo or Redo of a change
+ * made before the lock. The rest of the change still applies.
+ */
+function withoutLockedText(db: Db, tx: Transaction): Array<Transaction> {
+  if (tx.model !== "save" || tx.kind !== "update") return [tx];
+  const patch = withoutNoteText(tx.patch);
+  if (Object.keys(patch).length === Object.keys(tx.patch).length) return [tx];
+  const row = db
+    .select({ files: savesTable.files })
+    .from(savesTable)
+    .where(eq(savesTable.id, tx.id))
+    .get();
+  if (!row || !isLockedNote(row)) return [tx];
+  return Object.keys(patch).length > 0 ? [{ ...tx, patch }] : [];
+}
+
 async function executeSerializedBatch(
   txs: Array<Transaction>,
   opts: ExecuteOptions = {},
@@ -214,10 +234,10 @@ async function executeSerializedBatch(
   const db = await getDb();
   const raw = db.$raw;
 
-  const withBatch = txs.map((tx) => ({
-    ...tx,
-    meta: { ...tx.meta, batchId },
-  }));
+  const withBatch = txs
+    .flatMap((tx) => withoutLockedText(db, tx))
+    .map((tx) => ({ ...tx, meta: { ...tx.meta, batchId } }));
+  if (withBatch.length === 0) return [];
 
   const editsTags = withBatch.some((tx) => isTagModel(tx.model));
   const editsOrganization = withBatch.some(
@@ -360,6 +380,20 @@ async function applyToDisk(tx: Transaction): Promise<void> {
         tx.files ?? [],
       );
       if (patched) {
+        if (patchTouchesEnrichment(tx.patch)) {
+          const db = await getDb();
+          const row = db
+            .select()
+            .from(savesTable)
+            .where(eq(savesTable.id, tx.id))
+            .get();
+          if (!row) throw new Error("The Save no longer exists.");
+          await writeEnrichmentSidecar(
+            { ...row, ...tx.patch },
+            libraryRoot(),
+            true,
+          );
+        }
         if (tx.titleLock) setUserTitleLock(tx.id, tx.titleLock.after);
         return;
       }

@@ -3,6 +3,7 @@ import { extname } from "node:path";
 import type { NewSave, Save, Source } from "@pond/schema/db";
 import type { CaptureMedia, RawJson, RawYtdlp } from "@pond/schema/raw";
 import { storedAsRawJson } from "@pond/schema/raw-schema";
+import { CAPTIONS_TRANSCRIPT_MODEL } from "@shared/derived-text";
 import type { DownloadRequest } from "@shared/downloader-contracts";
 import { isVideoFile } from "@shared/media-index";
 import log from "electron-log/main.js";
@@ -322,8 +323,6 @@ function capturedMissError(
     `fetch-video-ytdlp: captured video link expired or unavailable for ${saveId}`,
   );
 }
-
-const CAPTIONS_TRANSCRIPT_MODEL = "captions";
 
 async function runRequestedDownload(
   saveId: string,

@@ -125,6 +125,24 @@ it("only exposes reversible bulk edits and Library reads", async () => {
 });
 
 const badEdits: Array<[string, JsonObject]> = [
+  ["saves.setDerived", { items: [{ id: "a", caption: "A bicycle." }] }],
+  ["saves.setDerived", { model: "model", items: [] }],
+  ["saves.setDerived", { model: "model", items: [{ id: "a" }] }],
+  ["saves.setDerived", { model: "model", items: [{ id: "a", ocrText: " " }] }],
+  [
+    "saves.setDerived",
+    { model: "model", items: [{ id: "a", caption: "x".repeat(501) }] },
+  ],
+  [
+    "saves.setDerived",
+    {
+      model: "model",
+      items: [
+        { id: "a", transcript: "One." },
+        { id: "a", transcript: "Two." },
+      ],
+    },
+  ],
   ["folders.fileFromInbox", { saveIds: ["a"] }],
   ["folders.fileFromInbox", { saveIds: ["a"], folderId: "folder" }],
   ["folders.fileFromInbox", { saveIds: ["a"], folderIds: "folder" }],
@@ -148,6 +166,41 @@ const badEdits: Array<[string, JsonObject]> = [
     { ids: ["a"], operation: { kind: "tags", tags: ["Work"], dry_run: true } },
   ],
 ];
+
+it("previews the submitted Saves and requires Edit Library for derived text", async () => {
+  const { agent, changes, ports } = fixture();
+  const request = {
+    operation: "saves.setDerived",
+    arguments: {
+      model: "model",
+      items: Array.from({ length: 100 }, (_, index) => ({
+        id: `save-${index}`,
+        caption: "A bicycle.",
+      })),
+    },
+  };
+  const preview = z
+    .object({
+      token: z.string(),
+      count: z.number(),
+      largeSelection: z.boolean(),
+    })
+    .parse(await ports.preview(request));
+  expect(preview).toMatchObject({ count: 100, largeSelection: true });
+  expect(changes).toEqual([]);
+  await expect(
+    ports.run({ ...request, token: preview.token }),
+  ).rejects.toMatchObject({ code: "invalid_request" });
+  agent.mcpEdit = false;
+  await expect(
+    ports.run({ ...request, token: preview.token, expectedCount: 100 }),
+  ).rejects.toMatchObject({ code: "forbidden" });
+  agent.mcpEdit = true;
+  await expect(
+    ports.run({ ...request, token: preview.token, expectedCount: 100 }),
+  ).resolves.toBe("saves.setDerived");
+  expect(changes).toEqual(["saves.setDerived"]);
+});
 
 it.each(badEdits)(
   "rejects an incomplete or misspelled %s request %#",
