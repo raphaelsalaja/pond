@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeDb, getDb } from "../db";
 import { bulkQueries } from "../ipc/queries/bulk";
 import { savesMutationQueries } from "../ipc/queries/saves-mutation";
+import { savesReadQueries } from "../ipc/queries/saves-read";
 import { invalidatePaths, resolvePaths, saveDir } from "../paths";
 import { readEnrichmentSidecar } from "./enrichment-sidecar";
 import { executeBatch } from "./executor";
@@ -161,6 +162,9 @@ describe.skipIf(!nativeAvailable())("bulk edits", () => {
       undoId: expect.any(String),
     });
     expect(read()).toMatchObject(stamped);
+    await expect(savesReadQueries["saves.transcript"]({ id })).resolves.toEqual(
+      { transcript: text.transcript },
+    );
     expect(search.get(match)).toEqual({ id });
     await expect(readEnrichmentSidecar(id)).resolves.toMatchObject(stamped);
     await expect(setDerived(input)).resolves.toEqual({

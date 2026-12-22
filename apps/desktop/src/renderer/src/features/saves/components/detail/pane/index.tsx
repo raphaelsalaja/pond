@@ -19,6 +19,7 @@ import type { SaveFolderReference } from "@/features/saves/lib/library-bridge";
 import { bulkMutation, mutateSave } from "@/features/saves/lib/mutate";
 import { loadRelated } from "@/features/saves/lib/related";
 import { isTextOnlySave } from "@/features/saves/lib/text";
+import { ensureTranscript } from "@/features/saves/lib/transcript";
 import {
   showInspectorView,
   useInspectorView,
@@ -147,6 +148,8 @@ export function SaveInspector({
   const saves = useSavesById(ids);
   const complete = saves.length === ids.length;
   const single = ids.length === 1 ? saves[0] : undefined;
+  const transcriptId =
+    single?.transcriptModel && !single.transcript ? single.id : null;
   const indexed = single?.clipModel === mediaEmbeddingVersion();
   const folderEntries = useMemo(() => folderOptions(folders), [folders]);
   const viewerNavigation = useSaveViewerNavigation();
@@ -194,6 +197,10 @@ export function SaveInspector({
       active = false;
     };
   }, [ids, attempt]);
+
+  useEffect(() => {
+    if (transcriptId) void ensureTranscript(transcriptId);
+  }, [transcriptId]);
 
   async function run(action: () => Promise<void>) {
     setFailure(null);

@@ -1,6 +1,6 @@
 import { StoredRawJsonSchema, storedAsRawJson } from "@pond/schema/raw-schema";
 import { z } from "zod";
-import { patchSaveRawJson, pool } from "@/features/saves/state/pool";
+import { patchSaveDetail, pool } from "@/features/saves/state/pool";
 import type { Save } from "@/features/saves/types";
 
 const RawJsonReplySchema = z.object({
@@ -25,7 +25,7 @@ export async function ensureRawJson(id: string): Promise<void> {
     );
     const rawJson = res.rawJson ?? null;
     if (rawJson) full.add(rawJson);
-    if (pool.get(id)) patchSaveRawJson(id, rawJson);
+    if (pool.get(id)) patchSaveDetail(id, { rawJson });
   } catch {
     /** The Save keeps its trimmed rawJson; the next request retries. */
   } finally {

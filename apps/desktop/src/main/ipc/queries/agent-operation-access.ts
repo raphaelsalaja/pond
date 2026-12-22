@@ -355,6 +355,7 @@ export const queryOperationAccess = {
   "saves.queryRelated": "hidden",
   "saves.quickAdd": "review",
   "saves.rawJson": "read",
+  "saves.transcript": "hidden",
   "saves.reanalyzeColors": "review",
   "saves.setPrimaryColor": "review",
   "saves.regeneratePoster": "review",

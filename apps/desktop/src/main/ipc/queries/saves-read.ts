@@ -434,6 +434,16 @@ export const savesReadQueries = {
     return { id, rawJson: rows[0]?.rawJson ?? null };
   }),
 
+  "saves.transcript": query(IdParams, async ({ id }) => {
+    const db = await getDb();
+    const row = db
+      .select({ transcript: saves.transcript })
+      .from(saves)
+      .where(eq(saves.id, id))
+      .get();
+    return { transcript: row?.transcript ?? null };
+  }),
+
   "saves.filePath": query(FileParams, async (params) => {
     if (!params.id) return { ok: false as const, reason: "not_found" as const };
     const result = await resolveSaveFilePath(params.id, params.fileIndex);

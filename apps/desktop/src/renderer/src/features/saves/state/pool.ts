@@ -254,11 +254,15 @@ function clearSaves(): void {
   );
 }
 
-export function patchSaveRawJson(id: string, rawJson: Save["rawJson"]): void {
+/** Adds what list rows leave out. It isn't an edit, so nothing is marked as changed. */
+export function patchSaveDetail(
+  id: string,
+  detail: Partial<Pick<Save, "rawJson" | "transcript">>,
+): void {
   savesStore.setState((s) => {
     const prev = s.byId.get(id);
     if (!prev) return s;
-    s.byId.set(id, { ...prev, rawJson });
+    s.byId.set(id, { ...prev, ...detail });
     return { byId: s.byId, sorted: s.sorted, revision: s.revision + 1 };
   });
   if (savesStore.state.byId.has(id)) touch(id);

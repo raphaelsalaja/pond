@@ -510,6 +510,35 @@ it("marks text an agent wrote and clears it", async () => {
   expect(host.textContent).toContain("SALE");
 });
 
+it("shows and clears an agent's transcript that the Library list left out", async () => {
+  const current = pool.get("a");
+  if (!current) throw new Error("Missing Save fixture");
+  bridge.use({
+    tx: async () => undefined,
+    query: { "saves.transcript": () => ({ transcript: "See you tomorrow." }) },
+  });
+  const stamp = { transcript: null, transcriptModel: "agent:test-model" };
+  pool.upsert({ ...current, ...stamp });
+  await act(async () => root.render(<SaveInspector saveId="a" />));
+  expect(host.textContent).toContain("See you tomorrow.");
+  expect(host.textContent).toContain("Added by Agent");
+
+  const clear = host.querySelector<HTMLElement>(
+    '[aria-label="Clear Transcript"]',
+  );
+  if (!clear) throw new Error("Missing Clear Transcript");
+  await act(async () => clear.click());
+
+  /** The stored text goes along, so the change is checked against it and Undo can restore it. */
+  expect(bridge.spy("tx")).toHaveBeenCalledWith(
+    expect.objectContaining({
+      before: { ...stamp, transcript: "See you tomorrow." },
+      patch: { transcript: null, transcriptModel: null },
+    }),
+  );
+  expect(host.textContent).not.toContain("See you tomorrow.");
+});
+
 it("assigns a mixed folder immediately from the inspector menu", async () => {
   await act(async () =>
     root.render(
