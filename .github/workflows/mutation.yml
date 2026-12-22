@@ -30,7 +30,8 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
-          cache: pnpm
+
+      - uses: ./.github/actions/pnpm-store-cache
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

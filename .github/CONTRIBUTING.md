@@ -2,7 +2,7 @@
 
 ## General
 
-- **Node** 24 and **pnpm** 11.27.0 (see `.nvmrc` and `package.json`).
+- **Node** 24 and **pnpm** 12.29.0 (see `.nvmrc` and `package.json`).
 - **Style**: [Oxfmt](https://oxc.rs/docs/guide/usage/formatter) handles formatting; `pnpm lint` runs [Oxlint](https://oxc.rs/docs/guide/usage/linter) with [`@cloudflare/oxlint-config`](https://github.com/cloudflare/oxlint-config) and the [Landmines](https://github.com/interfere-inc/landmines) recommended test rules, and checks formatting.
 - **Commits**: [Conventional Commits](https://www.conventionalcommits.org/) enforced by commitlint + husky.
 - **Checks**: run `pnpm check` and `pnpm build` before opening a PR. CI also verifies generated files, and it runs the build, tests, and desktop smoke test on Ubuntu x64 and ARM, Windows, and macOS.
@@ -45,10 +45,9 @@ A scenario exports `async function run(ctx)`; `proof-scenarios/library.cjs` show
 
 ## Windows development
 
-Pond builds and runs on Windows 10 and 11 (x64). In addition to Node 24 and pnpm 11.27.0:
+Pond builds and runs on Windows 10 and 11 (x64). In addition to Node 24 and pnpm 12.29.0:
 
 - Install the **Visual Studio C++ Build Tools** (the "Desktop development with C++" workload, which includes MSVC and the Windows SDK). `pnpm dist:win` compiles the native messaging host, `pond-native-host.exe`, with `cl` and finds it through Visual Studio's `vswhere`. Set `CC` to use a different MSVC-compatible compiler.
-- Install Python 3, which `node-gyp` uses if a native module has to be rebuilt.
 - Enable long paths before cloning, because the repository has paths deeper than the 260-character Windows limit: `git config --global core.longpaths true` (or `git clone -c core.longpaths=true`). Also turn on long path support in Windows if installs fail with path-length errors.
 - Some tests create symbolic links. Without Developer Mode or the symlink privilege they skip those cases instead of failing.
 
@@ -72,7 +71,7 @@ Keep platform-specific code behind `process.platform` checks and add tests that 
 
 ## Linux development
 
-Pond builds and runs on 64-bit Linux (x64 and ARM, such as Asahi Linux on Apple Silicon) with a desktop session. In addition to Node 24 and pnpm 11.27.0:
+Pond builds and runs on 64-bit Linux (x64 and ARM, such as Asahi Linux on Apple Silicon) with a desktop session. In addition to Node 24 and pnpm 12.29.0:
 
 - Install a C compiler and `make` (`build-essential` on Debian and Ubuntu, `base-devel` on Arch). `pnpm dist:linux` compiles the native messaging host, `pond-native-host`, with `cc`; set `CC` to use a different compiler. Without a compiler, install still succeeds but the browser extension cannot reach Pond.
 - Install [`fc-cache`](https://wiki.archlinux.org/title/font_configuration) (part of `fontconfig`) so activated fonts appear in other apps without a sign-out.

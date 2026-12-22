@@ -100,11 +100,10 @@ extraMetadata:
 afterPack: scripts/verify-binaries.cjs
 afterAllArtifactBuild: scripts/fix-dmg-window.cjs
 
-# electron-builder rebuilds native modules against the packaged Electron
-# ABI before bundling. Combined with the `postinstall` script in
-# package.json this gives us a clean `better-sqlite3` binary on dev
-# install AND on CI.
-npmRebuild: true
+# Runtime native modules ship ABI-stable prebuilds. Rebuilding them in place
+# is unnecessary and incompatible with a dependency store shared across
+# worktrees.
+npmRebuild: false
 
 publish:
   provider: github

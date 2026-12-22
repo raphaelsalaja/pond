@@ -1,0 +1,39 @@
+diff --git a/out/util/appFileCopier.js b/out/util/appFileCopier.js
+index aa2e321e45762850e83971e13c3865b90521a0dd..03a91d196b13723939b17b9fc3a6ee0a7c17c897 100644
+--- a/out/util/appFileCopier.js
++++ b/out/util/appFileCopier.js
+@@ -216,7 +216,7 @@ function collectionMatchesAppDependencies(nodeModules, dependencies) {
+  * than silently reporting "no node modules".
+  */
+ async function resolveFirstMatchingCollection(options) {
+-    var _a;
++    var _a, _b;
+     const { pmApproaches, searchDirectories, dependencies, run } = options;
+     let fallback;
+     let firstError;
+@@ -236,11 +236,23 @@ async function resolveFirstMatchingCollection(options) {
+                 builder_util_1.log.info({ pm, searchDir: dir }, "no node modules found in collection, trying next search directory");
+                 continue;
+             }
+-            if (collectionMatchesAppDependencies(deps.nodeModules, dependencies)) {
++            const missingProduction = pm === node_module_collector_1.PM.TRAVERSAL
++                ? []
++                : [
++                    ...(((_a = deps.logSummary) === null || _a === void 0 ? void 0 : _a[moduleManager_1.LogMessageByKey.PKG_NOT_FOUND]) || []),
++                    ...(((_b = deps.logSummary) === null || _b === void 0 ? void 0 : _b[moduleManager_1.LogMessageByKey.PKG_NOT_ON_DISK]) || []),
++                ];
++            const collectionMatches = collectionMatchesAppDependencies(deps.nodeModules, dependencies);
++            if (collectionMatches && missingProduction.length === 0) {
+                 builder_util_1.log.debug({ pm, searchDir: dir, depCount: deps.nodeModules.length }, "collected node modules");
+                 return deps;
+             }
+-            builder_util_1.log.info({ pm, searchDir: dir }, "collected node modules do not match the target package, trying next search directory/approach");
++            if (collectionMatches) {
++                builder_util_1.log.info({ pm, searchDir: dir, missingDependencies: missingProduction.length }, "collected node modules have unresolved production dependencies, trying next search directory/approach");
++            }
++            else {
++                builder_util_1.log.info({ pm, searchDir: dir }, "collected node modules do not match the target package, trying next search directory/approach");
++            }
+             fallback !== null && fallback !== void 0 ? fallback : (fallback = deps);
+         }
+     }
