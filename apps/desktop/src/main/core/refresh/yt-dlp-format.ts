@@ -77,10 +77,28 @@ export function cookieAttempts(
   return source === "youtube" ? [false, true] : [true];
 }
 
-function maxFilesizeArg(prefs: VideoDownloadSettings): string | null {
+/** The size limit in bytes, or null when a video may be any size. */
+export function maxFileSizeBytes(prefs: VideoDownloadSettings): number | null {
   const mb = prefs.maxFileSizeMb;
-  if (mb === null || mb === undefined || mb <= 0) return null;
-  return `${mb}M`;
+  if (!mb || mb <= 0) return null;
+  return Math.floor(mb * 1024 * 1024);
+}
+
+/**
+ * The filters skip each video by the size yt-dlp expects, exact or approximate, before it downloads.
+ * `--max-filesize` only reads the size a server reports for each file, so it catches videos yt-dlp had no size for.
+ */
+function sizeLimitArgs(prefs: VideoDownloadSettings): Array<string> {
+  const bytes = maxFileSizeBytes(prefs);
+  if (bytes === null) return [];
+  return [
+    "--match-filters",
+    `filesize<=${bytes}`,
+    "--match-filters",
+    `!filesize & filesize_approx<=?${bytes}`,
+    "--max-filesize",
+    String(bytes),
+  ];
 }
 
 function sectionArg(range: DownloadRange): string {
@@ -124,6 +142,7 @@ export function downloadArgv(input: DownloadArgvInput): Array<string> {
     "--no-part",
     "--restrict-filenames",
     "--write-info-json",
+    ...sizeLimitArgs(prefs),
     "--socket-timeout",
     "30",
     "--retries",
@@ -139,8 +158,6 @@ export function downloadArgv(input: DownloadArgvInput): Array<string> {
   if (request || usesPlatformPoster(source) || prefs.embedThumbnail) {
     argv.push("--write-thumbnail", "--convert-thumbnails", "jpg");
   }
-  const filesize = maxFilesizeArg(prefs);
-  if (filesize) argv.unshift("--max-filesize", filesize);
 
   if (ffmpeg) {
     argv.push("--ffmpeg-location", ffmpeg);

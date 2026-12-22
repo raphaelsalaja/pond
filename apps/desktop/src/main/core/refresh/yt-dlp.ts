@@ -12,15 +12,20 @@ import { getVideoDownloadPrefs } from "../prefs";
 import { partitionForIngest } from "../sync/accounts";
 import { binariesAvailable } from "./binaries";
 import { writeNetscapeCookies } from "./cookies";
-import { cookieAttempts, downloadArgv } from "./yt-dlp-format";
 import {
-  isOverMaxFilesize,
+  cookieAttempts,
+  downloadArgv,
+  maxFileSizeBytes,
+} from "./yt-dlp-format";
+import {
+  countSizeFilterSkips,
   isUnsupportedUrl,
   keepsPartialDownload,
   pickProducedFiles,
   pickProducedPoster,
   pickSubtitleFiles,
   readCompletedFiles,
+  skippedForSize,
 } from "./yt-dlp-output";
 import type { SubtitleFile } from "./yt-dlp-output";
 import { runWithTimeout } from "./yt-dlp-process";
@@ -72,11 +77,33 @@ const MAX_PLAYLIST_TIMEOUT_FACTOR = 4;
 const SECTION_TIMEOUT_FACTOR = 4;
 const VIDEO_WATCHDOG_MS = TASK_WATCHDOG_MS.fetch_video_ytdlp;
 
+interface DownloadVideoRuntime {
+  ensureYtDlp: typeof ensureYtDlp;
+  binariesAvailable: () => Pick<
+    ReturnType<typeof binariesAvailable>,
+    "ytdlp" | "ffmpeg"
+  >;
+  getVideoDownloadPrefs: typeof getVideoDownloadPrefs;
+  partitionForIngest: typeof partitionForIngest;
+  writeNetscapeCookies: typeof writeNetscapeCookies;
+  runYtDlp: typeof runWithTimeout;
+}
+
+const defaultRuntime: DownloadVideoRuntime = {
+  ensureYtDlp,
+  binariesAvailable,
+  getVideoDownloadPrefs,
+  partitionForIngest,
+  writeNetscapeCookies,
+  runYtDlp: runWithTimeout,
+};
+
 export async function downloadVideo(
   args: DownloadVideoArgs,
+  runtime: DownloadVideoRuntime = defaultRuntime,
 ): Promise<DownloadVideoResult> {
-  await ensureYtDlp();
-  const { ytdlp, ffmpeg } = binariesAvailable();
+  await runtime.ensureYtDlp();
+  const { ytdlp, ffmpeg } = runtime.binariesAvailable();
   if (!ytdlp) {
     log.debug("[pond yt-dlp] binary unavailable, skipping", args.url);
     return FAILED;
@@ -103,12 +130,17 @@ export async function downloadVideo(
   };
 
   try {
-    const stored = await getVideoDownloadPrefs(args.source);
-    const prefs = args.anySize ? { ...stored, maxFileSizeMb: null } : stored;
+    const stored = await runtime.getVideoDownloadPrefs(args.source);
+    /** A dialog download carries its own settings, so the Source's size limit never applies to it. */
+    const prefs =
+      args.anySize || args.request
+        ? { ...stored, maxFileSizeMb: null }
+        : stored;
+    const maxBytes = maxFileSizeBytes(prefs);
     const partition = args.source
-      ? await partitionForIngest(args.source, args.accountId)
+      ? await runtime.partitionForIngest(args.source, args.accountId)
       : undefined;
-    cookies = await writeNetscapeCookies(partition);
+    cookies = await runtime.writeNetscapeCookies(partition);
 
     const argv = downloadArgv({
       source: args.source,
@@ -153,7 +185,7 @@ export async function downloadVideo(
         `(cookies=${withCookies ? cookies.count : 0})`,
       );
       args.reportActivity?.({ phase: "harvesting" });
-      const { code, stdout, stderr } = await runWithTimeout(
+      const { code, stdout, stderr } = await runtime.runYtDlp(
         ytdlp,
         attemptArgv,
         timeoutMs,
@@ -169,7 +201,7 @@ export async function downloadVideo(
         outcome = {
           mediaDir,
           completed: completed.size > 0 ? completed : undefined,
-          oversized: isOverMaxFilesize(stdout),
+          oversized: skippedForSize(stdout),
         };
         break;
       }
@@ -180,13 +212,14 @@ export async function downloadVideo(
         stderr.slice(-400),
       );
       if (!isUnsupportedUrl(stderr)) unsupported = false;
-      if (keepsPartialDownload(code, completed.size, args.expectedCount ?? 1)) {
+      const settled = completed.size + countSizeFilterSkips(stdout);
+      if (keepsPartialDownload(code, settled, args.expectedCount ?? 1)) {
         log.info(
           "[pond yt-dlp] keeping finished files despite a failed entry",
           args.url,
           `(${completed.size})`,
         );
-        outcome = { mediaDir, completed, oversized: false };
+        outcome = { mediaDir, completed, oversized: skippedForSize(stdout) };
         break;
       }
       if (args.signal?.aborted) break;
@@ -200,11 +233,17 @@ export async function downloadVideo(
     const { mediaDir } = outcome;
 
     args.reportActivity?.({ phase: "processing" });
-    const produced = await pickProducedFiles(mediaDir, outcome.completed);
+    const downloaded = await pickProducedFiles(mediaDir, outcome.completed);
+    /** Streamed video can hide its size until it's on disk. */
+    const produced =
+      maxBytes === null
+        ? downloaded
+        : downloaded.filter((file) => file.size <= maxBytes);
+    const oversized = outcome.oversized || produced.length < downloaded.length;
     if (produced.length === 0) {
-      log.warn("[pond yt-dlp] no output file produced", args.url);
+      log.warn("[pond yt-dlp] no output file to keep", args.url, { oversized });
       await cleanup();
-      if (outcome.oversized && prefs.maxFileSizeMb) {
+      if (oversized && prefs.maxFileSizeMb) {
         return {
           ok: false,
           reason: "oversized",

@@ -59,18 +59,29 @@ export function isUnsupportedUrl(stderr: string): boolean {
   return /unsupported url/i.test(stderr);
 }
 
-/** yt-dlp prints this on stdout and exits 0 when `--max-filesize` skips a video. */
-export function isOverMaxFilesize(stdout: string): boolean {
-  return /file is larger than max-filesize/i.test(stdout);
+/** The filters print in no fixed order, and a title in front of them can span lines. */
+const SIZE_FILTER_SKIP = / does not pass filter \(.*filesize<=.*, skipping/g;
+
+/** How many videos the size filters skipped. yt-dlp prints one line for each on stdout and still exits 0. */
+export function countSizeFilterSkips(stdout: string): number {
+  return stdout.match(SIZE_FILTER_SKIP)?.length ?? 0;
 }
 
-/** yt-dlp exits 1 when any entry fails, including link cards an X post lists after its own videos. */
+/** Whether the size limit skipped anything, by the filters or by `--max-filesize`, which can print a line per stream. */
+export function skippedForSize(stdout: string): boolean {
+  return (
+    countSizeFilterSkips(stdout) > 0 ||
+    /file is larger than max-filesize/i.test(stdout)
+  );
+}
+
+/** yt-dlp exits 1 when any entry fails, including link cards an X post lists after its own videos. `settled` counts videos downloaded or skipped for size. */
 export function keepsPartialDownload(
   code: number,
-  completed: number,
+  settled: number,
   expected: number,
 ): boolean {
-  return code === 1 && completed >= Math.max(1, expected);
+  return code === 1 && settled >= Math.max(1, expected);
 }
 
 /** Playlist order from info.json; size must not win, or a quoted 4K clip outranks the parent. */

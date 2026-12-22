@@ -17,8 +17,13 @@ const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
 /**
  * `none`: the Capture holds no video link. `transient`: a retry may work.
  * `permanent`: the link is gone, expired, or points at something other than a video.
+ * `oversized`: the video is over the size limit, so only a higher limit makes it worth retrying.
  */
-export type CapturedVideoMiss = "none" | "transient" | "permanent";
+export type CapturedVideoMiss =
+  | "none"
+  | "transient"
+  | "permanent"
+  | "oversized";
 
 export type CapturedVideoResult =
   | DownloadedVideos
@@ -27,6 +32,8 @@ export type CapturedVideoResult =
 interface DownloadCapturedVideosArgs extends TransferOptions {
   rawJson: RawJson | null;
   fetcher?: MediaFetcher;
+  /** The source's size cap in bytes; defaults to the ingest safety cap. */
+  maxBytes?: number;
 }
 
 const VIDEO_EXTENSIONS = new Map([
@@ -112,7 +119,7 @@ async function fetchVideo(
       destination,
       fileIndex: index + 1,
       fileCount: count,
-      maxBytes: MAX_VIDEO_BYTES,
+      maxBytes: args.maxBytes ?? MAX_VIDEO_BYTES,
       signal: args.signal,
       reportActivity: args.reportActivity,
       fetcher: args.fetcher,
@@ -121,7 +128,7 @@ async function fetchVideo(
     if (args.signal?.aborted) throw error;
     log.warn("[pond captured-video] fetch failed", url, error);
     return {
-      miss: error instanceof DownloadSizeError ? "permanent" : "transient",
+      miss: error instanceof DownloadSizeError ? "oversized" : "transient",
     };
   }
   const { response, file } = result;
