@@ -2,7 +2,7 @@ import type { ConnectedAccount } from "@pond/schema/db";
 import type { SyncRunEvent } from "@pond/schema/events";
 import { libraryRoot } from "../../paths";
 import { setSourceCooldown } from "../pipeline/rate-governor";
-import { noteNewSaves } from "../rules/intake";
+import { noteExistingSave } from "../rules/intake";
 import { patchAccountSync } from "../sync/accounts";
 import { emit } from "../sync/sync-status";
 import { MymindApiError } from "./client";
@@ -141,14 +141,12 @@ export async function syncMymind(
           },
         });
         if (result.imported) {
-          await noteNewSaves([
-            {
-              saveId: result.id,
-              source: "mymind",
-              channel: "sync",
-              ownerId: accountId,
-            },
-          ]);
+          await noteExistingSave({
+            saveId: result.id,
+            source: "mymind",
+            channel: "sync",
+            ownerId: accountId,
+          });
         }
         emit({
           accountId,

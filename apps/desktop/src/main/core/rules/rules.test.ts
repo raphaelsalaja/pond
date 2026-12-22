@@ -1,6 +1,7 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { DEFAULT_SOURCE_SYNC_PREFS, saveFolders, saves } from "@pond/schema/db";
 import type { RuleInput } from "@shared/rule-contracts";
 import Database from "better-sqlite3";
@@ -106,6 +107,19 @@ async function fromFolder(accountId: string, title: string): Promise<string> {
   });
   if (!created.ok) throw new Error(created.error);
   return created.id;
+}
+
+/** Runs `work` with a drain on every turn of the event loop, so one lands between any two of its steps. */
+async function whileDraining<T>(work: () => Promise<T>): Promise<T> {
+  let working = true;
+  const pending = work().finally(() => {
+    working = false;
+  });
+  while (working) {
+    await drainSettledSaves();
+    await nextTurn();
+  }
+  return pending;
 }
 
 function clearRules(): void {
@@ -389,6 +403,63 @@ describe.skipIf(!nativeSqliteAvailable())("Rules", () => {
       await drainSettledSaves();
       expect(await folderIds(screenshot)).toEqual(["screens"]);
       expect(await folderIds(moodboard)).toEqual([]);
+    });
+
+    it("runs on an imported file when a drain lands during the import", async () => {
+      createRule(newSaveRule());
+      const path = join(dir, "During a drain.txt");
+      writeFileSync(path, "A file that arrives while Rules drain.");
+      const created = await whileDraining(() =>
+        createManualSave({ filePaths: [path], inboxChannel: "watches" }),
+      );
+      if (!created.ok) throw new Error(created.error);
+      await drainSettledSaves();
+      expect(await tagsOf(created.id)).toEqual(["Filed"]);
+    });
+
+    it("runs on every link of a bulk add when a drain lands between its chunks", async () => {
+      createRule(newSaveRule());
+      const { createdIds } = await whileDraining(() =>
+        enqueue(
+          Array.from({ length: 250 }, (_, index) => ({
+            url: `https://example.org/bulk/${index}`,
+          })),
+          { trigger: "user:import" },
+        ),
+      );
+      expect(createdIds).toHaveLength(250);
+      const db = await getDb();
+      expect(
+        createdIds.filter((id) => intakeFor(db.$raw, id) === null),
+      ).toHaveLength(0);
+
+      const last = createdIds.at(-1) ?? "";
+      await settle(last);
+      await drainSettledSaves();
+      expect(await tagsOf(last)).toEqual(["Filed"]);
+    });
+
+    it("keeps the new Save when its Rules can't be recorded", async () => {
+      createRule(newSaveRule());
+      const db = await getDb();
+      db.$raw.exec(
+        "CREATE TEMP TRIGGER refuse_intake BEFORE INSERT ON rule_intake BEGIN SELECT RAISE(ABORT, 'refused'); END",
+      );
+      try {
+        const linked = await enqueue("https://example.org/unrecorded", {
+          trigger: "user:quickAdd",
+        });
+        const imported = await fromFolder("folder-screenshots", "Unrecorded");
+        for (const id of [linked.id, imported]) {
+          expect(intakeFor(db.$raw, id)).toBeNull();
+          expect(await tagsOf(id)).toEqual([]);
+          expect(
+            db.select().from(saves).where(eq(saves.id, id)).get(),
+          ).toBeDefined();
+        }
+      } finally {
+        db.$raw.exec("DROP TRIGGER refuse_intake");
+      }
     });
   });
 

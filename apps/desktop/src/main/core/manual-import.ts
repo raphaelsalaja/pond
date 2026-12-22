@@ -39,7 +39,7 @@ import { runLibraryTransfer } from "./library-transfers";
 import { extractMediaMetadata } from "./media-metadata";
 import { persistSave } from "./persist-save";
 import type { WriteFileArgs } from "./pipeline/workers/apply";
-import { noteNewSaves } from "./rules/intake";
+import { prepareArrivals } from "./rules/intake";
 import { ensureSaveThumbnail } from "./save-thumbnail";
 import { libraryMediaMetadata } from "./storage/library-media-storage";
 import { normalizeTagList, prepareTagRegistryUpdates } from "./tags";
@@ -394,7 +394,7 @@ async function importManualSave(
   }
   const registry = await prepareTagRegistryUpdates(tags);
   if (!recovering) {
-    await noteNewSaves([
+    const recordArrivals = await prepareArrivals([
       {
         saveId: id,
         source,
@@ -402,16 +402,19 @@ async function importManualSave(
         ownerId: input.accountId ?? null,
       },
     ]);
-    await executeBatch([
-      ...registry,
-      {
-        kind: "create",
-        model: "save",
-        id,
-        data: insertValues,
-        meta: { actor: "user", actorReason: "manual:create" },
-      },
-    ]);
+    await executeBatch(
+      [
+        ...registry,
+        {
+          kind: "create",
+          model: "save",
+          id,
+          data: insertValues,
+          meta: { actor: "user", actorReason: "manual:create" },
+        },
+      ],
+      { alongside: (sqlite) => recordArrivals(sqlite, [id]) },
+    );
   } else if (registry.length) {
     await executeBatch(registry);
   }

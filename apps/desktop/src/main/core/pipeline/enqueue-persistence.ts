@@ -21,6 +21,7 @@ import {
   DUPLICATE_SOURCE_ID_PATTERN,
 } from "../../lib/duplicate-source-id";
 import { persistSave } from "../persist-save";
+import type { RecordArrivals } from "../rules/intake";
 import { enqueueCandidateKey, legacyProfileIdentities } from "./enqueue-input";
 import type { EnqueueCandidate, EnqueueOptions } from "./enqueue-input";
 import { createPendingTasks } from "./enqueue-scheduling";
@@ -44,11 +45,15 @@ export interface EnqueuePersistence {
     candidates: ReadonlyArray<EnqueueCandidate>,
   ): Promise<Set<string>>;
   /** Undefined when another caller saved the same Source identity first. */
-  insertBundle(bundle: EnqueueBundle): SyncAction | undefined;
+  insertBundle(
+    bundle: EnqueueBundle,
+    recordArrivals: RecordArrivals,
+  ): SyncAction | undefined;
   /** Returns the actions of the Saves it inserted, leaving out any another caller saved first. */
   insertBundles(
     bundles: Array<EnqueueBundle>,
     groupSize: number,
+    recordArrivals: RecordArrivals,
   ): Promise<Array<SyncAction>>;
 }
 
@@ -59,6 +64,7 @@ const indexedAsDuplicate = like(saves.sourceId, DUPLICATE_SOURCE_ID_PATTERN);
 function insertNewBundles(
   db: Awaited<ReturnType<typeof getDb>>,
   bundles: Array<EnqueueBundle>,
+  recordArrivals: RecordArrivals,
 ): Array<SyncAction> {
   return db.transaction((tx) => {
     const inserted = new Set(
@@ -75,6 +81,7 @@ function insertNewBundles(
     tx.insert(tasks)
       .values(won.flatMap((bundle) => bundle.tasks))
       .run();
+    recordArrivals(db.$raw, inserted);
     return tx
       .insert(syncActions)
       .values(won.map((bundle) => bundle.action))
@@ -211,13 +218,13 @@ export async function openEnqueuePersistence(): Promise<EnqueuePersistence> {
       }
       return existingKeys;
     },
-    insertBundle(bundle) {
-      return insertNewBundles(db, [bundle])[0];
+    insertBundle(bundle, recordArrivals) {
+      return insertNewBundles(db, [bundle], recordArrivals)[0];
     },
-    async insertBundles(bundles, groupSize) {
+    async insertBundles(bundles, groupSize, recordArrivals) {
       const insertedActions: Array<SyncAction> = [];
       for (const group of chunk(bundles, groupSize)) {
-        insertedActions.push(...insertNewBundles(db, group));
+        insertedActions.push(...insertNewBundles(db, group, recordArrivals));
         await new Promise<void>((resolve) => {
           setImmediate(resolve);
         });
