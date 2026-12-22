@@ -72,6 +72,7 @@ Every ko string uses these terms, so the same English word never reads two ways.
 | Connect, Disconnect | 연결, 연결 해제 | |
 | Browser extension | 브라우저 확장 프로그램 | |
 | Assistant | 어시스턴트 | |
+| Agent | 에이전트 | An AI app connected to Pond |
 | System Default | 시스템 기본값 | The language picker's first option |
 | Fish | Fish | Pond's assistant keeps its name |
 | Provider | 제공자 | A chat model's provider |
