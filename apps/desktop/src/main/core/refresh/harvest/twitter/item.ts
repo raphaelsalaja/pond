@@ -13,7 +13,7 @@ import {
   parsePageBlob,
 } from "../from-page";
 import type { HarvestAdaptCtx } from "../from-page";
-import { draftFromRichTweet } from "./draft";
+import { attachArticle, draftFromRichTweet } from "./draft";
 import { parseBookmarksResponses, POST_RESPONSE_KEYS } from "./graphql";
 import { harvestSource, readTwitterArticle } from "./item-source";
 import { inPageTwitterNormalize } from "./normalize";
@@ -73,22 +73,27 @@ export function adapt(raw: JsonValue, ctx: HarvestAdaptCtx): Capture | null {
     });
     return null;
   }
-  if (articlePage) return captureArticlePage(articlePage, ctx);
   const page = parsePageBlob(raw);
-  if (!page) return null;
-  return captureFromTweetDraft(
-    draftFromDomHarvest({
-      source: "twitter",
-      id: ctx.sourceId,
-      url: ctx.url,
-      ...page,
-    }),
-  );
+  if (!page) return articlePage ? captureArticlePage(articlePage, ctx) : null;
+  const draft = draftFromDomHarvest({
+    source: "twitter",
+    id: ctx.sourceId,
+    url: ctx.url,
+    ...page,
+  });
+  if (articlePage) {
+    const { handle, ...article } = articlePage;
+    attachArticle(draft, article);
+    if (handle && !draft.author?.handle) {
+      draft.author = { ...draft.author, handle };
+    }
+  }
+  return captureFromTweetDraft(draft);
 }
 
 /** Article-only pages still go through the shared tweet capture mapping. */
 function captureArticlePage(
-  page: z.infer<typeof ArticlePageSchema>["articlePage"],
+  { handle, ...article }: z.infer<typeof ArticlePageSchema>["articlePage"],
   ctx: HarvestAdaptCtx,
 ): Capture {
   const draft: Parameters<typeof captureFromTweetDraft>[0] = {
@@ -96,14 +101,13 @@ function captureArticlePage(
     id: ctx.sourceId,
     url: ctx.url,
     media: [],
-    title: page.title,
-    description: page.description,
   };
-  if (page.handle) {
+  attachArticle(draft, article);
+  if (handle) {
     draft.author = {
-      handle: page.handle,
-      name: page.handle,
-      profileUrl: `https://x.com/${page.handle}`,
+      handle,
+      name: handle,
+      profileUrl: `https://x.com/${handle}`,
     };
   }
   return captureFromTweetDraft(draft);
@@ -162,8 +166,9 @@ export function buildExpression(tweetId: string): string {
       } catch (e) {}
       return false;
     };
+    let fetchedArticle = null;
     const finish = async (bodies) => {
-      const current = readArticle(document);
+      const current = readArticle(document) || fetchedArticle;
       if (current) return { tweetResponses: bodies, articlePage: current };
       /** Another request counts against X's limits, so ask only when GraphQL has no article title, or nothing to show at all. */
       if (!bodies.some(needsArticlePage)) return { tweetResponses: bodies };
@@ -184,6 +189,12 @@ export function buildExpression(tweetId: string): string {
       if (statuses.includes(404) || statuses.includes(410)) return ${notFound};
       return null;
     };
+    /** The harvest is dropped whole after HARVEST_TIMEOUT_MS, so with an article in hand the waits for the rest of the post end sooner. */
+    const startedAt = Date.now();
+    const deadlineIn = (ms) => {
+      const deadline = Date.now() + ms;
+      return fetchedArticle ? Math.min(deadline, startedAt + 16_000) : deadline;
+    };
     /** x-web has no test ids to scrape, so prefer the post's GraphQL response the preload hook keeps. */
     const hookDeadline = Date.now() + 1_500;
     while (Date.now() < hookDeadline) {
@@ -197,18 +208,17 @@ export function buildExpression(tweetId: string): string {
       if (res.status === 429) return ${rateLimited};
       if (res.status === 404 || res.status === 410) return ${notFound};
       const html = res.ok ? await res.text() : '';
-      const articlePage = readArticle(new DOMParser().parseFromString(html, 'text/html'));
+      fetchedArticle = readArticle(new DOMParser().parseFromString(html, 'text/html'));
       const bodies = ssr.ssrResponseBodies(html).filter(aboutPost).filter(readable);
-      if (articlePage) return bodies.length ? { tweetResponses: bodies, articlePage } : { articlePage };
-      if (bodies.length > 0) return { tweetResponses: bodies };
+      if (bodies.length > 0) return fetchedArticle ? { tweetResponses: bodies, articlePage: fetchedArticle } : { tweetResponses: bodies };
     } catch (e) {}
-    const responseDeadline = Date.now() + 8_500;
+    const responseDeadline = deadlineIn(8_500);
     while (Date.now() < responseDeadline) {
       if (failure()) return failure();
       if (hooked().length > 0) return await finish(hooked());
       await new Promise(r => setTimeout(r, 250));
     }
-    const articleDeadline = Date.now() + 12_000;
+    const articleDeadline = deadlineIn(12_000);
     let article = null;
     while (Date.now() < articleDeadline) {
       const a = document.querySelector('a[href*="/status/' + tweetId + '"]');
@@ -221,7 +231,7 @@ export function buildExpression(tweetId: string): string {
       const countMedia = () => article.querySelectorAll(
         '[data-testid="tweetPhoto"] img, video, [data-testid="videoPlayer"] img, [data-testid="videoComponent"] img'
       ).length;
-      const mediaDeadline = Date.now() + 8_000;
+      const mediaDeadline = deadlineIn(8_000);
       const stableMs = 800;
       let lastCount = 0;
       let stableSince = 0;
@@ -241,7 +251,8 @@ export function buildExpression(tweetId: string): string {
     }
     let page = null;
     try { page = fn(tweetId, norm); } catch (e) {}
-    if (page) return page;
+    if (page) return fetchedArticle ? { ...page, articlePage: fetchedArticle } : page;
+    if (fetchedArticle) return { articlePage: fetchedArticle };
     /** Hand back what the hook saw anyway, so the log names the response Pond couldn't read. */
     const seen = hookedBodies();
     return seen.length > 0 ? { tweetResponses: seen } : null;

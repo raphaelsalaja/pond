@@ -774,7 +774,7 @@ function pickBestVariant(
   return best?.url ?? null;
 }
 
-function upgradeTwimg(url: string): string {
+export function upgradeTwimg(url: string): string {
   try {
     const u = new URL(url);
     if (u.hostname === "pbs.twimg.com") {

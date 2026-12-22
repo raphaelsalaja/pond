@@ -3,6 +3,7 @@ import { isJsonValue } from "@pond/schema/json";
 import type { JsonObject } from "@pond/schema/json";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
+import { HARVEST_TIMEOUT_MS } from "../../harvest-window/constants";
 import { HARVEST_NOT_FOUND, HARVEST_RATE_LIMITED } from "../from-page";
 import { adapt, buildExpression } from "./item";
 
@@ -52,15 +53,25 @@ const tweetResultByRestId = JSON.stringify({
 interface PostPage {
   captures?: Array<{ status: number; body: string }>;
   html?: string;
+  /** What X has drawn in the window, beside the server's HTML. */
+  rendered?: string;
   status?: number;
   onFetch?: () => void;
+  /** Called with the simulated time at the start of each wait. */
+  onWait?: (at: number) => void;
 }
 
 /** Runs the in-page expression against a post page whose hook and server render are given, with time skipping ahead so its waits end at once. */
 async function runOnPostPage(tweetId: string, page: PostPage) {
-  const dom = new JSDOM("<!doctype html><body></body>", {
+  const dom = new JSDOM(`<!doctype html><body>${page.rendered ?? ""}</body>`, {
     url: `https://x.com/anyuser/status/${tweetId}`,
     runScripts: "outside-only",
+  });
+  /** jsdom loads no images, so it leaves `currentSrc` empty where Chromium fills it in. */
+  Object.defineProperty(dom.window.HTMLImageElement.prototype, "currentSrc", {
+    get(this: HTMLImageElement) {
+      return this.src;
+    },
   });
   let now = 0;
   Object.assign(dom.window, {
@@ -71,7 +82,10 @@ async function runOnPostPage(tweetId: string, page: PostPage) {
         status: page.status ?? 200,
       });
     },
-    setTimeout: (fn: () => void) => setTimeout(fn, 0),
+    setTimeout: (fn: () => void) => {
+      page.onWait?.(now);
+      return setTimeout(fn, 0);
+    },
   });
   Object.assign(dom.window.Date, { now: () => (now += 1000) });
   const raw: unknown = await runInContext(
@@ -101,6 +115,23 @@ function articlePost(
       '"url_entities":[]',
       `"url_entities":${JSON.stringify(post.urls ?? [])}`,
     );
+}
+
+const articleHtml =
+  '<meta name="twitter:creator" content="@alice"><h1 data-article-part="title">Article headline</h1><div data-article-part="cover"><img src="https://pbs.twimg.com/media/Cover.jpg"></div><div data-article-part="body"><p>Article introduction.</p></div>';
+
+const coverMedia = {
+  url: "https://pbs.twimg.com/media/Cover.jpg?name=orig",
+  type: "image",
+};
+
+function renderedPost(content = ""): string {
+  return `<article>
+    <div data-testid="UserAvatar-Container-alice"><img src="https://pbs.twimg.com/profile_images/1/alice_normal.jpg"></div>
+    <div data-testid="User-Name"><a href="/alice">Alice Smith</a><a href="/alice/status/42"><time datetime="2026-11-24T09:00:00.000Z"></time></a></div>
+    ${content}
+    <button data-testid="like" aria-label="12 Likes. Like">12</button>
+  </article>`;
 }
 
 const unreadableHooked = {
@@ -230,6 +261,64 @@ describe("buildExpression", () => {
     });
 
     expect(raw).toEqual(HARVEST_RATE_LIMITED);
+  });
+
+  it("keeps the article page's cover when X supplies no readable tweet", async () => {
+    const raw = await runOnPostPage("42", { html: articleHtml });
+
+    expect(adapt(raw, ctx)).toMatchObject({
+      title: "Article headline",
+      media: [coverMedia],
+    });
+  });
+
+  it("adds the article to the rendered post instead of replacing it", async () => {
+    const raw = await runOnPostPage("42", {
+      html: articleHtml,
+      rendered: renderedPost(
+        '<div data-testid="tweetPhoto"><img src="https://pbs.twimg.com/media/Cover?format=jpg&name=small"></div>',
+      ),
+    });
+    const capture = adapt(raw, ctx);
+
+    expect(capture).toMatchObject({
+      title: "Article headline",
+      description: "Article introduction.",
+      publishedAt: "2026-11-24T09:00:00.000Z",
+      author: {
+        name: "Alice Smith",
+        handle: "alice",
+        avatarUrl: "https://pbs.twimg.com/profile_images/1/alice_400x400.jpg",
+      },
+      metrics: { likes: 12 },
+    });
+    expect(capture?.media).toEqual([coverMedia]);
+  });
+
+  it("keeps the rendered post's own words beside the article page", async () => {
+    const raw = await runOnPostPage("42", {
+      html: articleHtml,
+      rendered: renderedPost(
+        '<div data-testid="tweetText">My thoughts on this</div>',
+      ),
+    });
+
+    expect(adapt(raw, ctx)).toMatchObject({
+      title: "My thoughts on this",
+      description: "My thoughts on this",
+      card: { title: "Article headline" },
+    });
+  });
+
+  it("returns the article page before the harvest times out", async () => {
+    const waits: Array<number> = [];
+    const raw = await runOnPostPage("42", {
+      html: articleHtml,
+      onWait: (at) => waits.push(at),
+    });
+
+    expect(raw).toMatchObject({ articlePage: { title: "Article headline" } });
+    expect(Math.max(...waits)).toBeLessThan(HARVEST_TIMEOUT_MS - 1000);
   });
 
   it("keeps ordinary hooked posts without using article page metadata", async () => {
@@ -394,6 +483,23 @@ describe("adapt", () => {
       description: "My thoughts on this",
       card: { title: "Article headline", description: "Article preview." },
     });
+  });
+
+  it("keeps the cover of an article post with no link or words of its own", () => {
+    const body = articlePost({
+      title: "Article headline",
+      preview_text: "Article preview.",
+      cover_media: {
+        media_info: {
+          original_img_url: "https://pbs.twimg.com/media/Cover.jpg",
+        },
+      },
+    }).replace(/"media_entities2":\[.*?\]/, '"media_entities2":[]');
+    const capture = adapt({ tweetResponses: [body] }, ctx);
+
+    expect(capture?.title).toBe("Article headline");
+    expect(capture?.media).toEqual([coverMedia]);
+    expect(capture?.card).toBeUndefined();
   });
 
   it("titles a post that is only an article link with the article's title", () => {
