@@ -26,12 +26,14 @@ interface EagleItem {
   id?: string;
   name: string;
   ext?: string;
+  url?: string;
   tags?: Array<string>;
   folders?: Array<string>;
   isDeleted?: boolean;
 }
 
 const PICTURES = 6;
+const REEL_URL = "https://www.instagram.com/reel/abc/";
 
 describe.skipIf(!nativeSqliteAvailable())("importing an Eagle library", () => {
   let dir = "";
@@ -59,6 +61,7 @@ describe.skipIf(!nativeSqliteAvailable())("importing an Eagle library", () => {
         id,
         name: `Picture ${index}`,
         ext: "png",
+        url: index === 0 ? REEL_URL : "",
         tags: ["Shared"],
         folders: ["POSTERS"],
       });
@@ -106,6 +109,11 @@ describe.skipIf(!nativeSqliteAvailable())("importing an Eagle library", () => {
     );
     const rows = await (await getDb()).select().from(saves);
     expect(rows).toHaveLength(PICTURES);
+    expect(
+      rows
+        .map((row) => row.url)
+        .filter((url) => !url.startsWith("pond:local/")),
+    ).toEqual([REEL_URL]);
     for (const row of rows) {
       expect(row.files.some((file) => file.kind === THUMBNAIL_KIND)).toBe(true);
       expect(await folderIdsForSave(row.id)).toEqual([posters?.id]);

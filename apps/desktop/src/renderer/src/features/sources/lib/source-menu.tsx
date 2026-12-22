@@ -29,7 +29,7 @@ import { connectFlow } from "@/features/sources/state/connect-flow";
 import { mymindConnectFlow } from "@/features/sources/state/mymind-connect-flow";
 import { sourceDetail } from "@/features/sources/state/source-detail";
 import { sourceFlow } from "@/features/sources/state/source-flow";
-import { formatNumber } from "@/shared/lib/format";
+import { displayUrl, formatNumber } from "@/shared/lib/format";
 import { notify } from "@/shared/lib/toast";
 
 const t = messages("sources");
@@ -453,10 +453,6 @@ export interface SourceActionSections {
   profile: Array<SourceActionRow>;
   fetch: Array<SourceActionRow>;
   connection: Array<SourceActionRow>;
-}
-
-function displayUrl(url: string): string {
-  return url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
 }
 
 function profileRows(target: SourceMenuTarget): Array<SourceActionRow> {

@@ -19,7 +19,7 @@ import type { Save } from "@/features/saves/types";
 import { fieldLabel, presetLabel } from "@/features/search/field-labels";
 import { PropertyList } from "@/shared/components/property-list";
 import { SpecMenu } from "@/shared/components/spec-context-menu";
-import { formatBytes } from "@/shared/lib/format";
+import { displayUrl, formatBytes } from "@/shared/lib/format";
 import { DetailSection } from "../detail-section";
 import { copyFact, factFilters, factMenu, ratingMenu } from "./fact-actions";
 import { AuthorAvatar, ControlRow, FactRow, SourceMark } from "./fact-row";
@@ -182,6 +182,7 @@ function Group({
 }
 
 function rowDisplay(row: DetailRow): string {
+  if (row.kind === "url") return displayUrl(row.value);
   return DATE_IDS.has(row.id) ? day(row.value) : row.value;
 }
 
@@ -303,7 +304,7 @@ function SaveGroups({ save, rating, onRate }: RatingProps & { save: Save }) {
     ...(title === "File" ? ratingEntry(rating, onRate) : []),
     ...groupRows.map((row) => ({
       label: row.label,
-      value: rowDisplay(row),
+      value: row.kind === "url" ? row.value : rowDisplay(row),
       items: () => rowMenu(row, save),
     })),
     ...(title === "File" && sensitive

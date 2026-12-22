@@ -206,6 +206,31 @@ describe("collectIdentityRows", () => {
     ).toBeUndefined();
   });
 
+  it("shows the web address an imported save came from", () => {
+    const url = "https://www.instagram.com/reel/abc/";
+    const rows = collectIdentityRows(
+      save({ id: "s1", source: "local", importedFrom: "eagle", url }),
+    );
+    expect(rows.find((r) => r.id === "url")).toEqual({
+      id: "url",
+      label: "URL",
+      value: url,
+      kind: "url",
+    });
+    expect(groupDetailRows(rows)[0]?.rows.map((r) => r.id)).toEqual([
+      "platform",
+      "url",
+      "importedFrom",
+    ]);
+  });
+
+  it("has no URL row for a save without a web address", () => {
+    const rows = collectIdentityRows(
+      save({ id: "s1", source: "local", url: "pond:local/s1" }),
+    );
+    expect(rows.find((r) => r.id === "url")).toBeUndefined();
+  });
+
   it("omits Account when the account is unknown", () => {
     const rows = collectIdentityRows(
       save({ id: "s1", accountId: cosmosAccount.id }),
