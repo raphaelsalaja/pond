@@ -12,21 +12,27 @@ const remote = createMemoryRemote();
 const appData = mkdtempSync(join(tmpdir(), "pond-sync-app-"));
 const secrets = new Map<string, string>();
 
-const service = createLibrarySyncService({
-  remoteFor: () => remote,
-  appData,
-  isOnline: () => true,
-  deviceName: "Test",
-  secrets: {
-    getSecret: async (account) => secrets.get(account) ?? null,
-    async setSecret(account, plain) {
-      secrets.set(account, plain);
-    },
-    async deleteSecret(account) {
-      secrets.delete(account);
+/** `requests-service.test.ts` covers the real settings, which take about half a second a key on a runner. */
+const FAST_KDF = { cost: 1024, blockSize: 8, parallelization: 1 };
+
+const service = createLibrarySyncService(
+  {
+    remoteFor: () => remote,
+    appData,
+    isOnline: () => true,
+    deviceName: "Test",
+    secrets: {
+      getSecret: async (account) => secrets.get(account) ?? null,
+      async setSecret(account, plain) {
+        secrets.set(account, plain);
+      },
+      async deleteSecret(account) {
+        secrets.delete(account);
+      },
     },
   },
-});
+  FAST_KDF,
+);
 
 function nativeSqliteAvailable(): boolean {
   try {

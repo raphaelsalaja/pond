@@ -13,6 +13,7 @@ import {
   createNodeFiles,
   createSyncEngine,
   openRemoteLibrary,
+  readManifest,
 } from "@pond/sync";
 import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
@@ -89,6 +90,12 @@ describe.skipIf(!nativeSqliteAvailable())("phone requests", () => {
       "correct horse",
     );
     expect(created).toMatchObject({ ok: true });
+    /** The app creates its service this way too, so a new Library's password gets the full strength. */
+    const full = { cost: 2 ** 17, blockSize: 8, parallelization: 1 };
+    expect((await readManifest(remote))?.keys).toMatchObject([
+      { kind: "password", kdf: full },
+      { kind: "recovery", kdf: full },
+    ]);
     await until(() => !!service.status().lastSyncedAt);
 
     /** The phone, as another device writing to the same bucket. */

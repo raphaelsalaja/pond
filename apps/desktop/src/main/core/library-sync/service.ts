@@ -18,7 +18,12 @@ import {
   UnsupportedFormatError,
   WrongSecretError,
 } from "@pond/sync";
-import type { LibraryKeys, RemoteStore, SyncEngine } from "@pond/sync";
+import type {
+  DEFAULT_KDF,
+  LibraryKeys,
+  RemoteStore,
+  SyncEngine,
+} from "@pond/sync";
 import log from "electron-log/main.js";
 import type {
   LibrarySyncBucketContents,
@@ -184,7 +189,14 @@ function targetFor(
   return target.kind === "pond" ? { kind: "pond", library: libraryId } : target;
 }
 
-export function createLibrarySyncService(deps: LibrarySyncDeps) {
+/**
+ * `testKdf` weakens the key that protects a new Library's password, so tests run fast. It stays out
+ * of `deps` so the app can't pass it by accident; without it, new Libraries use `DEFAULT_KDF`.
+ */
+export function createLibrarySyncService(
+  deps: LibrarySyncDeps,
+  testKdf?: typeof DEFAULT_KDF,
+) {
   const configs = createSyncConfigStore(deps.secrets);
   const stateFile = (libraryId: string) =>
     join(deps.appData, "sync", `${libraryId}.db`);
@@ -434,6 +446,7 @@ export function createLibrarySyncService(deps: LibrarySyncDeps) {
         remote,
         target.libraryId,
         password,
+        testKdf,
       );
       await removeState(target.libraryId);
       await configs.write(target.libraryId, {
