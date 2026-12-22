@@ -39,6 +39,7 @@ import type { LibraryNav } from "@/shared/lib/library-nav";
 import { usePrefs } from "@/shared/state/prefs";
 import { buildEmptyGalleryMenu } from "./empty-gallery-menu";
 import { importFolderFor } from "./import-folder";
+import styles from "./styles.module.css";
 
 /** Scrolling takes the default page; a jump past the loaded Saves takes the largest one the query allows. */
 const JUMP_PAGE_SIZE = 500;
@@ -128,6 +129,18 @@ export function LibraryView() {
     () => (relatedCount === 0 ? NO_SAVES : data.filtered.slice(-relatedCount)),
     [data.filtered, relatedCount],
   );
+  const showRelatedEmpty =
+    data.paging.relatedSettled && matches.length === 0 && relatedCount > 0;
+  const relatedEmpty = showRelatedEmpty ? (
+    <MatchesEmpty
+      query={data.searchText}
+      filtered={data.hasActiveFilter}
+      relatedShown
+      size="card"
+      className={styles["related-empty"]}
+      onReset={resetFilters}
+    />
+  ) : null;
   const sections = useMemo(
     () => splitPinned(matches, pinnedIds),
     [matches, pinnedIds],
@@ -248,6 +261,7 @@ export function LibraryView() {
         onDragOver={actions.onDragOver}
         onDrop={(e) => void actions.onDrop(e)}
       >
+        {nav.kind === "folder" ? null : relatedEmpty}
         {data.paging.error ? (
           <div role="alert">
             {data.paging.error}{" "}
@@ -293,21 +307,24 @@ export function LibraryView() {
           >
             {(divider) =>
               data.filtered.length > 0 ? (
-                <LayoutSwitcher
-                  viewMode={data.viewMode}
-                  saves={sections.contents}
-                  lead={lead}
-                  divider={divider}
-                  related={related}
-                  multiSelectActive={actions.multiSelectActive}
-                  fadeTrashed={data.mode !== "trash"}
-                  onClick={actions.handleCardClick}
-                  onPick={actions.handleCardPick}
-                  onAuxClick={actions.handleCardAuxClick}
-                  onDoubleClick={actions.focus}
-                  remaining={remaining}
-                  onEndReached={canLoadAnotherPage ? onEndReached : undefined}
-                />
+                <>
+                  {relatedEmpty}
+                  <LayoutSwitcher
+                    viewMode={data.viewMode}
+                    saves={sections.contents}
+                    lead={lead}
+                    divider={divider}
+                    related={related}
+                    multiSelectActive={actions.multiSelectActive}
+                    fadeTrashed={data.mode !== "trash"}
+                    onClick={actions.handleCardClick}
+                    onPick={actions.handleCardPick}
+                    onAuxClick={actions.handleCardAuxClick}
+                    onDoubleClick={actions.focus}
+                    remaining={remaining}
+                    onEndReached={canLoadAnotherPage ? onEndReached : undefined}
+                  />
+                </>
               ) : null
             }
           </FolderBrowser>

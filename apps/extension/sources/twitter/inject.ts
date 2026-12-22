@@ -12,14 +12,17 @@ import type { JsonRecord } from "@/utils/json";
 import { createPostCache, walkRecords } from "@/utils/post-cache";
 import type { PostCache } from "@/utils/post-cache";
 
+/** x.com bookmarks a post with `BookmarkAdd`; its previous web client sent `CreateBookmark`. */
 const CAPTURED = [
+  /\/graphql\/[^/]+\/BookmarkAdd(?:$|\?|\/)/,
   /\/graphql\/[^/]+\/CreateBookmark(?:$|\?|\/)/,
   /\/graphql\/[^/]+\/FavoriteTweet(?:$|\?|\/)/,
+  /\/BookmarkAdd(?:$|\?|\/)/,
   /\/CreateBookmark(?:$|\?|\/)/,
   /\/FavoriteTweet(?:$|\?|\/)/,
 ];
 
-function isCapturedEndpoint(url: string): boolean {
+export function isCapturedEndpoint(url: string): boolean {
   return CAPTURED.some((re) => re.test(url));
 }
 
@@ -123,11 +126,13 @@ export function watchStreamedScripts(
   );
 }
 
-function triggerForUrl(url: string): "twitter:like" | "twitter:bookmark" {
+export function triggerForUrl(
+  url: string,
+): "twitter:like" | "twitter:bookmark" {
   return /FavoriteTweet/.test(url) ? "twitter:like" : "twitter:bookmark";
 }
 
-function extractTweetId(body: string | null): string | null {
+export function extractTweetId(body: string | null): string | null {
   if (!body) return null;
   try {
     const parsed: unknown = JSON.parse(body);

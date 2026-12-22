@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-/** Fetches ffmpeg and ffprobe for both Mac architectures; ffmpeg-static installs only the runner's. */
+/** Packaging needs both Mac architectures; development needs only the true-arm ffprobe fallback. */
 
 import { spawnSync } from "node:child_process";
 import {
@@ -15,21 +15,37 @@ import { join, resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
 
 const root = resolve(import.meta.dirname, "..");
-const config = createRequire(import.meta.url)("ffmpeg-static/package.json")[
-  "ffmpeg-static"
-];
-const release =
-  process.env[config["binary-release-tag-env-var"]] ||
-  config["binary-release-tag"];
 const ARCHS = [
   { arch: "arm64", slice: "arm64" },
   { arch: "x64", slice: "x86_64" },
 ];
+const TOOLS = ["ffmpeg", "ffprobe"];
 
-if (process.platform !== "darwin") process.exit(0);
+export function macAvFetchTargets({
+  dev = false,
+  platform = process.platform,
+  arch = process.arch,
+} = {}) {
+  if (platform !== "darwin") return [];
+  if (dev) {
+    return arch === "arm64"
+      ? [{ arch: "arm64", slice: "arm64", tool: "ffprobe" }]
+      : [];
+  }
+  return ARCHS.flatMap(({ arch: targetArch, slice }) =>
+    TOOLS.map((tool) => ({ arch: targetArch, slice, tool })),
+  );
+}
 
-for (const { arch, slice } of ARCHS) {
-  for (const tool of ["ffmpeg", "ffprobe"]) {
+async function fetchTargets(targets) {
+  if (targets.length === 0) return;
+  const config = createRequire(import.meta.url)("ffmpeg-static/package.json")[
+    "ffmpeg-static"
+  ];
+  const release =
+    process.env[config["binary-release-tag-env-var"]] ||
+    config["binary-release-tag"];
+  for (const { arch, slice, tool } of targets) {
     const dir = resolve(root, "vendor/ffmpeg", `darwin-${arch}`);
     const binary = join(dir, tool);
     const marker = join(dir, `${tool}-release`);
@@ -65,4 +81,11 @@ function hasSlice(path, slice) {
 function fail(message) {
   console.error(`[pond] av binary fetch failed: ${message}`);
   process.exit(1);
+}
+
+const invokedPath = process.argv[1] ? resolve(process.argv[1]) : "";
+if (import.meta.filename === invokedPath) {
+  await fetchTargets(
+    macAvFetchTargets({ dev: process.argv.includes("--dev") }),
+  );
 }

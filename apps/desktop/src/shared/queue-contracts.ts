@@ -10,6 +10,7 @@ export const QueueSummarySchema = z.object({
   cancelled: z.number(),
   dead: z.number(),
   actionable: z.number(),
+  progressing: z.number(),
 });
 export type QueueSummary = z.infer<typeof QueueSummarySchema>;
 
