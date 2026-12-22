@@ -1,5 +1,5 @@
-import { randomBytes } from "node:crypto";
-import { createWriteStream } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { createReadStream, createWriteStream } from "node:fs";
 import {
   lstat,
   mkdir,
@@ -35,12 +35,13 @@ export interface LocalFiles {
   /**
    * Replaces the file at once, so readers never see half of it, and creates its folders.
    * Returns null without writing when the file no longer matches `expected`: changed, or
-   * created when `expected` is null, while the download ran.
+   * created when `expected` is null, while the download ran. The content is compared too,
+   * since an edit can leave the size and modified time as they were.
    */
   write(
     path: string,
     parts: AsyncIterable<Uint8Array>,
-    expected: FileStat | null,
+    expected: (FileStat & { sha256: string }) | null,
   ): Promise<FileStat | null>;
   /** Renames a file whose name differs from `to` only in case. */
   rename(from: string, to: string): Promise<void>;
@@ -113,6 +114,12 @@ export function createNodeFiles(
       if (isMissing(cause)) return null;
       throw cause;
     }
+  }
+
+  async function hashFile(path: string): Promise<string> {
+    const hash = createHash("sha256");
+    await pipeline(createReadStream(native(path)), hash);
+    return hash.digest("hex");
   }
 
   /**
@@ -254,7 +261,10 @@ export function createNodeFiles(
         await makeParents(path);
         await assertNotFolder(path);
         /** Checked again just before the move, so an edit made during the download survives. */
-        if (!sameStat(await statFile(path), expected)) {
+        if (
+          !sameStat(await statFile(path), expected) ||
+          (expected && (await hashFile(path)) !== expected.sha256)
+        ) {
           await rm(temp, { force: true });
           return null;
         }

@@ -77,18 +77,8 @@ function device(
     state,
     engine,
     async write(path, content) {
-      const file = join(root, path);
-      await mkdir(dirname(file), { recursive: true });
-      const before = await stat(file).catch(() => null);
-      await writeFile(file, content);
-      /**
-       * On a fast Windows disk a test can write a file in the same clock tick as the sync before
-       * it. Sync misses such an edit when the size matches too, which "keeps an edit with the
-       * synced file's size and modified time" covers.
-       */
-      if (before && (await stat(file)).mtimeMs === before.mtimeMs) {
-        await utimes(file, before.atime, new Date(before.mtimeMs + 2));
-      }
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      await writeFile(join(root, path), content);
     },
     async read(path) {
       return readFile(join(root, path), "utf8").catch(() => null);
@@ -172,6 +162,11 @@ function ignoresCase(): boolean {
   const root = mkdtempSync(join(tmpdir(), "pond-sync-Case-"));
   roots.push(root);
   return existsSync(root.replace("Case", "case"));
+}
+
+/** Syncs until an edit `b` held back has reached both devices. */
+async function settle(a: Device, b: Device) {
+  for (const mac of [b, b, a, b]) await mac.engine.sync();
 }
 
 describe("sync engine", () => {
@@ -987,26 +982,167 @@ describe("sync engine", () => {
     expect(await b.read("items/abc.info/info.json")).toBe(info({ rating: 3 }));
   });
 
-  /**
-   * A known bug: sync compares only size and modified time, so it takes this edit for the version
-   * it already synced. Remove `.fails` with the fix.
-   */
-  it.fails("keeps an edit with the synced file's size and modified time", async () => {
-    const { a, b } = await pair();
+  describe("an edit with the synced file's size and modified time", () => {
     const path = "items/abc.info/info.json";
-    await a.write(path, info({ rating: 0 }));
-    await a.engine.sync();
-    await b.engine.sync();
-    await utimes(join(b.root, path), 10, 10);
-    await b.engine.sync();
+    const original = info({ rating: 0, order: 0 });
+    const edited = info({ rating: 3, order: 0 });
+    /** A drive that keeps whole seconds, such as FAT32, gives two quick writes one time. */
+    const recent = 1_700_000_000;
+    const old = 10;
 
-    await rm(join(a.root, path));
-    await b.write(path, info({ rating: 3 }));
-    await utimes(join(b.root, path), 10, 10);
-    await a.engine.sync();
-    await b.engine.sync();
+    /** Both devices synced `original`, and the Laptop's copy has `seconds` as its modified time. */
+    async function synced(seconds: number) {
+      const { a, remote, keys } = await pair();
+      const reads: Array<string> = [];
+      const b = device("Laptop", remote, keys, undefined, undefined, 256, {
+        now: () => recent * 1000 + 500,
+        wrap: (files) => ({
+          ...files,
+          read(file, offset, length) {
+            reads.push(file);
+            return files.read(file, offset, length);
+          },
+        }),
+      });
+      const write = async (content: string) => {
+        await b.write(path, content);
+        await utimes(join(b.root, path), seconds, seconds);
+      };
+      await a.write(path, original);
+      await a.engine.sync();
+      await b.engine.sync();
+      await utimes(join(b.root, path), seconds, seconds);
+      await b.engine.sync();
+      return { a, b, reads, write };
+    }
 
-    expect(await b.read(path)).toBe(info({ rating: 3 }));
+    it.each([
+      { age: "recent", seconds: recent },
+      { age: "old", seconds: old },
+    ])(
+      "survives a delete elsewhere when the time is $age",
+      async ({ seconds }) => {
+        const { a, b, write } = await synced(seconds);
+        await write(edited);
+        await rm(join(a.root, path));
+        await a.engine.sync();
+
+        await b.engine.sync();
+        expect(await b.read(path)).toBe(edited);
+        await settle(a, b);
+        expect(await a.read(path)).toBe(edited);
+        expect(await b.read(path)).toBe(edited);
+      },
+    );
+
+    it.each([
+      { age: "recent", seconds: recent },
+      { age: "old", seconds: old },
+    ])(
+      "merges with an edit elsewhere when the time is $age",
+      async ({ seconds }) => {
+        const { a, b, write } = await synced(seconds);
+        await write(edited);
+        await a.write(path, info({ rating: 0, order: 12 }));
+        await a.engine.sync();
+
+        await settle(a, b);
+        const merged = { schema: 4, rating: 3, order: 12 };
+        expect(JSON.parse((await a.read(path)) ?? "")).toEqual(merged);
+        expect(JSON.parse((await b.read(path)) ?? "")).toEqual(merged);
+      },
+    );
+
+    it("goes out when nothing else changed", async () => {
+      const { a, b, write } = await synced(recent);
+      await write(edited);
+      expect((await b.engine.sync()).sent).toBe(1);
+      await a.engine.sync();
+      expect(await a.read(path)).toBe(edited);
+    });
+
+    it.each(["sent", "received", "already here", "changed and changed back"])(
+      "goes out right after the file was %s",
+      async (how) => {
+        const { a, remote, keys } = await pair();
+        const stuck = { mtimeMs: recent * 1000 };
+        /** A drive whose clock never ticks, so no edit moves a modified time. */
+        const b = device("Laptop", remote, keys, undefined, undefined, 256, {
+          now: () => stuck.mtimeMs,
+          wrap: (files) => ({
+            ...files,
+            async *walk() {
+              for await (const file of files.walk())
+                yield { ...file, ...stuck };
+            },
+            async stat(file) {
+              const found = await files.stat(file);
+              return found && { ...found, ...stuck };
+            },
+            async write(file, parts, expected) {
+              const written = await files.write(file, parts, expected);
+              return written && { ...written, ...stuck };
+            },
+          }),
+        });
+        if (how !== "received") await b.write(path, original);
+        if (how !== "sent") {
+          await a.write(path, original);
+          await a.engine.sync();
+        }
+        await b.engine.sync();
+        if (how === "changed and changed back") {
+          for (const content of [info({ order: 12 }), original]) {
+            await a.write(path, content);
+            await a.engine.sync();
+          }
+          await b.engine.sync();
+        }
+
+        await b.write(path, edited);
+        expect((await b.engine.sync()).sent).toBe(1);
+        await a.engine.sync();
+        expect(await a.read(path)).toBe(edited);
+      },
+    );
+
+    it("survives when it lands during a download", async () => {
+      const { a, remote, keys } = await pair();
+      await a.write(path, original);
+      await a.engine.sync();
+      let editing = false;
+      const b = device("Laptop", remote, keys, undefined, undefined, 256, {
+        wrap: (files) => ({
+          ...files,
+          async write(file, parts, expected) {
+            if (editing) {
+              await b.write(path, edited);
+              await utimes(join(b.root, path), old, old);
+            }
+            return files.write(file, parts, expected);
+          },
+        }),
+      });
+      await b.engine.sync();
+      await utimes(join(b.root, path), old, old);
+      await b.engine.sync();
+
+      await a.write(path, info({ rating: 0, order: 12 }));
+      await a.engine.sync();
+      editing = true;
+      expect((await b.engine.sync()).deferred).toBe(1);
+      editing = false;
+      expect(await b.read(path)).toBe(edited);
+      expect((await b.engine.sync()).sent).toBe(1);
+    });
+
+    it("costs no reads once a file's time is old enough to trust", async () => {
+      const { b, reads } = await synced(old);
+      expect((await stat(join(b.root, path))).mtimeMs).toBe(old * 1000);
+      reads.length = 0;
+      expect(await b.engine.sync()).toMatchObject({ sent: 0, received: 0 });
+      expect(reads).toEqual([]);
+    });
   });
 
   it("finishes a sync that was cut off, without sending anything twice", async () => {

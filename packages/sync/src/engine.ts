@@ -152,14 +152,26 @@ function isFileFolderClash(cause: unknown): boolean {
   );
 }
 
-/** Whether the file on disk is still what the record says, so it's safe to replace or remove. */
-function isClean(record: LocalRecord | null, local: FileStat | null): boolean {
-  if (!record || record.deleted) return local === null;
-  return (
-    local !== null &&
-    local.size === record.size &&
-    local.mtimeMs === record.mtimeMs
-  );
+/**
+ * Whether the file on disk still holds what the record says, so it's safe to replace or remove.
+ * Goes by content, since an edit can leave the size and modified time as they were.
+ */
+function isClean(record: LocalRecord | null, localSha: string | null): boolean {
+  if (!record || record.deleted) return localSha === null;
+  return localSha === record.sha256;
+}
+
+/** How far apart two edits can be and still get one modified time. FAT32 keeps even seconds. */
+const COARSEST_TIMESTAMP_MS = 2000;
+
+/** Recorded in place of a modified time that can't be trusted. No file has it, so the next scan reads the file. */
+const UNTRUSTED_MTIME = Number.MIN_SAFE_INTEGER;
+
+/** The modified time to record for a file read at `readAt`. A later edit could still get a time this recent. */
+function trustedMtime(mtimeMs: number, readAt: number): number {
+  return Math.abs(readAt - mtimeMs) <= COARSEST_TIMESTAMP_MS
+    ? UNTRUSTED_MTIME
+    : mtimeMs;
 }
 
 function sha256Hex(bytes: Uint8Array): string {
@@ -566,24 +578,30 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     return hash.digest("hex");
   }
 
+  /** When this sync read each file it's sending. */
+  const readTimes = new Map<string, number>();
+
+  function sentMtime(entry: Entry): number {
+    return trustedMtime(entry.mtimeMs, readTimes.get(entry.path) ?? now());
+  }
+
   /** Finds what changed in the Library since the last sync and uploads its content. Versions are assigned at commit. */
   async function scan(): Promise<Array<Entry>> {
+    readTimes.clear();
     const changes: Array<Entry> = [];
     const seen = new Set<string>();
     const candidates: Array<{ path: string } & FileStat> = [];
+    /** The size matches but the time doesn't, or can't be trusted, so only the content can tell. */
+    const unsure: Array<{ path: string } & FileStat> = [];
     for await (const file of files.walk()) {
       if (!isSafePath(file.path)) continue;
       seen.add(file.path);
       const record = state.getRecord(file.path);
-      if (
-        record &&
-        !record.deleted &&
-        record.size === file.size &&
-        record.mtimeMs === file.mtimeMs
-      ) {
-        continue;
+      if (!record || record.deleted || record.size !== file.size) {
+        candidates.push(file);
+      } else if (record.mtimeMs !== file.mtimeMs) {
+        unsure.push(file);
       }
-      candidates.push(file);
     }
     /**
      * A file this device tracked and no longer sees was deleted here. A path the Library no
@@ -612,9 +630,23 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     ) {
       throw new MassDeleteError(changes.length);
     }
+    await mapLimit(unsure, concurrency, async (file) => {
+      const readAt = now();
+      const sha256 = await hashLocal(file.path, file.size);
+      const record = state.getRecord(file.path);
+      if (record?.sha256 !== sha256) {
+        candidates.push(file);
+        return;
+      }
+      state.setRecord(file.path, {
+        ...record,
+        mtimeMs: trustedMtime(file.mtimeMs, readAt),
+      });
+    });
     let scanned = 0;
     if (candidates.length > 0) progress("sending", 0, candidates.length);
     await mapLimit(candidates, concurrency, async (file) => {
+      readTimes.set(file.path, now());
       const prepared = await prepareFile(file.path, file.size).finally(() => {
         scanned += 1;
         progress("sending", scanned, candidates.length);
@@ -629,10 +661,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         return;
       }
       const record = state.getRecord(file.path);
-      if (record && !record.deleted && record.sha256 === prepared.sha256) {
-        state.setRecord(file.path, { ...record, mtimeMs: file.mtimeMs });
-        return;
-      }
       changes.push({
         path: file.path,
         version: { device: self, counter: 0 },
@@ -671,7 +699,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     if (!same) return true;
     state.setRecord(change.path, {
       size: change.size,
-      mtimeMs: change.mtimeMs,
+      mtimeMs: sentMtime(change),
       sha256: change.sha256,
       deleted: false,
       heads: [versionId(same.version)],
@@ -836,7 +864,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           addEntry(state, entry);
           state.setRecord(entry.path, {
             size: entry.size,
-            mtimeMs: entry.mtimeMs,
+            mtimeMs: sentMtime(entry),
             sha256: entry.sha256,
             deleted: entry.deleted,
             heads: [versionId(entry.version)],
@@ -1047,7 +1075,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     if (!refreshTags && record && sameHeads(heads, record.heads)) return;
     const target = await resolve(path, heads);
     let local = await files.stat(path);
-    let clean = isClean(record, local);
+    let known = record;
     /**
      * On a case-insensitive disk, `note.md` finds `Note.md`. When that's the other spelling of a
      * renamed file, it's this path's file; when both spellings are live, the two can't share one
@@ -1065,8 +1093,11 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       }
       await files.rename(spelled, path);
       local = await files.stat(path);
-      clean = isClean(state.getRecord(spelled), local);
+      known = state.getRecord(spelled);
     }
+    const readAt = now();
+    const localSha = local ? await hashLocal(path, local.size) : null;
+    const clean = isClean(known, localSha);
 
     function settle(stat: FileStat | null) {
       state.setRecord(path, {
@@ -1078,6 +1109,13 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       });
     }
 
+    /** Leaves an edit made here in place, and has the next scan read it even if its time looks unchanged. */
+    function defer() {
+      report.deferred += 1;
+      if (record && !record.deleted)
+        state.setRecord(path, { ...record, mtimeMs: UNTRUSTED_MTIME });
+    }
+
     if (target.deleted) {
       if (!local) {
         settle(null);
@@ -1086,21 +1124,15 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         settle(null);
         report.removed += 1;
       } else {
-        report.deferred += 1;
+        defer();
       }
       return;
     }
 
-    /** A clean file still holds what the record says, so only a changed one is read again. */
-    const localSha = !local
-      ? null
-      : clean && record && !record.deleted
-        ? record.sha256
-        : await hashLocal(path, local.size);
     if (local && localSha === target.sha256) {
-      settle(local);
+      settle({ ...local, mtimeMs: trustedMtime(local.mtimeMs, readAt) });
     } else if (!clean) {
-      report.deferred += 1;
+      defer();
       return;
     } else {
       const content = target.bytes
@@ -1108,13 +1140,17 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         : target.entry
           ? entryContent(target.entry)
           : single(new Uint8Array(0));
-      const written = await files.write(path, content, local);
+      const written = await files.write(
+        path,
+        content,
+        local && localSha ? { ...local, sha256: localSha } : null,
+      );
       if (!written) {
         /** Edited here while it downloaded. The edit goes out next sync. */
-        report.deferred += 1;
+        defer();
         return;
       }
-      settle(written);
+      settle({ ...written, mtimeMs: UNTRUSTED_MTIME });
       if (target.merged) report.merged += 1;
       else report.received += 1;
     }
@@ -1170,6 +1206,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     for (const path of await pull()) changed.add(path);
     const changes = await scan();
     report.sent = await commit(changes);
+    /** An edit deferred last time now conflicts with the change it was deferred for. */
+    for (const { path } of changes) {
+      if (state.getHeads(path).length > 1) changed.add(path);
+    }
     catalog = undefined;
     const refresh = new Set<string>();
     const catalogChanged = !sameHeads(
