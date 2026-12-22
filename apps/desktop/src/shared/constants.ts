@@ -131,6 +131,7 @@ export type MenuActionId =
   | "selection.clear"
   | "selection.invert"
   | "view.inspector.toggle"
+  | "view.sidebars.toggle"
   | "view.split.toggle"
   | "view.split.side"
   | "view.split.filmstrip"

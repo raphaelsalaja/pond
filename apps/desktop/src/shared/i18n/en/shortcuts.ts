@@ -43,6 +43,7 @@ export const shortcuts = {
   viewInspectorLabel: "Toggle Details",
   viewSplitLabel: "Toggle Split View",
   viewSidebarLabel: "Toggle Sidebar",
+  viewSidebarsLabel: "Toggle Both Sidebars",
   viewGrayscaleLabel: "Grayscale Overlay",
   viewOptionsLabel: "Layout",
   viewDisplayLabel: "Display",

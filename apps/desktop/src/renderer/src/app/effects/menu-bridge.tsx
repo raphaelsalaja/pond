@@ -163,6 +163,10 @@ export function MenuBridge() {
           libraryChrome.toggleDetails();
           return;
 
+        case "view.sidebars.toggle":
+          libraryChrome.toggleSidebars();
+          return;
+
         case "view.split.toggle":
           saveSplit.toggle();
           return;

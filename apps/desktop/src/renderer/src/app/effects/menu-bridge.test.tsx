@@ -48,6 +48,25 @@ describe("menu bridge inspector", () => {
     expect(currentLocation(router).search).not.toHaveProperty("save");
   });
 
+  it("toggles both sidebars from the View menu", async () => {
+    await openLibraryAt("/");
+    if (!libraryChrome.getState().sidebarOpen) libraryChrome.toggleSidebar();
+    await act(async () => {
+      root.render(<MenuBridge />);
+    });
+    libraryChrome.setDetailsOpen(true);
+    await act(async () => {
+      bridge.emit("onMenuAction", {
+        id: "view.sidebars.toggle",
+        source: "menu",
+      });
+    });
+    expect(libraryChrome.getState()).toMatchObject({
+      sidebarOpen: false,
+      detailsOpen: false,
+    });
+  });
+
   it.each([
     ["Downloads", "/downloads"],
     ["an open Save", "/?save=demo"],

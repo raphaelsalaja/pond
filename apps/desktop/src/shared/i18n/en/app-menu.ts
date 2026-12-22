@@ -103,6 +103,7 @@ export const appMenu = {
   viewRandomLabel: "Random",
   viewToggleSidebarLabel: "Toggle Sidebar",
   viewToggleDetailsLabel: "Toggle Details",
+  viewToggleSidebarsLabel: "Toggle Both Sidebars",
   viewToggleSplitViewLabel: "Toggle Split View",
   viewSideBySideLabel: "Side by Side",
   viewFilmstripLabel: "Filmstrip",

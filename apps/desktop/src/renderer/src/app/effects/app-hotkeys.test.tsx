@@ -58,6 +58,23 @@ function SearchProbe() {
   return <output data-search={useCommandMenuOpen() ? "open" : "closed"} />;
 }
 
+async function pressBothSidebars() {
+  await act(async () => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "∫",
+        code: "KeyB",
+        metaKey: true,
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  const { sidebarOpen, detailsOpen } = libraryChrome.getState();
+  return { sidebarOpen, detailsOpen };
+}
+
 function attr(name: string): string {
   return (
     document
@@ -322,6 +339,38 @@ describe("app hotkeys in text fields", () => {
       );
     });
     expect(libraryChrome.getState().detailsOpen).toBe(!open);
+  });
+
+  it("hides both sidebars when either shows, then shows both", async () => {
+    await mount();
+    libraryChrome.setDetailsOpen(false);
+    const hidden = { sidebarOpen: false, detailsOpen: false };
+    expect(await pressBothSidebars()).toEqual(hidden);
+    const shown = { sidebarOpen: true, detailsOpen: true };
+    expect(await pressBothSidebars()).toEqual(shown);
+    expect(await pressBothSidebars()).toEqual(hidden);
+    await pressBothSidebars();
+  });
+
+  it("toggles only the sidebar on a page without Details", async () => {
+    await openLibraryAt("/downloads");
+    await mount();
+    libraryChrome.setDetailsOpen(true);
+    expect(await pressBothSidebars()).toEqual({
+      sidebarOpen: false,
+      detailsOpen: true,
+    });
+    expect(await pressBothSidebars()).toEqual({
+      sidebarOpen: true,
+      detailsOpen: true,
+    });
+  });
+
+  it("leaves both sidebars as they are on a page that has neither", async () => {
+    await openLibraryAt("/explore");
+    await mount();
+    const { sidebarOpen, detailsOpen } = libraryChrome.getState();
+    expect(await pressBothSidebars()).toEqual({ sidebarOpen, detailsOpen });
   });
 
   it("runs a global shortcut command outside an input", async () => {
