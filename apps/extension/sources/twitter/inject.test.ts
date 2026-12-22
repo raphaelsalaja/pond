@@ -5,8 +5,11 @@ import type { JsonRecord } from "@/utils/json";
 import { createPostCache } from "@/utils/post-cache";
 import { TWEET_DETAIL_STREAM } from "./fixtures/tweet-detail-stream";
 import {
+  extractTweetId,
+  isCapturedEndpoint,
   rememberStreamedTweets,
   rememberTweets,
+  triggerForUrl,
   watchStreamedScripts,
 } from "./inject";
 
@@ -169,5 +172,31 @@ describe("watchStreamedScripts", () => {
     );
     await Promise.resolve();
     expect(tweets.seedFor("21")).toBeUndefined();
+  });
+});
+
+describe("captured requests", () => {
+  it.each([
+    ["https://api.x.com/graphql/abc-123/BookmarkAdd", "twitter:bookmark"],
+    ["https://x.com/i/api/graphql/abc-123/CreateBookmark", "twitter:bookmark"],
+    ["https://api.x.com/graphql/abc-123/FavoriteTweet", "twitter:like"],
+  ])("reads %s as %s", (url, trigger) => {
+    expect(isCapturedEndpoint(url)).toBe(true);
+    expect(triggerForUrl(url)).toBe(trigger);
+  });
+
+  it.each([
+    "https://api.x.com/graphql/abc-123/BookmarkDelete",
+    "https://x.com/i/api/graphql/abc-123/DeleteBookmark",
+    "https://api.x.com/graphql/abc-123/Bookmarks",
+  ])("leaves %s alone", (url) => {
+    expect(isCapturedEndpoint(url)).toBe(false);
+  });
+
+  it.each([
+    ["BookmarkAdd", { tweetId: "101" }, "101"],
+    ["CreateBookmark", { tweet_id: "102" }, "102"],
+  ])("finds the post a %s body names", (_name, variables, id) => {
+    expect(extractTweetId(JSON.stringify({ variables }))).toBe(id);
   });
 });
