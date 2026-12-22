@@ -44,6 +44,7 @@ export const shortcuts = {
   viewInspectorLabel: "세부 정보 토글",
   viewSplitLabel: "분할 보기 토글",
   viewSidebarLabel: "사이드바 토글",
+  viewSidebarsLabel: "양쪽 사이드바 토글",
   viewGrayscaleLabel: "흑백 오버레이",
   viewOptionsLabel: "레이아웃",
   viewDisplayLabel: "표시",

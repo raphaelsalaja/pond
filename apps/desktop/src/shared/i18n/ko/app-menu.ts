@@ -102,6 +102,7 @@ export const appMenu = {
   viewRandomLabel: "무작위",
   viewToggleSidebarLabel: "사이드바 토글",
   viewToggleDetailsLabel: "세부 정보 토글",
+  viewToggleSidebarsLabel: "양쪽 사이드바 토글",
   viewToggleSplitViewLabel: "분할 보기 토글",
   viewSideBySideLabel: "나란히 보기",
   viewFilmstripLabel: "하단 썸네일",
