@@ -58,8 +58,6 @@ export interface LibrarySyncDeps {
   /** The bucket's S3 API, or the Library's place in Pond Sync. */
   remoteFor(target: LibrarySyncTarget): RemoteStore;
   secrets: SecretStore;
-  /** scrypt settings for a new Library's password. Only tests set it, since `DEFAULT_KDF` is slow on purpose. */
-  kdf?: typeof DEFAULT_KDF;
   /** Holds one SQLite file per synced Library under `sync/`. */
   appData: string;
   isOnline(): boolean;
@@ -191,7 +189,14 @@ function targetFor(
   return target.kind === "pond" ? { kind: "pond", library: libraryId } : target;
 }
 
-export function createLibrarySyncService(deps: LibrarySyncDeps) {
+/**
+ * `testKdf` weakens the key that protects a new Library's password, so tests run fast. It stays out
+ * of `deps` so the app can't pass it by accident; without it, new Libraries use `DEFAULT_KDF`.
+ */
+export function createLibrarySyncService(
+  deps: LibrarySyncDeps,
+  testKdf?: typeof DEFAULT_KDF,
+) {
   const configs = createSyncConfigStore(deps.secrets);
   const stateFile = (libraryId: string) =>
     join(deps.appData, "sync", `${libraryId}.db`);
@@ -441,7 +446,7 @@ export function createLibrarySyncService(deps: LibrarySyncDeps) {
         remote,
         target.libraryId,
         password,
-        deps.kdf,
+        testKdf,
       );
       await removeState(target.libraryId);
       await configs.write(target.libraryId, {

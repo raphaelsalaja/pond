@@ -82,8 +82,9 @@ function device(
       const before = await stat(file).catch(() => null);
       await writeFile(file, content);
       /**
-       * Sync finds edits by size and modified time. On a fast Windows disk a test can write a file
-       * in the same clock tick as the sync before it, which no person's edit does.
+       * On a fast Windows disk a test can write a file in the same clock tick as the sync before
+       * it. Sync misses such an edit when the size matches too, which "keeps an edit with the
+       * synced file's size and modified time" covers.
        */
       if (before && (await stat(file)).mtimeMs === before.mtimeMs) {
         await utimes(file, before.atime, new Date(before.mtimeMs + 2));
@@ -984,6 +985,28 @@ describe("sync engine", () => {
 
     expect(await a.read("items/abc.info/info.json")).toBe(info({ rating: 3 }));
     expect(await b.read("items/abc.info/info.json")).toBe(info({ rating: 3 }));
+  });
+
+  /**
+   * A known bug: sync compares only size and modified time, so it takes this edit for the version
+   * it already synced. Remove `.fails` with the fix.
+   */
+  it.fails("keeps an edit with the synced file's size and modified time", async () => {
+    const { a, b } = await pair();
+    const path = "items/abc.info/info.json";
+    await a.write(path, info({ rating: 0 }));
+    await a.engine.sync();
+    await b.engine.sync();
+    await utimes(join(b.root, path), 10, 10);
+    await b.engine.sync();
+
+    await rm(join(a.root, path));
+    await b.write(path, info({ rating: 3 }));
+    await utimes(join(b.root, path), 10, 10);
+    await a.engine.sync();
+    await b.engine.sync();
+
+    expect(await b.read(path)).toBe(info({ rating: 3 }));
   });
 
   it("finishes a sync that was cut off, without sending anything twice", async () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   chunkId,
+  DEFAULT_KDF,
   deriveLibraryKeys,
   deriveWrappingKey,
   newKdfParams,
@@ -56,6 +57,14 @@ describe("chunk ids", () => {
 });
 
 describe("Library key", () => {
+  it("keeps the default password strength at 128 MiB of scrypt", () => {
+    expect(DEFAULT_KDF).toEqual({
+      cost: 2 ** 17,
+      blockSize: 8,
+      parallelization: 1,
+    });
+  });
+
   it("opens with the password and refuses another", async () => {
     const key = newLibraryKey();
     const wrapped = await wrapLibraryKey(
