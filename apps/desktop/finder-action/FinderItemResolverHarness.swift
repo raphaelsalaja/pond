@@ -36,6 +36,30 @@ func expectSameFile(_ urls: [URL], _ path: String, _ name: String) -> Bool {
     return expect(matches, name, urls.map(\.path).joined(separator: ","))
 }
 
+/// Records how the action ends its request, which only Finder's own context would otherwise see.
+final class RecordingContext: NSExtensionContext {
+    enum Ending { case completed, cancelled }
+
+    private let items: [NSExtensionItem]
+    private let end: (Ending) -> Void
+
+    init(items: [NSExtensionItem], end: @escaping (Ending) -> Void) {
+        self.items = items
+        self.end = end
+        super.init()
+    }
+
+    override var inputItems: [Any] { items }
+
+    override func completeRequest(returningItems items: [Any]?, completionHandler: ((Bool) -> Void)? = nil) {
+        end(.completed)
+    }
+
+    override func cancelRequest(withError error: Error) {
+        end(.cancelled)
+    }
+}
+
 @main
 struct FinderItemResolverHarness {
     static func main() async {
@@ -93,6 +117,37 @@ struct FinderItemResolverHarness {
 
         let emptyResult = await FinderItemResolver.extract(from: [extensionItem([NSItemProvider()])])
         ok = expect(emptyResult.urls.isEmpty && !emptyResult.failures.isEmpty, "unrelated provider reports extraction failure", emptyResult.failures.joined(separator: " | ")) && ok
+
+        let note = root.appendingPathComponent("note.txt")
+        let contents = Data(file.path.utf8)
+        do {
+            try contents.write(to: note)
+        } catch {
+            print("FAIL: note setup — \(error.localizedDescription)")
+            exit(1)
+        }
+
+        let textData = NSItemProvider()
+        textData.registerDataRepresentation(forTypeIdentifier: "public.plain-text", visibility: .all) { completion in
+            completion(contents, nil)
+            return nil
+        }
+        let textDataResult = await FinderItemResolver.extract(from: [extensionItem([textData])])
+        ok = expect(textDataResult.urls.isEmpty && !textDataResult.failures.isEmpty, "text data holding a path is not a reference", textDataResult.urls.map(\.path).joined(separator: ",")) && ok
+
+        let textCopy = NSItemProvider()
+        textCopy.registerFileRepresentation(forTypeIdentifier: "public.plain-text", fileOptions: [], visibility: .all) { completion in
+            completion(note, false, nil)
+            return nil
+        }
+        let textCopyResult = await FinderItemResolver.extract(from: [extensionItem([textCopy])])
+        ok = expect(textCopyResult.urls.isEmpty && !textCopyResult.failures.isEmpty, "copied text file holding a path is not a reference", textCopyResult.urls.map(\.path).joined(separator: ",")) && ok
+
+        let handler = ActionRequestHandler()
+        let ending = await withCheckedContinuation { (continuation: CheckedContinuation<RecordingContext.Ending, Never>) in
+            handler.beginRequest(with: RecordingContext(items: [NSExtensionItem()]) { continuation.resume(returning: $0) })
+        }
+        ok = expect(ending == .cancelled, "item without attachments reports an error") && ok
 
         exit(ok ? 0 : 1)
     }

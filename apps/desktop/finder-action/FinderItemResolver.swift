@@ -29,6 +29,7 @@ enum FinderItemResolver {
         case failure(String)
     }
 
+    /// Only the two reference types are decoded; any other type carries the file's own contents, which can look like a path.
     private static func fileURL(from provider: NSItemProvider) async -> LoadOutcome {
         var reasons: [String] = []
         let note = { (label: String, error: Error) in
@@ -63,24 +64,6 @@ enum FinderItemResolver {
             }
         }
 
-        if provider.canLoadObject(ofClass: NSString.self) {
-            do {
-                if let url = try await loadStringObject(from: provider) { return .success(url) }
-            } catch {
-                note("string object", error)
-            }
-        }
-
-        for type in candidateTypeIdentifiers(for: provider) {
-            do {
-                if let url = try await loadDataFileURL(from: provider, type: type) {
-                    return .success(url)
-                }
-            } catch {
-                note("\(type) data representation", error)
-            }
-        }
-
         let types = provider.registeredTypeIdentifiers.joined(separator: ", ")
         guard !reasons.isEmpty else { return .failure("no file representation in [\(types)]") }
         return .failure("\(reasons.joined(separator: "; ")) in [\(types)]")
@@ -108,18 +91,6 @@ enum FinderItemResolver {
         }
     }
 
-    private static func loadStringObject(from provider: NSItemProvider) async throws -> URL? {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL?, Error>) in
-            provider.loadObject(ofClass: NSString.self) { object, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume(returning: (object as? String).flatMap(url(from:)))
-                }
-            }
-        }
-    }
-
     private static func loadInPlaceFileURL(from provider: NSItemProvider, type: String) async throws -> URL? {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL?, Error>) in
             provider.loadInPlaceFileRepresentation(forTypeIdentifier: type) { url, isInPlace, error in
@@ -129,18 +100,6 @@ enum FinderItemResolver {
                     continuation.resume(returning: normalize(url))
                 } else {
                     continuation.resume(returning: nil)
-                }
-            }
-        }
-    }
-
-    private static func loadDataFileURL(from provider: NSItemProvider, type: String) async throws -> URL? {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL?, Error>) in
-            provider.loadDataRepresentation(forTypeIdentifier: type) { data, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume(returning: data.flatMap(url(from:)))
                 }
             }
         }

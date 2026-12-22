@@ -12,8 +12,6 @@ final class ActionRequestHandler: NSObject, NSExtensionRequestHandling {
         let providerCount = inputItems.flatMap { $0.attachments ?? [] }.count
         if !inputItems.isEmpty && providerCount == 0 {
             log.warning("Save to Pond received \(inputItems.count) Finder item(s) with no attachments")
-            context.completeRequest(returningItems: nil)
-            return
         }
         Task {
             let extraction = await FinderItemResolver.extract(from: inputItems)

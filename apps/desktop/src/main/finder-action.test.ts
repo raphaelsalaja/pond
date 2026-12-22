@@ -71,6 +71,7 @@ describe.skipIf(process.platform !== "darwin")(
         [
           "swiftc",
           "-parse-as-library",
+          join(root, "ActionRequestHandler.swift"),
           join(root, "FinderItemResolver.swift"),
           join(root, "FinderItemResolverHarness.swift"),
           "-o",
@@ -103,6 +104,21 @@ ${run.stderr}`;
       expect(output).toContain("PASS: finder.node data reference");
       expect(output).toContain("PASS: finder.node folder reference");
       expect(output).toContain("PASS: content type in-place file");
+    });
+
+    it("never reads a file's own contents as a reference", () => {
+      expect(output).toContain(
+        "PASS: text data holding a path is not a reference",
+      );
+      expect(output).toContain(
+        "PASS: copied text file holding a path is not a reference",
+      );
+    });
+
+    it("reports an error when Finder's items have no attachments", () => {
+      expect(output).toContain(
+        "PASS: item without attachments reports an error",
+      );
     });
   },
 );
