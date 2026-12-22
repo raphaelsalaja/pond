@@ -728,6 +728,58 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
     expect(sent).toHaveLength(2);
   });
 
+  const collectionReads = () =>
+    sent.filter((url) => url.includes("/collection/"));
+
+  it("saves the picked collections it read and continues the rest next sync", async () => {
+    await track("instagram");
+    const { $raw } = await getDb();
+    const saved = () =>
+      $raw.prepare("SELECT source_id FROM saves ORDER BY source_id").pluck();
+    const collections = ["11", "22"].map((id) => ({ id, name: id }));
+    const account = await createAccount({
+      source: "instagram",
+      identityKey: "42",
+      sync: {
+        ...DEFAULT_SOURCE_SYNC_PREFS,
+        importScope: { listKinds: ["saved"], collections },
+      },
+    });
+    let blocked = true;
+    site = {
+      name: "Instagram collections",
+      source: "instagram",
+      read: async () => ({ ok: true }),
+      reply: () => {
+        /** The hourly ceiling is reached while the first collection is read. */
+        if (blocked) setSourceCooldown("instagram", 3_600_000);
+        const code = collectionReads().at(-1)?.includes("/11/")
+          ? "first"
+          : "second";
+        return { items: [{ media: { code, media_type: 1 } }] };
+      },
+    };
+    const sync = async () => {
+      const ev = startSyncEvent({ source: "instagram", accountId: account.id });
+      await syncListSource(account, new AbortController().signal, ev);
+      return getAccountSync(account.id);
+    };
+
+    const startedAt = Date.now();
+    const first = await sync();
+    expect(Date.now() - startedAt).toBeLessThan(3_600_000);
+    expect(saved().all()).toEqual(["first"]);
+    expect(first).toMatchObject({ lastFullSyncAt: null });
+    expect(first.resumeCursor).toContain("22");
+
+    blocked = false;
+    const second = await sync();
+    expect(saved().all()).toEqual(["first", "second"]);
+    expect(collectionReads()).toHaveLength(2);
+    expect(second.resumeCursor).toBeNull();
+    expect(second.lastFullSyncAt).not.toBeNull();
+  });
+
   it.each(DIRECT_SOURCES)("%s waits while parked", async (next) => {
     await track(next);
     setSourceCooldown(next, 3_600_000);

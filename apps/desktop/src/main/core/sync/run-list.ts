@@ -173,7 +173,10 @@ export async function syncListSource(
   const plan = listHarvestPlan(source, scope);
   const accountSync = await getAccountSync(accountId);
   const { resumeCursor } = accountSync;
-  const resuming = plan.primary && baseline.full && Boolean(resumeCursor);
+  const resuming =
+    (plan.primary || plan.collections !== null) &&
+    baseline.full &&
+    Boolean(resumeCursor);
   if (resuming) {
     log.info(
       `[pond sync:${source}] continuing the list where the last run stopped`,
@@ -190,7 +193,9 @@ export async function syncListSource(
     earlyStop: !baseline.full,
     accountKey,
   };
-  if (resuming && resumeCursor) listArgs.resumeCursor = resumeCursor;
+  const resumeArgs = resuming && resumeCursor ? { resumeCursor } : {};
+  /** With collections picked, the stored place is theirs; a combined list beside them starts from the top. */
+  if (!plan.collections) Object.assign(listArgs, resumeArgs);
   if (plan.listKinds.length > 0) listArgs.listKinds = plan.listKinds;
   const savedSince = savedSinceStart(source, scope);
   if (savedSince) listArgs.savedSince = savedSince.toISOString();
@@ -198,7 +203,7 @@ export async function syncListSource(
     ? await harvestSourceCollections(
         source,
         plan.collections,
-        { ...listArgs, earlyStop: collectionEarlyStop },
+        { ...listArgs, ...resumeArgs, earlyStop: collectionEarlyStop },
         { partition },
       )
     : plan.primary
@@ -285,12 +290,15 @@ export async function syncListSource(
       `${sourceLabel(source)} refused the rest of the list, so older posts may be missing.`,
     );
   }
+  if (harvest.limited) {
+    gaps.push(listGapNote("Some collections", "rate_limited"));
+  }
   const dualHarvest = COMBINED_LISTS.has(source);
   let combined =
     dualHarvest && !plan.collections
       ? harvest.entries
       : defaultListKind(harvest.entries, "saved");
-  if (dualHarvest && plan.collections && plan.primary) {
+  if (dualHarvest && plan.collections && plan.primary && !harvest.limited) {
     const rest = await harvestSourceList(source, listArgs, { partition });
     if (rest.ok) {
       combined = unionById(
@@ -304,7 +312,8 @@ export async function syncListSource(
       gaps.push(listGapNote("Likes", rest.reason));
     }
   }
-  if (source === "instagram" && plan.liked) {
+  /** Another list would wait out the same rate limit before anything already read is saved. */
+  if (source === "instagram" && plan.liked && !harvest.limited) {
     const liked = await harvestInstagramLikedList(
       {
         knownIds: Array.from(knownIds),
@@ -327,7 +336,7 @@ export async function syncListSource(
       gaps.push(listGapNote("Likes", liked.reason));
     }
   }
-  if (source === "youtube" && plan.liked) {
+  if (source === "youtube" && plan.liked && !harvest.limited) {
     const liked = await harvestYoutubeLikedList(
       {
         knownIds: Array.from(knownIds),
@@ -423,9 +432,10 @@ export async function syncListSource(
   const nextResumeCursor =
     fresh.length < allFresh.length
       ? undefined
-      : harvest.reachedEnd
+      : harvest.reachedEnd || (plan.collections && !baseline.full)
         ? null
         : (harvest.resumeCursor ?? null);
+  const collectionsChecked = checkCollections && !harvest.limited;
   ev.harvest = {
     seen: Math.max(harvest.seen ?? 0, combined.length),
     fresh: fresh.length,
@@ -447,7 +457,7 @@ export async function syncListSource(
       newestId: null,
       total: baseline.total,
       resumeCursor: nextResumeCursor,
-      collectionsChecked: checkCollections,
+      collectionsChecked,
     });
     emit({
       accountId,
@@ -509,7 +519,7 @@ export async function syncListSource(
     newestId: resuming ? null : (fresh[0]?.sourceId ?? null),
     total: baseline.total + bulk.created,
     resumeCursor: nextResumeCursor,
-    collectionsChecked: checkCollections,
+    collectionsChecked,
   });
   emit({
     accountId,

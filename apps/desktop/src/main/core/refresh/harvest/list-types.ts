@@ -46,6 +46,8 @@ export type ListHarvestResult =
       complete?: boolean;
       /** The list was turned away partway, so `entries` holds only what could still be read. */
       failure?: ListFailure;
+      /** A rate limit stopped a walk over several collections before it reached them all. */
+      limited?: boolean;
     }
   | {
       ok: false;
