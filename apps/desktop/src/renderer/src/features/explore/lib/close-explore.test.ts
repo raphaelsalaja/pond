@@ -3,11 +3,11 @@ import {
   createRootRoute,
   createRouter,
 } from "@tanstack/react-router";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { rememberGridLocation } from "@/features/library/view-state";
 import { setAppRouter } from "@/shared/lib/app-router";
 import { openExplore } from "@/shared/lib/open-explore";
-import { closeExplore } from "./close-explore";
+import { closeExplore, closeExploreOnEscape } from "./close-explore";
 
 function createTestRouter(path: string) {
   return createRouter({
@@ -32,8 +32,29 @@ function remember(href: string) {
   );
 }
 
+function pressEscape(
+  target: EventTarget,
+  init: KeyboardEventInit = {},
+): KeyboardEvent {
+  const event = new KeyboardEvent("keydown", {
+    key: "Escape",
+    bubbles: true,
+    cancelable: true,
+    ...init,
+  });
+  target.dispatchEvent(event);
+  return event;
+}
+
 describe("closing Explore", () => {
-  afterEach(() => remember("/"));
+  beforeEach(() => {
+    window.addEventListener("keydown", closeExploreOnEscape);
+  });
+
+  afterEach(() => {
+    window.removeEventListener("keydown", closeExploreOnEscape);
+    remember("/");
+  });
 
   it("returns to the empty Canvases intro it was opened from", () => {
     const history = mount("/canvases");
@@ -66,5 +87,47 @@ describe("closing Explore", () => {
 
     closeExplore();
     expect(history.location.href).toBe("/folders/f2?sort=name");
+  });
+
+  it("closes on a plain Escape that reaches the page", () => {
+    const history = mount("/folders/f1");
+    openExplore("f1");
+
+    const event = pressEscape(document.body);
+    expect(history.location.href).toBe("/folders/f1");
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it("leaves Explore open when Escape was already handled", () => {
+    const history = mount("/folders/f1");
+    openExplore("f1");
+    const event = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    event.preventDefault();
+
+    window.dispatchEvent(event);
+    expect(history.location.pathname).toBe("/explore");
+  });
+
+  it("leaves Explore open for Escape in an editable field", () => {
+    const history = mount("/folders/f1");
+    openExplore("f1");
+    const input = document.createElement("input");
+    document.body.append(input);
+
+    pressEscape(input);
+    expect(history.location.pathname).toBe("/explore");
+    input.remove();
+  });
+
+  it("leaves Explore open for a modified Escape", () => {
+    const history = mount("/folders/f1");
+    openExplore("f1");
+
+    pressEscape(window, { metaKey: true });
+    expect(history.location.pathname).toBe("/explore");
   });
 });

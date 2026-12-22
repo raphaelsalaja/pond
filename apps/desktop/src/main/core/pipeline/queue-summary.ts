@@ -11,6 +11,15 @@ export async function readQueueSummary(): Promise<QueueSummary> {
 
 const QUICK_RETRY = "('retry_backoff', 'worker_capacity')";
 const ACTIVE = "('pending', 'deferred', 'running', 'blocked', 'dead')";
+const USER_GATED_DEFERRAL =
+  "('queue_paused', 'source_paused', 'auth_required')";
+/**
+ * Work that advances without the user: dead tasks wait for an explicit retry, blocked ones for a
+ * sign-in, and user-gated deferrals resume only when the user unpauses or signs in.
+ */
+const SELF_PROGRESSING_TASK = `(tasks.status IN ('pending', 'running')
+                OR (tasks.status = 'deferred' AND (tasks.deferred_reason IS NULL
+                  OR tasks.deferred_reason NOT IN ${USER_GATED_DEFERRAL})))`;
 const UNFINISHED_SAVE = `(${SAVE_STATUSES.filter(
   (status) => status !== "complete",
 )
@@ -74,7 +83,16 @@ function countQueue(sqlite: Database.Database): QueueSummary {
                 SELECT 1 FROM tasks
                 WHERE tasks.save_id = saves.id AND tasks.status IN ${ACTIVE}
               )
-          ) AS actionable`,
+          ) AS actionable,
+          (
+            SELECT COUNT(*) FROM saves INDEXED BY saves_live_idx
+            WHERE saves.status IN ${UNFINISHED_SAVE}
+              AND saves.deleted_at IS NULL
+              AND EXISTS (
+                SELECT 1 FROM tasks
+                WHERE tasks.save_id = saves.id AND ${SELF_PROGRESSING_TASK}
+              )
+          ) AS progressing`,
       )
       .get(),
   );

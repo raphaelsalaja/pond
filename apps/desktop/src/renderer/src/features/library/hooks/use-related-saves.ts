@@ -157,6 +157,8 @@ export function useRelatedSaves({
   return {
     shown,
     total: ids.length,
+    /** True once the current spelling has its own answer, even an empty one. */
+    settled,
     /** True until the first reply for this collection, even one that says the model is still loading. */
     pending: enabled && answer === null,
     all,

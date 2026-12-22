@@ -23,7 +23,10 @@ import {
 } from "@/features/explore/components/organize";
 import type { Organization } from "@/features/explore/components/organize";
 import { cellBounds, fitCamera } from "@/features/explore/lib/cards";
-import { closeExplore } from "@/features/explore/lib/close-explore";
+import {
+  closeExplore,
+  closeExploreOnEscape,
+} from "@/features/explore/lib/close-explore";
 import {
   attachControls,
   prefersReducedMotion,
@@ -726,6 +729,11 @@ export function ExploreView({
     if (saveId) explorerRef.current?.show(saveId);
   }, [saveId]);
 
+  useEffect(() => {
+    window.addEventListener("keydown", closeExploreOnEscape);
+    return () => window.removeEventListener("keydown", closeExploreOnEscape);
+  }, []);
+
   return (
     <div className={styles.explore}>
       {failed ? (
@@ -742,7 +750,7 @@ export function ExploreView({
           aria-label={
             map ? `Explore, ${map.cards.toLocaleString()} Saves` : "Explore"
           }
-          aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight + - 0 Enter R"
+          aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight + - 0 Enter R Escape"
         />
       )}
       {groups && !found ? (
