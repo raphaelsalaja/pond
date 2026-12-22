@@ -33,6 +33,7 @@ import { confirmEmptyTrash } from "@/features/saves/lib/empty-trash";
 import {
   collectionOwnsKeyboard,
   saveOwnsKeyboard,
+  windowOwnsKeyboard,
 } from "@/features/saves/lib/keyboard-owner";
 import { inspect } from "@/features/saves/state/inspect";
 import { saveSplit } from "@/features/saves/state/save-split";
@@ -43,6 +44,7 @@ import {
   isEditableTarget,
 } from "@/shared/lib/editable-target";
 import { openSettings } from "@/shared/lib/open-settings";
+import { currentRouteMeta } from "@/shared/lib/route-meta";
 import {
   bindingKeys,
   bindingSequence,
@@ -95,8 +97,10 @@ function cycleAppearance(): void {
   void patchPrefsSection("preferences", { appearance: next });
 }
 
-function slideNavActive(): boolean {
-  return document.querySelector("[data-slide-nav]") !== null;
+/** A page without the sidebar column has nothing to toggle, so the key keeps its usual meaning there. */
+function pageHasSidebar(): boolean {
+  const meta = currentRouteMeta();
+  return !meta?.sidebarHidden && !meta?.railOnly;
 }
 
 export function AppHotkeys() {
@@ -275,10 +279,9 @@ export function AppHotkeys() {
       },
       {
         hotkey: bindingKeys(shortcuts, "view.sidebar"),
-        callback: () => {
-          if (slideNavActive()) return;
-          libraryChrome.toggleSidebar();
-        },
+        callback: () => libraryChrome.toggleSidebar(),
+        available: pageHasSidebar,
+        owns: windowOwnsKeyboard,
         options: { ignoreInputs: true, conflictBehavior: "allow" as const },
       },
       {
@@ -380,13 +383,15 @@ export function AppHotkeys() {
       callback: (event: KeyboardEvent) => {
         if (event.defaultPrevented || event.isComposing) return;
         if (appHotkeyBlockedByEditable(event)) return;
+        if (binding.available?.() === false) return;
         const active = document.activeElement;
         const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
         if (
           plain &&
           active !== document.body &&
           !collectionOwnsKeyboard() &&
-          !saveOwnsKeyboard(event)
+          !saveOwnsKeyboard(event) &&
+          !binding.owns?.(event)
         ) {
           return;
         }

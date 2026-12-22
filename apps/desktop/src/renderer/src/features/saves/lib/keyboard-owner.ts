@@ -31,6 +31,15 @@ export function collectionOwnsKeyboard(): boolean {
   );
 }
 
+/** Keys a focused control can use itself: pressing a button, or moving within a slider or a tab list. */
+const CONTROL_KEY = /^(?:Arrow.+|Page.+|Home|End|Enter| )$/;
+
+/** Commands for the window itself, like the sidebar toggle, run from any focus but an open overlay or a control that uses the key. */
+export function windowOwnsKeyboard(event: KeyboardEvent): boolean {
+  if (document.querySelector(OVERLAY)) return false;
+  return !CONTROL_KEY.test(event.key) || !controlKeepsKey(event);
+}
+
 export function saveOwnsKeyboard(event: KeyboardEvent): boolean {
   if (
     event.defaultPrevented ||
