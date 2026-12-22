@@ -223,3 +223,36 @@ describe("tray menu in Simplified Chinese", () => {
     );
   });
 });
+
+describe("tray menu in Korean", () => {
+  afterEach(() => setLocale("en"));
+
+  it("reads every label in the language Pond shows when it builds", () => {
+    setLocale("ko");
+    const template = buildTrayTemplate(
+      { ...library, ingesting: 248, inflight: 4 },
+      actions,
+      { version: "0.0.1" },
+    );
+
+    expect(
+      template.flatMap((item) => (item.label === undefined ? [] : item.label)),
+    ).toEqual([
+      "Pond · 저장 항목 1200개",
+      "248개 중 4개 저장 중",
+      "신규",
+      "가져오기",
+      "소스",
+      "라이브러리",
+      "이동",
+      "종료",
+      "Pond v0.0.1",
+    ]);
+    expect(labelsOf(findByLabel(template, "이동")?.submenu ?? [])).toEqual(
+      expect.arrayContaining(["수신함", "태그 없음", "설정"]),
+    );
+    expect(traySavingLabel({ ingesting: 1, inflight: 0 })).toBe(
+      "저장 대기 중 1개",
+    );
+  });
+});

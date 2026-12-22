@@ -438,3 +438,35 @@ describe("app menu in Simplified Chinese", () => {
     );
   });
 });
+
+/** Search engines that keep their Latin brand names in Korean. */
+const KOREAN_UNTRANSLATED = new Set([
+  ...UNTRANSLATED,
+  "Bing",
+  "Baidu",
+  "Sogou",
+]);
+
+describe("app menu in Korean", () => {
+  afterEach(() => setLocale("en"));
+
+  it.each([
+    { platform: "macOS", isMac: true },
+    { platform: "Windows", isMac: false },
+  ])("translates every label on $platform", ({ isMac }) => {
+    const context = createContext({ isMac, isPackaged: false });
+    const english = menuLabels(buildAppMenuTemplate(context, []));
+    setLocale("ko");
+    const korean = menuLabels(buildAppMenuTemplate(context, []));
+
+    expect(korean).toHaveLength(english.length);
+    const untranslated = korean.filter(
+      (label, index) =>
+        label === english[index] && !KOREAN_UNTRANSLATED.has(label),
+    );
+    expect(untranslated).toEqual([]);
+    expect(korean).toEqual(
+      expect.arrayContaining(["파일", "편집", "이동", "창", "도움말"]),
+    );
+  });
+});

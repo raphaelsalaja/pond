@@ -59,12 +59,21 @@ export const generalSection = defineCustomSection({
           key: "language",
           title: t("languageTitle"),
           description: t("languageDescription"),
-          keywords: ["language", "locale", "translation", "Chinese", "中文"],
+          keywords: [
+            "language",
+            "locale",
+            "translation",
+            "Chinese",
+            "中文",
+            "Korean",
+            "한국어",
+          ],
           /** Each language keeps its own name, so a reader can find theirs in any interface language. */
           options: [
             { value: "system", label: t("languageSystemLabel") },
             { value: "en", label: "English" },
             { value: "zh-CN", label: "简体中文" },
+            { value: "ko", label: "한국어" },
           ],
         },
       ],
