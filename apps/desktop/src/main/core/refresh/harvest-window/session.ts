@@ -15,7 +15,7 @@ import {
 import { homeUrlForSource } from "../sources";
 import { HARVEST_TIMEOUT_MS, NAV_TIMEOUT_MS, PARTITION } from "./constants";
 import { looksLikeAuthWall, navigateWithTimeout } from "./navigation";
-import { leaseWindow } from "./pool";
+import { leaseProbeWindow } from "./pool";
 
 type SignInMode = "external";
 
@@ -207,7 +207,7 @@ export async function probeUserHandle(
     const viaApi = await probeTiktokHandle(partition, pace);
     if (viaApi) return viaApi;
   }
-  const lease = await leaseWindow(source, { partition });
+  const lease = await leaseProbeWindow(source, partition, pace);
   try {
     const url = probeUrlForSource(source);
     const navOk = await navigateWithTimeout(lease.win, url, NAV_TIMEOUT_MS);
