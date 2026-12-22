@@ -1,6 +1,5 @@
 import AppKit
 import OSLog
-import UniformTypeIdentifiers
 
 private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "so.pond.FinderAction", category: "save")
 
@@ -9,12 +8,16 @@ private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "so.pond.Fin
 /// Launch Services only opens files the sandboxed caller can read, which `action.entitlements` grants read-only.
 final class ActionRequestHandler: NSObject, NSExtensionRequestHandling {
     func beginRequest(with context: NSExtensionContext) {
-        let providers = (context.inputItems as? [NSExtensionItem] ?? [])
-            .flatMap { $0.attachments ?? [] }
+        let inputItems = context.inputItems as? [NSExtensionItem] ?? []
+        let providerCount = inputItems.flatMap { $0.attachments ?? [] }.count
+        if !inputItems.isEmpty && providerCount == 0 {
+            log.warning("Save to Pond received \(inputItems.count) Finder item(s) with no attachments")
+        }
         Task {
-            var urls: [URL] = []
-            for provider in providers {
-                if let url = await loadFileURL(provider) { urls.append(url) }
+            let extraction = await FinderItemResolver.extract(from: inputItems)
+            let urls = extraction.urls
+            if !extraction.failures.isEmpty {
+                log.warning("Save to Pond skipped item detail: \(extraction.failures.joined(separator: " | "), privacy: .public)")
             }
             do {
                 guard !urls.isEmpty else { throw saveError(nil) }
@@ -34,15 +37,6 @@ final class ActionRequestHandler: NSObject, NSExtensionRequestHandling {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
-    }
-
-    private func loadFileURL(_ provider: NSItemProvider) async -> URL? {
-        let type = UTType.fileURL.identifier
-        guard provider.hasItemConformingToTypeIdentifier(type) else { return nil }
-        let item = try? await provider.loadItem(forTypeIdentifier: type)
-        if let url = item as? URL { return url }
-        if let data = item as? Data { return URL(dataRepresentation: data, relativeTo: nil) }
-        return nil
     }
 
     private func openInPond(_ urls: [URL]) async throws {
