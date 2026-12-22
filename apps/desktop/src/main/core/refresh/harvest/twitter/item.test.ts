@@ -1,5 +1,6 @@
 import { runInContext } from "node:vm";
 import { isJsonValue } from "@pond/schema/json";
+import type { JsonObject } from "@pond/schema/json";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
 import { HARVEST_NOT_FOUND, HARVEST_RATE_LIMITED } from "../from-page";
@@ -52,6 +53,7 @@ interface PostPage {
   captures?: Array<{ status: number; body: string }>;
   html?: string;
   status?: number;
+  onFetch?: () => void;
 }
 
 /** Runs the in-page expression against a post page whose hook and server render are given, with time skipping ahead so its waits end at once. */
@@ -63,10 +65,12 @@ async function runOnPostPage(tweetId: string, page: PostPage) {
   let now = 0;
   Object.assign(dom.window, {
     __pondTweetCaptures: page.captures ?? [],
-    fetch: async () =>
-      new Response(page.html ?? "<html></html>", {
+    fetch: async () => {
+      page.onFetch?.();
+      return new Response(page.html ?? "<html></html>", {
         status: page.status ?? 200,
-      }),
+      });
+    },
     setTimeout: (fn: () => void) => setTimeout(fn, 0),
   });
   Object.assign(dom.window.Date, { now: () => (now += 1000) });
@@ -80,6 +84,23 @@ async function runOnPostPage(tweetId: string, page: PostPage) {
 /** x-web streams each GraphQL result into the post page's HTML as a JS string literal. */
 function serverRendered(body: string): string {
   return `<script>({kind:"Result.Ok",value:${JSON.stringify(body)}})</script>`;
+}
+
+/** The new client's post with an article attached, and optionally its own text and links. */
+function articlePost(
+  article: JsonObject,
+  post: { text?: string; urls?: Array<JsonObject> } = {},
+): string {
+  return tweetResultByRestId
+    .replace(
+      '"__typename":"Tweet"',
+      `"__typename":"Tweet","article":${JSON.stringify({ article_results: { result: article } })}`,
+    )
+    .replace("A post from the new client", post.text ?? "")
+    .replace(
+      '"url_entities":[]',
+      `"url_entities":${JSON.stringify(post.urls ?? [])}`,
+    );
 }
 
 const unreadableHooked = {
@@ -152,8 +173,9 @@ describe("buildExpression", () => {
     });
     if (!raw) throw new Error("Missing article page");
     expect(adapt(raw, ctx)).toMatchObject({
-      title: "Article headline",
-      description: "Article introduction.",
+      title: "A post from the new client",
+      description: "A post from the new client",
+      card: { title: "Article headline", description: "Article introduction." },
       author: { handle: "mo", name: "Mo" },
       media: [
         { url: "https://pbs.twimg.com/media/Pic.jpg?name=orig", type: "image" },
@@ -172,6 +194,42 @@ describe("buildExpression", () => {
       author: { handle: "alice" },
       media: [],
     });
+  });
+
+  it("doesn't request the page again when X already sent the article's title", async () => {
+    const body = articlePost({ title: "Article headline" });
+    let requests = 0;
+    const raw = await runOnPostPage("42", {
+      captures: [{ status: 200, body }],
+      onFetch: () => (requests += 1),
+    });
+
+    expect(raw).toEqual({ tweetResponses: [body] });
+    expect(requests).toBe(0);
+  });
+
+  it("doesn't request the page again for a photo post without text", async () => {
+    let requests = 0;
+    await runOnPostPage("42", {
+      captures: [
+        {
+          status: 200,
+          body: tweetResultByRestId.replace("A post from the new client", ""),
+        },
+      ],
+      onFetch: () => (requests += 1),
+    });
+
+    expect(requests).toBe(0);
+  });
+
+  it("reports X rate limiting the extra article request", async () => {
+    const raw = await runOnPostPage("42", {
+      captures: [{ status: 200, body: articlePost({}) }],
+      status: 429,
+    });
+
+    expect(raw).toEqual(HARVEST_RATE_LIMITED);
   });
 
   it("keeps ordinary hooked posts without using article page metadata", async () => {
@@ -297,6 +355,71 @@ describe("adapt", () => {
         },
       ],
     });
+  });
+
+  it("keeps the post's own words when its attached article has no link", () => {
+    const capture = adapt(
+      {
+        tweetResponses: [
+          articlePost(
+            { title: "Article headline", preview_text: "Article preview." },
+            { text: "My thoughts on this" },
+          ),
+        ],
+      },
+      ctx,
+    );
+
+    expect(capture).toMatchObject({
+      title: "My thoughts on this",
+      description: "My thoughts on this",
+      card: { title: "Article headline", description: "Article preview." },
+    });
+  });
+
+  it("keeps the post's own words when only the page names the article", () => {
+    const capture = adapt(
+      {
+        tweetResponses: [articlePost({}, { text: "My thoughts on this" })],
+        articlePage: {
+          title: "Article headline",
+          description: "Article preview.",
+        },
+      },
+      ctx,
+    );
+
+    expect(capture).toMatchObject({
+      title: "My thoughts on this",
+      description: "My thoughts on this",
+      card: { title: "Article headline", description: "Article preview." },
+    });
+  });
+
+  it("titles a post that is only an article link with the article's title", () => {
+    const urls = [
+      {
+        url: "https://t.co/example",
+        expanded_url: "https://x.com/i/article/123",
+      },
+    ];
+    const post = { text: "https://t.co/example", urls };
+
+    expect(
+      adapt(
+        { tweetResponses: [articlePost({ title: "Article headline" }, post)] },
+        ctx,
+      )?.title,
+    ).toBe("Article headline");
+    expect(
+      adapt(
+        {
+          tweetResponses: [articlePost({}, post)],
+          articlePage: { title: "Article headline" },
+        },
+        ctx,
+      )?.title,
+    ).toBe("Article headline");
   });
 
   it("returns nothing when the response is for another post", () => {

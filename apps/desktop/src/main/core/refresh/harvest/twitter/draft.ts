@@ -51,6 +51,10 @@ function postDraft(rich: RichTweet, fallbackHandle = ""): RichPostDraft {
     if (rich.article?.description)
       draft.card.description = rich.article.description;
     if (rich.article?.imageUrl) draft.card.imageUrl = rich.article.imageUrl;
+    if (!hasOwnWords(rich.fullText) && draft.card.title)
+      draft.title = draft.card.title;
+  } else if (hasOwnWords(rich.fullText)) {
+    if (rich.article) draft.card = { domain: "x.com", ...rich.article };
   } else {
     if (rich.article?.title) draft.title = rich.article.title;
     if (rich.article?.description) draft.description = rich.article.description;
@@ -59,4 +63,9 @@ function postDraft(rich: RichTweet, fallbackHandle = ""): RichPostDraft {
   if (rich.card && !rich.linkedArticleUrl) draft.card = rich.card;
   if (rich.publishedAt) draft.publishedAt = rich.publishedAt;
   return draft;
+}
+
+/** Whether a post says anything besides its links. */
+function hasOwnWords(text: string): boolean {
+  return text.replaceAll(/https?:\/\/\S+/gi, "").trim().length > 0;
 }

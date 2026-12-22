@@ -45,21 +45,16 @@ export function adapt(raw: JsonValue, ctx: HarvestAdaptCtx): Capture | null {
       responses.data.tweetResponses.map((body) => ({ url: ctx.url, body })),
     ).get(ctx.sourceId);
     if (rich) {
+      if (articlePage) {
+        const { title, description, imageUrl } = articlePage;
+        rich.article = {
+          title: rich.article?.title ?? title,
+          description: rich.article?.description ?? description,
+          imageUrl: rich.article?.imageUrl ?? imageUrl,
+        };
+      }
       const draft = draftFromRichPost(draftFromRichTweet(rich));
       if (articlePage) {
-        if (rich.linkedArticleUrl) {
-          draft.card = {
-            ...draft.card,
-            url: rich.linkedArticleUrl,
-            domain: "x.com",
-            title: draft.card?.title ?? articlePage.title,
-            description: draft.card?.description ?? articlePage.description,
-            imageUrl: draft.card?.imageUrl ?? articlePage.imageUrl,
-          };
-        } else {
-          draft.title ??= articlePage.title;
-          draft.description ??= articlePage.description;
-        }
         if (!draft.author?.handle && articlePage.handle) {
           draft.author = {
             ...draft.author,
@@ -149,15 +144,18 @@ export function buildExpression(tweetId: string): string {
     const tweetCaptures = () => globalThis.__pondTweetCaptures || [];
     const hookedBodies = () => tweetCaptures().map((c) => c && c.body).filter(aboutPost);
     const hooked = () => hookedBodies().filter(readable);
-    const mayHaveArticle = (body) => {
+    const needsArticlePage = (body) => {
       try {
         const pending = [JSON.parse(body)];
         while (pending.length) {
           const node = pending.pop();
           if (!node || typeof node !== 'object') continue;
           if (node.__typename === 'Tweet' && (node.rest_id === tweetId || node.legacy?.id_str === tweetId)) {
+            const article = node.article?.article_results?.result;
+            if (article) return !article.title?.trim();
             const text = node.details?.full_text || node.legacy?.full_text || node.note_tweet?.note_tweet_results?.result?.text;
-            return !!node.article?.article_results?.result || !text?.trim();
+            const media = node.media_entities2 || node.legacy?.extended_entities?.media || node.legacy?.entities?.media;
+            return !text?.trim() && !media?.length;
           }
           for (const value of Object.values(node)) if (value && typeof value === 'object') pending.push(value);
         }
@@ -167,11 +165,11 @@ export function buildExpression(tweetId: string): string {
     const finish = async (bodies) => {
       const current = readArticle(document);
       if (current) return { tweetResponses: bodies, articlePage: current };
-      // Ordinary posts already have their text in GraphQL. Article posts may
-      // expose only a headline in the page or include an article result.
-      if (!bodies.some(mayHaveArticle)) return { tweetResponses: bodies };
+      /** Another request counts against X's limits, so ask only when GraphQL has no article title, or nothing to show at all. */
+      if (!bodies.some(needsArticlePage)) return { tweetResponses: bodies };
       try {
         const res = await fetch(location.href, { credentials: 'include' });
+        if (res.status === 429) return ${rateLimited};
         if (res.ok) {
           const page = new DOMParser().parseFromString(await res.text(), 'text/html');
           const articlePage = readArticle(page);
