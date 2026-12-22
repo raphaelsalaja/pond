@@ -5,6 +5,7 @@ import {
   ENRICHMENT_BATCH_SIZE,
   EnrichmentBacklog,
   RECYCLE_AFTER_RUNS,
+  RECYCLE_AFTER_WORK_MS,
 } from "./backlog";
 
 const ENRICHERS = ["caption", "ocr", "clip"];
@@ -29,6 +30,7 @@ function harness(
     onRun?: (item: BacklogItem, backlog: EnrichmentBacklog) => void;
     skip?: (item: BacklogItem) => boolean;
     fail?: (item: BacklogItem) => boolean;
+    runMs?: number;
   } = {},
 ): Harness {
   const backlog = new EnrichmentBacklog(ENRICHERS);
@@ -50,10 +52,10 @@ function harness(
         await Promise.resolve();
         options.onRun?.(item, backlog);
         if (options.fail?.(item)) throw new Error("model crashed");
-        if (options.skip?.(item)) return false;
+        if (options.skip?.(item)) return null;
         ran.push(item);
         events.push(`run ${item.key}`);
-        return true;
+        return options.runMs ?? RECYCLE_AFTER_WORK_MS / RECYCLE_AFTER_RUNS;
       } finally {
         active -= 1;
       }
@@ -128,6 +130,20 @@ describe("enrichment backlog", () => {
     expect(h.events.at(RECYCLE_AFTER_RUNS + 2 + ENRICHMENT_BATCH_SIZE)).toBe(
       "run ocr:save-0",
     );
+  });
+
+  it("keeps the model through quick runs until they add up to enough work", async () => {
+    const h = harness({ runMs: 250 });
+    /** 120 runs, a whole number of pages: the drain checks between pages. */
+    const enough = RECYCLE_AFTER_WORK_MS / 250;
+    for (const id of ids(enough + ENRICHMENT_BATCH_SIZE)) {
+      h.backlog.add("caption", id);
+    }
+
+    await h.drain();
+
+    expect(h.events.indexOf("recycle")).toBe(enough);
+    expect(h.events.lastIndexOf("recycle")).toBe(enough);
   });
 
   it("keeps a warm worker for a short trickle of new Saves", async () => {

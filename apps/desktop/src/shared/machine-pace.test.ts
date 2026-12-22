@@ -84,9 +84,50 @@ it("pauses inference under memory pressure and resumes when pressure clears", ()
   );
 });
 
+const background = pace({ focused: false });
+const warm = pace({ thermal: "fair" });
+const battery = pace({ onBattery: true });
+
+it("lets quick runs share one rest", () => {
+  expect(enrichmentRestMs(35, pace())).toBe(0);
+  expect(enrichmentRestMs(799, pace())).toBe(0);
+  expect(enrichmentRestMs(800, pace())).toBe(400);
+  expect(enrichmentRestMs(319, background)).toBe(0);
+  expect(enrichmentRestMs(320, background)).toBe(400);
+});
+
+it("rests after every run on battery, however short", () => {
+  expect(enrichmentRestMs(1, battery)).toBe(1000);
+  expect(enrichmentRestMs(35, battery)).toBe(1000);
+  expect(enrichmentRestMs(2000, battery)).toBe(2500);
+  expect(enrichmentRestMs(35, { ...battery, focused: false })).toBe(1600);
+});
+
+it.each([
+  ["focused", pace(), 1],
+  ["in the background", background, 2.5],
+  ["warm", warm, 2],
+  ["warm and in the background", { ...warm, focused: false }, 4],
+])(
+  "rests at least half as long as it works, times its factor, when %s",
+  (_, at, factor) => {
+    for (const run of [1, 35, 150, 700, 2000]) {
+      let since = 0;
+      let rested = 0;
+      for (let index = 0; index < 1000; index += 1) {
+        since += run;
+        const rest = enrichmentRestMs(since, at);
+        if (rest === 0) continue;
+        rested += rest;
+        since = 0;
+      }
+      expect(rested + 400).toBeGreaterThanOrEqual(run * 1000 * 0.5 * factor);
+    }
+  },
+);
+
 it("caps the rest between runs so a long inference still yields the CPU", () => {
-  expect(enrichmentRestMs(100, 1)).toBe(400);
-  expect(enrichmentRestMs(2000, 1)).toBe(1000);
-  expect(enrichmentRestMs(20_000, 1)).toBe(3000);
-  expect(enrichmentRestMs(20_000, 4)).toBe(12_000);
+  expect(enrichmentRestMs(2000, pace())).toBe(1000);
+  expect(enrichmentRestMs(20_000, pace())).toBe(3000);
+  expect(enrichmentRestMs(20_000, { ...battery, focused: false })).toBe(12_000);
 });

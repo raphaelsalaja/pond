@@ -18,6 +18,7 @@ const LIBRARY_SIZE = 600;
 const PAGES = Math.ceil(LIBRARY_SIZE / PAGE_SIZE);
 /** A timer tick, an idle callback and a scan of three pages fit well inside this. */
 const SCAN_MS = 1000;
+const RUN_MS = 800;
 
 /** A text-only Save that still carries a result. Clearing it is real enrichment work that needs no model, so a test sees every run. */
 const STALE = { sensitiveScore: 0.5, sensitiveModel: "old-model" };
@@ -33,6 +34,7 @@ const PREFS = {
 
 let library: Array<WireSave> = [];
 let ran: Array<string> = [];
+let runMs = RUN_MS;
 let pagesRead = 0;
 let failNextPage = false;
 let onPage: () => void = () => {};
@@ -105,6 +107,7 @@ beforeEach(() => {
   failNextPage = false;
   onPage = () => {};
   ran = [];
+  runMs = RUN_MS;
   bridge.use({
     machinePace: async () => ({ thermal: "nominal", onBattery: false }),
     query: {
@@ -131,8 +134,12 @@ beforeEach(() => {
           total: null,
         };
       },
-      "saves.patchDerived": ({ id }) => {
+      "saves.patchDerived": async ({ id }) => {
         ran.push(id);
+        /** Stands in for a model, so the backlog outlasts a pause. */
+        await new Promise((resolve) => {
+          setTimeout(resolve, runMs);
+        });
         return { ok: true };
       },
       "saves.getMany": ({ ids }) =>
@@ -273,5 +280,29 @@ describe("pausing enrichment", () => {
     setPaused(false);
     await vi.advanceTimersByTimeAsync(SCAN_MS);
     expect(queued().size).toBeGreaterThan(LIBRARY_SIZE - 5);
+  });
+});
+
+async function runsIn(ms: number): Promise<number> {
+  const before = ran.length;
+  await vi.advanceTimersByTimeAsync(ms);
+  return ran.length - before;
+}
+
+describe("pacing enrichment", () => {
+  it("rests after each quick run on battery, and shares rests again on power", async () => {
+    runMs = 40;
+    await start();
+    await vi.advanceTimersByTimeAsync(SCAN_MS);
+    /** A rest after every run would allow 13. */
+    expect(await runsIn(6000)).toBeGreaterThan(40);
+
+    bridge.emit("onMachinePace", { thermal: "nominal", onBattery: true });
+    await vi.advanceTimersByTimeAsync(SCAN_MS);
+    expect(await runsIn(10_400)).toBeLessThanOrEqual(11);
+
+    bridge.emit("onMachinePace", { thermal: "nominal", onBattery: false });
+    await vi.advanceTimersByTimeAsync(SCAN_MS);
+    expect(await runsIn(6000)).toBeGreaterThan(40);
   });
 });
