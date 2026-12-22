@@ -78,13 +78,12 @@ export async function overlayAppearance(): Promise<Appearance> {
   return resolveAppearance(settings.theme, theme);
 }
 
-async function libraryName(): Promise<string> {
+/** The last name Pond shared, for a window that opens while Pond is closed. */
+async function lastLibraryName(): Promise<string> {
   const stored: Record<string, JsonValue> =
     await browser.storage.session.get(NAME_KEY);
   const cached = z.string().safeParse(stored[NAME_KEY]);
-  if (cached.success) return cached.data;
-  const result = await probeLibrary();
-  return result.state === "connected" ? result.library.name : "Pond";
+  return cached.success ? cached.data : "Pond";
 }
 
 async function listFolders(): Promise<Array<Folder>> {
@@ -110,16 +109,18 @@ async function listFish(): Promise<Array<FishTarget>> {
 }
 
 export async function libraryTargets(): Promise<LibraryTargets> {
-  const [name, folders, tags, fish, recent] = await Promise.all([
-    libraryName(),
+  const [connection, folders, tags, fish, recent] = await Promise.all([
+    probeLibrary(),
     listFolders(),
     listTags(),
     listFish(),
     readRecentTargets(),
   ]);
   const known = new Set(folders.map((folder) => folder.id));
+  const connected = connection.state === "connected";
   return {
-    name,
+    unreachable: connected ? null : connection.reason,
+    name: connected ? connection.library.name : await lastLibraryName(),
     folders,
     tags,
     fish,

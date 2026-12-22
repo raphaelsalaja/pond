@@ -3,6 +3,7 @@ import { Input } from "@pond/ui/input";
 import { Sidebar as Panel } from "@pond/ui/sidebar";
 import type { ReactNode } from "react";
 import { Targets } from "@/components/targets";
+import { Unreachable } from "@/components/unreachable";
 import type { LibraryTargets } from "@/utils/messaging";
 import { SIZE_BUCKETS } from "../discover";
 import type { FacetCount, ImageFilters, SizeBucket } from "../discover";
@@ -200,7 +201,12 @@ export function Sidebar({
           />
         </Group>
 
-        {library.folders.length > 0 ? (
+        {library.unreachable ? (
+          <Group title="Folders">
+            <Unreachable reason={library.unreachable} />
+          </Group>
+        ) : null}
+        {library.folders.length > 0 && !library.unreachable ? (
           <Group title="Folders">
             <Targets.Folders
               className={styles.folders}

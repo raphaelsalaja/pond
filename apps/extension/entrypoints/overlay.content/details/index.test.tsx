@@ -4,16 +4,19 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { onMessage, removeAllListeners } from "@/utils/messaging";
 import type {
   DetailsDraft,
   LibraryTargets,
   OverlayResult,
 } from "@/utils/messaging";
 import { Details } from ".";
+import { ImagePicker } from "../images";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const library: LibraryTargets = {
+  unreachable: null,
   name: "Pond",
   folders: [],
   tags: [
@@ -56,6 +59,8 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  vi.useRealTimers();
+  removeAllListeners();
 });
 
 function searchRoot(): ParentNode {
@@ -153,4 +158,155 @@ it("lets overlay tags be selected and created from the shadow dialog", async () 
       fishId: null,
     },
   });
+});
+
+const closed: LibraryTargets = {
+  ...library,
+  unreachable: "offline",
+  tags: [],
+  recentTags: [],
+};
+
+const reopened: LibraryTargets = {
+  ...library,
+  name: "Archive",
+  folders: [{ id: "f1", name: "Posters", parentId: null, color: null }],
+};
+
+function button(label: string): HTMLButtonElement {
+  const match = [...layer.querySelectorAll("button")].find(
+    (item) => item.textContent === label,
+  );
+  if (!match) throw new Error(`Missing button: ${label}`);
+  return match;
+}
+
+/** The background's side of the messages, for a Pond that is closed until `open` is called. */
+function pond() {
+  let open = false;
+  const received: Array<string> = [];
+  onMessage("probe", () => {
+    received.push("probe");
+    return open
+      ? { state: "connected", library: { name: "Archive" } }
+      : { state: "offline", reason: "offline" };
+  });
+  onMessage("libraryTargets", () => {
+    received.push("libraryTargets");
+    return reopened;
+  });
+  onMessage("openPond", () => {
+    received.push("openPond");
+    return true;
+  });
+  return {
+    received,
+    open: () => {
+      open = true;
+    },
+  };
+}
+
+function renderDetails(
+  targets: LibraryTargets,
+  onFinish = vi.fn<() => void>(),
+) {
+  return act(async () => {
+    root.render(
+      <Details
+        draft={draft}
+        library={targets}
+        container={layer}
+        onFinish={onFinish}
+      />,
+    );
+  });
+}
+
+const wait = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+
+it("says a Library has no folders only when Pond answered", async () => {
+  await renderDetails(library);
+  expect(layer.textContent).toContain("No folders yet.");
+  expect(layer.textContent).not.toContain("Pond isn't running");
+  expect(button("Save").disabled).toBe(false);
+});
+
+it("offers to open Pond and holds the save while Pond is closed", async () => {
+  const app = pond();
+  const onFinish = vi.fn<() => void>();
+  await renderDetails(closed, onFinish);
+
+  expect(layer.textContent).toContain("Pond isn't running");
+  expect(layer.textContent).not.toContain("No folders yet.");
+  expect(button("Save").disabled).toBe(true);
+  await act(async () => {
+    layer.querySelector('[aria-label="Name"]')?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        metaKey: true,
+        bubbles: true,
+      }),
+    );
+  });
+  expect(onFinish).not.toHaveBeenCalled();
+
+  await act(async () => button("Open Pond").click());
+  expect(app.received).toEqual(["openPond"]);
+});
+
+it("fills in folders once Pond answers and keeps what was typed", async () => {
+  vi.useFakeTimers();
+  const app = pond();
+  await renderDetails(closed);
+  const name = layer.querySelector<HTMLInputElement>('[aria-label="Name"]');
+  if (!name) throw new Error("Missing name field");
+  await type(name, "My title");
+
+  await wait(3000);
+  expect(layer.textContent).toContain("Pond isn't running");
+
+  app.open();
+  await wait(1000);
+  expect(layer.textContent).toContain("Posters");
+  expect(layer.textContent).toContain("Saving to Archive");
+  expect(layer.textContent).not.toContain("Pond isn't running");
+  expect(name.value).toBe("My title");
+  expect(button("Save").disabled).toBe(false);
+
+  const asked = app.received.length;
+  await wait(5000);
+  expect(app.received).toHaveLength(asked);
+});
+
+it("stops asking for Pond when the window closes", async () => {
+  vi.useFakeTimers();
+  const app = pond();
+  await renderDetails(closed);
+  await wait(1000);
+  expect(app.received).toEqual(["probe"]);
+  await act(async () => root.render(null));
+  await wait(5000);
+  expect(app.received).toEqual(["probe"]);
+});
+
+it("shows the same message in Save Images", async () => {
+  vi.useFakeTimers();
+  const app = pond();
+  await act(async () => {
+    root.render(
+      <ImagePicker
+        library={closed}
+        container={layer}
+        onFinish={vi.fn<() => void>()}
+      />,
+    );
+  });
+  expect(layer.textContent).toContain("Pond isn't running");
+  app.open();
+  await wait(1000);
+  expect(layer.textContent).toContain("Posters");
 });

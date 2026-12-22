@@ -1,5 +1,6 @@
 import type { CaptureWebDraft } from "@pond/schema/capture";
 import { defineExtensionMessaging } from "@webext-core/messaging";
+import type { NativeUnreachable } from "./native";
 import type { CaptureOutcome } from "./outcome";
 import type { ProbeResult } from "./probe";
 import type { PondCapturePayload, PondLogEntry } from "./types";
@@ -27,6 +28,8 @@ export interface FishTarget {
 
 /** Everything a capture picker needs to offer folders, tags, and fish without a native round trip. */
 export interface LibraryTargets {
+  /** Why Pond couldn't answer, or null once it has. Every list is empty until then. */
+  unreachable: NativeUnreachable | null;
   name: string;
   folders: Array<Folder>;
   tags: Array<Tag>;
@@ -106,7 +109,8 @@ interface PondProtocol {
   openPond(path: string | undefined): boolean;
   log(entry: PondLogEntry): void;
   probe(): ProbeResult;
+  libraryTargets(): LibraryTargets;
 }
 
-export const { sendMessage, onMessage } =
+export const { sendMessage, onMessage, removeAllListeners } =
   defineExtensionMessaging<PondProtocol>();

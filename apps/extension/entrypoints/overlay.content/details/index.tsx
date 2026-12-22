@@ -5,11 +5,13 @@ import { Keyboard } from "@pond/ui/keyboard";
 import { Rating } from "@pond/ui/rating";
 import { useRef, useState } from "react";
 import { Targets } from "@/components/targets";
+import { Unreachable } from "@/components/unreachable";
 import type {
   DetailsDraft,
   LibraryTargets,
   OverlayResult,
 } from "@/utils/messaging";
+import { useLibraryTargets } from "../use-library-targets";
 import styles from "./styles.module.css";
 
 const MAC = navigator.userAgent.includes("Mac");
@@ -94,7 +96,14 @@ function Preview({ draft }: { draft: DetailsDraft }) {
   );
 }
 
-export function Details({ draft, library, container, onFinish }: DetailsProps) {
+export function Details({
+  draft,
+  library: opened,
+  container,
+  onFinish,
+}: DetailsProps) {
+  const library = useLibraryTargets(opened);
+  const canSave = library.unreachable === null;
   const [title, setTitle] = useState(draft.title);
   const [notes, setNotes] = useState("");
   const [rating, setRating] = useState(0);
@@ -133,7 +142,7 @@ export function Details({ draft, library, container, onFinish }: DetailsProps) {
               return;
             }
             event.preventDefault();
-            save();
+            if (canSave) save();
           }}
         >
           <Dialog.Header>
@@ -181,13 +190,17 @@ export function Details({ draft, library, container, onFinish }: DetailsProps) {
                 />
               ) : null}
             </div>
-            <Targets.Folders
-              className={styles.folders}
-              folders={library.folders}
-              recentIds={library.recentFolderIds}
-              value={folderIds}
-              onValueChange={setFolderIds}
-            />
+            {library.unreachable ? (
+              <Unreachable reason={library.unreachable} />
+            ) : (
+              <Targets.Folders
+                className={styles.folders}
+                folders={library.folders}
+                recentIds={library.recentFolderIds}
+                value={folderIds}
+                onValueChange={setFolderIds}
+              />
+            )}
           </div>
 
           <Dialog.Footer
@@ -202,7 +215,9 @@ export function Details({ draft, library, container, onFinish }: DetailsProps) {
             }
           >
             <Dialog.Cancel />
-            <Dialog.Confirm onClick={save}>Save</Dialog.Confirm>
+            <Dialog.Confirm disabled={!canSave} onClick={save}>
+              Save
+            </Dialog.Confirm>
           </Dialog.Footer>
         </Dialog.Popup>
       </Dialog.Portal>

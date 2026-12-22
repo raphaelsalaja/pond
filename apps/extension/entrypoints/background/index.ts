@@ -8,7 +8,7 @@ import {
   showSavedBadge,
 } from "./badge";
 import { onTabSaved, saveFromSite } from "./capture";
-import { probeLibrary } from "./library";
+import { libraryTargets, probeLibrary } from "./library";
 import { createMenus, handleCommand, handleMenuClick } from "./menus";
 import { startSavedState } from "./saved-state";
 import { startSessionConnect, startSessionFollow } from "./session";
@@ -72,6 +72,7 @@ export default defineBackground(() => {
 
   onMessage("gesture", ({ data, sender }) => handleGesture(data, sender.tab));
   onMessage("probe", () => probeLibrary());
+  onMessage("libraryTargets", () => libraryTargets());
 
   onMessage("openPond", async ({ data }) => {
     const path = pondPathSchema.safeParse(data);
