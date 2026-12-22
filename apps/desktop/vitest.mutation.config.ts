@@ -7,5 +7,7 @@ export default defineConfig({
   test: {
     include: ["src/shared/**/*.test.ts"],
     environment: "node",
+    /** On CI, Vitest otherwise adds a job summary for every mutant and overruns GitHub's size limit. */
+    reporters: ["default"],
   },
 });
