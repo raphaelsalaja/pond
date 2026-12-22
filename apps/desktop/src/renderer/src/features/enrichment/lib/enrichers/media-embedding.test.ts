@@ -103,6 +103,28 @@ describe("media embedding enricher", () => {
     ).toBe(false);
   });
 
+  it.each<Save["source"]>(["twitter", "web", "local"])(
+    "waits for a %s video that has only its poster so far",
+    (source) => {
+      const enricher = createMediaEmbeddingEnricher(dependencies());
+      const posted = {
+        ...save("video", "poster.jpg", "image/jpeg"),
+        source,
+      };
+
+      expect(enricher.eligible(posted)).toBe(false);
+      expect(
+        enricher.eligible({
+          ...posted,
+          files: [
+            ...posted.files,
+            ...save("video", "video.mp4", "video/mp4").files,
+          ],
+        }),
+      ).toBe(true);
+    },
+  );
+
   it("decodes bounded mono audio and persists one vector", async () => {
     const deps = dependencies();
     const decodeAudio = vi.spyOn(deps, "decodeAudio");

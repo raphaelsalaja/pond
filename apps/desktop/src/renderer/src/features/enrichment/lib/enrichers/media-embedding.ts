@@ -3,14 +3,15 @@ import {
   mediaEmbeddingVersion,
   normalizedEmbeddingVector,
 } from "@shared/embeddings";
+import { classifyLibraryFile } from "@shared/file-format";
+import { isVideoFile } from "@shared/media-index";
 import { setMediaEmbedding } from "@/features/enrichment/state/media-embedding-store";
 import {
   buildPondUrl,
   deriveTypeKind,
   pickPrimaryFile,
-  pickPrimaryUnit,
 } from "@/features/saves/media";
-import type { Save } from "@/features/saves/types";
+import type { Save, SaveFile } from "@/features/saves/types";
 import {
   mediaAudioEmbedding,
   mediaImageEmbedding,
@@ -79,13 +80,20 @@ function mediaKind(save: Save): EmbeddableMedia | null {
     : null;
 }
 
+/** The primary file can be a picture: the post's rendered card, or a cover while the video isn't downloaded. */
+function videoFile(save: Save): SaveFile | null {
+  return (
+    save.files.find(
+      (file) =>
+        isVideoFile(file) ||
+        classifyLibraryFile(file.path, file.mimeType).mediaType === "video",
+    ) ?? null
+  );
+}
+
 function mediaUrl(save: Save, kind: EmbeddableMedia): string | null {
   if (kind === "image") return representativeImageUrl(save);
-  if (kind === "video") {
-    const unit = pickPrimaryUnit(save);
-    if (unit?.isVideo) return unit.url;
-  }
-  const file = pickPrimaryFile(save);
+  const file = kind === "video" ? videoFile(save) : pickPrimaryFile(save);
   return file ? buildPondUrl(save.id, file) : null;
 }
 
@@ -183,7 +191,12 @@ export function createMediaEmbeddingEnricher(
       if (save.status !== "complete" || save.deletedAt !== null) {
         return false;
       }
-      if (!mediaKind(save)) {
+      const kind = mediaKind(save);
+      if (!kind) {
+        return false;
+      }
+      /** A poster can't stand in for the video: it would keep the Save from being read again once the video arrives. */
+      if (kind === "video" && !videoFile(save)) {
         return false;
       }
       return save.clipModel !== mediaEmbeddingVersion();

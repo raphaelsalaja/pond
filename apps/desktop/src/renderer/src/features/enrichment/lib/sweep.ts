@@ -5,6 +5,7 @@ import {
   enrichmentRestMs,
   enrichmentSuspended,
 } from "@shared/machine-pace";
+import type { WireSyncAction } from "@shared/wire";
 import log from "electron-log/renderer";
 import { enrichmentMonitor } from "@/features/enrichment/state/enrichment-monitor";
 import {
@@ -521,6 +522,16 @@ function retryEverything(): void {
   scheduleScan();
 }
 
+/** A download can finish for a Save the pool doesn't hold, and nothing else would queue it before the next full scan. */
+function changedOutsidePool({ action, data, modelId }: WireSyncAction) {
+  return (
+    action === "U" &&
+    data !== null &&
+    ("files" in data || "status" in data) &&
+    !pool.get(modelId)
+  );
+}
+
 export function startEnrichmentSweep(): () => void {
   if (sweepStarted) return () => {};
   sweepStarted = true;
@@ -545,8 +556,10 @@ export function startEnrichmentSweep(): () => void {
   });
   /** The pool ignores edits to Saves it doesn't hold, and an MCP client or a synced Mac can make them while the window is hidden. */
   const detachSync = window.pond.onSyncAction((action) => {
-    if (action.modelName !== "save" || !suspended()) return;
-    scheduleScan([action.modelId]);
+    if (action.modelName !== "save") return;
+    if (suspended() || changedOutsidePool(action)) {
+      scheduleScan([action.modelId]);
+    }
   });
   const fullScanTimer = setInterval(() => {
     if (suspended()) return;
