@@ -46,6 +46,31 @@ describe("downloadArgv", () => {
     const argv = downloadArgv({ ...base, request });
     expect(after(argv, "-f")).toContain("[height<=720]");
     expect(argv).not.toContain("--max-filesize");
+    expect(argv).not.toContain("--match-filters");
+  });
+
+  it("limits exact, approximate and server-reported sizes", () => {
+    const argv = downloadArgv({
+      ...base,
+      prefs: { ...base.prefs, maxFileSizeMb: 100 },
+    });
+    const filters = argv.filter(
+      (_, index) => argv[index - 1] === "--match-filters",
+    );
+    expect(filters).toEqual([
+      "filesize<=104857600",
+      "!filesize & filesize_approx<=?104857600",
+    ]);
+    expect(after(argv, "--max-filesize")).toBe("104857600");
+  });
+
+  it.each([null, 0])("sets no limit when the preference is %s", (limit) => {
+    const argv = downloadArgv({
+      ...base,
+      prefs: { ...base.prefs, maxFileSizeMb: limit },
+    });
+    expect(argv).not.toContain("--match-filters");
+    expect(argv).not.toContain("--max-filesize");
   });
 
   it("extracts audio in the picked format", () => {

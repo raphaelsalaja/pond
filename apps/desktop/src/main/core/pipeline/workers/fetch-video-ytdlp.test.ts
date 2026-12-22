@@ -722,6 +722,54 @@ describe("fetch_video_ytdlp captured video links", () => {
     );
   });
 
+  it.each([
+    ["the full video", request()],
+    ["audio", request({ mode: "audio" })],
+    ["a section", request({ range: { start: 1, end: 5 } })],
+  ])(
+    "sends a Download dialog request for %s of a pin to yt-dlp",
+    async (_label, download) => {
+      const { runtime, videoDownloads, capturedDownloads } = setup(false, {
+        ...threadsSave,
+        source: "pinterest",
+        url: "https://www.pinterest.com/pin/1",
+      });
+
+      await expect(
+        runFetchVideoYtdlp("p1", { download }, undefined, runtime),
+      ).rejects.toThrow(TransientError);
+      expect(videoDownloads).toEqual([
+        expect.objectContaining({
+          url: "https://www.pinterest.com/pin/1",
+          request: download,
+        }),
+      ]);
+      expect(capturedDownloads).toEqual([]);
+    },
+  );
+
+  it("doesn't blame a size limit when a captured video is too big without one", async () => {
+    const { runtime } = setup(false, threadsSave, {
+      captured: { ok: false, reason: "oversized" },
+    });
+
+    const [run] = await Promise.allSettled([
+      runFetchVideoYtdlp(
+        "t1",
+        { requested: true, priority: "interactive" },
+        undefined,
+        runtime,
+      ),
+    ]);
+    if (run.status !== "rejected") throw new Error("expected a failure");
+    const { lastError } = classifyError(run.reason, {
+      attempts: 0,
+      maxAttempts: 3,
+    });
+    expect(isTerminalTaskError(lastError)).toBe(true);
+    expect(skippedAtSizeLimit(lastError)).toBeNull();
+  });
+
   it("settles a captured video over the size limit as a skip", async () => {
     const { runtime, capturedDownloads } = setup(true, threadsSave, {
       captured: { ok: false, reason: "oversized" },

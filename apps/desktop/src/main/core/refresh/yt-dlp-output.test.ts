@@ -3,10 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  countSizeFilterSkips,
   isUnsupportedUrl,
   keepsPartialDownload,
   pickProducedFiles,
   readCompletedFiles,
+  skippedForSize,
 } from "./yt-dlp-output";
 
 describe("pickProducedFiles", () => {
@@ -124,6 +126,30 @@ describe("keepsPartialDownload", () => {
     expect(keepsPartialDownload(124, 1, 1)).toBe(false);
     expect(keepsPartialDownload(125, 1, 1)).toBe(false);
   });
+});
+
+it("recognizes yt-dlp skipping a video over --max-filesize", () => {
+  expect(
+    skippedForSize(
+      "[info] v: Downloading 1 format(s): mp4\n[download] File is larger than max-filesize (3000000 bytes > 1048576 bytes). Aborting.\n",
+    ),
+  ).toBe(true);
+  expect(skippedForSize("[download] 100% of 2.86MiB")).toBe(false);
+});
+
+it("counts each video the size filters skipped, whichever order yt-dlp prints them in", () => {
+  const exact = "filesize<=1000000";
+  const approximate = "!filesize & filesize_approx<=?1000000";
+  const stdout = [
+    "[info] a: Downloading 1 format(s): v",
+    `[download] a does not pass filter (${exact}) | (${approximate}), skipping ..`,
+    "[download] 100% of 2.86MiB",
+    `[download] a title\nover two lines does not pass filter (${approximate}) | (${exact}), skipping ..`,
+  ].join("\n");
+
+  expect(countSizeFilterSkips(stdout)).toBe(2);
+  expect(skippedForSize(stdout)).toBe(true);
+  expect(countSizeFilterSkips("[download] 100% of 2.86MiB")).toBe(0);
 });
 
 describe("isUnsupportedUrl", () => {

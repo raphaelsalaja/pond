@@ -38,6 +38,7 @@ import { TerminalError, TransientError } from "../extractors/errors";
 import { isInteractiveTask } from "../priority";
 import {
   downloadsCapturedVideo,
+  hasYtDlpExtractor,
   expectedVideoDownloads,
   resolveYtDlpTarget,
 } from "../specs";
@@ -264,7 +265,10 @@ async function fetchVideos(
     return runtime.downloadCapturedVideos(args);
   };
 
-  const capturedFirst = downloadsCapturedVideo(save.source);
+  /** The Download dialog's quality choices only reach yt-dlp. */
+  const capturedFirst = video.request
+    ? !hasYtDlpExtractor(save.source)
+    : downloadsCapturedVideo(save.source);
   if (capturedFirst && capturedFits) {
     const captured = await fetchCaptured();
     if (captured.ok) return captured;
@@ -317,8 +321,11 @@ function capturedMissError(
   limitMb?: number | null,
 ): TransientError | TerminalError {
   if (reason === "oversized") {
-    /** No source cap means the ingest safety cap bounded the download. */
-    return new OversizedVideoError(saveId, limitMb || 500);
+    if (limitMb) return new OversizedVideoError(saveId, limitMb);
+    /** With no limit set, raising one can't help, and an OversizedVideoError would be retried forever. */
+    return new TerminalError(
+      `fetch-video-ytdlp: captured video is too big to download for ${saveId}`,
+    );
   }
   if (reason === "transient") {
     return new TransientError(
@@ -345,9 +352,9 @@ async function runRequestedDownload(
   ctx: TransferOptions | undefined,
   runtime: FetchVideoRuntime,
 ): Promise<void> {
-  const target = downloadsCapturedVideo(save.source)
-    ? resolveYtDlpTarget(save)
-    : (resolveYtDlpTarget(save) ?? save.url);
+  const target =
+    resolveYtDlpTarget(save) ??
+    (hasYtDlpExtractor(save.source) ? save.url : null);
   if (request.mode === "transcript") {
     if (!target) {
       throw new TerminalError(
