@@ -4,6 +4,8 @@ import type { ReportDownloadActivity } from "@shared/download-activity";
 import { BrowserWindow, session } from "electron";
 import { resolvePreload } from "../../../lib/resolve-preload";
 import { acquire, sourcePausedUntil } from "../../pipeline/rate-governor";
+import { unpaced } from "../../pipeline/request-pace";
+import type { RequestPace } from "../../pipeline/request-pace";
 import { loadBrowserAgent, presentBrowserAgent } from "./browser-agent";
 import { PARTITION } from "./constants";
 
@@ -264,6 +266,27 @@ export async function leaseWindow(
   return enqueueWaiter(source, partition, opts.signal);
 }
 
+const connectWindows = new Set<BrowserWindow>();
+
+/** Connecting an Account opens a window of its own: the pool can stay paused or full for as long as downloads are. */
+export async function leaseProbeWindow(
+  source: Source,
+  partition: string,
+  pace: RequestPace,
+): Promise<Lease> {
+  if (pace !== unpaced) return leaseWindow(source, { partition });
+  await loadBrowserAgent(partition);
+  const win = createHiddenWindow(partition);
+  connectWindows.add(win);
+  return {
+    win,
+    release: () => {
+      connectWindows.delete(win);
+      if (!win.isDestroyed()) win.destroy();
+    },
+  };
+}
+
 function drainQueues(): void {
   let progress = true;
   while (progress) {
@@ -292,6 +315,10 @@ function drainQueues(): void {
 }
 
 export function disposeHiddenWindow(): void {
+  for (const win of connectWindows) {
+    if (!win.isDestroyed()) win.destroy();
+  }
+  connectWindows.clear();
   for (const slot of pool) {
     cancelEviction(slot);
     if (!slot.win.isDestroyed()) slot.win.destroy();
