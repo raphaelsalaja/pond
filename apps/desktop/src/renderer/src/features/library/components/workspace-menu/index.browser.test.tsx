@@ -1,3 +1,4 @@
+import { DEFAULT_PREFS, PrefsSchema } from "@pond/schema";
 import type { QueryInput } from "@shared/query-contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
@@ -6,6 +7,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { libraryChrome } from "@/features/library/state/library-chrome";
 import { FILE_MANAGER } from "@/shared/lib/platform";
+import { savePrefsSection } from "@/shared/state/prefs";
 import { bridge } from "@/shared/test/pond-bridge";
 import { WorkspaceMenu } from ".";
 
@@ -45,6 +47,14 @@ describe("workspace menu", () => {
   beforeEach(() => {
     bridge.use({
       query: {
+        "settings.getPrefs": () => DEFAULT_PREFS,
+        "settings.setPrefs": (patch) => ({
+          ok: true,
+          prefs: PrefsSchema.parse({
+            ...DEFAULT_PREFS,
+            window: { ...DEFAULT_PREFS.window, ...patch?.window },
+          }),
+        }),
         "library.info": () => ({
           path: "/Users/rafa/Memes.pond",
           name: "Memes",
@@ -93,6 +103,7 @@ describe("workspace menu", () => {
   });
 
   afterEach(async () => {
+    await act(() => savePrefsSection("window", { interfaceZoom: 100 }));
     await act(async () => root.unmount());
     host.remove();
   });
@@ -145,6 +156,19 @@ describe("workspace menu", () => {
     for (const label of ["Create Library", "Open Library", "Merge Library"]) {
       expect(menuItem(label).querySelector("svg")).not.toBeNull();
     }
+  });
+
+  it("matches the sidebar on screen when the interface is zoomed out", async () => {
+    await savePrefsSection("window", { interfaceZoom: 50 });
+    await openLibraryMenu();
+    const { sidebarWidth } = libraryChrome.getState();
+    await vi.waitFor(() =>
+      expect(
+        document
+          .querySelector<HTMLElement>('[role="menu"]')
+          ?.style.getPropertyValue("--menu-width"),
+      ).toBe(`${sidebarWidth * 2 - 30}px`),
+    );
   });
 
   it("switches to a recent library", async () => {

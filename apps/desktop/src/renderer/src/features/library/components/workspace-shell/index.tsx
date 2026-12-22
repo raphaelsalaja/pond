@@ -5,11 +5,11 @@ import type { ComponentPropsWithoutRef } from "react";
 import {
   DETAILS_WIDTH_DEFAULT,
   DETAILS_WIDTH_MAX,
-  DETAILS_WIDTH_MIN,
+  detailsMinWidth,
   libraryChrome,
   SIDEBAR_WIDTH_DEFAULT,
   SIDEBAR_WIDTH_MAX,
-  SIDEBAR_WIDTH_MIN,
+  sidebarMinWidth,
   useDetailsWidth,
   useSidebarWidth,
 } from "@/features/library/state/library-chrome";
@@ -22,6 +22,7 @@ import type {
   ShellLayout,
 } from "@/features/library/state/shell-layout";
 import { ShortcutKeys } from "@/shared/components/shortcut-keys";
+import { useInterfaceZoom } from "@/shared/state/interface-zoom";
 import styles from "./styles.module.css";
 
 const t = messages("library");
@@ -65,6 +66,7 @@ function Root({ className, style, ...props }: RootProps) {
     paintedShellLayout(layout, deferred);
   const sidebarWidth = useSidebarWidth();
   const detailsWidth = useDetailsWidth();
+  const interfaceZoom = useInterfaceZoom();
   const instant = useInstantOnChange(details, railOnly, sidebarHidden);
 
   return (
@@ -78,6 +80,7 @@ function Root({ className, style, ...props }: RootProps) {
         ...cssVars({
           "--window-left-track": `${sidebarWidth}px`,
           "--window-right-track": `${detailsWidth}px`,
+          "--window-zoom-compensation": 1 / interfaceZoom,
         }),
         ...style,
       }}
@@ -98,10 +101,11 @@ type ColumnProps = ComponentPropsWithoutRef<"aside">;
 
 function Sidebar(props: ColumnProps) {
   const width = useSidebarWidth();
+  const minWidth = sidebarMinWidth(useInterfaceZoom());
   return (
     <Window.Left
       aria-label={t("shellSidebarLabel")}
-      minWidth={SIDEBAR_WIDTH_MIN}
+      minWidth={minWidth}
       maxWidth={SIDEBAR_WIDTH_MAX}
       defaultWidth={SIDEBAR_WIDTH_DEFAULT}
       width={width}
@@ -115,10 +119,11 @@ function Sidebar(props: ColumnProps) {
 
 function Details(props: ColumnProps) {
   const width = useDetailsWidth();
+  const minWidth = detailsMinWidth(useInterfaceZoom());
   return (
     <Window.Right
       aria-label={t("shellDetailsLabel")}
-      minWidth={DETAILS_WIDTH_MIN}
+      minWidth={minWidth}
       maxWidth={DETAILS_WIDTH_MAX}
       defaultWidth={DETAILS_WIDTH_DEFAULT}
       width={width}

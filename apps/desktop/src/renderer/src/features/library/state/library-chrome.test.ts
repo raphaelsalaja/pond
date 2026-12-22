@@ -23,6 +23,12 @@ describe("library chrome", () => {
     );
   });
 
+  it("raises the column minimums with the zoom so labels keep their room", () => {
+    const { detailsMinWidth, sidebarMinWidth } = chrome;
+    expect([0.5, 1, 2].map(sidebarMinWidth)).toEqual([220, 220, 352]);
+    expect([0.5, 1, 2].map(detailsMinWidth)).toEqual([280, 280, 440]);
+  });
+
   it("preserves the saved sidebar width through closing and reopening", () => {
     const { libraryChrome } = chrome;
     libraryChrome.setSidebarWidth(300);

@@ -5,17 +5,22 @@
   --window-chrome-end: var(--ds-space-md);
   /* Matches the pane header's end padding, so the trailing toolbar buttons line up with header actions below. */
   --window-chrome-trailing: var(--ds-space-md);
-  --window-bar-height: 44px;
+  --window-bar-height: calc(44px * var(--window-chrome-zoom-compensation));
   --window-header-height: 44px;
   --window-left-track: 352px;
   --window-right-track: 352px;
   --window-rail-width: 0px;
+  /* The inverse of the page zoom: lengths multiplied by it keep one size on screen. */
+  --window-zoom-compensation: 1;
+  /* Chrome grows with the page above 100% but never shrinks below its normal size. */
+  --window-chrome-zoom-compensation: max(1, var(--window-zoom-compensation));
   --window-background: var(--ds-background-primary);
   --window-surface: var(--ds-background-primary);
   --window-edge-duration: var(--ds-duration-medium);
   --window-edge-easing: var(--ds-easing-decelerate);
   --window-gutter: 0px;
   --window-gutter-start: 0px;
+  --window-gutter-start-chrome: 0px;
 
   position: relative;
   display: grid;
@@ -31,7 +36,9 @@
 }
 
 .root[data-surface="island"] {
-  --window-gutter: var(--ds-space-md);
+  --window-gutter: calc(
+    var(--ds-space-md) * var(--window-chrome-zoom-compensation)
+  );
   /* The panes' border shifts the left column past the toolbar cell, so the toolbar insets less by the same width. */
   --window-chrome-end: calc(var(--ds-space-md) - var(--ds-border-width));
   /* The panes' border insets the header actions, so the trailing toolbar insets by the same width. */
@@ -39,6 +46,7 @@
 
   &:not(:has(> .rail)) {
     --window-gutter-start: var(--window-gutter);
+    --window-gutter-start-chrome: var(--ds-space-md);
   }
 }
 
@@ -48,6 +56,7 @@
   grid-row: 2;
   grid-column: 1;
   min-height: 0;
+  zoom: var(--window-chrome-zoom-compensation);
 }
 
 /* The one container for sidebar, center and details, so a single clip shapes all three. */
@@ -104,7 +113,9 @@
     position: absolute;
     inset-block: 0;
     z-index: 2;
-    width: var(--ds-border-width);
+    width: calc(
+      var(--ds-border-width) * var(--window-chrome-zoom-compensation)
+    );
     pointer-events: none;
     content: "";
     background: var(--ds-border-subtle);
@@ -115,7 +126,7 @@
 
     > .grid {
       right: 0;
-      width: var(--window-left-track);
+      width: calc(var(--window-left-track) * var(--window-zoom-compensation));
     }
 
     &::after {
@@ -128,7 +139,7 @@
 
     > .grid {
       left: 0;
-      width: var(--window-right-track);
+      width: calc(var(--window-right-track) * var(--window-zoom-compensation));
     }
 
     &::after {
@@ -149,7 +160,7 @@
 .toolbar {
   display: grid;
   grid-template-columns:
-    var(--window-rail-width)
+    calc(var(--window-rail-width) * var(--window-chrome-zoom-compensation))
     minmax(min-content, var(--window-left-width))
     minmax(0, 1fr)
     minmax(min-content, var(--window-right-width));
@@ -170,11 +181,15 @@
     --window-right-width var(--window-edge-duration) var(--window-edge-easing);
 
   .root[data-left-open] > & {
-    --window-left-width: var(--window-left-track);
+    --window-left-width: calc(
+      var(--window-left-track) * var(--window-zoom-compensation)
+    );
   }
 
   .root[data-right-open] > & {
-    --window-right-width: var(--window-right-track);
+    --window-right-width: calc(
+      var(--window-right-track) * var(--window-zoom-compensation)
+    );
   }
 
   .root:is([data-resizing], [data-instant]) > & {
@@ -183,8 +198,11 @@
 }
 
 .root[data-surface="island"] > .panes {
-  border: var(--ds-border-width) solid var(--ds-border-subtle);
-  border-radius: var(--ds-radius-xl);
+  border: calc(var(--ds-border-width) * var(--window-chrome-zoom-compensation))
+    solid var(--ds-border-subtle);
+  border-radius: calc(
+    var(--ds-radius-xl) * var(--window-chrome-zoom-compensation)
+  );
 }
 
 .leading,
@@ -193,6 +211,7 @@
   display: flex;
   align-items: center;
   min-width: 0;
+  zoom: var(--window-chrome-zoom-compensation);
 
   > * {
     -webkit-app-region: no-drag;
@@ -206,8 +225,9 @@
   justify-content: space-between;
   padding-inline: max(
       0px,
-      var(--window-chrome-start) - var(--window-gutter-start) -
-        var(--window-rail-width)
+      var(--window-chrome-start) * var(--window-zoom-compensation) /
+        var(--window-chrome-zoom-compensation) -
+        var(--window-gutter-start-chrome) - var(--window-rail-width)
     )
     var(--window-chrome-end);
 }
@@ -254,12 +274,13 @@
 .handle {
   --handle-hit: 8px;
   --pill-height: 28px;
+  --handle-zoom-compensation: var(--window-chrome-zoom-compensation);
 
   position: absolute;
   top: var(--window-header-height);
   bottom: 0;
   z-index: 3;
-  width: var(--handle-hit);
+  width: calc(var(--handle-hit) * var(--handle-zoom-compensation));
   touch-action: none;
   cursor: col-resize;
   -webkit-app-region: no-drag;
@@ -268,13 +289,15 @@
   &::after {
     position: absolute;
     top: clamp(
-      calc(var(--pill-height) / 2 + 8px),
+      calc((var(--pill-height) / 2 + 8px) * var(--handle-zoom-compensation)),
       var(--window-handle-y, 50%),
-      calc(100% - var(--pill-height) / 2 - 8px)
+      calc(
+        100% - (var(--pill-height) / 2 + 8px) * var(--handle-zoom-compensation)
+      )
     );
     left: 50%;
-    width: 4px;
-    height: var(--pill-height);
+    width: calc(4px * var(--handle-zoom-compensation));
+    height: calc(var(--pill-height) * var(--handle-zoom-compensation));
     pointer-events: none;
     content: "";
     background: var(--ds-surface-tertiary);
@@ -291,11 +314,21 @@
 
   /* The divider sits inside the column edge, so center on its midline. */
   &[data-edge="left"] {
-    right: calc(var(--handle-hit) / -2 + var(--ds-border-width) / 2);
+    right: calc(
+      (var(--handle-hit) / -2 + var(--ds-border-width) / 2) *
+        var(--handle-zoom-compensation)
+    );
   }
 
   &[data-edge="right"] {
-    left: calc(var(--handle-hit) / -2 + var(--ds-border-width) / 2);
+    left: calc(
+      (var(--handle-hit) / -2 + var(--ds-border-width) / 2) *
+        var(--handle-zoom-compensation)
+    );
+  }
+
+  &[data-custom-track] {
+    --handle-zoom-compensation: 1;
   }
 
   &:is(:hover, :focus-visible)::after,
