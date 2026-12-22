@@ -199,6 +199,9 @@ function pond() {
     received.push("openPond");
     return true;
   });
+  onMessage("openStore", () => {
+    received.push("openStore");
+  });
   return {
     received,
     open: () => {
@@ -256,6 +259,13 @@ it("offers to open Pond and holds the save while Pond is closed", async () => {
 
   await act(async () => button("Open Pond").click());
   expect(app.received).toEqual(["openPond"]);
+});
+
+it("links to the store when Pond doesn't trust this copy", async () => {
+  const app = pond();
+  await renderDetails({ ...closed, unreachable: "host_forbidden" });
+  await act(async () => button("Get Extension").click());
+  expect(app.received).toEqual(["openStore"]);
 });
 
 it("fills in folders once Pond answers and keeps what was typed", async () => {

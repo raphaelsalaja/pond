@@ -107,6 +107,8 @@ interface PondProtocol {
   /** Asks a page which post its last right-click landed on. */
   menuPost(): string | null;
   openPond(path: string | undefined): boolean;
+  /** Opens this browser's store listing for the extension. */
+  openStore(): void;
   log(entry: PondLogEntry): void;
   probe(): ProbeResult;
   libraryTargets(): LibraryTargets;

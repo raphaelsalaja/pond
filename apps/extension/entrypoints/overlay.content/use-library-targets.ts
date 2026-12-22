@@ -1,17 +1,14 @@
 import { useEffect, useState } from "react";
 import { sendMessage } from "@/utils/messaging";
 import type { LibraryTargets } from "@/utils/messaging";
-import { OFFLINE } from "@/utils/probe";
-import type { ProbeResult } from "@/utils/probe";
 
 const RETRY_MS = 1000;
 
 async function readTargets(
   current: LibraryTargets,
 ): Promise<LibraryTargets | null> {
-  const result = await sendMessage("probe", undefined).catch(
-    (): ProbeResult => OFFLINE,
-  );
+  const result = await sendMessage("probe", undefined).catch(() => null);
+  if (!result) return null;
   if (result.state === "offline") {
     return { ...current, unreachable: result.reason };
   }

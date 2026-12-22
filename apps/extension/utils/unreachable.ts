@@ -1,10 +1,6 @@
-import { CHROME_WEB_STORE_URL, FIREFOX_ADDONS_URL } from "@pond/schema/native";
 import type { NativeUnreachable } from "./native";
 
-export const STORE_URL = import.meta.env.FIREFOX
-  ? FIREFOX_ADDONS_URL
-  : CHROME_WEB_STORE_URL;
-
+/** The page overlay shows this too, so nothing here may load zod: it can't share chunks with the popup. */
 export const UNREACHABLE_COPY = {
   offline: {
     title: "Pond isn't running",

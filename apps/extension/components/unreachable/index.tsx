@@ -2,7 +2,7 @@ import { Button } from "@pond/ui/button";
 import { Empty } from "@pond/ui/empty";
 import { sendMessage } from "@/utils/messaging";
 import type { NativeUnreachable } from "@/utils/native";
-import { STORE_URL, UNREACHABLE_COPY } from "@/utils/unreachable";
+import { UNREACHABLE_COPY } from "@/utils/unreachable";
 
 interface UnreachableProps {
   reason: NativeUnreachable;
@@ -20,7 +20,7 @@ export function Unreachable({ reason, className }: UnreachableProps) {
         {reason === "host_forbidden" ? (
           <Button
             variant="secondary"
-            onClick={() => window.open(STORE_URL, "_blank", "noopener")}
+            onClick={() => void sendMessage("openStore", undefined)}
           >
             Get Extension
           </Button>

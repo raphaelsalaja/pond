@@ -45,7 +45,7 @@ import type { ComponentType, ReactNode, SVGProps } from "react";
 import { HOOK_SOURCES, harvestSourceForUrl } from "@/sources";
 import { sendMessage } from "@/utils/messaging";
 import type { CaptureTool, ToolResult } from "@/utils/messaging";
-import { STORE_URL, UNREACHABLE_COPY } from "@/utils/unreachable";
+import { UNREACHABLE_COPY } from "@/utils/unreachable";
 import { useLibrary } from "@/utils/use-library";
 import { useActiveTab, useShortcuts } from "../hooks";
 import { ShortcutsPanel } from "./shortcuts";
@@ -278,7 +278,7 @@ function Commands({ result, refresh, returned, onShortcuts }: CommandsProps) {
             {result.reason === "host_forbidden" ? (
               <Button
                 variant="secondary"
-                onClick={() => void browser.tabs.create({ url: STORE_URL })}
+                onClick={() => void sendMessage("openStore", undefined)}
               >
                 Get Extension
               </Button>
