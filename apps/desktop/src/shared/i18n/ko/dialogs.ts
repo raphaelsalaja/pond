@@ -23,7 +23,7 @@ export const dialogs = {
   subtitlesFilterName: "자막",
   bookmarksFilterName: "북마크",
   allFilesFilterName: "모든 파일",
-  dataExportFilterName: "데이터 내보내기",
+  dataExportFilterName: "내보낸 데이터",
   applicationsFilterName: "응용 프로그램",
   zipArchiveFilterName: "ZIP 압축 파일",
 

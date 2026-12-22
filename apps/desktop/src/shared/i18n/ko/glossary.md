@@ -79,7 +79,7 @@ Every ko string uses these terms, so the same English word never reads two ways.
 | Favorite, Unfavorite | 즐겨찾기 추가, 즐겨찾기 해제 | |
 | Snooze, Snoozed | 미루기, 미룸 | |
 | Mark Processed | 처리됨으로 표시 | |
-| Package (Eagle, Pond) | 패키지 | Data Export: `데이터 내보내기`. Page Assets: `페이지 에셋` |
+| Package (Eagle, Pond) | 패키지 | Data Export: `내보낸 데이터`. Page Assets: `페이지 에셋` |
 | Uncategorized, Untagged | 미분류, 태그 없음 | |
 | Saved View | 저장된 보기 | |
 | Explore | 탐색 | |

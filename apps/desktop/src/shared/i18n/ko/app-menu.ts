@@ -29,7 +29,7 @@ export const appMenu = {
   fileImportBookmarksLabel: "북마크 가져오기",
   fileImportMymindLabel: "mymind 가져오기",
   fileImportZoteroLabel: "Zotero 가져오기",
-  fileImportDataExportLabel: "데이터 내보내기 가져오기",
+  fileImportDataExportLabel: "내보낸 데이터 가져오기",
   fileImportPageAssetsLabel: "페이지 에셋 가져오기",
   fileImportEagleLibraryLabel: "Eagle 라이브러리 가져오기",
   fileImportPondPackageLabel: "Pond 패키지 가져오기",

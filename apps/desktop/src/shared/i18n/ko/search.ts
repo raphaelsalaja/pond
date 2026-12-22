@@ -5,6 +5,11 @@ export const search = {
   placeholder: "검색…",
   noResultsTitle: "검색 결과 없음",
   noResultsForTitle: "“{query}” 검색 결과 없음",
+  noSavesMatchForTitle: "“{query}”에 일치하는 저장 항목 없음",
+  relatedSavesDescription:
+    "철자를 확인하거나 아래의 관련 저장 항목을 살펴보세요.",
+  filteredRelatedSavesDescription:
+    "현재 적용된 필터와 검색어에 일치하는 항목이 없지만, 아래에 관련 저장 항목이 있습니다.",
   searchAndFiltersDescription:
     "현재 적용된 필터와 검색어에 일치하는 항목이 없습니다.",
   clearSearchAndFiltersLabel: "검색 및 필터 지우기",

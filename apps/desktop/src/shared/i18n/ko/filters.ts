@@ -89,7 +89,7 @@ export const filters = {
   sensitiveNotCheckedOption: "검사 안 됨",
 
   importedFromBookmarksOption: "북마크",
-  importedFromDataExportOption: "데이터 내보내기",
+  importedFromDataExportOption: "내보낸 데이터",
   importedFromPondPackageOption: "Pond 패키지",
   importedFromFilesOption: "파일",
   importedFromClipboardOption: "클립보드",

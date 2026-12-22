@@ -120,8 +120,8 @@ export const sources = {
   fetchOlderAccountDescription:
     "중간에 멈추지 않고 전체 기록을 끝까지 확인합니다.",
   importOlderDescription:
-    "연결하기 전에 저장한 항목을 가져오려면 mymind 내보내기를 사용하세요.",
-  importExportLabel: "내보내기 가져오기",
+    "연결하기 전에 저장한 항목을 가져오려면 mymind에서 내보낸 데이터를 사용하세요.",
+  importExportLabel: "내보낸 데이터 가져오기",
   fetchDetailsDescription:
     "모든 {source} 저장 항목의 텍스트, 작성자, 날짜를 다시 읽어 옵니다.",
   fetchMediaDescription:
@@ -473,8 +473,8 @@ export const sources = {
   mymindReconnectTitle: "mymind 다시 연결",
   mymindConnectFailedMessage: "mymind에 연결할 수 없습니다. 다시 시도하세요.",
   mymindIntroDescription:
-    "연결한 이후 mymind에 저장하는 항목을 Pond가 가져옵니다. 이전 항목을 가져오려면 mymind 내보내기를 사용하세요.",
-  importMymindExportLabel: "mymind 내보내기 가져오기",
+    "연결한 이후 mymind에 저장하는 항목을 Pond가 가져옵니다. 이전 항목을 가져오려면 mymind에서 내보낸 데이터를 사용하세요.",
+  importMymindExportLabel: "mymind에서 내보낸 데이터 가져오기",
   mymindKeyDescription:
     "mymind에서 읽기 전용 키를 만든 뒤 ID와 시크릿을 입력하세요.",
   openMymindExtensionsLabel: "mymind 확장 설정 열기",

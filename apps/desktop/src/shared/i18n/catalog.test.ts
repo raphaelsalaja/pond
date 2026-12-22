@@ -260,6 +260,16 @@ describe("한국어 catalog", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("tells the date comparisons apart", () => {
+    const labels = [
+      ko.libraryMenus.filterDateSince,
+      ko.libraryMenus.filterDateAfter,
+      ko.libraryMenus.filterDateUntil,
+      ko.libraryMenus.filterDateBefore,
+    ];
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+
   it("uses standard half-width punctuation", () => {
     const offenders = koreanEntries().flatMap(([key, entry]) =>
       forms(entry)
