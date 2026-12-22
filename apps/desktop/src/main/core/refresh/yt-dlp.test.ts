@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -18,9 +19,11 @@ interface Entry {
 }
 
 const cleanups: Array<() => Promise<void>> = [];
+const cookieDirs: Array<string> = [];
 
 afterEach(async () => {
   await Promise.all(cleanups.splice(0).map((cleanup) => cleanup()));
+  expect(cookieDirs.splice(0).filter((dir) => existsSync(dir))).toEqual([]);
 });
 
 function after(argv: ReadonlyArray<string>, flag: string): string {
@@ -42,8 +45,9 @@ function setup(entries: ReadonlyArray<Entry>) {
     partitionForIngest: async () => "test",
     writeNetscapeCookies: async () => {
       const dir = await mkdtemp(join(tmpdir(), "pond-yt-dlp-test-"));
+      /** `downloadVideo` owns this folder. Removing it here too would race its own cleanup, which Windows rejects with EPERM. */
       const cleanup = () => rm(dir, { recursive: true, force: true });
-      cleanups.push(cleanup);
+      cookieDirs.push(dir);
       return { path: join(dir, "cookies.txt"), count: 0, cleanup };
     },
     runYtDlp: async (_bin: string, argv: Array<string>) => {
