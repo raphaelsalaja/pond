@@ -47,6 +47,36 @@ describe("signing in", () => {
     ).toBe("code_expired");
   });
 
+  it("checks at most five codes sent at the same moment", async () => {
+    const server = harness();
+    const client = createPondSyncClient({ url: URL_BASE, fetch: server.fetch });
+    await client.requestCode("fish@example.com");
+    const right = Number(server.codes.at(-1)?.code);
+    const errors = await Promise.all(
+      Array.from({ length: 40 }, (_, index) => {
+        const wrong = String((right + 1 + index) % 1_000_000).padStart(6, "0");
+        return errorOf(client.signIn("fish@example.com", wrong, "Mac"));
+      }),
+    );
+    const checked = errors.filter((error) => error.code === "code_wrong");
+    expect(checked).toHaveLength(5);
+  });
+
+  it("signs in once when a code is sent twice at the same moment", async () => {
+    const server = harness();
+    const client = createPondSyncClient({ url: URL_BASE, fetch: server.fetch });
+    await client.requestCode("fish@example.com");
+    const code = server.codes.at(-1)?.code ?? "";
+    const tries = await Promise.allSettled([
+      client.signIn("fish@example.com", code, "Mac"),
+      client.signIn("fish@example.com", code, "Mac"),
+    ]);
+    expect(tries.map((attempt) => attempt.status).sort()).toEqual([
+      "fulfilled",
+      "rejected",
+    ]);
+  });
+
   it("expires codes after ten minutes and spaces out new ones", async () => {
     const server = harness();
     const client = createPondSyncClient({ url: URL_BASE, fetch: server.fetch });
@@ -201,6 +231,47 @@ describe("storage", () => {
     await library.put("v1/b", bytes("123"));
   });
 
+  it.each(["memory", "folder"] as const)(
+    "charges an object two devices upload at once a single time, in %s storage",
+    async (kind) => {
+      const server = harness({ objects: kind });
+      const { store, client } = await server.signIn();
+      const library = store("library-1");
+      const { head } = server.objects;
+      /** Answers neither upload until both have looked, so both see an empty key. */
+      const waiting: Array<() => void> = [];
+      server.objects.head = async (key) => {
+        const found = await head(key);
+        await new Promise<void>((resolve) => {
+          waiting.push(resolve);
+          if (waiting.length >= 2) for (const answer of waiting) answer();
+        });
+        return found;
+      };
+      await Promise.all([
+        library.put("v1/a", new Uint8Array(1000)),
+        library.put("v1/a", new Uint8Array(1000)),
+      ]);
+      expect((await client.account()).usage.usedBytes).toBe(1000);
+
+      server.objects.head = head;
+      await library.put("v1/a", new Uint8Array(400));
+      expect((await client.account()).usage.usedBytes).toBe(400);
+      await client.deleteLibrary("library-1");
+      expect((await client.account()).usage.usedBytes).toBe(0);
+    },
+  );
+
+  it("frees the space it held when an object keeps changing underneath a write", async () => {
+    const server = harness();
+    const { store, client } = await server.signIn();
+    server.objects.put = async () => null;
+    expect(
+      (await errorOf(store("library-1").put("v1/a", bytes("x")))).code,
+    ).toBe("busy");
+    expect((await client.account()).usage.usedBytes).toBe(0);
+  });
+
   it("stops writes when the trial ends, and keeps reads working", async () => {
     const server = harness();
     const { store, client } = await server.signIn();
@@ -306,6 +377,31 @@ describe("billing", () => {
     await update("evt_new", "active", created + 10);
     await update("evt_old", "canceled", created);
     await update("evt_new", "canceled", created + 10);
+    expect((await client.account()).plan.status).toBe("active");
+  });
+
+  it("applies an event Stripe sends again after the database failed", async () => {
+    const server = harness();
+    const { client, account } = await server.signIn();
+    const send = () =>
+      server.webhook({
+        id: "evt_1",
+        type: "customer.subscription.created",
+        object: {
+          id: "sub_1",
+          customer: "cus_1",
+          status: "active",
+          metadata: { account: account.id },
+        },
+      });
+    await server.db
+      .prepare(
+        "CREATE TRIGGER overloaded BEFORE UPDATE OF subscription_status ON accounts BEGIN SELECT RAISE(ABORT, 'overloaded'); END",
+      )
+      .run();
+    expect((await send()).status).toBe(500);
+    await server.db.prepare("DROP TRIGGER overloaded").run();
+    expect((await send()).status).toBe(200);
     expect((await client.account()).plan.status).toBe("active");
   });
 

@@ -222,3 +222,22 @@ it("gives a migrated folder the history logged before folders had ids", async ()
     ["folder-new", ["new.png"]],
   ]);
 });
+
+it("watches once when started twice at the same moment", async () => {
+  const directory = await folderWith("Twice", "a.txt", "a");
+  folders = [
+    {
+      id: "twice",
+      path: directory,
+      label: null,
+      mode: "copy",
+      enabled: true,
+    },
+  ];
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  await Promise.all([autoImport.start(), autoImport.start()]);
+  /** Each watcher scans on its own timer, and both would import the same file. */
+  expect(vi.getTimerCount()).toBe(1);
+  await autoImport.stop();
+  expect(vi.getTimerCount()).toBe(0);
+});

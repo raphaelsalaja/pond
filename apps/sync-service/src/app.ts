@@ -6,7 +6,7 @@ import {
   Subscription,
   WRITING_STATUSES,
 } from "./billing";
-import type { Billing } from "./billing";
+import type { Billing, BillingEvent } from "./billing";
 import type {
   Clock,
   Config,
@@ -14,6 +14,7 @@ import type {
   ObjectStore,
   SqlDatabase,
   SqlStatement,
+  StoredObject,
 } from "./ports";
 import { deviceToken, newId, sameText, sha256, signInCode } from "./secrets";
 
@@ -36,6 +37,8 @@ const CODE_ATTEMPTS = 5;
 const SEEN_EVERY = 60 * MINUTE;
 /** The largest object a device may store. Chunks are 4 MiB before sealing. */
 const MAX_OBJECT_BYTES = 16 * 1024 * 1024;
+/** How often a write starts over because another device wrote the same object first. */
+const WRITE_TRIES = 5;
 const LIST_PAGE = 1000;
 
 const LIBRARY_ID = /^[A-Za-z0-9_-]{8,64}$/;
@@ -64,7 +67,6 @@ const DeviceRow = z.object({
 const CodeRow = z.object({
   code_hash: z.string(),
   expires_at: z.number(),
-  attempts: z.number(),
 });
 const CreatedRow = z.object({ created_at: z.number() });
 const IdRow = z.object({ id: z.string() });
@@ -321,6 +323,15 @@ export function createApp(services: Services) {
     return new Response(null, { status: 204 });
   }
 
+  /** Removes a code so it can't sign in again, or answers false when it's already gone. */
+  async function spendCode(email: string, codeHash: string): Promise<boolean> {
+    const removed = await db
+      .prepare("DELETE FROM login_codes WHERE email = ? AND code_hash = ?")
+      .bind(email, codeHash)
+      .run();
+    return removed.meta.changes > 0;
+  }
+
   async function finishSignIn(request: Request): Promise<Response> {
     const input = await readJson(
       request,
@@ -338,7 +349,7 @@ export function createApp(services: Services) {
       CodeRow,
       db
         .prepare(
-          "SELECT code_hash, expires_at, attempts FROM login_codes WHERE email = ?",
+          "SELECT code_hash, expires_at FROM login_codes WHERE email = ?",
         )
         .bind(input.email),
     );
@@ -349,11 +360,15 @@ export function createApp(services: Services) {
         "That code has expired. Ask for a new one.",
       );
     }
-    if (row.attempts >= CODE_ATTEMPTS) {
-      await db
-        .prepare("DELETE FROM login_codes WHERE email = ?")
-        .bind(input.email)
-        .run();
+    /** Counted before the code is compared, so guesses sent at the same moment can't pass the limit. */
+    const counted = await db
+      .prepare(
+        "UPDATE login_codes SET attempts = attempts + 1 WHERE email = ? AND code_hash = ? AND attempts < ?",
+      )
+      .bind(input.email, row.code_hash, CODE_ATTEMPTS)
+      .run();
+    if (counted.meta.changes === 0) {
+      await spendCode(input.email, row.code_hash);
       throw new HttpError(
         429,
         "too_many_attempts",
@@ -361,22 +376,19 @@ export function createApp(services: Services) {
       );
     }
     if (!sameText(row.code_hash, await hashCode(input.email, input.code))) {
-      await db
-        .prepare(
-          "UPDATE login_codes SET attempts = attempts + 1 WHERE email = ?",
-        )
-        .bind(input.email)
-        .run();
       throw new HttpError(
         400,
         "code_wrong",
         "That code isn't right. Check the email and try again.",
       );
     }
-    await db
-      .prepare("DELETE FROM login_codes WHERE email = ?")
-      .bind(input.email)
-      .run();
+    if (!(await spendCode(input.email, row.code_hash))) {
+      throw new HttpError(
+        400,
+        "code_expired",
+        "That code has expired. Ask for a new one.",
+      );
+    }
 
     let account = await one(
       AccountRow,
@@ -540,14 +552,29 @@ export function createApp(services: Services) {
     );
     if (!event)
       throw new HttpError(400, "bad_signature", "The signature doesn't match.");
-    const fresh = await db
-      .prepare(
-        "INSERT INTO billing_events (id, received_at) VALUES (?, ?) ON CONFLICT (id) DO NOTHING",
-      )
-      .bind(event.id, clock.now())
-      .run();
-    if (fresh.meta.changes === 0) return json({ received: true });
+    const seen = await one(
+      IdRow,
+      db.prepare("SELECT id FROM billing_events WHERE id = ?").bind(event.id),
+    );
+    if (seen) return json({ received: true });
 
+    const update = await accountUpdate(event);
+    /** Saved together, so an event whose update fails is applied when Stripe sends it again. */
+    await db.batch([
+      ...(update ? [update] : []),
+      db
+        .prepare(
+          "INSERT INTO billing_events (id, received_at) VALUES (?, ?) ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(event.id, clock.now()),
+    ]);
+    return json({ received: true });
+  }
+
+  /** What a Stripe event changes on its account, or null when it changes nothing. */
+  async function accountUpdate(
+    event: BillingEvent,
+  ): Promise<SqlStatement | null> {
     if (event.type === "checkout.session.completed") {
       const session = CheckoutSession.safeParse(event.object);
       const accountId = session.success
@@ -555,7 +582,7 @@ export function createApp(services: Services) {
         : null;
       const customer = session.success ? session.data.customer : null;
       if (session.success && accountId && customer) {
-        await db
+        return db
           .prepare(
             "UPDATE accounts SET stripe_customer = ?, subscription_id = COALESCE(?, subscription_id), subscription_status = CASE WHEN ? = 'paid' AND billing_event_at <= ? THEN 'active' ELSE subscription_status END WHERE id = ?",
           )
@@ -565,12 +592,11 @@ export function createApp(services: Services) {
             session.data.payment_status ?? "",
             event.created,
             accountId,
-          )
-          .run();
+          );
       }
     } else if (event.type.startsWith("customer.subscription.")) {
       const parsed = Subscription.safeParse(event.object);
-      if (!parsed.success) return json({ received: true });
+      if (!parsed.success) return null;
       const subscription = parsed.data;
       const customer = subscription.customer ?? null;
       let accountId = subscription.metadata?.["account"] ?? null;
@@ -588,7 +614,7 @@ export function createApp(services: Services) {
           event.type === "customer.subscription.deleted"
             ? "canceled"
             : (subscription.status ?? "");
-        await db
+        return db
           .prepare(
             "UPDATE accounts SET stripe_customer = COALESCE(?, stripe_customer), subscription_id = ?, subscription_status = ?, renews_at = ?, billing_event_at = ? WHERE id = ? AND billing_event_at <= ?",
           )
@@ -600,11 +626,10 @@ export function createApp(services: Services) {
             event.created,
             accountId,
             event.created,
-          )
-          .run();
+          );
       }
     }
-    return json({ received: true });
+    return null;
   }
 
   // Storage ----------------------------------------------------------------------------------
@@ -713,37 +738,58 @@ export function createApp(services: Services) {
       throw new HttpError(413, "too_large", "That object is too large.");
 
     const full = objectKey(session.account.id, libraryId, key);
-    const previous = await objects.head(full);
-    const delta = body.byteLength - (previous?.size ?? 0);
-    const reserved = await db
-      .prepare(
-        "UPDATE accounts SET used_bytes = used_bytes + ?1 WHERE id = ?2 AND (?1 <= 0 OR used_bytes + ?1 <= quota_bytes)",
-      )
-      .bind(delta, session.account.id)
-      .run();
-    if (reserved.meta.changes === 0) {
-      throw new HttpError(
-        413,
-        "quota_exceeded",
-        "Your Pond Sync storage is full. Remove Saves or ask for more space.",
-      );
-    }
-    try {
-      await objects.put(full, body);
-    } catch (error) {
-      await db
-        .prepare("UPDATE accounts SET used_bytes = used_bytes - ? WHERE id = ?")
+    for (let attempt = 0; attempt < WRITE_TRIES; attempt += 1) {
+      const previous = await objects.head(full);
+      const delta = body.byteLength - (previous?.size ?? 0);
+      const reserved = await db
+        .prepare(
+          "UPDATE accounts SET used_bytes = used_bytes + ?1 WHERE id = ?2 AND (?1 <= 0 OR used_bytes + ?1 <= quota_bytes)",
+        )
         .bind(delta, session.account.id)
         .run();
-      throw error;
+      if (reserved.meta.changes === 0) {
+        throw new HttpError(
+          413,
+          "quota_exceeded",
+          "Your Pond Sync storage is full. Remove Saves or ask for more space.",
+        );
+      }
+      const release = () =>
+        db
+          .prepare(
+            "UPDATE accounts SET used_bytes = used_bytes - ? WHERE id = ?",
+          )
+          .bind(delta, session.account.id)
+          .run();
+      let stored: StoredObject | null;
+      try {
+        /** Only over the object `delta` was worked out from, or two devices are both charged for one object. */
+        stored = await objects.put(full, body, {
+          onlyIf: previous
+            ? { etagMatches: previous.etag }
+            : { etagDoesNotMatch: "*" },
+        });
+      } catch (error) {
+        await release();
+        throw error;
+      }
+      if (!stored) {
+        await release();
+        continue;
+      }
+      await db
+        .prepare(
+          "INSERT INTO libraries (account_id, library_id, created_at, updated_at, used_bytes) VALUES (?1, ?2, ?3, ?3, ?4) ON CONFLICT (account_id, library_id) DO UPDATE SET updated_at = ?3, used_bytes = used_bytes + ?4",
+        )
+        .bind(session.account.id, libraryId, now, delta)
+        .run();
+      return new Response(null, { status: 204 });
     }
-    await db
-      .prepare(
-        "INSERT INTO libraries (account_id, library_id, created_at, updated_at, used_bytes) VALUES (?1, ?2, ?3, ?3, ?4) ON CONFLICT (account_id, library_id) DO UPDATE SET updated_at = ?3, used_bytes = used_bytes + ?4",
-      )
-      .bind(session.account.id, libraryId, now, delta)
-      .run();
-    return new Response(null, { status: 204 });
+    throw new HttpError(
+      503,
+      "busy",
+      "Another device is saving the same file. Try again.",
+    );
   }
 
   async function listFolders(

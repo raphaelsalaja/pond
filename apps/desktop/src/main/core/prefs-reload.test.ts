@@ -35,6 +35,14 @@ import {
 } from "./prefs-scope";
 import type { PondPrefs } from "./prefs-scope";
 import { watchLibraryChanges } from "./scan";
+import { createAccount, getAccount, patchAccount } from "./sync/accounts";
+import {
+  createWatch,
+  listWatches,
+  patchWatch,
+  patchWatchSync,
+  removeWatch,
+} from "./sync/watches";
 
 function nativeSqliteAvailable(): boolean {
   try {
@@ -139,6 +147,35 @@ describe.skipIf(!nativeSqliteAvailable())("Library settings reload", () => {
 
     expect((await getPrefs()).folderViews.a?.zoom).toBe(130);
     expect(heard).toEqual([]);
+  });
+
+  it("keeps every change when Watches and Accounts change at the same moment", async () => {
+    const [kept, removed] = await Promise.all([
+      createWatch({ source: "arena", handle: "kept" }),
+      createWatch({ source: "arena", handle: "removed" }),
+    ]);
+    expect(await listWatches()).toHaveLength(2);
+
+    await Promise.all([
+      removeWatch(removed.id),
+      patchWatchSync(removed.id, { lastError: "late" }),
+      patchWatchSync(kept.id, { lastError: "busy" }),
+      patchWatch(kept.id, { label: "Kept" }),
+    ]);
+    expect(await listWatches()).toMatchObject([
+      { id: kept.id, label: "Kept", sync: { lastError: "busy" } },
+    ]);
+
+    const [first, second] = await Promise.all([
+      createAccount({ source: "arena", handle: "first" }),
+      createAccount({ source: "arena", handle: "second" }),
+    ]);
+    await Promise.all([
+      patchAccount(first.id, { label: "First" }),
+      patchAccount(second.id, { label: "Second" }),
+    ]);
+    expect((await getAccount(first.id))?.label).toBe("First");
+    expect((await getAccount(second.id))?.label).toBe("Second");
   });
 
   it.skipIf(process.platform !== "darwin" && process.platform !== "win32")(

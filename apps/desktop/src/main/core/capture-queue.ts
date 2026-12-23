@@ -263,31 +263,42 @@ export function createCaptureQueue(ports: CaptureQueuePorts) {
     active.set(key, work);
     serial = work.catch(() => {});
   }
+  /**
+   * Accepts a job and queues it in one turn, so a cancel lands before it, and it never runs,
+   * or after it, and it stops.
+   */
+  function acceptAndRun(
+    root: string,
+    id: string,
+    accept: () => Promise<CaptureReceipt>,
+  ): Promise<CaptureReceipt> {
+    return serialize(async () => {
+      const result = await ports.transfer(accept);
+      if (result.state === "accepted") run(await read(root, id));
+      return result;
+    });
+  }
   return {
     async accept(input: CaptureDraft): Promise<CaptureReceipt> {
       const draft = CaptureDraftSchema.parse(input);
       const root = ports.root();
-      const result = await serialize(() =>
-        ports.transfer(async () => {
-          try {
-            return receipt(await read(root, draft.id));
-          } catch (error) {
-            if (!isMissing(error)) throw error;
-          }
-          const job: Job = {
-            draft,
-            library: root,
-            state: "accepted",
-            completed: 0,
-            saveIds: [],
-            duplicateCount: 0,
-          };
-          await persist(job);
-          return receipt(job);
-        }),
-      );
-      if (result.state === "accepted") run(await read(root, draft.id));
-      return result;
+      return acceptAndRun(root, draft.id, async () => {
+        try {
+          return receipt(await read(root, draft.id));
+        } catch (error) {
+          if (!isMissing(error)) throw error;
+        }
+        const job: Job = {
+          draft,
+          library: root,
+          state: "accepted",
+          completed: 0,
+          saveIds: [],
+          duplicateCount: 0,
+        };
+        await persist(job);
+        return receipt(job);
+      });
     },
     async status(id: string): Promise<CaptureReceipt> {
       return receipt(await read(ports.root(), id));
@@ -306,21 +317,17 @@ export function createCaptureQueue(ports: CaptureQueuePorts) {
       metadata?: CaptureMetadata,
     ): Promise<CaptureReceipt> {
       const root = ports.root();
-      const result = await serialize(() =>
-        ports.transfer(async () => {
-          const job = await read(root, id);
-          if (active.has(path(root, id)) || job.state === "complete") {
-            return receipt(job);
-          }
-          await rm(`${path(root, id)}.cancel`, { force: true });
-          if (metadata) job.draft.metadata = metadata;
-          job.state = "accepted";
-          await persist(job);
+      return acceptAndRun(root, id, async () => {
+        const job = await read(root, id);
+        if (active.has(path(root, id)) || job.state === "complete") {
           return receipt(job);
-        }),
-      );
-      if (result.state === "accepted") run(await read(root, id));
-      return result;
+        }
+        await rm(`${path(root, id)}.cancel`, { force: true });
+        if (metadata) job.draft.metadata = metadata;
+        job.state = "accepted";
+        await persist(job);
+        return receipt(job);
+      });
     },
     async cancel(id: string): Promise<void> {
       const root = ports.root();
