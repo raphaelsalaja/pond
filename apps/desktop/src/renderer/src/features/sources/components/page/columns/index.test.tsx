@@ -18,13 +18,16 @@ const row: AccountRow = {
   syncing: true,
 };
 
-function statusCell(): HTMLElement {
+function statusCell(
+  account = row,
+  state: "running" | "done" = "running",
+): HTMLElement {
   const column = sourcesColumns.find((item) => item.id === "status");
   const tableRow = toSourceTableRow(
-    { kind: "account", row },
+    { kind: "account", row: account },
     cardModel({
       source: "instagram",
-      state: "running",
+      state,
       lastSyncedAt: null,
       lastError: null,
       connected: true,
@@ -39,10 +42,24 @@ function statusCell(): HTMLElement {
   return host;
 }
 
+const waiting = (at: number): AccountRow => ({
+  ...row,
+  sync: { ...row.sync, continuation: { at: new Date(at).toISOString() } },
+});
+
 describe("status column", () => {
   it("names the status in the same words on the label and the mark", () => {
     const cell = statusCell();
     expect(cell.textContent).toContain("Fetching");
     expect(cell.querySelector("svg title")?.textContent).toBe("Fetching");
+  });
+
+  it("says a list goes on by itself, and when", () => {
+    const soon = waiting(Date.now() + 60_000);
+    expect(statusCell(soon, "done").textContent).toMatch(/^.*Continues .*\d/);
+    expect(statusCell(soon).textContent).toContain("Fetching");
+    expect(statusCell(waiting(0), "done").textContent).toContain(
+      "Continues Soon",
+    );
   });
 });

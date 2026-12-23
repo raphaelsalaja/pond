@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_SOURCE_SYNC_PREFS } from "@pond/schema/db";
-import type { Source } from "@pond/schema/db";
+import type { ConnectedAccount, Source } from "@pond/schema/db";
 import Database from "better-sqlite3";
 import { app, BrowserWindow, session } from "electron";
 import log from "electron-log/main.js";
@@ -18,16 +18,26 @@ import {
   it,
   vi,
 } from "vitest";
+import { z } from "zod";
+import { stopSync, syncAccount } from ".";
 import { closeDb, getDb, getGlobalDb } from "../../db";
 import { startSyncEvent } from "../../lib/wide-event";
 import { invalidatePaths, resolvePaths } from "../../paths";
 import {
+  markAtRisk,
+  pauseAll,
+  pauseSource,
+  resumeAll,
+  resumeSource,
   setSourceCooldown,
   sourcePausedUntil,
 } from "../pipeline/rate-governor";
 import { governed, unpaced } from "../pipeline/request-pace";
-import { stopSourceForSignIn } from "../pipeline/source-admission";
-import { invalidatePrefs } from "../prefs";
+import {
+  liftSourceAuthStop,
+  stopSourceForSignIn,
+} from "../pipeline/source-admission";
+import { invalidatePrefs, setPrefs } from "../prefs";
 import {
   harvestInstagramLikedList,
   harvestSourceCollections,
@@ -49,14 +59,21 @@ import { harvestSubstackSubscriptions } from "../refresh/harvest/substack/api";
 import { listArenaWatch } from "../watch/arena";
 import { listPinterestWatch } from "../watch/pinterest-rss";
 import { ensureAccountHandle } from "./account-key";
-import { createAccount, getAccountSync } from "./accounts";
+import { createAccount, getAccountSync, patchAccountSync } from "./accounts";
+import { planContinuation } from "./continuation";
+import { continueListWalks } from "./continue-walks";
 import { LIST_HARVEST_SOURCES, syncListSource } from "./run-list";
-import { subscribeToSyncStatus } from "./sync-status";
+import {
+  cancelAllSyncs,
+  cancelSourceSyncs,
+  inFlight,
+  subscribeToSyncStatus,
+} from "./sync-status";
 import type { SyncStatusUpdate } from "./sync-status";
 
 /** Each test signs in to its own partition, so a walk that outlives its test can only reach that test's network. */
 let partition = "persist:pond-test-0";
-/** Every list keeps offering another page, so the network fails after this many requests. */
+/** Every list keeps offering another page, so the network fails after this many requests unless a test says otherwise. */
 const ANSWERED_REQUESTS = 5;
 
 /** Reads straight from the Source's API, so a whole list walk runs here. */
@@ -285,6 +302,50 @@ const IN_PAGE_WALKS: Array<InPageWalk> = [
   },
 ];
 
+const turn = () =>
+  new Promise<void>((resolve) => {
+    setImmediate(() => setImmediate(resolve));
+  });
+
+/** Moves the clock in short steps, so a watchdog can't fire while a run waits for the disk. */
+async function drive<T>(work: Promise<T>): Promise<T> {
+  let running = true;
+  const done = work.finally(() => {
+    running = false;
+  });
+  while (running) {
+    await turn();
+    await vi.advanceTimersByTimeAsync(500);
+  }
+  return done;
+}
+
+/** Time in which nothing runs. */
+function pass(ms: number): void {
+  vi.setSystemTime(Date.now() + ms);
+}
+
+async function until(done: () => boolean): Promise<void> {
+  while (!done()) await turn();
+}
+
+const savedCount = async () =>
+  (await getDb()).$raw
+    .prepare("SELECT COUNT(*) FROM saves WHERE deleted_at IS NULL")
+    .pluck()
+    .get();
+
+/** The minute tick, then whatever fetch it started. */
+async function tick(isOnline = () => true): Promise<void> {
+  await drive(
+    (async () => {
+      await continueListWalks(isOnline);
+      for (let n = 0; n < 20; n += 1) await turn();
+      await until(() => inFlight.size === 0);
+    })(),
+  );
+}
+
 const sqliteAvailable = (() => {
   try {
     new Database(":memory:").close();
@@ -300,7 +361,14 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
   let source: Source = "web";
   let sent: Array<string> = [];
   let ungoverned: Array<string> = [];
+  let answered = ANSWERED_REQUESTS;
   let permits: Database.Statement | undefined;
+
+  /** The governor remembers a day of requests, so each of these tests starts on a later one. */
+  function stepClock(): void {
+    vi.setTimerTickMode("manual");
+    pass(tests * 48 * 3_600_000);
+  }
 
   /** The test that's running; a walk left over from an earlier one can't reach its network. */
   let current = { live: false };
@@ -319,7 +387,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
   function send(url: string): Response {
     sent.push(url);
     if (sent.length > Number(permits?.get(source))) ungoverned.push(url);
-    if (sent.length > ANSWERED_REQUESTS) {
+    if (sent.length > answered) {
       return new Response("", { status: 500 });
     }
     const { hostname, pathname } = new URL(url);
@@ -418,6 +486,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
     page = async (url: string) => network(url);
     sent = [];
     ungoverned = [];
+    answered = ANSWERED_REQUESTS;
     cookies = [];
     site = null;
     const jar = {
@@ -801,5 +870,452 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
     expect((await governed("savee")(async () => limited)).status).toBe(429);
     const wait = sourcePausedUntil("savee") - Date.now();
     expect(wait).toBeGreaterThan(590_000);
+  });
+
+  const pagesRead = () => sent.filter((url) => url.includes("/feed/saved/"));
+
+  describe("a list longer than the Source allows at once", () => {
+    const HOUR = 3_600_000;
+    const POSTS_PER_PAGE = 2;
+    let pages = 0;
+    /** Answers for one list page; tests swap it to turn the walk away. */
+    let answer: (page: number) => object;
+    let listStatus = 200;
+    let account: ConnectedAccount;
+
+    /** Most requests sent within any one hour, from the nth on. */
+    const busiestHour = async (from = 0) => {
+      const times = z
+        .array(z.number())
+        .parse(
+          (await getDb()).$raw
+            .prepare(
+              "SELECT requested_at FROM source_request_ledger ORDER BY requested_at",
+            )
+            .pluck()
+            .all(),
+        );
+      return Math.max(
+        ...times
+          .slice(from)
+          .map((at) => times.filter((t) => t <= at && t > at - HOUR).length),
+      );
+    };
+
+    async function waitUntilDue(): Promise<void> {
+      const { continuation } = await getAccountSync(account.id);
+      const at = Date.parse(continuation?.at ?? "");
+      expect(at).toBeGreaterThan(Date.now());
+      pass(at - Date.now() + 1);
+    }
+
+    beforeEach(async () => {
+      stepClock();
+      await track("instagram");
+      answered = Number.POSITIVE_INFINITY;
+      listStatus = 200;
+      pages = 150;
+      answer = (page) => ({
+        items: Array.from({ length: POSTS_PER_PAGE }, (_, index) => ({
+          media: { code: `p${page}n${index}`, media_type: 1 },
+        })),
+        more_available: page + 1 < pages,
+        next_max_id: `c${page + 1}`,
+      });
+      cookies = ["sessionid", "ds_user_id"].map((name) => ({
+        name,
+        value: "42",
+        domain: ".instagram.com",
+      }));
+      site = {
+        name: "Instagram saved",
+        source: "instagram",
+        read: async () => ({ ok: true }),
+        reply: () => {
+          const cursor = /max_id=c(\d+)/.exec(sent.at(-1) ?? "")?.[1];
+          return answer(Number(cursor ?? 0));
+        },
+        status: () => listStatus,
+      };
+      account = await createAccount({
+        source: "instagram",
+        handle: "reader",
+        identityKey: "42",
+        sync: {
+          ...DEFAULT_SOURCE_SYNC_PREFS,
+          importScope: { listKinds: ["saved"] },
+        },
+      });
+    });
+
+    afterEach(async () => {
+      await drive(until(() => inFlight.size === 0));
+      await resumeAll();
+      await resumeSource("instagram");
+      await setPrefs({ system: { fetchOnThisDevice: true } });
+    });
+
+    /** Reads until the hourly budget runs out. */
+    async function readFirstPart(forceFull = false): Promise<number> {
+      await drive(syncAccount(account.id, { forceFull }));
+      const read = pagesRead().length;
+      expect(read).toBeGreaterThan(100);
+      expect(read).toBeLessThan(pages);
+      return read;
+    }
+
+    it("reads on by itself once the budget frees up, and reaches the end", async () => {
+      const read = await readFirstPart();
+      expect(await getAccountSync(account.id)).toMatchObject({
+        resumeCursor: `c${read}`,
+        lastFullSyncAt: null,
+      });
+
+      await tick();
+      expect(pagesRead()).toHaveLength(read);
+
+      const before = sent.length;
+      await waitUntilDue();
+      await tick();
+      expect(pagesRead()).toHaveLength(pages);
+      expect(new Set(pagesRead()).size).toBe(pages);
+      expect(await savedCount()).toBe(pages * POSTS_PER_PAGE);
+      const sync = await getAccountSync(account.id);
+      expect(sync).toMatchObject({ resumeCursor: null, continuation: null });
+      expect(sync.lastFullSyncAt).not.toBeNull();
+      expect(ungoverned).toEqual([]);
+      expect(await busiestHour()).toBeLessThanOrEqual(120);
+      expect(sent.length).toBeGreaterThan(before);
+    });
+
+    it("leaves a fifth of the hour free while it reads on", async () => {
+      pages = 400;
+      await readFirstPart();
+      const first = sent.length;
+      await waitUntilDue();
+      await tick();
+      expect(pagesRead().length).toBeLessThan(pages);
+      expect(await busiestHour(first)).toBeLessThanOrEqual(96);
+      const { continuation } = await getAccountSync(account.id);
+      expect(Date.parse(continuation?.at ?? "")).toBeGreaterThan(Date.now());
+      expect((await governed("instagram")(async () => new Response())).ok).toBe(
+        true,
+      );
+    });
+
+    it("stays a Fetch Older Saves walk", async () => {
+      await patchAccountSync(account.id, {
+        lastFullSyncAt: "2026-01-01T00:00:00.000Z",
+      });
+      await readFirstPart(true);
+      expect((await getAccountSync(account.id)).continuation).toMatchObject({
+        full: true,
+      });
+      await waitUntilDue();
+      await tick();
+      const sync = await getAccountSync(account.id);
+      expect(sync.continuation).toBeNull();
+      expect(sync.lastFullSyncAt).not.toBe("2026-01-01T00:00:00.000Z");
+      expect(await savedCount()).toBe(pages * POSTS_PER_PAGE);
+    });
+
+    it("goes on after a restart", async () => {
+      await readFirstPart();
+      closeDb();
+      invalidatePrefs();
+      await track("instagram");
+      await waitUntilDue();
+      await tick();
+      expect(pagesRead()).toHaveLength(pages);
+    });
+
+    it.each<[string, () => Promise<void>, () => Promise<void>]>([
+      [
+        "the Source is paused",
+        async () => {
+          await pauseSource("instagram");
+        },
+        async () => {
+          await resumeSource("instagram");
+        },
+      ],
+      [
+        "all downloads are paused",
+        async () => {
+          await pauseAll();
+        },
+        async () => {
+          await resumeAll();
+        },
+      ],
+      [
+        "fetching is off on this device",
+        async () => {
+          await setPrefs({ system: { fetchOnThisDevice: false } });
+        },
+        async () => {
+          await setPrefs({ system: { fetchOnThisDevice: true } });
+        },
+      ],
+      [
+        "automatic fetching is off for the Source",
+        async () => {
+          await patchAccountSync(account.id, { paused: true });
+        },
+        async () => {
+          await patchAccountSync(account.id, { paused: false });
+        },
+      ],
+      [
+        "the Source needs a sign-in",
+        async () => {
+          await stopSourceForSignIn("instagram");
+        },
+        async () => {
+          await liftSourceAuthStop("instagram");
+        },
+      ],
+    ])("holds while %s, then goes on", async (_, hold, release) => {
+      const read = await readFirstPart();
+      await waitUntilDue();
+      await hold();
+      await tick();
+      expect(pagesRead()).toHaveLength(read);
+      await release();
+      await tick();
+      expect(pagesRead()).toHaveLength(pages);
+    });
+
+    it("holds while offline", async () => {
+      const read = await readFirstPart();
+      await waitUntilDue();
+      await tick(() => false);
+      expect(pagesRead()).toHaveLength(read);
+    });
+
+    it.each<[string, number, () => void]>([
+      [
+        "a 429's cooldown",
+        3 * HOUR,
+        () => setSourceCooldown("instagram", 3 * HOUR),
+      ],
+      [
+        "an at-risk mark",
+        1_800_000,
+        () => markAtRisk("instagram", "checkpoint"),
+      ],
+    ])("waits out %s", async (_, ms, stop) => {
+      const read = await readFirstPart();
+      await waitUntilDue();
+      const stoppedAt = Date.now();
+      stop();
+      await tick();
+      expect(pagesRead()).toHaveLength(read);
+      await waitUntilDue();
+      expect(Date.now() - stoppedAt).toBeGreaterThanOrEqual(ms);
+      await tick();
+      expect(pagesRead()).toHaveLength(pages);
+    });
+
+    it("waits out a 429 that ends the walk partway", async () => {
+      answer = ((page) => (n: number) => {
+        if (n === 3) setSourceCooldown("instagram", 2 * HOUR);
+        return page(n);
+      })(answer);
+      await drive(syncAccount(account.id));
+      const read = pagesRead().length;
+      expect(read).toBe(4);
+      const { continuation } = await getAccountSync(account.id);
+      expect(Date.parse(continuation?.at ?? "") - Date.now()).toBeGreaterThan(
+        HOUR,
+      );
+    });
+
+    it("stops for good once you cancel", async () => {
+      const read = await readFirstPart();
+      await stopSync(account.id);
+      expect((await getAccountSync(account.id)).continuation).toBeNull();
+      pass(2 * HOUR);
+      await tick();
+      expect(pagesRead()).toHaveLength(read);
+    });
+
+    it("stops for good when you cancel a part it's reading", async () => {
+      const read = await readFirstPart();
+      await waitUntilDue();
+      await continueListWalks(() => true);
+      await drive(until(() => pagesRead().length > read + 3));
+      await stopSync(account.id);
+      await drive(until(() => inFlight.size === 0));
+      const stopped = pagesRead().length;
+      expect((await getAccountSync(account.id)).continuation).toBeNull();
+      pass(2 * HOUR);
+      await tick();
+      expect(pagesRead()).toHaveLength(stopped);
+    });
+
+    it("goes on after a pause that interrupts it", async () => {
+      const read = await readFirstPart();
+      await waitUntilDue();
+      await continueListWalks(() => true);
+      await drive(until(() => pagesRead().length > read + 3));
+      await pauseSource("instagram");
+      cancelSourceSyncs("instagram");
+      await drive(until(() => inFlight.size === 0));
+      expect((await getAccountSync(account.id)).resumeCursor).toBe(`c${read}`);
+
+      await resumeSource("instagram");
+      await tick();
+      expect(await savedCount()).toBe(pages * POSTS_PER_PAGE);
+    });
+
+    it("goes on after Pond itself interrupts it, as when the Library closes", async () => {
+      await readFirstPart();
+      await waitUntilDue();
+      await continueListWalks(() => true);
+      await drive(until(() => inFlight.size > 0));
+      cancelAllSyncs();
+      await drive(until(() => inFlight.size === 0));
+      /** What it read before it stopped still counts against the hour. */
+      await tick();
+      expect(await partsRead(5)).toBeLessThan(5);
+      expect(await savedCount()).toBe(pages * POSTS_PER_PAGE);
+    });
+
+    it("goes on right away when only the page cap ended the walk", async () => {
+      const plan = await planContinuation(
+        "tumblr",
+        {},
+        {
+          cursor: "next",
+          full: false,
+          continuing: false,
+          created: 10,
+          first: "1",
+          reread: 0,
+          known: 10,
+        },
+      );
+      expect(Date.parse(plan?.at ?? "")).toBeLessThanOrEqual(Date.now());
+    });
+
+    it("stops when the sign-in has ended", async () => {
+      await readFirstPart();
+      await waitUntilDue();
+      listStatus = 401;
+      await tick();
+      const sync = await getAccountSync(account.id);
+      expect(sync.continuation).toBeNull();
+      expect(sync.lastError).toBe("auth_required");
+      const asked = sent.length;
+      pass(2 * HOUR);
+      await tick();
+      expect(sent).toHaveLength(asked);
+    });
+
+    /** How many parts Pond reads on its own before it gives up. */
+    async function partsRead(limit: number): Promise<number> {
+      for (let part = 0; part < limit; part += 1) {
+        const { continuation } = await getAccountSync(account.id);
+        if (!continuation) return part;
+        pass(Math.max(0, Date.parse(continuation.at) - Date.now()) + 1);
+        await tick();
+      }
+      return limit;
+    }
+
+    it("stops when its place has expired and nothing in the list is new", async () => {
+      pages = 1000;
+      const list = answer;
+      await readFirstPart();
+      answer = (page) => (page > 95 ? { items: [] } : list(page));
+      expect(await partsRead(6)).toBe(1);
+    });
+
+    it("stops when the list repeats itself without end", async () => {
+      pages = 1000;
+      const list = answer;
+      await readFirstPart();
+      answer = (page) => ({ ...list(page % 90), next_max_id: `c${page + 1}` });
+      expect(await partsRead(8)).toBeLessThan(8);
+    });
+
+    it("keeps its place through scheduled fetches and Fetch New Saves", async () => {
+      await patchAccountSync(account.id, {
+        lastFullSyncAt: "2026-01-01T00:00:00.000Z",
+      });
+      const read = await readFirstPart(true);
+      const waiting = await getAccountSync(account.id);
+      await drive(syncAccount(account.id, { trigger: "cron", maxItems: 150 }));
+      expect(pagesRead()).toHaveLength(read);
+
+      await waitUntilDue();
+      await drive(syncAccount(account.id));
+      expect(pagesRead().length).toBeGreaterThan(read);
+      expect(pagesRead().length).toBeLessThan(read + 5);
+      expect(await getAccountSync(account.id)).toMatchObject({
+        resumeCursor: waiting.resumeCursor,
+        continuation: waiting.continuation,
+      });
+    });
+
+    it("saves the whole list when a scheduled fetch is the first to read it", async () => {
+      pages = 20;
+      await drive(syncAccount(account.id, { trigger: "cron", maxItems: 10 }));
+      expect(await savedCount()).toBe(pages * POSTS_PER_PAGE);
+      expect((await getAccountSync(account.id)).lastFullSyncAt).not.toBeNull();
+    });
+
+    it("lets a scheduled fetch finish a walk an earlier version left behind", async () => {
+      const read = await readFirstPart();
+      await patchAccountSync(account.id, { continuation: null });
+      pass(2 * HOUR);
+      await drive(syncAccount(account.id, { trigger: "cron", maxItems: 10 }));
+      expect(pagesRead()).toHaveLength(pages);
+      expect(pagesRead().length).toBeGreaterThan(read);
+      expect(await savedCount()).toBe(pages * POSTS_PER_PAGE);
+    });
+  });
+
+  it.each(
+    IN_PAGE_WALKS.filter(({ name }) =>
+      ["Twitter bookmarks", "Threads saved"].includes(name),
+    ),
+  )("$name go on by themselves too", async (walk) => {
+    stepClock();
+    await track(walk.source);
+    answered = 60;
+    let limited = true;
+    site = {
+      ...walk,
+      reply: (n) => {
+        if (limited && n > 3) setSourceCooldown(walk.source, 3_600_000);
+        return walk.reply(n);
+      },
+    };
+    const account = await createAccount({
+      source: walk.source,
+      handle: "reader",
+      identityKey: "42",
+      sync: {
+        ...DEFAULT_SOURCE_SYNC_PREFS,
+        importScope: { listKinds: ["saved"] },
+      },
+    });
+    await drive(syncAccount(account.id));
+    const first = await getAccountSync(account.id);
+    expect(first.resumeCursor).toMatch(/^saved:/);
+    const at = Date.parse(first.continuation?.at ?? "");
+    expect(at).toBeGreaterThan(Date.now());
+
+    limited = false;
+    const read = sent.length;
+    pass(at - Date.now() + 1);
+    await drive(syncAccount(account.id, { trigger: "continue" }));
+    expect(sent.length).toBeGreaterThan(read + 3);
+    /** The network fails at last, and a walk the Source turned down isn't asked for again. */
+    expect((await getAccountSync(account.id)).resumeCursor).not.toBe(
+      first.resumeCursor,
+    );
   });
 });

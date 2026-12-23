@@ -24,6 +24,7 @@ export interface AccountRow {
     syncLikes?: boolean;
     importScope?: ImportScope;
     importPending?: boolean;
+    continuation?: { at: string } | null;
   };
   connected: boolean;
   syncing: boolean;
@@ -62,6 +63,10 @@ const AccountsReplySchema = z
               syncLikes: z.boolean().optional().catch(undefined),
               importScope: ImportScopeSchema,
               importPending: z.boolean().optional().catch(undefined),
+              continuation: z
+                .object({ at: z.string() })
+                .nullish()
+                .catch(undefined),
               ...SOURCE_FETCH_PREF_FIELDS,
             })
             .catch({ lastSyncedAt: null, lastError: null, knownCount: 0 }),

@@ -9,7 +9,9 @@ import log from "electron-log/main.js";
 import { isSourceFetchDue } from "../../../shared/sync-schedule";
 import { commitEvent, startSyncEvent, toErrorInfo } from "../../lib/wide-event";
 import { isMymindConnecting } from "../mymind/connect";
+import { isAllPaused, isSourcePausedByUser } from "../pipeline/rate-governor";
 import {
+  asContinuedWalk,
   liftSourceAuthStop,
   sourceNeedsSignIn,
 } from "../pipeline/source-admission";
@@ -29,12 +31,12 @@ import { isImportPending } from "./import-scope";
 import { LIST_HARVEST_SOURCES, syncListSource } from "./run-list";
 import { syncThreads } from "./run-threads";
 import { syncTwitter } from "./run-twitter";
-import { emit, inFlight, skipsPausedSource } from "./sync-status";
+import { cancelSync, emit, inFlight, skipsPausedSource } from "./sync-status";
+import type { SyncTrigger } from "./sync-status";
 import { listWatches } from "./watches";
 
 export { getAccountSync } from "./accounts";
 export {
-  cancelSync,
   isSyncing,
   type SyncStatusUpdate,
   subscribeToSyncStatus,
@@ -43,11 +45,15 @@ export {
 const IMPORT_PENDING_MESSAGE = "Choose what to import to start syncing.";
 
 interface SyncOptions {
-  trigger?: "manual" | "cron" | "launch";
+  trigger?: Exclude<SyncTrigger, "continue">;
   maxItems?: number;
   forceFull?: boolean;
   /** Set by the cron, which then runs only sources whose schedule is due. */
   globalDue?: boolean;
+}
+
+interface AccountSyncOptions extends Omit<SyncOptions, "trigger"> {
+  trigger?: SyncTrigger;
 }
 
 /** A failed run doesn't move `lastSyncedAt`, so this keeps a per-source interval from retrying every tick. */
@@ -207,7 +213,7 @@ export async function runFetchQueue(
 
 export async function syncAccount(
   accountId: string,
-  opts: SyncOptions = {},
+  opts: AccountSyncOptions = {},
 ): Promise<void> {
   const account = await getAccount(accountId);
   if (!account) {
@@ -237,6 +243,14 @@ export async function syncAccount(
     return;
   }
   if (skipsPausedSource(accountId, source, opts.trigger)) return;
+  const continuing = opts.trigger === "continue";
+  const scheduled = opts.trigger === "cron" || opts.trigger === "launch";
+  if (scheduled && account.sync.continuation) {
+    log.info(
+      `[pond sync] ${source}/${accountId} is partway through its list, skipping (${opts.trigger})`,
+    );
+    return;
+  }
   if (isSyncBlockedByStorageGuard()) {
     log.info(
       "[pond sync] blocked by storage guard, skipping",
@@ -252,7 +266,7 @@ export async function syncAccount(
     });
     return;
   }
-  if (opts.trigger === "cron" || opts.trigger === "launch") {
+  if (scheduled || continuing) {
     if (await sourceNeedsSignIn(source)) {
       log.info(`[pond sync] ${source} needs sign-in, skipping ${accountId}`);
       emit({
@@ -290,6 +304,7 @@ export async function syncAccount(
     outcome: "ok",
   });
   emit({ accountId, source, state: "running", message: "Starting" });
+  const listSync = listSyncFor(source);
   try {
     await patchAccountSync(accountId, {
       runningSince: new Date(startedAt).toISOString(),
@@ -298,30 +313,17 @@ export async function syncAccount(
     if (source === "mymind") {
       const { syncMymind } = await import("../mymind/sync");
       await syncMymind(account, controller.signal, ev, opts.maxItems);
-    } else if (source === "twitter") {
-      await syncTwitter(
-        account,
-        controller.signal,
-        ev,
-        opts.maxItems,
-        opts.forceFull,
-      );
-    } else if (source === "threads") {
-      await syncThreads(
-        account,
-        controller.signal,
-        ev,
-        opts.maxItems,
-        opts.forceFull,
-      );
-    } else if (LIST_HARVEST_SOURCES.has(source)) {
-      await syncListSource(
-        account,
-        controller.signal,
-        ev,
-        opts.maxItems,
-        opts.forceFull,
-      );
+    } else if (listSync) {
+      const read = () =>
+        listSync(
+          account,
+          controller.signal,
+          ev,
+          opts.maxItems,
+          opts.forceFull,
+          continuing,
+        );
+      await (continuing ? asContinuedWalk(read) : read());
     } else {
       await patchAccountSync(accountId, { lastError: "unsupported" });
       emit({
@@ -366,10 +368,17 @@ export async function syncAccount(
   } finally {
     const entry = inFlight.get(accountId);
     if (entry) clearTimeout(entry.watchdog);
+    const dropsRest =
+      entry?.cancelled === true ||
+      watchdogTripped ||
+      (await endsContinuation(account, ev.outcome, continuing).catch(
+        () => false,
+      ));
+    const settled: Partial<SourceSyncPrefs> = { runningSince: null };
+    if (dropsRest) settled.continuation = null;
     inFlight.delete(accountId);
-    await patchAccountSync(accountId, { runningSince: null }).catch(
-      (cause: unknown) =>
-        log.warn("[pond sync] failed to clear runningSince", accountId, cause),
+    await patchAccountSync(accountId, settled).catch((cause: unknown) =>
+      log.warn("[pond sync] failed to clear runningSince", accountId, cause),
     );
     ev.durationMs = Date.now() - startedAt;
     ev.lockHeldMs = ev.durationMs;
@@ -377,6 +386,36 @@ export async function syncAccount(
     if (watchdogTripped) ev.outcome = "aborted";
     void commitEvent(ev);
   }
+}
+
+function listSyncFor(source: Source): typeof syncListSource | null {
+  if (source === "twitter") return syncTwitter;
+  if (source === "threads") return syncThreads;
+  return LIST_HARVEST_SOURCES.has(source) ? syncListSource : null;
+}
+
+/** Whether the run leaves nothing for Pond to continue. A run Pond started must plan the next part itself, or it's the last. */
+async function endsContinuation(
+  { id, source, sync }: ConnectedAccount,
+  outcome: SyncRunEvent["outcome"],
+  continuing: boolean,
+): Promise<boolean> {
+  if (outcome === "auth_required" || outcome === "error") return true;
+  if (!continuing || outcome === "aborted") return false;
+  if (isAllPaused() || isSourcePausedByUser(source)) return false;
+  const { continuation } = await getAccountSync(id);
+  return continuation?.at === sync.continuation?.at;
+}
+
+/** The person's own cancel, which also drops the rest of a list Pond would have continued. */
+export async function stopSync(accountId: string): Promise<void> {
+  const running = inFlight.has(accountId);
+  cancelSync(accountId, true);
+  if (running) return;
+  const account = await getAccount(accountId);
+  if (!account?.sync.continuation) return;
+  await patchAccountSync(accountId, { continuation: null });
+  emit({ accountId, source: account.source, state: "done" });
 }
 
 export async function recoverInterruptedSyncs(): Promise<Array<string>> {

@@ -52,6 +52,7 @@ import { startLaunchSync } from "./core/sync/launch";
 import {
   registerCacheMaintenanceCron,
   registerInboxSnoozeCron,
+  registerListContinuationCron,
   registerShareLinkExpiryCron,
   registerSyncCron,
   registerTrashCron,
@@ -127,6 +128,7 @@ export async function startBackgroundServices(
   registerShareLinkExpiryCron();
   registerYtDlpUpdateCron();
   registerSyncCron();
+  registerListContinuationCron();
   registerCacheMaintenanceCron();
   await startStorageWatcher().catch((cause: unknown) =>
     log.warn("[pond] storage watcher failed to start", cause),

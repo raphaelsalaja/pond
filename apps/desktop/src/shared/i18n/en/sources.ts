@@ -70,6 +70,8 @@ export const sources = {
   /** Status of a source, as the table, filters and sidebar show it. */
   statusActiveLabel: "Active",
   statusFetchingLabel: "Fetching",
+  statusContinuesLabel: "Continues {time}",
+  statusContinuesSoonLabel: "Continues Soon",
   statusFailedLabel: "Failed",
   statusPausedLabel: "Paused",
   statusOfflineLabel: "Offline",
@@ -113,6 +115,12 @@ export const sources = {
   connectionIdTitle: "Connection ID",
   savedItemsTitle: "Saved Items",
   lastFetchErrorTitle: "Last Fetch Error",
+  restOfListTitle: "Rest of the List",
+  cancelRestOfListLabel: "Cancel Rest of the List",
+  restOfListDescription:
+    "Pond continues on its own around {time} to stay within {source}'s limits.",
+  restOfListSoonDescription:
+    "Pond continues on its own once {source} is ready.",
   fetchRunningDescription: "A fetch is running now.",
   fetchNewDescription: "Checks {source} for posts saved since the last fetch.",
   fetchOlderWatchDescription:

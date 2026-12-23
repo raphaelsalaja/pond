@@ -175,7 +175,7 @@ export const sourcesColumns: Array<TableColumn<SourceTableRow>> = [
     header: t("statusLabel"),
     sortLabel: t("statusLabel"),
     accessor: (row) => row.statusLabel,
-    width: "minmax(112px, 120px)",
+    width: "minmax(172px, 196px)",
     reorderable: true,
     cell: (row) => <StatusMark row={row} />,
   },

@@ -21,6 +21,7 @@ import { viewAccountItems } from "@/features/library";
 import type { CardModel } from "@/features/sources/components/sync-monitor/lib/helpers";
 import type { AccountRow } from "@/features/sources/hooks/use-accounts";
 import type { WatchRow } from "@/features/sources/hooks/use-watches";
+import { continuesDescription } from "@/features/sources/lib/continuation";
 import { hasImportChoices } from "@/features/sources/lib/import-scope";
 import { importMymindExport } from "@/features/sources/lib/mymind-export";
 import { getSourceDef } from "@/features/sources/lib/registry";
@@ -45,6 +46,8 @@ export interface SourceMenuTarget {
   knownCount: number;
   lastError: string | null;
   importPending?: boolean;
+  /** When Pond reads the rest of a list on its own. */
+  continuesAt?: string;
 }
 
 export interface SourceMenuOptions {
@@ -66,6 +69,7 @@ export function accountMenuTarget(
     knownCount: account.sync.knownCount,
     lastError: account.sync.lastError,
     importPending: account.sync.importPending,
+    continuesAt: account.sync.continuation?.at,
   };
 }
 
@@ -572,6 +576,20 @@ function fetchRows(target: SourceMenuTarget): Array<SourceActionRow> {
               "source-copy-fetch-error",
               t("fetchErrorCopiedMessage"),
             ),
+        },
+      ],
+    });
+  }
+  if (tone !== "run" && target.continuesAt) {
+    rows.push({
+      id: "rest",
+      title: t("restOfListTitle"),
+      description: continuesDescription(target.continuesAt, sourceLabel),
+      actions: [
+        {
+          label: t("cancelLabel"),
+          name: t("cancelRestOfListLabel"),
+          onClick: () => void window.pond.syncCancel(target.id),
         },
       ],
     });

@@ -8,6 +8,7 @@ import type { AccountRow } from "@/features/sources/hooks/use-accounts";
 import { watchedFolderTitle } from "@/features/sources/hooks/use-watched-folder";
 import type { WatchedFolderStatus } from "@/features/sources/hooks/use-watched-folder";
 import type { WatchRow } from "@/features/sources/hooks/use-watches";
+import { continuesLabel } from "@/features/sources/lib/continuation";
 import { getSourceDef } from "@/features/sources/lib/registry";
 import { sourceStatusId, sourceStatusLabel } from "./filters";
 import type { FilterableSource, SourceStatusId } from "./filters";
@@ -96,6 +97,8 @@ export function toSourceTableRow(
 ): SourceTableRow {
   const statusId = sourceStatusId(model.tone, model.connected);
   const lastSyncedAt = entry.row.sync?.lastSyncedAt ?? null;
+  const continuation =
+    entry.kind === "account" ? entry.row.sync.continuation : null;
   const lastSyncedMs = lastSyncedAt
     ? new Date(lastSyncedAt).getTime()
     : Number.NEGATIVE_INFINITY;
@@ -110,7 +113,10 @@ export function toSourceTableRow(
     lastSyncedAt,
     lastSyncedMs,
     statusId,
-    statusLabel: sourceStatusLabel(statusId),
+    statusLabel:
+      statusId === "active" && continuation
+        ? continuesLabel(continuation.at)
+        : sourceStatusLabel(statusId),
     sourceLabel:
       entry.kind === "watch"
         ? watchSourceName(entry.row.source)

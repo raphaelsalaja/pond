@@ -32,6 +32,7 @@ import { harvestSubstackSubscriptions } from "../refresh/harvest/substack/api";
 import { resolveAccountHandle } from "./account-key";
 import { getAccountSync, partitionForAccount } from "./accounts";
 import { fileIntoFolders } from "./collection-folders";
+import { planContinuation, remainNote } from "./continuation";
 import {
   NO_COLLECTION_PASS,
   uncollectedFiling,
@@ -119,6 +120,7 @@ export async function syncListSource(
   ev: SyncRunEvent,
   maxItems?: number,
   forceFull = false,
+  continuing = false,
 ): Promise<void> {
   const { source } = account;
   const accountId = account.id;
@@ -179,7 +181,7 @@ export async function syncListSource(
   const { resumeCursor } = accountSync;
   const resuming =
     (plan.primary || plan.collections !== null) &&
-    baseline.full &&
+    (baseline.full || continuing) &&
     Boolean(resumeCursor);
   if (resuming) {
     log.info(
@@ -425,21 +427,39 @@ export async function syncListSource(
   }
 
   const allFresh = combined.filter((e) => !knownIds.has(e.sourceId));
+  /** A capped run can't move its place in the list, so a walk that reads the whole list queues all it read. */
   const fresh =
-    maxItems && maxItems > 0 ? allFresh.slice(0, maxItems) : allFresh;
+    maxItems && maxItems > 0 && !baseline.full && !resuming
+      ? allFresh.slice(0, maxItems)
+      : allFresh;
   if (maxItems && allFresh.length > fresh.length) {
     log.info(
       `[pond sync:${source}] test cap active. Enqueueing ${fresh.length} of ${allFresh.length} fresh items`,
     );
   }
   const recovery = listRecovery(source, combined, healing, allFresh);
-  /** A capped run leaves harvested items unqueued, so the cursor must not move past them. */
-  const nextResumeCursor =
-    fresh.length < allFresh.length
+  /** The place stays put when a capped run left posts unqueued, or while an older walk is still waiting to go on. */
+  const keepsPlace =
+    fresh.length < allFresh.length ||
+    (!resuming && !baseline.full && Boolean(accountSync.continuation));
+  const nextResumeCursor = keepsPlace
+    ? undefined
+    : harvest.reachedEnd || (plan.collections && !baseline.full)
+      ? null
+      : (harvest.resumeCursor ?? null);
+  const planNext = async (created: number) =>
+    nextResumeCursor === undefined
       ? undefined
-      : harvest.reachedEnd || (plan.collections && !baseline.full)
-        ? null
-        : (harvest.resumeCursor ?? null);
+      : await planContinuation(source, accountSync, {
+          cursor: nextResumeCursor,
+          full: forceFull,
+          continuing,
+          created,
+          first: harvest.entries[0]?.sourceId ?? null,
+          reread: combined.length - allFresh.length,
+          known: Math.max(knownIds.size, baseline.total) + created,
+          turnedAway: Boolean(harvest.failure),
+        });
   const collectionsChecked = checkCollections && !harvest.limited;
   ev.harvest = {
     seen: Math.max(harvest.seen ?? 0, combined.length),
@@ -458,11 +478,13 @@ export async function syncListSource(
       collectionPass.collections,
       uncollected,
     );
+    const continuation = await planNext(0);
     const lastSyncedAt = await persistWatermark(accountId, {
       full: baseline.full && harvest.reachedEnd,
       newestId: null,
       total: baseline.total,
       resumeCursor: nextResumeCursor,
+      continuation,
       collectionsChecked,
     });
     emit({
@@ -470,9 +492,7 @@ export async function syncListSource(
       source,
       state: "done",
       message: [
-        harvest.reachedEnd
-          ? "All caught up."
-          : "Paused mid-list. Will keep going next sync.",
+        harvest.reachedEnd ? "All caught up." : remainNote(continuation),
         ...gaps,
       ].join(" "),
       lastSyncedAt,
@@ -516,11 +536,13 @@ export async function syncListSource(
     uncollected,
   );
 
+  const continuation = await planNext(bulk.created);
   const lastSyncedAt = await persistWatermark(accountId, {
     full: baseline.full && harvest.reachedEnd,
     newestId: resuming ? null : (fresh[0]?.sourceId ?? null),
     total: baseline.total + bulk.created,
     resumeCursor: nextResumeCursor,
+    continuation,
     collectionsChecked,
   });
   emit({
@@ -529,10 +551,10 @@ export async function syncListSource(
     state: "done",
     message: [
       recovery.length > 0
-        ? `Queued ${fresh.length} new + recovered ${recovery.length}.${harvest.reachedEnd ? "" : " More remain for the next sync."}`
+        ? `Queued ${fresh.length} new + recovered ${recovery.length}.${harvest.reachedEnd ? "" : ` ${remainNote(continuation)}`}`
         : harvest.reachedEnd
           ? `Queued ${succeeded} item${succeeded === 1 ? "" : "s"} for ingest.`
-          : `Queued ${succeeded} item${succeeded === 1 ? "" : "s"}. More remain for the next sync.`,
+          : `Queued ${succeeded} item${succeeded === 1 ? "" : "s"}. ${remainNote(continuation)}`,
       ...gaps,
     ].join(" "),
     progress: { current: queue.length, total: queue.length },

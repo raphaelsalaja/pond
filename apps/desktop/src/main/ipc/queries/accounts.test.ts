@@ -85,6 +85,7 @@ describe("accounts.setImportScope", () => {
       importPending: false,
       lastFullSyncAt: null,
       resumeCursor: null,
+      continuation: null,
     });
     expect(releaseFilteredSaves).toHaveBeenCalledWith("pinterest:123");
   });

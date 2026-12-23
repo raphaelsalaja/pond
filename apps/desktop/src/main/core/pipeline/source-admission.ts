@@ -50,6 +50,22 @@ export const KEEPS_EXPLICIT_STOP = `NOT (
   AND COALESCE(source_gates.retry_at, 0) > excluded.updated_at
 )`;
 const taskLease = new AsyncLocalStorage<string>();
+/** The part of each budget a walk Pond continues on its own may use; the rest stays free for what you do yourself. */
+const CONTINUED_WALK_SHARE = 0.8;
+/** A continued walk waits for this many requests, so it doesn't open the site to read one page. */
+const CONTINUED_WALK_REQUESTS = 10;
+const continuedWalk = new AsyncLocalStorage<{ running: boolean }>();
+
+/** Runs a walk nobody is waiting for, which stops before it uses up the Source's budget. */
+export async function asContinuedWalk<T>(run: () => Promise<T>): Promise<T> {
+  /** Timers the walk leaves behind keep this context, so it ends with the walk. */
+  const walk = { running: true };
+  try {
+    return await continuedWalk.run(walk, run);
+  } finally {
+    walk.running = false;
+  }
+}
 
 export function withSourceTaskLease<T>(leaseToken: string, run: () => T): T {
   return taskLease.run(leaseToken, run);
@@ -64,6 +80,7 @@ export function inspectSourceAdmission(
   source: Source,
   at: number,
   leaseToken?: string,
+  share = 1,
 ): SourceAdmission {
   const gate = GateRowSchema.nullable().parse(
     sqlite
@@ -112,7 +129,9 @@ export function inspectSourceAdmission(
     };
   }
 
-  const profile = syncConfigFor(source).rate;
+  const { rate } = syncConfigFor(source);
+  const maxPerHour = Math.floor(rate.maxPerHour * share);
+  const maxPerDay = Math.floor(rate.maxPerDay * share);
   const rows = z.array(LedgerRowSchema).parse(
     sqlite
       .prepare(
@@ -136,8 +155,8 @@ export function inspectSourceAdmission(
     }
   }
   const budgetRelease = Math.max(
-    hourCount >= profile.maxPerHour ? hourRelease : 0,
-    dayCount >= profile.maxPerDay ? dayRelease : 0,
+    hourCount >= maxPerHour ? hourRelease : 0,
+    dayCount >= maxPerDay ? dayRelease : 0,
   );
   if (budgetRelease > at) {
     return {
@@ -155,7 +174,7 @@ export function inspectSourceAdmission(
     needsProbe: gate?.state === "open" || gate?.state === "half_open",
     permits: Math.max(
       0,
-      Math.min(profile.maxPerHour - hourCount, profile.maxPerDay - dayCount),
+      Math.min(maxPerHour - hourCount, maxPerDay - dayCount),
     ),
   };
 }
@@ -196,13 +215,18 @@ export async function recordSourceRequest(
 ): Promise<SourceAdmission> {
   const db = await getDb();
   const at = Date.now();
+  const lease = taskLease.getStore();
+  /** A queued Save started from inside the walk keeps the whole budget. */
+  const share =
+    !lease && continuedWalk.getStore()?.running ? CONTINUED_WALK_SHARE : 1;
   return db.$raw
     .transaction(() => {
       const admission = inspectSourceAdmission(
         db.$raw,
         source,
         at,
-        taskLease.getStore(),
+        lease,
+        share,
       );
       if (!admission.admitted) return admission;
       db.$raw
@@ -218,6 +242,36 @@ export async function recordSourceRequest(
       return admission;
     })
     .immediate();
+}
+
+/** When the Source next has room for a continued walk, as its request history stands now. */
+export async function continuedWalkRoomAt(source: Source): Promise<number> {
+  const db = await getDb();
+  const at = Date.now();
+  const { rate } = syncConfigFor(source);
+  const sent = z.array(z.number()).parse(
+    db.$raw
+      .prepare(
+        `SELECT requested_at FROM source_request_ledger
+        WHERE source = ? AND requested_at >= ?
+        ORDER BY requested_at ASC`,
+      )
+      .pluck()
+      .all(source, at - DAY_MS),
+  );
+  let roomAt = at;
+  for (const [windowMs, max] of [
+    [HOUR_MS, rate.maxPerHour],
+    [DAY_MS, rate.maxPerDay],
+  ] as const) {
+    const allowed =
+      Math.floor(max * CONTINUED_WALK_SHARE) - CONTINUED_WALK_REQUESTS;
+    const recent = sent.filter((sentAt) => sentAt >= at - windowMs);
+    /** Once this request leaves the window, only `allowed` are left in it. */
+    const last = recent.at(-allowed - 1);
+    if (last !== undefined) roomAt = Math.max(roomAt, last + windowMs + 1);
+  }
+  return roomAt;
 }
 
 export async function transitionSourceGate(input: {
