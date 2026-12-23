@@ -190,6 +190,8 @@ export const SOURCE_SYNONYMS = new Map<string, string>([
   ["bsky", "bsky.app"],
   ["marked", "marked.dev"],
   ["linkedin", "linkedin.com"],
+  ["facebook", "facebook.com"],
+  ["fb", "facebook.com"],
   ["local", "local"],
 ]);
 

@@ -4,6 +4,7 @@ import {
   IconBrandBluesky,
   IconBrandCosmos,
   IconBrandDribbble,
+  IconBrandFacebook,
   IconBrandGithub,
   IconBrandLinkedIn,
   IconBrandMarked,
@@ -32,7 +33,7 @@ export interface Site {
   icon: Icon;
 }
 
-/** The 21 Sites, three rows of seven: the big ones first. */
+/** Every Site, the big ones first. */
 export const SITES: Array<Site> = [
   { name: "X", icon: IconXTwitter },
   { name: "Instagram", icon: IconInstagram },
@@ -53,6 +54,7 @@ export const SITES: Array<Site> = [
   { name: "Unsplash", icon: IconBrandUnsplash },
   { name: "GitHub", icon: IconBrandGithub },
   { name: "LinkedIn", icon: IconBrandLinkedIn },
+  { name: "Facebook", icon: IconBrandFacebook },
   { name: "mymind", icon: IconBrandMymind },
   { name: "Marked", icon: IconBrandMarked },
 ];

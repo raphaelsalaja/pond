@@ -24,6 +24,12 @@ import {
   buildDribbbleListExpression,
   dribbbleLikesUrl,
 } from "../harvest/dribbble/list";
+import {
+  buildFacebookCollectionsExpression,
+  buildFacebookListExpression,
+  FACEBOOK_LIST_URL,
+  facebookCollectionUrl,
+} from "../harvest/facebook/list";
 import { captureFromPageDom } from "../harvest/from-page";
 import {
   buildGithubStarsExpression,
@@ -102,7 +108,7 @@ function ignoreMissedProgressPoll(): void {}
 
 interface SourceListArgs extends ListHarvestArgs {
   accountKey?: string;
-  /** Instagram and TikTok: walks one saved collection. */
+  /** Facebook, Instagram and TikTok: walks one saved collection. */
   collectionId?: string;
   /** TikTok puts the collection name in its URL. */
   collectionName?: string;
@@ -554,6 +560,10 @@ function listUrlForSource(
       return MARKED_LIST_URL;
     case "linkedin":
       return LINKEDIN_LIST_URL;
+    case "facebook":
+      return collectionId
+        ? facebookCollectionUrl(collectionId)
+        : FACEBOOK_LIST_URL;
     case "mymind":
       return null;
     case "web":
@@ -608,6 +618,8 @@ function buildListExpressionFor(
       return buildMarkedListExpression(args);
     case "linkedin":
       return buildLinkedInListExpression(args);
+    case "facebook":
+      return buildFacebookListExpression(args);
     case "mymind":
       return null;
     case "web":
@@ -754,6 +766,16 @@ async function readSourceCollections(
       if (!run.ok) return pageRunFailure(run.reason);
       return readCollectionsReply(run.value);
     }
+    case "facebook": {
+      const run = await runOnSourcePage(
+        "facebook",
+        FACEBOOK_LIST_URL,
+        buildFacebookCollectionsExpression(),
+        { partition: opts.partition },
+      );
+      if (!run.ok) return pageRunFailure(run.reason);
+      return readCollectionsReply(run.value);
+    }
     case "twitter": {
       const run = await runOnSourcePage(
         "twitter",
@@ -803,6 +825,7 @@ export async function harvestSourceCollections(
       return walkEach((collection) =>
         harvestYoutubePlaylist(collection.id, args, opts),
       );
+    case "facebook":
     case "instagram":
       return walkEach((collection, cursor) =>
         harvestSourceList(

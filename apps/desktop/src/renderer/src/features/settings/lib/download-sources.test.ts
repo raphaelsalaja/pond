@@ -148,6 +148,7 @@ const SOURCE_CONTROLS: Record<ExternalSource, ReadonlyArray<Control>> = {
   bluesky: ["images", "split", "videos", "ytDlp"],
   marked: ["images", "split", "videos"],
   linkedin: ["images", "split"],
+  facebook: ["images", "split", "videos", "ytDlp"],
   mymind: [],
 };
 

@@ -63,6 +63,8 @@ export function cookieDomainsForSource(source: Source): Array<string> {
       return ["marked.dev"];
     case "linkedin":
       return ["linkedin.com"];
+    case "facebook":
+      return ["facebook.com"];
     case "web":
     case "local":
     case "mymind":

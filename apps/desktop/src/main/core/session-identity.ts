@@ -27,6 +27,8 @@ export function identityKeyFromCookies(
     case "instagram":
     case "threads":
       return get("ds_user_id");
+    case "facebook":
+      return get("c_user");
     case "reddit": {
       const token = get("token_v2");
       return token ? redditIdentityFromToken(token) : null;

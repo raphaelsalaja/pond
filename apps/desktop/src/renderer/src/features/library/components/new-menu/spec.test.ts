@@ -78,6 +78,7 @@ describe("new menu spec", () => {
       "Bluesky",
       "Marked",
       "LinkedIn",
+      "Facebook",
       "mymind",
       "New Watch",
       "Twitter",

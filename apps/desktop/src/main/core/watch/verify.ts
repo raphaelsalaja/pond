@@ -174,6 +174,7 @@ export async function verifyWatchTarget(
     case "behance":
     case "bluesky":
     case "dribbble":
+    case "facebook":
     case "github":
     case "linkedin":
     case "local":

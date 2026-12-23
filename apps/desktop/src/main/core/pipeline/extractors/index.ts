@@ -6,6 +6,7 @@ import { BehanceProjectExtractor } from "./sources/behance";
 import { BlueskyPostExtractor } from "./sources/bluesky";
 import { CosmosTileExtractor } from "./sources/cosmos";
 import { DribbbleShotExtractor } from "./sources/dribbble";
+import { FacebookPostExtractor } from "./sources/facebook";
 import { GitHubRepoExtractor } from "./sources/github";
 import { InstagramPostExtractor } from "./sources/instagram";
 import { LinkedInPostExtractor } from "./sources/linkedin";
@@ -44,6 +45,7 @@ const EXTRACTORS = {
   bluesky: new BlueskyPostExtractor(),
   marked: new MarkedRefExtractor(),
   linkedin: new LinkedInPostExtractor(),
+  facebook: new FacebookPostExtractor(),
   mymind: null,
 } as const satisfies Record<ExternalSource, Extractor | null>;
 

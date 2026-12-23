@@ -35,6 +35,7 @@ const SAVES = {
   bluesky: "Save posts with the Pond toolbar button.",
   marked: "Save refs with the Pond toolbar button.",
   linkedin: "Save posts with the Pond toolbar button.",
+  facebook: "Save posts with the Pond toolbar button.",
   mymind: "Import cards through the mymind API.",
 } satisfies Record<ExternalSource, string>;
 

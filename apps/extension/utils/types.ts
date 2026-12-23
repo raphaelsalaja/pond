@@ -82,6 +82,7 @@ const ALL_SOURCES_ON = {
   bluesky: true,
   marked: true,
   linkedin: true,
+  facebook: true,
   mymind: false,
   web: false,
   local: false,
