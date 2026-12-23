@@ -6,7 +6,7 @@ import { buildTextCardData } from "@shared/text-card";
 import type { TextCardData } from "@shared/text-card";
 import { buildTweetCardData } from "@shared/tweet-card";
 import type { TweetCardData } from "@shared/tweet-card";
-import { BrowserWindow, nativeImage } from "electron";
+import { BrowserWindow } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
 import { resolveMainOut } from "../../lib/resolve-preload";
@@ -186,12 +186,13 @@ const ScreenshotSchema = z.object({ data: z.string() });
 /**
  * Captures `rect` at SCALE through the CDP screenshot clip. `capturePage` reads
  * a surface the window must first present; an offscreen window instead paints
- * frames it never shows, so ask the compositor directly.
+ * frames it never shows, so ask the compositor directly. The PNG it answers with
+ * is used as it is: encoding it again froze the main process for 100 ms a card.
  */
 async function captureAtScale(
   target: BrowserWindow,
   rect: CardRect,
-): Promise<Electron.NativeImage | null> {
+): Promise<Buffer | null> {
   const dbg = target.webContents.debugger;
   let attached = false;
   if (!dbg.isAttached()) {
@@ -205,7 +206,7 @@ async function captureAtScale(
     height: Math.max(1, Math.ceil(rect.height)),
     scale: SCALE,
   };
-  const shoot = async (): Promise<Electron.NativeImage | null> => {
+  const shoot = async (): Promise<Buffer | null> => {
     const raw = await withTimeout<unknown>(
       dbg.sendCommand("Page.captureScreenshot", {
         format: "png",
@@ -217,9 +218,7 @@ async function captureAtScale(
     );
     const parsed = ScreenshotSchema.safeParse(raw);
     if (!parsed.success) return null;
-    return nativeImage.createFromBuffer(
-      Buffer.from(parsed.data.data, "base64"),
-    );
+    return Buffer.from(parsed.data.data, "base64");
   };
   try {
     try {
@@ -286,10 +285,8 @@ async function renderOne(
     rect = (await readCardRect(target, token)) ?? rect;
   }
 
-  const image = await captureAtScale(target, rect);
-  if (!image || image.getSize().width === 0) return null;
-  const raw = image.toPNG();
-  if (raw.byteLength === 0) return null;
+  const raw = await captureAtScale(target, rect);
+  if (!raw || raw.byteLength === 0) return null;
   return pad(raw, scheme, padCss, radiusCss);
 }
 

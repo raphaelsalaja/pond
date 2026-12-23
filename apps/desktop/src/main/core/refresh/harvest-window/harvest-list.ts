@@ -197,7 +197,11 @@ const ListResultSchema = z
   .catch(null);
 
 /** Sources whose list walk runs the single-post parser on the same object a single post returns. */
-const WHOLE_POST_LISTS: ReadonlySet<Source> = new Set(["instagram", "marked"]);
+const WHOLE_POST_LISTS: ReadonlySet<Source> = new Set([
+  "instagram",
+  "marked",
+  "unsplash",
+]);
 
 export function listEntries(
   source: Source,

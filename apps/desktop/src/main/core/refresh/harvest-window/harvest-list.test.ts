@@ -47,6 +47,30 @@ describe("listEntries", () => {
     });
   });
 
+  it("keeps the photo an Unsplash list returned", () => {
+    const image = "https://images.unsplash.com/photo-1?ixid=1";
+    const row = {
+      sourceId: "p_1H2gI1-KA",
+      url: "https://unsplash.com/photos/p_1H2gI1-KA",
+      page: {
+        title: "Two women in oversized shirts",
+        author: "@lishakov",
+        mediaUrls: [{ url: image, type: "image" }],
+        meta: { authorName: "Andrej", publishedAt: "2025-10-24T15:47:41Z" },
+      },
+    };
+    const [entry] = listEntries("unsplash", [ListEntrySchema.parse(row)]);
+    expect(entry).not.toHaveProperty("page");
+    expect(entry?.capture).toMatchObject({
+      id: "p_1H2gI1-KA",
+      source: "unsplash",
+      title: "Two women in oversized shirts",
+      author: { name: "Andrej", handle: "lishakov" },
+      publishedAt: "2025-10-24T15:47:41Z",
+      media: [{ url: image, type: "image" }],
+    });
+  });
+
   it("has no whole post for a link, or for a list that only holds a summary", () => {
     const link = { sourceId: post.sourceId, url: post.url };
     const rows = [ListEntrySchema.parse(link), ListEntrySchema.parse(null)];

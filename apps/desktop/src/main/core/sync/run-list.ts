@@ -56,7 +56,7 @@ import {
   patchAccountSync,
   persistWatermark,
 } from "./sync-baseline";
-import { forgetRevivedDeletions, loadSyncRecovery } from "./sync-recovery";
+import { loadListRecovery } from "./sync-recovery";
 import { emit, listGapNote } from "./sync-status";
 
 /** Caps one subscriptions pass so a busy week of feeds can't flood the library. */
@@ -126,7 +126,7 @@ export async function syncListSource(
   const baseline = await loadSyncBaseline(account, forceFull);
   const knownIds = baseline.knownIds;
   const db = await getDb();
-  const healing = loadSyncRecovery(db, source);
+  const healing = loadListRecovery(db, source);
   await patchAccountSync(accountId, { knownCount: baseline.total });
   log.info(
     `[pond sync:${source}] starting for @${account.handle ?? accountId}; ${baseline.total} items already in library (${baseline.full ? "full" : `incremental, ${knownIds.size}-id window`})`,
@@ -505,7 +505,6 @@ export async function syncListSource(
   ).finally(() => releaseQueueGeneration(generationId));
   const succeeded = bulk.created + bulk.existing;
   ev.enqueue = { succeeded, failed: bulk.failed };
-  forgetRevivedDeletions(db, source);
   if (signal.aborted) {
     ev.outcome = "aborted";
     return;

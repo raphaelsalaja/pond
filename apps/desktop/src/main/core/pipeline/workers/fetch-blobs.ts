@@ -36,7 +36,7 @@ import {
 } from "../../save-thumbnail";
 import { partitionForIngest } from "../../sync/accounts";
 import { TerminalError, TransientError } from "../extractors/errors";
-import { LIST_SEED_EXTRACTOR } from "../harvest-freshness";
+import { isFreshHarvest, isSyncSeed } from "../harvest-freshness";
 import { hasDirectVideoExtension, planOps } from "../specs";
 import {
   QueueWorkerImageDimsSchema,
@@ -137,6 +137,8 @@ async function fetchMissingMedia(
       ...ctx,
     },
   );
+  /* A video link can expire before the post's images do, and yt-dlp would then open the post with nothing pacing it. */
+  if (seedLinksExpired(results, save.rawJson)) await rereadExpiredSeed(save);
   const deferredVideos = deferredVideoUrls(results, save);
   let settlement: MediaFetchSettlement;
   try {
@@ -151,11 +153,7 @@ async function fetchMissingMedia(
     });
   } catch (error) {
     if (error instanceof TerminalError) {
-      if (await harvestExpiredSeed(save)) {
-        throw new TransientError(
-          "fetch-blobs: media links expired; reading the post again",
-        );
-      }
+      await rereadExpiredSeed(save);
       await recordExhaustedMedia(saveId, exhaustedMediaUrls(results));
     }
     throw error;
@@ -277,6 +275,26 @@ async function fetchMissingMedia(
   await recordExhaustedMedia(saveId, exhausted);
 }
 
+/** A lost file from a Seed this old more likely means an expired link than media the author removed. */
+export function seedLinksExpired(
+  results: ReadonlyArray<Pick<MediaBatchResults[number], "miss">>,
+  rawJson: RawJson | null,
+  now = Date.now(),
+): boolean {
+  return (
+    isSyncSeed(rawJson) &&
+    !isFreshHarvest(rawJson, now) &&
+    results.some((result) => result.miss === "permanent")
+  );
+}
+
+async function rereadExpiredSeed(save: Save): Promise<void> {
+  if (!(await harvestExpiredSeed(save))) return;
+  throw new TransientError(
+    "fetch-blobs: media links expired; reading the post again",
+  );
+}
+
 /**
  * A list walk's media links can expire while a long import waits, so a Save seeded from one reads its post
  * once before its media counts as gone. The new Capture is no longer a list Seed, so this can't repeat.
@@ -284,7 +302,7 @@ async function fetchMissingMedia(
 export async function harvestExpiredSeed(
   save: Pick<Save, "id" | "rawJson">,
 ): Promise<boolean> {
-  if (!save.rawJson?.extractorId?.endsWith(LIST_SEED_EXTRACTOR)) return false;
+  if (!isSyncSeed(save.rawJson)) return false;
   const db = await getDb();
   const now = new Date();
   const reopened = db

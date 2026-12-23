@@ -1,4 +1,5 @@
 import type { Source } from "@pond/schema/db";
+import type { JsonValue } from "@pond/schema/json";
 import { session } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
@@ -11,6 +12,7 @@ import type {
   ListHarvestArgs,
   ListHarvestResult,
 } from "../list-types";
+import { captureFromListBlock } from "./api";
 
 /** Are.na refuses a contents page larger than this. */
 const PER_PAGE = 100;
@@ -35,7 +37,7 @@ const ArenaBlockRowSchema = z
   .catch({});
 
 const ArenaContentsSchema = z.object({
-  data: z.array(ArenaBlockRowSchema).nullish().catch(null),
+  data: z.array(z.json()).nullish().catch(null),
   meta: z
     .object({
       has_more_pages: z.boolean().nullish().catch(null),
@@ -135,9 +137,8 @@ function retryAfterSec(res: Response): number | undefined {
   return Number.isFinite(retry) && retry > 0 ? retry : undefined;
 }
 
-function blockEntry(
-  row: z.infer<typeof ArenaBlockRowSchema>,
-): ListEntry | null {
+function blockEntry(block: JsonValue): ListEntry | null {
+  const row = ArenaBlockRowSchema.parse(block);
   const kind = (row.base_type ?? row.type ?? "").toLowerCase();
   if (kind === "channel") {
     return null;
@@ -154,6 +155,8 @@ function blockEntry(
   const title = row.title?.trim();
   if (title) entry.title = title;
   if (row.created_at) entry.savedAt = row.created_at;
+  const capture = captureFromListBlock(block);
+  if (capture) entry.capture = capture;
   return entry;
 }
 

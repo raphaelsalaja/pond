@@ -1,4 +1,5 @@
 import type { MediaType } from "@pond/schema/db";
+import type { JsonValue } from "@pond/schema/json";
 import type { Capture, CaptureMedia, CaptureMetrics } from "@pond/schema/raw";
 import { arenaLinkUrl } from "@shared/web-page-save";
 import log from "electron-log/main.js";
@@ -140,6 +141,61 @@ export const ArenaBlockSchema = z
   .catch({});
 
 export type ArenaBlock = z.infer<typeof ArenaBlockSchema>;
+
+const ArenaRichTextSchema = z
+  .object({ markdown: OptionalText })
+  .optional()
+  .catch(undefined);
+
+/** A block as the v3 lists return it: the v2 block's own values under other names, without its channels. */
+const ArenaListBlockSchema = z.object({
+  id: OptionalIdentifier,
+  type: OptionalText,
+  state: OptionalText,
+  title: OptionalText,
+  description: ArenaRichTextSchema,
+  content: ArenaRichTextSchema,
+  created_at: OptionalText,
+  comment_count: OptionalCount,
+  image: z
+    .object({ src: OptionalText, width: OptionalCount, height: OptionalCount })
+    .optional()
+    .catch(undefined),
+  user: z
+    .object({ name: OptionalText, slug: OptionalText, avatar: OptionalText })
+    .optional()
+    .catch(undefined),
+  source: z.object({ url: OptionalText }).optional().catch(undefined),
+  attachment: z.object({ url: OptionalText }).optional().catch(undefined),
+  embed: z.object({ url: OptionalText }).optional().catch(undefined),
+});
+
+/**
+ * Reads a list row with the parser a single block uses, or null when the block still needs its own request: a Link
+ * block is the page it links to, and Are.na is still reading one that isn't `available` or has no image yet.
+ */
+export function captureFromListBlock(row: JsonValue): Capture | null {
+  const parsed = ArenaListBlockSchema.safeParse(row);
+  if (!parsed.success || parsed.data.state !== "available") return null;
+  const { type, description, content, image, user, ...block } = parsed.data;
+  if (type === "Image" && !image?.src) return null;
+  const capture = captureFromBlock({
+    ...block,
+    class: type === "Embed" ? "Media" : type,
+    generated_title: "Untitled",
+    description: description?.markdown,
+    content: content?.markdown,
+    image: image && {
+      original: { url: image.src, width: image.width, height: image.height },
+    },
+    user: user && {
+      full_name: user.name,
+      slug: user.slug,
+      avatar: user.avatar,
+    },
+  });
+  return capture && !arenaLinkUrl(capture) ? capture : null;
+}
 
 function fetchArenaBlock(
   blockId: string,

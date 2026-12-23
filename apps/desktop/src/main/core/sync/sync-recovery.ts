@@ -1,4 +1,4 @@
-import { deletedSourceIds, saves } from "@pond/schema/db";
+import { CANCEL_REASON, deletedSourceIds, saves, tasks } from "@pond/schema/db";
 import type { Source } from "@pond/schema/db";
 import { and, eq, exists, notExists } from "drizzle-orm";
 import type { Db } from "../../db";
@@ -41,6 +41,29 @@ export function loadSyncRecovery(db: Db, source: Source): SyncRecovery {
     healable: loadHealableSourceIds(db, source),
     revivable: new Set(revived.map((row) => row.sourceId)),
   };
+}
+
+/**
+ * What a list Source's sync may heal: Saves still waiting for their post, and failed ones. Someone who deletes
+ * or cancels a waiting Save is turning the post down, so those stay as they left them.
+ */
+export function loadListRecovery(db: Db, source: Source): SyncRecovery {
+  const cancelled = db
+    .selectDistinct({ sourceId: saves.sourceId })
+    .from(saves)
+    .innerJoin(tasks, eq(tasks.saveId, saves.id))
+    .where(
+      and(
+        eq(saves.source, source),
+        eq(saves.status, "failed"),
+        eq(tasks.status, "cancelled"),
+        eq(tasks.lastError, CANCEL_REASON),
+      ),
+    )
+    .all();
+  const healable = loadHealableSourceIds(db, source);
+  for (const { sourceId } of cancelled) healable.delete(sourceId);
+  return { healable, revivable: new Set() };
 }
 
 /**

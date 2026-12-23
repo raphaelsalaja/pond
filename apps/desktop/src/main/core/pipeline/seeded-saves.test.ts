@@ -13,7 +13,7 @@ import { invalidatePaths, resolvePaths } from "../../paths";
 import { isHealableSave } from "./healable-saves";
 import type { TaskPayload } from "./priority";
 import { claimDueTasks } from "./task-queue";
-import { harvestExpiredSeed } from "./workers/fetch-blobs";
+import { harvestExpiredSeed, seedLinksExpired } from "./workers/fetch-blobs";
 
 function nativeSqliteAvailable(): boolean {
   try {
@@ -26,6 +26,7 @@ function nativeSqliteAvailable(): boolean {
 }
 
 const HOUR_MS = 60 * 60_000;
+const X_POST = "https://x.com/a/status/1";
 
 function captured(
   source: Source,
@@ -54,6 +55,8 @@ interface Waiting {
   payload?: TaskPayload;
   attempts?: number;
   status?: "pending" | "done";
+  /** Queued after everything else. */
+  behind?: boolean;
 }
 
 async function wait(id: string, input: Waiting): Promise<void> {
@@ -78,7 +81,7 @@ async function wait(id: string, input: Waiting): Promise<void> {
       status: input.status ?? "pending",
       attempts: input.attempts ?? 0,
       payload: input.payload ?? null,
-      nextRunAt: new Date(Date.now() - 1000),
+      nextRunAt: new Date(Date.now() - (input.behind ? 1000 : 60_000)),
     })
     .run();
 }
@@ -93,14 +96,14 @@ async function spendBudget(source: Source): Promise<void> {
     .run(source, Date.now() - HOUR_MS / 2);
 }
 
-async function claim(perSource?: number) {
+async function claim(room = Infinity) {
   const claimed = await claimDueTasks({
     owner: "test",
     limit: 10,
     availableInteractive: 0,
     availableBackground: 10,
     availableByOp: { harvest_metadata: 10, capture_tweet: 10 },
-    perSource,
+    requestRoom: () => room,
   });
   return claimed
     .map((task) => ({ saveId: task.saveId, local: task.local === true }))
@@ -131,7 +134,10 @@ describe.skipIf(!nativeSqliteAvailable())("Saves the list already read", () => {
     });
     await wait("stale", {
       source: "instagram",
-      rawJson: captured("instagram", "stale", {}, 25 * HOUR_MS),
+      rawJson: {
+        ...captured("instagram", "stale", {}, 25 * HOUR_MS),
+        extractorId: "instagram-relay-seed",
+      },
     });
     await wait("forced", {
       source: "instagram",
@@ -158,7 +164,7 @@ describe.skipIf(!nativeSqliteAvailable())("Saves the list already read", () => {
         replyTo: {
           id: "1",
           source: "twitter",
-          url: "https://x.com/a/status/1",
+          url: X_POST,
           media: [],
         },
       }),
@@ -182,7 +188,69 @@ describe.skipIf(!nativeSqliteAvailable())("Saves the list already read", () => {
       { saveId: "y", local: true },
       { saveId: "z", local: true },
     ]);
-    expect(await claim(2)).toEqual([]);
+  });
+
+  it("reads past a long run of requests to the tasks behind them that need none", async () => {
+    for (let index = 0; index < 70; index += 1) {
+      const id = String(index).padStart(3, "0");
+      await wait(`post-${id}`, { source: "instagram" });
+      await wait(`reply-${id}`, {
+        source: "twitter",
+        op: "capture_tweet",
+        rawJson: captured("twitter", id, {
+          replyTo: { id, source: "twitter", url: X_POST, media: [] },
+        }),
+      });
+    }
+    await wait("seeded", {
+      source: "instagram",
+      rawJson: captured("instagram", "seeded"),
+      behind: true,
+    });
+    await wait("drawn", {
+      source: "twitter",
+      op: "capture_tweet",
+      rawJson: captured("twitter", "drawn"),
+      behind: true,
+    });
+    expect(await claim(0)).toEqual([
+      { saveId: "drawn", local: true },
+      { saveId: "seeded", local: true },
+    ]);
+  });
+
+  it("keeps a sync's Seeds free of requests however long the queue took to reach them", async () => {
+    await spendBudget("instagram");
+    for (const [id, extractorId] of [
+      ["list", "instagram-list-seed"],
+      ["bookmark", "twitter-bookmark-seed"],
+      ["saved", "threads-saved-seed"],
+      ["relay", "instagram-relay-seed"],
+    ] as const) {
+      await wait(id, {
+        source: "instagram",
+        rawJson: {
+          ...captured("instagram", id, {}, 72 * HOUR_MS),
+          extractorId,
+        },
+      });
+    }
+    expect(await claim()).toEqual([
+      { saveId: "bookmark", local: true },
+      { saveId: "list", local: true },
+      { saveId: "saved", local: true },
+    ]);
+  });
+
+  it("reads the post again when an old Seed lost a link, before yt-dlp would open it", () => {
+    const old = captured("instagram", "old", {}, 25 * HOUR_MS);
+    const lost = [{}, { miss: "permanent" as const }];
+    expect(seedLinksExpired(lost, old)).toBe(true);
+    expect(seedLinksExpired([{}], old)).toBe(false);
+    expect(seedLinksExpired(lost, captured("instagram", "new"))).toBe(false);
+    expect(seedLinksExpired(lost, { ...old, extractorId: "instagram" })).toBe(
+      false,
+    );
   });
 
   it("lets a sync seed a Save that still waits for its first harvest", async () => {

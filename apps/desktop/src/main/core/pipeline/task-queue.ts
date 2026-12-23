@@ -1,5 +1,5 @@
 import { OPS, queueGenerations, SOURCES, saves, tasks } from "@pond/schema/db";
-import type { NewTask, Source } from "@pond/schema/db";
+import type { NewTask, Op, Source } from "@pond/schema/db";
 import type Database from "better-sqlite3";
 import { and, eq, inArray, isNull, lte, ne, notExists, or } from "drizzle-orm";
 import log from "electron-log/main.js";
@@ -25,9 +25,10 @@ import {
 } from "./source-admission";
 import type { SourceAdmission } from "./source-admission";
 import {
+  freshHarvestCutoff,
   isSourceTask,
+  LOCAL_TASK_SQL,
   sendsSourceRequest,
-  SOURCE_TASK_OPS,
 } from "./source-tasks";
 import { maxAttemptsFor, planOps } from "./specs";
 import { handleFailure } from "./task-settlement";
@@ -53,11 +54,6 @@ const RankedCandidateSchema = ClaimCandidateSchema.extend({
   priorityRank: z.number(),
 });
 
-const RunningSourceSchema = z.object({
-  source: z.enum(SOURCES),
-  running: z.number(),
-});
-
 const RunningHostTaskSchema = z.object({
   saveSource: z.enum(SOURCES),
   op: z.enum(OPS),
@@ -75,8 +71,8 @@ export interface ClaimDueTasksOptions {
   availableByOp: Readonly<Partial<Record<DueTask["op"], number>>>;
   availableInteractive: number;
   availableBackground: number;
-  /** The most tasks of one Source that may ask its site for something at once. The web Source is limited per host instead. */
-  perSource?: number;
+  /** How many more tasks of a Source may ask its site for something right now. */
+  requestRoom?: (source: Source) => number;
   /** Saves that still have a worker, so none of their tasks is claimed yet. */
   busySaveIds?: ReadonlyArray<string>;
 }
@@ -91,7 +87,11 @@ export async function claimDueTasks(
   const claimedIds = db.$raw
     .transaction(() => {
       const candidates = claimCandidates(db.$raw, options, at);
-      const ordered = fairCandidates(candidates);
+      /* Taking turns comes before the limit, or a few long lanes could fill the whole window. */
+      const ordered = fairCandidates(candidates).slice(
+        0,
+        CLAIM_CANDIDATE_LIMIT,
+      );
       const hostSlots = createWebHostSlots(runningWebHostTasks(db.$raw));
       const available = { ...options.availableByOp };
       /* Nothing in this pass writes the request ledger, so one read per source
@@ -108,7 +108,6 @@ export async function claimDueTasks(
          candidate, and every claim past its budget waits out its pace before
          deferring while other Sources' work sits idle. */
       const sourceClaims = new Map<Source, number>();
-      const running = runningSourceRequests(db.$raw);
       const claimed: Array<string> = [];
       let claimedInteractive = 0;
       let claimedBackground = 0;
@@ -161,12 +160,8 @@ export async function claimDueTasks(
             continue;
           }
           const claims = sourceClaims.get(candidate.source) ?? 0;
-          const slots =
-            candidate.source === "web"
-              ? Infinity
-              : (options.perSource ?? Infinity) -
-                (running.get(candidate.source) ?? 0);
-          if (claims >= Math.min(admission.permits, slots)) continue;
+          const room = options.requestRoom?.(candidate.source) ?? Infinity;
+          if (claims >= Math.min(admission.permits, room)) continue;
         }
         const result = db.$raw
           .prepare(
@@ -297,21 +292,10 @@ function candidateSendsRequest(
   );
 }
 
-/** Tasks of each Source that may be talking to its site right now. */
-function runningSourceRequests(sqlite: Database.Database): Map<Source, number> {
-  const rows = z.array(RunningSourceSchema).parse(
-    sqlite
-      .prepare(
-        `SELECT source, COUNT(*) AS running FROM tasks
-        WHERE status = 'running' AND op IN (SELECT value FROM json_each(?))
-        GROUP BY source`,
-      )
-      .all(JSON.stringify(SOURCE_TASK_OPS)),
-  );
-  return new Map(rows.map((row) => [row.source, row.running]));
+interface ClaimCandidate extends z.infer<typeof RankedCandidateSchema> {
+  /** Found behind a full lane because it sends no request. It takes turns as a lane of its own. */
+  behindRequests: boolean;
 }
-
-type ClaimCandidate = z.infer<typeof RankedCandidateSchema>;
 
 /**
  * Reads each source and op from `tasks_next_idx`, which already holds only the first unfinished
@@ -319,7 +303,7 @@ type ClaimCandidate = z.infer<typeof RankedCandidateSchema>;
  * otherwise let a few repeatedly failing tasks win every claim and starve the rest of the queue.
  * The lane limit keeps a source that can't send yet from filling the window with its backlog.
  */
-const LANE_SQL = `
+const laneSql = (condition = "") => `
   SELECT
     tasks.id,
     tasks.save_id AS saveId,
@@ -356,6 +340,7 @@ const LANE_SQL = `
       tasks.generation_id IS NULL
       OR queue_generations.status = 'active'
     )
+    ${condition && `AND ${condition}`}
   ORDER BY ${TASK_PRIORITY_RANK}, tasks.attempts, tasks.next_run_at, tasks.created_at
   LIMIT ${CLAIM_LANE_LIMIT}`;
 
@@ -364,27 +349,45 @@ function claimCandidates(
   options: Pick<ClaimDueTasksOptions, "availableByOp" | "busySaveIds">,
   at: number,
 ): Array<ClaimCandidate> {
-  const lane = sqlite.prepare(LANE_SQL);
+  const lane = sqlite.prepare(laneSql());
+  const localLane = {
+    harvest_metadata: sqlite.prepare(laneSql(LOCAL_TASK_SQL.harvest_metadata)),
+    capture_tweet: sqlite.prepare(laneSql(LOCAL_TASK_SQL.capture_tweet)),
+  };
   const busy = JSON.stringify(options.busySaveIds ?? []);
+  const freshAfter = freshHarvestCutoff(at);
   const ops = OPS.filter((op) => (options.availableByOp[op] ?? 0) > 0);
+  const read = (source: Source, op: Op): Array<ClaimCandidate> => {
+    const rows = z
+      .array(RankedCandidateSchema)
+      .parse(lane.all({ source, op, at, busy }));
+    const first = rows.map((row) => ({ ...row, behindRequests: false }));
+    /* Requests past their Source's room keep their place, so a full lane of them would hide every task that needs none. */
+    if (rows.length < CLAIM_LANE_LIMIT) return first;
+    if (op !== "harvest_metadata" && op !== "capture_tweet") return first;
+    const parameters =
+      op === "harvest_metadata"
+        ? { source, op, at, busy, freshAfter }
+        : { source, op, at, busy };
+    const seen = new Set(rows.map((row) => row.id));
+    const local = z
+      .array(RankedCandidateSchema)
+      .parse(localLane[op].all(parameters))
+      .filter((row) => !seen.has(row.id))
+      .map((row) => ({ ...row, behindRequests: true }));
+    return [...first, ...local];
+  };
   /** A paused source starts nothing, media included, and its work keeps its place in the queue. */
   const paused = new Set(manuallyPausedSourcesSync(sqlite));
   return SOURCES.filter((source) => !paused.has(source))
-    .flatMap((source) =>
-      ops.flatMap((op) =>
-        z
-          .array(RankedCandidateSchema)
-          .parse(lane.all({ source, op, at, busy })),
-      ),
-    )
+    .flatMap((source) => ops.flatMap((op) => read(source, op)))
     .toSorted(
       (a, b) =>
         a.priorityRank - b.priorityRank ||
         a.attempts - b.attempts ||
         a.nextRunAt - b.nextRunAt ||
         a.createdAt - b.createdAt,
-    )
-    .slice(0, CLAIM_CANDIDATE_LIMIT);
+    );
 }
 
 function runningWebHostTasks(sqlite: Database.Database): Array<WebHostTask> {
@@ -470,7 +473,7 @@ function roundRobinLanes(
 ): Array<ClaimCandidate> {
   const lanes = new Map<string, Array<ClaimCandidate>>();
   for (const candidate of candidates) {
-    const key = `${candidate.source}:${candidate.op}`;
+    const key = `${candidate.source}:${candidate.op}:${candidate.behindRequests}`;
     const lane = lanes.get(key);
     if (lane) lane.push(candidate);
     else lanes.set(key, [candidate]);
