@@ -20,12 +20,24 @@ export interface SqlStatement {
 
 export interface SqlDatabase {
   prepare(sql: string): SqlStatement;
+  /** Runs the statements in one transaction, so all of them apply or none do. */
+  batch(statements: Array<SqlStatement>): Promise<Array<SqlResult>>;
 }
 
 export interface StoredObject {
   key: string;
   size: number;
 }
+
+/** An object as it stands now. Its etag changes when the object is written again. */
+export interface ObjectVersion extends StoredObject {
+  etag: string;
+}
+
+/** A condition on what a key holds when it's written. An etag of `*` means any object. */
+export type WriteCondition =
+  | { etagMatches: string }
+  | { etagDoesNotMatch: string };
 
 export interface ObjectBody extends StoredObject {
   arrayBuffer(): Promise<ArrayBuffer>;
@@ -40,8 +52,13 @@ export interface ObjectListing {
 
 export interface ObjectStore {
   get(key: string): Promise<ObjectBody | null>;
-  head(key: string): Promise<StoredObject | null>;
-  put(key: string, value: Uint8Array): Promise<StoredObject | null>;
+  head(key: string): Promise<ObjectVersion | null>;
+  /** Stores the object, or answers null and leaves the key alone when `onlyIf` doesn't hold. */
+  put(
+    key: string,
+    value: Uint8Array,
+    options?: { onlyIf?: WriteCondition },
+  ): Promise<StoredObject | null>;
   delete(keys: string | Array<string>): Promise<void>;
   list(options: {
     prefix?: string;

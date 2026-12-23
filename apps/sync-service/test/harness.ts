@@ -71,8 +71,9 @@ export function harness(
     return Response.json({ id: call.path, status: "canceled" });
   }) as typeof fetch;
 
+  const db = createSqliteDatabase(":memory:", migrations());
   const app = createApp({
-    db: createSqliteDatabase(":memory:", migrations()),
+    db,
     objects,
     mail: { sendCode: async (email, code) => void codes.push({ email, code }) },
     billing: options.unbilled
@@ -155,6 +156,7 @@ export function harness(
     clock,
     codes,
     stripeCalls,
+    db,
     objects,
     /** What memory storage holds, for tests that look at the bytes. Empty with folder storage. */
     stored: memory.objects,
