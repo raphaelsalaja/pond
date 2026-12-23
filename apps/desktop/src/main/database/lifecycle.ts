@@ -7,6 +7,7 @@ import { dismissalsFile, readDismissals } from "../core/duplicates/dismissals";
 import { backfillFontActivationIndex } from "../core/font-activation";
 import { hydrateOrganizationBundle } from "../core/organization-bundle";
 import { syncSeparateRelations } from "../core/relations/save-relations";
+import { trimSyncActions } from "../core/sync-actions-ring";
 import { hydrateTagsBundle } from "../core/tags-bundle";
 import { backfillVecBatch, pruneStaleVecRows } from "../core/vec-index";
 import { readOrCreateLibraryId } from "../lib/library-id";
@@ -109,6 +110,18 @@ function scheduleDataMigrations(
   sqlite: Database.Database,
   vectorEnabled: boolean,
 ): void {
+  /** Clears what an older Pond left past the ring, in short steps; the insert trigger keeps up from here. */
+  const trimChangeLog = (): void => {
+    if (!sqlite.open || cachedPond?.$raw !== sqlite) return;
+    try {
+      const more = labelWork("change-log-trim", () => trimSyncActions(sqlite));
+      if (more) setImmediate(trimChangeLog);
+    } catch (error) {
+      log.warn("[pond db] change log trim failed", error);
+    }
+  };
+  setImmediate(trimChangeLog);
+
   setImmediate(() => {
     if (!sqlite.open || cachedPond?.$raw !== sqlite) return;
     try {
