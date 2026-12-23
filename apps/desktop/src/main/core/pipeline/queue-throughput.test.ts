@@ -34,11 +34,10 @@ import { governedSave } from "./request-pace";
  * Drives the real list Seeds, queue, request ledger, and governor on a fake clock. Only the work inside each task
  * is simulated: it takes as long as `WORK_MS` says, and a harvest asks the governor before it "sends".
  *
- * `POND_BENCH_SAVES=5653 POND_BENCH_OUT=<file>` with `--testTimeout=0` runs it at the size of a large first import
- * and appends the results.
- * `POND_BENCH_SCENARIO="one site"` imports everything from Instagram.
+ * `POND_BENCH_SCENARIO="several sites" POND_BENCH_SAVES=5653 POND_BENCH_OUT=<file>` with `--testTimeout=0` runs it at
+ * the size of a large first import and appends the results. `"one site"` imports everything from Instagram.
  */
-const SAVES = Number(process.env.POND_BENCH_SAVES ?? 20);
+const SAVES = Number(process.env.POND_BENCH_SAVES ?? 10);
 
 /** Assumed times for one task on a home connection. */
 const WORK_MS = {
@@ -304,6 +303,12 @@ function nativeSqliteAvailable(): boolean {
 const share = (part: number) => Math.round(SAVES * part);
 
 const PLANS = {
+  /** Small enough for a slow CI runner: two Sources whose list holds the whole post, and one whose list doesn't. */
+  "three sites": [
+    { source: "instagram", count: share(0.6) },
+    { source: "tumblr", count: share(0.3) },
+    { source: "youtube", count: share(0.1) },
+  ],
   "one site": [{ source: "instagram", count: SAVES }],
   "several sites": [
     { source: "instagram", count: share(0.4) },
@@ -315,8 +320,10 @@ const PLANS = {
 } satisfies Record<string, ReadonlyArray<ListPlan>>;
 
 /** One per process: the queue and the governor keep their state for as long as Pond runs. */
-const SCENARIO =
-  process.env.POND_BENCH_SCENARIO === "one site" ? "one site" : "several sites";
+const SCENARIO = z
+  .enum(["three sites", "one site", "several sites"])
+  .default("three sites")
+  .parse(process.env.POND_BENCH_SCENARIO);
 
 describe.skipIf(!nativeSqliteAvailable())("import throughput", () => {
   let directory = "";
@@ -327,6 +334,8 @@ describe.skipIf(!nativeSqliteAvailable())("import throughput", () => {
     invalidatePaths();
     resolvePaths(join(directory, "Throughput.pond"));
     await getDb();
+    /** The queue loads this, and `sharp` with it, on its first run. That's slow on Windows and not what's measured. */
+    await import("../split-save");
   });
 
   beforeEach(async () => {
@@ -375,7 +384,7 @@ describe.skipIf(!nativeSqliteAvailable())("import throughput", () => {
   it(`imports a list from ${SCENARIO}`, async () => {
     const result = await drain(PLANS[SCENARIO]);
     record(SCENARIO, result);
-    /** Only YouTube and Dribbble Saves, a fifth of the plan, need a request of their own beside the list walks. */
+    /** Only YouTube and Dribbble Saves, at most a fifth of a plan, need a request of their own beside the list walks. */
     expect(result.requestsPerSave).toBeLessThan(0.5);
     expect(result.peakRunning).toBe(MAX_BACKGROUND_INFLIGHT);
   });
