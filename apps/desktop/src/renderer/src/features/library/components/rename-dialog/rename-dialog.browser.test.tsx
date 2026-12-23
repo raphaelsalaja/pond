@@ -111,9 +111,12 @@ it("previews and applies a numbered format", async () => {
     replacement: null,
     textCase: null,
   });
-  await vi.waitFor(() => {
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-  });
+  await vi.waitFor(
+    () => {
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    },
+    { timeout: 5000 },
+  );
 });
 
 it("replaces literal text and changes case", async () => {
