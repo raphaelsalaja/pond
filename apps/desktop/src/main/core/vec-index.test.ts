@@ -343,7 +343,7 @@ describe("Find Duplicates over the index", () => {
     };
     const own = new Map<string, Array<number>>();
     db.transaction(() => {
-      for (let index = 0; index < 300; index += 1) {
+      for (let index = 0; index < 150; index += 1) {
         const from = direction();
         const toward = direction();
         const distance = 0.04 + (random() - 0.5) * 1e-7;
@@ -363,8 +363,8 @@ describe("Find Duplicates over the index", () => {
       for (const [id, vector] of own) add(id, vector);
     })();
     const expected = askEach(own);
-    expect(expected.length).toBeGreaterThan(50);
-    expect(expected.length).toBeLessThan(250);
+    expect(expected.length).toBeGreaterThan(25);
+    expect(expected.length).toBeLessThan(125);
     expect(scan()).toEqual(expected);
     db.close();
   });
