@@ -137,6 +137,23 @@ function retryingReason(row: DownloadRow, now: number): string {
   return joined(lead, nextAttempt(row));
 }
 
+/** Named only for a backlog longer than an hour's requests, which can otherwise look stuck for days. */
+function backlogLeft(gate: QueueSourceGate): string | null {
+  if (gate.waiting <= gate.maxPerHour) return null;
+  const perDay = Math.min(gate.maxPerDay, gate.maxPerHour * 24);
+  const left =
+    gate.waiting > perDay
+      ? formatPlural(Math.ceil(gate.waiting / perDay), {
+          one: "day",
+          other: "days",
+        })
+      : formatPlural(Math.ceil(gate.waiting / gate.maxPerHour), {
+          one: "hour",
+          other: "hours",
+        });
+  return `About ${left} left for all ${formatNumber(gate.waiting)} waiting.`;
+}
+
 function budgetReason(
   row: DownloadRow,
   source: string,
@@ -144,23 +161,33 @@ function budgetReason(
   now: number,
 ): string {
   if (gate?.remainingDaily === 0) {
-    return withResume(
-      `Daily download limit reached (${formatNumber(gate.maxPerDay)}/day).`,
-      row.nextRunAt,
-      now,
+    return joined(
+      withResume(
+        `Daily download limit reached (${formatNumber(gate.maxPerDay)}/day).`,
+        row.nextRunAt,
+        now,
+      ),
+      backlogLeft(gate),
     );
   }
   if (gate?.remainingHourly === 0) {
-    return withResume(
-      `Hourly download limit reached (${formatNumber(gate.maxPerHour)}/hour).`,
-      row.nextRunAt,
-      now,
+    return joined(
+      withResume(
+        `Hourly download limit reached (${formatNumber(gate.maxPerHour)}/hour).`,
+        row.nextRunAt,
+        now,
+      ),
+      backlogLeft(gate),
     );
   }
   if (errorClass(row.lastError) === "rate_limit") {
     return withResume(`${source} is limiting requests.`, row.nextRunAt, now);
   }
   return withResume(`${source} download limit reached.`, row.nextRunAt, now);
+}
+
+function isBudgetSpent(gate: QueueSourceGate | null | undefined): boolean {
+  return gate?.remainingHourly === 0 || gate?.remainingDaily === 0;
 }
 
 function breakerReason(
@@ -270,6 +297,14 @@ export function downloadStatusReason(
     case "running":
       return runningReason(row);
     case "waiting":
+      if (row.op === "harvest_metadata" && isBudgetSpent(context.gate)) {
+        return budgetReason(
+          { ...row, nextRunAt: null },
+          source,
+          context.gate,
+          context.now,
+        );
+      }
       return "Queued. Starts when a download slot opens.";
     case "retrying":
       return retryingReason(row, context.now);

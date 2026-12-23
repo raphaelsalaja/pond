@@ -19,6 +19,11 @@ export interface MarkedRefPage {
   };
 }
 
+interface MarkedListEntry extends ListEntry {
+  /** What the item harvest would read from the same ref. */
+  page: MarkedRefPage;
+}
+
 /** Runs inside the page, so the library walk and the item harvest read one ref shape the same way. */
 export function inPageMarkedNormalize(validators: BrowserValidators) {
   /** Seeded media and avatars come back as paths on marked.dev. */
@@ -81,12 +86,13 @@ export function inPageMarkedNormalize(validators: BrowserValidators) {
     return page;
   }
 
-  function refEntry(ref: MarkedRef): ListEntry {
+  function refEntry(ref: MarkedRef): MarkedListEntry {
     const page = refPage(ref);
-    const entry: ListEntry = {
+    const entry: MarkedListEntry = {
       sourceId: ref.id,
       url: `https://marked.dev/ref/${ref.id}`,
       listKinds: ["saved"],
+      page,
     };
     if (ref.save?.createdAt) entry.savedAt = ref.save.createdAt;
     if (page.title) entry.title = page.title;

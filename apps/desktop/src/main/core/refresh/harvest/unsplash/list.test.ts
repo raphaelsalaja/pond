@@ -110,6 +110,24 @@ describe("Unsplash bookmarks walk", () => {
       ],
       mediaType: "image",
       listKinds: ["saved"],
+      page: {
+        title: "fashion-oriented office retro aesthetics photo with two women",
+        description:
+          "fashion-oriented office retro aesthetics photo with two women",
+        author: "@lishakov",
+        mediaUrls: [
+          {
+            url: "https://plus.unsplash.com/premium_photo-p_1H2gI1-KA?ixid=NHwxMjA3fDA&ixlib=rb-4.1.0",
+            type: "image",
+          },
+        ],
+        meta: {
+          authorName: "Andrej Lišakov",
+          authorAvatar: "https://images.unsplash.com/profile-1",
+          authorUrl: "https://unsplash.com/@lishakov",
+          publishedAt: "2025-10-24T15:47:41Z",
+        },
+      },
     });
   });
 

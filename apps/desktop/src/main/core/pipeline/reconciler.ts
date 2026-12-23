@@ -1,4 +1,5 @@
 import { CANCEL_REASON, OPS, SKIP_REASON, saves, tasks } from "@pond/schema/db";
+import type { Source } from "@pond/schema/db";
 import type {
   PipelineTaskAttemptEvent,
   PipelineTaskEvent,
@@ -25,6 +26,7 @@ import {
   MAX_BACKGROUND_INFLIGHT,
   MAX_GLOBAL_INFLIGHT,
   MAX_INTERACTIVE_INFLIGHT,
+  MAX_REQUESTS_PER_SOURCE,
   metrics,
   ORPHAN_SWEEP_INTERVAL_MS,
   PER_OP_CONCURRENCY,
@@ -96,6 +98,8 @@ const inflightByOp = {
 };
 let inflightGlobal = 0;
 let inflightInteractive = 0;
+/** Tasks running now that may be talking to their Source's site. */
+const inflightRequests = new Map<Source, number>();
 const pendingWork = new Set<Promise<unknown>>();
 function track<T>(work: Promise<T>): Promise<T> {
   const settled = work.then(
@@ -417,6 +421,12 @@ async function tick(): Promise<void> {
   }
 }
 
+/** The web Source reads many sites, so it is limited per host instead. */
+function requestRoom(source: Source): number {
+  if (source === "web") return Infinity;
+  return MAX_REQUESTS_PER_SOURCE - (inflightRequests.get(source) ?? 0);
+}
+
 async function claimAndDispatch(): Promise<void> {
   if (!started || paused) return;
   if (Date.now() >= nextOrphanSweepAt) {
@@ -479,6 +489,7 @@ async function claimAndDispatch(): Promise<void> {
       MAX_BACKGROUND_INFLIGHT - (inflightGlobal - inflightInteractive),
     ),
     availableByOp,
+    requestRoom,
     busySaveIds: savesWithRunningIngest(),
   });
   if (due.length === 0) return;
@@ -505,6 +516,13 @@ async function dispatchTask(task: DueTask): Promise<void> {
   const leaseToken = task.leaseToken;
   if (!leaseToken) return;
   const interactive = isInteractiveTask(task);
+  const requests = isSourceTask(task.op) && !task.local;
+  const countRequest = (change: number) => {
+    if (!requests) return;
+    const running = inflightRequests.get(task.source) ?? 0;
+    inflightRequests.set(task.source, running + change);
+  };
+  countRequest(1);
   inflightByOp[task.op]++;
   inflightGlobal++;
   if (interactive) inflightInteractive++;
@@ -603,7 +621,7 @@ async function dispatchTask(task: DueTask): Promise<void> {
       return;
     }
     metrics.tasksCompleted++;
-    if (isSourceTask(task.op)) noteSuccess(task.source, leaseToken);
+    if (requests) noteSuccess(task.source, leaseToken);
     await maybeFinalizeSave(task.saveId);
     await completeQueueGenerationIfSettled(task.generationId);
     activity.finish("completed");
@@ -626,6 +644,7 @@ async function dispatchTask(task: DueTask): Promise<void> {
     clearInterval(heartbeat);
     controller.signal.removeEventListener("abort", stopActivity);
     untrackRunningIngest(task.id);
+    countRequest(-1);
     inflightByOp[task.op]--;
     inflightGlobal--;
     if (interactive) inflightInteractive--;

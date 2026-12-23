@@ -1,5 +1,6 @@
 import type { JsonValue } from "@pond/schema/json";
 import { describe, expect, it } from "vitest";
+import { captureFromBlock } from "./api";
 import { arenaAccessToken, readArenaBlocks } from "./list";
 import type { ArenaGet } from "./list";
 
@@ -171,6 +172,76 @@ describe("Are.na block pages", () => {
       "/v3/groups/studio/contents",
     ]);
     expect(ids(result)).toEqual(["7"]);
+  });
+
+  it("keeps the whole block a list returned, as the single-block API would read it", async () => {
+    const shared = {
+      id: 29_774_986,
+      title: "An Accumulation of Information",
+      created_at: "2024-08-03T00:29:33Z",
+      comment_count: 1,
+      source: { url: "https://gallery98.org/2022/group-show/" },
+    };
+    const image = "https://d2w9rnfcy7mm78.cloudfront.net/29774986/original.jpg";
+    const avatar = "https://static.avatars.are.na/17/large.png";
+    const listed = {
+      ...shared,
+      base_type: "Block",
+      type: "Image",
+      state: "available",
+      description: { markdown: "Lawrence Weiner", html: "<p>Weiner</p>" },
+      content: null,
+      image: { src: image, width: 2048, height: 1372, small: { src: "s" } },
+      user: { id: 17, name: "Damon", slug: "damon", avatar },
+    };
+    const text = {
+      ...listed,
+      id: 2,
+      type: "Text",
+      title: null,
+      source: null,
+      image: null,
+      description: null,
+      content: { markdown: "Any fact becomes important." },
+    };
+    const { get } = client({
+      "/v3/users/ada/contents?page=1": json(
+        page([], false, [
+          listed,
+          text,
+          { ...listed, id: 3, type: "Link" },
+          { ...listed, id: 4, state: "processing" },
+          { ...listed, id: 5, image: null },
+        ]),
+      ),
+    });
+
+    const result = await readArenaBlocks(
+      { accountKey: "ada", knownIds: [] },
+      get,
+    );
+
+    const captures = result.ok ? result.entries.map((e) => e.capture) : [];
+    expect(captures).toHaveLength(5);
+    expect(captures[0]).toEqual(
+      captureFromBlock({
+        ...shared,
+        class: "Image",
+        description: "Lawrence Weiner",
+        content: "",
+        image: { original: { url: image, width: 2048, height: 1372 } },
+        user: { full_name: "Damon", slug: "damon", avatar },
+      }),
+    );
+    expect(captures[1]).toMatchObject({
+      url: "https://www.are.na/block/2",
+      title: "Untitled",
+      description: "Any fact becomes important.",
+      author: { name: "Damon" },
+      media: [],
+      extras: { blockClass: "Text" },
+    });
+    expect(captures.slice(2)).toEqual([undefined, undefined, undefined]);
   });
 
   it("asks for a sign-in when the contents API rejects the session", async () => {

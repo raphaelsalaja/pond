@@ -16,9 +16,15 @@ interface SourceRequestUsage {
   daily: number;
 }
 
+interface SourceBacklog {
+  source: Source;
+  waiting: number;
+}
+
 function summarize(
   gate: StoredSourceGate,
   usage: SourceRequestUsage | undefined,
+  waiting: number,
 ): QueueSourceGate {
   const rate = syncConfigFor(gate.source).rate;
   return {
@@ -30,6 +36,7 @@ function summarize(
     remainingDaily: Math.max(0, rate.maxPerDay - (usage?.daily ?? 0)),
     maxPerHour: rate.maxPerHour,
     maxPerDay: rate.maxPerDay,
+    waiting,
     recoveryProbe: gate.state === "half_open" && gate.probeLeaseToken !== null,
   };
 }
@@ -38,8 +45,10 @@ function summarize(
 export function summarizeSourceGates(
   gates: ReadonlyArray<StoredSourceGate>,
   usage: ReadonlyArray<SourceRequestUsage>,
+  backlog: ReadonlyArray<SourceBacklog> = [],
 ): Array<QueueSourceGate> {
   const bySource = new Map(usage.map((row) => [row.source, row]));
+  const waiting = new Map(backlog.map((row) => [row.source, row.waiting]));
   const listed = new Set(gates.map((gate) => gate.source));
   const capped = usage.flatMap((row) => {
     if (listed.has(row.source)) {
@@ -54,13 +63,16 @@ export function summarizeSourceGates(
         probeLeaseToken: null,
       },
       row,
+      waiting.get(row.source) ?? 0,
     );
     return gate.remainingHourly === 0 || gate.remainingDaily === 0
       ? [gate]
       : [];
   });
   return [
-    ...gates.map((gate) => summarize(gate, bySource.get(gate.source))),
+    ...gates.map((gate) =>
+      summarize(gate, bySource.get(gate.source), waiting.get(gate.source) ?? 0),
+    ),
     ...capped,
   ];
 }

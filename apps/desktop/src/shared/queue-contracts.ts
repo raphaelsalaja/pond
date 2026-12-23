@@ -27,6 +27,8 @@ export const QueueSourceGateSchema = z.object({
   remainingDaily: z.number(),
   maxPerHour: z.number(),
   maxPerDay: z.number(),
+  /** Saves still waiting for the request that reads their post. */
+  waiting: z.number(),
   recoveryProbe: z.boolean(),
 });
 export type QueueSourceGate = z.infer<typeof QueueSourceGateSchema>;

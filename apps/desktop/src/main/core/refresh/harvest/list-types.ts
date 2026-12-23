@@ -1,4 +1,5 @@
 import type { ListKind, MediaType } from "@pond/schema/db";
+import type { Capture } from "@pond/schema/raw";
 
 export interface ListHarvestArgs {
   knownIds: Array<string>;
@@ -24,6 +25,8 @@ export interface ListEntry {
   listKinds?: Array<ListKind>;
   /** Import collections the entry was found in, so sync can file it into matching Folders. */
   collectionIds?: Array<string>;
+  /** Set only when the list returned everything a single-post harvest reads, so the Save needs no request of its own. */
+  capture?: Capture;
 }
 
 /** Where a list read was turned away, and by what. Holds nothing that identifies the Account, so it can go in the log. */

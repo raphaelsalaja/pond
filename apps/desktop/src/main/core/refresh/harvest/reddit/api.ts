@@ -153,7 +153,10 @@ async function harvestRedditListingJson(
     let pageFresh = 0;
     for (const entry of pageData.entries) {
       if (!known.has(entry.sourceId)) pageFresh += 1;
-      entries.push(entry);
+      entries.push({
+        ...entry,
+        capture: captureFromEntry(entry, entry.sourceId),
+      });
     }
     if (earlyStopEnabled && pageData.entries.length > 0 && pageFresh === 0) {
       knownPageStreak += 1;

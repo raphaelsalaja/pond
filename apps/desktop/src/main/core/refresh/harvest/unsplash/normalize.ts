@@ -19,6 +19,11 @@ export interface UnsplashAssetPage {
   };
 }
 
+interface UnsplashListEntry extends ListEntry {
+  /** What the item harvest would read from the same asset. */
+  page: UnsplashAssetPage;
+}
+
 /** Runs inside the page, so the list walk and the item harvest read one asset shape the same way. */
 export function inPageUnsplashNormalize(validators: BrowserValidators) {
   async function readAsset(res: Response): Promise<UnsplashAsset | null> {
@@ -26,11 +31,12 @@ export function inPageUnsplashNormalize(validators: BrowserValidators) {
     return asset.success ? asset.data : null;
   }
 
-  function assetEntry(asset: UnsplashAsset): ListEntry {
-    const entry: ListEntry = {
+  function assetEntry(asset: UnsplashAsset): UnsplashListEntry {
+    const entry: UnsplashListEntry = {
       sourceId: asset.id,
       url: `https://unsplash.com/photos/${asset.id}`,
       listKinds: ["saved"],
+      page: assetPage(asset),
     };
     if (asset.alt_description) entry.title = asset.alt_description;
     if (asset.description) entry.description = asset.description;

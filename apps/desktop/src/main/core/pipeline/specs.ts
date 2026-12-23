@@ -264,6 +264,20 @@ export function resolveYtDlpTarget(
   return save.url;
 }
 
+const DIRECT_VIDEO_EXTENSIONS = new Set([".mp4", ".webm", ".mov", ".m4v"]);
+
+/** Whether the media download can fetch the video itself. Any other video needs yt-dlp, which opens the post. */
+export function hasDirectVideoExtension(url: string): boolean {
+  try {
+    const path = new URL(url).pathname.toLowerCase();
+    const dot = path.lastIndexOf(".");
+    if (dot === -1) return false;
+    return DIRECT_VIDEO_EXTENSIONS.has(path.slice(dot));
+  } catch {
+    return false;
+  }
+}
+
 export function countCaptureVideos(rawJson: RawJson | null): number {
   return walkCaptureMedia(rawJson?.capture).filter((m) => m.type === "video")
     .length;

@@ -83,6 +83,7 @@ describe("savee normalize", () => {
         },
       ],
       mediaType: "image",
+      capture: item && captureFromItem(item),
     });
   });
 

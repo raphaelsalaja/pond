@@ -281,6 +281,7 @@ describe("Library Health categories", () => {
               remainingDaily: 10,
               maxPerHour: 40,
               maxPerDay: 600,
+              waiting: 0,
               recoveryProbe: false,
             },
           },

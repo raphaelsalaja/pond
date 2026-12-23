@@ -89,7 +89,11 @@ function mediaOf(item: SaveeItem): CaptureMedia | null {
 }
 
 export function itemEntry(item: SaveeItem): ListEntry {
-  const entry: ListEntry = { sourceId: item.shortID, url: itemUrl(item) };
+  const entry: ListEntry = {
+    sourceId: item.shortID,
+    url: itemUrl(item),
+    capture: captureFromItem(item),
+  };
   if (item.createdAt) entry.savedAt = item.createdAt;
   if (item.name) entry.title = item.name;
   const media = mediaOf(item);

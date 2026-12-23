@@ -151,13 +151,7 @@ async function inPageUnsplashBookmarks(
       }
       entries.push(entry);
     }
-    Object.assign(globalThis, {
-      __pondHarvestPartial: entries.map((e) => ({
-        sourceId: e.sourceId,
-        url: e.url,
-        listKinds: e.listKinds,
-      })),
-    });
+    Object.assign(globalThis, { __pondHarvestPartial: entries });
     globalThis.__pondHarvestCursor = String(page + 1);
     report("page", page);
 

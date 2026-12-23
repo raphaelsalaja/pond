@@ -16,7 +16,7 @@ import { captureFromSource } from "../../refresh/harvest/capture";
 import { narrowToSplit, postSourceId } from "../../split-save-plan";
 import { extractorFor, resolveExtractor } from "../extractors";
 import type { Capture, RawJson } from "../extractors/types";
-import { isFreshHarvest } from "../harvest-freshness";
+import { holdsHarvest } from "../harvest-freshness";
 import { applyImportFilter, applyListFilter } from "../import-filter";
 import { maxAttemptsFor } from "../specs";
 import { saveAuthorFrom, withYtdlpAuthor } from "../ytdlp-author";
@@ -44,11 +44,8 @@ export async function runHarvestMetadata(
   const save = await readSave(saveId);
   if (!save) return;
 
-  if (!payload.force && isFreshHarvest(save.rawJson)) {
-    log.debug(
-      "[pond pipeline:harvest] fresh capture present, skipping",
-      saveId,
-    );
+  if (!payload.force && holdsHarvest(save.rawJson)) {
+    log.debug("[pond pipeline:harvest] capture present, skipping", saveId);
     await applyImportFilter(save);
     return;
   }

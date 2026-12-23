@@ -1,5 +1,5 @@
-import { deletedSourceIds, saves, tasks } from "@pond/schema/db";
-import type { SaveStatus, TaskStatus } from "@pond/schema/db";
+import { CANCEL_REASON, deletedSourceIds, saves, tasks } from "@pond/schema/db";
+import type { Op, SaveStatus, TaskStatus } from "@pond/schema/db";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import { wrapSqlite } from "../../database/client";
@@ -8,6 +8,7 @@ import { rememberDeletedSource } from "../deleted-sources";
 import { isHealableSave } from "../pipeline/healable-saves";
 import {
   forgetRevivedDeletions,
+  loadListRecovery,
   loadSyncRecovery,
   pickRecovery,
 } from "./sync-recovery";
@@ -41,9 +42,14 @@ function library() {
       sourceId: string,
       status: SaveStatus,
       opts: {
-        tasks?: ReadonlyArray<{ status: TaskStatus; attempts: number }>;
+        tasks?: ReadonlyArray<{
+          status: TaskStatus;
+          attempts: number;
+          op?: Op;
+          lastError?: string;
+        }>;
         trashed?: boolean;
-        source?: "twitter" | "threads";
+        source?: "twitter" | "threads" | "instagram";
       } = {},
     ) {
       const source = opts.source ?? "twitter";
@@ -64,10 +70,11 @@ function library() {
             id: `task-${taskId}`,
             saveId: `${source}-${sourceId}`,
             source,
-            op: taskId % 2 === 0 ? "fetch_blobs" : "capture_tweet",
+            op: task.op ?? (taskId % 2 === 0 ? "fetch_blobs" : "capture_tweet"),
             status: task.status,
             attempts: task.attempts,
-            lastError: task.attempts > 0 ? "no tweet data" : null,
+            lastError:
+              task.lastError ?? (task.attempts > 0 ? "no tweet data" : null),
           })
           .run();
       }
@@ -123,6 +130,49 @@ describe.skipIf(!nativeSqliteAvailable())("seeded sync recovery", () => {
     expect(isHealableSave(lib.db, "twitter-healthy")).toBe(false);
     expect(isHealableSave(lib.db, "twitter-working")).toBe(false);
     expect(isHealableSave(lib.db, "twitter-trashed")).toBe(false);
+  });
+
+  it("heals waiting and failed Saves from a list, but not posts someone deleted or canceled while they waited", () => {
+    const lib = library();
+    const source = "instagram" as const;
+    lib.save("waiting", "ingesting", {
+      source,
+      tasks: [{ op: "harvest_metadata", status: "deferred", attempts: 0 }],
+    });
+    lib.save("failed", "failed", {
+      source,
+      tasks: [{ op: "harvest_metadata", status: "dead", attempts: 5 }],
+    });
+    lib.save("canceled", "failed", {
+      source,
+      tasks: [
+        {
+          op: "harvest_metadata",
+          status: "cancelled",
+          attempts: 0,
+          lastError: CANCEL_REASON,
+        },
+      ],
+    });
+    lib.save("trashed", "ingesting", {
+      source,
+      trashed: true,
+      tasks: [{ op: "harvest_metadata", status: "pending", attempts: 0 }],
+    });
+    rememberDeletedSource(lib.db, {
+      source,
+      sourceId: "deleted",
+      status: "ingesting",
+      rawJson: null,
+    });
+
+    expect(loadSyncRecovery(lib.db, source).revivable).toEqual(
+      new Set(["deleted"]),
+    );
+    expect(loadListRecovery(lib.db, source)).toEqual({
+      healable: new Set(["waiting", "failed"]),
+      revivable: new Set(),
+    });
   });
 
   it("keeps a tombstone incomplete only while every deletion was of a Save without a Capture", () => {

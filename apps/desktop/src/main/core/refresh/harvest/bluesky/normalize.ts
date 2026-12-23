@@ -76,6 +76,7 @@ export function postEntry(
     url: postUrl(post.author.handle, post.uri),
     author: `@${post.author.handle}`,
     listKinds: ["liked"],
+    capture: captureFromPost(post),
   };
   if (likedAt) entry.savedAt = likedAt;
   if (post.record.text) entry.description = post.record.text;
