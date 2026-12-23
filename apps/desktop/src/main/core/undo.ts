@@ -39,6 +39,8 @@ export function createUndoHistory(
   const undoStack: Array<UndoStep> = [];
   const redoStack: Array<UndoStep> = [];
   let epoch = 0;
+  /** How many changes were ever recorded, to tell when one lands while a step commits. */
+  let recorded = 0;
   let commandTail = Promise.resolve();
   function serialize<T>(operation: () => Promise<T>): Promise<T> {
     const result = commandTail.then(settled).then(operation);
@@ -48,8 +50,19 @@ export function createUndoHistory(
     );
     return result;
   }
+  /** Puts a step back in the undo stack, below any change recorded since `since`. */
+  function restore(step: UndoStep, since: number): void {
+    const newer = Math.min(recorded - since, undoStack.length);
+    undoStack.splice(undoStack.length - newer, 0, step);
+    if (undoStack.length > MAX_HISTORY) undoStack.shift();
+  }
+  /** Keeps a step for Redo, unless a change recorded since `since` already cleared Redo. */
+  function keepForRedo(step: UndoStep, since: number): void {
+    if (recorded === since) redoStack.push(step);
+  }
   async function revert(step: UndoStep): Promise<boolean> {
     const started = epoch;
+    const since = recorded;
     try {
       await commit(
         [...step.transactions].reverse().map((item) => {
@@ -61,16 +74,17 @@ export function createUndoHistory(
         }),
       );
       await runEffect(step.effects?.undo);
-      if (epoch === started) redoStack.push(step);
+      if (epoch === started) keepForRedo(step, since);
       return true;
     } catch (error) {
       log.warn("[pond undo] failed", error);
-      if (epoch === started) undoStack.push(step);
+      if (epoch === started) restore(step, since);
       return false;
     }
   }
   async function reapply(step: UndoStep): Promise<boolean> {
     const started = epoch;
+    const since = recorded;
     try {
       await commit(
         step.transactions.map((item) => ({
@@ -79,11 +93,11 @@ export function createUndoHistory(
         })),
       );
       await runEffect(step.effects?.redo);
-      if (epoch === started) undoStack.push(step);
+      if (epoch === started) restore(step, since);
       return true;
     } catch (error) {
       log.warn("[pond redo] failed", error);
-      if (epoch === started) redoStack.push(step);
+      if (epoch === started) keepForRedo(step, since);
       return false;
     }
   }
@@ -110,6 +124,7 @@ export function createUndoHistory(
         return null;
       }
       const id = createId();
+      recorded += 1;
       undoStack.push({
         id,
         transactions: structuredClone(transactions),

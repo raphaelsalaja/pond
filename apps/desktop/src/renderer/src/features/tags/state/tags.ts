@@ -54,18 +54,23 @@ async function load(): Promise<ReadonlyArray<TagRow>> {
   if (tagsStore.state.loaded) return tagsStore.state.rows;
   if (inflight) return inflight;
   dirtyWhileLoading = false;
-  inflight = (async () => {
-    const rows = TagRowsSchema.parse(await window.pond.query("tags.list", {}));
-    const normalised = rows.filter((r): r is TagRow => r !== null).sort(byName);
-    setRows(normalised);
-    inflight = null;
-    if (dirtyWhileLoading) {
-      dirtyWhileLoading = false;
-      scheduleRefetch();
-    }
-    return normalised;
-  })();
-  return inflight;
+  const request = fetchRows().finally(() => {
+    /** Cleared on failure too, so the next load asks again. */
+    if (inflight === request) inflight = null;
+  });
+  inflight = request;
+  return request;
+}
+
+async function fetchRows(): Promise<ReadonlyArray<TagRow>> {
+  const rows = TagRowsSchema.parse(await window.pond.query("tags.list", {}));
+  const normalised = rows.filter((r): r is TagRow => r !== null).sort(byName);
+  setRows(normalised);
+  if (dirtyWhileLoading) {
+    dirtyWhileLoading = false;
+    scheduleRefetch();
+  }
+  return normalised;
 }
 
 function scheduleRefetch(): void {
@@ -140,7 +145,10 @@ function ensureSubscribed(): void {
 export function useTags(): ReadonlyArray<TagRow> {
   useEffect(() => {
     ensureSubscribed();
-    void load();
+    void load().catch((cause: unknown) => {
+      // oxlint-disable-next-line no-console -- nothing to tell the person: the next view that shows tags loads them again
+      console.warn("[pond tags] loading tags failed", cause);
+    });
   }, []);
   return useSelector(tagsStore, (s) => s.rows);
 }

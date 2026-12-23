@@ -157,6 +157,38 @@ describe("file lock", () => {
     await expect(readFile(`${path}.takeover`)).rejects.toThrow();
   });
 
+  it("lets one process at a time in when several find an abandoned takeover", async () => {
+    let most = 0;
+    /** Removals overlap in a different order each round. */
+    for (let round = 0; round < 10; round += 1) {
+      const path = await lockPath();
+      await writeFile(path, `${exited} left-behind`);
+      await writeFile(`${path}.takeover`, `${exited} taking-over`);
+      let removals = 0;
+      const removeFile = async (file: string) => {
+        removals += 1;
+        await sleep((removals * (round + 3)) % 25);
+        await rm(file, { force: true });
+      };
+      let holders = 0;
+      const hold = () =>
+        withFileLock(
+          path,
+          async () => {
+            holders += 1;
+            most = Math.max(most, holders);
+            await sleep(15);
+            holders -= 1;
+          },
+          { removeFile },
+        );
+      await Promise.all([hold(), hold(), hold(), hold(), hold()]);
+      await expect(readFile(path)).rejects.toThrow();
+      await expect(readFile(`${path}.takeover`)).rejects.toThrow();
+    }
+    expect(most).toBe(1);
+  });
+
   it("takes over a lock older than any real write", async () => {
     const path = await lockPath();
     await writeFile(path, `${process.ppid} stuck`);

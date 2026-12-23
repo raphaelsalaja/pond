@@ -56,20 +56,25 @@ async function load(): Promise<ReadonlyArray<TagGroupRow>> {
   if (tagGroupsStore.state.loaded) return tagGroupsStore.state.rows;
   if (inflight) return inflight;
   dirtyWhileLoading = false;
-  inflight = (async () => {
-    const rows = TagGroupRowsSchema.parse(
-      await window.pond.query("tagGroups.list", {}),
-    );
-    const normalised = rows.filter((r): r is TagGroupRow => r !== null);
-    setRows(normalised);
-    inflight = null;
-    if (dirtyWhileLoading) {
-      dirtyWhileLoading = false;
-      scheduleRefetch();
-    }
-    return tagGroupsStore.state.rows;
-  })();
-  return inflight;
+  const request = fetchRows().finally(() => {
+    /** Cleared on failure too, so the next load asks again. */
+    if (inflight === request) inflight = null;
+  });
+  inflight = request;
+  return request;
+}
+
+async function fetchRows(): Promise<ReadonlyArray<TagGroupRow>> {
+  const rows = TagGroupRowsSchema.parse(
+    await window.pond.query("tagGroups.list", {}),
+  );
+  const normalised = rows.filter((r): r is TagGroupRow => r !== null);
+  setRows(normalised);
+  if (dirtyWhileLoading) {
+    dirtyWhileLoading = false;
+    scheduleRefetch();
+  }
+  return tagGroupsStore.state.rows;
 }
 
 let refetchScheduled = false;
@@ -148,7 +153,10 @@ function ensureSubscribed(): void {
 export function useTagGroups(): ReadonlyArray<TagGroupRow> {
   useEffect(() => {
     ensureSubscribed();
-    void load();
+    void load().catch((cause: unknown) => {
+      // oxlint-disable-next-line no-console -- nothing to tell the person: the next view that shows tags loads them again
+      console.warn("[pond tags] loading tag groups failed", cause);
+    });
   }, []);
   return useSelector(tagGroupsStore, (s) => s.rows);
 }

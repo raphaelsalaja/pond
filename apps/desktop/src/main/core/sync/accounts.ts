@@ -8,7 +8,7 @@ import { session } from "electron";
 import log from "electron-log/main.js";
 import { ulid } from "ulid";
 import { removeMymindCredential } from "../mymind/credentials";
-import { getPrefs, setPrefs } from "../prefs";
+import { getPrefs, updateSyncPrefs } from "../prefs";
 import { cancelSync } from "./sync-status";
 
 export const LEGACY_PARTITION = "persist:pond-scrapers";
@@ -190,9 +190,9 @@ async function writeAccounts(
     accounts: Record<string, ConnectedAccount>,
   ) => Record<string, ConnectedAccount>,
 ): Promise<void> {
-  const prefs = await getPrefs();
-  const current = prefs.sync.accounts ?? {};
-  const next = update(current);
-  if (next === current) return;
-  await setPrefs({ sync: { accounts: next } });
+  await updateSyncPrefs((sync) => {
+    const current = sync.accounts ?? {};
+    const next = update(current);
+    return next === current ? null : { accounts: next };
+  });
 }

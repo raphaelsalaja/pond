@@ -146,8 +146,11 @@ export function createAutoImport(host: AutoImportHost) {
 
   /** One tick scans the folders in turn, so they never write the shared checkpoints and log at once. */
   async function start(): Promise<void> {
-    await stop();
+    const stopping = stop();
+    /** Taken before waiting, so of two starts at once only the last one watches. */
     const current = generation;
+    await stopping;
+    if (current !== generation) return;
     const root = resolve(host.libraryRoot());
     const folders = await host.readFolders();
     if (current !== generation) return;

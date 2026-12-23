@@ -253,3 +253,49 @@ it("waits for a change still committing before choosing which step Undo reverses
   expect(committed).toEqual(["latest:0"]);
   expect(history.canUndo()).toBe(true);
 });
+
+it("clears Redo when a change is recorded while an undo's side effect runs", async () => {
+  const history = createUndoHistory(async () => {});
+  const effect = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  history.record([ratingChange("first", 5)], {
+    async undo() {
+      started.resolve();
+      await effect.promise;
+    },
+    async redo() {},
+  });
+  const undone = history.undo();
+  await started.promise;
+  history.record([ratingChange("second", 5)]);
+  effect.resolve();
+  expect(await undone).toBe(true);
+  expect(history.canRedo()).toBe(false);
+  expect(history.canUndo()).toBe(true);
+});
+
+it("puts a redone step below a change recorded while its side effect ran", async () => {
+  const committed: Array<string> = [];
+  const history = createUndoHistory(async ([transaction]) => {
+    if (transaction?.kind === "update") committed.push(transaction.id);
+  });
+  const effect = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  history.record([ratingChange("first", 5)], {
+    async undo() {},
+    async redo() {
+      started.resolve();
+      await effect.promise;
+    },
+  });
+  await history.undo();
+  const redone = history.redo();
+  await started.promise;
+  history.record([ratingChange("second", 5)]);
+  effect.resolve();
+  await redone;
+  committed.length = 0;
+  await history.undo();
+  await history.undo();
+  expect(committed).toEqual(["second", "first"]);
+});
