@@ -3,12 +3,12 @@ import type { Found, LibrarySave } from "../types";
 
 export interface NeighborStore {
   neighbors(
-    vector: Array<number>,
+    vector: ArrayLike<number>,
     limit: number,
   ): Array<{ id: string; distance: number }>;
 }
 
-const SEMANTIC_DISTANCE = 0.04;
+export const SEMANTIC_DISTANCE = 0.04;
 
 /** Saves whose embeddings sit almost on top of each other. Meaning alone never makes Saves mergeable. */
 export function semanticMatches(
@@ -26,7 +26,7 @@ export function semanticMatches(
     options.maximumDistance ?? SEMANTIC_DISTANCE,
   );
   const limit = Math.max(2, Math.floor(options.neighborsPerSave ?? 9));
-  const eligible = new Map<string, Array<number>>();
+  const eligible = new Map<string, ArrayLike<number>>();
   for (const save of saves) {
     if (save.clip) {
       eligible.set(save.id, save.clip);
