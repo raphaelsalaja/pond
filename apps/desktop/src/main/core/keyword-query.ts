@@ -238,17 +238,21 @@ function compileTerm(
     const column =
       scope === "folder" ? folders.name : folderMetadata.description;
     const value = `%${term.value.toLowerCase()}%`;
-    return sql`exists (
-      select 1 from ${saveFolders}
+    return sql`${saves.id} in (
+      select ${saveFolders.saveId} from ${saveFolders}
       inner join ${folders} on ${folders.id} = ${saveFolders.folderId}
       left join ${folderMetadata} on ${folderMetadata.folderId} = ${folders.id}
-      where ${saveFolders.saveId} = ${saves.id}
-        and lower(coalesce(${column}, '')) like ${value}
+      where lower(coalesce(${column}, '')) like ${value}
     )`;
   }
   if (scope === "extension") {
     const value = `%.${term.value.toLowerCase()}%`;
-    return sql`exists (
+    /**
+     * Reading the list as text first rules out nearly every Save before its JSON is parsed. JSON
+     * may escape anything but plain letters and digits, so the rest match any text there.
+     */
+    const inList = value.replaceAll(/[^a-z0-9.-]+/g, "%");
+    return sql`${saves.files} like ${inList} and exists (
       select 1 from json_each(${saves.files})
       where lower(json_extract(value, '$.path')) like ${value}
     )`;

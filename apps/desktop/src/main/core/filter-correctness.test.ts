@@ -9,6 +9,7 @@ import Database from "better-sqlite3";
 import { SQLiteSyncDialect } from "drizzle-orm/sqlite-core";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { mulberry32 } from "./explore/layout-math";
 import { compileKeywordWhere } from "./keyword-query";
 
 function nativeSqliteAvailable(): boolean {
@@ -362,6 +363,14 @@ describe.skipIf(!nativeSqliteAvailable())("filter engine parity", () => {
 
   it("evaluates keyword precedence, phrases and complements on the real index", () => {
     const db = fixture();
+    const setFiles = db.prepare("UPDATE saves SET files = ? WHERE id = ?");
+    /** JSON escapes the quote and the backslash, so the stored text spells this name differently. */
+    setFiles.run(
+      JSON.stringify([{ path: String.raw`scan.Q"1\é final` }]),
+      "cat",
+    );
+    setFiles.run(JSON.stringify([{ path: "clip.mp4" }]), "dog");
+    setFiles.run(null, "none");
     try {
       for (const [query, ids] of [
         ["(cat OR dog) black -store", ["cat"]],
@@ -369,6 +378,13 @@ describe.skipIf(!nativeSqliteAvailable())("filter engine parity", () => {
         ["-cat", ["dog", "none"]],
         ["cat OR -store", ["cat", "none"]],
         ["risograph", ["dog"]],
+        ["extension:mp4", ["dog"]],
+        ["-extension:mp4", ["cat", "none"]],
+        [String.raw`extension:"q\"1"`, ["cat"]],
+        [String.raw`extension:"q\"1\\é final"`, ["cat"]],
+        ['extension:"path"', []],
+        ['folder:"folder b"', ["dog"]],
+        ['-folder:"folder b"', ["cat", "none"]],
       ] satisfies Array<[string, Array<string>]>) {
         const where = compileKeywordWhere(query);
         if (!where) throw new Error("Expected a keyword predicate");
@@ -386,6 +402,167 @@ describe.skipIf(!nativeSqliteAvailable())("filter engine parity", () => {
       db.close();
     }
   });
+});
+
+/** Characters JSON escapes, LIKE treats as wildcards, or `lower()` leaves alone, among plain ones. */
+const NAME_CHARACTERS = [
+  ...Array.from(String.raw`aAbB12..--__%% /'""\\éÉßñ漢🐟`),
+  "\t",
+  "\n",
+  "\u0001",
+];
+
+const quote = (text: string) => `'${text.replaceAll("'", "''")}'`;
+
+interface Condition {
+  query: string;
+  original: string;
+}
+
+/** The conditions as they were before the lookups were reordered, kept as the answer to match. */
+function originalTerm(scope: string | null, value: string): string {
+  const like = quote(`%${value.toLowerCase()}%`);
+  const inFolder = (column: string) => `exists (
+    select 1 from save_folders
+    inner join folders on folders.id = save_folders.folder_id
+    left join folder_metadata on folder_metadata.folder_id = folders.id
+    where save_folders.save_id = saves.id
+      and lower(coalesce(${column}, '')) like ${like})`;
+  const byScope = new Map([
+    ["folder", inFolder("folders.name")],
+    ["folder-description", inFolder("folder_metadata.description")],
+    [
+      "extension",
+      `exists (select 1 from json_each(saves.files)
+        where lower(json_extract(value, '$.path')) like ${quote(`%.${value.toLowerCase()}%`)})`,
+    ],
+  ]);
+  if (scope) return `(${byScope.get(scope)})`;
+  const match = quote(`"${value.replaceAll('"', '""')}"`);
+  return `(saves.id in (select id from saves_fts where saves_fts match ${match})
+    or saves.id in (select source_id from excerpts_fts where excerpts_fts match ${match})
+    or ${[...byScope.values()].join(" or ")})`;
+}
+
+function generatedKeywords(seed: number) {
+  const next = mulberry32(seed);
+  const below = (count: number) => Math.floor(next() * count);
+  const pick = <T>(from: ReadonlyArray<T>): T => {
+    const picked = from[below(from.length)];
+    if (picked === undefined) throw new Error("Nothing to pick from");
+    return picked;
+  };
+  const name = () =>
+    Array.from({ length: 1 + below(9) }, () => pick(NAME_CHARACTERS)).join("");
+  const names = Array.from({ length: 24 }, name);
+
+  /** Part of a stored name most of the time, so searches find something. */
+  const value = (): string => {
+    const from = Array.from(next() < 0.85 ? pick(names) : name());
+    const start = below(from.length);
+    const part = from.slice(start, start + 1 + below(5)).join("");
+    const cased = next() < 0.3 ? part.toUpperCase() : part;
+    return /[\p{L}\p{N}]/u.test(cased) ? cased.trim() : value();
+  };
+  const condition = (depth: number): Condition => {
+    const kind = depth > 0 ? next() : 1;
+    if (kind < 0.3) {
+      const inner = condition(depth - 1);
+      return {
+        query: `-(${inner.query})`,
+        original: `(not ${inner.original})`,
+      };
+    }
+    if (kind < 0.6) {
+      const operator = pick(["AND", "OR"]);
+      const left = condition(depth - 1);
+      const right = condition(depth - 1);
+      return {
+        query: `(${left.query} ${operator} ${right.query})`,
+        original: `(${left.original} ${operator} ${right.original})`,
+      };
+    }
+    const scope = pick([
+      "extension",
+      "extension",
+      "folder",
+      "folder-description",
+      null,
+    ]);
+    const text = value();
+    const quoted = `"${text.replaceAll(/["\\]/g, String.raw`\$&`)}"`;
+    return {
+      query: scope ? `${scope}:${quoted}` : quoted,
+      original: originalTerm(scope, text),
+    };
+  };
+  return { below, condition, names, next, pick };
+}
+
+describe.skipIf(!nativeSqliteAvailable())("keyword conditions", () => {
+  it.each(Array.from({ length: 30 }, (_, index) => index + 1))(
+    "find what the original conditions find, for seed %i",
+    (seed) => {
+      const { below, condition, names, next, pick } = generatedKeywords(seed);
+      const db = fixture([]);
+      try {
+        const addFolder = db.prepare("INSERT INTO folders VALUES (?, ?)");
+        const describeFolder = db.prepare(
+          "INSERT INTO folder_metadata VALUES (?, ?)",
+        );
+        for (let index = 0; index < 6; index += 1) {
+          addFolder.run(`folder-${index}`, pick(names));
+          if (next() < 0.7) {
+            describeFolder.run(
+              `folder-${index}`,
+              next() < 0.3 ? null : pick(names),
+            );
+          }
+        }
+        const addSave = db.prepare(
+          "INSERT INTO saves (id, title, files) VALUES (?, ?, ?)",
+        );
+        const addText = db.prepare(
+          "INSERT INTO saves_fts (id, title) VALUES (?, ?)",
+        );
+        const addToFolder = db.prepare(
+          "INSERT INTO save_folders VALUES (?, ?)",
+        );
+        for (let index = 0; index < 40; index += 1) {
+          const id = `save-${index}`;
+          const files = Array.from({ length: below(4) }, () => ({
+            path: next() < 0.8 ? `f.${pick(names)}` : pick(names),
+            kind: "image",
+          }));
+          const title = pick(names);
+          addSave.run(id, title, next() < 0.15 ? null : JSON.stringify(files));
+          addText.run(id, title);
+          for (let link = below(3); link > 0; link -= 1) {
+            addToFolder.run(id, `folder-${below(6)}`);
+          }
+        }
+
+        const find = (where: string, params: ReadonlyArray<unknown> = []) =>
+          db
+            .prepare(`SELECT id FROM saves WHERE ${where} ORDER BY id`)
+            .pluck()
+            .all(...params);
+        let partial = 0;
+        for (let run = 0; run < 40; run += 1) {
+          const { query, original } = condition(3);
+          const where = compileKeywordWhere(query);
+          if (!where) throw new Error("Expected a keyword predicate");
+          const compiled = new SQLiteSyncDialect().sqlToQuery(where);
+          const found = find(compiled.sql, compiled.params);
+          expect(found, query).toEqual(find(original));
+          if (found.length > 0 && found.length < 40) partial += 1;
+        }
+        expect(partial).toBeGreaterThan(10);
+      } finally {
+        db.close();
+      }
+    },
+  );
 });
 
 it("never drops invalid conditions from Boolean groups", () => {

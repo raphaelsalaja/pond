@@ -78,6 +78,7 @@ describe("keyword grammar", () => {
       "locked_note",
       "%cat food%",
       "%cat food%",
+      "%.cat%food%",
       "%.cat food%",
     ]);
     expect(compiled.sql).toContain("not (");
@@ -93,7 +94,11 @@ describe("keyword grammar", () => {
     if (!where) throw new Error("Expected scoped keyword predicates");
     const compiled = new SQLiteSyncDialect().sqlToQuery(where);
     expect(compiled.sql).toContain("json_each");
-    expect(compiled.params).toEqual(['title : "reference"*', "%.reference%"]);
+    expect(compiled.params).toEqual([
+      'title : "reference"*',
+      "%.reference%",
+      "%.reference%",
+    ]);
   });
 
   it("rejects incomplete logic and caps adversarial complexity", () => {
