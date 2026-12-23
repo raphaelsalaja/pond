@@ -282,6 +282,21 @@ export function updateFolderView(
   });
 }
 
+/**
+ * Changes the sync settings from what the Library holds when the change's turn comes,
+ * so two changes to the Accounts or Watches at once can't write over each other.
+ */
+export function updateSyncPrefs(
+  change: (sync: Prefs["sync"]) => Partial<Prefs["sync"]> | null,
+): Promise<boolean> {
+  return enqueuePrefs(async () => {
+    const patch = change((await storedPondPrefs()).sync);
+    if (!patch) return false;
+    await applyPrefs({ sync: patch });
+    return true;
+  });
+}
+
 async function storedPondPrefs(): Promise<PondPrefs> {
   if (isUnboundLibraryId(currentLibraryId())) {
     const stored = normalizeStoredPrefs(await readRawStoredPrefs());

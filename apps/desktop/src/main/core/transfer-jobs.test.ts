@@ -246,3 +246,48 @@ it("isolates cancellation between parallel transfers", async () => {
   resume.release();
   await expect(stopped).rejects.toThrow("canceled");
 });
+
+it("runs one of two retries asked for at the same moment", async () => {
+  const { store, request } = await fixture();
+  await expect(
+    store.run(request, async () => {
+      throw new Error("Interrupted fixture");
+    }),
+  ).rejects.toThrow("Interrupted fixture");
+  const [job] = await store.list();
+  if (!job) throw new Error("Missing transfer");
+  const resume = deferred();
+  let runs = 0;
+  const retry = () =>
+    store.run(
+      request,
+      async () => {
+        runs += 1;
+        await resume.promise;
+      },
+      job.id,
+    );
+  const first = retry();
+  await expect(retry()).rejects.toThrow("cannot be retried");
+  resume.release();
+  await first;
+  expect(runs).toBe(1);
+  expect((await store.list())[0]?.status).toBe("completed");
+});
+
+it("lets a transfer be retried after its checkpoints couldn't be read", async () => {
+  const { store, request, directory } = await fixture();
+  await expect(
+    store.run(request, async () => {
+      throw new Error("Interrupted fixture");
+    }),
+  ).rejects.toThrow("Interrupted fixture");
+  const [job] = await store.list();
+  if (!job) throw new Error("Missing transfer");
+  const checkpoints = join(directory, `${job.id}.jsonl`);
+  await mkdir(checkpoints);
+  await expect(store.run(request, async () => {}, job.id)).rejects.toThrow();
+  expect((await store.list())[0]?.status).toBe("failed");
+  await rm(checkpoints, { recursive: true });
+  expect(await store.run(request, async () => "done", job.id)).toBe("done");
+});

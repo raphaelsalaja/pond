@@ -93,6 +93,28 @@ export function createTransferJobStore(directory: string) {
     })();
     return loaded;
   }
+  /** What an earlier attempt already copied. */
+  async function readCheckpoints(
+    id: string,
+    into: Map<string, CopyCheckpoint>,
+  ): Promise<void> {
+    const text = await readFile(join(directory, `${id}.jsonl`), "utf8").catch(
+      (cause: unknown) => {
+        if (isMissingFile(cause)) {
+          return "";
+        }
+        throw cause;
+      },
+    );
+    for (const line of text.split("\n").filter(Boolean)) {
+      try {
+        const copy = CopyCheckpointSchema.parse(JSON.parse(line));
+        into.set(copy.key, copy);
+      } catch {
+        /* An interrupted append leaves only the final checkpoint unavailable. */
+      }
+    }
+  }
   async function run<T>(
     request: TransferRequest,
     operation: () => Promise<T>,
@@ -125,25 +147,6 @@ export function createTransferJobStore(directory: string) {
     job.updatedAt = Date.now();
     entries.set(job.id, job);
     const checkpoints = new Map<string, CopyCheckpoint>();
-    if (previous) {
-      const text = await readFile(
-        join(directory, `${job.id}.jsonl`),
-        "utf8",
-      ).catch((cause: unknown) => {
-        if (isMissingFile(cause)) {
-          return "";
-        }
-        throw cause;
-      });
-      for (const line of text.split("\n").filter(Boolean)) {
-        try {
-          const copy = CopyCheckpointSchema.parse(JSON.parse(line));
-          checkpoints.set(copy.key, copy);
-        } catch {
-          /* An interrupted append leaves only the final checkpoint unavailable. */
-        }
-      }
-    }
     const context: TransferContext = {
       job,
       cancelled: false,
@@ -159,9 +162,12 @@ export function createTransferJobStore(directory: string) {
         checkpoints.set(copy.key, copy);
       },
     };
+    /** Set before anything is awaited, so a second retry sees this one. */
     running.set(job.id, context);
     try {
+      if (previous) await readCheckpoints(job.id, checkpoints);
       await write();
+      if (context.cancelled) throw new TransferCancelledError();
       const result = await scope.run(context, operation);
       if (context.cancelled) throw new TransferCancelledError();
       job.status = "completed";

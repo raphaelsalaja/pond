@@ -282,6 +282,39 @@ describe("durable capture queue", () => {
       "Invalid capture ID",
     );
   });
+
+  it("stops a capture canceled right after it was accepted", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pond-capture-test-"));
+    roots.push(root);
+    const processed: Array<string> = [];
+    let canceled = Promise.resolve();
+    let reads = 0;
+    const queue = createCaptureQueue({
+      root: () => root,
+      transfer: async (operation) => operation(),
+      async process(_item, _metadata, id) {
+        processed.push(id);
+        return { id };
+      },
+      /** The cancel arrives while the accepted job is read back to run it. */
+      async readStored(path) {
+        const text = await readFile(path, "utf8");
+        reads += 1;
+        if (reads === 1) {
+          canceled = queue.cancel("capture-1");
+          await new Promise((resolve) => {
+            setTimeout(resolve, 20);
+          });
+        }
+        return text;
+      },
+    });
+    await queue.accept(draft());
+    await canceled;
+    await queue.idle();
+    expect((await queue.status("capture-1")).state).toBe("cancelled");
+    expect(processed.length).toBeLessThan(2);
+  });
 });
 
 describe("applyAfterSave", () => {

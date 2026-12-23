@@ -7,7 +7,7 @@ import type {
 } from "@pond/schema/db";
 import log from "electron-log/main.js";
 import { ulid } from "ulid";
-import { getPrefs, setPrefs } from "../prefs";
+import { getPrefs, updateSyncPrefs } from "../prefs";
 import { normalizeHandle } from "./accounts";
 
 export async function listWatches(): Promise<Array<WatchedAccount>> {
@@ -130,9 +130,9 @@ async function writeWatches(
     watches: Record<string, WatchedAccount>,
   ) => Record<string, WatchedAccount>,
 ): Promise<void> {
-  const prefs = await getPrefs();
-  const current = prefs.sync.watches ?? {};
-  const next = update(current);
-  if (next === current) return;
-  await setPrefs({ sync: { watches: next } });
+  await updateSyncPrefs((sync) => {
+    const current = sync.watches ?? {};
+    const next = update(current);
+    return next === current ? null : { watches: next };
+  });
 }

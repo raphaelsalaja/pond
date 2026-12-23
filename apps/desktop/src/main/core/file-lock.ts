@@ -118,11 +118,10 @@ async function takeOver(
   const guard = `${path}.takeover`;
   const text = ownText();
   if (!(await create(guard, text, openNewFile))) {
-    /** A takeover takes milliseconds; a takeover file whose owner died is cleared like a lock. */
+    /** A takeover takes milliseconds; a takeover file whose owner died is taken over like a lock, so two processes can't clear it twice. */
     const abandoned = await staleText(guard);
     if (abandoned === null) return false;
-    await removeIfStill(guard, abandoned, removeFile);
-    return true;
+    return takeOver(guard, abandoned, { openNewFile, removeFile });
   }
   try {
     await removeIfStill(path, stale, removeFile);
