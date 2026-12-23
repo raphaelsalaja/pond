@@ -21,7 +21,7 @@ export interface LibrarySave {
   splitSourceId: string | null;
   /** Original files only. Thumbnails, posters and other generated files never count. */
   assets: Array<LibraryAsset>;
-  clip: Array<number> | null;
+  clip: ArrayLike<number> | null;
 }
 
 /** One piece of evidence for a pair. `supporting` evidence never counts toward coverage. */

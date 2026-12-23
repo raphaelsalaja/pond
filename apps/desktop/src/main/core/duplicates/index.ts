@@ -9,8 +9,11 @@ import {
 import { knnVec } from "../vec-index";
 import { matchLibrary } from "./engine";
 import { fingerprintIndexStatus, loadFingerprints } from "./fingerprints";
-import { loadLibrarySaves } from "./library";
+import { loadLibrarySaves, readClipIndex } from "./library";
+import { SEMANTIC_DISTANCE } from "./matchers/semantic";
+import type { NeighborStore } from "./matchers/semantic";
 import type { ClassifyUrl } from "./matchers/source";
+import { createNearVectors } from "./near-vectors";
 
 export { rebuildAssetIndex } from "./asset-index";
 export { fingerprintIndexStatus } from "./fingerprints";
@@ -29,15 +32,23 @@ export function scanDuplicatesIn(
   const model = options.semantic === false ? null : mediaEmbeddingVersion();
   const saves = loadLibrarySaves(sqlite, model);
   const scope = options.ids?.length ? new Set(options.ids) : undefined;
+  const index: NeighborStore = {
+    neighbors: (vector, limit) => knnVec(sqlite, "clip", vector, limit),
+  };
   const { pairs, groups } = matchLibrary(saves, {
     classifyUrl: options.classifyUrl,
     fingerprints: loadFingerprints(sqlite),
     semantic: model
       ? {
           model,
-          store: {
-            neighbors: (vector, limit) => knnVec(sqlite, "clip", vector, limit),
-          },
+          /** For a few chosen Saves, asking the index costs less than reading all of it. */
+          store: scope
+            ? index
+            : createNearVectors(
+                readClipIndex(sqlite),
+                SEMANTIC_DISTANCE,
+                index,
+              ),
         }
       : undefined,
     scope,

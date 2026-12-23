@@ -1,7 +1,14 @@
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 import type { TestContext } from "vitest";
-import { embeddingDimensions } from "../../shared/embeddings";
+import {
+  embeddingDimensions,
+  mediaEmbeddingVersion,
+  normalizedEmbeddingVector,
+} from "../../shared/embeddings";
+import { initializePondSchema } from "../db";
+import { scanDuplicatesIn } from "./duplicates";
+import { mulberry32, normalize } from "./explore/layout-math";
 import {
   backfillVecBatch,
   ensureVecTables,
@@ -204,6 +211,161 @@ describe("vec-index knn", () => {
       false,
     );
     expect(knnVec(db, "text", unit(0), 1)).toEqual([]);
+    db.close();
+  });
+});
+
+/** A unit vector `distance` from the one along `axis`, turned toward `side`. */
+function beside(axis: number, distance: number, side: number): Array<number> {
+  const cosine = 1 - (distance * distance) / 2;
+  const vector = unit(axis).map((value) => value * cosine);
+  vector[side] = Math.sqrt(1 - cosine * cosine);
+  return vector;
+}
+
+function openLibrary(context: TestContext) {
+  const db = openMemoryDb(context);
+  expect(initializePondSchema(db)).toBe(true);
+  const insert = db.prepare(
+    `INSERT INTO saves (id, source, source_id, url, saved_at, files, status, deleted_at, clip_model, clip_embedding)
+     VALUES (@id, 'local', @id, 'pond:local/' || @id, 0, '[]', @status, @deleted, @model, @vector)`,
+  );
+  const add = (
+    id: string,
+    vector: Array<number> | null,
+    indexed = vector,
+    save: { status?: string; deleted?: number; model?: string } = {},
+  ) => {
+    insert.run({
+      id,
+      status: "complete",
+      deleted: null,
+      model: mediaEmbeddingVersion(),
+      ...save,
+      vector: vector && JSON.stringify(vector),
+    });
+    if (indexed) upsertVec(db, "clip", id, indexed);
+  };
+  const scan = (ids?: Array<string>) =>
+    scanDuplicatesIn(db, { ids, classifyUrl: () => null })
+      .pairs.map((pair) => pair.ids.join(" "))
+      .toSorted();
+  /** What each Save's own vector gets from the index: 9 neighbors, no further than 0.04. */
+  const askEach = (own: ReadonlyMap<string, Array<number>>) => {
+    const pairs = new Set<string>();
+    for (const [id, vector] of own) {
+      for (const near of knnVec(
+        db,
+        "clip",
+        normalizedEmbeddingVector(vector),
+        9,
+      )) {
+        if (near.id === id || !own.has(near.id) || near.distance > 0.04) {
+          continue;
+        }
+        pairs.add([id, near.id].toSorted().join(" "));
+      }
+    }
+    return [...pairs].toSorted();
+  };
+  return { db, add, scan, askEach };
+}
+
+describe("Find Duplicates over the index", () => {
+  it("compares a Save by its own vector when the index holds another", (context) => {
+    const { db, add, scan } = openLibrary(context);
+    add("a", unit(0));
+    add("behind", unit(0), unit(2));
+    add("waiting", unit(0), null);
+    add("cleared", null, unit(0));
+    add("malformed", [1], unit(0));
+    expect(scan()).toEqual(["a behind", "a waiting"]);
+    expect(scan(["behind"])).toEqual(["a behind"]);
+    db.close();
+  });
+
+  it.for([1, 2, 3, 4, 5, 6])(
+    "finds what asking for every Save finds, seed %i",
+    (seed, context) => {
+      const { db, add, scan, askEach } = openLibrary(context);
+      const random = mulberry32(seed);
+      const below = (count: number) => Math.floor(random() * count);
+      /** A distance at the cutoff is left to the index, so half the seeds have none. */
+      const atCutoff = seed % 2 ? [] : [0.04 - 1e-7, 0.04 + 1e-7];
+      const distances = [0, 0, 0.01, 0.03, 0.05, ...atCutoff];
+      const own = new Map<string, Array<number>>();
+      db.transaction(() => {
+        for (let index = 0; index < 240; index += 1) {
+          const id = `save-${index}`;
+          /** One crowded center, some shared ones, and many Saves on their own. */
+          const crowd = random();
+          const axis =
+            crowd < 0.1 ? 0 : crowd < 0.4 ? 1 + below(30) : 40 + index;
+          const vector = beside(
+            axis,
+            distances[below(distances.length)] ?? 0,
+            /** Toward another shared center, since the search projects along lines between Saves. */
+            (axis + 1 + below(30)) % 31,
+          );
+          const kind = random();
+          if (kind < 0.05) add(id, null, vector);
+          else if (kind < 0.1) add(id, vector, vector, { deleted: 1 });
+          else if (kind < 0.15) add(id, vector, vector, { status: "pending" });
+          else if (kind < 0.2) add(id, vector, vector, { model: "another" });
+          else {
+            own.set(id, vector);
+            if (kind < 0.3) add(id, vector, null);
+            else if (kind < 0.4) add(id, vector, unit(1 + below(30)));
+            else if (kind < 0.5) {
+              add(
+                id,
+                vector.map((value) => value * 3),
+                vector,
+              );
+            } else add(id, vector);
+          }
+        }
+      })();
+      const expected = askEach(own);
+      expect(expected.length).toBeGreaterThan(40);
+      expect(scan()).toEqual(expected);
+      db.close();
+    },
+  );
+
+  it("rounds as the index does at the cutoff", (context) => {
+    const { db, add, scan, askEach } = openLibrary(context);
+    const random = mulberry32(1);
+    const direction = () => {
+      const vector = Float32Array.from(unit(0), () => random() - 0.5);
+      normalize(vector);
+      return vector;
+    };
+    const own = new Map<string, Array<number>>();
+    db.transaction(() => {
+      for (let index = 0; index < 300; index += 1) {
+        const from = direction();
+        const toward = direction();
+        const distance = 0.04 + (random() - 0.5) * 1e-7;
+        const along = from.reduce(
+          (sum, value, at) => sum + value * (toward[at] ?? 0),
+          0,
+        );
+        const cosine = 1 - (distance * distance) / 2;
+        const sine = Math.sqrt((1 - cosine * cosine) / (1 - along * along));
+        const near = Array.from(
+          from,
+          (value, at) =>
+            value * cosine + ((toward[at] ?? 0) - along * value) * sine,
+        );
+        own.set(`from-${index}`, [...from]).set(`near-${index}`, near);
+      }
+      for (const [id, vector] of own) add(id, vector);
+    })();
+    const expected = askEach(own);
+    expect(expected.length).toBeGreaterThan(50);
+    expect(expected.length).toBeLessThan(250);
+    expect(scan()).toEqual(expected);
     db.close();
   });
 });
