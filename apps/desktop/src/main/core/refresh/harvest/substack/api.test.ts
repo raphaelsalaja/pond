@@ -27,8 +27,10 @@ function harvestSubstackSubscriptions(since: string, limit: number) {
   return readSubstackSubscriptions({ since, limit }, get);
 }
 
+let publications: NonNullable<Parameters<typeof readSubstackCapture>[2]>;
+
 function fetchSubstackCapture(sourceId: string) {
-  return readSubstackCapture(sourceId, get);
+  return readSubstackCapture(sourceId, get, publications);
 }
 
 const PROFILE = {
@@ -78,6 +80,7 @@ function calledPaths(): Array<string> {
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
+  publications = new Map();
 });
 
 afterEach(() => {
@@ -253,6 +256,56 @@ describe("fetchSubstackCapture", () => {
         description: "Body",
       },
     });
+  });
+
+  /** Two posts of one publication, answered by slug and by id alike. */
+  function servePosts(audience: string) {
+    const post = (id: number) => ({
+      id,
+      slug: `post-${id}`,
+      title: `Post ${id}`,
+      audience,
+      body_html: `<p>Body ${id}</p>`,
+      publication_id: PUB.id,
+    });
+    serve((url) => {
+      const slug = /^\/api\/v1\/posts\/post-(\d)$/.exec(url.pathname);
+      if (slug) return json(post(Number(slug[1])));
+      const id = /^\/api\/v1\/posts\/by-id\/(\d)$/.exec(url.pathname);
+      if (id) return json({ post: post(Number(id[1])), publication: PUB });
+      return undefined;
+    });
+  }
+
+  it("reads a free post in one request once its publication is known", async () => {
+    servePosts("everyone");
+    await fetchSubstackCapture("lenny.substack.com/p/post-1");
+    requested.length = 0;
+    const result = await fetchSubstackCapture("lenny.substack.com/p/post-2");
+    expect(requested).toEqual([
+      "https://lenny.substack.com/api/v1/posts/post-2",
+    ]);
+    expect(result).toEqual({
+      ok: true,
+      capture: {
+        id: "lenny.substack.com/p/post-2",
+        source: "substack",
+        url: "https://lenny.substack.com/p/post-2",
+        media: [],
+        title: "Post 2",
+        description: "Body 2",
+        article: { html: "<p>Body 2</p>" },
+        extras: { publisher: "Lenny's Newsletter" },
+      },
+    });
+  });
+
+  it("still looks a paid post up by id, where your subscription counts", async () => {
+    servePosts("only_paid");
+    await fetchSubstackCapture("lenny.substack.com/p/post-1");
+    requested.length = 0;
+    await fetchSubstackCapture("lenny.substack.com/p/post-2");
+    expect(requested).toHaveLength(2);
   });
 
   it("falls back to the public post when the id lookup fails", async () => {

@@ -21,6 +21,9 @@ function needsYtDlp(capture: Capture): boolean {
   );
 }
 
+/** A Cosmos element often credits nobody, and its page names no author either, so a harvest would add none. */
+const AUTHOR_OPTIONAL: ReadonlySet<Source> = new Set(["cosmos"]);
+
 /** A Seed from the post a list walk already read, or null when the Save still needs its own harvest. */
 export function seedFromListEntry(
   source: Source,
@@ -30,7 +33,8 @@ export function seedFromListEntry(
   const { capture } = entry;
   if (!capture) return null;
   const author = saveAuthorFrom(capture);
-  if (!author || author === "[deleted]") return null;
+  if (author === "[deleted]") return null;
+  if (!author && !AUTHOR_OPTIONAL.has(source)) return null;
   if (!capture.title && !capture.description && capture.media.length === 0) {
     return null;
   }

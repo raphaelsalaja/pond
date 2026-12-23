@@ -262,7 +262,13 @@ export function inPageCosmosNormalize(validators: BrowserValidators) {
       const cleaned = capText.replaceAll(/<\/?n>/g, "").trim();
       if (cleaned.length > 0) return cleaned;
     }
-    return undefined;
+    /** Cosmos titles a product's page the same way. */
+    const product = isRecord(tile.product) ? tile.product : undefined;
+    const name = product ? pickString(product, ["name"]) : undefined;
+    const brand = isRecord(product?.brand)
+      ? pickString(product.brand, ["name"])
+      : undefined;
+    return name && brand ? `${name} - ${brand}` : name;
   }
 
   /** Reads one element tile; anything that is not one reads as null. */

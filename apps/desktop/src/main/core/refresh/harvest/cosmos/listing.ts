@@ -1,5 +1,7 @@
+import { isJsonValue } from "@pond/schema/json";
 import { z } from "zod";
 import type { ListEntry } from "../list-types";
+import { captureFromTile } from "./tiles";
 
 const OptionalText = z.string().min(1).optional().catch(undefined);
 const OptionalId = z
@@ -23,8 +25,9 @@ export const CosmosMeDataSchema = z
 
 export type CosmosMeData = z.infer<typeof CosmosMeDataSchema>;
 
+/** Loose, so the tile reader sees the post fields next to the ones a list needs. */
 const CosmosTileSchema = z
-  .object({
+  .looseObject({
     id: OptionalId,
     shareUrl: OptionalText,
     createdAt: OptionalText,
@@ -167,6 +170,8 @@ function entryFromTile(tile: CosmosTile | null | undefined): ListEntry | null {
     url: tile.shareUrl ?? `https://www.cosmos.so/e/${sourceId}`,
   };
   if (tile.createdAt !== undefined) entry.savedAt = tile.createdAt;
+  const capture = isJsonValue(tile) ? captureFromTile(tile, sourceId) : null;
+  if (capture) entry.capture = capture;
   return entry;
 }
 

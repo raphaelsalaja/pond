@@ -1,5 +1,6 @@
 import type { Capture } from "@pond/schema/raw";
 import { describe, expect, it } from "vitest";
+import type { ListEntry } from "../refresh/harvest/list-types";
 import { seedFromListEntry } from "./list-seed";
 
 const NOW = new Date("2026-12-23T10:00:00.000Z");
@@ -51,6 +52,25 @@ describe("seedFromListEntry", () => {
     expect(seed({ author: undefined })).toBeNull();
     expect(seed({ author: { handle: "[deleted]" } })).toBeNull();
     expect(seed({ media: [] })).toBeNull();
+  });
+
+  it("fills a Cosmos element that credits nobody, as its own page does too", () => {
+    const url = "https://www.cosmos.so/e/47468665";
+    const entry: ListEntry = {
+      sourceId: "47468665",
+      url,
+      capture: {
+        id: "47468665",
+        source: "cosmos",
+        url,
+        media: [{ url: "https://cdn.cosmos.so/e618223d", type: "image" }],
+      },
+    };
+    expect(seedFromListEntry("cosmos", entry, NOW)).toMatchObject({
+      author: null,
+      mediaUrl: "https://cdn.cosmos.so/e618223d",
+    });
+    expect(seedFromListEntry("arena", entry, NOW)).toBeNull();
   });
 
   it("keeps the paced harvest in front of a video that yt-dlp has to open the post for", () => {
