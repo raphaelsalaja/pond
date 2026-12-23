@@ -23,6 +23,7 @@ import {
   viewerFromMeData,
 } from "./listing";
 import type { CosmosCollection, CosmosViewer, LibraryPage } from "./listing";
+import { collectionQuery, libraryQuery, readTiles } from "./tiles";
 
 const CHROME_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 " +
@@ -36,18 +37,6 @@ const PAGE_SIZE = 50;
 const MAX_PAGES = 200;
 
 const VIEWER_QUERY = `query PondViewer { me { id username avatarUrl } }`;
-const LIBRARY_QUERY = `query PondLibrary($userId: UserId!, $pageSize: Int, $pageCursor: String) {
-  allElementsV2(userId: $userId, meta: { pageSize: $pageSize, pageCursor: $pageCursor }) {
-    items { id shareUrl createdAt }
-    meta { nextPageCursor count }
-  }
-}`;
-const COLLECTION_QUERY = `query PondCollection($input: ClusterGetInput!, $pageSize: Int, $pageCursor: String) {
-  clusterConnections(clusterInput: $input, meta: { pageSize: $pageSize, pageCursor: $pageCursor }) {
-    items { element { id shareUrl createdAt } }
-    meta { nextPageCursor count }
-  }
-}`;
 const CLUSTERS_QUERY = `query PondClusters($userId: UserId!, $pageSize: Int, $pageCursor: String) {
   userClusters(userId: $userId, meta: { pageSize: $pageSize, pageCursor: $pageCursor }) {
     items { id name slug owner { username } numberOfElements }
@@ -119,13 +108,15 @@ export async function harvestCosmosLibrary(
     return { ok: false, reason: "auth_required" };
   }
   return harvestCosmosPages(args, async (pageCursor) => {
-    const result = await cosmosGraphql(
-      jar,
-      pace,
-      "PondLibrary",
-      LIBRARY_QUERY,
-      { userId, pageSize: PAGE_SIZE, pageCursor },
-      CosmosLibraryDataSchema,
+    const result = await readTiles((tile) =>
+      cosmosGraphql(
+        jar,
+        pace,
+        "PondLibrary",
+        libraryQuery(tile),
+        { userId, pageSize: PAGE_SIZE, pageCursor },
+        CosmosLibraryDataSchema,
+      ),
     );
     return result.ok
       ? { ok: true, json: pageFromLibrary(result.json) }
@@ -140,20 +131,22 @@ export function harvestCosmosCollection(
 ): Promise<ListHarvestResult> {
   const pace = governed("cosmos");
   return harvestCosmosPages(args, async (pageCursor) => {
-    const result = await cosmosGraphql(
-      partition,
-      pace,
-      "PondCollection",
-      COLLECTION_QUERY,
-      {
-        pageSize: PAGE_SIZE,
-        pageCursor,
-        input: {
-          slug: collection.slug,
-          ownerUsername: collection.ownerUsername,
+    const result = await readTiles((tile) =>
+      cosmosGraphql(
+        partition,
+        pace,
+        "PondCollection",
+        collectionQuery(tile),
+        {
+          pageSize: PAGE_SIZE,
+          pageCursor,
+          input: {
+            slug: collection.slug,
+            ownerUsername: collection.ownerUsername,
+          },
         },
-      },
-      CosmosClusterConnectionsDataSchema,
+        CosmosClusterConnectionsDataSchema,
+      ),
     );
     return result.ok
       ? { ok: true, json: pageFromClusterConnections(result.json) }

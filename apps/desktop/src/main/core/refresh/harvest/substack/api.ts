@@ -27,7 +27,7 @@ import {
   postEntry,
   ReaderPageSchema,
 } from "./normalize";
-import type { SubstackPublication } from "./normalize";
+import type { SubstackPost, SubstackPublication } from "./normalize";
 
 const CHROME_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 " +
@@ -347,13 +347,31 @@ export type SubstackCaptureResult =
   | { ok: true; capture: Capture }
   | { ok: false; reason: "not_found" | "auth_required" | "error" };
 
+/** Publications read this session, by id. The id lookup is the only answer that names one. */
+const knownPublications = new Map<number, SubstackPublication>();
+
+/**
+ * A free post's own page already returns the whole article, so once its publication is known the id lookup
+ * would add nothing. A paid post keeps the lookup, which reads it with your subscription.
+ */
+function wholePostPublication(
+  post: SubstackPost,
+  publications: ReadonlyMap<number, SubstackPublication>,
+): SubstackPublication | undefined {
+  if (post.audience !== "everyone" || !post.body_html?.trim()) return undefined;
+  return post.publication_id
+    ? publications.get(post.publication_id)
+    : undefined;
+}
+
 /** Reads the post as JSON; the signed-in `by-id` lookup returns the full body of posts you pay for. */
 export async function readSubstackCapture(
   sourceId: string,
   get: SubstackGet,
+  publications = knownPublications,
 ): Promise<SubstackCaptureResult> {
   let postId = /^p-(\d+)$/.exec(sourceId)?.[1];
-  let fallback: z.infer<typeof PostSchema> | null = null;
+  let fallback: SubstackPost | null = null;
   const slugPath = /^([a-z0-9-]+)\.substack\.com\/p\/([A-Za-z0-9_-]+)$/i.exec(
     sourceId,
   );
@@ -367,6 +385,14 @@ export async function readSubstackCapture(
     if (!bySlug.ok) return { ok: false, reason: reasonFor(bySlug.status) };
     fallback = bySlug.json;
     postId = String(bySlug.json.id);
+    const publication = wholePostPublication(fallback, publications);
+    if (publication) {
+      const url = `https://${sourceId}`;
+      return {
+        ok: true,
+        capture: captureFromPost(fallback, publication, sourceId, url),
+      };
+    }
   }
   if (!postId) return { ok: false, reason: "not_found" };
 
@@ -379,6 +405,8 @@ export async function readSubstackCapture(
     PostByIdSchema,
   );
   if (byId.ok) {
+    const { publication } = byId.json;
+    if (publication?.name) publications.set(publication.id, publication);
     return {
       ok: true,
       capture: captureFromPost(
