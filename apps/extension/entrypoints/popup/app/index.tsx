@@ -17,6 +17,7 @@ import {
   IconBrandBluesky,
   IconBrandCosmos,
   IconBrandDribbble,
+  IconBrandFacebook,
   IconBrandGithub,
   IconBrandLinkedIn,
   IconBrandMarked,
@@ -127,6 +128,7 @@ const LOGOS = {
   bluesky: IconBrandBluesky,
   marked: IconBrandMarked,
   linkedin: IconBrandLinkedIn,
+  facebook: IconBrandFacebook,
   mymind: IconBrandMymind,
 } satisfies Record<ExternalSource, ComponentType<SVGProps<SVGSVGElement>>>;
 

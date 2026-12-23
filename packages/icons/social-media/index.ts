@@ -4,6 +4,7 @@ export { IconBrandBehance } from "./custom/behance";
 export { IconBrandBluesky } from "./custom/bluesky";
 export { IconBrandCosmos } from "./custom/cosmos";
 export { IconBrandDribbble } from "./custom/dribbble";
+export { IconBrandFacebook } from "./custom/facebook";
 export { IconGithub } from "./custom/github";
 export { IconBrandGithub } from "./custom/github-tile";
 export { IconBrandInstagram as IconInstagram } from "./custom/instagram";

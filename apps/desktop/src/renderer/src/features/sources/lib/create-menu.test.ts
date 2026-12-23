@@ -34,6 +34,7 @@ describe("source create menu", () => {
       "Bluesky",
       "Marked",
       "LinkedIn",
+      "Facebook",
       "mymind",
       "New Watch",
       "Twitter",

@@ -219,6 +219,14 @@ export const CAPTURE_EXPECTATIONS = {
       "capture.author.avatarUrl",
     ],
   },
+  facebook: {
+    required: ["author"],
+    recommended: [
+      "description",
+      "capture.publishedAt",
+      "capture.author.avatarUrl",
+    ],
+  },
   mymind: { required: [], recommended: [] },
   web: {
     required: ["title"],

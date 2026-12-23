@@ -7,6 +7,7 @@ import { matches as behance } from "./behance/matches";
 import { matches as bluesky } from "./bluesky/matches";
 import { matches as cosmos } from "./cosmos/matches";
 import { matches as dribbble } from "./dribbble/matches";
+import { matches as facebook } from "./facebook/matches";
 import { matches as github } from "./github/matches";
 import { matches as instagram } from "./instagram/matches";
 import { matches as linkedin } from "./linkedin/matches";
@@ -51,6 +52,7 @@ export const HOOK_SOURCES = {
   bluesky: { matches: bluesky, likes: [], item: "Post" },
   marked: { matches: marked, likes: [], item: "Ref" },
   linkedin: { matches: linkedin, likes: [], item: "Post" },
+  facebook: { matches: facebook, likes: [], item: "Post" },
   mymind: { matches: [], likes: [], item: "Card" },
 } as const satisfies Record<ExternalSource, HookSource>;
 

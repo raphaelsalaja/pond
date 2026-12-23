@@ -153,6 +153,13 @@ const IMPORT_SCOPE_OPTIONS = {
     sinceDate: "saved",
   },
   linkedin: EVERYTHING_ONLY,
+  facebook: {
+    listKinds: [],
+    collections: "collection",
+    fileEveryCollection: true,
+    mediaKinds: ALL_MEDIA,
+    since: true,
+  },
   web: EVERYTHING_ONLY,
   local: EVERYTHING_ONLY,
 } satisfies Record<Source, ImportScopeOptions>;

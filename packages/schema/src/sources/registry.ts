@@ -412,6 +412,35 @@ export const SOURCE_DESCRIPTORS = [
     },
   },
   {
+    id: "facebook",
+    label: "Facebook",
+    /** Post pages link their mp4 when they carry one; the rest need yt-dlp. */
+    downloads: {
+      images: true,
+      multiple: true,
+      video: { path: "direct-or-yt-dlp", extras: [] },
+    },
+    hosts: ["facebook.com", "fb.watch"],
+    /** An id is numeric or an opaque `pfbid`. Share and `fb.watch` links only carry a code until they redirect. */
+    urlPatterns: [
+      /^https?:\/\/(?:[a-z0-9-]+\.)?facebook\.com\/(?:groups\/[^/?#]+\/(?:posts|permalink)|[^/?#]+\/(?:posts|videos|photos))\/(?:[^/?#]+\/){0,2}?(pfbid[A-Za-z0-9]+|\d{5,25})\/?(?=[?#]|$)/i,
+      /^https?:\/\/(?:[a-z0-9-]+\.)?facebook\.com\/(?:photo(?:\.php)?|permalink\.php|story\.php|watch(?:\/live)?|video\.php)\/?\?(?:[^#]*&)?(?:fbid|story_fbid|v)=(pfbid[A-Za-z0-9]+|\d{5,25})(?=[&#]|$)/i,
+      /^https?:\/\/(?:[a-z0-9-]+\.)?facebook\.com\/reel\/(\d{5,25})(?=[/?#]|$)/i,
+      /^https?:\/\/(?:[a-z0-9-]+\.)?facebook\.com\/share\/(?:[prv]\/)?([A-Za-z0-9_-]{6,})(?=[/?#]|$)/i,
+      /^https?:\/\/(?:www\.)?fb\.watch\/([A-Za-z0-9_-]{6,})(?=[/?#]|$)/i,
+    ],
+    /** Facebook locks accounts that page quickly, so sync runs as slowly as LinkedIn's. */
+    sync: {
+      strategy: "cursor",
+      rate: {
+        minDelayMs: 4000,
+        maxPerWindow: 15,
+        maxPerHour: 90,
+        maxPerDay: 400,
+      },
+    },
+  },
+  {
     id: "mymind",
     label: "mymind",
     /** Imports become Saves of their original Source or local Saves, so no Save keeps mymind. */

@@ -41,6 +41,8 @@ export function homeUrlForSource(source: Source): string {
       return "https://marked.dev/explore";
     case "linkedin":
       return "https://www.linkedin.com/login";
+    case "facebook":
+      return "https://www.facebook.com/login";
     case "mymind":
       return "https://access.mymind.com/";
     case "web":

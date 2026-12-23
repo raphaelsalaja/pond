@@ -22,6 +22,10 @@ import {
   adapt as dribbbleAdapt,
   buildExpression as dribbbleExpression,
 } from "./dribbble/item";
+import {
+  adapt as facebookAdapt,
+  buildExpression as facebookExpression,
+} from "./facebook/item";
 import type { HarvestAdaptCtx } from "./from-page";
 import {
   adapt as instagramAdapt,
@@ -200,6 +204,11 @@ const REGISTRY = {
     buildExpression: linkedinExpression,
     adapt: linkedinAdapt,
     sourceIdFromUrl: (url) => sourceIdFromUrl("linkedin", url),
+  },
+  facebook: {
+    buildExpression: facebookExpression,
+    adapt: facebookAdapt,
+    sourceIdFromUrl: (url) => sourceIdFromUrl("facebook", url),
   },
   mymind: {
     buildExpression: () => {

@@ -83,6 +83,7 @@ export const LIST_HARVEST_SOURCES = new Set<Source>([
   "bluesky",
   "marked",
   "linkedin",
+  "facebook",
 ]);
 
 /** The sign-in cookie is only ever reported as held or missing, never by value. */

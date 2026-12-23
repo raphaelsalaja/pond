@@ -33,5 +33,6 @@ export const INJECTORS = {
   bluesky: null,
   marked: null,
   linkedin: null,
+  facebook: null,
   mymind: null,
 } satisfies Record<ExternalSource, (() => void) | null>;

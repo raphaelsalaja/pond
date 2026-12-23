@@ -20,6 +20,7 @@ export const UNSPLASH_PATTERNS = descriptorFor("unsplash").urlPatterns;
 export const BLUESKY_PATTERNS = descriptorFor("bluesky").urlPatterns;
 export const MARKED_PATTERNS = descriptorFor("marked").urlPatterns;
 export const LINKEDIN_PATTERNS = descriptorFor("linkedin").urlPatterns;
+export const FACEBOOK_PATTERNS = descriptorFor("facebook").urlPatterns;
 
 export function firstMatch(
   url: URL,
