@@ -2,6 +2,7 @@ import type {
   ConnectedAccount,
   Source,
   SourceSyncPrefs,
+  SyncContinuation,
 } from "@pond/schema/db";
 import type { SyncRunEvent } from "@pond/schema/events";
 import { sourceLabel } from "@pond/schema/sources";
@@ -11,8 +12,9 @@ import { commitEvent, startSyncEvent, toErrorInfo } from "../../lib/wide-event";
 import { isMymindConnecting } from "../mymind/connect";
 import { isAllPaused, isSourcePausedByUser } from "../pipeline/rate-governor";
 import {
-  asContinuedWalk,
+  createListWalk,
   liftSourceAuthStop,
+  runListWalk,
   sourceNeedsSignIn,
 } from "../pipeline/source-admission";
 import { getPrefs } from "../prefs";
@@ -27,6 +29,7 @@ import {
   listAccountsForSource,
   patchAccountSync,
 } from "./accounts";
+import { retryContinuation } from "./continuation";
 import { isImportPending } from "./import-scope";
 import { LIST_HARVEST_SOURCES, syncListSource } from "./run-list";
 import { syncThreads } from "./run-threads";
@@ -305,6 +308,7 @@ export async function syncAccount(
   });
   emit({ accountId, source, state: "running", message: "Starting" });
   const listSync = listSyncFor(source);
+  const walk = createListWalk(continuing);
   try {
     await patchAccountSync(accountId, {
       runningSince: new Date(startedAt).toISOString(),
@@ -314,7 +318,7 @@ export async function syncAccount(
       const { syncMymind } = await import("../mymind/sync");
       await syncMymind(account, controller.signal, ev, opts.maxItems);
     } else if (listSync) {
-      const read = () =>
+      await runListWalk(walk, () =>
         listSync(
           account,
           controller.signal,
@@ -322,8 +326,8 @@ export async function syncAccount(
           opts.maxItems,
           opts.forceFull,
           continuing,
-        );
-      await (continuing ? asContinuedWalk(read) : read());
+        ),
+      );
     } else {
       await patchAccountSync(accountId, { lastError: "unsupported" });
       emit({
@@ -368,14 +372,20 @@ export async function syncAccount(
   } finally {
     const entry = inFlight.get(accountId);
     if (entry) clearTimeout(entry.watchdog);
-    const dropsRest =
-      entry?.cancelled === true ||
-      watchdogTripped ||
-      (await endsContinuation(account, ev.outcome, continuing).catch(
-        () => false,
-      ));
     const settled: Partial<SourceSyncPrefs> = { runningSince: null };
-    if (dropsRest) settled.continuation = null;
+    if (entry?.cancelled) {
+      settled.continuation = null;
+    } else {
+      const rest = await restAfter(
+        account,
+        watchdogTripped ? "error" : ev.outcome,
+        continuing,
+        walk.answer,
+      )
+        /** The plan as stored still holds, and a time that has passed is checked again. */
+        .catch(() => undefined);
+      if (rest !== undefined) settled.continuation = rest;
+    }
     inFlight.delete(accountId);
     await patchAccountSync(accountId, settled).catch((cause: unknown) =>
       log.warn("[pond sync] failed to clear runningSince", accountId, cause),
@@ -394,17 +404,37 @@ function listSyncFor(source: Source): typeof syncListSource | null {
   return LIST_HARVEST_SOURCES.has(source) ? syncListSource : null;
 }
 
-/** Whether the run leaves nothing for Pond to continue. A run Pond started must plan the next part itself, or it's the last. */
-async function endsContinuation(
+/**
+ * What a run leaves for Pond to continue, or undefined to keep the plan as stored. A run Pond started must plan the
+ * next part itself, or it's the last.
+ */
+async function restAfter(
   { id, source, sync }: ConnectedAccount,
   outcome: SyncRunEvent["outcome"],
   continuing: boolean,
-): Promise<boolean> {
-  if (outcome === "auth_required" || outcome === "error") return true;
-  if (!continuing || outcome === "aborted") return false;
-  if (isAllPaused() || isSourcePausedByUser(source)) return false;
+  answer: number | null | undefined,
+): Promise<SyncContinuation | null | undefined> {
+  const signedOut = outcome === "auth_required";
+  if (!continuing) {
+    /** A look for new posts leaves an older walk's plan alone unless the Source refused it. */
+    const refused =
+      answer !== null && answer !== undefined && (signedOut || answer >= 400);
+    const failed = signedOut || outcome === "error";
+    return failed && (refused || (signedOut && answer === undefined))
+      ? null
+      : undefined;
+  }
+  if (signedOut || outcome === "error") {
+    /** Without an answer the Source didn't refuse: the connection dropped, or there was no room to ask. */
+    const unanswered = answer === null || (answer === undefined && !signedOut);
+    return unanswered && sync.continuation
+      ? await retryContinuation(source, sync.continuation)
+      : null;
+  }
+  if (outcome === "aborted") return undefined;
+  if (isAllPaused() || isSourcePausedByUser(source)) return undefined;
   const { continuation } = await getAccountSync(id);
-  return continuation?.at === sync.continuation?.at;
+  return continuation?.at === sync.continuation?.at ? null : undefined;
 }
 
 /** The person's own cancel, which also drops the rest of a list Pond would have continued. */

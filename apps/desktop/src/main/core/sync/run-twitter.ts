@@ -10,7 +10,7 @@ import {
   createQueueGeneration,
   releaseQueueGeneration,
 } from "../pipeline/queue-generations";
-import { deniedSince } from "../pipeline/rate-governor";
+import { walkTurnedAway, withKnownEnd } from "../pipeline/source-admission";
 import {
   harvestTwitterBookmarkFolder,
   harvestTwitterBookmarks,
@@ -118,9 +118,11 @@ export async function syncTwitter(
   const harvest: BookmarksHarvestResult = plan.collections
     ? await harvestFolders(plan.collections, folderArgs, harvestOpts)
     : plan.primary && resume?.kind !== "liked"
-      ? await harvestTwitterBookmarks(
-          { ...bookmarkArgs, ...resumeArgs("saved", resume) },
-          harvestOpts,
+      ? withKnownEnd(
+          await harvestTwitterBookmarks(
+            { ...bookmarkArgs, ...resumeArgs("saved", resume) },
+            harvestOpts,
+          ),
         )
       : { ok: true, entries: [], captures: [], reachedEnd: true };
   if (signal.aborted) {
@@ -185,11 +187,16 @@ export async function syncTwitter(
           partition: partitionForAccount(accountId),
           ...resumeArgs("liked", resume),
         },
-        { harvestTwitterLikes },
+        {
+          harvestTwitterLikes: async (args, options) =>
+            withKnownEnd(await harvestTwitterLikes(args, options)),
+        },
       );
   const likesStart = resumeArgs("liked", resume).resumeCursor;
   const stop =
     bookmarksStop ?? (likes && stoppedAt("liked", likes, likesStart));
+  /** A walk keeps what it read when the sign-in ends partway, so its result doesn't say so. */
+  const turnedAway = walkTurnedAway();
   const unfinished = baseline.full ? stop : null;
   const gaps: Array<string> = [];
   if (likes && !likes.ok) {
@@ -276,8 +283,7 @@ export async function syncTwitter(
           full: forceFull,
           continuing,
           created,
-          /** This walk keeps what it read when the sign-in ends partway, so its result doesn't say so. */
-          turnedAway: deniedSince(source, ev.ts),
+          turnedAway,
           first: entries[0]?.tweetId ?? null,
           reread: entries.length - allFresh.length,
           known: Math.max(knownIds.size, baseline.total) + created,

@@ -112,6 +112,8 @@ export const sources = {
   cancelRestOfListLabel: "取消列表的其余部分",
   restOfListDescription:
     "为遵守 {source} 的限制，Pond 会在 {time} 左右自动继续。",
+  restOfListRetryDescription:
+    "Pond 无法连接 {source}，会在 {time} 左右自动重试。",
   restOfListSoonDescription: "{source} 就绪后，Pond 会自动继续。",
   fetchRunningDescription: "正在获取。",
   fetchNewDescription: "检查 {source} 上自上次获取以来收藏的帖子。",

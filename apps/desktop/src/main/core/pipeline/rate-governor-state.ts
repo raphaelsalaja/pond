@@ -84,8 +84,6 @@ export const breakerCounters = new Map<
 export const atRisk = new Map<Source, AtRiskState>();
 export const requestLog = new Map<Source, Array<number>>();
 export const lastRequestAt = new Map<Source, number>();
-/** When each Source last answered 401 or 403. */
-export const deniedAt = new Map<Source, number>();
 export const multiplier = new Map<Source, number>();
 export const manualPaused = new Set<Source>();
 export let allPaused = false;

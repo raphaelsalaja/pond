@@ -128,10 +128,10 @@ afterEach(() => {
 });
 
 describe("the rest of a list", () => {
-  const continuesAt = new Date(Date.now() + 60_000).toISOString();
+  const continuation = { at: new Date(Date.now() + 60_000).toISOString() };
 
   it("says when Pond reads on, and can be cancelled", () => {
-    const [rest] = buildSourceActionRows({ ...account(), continuesAt }).fetch;
+    const [rest] = buildSourceActionRows({ ...account(), continuation }).fetch;
     expect(rest).toMatchObject({ title: "Rest of the List" });
     expect(rest?.description).toMatch(
       /^Pond continues on its own around .*\d.* to stay within Instagram's limits\.$/,
@@ -140,8 +140,18 @@ describe("the rest of a list", () => {
     expect(window.pond.syncCancel).toHaveBeenCalledWith("acc-instagram");
   });
 
+  it("says when Pond tries again after the connection dropped", () => {
+    const [rest] = buildSourceActionRows({
+      ...account(),
+      continuation: { ...continuation, tries: 1 },
+    }).fetch;
+    expect(rest?.description).toMatch(
+      /^Pond couldn't reach Instagram\. It tries again on its own around .*\d.*\.$/,
+    );
+  });
+
   it("stays hidden while a fetch runs", () => {
-    const target = { ...account({ ...ready, tone: "run" }), continuesAt };
+    const target = { ...account({ ...ready, tone: "run" }), continuation };
     expect(
       buildSourceActionRows(target).fetch.map((row) => row.title),
     ).not.toContain("Rest of the List");

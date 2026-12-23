@@ -111,6 +111,8 @@ export interface SyncContinuation {
   first: string | null;
   /** Posts already saved that the walk has read so far. More than the Library holds means the list is repeating. */
   reread: number;
+  /** Times in a row that nothing came back when Pond went to read on. */
+  tries?: number;
 }
 
 export interface SourceSyncPrefs {

@@ -52,6 +52,21 @@ export async function planContinuation(
   };
 }
 
+/** Minutes until each new try when the connection dropped. After the last one, the rest waits for the next fetch. */
+const RETRY_MINUTES = [5, 15, 45, 120];
+
+/** The same place in the list, a little later. Null when the tries are used up. */
+export async function retryContinuation(
+  source: Source,
+  continuation: SyncContinuation,
+): Promise<SyncContinuation | null> {
+  const tries = continuation.tries ?? 0;
+  const minutes = RETRY_MINUTES[tries];
+  if (minutes === undefined) return null;
+  const at = Math.max(Date.now() + minutes * 60_000, await continuesAt(source));
+  return { ...continuation, at: new Date(at).toISOString(), tries: tries + 1 };
+}
+
 export function remainNote(
   continuation: SyncContinuation | null | undefined,
 ): string {

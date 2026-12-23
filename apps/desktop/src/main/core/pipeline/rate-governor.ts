@@ -13,7 +13,6 @@ import {
   breakerCounters,
   breakerUntil,
   cooldownUntil,
-  deniedAt,
   lastRequestAt,
   loadState,
   MULTIPLIER_DECREASE,
@@ -36,6 +35,7 @@ import {
   liftSourceAuthStop,
   noteDurableSourceFailure,
   noteDurableSourceSuccess,
+  noteWalkAnswer,
   recordSourceRequest,
   transitionSourceGate,
   wakePausedTasksSync,
@@ -376,9 +376,7 @@ interface ReportResult {
 export function report(source: Source, input: ReportInput): ReportResult {
   loadState();
   const signal = input.headers ? parseRateSignal(input.headers) : null;
-  if (input.status === 401 || input.status === 403) {
-    deniedAt.set(source, now());
-  }
+  if (input.status !== undefined) noteWalkAnswer(input.status);
   const is429 = input.status === 429;
   const rateLimited = input.rateLimited === true || is429;
 
@@ -412,11 +410,6 @@ export function report(source: Source, input: ReportInput): ReportResult {
 function bumpMultiplier(source: Source): void {
   const m = multiplier.get(source) ?? MULTIPLIER_MIN;
   multiplier.set(source, Math.min(MULTIPLIER_MAX, m * MULTIPLIER_INCREASE));
-}
-
-/** Whether the Source has answered 401 or 403 since then. Sources that renew their own tokens do so routinely. */
-export function deniedSince(source: Source, since: number): boolean {
-  return (deniedAt.get(source) ?? 0) >= since;
 }
 
 export function flushGovernor(): void {

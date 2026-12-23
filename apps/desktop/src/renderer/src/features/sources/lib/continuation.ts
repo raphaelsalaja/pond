@@ -25,11 +25,12 @@ export function continuesLabel(at: string, now = new Date()): string {
 }
 
 export function continuesDescription(
-  at: string,
+  { at, tries }: { at: string; tries?: number },
   source: string,
   now = new Date(),
 ): string {
   const time = continueTime(at, now);
+  if (time && tries) return t("restOfListRetryDescription", { source, time });
   return time
     ? t("restOfListDescription", { source, time })
     : t("restOfListSoonDescription", { source });

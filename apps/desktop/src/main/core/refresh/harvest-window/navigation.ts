@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { BrowserWindow, WebContents } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
+import { noteWalkAnswer } from "../../pipeline/source-admission";
 
 export function looksLikeAuthWall(currentUrl: string): boolean {
   try {
@@ -138,6 +139,7 @@ export async function navigateWithTimeout(
     }
     return false;
   }
+  if (result === true) noteWalkAnswer(200);
   return result === true;
 }
 

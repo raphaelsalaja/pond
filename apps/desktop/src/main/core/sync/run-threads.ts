@@ -10,7 +10,7 @@ import {
   createQueueGeneration,
   releaseQueueGeneration,
 } from "../pipeline/queue-generations";
-import { deniedSince } from "../pipeline/rate-governor";
+import { walkTurnedAway, withKnownEnd } from "../pipeline/source-admission";
 import { harvestThreadsList } from "../refresh/harvest-window";
 import type { ThreadsListKind } from "../refresh/harvest/threads/list";
 import { partitionForAccount } from "./accounts";
@@ -77,20 +77,22 @@ export async function syncThreads(
   const harvest = await harvestThreadsLists(
     threadsListKinds(plan),
     { knownIds: baseline.full ? [] : Array.from(knownIds) },
-    (kind, args) =>
-      harvestThreadsList(kind, args, {
-        partition,
-        onProgress: (p) => {
-          if (signal.aborted) return;
-          const message =
-            p.phase === "hydrate"
-              ? "Loading"
-              : p.fresh > 0
-                ? "Found"
-                : "Scanning";
-          emit({ accountId, source, state: "running", message });
-        },
-      }),
+    async (kind, args) =>
+      withKnownEnd(
+        await harvestThreadsList(kind, args, {
+          partition,
+          onProgress: (p) => {
+            if (signal.aborted) return;
+            const message =
+              p.phase === "hydrate"
+                ? "Loading"
+                : p.fresh > 0
+                  ? "Found"
+                  : "Scanning";
+            emit({ accountId, source, state: "running", message });
+          },
+        }),
+      ),
     signal,
     resume,
   );
@@ -147,6 +149,8 @@ export async function syncThreads(
     return listGapNote(GAP_LABELS[gap.kind], gap.reason);
   });
   const { entries } = harvest;
+  /** A walk keeps what it read when the sign-in ends partway, so its result doesn't say so. */
+  const turnedAway = walkTurnedAway();
   const unfinished = baseline.full ? harvest.stop : null;
 
   const relisted = await mergeListKindsOntoExisting(
@@ -188,8 +192,7 @@ export async function syncThreads(
           full: forceFull,
           continuing,
           created,
-          /** This walk keeps what it read when the sign-in ends partway, so its result doesn't say so. */
-          turnedAway: deniedSince(source, ev.ts),
+          turnedAway,
           first: entries[0]?.postId ?? null,
           reread: entries.length - allFresh.length,
           known: Math.max(knownIds.size, baseline.total) + created,

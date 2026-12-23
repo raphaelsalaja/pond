@@ -118,6 +118,8 @@ export const sources = {
   cancelRestOfListLabel: "목록의 나머지 취소",
   restOfListDescription:
     "{source}의 제한을 넘지 않도록 {time}쯤 Pond가 자동으로 계속합니다.",
+  restOfListRetryDescription:
+    "Pond가 {source}에 연결하지 못했습니다. {time}쯤 자동으로 다시 시도합니다.",
   restOfListSoonDescription:
     "{source}에서 다시 읽을 수 있게 되면 Pond가 자동으로 계속합니다.",
   fetchRunningDescription: "지금 불러오기가 진행 중입니다.",

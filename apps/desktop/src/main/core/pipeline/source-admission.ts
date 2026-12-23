@@ -54,17 +54,73 @@ const taskLease = new AsyncLocalStorage<string>();
 const CONTINUED_WALK_SHARE = 0.8;
 /** A continued walk waits for this many requests, so it doesn't open the site to read one page. */
 const CONTINUED_WALK_REQUESTS = 10;
-const continuedWalk = new AsyncLocalStorage<{ running: boolean }>();
+/** One run that reads an Account's lists. */
+interface ListWalk {
+  /** Pond continued it on its own, so it leaves part of the budget free. */
+  continued: boolean;
+  running: boolean;
+  /** HTTP status of its last request, null when nothing came back, and undefined before the first. */
+  answer: number | null | undefined;
+}
 
-/** Runs a walk nobody is waiting for, which stops before it uses up the Source's budget. */
-export async function asContinuedWalk<T>(run: () => Promise<T>): Promise<T> {
-  /** Timers the walk leaves behind keep this context, so it ends with the walk. */
-  const walk = { running: true };
+const listWalk = new AsyncLocalStorage<ListWalk>();
+
+export function createListWalk(continued: boolean): ListWalk {
+  return { continued, running: true, answer: undefined };
+}
+
+export async function runListWalk<T>(
+  walk: ListWalk,
+  run: () => Promise<T>,
+): Promise<T> {
   try {
-    return await continuedWalk.run(walk, run);
+    return await listWalk.run(walk, run);
   } finally {
+    /** Timers the walk leaves behind keep this context, so it ends with the walk. */
     walk.running = false;
   }
+}
+
+/** The walk this code is part of. A queued Save started from inside one isn't. */
+function currentListWalk(): ListWalk | null {
+  const walk = listWalk.getStore();
+  return walk?.running && !taskLease.getStore() ? walk : null;
+}
+
+/** Called with each answer a Source gives. */
+export function noteWalkAnswer(status: number): void {
+  const walk = currentListWalk();
+  if (walk) walk.answer = status;
+}
+
+/**
+ * A list's end counts only when the Source answered. When a request fails, some walks go on with what the page
+ * already shows and take that for the end, which would mark an unread list as finished.
+ */
+export function withKnownEnd<
+  T extends
+    | { ok: true; reachedEnd: boolean; entries: ReadonlyArray<object> }
+    | { ok: false },
+>(result: T): T | { ok: false; reason: "timeout" } {
+  const walk = currentListWalk();
+  if (!result.ok || !result.reachedEnd || walk?.answer === undefined) {
+    return result;
+  }
+  const dropped = walk.answer === null;
+  const refused = walk.answer !== null && walk.answer >= 400;
+  /** A continued walk keeps its place instead of the first posts, which were read before. */
+  if (dropped && result.entries.length > 0 && !walk.continued) {
+    return { ...result, reachedEnd: false };
+  }
+  return dropped || (refused && result.entries.length === 0)
+    ? { ok: false, reason: "timeout" }
+    : result;
+}
+
+/** Whether the Source turned down the last request this walk sent. */
+export function walkTurnedAway(): boolean {
+  const answer = currentListWalk()?.answer;
+  return answer === 401 || answer === 403;
 }
 
 export function withSourceTaskLease<T>(leaseToken: string, run: () => T): T {
@@ -216,10 +272,9 @@ export async function recordSourceRequest(
   const db = await getDb();
   const at = Date.now();
   const lease = taskLease.getStore();
-  /** A queued Save started from inside the walk keeps the whole budget. */
-  const share =
-    !lease && continuedWalk.getStore()?.running ? CONTINUED_WALK_SHARE : 1;
-  return db.$raw
+  const walk = currentListWalk();
+  const share = walk?.continued ? CONTINUED_WALK_SHARE : 1;
+  const admission = db.$raw
     .transaction(() => {
       const admission = inspectSourceAdmission(
         db.$raw,
@@ -242,6 +297,8 @@ export async function recordSourceRequest(
       return admission;
     })
     .immediate();
+  if (walk && admission.admitted) walk.answer = null;
+  return admission;
 }
 
 /** When the Source next has room for a continued walk, as its request history stands now. */

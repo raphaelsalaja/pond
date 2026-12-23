@@ -47,7 +47,7 @@ export interface SourceMenuTarget {
   lastError: string | null;
   importPending?: boolean;
   /** When Pond reads the rest of a list on its own. */
-  continuesAt?: string;
+  continuation?: { at: string; tries?: number } | null;
 }
 
 export interface SourceMenuOptions {
@@ -69,7 +69,7 @@ export function accountMenuTarget(
     knownCount: account.sync.knownCount,
     lastError: account.sync.lastError,
     importPending: account.sync.importPending,
-    continuesAt: account.sync.continuation?.at,
+    continuation: account.sync.continuation,
   };
 }
 
@@ -580,11 +580,11 @@ function fetchRows(target: SourceMenuTarget): Array<SourceActionRow> {
       ],
     });
   }
-  if (tone !== "run" && target.continuesAt) {
+  if (tone !== "run" && target.continuation) {
     rows.push({
       id: "rest",
       title: t("restOfListTitle"),
-      description: continuesDescription(target.continuesAt, sourceLabel),
+      description: continuesDescription(target.continuation, sourceLabel),
       actions: [
         {
           label: t("cancelLabel"),

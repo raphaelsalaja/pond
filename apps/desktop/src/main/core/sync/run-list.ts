@@ -16,6 +16,7 @@ import {
   createQueueGeneration,
   releaseQueueGeneration,
 } from "../pipeline/queue-generations";
+import { withKnownEnd } from "../pipeline/source-admission";
 import {
   harvestInstagramLikedList,
   harvestSourceCollections,
@@ -206,24 +207,28 @@ export async function syncListSource(
   const savedSince = savedSinceStart(source, scope);
   if (savedSince) listArgs.savedSince = savedSince.toISOString();
   const harvest: ListHarvestResult = plan.collections
-    ? await harvestSourceCollections(
-        source,
-        plan.collections,
-        { ...listArgs, ...resumeArgs, earlyStop: collectionEarlyStop },
-        { partition },
+    ? withKnownEnd(
+        await harvestSourceCollections(
+          source,
+          plan.collections,
+          { ...listArgs, ...resumeArgs, earlyStop: collectionEarlyStop },
+          { partition },
+        ),
       )
     : plan.primary
-      ? await harvestSourceList(source, listArgs, {
-          partition,
-          onProgress: () => {
-            emit({
-              accountId,
-              source,
-              state: "running",
-              message: "Scanning",
-            });
-          },
-        })
+      ? withKnownEnd(
+          await harvestSourceList(source, listArgs, {
+            partition,
+            onProgress: () => {
+              emit({
+                accountId,
+                source,
+                state: "running",
+                message: "Scanning",
+              });
+            },
+          }),
+        )
       : { ok: true, entries: [], reachedEnd: true };
   if (signal.aborted) {
     ev.outcome = "aborted";

@@ -119,6 +119,8 @@ export const sources = {
   cancelRestOfListLabel: "Cancel Rest of the List",
   restOfListDescription:
     "Pond continues on its own around {time} to stay within {source}'s limits.",
+  restOfListRetryDescription:
+    "Pond couldn't reach {source}. It tries again on its own around {time}.",
   restOfListSoonDescription:
     "Pond continues on its own once {source} is ready.",
   fetchRunningDescription: "A fetch is running now.",

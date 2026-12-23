@@ -27,6 +27,7 @@ import {
   markAtRisk,
   pauseAll,
   pauseSource,
+  report,
   resumeAll,
   resumeSource,
   setSourceCooldown,
@@ -36,6 +37,7 @@ import { governed, unpaced } from "../pipeline/request-pace";
 import {
   liftSourceAuthStop,
   stopSourceForSignIn,
+  withSourceTaskLease,
 } from "../pipeline/source-admission";
 import { invalidatePrefs, setPrefs } from "../prefs";
 import {
@@ -362,6 +364,9 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
   let sent: Array<string> = [];
   let ungoverned: Array<string> = [];
   let answered = ANSWERED_REQUESTS;
+  /** The computer's connection dropped, so nothing reaches a Source. */
+  let dropped = false;
+  let refusal = 500;
   let permits: Database.Statement | undefined;
 
   /** The governor remembers a day of requests, so each of these tests starts on a later one. */
@@ -387,8 +392,9 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
   function send(url: string): Response {
     sent.push(url);
     if (sent.length > Number(permits?.get(source))) ungoverned.push(url);
+    if (dropped) throw new TypeError("Failed to fetch");
     if (sent.length > answered) {
-      return new Response("", { status: 500 });
+      return new Response("", { status: refusal });
     }
     const { hostname, pathname } = new URL(url);
     const html =
@@ -487,6 +493,8 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
     sent = [];
     ungoverned = [];
     answered = ANSWERED_REQUESTS;
+    dropped = false;
+    refusal = 500;
     cookies = [];
     site = null;
     const jar = {
@@ -876,7 +884,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
 
   describe("a list longer than the Source allows at once", () => {
     const HOUR = 3_600_000;
-    const POSTS_PER_PAGE = 2;
+    const POSTS_PER_PAGE = 1;
     let pages = 0;
     /** Answers for one list page; tests swap it to turn the walk away. */
     let answer: (page: number) => object;
@@ -914,7 +922,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
       await track("instagram");
       answered = Number.POSITIVE_INFINITY;
       listStatus = 200;
-      pages = 150;
+      pages = 40;
       answer = (page) => ({
         items: Array.from({ length: POSTS_PER_PAGE }, (_, index) => ({
           media: { code: `p${page}n${index}`, media_type: 1 },
@@ -955,17 +963,27 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
       await setPrefs({ system: { fetchOnThisDevice: true } });
     });
 
-    /** Reads until the hourly budget runs out. */
-    async function readFirstPart(forceFull = false): Promise<number> {
+    /** Reads until the hourly budget runs out. Most of it is spent already, so a test needs few pages to get there. */
+    async function readFirstPart({
+      forceFull = false,
+      spent = 100,
+    } = {}): Promise<number> {
+      const insert = (await getDb()).$raw.prepare(
+        `INSERT INTO source_request_ledger (source, requested_at, permits)
+        VALUES ('instagram', ?, 1)`,
+      );
+      for (let n = 1; n <= spent; n += 1) insert.run(Date.now() - n * 1000);
       await drive(syncAccount(account.id, { forceFull }));
       const read = pagesRead().length;
-      expect(read).toBeGreaterThan(100);
+      expect(read).toBeGreaterThan(100 - spent);
+      expect(read).toBeGreaterThan(10);
       expect(read).toBeLessThan(pages);
       return read;
     }
 
     it("reads on by itself once the budget frees up, and reaches the end", async () => {
-      const read = await readFirstPart();
+      pages = 150;
+      const read = await readFirstPart({ spent: 0 });
       expect(await getAccountSync(account.id)).toMatchObject({
         resumeCursor: `c${read}`,
         lastFullSyncAt: null,
@@ -990,7 +1008,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
 
     it("leaves a fifth of the hour free while it reads on", async () => {
       pages = 400;
-      await readFirstPart();
+      await readFirstPart({ spent: 0 });
       const first = sent.length;
       await waitUntilDue();
       await tick();
@@ -1007,7 +1025,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
       await patchAccountSync(account.id, {
         lastFullSyncAt: "2026-01-01T00:00:00.000Z",
       });
-      await readFirstPart(true);
+      await readFirstPart({ forceFull: true });
       expect((await getAccountSync(account.id)).continuation).toMatchObject({
         full: true,
       });
@@ -1199,6 +1217,114 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
       expect(Date.parse(plan?.at ?? "")).toBeLessThanOrEqual(Date.now());
     });
 
+    it.each<[string, () => void]>([
+      ["the page doesn't open", () => (dropped = true)],
+      [
+        "its first request gets no answer",
+        () => {
+          answer = () => {
+            throw new TypeError("Failed to fetch");
+          };
+        },
+      ],
+    ])("tries again when %s", async (_, drop) => {
+      const read = await readFirstPart();
+      const { resumeCursor } = await getAccountSync(account.id);
+      await waitUntilDue();
+      const droppedAt = Date.now();
+      const list = answer;
+      drop();
+      await tick();
+      const waiting = await getAccountSync(account.id);
+      expect(waiting).toMatchObject({
+        resumeCursor,
+        continuation: { tries: 1 },
+      });
+      expect(
+        Date.parse(waiting.continuation?.at ?? "") - droppedAt,
+      ).toBeGreaterThanOrEqual(5 * 60_000);
+
+      dropped = false;
+      answer = list;
+      await tick();
+      await waitUntilDue();
+      await tick();
+      expect(await savedCount()).toBe(pages * POSTS_PER_PAGE);
+      expect(pagesRead().length).toBeGreaterThan(read);
+      expect((await getAccountSync(account.id)).continuation).toBeNull();
+    });
+
+    it("waits longer after each drop, then leaves the rest to the next fetch", async () => {
+      await readFirstPart();
+      const { resumeCursor } = await getAccountSync(account.id);
+      dropped = true;
+      const waits: Array<number> = [];
+      for (;;) {
+        await waitUntilDue();
+        const from = Date.now();
+        await tick();
+        const { continuation } = await getAccountSync(account.id);
+        if (!continuation) break;
+        waits.push((Date.parse(continuation.at) - from) / 60_000);
+      }
+      expect(waits.map((minutes) => Math.floor(minutes))).toEqual([
+        5, 15, 45, 120,
+      ]);
+      const asked = sent.length;
+      pass(24 * HOUR);
+      await tick();
+      expect(sent).toHaveLength(asked);
+      expect((await getAccountSync(account.id)).resumeCursor).toBe(
+        resumeCursor,
+      );
+    });
+
+    it("starts counting drops again once a part gets through", async () => {
+      pages = 400;
+      await readFirstPart();
+      await waitUntilDue();
+      dropped = true;
+      await tick();
+      dropped = false;
+      await waitUntilDue();
+      await tick();
+      const { continuation } = await getAccountSync(account.id);
+      expect(continuation).not.toBeNull();
+      expect(continuation?.tries).toBeUndefined();
+    });
+
+    it.each([
+      ["finds no connection", true],
+      ["finds the budget spent", false],
+    ])("keeps the plan when Fetch New Saves %s", async (_, offline) => {
+      await patchAccountSync(account.id, {
+        lastFullSyncAt: "2026-01-01T00:00:00.000Z",
+      });
+      await readFirstPart({ forceFull: true });
+      const { continuation } = await getAccountSync(account.id);
+      if (offline) await waitUntilDue();
+      dropped = offline;
+      await drive(syncAccount(account.id));
+      expect(continuation).not.toBeNull();
+      expect((await getAccountSync(account.id)).continuation).toEqual(
+        continuation,
+      );
+    });
+
+    it("stops at once when the Source answers with an error", async () => {
+      await readFirstPart();
+      await waitUntilDue();
+      const { resumeCursor } = await getAccountSync(account.id);
+      listStatus = 500;
+      await tick();
+      /** The rest is still unread, so the next fetch has to find its place. */
+      expect(await getAccountSync(account.id)).toMatchObject({
+        resumeCursor,
+        continuation: null,
+        lastFullSyncAt: null,
+      });
+    });
+
     it("stops when the sign-in has ended", async () => {
       await readFirstPart();
       await waitUntilDue();
@@ -1244,7 +1370,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
       await patchAccountSync(account.id, {
         lastFullSyncAt: "2026-01-01T00:00:00.000Z",
       });
-      const read = await readFirstPart(true);
+      const read = await readFirstPart({ forceFull: true });
       const waiting = await getAccountSync(account.id);
       await drive(syncAccount(account.id, { trigger: "cron", maxItems: 150 }));
       expect(pagesRead()).toHaveLength(read);
@@ -1317,5 +1443,52 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
     expect((await getAccountSync(account.id)).resumeCursor).not.toBe(
       first.resumeCursor,
     );
+  });
+
+  it.each(
+    IN_PAGE_WALKS.filter(({ name }) =>
+      ["Twitter bookmarks", "Threads saved"].includes(name),
+    ).flatMap((walk) =>
+      [true, false].map((own) => ({
+        walk,
+        own,
+        title: own ? "a refused page ends" : "a refused post does not end",
+      })),
+    ),
+  )("$title $walk.name", async ({ walk, own }) => {
+    stepClock();
+    await track(walk.source);
+    answered = 60;
+    site = {
+      ...walk,
+      reply: (n) => {
+        if (own && n === 4) answered = 4;
+        if (!own && n === 4) {
+          /** While the walk waits its turn, the queue hears back about a post and the wait grows too long. */
+          setSourceCooldown(walk.source, 60_000);
+          setTimeout(() => {
+            withSourceTaskLease("post", () =>
+              report(walk.source, { ok: false, status: 403 }),
+            );
+            setSourceCooldown(walk.source, 3_600_000);
+          }, 10_000);
+        }
+        return walk.reply(n);
+      },
+    };
+    refusal = 403;
+    const account = await createAccount({
+      source: walk.source,
+      handle: "reader",
+      identityKey: "42",
+      sync: {
+        ...DEFAULT_SOURCE_SYNC_PREFS,
+        importScope: { listKinds: ["saved"] },
+      },
+    });
+    await drive(syncAccount(account.id));
+    const sync = await getAccountSync(account.id);
+    expect(sync.resumeCursor).toMatch(/^saved:/);
+    expect(sync.continuation === null).toBe(own);
   });
 });
