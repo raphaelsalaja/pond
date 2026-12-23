@@ -1,4 +1,6 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { renameSync, statSync } from "node:fs";
+import type { Stats } from "node:fs";
 import {
   mkdir,
   readdir,
@@ -6,7 +8,6 @@ import {
   rm,
   stat,
   writeFile,
-  rename,
 } from "node:fs/promises";
 import { dirname, join, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -17,7 +18,9 @@ import type {
   ObjectStore,
   SqlDatabase,
   SqlStatement,
+  SqlResult,
   StoredObject,
+  WriteCondition,
 } from "./ports";
 
 type Value = string | number | null;
@@ -39,8 +42,15 @@ export function createSqliteDatabase(
     db.exec(`BEGIN; ${sql}; PRAGMA user_version = ${index + 1}; COMMIT;`);
   });
 
+  /** What each statement runs, so a batch can run them with nothing in between. */
+  const runs = new WeakMap<SqlStatement, () => SqlResult>();
+
   function statement(sql: string, values: Array<Value>): SqlStatement {
-    return {
+    const runNow = (): SqlResult => {
+      const result = db.prepare(sql).run(...values);
+      return { meta: { changes: Number(result.changes) } };
+    };
+    const prepared: SqlStatement = {
       bind: (...next) => statement(sql, next),
       async first() {
         return db.prepare(sql).get(...values) ?? null;
@@ -49,13 +59,47 @@ export function createSqliteDatabase(
         return { results: db.prepare(sql).all(...values) };
       },
       async run() {
-        const result = db.prepare(sql).run(...values);
-        return { meta: { changes: Number(result.changes) } };
+        return runNow();
       },
     };
+    runs.set(prepared, runNow);
+    return prepared;
   }
 
-  return { prepare: (sql) => statement(sql, []) };
+  return {
+    prepare: (sql) => statement(sql, []),
+    async batch(statements) {
+      db.exec("BEGIN");
+      try {
+        const results = statements.map((item) => {
+          const runNow = runs.get(item);
+          if (!runNow) throw new Error("This statement is another database's.");
+          return runNow();
+        });
+        db.exec("COMMIT");
+        return results;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    },
+  };
+}
+
+function bytesEtag(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+function fileEtag(info: Stats): string {
+  return `${info.mtimeMs}-${info.size}`;
+}
+
+function allows(condition: WriteCondition, etag: string | null): boolean {
+  const matches = (wanted: string) =>
+    etag !== null && (wanted === "*" || wanted === etag);
+  return "etagMatches" in condition
+    ? matches(condition.etagMatches)
+    : !matches(condition.etagDoesNotMatch);
 }
 
 function bodyOf(key: string, bytes: Uint8Array): ObjectBody {
@@ -112,9 +156,17 @@ export function createMemoryObjects(): ObjectStore & {
     },
     async head(key) {
       const found = objects.get(key);
-      return found ? { key, size: found.byteLength } : null;
+      return found
+        ? { key, size: found.byteLength, etag: bytesEtag(found) }
+        : null;
     },
-    async put(key, value) {
+    async put(key, value, options) {
+      const found = objects.get(key);
+      if (
+        options?.onlyIf &&
+        !allows(options.onlyIf, found ? bytesEtag(found) : null)
+      )
+        return null;
       objects.set(key, value.slice());
       return { key, size: value.byteLength };
     },
@@ -162,15 +214,26 @@ export function createFolderObjects(root: string): ObjectStore {
     },
     async head(key) {
       const info = await stat(pathOf(key)).catch(() => null);
-      return info?.isFile() ? { key, size: info.size } : null;
+      return info?.isFile()
+        ? { key, size: info.size, etag: fileEtag(info) }
+        : null;
     },
-    async put(key, value) {
+    async put(key, value, options) {
       const path = pathOf(key);
       await mkdir(dirname(path), { recursive: true });
       /** Its own name per write, so two writes of one key never rename the same file. */
       const partial = `${path}.${randomUUID()}.partial`;
       await writeFile(partial, value);
-      await rename(partial, path);
+      /** Checked and renamed without a pause, so no other write of this key lands in between. */
+      const info = statSync(path, { throwIfNoEntry: false });
+      if (
+        options?.onlyIf &&
+        !allows(options.onlyIf, info ? fileEtag(info) : null)
+      ) {
+        await rm(partial, { force: true });
+        return null;
+      }
+      renameSync(partial, path);
       return { key, size: value.byteLength };
     },
     async delete(keys) {
