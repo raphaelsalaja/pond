@@ -381,13 +381,13 @@ describe.skipIf(!nativeSqliteAvailable())("sync actions ring", () => {
     it("clears the rows an older version left when the index opens again", async () => {
       db.$raw.exec("DROP TRIGGER IF EXISTS sync_actions_ring");
       addRows(db.$raw, "user", 40);
-      addRows(db.$raw, "system", 18_000);
+      addRows(db.$raw, "system", 8000);
       addRows(db.$raw, "ai", 6000);
       closeDb();
 
       const { $raw } = await getDb();
 
-      await expect.poll(() => rowsOf($raw, "system")[0]).toBe("system-13001");
+      await expect.poll(() => rowsOf($raw, "system")[0]).toBe("system-3001");
       await expect.poll(() => rowsOf($raw, "ai")[0]).toBe("ai-1001");
       expect(rowsOf($raw, "system")).toHaveLength(5000);
       expect(rowsOf($raw, "ai")).toHaveLength(5000);
