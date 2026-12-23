@@ -121,6 +121,25 @@ describe("native host manifests", () => {
     ]);
   });
 
+  it("registers Cra without a Chrome install", async () => {
+    const writes: Array<string> = [];
+
+    await writeNativeHostManifests({
+      platform: "darwin",
+      hostPath: () => "/Applications/Pond.app/pond-native-host",
+      home: () => "/Users/test",
+      exists: (path) =>
+        posix(path) === "/Applications/Pond.app/pond-native-host" ||
+        posix(path) === "/Users/test/Library/Application Support/Cra",
+      makeDirectory: () => {},
+      writeFile: (path) => writes.push(posix(path)),
+    });
+
+    expect(writes).toEqual([
+      "/Users/test/Library/Application Support/Cra/NativeMessagingHosts/so.pond.host.json",
+    ]);
+  });
+
   it("registers Helium", async () => {
     const writes: Array<string> = [];
 

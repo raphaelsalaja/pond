@@ -26,6 +26,7 @@ const CHROMIUM_NMH_DIRS = [
   "Library/Application Support/Arc/User Data/NativeMessagingHosts",
   "Library/Application Support/com.ardia.browser/Chromium/NativeMessagingHosts",
   "Library/Application Support/Aside/NativeMessagingHosts",
+  "Library/Application Support/Cra/NativeMessagingHosts",
   "Library/Application Support/Dia/User Data/NativeMessagingHosts",
   "Library/Application Support/Vivaldi/NativeMessagingHosts",
   "Library/Application Support/net.imput.helium/NativeMessagingHosts",
