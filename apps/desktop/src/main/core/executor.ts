@@ -55,7 +55,6 @@ import {
   writeOrganizationBundle,
 } from "./organization-bundle";
 import { copyLibraryMediaFile } from "./storage/library-media-storage";
-import { trimSyncActions } from "./sync-actions-ring";
 import {
   forgetTagsText,
   isTagModel,
@@ -128,7 +127,6 @@ function canPersistBeforeMaterialization(patch: Partial<NewSave>): boolean {
   } = patch;
   return Object.keys(materializedFields).length === 0;
 }
-let writesSinceTrim = 0;
 
 const mutationQueue = createMutationQueue();
 const blockedLibraries = new Map<string, Error>();
@@ -309,16 +307,6 @@ async function executeSerializedBatch(
   });
 
   if (withBatch.some(removesSave)) syncDeletedSources(db, root);
-
-  writesSinceTrim += actions.length;
-  if (writesSinceTrim >= 500) {
-    writesSinceTrim = 0;
-    try {
-      trimSyncActions(raw);
-    } catch (error) {
-      log.warn("[pond executor] sync_actions trim failed", error);
-    }
-  }
 
   for (const action of [...organizationReloads, ...tagReloads]) {
     broadcastSyncAction(action);

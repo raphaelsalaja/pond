@@ -10,6 +10,7 @@ import { ensureExploreTables } from "../core/explore/layout-store";
 import { ensureMemoryTables } from "../core/memory/memory-index";
 import { ensureSaveRelations } from "../core/relations/save-relations";
 import { ensureRuleTables } from "../core/rules/ledger";
+import { ensureSyncActionsRing } from "../core/sync-actions-ring";
 import { ensureTagsBundleState } from "../core/tags-bundle";
 import {
   ensureVecDeleteTrigger,
@@ -68,6 +69,7 @@ export function initializePondSchema(
   const vectorEnabled = loadVectorExtension(sqlite);
   if (vectorEnabled) ensureVecTables(sqlite);
   migratePond(sqlite);
+  ensureSyncActionsRing(sqlite);
   ensureAssetIndex(sqlite);
   ensureSaveRelations(sqlite);
   ensureRuleTables(sqlite);
