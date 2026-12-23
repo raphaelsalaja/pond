@@ -3,16 +3,16 @@
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
   "name": "@pond/repo",
-  "documentNamespace": "https://spdx.org/spdxdocs/-pond-repo-2.12.4-debdc269-de01-443e-9133-1bf4c1c59a12",
+  "documentNamespace": "https://spdx.org/spdxdocs/-pond-repo-2.12.5-aee6545f-0f67-42b2-8ebc-823ae9883d6f",
   "creationInfo": {
-    "created": "2026-12-22T14:39:48Z",
+    "created": "2026-12-23T03:07:56Z",
     "creators": ["Tool: pnpm"]
   },
   "packages": [
     {
       "SPDXID": "SPDXRef-RootPackage",
       "name": "@pond/repo",
-      "versionInfo": "2.12.4",
+      "versionInfo": "2.12.5",
       "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
       "primaryPackagePurpose": "LIBRARY",
@@ -23,7 +23,7 @@
         {
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
-          "referenceLocator": "pkg:npm/%40pond/repo@2.12.4"
+          "referenceLocator": "pkg:npm/%40pond/repo@2.12.5"
         }
       ],
       "description": "A local-first archive for everything you save across Twitter/X, Instagram, Pinterest, Are.na, Cosmos, TikTok, YouTube, and any web article.",
