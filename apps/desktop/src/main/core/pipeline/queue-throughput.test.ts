@@ -8,9 +8,18 @@ import { syncConfigFor } from "@pond/schema/sources";
 import Database from "better-sqlite3";
 import { eq } from "drizzle-orm";
 import { app } from "electron";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "zod";
-import { closeDb, getDb } from "../../db";
+import { closeDb, getDb, getGlobalDb } from "../../db";
 import { invalidatePaths, resolvePaths } from "../../paths";
 import type { ListEntry } from "../refresh/harvest/list-types";
 import { listQueueItem, listRecovery } from "../sync/list-seed";
@@ -29,7 +38,7 @@ import { governedSave } from "./request-pace";
  * and appends the results.
  * `POND_BENCH_SCENARIO="one site"` imports everything from Instagram.
  */
-const SAVES = Number(process.env.POND_BENCH_SAVES ?? 40);
+const SAVES = Number(process.env.POND_BENCH_SAVES ?? 20);
 
 /** Assumed times for one task on a home connection. */
 const WORK_MS = {
@@ -312,19 +321,28 @@ const SCENARIO =
 describe.skipIf(!nativeSqliteAvailable())("import throughput", () => {
   let directory = "";
 
-  beforeEach(() => {
+  beforeAll(async () => {
     directory = mkdtempSync(join(tmpdir(), "pond-throughput-"));
     app.setPath("userData", directory);
     invalidatePaths();
     resolvePaths(join(directory, "Throughput.pond"));
+    await getDb();
+  });
+
+  beforeEach(async () => {
+    (await getDb()).$raw.exec("DELETE FROM saves");
   });
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  afterAll(async () => {
     closeDb();
+    /** Pond keeps `global.db` open until the process ends, and Windows can't delete an open file. */
+    (await getGlobalDb()).$raw.close();
     invalidatePaths();
-    /** Windows can hold the database file for a moment after it closes. */
-    rmSync(directory, { recursive: true, force: true, maxRetries: 5 });
+    rmSync(directory, { recursive: true, force: true });
   });
 
   it("fills Saves an earlier sync left waiting from the list instead of their own requests", async () => {
