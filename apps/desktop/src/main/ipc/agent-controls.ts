@@ -30,9 +30,9 @@ import {
   startRefreshBackfill,
 } from "../core/refresh/backfill";
 import {
-  cancelSync,
   getAccountSync,
   isSyncing,
+  stopSync,
   syncAccount,
   syncAllSources,
 } from "../core/sync";
@@ -254,7 +254,7 @@ export const agentControlOperations: Array<PondOperation> = [
     accountInput,
     async ({ accountId }) => {
       const running = isSyncing(accountId);
-      cancelSync(accountId);
+      await stopSync(accountId);
       return { cancelled: running };
     },
   ),

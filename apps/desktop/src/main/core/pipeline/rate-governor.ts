@@ -35,6 +35,7 @@ import {
   liftSourceAuthStop,
   noteDurableSourceFailure,
   noteDurableSourceSuccess,
+  noteWalkAnswer,
   recordSourceRequest,
   transitionSourceGate,
   wakePausedTasksSync,
@@ -375,6 +376,7 @@ interface ReportResult {
 export function report(source: Source, input: ReportInput): ReportResult {
   loadState();
   const signal = input.headers ? parseRateSignal(input.headers) : null;
+  if (input.status !== undefined) noteWalkAnswer(input.status);
   const is429 = input.status === 429;
   const rateLimited = input.rateLimited === true || is429;
 

@@ -212,6 +212,7 @@ describe("importScopePatch", () => {
         importPending: false,
         lastFullSyncAt: null,
         resumeCursor: null,
+        continuation: null,
       },
     );
   });
@@ -232,6 +233,7 @@ describe("importScopePatch", () => {
       importPending: false,
       lastFullSyncAt: null,
       resumeCursor: null,
+      continuation: null,
     });
   });
 

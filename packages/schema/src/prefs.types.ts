@@ -102,6 +102,19 @@ export interface ImportScope {
   addToFolders?: boolean;
 }
 
+export interface SyncContinuation {
+  /** ISO timestamp from which the Source has room for more requests. */
+  at: string;
+  /** The walk is a Fetch Older Saves, which also imports deleted saves again. */
+  full: boolean;
+  /** Source ID the last part of the walk began with; beginning there again means it isn't getting further. */
+  first: string | null;
+  /** Posts already saved that the walk has read so far. More than the Library holds means the list is repeating. */
+  reread: number;
+  /** Times in a row that nothing came back when Pond went to read on. */
+  tries?: number;
+}
+
 export interface SourceSyncPrefs {
   lastSyncedAt: string | null;
   lastError: string | null;
@@ -117,6 +130,8 @@ export interface SourceSyncPrefs {
   syncLikes?: boolean;
   /** Where an unfinished list backfill continues, so a list too long for one run still reaches its end. */
   resumeCursor?: string | null;
+  /** Set while Pond waits to read the rest of a list on its own, from `resumeCursor`. */
+  continuation?: SyncContinuation | null;
   /** Omitted means everything, which is how Accounts connected before scoped imports keep syncing. */
   importScope?: ImportScope;
   /** True on a newly connected Account until you confirm what to import. Sync waits while it is set. */

@@ -154,6 +154,7 @@ export function importScopePatch(
   if (!sameScope(accountImportScope(source, current), next)) {
     patch.lastFullSyncAt = null;
     patch.resumeCursor = null;
+    patch.continuation = null;
   }
   return patch;
 }

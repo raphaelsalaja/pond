@@ -127,6 +127,37 @@ afterEach(() => {
   sourceFlow.close();
 });
 
+describe("the rest of a list", () => {
+  const continuation = { at: new Date(Date.now() + 60_000).toISOString() };
+
+  it("says when Pond reads on, and can be cancelled", () => {
+    const [rest] = buildSourceActionRows({ ...account(), continuation }).fetch;
+    expect(rest).toMatchObject({ title: "Rest of the List" });
+    expect(rest?.description).toMatch(
+      /^Pond continues on its own around .*\d.* to stay within Instagram's limits\.$/,
+    );
+    rest?.actions?.[0]?.onClick?.();
+    expect(window.pond.syncCancel).toHaveBeenCalledWith("acc-instagram");
+  });
+
+  it("says when Pond tries again after the connection dropped", () => {
+    const [rest] = buildSourceActionRows({
+      ...account(),
+      continuation: { ...continuation, tries: 1 },
+    }).fetch;
+    expect(rest?.description).toMatch(
+      /^Pond couldn't reach Instagram\. It tries again on its own around .*\d.*\.$/,
+    );
+  });
+
+  it("stays hidden while a fetch runs", () => {
+    const target = { ...account({ ...ready, tone: "run" }), continuation };
+    expect(
+      buildSourceActionRows(target).fetch.map((row) => row.title),
+    ).not.toContain("Rest of the List");
+  });
+});
+
 describe("buildSourceActionMenu", () => {
   it("uses the export import for older mymind Saves", async () => {
     const target = { ...account(), source: "mymind" as const, handle: null };

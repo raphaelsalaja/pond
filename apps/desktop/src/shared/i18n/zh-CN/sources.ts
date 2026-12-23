@@ -67,6 +67,8 @@ export const sources = {
 
   statusActiveLabel: "正常",
   statusFetchingLabel: "获取中",
+  statusContinuesLabel: "{time} 继续",
+  statusContinuesSoonLabel: "即将继续",
   statusFailedLabel: "失败",
   statusPausedLabel: "已暂停",
   statusOfflineLabel: "离线",
@@ -106,6 +108,13 @@ export const sources = {
   connectionIdTitle: "连接 ID",
   savedItemsTitle: "已收藏项目",
   lastFetchErrorTitle: "上次获取的错误",
+  restOfListTitle: "列表的其余部分",
+  cancelRestOfListLabel: "取消列表的其余部分",
+  restOfListDescription:
+    "为遵守 {source} 的限制，Pond 会在 {time} 左右自动继续。",
+  restOfListRetryDescription:
+    "Pond 无法连接 {source}，会在 {time} 左右自动重试。",
+  restOfListSoonDescription: "{source} 就绪后，Pond 会自动继续。",
   fetchRunningDescription: "正在获取。",
   fetchNewDescription: "检查 {source} 上自上次获取以来收藏的帖子。",
   fetchOlderWatchDescription: "回溯读取更早的帖子，而不只读取最新的帖子。",

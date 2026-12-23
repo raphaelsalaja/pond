@@ -10,6 +10,7 @@ import {
   createQueueGeneration,
   releaseQueueGeneration,
 } from "../pipeline/queue-generations";
+import { walkTurnedAway, withKnownEnd } from "../pipeline/source-admission";
 import {
   harvestTwitterBookmarkFolder,
   harvestTwitterBookmarks,
@@ -23,6 +24,7 @@ import type {
 } from "../refresh/harvest/twitter";
 import { getAccount, partitionForAccount } from "./accounts";
 import { fileIntoFolders } from "./collection-folders";
+import { planContinuation, remainNote } from "./continuation";
 import {
   NO_COLLECTION_PASS,
   uncollectedFiling,
@@ -58,6 +60,7 @@ export async function syncTwitter(
   ev: SyncRunEvent,
   maxItems?: number,
   forceFull = false,
+  continuing = false,
 ): Promise<void> {
   const source: Source = "twitter";
   const accountId = account.id;
@@ -115,9 +118,11 @@ export async function syncTwitter(
   const harvest: BookmarksHarvestResult = plan.collections
     ? await harvestFolders(plan.collections, folderArgs, harvestOpts)
     : plan.primary && resume?.kind !== "liked"
-      ? await harvestTwitterBookmarks(
-          { ...bookmarkArgs, ...resumeArgs("saved", resume) },
-          harvestOpts,
+      ? withKnownEnd(
+          await harvestTwitterBookmarks(
+            { ...bookmarkArgs, ...resumeArgs("saved", resume) },
+            harvestOpts,
+          ),
         )
       : { ok: true, entries: [], captures: [], reachedEnd: true };
   if (signal.aborted) {
@@ -182,14 +187,18 @@ export async function syncTwitter(
           partition: partitionForAccount(accountId),
           ...resumeArgs("liked", resume),
         },
-        { harvestTwitterLikes },
+        {
+          harvestTwitterLikes: async (args, options) =>
+            withKnownEnd(await harvestTwitterLikes(args, options)),
+        },
       );
   const likesStart = resumeArgs("liked", resume).resumeCursor;
   const stop =
     bookmarksStop ?? (likes && stoppedAt("liked", likes, likesStart));
+  /** A walk keeps what it read when the sign-in ends partway, so its result doesn't say so. */
+  const turnedAway = walkTurnedAway();
   const unfinished = baseline.full ? stop : null;
   const gaps: Array<string> = [];
-  if (unfinished) gaps.push("More remain for the next sync.");
   if (likes && !likes.ok) {
     log.warn(`[pond sync:twitter] likes harvest failed: ${likes.reason}`);
     gaps.push(listGapNote("Likes", likes.reason));
@@ -245,8 +254,11 @@ export async function syncTwitter(
   }
 
   const allFresh = entries.filter((e) => !knownIds.has(e.tweetId));
+  /** A capped run can't move its place in the list, so a walk that reads the whole list queues all it read. */
   const fresh =
-    maxItems && maxItems > 0 ? allFresh.slice(0, maxItems) : allFresh;
+    maxItems && maxItems > 0 && !baseline.full && !resume
+      ? allFresh.slice(0, maxItems)
+      : allFresh;
   const recovery = pickRecovery(
     entries,
     healing,
@@ -258,9 +270,24 @@ export async function syncTwitter(
       `[pond sync:twitter] test cap active. Enqueueing ${fresh.length} of ${allFresh.length} fresh bookmarks`,
     );
   }
-  /** A capped run leaves harvested items unqueued, so the cursor must not move past them. */
-  const resumeCursor =
-    fresh.length < allFresh.length ? undefined : formatListResume(unfinished);
+  /** The place stays put when a capped run left posts unqueued, or while an older walk is still waiting to go on. */
+  const keepsPlace =
+    fresh.length < allFresh.length ||
+    (!baseline.full && Boolean(account.sync.continuation));
+  const resumeCursor = keepsPlace ? undefined : formatListResume(unfinished);
+  const planNext = async (created: number) =>
+    resumeCursor === undefined
+      ? undefined
+      : await planContinuation(source, account.sync, {
+          cursor: resumeCursor,
+          full: forceFull,
+          continuing,
+          created,
+          turnedAway,
+          first: entries[0]?.tweetId ?? null,
+          reread: entries.length - allFresh.length,
+          known: Math.max(knownIds.size, baseline.total) + created,
+        });
   const total = fresh.length + recovery.length;
   ev.harvest = {
     seen: entries.length,
@@ -285,11 +312,14 @@ export async function syncTwitter(
       collectionPass.collections,
       uncollected,
     );
+    const continuation = await planNext(0);
+    if (unfinished) gaps.push(remainNote(continuation));
     const lastSyncedAt = await persistWatermark(accountId, {
       full: baseline.full && !unfinished,
       newestId: null,
       total: baseline.total,
       resumeCursor,
+      continuation,
       collectionsChecked: checkCollections,
     });
     emit({
@@ -346,11 +376,14 @@ export async function syncTwitter(
     uncollected,
   );
 
+  const continuation = await planNext(bulk.created);
+  if (unfinished) gaps.push(remainNote(continuation));
   const lastSyncedAt = await persistWatermark(accountId, {
     full: baseline.full && !unfinished,
     newestId: resume ? null : (fresh[0]?.tweetId ?? null),
     total: baseline.total + bulk.created,
     resumeCursor,
+    continuation,
     collectionsChecked: checkCollections,
   });
   emit({

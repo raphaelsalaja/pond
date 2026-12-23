@@ -11,6 +11,7 @@ import { maybeUpdateYtDlp, recoverYtDlp } from "./core/refresh/yt-dlp-updater";
 import { stopExpiredShareLinksNow } from "./core/share-links";
 import { isSyncBlockedByStorageGuard } from "./core/storage-watcher";
 import { syncAllSources } from "./core/sync";
+import { continueListWalks } from "./core/sync/continue-walks";
 import { sweepThumbnailCache } from "./core/thumbnail-cache";
 import {
   electronWebCacheSessions,
@@ -119,6 +120,11 @@ export function registerYtDlpUpdateCron() {
     /** Windows antivirus flags a new app that downloads and runs an exe at first launch, so the first install waits for a video. */
     fn: () => maybeUpdateYtDlp({ install: process.platform !== "win32" }),
   });
+}
+
+/** Compares each unfinished walk's own time with the clock, so one that came due while the computer slept starts once it wakes. */
+export function registerListContinuationCron() {
+  schedule({ name: "list-continuation", every: 60_000, fn: continueListWalks });
 }
 
 let lastSyncCronRunAt = 0;

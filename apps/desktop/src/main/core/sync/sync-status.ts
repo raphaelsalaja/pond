@@ -3,6 +3,9 @@ import { sourceLabel } from "@pond/schema/sources";
 import log from "electron-log/main.js";
 import { isSourcePausedByUser } from "../pipeline/rate-governor";
 
+/** "continue" reads the rest of a list whose walk a request limit or page cap ended. */
+export type SyncTrigger = "manual" | "cron" | "launch" | "continue";
+
 export interface SyncStatusUpdate {
   accountId: string;
   source: Source;
@@ -53,6 +56,8 @@ export interface InFlight {
   startedAt: number;
   watchdog: ReturnType<typeof setTimeout>;
   source: Source;
+  /** The person stopped it, rather than a pause or Pond closing. */
+  cancelled?: boolean;
 }
 
 export const inFlight = new Map<string, InFlight>();
@@ -78,7 +83,7 @@ export function cancelSourceSyncs(source: Source): void {
 export function skipsPausedSource(
   accountId: string,
   source: Source,
-  trigger: "manual" | "cron" | "launch" = "manual",
+  trigger: SyncTrigger = "manual",
 ): boolean {
   if (!isSourcePausedByUser(source)) return false;
   log.info(`[pond sync] ${source} is paused, skipping ${accountId}`);
@@ -93,9 +98,10 @@ export function skipsPausedSource(
   return true;
 }
 
-export function cancelSync(accountId: string): void {
+export function cancelSync(accountId: string, byPerson = false): void {
   const entry = inFlight.get(accountId);
   if (!entry) return;
+  if (byPerson) entry.cancelled = true;
   entry.controller.abort();
   emit({
     accountId,

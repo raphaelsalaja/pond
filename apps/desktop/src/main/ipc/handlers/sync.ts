@@ -66,9 +66,9 @@ export function registerSyncHandlers(): void {
 
   safeHandle(IPC.syncCancel, async (_, accountId: string) => {
     const id = String(accountId);
-    const { cancelSync, isSyncing } = await loadSync();
+    const { isSyncing, stopSync } = await loadSync();
     const running = isSyncing(id);
-    cancelSync(id);
+    await stopSync(id);
     return { ok: true as const, running };
   });
 

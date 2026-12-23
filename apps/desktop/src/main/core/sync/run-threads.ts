@@ -10,9 +10,11 @@ import {
   createQueueGeneration,
   releaseQueueGeneration,
 } from "../pipeline/queue-generations";
+import { walkTurnedAway, withKnownEnd } from "../pipeline/source-admission";
 import { harvestThreadsList } from "../refresh/harvest-window";
 import type { ThreadsListKind } from "../refresh/harvest/threads/list";
 import { partitionForAccount } from "./accounts";
+import { planContinuation, remainNote } from "./continuation";
 import { listHarvestPlan } from "./import-scope";
 import { formatListResume, parseListResume } from "./list-resume";
 import {
@@ -45,6 +47,7 @@ export async function syncThreads(
   ev: SyncRunEvent,
   maxItems?: number,
   forceFull = false,
+  continuing = false,
 ): Promise<void> {
   const source: Source = "threads";
   const accountId = account.id;
@@ -74,20 +77,22 @@ export async function syncThreads(
   const harvest = await harvestThreadsLists(
     threadsListKinds(plan),
     { knownIds: baseline.full ? [] : Array.from(knownIds) },
-    (kind, args) =>
-      harvestThreadsList(kind, args, {
-        partition,
-        onProgress: (p) => {
-          if (signal.aborted) return;
-          const message =
-            p.phase === "hydrate"
-              ? "Loading"
-              : p.fresh > 0
-                ? "Found"
-                : "Scanning";
-          emit({ accountId, source, state: "running", message });
-        },
-      }),
+    async (kind, args) =>
+      withKnownEnd(
+        await harvestThreadsList(kind, args, {
+          partition,
+          onProgress: (p) => {
+            if (signal.aborted) return;
+            const message =
+              p.phase === "hydrate"
+                ? "Loading"
+                : p.fresh > 0
+                  ? "Found"
+                  : "Scanning";
+            emit({ accountId, source, state: "running", message });
+          },
+        }),
+      ),
     signal,
     resume,
   );
@@ -144,8 +149,9 @@ export async function syncThreads(
     return listGapNote(GAP_LABELS[gap.kind], gap.reason);
   });
   const { entries } = harvest;
+  /** A walk keeps what it read when the sign-in ends partway, so its result doesn't say so. */
+  const turnedAway = walkTurnedAway();
   const unfinished = baseline.full ? harvest.stop : null;
-  if (unfinished) gaps.push("More remain for the next sync.");
 
   const relisted = await mergeListKindsOntoExisting(
     source,
@@ -157,8 +163,11 @@ export async function syncThreads(
   for (const id of relisted) knownIds.delete(id);
 
   const allFresh = entries.filter((e) => !knownIds.has(e.postId));
+  /** A capped run can't move its place in the list, so a walk that reads the whole list queues all it read. */
   const fresh =
-    maxItems && maxItems > 0 ? allFresh.slice(0, maxItems) : allFresh;
+    maxItems && maxItems > 0 && !baseline.full && !resume
+      ? allFresh.slice(0, maxItems)
+      : allFresh;
   const recovery = pickRecovery(
     entries,
     healing,
@@ -170,9 +179,24 @@ export async function syncThreads(
       `[pond sync:threads] test cap active. Enqueueing ${fresh.length} of ${allFresh.length} fresh posts`,
     );
   }
-  /** A capped run leaves harvested items unqueued, so the cursor must not move past them. */
-  const resumeCursor =
-    fresh.length < allFresh.length ? undefined : formatListResume(unfinished);
+  /** The place stays put when a capped run left posts unqueued, or while an older walk is still waiting to go on. */
+  const keepsPlace =
+    fresh.length < allFresh.length ||
+    (!baseline.full && Boolean(account.sync.continuation));
+  const resumeCursor = keepsPlace ? undefined : formatListResume(unfinished);
+  const planNext = async (created: number) =>
+    resumeCursor === undefined
+      ? undefined
+      : await planContinuation(source, account.sync, {
+          cursor: resumeCursor,
+          full: forceFull,
+          continuing,
+          created,
+          turnedAway,
+          first: entries[0]?.postId ?? null,
+          reread: entries.length - allFresh.length,
+          known: Math.max(knownIds.size, baseline.total) + created,
+        });
   const total = fresh.length + recovery.length;
   ev.harvest = {
     seen: entries.length,
@@ -180,11 +204,14 @@ export async function syncThreads(
     recovery: recovery.length,
   };
   if (total === 0) {
+    const continuation = await planNext(0);
+    if (unfinished) gaps.push(remainNote(continuation));
     const lastSyncedAt = await persistWatermark(accountId, {
       full: baseline.full && !unfinished,
       newestId: null,
       total: baseline.total,
       resumeCursor,
+      continuation,
     });
     emit({
       accountId,
@@ -234,11 +261,14 @@ export async function syncThreads(
     return;
   }
 
+  const continuation = await planNext(bulk.created);
+  if (unfinished) gaps.push(remainNote(continuation));
   const lastSyncedAt = await persistWatermark(accountId, {
     full: baseline.full && !unfinished,
     newestId: resume ? null : (fresh[0]?.postId ?? null),
     total: baseline.total + bulk.created,
     resumeCursor,
+    continuation,
   });
   emit({
     accountId,

@@ -71,6 +71,8 @@ export const sources = {
   /** Status of a source, as the table, filters and sidebar show it. */
   statusActiveLabel: "활성",
   statusFetchingLabel: "불러오는 중",
+  statusContinuesLabel: "{time}에 계속",
+  statusContinuesSoonLabel: "곧 계속",
   statusFailedLabel: "실패",
   statusPausedLabel: "일시 정지됨",
   statusOfflineLabel: "오프라인",
@@ -112,6 +114,14 @@ export const sources = {
   connectionIdTitle: "연결 ID",
   savedItemsTitle: "저장된 항목",
   lastFetchErrorTitle: "마지막 불러오기 오류",
+  restOfListTitle: "목록의 나머지",
+  cancelRestOfListLabel: "목록의 나머지 취소",
+  restOfListDescription:
+    "{source}의 제한을 넘지 않도록 {time}쯤 Pond가 자동으로 계속합니다.",
+  restOfListRetryDescription:
+    "Pond가 {source}에 연결하지 못했습니다. {time}쯤 자동으로 다시 시도합니다.",
+  restOfListSoonDescription:
+    "{source}에서 다시 읽을 수 있게 되면 Pond가 자동으로 계속합니다.",
   fetchRunningDescription: "지금 불러오기가 진행 중입니다.",
   fetchNewDescription:
     "마지막 불러오기 이후 {source}에 새로 저장된 게시물을 확인합니다.",

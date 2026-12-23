@@ -1,5 +1,9 @@
 import { deletedSourceIds, saves } from "@pond/schema/db";
-import type { ConnectedAccount, SourceSyncPrefs } from "@pond/schema/db";
+import type {
+  ConnectedAccount,
+  SourceSyncPrefs,
+  SyncContinuation,
+} from "@pond/schema/db";
 import { and, count, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { getDb } from "../../db";
 import { knownIdsForFetch, trashedBaselineWhere } from "../deleted-sources";
@@ -132,6 +136,7 @@ export async function persistWatermark(
     newestId: string | null;
     total: number;
     resumeCursor?: string | null;
+    continuation?: SyncContinuation | null;
     collectionsChecked?: boolean;
   },
 ): Promise<string> {
@@ -142,6 +147,7 @@ export async function persistWatermark(
     knownCount: opts.total,
   };
   if (opts.resumeCursor !== undefined) patch.resumeCursor = opts.resumeCursor;
+  if (opts.continuation !== undefined) patch.continuation = opts.continuation;
   if (opts.newestId) patch.highWaterMark = opts.newestId;
   if (opts.full) patch.lastFullSyncAt = lastSyncedAt;
   if (opts.collectionsChecked) {
