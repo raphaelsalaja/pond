@@ -29,6 +29,12 @@ export type InferenceRequest =
     }
   | {
       id: number;
+      op: "vectorAesthetic";
+      vector: Float32Array;
+      labels: Array<string>;
+    }
+  | {
+      id: number;
       op: "sensitiveContent";
       images: Array<SerializedImage>;
     }

@@ -317,6 +317,18 @@ export function inferClipAesthetic(
   );
 }
 
+export function inferVectorAesthetic(
+  vector: Float32Array,
+  labels: Array<string>,
+): Promise<Array<string>> {
+  return viaWorker(
+    () =>
+      callWorker(LabelsSchema, { op: "vectorAesthetic", vector, labels }, []),
+    async () =>
+      (await import("./inference-core")).coreVectorAesthetic(vector, labels),
+  );
+}
+
 export function inferSensitiveContent(
   images: Array<RawImage>,
 ): Promise<Array<number>> {

@@ -1,4 +1,5 @@
 import { RawImage } from "@huggingface/transformers";
+import { DEFAULT_PREFS } from "@pond/schema";
 import { mediaEmbeddingVersion } from "@shared/embeddings";
 import { describe, expect, it, vi } from "vitest";
 import type { Save } from "@/features/saves/types";
@@ -75,6 +76,7 @@ function dependencies(
     embedImage: async () => unitVector(0),
     embedAudio: async () => unitVector(0),
     embedVideoFrames: async () => unitVector(0),
+    labelPicture: async () => ["vintage"],
     persist: async () => {},
     ...overrides,
   };
@@ -177,6 +179,52 @@ describe("media embedding enricher", () => {
     expect(written?.[0]).toBeCloseTo(Math.SQRT1_2);
     expect(written?.[1]).toBeCloseTo(Math.SQRT1_2);
     expect(written).toHaveLength(768);
+  });
+
+  describe("style labels", () => {
+    const prefs = { ...DEFAULT_PREFS.ai, enableAesthetic: true };
+    const picture = save("image", "image.jpg", "image/jpeg");
+    const model = mediaEmbeddingVersion();
+    const unlabeled = { optimistic: { clipModel: model } };
+
+    it("labels a picture from the vector it just made", async () => {
+      const deps = dependencies({ embedImage: async () => unitVector(3) });
+      const labelPicture = vi.spyOn(deps, "labelPicture");
+      const labels = { aesthetic: ["vintage"], aestheticModel: model };
+      await expect(
+        createMediaEmbeddingEnricher(deps).run(picture, prefs),
+      ).resolves.toEqual({
+        derived: labels,
+        optimistic: { clipModel: model, ...labels },
+      });
+      expect(labelPicture).toHaveBeenCalledWith(unitVector(3));
+    });
+
+    it.each<[string, Save, typeof prefs]>([
+      ["labels are off", picture, { ...prefs, enableAesthetic: false }],
+      [
+        "the picture is labeled already",
+        { ...picture, aestheticModel: model },
+        prefs,
+      ],
+      ["the Save is a video", save("video", "v.mp4", "video/mp4"), prefs],
+      ["the Save is a song", save("audio", "a.wav", "audio/wav"), prefs],
+    ])("makes no labels when %s", async (_, target, ai) => {
+      await expect(
+        createMediaEmbeddingEnricher(dependencies()).run(target, ai),
+      ).resolves.toEqual(unlabeled);
+    });
+
+    it("keeps the vector when labeling fails", async () => {
+      const deps = dependencies({
+        labelPicture: async () => {
+          throw new Error("inference failed");
+        },
+      });
+      await expect(
+        createMediaEmbeddingEnricher(deps).run(picture, prefs),
+      ).resolves.toEqual(unlabeled);
+    });
   });
 
   it("preserves the stored vector and model when inference fails", async () => {

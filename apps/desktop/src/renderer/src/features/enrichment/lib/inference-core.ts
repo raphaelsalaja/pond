@@ -292,13 +292,18 @@ export async function coreClipImage(image: RawImage): Promise<Float32Array> {
 export async function coreClipAesthetic(
   image: RawImage,
   labels: Array<string>,
+): Promise<Array<string>> {
+  return coreVectorAesthetic(await coreClipImage(image), labels);
+}
+
+/** The labels closest to a vector the image model already made. */
+export async function coreVectorAesthetic(
+  imageVector: Float32Array,
+  labels: Array<string>,
   threshold = 0.2,
   topN = 3,
 ): Promise<Array<string>> {
-  const [imageVector, labelVectors] = await Promise.all([
-    coreClipImage(image),
-    classificationLabels.embed(labels),
-  ]);
+  const labelVectors = await classificationLabels.embed(labels);
   return labels
     .flatMap((label, index) => {
       const score = unitCosine(

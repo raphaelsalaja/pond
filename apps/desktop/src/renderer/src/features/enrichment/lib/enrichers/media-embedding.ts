@@ -16,6 +16,7 @@ import {
   mediaAudioEmbedding,
   mediaImageEmbedding,
   mediaVideoEmbedding,
+  vectorAesthetic,
 } from "../clip";
 import { loadImage, representativeImageUrl } from "../image";
 import { MAX_EMBEDDING_AUDIO_SAMPLES } from "../inference-client";
@@ -23,6 +24,7 @@ import type { VideoEmbeddingFrame } from "../inference-client";
 import type { Enricher } from "../types";
 import { decodeMono16k } from "../whisper";
 import type { DecodeMono16kOptions } from "../whisper";
+import { aestheticEnricher } from "./aesthetic";
 
 export const MEDIA_EMBEDDING_AUDIO_OPTIONS = {
   maxSamples: MAX_EMBEDDING_AUDIO_SAMPLES,
@@ -61,6 +63,8 @@ export interface MediaEmbeddingDependencies {
     frames: Array<VideoEmbeddingFrame>,
     duration: number,
   ): Promise<Float32Array>;
+  /** The style labels closest to a picture's vector. */
+  labelPicture(vector: Float32Array): Promise<Array<string>>;
   persist(id: string, vector: Float32Array, model: string): Promise<void>;
 }
 
@@ -163,6 +167,7 @@ const defaultDependencies: MediaEmbeddingDependencies = {
   embedImage: mediaImageEmbedding,
   embedAudio: mediaAudioEmbedding,
   embedVideoFrames: mediaVideoEmbedding,
+  labelPicture: vectorAesthetic,
   persist: setMediaEmbedding,
 };
 
@@ -201,7 +206,7 @@ export function createMediaEmbeddingEnricher(
       }
       return save.clipModel !== mediaEmbeddingVersion();
     },
-    async run(save: Save) {
+    async run(save: Save, prefs) {
       const kind = mediaKind(save);
       if (!kind) return null;
       const url = mediaUrl(save, kind);
@@ -241,7 +246,25 @@ export function createMediaEmbeddingEnricher(
       const normalized = normalize(vector);
       const model = mediaEmbeddingVersion();
       await dependencies.persist(save.id, normalized, model);
-      return { optimistic: { clipModel: model } };
+      const embedded = { clipModel: model };
+      if (
+        kind !== "image" ||
+        prefs?.enableAesthetic !== true ||
+        !aestheticEnricher.eligible(save)
+      ) {
+        return { optimistic: embedded };
+      }
+      try {
+        /** Style labels come from this same picture, so they don't need a model run of their own. */
+        const labels = {
+          aesthetic: await dependencies.labelPicture(vector),
+          aestheticModel: model,
+        };
+        return { derived: labels, optimistic: { ...embedded, ...labels } };
+      } catch {
+        /** The vector is saved. The style label step is still queued and reads the picture itself. */
+        return { optimistic: embedded };
+      }
     },
   };
 }

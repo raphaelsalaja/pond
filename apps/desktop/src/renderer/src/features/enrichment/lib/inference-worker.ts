@@ -15,6 +15,7 @@ import {
   coreFlorence,
   coreSensitiveContent,
   coreTranscribe,
+  coreVectorAesthetic,
   disposeInferenceModels,
 } from "./inference-core";
 import type {
@@ -59,6 +60,11 @@ async function handle(
     case "clipAesthetic":
       return {
         result: await coreClipAesthetic(toRawImage(req.image), req.labels),
+        transfer: [],
+      };
+    case "vectorAesthetic":
+      return {
+        result: await coreVectorAesthetic(req.vector, req.labels),
         transfer: [],
       };
     case "sensitiveContent":
