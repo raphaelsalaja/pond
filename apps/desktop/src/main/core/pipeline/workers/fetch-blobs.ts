@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { tasks } from "@pond/schema/db";
 import type { Save, SaveFile, Source } from "@pond/schema/db";
 import { walkCaptureMedia } from "@pond/schema/raw";
 import type { RawJson } from "@pond/schema/raw";
@@ -12,9 +13,11 @@ import {
   VIDEO_KIND,
 } from "@shared/save-file-names";
 import { isAvatarUrl } from "@shared/tweet-card";
+import { and, eq, sql } from "drizzle-orm";
 import { session } from "electron";
 import log from "electron-log/main.js";
 import pLimit from "p-limit";
+import { getDb } from "../../../db";
 import { fetchMediaBatch } from "../../../lib/blob";
 import type { StagedMediaFile } from "../../../lib/blob";
 import { bufferView } from "../../../lib/byte-view";
@@ -33,7 +36,8 @@ import {
 } from "../../save-thumbnail";
 import { partitionForIngest } from "../../sync/accounts";
 import { TerminalError, TransientError } from "../extractors/errors";
-import { planOps } from "../specs";
+import { LIST_SEED_EXTRACTOR } from "../harvest-freshness";
+import { hasDirectVideoExtension, planOps } from "../specs";
 import {
   QueueWorkerImageDimsSchema,
   QueueWorkerImageResultSchema,
@@ -147,6 +151,11 @@ async function fetchMissingMedia(
     });
   } catch (error) {
     if (error instanceof TerminalError) {
+      if (await harvestExpiredSeed(save)) {
+        throw new TransientError(
+          "fetch-blobs: media links expired; reading the post again",
+        );
+      }
       await recordExhaustedMedia(saveId, exhaustedMediaUrls(results));
     }
     throw error;
@@ -266,6 +275,36 @@ async function fetchMissingMedia(
     );
   }
   await recordExhaustedMedia(saveId, exhausted);
+}
+
+/**
+ * A list walk's media links can expire while a long import waits, so a Save seeded from one reads its post
+ * once before its media counts as gone. The new Capture is no longer a list Seed, so this can't repeat.
+ */
+export async function harvestExpiredSeed(
+  save: Pick<Save, "id" | "rawJson">,
+): Promise<boolean> {
+  if (!save.rawJson?.extractorId?.endsWith(LIST_SEED_EXTRACTOR)) return false;
+  const db = await getDb();
+  const now = new Date();
+  const reopened = db
+    .update(tasks)
+    .set({
+      status: "pending",
+      payload: sql`json_set(COALESCE(${tasks.payload}, '{}'), '$.force', json('true'))`,
+      nextRunAt: now,
+      completedAt: null,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(tasks.saveId, save.id),
+        eq(tasks.op, "harvest_metadata"),
+        eq(tasks.status, "done"),
+      ),
+    )
+    .run();
+  return reopened.changes === 1;
 }
 
 /**
@@ -618,19 +657,6 @@ export function lostCaptureMedia(
   );
   if (lost === 0) return null;
   return { expected: urls.length, found: urls.length - lost };
-}
-
-const DIRECT_VIDEO_EXTENSIONS = new Set([".mp4", ".webm", ".mov", ".m4v"]);
-
-function hasDirectVideoExtension(url: string): boolean {
-  try {
-    const path = new URL(url).pathname.toLowerCase();
-    const dot = path.lastIndexOf(".");
-    if (dot === -1) return false;
-    return DIRECT_VIDEO_EXTENSIONS.has(path.slice(dot));
-  } catch {
-    return false;
-  }
 }
 
 /** Harvested post media are named `image-N` or `video-N`; only a direct file carries its own name and type. */

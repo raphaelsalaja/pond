@@ -41,6 +41,7 @@ function gate(extras: Partial<QueueSourceGate> = {}): QueueSourceGate {
     remainingDaily: 100,
     maxPerHour: 40,
     maxPerDay: 600,
+    waiting: 0,
     recoveryProbe: false,
     ...extras,
   };
@@ -92,6 +93,27 @@ describe("downloadStatusReason", () => {
 
     expect(reason(parked("source_budget"))).toBe(
       "Twitter download limit reached. Resumes in 12 min.",
+    );
+  });
+
+  it("says how long a backlog the limit holds will take", () => {
+    const days = gate({ remainingHourly: 0, waiting: 5653 });
+    expect(reason(parked("source_budget"), days)).toBe(
+      "Hourly download limit reached (40/hour). Resumes in 12 min. About 10 days left for all 5,653 waiting.",
+    );
+    const hours = gate({ remainingHourly: 0, waiting: 100 });
+    expect(reason(parked("source_budget"), hours)).toBe(
+      "Hourly download limit reached (40/hour). Resumes in 12 min. About 3 hours left for all 100 waiting.",
+    );
+  });
+
+  it("blames the limit, not a full slot, when a waiting save has to read its post", () => {
+    const spent = gate({ remainingHourly: 0, waiting: 12 });
+    expect(reason(row("waiting", { op: "harvest_metadata" }), spent)).toBe(
+      "Hourly download limit reached (40/hour).",
+    );
+    expect(reason(row("waiting", { op: "fetch_blobs" }), spent)).toBe(
+      "Queued. Starts when a download slot opens.",
     );
   });
 

@@ -200,6 +200,7 @@ export function postEntry(post: TumblrPost): ListEntry {
     url: tumblrPostUrl(post),
     author: post.blogName,
     listKinds: ["liked"],
+    capture: captureFromPost(post),
   };
   const savedAt = isoFromUnix(post.likedTimestamp);
   if (savedAt) entry.savedAt = savedAt;

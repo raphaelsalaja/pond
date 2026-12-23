@@ -104,13 +104,7 @@ async function inPageInstagramList(
     let freshCount = 0;
 
     function checkpoint(): void {
-      Object.assign(globalThis, {
-        __pondHarvestPartial: entries.map((e) => ({
-          sourceId: e.sourceId,
-          url: e.url,
-          savedAt: e.savedAt,
-        })),
-      });
+      Object.assign(globalThis, { __pondHarvestPartial: entries });
     }
 
     function reportProgress(phase: string, extra: ListProgressExtra = {}) {

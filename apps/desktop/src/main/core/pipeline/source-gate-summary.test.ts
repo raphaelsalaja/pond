@@ -19,6 +19,7 @@ describe("summarizeSourceGates", () => {
           },
         ],
         [{ source: "twitter", hourly: 10, daily: 30 }],
+        [{ source: "twitter", waiting: 5653 }],
       ),
     ).toEqual([
       {
@@ -30,6 +31,7 @@ describe("summarizeSourceGates", () => {
         remainingDaily: twitter.maxPerDay - 30,
         maxPerHour: twitter.maxPerHour,
         maxPerDay: twitter.maxPerDay,
+        waiting: 5653,
         recoveryProbe: false,
       },
     ]);

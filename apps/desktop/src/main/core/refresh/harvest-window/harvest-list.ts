@@ -24,6 +24,7 @@ import {
   buildDribbbleListExpression,
   dribbbleLikesUrl,
 } from "../harvest/dribbble/list";
+import { captureFromPageDom } from "../harvest/from-page";
 import {
   buildGithubStarsExpression,
   githubStarsUrl,
@@ -127,17 +128,8 @@ const OptionalListKinds = z
   .optional()
   .catch(undefined);
 
-const PartialEntrySchema = z
-  .object({
-    sourceId: z.string(),
-    url: z.string(),
-    savedAt: OptionalText,
-    listKinds: OptionalListKinds,
-  })
-  .nullable()
-  .catch(null);
-
-const ListEntrySchema = z
+/** `page` and `meta` hold what a single-post harvest would read; `listEntries` turns them into the Capture. */
+export const ListEntrySchema = z
   .object({
     sourceId: z.string(),
     url: z.string(),
@@ -158,6 +150,8 @@ const ListEntrySchema = z
       .catch(undefined),
     mediaType: z.enum(MEDIA_TYPES).optional().catch(undefined),
     listKinds: OptionalListKinds,
+    meta: z.json().optional().catch(undefined),
+    page: z.json().optional().catch(undefined),
   })
   .nullable()
   .catch(null);
@@ -201,6 +195,27 @@ const ListResultSchema = z
   ])
   .nullable()
   .catch(null);
+
+/** Sources whose list walk runs the single-post parser on the same object a single post returns. */
+const WHOLE_POST_LISTS: ReadonlySet<Source> = new Set(["instagram", "marked"]);
+
+export function listEntries(
+  source: Source,
+  rows: ReadonlyArray<z.infer<typeof ListEntrySchema>>,
+): Array<ListEntry> {
+  return rows.flatMap((row) => {
+    if (!row) return [];
+    const { meta, page, ...entry } = row;
+    const whole = page ?? (meta === undefined ? undefined : row);
+    if (!WHOLE_POST_LISTS.has(source) || whole === undefined) return [entry];
+    const capture = captureFromPageDom(whole, {
+      source,
+      url: entry.url,
+      sourceId: entry.sourceId,
+    });
+    return [capture ? { ...entry, capture } : entry];
+  });
+}
 
 function readStats(raw: string): ListHarvestProgress | null {
   try {
@@ -368,7 +383,7 @@ export async function harvestSourceList(
       await sleep(750);
       /** Read before the entries: a page that lands in between is re-read next run rather than skipped. */
       const resumeCursor = await readHarvestCursor(lease.win);
-      const partial = await readHarvestPartial(lease.win);
+      const partial = await readHarvestPartial(source, lease.win);
       if (partial && partial.length > 0) {
         log.info(
           `[pond list] ${source} recovered ${partial.length} entries after timeout${resumeCursor ? "; resumes next sync" : ""}`,
@@ -403,7 +418,7 @@ export async function harvestSourceList(
     }
     const result: Extract<ListHarvestResult, { ok: true }> = {
       ok: true,
-      entries: parsed.entries.flatMap((e) => (e ? [e] : [])),
+      entries: listEntries(source, parsed.entries),
       reachedEnd: parsed.reachedEnd,
     };
     if (parsed.resumeCursor) {
@@ -465,18 +480,19 @@ async function readHarvestCursor(
 }
 
 async function readHarvestPartial(
+  source: Source,
   win: Electron.BrowserWindow,
-): Promise<Array<NonNullable<z.infer<typeof PartialEntrySchema>>> | null> {
+): Promise<Array<ListEntry> | null> {
   try {
     const raw: unknown = await win.webContents.executeJavaScript(
       "JSON.stringify(globalThis.__pondHarvestPartial ?? null)",
       true,
     );
     const rows = z
-      .array(PartialEntrySchema)
+      .array(ListEntrySchema)
       .catch([])
       .parse(JSON.parse(StatsTextSchema.parse(raw)));
-    const entries = rows.flatMap((row) => (row ? [row] : []));
+    const entries = listEntries(source, rows);
     return entries.length > 0 ? entries : null;
   } catch {
     return null;
@@ -952,7 +968,7 @@ export async function harvestInstagramLikedList(
         .executeJavaScript("globalThis.__pondHarvestAbort = true;", true)
         .catch(() => {});
       await sleep(750);
-      const partial = await readHarvestPartial(lease.win);
+      const partial = await readHarvestPartial("instagram", lease.win);
       return (
         recoveredLikes(partial, "timeout") ?? { ok: false, reason: "timeout" }
       );
@@ -963,7 +979,7 @@ export async function harvestInstagramLikedList(
     }
     if (!parsed.ok) {
       return await settleInstagramLikesFailure(parsed, () =>
-        readHarvestPartial(lease.win),
+        readHarvestPartial("instagram", lease.win),
       );
     }
     report("instagram", { ok: true });
@@ -972,7 +988,7 @@ export async function harvestInstagramLikedList(
     );
     return {
       ok: true,
-      entries: parsed.entries.flatMap((e) => (e ? [e] : [])),
+      entries: listEntries("instagram", parsed.entries),
       reachedEnd: parsed.reachedEnd,
       seen: parsed.seen ?? parsed.entries.length,
     };
@@ -1017,7 +1033,7 @@ async function harvestYoutubePlaylist(
     if (!parsed.ok) return parsed;
     return {
       ok: true,
-      entries: parsed.entries.flatMap((e) => (e ? [e] : [])),
+      entries: listEntries("youtube", parsed.entries),
       reachedEnd: parsed.reachedEnd,
     };
   } catch (error) {

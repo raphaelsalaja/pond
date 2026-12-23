@@ -10,6 +10,7 @@ import {
   isNull,
   notExists,
   or,
+  sql,
 } from "drizzle-orm";
 import type { Db } from "../../db";
 import { isTerminalTaskError } from "./retry-policy";
@@ -41,11 +42,30 @@ function retryingIngest(db: Db) {
   );
 }
 
-/** Ingest gave up on the Save, or it is still ingesting with a task that already failed. */
+/** Waiting for its first harvest, which a long import can hold for days behind the Source's limits. */
+function waitingForHarvest(db: Db) {
+  const waitingHarvest = db
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(
+      and(
+        eq(tasks.saveId, saves.id),
+        eq(tasks.op, "harvest_metadata"),
+        inArray(tasks.status, ["pending", "deferred", "blocked"]),
+      ),
+    );
+  return and(
+    eq(saves.status, "ingesting"),
+    sql`json_extract(${saves.rawJson}, '$.capture') IS NULL`,
+    exists(waitingHarvest),
+  );
+}
+
+/** Ingest gave up on the Save, or it is still ingesting with no Capture yet or a task that already failed. */
 function healable(db: Db) {
   return and(
     isNull(saves.deletedAt),
-    or(eq(saves.status, "failed"), retryingIngest(db)),
+    or(eq(saves.status, "failed"), retryingIngest(db), waitingForHarvest(db)),
   );
 }
 

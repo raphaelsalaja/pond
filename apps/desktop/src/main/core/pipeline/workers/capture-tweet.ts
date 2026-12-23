@@ -28,6 +28,7 @@ import type {
   RenderedPostCard,
 } from "../../render-card";
 import { CaptureIncompleteError, TransientError } from "../extractors/errors";
+import { needsReplyParentEnrichment } from "../reply-parent";
 import { readSave } from "./apply";
 import type { WriteFileArgs } from "./apply";
 import { inlineCaptureAvatars } from "./inline-card-avatars";
@@ -137,18 +138,6 @@ function targetCaptureTweetVersion(rawJson: RawJson | null): number {
 
 export function isCaptureTweetStale(rawJson: RawJson | null): boolean {
   return readCaptureTweetVersion(rawJson) < targetCaptureTweetVersion(rawJson);
-}
-
-function needsReplyParentEnrichment(rawJson: RawJson | null): boolean {
-  const parent = rawJson?.capture?.replyTo;
-  if (!parent?.url) return false;
-  if (rawJson?.capture?.extras?.replyParentUnavailable === true) return false;
-  return !(
-    parent.description ||
-    parent.title ||
-    parent.media.length > 0 ||
-    parent.quoted
-  );
 }
 
 export function createCaptureTweetRunner<SaveRow extends CaptureTweetSave>(

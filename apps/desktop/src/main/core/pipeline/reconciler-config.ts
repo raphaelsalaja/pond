@@ -6,11 +6,14 @@ import { z } from "zod";
 import { TaskPayloadSchema } from "./priority";
 
 export const POLL_INTERVAL_MS = 5000;
-export const MAX_GLOBAL_INFLIGHT = 4;
-export const MAX_BACKGROUND_INFLIGHT = 3;
+export const MAX_GLOBAL_INFLIGHT = 10;
+/** Leaves room for what you ask for yourself, however long the background queue is. */
+export const MAX_BACKGROUND_INFLIGHT = 8;
 export const MAX_INTERACTIVE_INFLIGHT = 4;
+/** Requests to one Source wait out its pace one after another, so more of them would only hold idle slots. */
+export const MAX_REQUESTS_PER_SOURCE = 2;
 export const PER_OP_CONCURRENCY = {
-  harvest_metadata: 2,
+  harvest_metadata: 4,
   capture_tweet: 2,
   render_text_cover: 2,
   fetch_blobs: 4,
@@ -150,4 +153,6 @@ export const metrics = {
 
 export interface DueTask extends Task {
   source: Source;
+  /** A source task claimed to finish from what Pond already holds, so its result says nothing about the site. */
+  local?: boolean;
 }

@@ -25,6 +25,7 @@ import {
   MAX_BACKGROUND_INFLIGHT,
   MAX_GLOBAL_INFLIGHT,
   MAX_INTERACTIVE_INFLIGHT,
+  MAX_REQUESTS_PER_SOURCE,
   metrics,
   ORPHAN_SWEEP_INTERVAL_MS,
   PER_OP_CONCURRENCY,
@@ -479,6 +480,7 @@ async function claimAndDispatch(): Promise<void> {
       MAX_BACKGROUND_INFLIGHT - (inflightGlobal - inflightInteractive),
     ),
     availableByOp,
+    perSource: MAX_REQUESTS_PER_SOURCE,
     busySaveIds: savesWithRunningIngest(),
   });
   if (due.length === 0) return;
@@ -603,7 +605,9 @@ async function dispatchTask(task: DueTask): Promise<void> {
       return;
     }
     metrics.tasksCompleted++;
-    if (isSourceTask(task.op)) noteSuccess(task.source, leaseToken);
+    if (isSourceTask(task.op) && !task.local) {
+      noteSuccess(task.source, leaseToken);
+    }
     await maybeFinalizeSave(task.saveId);
     await completeQueueGenerationIfSettled(task.generationId);
     activity.finish("completed");

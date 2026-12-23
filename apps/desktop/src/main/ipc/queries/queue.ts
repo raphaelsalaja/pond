@@ -33,6 +33,11 @@ const UsageRowSchema = z.object({
   daily: z.number(),
 });
 
+const BacklogRowSchema = z.object({
+  source: z.enum(SOURCES),
+  waiting: z.number(),
+});
+
 const StringId = z.string().trim().min(1);
 
 const AttemptPayloadSchema = z
@@ -87,7 +92,19 @@ export const queueQueries = {
         )
         .all(at - 60 * 60_000, at - 24 * 60 * 60_000),
     );
-    return summarizeSourceGates(gates, usage);
+    const backlog = z.array(BacklogRowSchema).parse(
+      db.$raw
+        .prepare(
+          `SELECT source, COUNT(*) AS waiting
+          FROM tasks INDEXED BY tasks_next_idx
+          WHERE is_next = 1
+            AND status IN ('pending', 'deferred')
+            AND op = 'harvest_metadata'
+          GROUP BY source`,
+        )
+        .all(),
+    );
+    return summarizeSourceGates(gates, usage, backlog);
   }),
 
   "queue.generations": query(z.object({}), () => listQueueGenerations()),

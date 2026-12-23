@@ -6,8 +6,8 @@ import {
   accountImportScope,
   savedSinceStart,
 } from "../../../shared/import-scope";
+import { getDb } from "../../db";
 import { enqueue } from "../pipeline/enqueue";
-import type { EnqueueItem } from "../pipeline/enqueue";
 import {
   dropMissingListKind,
   mergeListKindsOntoExisting,
@@ -49,12 +49,14 @@ import {
   listHarvestPlan,
   subscriptionCheck,
 } from "./import-scope";
+import { listQueueItem, listRecovery } from "./list-seed";
 import {
   loadAllKnownIds,
   loadSyncBaseline,
   patchAccountSync,
   persistWatermark,
 } from "./sync-baseline";
+import { forgetRevivedDeletions, loadSyncRecovery } from "./sync-recovery";
 import { emit, listGapNote } from "./sync-status";
 
 /** Caps one subscriptions pass so a busy week of feeds can't flood the library. */
@@ -123,6 +125,8 @@ export async function syncListSource(
   const partition = partitionForAccount(accountId);
   const baseline = await loadSyncBaseline(account, forceFull);
   const knownIds = baseline.knownIds;
+  const db = await getDb();
+  const healing = loadSyncRecovery(db, source);
   await patchAccountSync(accountId, { knownCount: baseline.total });
   log.info(
     `[pond sync:${source}] starting for @${account.handle ?? accountId}; ${baseline.total} items already in library (${baseline.full ? "full" : `incremental, ${knownIds.size}-id window`})`,
@@ -428,6 +432,7 @@ export async function syncListSource(
       `[pond sync:${source}] test cap active. Enqueueing ${fresh.length} of ${allFresh.length} fresh items`,
     );
   }
+  const recovery = listRecovery(source, combined, healing, allFresh);
   /** A capped run leaves harvested items unqueued, so the cursor must not move past them. */
   const nextResumeCursor =
     fresh.length < allFresh.length
@@ -439,13 +444,14 @@ export async function syncListSource(
   ev.harvest = {
     seen: Math.max(harvest.seen ?? 0, combined.length),
     fresh: fresh.length,
-    recovery: 0,
+    recovery: recovery.length,
   };
   const uncollected = uncollectedFiling(collectionPass, {
     readToEnd: checkCollections,
     fresh,
   });
-  if (fresh.length === 0) {
+  const queue = [...fresh, ...recovery];
+  if (queue.length === 0) {
     await fileIntoFolders(
       account,
       filing,
@@ -478,31 +484,28 @@ export async function syncListSource(
   }
 
   log.info(
-    `[pond sync:${source}] enqueueing ${fresh.length} new URLs into pipeline`,
+    `[pond sync:${source}] enqueueing ${fresh.length} new + ${recovery.length} recovered`,
   );
   emit({
     accountId,
     source,
     state: "running",
     message: "Queueing",
-    progress: { current: 0, total: fresh.length },
+    progress: { current: 0, total: queue.length },
   });
 
   const generationId = await createQueueGeneration({
     kind: "sync",
     source,
-    scope: { accountId, total: fresh.length },
+    scope: { accountId, total: queue.length },
   });
   const bulk = await enqueue(
-    fresh.map((entry) => {
-      const item: EnqueueItem = { url: entry.url };
-      if (entry.listKinds) item.listKinds = entry.listKinds;
-      return item;
-    }),
+    queue.map((entry) => listQueueItem(source, entry)),
     { trigger: `sync:${source}`, accountId, generationId },
   ).finally(() => releaseQueueGeneration(generationId));
   const succeeded = bulk.created + bulk.existing;
   ev.enqueue = { succeeded, failed: bulk.failed };
+  forgetRevivedDeletions(db, source);
   if (signal.aborted) {
     ev.outcome = "aborted";
     return;
@@ -526,12 +529,14 @@ export async function syncListSource(
     source,
     state: "done",
     message: [
-      harvest.reachedEnd
-        ? `Queued ${succeeded} item${succeeded === 1 ? "" : "s"} for ingest.`
-        : `Queued ${succeeded} item${succeeded === 1 ? "" : "s"}. More remain for the next sync.`,
+      recovery.length > 0
+        ? `Queued ${fresh.length} new + recovered ${recovery.length}.${harvest.reachedEnd ? "" : " More remain for the next sync."}`
+        : harvest.reachedEnd
+          ? `Queued ${succeeded} item${succeeded === 1 ? "" : "s"} for ingest.`
+          : `Queued ${succeeded} item${succeeded === 1 ? "" : "s"}. More remain for the next sync.`,
       ...gaps,
     ].join(" "),
-    progress: { current: fresh.length, total: fresh.length },
+    progress: { current: queue.length, total: queue.length },
     lastSyncedAt,
     lastError: null,
   });

@@ -810,6 +810,7 @@ it("explains a download waiting on its hourly limit", async () => {
           remainingDaily: 20,
           maxPerHour: 40,
           maxPerDay: 600,
+          waiting: 0,
           recoveryProbe: false,
         },
       ],
@@ -1162,6 +1163,7 @@ it("pauses one source from its downloads and resumes it", async () => {
                 remainingDaily: 10,
                 maxPerHour: 40,
                 maxPerDay: 600,
+                waiting: 0,
                 recoveryProbe: false,
               },
             ]

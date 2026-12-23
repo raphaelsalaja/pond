@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { ListHarvestResult } from "../harvest/list-types";
 import {
   harvestEachCollection,
+  listEntries,
+  ListEntrySchema,
   settleInstagramLikesFailure,
 } from "./harvest-list";
 
@@ -10,6 +12,49 @@ const pageError = {
   reason: "page_error",
   error: "TypeError: Failed to fetch",
 } as const;
+
+describe("listEntries", () => {
+  const post = {
+    sourceId: "DeEvTWUNxvZ",
+    url: "https://www.instagram.com/p/DeEvTWUNxvZ/",
+    title: "Morning light",
+    author: "@maker",
+    mediaUrl: "https://scontent.cdninstagram.com/a.jpg",
+    mediaUrls: [
+      { url: "https://scontent.cdninstagram.com/a.jpg", type: "image" },
+    ],
+    mediaType: "image",
+    meta: {
+      authorName: "Maker",
+      publishedAt: "2026-12-01T10:00:00.000Z",
+      metrics: { likes: 12 },
+    },
+  };
+
+  it("keeps the whole post an Instagram list returned, and drops the raw fields", () => {
+    const [entry] = listEntries("instagram", [ListEntrySchema.parse(post)]);
+    expect(entry).not.toHaveProperty("meta");
+    expect(entry?.capture).toMatchObject({
+      id: "DeEvTWUNxvZ",
+      source: "instagram",
+      title: "Morning light",
+      author: { name: "Maker", handle: "maker" },
+      publishedAt: "2026-12-01T10:00:00.000Z",
+      metrics: { likes: 12 },
+      media: [
+        { url: "https://scontent.cdninstagram.com/a.jpg", type: "image" },
+      ],
+    });
+  });
+
+  it("has no whole post for a link, or for a list that only holds a summary", () => {
+    const link = { sourceId: post.sourceId, url: post.url };
+    const rows = [ListEntrySchema.parse(link), ListEntrySchema.parse(null)];
+    expect(listEntries("instagram", rows)).toEqual([link]);
+    const [tiktok] = listEntries("tiktok", [ListEntrySchema.parse(post)]);
+    expect(tiktok).not.toHaveProperty("capture");
+  });
+});
 
 describe("settleInstagramLikesFailure", () => {
   it("keeps the likes read before a page exception", async () => {

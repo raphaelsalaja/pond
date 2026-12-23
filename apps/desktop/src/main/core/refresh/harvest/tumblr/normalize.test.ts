@@ -79,6 +79,7 @@ describe("tumblr normalize", () => {
         },
       ],
       mediaType: "image",
+      capture: post && captureFromPost(post),
     });
   });
 

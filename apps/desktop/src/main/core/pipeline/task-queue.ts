@@ -7,8 +7,14 @@ import { ulid } from "ulid";
 import { z } from "zod";
 import { TASK_PRIORITY_RANK } from "../../database/task-frontier";
 import { getDb } from "../../db";
+import type { Db } from "../../db";
 import { persistSave } from "../persist-save";
-import { isInteractiveTask, TaskPayloadSchema } from "./priority";
+import {
+  INTERACTIVE_PRIORITY,
+  isInteractiveTask,
+  TaskPayloadSchema,
+} from "./priority";
+import type { TaskPayload } from "./priority";
 import { completeQueueGenerationIfSettled } from "./queue-generations";
 import { POLL_INTERVAL_MS, TaskLeaseExpiredError } from "./reconciler-config";
 import type { DueTask } from "./reconciler-config";
@@ -18,7 +24,11 @@ import {
   manuallyPausedSourcesSync,
 } from "./source-admission";
 import type { SourceAdmission } from "./source-admission";
-import { isSourceTask } from "./source-tasks";
+import {
+  isSourceTask,
+  sendsSourceRequest,
+  SOURCE_TASK_OPS,
+} from "./source-tasks";
 import { maxAttemptsFor, planOps } from "./specs";
 import { handleFailure } from "./task-settlement";
 import { createWebHostSlots, webHostFor } from "./web-host-slots";
@@ -43,6 +53,11 @@ const RankedCandidateSchema = ClaimCandidateSchema.extend({
   priorityRank: z.number(),
 });
 
+const RunningSourceSchema = z.object({
+  source: z.enum(SOURCES),
+  running: z.number(),
+});
+
 const RunningHostTaskSchema = z.object({
   saveSource: z.enum(SOURCES),
   op: z.enum(OPS),
@@ -60,6 +75,8 @@ export interface ClaimDueTasksOptions {
   availableByOp: Readonly<Partial<Record<DueTask["op"], number>>>;
   availableInteractive: number;
   availableBackground: number;
+  /** The most tasks of one Source that may ask its site for something at once. The web Source is limited per host instead. */
+  perSource?: number;
   /** Saves that still have a worker, so none of their tasks is claimed yet. */
   busySaveIds?: ReadonlyArray<string>;
 }
@@ -70,6 +87,7 @@ export async function claimDueTasks(
   const db = await getDb();
   const at = Date.now();
   const leaseExpiresAt = at + TASK_LEASE_MS;
+  const localIds = new Set<string>();
   const claimedIds = db.$raw
     .transaction(() => {
       const candidates = claimCandidates(db.$raw, options, at);
@@ -90,6 +108,7 @@ export async function claimDueTasks(
          candidate, and every claim past its budget waits out its pace before
          deferring while other Sources' work sits idle. */
       const sourceClaims = new Map<Source, number>();
+      const running = runningSourceRequests(db.$raw);
       const claimed: Array<string> = [];
       let claimedInteractive = 0;
       let claimedBackground = 0;
@@ -123,7 +142,9 @@ export async function claimDueTasks(
           continue;
         }
         const leaseToken = ulid();
-        if (isSourceTask(op)) {
+        const requests =
+          isSourceTask(op) && candidateSendsRequest(db, candidate, at);
+        if (requests) {
           const admission = admissionFor(candidate.source);
           if (!admission.admitted) {
             db.$raw
@@ -139,9 +160,13 @@ export async function claimDueTasks(
               .run(admission.reason, admission.nextRunAt, at, candidate.id);
             continue;
           }
-          if ((sourceClaims.get(candidate.source) ?? 0) >= admission.permits) {
-            continue;
-          }
+          const claims = sourceClaims.get(candidate.source) ?? 0;
+          const slots =
+            candidate.source === "web"
+              ? Infinity
+              : (options.perSource ?? Infinity) -
+                (running.get(candidate.source) ?? 0);
+          if (claims >= Math.min(admission.permits, slots)) continue;
         }
         const result = db.$raw
           .prepare(
@@ -173,7 +198,7 @@ export async function claimDueTasks(
             candidate.cancellationFence,
           );
         if (result.changes !== 1) continue;
-        if (isSourceTask(op)) {
+        if (requests) {
           const admission = admissionFor(candidate.source);
           if (admission.needsProbe) admissions.delete(candidate.source);
           if (
@@ -205,11 +230,13 @@ export async function claimDueTasks(
             continue;
           }
         }
-        if (isSourceTask(op)) {
+        if (requests) {
           sourceClaims.set(
             candidate.source,
             (sourceClaims.get(candidate.source) ?? 0) + 1,
           );
+        } else if (isSourceTask(op)) {
+          localIds.add(candidate.id);
         }
         available[op] = room - 1;
         hostSlots.occupy(candidate);
@@ -242,11 +269,49 @@ export async function claimDueTasks(
   const byId = new Map(rows.map((row) => [row.id, row]));
   return claimedIds.flatMap((id) => {
     const row = byId.get(id);
-    return row ? [row] : [];
+    if (!row) return [];
+    return [localIds.has(id) ? { ...row, local: true } : row];
   });
 }
 
-type ClaimCandidate = z.infer<typeof ClaimCandidateSchema>;
+/** Reads the Capture only for the few candidates a claim weighs, since one can be large. */
+function candidateSendsRequest(
+  db: Db,
+  candidate: ClaimCandidate,
+  at: number,
+): boolean {
+  const save = db
+    .select({ rawJson: saves.rawJson })
+    .from(saves)
+    .where(eq(saves.id, candidate.saveId))
+    .get();
+  return sendsSourceRequest(
+    {
+      op: candidate.op,
+      attempts: candidate.attempts,
+      payload: candidatePayload(candidate),
+      saveSource: candidate.saveSource,
+      rawJson: save?.rawJson ?? null,
+    },
+    at,
+  );
+}
+
+/** Tasks of each Source that may be talking to its site right now. */
+function runningSourceRequests(sqlite: Database.Database): Map<Source, number> {
+  const rows = z.array(RunningSourceSchema).parse(
+    sqlite
+      .prepare(
+        `SELECT source, COUNT(*) AS running FROM tasks
+        WHERE status = 'running' AND op IN (SELECT value FROM json_each(?))
+        GROUP BY source`,
+      )
+      .all(JSON.stringify(SOURCE_TASK_OPS)),
+  );
+  return new Map(rows.map((row) => [row.source, row.running]));
+}
+
+type ClaimCandidate = z.infer<typeof RankedCandidateSchema>;
 
 /**
  * Reads each source and op from `tasks_next_idx`, which already holds only the first unfinished
@@ -425,14 +490,15 @@ function roundRobinLanes(
 }
 
 function isCandidateInteractive(candidate: ClaimCandidate): boolean {
-  if (!candidate.payload) return false;
+  return candidatePayload(candidate).priority === INTERACTIVE_PRIORITY;
+}
+
+function candidatePayload({ payload }: ClaimCandidate): TaskPayload {
+  if (!payload) return {};
   try {
-    return (
-      TaskPayloadSchema.parse(JSON.parse(candidate.payload)).priority ===
-      "interactive"
-    );
+    return TaskPayloadSchema.parse(JSON.parse(payload));
   } catch {
-    return false;
+    return {};
   }
 }
 

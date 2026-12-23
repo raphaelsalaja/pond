@@ -117,6 +117,7 @@ describe("Bluesky post entries", () => {
       mediaUrls: [{ url: FULLSIZE, type: "image" }],
       mediaType: "image",
       listKinds: ["liked"],
+      capture: captureFromPost(parsePost(RAW_POST)),
     });
   });
 
