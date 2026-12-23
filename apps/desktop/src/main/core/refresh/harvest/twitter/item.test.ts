@@ -339,6 +339,18 @@ describe("buildExpression", () => {
     expect(adapt(raw, ctx)?.title).toBe("A post from the new client");
   });
 
+  it("decodes escaped GraphQL text before titling the capture", () => {
+    const body = tweetResultByRestId.replace(
+      "A post from the new client",
+      "Empty State &amp; Navigation",
+    );
+
+    expect(adapt({ tweetResponses: [body] }, ctx)).toMatchObject({
+      title: "Empty State & Navigation",
+      description: "Empty State & Navigation",
+    });
+  });
+
   it("reads the older client's TweetResultByRestId from the hook", async () => {
     const legacy = JSON.stringify({
       data: {

@@ -227,6 +227,18 @@ describe("parseBookmarksResponses", () => {
 
       expect(text).toBe("long post https://example.com/long");
     });
+
+    it("decodes X's escaped post text once", () => {
+      const entry = tweetEntry(
+        "333",
+        "carol",
+        "Empty State &amp; Navigation &amp;amp; HTML &lt;3&gt;",
+      );
+
+      const text = fullTextOf(entry);
+
+      expect(text).toBe("Empty State & Navigation &amp; HTML <3>");
+    });
   });
 
   it("reads the older client's TweetResultByRestId response", () => {
