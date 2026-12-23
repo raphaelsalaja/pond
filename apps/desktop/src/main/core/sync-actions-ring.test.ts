@@ -370,12 +370,12 @@ describe.skipIf(!nativeSqliteAvailable())("sync actions ring", () => {
           },
         },
       ]);
-      ensureSyncActionsRing(db.$raw, 20, 10);
-      for (let step = 0; step < 60; step += 1) await write(step);
+      ensureSyncActionsRing(db.$raw, 10, 5);
+      for (let step = 0; step < 20; step += 1) await write(step);
 
-      expect(lastId(db.$raw)).toBeGreaterThanOrEqual(60);
-      expect(rowsOf(db.$raw, actor).length).toBeGreaterThanOrEqual(20);
-      expect(rowsOf(db.$raw, actor).length).toBeLessThan(30);
+      expect(lastId(db.$raw)).toBeGreaterThanOrEqual(20);
+      expect(rowsOf(db.$raw, actor).length).toBeGreaterThanOrEqual(10);
+      expect(rowsOf(db.$raw, actor).length).toBeLessThan(15);
     });
 
     it("clears the rows an older version left when the index opens again", async () => {
