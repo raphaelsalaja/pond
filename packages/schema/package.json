@@ -32,6 +32,7 @@
     "./json": "./src/json.ts",
     "./raw": "./src/raw.ts",
     "./raw-schema": "./src/raw-schema.ts",
+    "./saved-posts": "./src/saved-posts.ts",
     "./session": "./src/session.ts",
     "./settings": "./src/settings.ts",
     "./sources": "./src/sources.ts",

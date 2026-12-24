@@ -1,11 +1,19 @@
 import type { CaptureWebDraft } from "@pond/schema/capture";
+import type { SavedPostsPageResult } from "@pond/schema/saved-posts";
 import { defineExtensionMessaging } from "@webext-core/messaging";
 import type { NativeUnreachable } from "./native";
 import type { CaptureOutcome } from "./outcome";
 import type { ProbeResult } from "./probe";
+import type { SavedPostsPageInput, SavedPostsStop } from "./saved-posts";
 import type { PondCapturePayload, PondLogEntry } from "./types";
 
-export type CaptureTool = "page" | "visible" | "region" | "full" | "images";
+export type CaptureTool =
+  | "page"
+  | "visible"
+  | "region"
+  | "full"
+  | "images"
+  | "saved-posts";
 
 export interface Folder {
   id: string;
@@ -102,6 +110,15 @@ export type ToolResult = { ok: true } | { ok: false; message: string };
 interface PondProtocol {
   capture(payload: PondCapturePayload): CaptureOutcome;
   runTool(input: { tabId: number; tool: CaptureTool }): ToolResult;
+  savedPostsStart(input: { id: string }): void;
+  savedPostsPage(
+    page: SavedPostsPageInput & { id: string },
+  ): SavedPostsPageResult | null;
+  savedPostsEnd(input: {
+    id: string;
+    added: number;
+    stop: SavedPostsStop;
+  }): void;
   overlayResult(result: OverlayResult): void;
   gesture(gesture: Gesture): void;
   /** Asks a page which post its last right-click landed on. */
