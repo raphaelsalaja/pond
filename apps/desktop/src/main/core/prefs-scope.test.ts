@@ -121,9 +121,19 @@ describe("splitPrefsPatch", () => {
     expect(app).toEqual({ window: { restorePosition: false } });
   });
 
+  it("defaults text zoom and clamps invalid saved values", () => {
+    expect(PrefsSchema.parse({}).window.textZoom).toBe(100);
+    expect(
+      PrefsSchema.parse({ window: { textZoom: 125 } }).window.textZoom,
+    ).toBe(125);
+    expect(
+      PrefsSchema.parse({ window: { textZoom: 500 } }).window.textZoom,
+    ).toBe(100);
+  });
+
   it("keeps feedback and sidebar behavior in the app slice", () => {
     const { app, pond } = splitPrefsPatch({
-      window: { interfaceZoom: 150 },
+      window: { interfaceZoom: 150, textZoom: 125 },
       sidebar: { badgeStyle: "none" },
       feedback: {
         sounds: { saveDeletion: false },
@@ -131,7 +141,7 @@ describe("splitPrefsPatch", () => {
       },
     });
     expect(app).toMatchObject({
-      window: { interfaceZoom: 150 },
+      window: { interfaceZoom: 150, textZoom: 125 },
       sidebar: { badgeStyle: "none" },
       feedback: {
         sounds: { saveDeletion: false },
