@@ -10,6 +10,8 @@ import {
 import { bridge } from "@/shared/test/pond-bridge";
 import { wireSave } from "@/shared/test/wire-save";
 import { RenameDialogHost } from "./host";
+/** The host loads the dialog on demand. Loading it here keeps its compile time out of the first test. */
+import ".";
 
 let root: Root;
 let host: HTMLDivElement;
