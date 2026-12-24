@@ -1,7 +1,7 @@
 /* Replies read as plain text across the column; yours sit in a quiet gray pill on the right, with a springy arrival. */
 .message {
   --message-max-width: min(80%, 400px);
-  --message-line-height: 22px;
+  --message-line-height: var(--ds-leading-title);
   --message-padding-block: calc(var(--ds-space-md) + var(--ds-space-2xs));
   --message-padding-inline: calc(var(--ds-space-lg) + var(--ds-space-2xs));
   --message-radius: var(--ds-radius-2xl);
@@ -19,7 +19,7 @@
   anchor-scope: --message-bubble;
   font-size: var(--ds-text-body);
   font-weight: var(--ds-weight-regular);
-  line-height: 24px;
+  line-height: var(--ds-leading-heading);
   color: var(--ds-foreground-primary);
 }
 

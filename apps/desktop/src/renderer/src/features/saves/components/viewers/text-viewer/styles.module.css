@@ -30,7 +30,7 @@
   margin: 0 0 var(--ds-space-xs);
   font-size: var(--ds-text-display);
   font-weight: var(--ds-weight-strong);
-  line-height: 32px;
+  line-height: calc(32px * var(--ds-text-scale, 1));
   color: var(--ds-foreground-primary);
 }
 

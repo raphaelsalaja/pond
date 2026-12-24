@@ -8,7 +8,7 @@
 .description {
   margin: 0;
   font-size: var(--ds-text-small);
-  line-height: 20px;
+  line-height: var(--ds-leading-body);
   color: var(--ds-foreground-secondary);
 }
 
@@ -25,7 +25,7 @@
 .error {
   overflow: hidden;
   font-size: var(--ds-text-small);
-  line-height: 20px;
+  line-height: var(--ds-leading-body);
   color: var(--ds-danger-foreground);
 
   p {

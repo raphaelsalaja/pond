@@ -17,7 +17,7 @@
   overflow: hidden;
   font-size: var(--ds-text-small);
   font-weight: var(--ds-weight-strong);
-  line-height: 16px;
+  line-height: var(--ds-leading-mini);
   color: var(--ds-foreground-primary);
   white-space: nowrap;
   background: var(--ds-background-primary);

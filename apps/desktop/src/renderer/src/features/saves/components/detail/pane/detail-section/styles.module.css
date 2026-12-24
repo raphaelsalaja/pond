@@ -27,6 +27,6 @@
   margin: 0;
   font-size: var(--ds-text-small);
   font-weight: var(--ds-weight-medium);
-  line-height: 18px;
+  line-height: var(--ds-leading-small);
   color: var(--ds-foreground-secondary);
 }

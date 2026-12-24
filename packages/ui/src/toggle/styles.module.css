@@ -201,7 +201,7 @@
   /* Labels may run into the gap so narrow tiles keep the whole word. */
   & > :last-child:not(:first-child) {
     padding: 0 var(--ds-space-sm);
-    line-height: 20px;
+    line-height: var(--ds-leading-body);
     white-space: nowrap;
     border-radius: var(--ds-radius-full);
     transition:

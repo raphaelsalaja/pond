@@ -33,7 +33,7 @@
 
 .description {
   font-size: var(--ds-text-small);
-  line-height: 18px;
+  line-height: var(--ds-leading-small);
   color: var(--ds-foreground-tertiary);
   overflow-wrap: anywhere;
 }

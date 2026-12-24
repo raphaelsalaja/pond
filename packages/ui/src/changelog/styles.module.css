@@ -24,13 +24,13 @@
   margin: 0;
   font-size: var(--ds-text-small);
   font-weight: var(--ds-weight-strong);
-  line-height: 18px;
+  line-height: var(--ds-leading-small);
   color: var(--ds-foreground-primary);
 }
 
 .date {
   font-size: var(--ds-text-small);
-  line-height: 18px;
+  line-height: var(--ds-leading-small);
   color: var(--ds-foreground-tertiary);
 }
 

@@ -47,7 +47,7 @@
 }
 
 .title {
-  line-height: 22px;
+  line-height: var(--ds-leading-title);
   overflow-wrap: anywhere;
 }
 
@@ -59,7 +59,7 @@
   margin: 0;
   font-size: var(--ds-text-small);
   font-variant-numeric: tabular-nums;
-  line-height: 20px;
+  line-height: var(--ds-leading-body);
   color: var(--ds-foreground-tertiary);
   overflow-wrap: anywhere;
 }
@@ -92,7 +92,7 @@
   justify-content: space-between;
   min-width: 0;
   font-size: var(--ds-text-small);
-  line-height: 20px;
+  line-height: var(--ds-leading-body);
   color: var(--ds-foreground-secondary);
 }
 
@@ -124,7 +124,7 @@
   align-items: baseline;
   min-width: 0;
   font-size: var(--ds-text-small);
-  line-height: 20px;
+  line-height: var(--ds-leading-body);
   color: var(--ds-foreground-tertiary);
 }
 

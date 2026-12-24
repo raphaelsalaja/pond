@@ -3,7 +3,7 @@
   max-height: 288px;
   overflow-y: auto;
   font: inherit;
-  line-height: 24px;
+  line-height: var(--ds-leading-heading);
   color: var(--ds-foreground-primary);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
