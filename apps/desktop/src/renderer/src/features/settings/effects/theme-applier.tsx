@@ -71,6 +71,13 @@ export function ThemeApplier() {
   }, [prefs.reduceMotion, prefersReducedMotion]);
 
   useEffect(() => {
+    document.documentElement.style.setProperty(
+      "--ds-text-scale",
+      String(windowPrefs.textZoom / 100),
+    );
+  }, [windowPrefs.textZoom]);
+
+  useEffect(() => {
     const root = document.documentElement;
     root.style.setProperty("--ds-font-roundness", String(prefs.fontRoundness));
     root.style.setProperty(

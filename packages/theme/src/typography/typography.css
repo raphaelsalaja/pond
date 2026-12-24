@@ -9,24 +9,24 @@
   --ds-weight-semibold: 550;
   --ds-weight-bold: 600;
 
-  --ds-text-micro: 10px;
-  --ds-leading-micro: 14px;
+  --ds-text-micro: calc(10px * var(--ds-text-scale, 1));
+  --ds-leading-micro: calc(14px * var(--ds-text-scale, 1));
 
-  --ds-text-mini: 11px;
-  --ds-leading-mini: 16px;
+  --ds-text-mini: calc(11px * var(--ds-text-scale, 1));
+  --ds-leading-mini: calc(16px * var(--ds-text-scale, 1));
 
-  --ds-text-small: 12px;
-  --ds-leading-small: 18px;
+  --ds-text-small: calc(12px * var(--ds-text-scale, 1));
+  --ds-leading-small: calc(18px * var(--ds-text-scale, 1));
 
-  --ds-text-body: 13px;
-  --ds-leading-body: 20px;
+  --ds-text-body: calc(13px * var(--ds-text-scale, 1));
+  --ds-leading-body: calc(20px * var(--ds-text-scale, 1));
 
-  --ds-text-heading: 14px;
-  --ds-leading-heading: 24px;
+  --ds-text-heading: calc(14px * var(--ds-text-scale, 1));
+  --ds-leading-heading: calc(24px * var(--ds-text-scale, 1));
 
-  --ds-text-title: 16px;
-  --ds-leading-title: 22px;
+  --ds-text-title: calc(16px * var(--ds-text-scale, 1));
+  --ds-leading-title: calc(22px * var(--ds-text-scale, 1));
 
-  --ds-text-display: 20px;
-  --ds-leading-display: 26px;
+  --ds-text-display: calc(20px * var(--ds-text-scale, 1));
+  --ds-leading-display: calc(26px * var(--ds-text-scale, 1));
 }

@@ -82,7 +82,7 @@ export default defineConfig({
          * Finding them then makes Vite re-optimize and reload the page under the running test.
          */
         optimizeDeps: {
-          include: ["uqr", "@tanstack/react-virtual"],
+          include: ["uqr", "@tanstack/react-virtual", "rooks"],
         },
         test: {
           name: "browser",
