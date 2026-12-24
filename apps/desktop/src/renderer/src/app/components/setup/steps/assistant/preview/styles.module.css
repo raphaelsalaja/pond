@@ -4,7 +4,7 @@
   height: calc(100% - 16px);
   overflow: hidden;
   font-size: var(--ds-text-body);
-  line-height: 18px;
+  line-height: var(--ds-leading-small);
   color: var(--ds-foreground-primary);
   background: var(--ds-background-secondary);
   border-radius: var(--ds-radius-xl);

@@ -16,21 +16,22 @@ export function followTextZoom(
     subscribePrefs(listener: (prefs: ZoomPrefs) => void): () => void;
   },
 ): void {
-  let inserted: string | null = null;
+  let inserted: { key: string; textZoom: number } | null = null;
   let tail = Promise.resolve();
-  const apply = (next: ZoomPrefs) => {
+  const apply = ({ window: { textZoom } }: ZoomPrefs) => {
     tail = tail
       .then(async () => {
-        if (contents.isDestroyed()) return;
-        if (inserted) {
-          const previous = inserted;
-          inserted = null;
-          await contents.removeInsertedCSS(previous).catch(() => {});
-        }
-        if (contents.isDestroyed()) return;
-        inserted = await contents.insertCSS(
-          `:root { --ds-text-scale: ${next.window.textZoom / 100}; }`,
+        /** Every settings save lands here, including each window move. */
+        if (contents.isDestroyed() || inserted?.textZoom === textZoom) return;
+        const previous = inserted;
+        const key = await contents.insertCSS(
+          `:root { --ds-text-scale: ${textZoom / 100}; }`,
         );
+        inserted = { key, textZoom };
+        /** The old rule goes last, so text never falls back to 100% in between. */
+        if (previous && !contents.isDestroyed()) {
+          await contents.removeInsertedCSS(previous.key);
+        }
       })
       .catch((cause: unknown) => {
         log.warn("[pond zoom] applying text zoom failed", cause);
@@ -38,6 +39,10 @@ export function followTextZoom(
   };
   contents.once("destroyed", prefs.subscribePrefs(apply));
   contents.on("did-finish-load", () => {
+    /** A new page starts without the inserted rule. */
+    tail = tail.then(() => {
+      inserted = null;
+    });
     void prefs
       .getPrefs()
       .then(apply, (cause: unknown) =>

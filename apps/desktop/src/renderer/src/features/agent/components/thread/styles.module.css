@@ -7,7 +7,7 @@
   min-height: 0;
   font-size: var(--ds-text-body);
   font-weight: var(--ds-weight-regular);
-  line-height: 24px;
+  line-height: var(--ds-leading-heading);
   color: var(--ds-foreground-primary);
 }
 

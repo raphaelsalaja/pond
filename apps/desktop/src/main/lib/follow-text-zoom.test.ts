@@ -6,6 +6,7 @@ type ZoomPrefs = { window: { textZoom: number } };
 function setup(stored: number) {
   const insertedCss: Array<string> = [];
   const removedKeys: Array<string> = [];
+  const steps: Array<string> = [];
   const listeners = new Set<(prefs: ZoomPrefs) => void>();
   const handlers: Record<string, () => void> = {};
   let destroyed = false;
@@ -15,10 +16,12 @@ function setup(stored: number) {
     insertCSS: async (css: string) => {
       insertedCss.push(css);
       key += 1;
+      steps.push(`insert css-${key}`);
       return `css-${key}`;
     },
     removeInsertedCSS: async (insertedKey: string) => {
       removedKeys.push(insertedKey);
+      steps.push(`remove ${insertedKey}`);
     },
     on: (event: string, listener: () => void) => {
       handlers[event] = listener;
@@ -37,6 +40,7 @@ function setup(stored: number) {
   return {
     insertedCss,
     removedKeys,
+    steps,
     listeners,
     load: async () => {
       handlers["did-finish-load"]?.();
@@ -72,6 +76,31 @@ it("replaces the inserted rule as text zoom changes", async () => {
     ":root { --ds-text-scale: 1; }",
     ":root { --ds-text-scale: 1.25; }",
   ]);
+});
+
+it("adds the new rule before it removes the old one", async () => {
+  const window = setup(130);
+  await window.load();
+  await window.change(150);
+  expect(window.steps).toEqual([
+    "insert css-1",
+    "insert css-2",
+    "remove css-1",
+  ]);
+});
+
+it("leaves the rule alone when another setting is saved", async () => {
+  const window = setup(130);
+  await window.load();
+  await window.change(130);
+  expect(window.steps).toEqual(["insert css-1"]);
+});
+
+it("applies the text scale again after a reload", async () => {
+  const window = setup(130);
+  await window.load();
+  await window.load();
+  expect(window.steps).toEqual(["insert css-1", "insert css-2"]);
 });
 
 it("stops listening once the window is destroyed", async () => {

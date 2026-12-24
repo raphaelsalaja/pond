@@ -14,7 +14,7 @@
 
 .title {
   font-weight: var(--ds-weight-strong);
-  line-height: 24px;
+  line-height: var(--ds-leading-heading);
   text-align: center;
 }
 
@@ -22,7 +22,7 @@
   max-width: 350px;
   margin: 0 auto;
   font-size: var(--ds-text-small);
-  line-height: 20px;
+  line-height: var(--ds-leading-body);
   color: var(--ds-foreground-tertiary);
 }
 
@@ -53,14 +53,14 @@
   margin: 0 0 var(--ds-space-2xs);
   font-size: var(--ds-text-small);
   font-weight: var(--ds-weight-medium);
-  line-height: 18px;
+  line-height: var(--ds-leading-small);
   color: var(--ds-foreground-primary);
 }
 
 .text {
   margin: 0;
   font-size: var(--ds-text-small);
-  line-height: 20px;
+  line-height: var(--ds-leading-body);
   color: var(--ds-foreground-secondary);
 }
 

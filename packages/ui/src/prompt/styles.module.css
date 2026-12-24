@@ -140,7 +140,7 @@
 .text {
   flex: 1;
   min-width: 0;
-  line-height: 18px;
+  line-height: var(--ds-leading-small);
   overflow-wrap: anywhere;
 }
 
@@ -154,7 +154,7 @@
   min-width: 0;
   padding: 0;
   font: inherit;
-  line-height: 18px;
+  line-height: var(--ds-leading-small);
   color: var(--ds-foreground-primary);
   outline: none;
   background: transparent;
@@ -204,7 +204,7 @@
   grid-column: 1;
   overflow: hidden;
   -webkit-line-clamp: 3;
-  line-height: 20px;
+  line-height: var(--ds-leading-body);
   color: var(--ds-foreground-primary);
   overflow-wrap: anywhere;
   white-space: pre-wrap;

@@ -114,7 +114,7 @@
 .filename {
   font-family: var(--ds-font-mono);
   font-size: var(--ds-text-small);
-  line-height: 14px;
+  line-height: var(--ds-leading-micro);
   color: var(--ds-foreground-tertiary);
   white-space: nowrap;
   text-decoration: line-through;

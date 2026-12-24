@@ -84,7 +84,7 @@
   padding: 0 var(--ds-space-sm);
   margin-left: auto;
   font-size: var(--ds-text-small);
-  line-height: 18px;
+  line-height: var(--ds-leading-small);
   color: var(--ds-accent-foreground);
   background: var(--ds-accent-tint);
   border-radius: var(--ds-radius-full);
