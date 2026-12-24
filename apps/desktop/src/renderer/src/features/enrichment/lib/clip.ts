@@ -5,6 +5,7 @@ import {
   inferClipImage,
   inferEmbedAudio,
   inferEmbedVideoFrames,
+  inferVectorAesthetic,
 } from "./inference-client";
 import type { VideoEmbeddingFrame } from "./inference-client";
 
@@ -49,4 +50,9 @@ export function mediaVideoEmbedding(
 
 export function clipAesthetic(image: RawImage): Promise<Array<string>> {
   return inferClipAesthetic(image, [...AESTHETIC_LABELS]);
+}
+
+/** The labels `clipAesthetic` would give, from the vector `mediaImageEmbedding` made of the same picture. */
+export function vectorAesthetic(vector: Float32Array): Promise<Array<string>> {
+  return inferVectorAesthetic(vector, [...AESTHETIC_LABELS]);
 }

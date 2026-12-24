@@ -2,8 +2,12 @@
 export const ENRICHMENT_BATCH_SIZE = 8;
 /** A switch to another enricher recycles the inference worker once this many runs have used it, so one model family is resident at a time. */
 const RECYCLE_AT_SWITCH_AFTER_RUNS = 8;
-/** The worker never idles under a long backlog, so it is recycled after this many runs even inside one enricher; WASM memory only shrinks when the worker ends. */
+/**
+ * The worker never idles under a long backlog, so it is recycled even inside one enricher; WASM memory only shrinks when the worker ends.
+ * Loading a model again takes seconds, so quick runs also have to add up to enough work to be worth it.
+ */
 export const RECYCLE_AFTER_RUNS = 64;
+export const RECYCLE_AFTER_WORK_MS = 30_000;
 
 export interface BacklogItem {
   key: string;
@@ -103,8 +107,8 @@ export interface DrainDependencies {
   suspended(): boolean;
   /** Brings evicted rows for one page back into the pool. */
   load(saveIds: ReadonlyArray<string>): Promise<void>;
-  /** Runs one pair, resolving false when it was skipped without running a model. The drain removes it from the backlog afterwards whatever the outcome, unless a pause is what skipped it. */
-  run(item: BacklogItem): Promise<boolean>;
+  /** Runs one pair, resolving to how long it took, or null when it was skipped without running a model. The drain removes it from the backlog afterwards whatever the outcome, unless a pause is what skipped it. */
+  run(item: BacklogItem): Promise<number | null>;
   /** Ends the inference worker once its in-flight work has finished. */
   recycle(): Promise<void>;
   /** Called after each pair leaves the backlog. */
@@ -118,6 +122,7 @@ export function createBacklogDrain(
 ): () => Promise<void> {
   let running: Promise<void> | null = null;
   let runsSinceRecycle = 0;
+  let workSinceRecycle = 0;
   let lastEnricherId: string | null = null;
 
   async function drain(): Promise<void> {
@@ -129,10 +134,12 @@ export function createBacklogDrain(
         lastEnricherId !== null && first.enricherId !== lastEnricherId;
       if (
         (switching && runsSinceRecycle >= RECYCLE_AT_SWITCH_AFTER_RUNS) ||
-        runsSinceRecycle >= RECYCLE_AFTER_RUNS
+        (runsSinceRecycle >= RECYCLE_AFTER_RUNS &&
+          workSinceRecycle >= RECYCLE_AFTER_WORK_MS)
       ) {
         await dependencies.recycle();
         runsSinceRecycle = 0;
+        workSinceRecycle = 0;
       }
       lastEnricherId = first.enricherId;
       await dependencies.load(batch.map((item) => item.saveId));
@@ -141,8 +148,13 @@ export function createBacklogDrain(
         if (!backlog.has(item.enricherId, item.saveId)) continue;
         let paused = false;
         try {
-          if (await dependencies.run(item)) runsSinceRecycle += 1;
-          else paused = dependencies.suspended();
+          const took = await dependencies.run(item);
+          if (took === null) {
+            paused = dependencies.suspended();
+          } else {
+            runsSinceRecycle += 1;
+            workSinceRecycle += took;
+          }
         } finally {
           if (!paused) {
             backlog.delete(item.enricherId, item.saveId);

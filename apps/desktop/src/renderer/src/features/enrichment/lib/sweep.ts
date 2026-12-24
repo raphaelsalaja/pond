@@ -1,10 +1,7 @@
 import { isManualSensitiveDecision } from "@pond/schema/content-safety";
 import { withoutAgentHeld } from "@shared/derived-text";
-import {
-  enrichmentCooldownFactor,
-  enrichmentRestMs,
-  enrichmentSuspended,
-} from "@shared/machine-pace";
+import { enrichmentRestMs, enrichmentSuspended } from "@shared/machine-pace";
+import type { WireSyncAction } from "@shared/wire";
 import log from "electron-log/renderer";
 import { enrichmentMonitor } from "@/features/enrichment/state/enrichment-monitor";
 import {
@@ -187,18 +184,20 @@ function keyFor(enricher: Enricher, save: Save): string {
   return `${enricher.id}:${save.id}`;
 }
 
+let workedMs = 0;
+
 /**
- * Rest between runs so the CPU/GPU returns to idle instead of pinning at ~100% for the whole backlog; requestIdleCallback fires immediately on an idle machine, so heavy runs would otherwise go back-to-back.
- * @remarks Rest is ~50% of the run's own duration, clamped so quick runs still pause and long runs don't stall the backlog. Battery, a background window, and fair heat stretch that rest.
+ * Rests between runs so the CPU and GPU return to idle instead of staying near 100% for a whole
+ * backlog. requestIdleCallback fires at once on an idle machine, so it can't pace them.
  */
-function cooldown(lastRunMs: number): Promise<void> {
-  if (suspended()) return Promise.resolve();
-  const ms = enrichmentRestMs(
-    lastRunMs,
-    enrichmentCooldownFactor(readMachinePace()),
-  );
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+async function cooldown(lastRunMs: number): Promise<void> {
+  workedMs += lastRunMs;
+  if (suspended()) return;
+  const rest = enrichmentRestMs(workedMs, readMachinePace());
+  if (rest === 0) return;
+  workedMs = 0;
+  await new Promise((resolve) => {
+    setTimeout(resolve, rest);
   });
 }
 
@@ -270,9 +269,9 @@ async function loadPage(saveIds: ReadonlyArray<string>): Promise<void> {
 }
 
 /** Resolves the row at run time, so nothing heavier than a key waits in the backlog and media is decoded only inside this run. */
-async function runItem(item: BacklogItem): Promise<boolean> {
+async function runItem(item: BacklogItem): Promise<number | null> {
   const enricher = ENRICHERS_BY_ID.get(item.enricherId);
-  if (!enricher) return false;
+  if (!enricher) return null;
   await whenIdle();
   const current = pool.get(item.saveId);
   const prefs = getPrefsSnapshot();
@@ -285,7 +284,7 @@ async function runItem(item: BacklogItem): Promise<boolean> {
     !enrichmentPreferenceAccess.eligible(enricher, current, prefs) ||
     !dependenciesSatisfied(enricher, current, prefs)
   ) {
-    return false;
+    return null;
   }
   const startedAt = performance.now();
   let elapsed: number;
@@ -319,7 +318,7 @@ async function runItem(item: BacklogItem): Promise<boolean> {
     recordRun(enricher, elapsed);
   }
   await cooldown(elapsed);
-  return true;
+  return elapsed;
 }
 
 const drain = createBacklogDrain(backlog, {
@@ -521,6 +520,16 @@ function retryEverything(): void {
   scheduleScan();
 }
 
+/** A download can finish for a Save the pool doesn't hold, and nothing else would queue it before the next full scan. */
+function changedOutsidePool({ action, data, modelId }: WireSyncAction) {
+  return (
+    action === "U" &&
+    data !== null &&
+    ("files" in data || "status" in data) &&
+    !pool.get(modelId)
+  );
+}
+
 export function startEnrichmentSweep(): () => void {
   if (sweepStarted) return () => {};
   sweepStarted = true;
@@ -545,8 +554,10 @@ export function startEnrichmentSweep(): () => void {
   });
   /** The pool ignores edits to Saves it doesn't hold, and an MCP client or a synced Mac can make them while the window is hidden. */
   const detachSync = window.pond.onSyncAction((action) => {
-    if (action.modelName !== "save" || !suspended()) return;
-    scheduleScan([action.modelId]);
+    if (action.modelName !== "save") return;
+    if (suspended() || changedOutsidePool(action)) {
+      scheduleScan([action.modelId]);
+    }
   });
   const fullScanTimer = setInterval(() => {
     if (suspended()) return;

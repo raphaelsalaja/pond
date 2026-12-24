@@ -66,7 +66,8 @@ beforeEach(async () => {
           total: cursor ? null : library.length,
         };
       },
-      /** Holds the drain at its first page, so the backlog still shows everything the scan found. */
+      /** Both hold the drain at its first pair, so the backlog still shows everything the scan found. */
+      "saves.embeddingInput": () => new Promise(() => {}),
       "saves.getMany": () => new Promise(() => {}),
     },
   });

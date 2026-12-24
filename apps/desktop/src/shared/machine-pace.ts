@@ -75,9 +75,14 @@ export function enrichmentCooldownFactor(pace: MachinePace): number {
   return Math.min(factor, COOLDOWN_FACTOR_CAP);
 }
 
-export function enrichmentRestMs(lastRunMs: number, factor: number): number {
-  return Math.min(
-    REST_MAX_MS * factor,
-    Math.max(REST_MIN_MS * factor, lastRunMs * 0.5 * factor),
-  );
+/**
+ * How long to rest after `workedMs` of runs since the last rest: half as long as the work, longer
+ * when the machine should stay cool. Zero until that is worth a pause, so quick runs share one.
+ * On battery every run gets its own rest, however short it was, so a backlog draws power slowly.
+ */
+export function enrichmentRestMs(workedMs: number, pace: MachinePace): number {
+  const factor = enrichmentCooldownFactor(pace);
+  const rest = Math.min(REST_MAX_MS * factor, workedMs * 0.5 * factor);
+  if (pace.onBattery) return Math.max(REST_MIN_MS * factor, rest);
+  return rest < REST_MIN_MS ? 0 : rest;
 }
