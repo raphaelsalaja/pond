@@ -39,6 +39,7 @@ Pond is free, open source, and made by one person. If the extension saves you ti
 | `entrypoints/hooks-main.content.ts` | Main-world hooks that watch each site's save and like requests                    |
 | `entrypoints/gestures.content.ts`   | Listens for Alt-right-click and asks the background to save the image or link     |
 | `entrypoints/overlay.content/`      | On-page toasts, details window, region picker, and image picker, in a shadow root |
+| `entrypoints/saved-posts.content.ts` | Reads LinkedIn saved posts in your tab when you choose Import Saved Posts |
 | `entrypoints/popup/`                | Toolbar panel: commands, and settings behind the Settings row                     |
 | `sources/`                          | One folder per supported site                                                     |
 

@@ -5,6 +5,7 @@ import {
   ApiOperationRequestSchema,
   ApiOperationRunSchema,
 } from "./operation-request";
+import { savedPostsPagePayloadSchema } from "./saved-posts";
 import { extensionCookieSchema, sessionImportPayloadSchema } from "./session";
 
 export const NATIVE_HOST_NAME = "so.pond.host";
@@ -67,6 +68,7 @@ export const nativeRequestSchema = z.discriminatedUnion("type", [
   enqueueRequestSchema.extend({ type: z.literal("enqueue") }),
   sessionImportPayloadSchema.extend({ type: z.literal("session.import") }),
   sessionImportPayloadSchema.extend({ type: z.literal("session.refresh") }),
+  savedPostsPagePayloadSchema.extend({ type: z.literal("saved-posts.page") }),
   /** Moves the Library window; the desktop app validates `target` against its navigation contract. */
   z.object({ type: z.literal("app.navigate"), target: z.unknown() }),
   /** A `Pond --mcp` server hands a memory write to the running app, its one writer; the app validates `input`. */

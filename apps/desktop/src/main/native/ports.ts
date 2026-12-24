@@ -84,6 +84,11 @@ export function liveNativePorts(): NativePorts {
     sessionPending,
     sessionImport,
     sessionRefresh,
+    savedPostsPage: async (page) => {
+      const { importSavedPostsPage } =
+        await import("../core/sync/browser-saved-posts");
+      return importSavedPostsPage(page);
+    },
     importSharedFiles: (paths) => importSharedFiles(paths),
     navigate: async (target) => {
       const { navigateApp } = await import("../app-navigation");

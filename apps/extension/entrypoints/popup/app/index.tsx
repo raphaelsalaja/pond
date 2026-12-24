@@ -46,6 +46,7 @@ import type { ComponentType, ReactNode, SVGProps } from "react";
 import { HOOK_SOURCES, harvestSourceForUrl } from "@/sources";
 import { sendMessage } from "@/utils/messaging";
 import type { CaptureTool, ToolResult } from "@/utils/messaging";
+import { isSavedPostsUrl } from "@/utils/saved-posts";
 import { UNREACHABLE_COPY } from "@/utils/unreachable";
 import { useLibrary } from "@/utils/use-library";
 import { useActiveTab, useShortcuts } from "../hooks";
@@ -134,10 +135,12 @@ const LOGOS = {
 
 function Harvest({
   source,
+  label,
   disabled,
   onRun,
 }: {
   source: ExternalSource;
+  label: string;
   disabled: boolean;
   onRun: () => void;
 }) {
@@ -154,9 +157,7 @@ function Harvest({
         <BrandTile size={16}>
           <Logo />
         </BrandTile>
-        <span className={styles.label}>
-          Harvest {HOOK_SOURCES[source].item}
-        </span>
+        <span className={styles.label}>{label}</span>
       </Button>
     </nav>
   );
@@ -333,8 +334,17 @@ function Commands({ result, refresh, returned, onShortcuts }: CommandsProps) {
       {harvest ? (
         <Harvest
           source={harvest}
+          label={`Harvest ${HOOK_SOURCES[harvest].item}`}
           disabled={tabId === undefined}
           onRun={() => void run("page")}
+        />
+      ) : null}
+      {isSavedPostsUrl(tab?.url) ? (
+        <Harvest
+          source="linkedin"
+          label="Import Saved Posts"
+          disabled={tabId === undefined}
+          onRun={() => void run("saved-posts")}
         />
       ) : null}
       {GROUPS.map((group) => (
