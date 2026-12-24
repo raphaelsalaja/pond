@@ -38,6 +38,7 @@ import {
   detachedWindowTitle,
 } from "../lib/detached-window-chrome";
 import { followInterfaceZoom } from "../lib/follow-interface-zoom";
+import { followTextZoom } from "../lib/follow-text-zoom";
 import { openSavedFile } from "../lib/open-saved-file";
 import { resolveMainOut, resolvePreload } from "../lib/resolve-preload";
 import { mainWindowState } from "../window-state";
@@ -274,6 +275,7 @@ async function createPreviewWindow(
     window.show();
   });
   followInterfaceZoom(window.webContents, { getPrefs, subscribePrefs });
+  followTextZoom(window.webContents, { getPrefs, subscribePrefs });
   window.webContents.on("did-finish-load", () => sendState(entry));
   window.webContents.on("context-menu", (event) => {
     event.preventDefault();

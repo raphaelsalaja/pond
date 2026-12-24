@@ -21,6 +21,7 @@ import { consumePendingDeepLink } from "./deep-link";
 import { settleDockAfterClose, showDock } from "./dock";
 import { createHiddenLibraryRelease } from "./hidden-library-release";
 import { followInterfaceZoom } from "./lib/follow-interface-zoom";
+import { followTextZoom } from "./lib/follow-text-zoom";
 import { lockRendererZoom } from "./lib/lock-renderer-zoom";
 import { resolveMainOut, resolvePreload } from "./lib/resolve-preload";
 import { systemLocale } from "./lib/system-locale";
@@ -226,6 +227,7 @@ async function buildLibraryWindow(): Promise<BrowserWindow> {
   });
   lockRendererZoom(win.webContents);
   followInterfaceZoom(win.webContents, { getPrefs, subscribePrefs });
+  followTextZoom(win.webContents, { getPrefs, subscribePrefs });
 
   hardenArchiveWebviews(win);
   attachEditableContextMenu(win.webContents);
