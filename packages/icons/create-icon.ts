@@ -13,8 +13,9 @@ const ORIGIN = Number(((GRID - VIEW) / 2).toFixed(3));
 const VIEW_BOX = `${ORIGIN} ${ORIGIN} ${VIEW} ${VIEW}`;
 
 function iconVars(size: number | string): CSSProperties {
+  const numeric = Number(size);
   const vars: CSSProperties & { "--icon-size": string } = {
-    "--icon-size": Number.isFinite(size) ? `${size}px` : String(size),
+    "--icon-size": Number.isFinite(numeric) ? `${numeric}px` : String(size),
   };
   return vars;
 }
