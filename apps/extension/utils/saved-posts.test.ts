@@ -9,6 +9,8 @@ const ORIGIN = "https://www.linkedin.com";
 const QUERY =
   "/voyager/api/graphql?variables=(start:0,origin:OTHER,query:(flagshipSearchIntent:SEARCH_MY_ITEMS_SAVED_POSTS))&queryId=voyagerSearchDashClusters.0123";
 
+const VIEWER = { included: [{ publicIdentifier: "janedoe" }] };
+
 type Page = Extract<SavedPostsPageResult, { ok: true }>;
 
 function taken(next: number | null, extra: Partial<Page> = {}): Page {
@@ -36,7 +38,7 @@ async function walk({
     fetch: async (url, init) => {
       tokens.add(new Headers(init.headers).get("csrf-token"));
       if (url.endsWith("/voyager/api/me")) {
-        return Response.json({ included: [{ publicIdentifier: "janedoe" }] });
+        return Response.json(VIEWER);
       }
       requested.push(/start:(\d+)/.exec(url)?.[1] ?? "");
       const status = statuses[requested.length - 1] ?? 200;
@@ -66,8 +68,8 @@ it("hands every page to Pond until the list ends", async () => {
   expect(requested).toEqual(["0", "10"]);
   expect(tokens).toEqual(["ajax:5551234"]);
   expect(sent).toEqual([
-    { handle: "janedoe", start: 0, added: 0, reply: { page: 1 } },
-    { handle: "janedoe", start: 10, added: 10, reply: { page: 2 } },
+    { viewer: VIEWER, start: 0, added: 0, reply: { page: 1 } },
+    { viewer: VIEWER, start: 10, added: 10, reply: { page: 2 } },
   ]);
 });
 

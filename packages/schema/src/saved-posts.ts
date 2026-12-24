@@ -3,8 +3,8 @@ import { z } from "zod";
 /** One page of a site's saved list, as its API returned it to your signed-in browser tab. Pond parses it, so a change to the site's API needs no extension update. */
 export const savedPostsPagePayloadSchema = z.object({
   source: z.literal("linkedin"),
-  /** Who the tab is signed in as, or null when the site didn't say. */
-  handle: z.string().min(1).max(200).nullable(),
+  /** The site's own answer to who is signed in, or null when it gave none. */
+  viewer: z.json(),
   /** Where in the list this page begins. */
   start: z.number().int().nonnegative(),
   reply: z.json(),

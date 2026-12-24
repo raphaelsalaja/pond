@@ -5,6 +5,7 @@ import type {
   SavedPostsPageResult,
 } from "@pond/schema/saved-posts";
 import log from "electron-log/main.js";
+import { z } from "zod";
 import { enqueue } from "../pipeline/enqueue";
 import { mergeListKindsOntoExisting } from "../pipeline/list-kinds";
 import {
@@ -49,15 +50,32 @@ function withCapture(entry: ListEntry): ListEntry {
   return capture ? { ...entry, capture } : entry;
 }
 
+const ViewerSchema = z.object({
+  included: z
+    .array(
+      z.object({ publicIdentifier: z.string().optional().catch(undefined) }),
+    )
+    .catch([]),
+});
+
+function handleOf(viewer: JsonValue): string | null {
+  const { data } = ViewerSchema.safeParse(viewer);
+  return (
+    data?.included.find((entity) => entity.publicIdentifier)
+      ?.publicIdentifier ?? null
+  );
+}
+
 /** The browser can be signed in as someone else, whose posts must not land in this Account. */
 async function accountFor({
   source,
-  handle,
+  viewer,
 }: SavedPostsPage): Promise<
   | { account: ConnectedAccount }
   | { account: null; reason: "not_connected" | "other_account" }
 > {
   const accounts = await listAccountsForSource(source);
+  const handle = handleOf(viewer);
   if (accounts.length === 0) {
     return { account: null, reason: "not_connected" };
   }

@@ -1,5 +1,5 @@
 import type { SavedPostsPageResult } from "@pond/schema/saved-posts";
-import { at, asText, isRecord, parseJsonValue } from "./json";
+import { isRecord, parseJsonValue } from "./json";
 import type { JsonValue } from "./json";
 
 const SAVED_QUERY = "SEARCH_MY_ITEMS_SAVED_POSTS";
@@ -20,7 +20,7 @@ export type SavedPostsStop =
   | "failed";
 
 export interface SavedPostsPageInput {
-  handle: string | null;
+  viewer: JsonValue;
   start: number;
   /** Posts added before this page, for the progress the background shows. */
   added: number;
@@ -86,17 +86,10 @@ function request(deps: SavedPostsPageDeps, url: string): Promise<Response> {
   });
 }
 
-async function readHandle(deps: SavedPostsPageDeps): Promise<string | null> {
+async function readViewer(deps: SavedPostsPageDeps): Promise<JsonValue> {
   try {
     const res = await request(deps, `${deps.origin}/voyager/api/me`);
-    if (!res.ok) return null;
-    const body = parseJsonValue(await res.text()) ?? undefined;
-    const included = at(body, "included");
-    for (const entity of Array.isArray(included) ? included : []) {
-      const handle = asText(at(entity, "publicIdentifier"));
-      if (handle) return handle;
-    }
-    return asText(at(body, "miniProfile", "publicIdentifier")) ?? null;
+    return res.ok ? parseJsonValue(await res.text()) : null;
   } catch {
     return null;
   }
@@ -136,7 +129,7 @@ export async function walkSavedPosts(
   }
   if (!query) return { added: 0, stop: "no_list" };
 
-  const handle = await readHandle(deps);
+  const viewer = await readViewer(deps);
   let start = 0;
   let added = 0;
   let knownPages = 0;
@@ -144,7 +137,7 @@ export async function walkSavedPosts(
     if (page > 0) await deps.sleep(PAGE_DELAY_MS + Math.random() * 1500);
     const read = await readPage(deps, atStart(query, start));
     if ("stop" in read) return { added, stop: read.stop };
-    const taken = await deps.send({ handle, start, added, reply: read.reply });
+    const taken = await deps.send({ viewer, start, added, reply: read.reply });
     if (!taken?.ok) return null;
     added += taken.added;
     if (taken.next === null) {

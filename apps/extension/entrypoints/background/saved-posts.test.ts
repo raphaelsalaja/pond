@@ -3,7 +3,7 @@ import { beforeEach, expect, it } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { importSavedPosts, takeSavedPostsPage } from "./saved-posts";
 
-const PAGE = { id: "run", handle: "janedoe", start: 0, added: 0, reply: {} };
+const PAGE = { id: "run", viewer: null, start: 0, added: 0, reply: {} };
 const badges: Array<string> = [];
 
 function answerNative(response: NativeResponse): void {

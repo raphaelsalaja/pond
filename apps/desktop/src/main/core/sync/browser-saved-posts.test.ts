@@ -35,7 +35,7 @@ function reply(ids: Array<string>, start: number, total: number): JsonValue {
 function page(ids: Array<string>, start: number, total: number) {
   return {
     source: "linkedin" as const,
-    handle: "janedoe",
+    viewer: { included: [{ publicIdentifier: "janedoe" }] },
     start,
     reply: reply(ids, start, total),
   };

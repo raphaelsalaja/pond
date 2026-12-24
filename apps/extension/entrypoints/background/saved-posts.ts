@@ -1,10 +1,10 @@
 import { savedPostsPageResultSchema } from "@pond/schema/saved-posts";
 import type { SavedPostsPageResult } from "@pond/schema/saved-posts";
 import type { ToolResult } from "@/utils/messaging";
-import { isUnreachable, nativeCall } from "@/utils/native";
+import { nativeCall } from "@/utils/native";
+import { outcomeFromResponse } from "@/utils/outcome";
 import { isSavedPostsUrl } from "@/utils/saved-posts";
 import type { SavedPostsPageInput, SavedPostsStop } from "@/utils/saved-posts";
-import { UNREACHABLE_COPY } from "@/utils/unreachable";
 import { announce } from "./overlay";
 
 const SAVED_POSTS_SCRIPT = "/content-scripts/saved-posts.js";
@@ -51,6 +51,21 @@ export async function importSavedPosts(
   }
 }
 
+function fail(
+  tabId: number | undefined,
+  id: string,
+  added: number,
+  message: string,
+) {
+  return announce(tabId, {
+    id,
+    status: "failed",
+    title: TITLE,
+    message:
+      added > 0 ? `${countPosts(added)} saved, then: ${message}` : message,
+  });
+}
+
 function progress(tabId: number | undefined, id: string, added: number) {
   return announce(tabId, {
     id,
@@ -68,43 +83,34 @@ export function startSavedPosts(
 }
 
 export async function takeSavedPostsPage(
-  { id, handle, start, added, reply }: SavedPostsPageInput & { id: string },
+  { id, viewer, start, added, reply }: SavedPostsPageInput & { id: string },
   tabId: number | undefined,
 ): Promise<SavedPostsPageResult | null> {
   const response = await nativeCall({
     type: "saved-posts.page",
     source: "linkedin",
-    handle,
+    viewer,
     start,
     reply,
   });
-  const fail = async (message: string) => {
-    await announce(tabId, {
+  const result = savedPostsPageResultSchema.safeParse(
+    response.ok ? response.data : null,
+  );
+  if (!result.success) {
+    /** An unreadable answer means the two are on different versions, as `invalid` does. */
+    const outcome = outcomeFromResponse(
       id,
-      status: "failed",
-      title: TITLE,
-      message:
-        added > 0 ? `${countPosts(added)} saved, then: ${message}` : message,
-    });
-    return null;
-  };
-  if (!response.ok) {
-    if (response.error === "offline") {
-      await announce(tabId, { id, status: "offline", title: TITLE });
-      return null;
-    }
-    /** Pond answers `invalid` to a request it's too old to know. */
-    const reason =
-      response.error === "invalid" ? "incompatible" : response.error;
-    return fail(
-      isUnreachable(reason)
-        ? UNREACHABLE_COPY[reason].description
-        : "Pond couldn't read this list. Try again.",
+      response.ok ? { ok: false, error: "invalid" } : response,
     );
+    if (outcome.status === "failed")
+      await fail(tabId, id, added, outcome.message);
+    else await announce(tabId, { id, status: outcome.status, title: TITLE });
+    return null;
   }
-  const result = savedPostsPageResultSchema.safeParse(response.data);
-  if (!result.success) return fail(UNREACHABLE_COPY.incompatible.description);
-  if (!result.data.ok) return fail(REJECTED[result.data.reason]);
+  if (!result.data.ok) {
+    await fail(tabId, id, added, REJECTED[result.data.reason]);
+    return null;
+  }
   await progress(tabId, id, added + result.data.added);
   return result.data;
 }
@@ -122,13 +128,5 @@ export function endSavedPosts(
       message: `${countPosts(added)}.${more}`,
     });
   }
-  return announce(tabId, {
-    id,
-    status: "failed",
-    title: TITLE,
-    message:
-      added > 0
-        ? `${countPosts(added)} saved, then: ${STOPPED[stop]}`
-        : STOPPED[stop],
-  });
+  return fail(tabId, id, added, STOPPED[stop]);
 }

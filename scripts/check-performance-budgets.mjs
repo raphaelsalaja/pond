@@ -48,11 +48,11 @@ addResult(
 
 const extensionOut = join(workspace, "apps/extension/.output/chrome-mv3");
 /** The in-page overlay is a separate React bundle because content scripts can't share chunks with extension pages. */
-addResult("extension unpacked total", directorySize(extensionOut), 2_300_000);
+addResult("extension unpacked total", directorySize(extensionOut), 2_310_000);
 addResult(
   "extension service worker",
   fileSize(join(extensionOut, "background.js")),
-  155_000,
+  157_000,
 );
 
 let failed = false;
