@@ -1,10 +1,19 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import JSZip from "jszip";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { THUMBNAIL_CACHE_VERSION } from "../../shared/media-index";
 import { invalidatePaths, resolvePaths, thumbnailCacheRoot } from "../paths";
 import { resolveCardThumbnail } from "./thumbnail";
 
@@ -47,17 +56,24 @@ afterEach(async () => {
   });
 });
 
-async function writePhoto(name: string): Promise<string> {
-  const path = join(paths.root, name);
+async function writePhotoAt(
+  path: string,
+  background = "#e17055",
+): Promise<string> {
+  await mkdir(dirname(path), { recursive: true });
   await writeFile(
     path,
     await sharp({
-      create: { width: 1200, height: 900, channels: 3, background: "#e17055" },
+      create: { width: 1200, height: 900, channels: 3, background },
     })
       .png()
       .toBuffer(),
   );
   return path;
+}
+
+async function writePhoto(name: string): Promise<string> {
+  return writePhotoAt(join(paths.root, name));
 }
 
 describe("resolveCardThumbnail", () => {
@@ -90,6 +106,85 @@ describe("resolveCardThumbnail", () => {
     const second = await resolveCardThumbnail(request);
 
     expect(second).toEqual(first);
+  });
+
+  it("serves the same cached thumbnail after the source file moves with its Library", async () => {
+    const originalRoot = join(paths.root, "original.pond");
+    invalidatePaths();
+    resolvePaths(originalRoot);
+    const source = await writePhotoAt(
+      join(originalRoot, "items", "card-save.info", "photo.png"),
+    );
+    const request = {
+      saveId: "card-save",
+      sourcePath: source,
+      width: 384,
+      version: "fixture-v1",
+    };
+    const first = await resolveCardThumbnail(request);
+
+    const movedRoot = join(paths.root, "moved.pond");
+    await rename(originalRoot, movedRoot);
+    invalidatePaths();
+    resolvePaths(movedRoot);
+    const moved = join(movedRoot, "items", "card-save.info", "photo.png");
+    const second = await resolveCardThumbnail({
+      ...request,
+      sourcePath: moved,
+    });
+
+    expect(second.path).toBe(first.path);
+  });
+
+  it("keeps nested Save files with the same basename in distinct cache entries", async () => {
+    const savePackage = join(paths.root, "items", "card-save.info");
+    const firstSource = await writePhotoAt(
+      join(savePackage, "assets-one", "photo.png"),
+      "#e17055",
+    );
+    const secondSource = await writePhotoAt(
+      join(savePackage, "assets-two", "photo.png"),
+      "#0984e3",
+    );
+    const request = {
+      saveId: "card-save",
+      width: 384,
+      version: "fixture-v1",
+    };
+
+    const first = await resolveCardThumbnail({
+      ...request,
+      sourcePath: firstSource,
+    });
+    const second = await resolveCardThumbnail({
+      ...request,
+      sourcePath: secondSource,
+    });
+
+    expect(second.path).not.toBe(first.path);
+  });
+
+  it("migrates thumbnails written with legacy absolute-path cache keys", async () => {
+    const source = await writePhoto("photo.png");
+    const request = {
+      saveId: "card-save",
+      sourcePath: source,
+      width: 384,
+      version: "fixture-v1",
+    };
+    const first = await resolveCardThumbnail(request);
+    const legacyKey = createHash("sha1")
+      .update(
+        `${source}|${request.version}|${request.width}|webp|${THUMBNAIL_CACHE_VERSION}`,
+      )
+      .digest("hex")
+      .slice(0, 20);
+    const legacy = join(dirname(first.path), `${legacyKey}.webp`);
+    await rename(first.path, legacy);
+
+    const second = await resolveCardThumbnail(request);
+
+    expect(second.path).toBe(first.path);
   });
 
   it("keeps a thumbnail for a versionless URL out of the immutable cache", async () => {
