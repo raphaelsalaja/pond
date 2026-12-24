@@ -50,7 +50,7 @@
   font-family: var(--ds-font-mono);
   font-size: var(--ds-text-small);
   font-variant-numeric: tabular-nums;
-  line-height: 14px;
+  line-height: var(--ds-leading-micro);
   color: var(--ds-foreground-primary);
   white-space: nowrap;
   background: var(--ds-background-tertiary);
@@ -72,7 +72,7 @@
   font-family: var(--ds-font-mono);
   font-size: var(--ds-text-small);
   font-variant-numeric: tabular-nums;
-  line-height: 14px;
+  line-height: var(--ds-leading-micro);
   color: var(--ds-foreground-tertiary);
   transform: translateX(-50%);
 

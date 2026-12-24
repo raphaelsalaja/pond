@@ -21,7 +21,7 @@
   gap: var(--ds-space-sm);
   align-items: center;
   font-size: var(--ds-text-body);
-  line-height: 28px;
+  line-height: calc(28px * var(--ds-text-scale, 1));
   color: var(--ds-foreground-primary);
 }
 .interval {

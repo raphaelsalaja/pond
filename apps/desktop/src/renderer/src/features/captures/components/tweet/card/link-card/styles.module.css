@@ -118,7 +118,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: var(--ds-text-body);
-  line-height: 16px;
+  line-height: var(--ds-leading-mini);
   color: white;
   white-space: nowrap;
   background: var(--ds-media-background);

@@ -1,7 +1,7 @@
 .root {
   --sidebar-height-lg: 32px;
   --sidebar-height-md: 28px;
-  --sidebar-text: 13px;
+  --sidebar-text: var(--ds-text-body);
   /* Rows sit flush; each fill gives up half the 2px seam between neighbors. */
   --sidebar-fill-inset: calc(var(--ds-space-2xs) / 2);
   --hover-highlight-inset: var(--sidebar-fill-inset);

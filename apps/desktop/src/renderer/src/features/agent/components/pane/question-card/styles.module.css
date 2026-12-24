@@ -10,7 +10,7 @@
   max-width: var(--message-max-width, 400px);
   overflow: hidden;
   font-size: var(--ds-text-body);
-  line-height: 20px;
+  line-height: var(--ds-leading-body);
   color: var(--ds-foreground-primary);
   background: var(--ds-background-primary);
   border: 1px solid
@@ -44,7 +44,7 @@
   margin: 0;
   font-size: var(--ds-text-body);
   font-weight: var(--ds-weight-medium);
-  line-height: 20px;
+  line-height: var(--ds-leading-body);
   color: var(--ds-foreground-primary);
 }
 
@@ -180,7 +180,7 @@
   font-family: inherit;
   font-size: var(--ds-text-small);
   font-weight: var(--ds-weight-medium);
-  line-height: 18px;
+  line-height: var(--ds-leading-small);
   color: var(--ds-foreground-secondary);
   background: var(--ds-surface-secondary);
   border-radius: var(--ds-radius-xs);

@@ -82,7 +82,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  line-height: 20px;
+  line-height: var(--ds-leading-body);
   white-space: nowrap;
 }
 

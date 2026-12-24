@@ -72,7 +72,7 @@
   grid-template-columns: 96px minmax(0, 1fr);
   gap: var(--ds-space-lg);
   font-size: var(--ds-text-small);
-  line-height: 20px;
+  line-height: var(--ds-leading-body);
 
   & dt {
     color: var(--ds-foreground-tertiary);

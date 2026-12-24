@@ -157,6 +157,27 @@ export const appearanceSection = defineCustomSection({
       items: [
         {
           control: "range",
+          key: "textZoom",
+          prefsKey: "window",
+          title: "Text Size",
+          description:
+            "Scales text without resizing the rest of the interface.",
+          keywords: [
+            "font",
+            "type",
+            "text",
+            "size",
+            "zoom",
+            "readability",
+            "accessibility",
+          ],
+          min: 80,
+          max: 150,
+          step: 5,
+          suffix: "%",
+        },
+        {
+          control: "range",
           key: "fontRoundness",
           title: "Roundness",
           description: "0 cuts letter ends square, 100 makes them fully round.",
