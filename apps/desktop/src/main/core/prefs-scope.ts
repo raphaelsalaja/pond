@@ -1,5 +1,9 @@
 import { existsSync } from "node:fs";
-import { DEFAULT_PREFS, PrefsSchema } from "@pond/schema/db";
+import {
+  DEFAULT_PREFS,
+  PrefsSchema,
+  textSizeFromLegacyZoom,
+} from "@pond/schema/db";
 import type {
   DeepPartial,
   Prefs,
@@ -127,6 +131,29 @@ function mergeAutoImport(
   return legacy ? patch : { ...base, ...patch };
 }
 
+/** The first Text Size pass stored a percentage. Rewrite it before defaults fill in the new pixel field. */
+function migrateLegacyTextSize(prefs: DeepPartial<Prefs>): DeepPartial<Prefs> {
+  const windowPrefs = prefs.window;
+  if (
+    !windowPrefs ||
+    windowPrefs.textSize !== undefined ||
+    !("textZoom" in windowPrefs)
+  ) {
+    return prefs;
+  }
+  const legacy = z
+    .number()
+    .int()
+    .min(80)
+    .max(150)
+    .safeParse(windowPrefs.textZoom);
+  if (!legacy.success) return prefs;
+  return {
+    ...prefs,
+    window: { ...windowPrefs, textSize: textSizeFromLegacyZoom(legacy.data) },
+  };
+}
+
 /** Merges field by field, so changing one folder's zoom keeps the order another Mac just gave it. */
 function mergeEntries<T extends object, P extends object>(
   base: Record<string, T>,
@@ -138,7 +165,8 @@ function mergeEntries<T extends object, P extends object>(
   return { ...base, ...Object.fromEntries(changed) };
 }
 
-function mergeAll(base: Prefs, patch: DeepPartial<Prefs>): Prefs {
+function mergeAll(base: Prefs, rawPatch: DeepPartial<Prefs>): Prefs {
+  const patch = migrateLegacyTextSize(rawPatch);
   return PrefsSchema.parse({
     shortcuts: { ...base.shortcuts, ...patch.shortcuts },
     viewer: { ...base.viewer, ...patch.viewer },

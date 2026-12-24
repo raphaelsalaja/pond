@@ -180,8 +180,19 @@ function Positioner({
   );
 }
 
-function Popup({ className, ...props }: Base.Popup.Props) {
-  return <Base.Popup {...props} className={cn(styles.popup, className)} />;
+interface PopupProps extends Base.Popup.Props {
+  /** Shrinks short lists to their longest row instead of the menu-like minimum. */
+  width?: "fit";
+}
+
+function Popup({ className, width, ...props }: PopupProps) {
+  return (
+    <Base.Popup
+      data-width={width}
+      {...props}
+      className={cn(styles.popup, className)}
+    />
+  );
 }
 
 function List({ className, ...props }: Base.List.Props) {
@@ -198,8 +209,18 @@ function Arrow({ className, ...props }: Base.Arrow.Props) {
   return <Base.Arrow className={cn(styles.arrow, className)} {...props} />;
 }
 
-function Item({ className, ...props }: Base.Item.Props) {
-  return <Base.Item className={cn(styles.item, className)} {...props} />;
+interface ItemProps extends Base.Item.Props {
+  hideIndicator?: boolean;
+}
+
+function Item({ className, hideIndicator, ...props }: ItemProps) {
+  return (
+    <Base.Item
+      data-hide-indicator={hideIndicator || undefined}
+      className={cn(styles.item, className)}
+      {...props}
+    />
+  );
 }
 
 function ItemText({ className, ...props }: Base.ItemText.Props) {

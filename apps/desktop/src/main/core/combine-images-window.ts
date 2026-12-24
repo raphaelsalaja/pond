@@ -17,7 +17,7 @@ import {
   detachedWindowTitle,
 } from "../lib/detached-window-chrome";
 import { followInterfaceZoom } from "../lib/follow-interface-zoom";
-import { followTextZoom } from "../lib/follow-text-zoom";
+import { followTextSize } from "../lib/follow-text-size";
 import { lockRendererZoom } from "../lib/lock-renderer-zoom";
 import { resolveMainOut, resolvePreload } from "../lib/resolve-preload";
 import { getPrefs, subscribePrefs } from "./prefs";
@@ -99,7 +99,7 @@ async function createCombineImagesWindow(): Promise<void> {
   combineWindow = win;
   lockRendererZoom(win.webContents);
   followInterfaceZoom(win.webContents, { getPrefs, subscribePrefs });
-  followTextZoom(win.webContents, { getPrefs, subscribePrefs });
+  followTextSize(win.webContents, { getPrefs, subscribePrefs });
   attachEditableContextMenu(win.webContents);
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (event) => event.preventDefault());

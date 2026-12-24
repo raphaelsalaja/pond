@@ -1,4 +1,5 @@
 import { createElement } from "react";
+import type { CSSProperties } from "react";
 import type { IconComponent, IconNode, IconProps, IconStyle } from "./types";
 
 const GRID = 18;
@@ -10,6 +11,13 @@ const GLYPH_SCALE = 1;
 const VIEW = Number((GRID / GLYPH_SCALE).toFixed(3));
 const ORIGIN = Number(((GRID - VIEW) / 2).toFixed(3));
 const VIEW_BOX = `${ORIGIN} ${ORIGIN} ${VIEW} ${VIEW}`;
+
+function iconVars(size: number | string): CSSProperties {
+  const vars: CSSProperties & { "--icon-size": string } = {
+    "--icon-size": Number.isFinite(size) ? `${size}px` : String(size),
+  };
+  return vars;
+}
 
 /** Above the grid the stroke grows with the glyph; at or below it the stroke is screen pixels, even when CSS resizes the icon. */
 function grows(size: number | string) {
@@ -39,6 +47,7 @@ export function IconFrame({
   variant,
   size = GRID,
   title,
+  style,
   children,
   ...props
 }: IconFrameProps) {
@@ -56,6 +65,7 @@ export function IconFrame({
     "svg",
     {
       "aria-hidden": title ? undefined : true,
+      "data-pond-icon": "",
       height: size,
       role: title ? "img" : undefined,
       viewBox: VIEW_BOX,
@@ -63,6 +73,7 @@ export function IconFrame({
       xmlns: "http://www.w3.org/2000/svg",
       ...paint,
       ...props,
+      style: { ...iconVars(size), ...style },
     },
     title ? createElement("title", null, title) : null,
     children,

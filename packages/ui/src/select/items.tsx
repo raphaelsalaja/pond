@@ -7,6 +7,7 @@ interface SelectOptionItem<Value> {
   label: ReactNode;
   shortcut?: ReactNode;
   disabled?: boolean;
+  hideIndicator?: boolean;
 }
 
 interface SelectSeparatorItem {
@@ -34,6 +35,7 @@ interface SelectParts<Value> {
   Item: React.ComponentType<{
     value: Value;
     disabled?: boolean;
+    hideIndicator?: boolean;
     children?: ReactNode;
   }>;
   ItemText: React.ComponentType<{ children?: ReactNode }>;
@@ -69,9 +71,14 @@ function renderSpec<Value>(
   }
 
   return (
-    <parts.Item key={key} value={spec.value} disabled={spec.disabled}>
+    <parts.Item
+      key={key}
+      value={spec.value}
+      disabled={spec.disabled}
+      hideIndicator={spec.hideIndicator}
+    >
       <parts.ItemText>{spec.label}</parts.ItemText>
-      <parts.ItemIndicator />
+      {spec.hideIndicator ? null : <parts.ItemIndicator />}
       {spec.shortcut !== null && spec.shortcut !== undefined ? (
         <parts.ItemShortcut>{spec.shortcut}</parts.ItemShortcut>
       ) : null}
