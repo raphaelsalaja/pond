@@ -21,6 +21,7 @@ import {
 } from "./capture";
 import { libraryTargets } from "./library";
 import { announce, hideOverlay, showOverlay } from "./overlay";
+import { importSavedPosts } from "./saved-posts";
 import {
   captureFullPage,
   captureRegion,
@@ -70,6 +71,7 @@ export async function runTool(
   if (tab.id === undefined || tab.windowId === undefined) {
     return { ok: false, message: BLOCKED };
   }
+  if (tool === "saved-posts") return importSavedPosts(tab);
   const { id: tabId, windowId } = tab;
   await syncSettings();
   if (tool === "page") {

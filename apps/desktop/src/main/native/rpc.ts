@@ -11,6 +11,10 @@ import type {
   SaveLookup,
 } from "@pond/schema/native";
 import type {
+  SavedPostsPage,
+  SavedPostsPageResult,
+} from "@pond/schema/saved-posts";
+import type {
   BrowserAgent,
   ExtensionCookie,
   SessionImportResponse,
@@ -84,6 +88,7 @@ export interface NativePorts {
     cookies: Array<ExtensionCookie>,
     browser?: BrowserAgent,
   ) => Promise<SessionRefreshResponse>;
+  savedPostsPage?: (page: SavedPostsPage) => Promise<SavedPostsPageResult>;
   importSharedFiles?: (paths: Array<string>) => Promise<{ ids: Array<string> }>;
   navigate?: (target: AppNavigation) => Promise<void>;
   /** Writes memory for a `Pond --mcp` server, checking the person's setting first. */
@@ -222,6 +227,13 @@ export async function dispatchNative(
           req.browser,
         );
         return { ok: true, data };
+      }
+      case "saved-posts.page": {
+        if (!ports.savedPostsPage) {
+          return { ok: false, error: "saved_posts_unavailable" };
+        }
+        const { type: _type, ...page } = req;
+        return { ok: true, data: await ports.savedPostsPage(page) };
       }
       case "app.navigate": {
         if (!ports.navigate) {
