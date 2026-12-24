@@ -5,6 +5,7 @@ import {
   readFile,
   rename,
   rm,
+  stat,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -176,6 +177,33 @@ describe("resolveCardThumbnail", () => {
     const legacyKey = createHash("sha1")
       .update(
         `${source}|${request.version}|${request.width}|webp|${THUMBNAIL_CACHE_VERSION}`,
+      )
+      .digest("hex")
+      .slice(0, 20);
+    const legacy = join(dirname(first.path), `${legacyKey}.webp`);
+    await rename(first.path, legacy);
+
+    const second = await resolveCardThumbnail(request);
+
+    expect(second.path).toBe(first.path);
+  });
+
+  it("migrates a legacy thumbnail after deriving the source version", async () => {
+    const source = await writePhotoAt(
+      join(paths.root, "items", "card-save.info", "photo.png"),
+    );
+    const request = {
+      saveId: "card-save",
+      sourcePath: source,
+      width: 384,
+      version: null,
+    };
+    const first = await resolveCardThumbnail(request);
+    const info = await stat(source);
+    const version = `${Math.round(info.mtimeMs)}-${info.size}`;
+    const legacyKey = createHash("sha1")
+      .update(
+        `${source}|${version}|${request.width}|webp|${THUMBNAIL_CACHE_VERSION}`,
       )
       .digest("hex")
       .slice(0, 20);
