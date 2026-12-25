@@ -102,6 +102,9 @@ export { chatDependencies as defaultChatDependencies };
 /** A message this long is a pasted document, such as a memory export, rather than something said in chat. */
 const PASTED_DOCUMENT_CHARACTERS = 1500;
 
+/** A fish keeps one chat for good, so a routine run sends only this many turns, its own included. */
+const ROUTINE_TURNS = 30;
+
 const active = new Map<
   string,
   { requestId: string; controller: AbortController }
@@ -109,6 +112,16 @@ const active = new Map<
 
 /** Image loading starts early; its rejection surfaces at the later await, after the user message is saved. */
 function ignoreUntilAwaited(): void {}
+
+/** Starts at a user message, so every turn it keeps is whole. */
+function routineTurns<T extends { role: string }>(
+  messages: Array<T>,
+): Array<T> {
+  const starts = messages.flatMap((message, index) =>
+    message.role === "user" ? [index] : [],
+  );
+  return messages.slice(starts.at(-ROUTINE_TURNS) ?? 0);
+}
 
 /** A reply with breaks is stored as its ordered messages; its content stays readable as one reply. */
 function replyRow(assembled: string): {
@@ -332,6 +345,7 @@ export async function sendMessage(
       ...previous,
       { role: "user", content, metadata: userMetadata },
     ];
+    const transcript = [...canonical, { role: "user" as const, content }];
     const reviews = previous.slice(-8).flatMap((row) =>
       (row.metadata?.changes ?? []).map((change) => {
         const outcome = {
@@ -423,13 +437,13 @@ export async function sendMessage(
     emit({ type: "activity", activity: "thinking" });
     await deps.completeWithTools({
       threadId: chatId,
-      canonicalMessages: [...canonical, { role: "user", content }],
+      canonicalMessages: input.routine ? routineTurns(transcript) : transcript,
       provider: agentProvider,
       model: modelId,
       controls,
       apiKey,
       baseUrl: connection.baseUrl,
-      messages: history.map((row) => {
+      messages: (input.routine ? routineTurns(history) : history).map((row) => {
         const question = assistantQuestion.safeParse(row.metadata?.question);
         const text = row.metadata?.messages?.length
           ? joinMessages(row.metadata.messages)
