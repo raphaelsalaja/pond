@@ -37,7 +37,7 @@ function backoffFor(attempts: number, random: () => number): number {
 
 export function classifyError(
   cause: unknown,
-  ctx: { attempts: number; maxAttempts: number },
+  ctx: { attempts: number; maxAttempts: number; offline?: boolean },
   random: () => number = Math.random,
 ): RetryDecision {
   const now = Date.now();
@@ -86,6 +86,16 @@ export function classifyError(
   if (isTransient) {
     const nextAttempts = ctx.attempts + 1;
     if (nextAttempts >= ctx.maxAttempts) {
+      /** The last attempt waits for the connection, because offline it can only fail. */
+      if (ctx.offline) {
+        return {
+          status: "deferred",
+          nextRunAt: new Date(now + backoffFor(nextAttempts, random)),
+          recordAttempt: false,
+          lastError,
+          deferredReason: "retry_backoff",
+        };
+      }
       return {
         status: "dead",
         nextRunAt: new Date(now + 60 * 60_000),

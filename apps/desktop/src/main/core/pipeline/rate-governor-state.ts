@@ -60,6 +60,7 @@ const PersistedStateSchema = z.object({
   atRisk: z.record(z.string(), AtRiskStateSchema).catch({}),
   requestLog: z.record(z.string(), z.array(z.number())).catch({}),
   allPausedUntil: z.number().catch(0),
+  offlineSince: z.number().nullable().catch(null),
 });
 
 interface PersistedState {
@@ -69,6 +70,7 @@ interface PersistedState {
   atRisk: Partial<Record<Source, AtRiskState>>;
   requestLog: Partial<Record<Source, Array<number>>>;
   allPausedUntil: number;
+  offlineSince: number | null;
 }
 
 function toSource(key: string): Source | undefined {
@@ -87,6 +89,8 @@ export const lastRequestAt = new Map<Source, number>();
 export const multiplier = new Map<Source, number>();
 export const manualPaused = new Set<Source>();
 export let allPaused = false;
+/** When the outage that is still going on began. Kept on disk, because it can end while Pond is closed. */
+let offlineSince: number | null = null;
 let loaded = false;
 let persistTimer: NodeJS.Timeout | null = null;
 
@@ -132,6 +136,7 @@ export function loadState(): void {
     if (source) requestLog.set(source, entries.slice(-500));
   }
   if (parsed.allPausedUntil > t) allPaused = true;
+  offlineSince = parsed.offlineSince;
 
   log.info("[pond governor] loaded persisted state", {
     cooldowns: cooldownUntil.size,
@@ -164,6 +169,7 @@ function writeState(): void {
       atRisk: Object.fromEntries(atRisk),
       requestLog: Object.fromEntries(requestLog),
       allPausedUntil: allPaused ? now() + 365 * 24 * 60 * 60_000 : 0,
+      offlineSince,
     };
     const file = statePath();
     if (!existsSync(dirname(file))) {
@@ -173,6 +179,17 @@ function writeState(): void {
   } catch (error) {
     log.warn("[pond governor] failed to persist state", error);
   }
+}
+
+export function outageStart(): number | null {
+  loadState();
+  return offlineSince;
+}
+
+export function saveOutageStart(at: number | null): void {
+  loadState();
+  offlineSince = at;
+  schedulePersist(true);
 }
 
 /** Source pauses live in the Library's gates, so they come back after a restart and change with the open Library. */
