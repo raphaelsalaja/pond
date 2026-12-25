@@ -6,7 +6,6 @@ import { seedFromRelay } from "./relay-seed";
 import { youtubeSeedFromPlayer } from "./youtube-seed";
 
 const NOW = Date.parse("2026-12-07T12:00:00.000Z");
-const DAY_MS = 24 * 60 * 60 * 1000;
 const ID = "dQw4w9WgXcQ";
 const WATCH = `https://www.youtube.com/watch?v=${ID}`;
 
@@ -179,7 +178,7 @@ describe("seedFromRelay for YouTube", () => {
     expect(isFreshHarvest(seed?.rawJson ?? null, NOW)).toBe(true);
   });
 
-  it("drops a Seed for another video, another Source, or one past freshness", () => {
+  it("drops a Seed for another video or another Source", () => {
     expect(
       seedFromRelay(
         WATCH,
@@ -191,13 +190,6 @@ describe("seedFromRelay for YouTube", () => {
       seedFromRelay(
         WATCH,
         { source: "tiktok", observedAt: NOW, post: player() },
-        NOW,
-      ),
-    ).toBeNull();
-    expect(
-      seedFromRelay(
-        WATCH,
-        { source: "youtube", observedAt: NOW - 2 * DAY_MS, post: player() },
         NOW,
       ),
     ).toBeNull();

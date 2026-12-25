@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import type { SharePageKind } from "@pond/schema/share-page";
@@ -57,6 +57,15 @@ const CONTENT_TYPES = new Map([
 const PAGE_CACHE = "no-cache";
 const MEDIA_CACHE = "public, max-age=3600";
 
+/** Requests to the Share Host that run at once. */
+const REQUESTS_AT_ONCE = 8;
+/**
+ * File bytes uploading at once; a larger file uploads alone. Each upload is read whole and has
+ * ten minutes to finish, so this bounds both the memory held and how long uploads that share a
+ * slow connection can take.
+ */
+const UPLOAD_BYTES_AT_ONCE = 8 * 1024 * 1024;
+
 /** 128 random bits as 26 lowercase base32 characters. */
 export function newShareLinkId(): string {
   const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
@@ -101,6 +110,45 @@ export interface PublishInput {
   id?: string;
   /** Used only for a new link. */
   expiresAt?: number | null;
+}
+
+/**
+ * Runs `task` on each item, starting them in order within both limits. After the first failure
+ * it starts nothing new, waits for what is already running, then throws that failure.
+ */
+async function runTogether<T>(
+  items: Iterable<T>,
+  task: (item: T) => Promise<void>,
+  bytesOf: (item: T) => number = () => 0,
+): Promise<void> {
+  const failed = new AbortController();
+  const running = new Set<Promise<void>>();
+  let runningBytes = 0;
+  const attempt = async (item: T) => {
+    try {
+      await task(item);
+    } catch (error) {
+      failed.abort(error);
+    }
+  };
+  for (const item of items) {
+    const bytes = bytesOf(item);
+    while (
+      running.size >= REQUESTS_AT_ONCE ||
+      (running.size > 0 && runningBytes + bytes > UPLOAD_BYTES_AT_ONCE)
+    ) {
+      await Promise.race(running);
+    }
+    if (failed.signal.aborted) break;
+    runningBytes += bytes;
+    const run = attempt(item).finally(() => {
+      runningBytes -= bytes;
+      running.delete(run);
+    });
+    running.add(run);
+  }
+  await Promise.all(running);
+  failed.signal.throwIfAborted();
 }
 
 /**
@@ -149,24 +197,34 @@ export async function publishShareLink(
       destination: page,
       pageUrl: url,
     });
-    const files = (await listFiles(page)).sort(
-      (a, b) => Number(a === "index.html") - Number(b === "index.html"),
+    const files = await Promise.all(
+      (await listFiles(page)).map(async (file) => ({
+        file,
+        size: (await stat(join(page, file))).size,
+      })),
     );
     await deps.phase?.(files.length);
     let bytes = 0;
-    for (const file of files) {
+    const upload = async ({ file }: { file: string }) => {
       const body = await readFile(join(page, file));
       const key = `${id}/${file}`;
+      /** Listed before it's sent: an upload that times out here may still reach the host. */
+      uploaded.push(key);
       await deps.host.put(key, body, {
         contentType:
           CONTENT_TYPES.get(file.split(".").pop() ?? "") ??
           "application/octet-stream",
         cacheControl: file === "index.html" ? PAGE_CACHE : MEDIA_CACHE,
       });
-      uploaded.push(key);
       bytes += body.byteLength;
       await deps.progress?.(key, body.byteLength);
-    }
+    };
+    /** Smallest first, so a file never shares the connection with a long run of smaller ones. */
+    const media = files
+      .filter(({ file }) => file !== "index.html")
+      .sort((a, b) => a.size - b.size);
+    await runTogether(media, upload, ({ size }) => size);
+    await upload({ file: "index.html" });
     const stale = (existing?.keys ?? []).filter(
       (key) => !uploaded.includes(key),
     );
@@ -214,7 +272,7 @@ export async function stopSharing(
   );
   if (!link) return;
   const keys = new Set([...link.keys, ...(await deps.host.list(`${id}/`))]);
-  for (const key of keys) await deps.host.remove(key);
+  await runTogether(keys, (key) => deps.host.remove(key));
   await removeShareLinkRecord(deps.libraryRoot, id);
 }
 

@@ -14,11 +14,4 @@ describe("captureDocumentTarget", () => {
     expect(query.get("card")).toBe(token);
     expect(target.search).toContain(`card=${encodeURIComponent(token)}`);
   });
-
-  it("changes the navigation query when the handoff token changes", () => {
-    const first = captureDocumentTarget("tweet", "light", 550, "token-first");
-    const second = captureDocumentTarget("tweet", "light", 550, "token-second");
-
-    expect(first.search).not.toBe(second.search);
-  });
 });

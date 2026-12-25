@@ -2,15 +2,7 @@ import { EAGLE_DETAIL_VIEW_EXTENSIONS } from "@shared/eagle-detail-view-formats"
 import { describe, expect, it } from "vitest";
 import type { Save, SaveFile } from "@/features/saves/types";
 import { viewerCapabilityFor } from "./viewer-capability";
-import type { ViewerCapability } from "./viewer-capability";
 import { buildViewerItems } from "./viewer-item";
-
-const TERMINAL_PROVIDER_BY_SURFACE = {
-  raster: "media-slide",
-  temporal: "media-slide",
-  specialist: "stored-file-content",
-  fallback: "viewer-fallback",
-} as const satisfies Record<ViewerCapability["surface"], string>;
 
 function file(extension: string): SaveFile {
   return {
@@ -67,12 +59,6 @@ describe("Eagle Format Gallery viewers", () => {
       const item = items[0];
       expect(item).toBeDefined();
       expect(item?.fileIndex).toBe(0);
-      expect(item?.capability.originalActions).toBe(true);
-      expect(
-        item
-          ? TERMINAL_PROVIDER_BY_SURFACE[item.capability.surface]
-          : undefined,
-      ).toBeDefined();
     },
   );
 

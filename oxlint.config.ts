@@ -93,6 +93,7 @@ export default defineConfig({
     "branding/**",
     "packages/icons/next/**",
     "packages/icons/seed/**",
+    "tools/evals/fixture/**",
     "tools/oxlint/anti-slop/**",
   ],
   overrides: [
@@ -238,7 +239,11 @@ export default defineConfig({
       },
     },
     {
-      files: ["**/scripts/**", "packages/theme/src/colors/gen.ts"],
+      files: [
+        "**/scripts/**",
+        "packages/theme/src/colors/gen.ts",
+        "tools/evals/**",
+      ],
       rules: {
         /** Command-line scripts report to the terminal. */
         "no-console": "off",

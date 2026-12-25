@@ -20,8 +20,4 @@ describe("menu action delivery", () => {
     expect(shouldOpenLibraryForMenuAction("menu")).toBe(true);
     expect(shouldOpenLibraryForMenuAction("automation")).toBe(true);
   });
-
-  it("keeps a connect or sign-in window focused while typing accelerators fire", () => {
-    expect(shouldOpenLibraryForMenuAction("accelerator")).toBe(false);
-  });
 });

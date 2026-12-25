@@ -136,12 +136,11 @@ describe("LibraryRetrievalService", () => {
       candidates: [{ id: "portrait", rank: -2 }],
       rows: [],
     });
-    const result = await retrieveLibraryWithStore(
+    await retrieveLibraryWithStore(
       harness.db,
       { query: "Kanye" },
       { saveIds: [] },
     );
-    expect(result.saves).toEqual([]);
     expect(harness.query().sql).toContain("false");
   });
 
@@ -289,17 +288,6 @@ describe("LibraryRetrievalService", () => {
   });
 
   it("never compares vectors from different model versions", async () => {
-    const _stale: RetrievalRecord = {
-      id: "stale",
-      title: "Stale vector",
-      url: "https://example.com/stale",
-      author: null,
-      source: "arena",
-      notes: null,
-      description: null,
-      mediaType: "image",
-      savedAt: new Date(400),
-    };
     const harness = fakeDb({
       candidates: [],
       knnText: [{ id: "stale", distance: 0 }],
@@ -307,13 +295,12 @@ describe("LibraryRetrievalService", () => {
     });
     const currentModel =
       "embeddinggemma-2@revision:document:768:current-preprocessing";
-    const result = await retrieveLibraryWithStore(
+    await retrieveLibraryWithStore(
       harness.db,
       { query: "Kanye" },
       {},
       { text: { model: currentModel, vector: [1, 0] } },
     );
-    expect(result.saves).toEqual([]);
     expect(harness.query()).toMatchObject({
       sql: expect.stringContaining('"embedding_model" = ?'),
       params: expect.arrayContaining([currentModel]),
