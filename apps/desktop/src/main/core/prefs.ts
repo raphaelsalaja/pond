@@ -10,6 +10,8 @@ import type {
 import type { ExternalSource } from "@pond/schema/sources";
 import { eq } from "drizzle-orm";
 import log from "electron-log/main.js";
+import { NO_LIBRARY_ACCESS } from "../../shared/mcp-access";
+import { guestLibrary } from "../database/guest";
 import { getGlobalDb } from "../db";
 import { createMemoCache } from "../lib/memo-cache";
 import {
@@ -60,6 +62,12 @@ export function invalidatePrefs(): void {
   settingsCache.invalidate();
 }
 
+/** Switcher access is app-wide. Reading it must never seed preferences in the selected Library. */
+export async function readAgentPrefs() {
+  return mergePrefs(normalizeStoredPrefs(await readRawStoredPrefs()).app, {})
+    .agent;
+}
+
 async function fetchSettings(): Promise<SettingsCache> {
   const libraryId = currentLibraryId();
   const db = await getGlobalDb();
@@ -76,11 +84,18 @@ async function fetchSettings(): Promise<SettingsCache> {
   if (!isSameStored(row?.prefs, stored)) {
     await persistStoredPrefs(stored);
   }
-  const pond = await resolvePondSlice(stored, libraryId);
   const device = readDownloadConfig({
     video: row?.videoDownload,
     image: row?.imageDownload,
   });
+  if (guestLibrary.getStore()) {
+    return {
+      libraryId,
+      prefs: mergePrefs(stored.app, readBundlePondPrefs() ?? {}),
+      ...device,
+    };
+  }
+  const pond = await resolvePondSlice(stored, libraryId);
   return {
     libraryId,
     prefs: mergePrefs(stored.app, pond),
@@ -180,6 +195,7 @@ async function resolvePondSlice(
 
 async function loadSettings(): Promise<SettingsCache> {
   try {
+    if (guestLibrary.getStore()) return await fetchSettings();
     const cached = settingsCache.peek();
     const libraryId = currentLibraryId();
     if (cached && cached.libraryId === libraryId) return cached;
@@ -189,7 +205,17 @@ async function loadSettings(): Promise<SettingsCache> {
     log.warn("[pond prefs] failed to read settings, using defaults", error);
     return {
       libraryId: currentLibraryId(),
-      prefs: DEFAULT_PREFS,
+      prefs: {
+        ...DEFAULT_PREFS,
+        agent: {
+          ...DEFAULT_PREFS.agent,
+          mcpOpen: false,
+          mcpAccess: {
+            defaults: NO_LIBRARY_ACCESS,
+            libraries: {},
+          },
+        },
+      },
       ...readDownloadConfig({}),
     };
   }

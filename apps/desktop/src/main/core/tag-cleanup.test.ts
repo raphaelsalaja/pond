@@ -155,7 +155,18 @@ describe.skipIf(!nativeSqliteAvailable())("tag cleanup", () => {
     const ports = nativeOperations(
       async () => ({
         ...DEFAULT_PREFS,
-        agent: { ...DEFAULT_PREFS.agent, mcpEdit: true },
+        agent: {
+          ...DEFAULT_PREFS.agent,
+          mcpAccess: {
+            defaults: DEFAULT_PREFS.agent.mcpAccess.defaults,
+            libraries: {
+              [directory]: {
+                ...DEFAULT_PREFS.agent.mcpAccess.defaults,
+                edit: true,
+              },
+            },
+          },
+        },
       }),
       tagSaveIds,
     );

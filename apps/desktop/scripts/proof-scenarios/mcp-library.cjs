@@ -9,10 +9,12 @@ const {
 const EDIT = '[aria-label="Edit Library"]';
 
 async function editLibrary(ctx, enabled) {
+  const id = await ctx.eval("window.pond.libraryId()");
   await ctx.click(EDIT);
   await ctx.waitFor(
     async () =>
-      (await ctx.query("settings.getPrefs", {})).agent.mcpEdit === enabled,
+      (await ctx.query("settings.getPrefs", {})).agent.mcpAccess.libraries[id]
+        ?.edit === enabled,
   );
 }
 

@@ -76,6 +76,11 @@ export const nativeRequestSchema = z.discriminatedUnion("type", [
   /** A `Pond --mcp` server reaches the operation catalog through the running app; the app validates each request. */
   z.object({ type: z.literal("operations.list") }),
   z.object({
+    type: z.literal("operations.saveFile"),
+    libraryId: z.string().min(1),
+    filePath: z.string().min(1),
+  }),
+  z.object({
     type: z.literal("operations.preview"),
     request: ApiOperationRequestSchema,
   }),

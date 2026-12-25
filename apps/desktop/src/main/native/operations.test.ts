@@ -17,7 +17,11 @@ const original = pondOperationCatalog();
 afterEach(() => registerPondOperations(original));
 
 function fixture() {
-  const agent = { ...DEFAULT_PREFS.agent, mcpEdit: true, mcpExport: false };
+  const agent = {
+    ...DEFAULT_PREFS.agent.mcpAccess.defaults,
+    edit: true,
+    export: false,
+  };
   const tagged = ["a"];
   const changes: Array<string> = [];
   const library = { id: "library" };
@@ -37,7 +41,13 @@ function fixture() {
     changes,
     tagged,
     ports: nativeOperations(
-      async () => ({ ...DEFAULT_PREFS, agent }),
+      async () => ({
+        ...DEFAULT_PREFS,
+        agent: {
+          ...DEFAULT_PREFS.agent,
+          mcpAccess: { defaults: agent, libraries: {} },
+        },
+      }),
       async () => tagged,
     ),
   };
@@ -49,7 +59,7 @@ it("rechecks Edit Library when applying a preview", async () => {
   const { token } = z
     .object({ token: z.string() })
     .parse(await ports.preview(request));
-  agent.mcpEdit = false;
+  agent.edit = false;
   await expect(ports.run({ ...request, token })).rejects.toMatchObject({
     code: "forbidden",
   });
@@ -60,7 +70,7 @@ it("rechecks Edit Library when applying a preview", async () => {
   await expect(
     ports.run({ operation: "tags.list", arguments: {} }),
   ).resolves.toBe("tags.list");
-  agent.mcpSearch = false;
+  agent.search = false;
   await expect(ports.list()).rejects.toMatchObject({ code: "forbidden" });
   await expect(
     ports.run({ operation: "tags.list", arguments: {} }),
@@ -191,11 +201,11 @@ it("previews the submitted Saves and requires Edit Library for derived text", as
   await expect(
     ports.run({ ...request, token: preview.token }),
   ).rejects.toMatchObject({ code: "invalid_request" });
-  agent.mcpEdit = false;
+  agent.edit = false;
   await expect(
     ports.run({ ...request, token: preview.token, expectedCount: 100 }),
   ).rejects.toMatchObject({ code: "forbidden" });
-  agent.mcpEdit = true;
+  agent.edit = true;
   await expect(
     ports.run({ ...request, token: preview.token, expectedCount: 100 }),
   ).resolves.toBe("saves.setDerived");
@@ -423,7 +433,7 @@ it("allows intake reads with Search and requires Edit to add links", async () =>
   const { agent, ports, changes } = fixture();
   const request = { operation: "saves.intakeSettings", arguments: {} };
   const { token } = tokenSchema.parse(await ports.preview(links));
-  agent.mcpEdit = false;
+  agent.edit = false;
   await expect(ports.run({ ...links, token })).rejects.toMatchObject({
     code: "forbidden",
   });
@@ -431,8 +441,8 @@ it("allows intake reads with Search and requires Edit to add links", async () =>
     code: "forbidden",
   });
   await expect(ports.run(request)).resolves.toBe(request.operation);
-  agent.mcpEdit = true;
-  agent.mcpSearch = false;
+  agent.edit = true;
+  agent.search = false;
   await expect(ports.run(request)).rejects.toMatchObject({ code: "forbidden" });
   await expect(ports.run({ ...links, token })).rejects.toMatchObject({
     code: "forbidden",

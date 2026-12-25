@@ -51,11 +51,8 @@ function prefs(
       modelOptions: {},
       enabledKeys: { ollama: true },
       addedProviders: ["ollama"],
-      mcpSearch: true,
       mcpOpen: true,
-      mcpExport: true,
-      mcpRemember: false,
-      mcpEdit: false,
+      mcpAccess: DEFAULT_PREFS.agent.mcpAccess,
       ...agent,
     },
   };

@@ -17,6 +17,7 @@ import { resolvePaths } from "../paths";
 import { markStartup } from "../startup-timing";
 import { GLOBAL_CACHE_KIB, openSqlite, wrapSqlite } from "./client";
 import type { Db } from "./client";
+import { guestLibrary } from "./guest";
 import { migrateGlobal } from "./migrations";
 import { initializePondSchema } from "./pond-schema";
 import { reclaimFreePages } from "./vacuum";
@@ -36,6 +37,8 @@ export async function getGlobalDb(): Promise<Db> {
 }
 
 export async function getDb(): Promise<Db> {
+  const guest = guestLibrary.getStore();
+  if (guest) return guest.db;
   if (cachedPond) return cachedPond;
   if (pondDbInflight) return pondDbInflight;
 

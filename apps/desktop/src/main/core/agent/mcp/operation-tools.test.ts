@@ -107,6 +107,19 @@ async function callTool(pond: FakePond, name: string, args: JsonObject) {
 }
 
 describe("operation tools", () => {
+  it("rejects a Library selector before dispatching an operation", async () => {
+    const pond = new FakePond();
+    for (const [name, operation] of [
+      ["run_operation", "tags.delete"],
+      ["run_read_operation", "tags.list"],
+    ] as const) {
+      const result = await callTool(pond, name, { operation, library: "B" });
+      expect(result.isError).toBe(true);
+      expect(result.body).toContain("library");
+    }
+    expect(pond.runs).toEqual([]);
+    expect(pond.previews).toEqual([]);
+  });
   it("lists operations matching every word", async () => {
     const { body } = await callTool(new FakePond(), "list_operations", {
       query: "delete tag",

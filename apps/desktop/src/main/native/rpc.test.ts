@@ -431,6 +431,7 @@ describe("extension contact", () => {
 
 function operations(overrides: Partial<OperationPorts> = {}): OperationPorts {
   return {
+    saveFile: vi.fn(),
     list: async () => [{ name: "tags.rename" }],
     preview: async () => ({ token: "t1" }),
     run: async () => ({ changed: 1 }),

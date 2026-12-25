@@ -1,7 +1,12 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { appPath } from "./app-paths";
-import { resolveLibraryId } from "./lib/library-id";
+import { guestLibrary } from "./database/guest";
+import {
+  resolveLibraryId,
+  readLibraryId,
+  UNBOUND_LIBRARY_ID,
+} from "./lib/library-id";
 import {
   classifyLibraryPlacement,
   currentLibraryAnchor,
@@ -43,19 +48,30 @@ export function invalidatePaths(): void {
   cached = null;
 }
 
+/** A standalone MCP client can target the last selected Library while Pond is closed. */
+export function mcpPaths() {
+  if (cached) return cached;
+  const root = readLibraryPointer() ?? defaultLibraryRoot();
+  cached = libraryPaths(
+    appPath("userData"),
+    root,
+    readLibraryId(root) ?? UNBOUND_LIBRARY_ID,
+  );
+  return cached;
+}
+
 export function resolvePaths(
   libraryRootOverride?: string,
   appDataOverride?: string,
 ): PondPaths {
+  const guest = guestLibrary.getStore();
+  /** Keep guest paths paired with their database because overrides create folders and replace the open path cache. */
+  if (guest) return guest.paths;
   if (cached && !libraryRootOverride && !appDataOverride) {
     return cached;
   }
 
   const appData = ensureDir(appDataOverride ?? appPath("userData"));
-  /** Keep Pond derivatives separate from Chromium's case-insensitive `Cache` directory. */
-  const cache = ensureDir(join(appData, "pond-cache"));
-  const indexesDir = ensureDir(join(appData, "indexes"));
-
   const pointer = readLibraryPointer();
   const root = libraryRootOverride ?? pointer ?? defaultLibraryRoot();
   const open = currentLibraryAnchor();
@@ -73,7 +89,20 @@ export function resolvePaths(
   const libraryId =
     displaced && open ? open.libraryId : resolveLibraryId(root, committed);
 
-  const paths: PondPaths = {
+  cached = libraryPaths(appData, root, libraryId);
+  return cached;
+}
+
+export function libraryPaths(
+  appData: string,
+  root: string,
+  libraryId: string,
+): PondPaths {
+  /** Keep Pond derivatives separate from Chromium's case-insensitive `Cache` directory. */
+  const cache = ensureDir(join(appData, "pond-cache"));
+  const indexesDir = ensureDir(join(appData, "indexes"));
+
+  return {
     appData,
     cache,
     globalDb: join(appData, "global.db"),
@@ -90,9 +119,6 @@ export function resolvePaths(
     tagsFile: join(root, "tags.json"),
     backupDir: join(root, "backup"),
   };
-
-  cached = paths;
-  return paths;
 }
 
 function ensureLibraryDirs(root: string): void {
