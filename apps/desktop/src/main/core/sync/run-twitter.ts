@@ -39,7 +39,6 @@ import {
   stoppedAt,
 } from "./list-resume";
 import {
-  loadAllKnownIds,
   loadSyncBaseline,
   patchAccountSync,
   persistWatermark,
@@ -58,7 +57,6 @@ export async function syncTwitter(
   account: ConnectedAccount,
   signal: AbortSignal,
   ev: SyncRunEvent,
-  maxItems?: number,
   forceFull = false,
   continuing = false,
 ): Promise<void> {
@@ -72,7 +70,7 @@ export async function syncTwitter(
   await patchAccountSync(accountId, { knownCount: baseline.total });
   const healing = loadSyncRecovery(db, source);
   log.info(
-    `[pond sync:twitter] starting for @${account.handle ?? accountId}; ${baseline.total} tweets already in library (${healing.healable.size} to heal, ${healing.revivable.size} deleted before ingest finished, ${baseline.full ? "full" : `incremental ${knownIds.size}-id window`})`,
+    `[pond sync:twitter] starting for @${account.handle ?? accountId}; ${baseline.total} tweets already in library (${healing.healable.size} to heal, ${healing.revivable.size} deleted before ingest finished, ${baseline.full ? "full" : `incremental, ${knownIds.size} known ids`})`,
   );
   emit({
     accountId,
@@ -90,13 +88,6 @@ export async function syncTwitter(
     account.sync,
     baseline.full,
   );
-  /** Reading a list to its end reaches saves older than the recent window, which must count as known. */
-  if (
-    !baseline.full &&
-    (repairLinks || (checkCollections && plan.collections))
-  ) {
-    for (const id of await loadAllKnownIds(account)) knownIds.add(id);
-  }
   const bookmarkArgs = {
     knownIds: readAll ? [] : Array.from(knownIds),
   };
@@ -253,27 +244,15 @@ export async function syncTwitter(
     });
   }
 
-  const allFresh = entries.filter((e) => !knownIds.has(e.tweetId));
-  /** A capped run can't move its place in the list, so a walk that reads the whole list queues all it read. */
-  const fresh =
-    maxItems && maxItems > 0 && !baseline.full && !resume
-      ? allFresh.slice(0, maxItems)
-      : allFresh;
+  const fresh = entries.filter((e) => !knownIds.has(e.tweetId));
   const recovery = pickRecovery(
     entries,
     healing,
     { sourceId: (e) => e.tweetId, seed: buildTwitterBookmarkSeed },
-    new Set(allFresh.map((e) => e.tweetId)),
+    new Set(fresh.map((e) => e.tweetId)),
   );
-  if (maxItems && allFresh.length > fresh.length) {
-    log.info(
-      `[pond sync:twitter] test cap active. Enqueueing ${fresh.length} of ${allFresh.length} fresh bookmarks`,
-    );
-  }
-  /** The place stays put when a capped run left posts unqueued, or while an older walk is still waiting to go on. */
-  const keepsPlace =
-    fresh.length < allFresh.length ||
-    (!baseline.full && Boolean(account.sync.continuation));
+  /** The place stays put while an older walk is still waiting to go on. */
+  const keepsPlace = !baseline.full && Boolean(account.sync.continuation);
   const resumeCursor = keepsPlace ? undefined : formatListResume(unfinished);
   const planNext = async (created: number) =>
     resumeCursor === undefined
@@ -285,7 +264,7 @@ export async function syncTwitter(
           created,
           turnedAway,
           first: entries[0]?.tweetId ?? null,
-          reread: entries.length - allFresh.length,
+          reread: entries.length - fresh.length,
           known: Math.max(knownIds.size, baseline.total) + created,
         });
   const total = fresh.length + recovery.length;
