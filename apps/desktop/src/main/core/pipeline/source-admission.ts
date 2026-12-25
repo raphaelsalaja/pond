@@ -125,6 +125,12 @@ export function walkTurnedAway(): boolean {
   return answer === 401 || answer === 403;
 }
 
+/** Whether nothing came back for the last request this walk sent, as when the connection drops. */
+export function walkUnanswered(): boolean {
+  const walk = currentListWalk();
+  return walk !== null && (walk.answer ?? null) === null;
+}
+
 export function withSourceTaskLease<T>(leaseToken: string, run: () => T): T {
   return taskLease.run(leaseToken, run);
 }

@@ -130,6 +130,11 @@ export interface SourceSyncPrefs {
   syncLikes?: boolean;
   /** Where an unfinished list backfill continues, so a list too long for one run still reaches its end. */
   resumeCursor?: string | null;
+  /**
+   * The place a fetch for new posts left. While it equals `resumeCursor`, a walk of the whole list starts at the top.
+   * Holds the place itself because Pond 2.12.10 and older replace `resumeCursor` without touching this.
+   */
+  newPostsCursor?: string | null;
   /** Set while Pond waits to read the rest of a list on its own, from `resumeCursor`. */
   continuation?: SyncContinuation | null;
   /** Omitted means everything, which is how Accounts connected before scoped imports keep syncing. */

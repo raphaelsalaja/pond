@@ -10,7 +10,11 @@ import {
   createQueueGeneration,
   releaseQueueGeneration,
 } from "../pipeline/queue-generations";
-import { walkTurnedAway, withKnownEnd } from "../pipeline/source-admission";
+import {
+  walkTurnedAway,
+  walkUnanswered,
+  withKnownEnd,
+} from "../pipeline/source-admission";
 import {
   harvestTwitterBookmarkFolder,
   harvestTwitterBookmarks,
@@ -124,45 +128,7 @@ export async function syncTwitter(
   }
 
   if (!harvest.ok) {
-    if (harvest.reason === "auth_required") {
-      await patchAccountSync(accountId, { lastError: "auth_required" });
-      emit({
-        accountId,
-        source,
-        state: "auth_required",
-        message: "Sign in to Twitter to enable background sync.",
-        lastError: "auth_required",
-      });
-      ev.outcome = "auth_required";
-      return;
-    }
-    if (harvest.reason === "rate_limited") {
-      const waitMin = harvest.retryAfterSec
-        ? Math.max(1, Math.round(harvest.retryAfterSec / 60))
-        : null;
-      await patchAccountSync(accountId, { lastError: "rate_limited" });
-      emit({
-        accountId,
-        source,
-        state: "paused",
-        message: waitMin
-          ? `Twitter asked us to slow down. Paused ~${waitMin} min to protect your account.`
-          : "Twitter asked us to slow down. Paused to protect your account.",
-        lastError: "rate_limited",
-      });
-      ev.outcome = "rate_limited";
-      return;
-    }
-    await patchAccountSync(accountId, { lastError: harvest.reason });
-    emit({
-      accountId,
-      source,
-      state: "error",
-      message: `Couldn't read bookmarks: ${harvest.reason}.`,
-      lastError: harvest.reason,
-    });
-    ev.outcome = "error";
-    ev.error = { name: "HarvestError", message: harvest.reason };
+    await failRun(account, ev, "bookmarks", harvest);
     return;
   }
 
@@ -185,6 +151,21 @@ export async function syncTwitter(
             withKnownEnd(await harvestTwitterLikes(args, options)),
         },
       );
+  /**
+   * The connection dropped before this run read any of the rest of Likes, so it keeps the place for the next try.
+   * Only a continued run does, because its tries run out; otherwise Likes that never load would hold back Bookmarks.
+   */
+  if (
+    continuing &&
+    !plan.collections &&
+    resume?.kind === "liked" &&
+    likes?.ok === false &&
+    likes.reason === "timeout" &&
+    walkUnanswered()
+  ) {
+    await failRun(account, ev, "Likes", likes);
+    return;
+  }
   const likesStart = resumeArgs("liked", resume).resumeCursor;
   const stop =
     bookmarksStop ?? (likes && stoppedAt("liked", likes, likesStart));
@@ -393,6 +374,54 @@ export async function syncTwitter(
     lastSyncedAt,
     lastError: null,
   });
+}
+
+/** Ends a run that couldn't read its list. The stored place stays as it was. */
+async function failRun(
+  { id: accountId, source }: ConnectedAccount,
+  ev: SyncRunEvent,
+  list: "bookmarks" | "Likes",
+  failure: Extract<BookmarksHarvestResult, { ok: false }>,
+): Promise<void> {
+  if (failure.reason === "auth_required") {
+    await patchAccountSync(accountId, { lastError: "auth_required" });
+    emit({
+      accountId,
+      source,
+      state: "auth_required",
+      message: "Sign in to Twitter to enable background sync.",
+      lastError: "auth_required",
+    });
+    ev.outcome = "auth_required";
+    return;
+  }
+  if (failure.reason === "rate_limited") {
+    const waitMin = failure.retryAfterSec
+      ? Math.max(1, Math.round(failure.retryAfterSec / 60))
+      : null;
+    await patchAccountSync(accountId, { lastError: "rate_limited" });
+    emit({
+      accountId,
+      source,
+      state: "paused",
+      message: waitMin
+        ? `Twitter asked us to slow down. Paused ~${waitMin} min to protect your account.`
+        : "Twitter asked us to slow down. Paused to protect your account.",
+      lastError: "rate_limited",
+    });
+    ev.outcome = "rate_limited";
+    return;
+  }
+  await patchAccountSync(accountId, { lastError: failure.reason });
+  emit({
+    accountId,
+    source,
+    state: "error",
+    message: `Couldn't read ${list}: ${failure.reason}.`,
+    lastError: failure.reason,
+  });
+  ev.outcome = "error";
+  ev.error = { name: "HarvestError", message: failure.reason };
 }
 
 /** Walks folders one at a time; a missing folder is skipped, while a sign-out or rate limit stops the run. */

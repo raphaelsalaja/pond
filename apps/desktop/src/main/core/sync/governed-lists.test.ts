@@ -416,6 +416,8 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
   let answered = ANSWERED_REQUESTS;
   /** The computer's connection dropped, so nothing reaches a Source. */
   let dropped = false;
+  /** Addresses that never answer while the rest of the site does. */
+  let unreachable: RegExp | null = null;
   let refusal = 500;
   let permits: Database.Statement | undefined;
 
@@ -442,7 +444,9 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
   function send(url: string): Response {
     sent.push(url);
     if (sent.length > Number(permits?.get(source))) ungoverned.push(url);
-    if (dropped) throw new TypeError("Failed to fetch");
+    if (dropped || unreachable?.test(url)) {
+      throw new TypeError("Failed to fetch");
+    }
     if (sent.length > answered) {
       return new Response("", { status: refusal });
     }
@@ -545,6 +549,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
     ungoverned = [];
     answered = ANSWERED_REQUESTS;
     dropped = false;
+    unreachable = null;
     refusal = 500;
     cookies = [];
     site = null;
@@ -1807,6 +1812,96 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
       pass(5 * 3_600_000);
       await drive(syncAccount(account.id));
       expect(await savedCount()).toBe(340);
+    });
+
+    /** Reads bookmarks and part of Likes, then loses the connection. */
+    async function dropDuringFirstLikes(): Promise<void> {
+      await connect("twitter", ["saved", "liked"]);
+      await patchAccountSync(account.id, { lastFullSyncAt: null });
+      saved = posts(100);
+      liked = posts(200, 5000);
+      pagesAllowed = 8;
+      await drive(syncAccount(account.id));
+      const { resumeCursor } = await getAccountSync(account.id);
+      expect(resumeCursor).toBe("liked:c60");
+      dropped = true;
+      await continueWhenDue();
+      expect(await getAccountSync(account.id)).toMatchObject({
+        resumeCursor,
+        lastFullSyncAt: null,
+        continuation: { tries: 1 },
+      });
+    }
+
+    it("finishes the Likes of a first import after the connection drops", async () => {
+      await dropDuringFirstLikes();
+      dropped = false;
+      await continueWhenDue();
+      expect(await savedCount()).toBe(300);
+      expect((await getAccountSync(account.id)).lastFullSyncAt).not.toBeNull();
+    });
+
+    it("goes back to bookmarks when X Likes never load", async () => {
+      await dropDuringFirstLikes();
+      for (const _ of [2, 3, 4, 5]) await continueWhenDue();
+      expect((await getAccountSync(account.id)).continuation).toBeNull();
+      dropped = false;
+      unreachable = /likes/i;
+      saved = [...posts(5, 9000), ...saved];
+      await scheduled();
+      pass(12 * 3_600_000);
+      await scheduled();
+      expect(await savedCount()).toBe(165);
+    });
+
+    it.each([
+      { cancelled: false, title: "waits" },
+      { cancelled: true, title: "is cancelled" },
+    ])(
+      "starts Fetch Older Saves at the top while the rest of an Instagram fetch $title",
+      async (run) => {
+        await connect("instagram");
+        saved = posts(360);
+        await seedSaves(account, saved.slice(300));
+        pagesAllowed = 4;
+        await scheduled();
+        const { continuation } = await getAccountSync(account.id);
+        pass(Date.parse(continuation?.at ?? "") - Date.now() + 1);
+        if (run.cancelled) await stopSync(account.id);
+        saved = [...posts(POSTS_PER_PAGE, 9000), ...saved];
+        await drive(syncAccount(account.id, { forceFull: true }));
+        expect(await savedCount()).toBe(380);
+        expect(await getAccountSync(account.id)).toMatchObject({
+          resumeCursor: null,
+          continuation: null,
+        });
+      },
+    );
+
+    it("finishes Fetch Older Saves over several clicks when you cancel each one", async () => {
+      await connect("instagram");
+      saved = posts(200);
+      for (let click = 0; click < 4; click += 1) {
+        pagesAllowed = 3;
+        await drive(syncAccount(account.id, { forceFull: true }));
+        await stopSync(account.id);
+        pass(2 * 3_600_000);
+      }
+      expect(await savedCount()).toBe(200);
+      expect(listPages()).toHaveLength(10);
+    });
+
+    it("continues a place that an older Pond stored over a newer one's", async () => {
+      await connect("instagram");
+      saved = posts(400);
+      pagesAllowed = 10;
+      await drive(syncAccount(account.id, { forceFull: true }));
+      expect(await savedCount()).toBe(200);
+      /** Pond 2.12.10 replaces `resumeCursor` and leaves this field as it was. */
+      await patchAccountSync(account.id, { newPostsCursor: "c80" });
+      pagesAllowed = 10;
+      await continueWhenDue();
+      expect(await savedCount()).toBe(400);
     });
 
     it("keeps fetching after a change of what to import and a dropped connection", async () => {
