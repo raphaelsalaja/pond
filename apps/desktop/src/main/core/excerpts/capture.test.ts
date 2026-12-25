@@ -406,7 +406,7 @@ describe.skipIf(!nativeSqliteAvailable())("Make Excerpt", () => {
     ).toBe("pic");
   });
 
-  it("keeps comments on an Excerpt, pinned to a phrase until an update rewords it, and Undo takes each change back", async () => {
+  it("keeps comments on an Excerpt, pinned to a phrase, and Undo takes a change back", async () => {
     await seedNote(id, "The effect held across every cohort, said the lab.");
     const made = await createExcerpt({
       sourceId: id,
@@ -439,6 +439,27 @@ describe.skipIf(!nativeSqliteAvailable())("Make Excerpt", () => {
     expect((await excerptView(excerptId))?.excerpt.comments[1]?.text).toBe(
       "Cite this.",
     );
+  });
+
+  it("unpins a comment once an update rewords its phrase, and deletes one comment on its own", async () => {
+    await seedNote(id, "The effect held across every cohort, said the lab.");
+    const made = await createExcerpt({
+      sourceId: id,
+      markdown: "The effect held across every cohort, said the lab.",
+      assets: [],
+      hint: 0,
+    });
+    if (!made.ok) throw new Error(made.error);
+    const excerptId = made.excerpt.excerpt.id;
+    const pinned = await commentOnExcerpt(excerptId, "Which cohorts?", {
+      exact: "every cohort",
+      prefix: "",
+      suffix: "",
+    });
+    const loose = await commentOnExcerpt(excerptId, "Cite this.", null);
+    if (!pinned.ok || !loose.ok) throw new Error("no comment");
+    const [first] = loose.excerpt.excerpt.comments;
+    if (!first) throw new Error("comments missing");
 
     await writeNote(id, {
       kind: "body",

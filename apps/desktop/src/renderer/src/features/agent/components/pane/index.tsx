@@ -16,12 +16,19 @@ import { DEFAULT_FISH_NAME } from "@shared/fish-contracts";
 import type { FishColor } from "@shared/fish-contracts";
 import { chosenModelId } from "@shared/provider-models";
 import { MotionConfig, useReducedMotion } from "motion/react";
-import { Fragment, useEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode } from "react";
 import { assistant, useAssistant } from "@/features/agent/state/assistant";
 import type { AssistantState } from "@/features/agent/state/assistant";
 import { pondChatSession } from "@/features/agent/state/pond-chat";
-import { fromUIMessage } from "@/features/agent/state/pond-messages";
+import { messageMetadata } from "@/features/agent/state/pond-messages";
 import {
   FishMark,
   fishAccent,
@@ -120,7 +127,15 @@ function AgentPaneContent({
   ) {
     setRetainedReferenceSources(referenceSources);
   }
-  const attachedIds = state.attachments.map((source) => source.id);
+  const { attachments, activity, sources, steps } = state;
+  const attachedIds = useMemo(
+    () => attachments.map((source) => source.id),
+    [attachments],
+  );
+  const live = useMemo(
+    () => ({ activity, sources, steps }),
+    [activity, sources, steps],
+  );
   const lastAssistantId = [...messages]
     .reverse()
     .find((message) => message.role === "assistant")?.id;
@@ -128,33 +143,30 @@ function AgentPaneContent({
   const lastResponse = messages.find(
     (message) => message.id === lastAssistantId,
   );
-  const lastMetadata = lastResponse
-    ? fromUIMessage(lastResponse, state.chatId ?? "pending").metadata
-    : undefined;
+  const lastMetadata = lastResponse ? messageMetadata(lastResponse) : undefined;
   const reviews = messages.flatMap((message) => {
     if (message.role !== "assistant") return [];
-    const changes = fromUIMessage(message, state.chatId ?? "pending").metadata
-      ?.changes;
+    const changes = messageMetadata(message)?.changes;
     return changes?.length ? [{ messageId: message.id, changes }] : [];
   });
   const pending = reviews.findLast((row) =>
     row.changes.some((change) => change.status === "pending"),
   );
-  const questionAnswered = state.messages.some(
-    (message) => message.metadata?.replyToQuestion === lastAssistantId,
-  );
+  const stored = new Map(state.messages.map((row) => [row.id, row]));
+  const answers = new Map<string, string>();
+  for (const { content, metadata } of state.messages) {
+    const asked = metadata?.replyToQuestion;
+    if (asked && !answers.has(asked)) answers.set(asked, content);
+  }
   const requiredAction =
-    lastMetadata?.question && !questionAnswered
+    lastMetadata?.question && lastAssistantId && !answers.has(lastAssistantId)
       ? `${persona.name} needs your answer. Read the latest response to continue.`
       : pending?.messageId === lastAssistantId
         ? `${persona.name} has changes ready for review.`
         : undefined;
 
-  const createdAt = new Map(
-    state.messages.map((message) => [message.id, message.createdAt]),
-  );
   const breaks = timeBreaks(
-    messages.map((message) => createdAt.get(message.id)),
+    messages.map((message) => stored.get(message.id)?.createdAt),
   );
   const now = useToday();
 
@@ -164,10 +176,10 @@ function AgentPaneContent({
   useEffect(() => {
     if (state.focusRequest) requestAnimationFrame(() => input.current?.focus());
   }, [state.focusRequest]);
-  function attach(sources: Array<AssistantSource>) {
-    assistant.attach(sources);
-    requestAnimationFrame(focus);
-  }
+  const attach = useCallback((added: Array<AssistantSource>) => {
+    assistant.attach(added);
+    requestAnimationFrame(() => input.current?.focus());
+  }, []);
   function submit(content = state.draft) {
     if (!provider || running) return;
     assistant.setDraft(content);
@@ -185,20 +197,23 @@ function AgentPaneContent({
       controls: runControlsForOptions(modelOptions),
     });
   }
-  function regenerate() {
+  const regenerate = useCallback(() => {
     if (!provider || running) return;
     void assistant.regenerate(provider, {
       modelId,
       controls: runControlsForOptions(modelOptions),
     });
-  }
-  async function answerQuestion(messageId: string, answer: string) {
-    if (!provider || running) return;
-    await assistant.answerQuestion(messageId, answer, provider, {
-      modelId,
-      controls: runControlsForOptions(modelOptions),
-    });
-  }
+  }, [provider, running, modelId, modelOptions]);
+  const answerQuestion = useCallback(
+    async (messageId: string, answer: string) => {
+      if (!provider || running) return;
+      await assistant.answerQuestion(messageId, answer, provider, {
+        modelId,
+        controls: runControlsForOptions(modelOptions),
+      });
+    },
+    [provider, running, modelId, modelOptions],
+  );
 
   return (
     <MotionConfig
@@ -248,11 +263,10 @@ function AgentPaneContent({
             }
           >
             {messages.map((message, index) => {
-              const metadata = fromUIMessage(
-                message,
-                state.chatId ?? "pending",
-              ).metadata;
-              const at = breaks[index] ? createdAt.get(message.id) : undefined;
+              const metadata = messageMetadata(message);
+              const row = stored.get(message.id);
+              const at = breaks[index] ? row?.createdAt : undefined;
+              const latest = message.id === lastAssistantId;
               const stamp = at ? (
                 <time className={styles.time} dateTime={at.toISOString()}>
                   {timeLabel(at, now)}
@@ -282,22 +296,29 @@ function AgentPaneContent({
                   >
                     <AgentMessage
                       message={message}
-                      state={state}
-                      provider={provider || ASSISTANT_MODELS[0].id}
-                      attachedIds={attachedIds}
-                      attach={attach}
-                      streaming={
+                      chatId={state.chatId}
+                      live={
                         status === "streaming" &&
                         message.role === "assistant" &&
                         message.id === messages.at(-1)?.id
+                          ? live
+                          : undefined
                       }
+                      sentAttachments={
+                        message.role === "user"
+                          ? row?.metadata?.attachments
+                          : undefined
+                      }
+                      questionAnswer={answers.get(message.id)}
+                      questionDisabled={state.busy || state.loading || !latest}
+                      busy={state.busy}
+                      provider={provider || ASSISTANT_MODELS[0].id}
+                      attachedIds={attachedIds}
+                      attach={attach}
                       entering={entering.get(message.id) ?? false}
-                      latest={message.id === lastAssistantId}
                       onAnswer={answerQuestion}
                       onRegenerate={
-                        message.id === lastAssistantId && !running && provider
-                          ? regenerate
-                          : undefined
+                        latest && !running && provider ? regenerate : undefined
                       }
                       avatar={persona.avatar}
                     />
@@ -320,6 +341,23 @@ export function AgentPane() {
   const state = useAssistant();
   useHydrateFish();
   const fish = useFish(state.fishId);
+  const color = fish?.color;
+  const species = fish?.species;
+  const avatar = useMemo(
+    () =>
+      color && species
+        ? (activity: AssistantActivity) => (
+            <FishMark
+              color={color}
+              species={species}
+              activity={activity}
+              mood="busy"
+              size={18}
+            />
+          )
+        : undefined,
+    [color, species],
+  );
   const persona: AgentPersona = {
     name: fish?.name ?? DEFAULT_FISH_NAME,
     color: fish?.color,
@@ -332,17 +370,7 @@ export function AgentPane() {
         mood={fishMood(fish)}
       />
     ) : null,
-    avatar: fish
-      ? (activity) => (
-          <FishMark
-            color={fish.color}
-            species={fish.species}
-            activity={activity}
-            mood="busy"
-            size={18}
-          />
-        )
-      : undefined,
+    avatar,
   };
   const [prefs, patchPrefs] = usePrefs("agent");
   const [preferences] = usePrefs("preferences");

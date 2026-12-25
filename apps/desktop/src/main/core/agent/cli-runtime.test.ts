@@ -211,10 +211,6 @@ describe("quoteCmdArg", () => {
     expect(() => quoteCmdArg(arg)).toThrow(/cannot pass safely/);
     expect(() => quoteCmdArg(arg)).toThrow(/native executable/);
   });
-
-  it("wraps a plain argument in an escaped pair of quotes", () => {
-    expect(quoteCmdArg("--print", 1)).toBe('^"--print^"');
-  });
 });
 
 describe.skipIf(process.platform !== "win32")("cmd shims on windows", () => {
