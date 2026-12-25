@@ -215,7 +215,8 @@ describe.skipIf(!nativeSqliteAvailable())("retrying after an outage", () => {
     deadSites.add("dead");
     busySites.add("busy");
     await queue("dead", "archive_page");
-    await advance(MINUTE_MS);
+    /** Its next try is due 96 to 144 seconds after this one, so the test has to end before that. */
+    await advance(30_000);
     setConnected(false);
     await queue("busy", "fetch_blobs");
     await queue("cancelled", "fetch_blobs");
