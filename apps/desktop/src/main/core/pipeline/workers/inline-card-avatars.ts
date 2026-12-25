@@ -21,6 +21,13 @@ const CARD_IMAGE_LONG_EDGE = 1100;
 const CARD_FETCH_MAX_BYTES = 8 * 1024 * 1024;
 const CARD_FETCH_TIMEOUT_MS = 30_000;
 
+interface CardImage {
+  bytes: Buffer;
+  mime: string;
+}
+
+type LoadCardImage = (url: string) => Promise<CardImage | null>;
+
 type CardMediaSave = {
   id: string;
   files?: ReadonlyArray<SaveFile> | null;
@@ -29,6 +36,7 @@ type CardMediaSave = {
 export async function inlineCaptureAvatars(
   capture: Capture,
   save: CardMediaSave,
+  loadImage: LoadCardImage = fetchCardImage,
 ): Promise<InlinedAvatars> {
   const next = structuredClone(capture);
   const sourceUrl = next.author?.avatarUrl;
@@ -36,7 +44,7 @@ export async function inlineCaptureAvatars(
   const [avatarFile, , unresolvedCardMedia] = await Promise.all([
     inlineAuthorAvatar(next, save),
     inlineQuotedAvatar(next),
-    inlineCardMedia(next, save),
+    inlineCardMedia(next, save, loadImage),
   ]);
 
   const inlined: InlinedAvatars = { capture: next };
@@ -96,6 +104,7 @@ function quotedAuthor(capture: Capture): { avatarUrl?: string } | undefined {
 async function inlineCardMedia(
   capture: Capture,
   save: CardMediaSave,
+  loadImage: LoadCardImage,
 ): Promise<Array<string>> {
   const urls = collectCardImageUrls(capture);
   if (urls.length === 0) return [];
@@ -104,7 +113,12 @@ async function inlineCardMedia(
   const rewritten = new Map<string, string>();
   await Promise.all(
     urls.map(async (url) => {
-      const dataUrl = await resolveCardImage(url, save, byPosition.get(url));
+      const dataUrl = await resolveCardImage(
+        url,
+        save,
+        byPosition.get(url),
+        loadImage,
+      );
       if (dataUrl) rewritten.set(url, dataUrl);
     }),
   );
@@ -168,25 +182,60 @@ async function resolveCardImage(
   url: string,
   save: CardMediaSave,
   positional: SaveFile | undefined,
+  loadImage: LoadCardImage,
 ): Promise<string | null> {
   const fromDisk =
     (await readDiskBySourceUrl(save, url)) ??
     (positional ? await readSaveFileBytes(save, positional) : null);
   if (fromDisk) return bytesToCardDataUrl(fromDisk.bytes, fromDisk.mime);
 
+  const remote = await loadRemoteCardImage(url, loadImage);
+  return remote ? bytesToCardDataUrl(remote.bytes, remote.mime) : null;
+}
+
+/** X's medium size is up to 1,200 px and covers a card. An image it doesn't cover is small, so its original costs little and keeps the card as sharp. */
+async function loadRemoteCardImage(
+  url: string,
+  loadImage: LoadCardImage,
+): Promise<CardImage | null> {
+  const mediumUrl = twimgMedium(url);
+  const medium = mediumUrl ? await loadImage(mediumUrl) : null;
+  if (medium && (await coversCard(medium.bytes))) return medium;
   for (const candidate of twimgCandidates(url)) {
-    const fetched = await fetchCardImage(candidate);
-    if (fetched) return bytesToCardDataUrl(fetched.bytes, fetched.mime);
+    const fetched = await loadImage(candidate);
+    if (fetched) return fetched;
   }
-  return null;
+  return medium;
+}
+
+async function coversCard(bytes: Buffer): Promise<boolean> {
+  const sharp = await loadSharp();
+  try {
+    const { width, height } = await sharp(bytes).metadata();
+    return Math.max(width, height) >= CARD_IMAGE_LONG_EDGE;
+  } catch {
+    return false;
+  }
+}
+
+function isTwimgOriginal(url: URL): boolean {
+  return (
+    url.hostname === "pbs.twimg.com" && url.searchParams.get("name") === "orig"
+  );
+}
+
+function twimgMedium(url: string): string | null {
+  const medium = URL.parse(url);
+  if (!medium || !isTwimgOriginal(medium)) return null;
+  medium.searchParams.set("name", "medium");
+  return medium.toString();
 }
 
 function twimgCandidates(url: string): Array<string> {
   const out = [url];
   try {
     const u = new URL(url);
-    if (u.hostname !== "pbs.twimg.com") return out;
-    if (u.searchParams.get("name") !== "orig") return out;
+    if (!isTwimgOriginal(u)) return out;
     const large = new URL(url);
     large.searchParams.set("name", "large");
     out.push(large.toString());
@@ -199,9 +248,7 @@ function twimgCandidates(url: string): Array<string> {
   return out;
 }
 
-async function fetchCardImage(
-  url: string,
-): Promise<{ bytes: Buffer; mime: string } | null> {
+async function fetchCardImage(url: string): Promise<CardImage | null> {
   try {
     const res = await fetch(url, {
       redirect: "follow",
