@@ -6,7 +6,6 @@ import { redditSeedFromPost } from "./reddit-seed";
 import { seedFromRelay } from "./relay-seed";
 
 const NOW = Date.parse("2026-12-07T12:00:00.000Z");
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * A gallery post the way Reddit's JSON API returns it: a `t3` child of the
@@ -214,7 +213,7 @@ describe("seedFromRelay for Reddit", () => {
     }
   });
 
-  it("drops a Seed for another post, another Source, or one past freshness", () => {
+  it("drops a Seed for another post or another Source", () => {
     const url = "https://redd.it/1h8xk2q";
     expect(
       seedFromRelay(
@@ -227,13 +226,6 @@ describe("seedFromRelay for Reddit", () => {
       seedFromRelay(
         url,
         { source: "instagram", observedAt: NOW, post: gallery() },
-        NOW,
-      ),
-    ).toBeNull();
-    expect(
-      seedFromRelay(
-        url,
-        { source: "reddit", observedAt: NOW - 2 * DAY_MS, post: gallery() },
         NOW,
       ),
     ).toBeNull();

@@ -6,9 +6,12 @@
       "inputs": [
         "$TURBO_EXTENDS$",
         "$TURBO_ROOT$/changelog/**",
+        "$TURBO_ROOT$/.nvmrc",
         "css-composes-hmr.ts",
         "electron.vite.config.ts",
         "resources/**",
+        "!resources/bin/pond-*",
+        "!resources/replay/*.js",
         "scripts/lib/prepared-files.mjs",
         "scripts/prepare-icon-previews.mjs",
         "scripts/prepare-dock-icons.mjs",
@@ -24,8 +27,73 @@
       ],
       "dependsOn": ["$TURBO_EXTENDS$", "@pond/share-page#build"]
     },
+    "build:mac-helpers": {
+      "env": ["ImageOS", "ImageVersion"],
+      "inputs": [
+        "electron-builder.yml",
+        "apple-model/**",
+        "icon-style/**",
+        "haptics/**",
+        "note-lock/**",
+        "dock-tile/**",
+        "native-host/**",
+        "share-extension/**",
+        "finder-action/**",
+        "quick-look/**",
+        "!quick-look/allo-variable.woff2",
+        "default-app-helper/**",
+        "src/renderer/src/assets/fonts/allo/variable.woff2",
+        "scripts/build-*.mjs",
+        "scripts/lib/build-appex.mjs",
+        "scripts/run-together.mjs"
+      ],
+      "outputs": [
+        "resources/bin/pond-*",
+        "resources/DockTile/**",
+        "resources/ShareExtension/**",
+        "resources/FinderAction/**",
+        "resources/QuickLook/**"
+      ]
+    },
+    "build:safari-extension": {
+      "dependsOn": ["@pond/extension#build"],
+      "env": ["ImageOS", "ImageVersion"],
+      "inputs": ["electron-builder.yml", "scripts/build-safari-extension.mjs"],
+      "outputs": ["resources/SafariExtension/**"]
+    },
     "test": {
       "inputs": ["$TURBO_EXTENDS$", "$TURBO_ROOT$/changelog/**"]
+    },
+    "test:native": {
+      "dependsOn": ["build"],
+      "env": ["ImageOS", "ImageVersion"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/changelog/**"],
+      "outputs": []
+    },
+    "smoke:desktop": {
+      "dependsOn": ["build"],
+      "env": ["ImageOS", "ImageVersion"],
+      "outputs": []
+    },
+    "smoke:mcp": {
+      "dependsOn": ["smoke:desktop"],
+      "env": ["ImageOS", "ImageVersion"],
+      "outputs": []
+    },
+    "smoke:exit": {
+      "dependsOn": ["smoke:mcp"],
+      "env": ["ImageOS", "ImageVersion"],
+      "outputs": []
+    },
+    "smoke:memory": {
+      "dependsOn": ["test:native", "smoke:exit"],
+      "env": ["ImageOS", "ImageVersion"],
+      "outputs": []
+    },
+    "smoke:journeys": {
+      "dependsOn": ["smoke:memory"],
+      "env": ["ImageOS", "ImageVersion"],
+      "outputs": []
     },
     "dist": {
       "dependsOn": ["build", "@pond/extension#build"],

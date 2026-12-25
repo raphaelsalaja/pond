@@ -50,7 +50,7 @@ import {
   untrackRunningIngest,
 } from "./running-ingest";
 import { runAsSaveWorker } from "./save-writer";
-import { withSourceTaskLease } from "./source-admission";
+import { endSourceProbe, withSourceTaskLease } from "./source-admission";
 import { isSourceTask } from "./source-tasks";
 import {
   claimDueTasks,
@@ -374,6 +374,7 @@ export function kickReconciler(): void {
 
 async function initializeReconciler(): Promise<void> {
   await loadManualPauses();
+  await endSourceProbe(null, "open");
   await recoverExpiredLeases();
   await releaseIngestForTrashedSaves(null);
   await sweepOrphanTasks();
@@ -695,6 +696,11 @@ async function dispatchTask(task: DueTask): Promise<void> {
       }),
     );
     void track(commitEvent(ev));
+    if (requests) {
+      await endSourceProbe(leaseToken, "open").catch((cause: unknown) =>
+        log.warn("[pond pipeline:reconciler] probe release failed", cause),
+      );
+    }
     if (task.source === "web") {
       await releaseWebHostWaiter(task).catch((cause: unknown) =>
         log.warn(

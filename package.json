@@ -2,7 +2,7 @@
   "name": "@pond/repo",
   "private": true,
   "type": "module",
-  "version": "2.12.8",
+  "version": "2.12.9",
   "description": "A local-first archive for everything you save across Twitter/X, Instagram, Pinterest, Are.na, Cosmos, TikTok, YouTube, and any web article.",
   "license": "MIT",
   "author": {
@@ -43,7 +43,8 @@
     "prepare": "husky",
     "lint:fix": "oxlint --fix && stylelint \"**/*.css\" --ignore-path .gitignore --fix && oxfmt",
     "format": "oxfmt",
-    "check": "node --test scripts/run-dev-singleton.test.mjs tools/oxlint/pond/index.test.ts && turbo run lint:repo architecture:check:repo knip:repo generate:check typecheck test",
+    "check": "node --test scripts/run-dev-singleton.test.mjs scripts/merge-mac-manifests.test.mjs tools/oxlint/pond/index.test.ts tools/vitest/max-workers.test.ts && turbo run lint:repo architecture:check:repo knip:repo generate:check typecheck test",
+    "check:static": "turbo run lint:repo architecture:check:repo knip:repo generate:check typecheck",
     "architecture:check": "turbo run architecture:check:repo",
     "architecture:check:repo": "node --test scripts/check-architecture.test.mjs && node scripts/check-architecture.mjs"
   },

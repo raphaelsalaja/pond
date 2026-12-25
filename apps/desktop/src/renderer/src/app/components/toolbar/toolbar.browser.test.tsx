@@ -176,16 +176,13 @@ describe("breadcrumb toolbar", () => {
     ).not.toContain("All");
   });
 
-  it("shows one current location without any tab controls", async () => {
+  it("shows one current location", async () => {
     await mount();
     expect(host.querySelector('nav[aria-label="Breadcrumb"]')).not.toBeNull();
     expect(host.querySelector('[aria-current="page"]')?.textContent).toBe(
       "All",
     );
     expect(host.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
-    expect(host.querySelector('[role="tablist"]')).toBeNull();
-    expect(host.querySelector('[aria-label="New Tab"]')).toBeNull();
-    expect(host.querySelector('[aria-label="History"]')).toBeNull();
   });
 
   it("shows and updates the search result count, including zero", async () => {

@@ -35,6 +35,16 @@ describe("fetch schedules", () => {
       false,
     );
   });
+  it("does not wait for an interval run that lies in the future", () => {
+    expect(
+      isSyncScheduleDue(
+        { enabled: true, intervalHours: 12 },
+        now,
+        +now + 3_600_000,
+        0,
+      ),
+    ).toBe(true);
+  });
   it("runs at the local deadline, once", () => {
     const before = new Date(2026, 8, 7, 8, 59);
     expect(isSyncScheduleDue(daily, before, 0, +before)).toBe(false);

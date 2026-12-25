@@ -16,6 +16,7 @@ import {
   RateLimitedError,
   SaveTransientError,
   SourceBusyError,
+  TerminalError,
   TransientError,
 } from "./extractors/errors";
 import { retryKeepsSaveComplete } from "./queue-generations";
@@ -32,7 +33,7 @@ import {
 } from "./reconciler-config";
 import type { DueTask, LibrarySwitchInterrupt } from "./reconciler-config";
 import { classifyError, isTransientFailure } from "./retry-policy";
-import { stopSourceForSignIn } from "./source-admission";
+import { endSourceProbe, stopSourceForSignIn } from "./source-admission";
 import { isSourceTask } from "./source-tasks";
 import { FinalizeIncompleteError } from "./workers/finalize";
 
@@ -229,6 +230,9 @@ export async function handleFailure(
       setSourceCooldown(source, ms);
     } else if (countsTowardSourceBreaker(cause)) {
       noteTransientFailure(source, task.leaseToken);
+    } else if (cause instanceof TerminalError) {
+      /** The site answered, if only to say the post is gone, so a probe has shown that it works. */
+      await endSourceProbe(task.leaseToken, "closed");
     }
   }
 

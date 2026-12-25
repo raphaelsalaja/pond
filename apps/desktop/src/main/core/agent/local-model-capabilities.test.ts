@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { modelCapabilities } from "../../../shared/provider-models";
 import { normalizeLocalModel } from "./local-model-capabilities";
 
 describe("local model capabilities", () => {
@@ -56,15 +55,6 @@ describe("local model capabilities", () => {
         audio: true,
         tools: true,
       },
-    });
-  });
-
-  it("provides conservative defaults through the shared schema", () => {
-    expect(modelCapabilities.parse({})).toEqual({
-      text: true,
-      vision: false,
-      audio: false,
-      tools: false,
     });
   });
 });

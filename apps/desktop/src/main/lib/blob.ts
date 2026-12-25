@@ -334,14 +334,22 @@ async function isReadableIco(buf: Buffer): Promise<boolean> {
   return true;
 }
 
+/** `absent` means the server answered and has no usable image there. A refusal such as 403 is permanent but not absent. */
+type SmallImageOutcome =
+  | { file: TxSaveFile }
+  | { miss: BlobMiss; absent?: boolean };
+
+const ABSENT: SmallImageOutcome = { miss: "permanent", absent: true };
+
 async function fetchSmallImageToTxFile(
   imageUrl: string,
   baseName: string,
-): Promise<MediaFetchOutcome> {
+  fetcher: typeof fetch = fetch,
+): Promise<SmallImageOutcome> {
   const startedAt = Date.now();
   let res: Response;
   try {
-    res = await fetch(imageUrl, {
+    res = await fetcher(imageUrl, {
       redirect: "follow",
       signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
     });
@@ -352,6 +360,7 @@ async function fetchSmallImageToTxFile(
   noteSiteAnswered(startedAt, res.url || imageUrl);
   if (!res.ok) {
     log.warn(`[pond blob] ${baseName} non-2xx`, res.status, imageUrl);
+    if (res.status === 404 || res.status === 410) return ABSENT;
     return { miss: classifyHttpStatus(res.status) };
   }
 
@@ -362,7 +371,7 @@ async function fetchSmallImageToTxFile(
       contentLength,
       imageUrl,
     );
-    return { miss: "permanent" };
+    return ABSENT;
   }
 
   let buf: Buffer;
@@ -378,18 +387,18 @@ async function fetchSmallImageToTxFile(
       buf.byteLength,
       imageUrl,
     );
-    return { miss: "permanent" };
+    return ABSENT;
   }
 
   const mime = res.headers.get("content-type")?.split(";")[0]?.trim() ?? null;
   if (mime && !mime.startsWith("image/")) {
     log.warn(`[pond blob] ${baseName} not an image, skipping`, mime, imageUrl);
-    return { miss: "permanent" };
+    return ABSENT;
   }
 
   if (!(await isReadableImage(buf))) {
     log.warn(`[pond blob] ${baseName} not a readable image`, imageUrl);
-    return { miss: "permanent" };
+    return ABSENT;
   }
 
   const ext = extensionFor(mime, imageUrl);
@@ -410,8 +419,9 @@ export function fetchAvatarToTxFile(
 
 export function fetchSourceIconToTxFile(
   iconUrl: string,
-): Promise<MediaFetchOutcome> {
-  return fetchSmallImageToTxFile(iconUrl, "source-icon");
+  fetcher?: typeof fetch,
+): Promise<SmallImageOutcome> {
+  return fetchSmallImageToTxFile(iconUrl, "source-icon", fetcher);
 }
 
 /**

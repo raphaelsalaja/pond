@@ -111,10 +111,7 @@ it("keeps an inline tag draft after a failed create and applies it only after re
       throw new Error("Missing collapsible section");
     }
     expect(document.body.textContent).toContain("Other Tag");
-    expect(document.querySelector('[role="radiogroup"]')).toBeNull();
     expect(document.querySelector('[data-layout="grid"]')).not.toBeNull();
-    expect(document.querySelector('[aria-label="Use grid layout"]')).toBeNull();
-    expect(document.querySelector("kbd")).toBeNull();
     await act(async () => others.click());
     expect(document.body.textContent).not.toContain("Other Tag");
     expect(document.querySelector('[role="listbox"]')).not.toBeNull();

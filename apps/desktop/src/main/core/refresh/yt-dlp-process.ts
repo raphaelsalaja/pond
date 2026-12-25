@@ -18,6 +18,8 @@ export function runWithTimeout(
   signal?: AbortSignal,
   onLine?: (line: string) => void,
   maxMs?: number,
+  /** The silence to allow after a line, in place of `timeoutMs`. */
+  stallMsAfter?: (line: string) => number,
 ): Promise<ProcOutcome> {
   if (signal?.aborted) {
     return Promise.resolve({
@@ -64,12 +66,12 @@ export function runWithTimeout(
       finish(code, extra);
     }
 
-    function armStall() {
-      if (!stallEnabled) return;
+    function armStall(stallMs = timeoutMs) {
+      if (!stallEnabled || settled) return;
       clearTimeout(stallTimer);
       stallTimer = setTimeout(
         () => killWith(124, "\n[pond yt-dlp] timeout"),
-        timeoutMs,
+        stallMs,
       );
     }
 
@@ -77,7 +79,7 @@ export function runWithTimeout(
       const lines = pending.split(/\r?\n/);
       const remainder = lines.pop() ?? "";
       for (const line of lines) {
-        if (stallEnabled) armStall();
+        if (stallEnabled) armStall(stallMsAfter?.(line));
         onLine?.(line);
       }
       return remainder.slice(-16_000);

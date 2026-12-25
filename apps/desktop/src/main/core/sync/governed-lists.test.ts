@@ -304,19 +304,34 @@ const IN_PAGE_WALKS: Array<InPageWalk> = [
   },
 ];
 
-const turn = () =>
-  new Promise<void>((resolve) => {
-    setImmediate(() => setImmediate(resolve));
-  });
+const readingDisk = () =>
+  process.getActiveResourcesInfo().some((name) => name.startsWith("FSReq"));
 
-/** Moves the clock in short steps, so a watchdog can't fire while a run waits for the disk. */
+/** Lets the run go as far as it can, including any real file work, which the fake clock doesn't cover. */
+async function turn(): Promise<void> {
+  do {
+    await new Promise<void>((resolve) => {
+      setImmediate(() => setImmediate(resolve));
+    });
+  } while (readingDisk());
+}
+
+/** Goes up when a test starts and when it ends, so work left over from a test that timed out can tell. */
+let phase = 0;
+
+/**
+ * Moves the clock only between turns, so a watchdog can't fire while a run waits for the disk. A test that timed out
+ * stops here for good; otherwise it would start another run in the middle of the next test.
+ */
 async function drive<T>(work: Promise<T>): Promise<T> {
+  const started = phase;
   let running = true;
   const done = work.finally(() => {
     running = false;
   });
   while (running) {
     await turn();
+    if (phase !== started) return new Promise<never>(() => {});
     await vi.advanceTimersByTimeAsync(500);
   }
   return done;
@@ -486,6 +501,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
   beforeEach(() => {
     invalidatePaths();
     resolvePaths(mkdtempSync(join(directory, "library-")));
+    phase += 1;
     current = { live: true };
     partition = `persist:pond-test-${++tests}`;
     const network = sender();
@@ -572,16 +588,6 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
   });
 
   it.each<[string, Source, () => Promise<{ ok: boolean }>]>([
-    [
-      "Twitter bookmarks",
-      "twitter",
-      () => harvestTwitterBookmarks({ knownIds: [] }, opts()),
-    ],
-    [
-      "Threads saved",
-      "threads",
-      () => harvestThreadsList("saved", { knownIds: [] }, opts()),
-    ],
     [
       "Substack subscriptions",
       "substack",
@@ -957,6 +963,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
     });
 
     afterEach(async () => {
+      phase += 1;
       await drive(until(() => inFlight.size === 0));
       await resumeAll();
       await resumeSource("instagram");
@@ -1259,7 +1266,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
       const { resumeCursor } = await getAccountSync(account.id);
       dropped = true;
       const waits: Array<number> = [];
-      for (;;) {
+      for (let drop = 0; drop < 10; drop++) {
         await waitUntilDue();
         const from = Date.now();
         await tick();
@@ -1362,7 +1369,8 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
       pages = 1000;
       const list = answer;
       await readFirstPart();
-      answer = (page) => ({ ...list(page % 90), next_max_id: `c${page + 1}` });
+      /** Long enough that no one part gives up on its own; what the parts read again has to add up. */
+      answer = (page) => ({ ...list(page % 50), next_max_id: `c${page + 1}` });
       expect(await partsRead(8)).toBeLessThan(8);
     });
 

@@ -3,7 +3,16 @@ import { saveFile } from "../paths";
 import { persistSave } from "./persist-save";
 
 export async function analyzeSaveColors(
-  row: Save,
+  row: Pick<
+    Save,
+    | "id"
+    | "files"
+    | "coverIndex"
+    | "mediaType"
+    | "dominantColors"
+    | "blurhash"
+    | "phash"
+  >,
   force: boolean,
   actorReason = force ? "color:reanalyze" : "color:backfill",
 ): Promise<boolean> {

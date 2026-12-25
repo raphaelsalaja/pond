@@ -37,6 +37,8 @@ async function archive(url: string): Promise<void> {
     {
       readSave: async () => ({ source: "web", url, files: [], rawJson: null }),
       autoArchive: async () => true,
+      isOnline: () => false,
+      uncountTry: async () => {},
       crawlSite: async () => ({
         pages: [{ url, title: "Page" }],
         warc: { path: "archive.warc", size: 4 },

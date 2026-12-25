@@ -109,6 +109,7 @@ export function createAutoImport(host: AutoImportHost) {
     return createAutoImportWorker({
       directory: resolve(folder.path),
       checkpointPath: join(root, "auto-import-checkpoints.json"),
+      seenPath: join(root, "auto-import-seen.json"),
       mode: folder.mode,
       async ingest(input) {
         if (resolve(host.libraryRoot()) !== root) {

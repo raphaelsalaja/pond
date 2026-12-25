@@ -25,6 +25,10 @@ const {
   track,
   within,
 } = require("./harness/driver.cjs");
+const { takeTurn } = require("./lib/take-turns.cjs");
+
+/** Two captures at once drop each other's frames, so every checkout shares this port. */
+const TURN_PORT = 47_613;
 
 const arg = (name, fallback) =>
   process.argv
@@ -68,6 +72,10 @@ if (!existsSync(entry)) {
   );
   process.exit(1);
 }
+
+takeTurn(TURN_PORT, {
+  onWait: () => console.log("capture-proof: waiting for another capture"),
+});
 
 const sandbox = createSandbox("pond-proof-");
 const scratch = path.join(sandbox, "scratch");

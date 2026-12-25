@@ -1,5 +1,6 @@
 import { Suspense, useDeferredValue, useEffect, useMemo } from "react";
 import {
+  countFolderMemberships,
   useFolderMemberships,
   useFolders,
 } from "@/features/library/state/folders";
@@ -88,13 +89,7 @@ export function SaveDetails({ saveId: only }: { saveId?: string } = {}) {
         </Suspense>
       );
     }
-    /** One pass over the selection; counting per folder was folders × Saves on every selection change. */
-    const counts = new Map<string, number>();
-    for (const id of saveIds) {
-      for (const folderId of memberships[id] ?? []) {
-        counts.set(folderId, (counts.get(folderId) ?? 0) + 1);
-      }
-    }
+    const counts = countFolderMemberships(saveIds, memberships);
     return (
       <Suspense fallback={null}>
         <SaveInspector

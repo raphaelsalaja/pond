@@ -1,0 +1,20 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build:pinned": {
+      "inputs": [
+        "Cargo.lock",
+        "Cargo.toml",
+        "crates/**",
+        "fonts/**",
+        "fonts.json",
+        "icons.json",
+        "patches/**",
+        "scripts/**",
+        "xeet.json"
+      ],
+      "outputs": ["$TURBO_ROOT$/apps/desktop/resources/render/**"]
+    }
+  }
+}

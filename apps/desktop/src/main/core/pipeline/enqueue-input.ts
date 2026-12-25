@@ -15,6 +15,11 @@ export interface EnqueueItem {
   listKinds?: Array<ListKind>;
 }
 
+/** When an import last checked the disk for Saves the index lacks, in epoch milliseconds. */
+export interface DiskCheck {
+  at: number;
+}
+
 export interface EnqueueOptions {
   trigger?: string;
   force?: boolean;
@@ -27,6 +32,8 @@ export interface EnqueueOptions {
   listKinds?: Array<ListKind>;
   /** Answers for the network when a short link needs its real address. */
   followShortLink?: FollowShortLink;
+  /** Shared by the links of one import. Without it, every new link checks the disk. */
+  diskCheck?: DiskCheck;
 }
 
 export interface EnqueueCandidate {

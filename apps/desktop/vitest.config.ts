@@ -1,7 +1,9 @@
 import { fileURLToPath } from "node:url";
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
+import { localMaxWorkers } from "../../tools/vitest/max-workers.ts";
 import { reachesBrowserTests } from "./browser-filter.ts";
+import { isolatedTests } from "./test/shared-worker.ts";
 
 const stub = (p: string) =>
   fileURLToPath(new URL(`./test/stubs/${p}`, import.meta.url));
@@ -38,6 +40,10 @@ const rendererTypeScriptTests = [
 ];
 
 const browserTests = "src/**/*.browser.test.{ts,tsx}";
+
+const nodeTests = "src/**/*.test.ts";
+const notNodeTests = [...rendererTypeScriptTests, browserTests];
+const isolatedNodeTests = isolatedTests(nodeTests, notNodeTests);
 
 /** Starting this project takes several times longer than most test files. */
 const usesBrowser = reachesBrowserTests(
@@ -91,6 +97,7 @@ export default defineConfig({
     },
   },
   test: {
+    maxWorkers: localMaxWorkers(),
     execArgv: [
       "--import",
       new URL("./test/exit-with-vitest.mjs", import.meta.url).href,
@@ -99,13 +106,17 @@ export default defineConfig({
       {
         test: {
           name: "node",
-          include: [
-            "src/**/*.test.ts",
-            "browser-filter.test.ts",
-            "start-chunk.test.ts",
-          ],
-          exclude: [...rendererTypeScriptTests, browserTests],
+          include: isolatedNodeTests,
           environment: "node",
+        },
+      },
+      {
+        test: {
+          name: "node-shared",
+          include: [nodeTests, "browser-filter.test.ts", "start-chunk.test.ts"],
+          exclude: [...notNodeTests, ...isolatedNodeTests],
+          environment: "node",
+          isolate: false,
         },
       },
       {

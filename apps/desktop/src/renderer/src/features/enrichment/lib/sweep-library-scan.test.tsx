@@ -28,6 +28,7 @@ let pageSizes: Array<number> = [];
 /** How many timers queued by earlier pages had run by the time each page was read. */
 let turnsBefore: Array<number> = [];
 let turns = 0;
+let pagesWithTasks = 0;
 let stop: () => void = () => {};
 
 beforeEach(async () => {
@@ -37,6 +38,7 @@ beforeEach(async () => {
   pageSizes = [];
   turnsBefore = [];
   turns = 0;
+  pagesWithTasks = 0;
   bridge.use({
     machinePace: async () => ({ thermal: "nominal", onBattery: false }),
     query: {
@@ -49,6 +51,7 @@ beforeEach(async () => {
         const size = params?.limit ?? 250;
         const cursor = params?.cursor;
         pageSizes.push(size);
+        if (!params?.withoutTasks) pagesWithTasks += 1;
         turnsBefore.push(turns);
         setTimeout(() => {
           turns += 1;
@@ -95,6 +98,7 @@ it("finds every Save in the Library, not only the rows the pool has paged in", a
   expect(queued.has(`textEmbedding:${library.at(-1)?.id}`)).toBe(true);
   expect([...pool.ids()].length).toBe(POOL_FIRST_PAGE);
   expect(Math.max(...pageSizes)).toBeLessThanOrEqual(POOL_FIRST_PAGE);
+  expect(pagesWithTasks).toBe(0);
 });
 
 it("lets the app catch up between pages", async () => {
