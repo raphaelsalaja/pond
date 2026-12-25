@@ -10,6 +10,13 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  # The build draws the Dock icons, so installing skips them.
+  POND_SKIP_DOCK_ICONS: "1"
+  # The macOS jobs install both architectures, which `pnpm exec` would
+  # otherwise take for an outdated install and repeat.
+  pnpm_config_verify_deps_before_run: "false"
+
 jobs:
   # Validates the tag and credentials once, then creates the draft release that
   # the platform jobs upload into in parallel, by id. Nothing is public until
@@ -160,10 +167,85 @@ jobs:
           echo "Draft release $ID"
           echo "id=$ID" >> "$GITHUB_OUTPUT"
 
-  macos:
+  # The checks run beside the builds, and `publish` waits for them.
+  verify:
     needs: draft
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Set up Turborepo Remote Cache
+        if: ${{ vars.TURBO_TEAM != '' }}
+        uses: vercel/setup-turborepo-remote-cache-action@v1.1.0
+        with:
+          team: ${{ vars.TURBO_TEAM }}
+
+      - name: Generated files are up to date
+        run: pnpm generate && git diff --exit-code
+
+      - name: Verify workspace
+        run: pnpm exec turbo run lint:repo architecture:check:repo knip:repo generate:check typecheck
+
+  # Posts on X, Threads and Bluesky draw through a WebAssembly build of
+  # upstream xeet with packages/render/patches/xeet applied. It is the same
+  # file for both Mac architectures. verify-binaries fails the pack when it is
+  # missing.
+  renderer:
+    needs: draft
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Fetch xeet and apply Pond's patches
+        run: node packages/render/scripts/fetch-xeet.mjs
+
+      - name: Build the post renderer
+        run: node packages/render/scripts/build.mjs --required
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: post-renderer
+          path: apps/desktop/resources/render
+          if-no-files-found: error
+          retention-days: 1
+
+  # One runner per architecture, so Apple notarizes both at the same time.
+  macos:
+    name: macos (${{ matrix.arch }})
+    needs: [draft, renderer]
     # icon.icon uses the Icon Composer 2.0 refractivity feature, which needs Xcode 27 actool.
     runs-on: xcode-27
+
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x64]
 
     permissions:
       contents: write
@@ -179,8 +261,8 @@ jobs:
           node-version-file: .nvmrc
 
       - name: Install dependencies
-        # electron-builder packages both Mac architectures in this job. Install
-        # both native dependency variants here without bloating normal dev/CI
+        # The runner needs its own native dependencies, and the x64 app needs
+        # the x64 ones. Install both here without bloating normal dev/CI
         # installs with every dependency's second architecture.
         run: pnpm install --frozen-lockfile --os=darwin --cpu=arm64 --cpu=x64
 
@@ -190,32 +272,17 @@ jobs:
         with:
           team: ${{ vars.TURBO_TEAM }}
 
-      - name: Generated files are up to date
-        run: pnpm generate && git diff --exit-code
-
-      - name: Install browser for UI tests
-        run: pnpm --filter @pond/ui exec playwright install chromium
-
-      - name: Verify workspace
-        run: pnpm exec turbo run lint:repo architecture:check:repo knip:repo generate:check typecheck
-
       - name: Build workspace
         run: pnpm build
 
-      # Posts on X, Threads and Bluesky draw through a WebAssembly build of
-      # upstream xeet with packages/render/patches/xeet applied.
-      # verify-binaries fails the pack when it is missing.
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v8
         with:
-          targets: wasm32-unknown-unknown
+          name: post-renderer
+          path: apps/desktop/resources/render
 
-      - name: Fetch xeet and apply Pond's patches
-        run: node packages/render/scripts/fetch-xeet.mjs
-
-      - name: Build the post renderer
-        run: node packages/render/scripts/build.mjs --required
-
+      # The runner is arm64, and both jobs build the same workspace.
       - name: Desktop end-to-end smoke
+        if: matrix.arch == 'arm64'
         run: pnpm --filter @pond/desktop smoke:desktop
 
       - name: Package macOS app
@@ -225,28 +292,39 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: pnpm --filter @pond/desktop dist:mac --publish never
+        run: pnpm --filter @pond/desktop dist:mac:${{ matrix.arch }} --publish never
 
-      - name: Build extension store zips
-        run: pnpm --filter @pond/extension zip:store
-
-      - name: Upload macOS app and extension zips to release
+      - name: Upload macOS app to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARCH: ${{ matrix.arch }}
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           DIST="apps/desktop/dist"
+          node scripts/upload-release-assets.mjs "${{ needs.draft.outputs.release-id }}" \
+            "$DIST/Pond-${VERSION}-${ARCH}.dmg" \
+            "$DIST/Pond-${VERSION}-${ARCH}.dmg.blockmap" \
+            "$DIST/Pond-${VERSION}-${ARCH}.zip" \
+            "$DIST/Pond-${VERSION}-${ARCH}.zip.blockmap"
+          cp "$DIST/latest-mac.yml" "$RUNNER_TEMP/latest-mac-${ARCH}.yml"
+
+      # `publish` joins the two into the latest-mac.yml electron-updater reads.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: latest-mac-${{ matrix.arch }}
+          path: ${{ runner.temp }}/latest-mac-${{ matrix.arch }}.yml
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Build and upload extension store zips
+        if: matrix.arch == 'arm64'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          pnpm --filter @pond/extension zip:store
+          VERSION="${GITHUB_REF_NAME#v}"
           OUT="apps/extension/.output"
           node scripts/upload-release-assets.mjs "${{ needs.draft.outputs.release-id }}" \
-            "$DIST/Pond-${VERSION}-arm64.dmg" \
-            "$DIST/Pond-${VERSION}-arm64.dmg.blockmap" \
-            "$DIST/Pond-${VERSION}-x64.dmg" \
-            "$DIST/Pond-${VERSION}-x64.dmg.blockmap" \
-            "$DIST/Pond-${VERSION}-arm64.zip" \
-            "$DIST/Pond-${VERSION}-arm64.zip.blockmap" \
-            "$DIST/Pond-${VERSION}-x64.zip" \
-            "$DIST/Pond-${VERSION}-x64.zip.blockmap" \
-            "$DIST/latest-mac.yml" \
             "$OUT/pond-extension-${VERSION}-chrome.zip" \
             "$OUT/pond-extension-${VERSION}-firefox.zip" \
             "$OUT/pond-extension-${VERSION}-sources.zip"
@@ -482,7 +560,7 @@ jobs:
             "$DIST/latest-linux-arm64.yml"
 
   publish:
-    needs: [draft, linux, linux-arm64, macos, windows]
+    needs: [draft, verify, linux, linux-arm64, macos, windows]
     runs-on: ubuntu-latest
 
     permissions:
@@ -521,6 +599,22 @@ jobs:
             echo "::error::Found $COUNT releases for $GITHUB_REF_NAME ($(tr '\n' ' ' <<<"$IDS")). Only draft $RELEASE_ID may exist: move any missing assets into it, delete the others, then rerun publish."
             exit 1
           fi
+
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: latest-mac-*
+          path: manifests
+          merge-multiple: true
+
+      - name: Upload the macOS update manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node scripts/merge-mac-manifests.mjs \
+            manifests/latest-mac-arm64.yml manifests/latest-mac-x64.yml latest-mac.yml
+          node scripts/upload-release-assets.mjs "$RELEASE_ID" latest-mac.yml
 
       - name: Verify release assets
         env:
