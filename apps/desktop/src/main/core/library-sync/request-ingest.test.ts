@@ -5,7 +5,7 @@ import { saves } from "@pond/schema/db";
 import Database from "better-sqlite3";
 import sharp from "sharp";
 import { expect, it } from "vitest";
-import { closeDb, getDb } from "../../db";
+import { closeDb, getDb, getGlobalDb } from "../../db";
 import { invalidatePaths, resolvePaths } from "../../paths";
 import { publishRequest } from "./publish-request";
 import { requestHandlers } from "./request-handlers";
@@ -80,6 +80,7 @@ it.skipIf(!nativeAvailable())(
       }
     } finally {
       closeDb();
+      (await getGlobalDb()).$raw.close();
       invalidatePaths();
       rmSync(dir, { recursive: true, force: true });
     }

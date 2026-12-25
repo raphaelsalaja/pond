@@ -28,7 +28,7 @@ import { app } from "electron";
 import sharp from "sharp";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { closeDb, initializePondSchema } from "../../../db";
+import { closeDb, getGlobalDb, initializePondSchema } from "../../../db";
 import { writeBundleJson } from "../../../lib/library-config";
 import { writeLibraryPointer } from "../../../lib/library-pointer";
 import { startNativeServer, stopNativeServer } from "../../../native/server";
@@ -56,7 +56,9 @@ beforeAll(() => {
   app.setPath("home", root);
   invalidatePaths();
   invalidatePrefs();
-  return () => {
+  return async () => {
+    if (existsSync(join(appData, "global.db")))
+      (await getGlobalDb()).$raw.close();
     app.setPath("userData", oldPath);
     app.setPath("home", oldHome);
     rmSync(root, { recursive: true, force: true });
