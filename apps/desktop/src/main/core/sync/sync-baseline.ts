@@ -115,6 +115,7 @@ export async function persistWatermark(
     newestId: string | null;
     total: number;
     resumeCursor?: string | null;
+    newPostsCursor?: string | null;
     continuation?: SyncContinuation | null;
     collectionsChecked?: boolean;
   },
@@ -125,7 +126,10 @@ export async function persistWatermark(
     lastError: null,
     knownCount: opts.total,
   };
-  if (opts.resumeCursor !== undefined) patch.resumeCursor = opts.resumeCursor;
+  if (opts.resumeCursor !== undefined) {
+    patch.resumeCursor = opts.resumeCursor;
+    patch.newPostsCursor = opts.newPostsCursor;
+  }
   if (opts.continuation !== undefined) patch.continuation = opts.continuation;
   if (opts.newestId) patch.highWaterMark = opts.newestId;
   if (opts.full) patch.lastFullSyncAt = lastSyncedAt;

@@ -179,9 +179,13 @@ export async function syncListSource(
   const plan = listHarvestPlan(source, scope);
   const accountSync = await getAccountSync(accountId);
   const { resumeCursor } = accountSync;
+  /** From the place of a fetch for new posts, a walk of the whole list would skip everything above it. */
+  const startsAtTop =
+    baseline.full && accountSync.newPostsCursor === resumeCursor;
   const resuming =
     (plan.primary || plan.collections !== null) &&
     (baseline.full || continuing) &&
+    !startsAtTop &&
     Boolean(resumeCursor);
   if (resuming) {
     log.info(
@@ -473,6 +477,7 @@ export async function syncListSource(
       newestId: null,
       total: baseline.total,
       resumeCursor: nextResumeCursor,
+      newPostsCursor: baseline.full ? null : nextResumeCursor,
       continuation,
       collectionsChecked,
     });
@@ -536,6 +541,7 @@ export async function syncListSource(
     newestId: resuming ? null : (fresh[0]?.sourceId ?? null),
     total: baseline.total + bulk.created,
     resumeCursor: nextResumeCursor,
+    newPostsCursor: baseline.full ? null : nextResumeCursor,
     continuation,
     collectionsChecked,
   });
