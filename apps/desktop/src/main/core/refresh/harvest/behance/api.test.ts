@@ -1,5 +1,5 @@
 import type { JsonValue } from "@pond/schema/json";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { readBehanceAppreciations } from "./api";
 import type { BehancePost } from "./api";
@@ -69,6 +69,15 @@ function serve(pages: Record<string, JsonValue>, viewer: JsonValue = VIEWER) {
 }
 
 describe("readBehanceAppreciations", () => {
+  /** Reads wait between pages; skip the wait. */
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setTimerTickMode("nextTimerAsync");
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("walks pages by endCursor for the signed-in user", async () => {
     const { post, bodies } = serve({
       first: page(

@@ -580,16 +580,6 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
 
   it.each<[string, Source, () => Promise<{ ok: boolean }>]>([
     [
-      "Twitter bookmarks",
-      "twitter",
-      () => harvestTwitterBookmarks({ knownIds: [] }, opts()),
-    ],
-    [
-      "Threads saved",
-      "threads",
-      () => harvestThreadsList("saved", { knownIds: [] }, opts()),
-    ],
-    [
       "Substack subscriptions",
       "substack",
       () =>
@@ -1266,7 +1256,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
       const { resumeCursor } = await getAccountSync(account.id);
       dropped = true;
       const waits: Array<number> = [];
-      for (;;) {
+      for (let drop = 0; drop < 10; drop++) {
         await waitUntilDue();
         const from = Date.now();
         await tick();

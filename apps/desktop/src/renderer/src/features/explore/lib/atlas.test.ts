@@ -122,9 +122,11 @@ describe("Explore atlas", () => {
       pageSize: 2048,
       maxPages: 16,
     });
+    let refused = 0;
     for (let card = 20_000; card < 100_000; card++) {
-      expect(pages.place(card, 0, 16, 12, 1)).not.toBeNull();
+      if (!pages.place(card, 0, 16, 12, 1)) refused += 1;
     }
+    expect(refused).toBe(0);
     expect(pages.stats.rejected).toBe(0);
     expect(pages.stats.pages).toBe(5);
     expect(pages.stats.bytes).toBe(80_000 * 16 * 16 * 4);
@@ -140,11 +142,13 @@ describe("Explore atlas", () => {
       maxPages: budget / (2048 * 2048 * 4),
     });
     /** Each frame brings 10,000 new cards into view at the 32 px tier, and the ones behind scroll away. */
+    let refused = 0;
     for (let frame = 1; frame <= 10; frame++) {
       for (let card = (frame - 1) * 10_000; card < frame * 10_000; card++) {
-        expect(pages.place(card, 1, 32, 32, frame)).not.toBeNull();
+        if (!pages.place(card, 1, 32, 32, frame)) refused += 1;
       }
     }
+    expect(refused).toBe(0);
     expect(pages.stats.peakBytes).toBeLessThanOrEqual(budget);
     expect(pages.stats.rejected).toBe(0);
     expect(pages.stats.evictions).toBeGreaterThan(0);

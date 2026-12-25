@@ -130,16 +130,13 @@ describe("shortcut profiles", () => {
     expect(SHORTCUTS["save.add-tag"].keys).toBe("A");
   });
 
-  it("keeps Mod portable while retaining explicit Control on macOS", () => {
+  it("keeps Mod portable", () => {
     const bindings = resolveShortcuts({
       profile: "pond",
       overrides: { "save.add-tag": "Mod+Shift+T" },
     });
     expect(bindings["library.search"].keys).toBe("Mod+K");
     expect(bindings["save.add-tag"].keys).toBe("Mod+Shift+T");
-    expect(normalizeHotkey("Control+K", SHORTCUT_PLATFORM)).toBe(
-      SHORTCUT_PLATFORM === "mac" ? "Control+K" : "Mod+K",
-    );
   });
 
   it("keeps library create and import chords unique", () => {

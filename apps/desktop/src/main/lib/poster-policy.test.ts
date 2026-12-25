@@ -8,7 +8,6 @@ import {
   posterRepairIndexes,
   remotePosterTargets,
   remotePosterUrl,
-  usesPlatformPoster,
   videoFilename,
 } from "./poster-policy";
 
@@ -30,15 +29,6 @@ function file(
   }
   return file;
 }
-
-describe("usesPlatformPoster", () => {
-  it("is true for sources whose posters are platform covers", () => {
-    expect(usesPlatformPoster("youtube")).toBe(true);
-    expect(usesPlatformPoster("instagram")).toBe(true);
-    expect(usesPlatformPoster("tiktok")).toBe(false);
-    expect(usesPlatformPoster(null)).toBe(false);
-  });
-});
 
 describe("media filenames", () => {
   it("numbers the first slot from 1", () => {

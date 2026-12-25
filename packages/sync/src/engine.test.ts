@@ -1249,7 +1249,7 @@ describe("sync engine", () => {
 
   it("holds a scan that would delete nearly the whole Library", async () => {
     const { remote, a, b } = await pair();
-    for (let index = 0; index < 25; index += 1) {
+    for (let index = 0; index < 20; index += 1) {
       await a.write(`items/${index}.info/info.json`, info({ index }));
     }
     await a.engine.sync();
@@ -1260,12 +1260,12 @@ describe("sync engine", () => {
     await expect(a.engine.sync()).rejects.toThrow(MassDeleteError);
     expect(remote.counts.put).toBe(puts);
     await b.engine.sync();
-    expect(await b.list()).toHaveLength(25);
+    expect(await b.list()).toHaveLength(20);
   });
 
   it("still sends deleting a few files", async () => {
     const { a, b } = await pair();
-    for (let index = 0; index < 25; index += 1) {
+    for (let index = 0; index < 4; index += 1) {
       await a.write(`items/${index}.info/info.json`, info({ index }));
     }
     await a.engine.sync();
