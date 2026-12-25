@@ -1,4 +1,4 @@
-import { MEDIA_TYPES, saves } from "@pond/schema/db";
+import { MEDIA_TYPES, saveFolders, saves } from "@pond/schema/db";
 import type { MediaType } from "@pond/schema/db";
 import { FIELD_DESCRIPTORS, fileExtension } from "@pond/schema/filters/fields";
 import { isAuxiliaryKind } from "@shared/save-file-names";
@@ -8,6 +8,7 @@ import { z } from "zod";
 import type {
   DuplicateStorageResult,
   FolderStorage,
+  LargestFile,
   LargestFilesResult,
   LargestSavesResult,
   StorageAttributionResult,
@@ -37,46 +38,13 @@ const SHARE_LIMIT = 12;
 const FOLDER_LIMIT = 24;
 const EXTENSION_FACETS = 40;
 
-const LIVE = sql`${saves.deletedAt} is null and ${saves.status} != 'skipped'`;
-const FILE_PATH = sql`json_extract(file.value, '$.path')`;
-const FILE_KIND = sql`coalesce(json_extract(file.value, '$.kind'), 'file')`;
-const FILE_SIZE = sql`json_extract(file.value, '$.size')`;
-const FILES = sql`${saves}, json_each(${saves.files}) as file`;
-/** Sums each Save's own `files[].size`, since `file_size` can hold only the first file. */
-const SAVE_BYTES = sql`(select sum(${FILE_SIZE}) from json_each(${saves.files}) as file where ${FILE_SIZE} > 0)`;
+const LIVE = and(isNull(saves.deletedAt), ne(saves.status, "skipped"));
 
-const ShareRows = z.array(
-  z.object({ key: z.string(), bytes: z.number(), saves: z.number() }),
+type ShareTotals = Map<string, { bytes: number; saves: number }>;
+
+const FolderTreeRows = z.array(
+  z.object({ rootId: z.string(), name: z.string(), folderId: z.string() }),
 );
-
-const FolderRows = z.array(
-  z.object({
-    id: z.string(),
-    name: z.string(),
-    bytes: z.number(),
-    saves: z.number(),
-  }),
-);
-
-const FileRows = z.array(
-  z.object({
-    saveId: z.string(),
-    saveTitle: z.string().nullable(),
-    saveUrl: z.string(),
-    fileIndex: z.number(),
-    path: z.string(),
-    kind: z.string(),
-    size: z.number(),
-  }),
-);
-
-const KindRows = z.array(z.object({ kind: z.string() }));
-
-const ExtensionRows = z.array(z.object({ extension: z.string() }));
-
-const TotalRow = z.object({ bytes: z.number(), saves: z.number() });
-
-const UnsizedRow = z.object({ files: z.number() });
 
 function isMediaType(value: string | null): value is MediaType {
   return MEDIA_TYPES.some((type) => type === value);
@@ -162,149 +130,198 @@ export function largestSaves(
   };
 }
 
+/** SQLite's `lower()` folds ASCII letters only. */
+function lowerAscii(text: string): string {
+  return text.replaceAll(/[A-Z]+/g, (letters) => letters.toLowerCase());
+}
+
+function compareText(left: string, right: string): number {
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
+}
+
 /** Ranks single files across Saves; only the file name leaves main, never its path on disk. */
 export function largestFiles(
   db: Db,
   input: LargestFilesInput,
 ): LargestFilesResult {
-  const filters: Array<SQL> = [LIVE, sql`${FILE_SIZE} > 0`];
   const search = input.search?.trim().toLowerCase();
-  if (search) {
-    filters.push(sql`instr(lower(${FILE_PATH}), ${search}) > 0`);
+  const direction = input.order === "smallest" ? 1 : -1;
+  const kinds = new Set<string>();
+  const extensions: ShareTotals = new Map();
+  const matches: Array<LargestFile> = [];
+  const rows = db
+    .select({
+      id: saves.id,
+      title: saves.title,
+      url: saves.url,
+      files: saves.files,
+    })
+    .from(saves)
+    .where(LIVE)
+    .all();
+  for (const row of rows) {
+    for (const [fileIndex, file] of row.files.entries()) {
+      if (!(file.size > 0)) continue;
+      const path = file.path ?? "";
+      const kind = file.kind ?? "file";
+      const extension = fileExtension(path);
+      kinds.add(kind);
+      if (extension !== null) addShare(extensions, extension, file.size);
+      if (search && !lowerAscii(path).includes(search)) continue;
+      if (input.kind && kind !== input.kind) continue;
+      if (input.extension && extension !== input.extension) continue;
+      matches.push({
+        saveId: row.id,
+        saveTitle: row.title,
+        saveUrl: row.url,
+        fileIndex,
+        name: fileName(path),
+        kind,
+        extension,
+        size: file.size,
+      });
+    }
   }
-  if (input.kind) {
-    filters.push(sql`${FILE_KIND} = ${input.kind}`);
-  }
-  if (input.extension) {
-    filters.push(sql`pond_file_extension(${FILE_PATH}) = ${input.extension}`);
-  }
-  const direction = input.order === "smallest" ? sql`asc` : sql`desc`;
-  const rows = FileRows.parse(
-    db.all(
-      sql`select ${saves.id} as saveId, ${saves.title} as saveTitle,
-        ${saves.url} as saveUrl, file.key as fileIndex,
-        coalesce(${FILE_PATH}, '') as path, ${FILE_KIND} as kind,
-        ${FILE_SIZE} as size
-      from ${FILES}
-      where ${sql.join(filters, sql` and `)}
-      order by size ${direction}, ${saves.id}, file.key
-      limit ${input.limit}`,
-    ),
-  );
-  const kinds = KindRows.parse(
-    db.all(
-      sql`select distinct ${FILE_KIND} as kind from ${FILES}
-      where ${LIVE} and ${FILE_SIZE} > 0
-      order by kind`,
-    ),
-  );
-  const extensions = ExtensionRows.parse(
-    db.all(
-      sql`select pond_file_extension(${FILE_PATH}) as extension from ${FILES}
-      where ${LIVE} and ${FILE_SIZE} > 0
-        and pond_file_extension(${FILE_PATH}) is not null
-      group by extension
-      order by sum(${FILE_SIZE}) desc
-      limit ${EXTENSION_FACETS}`,
-    ),
+  matches.sort(
+    (left, right) =>
+      direction * (left.size - right.size) ||
+      compareText(left.saveId, right.saveId) ||
+      left.fileIndex - right.fileIndex,
   );
   return {
-    files: rows.map((row) => ({
-      saveId: row.saveId,
-      saveTitle: row.saveTitle,
-      saveUrl: row.saveUrl,
-      fileIndex: row.fileIndex,
-      name: fileName(row.path),
-      kind: row.kind,
-      extension: fileExtension(row.path),
-      size: row.size,
-    })),
-    kinds: kinds.map((row) => row.kind),
-    extensions: extensions.map((row) => row.extension),
+    files: matches.slice(0, input.limit),
+    kinds: [...kinds].sort(),
+    extensions: topShares(extensions, EXTENSION_FACETS).map(
+      (share) => share.key,
+    ),
   };
 }
 
-function shares(db: Db, key: SQL): Array<StorageShare> {
-  return ShareRows.parse(
-    db.all(
-      sql`select ${key} as key, count(*) as saves, sum(${SAVE_BYTES}) as bytes
-      from ${saves}
-      where ${LIVE} and ${SAVE_BYTES} > 0 and coalesce(${key}, '') != ''
-      group by key
-      order by bytes desc
-      limit ${SHARE_LIMIT}`,
-    ),
-  );
+function addShare(totals: ShareTotals, key: string, bytes: number): void {
+  const total = totals.get(key);
+  if (total) {
+    total.bytes += bytes;
+    total.saves += 1;
+  } else {
+    totals.set(key, { bytes, saves: 1 });
+  }
+}
+
+/** Equal sizes rank by key, so the order never depends on which Save was read first. */
+function topShares(
+  totals: ShareTotals,
+  limit: number,
+  ties: "ascending" | "descending" = "descending",
+): Array<StorageShare> {
+  const direction = ties === "ascending" ? 1 : -1;
+  return Array.from(totals, ([key, total]) => ({ key, ...total }))
+    .sort(
+      (left, right) =>
+        right.bytes - left.bytes ||
+        direction * compareText(left.key, right.key),
+    )
+    .slice(0, limit);
 }
 
 /** A Save in two folders counts toward both, but toward its top-level folder only once. */
-function folderShares(db: Db): Array<FolderStorage> {
-  return FolderRows.parse(
+function folderShares(
+  db: Db,
+  saveBytes: ReadonlyMap<string, number>,
+): Array<FolderStorage> {
+  const tree = FolderTreeRows.parse(
     db.all(
-      sql`with recursive tree(root_id, folder_id) as (
-        select id, id from folders
+      sql`with recursive tree(root_id, name, folder_id) as (
+        select id, name, id from folders
         where parent_id is null or parent_id not in (select id from folders)
         union
-        select tree.root_id, folders.id
+        select tree.root_id, tree.name, folders.id
         from tree join folders on folders.parent_id = tree.folder_id
-      ),
-      members(root_id, save_id) as (
-        select distinct tree.root_id, save_folders.save_id
-        from tree join save_folders on save_folders.folder_id = tree.folder_id
-      ),
-      sized(id, bytes) as (
-        select ${saves.id}, ${SAVE_BYTES} from ${saves} where ${LIVE}
       )
-      select folders.id as id, folders.name as name,
-        count(*) as saves, sum(sized.bytes) as bytes
-      from members
-      join sized on sized.id = members.save_id
-      join folders on folders.id = members.root_id
-      where sized.bytes > 0
-      group by folders.id, folders.name
-      order by bytes desc
-      limit ${FOLDER_LIMIT}`,
+      select root_id as rootId, name, folder_id as folderId from tree`,
     ),
+  );
+  const roots = new Map(tree.map((row) => [row.folderId, row.rootId]));
+  const names = new Map(tree.map((row) => [row.rootId, row.name]));
+  const members = new Map<string, Set<string>>();
+  for (const { saveId, folderId } of db.select().from(saveFolders).all()) {
+    const rootId = roots.get(folderId);
+    if (!rootId) continue;
+    const counted = members.get(rootId);
+    if (counted) counted.add(saveId);
+    else members.set(rootId, new Set([saveId]));
+  }
+  const totals: ShareTotals = new Map();
+  for (const [rootId, saveIds] of members) {
+    for (const saveId of saveIds) {
+      const bytes = saveBytes.get(saveId);
+      if (bytes) addShare(totals, rootId, bytes);
+    }
+  }
+  return topShares(totals, FOLDER_LIMIT, "ascending").map(
+    ({ key, ...total }) => ({
+      id: key,
+      name: names.get(key) ?? "",
+      ...total,
+    }),
   );
 }
 
-/** Splits the bytes Saves record for their files by type, source, extension, and top-level folder. */
+/**
+ * Splits the bytes Saves record for their files by type, source, extension, and top-level folder.
+ * @remarks Reads the Library once and adds up in TypeScript. One SQL statement per split parsed every Save's `files` again each time.
+ */
 export function storageAttribution(db: Db): StorageAttributionResult {
-  const totals = TotalRow.parse(
-    db.get(
-      sql`select coalesce(sum(${FILE_SIZE}), 0) as bytes,
-        count(distinct ${saves.id}) as saves
-      from ${FILES}
-      where ${LIVE} and ${FILE_SIZE} > 0`,
-    ),
-  );
-  const unsized = UnsizedRow.parse(
-    db.get(
-      sql`select count(*) as files from ${FILES}
-      where ${LIVE} and coalesce(${FILE_SIZE} > 0, 0) = 0`,
-    ),
-  );
-  /** Grouped by position because `json_each` has its own `key` column, which shadows the alias. */
-  const extensions = ShareRows.parse(
-    db.all(
-      sql`select pond_file_extension(${FILE_PATH}) as key,
-        count(distinct ${saves.id}) as saves, sum(${FILE_SIZE}) as bytes
-      from ${FILES}
-      where ${LIVE} and ${FILE_SIZE} > 0
-        and pond_file_extension(${FILE_PATH}) is not null
-      group by 1
-      order by bytes desc
-      limit ${SHARE_LIMIT}`,
-    ),
-  );
+  const types: ShareTotals = new Map();
+  const sources: ShareTotals = new Map();
+  const extensions: ShareTotals = new Map();
+  const saveBytes = new Map<string, number>();
+  let totalBytes = 0;
+  let unsizedFiles = 0;
+  const rows = db
+    .select({
+      id: saves.id,
+      type: sql<string>`${filterProjection("type")}`,
+      source: sql<string>`${filterProjection("source")}`,
+      files: saves.files,
+    })
+    .from(saves)
+    .where(LIVE)
+    .all();
+  for (const row of rows) {
+    let bytes = 0;
+    /** `files[].size`, since `file_size` can hold only the first file. */
+    const extensionBytes = new Map<string, number>();
+    for (const file of row.files) {
+      if (!(file.size > 0)) {
+        unsizedFiles += 1;
+        continue;
+      }
+      bytes += file.size;
+      const extension = fileExtension(file.path ?? "");
+      if (extension === null) continue;
+      extensionBytes.set(
+        extension,
+        (extensionBytes.get(extension) ?? 0) + file.size,
+      );
+    }
+    if (!bytes) continue;
+    totalBytes += bytes;
+    saveBytes.set(row.id, bytes);
+    if (row.type) addShare(types, row.type, bytes);
+    if (row.source) addShare(sources, row.source, bytes);
+    for (const [extension, size] of extensionBytes) {
+      addShare(extensions, extension, size);
+    }
+  }
   return {
-    totalBytes: totals.bytes,
-    saves: totals.saves,
-    unsizedFiles: unsized.files,
-    types: shares(db, filterProjection("type")),
-    sources: shares(db, filterProjection("source")),
-    extensions,
-    folders: folderShares(db),
+    totalBytes,
+    saves: saveBytes.size,
+    unsizedFiles,
+    types: topShares(types, SHARE_LIMIT),
+    sources: topShares(sources, SHARE_LIMIT),
+    extensions: topShares(extensions, SHARE_LIMIT),
+    folders: folderShares(db, saveBytes),
   };
 }
 
