@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_SOURCE_SYNC_PREFS } from "@pond/schema/db";
-import type { ConnectedAccount, Source } from "@pond/schema/db";
+import type { ConnectedAccount, ListKind, Source } from "@pond/schema/db";
 import Database from "better-sqlite3";
 import { app, BrowserWindow, session } from "electron";
 import log from "electron-log/main.js";
@@ -39,6 +39,7 @@ import {
   stopSourceForSignIn,
   withSourceTaskLease,
 } from "../pipeline/source-admission";
+import { claimDueTasks } from "../pipeline/task-queue";
 import { invalidatePrefs, setPrefs } from "../prefs";
 import {
   harvestInstagramLikedList,
@@ -351,6 +352,40 @@ const savedCount = async () =>
     .prepare("SELECT COUNT(*) FROM saves WHERE deleted_at IS NULL")
     .pluck()
     .get();
+
+/** Fetches that found something to queue. */
+const queued = async () =>
+  (await getDb()).$raw
+    .prepare("SELECT COUNT(*) FROM queue_generations")
+    .pluck()
+    .get();
+
+const posts = (count: number, from = 0) =>
+  Array.from({ length: count }, (_, n) => `${1_000_000 + from + n}`);
+
+/** Fails the second stored group, as if Pond had quit after the first. The trigger goes with the connection. */
+const quitAfterFirstGroup = async () =>
+  (await getDb()).$raw.exec(
+    `CREATE TEMP TRIGGER quit BEFORE INSERT ON main.saves
+    WHEN EXISTS (SELECT 1 FROM main.sync_actions)
+    BEGIN SELECT RAISE(ABORT, 'Pond quit'); END`,
+  );
+
+/** Saves an earlier fetch finished. */
+async function seedSaves(
+  { id, source }: ConnectedAccount,
+  sourceIds: ReadonlyArray<string>,
+  savedAt = 1000,
+  listKind: ListKind = "saved",
+): Promise<void> {
+  (await getDb()).$raw
+    .prepare(
+      `INSERT INTO saves (id, source, source_id, url, account_id, status, list_kinds, saved_at)
+      SELECT 'save-' || value, ?, value, 'https://example.com/' || value, ?, 'complete', json_array(?), ?
+      FROM json_each(?)`,
+    )
+    .run(source, id, listKind, savedAt, JSON.stringify(sourceIds));
+}
 
 /** The minute tick, then whatever fetch it started. */
 async function tick(isOnline = () => true): Promise<void> {
@@ -887,6 +922,8 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
   });
 
   const pagesRead = () => sent.filter((url) => url.includes("/feed/saved/"));
+  const listPages = () =>
+    sent.filter((url) => /\/feed\/saved\/|\/graphql\//.test(url));
 
   describe("a list longer than the Source allows at once", () => {
     const HOUR = 3_600_000;
@@ -972,15 +1009,17 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
 
     /** Reads until the hourly budget runs out. Most of it is spent already, so a test needs few pages to get there. */
     async function readFirstPart({
-      forceFull = false,
       spent = 100,
+      ...options
+    }: Parameters<typeof syncAccount>[1] & {
+      spent?: number;
     } = {}): Promise<number> {
       const insert = (await getDb()).$raw.prepare(
         `INSERT INTO source_request_ledger (source, requested_at, permits)
         VALUES ('instagram', ?, 1)`,
       );
       for (let n = 1; n <= spent; n += 1) insert.run(Date.now() - n * 1000);
-      await drive(syncAccount(account.id, { forceFull }));
+      await drive(syncAccount(account.id, options));
       const read = pagesRead().length;
       expect(read).toBeGreaterThan(100 - spent);
       expect(read).toBeGreaterThan(10);
@@ -1408,6 +1447,309 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
       expect(pagesRead()).toHaveLength(pages);
       expect(pagesRead().length).toBeGreaterThan(read);
       expect(await savedCount()).toBe(pages * POSTS_PER_PAGE);
+    });
+
+    it("goes on after a scheduled fetch that ran out before the posts it knows", async () => {
+      await patchAccountSync(account.id, {
+        lastFullSyncAt: "2026-01-01T00:00:00.000Z",
+      });
+      pages = 60;
+      const known = Array.from({ length: 20 }, (_, page) => `p${page + 40}n0`);
+      await seedSaves(account, known);
+      await readFirstPart({ trigger: "cron", maxItems: 10 });
+      expect(await savedCount()).toBeLessThan(pages);
+      await waitUntilDue();
+      await tick();
+      expect(await savedCount()).toBe(pages);
+      expect(pagesRead()).toHaveLength(42);
+      expect(await getAccountSync(account.id)).toMatchObject({
+        resumeCursor: null,
+        continuation: null,
+      });
+    });
+  });
+
+  async function restart(): Promise<void> {
+    closeDb();
+    invalidatePrefs();
+    await track(source);
+    pass(3_600_000);
+  }
+
+  describe("a fetch for new posts", () => {
+    const POSTS_PER_PAGE = 20;
+    /** Every list newest first, as the site shows it. */
+    let saved: Array<string> = [];
+    let liked: Array<string> = [];
+    let account: ConnectedAccount;
+
+    /** One page of a list, in each site's own shape. */
+    function listReply(url: string) {
+      const list = url.includes("/Likes") ? liked : saved;
+      const at = Number(/["=]c(\d+)/.exec(decodeURIComponent(url))?.[1] ?? 0);
+      const ids = list.slice(at, at + POSTS_PER_PAGE);
+      const next =
+        at + POSTS_PER_PAGE < list.length ? `c${at + POSTS_PER_PAGE}` : null;
+      const user = { username: "maker", screen_name: "maker", name: "Maker" };
+      if (source === "instagram") {
+        return {
+          items: ids.map((code) => ({
+            media: { code, media_type: 1, user, caption: `Post ${code}` },
+          })),
+          more_available: next !== null,
+          next_max_id: next,
+        };
+      }
+      if (source === "threads") {
+        return {
+          edges: ids.map((code) => ({
+            node: { code, user, caption: `Post ${code}` },
+          })),
+          page_info: { has_next_page: next !== null, end_cursor: next },
+        };
+      }
+      const entries = ids.map((id) => ({
+        entryId: `tweet-${id}`,
+        content: {
+          entryType: "TimelineTimelineItem",
+          itemContent: {
+            __typename: "TimelineTweet",
+            tweet_results: {
+              result: {
+                __typename: "Tweet",
+                rest_id: id,
+                legacy: { id_str: id, full_text: `Post ${id}` },
+                core: { user_results: { result: { core: user } } },
+              },
+            },
+          },
+        },
+      }));
+      const cursor = { entryId: "cursor-bottom", content: { value: next } };
+      const instructions = [
+        {
+          type: "TimelineAddEntries",
+          entries: next ? [...entries, cursor] : entries,
+        },
+      ];
+      return { data: { bookmark_timeline_v2: { timeline: { instructions } } } };
+    }
+
+    async function connect(
+      next: Source,
+      listKinds: Array<ListKind> = ["saved"],
+    ): Promise<void> {
+      await track(next);
+      site = {
+        name: next,
+        source: next,
+        read: async () => ({ ok: true }),
+        globals: {
+          __pondBookmarksRequest: { url: "/graphql/a/Bookmarks" },
+          __pondLikesRequest: { url: "/graphql/a/Likes" },
+          scrollBy(this: typeof globalThis) {
+            const request = { url: "/graphql/query", method: "GET" };
+            Object.assign(this, { __pondThreadsSavedRequest: request });
+          },
+        },
+        reply: () => listReply(sent.at(-1) ?? ""),
+      };
+      account = await createAccount({
+        source: next,
+        handle: "reader",
+        identityKey: "42",
+        sync: {
+          ...DEFAULT_SOURCE_SYNC_PREFS,
+          lastFullSyncAt: "2026-01-01T00:00:00.000Z",
+          tweetLinksRepairedAt: "2026-01-01T00:00:00.000Z",
+          importScope: { listKinds },
+        },
+      });
+    }
+
+    /** A long import saves the newest part first, so the oldest posts have the latest `savedAt`. */
+    async function importInTwoParts(ids: Array<string>): Promise<void> {
+      await seedSaves(account, ids.slice(0, 400), 1000);
+      await seedSaves(account, ids.slice(400), 2000);
+    }
+
+    /** What an every-few-hours fetch runs. */
+    const scheduled = () =>
+      drive(syncAccount(account.id, { trigger: "cron", maxItems: 150 }));
+
+    beforeEach(() => {
+      stepClock();
+      answered = Number.POSITIVE_INFINITY;
+      cookies = ["sessionid", "ds_user_id"].map((name) => ({
+        name,
+        value: "42",
+        domain: ".instagram.com",
+      }));
+      saved = [];
+      liked = [];
+    });
+
+    it.each<Source>(["instagram", "twitter", "threads"])(
+      "stops after two known pages of a large %s import",
+      async (next) => {
+        await connect(next);
+        saved = posts(2000);
+        await importInTwoParts(saved);
+        await drive(syncAccount(account.id));
+        expect(listPages()).toHaveLength(2);
+        expect(await queued()).toBe(0);
+      },
+    );
+
+    it("stops after two known pages when every Save has the same date", async () => {
+      await connect("instagram");
+      saved = posts(2000);
+      await seedSaves(account, saved, 1000);
+      /** Full statistics let the planner read by date, which leaves the order of equal dates to the Save ID. */
+      (await getDb()).$raw.exec("PRAGMA analysis_limit = 0; ANALYZE");
+      await drive(syncAccount(account.id));
+      expect(listPages()).toHaveLength(2);
+      expect(await queued()).toBe(0);
+    });
+
+    it.each<Source>(["instagram", "twitter", "threads"])(
+      "saves all 300 new %s posts from one scheduled fetch",
+      async (next) => {
+        await connect(next);
+        saved = posts(360);
+        await seedSaves(account, saved.slice(300));
+        await scheduled();
+        expect(await savedCount()).toBe(360);
+        expect(listPages()).toHaveLength(17);
+      },
+    );
+
+    it("saves every new post after Pond quits while it reads the list", async () => {
+      await connect("instagram");
+      saved = posts(310);
+      await seedSaves(account, saved.slice(250));
+      const reading = scheduled();
+      await until(() => listPages().length > 3);
+      cancelAllSyncs();
+      await reading;
+      expect(await savedCount()).toBe(60);
+      await restart();
+      await scheduled();
+      expect(await savedCount()).toBe(310);
+    });
+
+    it.each<Source>(["instagram", "twitter", "threads"])(
+      "saves the rest after Pond quits while it stores new %s posts",
+      async (next) => {
+        await connect(next);
+        saved = posts(310);
+        await seedSaves(account, saved.slice(250));
+        await quitAfterFirstGroup();
+        await scheduled();
+        const stored = Number(await savedCount());
+        expect(stored).toBeGreaterThan(60);
+        expect(stored).toBeLessThan(310);
+        await restart();
+        await scheduled();
+        expect(await savedCount()).toBe(310);
+      },
+    );
+
+    it.each<Source>(["instagram", "twitter", "threads"])(
+      "downloads the newest posts of a first %s import first",
+      async (next) => {
+        await connect(next);
+        await patchAccountSync(account.id, { lastFullSyncAt: null });
+        saved = posts(300);
+        await drive(syncAccount(account.id));
+        expect(await savedCount()).toBe(300);
+        const claimed = await claimDueTasks({
+          owner: "test",
+          limit: 5,
+          availableInteractive: 0,
+          availableBackground: 5,
+          availableByOp: { harvest_metadata: 5 },
+        });
+        const sourceId = (await getDb()).$raw
+          .prepare("SELECT source_id FROM saves WHERE id = ?")
+          .pluck();
+        expect(claimed.map((task) => sourceId.get(task.saveId))).toEqual(
+          saved.slice(0, 5),
+        );
+      },
+    );
+
+    it.each<Source>(["instagram", "twitter", "threads"])(
+      "saves the rest after Pond quits while it stores a first %s import",
+      async (next) => {
+        await connect(next);
+        await patchAccountSync(account.id, { lastFullSyncAt: null });
+        saved = posts(300);
+        await quitAfterFirstGroup();
+        await drive(syncAccount(account.id));
+        const stored = Number(await savedCount());
+        expect(stored).toBeGreaterThan(0);
+        expect(stored).toBeLessThan(300);
+        await restart();
+        await scheduled();
+        expect(await savedCount()).toBe(300);
+      },
+    );
+
+    it("saves a new Like beside a large list of bookmarks", async () => {
+      await connect("twitter", ["saved", "liked"]);
+      saved = posts(2000);
+      await importInTwoParts(saved);
+      const [like, ...older] = posts(41, 5000);
+      liked = [`${like}`, ...older];
+      await seedSaves(account, older, 1000, "liked");
+      await scheduled();
+      expect(await savedCount()).toBe(2041);
+      expect(listPages()).toHaveLength(5);
+    });
+
+    it("knows a split post and a trashed one however long ago they were saved", async () => {
+      await connect("instagram");
+      saved = posts(2000);
+      await importInTwoParts(saved);
+      const { $raw } = await getDb();
+      const [, split, , trashed] = saved;
+      const raw = JSON.stringify({ split: { sourceId: split } });
+      $raw
+        .prepare(
+          `UPDATE saves SET source_id = source_id || ' 3f9a1c', raw_json = ?, raw_slim = ?
+          WHERE source_id = ?`,
+        )
+        .run(raw, raw, split);
+      $raw
+        .prepare("UPDATE saves SET deleted_at = 1 WHERE source_id = ?")
+        .run(trashed);
+      await scheduled();
+      expect(await savedCount()).toBe(1999);
+      expect(listPages()).toHaveLength(2);
+      expect(await queued()).toBe(0);
+    });
+
+    it("heals a failed Save on the first page of a large list", async () => {
+      await connect("instagram");
+      saved = posts(2000);
+      await importInTwoParts(saved);
+      const { $raw } = await getDb();
+      $raw
+        .prepare("UPDATE saves SET status = 'failed' WHERE source_id = ?")
+        .run(saved[2]);
+      const messages: Array<string | undefined> = [];
+      const unsubscribe = subscribeToSyncStatus(({ message }) =>
+        messages.push(message),
+      );
+      await scheduled();
+      unsubscribe();
+      expect(messages.at(-1)).toBe("Queued 0 new + recovered 1.");
+      expect(
+        $raw
+          .prepare("SELECT status, title FROM saves WHERE source_id = ?")
+          .get(saved[2]),
+      ).toEqual({ status: "ingesting", title: `Post ${saved[2]}` });
     });
   });
 

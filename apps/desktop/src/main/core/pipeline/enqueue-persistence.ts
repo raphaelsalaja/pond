@@ -49,11 +49,15 @@ export interface EnqueuePersistence {
     bundle: EnqueueBundle,
     recordArrivals: RecordArrivals,
   ): SyncAction | undefined;
-  /** Returns the actions of the Saves it inserted, leaving out any another caller saved first. */
+  /**
+   * Returns the actions of the Saves it inserted, in the order given, leaving out any another caller saved first.
+   * Commits the last group first when `lastGroupFirst` is set; see `storeOldestFirst` in the enqueue options.
+   */
   insertBundles(
     bundles: Array<EnqueueBundle>,
     groupSize: number,
     recordArrivals: RecordArrivals,
+    lastGroupFirst?: boolean,
   ): Promise<Array<SyncAction>>;
 }
 
@@ -221,15 +225,18 @@ export async function openEnqueuePersistence(): Promise<EnqueuePersistence> {
     insertBundle(bundle, recordArrivals) {
       return insertNewBundles(db, [bundle], recordArrivals)[0];
     },
-    async insertBundles(bundles, groupSize, recordArrivals) {
-      const insertedActions: Array<SyncAction> = [];
-      for (const group of chunk(bundles, groupSize)) {
-        insertedActions.push(...insertNewBundles(db, group, recordArrivals));
+    async insertBundles(bundles, groupSize, recordArrivals, lastGroupFirst) {
+      const groups = chunk(bundles, groupSize);
+      if (lastGroupFirst) groups.reverse();
+      const insertedActions: Array<Array<SyncAction>> = [];
+      for (const group of groups) {
+        insertedActions.push(insertNewBundles(db, group, recordArrivals));
         await new Promise<void>((resolve) => {
           setImmediate(resolve);
         });
       }
-      return insertedActions;
+      if (lastGroupFirst) insertedActions.reverse();
+      return insertedActions.flat();
     },
   };
 }

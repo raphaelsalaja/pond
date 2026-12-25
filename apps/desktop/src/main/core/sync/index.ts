@@ -321,14 +321,7 @@ export async function syncAccount(
       await syncMymind(account, controller.signal, ev, opts.maxItems);
     } else if (listSync) {
       await runListWalk(walk, () =>
-        listSync(
-          account,
-          controller.signal,
-          ev,
-          opts.maxItems,
-          opts.forceFull,
-          continuing,
-        ),
+        listSync(account, controller.signal, ev, opts.forceFull, continuing),
       );
     } else {
       await patchAccountSync(accountId, { lastError: "unsupported" });

@@ -4,14 +4,12 @@ import type {
   SourceSyncPrefs,
   SyncContinuation,
 } from "@pond/schema/db";
-import { and, count, desc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, count, eq, isNull, or, sql } from "drizzle-orm";
 import { getDb } from "../../db";
 import { knownIdsForFetch, trashedBaselineWhere } from "../deleted-sources";
 import { getAccountSync, patchAccountSync } from "./accounts";
 
 export { patchAccountSync } from "./accounts";
-
-const RECENT_KNOWN_WINDOW = 1500;
 
 export interface SyncBaseline {
   knownIds: Set<string>;
@@ -51,7 +49,7 @@ export function syncBaselineWhere(
   );
 }
 
-export async function loadAllKnownIds(
+async function loadAllKnownIds(
   account: Pick<ConnectedAccount, "id" | "source">,
 ): Promise<Set<string>> {
   const db = await getDb();
@@ -66,29 +64,10 @@ export async function loadSyncBaseline(
   account: ConnectedAccount,
   forceFull: boolean,
 ): Promise<SyncBaseline> {
-  const db = await getDb();
   const cfg = await getAccountSync(account.id);
   const full = forceFull || cfg.lastFullSyncAt === null;
-  let liveIds: Set<string>;
-  let total: number;
-  if (full) {
-    liveIds = await loadAllKnownIds(account);
-    total = liveIds.size;
-  } else {
-    const rows = await db
-      .select(knownIdColumns)
-      .from(saves)
-      .where(syncBaselineWhere(account))
-      .orderBy(desc(saves.savedAt))
-      .limit(RECENT_KNOWN_WINDOW);
-    liveIds = knownIdsFromRows(rows);
-    const totalRow = db
-      .select({ c: count() })
-      .from(saves)
-      .where(syncBaselineWhere(account))
-      .get();
-    total = totalRow?.c ?? liveIds.size;
-  }
+  const liveIds = await loadAllKnownIds(account);
+  const total = full ? liveIds.size : await countSavesForAccount(account);
   /** Fetch Older Saves keeps the live set, so an explicit full walk can import a deleted source again. */
   const dismissedIds = forceFull
     ? new Set<string>()
