@@ -15,6 +15,16 @@ public protocol StateStore: AnyObject, Sendable {
   func pathsWithTagIDs(_ ids: Set<String>) throws -> [String]
   func cursor(_ device: String) throws -> Int
   func setCursor(_ device: String, _ seq: Int) throws
+  /// Paths that were read as changed and aren't indexed yet, so a refresh that stops early leaves them for the next one.
+  func unindexed() throws -> Set<String>
+  /// Call it in the transaction that moves the cursor past `paths`. It keeps nothing until a first
+  /// full pass is done, because until then every path is indexed anyway. A path already there is left as it is.
+  func addUnindexed(_ paths: Set<String>) throws
+  /// Marks a path that couldn't be read. It stays unindexed.
+  func markUnreadable(_ path: String) throws
+  /// The unindexed paths that couldn't be read, the one tried longest ago first.
+  func unreadable() throws -> [String]
+  func clearUnindexed(_ paths: Set<String>) throws
   func transaction<T>(_ run: () throws -> T) throws -> T
 }
 
@@ -38,6 +48,8 @@ public final class MemoryState: StateStore, @unchecked Sendable {
   private var entries: [String: Entry] = [:]
   private var headsByPath: [String: [String]] = [:]
   private var cursors: [String: Int] = [:]
+  private var unindexedPaths = Set<String>()
+  private var unreadablePaths: [String] = []
 
   public init() {}
 
@@ -50,6 +62,20 @@ public final class MemoryState: StateStore, @unchecked Sendable {
   public func headPaths() -> [String] { Array(headsByPath.keys) }
   public func cursor(_ device: String) -> Int { cursors[device] ?? 0 }
   public func setCursor(_ device: String, _ seq: Int) { cursors[device] = seq }
+  public func unindexed() -> Set<String> { unindexedPaths }
+  public func addUnindexed(_ paths: Set<String>) {
+    if metaValues["indexed"] == "1" { unindexedPaths.formUnion(paths) }
+  }
+  public func markUnreadable(_ path: String) {
+    unindexedPaths.insert(path)
+    unreadablePaths.removeAll { $0 == path }
+    unreadablePaths.append(path)
+  }
+  public func unreadable() -> [String] { unreadablePaths }
+  public func clearUnindexed(_ paths: Set<String>) {
+    unindexedPaths.subtract(paths)
+    unreadablePaths.removeAll { paths.contains($0) }
+  }
   public func transaction<T>(_ run: () throws -> T) throws -> T { try run() }
 }
 

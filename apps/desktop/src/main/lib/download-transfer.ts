@@ -5,7 +5,6 @@ import type {
   DownloadTransfer,
   ReportDownloadActivity,
 } from "@shared/download-activity";
-import { noteSiteAnswered } from "../core/pipeline/connection";
 
 export interface TransferOptions {
   signal?: AbortSignal;
@@ -163,7 +162,6 @@ export async function fetchDownload(
       signal,
     });
     resetIdleTimer();
-    noteSiteAnswered(startedAt, response.url || args.url);
     const mime = response.headers.get("content-type")?.split(";")[0]?.trim();
     transfer.request = {
       method: "GET",

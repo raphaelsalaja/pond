@@ -44,3 +44,22 @@ export function tryDecodeFrame(buf: Buffer): DecodeFrame {
     return { status: "invalid", error: "invalid" };
   }
 }
+
+/** Reads one frame from a socket. A large message arrives in hundreds of pieces, so they are joined only once the last one is here. */
+export function createFrameReader(): (chunk: Buffer) => DecodeFrame {
+  let chunks: Array<Buffer> = [];
+  let received = 0;
+  let needed = 4;
+  return (chunk) => {
+    chunks.push(chunk);
+    received += chunk.length;
+    if (received < needed) return { status: "need-more" };
+    const joined = Buffer.concat(chunks);
+    const decoded = tryDecodeFrame(joined);
+    if (decoded.status === "need-more") {
+      chunks = [joined];
+      needed = 4 + joined.readUInt32LE(0);
+    }
+    return decoded;
+  };
+}

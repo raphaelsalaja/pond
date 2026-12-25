@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Source } from "@pond/schema/db";
 import Database from "better-sqlite3";
-import { app, net } from "electron";
+import { app } from "electron";
 import {
   afterAll,
   beforeAll,
@@ -50,8 +50,6 @@ const waits: Array<number> = [];
 let pauseEndsAt = 0;
 /** While true, the site leaves each page waiting for `answer`. */
 let holding = false;
-/** While true, every request is cut off, as in an outage. */
-let unreachable = false;
 const held: Array<ServerResponse> = [];
 
 function answer(res: ServerResponse, status: number): void {
@@ -60,7 +58,6 @@ function answer(res: ServerResponse, status: number): void {
 }
 
 const site = createServer((req, res) => {
-  if (unreachable) return void res.destroy();
   if (!req.url?.startsWith("/post/")) return answer(res, 404);
   waits.push((Date.now() - pauseEndsAt) / 1000);
   if (holding) held.push(res);
@@ -236,23 +233,6 @@ describe.skipIf(!nativeSqliteAvailable())("the probe after a pause", () => {
     resumeReconciler();
     await pass(MINUTE_MS);
     expect(await gate("pinterest")).toEqual({ state: "closed", reason: null });
-  });
-
-  it("starts every Save within a minute of the connection returning when an outage cuts it off", async () => {
-    await pauseThenProbe("arena");
-    Object.assign(net, { isOnline: () => false });
-    unreachable = true;
-    for (const res of held.splice(0)) res.destroy();
-    holding = false;
-    await pass(2 * MINUTE_MS);
-    expect(await gate("arena")).toMatchObject({ state: "open" });
-
-    Object.assign(net, { isOnline: () => true });
-    unreachable = false;
-    waits.length = 0;
-    await pass(MINUTE_MS);
-    expect(await gate("arena")).toEqual({ state: "closed", reason: null });
-    expect(waits).toHaveLength(SAVES);
   });
 
   it("pauses the source again when it fails", async () => {

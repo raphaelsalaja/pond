@@ -35,11 +35,6 @@ function backoffFor(attempts: number, random: () => number): number {
   return Math.max(1000, Math.round(base + jitter));
 }
 
-/** Failures worth retrying, including any error a worker didn't classify. */
-export function isTransientFailure(cause: unknown): boolean {
-  return cause instanceof TransientError || !(cause instanceof ExtractorError);
-}
-
 export function classifyError(
   cause: unknown,
   ctx: { attempts: number; maxAttempts: number },
@@ -86,7 +81,9 @@ export function classifyError(
       deferredReason: null,
     };
   }
-  if (isTransientFailure(cause)) {
+  const isTransient =
+    cause instanceof TransientError || !(cause instanceof ExtractorError);
+  if (isTransient) {
     const nextAttempts = ctx.attempts + 1;
     if (nextAttempts >= ctx.maxAttempts) {
       return {

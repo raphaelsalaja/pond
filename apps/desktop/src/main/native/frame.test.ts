@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  createFrameReader,
   encodeFrame,
   encodeReplyFrame,
   MAX_NATIVE_MSG,
@@ -60,5 +61,48 @@ describe("native frame", () => {
       status: "ok",
       value: { ok: false, error: "too_large" },
     });
+  });
+});
+
+function readInPieces(bytes: Buffer, size: number) {
+  const read = createFrameReader();
+  const answers = [];
+  for (let at = 0; at < bytes.length; at += size) {
+    answers.push(read(bytes.subarray(at, at + size)));
+  }
+  return answers;
+}
+
+describe("reading a frame in pieces", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([1, 3, 4, 5, 4096])("decodes pieces of %i bytes", (size) => {
+    const message = { ok: true, data: { text: "é".repeat(50) } } as const;
+    const answers = readInPieces(encodeFrame(message), size);
+    expect(answers.pop()).toEqual({ status: "ok", value: message });
+    expect(answers.every(({ status }) => status === "need-more")).toBe(true);
+  });
+
+  it("joins the pieces of a large message once", () => {
+    const bytes = encodeFrame({
+      ok: true,
+      data: { image: "x".repeat(2_000_000) },
+    });
+    const join = vi.spyOn(Buffer, "concat");
+    expect(readInPieces(bytes, 8192).pop()).toMatchObject({ status: "ok" });
+    /** Once for the header and once for the whole message. */
+    expect(join).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses a bad size as soon as the header is here", () => {
+    const header = Buffer.alloc(5);
+    header.writeUInt32LE(MAX_NATIVE_MSG + 1, 0);
+    expect(readInPieces(header, 1).map(({ status }) => status)).toEqual([
+      "need-more",
+      "need-more",
+      "need-more",
+      "invalid",
+      "invalid",
+    ]);
   });
 });

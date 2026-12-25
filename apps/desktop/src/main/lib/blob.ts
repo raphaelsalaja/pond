@@ -8,7 +8,6 @@ import {
 } from "@shared/save-file-names";
 import log from "electron-log/main.js";
 import pLimit from "p-limit";
-import { noteSiteAnswered } from "../core/pipeline/connection";
 import {
   DownloadSizeError,
   fetchDownload,
@@ -346,7 +345,6 @@ async function fetchSmallImageToTxFile(
   baseName: string,
   fetcher: typeof fetch = fetch,
 ): Promise<SmallImageOutcome> {
-  const startedAt = Date.now();
   let res: Response;
   try {
     res = await fetcher(imageUrl, {
@@ -357,7 +355,6 @@ async function fetchSmallImageToTxFile(
     log.warn(`[pond blob] ${baseName} fetch failed`, imageUrl, error);
     return { miss: "transient" };
   }
-  noteSiteAnswered(startedAt, res.url || imageUrl);
   if (!res.ok) {
     log.warn(`[pond blob] ${baseName} non-2xx`, res.status, imageUrl);
     if (res.status === 404 || res.status === 410) return ABSENT;

@@ -9,7 +9,6 @@ import { commitSaveIngestEvent, toErrorInfo } from "../../lib/wide-event";
 import { persistSave } from "../persist-save";
 import { listAccountsForSource, patchAccountSync } from "../sync/accounts";
 import { emit } from "../sync/sync-status";
-import { lostConnectionSince, needsConnection } from "./connection";
 import {
   AuthRequiredError,
   ChallengedError,
@@ -28,11 +27,10 @@ import {
 import {
   metrics,
   NON_FATAL_OPS,
-  TaskLeaseExpiredError,
   WorkerWatchdogError,
 } from "./reconciler-config";
 import type { DueTask, LibrarySwitchInterrupt } from "./reconciler-config";
-import { classifyError, isTransientFailure } from "./retry-policy";
+import { classifyError } from "./retry-policy";
 import { endSourceProbe, stopSourceForSignIn } from "./source-admission";
 import { isSourceTask } from "./source-tasks";
 import { FinalizeIncompleteError } from "./workers/finalize";
@@ -133,17 +131,6 @@ export function countsTowardSourceBreaker(cause: unknown): boolean {
   );
 }
 
-/** Says nothing about the Save or its site. A lease that expired in a crash still counts, or that task could crash Pond forever. */
-function failedOffline(task: DueTask, cause: unknown): boolean {
-  return (
-    needsConnection(task) &&
-    isTransientFailure(cause) &&
-    !(cause instanceof TaskLeaseExpiredError) &&
-    task.startedAt !== null &&
-    lostConnectionSince(task.startedAt.getTime())
-  );
-}
-
 export async function handleFailure(
   task: DueTask,
   cause: unknown,
@@ -157,8 +144,7 @@ export async function handleFailure(
       settled: false,
     };
   }
-  /* Back in the queue as it was: no attempt used, and nothing counted against the Source. */
-  if (isLibrarySwitchInterrupt(cause) || failedOffline(task, cause)) {
+  if (isLibrarySwitchInterrupt(cause)) {
     const db = await getDb();
     const now = new Date();
     const result = db

@@ -1,7 +1,6 @@
 import mime from "mime-types";
 import { fileNameOf } from "../../../../lib/download-transfer";
 import { browserUserAgent } from "../../../refresh/web-page-renderer";
-import { noteSiteAnswered } from "../../connection";
 import { RateLimitedError, TerminalError, TransientError } from "../errors";
 import { convertTextDocument } from "./text-document";
 import type { TextDocument } from "./text-document";
@@ -48,7 +47,6 @@ export async function fetchHtml(
 ): Promise<FetchHtmlSuccess | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  const startedAt = Date.now();
   let res: Response;
   try {
     res = await request(url, {
@@ -76,7 +74,6 @@ export async function fetchHtml(
     clearTimeout(timer);
   }
 
-  noteSiteAnswered(startedAt, res.url || url);
   if (res.status === 403) return null;
   if (res.status === 429) {
     throw new RateLimitedError(

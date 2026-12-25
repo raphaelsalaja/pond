@@ -1,12 +1,11 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CANCEL_REASON, OPS, saves, tasks } from "@pond/schema/db";
-import type { ConnectedAccount, Op, Source } from "@pond/schema/db";
+import { CANCEL_REASON } from "@pond/schema/db";
+import type { ConnectedAccount, Source } from "@pond/schema/db";
 import { syncConfigFor } from "@pond/schema/sources";
 import Database from "better-sqlite3";
-import { eq } from "drizzle-orm";
-import { app, net } from "electron";
+import { app } from "electron";
 import {
   afterAll,
   afterEach,
@@ -21,12 +20,7 @@ import { closeDb, getDb, getGlobalDb } from "../../db";
 import { invalidatePaths, resolvePaths } from "../../paths";
 import { invalidatePrefs } from "../prefs";
 import { createAccount, getAccountSync } from "../sync/accounts";
-import {
-  AuthRequiredError,
-  RateLimitedError,
-  TransientError,
-} from "./extractors/errors";
-import { fetchHtml } from "./extractors/sources/web-fetch";
+import { AuthRequiredError, RateLimitedError } from "./extractors/errors";
 import {
   createRetryGeneration,
   retryStrandedCompleteSaves,
@@ -35,19 +29,9 @@ import {
 import {
   acquire,
   markAtRisk,
-  pauseSource,
   report,
-  resumeSource,
   sourcePausedUntil,
 } from "./rate-governor";
-import {
-  cancelSaveIngest,
-  kickReconciler,
-  resumeReconcilerAfterSuspend,
-  startReconciler,
-  suspendReconciler,
-} from "./reconciler";
-import { POLL_INTERVAL_MS, WORKERS } from "./reconciler-config";
 import {
   claimSourceProbe,
   noteDurableSourceFailure,
@@ -57,7 +41,6 @@ import {
   transitionSourceGate,
   withSourceTaskLease,
 } from "./source-admission";
-import { maxAttemptsFor } from "./specs";
 import {
   claimDueTasks,
   recoverExpiredLeases,
@@ -839,300 +822,5 @@ describe.skipIf(!nativeSqliteAvailable())("source sign-in stop", () => {
     expect((await claimHarvests(4)).map((task) => task.saveId)).toEqual([
       "twitter-1",
     ]);
-  });
-});
-
-const MINUTE_MS = 60_000;
-const DOWNLOADS = [
-  "harvest_metadata",
-  "fetch_blobs",
-  "archive_page",
-  "fetch_video_ytdlp",
-] as const;
-
-/** `drops` counts the times open requests were cut off. */
-const network = { online: true, reachable: true, drops: 0, slowMs: 0 };
-const deadSites = new Set<string>();
-let runs: Array<{ saveId: string; at: number }> = [];
-
-async function request(saveId: string): Promise<Response> {
-  runs.push({ saveId, at: Date.now() });
-  const { reachable, drops } = network;
-  if (reachable && network.slowMs > 0) {
-    await new Promise((resolve) => {
-      setTimeout(resolve, network.slowMs);
-    });
-  }
-  if (!reachable || network.drops > drops || deadSites.has(saveId))
-    throw new TransientError("site unreachable");
-  return new Response("<title>Saved</title>");
-}
-
-/** Every download asks for its page the way a web Save does, so an answer means the same here as in Pond. */
-async function download(saveId: string): Promise<void> {
-  await fetchHtml(`https://${saveId}.example.com/`, () => request(saveId));
-}
-
-function setConnected(connected: boolean): void {
-  network.online = connected;
-  network.reachable = connected;
-  if (!connected) network.drops += 1;
-}
-
-const realImmediate = setImmediate;
-
-async function advance(ms: number): Promise<void> {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    await vi.advanceTimersByTimeAsync(
-      Math.min(POLL_INTERVAL_MS, end - Date.now()),
-    );
-    await new Promise((resolve) => {
-      realImmediate(resolve);
-    });
-  }
-}
-
-async function queue(id: string, op: Op, source: Source = "web") {
-  const db = await getDb();
-  const now = new Date();
-  db.insert(saves)
-    .values({
-      id,
-      source,
-      sourceId: id,
-      url: `https://${id}.example.com/`,
-      status: "ingesting",
-    })
-    .run();
-  db.insert(tasks)
-    .values({
-      id: `${id}-task`,
-      saveId: id,
-      source,
-      op,
-      maxAttempts: maxAttemptsFor(op),
-      nextRunAt: now,
-      createdAt: now,
-    })
-    .run();
-  kickReconciler();
-}
-
-async function taskOf(id: string) {
-  const db = await getDb();
-  return db
-    .select({ status: tasks.status, attempts: tasks.attempts })
-    .from(tasks)
-    .where(eq(tasks.saveId, id))
-    .get();
-}
-
-const runsOf = (id: string) => runs.filter((run) => run.saveId === id).length;
-
-describe.skipIf(!nativeSqliteAvailable())("downloads while offline", () => {
-  let directory = "";
-
-  beforeAll(async () => {
-    directory = mkdtempSync(join(tmpdir(), "pond-offline-"));
-    app.setPath("userData", directory);
-    invalidatePaths();
-    resolvePaths(join(directory, "Offline.pond"));
-    await getDb();
-    /** The queue loads this, and `sharp` with it, on its first run. */
-    await import("../split-save");
-    for (const op of OPS) Object.assign(WORKERS, { [op]: download });
-    Object.assign(WORKERS, { render_text_cover: async () => {} });
-    Object.assign(net, { isOnline: () => network.online });
-    vi.useFakeTimers({
-      toFake: [
-        "Date",
-        "setTimeout",
-        "clearTimeout",
-        "setInterval",
-        "clearInterval",
-        "setImmediate",
-        "clearImmediate",
-      ],
-    });
-    startReconciler();
-    await advance(1000);
-  });
-
-  beforeEach(async () => {
-    setConnected(true);
-    network.slowMs = 0;
-    deadSites.clear();
-    /** Lets the poll notice the connection. */
-    await advance(POLL_INTERVAL_MS);
-    (await getDb()).$raw.exec("DELETE FROM saves; DELETE FROM source_gates");
-    runs = [];
-  });
-
-  afterEach(() => {
-    setConnected(true);
-  });
-
-  afterAll(async () => {
-    vi.useRealTimers();
-    closeDb();
-    /** Pond keeps `global.db` open until the process ends, and Windows can't delete an open file. */
-    (await getGlobalDb()).$raw.close();
-    invalidatePaths();
-    rmSync(directory, { recursive: true, force: true });
-  });
-
-  it("starts within a poll of reconnecting after an outage, with every attempt left", async () => {
-    setConnected(false);
-    for (const op of DOWNLOADS) await queue(op, op);
-    await advance(20 * MINUTE_MS);
-    for (const op of DOWNLOADS) {
-      expect(await taskOf(op)).toEqual({ status: "pending", attempts: 0 });
-    }
-    /** Each download is tried at most once per 15-minute retest. */
-    expect(runs.length).toBeLessThanOrEqual(4 * 2);
-
-    runs = [];
-    setConnected(true);
-    await advance(POLL_INTERVAL_MS);
-    for (const op of DOWNLOADS) {
-      expect(runsOf(op)).toBe(1);
-      expect(await taskOf(op)).toEqual({ status: "done", attempts: 1 });
-    }
-  });
-
-  it("backs off and gives up on a site that is down while online", async () => {
-    network.reachable = false;
-    await queue("fetch_avatar", "fetch_avatar");
-    await queue("archive_page", "archive_page");
-    await advance(MINUTE_MS);
-    expect(await taskOf("archive_page")).toEqual({
-      status: "deferred",
-      attempts: 1,
-    });
-    await advance(16 * MINUTE_MS);
-    expect(runsOf("fetch_avatar")).toBe(maxAttemptsFor("fetch_avatar"));
-    expect(runsOf("archive_page")).toBe(maxAttemptsFor("archive_page"));
-  });
-
-  it("does not count an outage against the Source", async () => {
-    setConnected(false);
-    for (const id of ["a", "b", "c", "d"]) {
-      await queue(id, "harvest_metadata", "youtube");
-    }
-    await advance(MINUTE_MS);
-    const { $raw } = await getDb();
-    expect($raw.prepare("SELECT * FROM source_gates").all()).toEqual([]);
-    /** Requests that never left this computer would otherwise use up the Source's budget. */
-    expect(runs.length).toBeLessThanOrEqual(4);
-  });
-
-  it("keeps finishing work that needs no connection", async () => {
-    setConnected(false);
-    await queue("media", "fetch_blobs");
-    await advance(POLL_INTERVAL_MS);
-    await queue("cover", "render_text_cover");
-    await advance(POLL_INTERVAL_MS);
-    expect((await taskOf("cover"))?.status).toBe("done");
-    expect((await taskOf("media"))?.status).toBe("pending");
-  });
-
-  it("leaves paused and cancelled work alone when the connection returns", async () => {
-    setConnected(false);
-    await queue("paused", "fetch_blobs", "tumblr");
-    await queue("cancelled", "fetch_blobs");
-    await advance(MINUTE_MS);
-    await pauseSource("tumblr");
-    await cancelSaveIngest("cancelled");
-    runs = [];
-    setConnected(true);
-    await advance(MINUTE_MS);
-    expect(runs).toEqual([]);
-    expect((await taskOf("cancelled"))?.status).toBe("cancelled");
-    await resumeSource("tumblr");
-    await advance(POLL_INTERVAL_MS);
-    expect(runsOf("paused")).toBe(1);
-  });
-
-  it("survives a connection that keeps dropping", async () => {
-    await queue("flaky", "archive_page");
-    network.slowMs = 10_000;
-    for (let i = 0; i < 20; i += 1) {
-      await advance(7000);
-      setConnected(false);
-      await advance(6000);
-      setConnected(true);
-    }
-    /** At most one try for each time the connection came back, and three for each time it was lost. */
-    expect(runs.length).toBeLessThanOrEqual(80);
-    expect((await taskOf("flaky"))?.attempts).toBe(0);
-    await advance(20_000);
-    expect(await taskOf("flaky")).toEqual({ status: "done", attempts: 1 });
-  });
-
-  it("does not count a download that sleep cut off", async () => {
-    network.slowMs = 10_000;
-    await queue("asleep", "fetch_blobs");
-    await advance(POLL_INTERVAL_MS);
-    await suspendReconciler();
-    network.drops += 1;
-    await resumeReconcilerAfterSuspend();
-    await advance(20_000);
-    expect(await taskOf("asleep")).toEqual({ status: "done", attempts: 1 });
-  });
-
-  it("keeps downloading when the system wrongly reports no connection", async () => {
-    network.online = false;
-    await advance(POLL_INTERVAL_MS);
-    await queue("works", "harvest_metadata", "youtube");
-    await advance(POLL_INTERVAL_MS);
-    expect((await taskOf("works"))?.status).toBe("done");
-
-    network.reachable = false;
-    await queue("down", "harvest_metadata");
-    await advance(MINUTE_MS);
-    expect(await taskOf("down")).toEqual({ status: "deferred", attempts: 1 });
-    network.reachable = true;
-    await queue("next", "fetch_blobs");
-    await advance(POLL_INTERVAL_MS);
-    expect((await taskOf("next"))?.status).toBe("done");
-  });
-
-  it("gives up on a dead link beside other web Saves when the system wrongly reports no connection", async () => {
-    network.online = false;
-    network.slowMs = 2000;
-    deadSites.add("dead");
-    await advance(POLL_INTERVAL_MS);
-    await queue("dead", "archive_page");
-    for (let i = 0; i < 12; i += 1) await queue(`works${i}`, "archive_page");
-    await advance(MINUTE_MS);
-    expect(runs.filter((run) => run.saveId !== "dead")).toHaveLength(12);
-    await advance(16 * MINUTE_MS);
-    /** A Save finishes without an archive that gave up. */
-    expect(await taskOf("dead")).toEqual({
-      status: "done",
-      attempts: maxAttemptsFor("archive_page"),
-    });
-  });
-
-  it("does not take an answer from this computer as a connection", async () => {
-    setConnected(false);
-    await advance(POLL_INTERVAL_MS);
-    await queue("offline", "archive_page");
-    await fetchHtml("http://localhost:3000/", async () => new Response("dev"));
-    await advance(20 * MINUTE_MS);
-    expect(await taskOf("offline")).toEqual({ status: "pending", attempts: 0 });
-  });
-
-  it("still backs off when the clock moves back after an outage", async () => {
-    setConnected(false);
-    await advance(MINUTE_MS);
-    vi.setSystemTime(Date.now() - 60 * MINUTE_MS);
-    setConnected(true);
-    network.reachable = false;
-    await queue("down", "archive_page");
-    await advance(MINUTE_MS);
-    expect(await taskOf("down")).toEqual({ status: "deferred", attempts: 1 });
-    expect(runsOf("down")).toBe(1);
   });
 });

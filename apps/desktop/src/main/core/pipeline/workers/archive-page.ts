@@ -24,7 +24,6 @@ import { leaseWindow } from "../../refresh/harvest-window/pool";
 import { writePartitionCookies } from "../../refresh/harvest-window/session";
 import type { ImportableCookie } from "../../refresh/harvest-window/session";
 import { readLibraryMedia } from "../../storage/library-media-storage";
-import { noteSiteAnswered } from "../connection";
 import { TransientError } from "../extractors/errors";
 import {
   dropPageCookies,
@@ -261,15 +260,11 @@ export async function runArchivePage(
     return;
   }
 
-  const startedAt = Date.now();
   const result = await runtime.crawlSite(rootUrl, scope, ctx.signal, {
     partition: hasCookies ? pageCookiePartition(saveId) : undefined,
     cookies,
     reportActivity: ctx.reportActivity,
   });
-  /** The crawl turns off the page cache and service workers, so a captured page came from its site. */
-  const page = result.pages[0];
-  if (page) noteSiteAnswered(startedAt, page.url);
   try {
     await persistCrawl(saveId, rootUrl, scope, result, runtime);
   } catch (error) {

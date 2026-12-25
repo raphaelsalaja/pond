@@ -35,7 +35,6 @@ import type {
 } from "../../refresh/yt-dlp";
 import type { downloadCaptions } from "../../refresh/yt-dlp-captions";
 import { isAutoVideoBlockedByStorageGuard } from "../../storage-watcher";
-import { noteSiteAnswered } from "../connection";
 import { TerminalError, TransientError } from "../extractors/errors";
 import { isInteractiveTask } from "../priority";
 import {
@@ -291,12 +290,8 @@ async function fetchVideos(
   if (video.anySize) args.anySize = true;
   if (ctx?.signal) args.signal = ctx.signal;
   if (ctx?.reportActivity) args.reportActivity = ctx.reportActivity;
-  const startedAt = Date.now();
   const dl = await runtime.downloadVideo(args);
-  if (dl.ok) {
-    noteSiteAnswered(startedAt, video.target);
-    return dl;
-  }
+  if (dl.ok) return dl;
   if (dl.reason === "failed") {
     throw new TransientError(
       `fetch-video-ytdlp: no video produced for ${saveId}`,
