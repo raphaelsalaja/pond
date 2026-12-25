@@ -9,11 +9,12 @@ import type {
 } from "@pond/schema/db";
 import { storedAsRawJson } from "@pond/schema/raw-schema";
 import Database from "better-sqlite3";
-import { and, eq } from "drizzle-orm";
-import { afterEach, describe, expect, it } from "vitest";
+import { and, eq, sql } from "drizzle-orm";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { wrapSqlite } from "../../database/client";
 import { initializePondSchema } from "../../db";
 import type { persistSave } from "../persist-save";
+import { expectedVideoDownloads } from "../pipeline/specs";
 import { OversizedVideoError } from "../pipeline/video-size-limit";
 import {
   findSavesMissingVideo,
@@ -126,6 +127,85 @@ function videoSave(
   };
 }
 
+type StoredCapture = NonNullable<
+  Parameters<typeof storedAsRawJson>[0]["capture"]
+>;
+
+function photoSave(id: string, capture: StoredCapture = {}): NewSave {
+  return {
+    ...videoSave(id, "twitter"),
+    mediaType: "image",
+    rawJson: storedAsRawJson({
+      capture: {
+        media: [{ type: "image", url: `https://example.com/${id}.jpg` }],
+        ...capture,
+      },
+    }),
+  };
+}
+
+function videoPost(id: string) {
+  return {
+    id,
+    source: "twitter" as const,
+    url: `https://example.com/${id}`,
+    media: [{ type: "video" as const, url: `https://example.com/${id}.mp4` }],
+  };
+}
+
+const VIDEO_FILE: SaveFile = {
+  kind: "video",
+  path: "video.mp4",
+  sha256: "x",
+  size: 1,
+};
+
+/** Just over one page of Saves, mixing every way a video can and can't be expected. */
+function mixedSaves(): Array<NewSave> {
+  return Array.from({ length: 51 }, (_, block): Array<NewSave> => {
+    const id = (slot: number) => String(block * 10 + slot).padStart(5, "0");
+    return [
+      photoSave(id(0)),
+      videoSave(id(1), "twitter"),
+      videoSave(id(2), "twitter", [VIDEO_FILE]),
+      photoSave(id(3), { quoted: videoPost(`${id(3)}-quoted`) }),
+      photoSave(id(4), { replyTo: videoPost(`${id(4)}-parent`) }),
+      { ...photoSave(id(5)), rawJson: null },
+      { ...videoSave(id(6), "twitter"), rawJson: null },
+      { ...photoSave(id(7)), mediaType: "video" },
+      photoSave(id(8), { title: "video" }),
+      {
+        ...videoSave(id(9), "twitter", [VIDEO_FILE]),
+        rawJson: storedAsRawJson({
+          capture: {
+            media: videoPost(id(9)).media,
+            quoted: videoPost(`${id(9)}-quoted`),
+          },
+        }),
+      },
+    ];
+  }).flat();
+}
+
+function insertMixedSaves(db: ReturnType<typeof setup>["db"]): void {
+  const insert = db.$raw.prepare(
+    "insert into saves (id, source, source_id, url, media_type, files, raw_json) values (?, ?, ?, ?, ?, ?, ?)",
+  );
+  db.$raw.transaction(() => {
+    for (const save of mixedSaves()) {
+      insert.run(
+        save.id,
+        save.source,
+        save.sourceId,
+        save.url,
+        save.mediaType,
+        JSON.stringify(save.files),
+        save.rawJson ? JSON.stringify(save.rawJson) : null,
+      );
+    }
+  })();
+}
+
 describe.skipIf(!nativeSqliteAvailable())("findSavesMissingVideo", () => {
   it("returns only saves from the source that lack a video file", async () => {
     const { db, runtime } = setup();
@@ -197,6 +277,82 @@ describe.skipIf(!nativeSqliteAvailable())("findSavesMissingVideo", () => {
     expect(await findSavesMissingVideo("youtube", runtime)).toEqual([
       "stopped",
     ]);
+  });
+
+  it("finds a video in a quoted or reply post, however its JSON is spaced", async () => {
+    const { db, runtime } = setup();
+    db.insert(saves)
+      .values([
+        photoSave("photo"),
+        photoSave("quoting", { quoted: videoPost("quoted") }),
+        photoSave("replying", { replyTo: videoPost("parent") }),
+        photoSave("spaced"),
+      ])
+      .run();
+    const spaced = JSON.stringify({ capture: videoPost("spaced") }, null, 2);
+    db.run(sql`update saves set raw_json = ${spaced} where id = 'spaced'`);
+
+    expect(await findSavesMissingVideo("twitter", runtime)).toEqual([
+      "quoting",
+      "replying",
+      "spaced",
+    ]);
+  });
+
+  it("counts a video without a Capture and rejects malformed JSON", async () => {
+    const { db, runtime } = setup();
+    db.insert(saves)
+      .values([
+        { ...videoSave("video", "twitter"), rawJson: null },
+        { ...photoSave("photo"), rawJson: null },
+      ])
+      .run();
+    expect(await findSavesMissingVideo("twitter", runtime)).toEqual(["video"]);
+
+    db.run(sql`update saves set raw_json = '{not json' where id = 'photo'`);
+    await expect(findSavesMissingVideo("twitter", runtime)).rejects.toThrow(
+      SyntaxError,
+    );
+  });
+
+  it("matches a check of every Save across pages", async () => {
+    const { db, runtime } = setup();
+    insertMixedSaves(db);
+    const expected = db
+      .select()
+      .from(saves)
+      .orderBy(saves.id)
+      .all()
+      .filter(
+        (row) =>
+          expectedVideoDownloads(row) >
+          row.files.filter((file) => file.kind === "video").length,
+      )
+      .map((row) => row.id);
+
+    const missing = await findSavesMissingVideo(undefined, runtime);
+    expect(missing).toEqual(expected);
+    /** The nearest missing videos on either side of the 500-row page edge. */
+    expect(missing).toEqual(expect.arrayContaining(["00499", "00501"]));
+  });
+
+  it("skips Captures without a video and lets other work run between pages", async () => {
+    const { db, runtime } = setup();
+    insertMixedSaves(db);
+    const parse = vi.spyOn(JSON, "parse");
+    let turned = false;
+    setImmediate(() => {
+      turned = true;
+    });
+    try {
+      await findSavesMissingVideo(undefined, runtime);
+      const parsed = parse.mock.calls.map(([text]) => text);
+      expect(parsed.some((text) => text.includes("00001"))).toBe(true);
+      expect(parsed.some((text) => text.includes("00000.jpg"))).toBe(false);
+      expect(turned).toBe(true);
+    } finally {
+      parse.mockRestore();
+    }
   });
 });
 
