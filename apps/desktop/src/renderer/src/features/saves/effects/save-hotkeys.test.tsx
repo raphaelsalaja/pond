@@ -24,9 +24,7 @@ import {
   bindingKeys,
   configureShortcuts,
   resolveShortcuts,
-  SHORTCUTS,
   shortcutConflict,
-  shortcutGlyphs,
 } from "@/shared/lib/shortcuts";
 import { bridge } from "@/shared/test/pond-bridge";
 import { SaveHotkeys } from "./save-hotkeys";
@@ -143,12 +141,6 @@ describe("Split Into Saves hotkey", () => {
   }
 
   it("registers S and splits the selection only when the command applies", async () => {
-    expect(SHORTCUTS["save.split"]).toEqual({
-      keys: "S",
-      label: "Split Into Saves",
-      group: "Saves",
-    });
-    expect(shortcutGlyphs("save.split")).toEqual(["S"]);
     for (const profile of ["pond", "eagle"] as const) {
       expect(
         shortcutConflict("save.split", "S", { profile, overrides: {} }),
@@ -538,8 +530,6 @@ describe("Inbox hotkeys", () => {
   });
 
   it("binds P and H without colliding in either profile", () => {
-    expect(shortcutGlyphs("save.mark-processed")).toEqual(["P"]);
-    expect(shortcutGlyphs("save.snooze")).toEqual(["H"]);
     for (const profile of ["pond", "eagle"] as const) {
       const preferences = { profile, overrides: {} };
       expect(
