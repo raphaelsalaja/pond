@@ -6,6 +6,11 @@ interface MarkdownNode {
   position?: { start: { offset?: number }; end: { offset?: number } };
 }
 
+/** The Markdown the tree was parsed from, which its offsets point into. */
+interface MarkdownFile {
+  toString(): string;
+}
+
 const excluded = new Set([
   "code",
   "inlineCode",
@@ -53,15 +58,10 @@ function bindCitationPunctuationInTree(node: MarkdownNode) {
   bindCitationPunctuation(node.children);
 }
 
-export function remarkSaveCitations({
-  count,
-  source,
-}: {
-  count: number;
-  source: string;
-}) {
-  return (tree: MarkdownNode) => {
+export function remarkSaveCitations({ count }: { count: number }) {
+  return (tree: MarkdownNode, file: MarkdownFile) => {
     if (!count) return;
+    const source = String(file);
     function visit(node: MarkdownNode) {
       if (!node.children || excluded.has(node.type)) return;
       node.children = node.children.flatMap((child) => {

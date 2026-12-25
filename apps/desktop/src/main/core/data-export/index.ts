@@ -7,7 +7,7 @@ import { importBookmarkFile } from "../bookmarks";
 import type { Bookmark, BookmarkFile, BookmarkFolder } from "../bookmarks";
 import { addSavesToFolder, importFolderTree } from "../folders";
 import { persistSave } from "../persist-save";
-import { enqueue } from "../pipeline/enqueue";
+import { linkImporter } from "../pipeline/enqueue";
 import { classifyUrlToSource } from "../pipeline/extractors";
 import { listAccounts } from "../sync/accounts";
 import { instagramParser } from "./instagram";
@@ -41,8 +41,7 @@ const defaultDependencies: DataExportDependencies = {
     importBookmarkFile(
       file,
       {
-        enqueueLink: (url, listKinds) =>
-          enqueue(url, { trigger: "user:importDataExport", listKinds }),
+        enqueueLink: linkImporter("user:importDataExport"),
         persistImported: async (id, patch) => {
           await persistSave(id, patch, { actorReason: "data-export:import" });
         },

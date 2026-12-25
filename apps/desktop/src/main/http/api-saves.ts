@@ -2,7 +2,7 @@ import type { ApiSave } from "@pond/schema/api";
 import { saveFolders, saves } from "@pond/schema/db";
 import { durationProjection } from "@pond/schema/filters/fields";
 import { pickCardFile } from "@shared/save-file-names";
-import { and, desc, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { PondError } from "../lib/pond-error";
 import type { ApiRuntime } from "./api-runtime";
@@ -59,6 +59,26 @@ async function folderMap(runtime: ApiRuntime, ids: ReadonlyArray<string>) {
     map.set(row.saveId, [...(map.get(row.saveId) ?? []), row.folderId]);
   }
   return map;
+}
+
+/**
+ * The filter for a page of live Saves. The unary plus keeps SQLite off
+ * `saves_deleted_idx`, which finds live Saves in no useful order and sorts them
+ * all for every page. `saves_saved_at_id_idx` is already in page order but steps
+ * over trashed Saves, so a Library that is mostly Trash keeps the sort.
+ */
+export async function livePageFilter(runtime: ApiRuntime): Promise<SQL> {
+  const db = await runtime.getDb();
+  const mostlyLive = db.get<{ value: number }>(sql`
+    select exists(
+      select 1 from ${saves} where ${isNull(saves.deletedAt)}
+      limit 1 offset (
+        select count(*) from ${saves} where ${isNotNull(saves.deletedAt)}
+      )
+    ) as value`);
+  return mostlyLive.value
+    ? sql`+${isNull(saves.deletedAt)}`
+    : isNull(saves.deletedAt);
 }
 
 export async function selectApiSaves(

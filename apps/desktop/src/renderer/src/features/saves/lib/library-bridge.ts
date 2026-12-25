@@ -44,6 +44,8 @@ export interface SaveLibraryBridge {
   showLibrary(nav: LibraryNav, predicate?: Predicate): void;
   setVisualProbe(input: { id: string; label: string }): void;
   foldersForSave(id: string): ReadonlyArray<SaveFolderReference>;
+  /** How many of the Saves are in each folder, by folder id. */
+  folderCounts(ids: ReadonlyArray<string>): ReadonlyMap<string, number>;
   foldersSnapshot(): ReadonlyArray<SaveFolderReference>;
   lastUsedFolderId(): string | null;
   rememberFolderDestinations(ids: Array<string>): void;
@@ -88,6 +90,7 @@ let current: SaveLibraryBridge = {
   showLibrary: unavailable,
   setVisualProbe: unavailable,
   foldersForSave: unavailable,
+  folderCounts: unavailable,
   foldersSnapshot: unavailable,
   lastUsedFolderId: unavailable,
   rememberFolderDestinations: unavailable,
@@ -125,6 +128,7 @@ export const saveLibraryBridge: SaveLibraryBridge = {
   showLibrary: (nav, predicate) => current.showLibrary(nav, predicate),
   setVisualProbe: (input) => current.setVisualProbe(input),
   foldersForSave: (id) => current.foldersForSave(id),
+  folderCounts: (ids) => current.folderCounts(ids),
   foldersSnapshot: () => current.foldersSnapshot(),
   lastUsedFolderId: () => current.lastUsedFolderId(),
   rememberFolderDestinations: (ids) => current.rememberFolderDestinations(ids),

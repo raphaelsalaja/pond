@@ -10,7 +10,7 @@ import { parseCsvRows } from "../lib/csv";
 import { hashImportFile } from "./duplicate-import";
 import { createManualSave } from "./manual-import";
 import { persistSave } from "./persist-save";
-import { enqueue } from "./pipeline/enqueue";
+import { linkImporter } from "./pipeline/enqueue";
 import type { EnqueueOneResult } from "./pipeline/enqueue";
 import { setSaveTags } from "./tags";
 
@@ -147,13 +147,13 @@ export interface MymindImportDependencies {
   setLinkTags: (id: string, tags: Array<string>) => Promise<OkResult>;
 }
 
-const defaultDependencies: MymindImportDependencies = {
+const defaultDependencies = (): MymindImportDependencies => ({
   createSave: createManualSave,
-  enqueueLink: (url) => enqueue(url, { trigger: "user:importMymind" }),
+  enqueueLink: linkImporter("user:importMymind"),
   persistLinkMetadata: async (id, patch) =>
     Boolean(await persistSave(id, patch, { actorReason: "mymind:import" })),
   setLinkTags: setSaveTags,
-};
+});
 
 function fileCounts(files: ReadonlyArray<string>): Map<string, number> {
   const counts = new Map<string, number>();
@@ -175,7 +175,7 @@ function failedImport(label: string, reason?: string): OkFailure {
 
 export async function importMymindExport(
   directory: string,
-  dependencies: MymindImportDependencies = defaultDependencies,
+  dependencies: MymindImportDependencies = defaultDependencies(),
 ): Promise<MymindImportResult> {
   let files: Array<Dirent>;
   try {

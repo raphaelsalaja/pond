@@ -1,0 +1,6 @@
+{
+  "name": "@pond/theme",
+  "version": "2.12.8",
+  "type": "module",
+  "exports": { ".": "./src/index.ts" }
+}
