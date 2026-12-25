@@ -1,12 +1,8 @@
+import { existsSync } from "node:fs";
 import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import type {
-  PreTrainedModel,
-  PreTrainedTokenizer,
-} from "@huggingface/transformers";
 import type { MediaType, Prefs } from "@pond/schema/db";
 import log from "electron-log/main.js";
-import { z } from "zod";
 import {
   embeddingCodeQuery,
   embeddingDocument,
@@ -15,16 +11,20 @@ import {
   mediaEmbeddingVersion,
   normalizedEmbeddingVector,
   textEmbeddingVersion,
-  tokenizeEmbeddingTexts,
 } from "../../shared/embeddings";
 import { EMBEDDING_MODEL } from "../../shared/on-device-models";
 import type { OnDeviceModel } from "../../shared/on-device-models";
 import { createIdleResource } from "../lib/idle-resource";
 import { appDataRoot } from "../paths";
+import { openTextModel } from "./embedding-model/host";
+import {
+  COMPILED_TOKENIZER_FILE,
+  EMBEDDING_MODEL_FILES,
+} from "./embedding-model/model";
+import type { EmbeddingTextModel } from "./embedding-model/model";
 import { withFileLock } from "./file-lock";
 import type { MemoryEmbedder } from "./memory/memory-index";
 import { ensureModelFile, modelFileUrl } from "./model-download";
-import type { PinnedModelFile } from "./model-download";
 import { getPrefs } from "./prefs";
 
 export interface VersionedVector {
@@ -54,14 +54,8 @@ export function embeddingQueryText(
   }
 }
 
-interface EmbeddingTextBundle {
-  tokenizer: PreTrainedTokenizer;
-  model: PreTrainedModel;
-  dispose(): Promise<void>;
-}
-
-/** The main process stays resident with the window closed, so the model must not outlive the searches that need it. */
-const EMBEDDING_IDLE_MS = 60_000;
+/** The main process stays resident with the window closed, so the model must not outlive the searches that need it. It opens again in well under a second. */
+const EMBEDDING_IDLE_MS = 20_000;
 
 /**
  * Interactive searches answer without dense vectors rather than wait past this
@@ -133,7 +127,6 @@ export function modelCacheLockPath(
 }
 
 const TEMPORARY_MODEL_FILE = /\.tmp\.[^.]+\.[^.]+$/;
-const EMBEDDING_MODEL_DTYPE = "q4";
 const MODEL_CACHE_LOCK_WAIT_MS = 5 * 60_000;
 const MODEL_CACHE_LOCK_HEARTBEAT_MS = 5000;
 
@@ -174,49 +167,26 @@ export async function pruneTemporaryModelFiles(
   return removed;
 }
 
-const EMBEDDING_MODEL_CACHE_FILES = [
-  "config.json",
-  "tokenizer.json",
-  "tokenizer_config.json",
-  `onnx/model_${EMBEDDING_MODEL_DTYPE}.onnx`,
-  `onnx/model_${EMBEDDING_MODEL_DTYPE}.onnx_data`,
-] as const;
-
-/** Pinned bytes for the LFS weights, so an interrupted or corrupt cache is detected and repaired instead of failing every load. */
-export const EMBEDDING_MODEL_WEIGHTS: ReadonlyArray<PinnedModelFile> = [
-  {
-    file: `onnx/model_${EMBEDDING_MODEL_DTYPE}.onnx`,
-    size: 490_742,
-    sha256: "f9eeba97acddf139b8ee2ddf04bc30dceafa88de93fadf74d7644e0d61a477a9",
-  },
-  {
-    file: `onnx/model_${EMBEDDING_MODEL_DTYPE}.onnx_data`,
-    size: 174_028_800,
-    sha256: "c3975f2d1ab7a1878ae31a7d7a9b7804a827aff3800b60dfceafce21cac3df49",
-  },
-];
-
 export async function embeddingModelCacheComplete(
   cacheDir: string,
 ): Promise<boolean> {
   const root = modelRevisionCacheDir(cacheDir, EMBEDDING_MODEL);
-  const files = await Promise.all(
-    EMBEDDING_MODEL_CACHE_FILES.map((file) =>
-      stat(join(root, file)).catch(() => null),
+  /** Sizes pin only the warm-path check: a truncated file must not look complete, while hashing 174 MB here would tax every query. */
+  const sizes = await Promise.all(
+    EMBEDDING_MODEL_FILES.map(({ file, size }) =>
+      stat(join(root, file)).then(
+        (info) => info.size === size,
+        () => false,
+      ),
     ),
   );
-  /** Sizes pin only the warm-path check: a truncated weights file must not look complete, while hashing 174 MB here would tax every query. */
-  return files.every((info, index) => {
-    if (!info) return false;
-    const pinned = EMBEDDING_MODEL_WEIGHTS.find(
-      (spec) => spec.file === EMBEDDING_MODEL_CACHE_FILES[index],
-    );
-    return pinned ? info.size === pinned.size : true;
-  });
+  return (
+    sizes.every(Boolean) && existsSync(join(root, COMPILED_TOKENIZER_FILE))
+  );
 }
 
-const embeddingText = createIdleResource<EmbeddingTextBundle>({
-  load: loadEmbeddingTextBundle,
+const embeddingText = createIdleResource<EmbeddingTextModel>({
+  load: loadEmbeddingTextModel,
   idleMs: EMBEDDING_IDLE_MS,
   schedule: (run, ms) => {
     const timer = setTimeout(run, ms);
@@ -225,8 +195,16 @@ const embeddingText = createIdleResource<EmbeddingTextBundle>({
   },
 });
 
-async function loadEmbeddingTextBundle(): Promise<EmbeddingTextBundle> {
+/** ONNX Runtime has no build for Intel Macs, so there the model would be downloaded and never open. */
+const TEXT_MODEL_RUNS = process.platform !== "darwin" || process.arch !== "x64";
+
+async function loadEmbeddingTextModel(): Promise<EmbeddingTextModel> {
+  if (!TEXT_MODEL_RUNS) {
+    throw new Error("[embedding-gemma] the model doesn't run on Intel Macs");
+  }
   const cacheDir = modelCacheDir(appDataRoot());
+  const root = modelRevisionCacheDir(cacheDir, EMBEDDING_MODEL);
+  const tokenizerPath = join(root, COMPILED_TOKENIZER_FILE);
   await mkdir(cacheDir, { recursive: true });
   const [complete, temporary] = await Promise.all([
     embeddingModelCacheComplete(cacheDir),
@@ -234,21 +212,24 @@ async function loadEmbeddingTextBundle(): Promise<EmbeddingTextBundle> {
   ]);
   if (complete && temporary.length === 0) {
     try {
-      return await loadEmbeddingTextBundleUnlocked(cacheDir);
+      return await openTextModel(root);
     } catch (cause) {
-      /** A cache that only looks complete fails here; the locked path hashes the weights and repairs them. */
+      /** A cache that only looks complete fails here; the locked path hashes the files and repairs them. */
       log.warn(
         "[embedding-gemma] cached model failed to load, verifying the cache",
         cause instanceof Error ? cause.message : cause,
       );
+      await rm(tokenizerPath, { force: true }).catch((cause: unknown) => {
+        /** Another Pond process may have it open on Windows. That must not stop the repair of the other files. */
+        log.warn("[embedding-gemma] could not delete the tokenizer", cause);
+      });
     }
   }
   const held = await withFileLock(
     modelCacheLockPath(cacheDir, EMBEDDING_MODEL),
     async () => {
       await pruneTemporaryModelFiles(cacheDir, EMBEDDING_MODEL);
-      const root = modelRevisionCacheDir(cacheDir, EMBEDDING_MODEL);
-      for (const spec of EMBEDDING_MODEL_WEIGHTS) {
+      for (const spec of EMBEDDING_MODEL_FILES) {
         const resumed = await ensureModelFile(
           modelFileUrl(EMBEDDING_MODEL, spec.file),
           join(root, spec.file),
@@ -261,7 +242,7 @@ async function loadEmbeddingTextBundle(): Promise<EmbeddingTextBundle> {
           });
         }
       }
-      return loadEmbeddingTextBundleUnlocked(cacheDir);
+      return openTextModel(root);
     },
     {
       waitMs: MODEL_CACHE_LOCK_WAIT_MS,
@@ -274,65 +255,6 @@ async function loadEmbeddingTextBundle(): Promise<EmbeddingTextBundle> {
     );
   }
   return held.value;
-}
-
-async function loadEmbeddingTextBundleUnlocked(
-  cacheDir: string,
-): Promise<EmbeddingTextBundle> {
-  const transformers = await import("@huggingface/transformers");
-  transformers.env.allowLocalModels = false;
-  transformers.env.cacheDir = cacheDir;
-  const options = { revision: EMBEDDING_MODEL.revision };
-  const config = await transformers.AutoConfig.from_pretrained(
-    EMBEDDING_MODEL.id,
-    options,
-  );
-  Object.assign(config, { audio_config: null, vision_config: null });
-  const [tokenizer, model] = await Promise.all([
-    transformers.AutoTokenizer.from_pretrained(EMBEDDING_MODEL.id, options),
-    transformers.AutoModel.from_pretrained(EMBEDDING_MODEL.id, {
-      ...options,
-      config,
-      device: "cpu",
-      dtype: EMBEDDING_MODEL_DTYPE,
-    }),
-  ]);
-  return {
-    tokenizer,
-    model,
-    dispose: async () => {
-      await model.dispose();
-    },
-  };
-}
-
-type TensorData = ArrayLike<number> & {
-  slice(start: number, end: number): ArrayLike<number>;
-};
-
-const TensorDataSchema = z.custom<TensorData>(
-  (value) =>
-    ArrayBuffer.isView(value) &&
-    Object.prototype.toString.call(value) !== "[object DataView]",
-);
-
-const SentenceEmbeddingOutputSchema = z.object({
-  sentence_embedding: z
-    .object({
-      dims: z.array(z.number()).optional(),
-      data: TensorDataSchema.optional(),
-    })
-    .optional(),
-});
-
-function sentenceVector(output: {
-  sentence_embedding?: { data?: ArrayLike<number> };
-}): Array<number> {
-  const data = output.sentence_embedding?.data;
-  if (!data) {
-    throw new Error("[embedding-gemma] model returned no sentence embedding");
-  }
-  return normalizedEmbeddingVector(data);
 }
 
 export function cosineSimilarity(
@@ -386,19 +308,6 @@ function queryEmbeddings(
   };
 }
 
-async function embedQuery(
-  { model, tokenizer }: EmbeddingTextBundle,
-  text: string,
-): Promise<Array<number>> {
-  const inputs = tokenizeEmbeddingTexts(
-    (batch, options) => tokenizer(batch, options),
-    [text],
-  );
-  return sentenceVector(
-    SentenceEmbeddingOutputSchema.parse(await model(inputs)),
-  );
-}
-
 export async function encodeQueryEmbeddings(
   query: string,
   media: Array<MediaType>,
@@ -412,8 +321,8 @@ export async function encodeQueryEmbeddings(
   if (!channels.text && !channels.media) return {};
 
   const vector = await raceEmbeddingBudget(
-    embeddingText.use((bundle) =>
-      embedQuery(bundle, embeddingQueryText(task, trimmed)),
+    embeddingText.use((model) =>
+      model.embed(embeddingQueryText(task, trimmed)),
     ),
     QUERY_EMBEDDING_BUDGET_MS,
   );
@@ -474,13 +383,7 @@ export function createDistinctSearch(
   };
 }
 
-const distinctSearch = createDistinctSearch((texts) =>
-  embeddingText.use(async (bundle) => {
-    const vectors: Array<Array<number>> = [];
-    for (const text of texts) vectors.push(await embedQuery(bundle, text));
-    return vectors;
-  }),
-);
+const distinctSearch = createDistinctSearch(embedTexts);
 
 /**
  * A search measured apart from what all searches share, for each index that is on. Text and media
@@ -501,7 +404,7 @@ export async function encodeDistinctSearch(
 export function encodeClassificationLabelEmbeddings(
   texts: Array<string>,
 ): Promise<Array<Array<number>>> {
-  return encodeTextBatch(texts);
+  return embedTexts(texts);
 }
 
 /**
@@ -514,7 +417,7 @@ export async function memoryEmbedder(): Promise<MemoryEmbedder | null> {
   return {
     model: textEmbeddingVersion(),
     embed: (documents) =>
-      encodeTextBatch(
+      embedTexts(
         documents.map((document) =>
           embeddingDocument(document.title, document.text),
         ),
@@ -522,28 +425,13 @@ export async function memoryEmbedder(): Promise<MemoryEmbedder | null> {
   };
 }
 
-async function encodeTextBatch(
-  texts: Array<string>,
+async function embedTexts(
+  texts: ReadonlyArray<string>,
 ): Promise<Array<Array<number>>> {
-  if (texts.length === 0) {
-    return [];
-  }
-  const output = await embeddingText.use(async ({ model, tokenizer }) => {
-    const inputs = tokenizeEmbeddingTexts(
-      (batch, options) => tokenizer(batch, options),
-      texts,
-    );
-    return SentenceEmbeddingOutputSchema.parse(await model(inputs));
+  if (texts.length === 0) return [];
+  return embeddingText.use(async (model) => {
+    const vectors: Array<Array<number>> = [];
+    for (const text of texts) vectors.push(await model.embed(text));
+    return vectors;
   });
-  const dims = output.sentence_embedding?.dims;
-  const data = output.sentence_embedding?.data;
-  if (dims?.length !== 2 || dims[0] !== texts.length || !data) {
-    throw new Error(
-      "[embedding-gemma] model returned invalid batch embeddings",
-    );
-  }
-  const width = dims[1] ?? 0;
-  return Array.from({ length: texts.length }, (_, index) =>
-    normalizedEmbeddingVector(data.slice(index * width, (index + 1) * width)),
-  );
 }

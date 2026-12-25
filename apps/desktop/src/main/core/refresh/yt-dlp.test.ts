@@ -3,8 +3,10 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { DEFAULT_VIDEO_DOWNLOAD } from "@pond/schema/db";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { TASK_WATCHDOG_MS } from "../pipeline/task-timeouts";
 import { downloadVideo } from "./yt-dlp";
+import { runWithTimeout } from "./yt-dlp-process";
 
 const LIMIT_MB = 1;
 const LIMIT = LIMIT_MB * 1024 * 1024;
@@ -154,5 +156,167 @@ describe("downloadVideo size limit", () => {
     ]);
 
     expect(await download({ anySize: true })).toEqual(["a.mp4"]);
+  });
+});
+
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const PROGRESS = 'POND_PROGRESS:{"status":"downloading","received":1}';
+
+/** A line yt-dlp prints and how long it stays silent afterwards. */
+type Printed = [line: string, silentMs: number];
+
+/** Writes a finished video, prints every line at once and exits 0. */
+const PRINT_AND_EXIT = `
+const { mkdirSync, writeFileSync } = require("node:fs");
+const { dirname, join } = require("node:path");
+const [output, template, manifest] = process.argv.slice(1);
+const video = join(dirname(template), "a.mp4");
+mkdirSync(dirname(template), { recursive: true });
+writeFileSync(video, "video");
+writeFileSync(manifest, video);
+process.stdout.write(output);
+`;
+
+/** Runs a real process under the real limits. The clock is fake, and moves on by each line's silence once the line is read. */
+async function downloadFor(
+  printed: ReadonlyArray<Printed>,
+  options: { cancelAt?: number; cookies?: number } = {},
+) {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  const { cancelAt = Infinity, cookies = 0 } = options;
+  const controller = new AbortController();
+  const startedAt = Date.now();
+  const ranFor: Array<number> = [];
+  const runYtDlp: typeof runWithTimeout = async (_bin, argv, ...limits) => {
+    const [stallMs, signal, onLine, maxMs, stallMsAfter] = limits;
+    const waiting = printed.map(([, silentMs]) => silentMs);
+    const manifest = after(argv, "after_move:%(filepath)s");
+    const output = `${printed.map(([line]) => line).join("\n")}\n`;
+    const outcome = await runWithTimeout(
+      process.execPath,
+      ["-e", PRINT_AND_EXIT, output, after(argv, "-o"), manifest],
+      stallMs,
+      signal,
+      (line) => {
+        onLine?.(line);
+        let left = waiting.shift() ?? 0;
+        /** A run that was stopped has no timers left, so the clock stands at the moment it ended. */
+        while (left > 0 && vi.getTimerCount() > 0) {
+          vi.advanceTimersByTime(SECOND);
+          left -= SECOND;
+          if (Date.now() - startedAt >= cancelAt) controller.abort();
+        }
+      },
+      maxMs,
+      stallMsAfter,
+    );
+    ranFor.push(Date.now() - startedAt);
+    return outcome;
+  };
+  const result = await downloadVideo(
+    {
+      url: "https://www.youtube.com/watch?v=a",
+      source: "youtube",
+      signal: controller.signal,
+      reportActivity: () => {},
+    },
+    {
+      ensureYtDlp: async () => {},
+      binariesAvailable: () => ({ ytdlp: "yt-dlp", ffmpeg: "ffmpeg" }),
+      getVideoDownloadPrefs: async () => DEFAULT_VIDEO_DOWNLOAD,
+      partitionForIngest: async () => "test",
+      writeNetscapeCookies: async () => ({
+        path: "cookies.txt",
+        count: cookies,
+        cleanup: async () => {},
+      }),
+      runYtDlp,
+    },
+  );
+  if (result.ok) cleanups.push(result.cleanup);
+  return { ok: result.ok, ranFor };
+}
+
+function progressFor(minutes: number): Array<Printed> {
+  return Array.from({ length: minutes }, () => [PROGRESS, MINUTE]);
+}
+
+describe("downloadVideo time limit", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("finishes a download that keeps making progress past ten minutes", async () => {
+    expect(await downloadFor(progressFor(45))).toEqual({
+      ok: true,
+      ranFor: [45 * MINUTE],
+    });
+  });
+
+  it("stops a download that goes silent", async () => {
+    const printed: Array<Printed> = [
+      ...progressFor(2),
+      [PROGRESS, 5 * MINUTE],
+      [PROGRESS, 0],
+    ];
+    expect(await downloadFor(printed)).toEqual({
+      ok: false,
+      ranFor: [2 * MINUTE + 90 * SECOND],
+    });
+  });
+
+  it("waits for a long merge, then goes back to the usual silence limit", async () => {
+    const merge: Array<Printed> = [
+      ...progressFor(2),
+      ["POND_STEP:started", 0],
+      ["[Merger] Merging formats", 8 * MINUTE],
+      ["POND_STEP:finished", 0],
+    ];
+    expect(await downloadFor(merge)).toEqual({
+      ok: true,
+      ranFor: [10 * MINUTE],
+    });
+    expect(
+      await downloadFor([...merge, [PROGRESS, 5 * MINUTE], [PROGRESS, 0]]),
+    ).toEqual({ ok: false, ranFor: [10 * MINUTE + 90 * SECOND] });
+  });
+
+  it("stops a merge that hangs", async () => {
+    const printed: Array<Printed> = [
+      ["POND_STEP:started", 30 * MINUTE],
+      ["POND_STEP:finished", 0],
+    ];
+    expect(await downloadFor(printed)).toEqual({
+      ok: false,
+      ranFor: [10 * MINUTE],
+    });
+  });
+
+  it("stops an endless download before the task's own limit, without starting over", async () => {
+    const { ok, ranFor } = await downloadFor(progressFor(120), { cookies: 1 });
+    expect(ok).toBe(false);
+    expect(ranFor).toEqual([55 * MINUTE]);
+    expect(TASK_WATCHDOG_MS.fetch_video_ytdlp).toBeGreaterThan(55 * MINUTE);
+  });
+
+  it("shares the limit between the attempts with and without cookies", async () => {
+    const printed: Array<Printed> = [
+      ...progressFor(30),
+      [PROGRESS, 5 * MINUTE],
+      ...progressFor(60),
+    ];
+    const { ok, ranFor } = await downloadFor(printed, { cookies: 1 });
+    expect(ok).toBe(false);
+    expect(ranFor).toEqual([31.5 * MINUTE, 55 * MINUTE]);
+  });
+
+  it("cancels a long download at once", async () => {
+    expect(
+      await downloadFor(progressFor(45), {
+        cancelAt: 20 * MINUTE,
+        cookies: 1,
+      }),
+    ).toEqual({ ok: false, ranFor: [20 * MINUTE] });
   });
 });

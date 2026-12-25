@@ -8,7 +8,7 @@ function render(content: string, count = 6) {
   return renderToStaticMarkup(
     <Streamdown
       mode="static"
-      remarkPlugins={[[remarkSaveCitations, { count, source: content }]]}
+      remarkPlugins={[[remarkSaveCitations, { count }]]}
       rehypePlugins={[]}
       components={{
         a: "a",

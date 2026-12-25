@@ -169,7 +169,11 @@ describe.skipIf(!nativeAvailable())("agent link intake", () => {
       expect(await add(intent, [url])).toMatchObject({
         results: [{ id, outcome: "existing", status: "complete" }],
       });
-      expect(row()).toMatchObject({ notes: "My note", tags: ["Blue"] });
+      /** Rules run on a timer, so on a slow machine they may have added their own tag by now. */
+      expect(row()).toMatchObject({
+        notes: "My note",
+        tags: expect.arrayContaining(["Blue"]),
+      });
       await executeBatch([
         {
           kind: "trash",

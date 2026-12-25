@@ -51,8 +51,13 @@ async function pixelAt(png: Buffer, x: number, y: number) {
 describe("tintFolderPixels", () => {
   it("leaves transparent pixels alone", () => {
     const pixels = new Uint8Array(1024 * 1024 * 4);
+    for (let i = 0; i < pixels.length; i += 4) {
+      pixels.set([115, 207, 242, 255], i);
+    }
+    pixels.set([10, 200, 30, 0], 0);
     tintFolderPixels(pixels, 1024);
-    expect(pixels.every((value) => value === 0)).toBe(true);
+    expect([...pixels.subarray(0, 4)]).toEqual([10, 200, 30, 0]);
+    expect([...pixels.subarray(4, 8)]).not.toEqual([115, 207, 242, 255]);
   });
 });
 

@@ -75,11 +75,11 @@ const WirePayloadSchema = z
   .catch(null);
 
 export function toWireSyncAction(action: SyncAction): WireSyncAction {
+  const { prevData: _prevData, ...rest } = action;
   return {
-    ...action,
+    ...rest,
     createdAt: toMs(action.createdAt) ?? 0,
     data: normaliseDataPayload(action.data),
-    prevData: normaliseDataPayload(action.prevData),
   };
 }
 

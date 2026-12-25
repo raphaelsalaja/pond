@@ -30,7 +30,7 @@ final class FolderSource: LibrarySource, @unchecked Sendable {
       guard case .text(let path) = row[0] else { continue }
       known[path] = (Self.double(row[1]), Self.int(row[2]))
     }
-    var changed = Set<String>()
+    var changed = try state.unindexed()
     try db.transaction {
       for (path, file) in found where known[path].map({ $0 != (file.mtime, file.size) }) ?? true {
         try db.run(
@@ -42,6 +42,7 @@ final class FolderSource: LibrarySource, @unchecked Sendable {
         try db.run("DELETE FROM folder_files WHERE path = ?", [.text(path)])
         changed.insert(path)
       }
+      try state.addUnindexed(changed)
     }
     /// Asks iCloud for every record it hasn't downloaded yet, all at once, before they're read one by one.
     let missing = found.filter(\.value.placeholder).map { root.appending(path: $0.key) }

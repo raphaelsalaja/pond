@@ -17,4 +17,13 @@ public enum SyncError: Error, Equatable, Sendable {
   case bucket(status: Int, code: String, message: String)
   /// The bucket couldn't be reached.
   case unreachable(String)
+
+  /// Whether nothing else can be read either: the connection dropped, or the bucket is refusing or failing.
+  static func stopsReading(_ error: any Error) -> Bool {
+    switch error {
+    case SyncError.unreachable, is CancellationError: true
+    case SyncError.bucket(let status, _, _): status == 401 || status == 429 || status >= 500
+    default: false
+    }
+  }
 }

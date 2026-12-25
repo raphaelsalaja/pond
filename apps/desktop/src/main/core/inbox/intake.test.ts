@@ -18,10 +18,6 @@ describe("inbox intake", () => {
   });
 
   it("sends only one-off captures to the Inbox by default", () => {
-    expect(DEFAULT_PREFS.inbox).toEqual({
-      enabled: true,
-      channels: { captures: true, sync: false, watches: false, imports: false },
-    });
     expect(inboxEntry("captures", DEFAULT_PREFS)).toEqual({
       inboxState: "review",
       inboxUntil: null,

@@ -1,0 +1,6 @@
+{
+  "name": "@pond/icons",
+  "version": "2.12.8",
+  "type": "module",
+  "exports": { ".": "./src/index.ts" }
+}

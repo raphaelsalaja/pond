@@ -42,12 +42,7 @@ function buildFolderItems(
   ids: Array<string>,
   batch: boolean,
 ): Array<MenuItemSpec> {
-  const counts = new Map<string, number>();
-  for (const id of ids) {
-    for (const folder of saveLibraryBridge.foldersForSave(id)) {
-      counts.set(folder.id, (counts.get(folder.id) ?? 0) + 1);
-    }
-  }
+  const counts = saveLibraryBridge.folderCounts(ids);
   return [
     ...buildFolderTreeMenu(
       saveLibraryBridge.foldersSnapshot(),

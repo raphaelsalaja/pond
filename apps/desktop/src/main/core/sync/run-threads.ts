@@ -45,7 +45,6 @@ export async function syncThreads(
   account: ConnectedAccount,
   signal: AbortSignal,
   ev: SyncRunEvent,
-  maxItems?: number,
   forceFull = false,
   continuing = false,
 ): Promise<void> {
@@ -57,7 +56,7 @@ export async function syncThreads(
   await patchAccountSync(accountId, { knownCount: baseline.total });
   const healing = loadSyncRecovery(db, source);
   log.info(
-    `[pond sync:threads] starting for @${account.handle ?? accountId}; ${baseline.total} posts already in library (${healing.healable.size} to heal, ${healing.revivable.size} deleted before ingest finished, ${baseline.full ? "full" : `incremental ${knownIds.size}-id window`})`,
+    `[pond sync:threads] starting for @${account.handle ?? accountId}; ${baseline.total} posts already in library (${healing.healable.size} to heal, ${healing.revivable.size} deleted before ingest finished, ${baseline.full ? "full" : `incremental, ${knownIds.size} known ids`})`,
   );
   emit({
     accountId,
@@ -162,27 +161,15 @@ export async function syncThreads(
   );
   for (const id of relisted) knownIds.delete(id);
 
-  const allFresh = entries.filter((e) => !knownIds.has(e.postId));
-  /** A capped run can't move its place in the list, so a walk that reads the whole list queues all it read. */
-  const fresh =
-    maxItems && maxItems > 0 && !baseline.full && !resume
-      ? allFresh.slice(0, maxItems)
-      : allFresh;
+  const fresh = entries.filter((e) => !knownIds.has(e.postId));
   const recovery = pickRecovery(
     entries,
     healing,
     { sourceId: (e) => e.postId, seed: buildThreadsSavedSeed },
-    new Set(allFresh.map((e) => e.postId)),
+    new Set(fresh.map((e) => e.postId)),
   );
-  if (maxItems && allFresh.length > fresh.length) {
-    log.info(
-      `[pond sync:threads] test cap active. Enqueueing ${fresh.length} of ${allFresh.length} fresh posts`,
-    );
-  }
-  /** The place stays put when a capped run left posts unqueued, or while an older walk is still waiting to go on. */
-  const keepsPlace =
-    fresh.length < allFresh.length ||
-    (!baseline.full && Boolean(account.sync.continuation));
+  /** The place stays put while an older walk is still waiting to go on. */
+  const keepsPlace = !baseline.full && Boolean(account.sync.continuation);
   const resumeCursor = keepsPlace ? undefined : formatListResume(unfinished);
   const planNext = async (created: number) =>
     resumeCursor === undefined
@@ -194,7 +181,7 @@ export async function syncThreads(
           created,
           turnedAway,
           first: entries[0]?.postId ?? null,
-          reread: entries.length - allFresh.length,
+          reread: entries.length - fresh.length,
           known: Math.max(knownIds.size, baseline.total) + created,
         });
   const total = fresh.length + recovery.length;
@@ -251,7 +238,12 @@ export async function syncThreads(
       if (entry.listKinds) item.listKinds = entry.listKinds;
       return item;
     }),
-    { trigger: "sync:threads", accountId, generationId },
+    {
+      trigger: "sync:threads",
+      accountId,
+      generationId,
+      storeOldestFirst: !baseline.full,
+    },
   ).finally(() => releaseQueueGeneration(generationId));
   const succeeded = bulk.created + bulk.existing;
   ev.enqueue = { succeeded, failed: bulk.failed };

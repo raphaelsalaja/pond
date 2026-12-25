@@ -34,7 +34,9 @@ export function isSyncScheduleDue(
     return next !== null && next.getTime() <= now.getTime();
   }
   if (!schedule.calendar) {
-    return now.getTime() - lastRunAt >= schedule.intervalHours * 3_600_000;
+    const elapsed = now.getTime() - lastRunAt;
+    /** A run in the future means the clock was set back, and waiting for it could stop fetching for good. */
+    return elapsed < 0 || elapsed >= schedule.intervalHours * 3_600_000;
   }
   const { calendar } = schedule;
   const [hours = 0, minutes = 0] = calendar.time.split(":").map(Number);

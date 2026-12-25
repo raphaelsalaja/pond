@@ -17,7 +17,6 @@ function syncStream() {
         modelId: "id",
         action: "U",
         data: null,
-        prevData: null,
         actor: "system",
         actorReason: null,
         createdAt: 0,

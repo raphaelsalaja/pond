@@ -1,0 +1,15 @@
+{
+  "name": "pond",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "check": "node scripts/check.mjs lint architecture generated knip typecheck test",
+    "check:static": "node scripts/check.mjs lint architecture generated knip typecheck",
+    "lint": "node scripts/check.mjs lint",
+    "typecheck": "node scripts/check.mjs typecheck",
+    "test": "node scripts/check.mjs test",
+    "generate": "node scripts/generate.mjs"
+  },
+  "engines": { "node": ">=24" }
+}

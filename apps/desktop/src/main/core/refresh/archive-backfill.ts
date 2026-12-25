@@ -7,9 +7,19 @@ import { ulid } from "ulid";
 import { getDb } from "../../db";
 import { persistSave } from "../persist-save";
 import { rependArchiveTasks } from "../pipeline/enqueue-scheduling";
+import {
+  archiveRetryOf,
+  keepRepairCounts,
+  TaskPayloadSchema,
+} from "../pipeline/priority";
+import type { ArchiveRetry, TaskPayload } from "../pipeline/priority";
 import { kickReconciler } from "../pipeline/reconciler-client";
 import { maxAttemptsFor } from "../pipeline/specs";
 import { getPrefs } from "../prefs";
+
+/** A page that failed two launches rarely archives on the third, so later tries wait. */
+const MAX_LAUNCH_TRIES = 2;
+const RETRY_AFTER_MS = 30 * 24 * 60 * 60_000;
 
 interface ArchiveBackfillRuntime {
   getDb: typeof getDb;
@@ -23,7 +33,24 @@ const defaultRuntime: ArchiveBackfillRuntime = {
   kickReconciler,
 };
 
+function launchTryDue(
+  previous: ArchiveRetry | undefined,
+  version: number,
+  now: Date,
+): boolean {
+  return (
+    previous?.version !== version ||
+    previous.tries < MAX_LAUNCH_TRIES ||
+    now.getTime() - previous.at >= RETRY_AFTER_MS
+  );
+}
+
+/**
+ * Queues every web Save without a current archive.
+ * @remarks A launch counts its tries on the task and stops asking for a page that keeps failing. A start you asked for tries every Save.
+ */
 export async function startArchiveBackfill(
+  trigger: "launch" | "user",
   autoArchive: () => Promise<boolean> = async () =>
     (await getPrefs()).storage.autoArchive,
   runtime: ArchiveBackfillRuntime = defaultRuntime,
@@ -55,40 +82,42 @@ export async function startArchiveBackfill(
     .all()
     .filter((row) => isWebPageSave(row));
 
-  const candidates: Array<{ id: string }> = [];
+  const candidates: Array<{ id: string; siteArchive: boolean }> = [];
   for (const r of rows) {
     if (!hasWarcArchive(r.files)) {
-      candidates.push({ id: r.id });
+      candidates.push({ id: r.id, siteArchive: false });
       continue;
     }
     const meta = await readArchivedMeta(r.id);
     if (meta.version < ARCHIVE_VERSION) {
-      candidates.push({ id: r.id });
+      candidates.push({ id: r.id, siteArchive: meta.scope === "site" });
     }
   }
 
   if (candidates.length === 0) return { ok: true, queued: 0 };
 
-  const withTask = new Set(
-    db
-      .select({ saveId: tasks.saveId })
-      .from(tasks)
-      .where(
-        and(
-          eq(tasks.op, "archive_page"),
-          inArray(
-            tasks.saveId,
-            candidates.map((r) => r.id),
-          ),
-        ),
-      )
-      .all()
-      .map((t) => t.saveId),
-  );
-
   const now = new Date();
   let queued = 0;
-  for (const { id } of candidates) {
+  for (const { id, siteArchive } of candidates) {
+    const current = db
+      .select({
+        status: saves.status,
+        taskId: tasks.id,
+        payload: tasks.payload,
+      })
+      .from(saves)
+      .leftJoin(
+        tasks,
+        and(eq(tasks.saveId, saves.id), eq(tasks.op, "archive_page")),
+      )
+      .where(eq(saves.id, id))
+      .get();
+    /** An archive you asked for while this ran is already queued. */
+    if (!current || current.status === "ingesting") continue;
+    const previous = archiveRetryOf(current.payload);
+    if (trigger === "launch" && !launchTryDue(previous, ARCHIVE_VERSION, now)) {
+      continue;
+    }
     const blocked = db
       .select({ id: tasks.id })
       .from(tasks)
@@ -117,10 +146,26 @@ export async function startArchiveBackfill(
       .get();
     if (blocked) continue;
     if (!rependArchiveTasks(db, id, now)) continue;
-    if (withTask.has(id)) {
+    let payload = current.payload;
+    if (trigger === "launch") {
+      const tries = previous?.version === ARCHIVE_VERSION ? previous.tries : 0;
+      const counted: TaskPayload = {
+        ...TaskPayloadSchema.parse(payload),
+        archiveRetry: {
+          version: ARCHIVE_VERSION,
+          tries: tries + 1,
+          at: now.getTime(),
+        },
+      };
+      /** Only a stored site archive is crawled again as a site, so an update never drops its other pages. */
+      if (!siteArchive) delete counted.scope;
+      payload = counted;
+    }
+    if (current.taskId) {
       db.update(tasks)
         .set({
           maxAttempts: maxAttemptsFor("archive_page"),
+          payload,
         })
         .where(and(eq(tasks.saveId, id), eq(tasks.op, "archive_page")))
         .run();
@@ -133,6 +178,7 @@ export async function startArchiveBackfill(
         status: "pending",
         attempts: 0,
         maxAttempts: maxAttemptsFor("archive_page"),
+        payload,
         nextRunAt: now,
         createdAt: now,
         updatedAt: now,
@@ -176,12 +222,12 @@ export async function archiveSiteForSave(
 
   const now = new Date();
   if (!rependArchiveTasks(db, saveId, now)) return { ok: false };
-  const payload = { scope: "site" as const };
   const existing = db
-    .select({ id: tasks.id })
+    .select({ id: tasks.id, payload: tasks.payload })
     .from(tasks)
     .where(and(eq(tasks.saveId, saveId), eq(tasks.op, "archive_page")))
     .get();
+  const payload = keepRepairCounts(existing?.payload, { scope: "site" });
   if (existing) {
     db.update(tasks)
       .set({

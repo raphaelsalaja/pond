@@ -86,9 +86,10 @@ it("returns a feed failure to the Watch runner", async () => {
 
 it("passes cancellation to the feed request", async () => {
   const controller = new AbortController();
+  let aborted: boolean | undefined;
   const fetchPage: FetchWatchPage = async (_url, init) => {
     controller.abort();
-    expect(init.signal?.aborted).toBe(true);
+    aborted = init.signal?.aborted;
     throw new Error("Stopped");
   };
   expect(
@@ -100,4 +101,5 @@ it("passes cancellation to the feed request", async () => {
       unpaced,
     ),
   ).toEqual({ ok: false, reason: "timeout" });
+  expect(aborted).toBe(true);
 });

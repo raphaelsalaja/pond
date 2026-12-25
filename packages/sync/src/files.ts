@@ -98,6 +98,40 @@ function sameStat(a: FileStat | null, b: FileStat | null): boolean {
   return a.size === b.size && a.mtimeMs === b.mtimeMs;
 }
 
+async function statAt(file: string): Promise<FileStat | null> {
+  try {
+    const info = await stat(file);
+    return info.isFile() ? { size: info.size, mtimeMs: info.mtimeMs } : null;
+  } catch (cause) {
+    if (isMissing(cause)) return null;
+    throw cause;
+  }
+}
+
+/** How many files and folders the walk asks the disk about at once. */
+const WALK_BATCH = 16;
+
+type WalkedFile = { path: string } & FileStat;
+
+/** A file or folder the walk hasn't asked the disk about yet: its path in sync, and where it is on disk. */
+interface Unvisited {
+  path: string;
+  at: string;
+  folder: boolean;
+}
+
+/** Like `Promise.all`, but waits for every item to finish before it throws. */
+async function settleAll<T, R>(
+  items: Array<T>,
+  work: (item: T) => Promise<R>,
+): Promise<Array<R>> {
+  const results = await Promise.allSettled(items.map(work));
+  return results.map((result) => {
+    if (result.status === "rejected") throw result.reason;
+    return result.value;
+  });
+}
+
 export function createNodeFiles(
   root: string,
   options: NodeFilesOptions = {},
@@ -106,15 +140,7 @@ export function createNodeFiles(
   const move = options.rename ?? rename;
   const native = (path: string) => join(root, ...path.split("/"));
 
-  async function statFile(path: string): Promise<FileStat | null> {
-    try {
-      const info = await stat(native(path));
-      return info.isFile() ? { size: info.size, mtimeMs: info.mtimeMs } : null;
-    } catch (cause) {
-      if (isMissing(cause)) return null;
-      throw cause;
-    }
-  }
+  const statFile = (path: string) => statAt(native(path));
 
   async function hashFile(path: string): Promise<string> {
     const hash = createHash("sha256");
@@ -182,36 +208,68 @@ export function createNodeFiles(
     }
   }
 
-  async function* walkFolder(
-    relative: string,
-  ): AsyncGenerator<{ path: string } & FileStat> {
-    let names;
+  /** The files and folders in `folder` that take part in sync. */
+  async function readFolder(folder: Unvisited): Promise<Array<Unvisited>> {
+    let items;
     try {
-      names = await readdir(relative ? native(relative) : root, {
-        withFileTypes: true,
-      });
+      items = await readdir(folder.at, { withFileTypes: true });
     } catch (cause) {
       /** A folder can vanish mid-walk, but a missing Library would read as every file deleted. */
-      if (!relative) throw new LibraryFolderMissingError(root);
-      if (isMissing(cause)) return;
+      if (!folder.path) throw new LibraryFolderMissingError(root);
+      if (isMissing(cause)) return [];
       throw cause;
     }
-    for (const item of names) {
-      const path = (
-        relative ? `${relative}/${item.name}` : item.name
-      ).normalize("NFC");
+    const found: Array<Unvisited> = [];
+    for (const item of items) {
+      /** Opened by its NFC name too, as `stat` and `read` will be, so the walk never lists a file they can't find. */
+      const name = item.name.normalize("NFC");
+      const path = folder.path ? `${folder.path}/${name}` : name;
+      const isFolder = item.isDirectory();
       /** A symlink is neither, so the walk never leaves the Library. */
-      if (item.isDirectory()) {
-        if (include(`${path}/`)) yield* walkFolder(path);
-      } else if (item.isFile() && include(path)) {
-        const info = await statFile(path);
-        if (info) yield { path, ...info };
+      if (!isFolder && !item.isFile()) continue;
+      if (include(isFolder ? `${path}/` : path)) {
+        found.push({ path, at: join(folder.at, name), folder: isFolder });
+      }
+    }
+    return found;
+  }
+
+  /** What takes a step's place in the walk: a folder's contents, or a file's stat unless it vanished. */
+  async function visit(
+    step: Unvisited | WalkedFile,
+  ): Promise<Array<Unvisited | WalkedFile>> {
+    if ("size" in step) return [step];
+    if (step.folder) return readFolder(step);
+    const info = await statAt(step.at);
+    return info ? [{ path: step.path, ...info }] : [];
+  }
+
+  /**
+   * Goes depth first, asking the disk about the next few steps together. Yields only between
+   * batches, so nothing is still running when the caller stops early.
+   */
+  async function* walk(): AsyncGenerator<WalkedFile> {
+    /** The next step is last. */
+    const steps: Array<Unvisited | WalkedFile> = [
+      { path: "", at: root, folder: true },
+    ];
+    while (steps.length > 0) {
+      const batch = steps.splice(-WALK_BATCH).reverse();
+      const visited = (await settleAll(batch, visit)).flat();
+      for (const step of visited.reverse()) steps.push(step);
+      for (
+        let step = steps.at(-1);
+        step && "size" in step;
+        step = steps.at(-1)
+      ) {
+        steps.pop();
+        yield step;
       }
     }
   }
 
   return {
-    walk: () => walkFolder(""),
+    walk,
     includes(path) {
       const parts = path.split("/");
       return parts.every((_, index) =>

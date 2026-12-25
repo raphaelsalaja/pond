@@ -41,6 +41,8 @@ export interface SourceAdmission {
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 const AUTH_STOP_MS = DAY_MS;
+/** How soon a task held back by a running probe asks again. A probe can reopen the gate, so its lease says nothing about when to. */
+export const PROBE_RECHECK_MS = 30_000;
 /** Automatic gate writes leave a pause the user chose alone until they resume it, and a sign-in stop until its backoff ends; a reconnect, a retry, or an explicit source action lifts that one sooner. */
 export const KEEPS_EXPLICIT_STOP = `NOT (
   source_gates.state = 'paused'
@@ -178,7 +180,10 @@ export function inspectSourceAdmission(
   ) {
     return {
       admitted: false,
-      nextRunAt: gate.probeLeaseExpiresAt ?? at,
+      nextRunAt: Math.min(
+        gate.probeLeaseExpiresAt ?? at,
+        at + PROBE_RECHECK_MS,
+      ),
       reason: "breaker_open",
       needsProbe: false,
       permits: 0,
@@ -262,6 +267,56 @@ export function claimSourceProbe(
     )
     .run(source, leaseToken, expiresAt, at, at, at);
   return result.changes === 1;
+}
+
+/**
+ * Settles a gate its probe left half-open: `closed` when the site answered, `open` when the next task should probe.
+ * A gate the probe's own result already moved stays as it is. A null lease ends every probe a stopped Pond left behind.
+ */
+export async function endSourceProbe(
+  leaseToken: string | null,
+  state: "closed" | "open",
+): Promise<void> {
+  const db = await getDb();
+  db.$raw
+    .prepare(
+      `UPDATE source_gates
+      SET
+        state = @state,
+        reason = CASE WHEN @state = 'closed' THEN NULL ELSE reason END,
+        retry_at = CASE WHEN @state = 'closed' THEN NULL ELSE retry_at END,
+        probe_lease_token = NULL,
+        probe_lease_expires_at = NULL,
+        version = version + 1,
+        updated_at = @at
+      WHERE
+        state = 'half_open'
+        AND (@leaseToken IS NULL OR probe_lease_token = @leaseToken)`,
+    )
+    .run({ state, leaseToken, at: Date.now() });
+}
+
+/** Makes a pause that failures since `since` caused due now, so the next task probes the Source. */
+export function endFailurePausesSync(
+  sqlite: Database.Database,
+  since: number,
+  at: number,
+): Array<Source> {
+  return z.array(z.enum(SOURCES)).parse(
+    sqlite
+      .prepare(
+        `UPDATE source_gates
+        SET retry_at = @at, version = version + 1, updated_at = @at
+        WHERE
+          state = 'open'
+          AND reason = 'transient_failures'
+          AND retry_at > @at
+          AND updated_at >= @since
+        RETURNING source`,
+      )
+      .pluck()
+      .all({ since, at }),
+  );
 }
 
 export async function recordSourceRequest(

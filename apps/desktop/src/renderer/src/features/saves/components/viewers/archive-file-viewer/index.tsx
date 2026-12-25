@@ -2,13 +2,14 @@ import { Input } from "@pond/ui";
 import { messages } from "@shared/i18n";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { z } from "zod";
 import { ViewerHud } from "@/features/saves/components/viewers/hud";
 import { ChromePortal } from "@/features/saves/components/viewers/media-viewer/chrome";
 import { ViewerToolbarGroups } from "@/features/saves/components/viewers/viewer-toolbar-groups";
 import { errorCopy } from "@/shared/lib/error-copy";
 import { formatBytes, formatPlural } from "@/shared/lib/format";
 import { archiveSafety } from "./archive";
+import { listZip } from "./list-zip";
+import type { ZipListing } from "./list-zip";
 import styles from "./styles.module.css";
 
 const searchText = messages("search");
@@ -22,21 +23,6 @@ interface ArchiveFileViewerProps {
   toolbarActions?: ReactNode;
 }
 
-interface ArchiveEntry {
-  name: string;
-  compressedSize: number;
-  uncompressedSize: number;
-}
-
-const ZipEntrySizes = z.object({
-  _data: z
-    .object({
-      compressedSize: z.number().nonnegative().optional(),
-      uncompressedSize: z.number().nonnegative().optional(),
-    })
-    .optional(),
-});
-
 export function ArchiveFileViewer({
   url,
   path,
@@ -45,7 +31,7 @@ export function ArchiveFileViewer({
   toolbarStart,
   toolbarActions,
 }: ArchiveFileViewerProps) {
-  const [entries, setEntries] = useState<Array<ArchiveEntry> | null>(null);
+  const [entries, setEntries] = useState<Array<ZipListing> | null>(null);
   const [query, setQuery] = useState("");
   const [inspectError, setInspectError] = useState<string | null>(null);
   const readable = /\.(zip|lottie|livp)$/i.test(path);
@@ -75,21 +61,8 @@ export function ArchiveFileViewer({
         setInspectError(`This archive could not be inspected: ${reason}`);
       }
     };
-    void Promise.all([
-      fetch(url).then((response) => response.arrayBuffer()),
-      import("jszip"),
-    ])
-      .then(async ([buffer, module]) => {
-        const zip = await module.default.loadAsync(buffer);
-        const files = Object.values(zip.files).filter((entry) => !entry.dir);
-        const next = files.map((entry) => {
-          const sized = ZipEntrySizes.parse(entry);
-          return {
-            name: entry.name,
-            compressedSize: sized._data?.compressedSize ?? 0,
-            uncompressedSize: sized._data?.uncompressedSize ?? 0,
-          };
-        });
+    void listZip(url, size)
+      .then((next) => {
         const bounds = archiveSafety({
           entries: next.length,
           compressed: size,

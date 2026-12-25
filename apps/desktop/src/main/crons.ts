@@ -1,5 +1,6 @@
 import { dirname } from "node:path";
 import { saves } from "@pond/schema/db";
+import type { Prefs } from "@pond/schema/db";
 import { net } from "electron";
 import log from "electron-log/main.js";
 import { isSyncScheduleDue } from "../shared/sync-schedule";
@@ -12,6 +13,8 @@ import { stopExpiredShareLinksNow } from "./core/share-links";
 import { isSyncBlockedByStorageGuard } from "./core/storage-watcher";
 import { syncAllSources } from "./core/sync";
 import { continueListWalks } from "./core/sync/continue-walks";
+import { lastFullFetch } from "./core/sync/last-full-fetch";
+import type { LastFullFetch } from "./core/sync/last-full-fetch";
 import { sweepThumbnailCache } from "./core/thumbnail-cache";
 import {
   electronWebCacheSessions,
@@ -127,72 +130,100 @@ export function registerListContinuationCron() {
   schedule({ name: "list-continuation", every: 60_000, fn: continueListWalks });
 }
 
-let lastSyncCronRunAt = 0;
 const SYNC_CRON_JITTER_MS = 10 * 60_000;
 const CRON_BATCH_LIMIT = 150;
 
-export function registerSyncCron() {
+interface SyncCronDeps {
+  getPrefs: () => Promise<Prefs>;
+  isOnline: () => boolean;
+  isBlocked: () => boolean;
+  jitterMs: () => number;
+  lastFullFetch: LastFullFetch;
+  syncAll: (globalDue: boolean) => Promise<void>;
+}
+
+const liveSyncCronDeps: SyncCronDeps = {
+  getPrefs,
+  isOnline: () => net.isOnline(),
+  isBlocked: isSyncBlockedByStorageGuard,
+  jitterMs: () => Math.floor(Math.random() * SYNC_CRON_JITTER_MS),
+  lastFullFetch,
+  syncAll: (globalDue) =>
+    syncAllSources({ trigger: "cron", maxItems: CRON_BATCH_LIMIT, globalDue }),
+};
+
+export function createSyncCronTick(
+  deps: SyncCronDeps = liveSyncCronDeps,
+): () => Promise<void> {
   let running = false;
+  let lastRunAt = 0;
   let calendarSince = Date.now();
   let calendarRule: string | undefined;
+  return async () => {
+    if (running) return;
+    running = true;
+    try {
+      const prefs = await deps.getPrefs();
+      const cron = prefs.sync.cron;
+      const rule = JSON.stringify({
+        enabled: cron.enabled && prefs.system.fetchOnThisDevice,
+        calendar: cron.calendar,
+        recurrence: cron.recurrence,
+      });
+      if (calendarRule !== undefined && calendarRule !== rule) {
+        calendarSince = Date.now();
+      }
+      calendarRule = rule;
+      if (!cron.enabled || !prefs.system.fetchOnThisDevice) return;
+      if (deps.isBlocked()) {
+        log.info("[pond sync-cron] storage guard active, skipping");
+        return;
+      }
+      if (!deps.isOnline()) {
+        log.info("[pond sync-cron] offline, skipping");
+        return;
+      }
+      const onInterval = !cron.calendar && !cron.recurrence;
+      /** Only an interval looks back past this launch; the other schedules skip times that passed while Pond was closed. */
+      const isDue = () =>
+        isSyncScheduleDue(
+          cron,
+          new Date(),
+          onInterval ? deps.lastFullFetch.read() : lastRunAt,
+          calendarSince,
+        );
+      const globalDue = isDue();
+      if (globalDue) {
+        if (onInterval) {
+          await new Promise((resolve) => {
+            setTimeout(resolve, deps.jitterMs());
+          });
+          /** The launch fetch may have started during the wait, or another Library may be open. */
+          if (!isDue()) return;
+        }
+        const latest = await deps.getPrefs();
+        if (!latest.system.fetchOnThisDevice) return;
+        if (JSON.stringify(latest.sync.cron) !== JSON.stringify(cron)) return;
+        if (!deps.isOnline() || deps.isBlocked()) return;
+        lastRunAt = Date.now();
+        log.info("[pond sync-cron] starting background sync", {
+          intervalHours: cron.intervalHours,
+        });
+        await deps.lastFullFetch.run(() => deps.syncAll(true));
+        return;
+      }
+      await deps.syncAll(false);
+    } finally {
+      running = false;
+    }
+  };
+}
+
+export function registerSyncCron() {
   schedule({
     name: "sync-all",
     every: 60_000,
     initialDelay: 60_000,
-    fn: async () => {
-      if (running) return;
-      running = true;
-      try {
-        const prefs = await getPrefs();
-        const cron = prefs.sync.cron;
-        const rule = JSON.stringify({
-          enabled: cron.enabled && prefs.system.fetchOnThisDevice,
-          calendar: cron.calendar,
-          recurrence: cron.recurrence,
-        });
-        if (calendarRule !== undefined && calendarRule !== rule) {
-          calendarSince = Date.now();
-        }
-        calendarRule = rule;
-        if (!cron.enabled || !prefs.system.fetchOnThisDevice) return;
-        if (isSyncBlockedByStorageGuard()) {
-          log.info("[pond sync-cron] storage guard active, skipping");
-          return;
-        }
-        if (!net.isOnline()) {
-          log.info("[pond sync-cron] offline, skipping");
-          return;
-        }
-        const globalDue = isSyncScheduleDue(
-          cron,
-          new Date(),
-          lastSyncCronRunAt,
-          calendarSince,
-        );
-        if (globalDue) {
-          if (!cron.calendar && !cron.recurrence) {
-            const jitter = Math.floor(Math.random() * SYNC_CRON_JITTER_MS);
-            await new Promise((resolve) => {
-              setTimeout(resolve, jitter);
-            });
-          }
-          const latest = await getPrefs();
-          if (!latest.system.fetchOnThisDevice) return;
-          if (JSON.stringify(latest.sync.cron) !== JSON.stringify(cron)) return;
-          if (!net.isOnline() || isSyncBlockedByStorageGuard()) return;
-          lastSyncCronRunAt = Date.now();
-          log.info("[pond sync-cron] starting background sync", {
-            intervalHours: cron.intervalHours,
-          });
-        }
-        await syncAllSources({
-          trigger: "cron",
-          maxItems: CRON_BATCH_LIMIT,
-          globalDue,
-        });
-      } finally {
-        running = false;
-      }
-    },
+    fn: createSyncCronTick(),
   });
 }

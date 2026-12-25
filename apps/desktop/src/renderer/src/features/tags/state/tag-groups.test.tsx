@@ -26,7 +26,6 @@ const membershipChange: WireSyncAction = {
   modelId: "design",
   action: "I",
   data: null,
-  prevData: null,
   actor: "user",
   actorReason: null,
   createdAt: 0,

@@ -30,6 +30,7 @@
     "packages/icons/svg/manifest.json",
     "packages/theme/src/colors/palette.css",
     "packages/theme/src/colors/scale.css",
+    "tools/evals/fixture",
     "tools/oxlint/anti-slop"
   ]
 }

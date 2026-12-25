@@ -2,10 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { setLocale } from "../shared/i18n";
 import {
   buildTrayTemplate,
-  trayHeaderLabel,
   traySavingLabel,
   trayShowsDot,
-  trayVersionLabel,
 } from "./tray-status";
 
 const library = { libraryName: "Pond", active: 1200 };
@@ -79,11 +77,6 @@ describe("traySavingLabel", () => {
 });
 
 describe("buildTrayTemplate", () => {
-  it("keeps the library count while a queue is saving", () => {
-    expect(trayHeaderLabel(library)).toBe("Pond · 1200 saves");
-    expect(trayVersionLabel("0.0.1")).toBe("Pond v0.0.1");
-  });
-
   it("groups secondary actions into task-based submenus", () => {
     const template = buildTrayTemplate(
       { ...library, ingesting: 248, inflight: 4 },

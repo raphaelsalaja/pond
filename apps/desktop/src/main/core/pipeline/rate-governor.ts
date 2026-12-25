@@ -141,6 +141,16 @@ export function noteTransientFailure(
   }
 }
 
+/** The other half of a pause from failures, for Sources whose stored pause was just ended. */
+export function dropFailurePauses(sources: ReadonlyArray<Source>): void {
+  loadState();
+  for (const source of sources) {
+    breakerUntil.delete(source);
+    breakerCounters.delete(source);
+  }
+  if (sources.length > 0) schedulePersist(true);
+}
+
 export function noteSuccess(source: Source, leaseToken: string | null): void {
   breakerCounters.delete(source);
   const m = multiplier.get(source) ?? MULTIPLIER_MIN;

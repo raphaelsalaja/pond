@@ -15,6 +15,11 @@ export interface EnqueueItem {
   listKinds?: Array<ListKind>;
 }
 
+/** When an import last checked the disk for Saves the index lacks, in epoch milliseconds. */
+export interface DiskCheck {
+  at: number;
+}
+
 export interface EnqueueOptions {
   trigger?: string;
   force?: boolean;
@@ -27,6 +32,14 @@ export interface EnqueueOptions {
   listKinds?: Array<ListKind>;
   /** Answers for the network when a short link needs its real address. */
   followShortLink?: FollowShortLink;
+  /** Shared by the links of one import. Without it, every new link checks the disk. */
+  diskCheck?: DiskCheck;
+  /**
+   * For a list walk that stops at posts Pond knows. The items come newest first, so storing the oldest group first
+   * leaves the missing posts at the top of the list, where the next walk finds them, when Pond quits partway.
+   * Downloads follow the order of storing, so every other caller leaves this out and gets the newest first.
+   */
+  storeOldestFirst?: boolean;
 }
 
 export interface EnqueueCandidate {

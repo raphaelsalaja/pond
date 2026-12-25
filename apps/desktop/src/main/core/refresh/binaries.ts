@@ -164,9 +164,16 @@ function resolveFfmpeg(): string | null {
   );
 
   for (const c of candidates) {
-    if (existsSync(c)) return c;
+    if (existsSync(c)) return linuxLauncher(c) ?? c;
   }
   return lookupOnPath(FFMPEG_FILENAME);
+}
+
+/** The static Linux build crashes on MPEG-TS files unless the launcher starts it. A packaged app already has the launcher at `bin/ffmpeg`. */
+function linuxLauncher(ffmpeg: string): string | null {
+  if (process.platform !== "linux") return null;
+  const launcher = resolve(dirname(ffmpeg), "../../packaging/linux/ffmpeg");
+  return existsSync(launcher) ? launcher : null;
 }
 
 function resolveFfprobe(): string | null {

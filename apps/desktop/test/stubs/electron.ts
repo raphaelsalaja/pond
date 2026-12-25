@@ -12,7 +12,7 @@ export const app = {
 };
 export const shell = {};
 export const session = {};
-export const net = {};
+export const net = { isOnline: () => true };
 /** Tests open no windows, so main-process broadcasts reach none. */
 export class BrowserWindow {
   static getAllWindows(): Array<BrowserWindow> {

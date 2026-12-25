@@ -1,4 +1,4 @@
-import type { Save, Source } from "@pond/schema/db";
+import type { ListKind, Save, Source } from "@pond/schema/db";
 import { mergeListKinds } from "@pond/schema/list-kinds";
 import log from "electron-log/main.js";
 import { getDb } from "../../db";
@@ -16,6 +16,7 @@ import {
   saveIdentityForUrl,
 } from "./enqueue-input";
 import type {
+  DiskCheck,
   EnqueueCandidate,
   EnqueueItem,
   EnqueueOptions,
@@ -135,6 +136,17 @@ export async function enqueue(
   return enqueueOne(input, opts);
 }
 
+/**
+ * Queues the links of one import. They share one disk check, repeated every `DISK_CHECK_MS`,
+ * because each check lists the whole Library.
+ */
+export function linkImporter(
+  trigger: string,
+): (url: string, listKinds?: Array<ListKind>) => Promise<EnqueueOneResult> {
+  const diskCheck: DiskCheck = { at: 0 };
+  return (url, listKinds) => enqueue(url, { trigger, listKinds, diskCheck });
+}
+
 /** The Save enqueue would answer "Already in Pond" with, or null. Trashed and skipped Saves don't count, since saving them again brings them back. */
 export async function findSaveForUrl(rawUrl: string): Promise<string | null> {
   const identity = saveIdentityForUrl(rawUrl);
@@ -148,14 +160,21 @@ export async function findSaveForUrl(rawUrl: string): Promise<string | null> {
   return current && !harvestShouldIgnoreSave(current) ? current.id : null;
 }
 
+/** How long an import trusts its last disk check. */
+export const DISK_CHECK_MS = 5000;
+
 /** Another computer sharing the Library may have saved this post already; its item folder is on disk before this index sees it. */
 async function existingSaveOnDisk(
   persistence: EnqueuePersistence,
   source: Source,
   sourceId: string,
   url: string,
+  diskCheck: DiskCheck | undefined,
 ): Promise<Save | undefined> {
-  if ((await persistence.indexUnseenLibraryItems()) === 0) return undefined;
+  if (diskCheck && Date.now() - diskCheck.at < DISK_CHECK_MS) return undefined;
+  const found = await persistence.indexUnseenLibraryItems();
+  if (diskCheck) diskCheck.at = Date.now();
+  if (found === 0) return undefined;
   return persistence.loadExistingSave(source, sourceId, url);
 }
 
@@ -195,7 +214,13 @@ async function enqueueOne(
 
   const current =
     (await persistence.loadExistingSave(source, sourceId, normalizedUrl)) ??
-    (await existingSaveOnDisk(persistence, source, sourceId, normalizedUrl));
+    (await existingSaveOnDisk(
+      persistence,
+      source,
+      sourceId,
+      normalizedUrl,
+      opts.diskCheck,
+    ));
   const incomingKinds = mergeListKinds(
     opts.listKinds,
     listKindsFromTrigger(opts.trigger),
@@ -445,6 +470,7 @@ async function enqueueMany(
     bundles,
     BULK_INSERT_CHUNK,
     recordArrivals,
+    opts.storeOldestFirst,
   );
 
   result.createdIds = insertedActions.map((action) => action.modelId);

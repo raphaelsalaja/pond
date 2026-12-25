@@ -22,6 +22,7 @@ import {
   claimSourceProbe,
   inspectSourceAdmission,
   manuallyPausedSourcesSync,
+  PROBE_RECHECK_MS,
 } from "./source-admission";
 import type { SourceAdmission } from "./source-admission";
 import {
@@ -221,7 +222,7 @@ export async function claimDueTasks(
                   updated_at = ?
                 WHERE id = ? AND lease_token = ?`,
               )
-              .run(leaseExpiresAt, at, candidate.id, leaseToken);
+              .run(at + PROBE_RECHECK_MS, at, candidate.id, leaseToken);
             continue;
           }
         }

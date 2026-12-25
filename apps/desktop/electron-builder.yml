@@ -293,11 +293,18 @@ linux:
     - AppImage
     - deb
   extraResources:
-    - from: node_modules/ffmpeg-static/ffmpeg
+    # The static builds crash on MPEG-TS files unless this launcher starts them.
+    - from: packaging/linux/ffmpeg
       to: bin/ffmpeg
+    - from: packaging/linux/ffmpeg
+      to: bin/ffprobe
+    - from: packaging/linux/gconv
+      to: bin/gconv
+    - from: node_modules/ffmpeg-static/ffmpeg
+      to: bin/static/ffmpeg
     # scripts/dist-linux.mjs fetches it, because ffprobe-static ships no linux/arm64.
     - from: vendor/ffmpeg/linux-${arch}/ffprobe
-      to: bin/ffprobe
+      to: bin/static/ffprobe
   desktop:
     entry:
       Keywords: archive;saves;library;inspiration;

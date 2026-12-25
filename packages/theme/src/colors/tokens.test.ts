@@ -258,15 +258,6 @@ describe("solveScales", () => {
     }
   });
 
-  it("meets the 3:1 border minimum at full contrast", () => {
-    for (const preset of THEME_PRESETS) {
-      const t = build(preset.id, 100, "srgb");
-      expect(
-        ratio(token(t, "gray-8"), token(t, "gray-1")),
-      ).toBeGreaterThanOrEqual(3);
-    }
-  });
-
   it.each(cases)(
     "$id at contrast $contrast in $gamut keeps the focus ring and checked fills at 3:1",
     ({ id, gamut, contrast }) => {

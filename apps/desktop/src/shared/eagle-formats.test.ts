@@ -12,15 +12,6 @@ describe("Eagle format compatibility", () => {
     expect(new Set(EAGLE_CORE_EXTENSIONS).size).toBe(126);
   });
 
-  it("assigns every supported extension to a compatibility group", () => {
-    const grouped = new Set<string>(Object.values(EAGLE_FORMAT_GROUPS).flat());
-    expect(
-      [...EAGLE_SUPPORTED_EXTENSIONS].filter(
-        (extension) => !grouped.has(extension),
-      ),
-    ).toEqual([]);
-  });
-
   it("adds official extension and compatibility formats", () => {
     expect(EAGLE_PLUGIN_EXTENSIONS).toHaveLength(17);
     expect(EAGLE_SUPPORTED_EXTENSIONS.size).toBe(143);

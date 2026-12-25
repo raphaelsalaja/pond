@@ -14,7 +14,7 @@ import type {
   UndoableChange,
 } from "@shared/query-contracts-shared";
 import { applyRenameTemplate } from "@shared/rename-template";
-import { asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { ulid } from "ulid";
 import { getDb } from "../db";
 import {
@@ -775,43 +775,59 @@ async function commitFolderMoves(
       : [];
   });
   if (!txs.length) return { ok: true, undoId: null };
-  const affectedFolders = new Set(
-    changes.flatMap((change) => collectDescendants(change.id, rows)),
+  /** A new order can't change the tags a Save inherits, so only Folders with a new parent count. */
+  const reparented = changes.filter(
+    (change) =>
+      rows.find((row) => row.id === change.id)?.parentId !== change.parentId,
   );
-  const db = await getDb();
-  const liveIds = new Set(
-    (
-      await db
-        .select({ id: saves.id })
-        .from(saves)
-        .where(isNull(saves.deletedAt))
-    ).map((save) => save.id),
-  );
-  const saveIds = [
-    ...new Set(
-      (await memberships())
-        .filter(
-          (member) =>
-            affectedFolders.has(member.folderId) && liveIds.has(member.saveId),
-        )
-        .map((member) => member.saveId),
-    ),
-  ];
-  const assignments = await Promise.all(
-    saveIds.map(async (saveId) => ({
-      saveId,
-      folderIds: await folderIdsForSave(saveId),
-    })),
-  );
-  txs.push(
-    ...(await folderAssignmentTransactions(
-      assignments,
-      rows.map((row) => ({ ...row, ...byId.get(row.id) })),
-    )),
-  );
+  const { folderRules } = await getPrefs();
+  if (
+    reparented.length > 0 &&
+    Object.values(folderRules).some((rule) => rule.automaticTags.length > 0)
+  ) {
+    txs.push(
+      ...(await folderAssignmentTransactions(
+        await liveAssignmentsIn(
+          reparented.flatMap((change) => collectDescendants(change.id, rows)),
+        ),
+        rows.map((row) => ({ ...row, ...byId.get(row.id) })),
+      )),
+    );
+  }
   await executeBatch(txs);
   return {
     ok: true,
     undoId: recordBatchForUndo(txs.filter((tx) => tx.model !== "tag")),
   };
+}
+
+/** Every Save in these Folders that isn't in the Trash, with all the Folders it's in. */
+async function liveAssignmentsIn(folderIds: Array<string>) {
+  const db = await getDb();
+  const members = await db
+    .select({
+      saveId: saveFoldersTable.saveId,
+      folderId: saveFoldersTable.folderId,
+    })
+    .from(saveFoldersTable)
+    .innerJoin(saves, eq(saveFoldersTable.saveId, saves.id))
+    .where(
+      and(
+        isNull(saves.deletedAt),
+        inArray(
+          saveFoldersTable.saveId,
+          db
+            .select({ saveId: saveFoldersTable.saveId })
+            .from(saveFoldersTable)
+            .where(inArray(saveFoldersTable.folderId, folderIds)),
+        ),
+      ),
+    )
+    .orderBy(asc(saveFoldersTable.saveId), asc(saveFoldersTable.folderId));
+  return [...Map.groupBy(members, (member) => member.saveId)].map(
+    ([saveId, rows]) => ({
+      saveId,
+      folderIds: rows.map((row) => row.folderId),
+    }),
+  );
 }

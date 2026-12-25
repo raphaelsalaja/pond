@@ -58,8 +58,10 @@
       "entry": [
         "scripts/*.{mjs,cjs,ts}",
         "tools/**/*.ts",
+        "tools/evals/{run,cases/*,bin/*}.mjs",
         "apps/ios/scripts/*.mjs"
-      ]
+      ],
+      "ignore": ["tools/evals/fixture/**"]
     }
   },
   "ignoreExportsUsedInFile": {

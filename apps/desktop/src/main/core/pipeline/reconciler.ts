@@ -36,6 +36,7 @@ import {
   WorkerWatchdogError,
 } from "./reconciler-config";
 import type { DueTask } from "./reconciler-config";
+import { retryAfterOutage } from "./reconnect";
 import {
   abortAllRunningIngest,
   abortRunningIngest,
@@ -44,7 +45,7 @@ import {
   untrackRunningIngest,
 } from "./running-ingest";
 import { runAsSaveWorker } from "./save-writer";
-import { withSourceTaskLease } from "./source-admission";
+import { endSourceProbe, withSourceTaskLease } from "./source-admission";
 import { isSourceTask } from "./source-tasks";
 import {
   claimDueTasks,
@@ -367,6 +368,7 @@ export function kickReconciler(): void {
 
 async function initializeReconciler(): Promise<void> {
   await loadManualPauses();
+  await endSourceProbe(null, "open");
   await recoverExpiredLeases();
   await releaseIngestForTrashedSaves(null);
   await sweepOrphanTasks();
@@ -429,6 +431,12 @@ function requestRoom(source: Source): number {
 
 async function claimAndDispatch(): Promise<void> {
   if (!started || paused) return;
+  const retried = retryAfterOutage(await getDb());
+  if (retried > 0) {
+    log.info("[pond pipeline:reconciler] retrying after an outage", {
+      count: retried,
+    });
+  }
   if (Date.now() >= nextOrphanSweepAt) {
     nextOrphanSweepAt = Date.now() + ORPHAN_SWEEP_INTERVAL_MS;
     void track(sweepOrphanTasks()).catch((cause: unknown) =>
@@ -676,6 +684,11 @@ async function dispatchTask(task: DueTask): Promise<void> {
       }),
     );
     void track(commitEvent(ev));
+    if (requests) {
+      await endSourceProbe(leaseToken, "open").catch((cause: unknown) =>
+        log.warn("[pond pipeline:reconciler] probe release failed", cause),
+      );
+    }
     if (task.source === "web") {
       await releaseWebHostWaiter(task).catch((cause: unknown) =>
         log.warn(

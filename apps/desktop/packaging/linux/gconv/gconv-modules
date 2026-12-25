@@ -1,0 +1,28 @@
+# Claims the charsets every glibc lists in its main gconv-modules file, and
+# points them at a module that does not exist. See ../ffmpeg.
+module	ISO-8859-1//	INTERNAL	none	1
+module	INTERNAL	ISO-8859-1//	none	1
+module	ISO-8859-15//	INTERNAL	none	1
+module	INTERNAL	ISO-8859-15//	none	1
+module	CP1252//	INTERNAL	none	1
+module	INTERNAL	CP1252//	none	1
+module	ANSI_X3.110//	INTERNAL	none	1
+module	INTERNAL	ANSI_X3.110//	none	1
+module	UTF-16//	INTERNAL	none	1
+module	INTERNAL	UTF-16//	none	1
+module	UTF-16LE//	INTERNAL	none	1
+module	INTERNAL	UTF-16LE//	none	1
+module	UTF-16BE//	INTERNAL	none	1
+module	INTERNAL	UTF-16BE//	none	1
+module	UNICODE//	INTERNAL	none	1
+module	INTERNAL	UNICODE//	none	1
+module	UTF-32//	INTERNAL	none	1
+module	INTERNAL	UTF-32//	none	1
+module	UTF-32LE//	INTERNAL	none	1
+module	INTERNAL	UTF-32LE//	none	1
+module	UTF-32BE//	INTERNAL	none	1
+module	INTERNAL	UTF-32BE//	none	1
+module	UTF-7//	INTERNAL	none	1
+module	INTERNAL	UTF-7//	none	1
+module	UTF-7-IMAP//	INTERNAL	none	1
+module	INTERNAL	UTF-7-IMAP//	none	1
