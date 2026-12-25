@@ -49,6 +49,7 @@ import {
 } from "./core/storage-watcher";
 import { recoverInterruptedSyncs, subscribeToSyncStatus } from "./core/sync";
 import { startLaunchSync } from "./core/sync/launch";
+import { announceSyncStop } from "./core/sync/sync-status";
 import {
   registerCacheMaintenanceCron,
   registerInboxSnoozeCron,
@@ -280,6 +281,7 @@ function withDeadline(work: Promise<void>, ms: number): Promise<void> {
 
 /** Windows ends the session without emitting before-quit, so this flushes what cannot be rebuilt. */
 export function flushForSessionEnd(): void {
+  announceSyncStop();
   void releaseReconcilerForQuit().catch((cause: unknown) =>
     log.warn("[pond] queue release failed", cause),
   );
@@ -295,6 +297,7 @@ export function flushForSessionEnd(): void {
 export async function stopBackgroundServices(
   closeHeadlessServer: () => Promise<void>,
 ): Promise<void> {
+  announceSyncStop();
   stopLibraryBackgroundWork();
   globalShortcut.unregisterAll();
   try {

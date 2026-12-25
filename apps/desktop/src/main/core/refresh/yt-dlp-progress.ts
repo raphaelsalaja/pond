@@ -4,6 +4,10 @@ import { z } from "zod";
 const PREFIX = "POND_PROGRESS:";
 export const YTDLP_PROGRESS_TEMPLATE = `${PREFIX}{"status":%(progress.status)j,"id":%(info.id)j,"format":%(info.format_id)j,"received":%(progress.downloaded_bytes)j,"total":%(progress.total_bytes)j,"speed":%(progress.speed)j,"eta":%(progress.eta)j,"index":%(info.playlist_index)j,"count":%(info.playlist_count)j}`;
 
+const STEP_PREFIX = "POND_STEP:";
+/** Printed when a merge, conversion or embed starts and again when it ends. */
+export const YTDLP_STEP_TEMPLATE = `${STEP_PREFIX}%(progress.status)s`;
+
 const Metric = z.number().nonnegative().finite().optional().catch(undefined);
 const Progress = z.object({
   status: z.enum(["downloading", "finished"]),
@@ -16,6 +20,16 @@ const Progress = z.object({
   index: z.number().int().positive().optional().catch(undefined),
   count: z.number().int().positive().optional().catch(undefined),
 });
+
+/** ffmpeg prints nothing until it is done, so a step that has started may stay silent for `stepMs`. */
+export function createYtdlpStallLimit(stallMs: number, stepMs: number) {
+  let limit = stallMs;
+  return (line: string): number => {
+    if (line === `${STEP_PREFIX}started`) limit = Math.max(stallMs, stepMs);
+    if (line === `${STEP_PREFIX}finished`) limit = stallMs;
+    return limit;
+  };
+}
 
 export function createYtdlpProgressReporter(report: ReportDownloadActivity) {
   const streams = new Map<string, { id: string; startedAt: number }>();
