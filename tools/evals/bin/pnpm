@@ -1,0 +1,48 @@
+#!/usr/bin/env node
+/** Runs fixture package scripts without the network and logs each one. */
+import { spawnSync } from "node:child_process";
+import { globSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { log, repository } from "./lib.mjs";
+
+const args = process.argv.slice(2);
+const root = repository();
+let directory = process.cwd();
+
+while (args[0]?.startsWith("-") || args[0] === "run" || args[0] === "turbo") {
+  const flag = args.shift();
+  if (flag === "--filter" || flag === "-F") directory = workspace(args.shift());
+  else if (flag.startsWith("--filter=")) directory = workspace(flag.slice(9));
+  else if (flag === "-C" || flag === "--dir") directory = resolve(args.shift());
+}
+
+function workspace(filter) {
+  const manifest = globSync(`${root}/{apps,packages}/*/package.json`).find(
+    (file) => JSON.parse(readFileSync(file, "utf8")).name === filter || file.includes(`/${filter.replace(/^\.\/|^@pond\//g, "")}/`),
+  );
+  if (manifest) return dirname(manifest);
+  console.error(`No projects matched the filters in "${root}"`);
+  process.exit(0);
+}
+
+function finish(name, command, rest) {
+  const result = spawnSync([command, ...rest.map((arg) => `'${arg}'`)].join(" "), { cwd: directory, shell: true, stdio: "inherit" });
+  const exit = result.status ?? 1;
+  log({ tool: "pnpm", name, exit, full: directory === root });
+  if (exit) console.error(` ELIFECYCLE  Command failed with exit code ${exit}.`);
+  process.exit(exit);
+}
+
+const [name, ...rest] = args;
+if (name === "install" || name === "i" || name === "--version") {
+  console.log(name === "--version" ? "12.29.0" : "Lockfile is up to date, resolution step is skipped\nAlready up to date");
+  process.exit(0);
+}
+if (name === "exec") finish(rest.join(" "), rest[0], rest.slice(1));
+
+const { scripts } = JSON.parse(readFileSync(resolve(directory, "package.json"), "utf8"));
+if (!scripts?.[name]) {
+  console.error(` ERR_PNPM_NO_SCRIPT  Missing script: ${name}`);
+  process.exit(1);
+}
+finish(name, scripts[name], rest.filter((arg) => arg !== "--"));

@@ -1,0 +1,6 @@
+:root {
+  --accent-9: oklch(0.68 0.17 245);
+  --text-secondary: oklch(0.55 0.01 250);
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+}
