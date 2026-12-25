@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { saves } from "@pond/schema/db";
+import { saves, tasks } from "@pond/schema/db";
 import Database from "better-sqlite3";
 import { app } from "electron";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -73,5 +73,46 @@ describe.skipIf(!nativeSqliteAvailable())("saves.listPage", () => {
     });
     expect(second.rows.map((row) => row.id)).toEqual(["save-0"]);
     expect(second.nextCursor).toBeNull();
+  });
+
+  it("can leave out tasks and change nothing else", async () => {
+    const db = await getDb();
+    const ids = ["save-0", "save-1", "save-2"];
+    db.insert(saves)
+      .values(
+        ids.map((id, index) => ({
+          id,
+          source: "local" as const,
+          sourceId: id,
+          url: `pond:local/${id}`,
+          status: "complete" as const,
+          savedAt: new Date(index + 1),
+        })),
+      )
+      .run();
+    db.insert(tasks)
+      .values(
+        ids.map((id) => ({
+          id: `${id}-finalize`,
+          saveId: id,
+          source: "local" as const,
+          op: "finalize" as const,
+          status: "done" as const,
+        })),
+      )
+      .run();
+
+    const input = { limit: 2, completeOnly: true };
+    const full = await savesReadQueries["saves.listPage"](input);
+    const light = await savesReadQueries["saves.listPage"]({
+      ...input,
+      withoutTasks: true,
+    });
+    expect(full.rows.map((row) => row.tasks?.length)).toEqual([1, 1]);
+    expect(light).toEqual({
+      ...full,
+      rows: full.rows.map(({ tasks: _tasks, ...row }) => row),
+    });
+    expect(light.rows.some((row) => "tasks" in row)).toBe(false);
   });
 });

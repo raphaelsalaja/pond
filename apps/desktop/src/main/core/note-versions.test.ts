@@ -1,4 +1,10 @@
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { saves } from "@pond/schema/db";
@@ -41,6 +47,14 @@ function versionFiles(id: string): Array<string> {
   } catch {
     return [];
   }
+}
+
+/** Puts a version in place without the cost of a whole Note write. */
+function placeVersion(id: string, createdAt: number): void {
+  const folder = join(saveDir(id), "versions");
+  const stamp = new Date(createdAt).toISOString().slice(0, 19);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, `${stamp.replaceAll(":", "-")}Z.md`), "Older\n");
 }
 
 const START = new Date("2026-12-07T10:00:00Z").getTime();
@@ -154,16 +168,27 @@ describe.skipIf(!nativeSqliteAvailable())("Note versions", () => {
   it("bounds how many versions a Note keeps", async () => {
     await seedNote("note");
     await write("note", "Draft 0");
-    for (let round = 1; round <= 30; round += 1) {
-      vi.setSystemTime(START + round * 10 * MINUTE);
+    const older = Array.from(
+      { length: 24 },
+      (_, index) => START - index * 10 * MINUTE,
+    );
+    for (const createdAt of older) placeVersion("note", createdAt);
+    const added: Array<number> = [];
+    for (let round = 1; round <= 3; round += 1) {
+      const now = START + round * 10 * MINUTE;
+      vi.setSystemTime(now);
       await write("note", `Draft ${round}`);
+      added.unshift(now);
     }
 
     const versions = await listNoteVersions("note");
-    expect(versions.length).toBeLessThanOrEqual(25);
+    /** The newest 25 survive the pruning, and the two oldest are gone. */
+    expect(versions.map((version) => version.createdAt)).toEqual([
+      ...added,
+      ...older.slice(0, 22),
+    ]);
     expect(versionFiles("note")).toHaveLength(versions.length);
-    /** The newest versions survive the pruning. */
-    expect(await readNoteVersion("note", versions[0]!.name)).toBe("Draft 29\n");
+    expect(await readNoteVersion("note", versions[0]!.name)).toBe("Draft 2\n");
   });
 
   it("restores a version through the Note's own write path", async () => {

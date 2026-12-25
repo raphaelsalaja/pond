@@ -3,7 +3,7 @@ import Foundation
 /// Where a Library's files come from: a bucket's encrypted logs, or a Library folder the phone
 /// can open, such as one in iCloud Drive. `SyncedLibrary` reads, indexes and writes through it.
 protocol LibrarySource: Sendable {
-  /// Reads what's new. Returns the paths that changed.
+  /// Reads what's new. Returns the paths that changed, with any an earlier refresh didn't get to index.
   func pull() async throws -> Set<String>
   /// Every path the source knows, to index from scratch.
   func paths() async throws -> [String]

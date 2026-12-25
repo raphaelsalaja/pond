@@ -8,7 +8,7 @@ import type { JsonValue } from "@pond/schema/json";
 import type { NativeMessage, NativeResponse } from "@pond/schema/native";
 import log from "electron-log/main.js";
 import { labelWork } from "../lib/main-thread-work";
-import { encodeReplyFrame, tryDecodeFrame } from "./frame";
+import { createFrameReader, encodeReplyFrame } from "./frame";
 import { nativeSocketPath } from "./paths";
 import { liveNativePorts } from "./ports";
 import { dispatchNative } from "./rpc";
@@ -36,7 +36,7 @@ function writeFrame(socket: Socket, value: NativeMessage): void {
 }
 
 function handleConn(socket: Socket, dispatch: NativeDispatch): void {
-  const chunks: Array<Buffer> = [];
+  const read = createFrameReader();
   let settled = false;
 
   const fail = (error: string) => {
@@ -47,8 +47,7 @@ function handleConn(socket: Socket, dispatch: NativeDispatch): void {
 
   socket.on("data", (chunk) => {
     if (settled) return;
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    const decoded = tryDecodeFrame(Buffer.concat(chunks));
+    const decoded = read(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
     if (decoded.status === "need-more") return;
     if (decoded.status === "invalid") {
       fail(decoded.error);

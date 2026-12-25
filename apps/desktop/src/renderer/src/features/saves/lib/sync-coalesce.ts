@@ -1,5 +1,5 @@
 import log from "electron-log/renderer";
-import { bulkUpsertSaves, deleteSave, pool } from "@/features/saves/state/pool";
+import { bulkUpsertSaves, pool } from "@/features/saves/state/pool";
 import type { Save } from "@/features/saves/types";
 import { noteArrivals } from "./arrivals";
 import { reloadSaves } from "./ensure-saves";
@@ -28,7 +28,7 @@ function scheduleFlush(): void {
     pending.clear();
     const refresh = [...pendingTaskRefresh];
     pendingTaskRefresh.clear();
-    for (const id of deletes) deleteSave(id);
+    pool.bulkDelete(deletes);
     const inserted = new Set(pendingInserts);
     pendingInserts.clear();
     noteArrivals(
