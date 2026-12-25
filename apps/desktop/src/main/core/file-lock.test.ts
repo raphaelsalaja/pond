@@ -159,8 +159,8 @@ describe("file lock", () => {
 
   it("lets one process at a time in when several find an abandoned takeover", async () => {
     let most = 0;
-    /** Removals overlap in a different order each round, and each round has its own lock. */
-    const compete = async (round: number) => {
+    /** Removals overlap in a different order each round. */
+    for (let round = 0; round < 10; round += 1) {
       const path = await lockPath();
       await writeFile(path, `${exited} left-behind`);
       await writeFile(`${path}.takeover`, `${exited} taking-over`);
@@ -185,8 +185,7 @@ describe("file lock", () => {
       await Promise.all([hold(), hold(), hold(), hold(), hold()]);
       await expect(readFile(path)).rejects.toThrow();
       await expect(readFile(`${path}.takeover`)).rejects.toThrow();
-    };
-    await Promise.all(Array.from({ length: 10 }, (_, round) => compete(round)));
+    }
     expect(most).toBe(1);
   });
 
