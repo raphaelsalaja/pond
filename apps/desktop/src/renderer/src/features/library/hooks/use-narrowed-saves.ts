@@ -1,4 +1,5 @@
 import { splitPostPredicate } from "@pond/schema/filters/fields";
+import { isBackgroundWrite } from "@shared/background-fields";
 import { customOrder } from "@shared/custom-order";
 import type { LibraryQueryRequest } from "@shared/library-query";
 import { recentlyAddedSince } from "@shared/recently-added";
@@ -235,14 +236,17 @@ export function useNarrowedSaves(mode: SaveListMode, sourceFilter: string) {
       session.cancel();
     };
   }, [request, session]);
+  const searching =
+    request.query.rules.length > 0 || Boolean(request.keywords?.trim());
   useEffect(
     () =>
       onSyncRefetch({
         models: LIBRARY_PAGE_MODELS,
+        ignore: (action) => isBackgroundWrite(action, { searching }),
         delayMs: 100,
         run: () => session.reload(),
       }),
-    [session],
+    [searching, session],
   );
   const folderView = folderId ? folderViews[folderId] : undefined;
   const manualOrder = useStableStrings(

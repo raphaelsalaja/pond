@@ -1,3 +1,4 @@
+import { isBackgroundWrite } from "@shared/background-fields";
 import type { LibrarySidebarCounts } from "@shared/sidebar-counts";
 import { useSelector } from "@tanstack/react-store";
 import { Store } from "@tanstack/store";
@@ -98,7 +99,8 @@ export function useSidebarCounts(): LibrarySidebarCounts {
     users += 1;
     if (users === 1) {
       stopListening = window.pond.onSyncAction((action) => {
-        if (COUNTED_MODELS.has(action.modelName)) schedule();
+        if (!COUNTED_MODELS.has(action.modelName)) return;
+        if (!isBackgroundWrite(action, { searching: false })) schedule();
       });
     }
     return () => {

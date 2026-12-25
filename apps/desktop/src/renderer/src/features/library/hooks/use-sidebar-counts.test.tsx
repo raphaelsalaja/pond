@@ -1,3 +1,4 @@
+import type { WireSyncAction } from "@shared/wire";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -63,4 +64,29 @@ it("counts once, a moment after stepping through several Saves", async () => {
   expect(asked).toEqual([]);
   await act(() => vi.advanceTimersByTimeAsync(1000));
   expect(asked).toEqual([["c", "b", "a"]]);
+});
+
+async function write(data: WireSyncAction["data"]): Promise<void> {
+  await act(async () => {
+    bridge.emit("onSyncAction", {
+      id: 1,
+      batchId: null,
+      modelName: "save",
+      modelId: "a",
+      action: "U",
+      data,
+      actor: "system",
+      actorReason: null,
+      createdAt: 0,
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+}
+
+it("counts again when a Save changes, but not when background indexing writes to one", async () => {
+  await write({ embedding: [1], embeddingModel: "model" });
+  await write({ caption: "A pond", captionModel: "model" });
+  expect(asked).toEqual([]);
+  await write({ tags: ["water"] });
+  expect(asked).toEqual([["a"]]);
 });

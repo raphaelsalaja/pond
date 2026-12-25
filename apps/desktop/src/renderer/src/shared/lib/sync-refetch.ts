@@ -5,6 +5,8 @@ type SyncModelName = WireSyncAction["modelName"];
 export interface SyncRefetchOptions {
   /** Only actions on these models trigger a refetch. */
   models: ReadonlyArray<SyncModelName>;
+  /** Skips actions that can't change what `run` returns. */
+  ignore?: (action: WireSyncAction) => boolean;
   /** Trailing delay that gathers a burst of actions into one refetch. */
   delayMs: number;
   run: () => Promise<void>;
@@ -18,7 +20,7 @@ export interface SyncRefetchOptions {
  * afterwards, so main never queues overlapping copies of the same query.
  */
 export function onSyncRefetch(options: SyncRefetchOptions): () => void {
-  const { models, delayMs, run } = options;
+  const { models, ignore, delayMs, run } = options;
   const subscribe =
     options.subscribe ?? ((listener) => window.pond.onSyncAction(listener));
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -52,7 +54,7 @@ export function onSyncRefetch(options: SyncRefetchOptions): () => void {
   };
 
   const unsubscribe = subscribe((action) => {
-    if (!models.includes(action.modelName)) return;
+    if (!models.includes(action.modelName) || ignore?.(action)) return;
     if (running) {
       dirty = true;
       return;

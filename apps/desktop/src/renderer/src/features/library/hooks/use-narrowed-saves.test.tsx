@@ -1,5 +1,6 @@
 import { PrefsSchema } from "@pond/schema";
 import { LibraryQueryRequestSchema } from "@shared/library-query";
+import type { WireSyncAction } from "@shared/wire";
 import { RouterContextProvider } from "@tanstack/react-router";
 import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -169,7 +170,42 @@ describe("recently added preview", () => {
     expect(cutoffs.slice(queriesBeforeOpen)).toEqual([]);
     expect(new Set(cutoffs)).toEqual(new Set([cutoff]));
   });
+
+  it("asks for the list again when a Save changes, but not for background indexing", async () => {
+    await act(async () => {
+      root.render(
+        <RouterContextProvider router={router}>
+          <Collection preview={false} />
+        </RouterContextProvider>,
+      );
+    });
+    await settle(host);
+    vi.useFakeTimers();
+    const asked = cutoffs.length;
+    await write({ embedding: [1], embeddingModel: "model" });
+    await write({ caption: "A pond", captionModel: "model" });
+    expect(cutoffs).toHaveLength(asked);
+    await write({ title: "Renamed" });
+    expect(cutoffs).toHaveLength(asked + 1);
+  });
 });
+
+async function write(data: WireSyncAction["data"]): Promise<void> {
+  await act(async () => {
+    bridge.emit("onSyncAction", {
+      id: 1,
+      batchId: null,
+      modelName: "save",
+      modelId: SAVE_ID,
+      action: "U",
+      data,
+      actor: "system",
+      actorReason: null,
+      createdAt: 0,
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+}
 
 async function settle(host: HTMLElement): Promise<void> {
   for (let attempt = 0; attempt < 30; attempt++) {
