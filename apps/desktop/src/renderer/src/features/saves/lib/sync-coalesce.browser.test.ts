@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { pool } from "@/features/saves/state/pool";
+import { onPoolDirty, pool } from "@/features/saves/state/pool";
 import { bridge } from "@/shared/test/pond-bridge";
 import { wireSave } from "@/shared/test/wire-save";
 import { onArrivals } from "./arrivals";
@@ -31,6 +31,27 @@ describe("applyActionCoalesced", () => {
     await frame();
     stop();
     expect(heard).toEqual([{ ids: ["arrival-1"], inPool: false }]);
+  });
+
+  it("removes every Save deleted in one frame in a single step", async () => {
+    pool.clear();
+    for (const id of ["one", "two", "kept"]) {
+      pool.upsert(wireSave({ id }));
+    }
+    const heard: Array<ReadonlyArray<string>> = [];
+    const stop = onPoolDirty((ids) => heard.push(ids));
+    for (const id of ["one", "never-loaded", "two"]) {
+      applyActionCoalesced({
+        modelName: "save",
+        modelId: id,
+        action: "D",
+        data: null,
+      });
+    }
+    await frame();
+    stop();
+    expect(heard).toEqual([["one", "two"]]);
+    expect(pool.snapshot().map((save) => save.id)).toEqual(["kept"]);
   });
 
   it("ignores an update for a save it has never seen", async () => {
