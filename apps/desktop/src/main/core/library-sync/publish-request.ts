@@ -8,6 +8,8 @@ import {
   readdir,
   rename,
   rm,
+  stat,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { basename, isAbsolute, join } from "node:path";
@@ -170,8 +172,11 @@ async function publish(
   const id = randomBytes(16).toString("hex");
   const dir = join(root, REQUESTS_DIR);
   if (!(await requestDirectory(root))) {
+    const { atime, mtime } = await stat(root);
     try {
       await mkdir(dir);
+      /** A newer root marks the closed Library's index stale, but a queue changes nothing it holds. */
+      await utimes(root, atime, mtime);
     } catch (error) {
       if (!(await requestDirectory(root))) throw error;
     }
