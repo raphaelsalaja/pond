@@ -1,24 +1,44 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { binariesAvailable } from "../core/refresh/binaries";
 import {
   embeddingFrameTimestamps,
+  extractFrameAt,
   extractSampledFrames,
+  frameInputs,
   sampleFrameTimestamps,
 } from "./ffmpeg-frame";
 import { createFrameFailureMemo } from "./frame-failure-memo";
 
-function run(bin: string, args: Array<string>): Promise<void> {
+/** Resolves with what ffmpeg printed, since it can exit cleanly without a picture. */
+function run(bin: string, args: Array<string>): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { stdio: "ignore" });
+    const child = spawn(bin, args, { stdio: ["ignore", "ignore", "pipe"] });
+    let stderr = "";
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString("utf8");
+    });
     child.on("error", reject);
-    child.on("close", (code) =>
-      code === 0 ? resolve() : reject(new Error(`ffmpeg exited ${code}`)),
+    child.on("close", (code, signal) =>
+      code === 0
+        ? resolve(stderr)
+        : reject(new Error(`ffmpeg exited ${code ?? signal}: ${stderr}`)),
     );
   });
+}
+
+/** Keeps why ffmpeg gave no picture, so a failed assertion prints it. */
+const reasons = (pictures: Array<Buffer | string>) =>
+  pictures.filter((picture) => !Buffer.isBuffer(picture));
+
+async function grab(path: string, timeSec: number): Promise<Buffer | null> {
+  const frame = await extractFrameAt(path, timeSec);
+  const bytes = frame ? await readFile(frame.path) : null;
+  await frame?.cleanup();
+  return bytes;
 }
 
 describe("video frame sampling", () => {
@@ -142,6 +162,78 @@ describe("video frame sampling", () => {
       expect(count).toBeLessThan(6);
       expect(extracted?.timestamps).toHaveLength(count);
       await extracted?.cleanup();
+    });
+
+    describe("one frame at a time", () => {
+      const TIMES = [0, 1, 2.517, 3.95];
+      const seeked: Array<Buffer | string> = [];
+      const decoded: Array<Buffer | string> = [];
+      const overshot: Array<Buffer | string> = [];
+      const grabbed: Array<Buffer | null> = [];
+      const expected: Array<Buffer | string> = [];
+      const missing: Array<Buffer | null> = [];
+
+      beforeAll(async () => {
+        const ffmpeg = binariesAvailable().ffmpeg ?? "";
+        const clip = async (name: string, flags: Array<string> = []) => {
+          const path = join(root, name);
+          const source =
+            "-loglevel error -f lavfi -i testsrc2=s=320x240:r=30:d=4 -f lavfi -i sine=d=4 -c:v libx264 -pix_fmt yuv420p -bf 3 -g 30";
+          await run(ffmpeg, [...source.split(" "), ...flags, path]);
+          return path;
+        };
+        const picture = async (input: Array<string> | undefined) => {
+          const out = join(root, "picture.jpg");
+          const output = "-frames:v 1 -q:v 3 -f image2".split(" ");
+          const args = ["-loglevel", "error", ...(input ?? []), ...output, out];
+          let printed = "";
+          try {
+            printed = await run(ffmpeg, args);
+            return await readFile(out);
+          } catch (error) {
+            return `${args.join(" ")}\n${printed}${String(error)}`;
+          } finally {
+            await rm(out, { force: true });
+          }
+        };
+
+        const mp4 = await clip("seek.mp4");
+        for (const time of TIMES) {
+          const [seek, decode] = frameInputs(mp4, time);
+          seeked.push(await picture(seek));
+          decoded.push(await picture(decode));
+        }
+        for (const path of [
+          await clip("fragmented.mp4", [
+            "-movflags",
+            "+frag_keyframe+empty_moov+default_base_moof",
+          ]),
+          await clip("transport.ts"),
+        ]) {
+          const [seek, decode] = frameInputs(path, 2);
+          overshot.push(await picture(seek));
+          expected.push(await picture(decode));
+          grabbed.push(await grab(path, 2));
+        }
+        missing.push(await grab(mp4, 60), await grab(audio, 1));
+      }, 60_000);
+
+      it("seeks to the frame instead of decoding up to it", () => {
+        const [first] = frameInputs("clip.mp4", 90);
+        expect(first?.indexOf("-ss")).toBeLessThan(first?.indexOf("-i") ?? -1);
+        expect(reasons(seeked)).toEqual([]);
+        expect(seeked).toEqual(decoded);
+      });
+
+      it("decodes from the start when the seek overshoots", () => {
+        expect(reasons(overshot)).toHaveLength(2);
+        expect(reasons(expected)).toEqual([]);
+        expect(grabbed).toEqual(expected);
+      });
+
+      it("returns nothing past the end or without a picture", () => {
+        expect(missing).toEqual([null, null]);
+      });
     });
 
     it("stops sampling a file ffmpeg rejected", async () => {
