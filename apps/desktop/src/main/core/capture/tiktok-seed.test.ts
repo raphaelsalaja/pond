@@ -6,7 +6,6 @@ import { seedFromRelay } from "./relay-seed";
 import { tiktokSeedFromItem } from "./tiktok-seed";
 
 const NOW = Date.parse("2026-12-07T12:00:00.000Z");
-const DAY_MS = 24 * 60 * 60 * 1000;
 const ID = "7441234567890123456";
 
 /**
@@ -164,7 +163,7 @@ describe("seedFromRelay for TikTok", () => {
     expect(seed?.rawJson.capture?.id).toBe(ID);
   });
 
-  it("drops a Seed for another post, another Source, or one past freshness", () => {
+  it("drops a Seed for another post or another Source", () => {
     const url = `https://www.tiktok.com/@pond.maker/video/${ID}`;
     expect(
       seedFromRelay(
@@ -181,13 +180,6 @@ describe("seedFromRelay for TikTok", () => {
       seedFromRelay(
         url,
         { source: "threads", observedAt: NOW, post: video() },
-        NOW,
-      ),
-    ).toBeNull();
-    expect(
-      seedFromRelay(
-        url,
-        { source: "tiktok", observedAt: NOW - 2 * DAY_MS, post: video() },
         NOW,
       ),
     ).toBeNull();

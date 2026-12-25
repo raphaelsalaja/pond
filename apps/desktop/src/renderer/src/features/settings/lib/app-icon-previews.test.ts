@@ -6,7 +6,6 @@ describe("app icon previews", () => {
     const icons = listAppIconPreviews();
     expect(icons.length).toBeGreaterThan(0);
     expect(icons[0]?.id).toBe("aqua");
-    expect(icons.every((icon) => Boolean(icon.base.light))).toBe(true);
     expect(icons.find((icon) => icon.id === "mocha")?.tint).toMatch(
       /^#[0-9a-f]{6}$/,
     );

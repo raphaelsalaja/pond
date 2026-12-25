@@ -65,9 +65,21 @@ describe("watchMainThreadStalls", () => {
       labelWork("query:saves.list", block);
     });
 
-    expect(await stall).toEqual([
+    const logged = await stall;
+    expect(logged).toEqual([
       MESSAGE,
-      { ms: anyMs, work: { "query:saves.list": longMs } },
+      {
+        ms: anyMs,
+        work: expect.objectContaining({ "query:saves.list": longMs }),
+      },
+    ]);
+    /** A busy machine can pause the outer label for a few milliseconds, so it may appear, but never with the block. */
+    expect(logged).not.toEqual([
+      MESSAGE,
+      {
+        ms: anyMs,
+        work: expect.objectContaining({ "ipc:pond:query": longMs }),
+      },
     ]);
   });
 

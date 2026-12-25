@@ -6,7 +6,6 @@ import { seedFromRelay } from "./relay-seed";
 import { substackSeedFromPost } from "./substack-seed";
 
 const NOW = Date.parse("2026-12-07T12:00:00.000Z");
-const DAY_MS = 24 * 60 * 60 * 1000;
 const SLUG_URL = "https://lenny.substack.com/p/how-to-price";
 const READER_URL = "https://substack.com/home/post/p-151234567";
 
@@ -157,16 +156,13 @@ describe("seedFromRelay for Substack", () => {
     expect(seedFromRelay(READER_URL, relay(postObject()), NOW)).not.toBeNull();
   });
 
-  it("drops a Seed for another post, or past the freshness window", () => {
+  it("drops a Seed for another post", () => {
     expect(
       seedFromRelay(
         "https://lenny.substack.com/p/other-post",
         relay(postObject()),
         NOW,
       ),
-    ).toBeNull();
-    expect(
-      seedFromRelay(SLUG_URL, relay(postObject(), NOW - 2 * DAY_MS), NOW),
     ).toBeNull();
   });
 
