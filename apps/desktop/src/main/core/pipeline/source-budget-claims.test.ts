@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { closeDb, getDb } from "../../db";
 import { invalidatePaths, resolvePaths } from "../../paths";
+import { inspectSourceAdmission } from "./source-admission";
 import { claimDueTasks } from "./task-queue";
 
 function nativeSqliteAvailable(): boolean {
@@ -111,6 +112,25 @@ describe.skipIf(!nativeSqliteAvailable())("claims under source budgets", () => {
         .get(at),
     );
     expect(parked.nextRunAt).toBe(at - HOUR_MS + 24 * HOUR_MS);
+  });
+
+  it("lets a large web import use its hourly budget all day", async () => {
+    const { $raw } = await getDb();
+    const send = $raw.prepare(
+      `INSERT INTO source_request_ledger (source, requested_at, permits)
+      VALUES ('web', ?, ?)`,
+    );
+    const start = Date.now();
+    let left = 5000;
+    let hours = 0;
+    for (; hours < 24 && left > 0; hours += 1) {
+      const at = start + hours * (HOUR_MS + 1);
+      const { permits } = inspectSourceAdmission($raw, "web", at);
+      send.run(at, Math.min(left, permits));
+      left -= Math.min(left, permits);
+    }
+
+    expect({ left, hours }).toEqual({ left: 0, hours: 21 });
   });
 
   it("gives a Source with one permit left one harvest slot", async () => {

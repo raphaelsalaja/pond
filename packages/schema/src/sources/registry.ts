@@ -97,6 +97,15 @@ const NO_SYNC: SourceSyncConfig = {
   rate: DEFAULT_RATE_PROFILE,
 };
 
+/** The web Source is many sites, and Pond limits each one on its own, so only the hourly budget holds it back. */
+const WEB_SYNC: SourceSyncConfig = {
+  ...NO_SYNC,
+  rate: {
+    ...DEFAULT_RATE_PROFILE,
+    maxPerDay: DEFAULT_RATE_PROFILE.maxPerHour * 24,
+  },
+};
+
 export const SOURCE_DESCRIPTORS = [
   {
     id: "twitter",
@@ -482,7 +491,7 @@ export function descriptorFor(id: ExternalSource): SourceDescriptor {
 export function syncConfigFor(id: string): SourceSyncConfig {
   const descriptor = BY_ID.get(id);
   const override = descriptor?.sync;
-  if (!override) return NO_SYNC;
+  if (!override) return id === "web" ? WEB_SYNC : NO_SYNC;
   return {
     strategy: override.strategy ?? NO_SYNC.strategy,
     rate: { ...DEFAULT_RATE_PROFILE, ...override.rate },

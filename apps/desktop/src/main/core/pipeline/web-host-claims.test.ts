@@ -3,12 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { app } from "electron";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { closeDb, getDb } from "../../db";
 import { invalidatePaths, resolvePaths } from "../../paths";
+import { RateLimitedError, TransientError } from "./extractors/errors";
 import { POLL_INTERVAL_MS } from "./reconciler-config";
 import { claimDueTasks, releaseWebHostWaiter } from "./task-queue";
+import { handleFailure, markDone } from "./task-settlement";
 import { MAX_INFLIGHT_PER_WEB_HOST } from "./web-host-slots";
 
 function nativeSqliteAvailable(): boolean {
@@ -51,6 +53,12 @@ function claim(limit: number) {
     availableBackground: limit,
     availableByOp: { harvest_metadata: limit },
   });
+}
+
+async function failFirst(count: number, cause: Error, online = true) {
+  const claimed = await claim(count);
+  expect(claimed).toHaveLength(count);
+  for (const task of claimed) await handleFailure(task, cause, () => online);
 }
 
 describe.skipIf(!nativeSqliteAvailable())("web harvest per-host limit", () => {
@@ -198,5 +206,114 @@ describe.skipIf(!nativeSqliteAvailable())("web harvest per-host limit", () => {
     expect(
       await releaseWebHostWaiter({ saveId: "first", op: "harvest_metadata" }),
     ).toBe(false);
+  });
+});
+
+describe.skipIf(!nativeSqliteAvailable())("web sites that fail", () => {
+  const MINUTE_MS = 60_000;
+  let directory = "";
+  let at = 0;
+
+  beforeEach(() => {
+    directory = mkdtempSync(join(tmpdir(), "pond-web-site-failures-"));
+    app.setPath("userData", directory);
+    invalidatePaths();
+    resolvePaths(join(directory, "Failures.pond"));
+    at = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now: at });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    closeDb();
+    invalidatePaths();
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  /** Queues links to `failing` sites, then one link each to twenty others. */
+  async function seedSites(failing: number): Promise<void> {
+    for (let index = 0; index < failing; index += 1) {
+      await seedWebHarvest(
+        `failing-${index}`,
+        `https://failing-${index}.example/`,
+        at - MINUTE_MS + index,
+      );
+    }
+    for (let index = 0; index < 20; index += 1) {
+      await seedWebHarvest(
+        `other-${index}`,
+        `https://site-${index}.example/`,
+        at - 1000 + index,
+      );
+    }
+  }
+
+  it("keeps loading other sites when one asks Pond to wait an hour", async () => {
+    await seedSites(1);
+    await failFirst(1, new RateLimitedError(3600));
+
+    expect(await claim(50)).toHaveLength(20);
+    vi.setSystemTime(at + 59 * MINUTE_MS);
+    expect(await claim(50)).toEqual([]);
+    vi.setSystemTime(at + 60 * MINUTE_MS);
+    expect((await claim(50)).map((task) => task.saveId)).toEqual(["failing-0"]);
+  });
+
+  it("keeps loading other sites when three are gone", async () => {
+    await seedSites(3);
+    await failFirst(3, new TransientError("web fetch failed: ENOTFOUND"));
+
+    expect(await claim(50)).toHaveLength(20);
+  });
+
+  it("saves the attempts of queued links while this computer is offline", async () => {
+    await seedSites(3);
+    const offline = new TransientError("web fetch failed: ENOTFOUND");
+    await failFirst(3, offline, false);
+
+    expect(await claim(50)).toEqual([]);
+
+    /** Back online, a dead site as the first try must not hold the rest any longer. */
+    vi.setSystemTime(at + 11 * MINUTE_MS);
+    await failFirst(1, offline);
+    expect((await claim(50)).length).toBeGreaterThanOrEqual(19);
+  });
+
+  it("asks a site that limits Pond at most twice each time its wait ends", async () => {
+    for (let index = 0; index < 100; index += 1) {
+      await seedWebHarvest(
+        `shop-${index}`,
+        `https://shop.example/products/${index}`,
+        at - MINUTE_MS + index,
+      );
+    }
+    await seedWebHarvest("lookalike", "https://shop.example.org/", at - 1);
+    const { $raw } = await getDb();
+    $raw.prepare("UPDATE saves SET raw_json = ? WHERE id = 'shop-99'").run(
+      JSON.stringify({
+        capture: { id: "99", source: "web", url: "", media: [] },
+        extractorId: "web-page",
+        extractedAt: new Date(at).toISOString(),
+      }),
+    );
+
+    const asked: Array<string> = [];
+    const loaded: Array<string> = [];
+    for (let passed = 0; passed < 5 * MINUTE_MS; passed += POLL_INTERVAL_MS) {
+      vi.setSystemTime(at + passed);
+      for (const task of await claim(8)) {
+        if (task.local || task.saveId === "lookalike") {
+          loaded.push(task.saveId);
+          await markDone(task);
+          continue;
+        }
+        asked.push(task.saveId);
+        await handleFailure(task, new RateLimitedError(60), () => true);
+      }
+    }
+
+    expect(asked.length).toBeGreaterThan(5);
+    expect(asked.length).toBeLessThanOrEqual(5 * MAX_INFLIGHT_PER_WEB_HOST);
+    expect(loaded.toSorted()).toEqual(["lookalike", "shop-99"]);
   });
 });
