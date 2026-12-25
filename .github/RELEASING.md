@@ -36,11 +36,13 @@ git push origin v1.0.1
 Pushing a tag matching `v*` triggers [`.github/workflows/release.yml`](workflows/release.yml), which runs these jobs:
 
 1. `draft`: verifies the version in every file listed above, stops if any Apple signing secret is missing, and creates a draft release for the tag, or reuses the one draft an earlier attempt made. It passes the draft's release id to the jobs below.
-2. `macos`, `windows`, `linux`, and `linux-arm64`, in parallel. Each packages with `--publish never`, then uploads its files into the draft by release id with [`scripts/upload-release-assets.mjs`](../scripts/upload-release-assets.mjs). The script refuses a release that is already published and replaces a file of the same name, so a rerun is safe.
-   - `macos` runs lint, typecheck, tests, build, and the desktop smoke test, then signs and notarizes the app and uploads the DMGs, zips, their blockmaps, and `latest-mac.yml`. It also builds the store zips for the browser extension and uploads them.
+2. `verify`, `renderer`, `macos (arm64)`, `macos (x64)`, `windows`, `linux`, and `linux-arm64`. They run in parallel, except that the two `macos` jobs wait for `renderer`. Each platform job packages with `--publish never`, then uploads its files into the draft by release id with [`scripts/upload-release-assets.mjs`](../scripts/upload-release-assets.mjs). The script refuses a release that is already published and replaces a file of the same name, so a rerun is safe.
+   - `verify` checks that generated files are up to date, then runs lint and typecheck. `publish` waits for it.
+   - `renderer` builds the WebAssembly post renderer that both Mac apps contain.
+   - Each `macos` job builds the workspace, signs and notarizes one architecture, and uploads its DMG, zip, and blockmaps. The arm64 job also runs the desktop smoke test, builds the store zips for the browser extension, and uploads them.
    - `windows` builds the workspace, runs the desktop smoke test, packages and signs the installer, and uploads it with its blockmap and `latest.yml`.
    - `linux` (x64 runner) and `linux-arm64` (arm64 runner) build the workspace, run the desktop smoke test, run `pnpm dist:linux`, and upload that architecture's AppImage, deb, and update manifest. Native modules rebuild for the build host, so each architecture packages on its own runner.
-3. `publish`: fails if the tag has any release other than the draft, checks that every artifact listed below is attached, then publishes the draft, which makes it visible to the updater
+3. `publish`: fails if the tag has any release other than the draft, joins the two Mac update manifests into `latest-mac.yml` and uploads it, checks that every artifact listed below is attached, then publishes the draft, which makes it visible to the updater
 4. `stores`: submits the extension zips to the Chrome Web Store and Firefox Add-ons for review. Each store is skipped with a warning until its secrets are set (see [Extension stores](#extension-stores))
 5. `homebrew`: updates [`Casks/pond.rb`](../Casks/pond.rb) with the release version and DMG checksums, through a pull request that merges itself once CI passes
 
