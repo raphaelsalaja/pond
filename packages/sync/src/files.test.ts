@@ -31,8 +31,10 @@ afterEach(async () => {
 });
 
 async function put(path: string, content = path) {
-  await mkdir(dirname(join(root, path)), { recursive: true });
-  await writeFile(join(root, path), content);
+  /** Settled before the first wait, so a test that timed out can't write into the next test's folder. */
+  const target = join(root, path);
+  await mkdir(dirname(target), { recursive: true });
+  await writeFile(target, content);
 }
 
 const savePaths = (count: number) =>
@@ -126,12 +128,14 @@ describe("walk", () => {
     await put("tags.json");
     await put(".pond/state.json");
     await mkdir(join(root, "boards/empty"), { recursive: true });
-    for (const folder of ["boards/a", "boards/a/b", "boards/a/b/c", "notes"]) {
-      for (let index = 0; index < 20; index += 1) {
-        await put(`${folder}/${index}.md`);
-        if (index % 4 === 0) await put(`${folder}/${index}.info/info.json`);
-      }
-    }
+    const folders = ["boards/a", "boards/a/b", "boards/a/b/c", "notes"];
+    const written = folders.flatMap((folder) =>
+      Array.from({ length: 20 }, (_, index) => [
+        `${folder}/${index}.md`,
+        ...(index % 4 === 0 ? [`${folder}/${index}.info/info.json`] : []),
+      ]).flat(),
+    );
+    await Promise.all(written.map((path) => put(path)));
     const paths: Array<string> = [];
     for await (const file of createNodeFiles(root).walk())
       paths.push(file.path);

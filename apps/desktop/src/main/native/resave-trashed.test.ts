@@ -78,6 +78,7 @@ async function saveFromExtension(
     }
     const receipt = CaptureReceiptSchema.parse(status.data);
     if (receipt.state !== "accepted" && receipt.state !== "processing") {
+      if (receipt.error) throw new Error(`capture failed: ${receipt.error}`);
       return receipt;
     }
     await new Promise((resolve) => {

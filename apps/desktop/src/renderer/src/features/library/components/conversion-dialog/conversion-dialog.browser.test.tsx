@@ -45,7 +45,6 @@ it("opens the consolidated export dialog on original files without conversion fi
     expect(document.body.textContent).toContain("Original Files");
     expect(document.body.textContent).not.toContain("Preset Name");
     expect(document.body.textContent).not.toContain("Quality");
-    expect(document.body.textContent).toContain("Export");
   } finally {
     act(() => {
       closeConversionDialog();

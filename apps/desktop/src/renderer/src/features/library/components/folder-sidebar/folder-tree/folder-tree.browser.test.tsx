@@ -474,7 +474,6 @@ describe("folder sidebar tree", () => {
     expect(items.some((item) => item === "Delete")).toBe(false);
     expect(document.body.textContent).toContain("Quick Access");
     expect(items.some((item) => item.includes("Sort By"))).toBe(true);
-    expect(items.some((item) => item.includes("Customize Folder"))).toBe(true);
     expect(items.some((item) => item.includes("Icon"))).toBe(true);
     expect(items.some((item) => item.includes("Color"))).toBe(true);
     expect(

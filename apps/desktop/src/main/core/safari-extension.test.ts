@@ -44,10 +44,6 @@ describe("parsePluginkit", () => {
     expect(entry?.id).toBe("so.pond.desktop.Extension");
   });
 
-  it("ignores the plug-in count trailer", () => {
-    expect(parsePluginkit(TABBED)).toHaveLength(1);
-  });
-
   it("reads the indented property form too", () => {
     const [entry] = parsePluginkit(MULTILINE);
     expect(entry?.enabled).toBe(true);

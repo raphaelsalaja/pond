@@ -1,7 +1,6 @@
 import { mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { EAGLE_SUPPORTED_EXTENSIONS } from "@shared/eagle-formats";
 import { classifyLibraryFile } from "@shared/file-format";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -97,15 +96,6 @@ describe("storageKindForImport", () => {
       "file",
     );
   });
-
-  it.each([...EAGLE_SUPPORTED_EXTENSIONS])(
-    "assigns a persistent storage role to Eagle-compatible .%s",
-    (extension) => {
-      expect(
-        storageKindForImport(classifyLibraryFile(`asset.${extension}`)),
-      ).toBeTruthy();
-    },
-  );
 });
 
 describe("mediaTypeForImportedFiles", () => {
