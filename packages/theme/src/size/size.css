@@ -4,3 +4,9 @@
   --ds-size-md: 32px;
   --ds-title-bar-height: 48px;
 }
+
+/* The attribute keeps component overrides in charge; plain icons follow Text Size. */
+:where(svg[data-pond-icon]) {
+  width: calc(var(--icon-size) * var(--ds-icon-scale, 1));
+  height: calc(var(--icon-size) * var(--ds-icon-scale, 1));
+}

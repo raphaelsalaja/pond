@@ -276,6 +276,22 @@ export const WINDOW_MATERIALS = [
 
 export type WindowMaterial = (typeof WINDOW_MATERIALS)[number];
 
+export const TEXT_SIZE_MIN = 11;
+export const TEXT_SIZE_DEFAULT = 13;
+export const TEXT_SIZE_MAX = 18;
+export const TEXT_SIZE_PRESETS: ReadonlyArray<number> = Array.from(
+  { length: TEXT_SIZE_MAX - TEXT_SIZE_MIN + 1 },
+  (_, index) => TEXT_SIZE_MIN + index,
+);
+
+/** Body text size in pixels. Text Size saved as a percentage by the first pass becomes the nearest body size. */
+export function textSizeFromLegacyZoom(textZoom: number): number {
+  return Math.min(
+    TEXT_SIZE_MAX,
+    Math.max(TEXT_SIZE_MIN, Math.round((textZoom / 100) * TEXT_SIZE_DEFAULT)),
+  );
+}
+
 const windowSlice = z.object({
   closeToTray: z.boolean().catch(false),
   launchHidden: z.boolean().catch(false),
@@ -287,7 +303,12 @@ const windowSlice = z.object({
   appIcon: z.string().min(1).catch(DEFAULT_APP_ICON),
   appIconMatchesLibrary: z.boolean().catch(false),
   interfaceZoom: z.number().int().min(50).max(200).catch(100),
-  textZoom: z.number().int().min(80).max(150).catch(100),
+  textSize: z
+    .number()
+    .int()
+    .min(TEXT_SIZE_MIN)
+    .max(TEXT_SIZE_MAX)
+    .catch(TEXT_SIZE_DEFAULT),
   translucent: z.boolean().catch(true),
   translucentMaterial: z.enum(WINDOW_MATERIALS).catch("sidebar"),
   translucentTint: z.number().int().min(0).max(100).catch(60),

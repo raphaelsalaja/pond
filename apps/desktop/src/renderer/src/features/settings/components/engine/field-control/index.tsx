@@ -114,6 +114,9 @@ function FieldControl({
           }}
           options={item.options}
           placeholder={item.placeholder}
+          align={item.align}
+          popupWidth={item.popupWidth}
+          hideIndicators={item.hideIndicators}
         />
       );
 

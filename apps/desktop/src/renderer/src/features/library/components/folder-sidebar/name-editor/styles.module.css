@@ -12,9 +12,9 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
-  margin-right: var(--ds-space-sm);
+  width: calc(16px * var(--ds-icon-scale, 1));
+  height: calc(16px * var(--ds-icon-scale, 1));
+  margin-right: calc(var(--ds-space-sm) * var(--ds-text-row-scale, 1));
   overflow: hidden;
 }
 
