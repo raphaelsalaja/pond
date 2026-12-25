@@ -216,8 +216,8 @@ describe.skipIf(!nativeSqliteAvailable())("retrying after an outage", () => {
     deadSites.add("dead");
     busySites.add("busy");
     await queue("dead", "archive_page");
-    /** Its next try is due 96 to 144 seconds after this one, so the test has to end before that. */
-    await advance(30_000);
+    /** Short enough that its own retry, 96 seconds after it failed at the earliest, can't land in this test. */
+    await advance(20_000);
     setConnected(false);
     await queue("busy", "fetch_blobs");
     await queue("cancelled", "fetch_blobs");
@@ -267,8 +267,7 @@ describe.skipIf(!nativeSqliteAvailable())("retrying after an outage", () => {
   it("notices an outage that ended while Pond was closed", async () => {
     deadSites.add("dead");
     await queue("dead", "archive_page");
-    /** Its next try is due 96 to 144 seconds after this one, so the test has to end before that. */
-    await advance(30_000);
+    await advance(20_000);
     const before = await taskOf("dead");
     setConnected(false);
     await queue("media", "fetch_blobs");
