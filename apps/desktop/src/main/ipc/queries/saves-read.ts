@@ -37,6 +37,7 @@ import { librarySortColumn } from "../../core/library-query";
 import { libraryRetrievalInput } from "../../core/library-retrieval";
 import { getPrefs } from "../../core/prefs";
 import { pickOlderSave } from "../../core/rediscover";
+import { querySelectionSummary } from "../../core/selection-summary";
 import { querySidebarCounts } from "../../core/sidebar-counts";
 import { querySplitPosts } from "../../core/split-posts";
 import type { Db } from "../../db";
@@ -167,6 +168,10 @@ export const savesReadQueries = {
       );
     return { count: rows[0]?.count ?? 0 };
   }),
+  "saves.selectionSummary": query(
+    z.object({ ids: StringListParam }),
+    async ({ ids }) => querySelectionSummary(await getDb(), ids),
+  ),
   async "saves.splitPosts"() {
     return querySplitPosts(await getDb());
   },

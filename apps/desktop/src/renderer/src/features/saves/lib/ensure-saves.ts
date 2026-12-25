@@ -24,7 +24,7 @@ function versionIsCurrent(
 }
 
 /** Saves read per request. The main process reads them in one go, and a long scroll can ask for thousands. */
-const READ_SIZE = 250;
+export const READ_SIZE = 250;
 
 /** Reads these Saves and returns the ones nothing newer replaced meanwhile. */
 async function readSaves(ids: ReadonlyArray<string>): Promise<Array<Save>> {

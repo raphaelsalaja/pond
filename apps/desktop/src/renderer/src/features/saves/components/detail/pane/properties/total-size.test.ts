@@ -1,7 +1,7 @@
+import { totalSize } from "@shared/selection-summary";
 import { describe, expect, it } from "vitest";
 import { normalise, SavePatchSchema } from "@/features/saves/lib/reconcile";
 import type { Save } from "@/features/saves/types";
-import { totalSize } from "./total-size";
 
 function save(partial: Partial<Save>): Save {
   const value = normalise(

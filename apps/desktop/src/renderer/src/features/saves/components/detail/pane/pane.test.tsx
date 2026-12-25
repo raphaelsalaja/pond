@@ -2,11 +2,12 @@ import "@/app/effects/save-library-bridge";
 import { PrefsSchema } from "@pond/schema";
 import { EMPTY_QUERY } from "@pond/schema/filters/types";
 import { mediaEmbeddingVersion } from "@shared/embeddings";
+import type { SelectionSummary } from "@shared/selection-summary";
 import type { WireSyncAction } from "@shared/wire";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { currentLocation, openLibraryAt } from "@/app/test/library-router";
 import {
   closeFolderPicker,
@@ -993,4 +994,126 @@ it("lists the passages kept from the Save, with how each stands, and drops one t
     vi.useRealTimers();
   }
   expect(host.querySelector('[aria-label="Excerpts"]')).toBeNull();
+});
+
+function callsTo(name: string) {
+  return queryCalls().filter(([called]) => called === name);
+}
+
+function stars() {
+  return host.querySelectorAll('[role="radiogroup"] [data-filled]').length;
+}
+
+function emitTagged(id: string) {
+  bridge.emit("onSyncAction", {
+    id: 1,
+    batchId: null,
+    modelName: "save",
+    modelId: id,
+    action: "U",
+    data: { tags: ["Fresh"] },
+    actor: "user",
+    actorReason: null,
+    createdAt: 0,
+  });
+}
+
+describe("a selection too large to load", () => {
+  const ids = Array.from({ length: 600 }, (_, index) => `large-${index}`);
+  let summary: SelectionSummary;
+
+  function serveLibrary() {
+    summary = {
+      count: 600,
+      notes: "",
+      rating: 0,
+      favorite: true,
+      size: 3072,
+      tags: [
+        { name: "Everywhere", count: 600 },
+        { name: "Some", count: 20 },
+      ],
+    };
+    bridge.use({
+      query: {
+        "saves.selectionSummary": ({ ids: asked }) => ({
+          ...summary,
+          count: asked.length,
+        }),
+        "saves.getMany": ({ ids: asked }) =>
+          asked.map((id) => wireSave({ id, title: id })),
+      },
+    });
+  }
+
+  async function open() {
+    serveLibrary();
+    await act(async () =>
+      root.render(<SaveInspector saveId="large-0" saveIds={ids} />),
+    );
+  }
+
+  it("shows its totals after loading only the Saves the previews need", async () => {
+    await open();
+    expect(host.textContent).toContain("600 items selected");
+    expect(host.textContent).toContain("TagsEverywhereSome20/600");
+    expect(host.textContent).toContain("3 KiB");
+    expect(host.querySelectorAll("figure")).toHaveLength(4);
+    expect(callsTo("saves.getMany")).toEqual([
+      ["saves.getMany", { ids: ids.slice(0, 250) }],
+    ]);
+  });
+
+  it("shows a new rating at once and puts it back when the edit fails", async () => {
+    await open();
+    const edit = Promise.withResolvers<never>();
+    bridge.use({ query: { "saves.bulkEdit": () => edit.promise } });
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[aria-label="3 Stars"]')?.click(),
+    );
+    expect(callsTo("saves.bulkEdit")).toHaveLength(1);
+    expect(stars()).toBe(3);
+    await act(async () => edit.reject(new Error("Disk full")));
+    expect(stars()).toBe(0);
+    expect(host.querySelector('[role="alert"]')).not.toBeNull();
+  });
+
+  it("reads the totals again once after many selected Saves change", async () => {
+    vi.useFakeTimers();
+    try {
+      await open();
+      const before = callsTo("saves.selectionSummary").length;
+      summary = { ...summary, tags: [{ name: "Fresh", count: 600 }] };
+      await act(async () => {
+        emitTagged("elsewhere");
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(callsTo("saves.selectionSummary")).toHaveLength(before);
+      await act(async () => {
+        for (const id of ids) emitTagged(id);
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(callsTo("saves.selectionSummary")).toHaveLength(before + 1);
+      expect(host.textContent).toContain("TagsFresh");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks the Library before deciding whether Favorite adds or removes", async () => {
+    await open();
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[aria-label="Favorite"]')?.click(),
+    );
+    expect(callsTo("saves.bulkEdit").at(-1)?.[1]).toMatchObject({
+      operation: { kind: "favorite", favorite: true },
+    });
+    pool.clear();
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[aria-label="Favorite"]')?.click(),
+    );
+    expect(callsTo("saves.bulkEdit").at(-1)?.[1]).toMatchObject({
+      operation: { kind: "favorite", favorite: false },
+    });
+  });
 });

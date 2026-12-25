@@ -353,6 +353,7 @@ export const queryOperationAccess = {
   "saves.queryIds": "read",
   "saves.queryPage": "libraryRead",
   "saves.queryRelated": "hidden",
+  "saves.selectionSummary": "hidden",
   "saves.quickAdd": "review",
   "saves.rawJson": "read",
   "saves.transcript": "hidden",
