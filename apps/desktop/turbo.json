@@ -11,6 +11,7 @@
         "resources/**",
         "!resources/bin/pond-*",
         "!resources/replay/*.js",
+        "scripts/lib/prepared-files.mjs",
         "scripts/prepare-icon-previews.mjs",
         "scripts/prepare-dock-icons.mjs",
         "start-chunk.ts",
