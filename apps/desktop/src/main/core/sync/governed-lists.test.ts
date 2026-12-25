@@ -1481,6 +1481,8 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
     /** Every list newest first, as the site shows it. */
     let saved: Array<string> = [];
     let liked: Array<string> = [];
+    /** The site parks Pond after this many more pages. */
+    let pagesAllowed = Number.POSITIVE_INFINITY;
     let account: ConnectedAccount;
 
     /** One page of a list, in each site's own shape. */
@@ -1552,7 +1554,11 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
             Object.assign(this, { __pondThreadsSavedRequest: request });
           },
         },
-        reply: () => listReply(sent.at(-1) ?? ""),
+        reply: () => {
+          pagesAllowed -= 1;
+          if (pagesAllowed === 0) setSourceCooldown(next, 3_600_000);
+          return listReply(sent.at(-1) ?? "");
+        },
       };
       account = await createAccount({
         source: next,
@@ -1580,13 +1586,15 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
     beforeEach(() => {
       stepClock();
       answered = Number.POSITIVE_INFINITY;
-      cookies = ["sessionid", "ds_user_id"].map((name) => ({
-        name,
-        value: "42",
-        domain: ".instagram.com",
-      }));
+      cookies = [
+        { name: "sessionid", domain: ".instagram.com" },
+        { name: "ds_user_id", domain: ".instagram.com" },
+        { name: "sessionid", domain: ".threads.com" },
+        { name: "auth_token", domain: ".x.com" },
+      ].map((cookie) => ({ ...cookie, value: "42" }));
       saved = [];
       liked = [];
+      pagesAllowed = Number.POSITIVE_INFINITY;
     });
 
     it.each<Source>(["instagram", "twitter", "threads"])(
@@ -1695,6 +1703,190 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
         expect(await savedCount()).toBe(300);
       },
     );
+
+    async function continueWhenDue(): Promise<void> {
+      const { continuation } = await getAccountSync(account.id);
+      const at = Date.parse(continuation?.at ?? "");
+      expect(at).toBeGreaterThan(Date.now());
+      pass(at - Date.now() + 1);
+      await tick();
+    }
+
+    describe.each<Source>(["twitter", "threads"])("cut short on %s", (next) => {
+      beforeEach(async () => {
+        await connect(next);
+        saved = posts(360);
+        await seedSaves(account, saved.slice(300));
+        pagesAllowed = 4;
+        await scheduled();
+        expect(await savedCount()).toBe(60 + 4 * POSTS_PER_PAGE);
+      });
+
+      it("goes on by itself until it reaches the posts it knows", async () => {
+        expect(await getAccountSync(account.id)).toMatchObject({
+          resumeCursor: "new:saved:c80",
+          continuation: { full: false },
+        });
+        await continueWhenDue();
+        expect(await savedCount()).toBe(360);
+        expect(listPages()).toHaveLength(17);
+        expect(await getAccountSync(account.id)).toMatchObject({
+          resumeCursor: null,
+          continuation: null,
+        });
+      });
+
+      it("goes on from its new place when it is cut short again", async () => {
+        pagesAllowed = 3;
+        await continueWhenDue();
+        expect(await getAccountSync(account.id)).toMatchObject({
+          resumeCursor: "new:saved:c140",
+        });
+        await continueWhenDue();
+        expect(await savedCount()).toBe(360);
+        expect(listPages()).toHaveLength(17);
+      });
+
+      it("goes on after Pond quits before the rest is due", async () => {
+        await restart();
+        await tick();
+        expect(await savedCount()).toBe(360);
+      });
+
+      it("keeps its place when you fetch new posts yourself", async () => {
+        const { resumeCursor, continuation } = await getAccountSync(account.id);
+        expect(continuation).not.toBeNull();
+        pass(Date.parse(continuation?.at ?? "") - Date.now() + 1);
+        saved.unshift(...posts(POSTS_PER_PAGE, 9000));
+        await drive(syncAccount(account.id));
+        expect(await getAccountSync(account.id)).toMatchObject({
+          resumeCursor,
+          continuation,
+        });
+      });
+    });
+
+    it.each([
+      { cancelled: false, title: "while the rest waits" },
+      { cancelled: true, title: "after you cancel the rest" },
+    ])("reads the whole list for Fetch Older Saves $title", async (run) => {
+      await connect("twitter", ["saved", "liked"]);
+      saved = posts(140);
+      await seedSaves(account, saved.slice(0, 100));
+      liked = posts(200, 5000);
+      await seedSaves(account, liked.slice(160), 1000, "liked");
+      pagesAllowed = 5;
+      await scheduled();
+      const { continuation } = await getAccountSync(account.id);
+      pass(Date.parse(continuation?.at ?? "") - Date.now() + 1);
+      if (run.cancelled) await stopSync(account.id);
+      await drive(syncAccount(account.id, { forceFull: true }));
+      expect(await savedCount()).toBe(340);
+      expect(await getAccountSync(account.id)).toMatchObject({
+        resumeCursor: null,
+        continuation: null,
+      });
+    });
+
+    it("reads bookmarks turned on while a fetch of X Likes is cut short", async () => {
+      await connect("twitter", ["liked"]);
+      saved = posts(140);
+      await seedSaves(account, saved.slice(0, 40));
+      liked = posts(200, 5000);
+      await seedSaves(account, liked.slice(160), 1000, "liked");
+      pagesAllowed = 3;
+      const running = scheduled();
+      await until(() => listPages().length > 0);
+      await patchAccountSync(account.id, {
+        importScope: { listKinds: ["saved", "liked"] },
+        lastFullSyncAt: null,
+        resumeCursor: null,
+        continuation: null,
+      });
+      await running;
+      pass(5 * 3_600_000);
+      await drive(syncAccount(account.id));
+      expect(await savedCount()).toBe(340);
+    });
+
+    it("keeps fetching after a change of what to import and a dropped connection", async () => {
+      await connect("twitter");
+      saved = posts(360);
+      await seedSaves(account, saved.slice(300));
+      pagesAllowed = 4;
+      await scheduled();
+      let change: Promise<unknown> | undefined;
+      const unsubscribe = subscribeToSyncStatus(({ state }) => {
+        if (state !== "running") return;
+        change ??= patchAccountSync(account.id, {
+          importScope: { listKinds: ["saved", "liked"] },
+          lastFullSyncAt: null,
+          resumeCursor: null,
+          continuation: null,
+        });
+      });
+      dropped = true;
+      await continueWhenDue();
+      unsubscribe();
+      await change;
+      expect((await getAccountSync(account.id)).continuation).toBeNull();
+      dropped = false;
+      pass(5 * 3_600_000);
+      await scheduled();
+      expect(await savedCount()).toBe(360);
+    });
+
+    it.each<Source>(["twitter", "threads"])(
+      "doesn't hold back %s when it's cut short before any new post",
+      async (next) => {
+        await connect(next);
+        saved = posts(100);
+        await seedSaves(account, saved);
+        pagesAllowed = 1;
+        await scheduled();
+        expect(await getAccountSync(account.id)).toMatchObject({
+          resumeCursor: null,
+          continuation: null,
+        });
+      },
+    );
+
+    it("says how to get new posts that X refused partway", async () => {
+      await connect("twitter");
+      saved = posts(360);
+      await seedSaves(account, saved.slice(300));
+      refusal = 401;
+      answered = 4;
+      const messages: Array<string | undefined> = [];
+      const unsubscribe = subscribeToSyncStatus(({ message }) =>
+        messages.push(message),
+      );
+      await scheduled();
+      unsubscribe();
+      expect(messages.at(-1)).toContain("Use Fetch Older Saves to get them.");
+      expect((await getAccountSync(account.id)).continuation).toBeNull();
+    });
+
+    it("goes on with X Likes that were cut short", async () => {
+      await connect("twitter", ["saved", "liked"]);
+      saved = posts(100);
+      await seedSaves(account, saved);
+      liked = posts(200, 5000);
+      await seedSaves(account, liked.slice(160), 1000, "liked");
+      pagesAllowed = 5;
+      await scheduled();
+      expect(await getAccountSync(account.id)).toMatchObject({
+        resumeCursor: "new:liked:c60",
+      });
+      const before = listPages().length;
+      await continueWhenDue();
+      expect(await savedCount()).toBe(300);
+      expect(
+        listPages()
+          .slice(before)
+          .every((url) => url.includes("/Likes")),
+      ).toBe(true);
+    });
 
     it("saves a new Like beside a large list of bookmarks", async () => {
       await connect("twitter", ["saved", "liked"]);

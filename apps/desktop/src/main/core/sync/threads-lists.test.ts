@@ -107,10 +107,10 @@ describe("harvestThreadsLists", () => {
         resume,
       );
     const first = await run(null);
-    expect(first.ok && formatListResume(first.stop)).toBe("saved:PAGE9");
+    expect(first.ok && formatListResume(first.stop, true)).toBe("saved:PAGE9");
 
-    await run(parseListResume("saved:PAGE9"));
-    await run(parseListResume("liked:"));
+    await run(parseListResume("saved:PAGE9", true));
+    await run(parseListResume("liked:", true));
     expect(
       threads.calls.map(({ kind, args }) => [kind, args.resumeCursor]),
     ).toEqual([

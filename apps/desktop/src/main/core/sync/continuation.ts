@@ -69,8 +69,13 @@ export async function retryContinuation(
 
 export function remainNote(
   continuation: SyncContinuation | null | undefined,
+  full = true,
 ): string {
-  if (!continuation) return "More remain for the next sync.";
+  if (!continuation) {
+    return full
+      ? "More remain for the next sync."
+      : "Some new posts may be missing. Use Fetch Older Saves to get them.";
+  }
   const time = new Date(continuation.at).toLocaleTimeString(undefined, {
     hour: "numeric",
     minute: "2-digit",

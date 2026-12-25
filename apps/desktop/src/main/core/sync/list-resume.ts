@@ -8,19 +8,39 @@ export interface ListResume {
   cursor: string;
 }
 
-export function formatListResume(resume: ListResume | null): string | null {
-  return resume && `${resume.kind}:${resume.cursor}`;
+/** Marks the place of a fetch for new posts. A walk of the whole list starts from the top instead of there. */
+const NEW_POSTS = "new:";
+
+export function formatListResume(
+  resume: ListResume | null,
+  full: boolean,
+): string | null {
+  return resume && `${full ? "" : NEW_POSTS}${resume.kind}:${resume.cursor}`;
 }
 
+/** Null when nothing is stored, or when the other kind of walk stored it. */
 export function parseListResume(
   stored: string | null | undefined,
+  full: boolean,
 ): ListResume | null {
-  const match = /^(saved|liked):(.*)$/.exec(stored ?? "");
-  if (!match) return null;
+  const match = /^(new:)?(saved|liked):(.*)$/.exec(stored ?? "");
+  if (!match || (match[1] === undefined) !== full) return null;
   return {
-    kind: match[1] === "liked" ? "liked" : "saved",
-    cursor: match[2] ?? "",
+    kind: match[2] === "liked" ? "liked" : "saved",
+    cursor: match[3] ?? "",
   };
+}
+
+/**
+ * The place worth keeping. A fetch for new posts only needs one past posts it just saved, because the next fetch
+ * stops at those; otherwise that fetch gets there from the top.
+ */
+export function placeToKeep(
+  stop: ListResume | null,
+  run: { full: boolean; continuing: boolean; fresh: number },
+): ListResume | null {
+  if (run.full) return stop;
+  return stop?.cursor && (run.continuing || run.fresh > 0) ? stop : null;
 }
 
 type ListWalk =
