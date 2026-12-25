@@ -210,6 +210,36 @@ describe("copy into an inactive library", () => {
       JSON.parse(await readFile(join(target, "tags.json"), "utf8")).data.tags,
     ).toMatchObject([{ name: "Research" }]);
   });
+  it.each([
+    { name: "missing", damage: (path: string) => rm(path) },
+    {
+      name: "cut short",
+      damage: (path: string) => writeFile(path, "original"),
+    },
+  ])(
+    "adds nothing to a library with an original that is $name",
+    async ({ damage }) => {
+      const { target, pack } = await fixture();
+      await copyPackageToLibrary(pack, target);
+      const [name = ""] = await readdir(join(target, "items"));
+      await damage(join(target, "items", name, "one.pdf"));
+      await expect(copyPackageToLibrary(pack, target)).rejects.toThrow(
+        "missing or damaged",
+      );
+      expect(await readdir(target)).not.toContain(".pond-transfer.lock");
+    },
+  );
+  it("does not add Saves to a backup", async () => {
+    const { target, pack } = await fixture();
+    await writeFile(
+      join(target, "pond-backup-manifest.json"),
+      JSON.stringify({ version: 1, createdAt: "", files: [] }),
+    );
+    await expect(copyPackageToLibrary(pack, target)).rejects.toThrow(
+      "Restore this backup",
+    );
+    expect(await readdir(join(target, "items"))).toEqual([]);
+  });
   it("does not write into a library with a live transfer lock", async () => {
     const { target, pack } = await fixture();
     await writeFile(
