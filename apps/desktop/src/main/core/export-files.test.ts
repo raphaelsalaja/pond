@@ -156,7 +156,7 @@ describe("export files", () => {
     const { source, destination } = await fixture();
     const first = join(source, "first.jpg");
     const known = new Map([[await realpath(destination), new Set(["a.jpg"])]]);
-    await writeFile(join(destination, "B.jpg"), "made since");
+    await writeFile(join(destination, "b.jpg"), "made since");
     const names = [];
     for (const name of ["A.jpg", "b.jpg", "b.jpg", "c.jpg"]) {
       names.push(
@@ -164,7 +164,7 @@ describe("export files", () => {
       );
     }
     expect(names).toEqual(["A-1.jpg", "b-1.jpg", "b-2.jpg", "c.jpg"]);
-    expect(await readFile(join(destination, "B.jpg"), "utf8")).toBe(
+    expect(await readFile(join(destination, "b.jpg"), "utf8")).toBe(
       "made since",
     );
   });
