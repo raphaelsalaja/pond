@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
+import type { Stats } from "node:fs";
 import {
   copyFile,
   mkdir,
@@ -17,6 +18,19 @@ import { z } from "zod";
 
 const Checkpoints = z.record(z.string(), z.string());
 type ImportCheckpoints = z.infer<typeof Checkpoints>;
+
+/** What `stat` said about a file when its contents had this hash. */
+const SeenFilesSchema = z.record(
+  z.string(),
+  z.object({
+    hash: z.string(),
+    size: z.number(),
+    mtime: z.number(),
+    ctime: z.number(),
+  }),
+);
+type SeenFiles = z.infer<typeof SeenFilesSchema>;
+
 interface Observation {
   size: number;
   mtime: number;
@@ -29,6 +43,8 @@ interface Observation {
 export interface AutoImportWorkerOptions {
   directory: string;
   checkpointPath: string;
+  /** Kept apart from the checkpoints, which older versions read as plain hashes. */
+  seenPath: string;
   mode: "copy" | "move";
   ingest(input: {
     path: string;
@@ -39,6 +55,7 @@ export interface AutoImportWorkerOptions {
   report?(entry: { name: string; ok: boolean; id?: string }): Promise<void>;
   stableMs?: number;
   now?: () => number;
+  hashFile?: (path: string) => Promise<string>;
 }
 
 async function digest(path: string): Promise<string> {
@@ -75,14 +92,81 @@ async function readCheckpoints(path: string): Promise<ImportCheckpoints> {
   return Checkpoints.parse(JSON.parse(raw));
 }
 
+/** Losing this file only costs reading files again, so any problem with it counts as empty. */
+async function readSeen(path: string): Promise<SeenFiles> {
+  try {
+    return SeenFilesSchema.parse(JSON.parse(await readFile(path, "utf8")));
+  } catch {
+    return {};
+  }
+}
+
+async function replaceJson(
+  path: string,
+  value: ImportCheckpoints | SeenFiles,
+): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  const temporary = `${path}.tmp`;
+  await writeFile(temporary, JSON.stringify(value));
+  await rename(temporary, path);
+}
+
 export async function createAutoImportWorker(options: AutoImportWorkerOptions) {
   const observations = new Map<string, Observation>();
   const now = options.now ?? Date.now;
+  const hashFile = options.hashFile ?? digest;
   let checkpoints = await readCheckpoints(options.checkpointPath);
+  const seen = options.mode === "copy" ? await readSeen(options.seenPath) : {};
+  let unsaved: SeenFiles = {};
   let stopped = false;
   let active: Promise<void> = Promise.resolve();
 
+  /** Only copy mode skips the hash: in move mode it guards sending the file to the Trash. */
+  function isUnchanged(path: string, details: Stats): boolean {
+    const known = seen[path];
+    return (
+      options.mode === "copy" &&
+      known !== undefined &&
+      known.hash === checkpoints[path] &&
+      known.size === details.size &&
+      known.mtime === details.mtimeMs &&
+      known.ctime === details.ctimeMs
+    );
+  }
+
+  function remember(path: string, hash: string, details: Stats): void {
+    if (options.mode !== "copy") return;
+    unsaved[path] = {
+      hash,
+      size: details.size,
+      mtime: details.mtimeMs,
+      ctime: details.ctimeMs,
+    };
+  }
+
+  /** Once a scan, not once a file: the whole file is rewritten each time. */
+  async function saveSeen(): Promise<void> {
+    if (Object.keys(unsaved).length === 0) return;
+    Object.assign(seen, unsaved);
+    /** Other folders' workers share this file too. */
+    const latest = await readSeen(options.seenPath);
+    try {
+      await replaceJson(options.seenPath, { ...seen, ...latest, ...unsaved });
+      unsaved = {};
+    } catch {
+      /** Kept in `unsaved`, so the next scan tries again. */
+    }
+  }
+
   async function scan() {
+    try {
+      await scanFiles();
+    } finally {
+      await saveSeen();
+    }
+  }
+
+  async function scanFiles() {
     if (stopped) {
       return;
     }
@@ -122,9 +206,13 @@ export async function createAutoImportWorker(options: AutoImportWorkerOptions) {
       ) {
         continue;
       }
+      if (isUnchanged(path, details)) {
+        previous.completed = true;
+        continue;
+      }
       let staging: string | undefined;
       try {
-        const hash = await digest(path);
+        const hash = await hashFile(path);
         if (checkpoints[path] === hash) {
           if (options.mode === "move") {
             const current = await stat(path);
@@ -135,6 +223,7 @@ export async function createAutoImportWorker(options: AutoImportWorkerOptions) {
               await options.trash(path);
             }
           }
+          remember(path, hash, details);
           previous.completed = true;
           continue;
         }
@@ -145,7 +234,7 @@ export async function createAutoImportWorker(options: AutoImportWorkerOptions) {
         if (
           afterCopy.size !== details.size ||
           afterCopy.mtimeMs !== details.mtimeMs ||
-          (await digest(snapshot)) !== hash
+          (await hashFile(snapshot)) !== hash
         ) {
           observations.delete(path);
           continue;
@@ -161,17 +250,15 @@ export async function createAutoImportWorker(options: AutoImportWorkerOptions) {
           () => checkpoints,
         );
         const next = { ...checkpoints, ...latest, [path]: hash };
-        await mkdir(dirname(options.checkpointPath), { recursive: true });
-        const temporary = `${options.checkpointPath}.tmp`;
-        await writeFile(temporary, JSON.stringify(next));
-        await rename(temporary, options.checkpointPath);
+        await replaceJson(options.checkpointPath, next);
         checkpoints = next;
+        remember(path, hash, details);
         if (options.mode === "move") {
           const current = await stat(path).catch(() => null);
           if (
             current?.size === details.size &&
             current.mtimeMs === details.mtimeMs &&
-            (await digest(path)) === hash
+            (await hashFile(path)) === hash
           ) {
             await options.trash(path);
           }
