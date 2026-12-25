@@ -15,6 +15,7 @@ import { executeBatch, registerSyncActionListener } from "./executor";
 import { addTagsToGroup, createGroup, listGroups } from "./tag-groups";
 import {
   createTag,
+  createTags,
   deleteTag,
   listTags,
   mergeTags,
@@ -122,6 +123,33 @@ describe.skipIf(!nativeSqliteAvailable())(
       } catch (error) {
         if (process.platform !== "win32") throw error;
       }
+    });
+
+    it("adds many tags to a group in the order given", async () => {
+      await createTags(["second", "third", "fourth", "+"]);
+      await createGroup({ name: "Ideas" });
+      await addTagsToGroup(["third"], "Ideas");
+      actions = [];
+      expect(
+        await addTagsToGroup(
+          ["Fourth", "unknown", "third", "first", "FIRST", " second "],
+          "Ideas",
+        ),
+      ).toEqual({ ok: true, affected: 3 });
+      expect((await listGroups())[0]?.tagNames).toEqual([
+        "third",
+        "fourth",
+        "first",
+        "second",
+      ]);
+      expect(actions).toHaveLength(3);
+      expect(await indexNames()).toEqual([
+        "first",
+        "fourth",
+        "second",
+        "third",
+      ]);
+      expect(fileNames()).toEqual(await indexNames());
     });
 
     it("returns consecutive pages of registered tags, including unused ones", async () => {
