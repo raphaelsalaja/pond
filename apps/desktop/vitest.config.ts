@@ -56,6 +56,10 @@ export default defineConfig({
     },
   },
   test: {
+    execArgv: [
+      "--import",
+      new URL("./test/exit-with-vitest.mjs", import.meta.url).href,
+    ],
     projects: [
       {
         test: {
