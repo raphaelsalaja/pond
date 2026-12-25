@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// A Library as the phone holds it: every Save's record indexed in SQLite for the grid and
 /// search, read from a bucket's logs or straight from a Library folder. Files are fetched only
@@ -19,6 +20,9 @@ public actor SyncedLibrary {
   private static let missLimit = 3
   /// Reading, indexing and writing share one SQLite connection, so they take turns.
   private var last: Task<Void, Never> = Task {}
+  private let changed = Mutex(LibraryChanges())
+  /// What has changed since this Library opened. It never waits on a refresh.
+  public nonisolated var changes: LibraryChanges { changed.withLock { $0 } }
 
   /// `database` is this Library's own SQLite file. It's created when missing. `deviceName` names this device to the others.
   public init(
@@ -59,10 +63,13 @@ public actor SyncedLibrary {
   }
 
   /// Runs `work` after everything queued before it, so two writers never share a transaction.
+  /// Every refresh, edit and request goes through here, so each counts as a change once it's
+  /// written. One that fails counts too, as it may have written part of its work.
   private func serial<T: Sendable>(_ work: @escaping @Sendable () async throws -> T) async throws -> T {
     let previous = last
     let task = Task {
       await previous.value
+      defer { changed.withLock { $0.library += 1 } }
       return try await work()
     }
     last = Task { _ = try? await task.value }
@@ -184,6 +191,7 @@ public actor SyncedLibrary {
   /// Makes text this phone read in a Save's image searchable here. It isn't synced: the desktop reads its own.
   public func setRecognizedText(folder: String, text: String) throws {
     try index.setExtra(folder: folder, local: text)
+    changed.withLock { $0.text += 1 }
   }
 
   /// Text this phone already read in a Save's image, so it isn't read twice.
@@ -385,6 +393,21 @@ public actor SyncedLibrary {
     guard parts.count == 3, parts[0] == "items", parts[1].hasSuffix(".info"), parts[2] == Substring(file)
     else { return nil }
     return "\(parts[0])/\(parts[1])"
+  }
+}
+
+/// How much has changed in a Library since it opened. Keep the count from before a list was read,
+/// and compare it later to tell whether the list is out of date.
+public struct LibraryChanges: Equatable, Sendable {
+  /// Refreshes, edits, deletions, folders and requests.
+  var library = 0
+  /// Text read in images on this phone, which only a search shows.
+  var text = 0
+
+  /// Whether a list read at `read` may be out of date, or was never read.
+  public func isNewer(than read: LibraryChanges?, searching: Bool = false) -> Bool {
+    guard let read else { return true }
+    return library != read.library || (searching && text != read.text)
   }
 }
 
