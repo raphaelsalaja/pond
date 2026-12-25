@@ -774,3 +774,41 @@ it.skipIf(!nativeSqliteAvailable())(
     }
   },
 );
+
+it.skipIf(!nativeSqliteAvailable())(
+  "keeps a closed Library readable after its first queued request",
+  async () => {
+    const root = app.getPath("home");
+    const data = app.getPath("userData");
+    const open = seed(root, data, "reading");
+    const closed = seed(root, data, "queued");
+    try {
+      writeLibraryPointer(open);
+      writeFileSync(
+        join(data, "recent-libraries.json"),
+        JSON.stringify([{ path: closed, lastOpened: 1 }]),
+      );
+      invalidatePaths();
+      invalidatePrefs();
+      const { defaults } = (await getPrefs()).agent.mcpAccess;
+      await setPrefs({
+        agent: {
+          mcpAccess: { libraries: { queued: { ...defaults, edit: true } } },
+        },
+      });
+      const { call } = await connect();
+      const tool = async (name: string, args: JsonObject) =>
+        JSON.stringify(await call("tools/call", { name, arguments: args }));
+      const read = () => tool("read_save", { id: "shared", library: "queued" });
+      expect(await read()).toContain("Save queued");
+      expect(
+        await tool("save", { url: "https://example.org/a", library: "queued" }),
+      ).toContain("requestId");
+      expect(await read()).toContain("Save queued");
+    } finally {
+      closeDb();
+      invalidatePaths();
+      invalidatePrefs();
+    }
+  },
+);
