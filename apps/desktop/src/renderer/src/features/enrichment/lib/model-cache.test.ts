@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { isCurrentModelFile, pruneModelCaches } from "./model-cache";
+import {
+  handOverModelFiles,
+  isCurrentModelFile,
+  pruneModelCaches,
+  TRANSFORMERS_CACHE,
+} from "./model-cache";
 import type { CurrentModels } from "./model-cache";
 
 const CURRENT: CurrentModels = {
@@ -97,5 +102,73 @@ describe("pruneModelCaches", () => {
     expect([...(caches.get("transformers-cache") ?? [])]).toEqual([current]);
     expect([...(caches.get("unrelated") ?? [])]).toEqual([other]);
     expect(caches.has("pond-models-v1")).toBe(false);
+  });
+});
+
+describe("handOverModelFiles", () => {
+  const model = { id: "onnx-community/embedder", revision: "v1" };
+  const folder = `https://huggingface.co/${model.id}/resolve/${model.revision}/`;
+
+  /** Main's side: it wants `sizes` bytes of each file, and has no use for any other file. */
+  function setup(
+    cached: Record<string, number>,
+    sizes: Record<string, number>,
+    had: Record<string, number> = {},
+  ) {
+    const entries = new Map(
+      Object.entries(cached).map(([url, size]) => [url, new Uint8Array(size)]),
+    );
+    const received = new Map(Object.entries(had));
+    const failed: Array<string> = [];
+    const storage = {
+      keys: async () => [TRANSFORMERS_CACHE],
+      open: async () => ({
+        keys: async () => [...entries.keys()].map((url) => new Request(url)),
+        match: async ({ url }: Request) => new Response(entries.get(url)),
+        delete: async ({ url }: Request) => entries.delete(url),
+      }),
+    };
+    return {
+      received,
+      failed,
+      left: () => [...entries.keys()],
+      run: () =>
+        handOverModelFiles({
+          storage,
+          model,
+          async receive({ file, offset, bytes }) {
+            const size = sizes[file];
+            if (size === undefined) return { next: null };
+            const at = received.get(file) ?? 0;
+            if (offset === at) received.set(file, at + bytes.byteLength);
+            const next = received.get(file) ?? 0;
+            return { next: next === size ? null : next };
+          },
+          failed: (file) => failed.push(file),
+        }),
+    };
+  }
+
+  it("goes on where main is, then deletes only this model's copies", async () => {
+    const other = "https://huggingface.co/onnx-community/other/resolve/v1/a";
+    const { run, received, left, failed } = setup(
+      { [`${folder}a.onnx`]: 10, [`${folder}unused.json`]: 5, [other]: 3 },
+      { "a.onnx": 10 },
+      { "a.onnx": 4 },
+    );
+    await run();
+    expect(received.get("a.onnx")).toBe(10);
+    expect(left()).toEqual([other]);
+    expect(failed).toEqual([]);
+  });
+
+  it("keeps a copy that is cut short and still hands over the next one", async () => {
+    const { run, left, failed } = setup(
+      { [`${folder}short.onnx`]: 6, [`${folder}whole.onnx`]: 10 },
+      { "short.onnx": 10, "whole.onnx": 10 },
+    );
+    await run();
+    expect(failed).toEqual(["short.onnx"]);
+    expect(left()).toEqual([`${folder}short.onnx`]);
   });
 });

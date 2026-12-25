@@ -14,6 +14,8 @@ import type { PinnedModelFile } from "../model-download";
 
 const EMBEDDING_MODEL_DTYPE = "q4";
 
+export type EmbeddingEncoder = "vision" | "audio";
+
 export interface EmbeddingTextModel {
   /** The unit vector of a text that already carries its task prompt. */
   embed(text: string): Promise<Array<number>>;
@@ -43,6 +45,44 @@ export const EMBEDDING_MODEL_FILES: ReadonlyArray<PinnedModelFile> = [
     sha256: "c3975f2d1ab7a1878ae31a7d7a9b7804a827aff3800b60dfceafce21cac3df49",
   },
 ];
+
+/** What each encoder reads on top of the text model, which every vector needs. */
+export const EMBEDDING_ENCODER_FILES = {
+  vision: [
+    {
+      file: `onnx/vision_encoder_${EMBEDDING_MODEL_DTYPE}.onnx`,
+      size: 159_400,
+      sha256:
+        "7ea284226d4938f0ad921ab091f1d80a9ca699aa802984ef5cd5eec4f4761d96",
+    },
+    {
+      file: `onnx/vision_encoder_${EMBEDDING_MODEL_DTYPE}.onnx_data`,
+      size: 108_957_696,
+      sha256:
+        "0a9d6c927334f152a33dd90874f65d6ea5228999abe6a450d3f7813677fa704c",
+    },
+  ],
+  audio: [
+    {
+      file: "processor_config.json",
+      size: 1788,
+      sha256:
+        "168f6a08522f3ce5dea596d94d003af2fd691742d4f41fe1f9d8cce76bfbf69c",
+    },
+    {
+      file: `onnx/audio_encoder_${EMBEDDING_MODEL_DTYPE}.onnx`,
+      size: 245_543,
+      sha256:
+        "c4cce3370e72262280d00293cac038896050a03a8e9a27e10b061ca97510296e",
+    },
+    {
+      file: `onnx/audio_encoder_${EMBEDDING_MODEL_DTYPE}.onnx_data`,
+      size: 189_075_968,
+      sha256:
+        "ba9328e6341360974083085b44b2bba265003bda564740f7c4c23ed9928f17e2",
+    },
+  ],
+} as const satisfies Record<EmbeddingEncoder, ReadonlyArray<PinnedModelFile>>;
 
 /** Made from the pinned tokenizer.json. A new layout in `embedding-tokenizer.ts` needs a new name here. */
 export const COMPILED_TOKENIZER_FILE = "tokenizer.sqlite";

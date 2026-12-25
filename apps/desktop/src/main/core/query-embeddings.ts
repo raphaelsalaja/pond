@@ -3,6 +3,7 @@ import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { MediaType, Prefs } from "@pond/schema/db";
 import log from "electron-log/main.js";
+import type { EmbeddingFilePiece } from "../../shared/embedding-contracts";
 import {
   embeddingCodeQuery,
   embeddingDocument,
@@ -19,12 +20,18 @@ import { appDataRoot } from "../paths";
 import { openTextModel } from "./embedding-model/host";
 import {
   COMPILED_TOKENIZER_FILE,
+  EMBEDDING_ENCODER_FILES,
   EMBEDDING_MODEL_FILES,
 } from "./embedding-model/model";
 import type { EmbeddingTextModel } from "./embedding-model/model";
 import { withFileLock } from "./file-lock";
 import type { MemoryEmbedder } from "./memory/memory-index";
-import { ensureModelFile, modelFileUrl } from "./model-download";
+import {
+  ensureModelFile,
+  modelFileUrl,
+  receiveModelFile,
+} from "./model-download";
+import type { PinnedModelFile } from "./model-download";
 import { getPrefs } from "./prefs";
 
 export interface VersionedVector {
@@ -225,25 +232,38 @@ async function loadEmbeddingTextModel(): Promise<EmbeddingTextModel> {
       });
     }
   }
+  return withEmbeddingFilesLock(async () => {
+    await pruneTemporaryModelFiles(cacheDir, EMBEDDING_MODEL);
+    await ensureEmbeddingFiles(root, EMBEDDING_MODEL_FILES);
+    return openTextModel(root);
+  });
+}
+
+async function ensureEmbeddingFiles(
+  root: string,
+  files: ReadonlyArray<PinnedModelFile>,
+): Promise<void> {
+  for (const spec of files) {
+    const resumed = await ensureModelFile(
+      modelFileUrl(EMBEDDING_MODEL, spec.file),
+      join(root, spec.file),
+      spec,
+    );
+    if (resumed !== null && resumed > 0) {
+      log.info("[embedding-gemma] resumed model download", {
+        file: spec.file,
+        resumedFrom: resumed,
+      });
+    }
+  }
+}
+
+async function withEmbeddingFilesLock<T>(run: () => Promise<T>): Promise<T> {
+  const cacheDir = modelCacheDir(appDataRoot());
+  await mkdir(cacheDir, { recursive: true });
   const held = await withFileLock(
     modelCacheLockPath(cacheDir, EMBEDDING_MODEL),
-    async () => {
-      await pruneTemporaryModelFiles(cacheDir, EMBEDDING_MODEL);
-      for (const spec of EMBEDDING_MODEL_FILES) {
-        const resumed = await ensureModelFile(
-          modelFileUrl(EMBEDDING_MODEL, spec.file),
-          join(root, spec.file),
-          spec,
-        );
-        if (resumed !== null && resumed > 0) {
-          log.info("[embedding-gemma] resumed model download", {
-            file: spec.file,
-            resumedFrom: resumed,
-          });
-        }
-      }
-      return openTextModel(root);
-    },
+    run,
     {
       waitMs: MODEL_CACHE_LOCK_WAIT_MS,
       heartbeatMs: MODEL_CACHE_LOCK_HEARTBEAT_MS,
@@ -255,6 +275,33 @@ async function loadEmbeddingTextModel(): Promise<EmbeddingTextModel> {
     );
   }
   return held.value;
+}
+
+const HANDED_OVER_FILES: ReadonlyArray<PinnedModelFile> = [
+  ...EMBEDDING_MODEL_FILES,
+  ...EMBEDDING_ENCODER_FILES.vision,
+  ...EMBEDDING_ENCODER_FILES.audio,
+];
+
+/**
+ * Takes a piece of a model file a window downloaded before this process ran the model. Resolves to
+ * where the next piece goes, or null once the window can delete its copy: this one is verified, or
+ * no longer needed.
+ */
+export function receiveEmbeddingFile({
+  file,
+  offset,
+  bytes,
+}: EmbeddingFilePiece): Promise<number | null> {
+  const spec = HANDED_OVER_FILES.find((known) => known.file === file);
+  if (!spec) return Promise.resolve(null);
+  const root = modelRevisionCacheDir(
+    modelCacheDir(appDataRoot()),
+    EMBEDDING_MODEL,
+  );
+  return withEmbeddingFilesLock(() =>
+    receiveModelFile(join(root, file), spec, offset, bytes),
+  );
 }
 
 export function cosineSimilarity(

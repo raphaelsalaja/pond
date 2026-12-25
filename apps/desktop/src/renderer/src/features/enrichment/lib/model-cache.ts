@@ -1,3 +1,5 @@
+import { MODEL_PIECE_BYTES } from "@shared/embedding-contracts";
+import type { EmbeddingFilePiece } from "@shared/embedding-contracts";
 import type { OnDeviceModel } from "@shared/on-device-models";
 
 const MODEL_HOST = "huggingface.co";
@@ -39,12 +41,14 @@ export function isCurrentModelFile(
   );
 }
 
-interface ModelCacheStorage {
+interface ModelCache {
+  keys(): Promise<ReadonlyArray<Request>>;
+  delete(request: Request): Promise<boolean>;
+}
+
+interface ModelCacheStorage<Cached extends ModelCache = ModelCache> {
   keys(): Promise<Array<string>>;
-  open(name: string): Promise<{
-    keys(): Promise<ReadonlyArray<Request>>;
-    delete(request: Request): Promise<boolean>;
-  }>;
+  open(name: string): Promise<Cached>;
 }
 
 /**
@@ -67,4 +71,53 @@ export async function pruneModelCaches(input: {
     }
   }
   return deleted;
+}
+
+interface ReadableModelCache extends ModelCache {
+  match(request: Request): Promise<Response | undefined>;
+}
+
+/** Sends the file a piece at a time, so it is never whole in memory. Main says where each piece goes, because an earlier try or another window may have sent some. */
+async function sendModelFile(
+  cache: ReadableModelCache,
+  request: Request,
+  file: string,
+  receive: (piece: EmbeddingFilePiece) => Promise<{ next: number | null }>,
+): Promise<void> {
+  let { next } = await receive({ file, offset: 0, bytes: new Uint8Array() });
+  if (next === null) return;
+  const cached = await (await cache.match(request))?.blob();
+  while (next !== null) {
+    const piece = cached?.slice(next, next + MODEL_PIECE_BYTES);
+    if (!piece?.size) throw new Error(`${file} is cut short`);
+    const bytes = new Uint8Array(await piece.arrayBuffer());
+    ({ next } = await receive({ file, offset: next, bytes }));
+  }
+}
+
+/**
+ * Gives the main process the files of a model this browser downloaded when it still ran the model,
+ * so nobody downloads them twice. Each copy here is deleted once main has verified its own. A copy
+ * that can't be used stays, and main downloads that file.
+ */
+export async function handOverModelFiles(input: {
+  storage: ModelCacheStorage<ReadableModelCache>;
+  model: OnDeviceModel;
+  receive: (piece: EmbeddingFilePiece) => Promise<{ next: number | null }>;
+  failed: (file: string, cause: unknown) => void;
+}): Promise<void> {
+  if (!(await input.storage.keys()).includes(TRANSFORMERS_CACHE)) return;
+  const { id, revision } = input.model;
+  const folder = `https://${MODEL_HOST}/${id}/resolve/${revision}/`;
+  const cache = await input.storage.open(TRANSFORMERS_CACHE);
+  for (const request of await cache.keys()) {
+    if (!request.url.startsWith(folder)) continue;
+    const file = request.url.slice(folder.length);
+    try {
+      await sendModelFile(cache, request, file, input.receive);
+      await cache.delete(request);
+    } catch (cause) {
+      input.failed(file, cause);
+    }
+  }
 }

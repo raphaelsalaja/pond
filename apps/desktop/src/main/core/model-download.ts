@@ -92,19 +92,9 @@ export async function ensureModelFile(
   expected: PinnedModelFile,
   fetcher: MediaFetcher = fetch,
 ): Promise<number | null> {
-  if (await modelFileIntact(path, expected)) {
-    await rm(partialModelFilePath(path), { force: true });
-    return null;
-  }
-  await rm(path, { force: true });
-
+  const offset = await bytesHeld(path, expected);
+  if (offset === null) return null;
   const partial = partialModelFilePath(path);
-  let offset = (await stat(partial).catch(() => null))?.size ?? 0;
-  /** A partial past the pinned end can only come from a corrupt write, so resuming it would never verify. */
-  if (offset > expected.size) {
-    await rm(partial, { force: true });
-    offset = 0;
-  }
   let resumedFrom = offset;
 
   if (offset < expected.size) {
@@ -140,14 +130,69 @@ export async function ensureModelFile(
     await streamBody(response.body, partial, append);
   }
 
+  await keepVerifiedPartial(path, expected);
+  return resumedFrom;
+}
+
+/** How much of the file the partial has, or null when `path` already holds the pinned bytes. Deletes whatever is no use. */
+async function bytesHeld(
+  path: string,
+  expected: PinnedModelFile,
+): Promise<number | null> {
+  const partial = partialModelFilePath(path);
+  if (await modelFileIntact(path, expected)) {
+    await rm(partial, { force: true });
+    return null;
+  }
+  await rm(path, { force: true });
+  const size = (await stat(partial).catch(() => null))?.size ?? 0;
+  if (size <= expected.size) return size;
+  /** A partial past the pinned end can only come from a corrupt write, so resuming it would never verify. */
+  await rm(partial, { force: true });
+  return 0;
+}
+
+async function keepVerifiedPartial(
+  path: string,
+  expected: PinnedModelFile,
+): Promise<void> {
+  const partial = partialModelFilePath(path);
   if (!(await modelFileIntact(partial, expected))) {
     /** Keeping a partial that can never verify would waste every later attempt's bandwidth. */
     await rm(partial, { force: true });
     throw new Error(
-      `[embedding-gemma] downloaded ${expected.file} does not match the pinned hash`,
+      `[embedding-gemma] ${expected.file} does not match the pinned hash`,
     );
   }
   await mkdir(dirname(path), { recursive: true });
   await rename(partial, path);
-  return resumedFrom;
+}
+
+/**
+ * Adds bytes from another copy of the file to the same partial a download would fill, so either can
+ * go on where the other stopped. Bytes for any other place are ignored. Resolves to the place it
+ * needs next, or null once `path` holds the pinned bytes.
+ */
+export async function receiveModelFile(
+  path: string,
+  expected: PinnedModelFile,
+  offset: number,
+  bytes: Uint8Array,
+): Promise<number | null> {
+  const held = await bytesHeld(path, expected);
+  if (held === null) return null;
+  let size = held;
+  if (offset === size && bytes.byteLength > 0) {
+    await mkdir(dirname(path), { recursive: true });
+    const handle = await open(partialModelFilePath(path), "a");
+    try {
+      await writeAll(handle, bytes);
+    } finally {
+      await handle.close();
+    }
+    size += bytes.byteLength;
+  }
+  if (size < expected.size) return size;
+  await keepVerifiedPartial(path, expected);
+  return null;
 }
