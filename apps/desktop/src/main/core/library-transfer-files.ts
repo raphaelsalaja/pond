@@ -23,7 +23,11 @@ import { isSaveFolderName } from "../lib/library-sidecars";
 import { importExcerpts } from "./excerpts/transfer";
 import { exportFiles } from "./export-files";
 import type { ExportItem } from "./export-files";
-import { verifyLibraryBackup } from "./library-backup";
+import {
+  checkLibraryFiles,
+  isLibraryBackup,
+  verifyLibraryBackup,
+} from "./library-backup";
 import { runLibraryTransfer } from "./library-transfers";
 import { OrganizationBundleSchema } from "./organization-bundle";
 import {
@@ -119,9 +123,10 @@ async function acquireLock(root: string) {
 export function copyPackageToLibrary(packagePath: string, libraryPath: string) {
   return runLibraryTransfer(async () => {
     const root = await realpath(libraryPath);
-    if ((await verifyLibraryBackup(root)).verifiedManifest) {
+    if (await isLibraryBackup(root)) {
       throw new Error("Restore this backup before adding Saves to it.");
     }
+    await checkLibraryFiles(root);
     const lock = await acquireLock(root);
     try {
       const organization = await readOrganization(root);
@@ -351,7 +356,8 @@ export function copyPackageToLibrary(packagePath: string, libraryPath: string) {
           existing.set(`${info.source}\0${info.sourceId}`, id);
         },
       });
-      await verifyLibraryBackup(root);
+      /** The import compared each original it copied with the package, so nothing is left to hash. */
+      await checkLibraryFiles(root);
       return { ...result, path: root };
     } finally {
       await lock.handle.close();
