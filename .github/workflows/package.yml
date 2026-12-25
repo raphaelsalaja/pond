@@ -44,8 +44,6 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      - uses: ./.github/actions/pnpm-store-cache
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -82,8 +80,6 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
-
-      - uses: ./.github/actions/pnpm-store-cache
 
       - name: Install dependencies
         # Pond only runs CPU sessions, so skip the CUDA and TensorRT download.
@@ -133,8 +129,6 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      - uses: ./.github/actions/pnpm-store-cache
-
       - name: Install dependencies
         # Pond only runs CPU sessions, so skip the CUDA and TensorRT download.
         env:
@@ -181,8 +175,6 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
-
-      - uses: ./.github/actions/pnpm-store-cache
 
       - name: Install dependencies
         # electron-builder.yml packages both Mac architectures, so install both

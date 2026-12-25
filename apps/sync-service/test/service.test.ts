@@ -12,6 +12,7 @@ async function errorOf(promise: Promise<unknown>): Promise<PondSyncError> {
   return error;
 }
 
+const HOUR = 60 * 60 * 1000;
 const bytes = (text: string) => new TextEncoder().encode(text);
 
 describe("signing in", () => {
@@ -135,6 +136,82 @@ describe("devices", () => {
     const server = harness();
     const client = createPondSyncClient({ url: URL_BASE, fetch: server.fetch });
     expect((await errorOf(client.account())).status).toBe(401);
+  });
+
+  it("keeps the device's id apart from its account's", async () => {
+    const server = harness();
+    const { account, device, client } = await server.signIn();
+    expect(device.id).not.toBe(account.id);
+    expect((await client.account()).id).toBe(account.id);
+    expect(await client.devices()).toMatchObject([
+      { id: device.id, current: true },
+    ]);
+  });
+
+  it("says whether the device or its account is gone", async () => {
+    const server = harness();
+    const mac = await server.signIn("fish@example.com", "Mac");
+    const phone = await server.signIn("fish@example.com", "iPhone");
+    await mac.client.removeDevice(phone.device.id);
+    expect(await errorOf(phone.client.account())).toMatchObject({
+      status: 401,
+      code: "signed_out",
+      message: "This device was signed out. Sign in again.",
+    });
+
+    /** Deleting an account takes its devices along, so this leaves one behind on purpose. */
+    await server.db.prepare("PRAGMA foreign_keys = OFF").run();
+    await server.db
+      .prepare("DELETE FROM accounts WHERE id = ?")
+      .bind(mac.account.id)
+      .run();
+    expect(await errorOf(mac.client.account())).toMatchObject({
+      status: 401,
+      code: "signed_out",
+      message: "This account no longer exists.",
+    });
+  });
+
+  it("updates when the calling device was last seen, at most once an hour", async () => {
+    const server = harness();
+    const mac = await server.signIn("fish@example.com", "Mac");
+    const phone = await server.signIn("fish@example.com", "iPhone");
+    const lastSeen = async (id: string) =>
+      (
+        await server.db
+          .prepare("SELECT last_seen_at FROM devices WHERE id = ?")
+          .bind(id)
+          .first()
+      )?.["last_seen_at"];
+    const phoneSeen = await lastSeen(phone.device.id);
+
+    server.clock.time += 2 * HOUR;
+    const seen = server.clock.time;
+    await mac.client.account();
+    expect(await lastSeen(mac.device.id)).toBe(seen);
+    expect(await lastSeen(phone.device.id)).toBe(phoneSeen);
+
+    server.clock.time += HOUR;
+    await mac.client.account();
+    expect(await lastSeen(mac.device.id)).toBe(seen);
+  });
+
+  it("looks up the device and its account in one database trip", async () => {
+    const server = harness();
+    const library = (await server.signIn()).store("library-1");
+    const { prepare } = server.db;
+    let trips = 0;
+    server.db.prepare = (sql) => {
+      trips += 1;
+      return prepare(sql);
+    };
+    await library.put("v1/a", bytes("x"));
+    /** The session, the space it reserves and the Library's size. */
+    expect(trips).toBe(3);
+
+    trips = 0;
+    await library.get("v1/a");
+    expect(trips).toBe(1);
   });
 });
 

@@ -14,7 +14,7 @@ Lint, types, and tests enforce the code standards, so there is no separate style
 
 Turborepo owns the build, typecheck, test, generation-check, and repository verification graphs. A transit task makes source-first package changes invalidate consuming apps without serializing unrelated work. Package-level `turbo.json` files define framework inputs and reusable outputs.
 
-`pnpm check` runs Oxlint, Oxfmt, Knip, architecture checks, non-mutating generated-file checks, type checks, and offline tests in one cacheable graph. `pnpm architecture:check` runs the focused architecture task. `pnpm build` verifies production bundles and performance budgets. `pnpm lint:fix` applies safe fixes explicitly; `pnpm format` formats files. Pre-commit checks never rewrite your working tree.
+`pnpm check` runs Oxlint, Oxfmt, Knip, architecture checks, non-mutating generated-file checks, type checks, and offline tests in one cacheable graph. `pnpm architecture:check` runs the focused architecture task. `pnpm build` verifies production bundles and performance budgets. `pnpm lint:fix` applies safe fixes explicitly; `pnpm format` formats files. The pre-commit hook lints and format-checks only the staged files, or everything when the lint setup itself changes. Pre-commit checks never rewrite your working tree.
 
 Local test runs use at most half the cores, and as few as two workers while the machine is busy, so several checkouts can test at once. Pass `--maxWorkers` to override it. CI keeps Vitest's default.
 

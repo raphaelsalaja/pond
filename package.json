@@ -30,7 +30,7 @@
     "lint": "turbo run lint:repo",
     "lint:repo": "oxlint --deny-warnings && stylelint \"**/*.css\" --ignore-path .gitignore --max-warnings 0 && oxfmt --check",
     "knip": "turbo run knip:repo",
-    "knip:repo": "pnpm --filter @pond/desktop exec tsr generate && knip",
+    "knip:repo": "pnpm --filter @pond/desktop exec tsr generate && knip --cache",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "perf:check": "turbo run perf:check:repo",

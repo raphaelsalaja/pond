@@ -83,7 +83,6 @@ function editElsewhere(
     modelName: "save",
     modelId: id,
     data: patch,
-    prevData: null,
     actorReason: null,
     createdAt: 0,
   });
