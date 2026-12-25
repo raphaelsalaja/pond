@@ -17,7 +17,9 @@ export function isolatedTests(
   exclude: Array<string>,
 ): Array<string> {
   const cwd = fileURLToPath(new URL("..", import.meta.url));
-  return globSync(include, { cwd, exclude }).filter((file) =>
-    LASTING_STATE.test(readFileSync(`${cwd}/${file}`, "utf8")),
-  );
+  return globSync(include, { cwd, exclude })
+    .filter((file) =>
+      LASTING_STATE.test(readFileSync(`${cwd}/${file}`, "utf8")),
+    )
+    .map((file) => file.replaceAll("\\", "/"));
 }
