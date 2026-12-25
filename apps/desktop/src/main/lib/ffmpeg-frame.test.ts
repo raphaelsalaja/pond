@@ -13,15 +13,26 @@ import {
 } from "./ffmpeg-frame";
 import { createFrameFailureMemo } from "./frame-failure-memo";
 
-function run(bin: string, args: Array<string>): Promise<void> {
+/** Resolves with what ffmpeg printed, since it can exit cleanly without a picture. */
+function run(bin: string, args: Array<string>): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { stdio: "ignore" });
+    const child = spawn(bin, args, { stdio: ["ignore", "ignore", "pipe"] });
+    let stderr = "";
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString("utf8");
+    });
     child.on("error", reject);
-    child.on("close", (code) =>
-      code === 0 ? resolve() : reject(new Error(`ffmpeg exited ${code}`)),
+    child.on("close", (code, signal) =>
+      code === 0
+        ? resolve(stderr)
+        : reject(new Error(`ffmpeg exited ${code ?? signal}: ${stderr}`)),
     );
   });
 }
+
+/** Keeps why ffmpeg gave no picture, so a failed assertion prints it. */
+const reasons = (pictures: Array<Buffer | string>) =>
+  pictures.filter((picture) => !Buffer.isBuffer(picture));
 
 async function grab(path: string, timeSec: number): Promise<Buffer | null> {
   const frame = await extractFrameAt(path, timeSec);
@@ -155,11 +166,11 @@ describe("video frame sampling", () => {
 
     describe("one frame at a time", () => {
       const TIMES = [0, 1, 2.517, 3.95];
-      const seeked: Array<Buffer | null> = [];
-      const decoded: Array<Buffer | null> = [];
-      const overshot: Array<Buffer | null> = [];
+      const seeked: Array<Buffer | string> = [];
+      const decoded: Array<Buffer | string> = [];
+      const overshot: Array<Buffer | string> = [];
       const grabbed: Array<Buffer | null> = [];
-      const expected: Array<Buffer | null> = [];
+      const expected: Array<Buffer | string> = [];
       const missing: Array<Buffer | null> = [];
 
       beforeAll(async () => {
@@ -175,10 +186,15 @@ describe("video frame sampling", () => {
           const out = join(root, "picture.jpg");
           const output = "-frames:v 1 -q:v 3 -f image2".split(" ");
           const args = ["-loglevel", "error", ...(input ?? []), ...output, out];
-          await run(ffmpeg, args).catch(() => {});
-          const bytes = await readFile(out).catch(() => null);
-          await rm(out, { force: true });
-          return bytes;
+          let printed = "";
+          try {
+            printed = await run(ffmpeg, args);
+            return await readFile(out);
+          } catch (error) {
+            return `${args.join(" ")}\n${printed}${String(error)}`;
+          } finally {
+            await rm(out, { force: true });
+          }
         };
 
         const mp4 = await clip("seek.mp4");
@@ -205,13 +221,13 @@ describe("video frame sampling", () => {
       it("seeks to the frame instead of decoding up to it", () => {
         const [first] = frameInputs("clip.mp4", 90);
         expect(first?.indexOf("-ss")).toBeLessThan(first?.indexOf("-i") ?? -1);
-        expect(seeked).not.toContain(null);
+        expect(reasons(seeked)).toEqual([]);
         expect(seeked).toEqual(decoded);
       });
 
       it("decodes from the start when the seek overshoots", () => {
-        expect(overshot).toEqual([null, null]);
-        expect(expected).not.toContain(null);
+        expect(reasons(overshot)).toHaveLength(2);
+        expect(reasons(expected)).toEqual([]);
         expect(grabbed).toEqual(expected);
       });
 
