@@ -36,6 +36,7 @@ import {
   WorkerWatchdogError,
 } from "./reconciler-config";
 import type { DueTask } from "./reconciler-config";
+import { retryAfterOutage } from "./reconnect";
 import {
   abortAllRunningIngest,
   abortRunningIngest,
@@ -430,6 +431,12 @@ function requestRoom(source: Source): number {
 
 async function claimAndDispatch(): Promise<void> {
   if (!started || paused) return;
+  const retried = retryAfterOutage(await getDb());
+  if (retried > 0) {
+    log.info("[pond pipeline:reconciler] retrying after an outage", {
+      count: retried,
+    });
+  }
   if (Date.now() >= nextOrphanSweepAt) {
     nextOrphanSweepAt = Date.now() + ORPHAN_SWEEP_INTERVAL_MS;
     void track(sweepOrphanTasks()).catch((cause: unknown) =>

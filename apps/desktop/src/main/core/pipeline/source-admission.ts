@@ -296,6 +296,29 @@ export async function endSourceProbe(
     .run({ state, leaseToken, at: Date.now() });
 }
 
+/** Makes a pause that failures since `since` caused due now, so the next task probes the Source. */
+export function endFailurePausesSync(
+  sqlite: Database.Database,
+  since: number,
+  at: number,
+): Array<Source> {
+  return z.array(z.enum(SOURCES)).parse(
+    sqlite
+      .prepare(
+        `UPDATE source_gates
+        SET retry_at = @at, version = version + 1, updated_at = @at
+        WHERE
+          state = 'open'
+          AND reason = 'transient_failures'
+          AND retry_at > @at
+          AND updated_at >= @since
+        RETURNING source`,
+      )
+      .pluck()
+      .all({ since, at }),
+  );
+}
+
 export async function recordSourceRequest(
   source: Source,
   taskId?: string,
