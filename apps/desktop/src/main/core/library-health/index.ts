@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { saves, tasks } from "@pond/schema/db";
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { mediaExhausted } from "../../database/exhausted-media";
 import { getDb } from "../../db";
 import { directoryExists } from "../../lib/library-sidecars";
 import { appDataRoot, saveDir } from "../../paths";
@@ -104,7 +105,7 @@ export const libraryHealthService = createLibraryHealthService({
         and(
           eq(saves.status, "complete"),
           isNull(saves.deletedAt),
-          sql`json_extract(${saves.rawJson}, '$.capture.extras.mediaFetchExhausted') is not null`,
+          mediaExhausted,
         ),
       )
       .all();

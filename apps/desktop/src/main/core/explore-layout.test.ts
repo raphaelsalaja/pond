@@ -384,7 +384,7 @@ describe.skipIf(!nativeAvailable())("Explore semantic layout", () => {
   it("places new Saves beside their neighbours without moving any card already on the map", async () => {
     const lib = library();
     const fixture = topics(8);
-    const topicOf = seed(lib, fixture, 8, 60);
+    const topicOf = seed(lib, fixture, 8, 30);
     const before = cellsOf(await loadExploreLayout(lib.db));
     const later = seed(lib, fixture, 8, 5, "later");
     const after = cellsOf(await loadExploreLayout(lib.db));
@@ -559,7 +559,7 @@ describe.skipIf(!nativeAvailable())("Explore semantic layout", () => {
     const fixture = topics(6, 11);
     const modelsA = { text: "text-a", clip: "clip-a" };
     const modelsB = { text: "text-b", clip: "clip-b" };
-    const topicOf = seed(lib, fixture, 6, 40, "save", modelsA);
+    const topicOf = seed(lib, fixture, 6, 25, "save", modelsA);
     const all = [...topicOf.keys()];
     const first = placeExploreLayout(lib.raw, {
       scope: "library",

@@ -1,14 +1,19 @@
 import { CANCEL_REASON, queueGenerations, saves, tasks } from "@pond/schema/db";
 import type { NewSave, NewTask } from "@pond/schema/db";
+import type { JsonValue } from "@pond/schema/json";
 import Database from "better-sqlite3";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { wrapSqlite } from "../../database/client";
 import { initializePondSchema } from "../../db";
 import { createPendingTasks } from "../pipeline/enqueue-scheduling";
-import { archiveSiteForSave, startArchiveBackfill } from "./archive-backfill";
+import { archiveRetryOf } from "../pipeline/priority";
 /** The backfill lazy-loads the WARC stack. Loading it with the file keeps that cold load out of the first recovery test's 5s budget. */
-import "../pipeline/workers/archive-page";
+import {
+  ARCHIVE_VERSION,
+  uncountArchiveTry,
+} from "../pipeline/workers/archive-page";
+import { archiveSiteForSave, startArchiveBackfill } from "./archive-backfill";
 
 describe("archive backfill", () => {
   it("does not queue archives when automatic archiving is off", async () => {
@@ -18,7 +23,7 @@ describe("archive backfill", () => {
       return false;
     };
 
-    await expect(startArchiveBackfill(autoArchive)).resolves.toEqual({
+    await expect(startArchiveBackfill("launch", autoArchive)).resolves.toEqual({
       ok: true,
       queued: 0,
     });
@@ -89,7 +94,9 @@ describe.skipIf(!nativeSqliteAvailable())("archive task recovery", () => {
   it("leaves a complete Save alone when an earlier download failed", async () => {
     const { db, runtime, saveId } = setup();
 
-    expect(await startArchiveBackfill(async () => true, runtime)).toEqual({
+    expect(
+      await startArchiveBackfill("launch", async () => true, runtime),
+    ).toEqual({
       ok: true,
       queued: 0,
     });
@@ -120,7 +127,9 @@ describe.skipIf(!nativeSqliteAvailable())("archive task recovery", () => {
       .run();
     const before = db.select().from(tasks).all();
 
-    expect(await startArchiveBackfill(async () => true, runtime)).toEqual({
+    expect(
+      await startArchiveBackfill("launch", async () => true, runtime),
+    ).toEqual({
       ok: true,
       queued: 0,
     });
@@ -154,7 +163,9 @@ describe.skipIf(!nativeSqliteAvailable())("archive task recovery", () => {
         .run();
       const before = db.select().from(tasks).all();
 
-      expect(await startArchiveBackfill(async () => true, runtime)).toEqual({
+      expect(
+        await startArchiveBackfill("launch", async () => true, runtime),
+      ).toEqual({
         ok: true,
         queued: 0,
       });
@@ -206,7 +217,9 @@ describe.skipIf(!nativeSqliteAvailable())("archive task recovery", () => {
       return result;
     };
 
-    expect(await startArchiveBackfill(async () => true, runtime)).toEqual({
+    expect(
+      await startArchiveBackfill("launch", async () => true, runtime),
+    ).toEqual({
       ok: true,
       queued: 1,
     });
@@ -256,5 +269,176 @@ describe.skipIf(!nativeSqliteAvailable())("archive task recovery", () => {
     expect(rows.find((task) => task.op === "harvest_metadata")?.status).toBe(
       "done",
     );
+  });
+});
+
+/** A Save whose page never archives: every run settles as done with no archive, and a login wall leaves no error either. */
+function setupUnarchivable(lastError: string | null, payload?: JsonValue) {
+  const { db, runtime, saveId } = setup();
+  const archive = and(eq(tasks.saveId, saveId), eq(tasks.op, "archive_page"));
+  const settle = () => {
+    db.update(tasks).set({ status: "done" }).run();
+    db.update(tasks).set({ lastError }).where(archive).run();
+    db.update(saves).set({ status: "complete" }).run();
+  };
+  settle();
+  if (payload) db.update(tasks).set({ payload }).where(archive).run();
+  const start = async (trigger: "launch" | "user", autoArchive = true) => {
+    const { queued } = await startArchiveBackfill(
+      trigger,
+      async () => autoArchive,
+      runtime,
+    );
+    return queued;
+  };
+  /** How many Saves each launch queued. */
+  const launches = async (count: number, autoArchive = true) => {
+    const queued: Array<number> = [];
+    for (let i = 0; i < count; i += 1) {
+      queued.push(await start("launch", autoArchive));
+      settle();
+    }
+    return queued;
+  };
+  const task = () => db.select().from(tasks).where(archive).get();
+  return { db, runtime, saveId, settle, start, launches, task };
+}
+
+describe.skipIf(!nativeSqliteAvailable())("archive launch retries", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    { page: "failing", lastError: "TransientError: no pages captured" },
+    { page: "login-walled", lastError: null },
+  ])("stops asking for a $page page after two launches", async (failure) => {
+    const { launches, start, saveId, db } = setupUnarchivable(
+      failure.lastError,
+    );
+
+    expect(await launches(5)).toEqual([1, 1, 0, 0, 0]);
+    expect(await start("launch")).toBe(0);
+    expect(
+      db.select().from(saves).where(eq(saves.id, saveId)).get()?.status,
+    ).toBe("complete");
+  });
+
+  it("tries a page that kept failing once every 30 days", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-01") });
+    const { launches } = setupUnarchivable(null);
+    await launches(2);
+
+    vi.setSystemTime(new Date("2026-01-30"));
+    expect(await launches(1)).toEqual([0]);
+    vi.setSystemTime(new Date("2026-02-01"));
+    expect(await launches(3)).toEqual([1, 0, 0]);
+  });
+
+  it("tries again when the archive version changes", async () => {
+    const { launches, task } = setupUnarchivable(null, {
+      priority: "interactive",
+      archiveRetry: { version: ARCHIVE_VERSION - 1, tries: 2, at: Date.now() },
+    });
+
+    expect(await launches(3)).toEqual([1, 1, 0]);
+    expect(task()?.payload).toMatchObject({
+      priority: "interactive",
+      archiveRetry: { version: ARCHIVE_VERSION, tries: 2 },
+    });
+  });
+
+  it("counts launches for a Save that never had an archive task", async () => {
+    const { db, launches } = setupUnarchivable(null);
+    db.delete(tasks).run();
+
+    expect(await launches(3)).toEqual([1, 1, 0]);
+  });
+
+  it("tries a capped page when you ask, without counting it", async () => {
+    const { launches, runtime, saveId, settle, start, task } =
+      setupUnarchivable(null);
+    await launches(2);
+    const counted = { archiveRetry: archiveRetryOf(task()?.payload) };
+    expect(counted).toMatchObject({ archiveRetry: { tries: 2 } });
+
+    expect(await start("user")).toBe(1);
+    expect(task()).toMatchObject({ status: "pending", payload: counted });
+    settle();
+    expect(await archiveSiteForSave(saveId, runtime)).toEqual({ ok: true });
+    expect(task()).toMatchObject({
+      status: "pending",
+      payload: { ...counted, scope: "site" },
+    });
+    settle();
+    expect(await launches(1)).toEqual([0]);
+  });
+
+  it("archives older Saves once automatic archiving is turned on", async () => {
+    const { db, launches, saveId } = setupUnarchivable(null);
+
+    expect(await launches(5, false)).toEqual([0, 0, 0, 0, 0]);
+    /** Turned off between the queue and the run, so the worker skipped the page. */
+    expect(await launches(2)).toEqual([1, 1]);
+    uncountArchiveTry(db, saveId);
+
+    expect(await launches(2)).toEqual([1, 0]);
+  });
+
+  it("asks for one page, not the site, after a site request fails", async () => {
+    const { start, task } = setupUnarchivable("TransientError: offline", {
+      scope: "site",
+    });
+
+    expect(await start("launch")).toBe(1);
+    expect(task()?.payload).not.toHaveProperty("scope");
+  });
+
+  it("keeps the site scope when it updates a stored site archive", async () => {
+    const { db, start, task } = setupUnarchivable(null, { scope: "site" });
+    /** Without a manifest on disk, the archive reads as an old site archive. */
+    db.update(saves)
+      .set({
+        files: [
+          { kind: "archive", path: "archive.warc.gz", sha256: "a", size: 1 },
+        ],
+      })
+      .run();
+
+    expect(await start("launch")).toBe(1);
+    expect(task()?.payload).toMatchObject({ scope: "site" });
+  });
+
+  it("leaves a site request made while the launch runs alone", async () => {
+    const { db, runtime, start, saveId } = setupUnarchivable(null);
+    const laterSaveId = "later-save";
+    db.insert(saves)
+      .values({
+        id: laterSaveId,
+        source: "web",
+        sourceId: laterSaveId,
+        url: "https://example.com/later",
+        status: "complete",
+      })
+      .run();
+    const persist = runtime.persistSave;
+    let asked = "";
+    runtime.persistSave = async (id, patch) => {
+      const result = await persist(id, patch);
+      if (!asked) {
+        asked = id === saveId ? laterSaveId : saveId;
+        await archiveSiteForSave(asked, runtime);
+      }
+      return result;
+    };
+
+    expect(await start("launch")).toBe(1);
+    expect(
+      db
+        .select()
+        .from(tasks)
+        .where(and(eq(tasks.saveId, asked), eq(tasks.op, "archive_page")))
+        .get()?.payload,
+    ).toEqual({ scope: "site" });
   });
 });

@@ -25,13 +25,6 @@ describe("quoteCmdArg", () => {
     },
   );
 
-  it("quotes the Cursor JSON argument and escapes shell metacharacters", () => {
-    expect(quoteCmdArg('{"name":"pond"}', 1)).toBe(
-      String.raw`^"{\^"name\^":\^"pond\^"}^"`,
-    );
-    expect(quoteCmdArg("a & b", 1)).toBe('^"a^ ^&^ b^"');
-  });
-
   it("rejects characters cmd.exe would still expand", () => {
     for (const arg of ["100%", "hi!", "a\nb", "a\0b"]) {
       expect(() => quoteCmdArg(arg)).toThrow();

@@ -1,0 +1,8 @@
+.grid {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.count {
+  color: var(--text-secondary);
+}

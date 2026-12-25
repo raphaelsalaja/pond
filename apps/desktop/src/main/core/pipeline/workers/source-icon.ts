@@ -6,6 +6,7 @@ import { z } from "zod";
 import { fetchSourceIconToTxFile, isReadableImage } from "../../../lib/blob";
 import { saveFile } from "../../../paths";
 import { persistSave } from "../../persist-save";
+import type { SourceIconMisses } from "../../refresh/source-icon-misses";
 import { readLibraryMedia } from "../../storage/library-media-storage";
 import type { WriteFileArgs } from "./apply";
 
@@ -32,15 +33,22 @@ export async function hasReadableSourceIcon(
   }
 }
 
-/** `replace` drops the stored icon even without a new one, since the backfill only replaces unreadable icons. */
+interface FetchSourceIconOptions {
+  /** Drops the stored icon even without a new one, since the backfill only replaces unreadable icons. */
+  replace?: boolean;
+  /** Skips the URLs already known to have no icon and records new ones. Without it, every URL is asked. */
+  misses?: SourceIconMisses;
+  fetcher?: typeof fetch;
+}
+
 export async function fetchSourceIcon(
   saveId: string,
   save: Save,
-  { replace = false }: { replace?: boolean } = {},
+  { replace = false, misses, fetcher }: FetchSourceIconOptions = {},
 ): Promise<boolean> {
   if (!replace && hasSourceIcon(save.files)) return false;
 
-  const fetched = await fetchFirstIcon(faviconUrls(save));
+  const fetched = await fetchFirstIcon(faviconUrls(save), misses, fetcher);
   if (!fetched && !replace) return false;
 
   const newFiles: Array<WriteFileArgs> = [];
@@ -74,10 +82,14 @@ export async function fetchSourceIcon(
 
 async function fetchFirstIcon(
   urls: Array<string>,
+  misses?: SourceIconMisses,
+  fetcher?: typeof fetch,
 ): Promise<{ iconUrl: string; file: TxSaveFile } | null> {
   for (const iconUrl of urls) {
-    const outcome = await fetchSourceIconToTxFile(iconUrl);
+    if (misses?.has(iconUrl)) continue;
+    const outcome = await fetchSourceIconToTxFile(iconUrl, fetcher);
     if ("file" in outcome) return { iconUrl, file: outcome.file };
+    if (outcome.absent) misses?.add(iconUrl);
   }
   return null;
 }
