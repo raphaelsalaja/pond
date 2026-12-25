@@ -112,7 +112,6 @@ it("reads a video when its file arrives, whether or not the window holds the Sav
     modelName: "save",
     modelId: "unloaded",
     data: { files: [video, poster] },
-    prevData: null,
     actorReason: null,
     createdAt: 0,
   });
