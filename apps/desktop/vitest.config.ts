@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
+import { isolatedTests } from "./test/shared-worker";
 
 const stub = (p: string) =>
   fileURLToPath(new URL(`./test/stubs/${p}`, import.meta.url));
@@ -38,6 +39,10 @@ const rendererTypeScriptTests = [
 
 const browserTests = "src/**/*.browser.test.{ts,tsx}";
 
+const nodeTests = "src/**/*.test.ts";
+const notNodeTests = [...rendererTypeScriptTests, browserTests];
+const isolatedNodeTests = isolatedTests(nodeTests, notNodeTests);
+
 const MAC_USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) jsdom";
 
@@ -60,9 +65,17 @@ export default defineConfig({
       {
         test: {
           name: "node",
-          include: ["src/**/*.test.ts", "start-chunk.test.ts"],
-          exclude: [...rendererTypeScriptTests, browserTests],
+          include: isolatedNodeTests,
           environment: "node",
+        },
+      },
+      {
+        test: {
+          name: "node-shared",
+          include: [nodeTests, "start-chunk.test.ts"],
+          exclude: [...notNodeTests, ...isolatedNodeTests],
+          environment: "node",
+          isolate: false,
         },
       },
       {

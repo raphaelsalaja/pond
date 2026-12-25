@@ -268,7 +268,7 @@ The app moves into the catalog area by area. So far that's onboarding, Sources a
 
 1. Read the language's glossary (for Chinese, [`zh-CN/glossary.md`](../apps/desktop/src/shared/i18n/zh-CN/glossary.md); for Korean, [`ko/glossary.md`](../apps/desktop/src/shared/i18n/ko/glossary.md)). Use its terms so one English word always reads the same way, and change the glossary first when a term should change.
 2. Edit the language's file for the area, such as `apps/desktop/src/shared/i18n/zh-CN/sources.ts`. Keep each key and each `{placeholder}` as English has them. TypeScript rejects a key English doesn't have.
-3. Run `pnpm --filter @pond/desktop exec vitest run --project node src/shared/i18n`. It lists any message the language is missing and any translation that drops a placeholder, uses half-width punctuation beside Chinese, or leaves out the space between Chinese and Latin text.
+3. Run `pnpm --filter @pond/desktop exec vitest run src/shared/i18n`. It lists any message the language is missing and any translation that drops a placeholder, uses half-width punctuation beside Chinese, or leaves out the space between Chinese and Latin text.
 4. Open a pull request with screenshots of the screens you changed, taken with Pond set to that language. A reviewer who reads the language checks the wording before it merges.
 
 To add a language, add it to `INTERFACE_LANGUAGES` in `packages/schema/src/prefs.ts` and to `LOCALES` and `matchLocale` in `apps/desktop/src/shared/i18n/locales.ts`, copy the `zh-CN` folder as a starting point, register it in `i18n/index.ts`, add it to the Language setting in its own name, and write its glossary.
