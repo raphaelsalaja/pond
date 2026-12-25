@@ -3,11 +3,11 @@ description: Install pnpm, Node, and dependencies, and connect the Turborepo cac
 
 inputs:
   turbo-cache:
-    description: Cache key for Turborepo task results, unique per job. Leave empty for jobs that need real build output.
+    description: Key for Turborepo task results in the GitHub Actions cache, unique per job. Used without Remote Cache. Leave empty for jobs whose build output is too large to keep there.
     required: false
     default: ""
   turbo-team:
-    description: Vercel team for Turborepo Remote Cache, usually vars.TURBO_TEAM. Without it, task results use the GitHub Actions cache.
+    description: Vercel team for Turborepo Remote Cache, usually vars.TURBO_TEAM. Without it, task results use the GitHub Actions cache under `turbo-cache`.
     required: false
     default: ""
   turbo-run:
@@ -42,7 +42,7 @@ runs:
 
     # Fork pull requests get no OIDC token, so they fall back to the GitHub
     # Actions cache below. So does a job whose remote authentication fails.
-    - if: inputs.turbo-cache != '' && inputs.turbo-team != '' && github.event.pull_request.head.repo.fork != true
+    - if: inputs.turbo-team != '' && github.event.pull_request.head.repo.fork != true
       id: remote-cache
       name: Set up Turborepo Remote Cache
       continue-on-error: true
@@ -50,7 +50,7 @@ runs:
       with:
         team: ${{ inputs.turbo-team }}
 
-    # Tasks declare no outputs, so a hit replays the result without restoring files.
+    # Tests and checks declare no outputs, so these entries stay small.
     - if: inputs.turbo-cache != '' && steps.remote-cache.outcome != 'success'
       name: Restore Turborepo cache
       uses: actions/cache@v6

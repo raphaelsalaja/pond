@@ -6,9 +6,12 @@
       "inputs": [
         "$TURBO_EXTENDS$",
         "$TURBO_ROOT$/changelog/**",
+        "$TURBO_ROOT$/.nvmrc",
         "css-composes-hmr.ts",
         "electron.vite.config.ts",
         "resources/**",
+        "!resources/bin/pond-*",
+        "!resources/replay/*.js",
         "scripts/lib/prepared-files.mjs",
         "scripts/prepare-icon-previews.mjs",
         "scripts/prepare-dock-icons.mjs",
@@ -26,6 +29,37 @@
     },
     "test": {
       "inputs": ["$TURBO_EXTENDS$", "$TURBO_ROOT$/changelog/**"]
+    },
+    "test:native": {
+      "dependsOn": ["transit", "generate:check"],
+      "env": ["ImageOS", "ImageVersion"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/changelog/**"],
+      "outputs": []
+    },
+    "smoke:desktop": {
+      "dependsOn": ["build"],
+      "env": ["ImageOS", "ImageVersion"],
+      "outputs": []
+    },
+    "smoke:mcp": {
+      "dependsOn": ["smoke:desktop"],
+      "env": ["ImageOS", "ImageVersion"],
+      "outputs": []
+    },
+    "smoke:exit": {
+      "dependsOn": ["smoke:mcp"],
+      "env": ["ImageOS", "ImageVersion"],
+      "outputs": []
+    },
+    "smoke:memory": {
+      "dependsOn": ["test:native", "smoke:exit"],
+      "env": ["ImageOS", "ImageVersion"],
+      "outputs": []
+    },
+    "smoke:journeys": {
+      "dependsOn": ["smoke:memory"],
+      "env": ["ImageOS", "ImageVersion"],
+      "outputs": []
     },
     "dist": {
       "dependsOn": ["build", "@pond/extension#build"],
