@@ -11,6 +11,7 @@ import { guiProcessEnv, openAppInstance } from "../../../lib/open-app-instance";
 import type { SpawnOpenProcess } from "../../../lib/open-app-instance";
 import { isNativeHostClosed, requestNative } from "../../../native/client";
 import { nativeSocketPath } from "../../../native/paths";
+import type { Capture } from "../../library-sync/publish-request";
 
 const LAUNCH_TIMEOUT_MS = 20_000;
 const RETRY_MS = 500;
@@ -202,4 +203,63 @@ export function runPondOperation(
   request: NativeOperationRun,
 ): Promise<PondReply> {
   return operation({ type: "operations.run", request }, OPERATION_TIMEOUT_MS);
+}
+
+/** Only a missing listener before dispatch permits falling back to a queued capture. */
+export async function saveInPond(
+  libraryId: string,
+  capture: Capture,
+): Promise<PondReply | null> {
+  try {
+    if ("filePath" in capture)
+      return await askPond(
+        { type: "operations.saveFile", libraryId, filePath: capture.filePath },
+        OPERATION_TIMEOUT_MS,
+      );
+    const request = {
+      operation: "saves.addLinks",
+      arguments: { intent: "capture", urls: [capture.url] },
+    };
+    const preview = await askPond(
+      { type: "operations.preview", request },
+      REQUEST_TIMEOUT_MS,
+    );
+    if ("error" in preview) return preview;
+    const plan = z
+      .object({ libraryId: z.string(), token: z.string() })
+      .parse(preview.data);
+    if (plan.libraryId !== libraryId)
+      return {
+        error: "The open Library changed. Try again.",
+        reason: "library_mismatch",
+      };
+    const reply = await askPond(
+      {
+        type: "operations.run",
+        request: { ...request, token: plan.token, expectedCount: 1 },
+      },
+      OPERATION_TIMEOUT_MS,
+    );
+    if ("error" in reply) return reply;
+    const saved = z
+      .object({
+        results: z.tuple([
+          z.object({
+            id: z.string(),
+            outcome: z.enum(["created", "restored", "existing"]),
+          }),
+        ]),
+      })
+      .safeParse(reply.data);
+    return saved.success
+      ? { ok: true, data: { id: saved.data.results[0].id } }
+      : { error: "Pond could not save this link." };
+  } catch (error) {
+    if (isNativeHostClosed(error)) return null;
+    return {
+      reason: "unknown_outcome",
+      error:
+        "Check the Library before trying again. Pond did not confirm the Save.",
+    };
+  }
 }

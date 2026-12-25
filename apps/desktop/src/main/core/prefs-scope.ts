@@ -110,10 +110,35 @@ function isStoredPrefs(
   return StoredPrefsV3Schema.safeParse(stored).success;
 }
 
+const LegacyAccessSchema = z.object({
+  mcpSearch: z.boolean().catch(true),
+  mcpExport: z.boolean().catch(true),
+  mcpRemember: z.boolean().catch(false),
+  mcpEdit: z.boolean().catch(false),
+});
+
 export function normalizeStoredPrefs(stored: StoredPrefsInput): StoredPrefs {
-  return isStoredPrefs(stored)
-    ? stored
-    : { version: 3, app: {}, pending: null };
+  if (!isStoredPrefs(stored)) return { version: 3, app: {}, pending: null };
+  const agent = stored.app.agent;
+  if (!agent || agent.mcpAccess) return stored;
+  /** Every Library inherits the old switches until its first change on this computer. */
+  const legacy = LegacyAccessSchema.parse(agent);
+  const defaults = {
+    search: legacy.mcpSearch,
+    export: legacy.mcpExport,
+    remember: legacy.mcpRemember,
+    edit: legacy.mcpEdit,
+  };
+  return {
+    version: 3,
+    pending: stored.pending,
+    app: {
+      ...stored.app,
+      agent: PrefsSchema.parse({
+        agent: { ...agent, mcpAccess: { defaults, libraries: {} } },
+      }).agent,
+    },
+  };
 }
 
 /**
@@ -220,7 +245,18 @@ function mergeAll(base: Prefs, rawPatch: DeepPartial<Prefs>): Prefs {
     sync: { ...base.sync, ...patch.sync },
     storage: { ...base.storage, ...patch.storage },
     ai: { ...base.ai, ...patch.ai },
-    agent: { ...base.agent, ...patch.agent },
+    agent: {
+      ...base.agent,
+      ...patch.agent,
+      mcpAccess: {
+        defaults:
+          patch.agent?.mcpAccess?.defaults ?? base.agent.mcpAccess.defaults,
+        libraries: mergeEntries(
+          base.agent.mcpAccess.libraries,
+          patch.agent?.mcpAccess?.libraries,
+        ),
+      },
+    },
     saveRecents: { ...base.saveRecents, ...patch.saveRecents },
     notices: { ...base.notices, ...patch.notices },
     noteDock: { ...base.noteDock, ...patch.noteDock },
@@ -237,7 +273,7 @@ export function mergePrefs(
   app: DeepPartial<AppPrefs>,
   pond: DeepPartial<PondPrefs>,
 ): Prefs {
-  return mergeAll(mergeAll(DEFAULT_PREFS, app), pond);
+  return mergeAll(mergeAll(DEFAULT_PREFS, app), splitPrefsPatch(pond).pond);
 }
 
 export function mergePondSlice(

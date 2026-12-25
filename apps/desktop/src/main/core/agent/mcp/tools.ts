@@ -24,6 +24,7 @@ import {
   conversionPresets,
   saveConversionPreset,
 } from "../../conversion-jobs";
+import { publishRequest } from "../../library-sync/publish-request";
 import {
   applyFilterInput,
   findDuplicateSaves,
@@ -36,7 +37,8 @@ import {
   searchLibrary,
   searchLibraryInput,
 } from "../tools";
-import { navigatePond } from "./app-client";
+import { navigatePond, saveInPond } from "./app-client";
+import { editLibrary, listLibraries } from "./libraries";
 import { listSavedViews, listTags, saveCards } from "./library";
 import { registerOperationTools } from "./operation-tools";
 import { savePreview } from "./previews";
@@ -44,8 +46,10 @@ import type { PreviewSize } from "./previews";
 import {
   errorResult,
   jsonResult,
+  identified,
   structuredResult,
   withAccess,
+  withLibrary,
 } from "./results";
 import { SAVES_VIEW_URI } from "./saves-view";
 
@@ -167,17 +171,86 @@ async function waitForJob(
   return job;
 }
 
+const library = z
+  .string()
+  .min(1)
+  .optional()
+  .describe(
+    "Library id from list_libraries. Omit to use the selected Library.",
+  );
+const LibraryAnswer = z.object({ id: z.string(), name: z.string() }).optional();
+
 function registerSearchTools(server: McpServer): void {
+  server.registerTool(
+    "save",
+    {
+      title: "Save to Pond",
+      description:
+        "Save one HTTP or HTTPS link or one local file the person selected. Provide either url or an absolute filePath. Closed Libraries queue requests until opened. Check list_libraries for pending requests.",
+      inputSchema: z.strictObject({
+        library,
+        url: z.httpUrl().max(8192).optional(),
+        filePath: z.string().min(1).optional(),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        openWorldHint: true,
+      },
+    },
+    withAccess("switcher", async ({ library, url, filePath }) => {
+      if (!!url === !!filePath)
+        return errorResult("Provide either url or filePath.");
+      if (url && (new URL(url).username || new URL(url).password))
+        return errorResult("Provide a link without credentials.");
+      const capture = url ? { url } : { filePath: filePath ?? "" };
+      return editLibrary(
+        library,
+        async (libraryId) => {
+          const result = await saveInPond(libraryId, capture);
+          if (!result) return null;
+          if ("error" in result) return jsonResult(result);
+          const { id } = z.object({ id: z.string() }).parse(result.data);
+          return structuredResult({
+            status: "saved",
+            libraryId,
+            saveId: id,
+            requestId: null,
+          });
+        },
+        async (libraryId, path, authorize) => {
+          const requestId = await publishRequest(path, capture, authorize);
+          return structuredResult({
+            status: "queued",
+            libraryId,
+            requestId,
+            message: "Pond will process this request when the Library opens.",
+          });
+        },
+      );
+    }),
+  );
+  server.registerTool(
+    "list_libraries",
+    {
+      title: "List Libraries",
+      description:
+        "List Libraries with Search Saves on and their pending capture requests. Pass an available, indexed Library’s id as library on each read. Results can lag edits made on another computer until the Library is opened in Pond on this computer.",
+      inputSchema: z.object({}),
+      annotations: READ,
+    },
+    withAccess("switcher", async () => jsonResult(await listLibraries())),
+  );
   server.registerTool(
     "library_overview",
     {
       title: "Library Overview",
       description:
-        "Summarize the Library: Save, folder and tag counts, untagged and unfiled Saves, top folders, tags and sources, and which search indexes are on. Call this first to learn what the Library holds.",
-      inputSchema: z.object({}),
+        "Summarize the Library: Save, folder and tag counts, untagged and unfiled Saves, top folders, tags and sources, and which search indexes are on. Use list_libraries to choose a Library by id.",
+      inputSchema: z.object({ library }),
       annotations: READ,
     },
-    withAccess("search", async () => jsonResult(await libraryOverview())),
+    withLibrary(async () => jsonResult(identified(await libraryOverview()))),
   );
   server.registerTool(
     "query_library",
@@ -185,11 +258,11 @@ function registerSearchTools(server: McpServer): void {
       title: "Query Library",
       description:
         "Query exact scoped results with nested filters and keyword grammar, stable sorting, total count and cursor pagination. Use this for precise lists, such as every PDF in a folder saved this year. Use read_save to hydrate returned IDs. Pass nextCursor as cursor for the next page.",
-      inputSchema: LibraryQueryRequestSchema,
+      inputSchema: LibraryQueryRequestSchema.extend({ library }),
       annotations: READ,
     },
-    withAccess("search", async (request) =>
-      jsonResult(await queryActiveLibraryPage(request)),
+    withLibrary(async (request) =>
+      jsonResult(identified(await queryActiveLibraryPage(request))),
     ),
   );
   server.registerTool(
@@ -198,20 +271,22 @@ function registerSearchTools(server: McpServer): void {
       title: "Search Library",
       description:
         "Find Saves by meaning, ranked by relevance. Use this for fuzzy requests, such as that article about typography. Supports media probes via saveId or a media embedding vector. Use query_library for exact filters and grep_library for an exact phrase.",
-      inputSchema: searchInput,
+      inputSchema: searchInput.extend({ library }),
       annotations: READ,
     },
-    withAccess("search", async ({ detail, ...args }) => {
+    withLibrary(async ({ detail, ...args }) => {
       const result = await searchLibrary(searchLibraryInput.parse(args));
-      if (detail !== "concise") return jsonResult(result);
-      return jsonResult({
-        saves: result.saves.map(({ id, title, source, url }) => ({
-          id,
-          title,
-          source,
-          url,
-        })),
-      });
+      if (detail !== "concise") return jsonResult(identified(result));
+      return jsonResult(
+        identified({
+          saves: result.saves.map(({ id, title, source, url }) => ({
+            id,
+            title,
+            source,
+            url,
+          })),
+        }),
+      );
     }),
   );
   server.registerTool(
@@ -220,10 +295,10 @@ function registerSearchTools(server: McpServer): void {
       title: "Read Save",
       description:
         "Read the ingest status, Inbox state, tags, folders, caption, OCR, transcript, notes and metadata for one save. Pass field with offset and limit to page through one long field in tokens.",
-      inputSchema: readSaveInput,
+      inputSchema: readSaveInput.extend({ library }),
       annotations: READ,
     },
-    withAccess("search", async (args) => jsonResult(await readSave(args))),
+    withLibrary(async (args) => jsonResult(identified(await readSave(args)))),
   );
   server.registerTool(
     "grep_library",
@@ -231,10 +306,12 @@ function registerSearchTools(server: McpServer): void {
       title: "Grep Library",
       description:
         "Search inside captions, OCR, transcripts, notes, and titles for exact words, and return matching snippets. Pass id to search one Save.",
-      inputSchema: grepLibraryInput,
+      inputSchema: grepLibraryInput.extend({ library }),
       annotations: READ,
     },
-    withAccess("search", async (args) => jsonResult(await grepLibrary(args))),
+    withLibrary(async (args) =>
+      jsonResult(identified(await grepLibrary(args))),
+    ),
   );
   server.registerTool(
     "list_folders",
@@ -242,10 +319,10 @@ function registerSearchTools(server: McpServer): void {
       title: "List Folders",
       description:
         "List folders in the Pond library with their ids and parents. Pass an id as folderId to search_library or in scope.folderIds to query_library.",
-      inputSchema: z.object({}),
+      inputSchema: z.object({ library }),
       annotations: READ,
     },
-    withAccess("search", async () => jsonResult(await listLibraryFolders())),
+    withLibrary(async () => jsonResult(identified(await listLibraryFolders()))),
   );
   server.registerTool(
     "list_tags",
@@ -254,6 +331,7 @@ function registerSearchTools(server: McpServer): void {
       description:
         "List tags in use, most used first, with Save counts. Filter on a tag with query_library.",
       inputSchema: z.object({
+        library,
         limit: z
           .number()
           .int()
@@ -262,10 +340,10 @@ function registerSearchTools(server: McpServer): void {
           .optional()
           .describe("How many tags to return. Defaults to 100."),
       }),
-      outputSchema: TagsOutputSchema,
+      outputSchema: TagsOutputSchema.extend({ library: LibraryAnswer }),
       annotations: READ,
     },
-    withAccess("search", async ({ limit }) =>
+    withLibrary(async ({ limit }) =>
       structuredResult(await listTags(limit ?? 100)),
     ),
   );
@@ -275,10 +353,10 @@ function registerSearchTools(server: McpServer): void {
       title: "List Views",
       description:
         "List saved Views with their filters. Pass a View's query to query_library or apply_filter to reuse it.",
-      inputSchema: z.object({}),
+      inputSchema: z.object({ library }),
       annotations: READ,
     },
-    withAccess("search", async () => jsonResult(await listSavedViews())),
+    withLibrary(async () => jsonResult(identified(await listSavedViews()))),
   );
   server.registerTool(
     "find_duplicates",
@@ -286,10 +364,10 @@ function registerSearchTools(server: McpServer): void {
       title: "Find Duplicates",
       description:
         "Find groups of Saves that look like the same image or file. Read-only. Pond changes nothing.",
-      inputSchema: z.object({}),
+      inputSchema: z.object({ library }),
       annotations: READ,
     },
-    withAccess("search", async () => jsonResult(await findDuplicateSaves())),
+    withLibrary(async () => jsonResult(identified(await findDuplicateSaves()))),
   );
   server.registerTool(
     "view_saves",
@@ -298,6 +376,7 @@ function registerSearchTools(server: McpServer): void {
       description:
         "Look at Saves as images: returns a preview of each Save's cover image or video frame. Use this when the answer depends on what a Save looks like.",
       inputSchema: z.object({
+        library,
         ids: saveIds(8),
         size: z
           .enum(PREVIEW_SIZES)
@@ -308,7 +387,7 @@ function registerSearchTools(server: McpServer): void {
       }),
       annotations: READ,
     },
-    withAccess("search", async ({ ids, size }) => {
+    withLibrary(async ({ ids, size }) => {
       const cards = await saveCards(ids);
       const content: Array<ContentBlock> = [];
       for (const card of cards) {
@@ -319,7 +398,10 @@ function registerSearchTools(server: McpServer): void {
           source: card.source,
         };
         if (!image) caption.error = "No image to show for this Save.";
-        content.push({ type: "text", text: JSON.stringify(caption) });
+        content.push({
+          type: "text",
+          text: JSON.stringify(identified(caption)),
+        });
         if (image) content.push(image);
       }
       const found = new Set(cards.map((card) => card.id));
@@ -327,7 +409,7 @@ function registerSearchTools(server: McpServer): void {
       if (missing.length) {
         content.push({
           type: "text",
-          text: JSON.stringify({ notFound: missing }),
+          text: JSON.stringify(identified({ notFound: missing })),
         });
       }
       return { content };
@@ -338,16 +420,19 @@ function registerSearchTools(server: McpServer): void {
     {
       title: "Show Saves",
       description:
-        "Show Saves to the person as a visual grid they can click to open in Pond. Hosts without MCP Apps get the list as text. Use after a search when the person wants to see the results.",
-      inputSchema: z.object({ ids: saveIds(60) }),
-      outputSchema: z.object({ saves: z.array(SaveCardSchema) }),
+        "Show Saves to the person as a visual grid. The person can open Saves from the open Library in Pond. Hosts without MCP Apps get the list as text. Use after a search when the person wants to see the results.",
+      inputSchema: z.object({ library, ids: saveIds(60) }),
+      outputSchema: z.object({
+        library: LibraryAnswer,
+        saves: z.array(SaveCardSchema),
+      }),
       annotations: READ,
       _meta: {
         ui: { resourceUri: SAVES_VIEW_URI },
         "ui/resourceUri": SAVES_VIEW_URI,
       },
     },
-    withAccess("search", async ({ ids }) => {
+    withLibrary(async ({ ids }) => {
       const cards = await saveCards(ids);
       return structuredResult({
         saves: cards.map(({ files: _files, savedAt, ...card }) => ({
@@ -363,8 +448,9 @@ function registerSearchTools(server: McpServer): void {
       title: "Preview Save",
       description:
         "Return one Save's small preview as a data URL for the Show Saves grid.",
-      inputSchema: z.object({ id: saveId }),
+      inputSchema: z.object({ library, id: saveId }),
       outputSchema: z.object({
+        library: LibraryAnswer,
         id: z.string(),
         dataUrl: z.string().nullable(),
       }),
@@ -373,7 +459,7 @@ function registerSearchTools(server: McpServer): void {
         ui: { resourceUri: SAVES_VIEW_URI, visibility: ["app"] },
       },
     },
-    withAccess("search", async ({ id }) => {
+    withLibrary(async ({ id }) => {
       const [card] = await saveCards([id]);
       const image = card ? await savePreview(card, "small") : null;
       return structuredResult({

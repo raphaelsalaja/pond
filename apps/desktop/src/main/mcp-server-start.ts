@@ -13,7 +13,7 @@ import {
 import { closeDb } from "./db";
 import { readLibraryPointer } from "./lib/library-pointer";
 import { resolveLogFile } from "./logging";
-import { resolvePaths } from "./paths";
+import { mcpPaths } from "./paths";
 
 export async function startStandaloneMcp(version: string): Promise<void> {
   /** stdout carries JSON-RPC, so nothing logs to the console. */
@@ -26,8 +26,10 @@ export async function startStandaloneMcp(version: string): Promise<void> {
   else log.transports.file.level = false;
 
   /** Without Electron's `app`, the resolver can't tell a packaged build, so ffmpeg and ffprobe are handed over the way queue workers receive them. */
-  process.env[FFMPEG_PATH_ENV] ??= bundledFfmpegPath();
-  process.env[FFPROBE_PATH_ENV] ??= bundledFfprobePath();
+  if (process.resourcesPath) {
+    process.env[FFMPEG_PATH_ENV] ??= bundledFfmpegPath();
+    process.env[FFPROBE_PATH_ENV] ??= bundledFfprobePath();
+  }
   /** An app bundle's MacOS folder holds only its main executable, whatever the bundle is named. */
   if (process.platform === "darwin" && process.resourcesPath) {
     const macos = join(process.resourcesPath, "..", "MacOS");
@@ -44,7 +46,7 @@ export async function startStandaloneMcp(version: string): Promise<void> {
       process.exit(1);
     }
     ensureDefaultLibrary();
-    resolvePaths();
+    mcpPaths();
   } catch (error) {
     log.error("[pond mcp] Library is unreadable", error);
     process.exit(1);

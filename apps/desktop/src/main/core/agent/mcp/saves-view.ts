@@ -87,7 +87,7 @@ export const SAVES_VIEW_HTML = `<!doctype html>
     if (active >= 4 || queue.length === 0) return;
     var job = queue.shift();
     active++;
-    callTool("preview_save", { id: job.id }).then(function (result) {
+    callTool("preview_save", { id: job.id, library: job.library }).then(function (result) {
       var url = result && result.structuredContent && result.structuredContent.dataUrl;
       if (url) {
         var img = document.createElement("img");
@@ -99,7 +99,7 @@ export const SAVES_VIEW_HTML = `<!doctype html>
     loadNext();
   }
 
-  function render(saves) {
+  function render(saves, library) {
     grid.replaceChildren();
     if (!saves || saves.length === 0) {
       var empty = document.createElement("p");
@@ -112,7 +112,8 @@ export const SAVES_VIEW_HTML = `<!doctype html>
       var card = document.createElement("button");
       card.type = "button";
       card.className = "card";
-      card.title = "Open in Pond";
+      card.title = library ? library.name : "Open in Pond";
+      card.disabled = !!library;
       var thumb = document.createElement("div");
       thumb.className = "thumb";
       var kind = document.createElement("span");
@@ -137,7 +138,7 @@ export const SAVES_VIEW_HTML = `<!doctype html>
         request("ui/open-link", { url: save.url }).catch(function () {});
       });
       grid.appendChild(card);
-      queue.push({ id: save.id, thumb: thumb });
+      queue.push({ id: save.id, thumb: thumb, library: library && library.id });
     });
     loadNext();
   }
@@ -154,7 +155,7 @@ export const SAVES_VIEW_HTML = `<!doctype html>
     }
     if (message.method === "ui/notifications/tool-result") {
       var content = message.params && message.params.structuredContent;
-      render(content && content.saves);
+      render(content && content.saves, content && content.library);
     } else if (message.method === "ui/notifications/host-context-changed") {
       applyContext(message.params);
     } else if (message.id !== undefined && message.method) {

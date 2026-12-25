@@ -104,6 +104,7 @@ const NOT_THE_EXTENSION: ReadonlySet<string> = new Set([
   "app.navigate",
   "memory.remember",
   "operations.list",
+  "operations.saveFile",
   "operations.preview",
   "operations.run",
   "files.import",
@@ -115,6 +116,7 @@ export function lastNativeContactAt(): number | null {
 }
 
 export interface OperationPorts {
+  saveFile: (libraryId: string, filePath: string) => Promise<JsonValue>;
   list: () => Promise<JsonValue>;
   preview: (request: ApiOperationRequest) => Promise<JsonValue>;
   run: (request: NativeOperationRun) => Promise<JsonValue>;
@@ -128,11 +130,22 @@ export type OperationOutcome =
 async function operationOutcome(
   req: Extract<
     NativeRequest,
-    { type: "operations.list" | "operations.preview" | "operations.run" }
+    {
+      type:
+        | "operations.saveFile"
+        | "operations.list"
+        | "operations.preview"
+        | "operations.run";
+    }
   >,
   ports: OperationPorts,
 ): Promise<OperationOutcome> {
   try {
+    if (req.type === "operations.saveFile")
+      return {
+        ok: true,
+        data: await ports.saveFile(req.libraryId, req.filePath),
+      };
     if (req.type === "operations.list") {
       return { ok: true, data: await ports.list() };
     }
@@ -259,6 +272,7 @@ export async function dispatchNative(
         }
         return { ok: true, data: await ports.rememberMemory(input.data) };
       }
+      case "operations.saveFile":
       case "operations.list":
       case "operations.preview":
       case "operations.run": {

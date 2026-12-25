@@ -6,7 +6,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import log from "electron-log/main.js";
 
 /** Reads the hardware id out of `ioreg` on macOS or `reg query` on Windows. */
 export function parseMachineId(
@@ -58,7 +57,9 @@ function rawMachineId(): string | null {
 let cached: string | undefined | null = null;
 
 /** Undefined when the id can't be read; sync then works as before, without the check. */
-export function machineId(): string | undefined {
+export function machineId(
+  onError?: (cause: unknown) => void,
+): string | undefined {
   if (cached !== null) return cached;
   try {
     const raw = rawMachineId();
@@ -66,7 +67,7 @@ export function machineId(): string | undefined {
       ? createHash("sha256").update(`pond-sync ${raw}`).digest("hex")
       : undefined;
   } catch (cause) {
-    log.warn("[pond sync] couldn't read this computer's id", cause);
+    onError?.(cause);
     cached = undefined;
   }
   return cached;
