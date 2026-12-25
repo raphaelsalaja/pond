@@ -11,6 +11,7 @@ import {
   hasReadableSourceIcon,
   hasSourceIcon,
 } from "../pipeline/workers/source-icon";
+import { openSourceIconMisses } from "./source-icon-misses";
 
 const CONCURRENCY = 4;
 /** Bump to re-check every stored icon once more on the next launch. */
@@ -19,6 +20,12 @@ const READABLE_CHECK_VERSION = 1;
 function readableCheckMarker(): string {
   const { indexesDir, libraryId } = resolvePaths();
   return join(indexesDir, `${libraryId}.source-icon-check`);
+}
+
+/** Beside the index in this device's app data, so it never syncs with the Library. */
+function missesFile(): string {
+  const { indexesDir, libraryId } = resolvePaths();
+  return join(indexesDir, `${libraryId}.source-icon-misses.json`);
 }
 
 async function readableCheckDone(): Promise<boolean> {
@@ -30,7 +37,7 @@ async function readableCheckDone(): Promise<boolean> {
   }
 }
 
-export async function backfillSourceIcons(): Promise<{
+export async function backfillSourceIcons(fetcher?: typeof fetch): Promise<{
   ok: true;
   written: number;
 }> {
@@ -51,6 +58,7 @@ export async function backfillSourceIcons(): Promise<{
 
   if (rows.length === 0) return { ok: true, written: 0 };
 
+  const misses = await openSourceIconMisses(missesFile());
   let candidates = 0;
   let written = 0;
   let cursor = 0;
@@ -69,7 +77,13 @@ export async function backfillSourceIcons(): Promise<{
         candidates += 1;
         const save = await readSave(row.id);
         if (!save) continue;
-        if (await fetchSourceIcon(row.id, save, { replace: stored })) {
+        if (
+          await fetchSourceIcon(row.id, save, {
+            replace: stored,
+            misses,
+            fetcher,
+          })
+        ) {
           written += 1;
         }
       } catch (error) {
@@ -81,6 +95,7 @@ export async function backfillSourceIcons(): Promise<{
     Array.from({ length: Math.min(CONCURRENCY, rows.length) }, runLane),
   );
 
+  await misses.save();
   if (checkReadable) {
     await writeFile(
       readableCheckMarker(),

@@ -47,7 +47,6 @@ it("shows saved views another Mac changed without reopening the window", async (
       modelId: "organization",
       action: "U",
       data: null,
-      prevData: null,
       actor: "system",
       actorReason: "library-scan",
       createdAt: 0,

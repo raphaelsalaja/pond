@@ -3,7 +3,6 @@ import type { AssistantChange } from "@shared/assistant";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { AssistantState } from "@/features/agent/state/assistant";
 import { toUIMessage } from "@/features/agent/state/pond-messages";
 import { review } from "@/features/agent/state/review";
 import { bridge } from "@/shared/test/pond-bridge";
@@ -391,29 +390,6 @@ it("keeps the tools a finished reply used out of the chat", async () => {
   expect(host.textContent).not.toContain("Search");
 });
 
-const idle: AssistantState = {
-  fishId: "default",
-  chatId: "chat",
-  chats: [],
-  referenceMessageId: null,
-  messages: [],
-  draft: "",
-  attachments: [],
-  files: [],
-  busy: false,
-  loading: false,
-  requestId: null,
-  sources: [],
-  activity: "thinking",
-  results: [],
-  steps: [],
-  error: null,
-  failed: null,
-  queued: null,
-  runChatId: null,
-  focusRequest: 0,
-};
-
 async function renderReply(content: string, messages?: Array<string>) {
   await act(async () =>
     root.render(
@@ -425,12 +401,12 @@ async function renderReply(content: string, messages?: Array<string>) {
           content,
           metadata: messages ? { messages } : null,
         })}
-        state={idle}
+        chatId="chat"
+        questionDisabled={false}
+        busy={false}
         provider="openai"
         attachedIds={[]}
         attach={vi.fn()}
-        streaming={false}
-        latest
         onAnswer={vi.fn()}
       />,
     ),

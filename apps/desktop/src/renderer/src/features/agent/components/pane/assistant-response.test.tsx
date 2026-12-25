@@ -1,7 +1,9 @@
+import type { AssistantSource } from "@shared/assistant";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
+import { recordRenders } from "@/shared/test/render-count";
 import { AssistantResponse, safeResponseUrl } from "./assistant-response";
 
 const render = (content: string, streaming = false) =>
@@ -48,6 +50,54 @@ it("does not replay words already on screen as text is appended", async () => {
   expect(
     words.map((word) => word.style.getPropertyValue("--sd-duration")),
   ).toEqual(["0ms", "0ms", "350ms"]);
+  await act(async () => root.unmount());
+});
+
+it("keeps finished blocks as they are while later text streams in", async () => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const onOpenSave = vi.fn();
+  const response = (content: string) => (
+    <AssistantResponse content={content} streaming onOpenSave={onOpenSave} />
+  );
+  const first = "See [this](https://example.com).\n\n";
+  await act(async () => root.render(response(`${first}Then`)));
+  const renders = recordRenders();
+  await act(async () => root.render(response(`${first}Then more`)));
+  expect(host.textContent).toContain("Then more");
+  expect(renders.count("Block")).toBe(1);
+  expect(renders.count("ResponseLink")).toBe(0);
+  await act(async () => root.unmount());
+});
+
+it("links citations when the Saves arrive after the text", async () => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const onOpenSave = vi.fn();
+  const content = String.raw`Literal \[1\] first.` + "\n\nVivid [1].";
+  const response = (sources: Array<AssistantSource>) => (
+    <AssistantResponse
+      content={content}
+      streaming
+      sources={sources}
+      onOpenSave={onOpenSave}
+    />
+  );
+  await act(async () => root.render(response([])));
+  expect(host.querySelectorAll("button")).toHaveLength(0);
+  await act(async () =>
+    root.render(
+      response([
+        {
+          id: "verified",
+          title: "A film",
+          url: "https://example.com",
+          source: "arena",
+        },
+      ]),
+    ),
+  );
+  expect(host.querySelectorAll("button")).toHaveLength(1);
   await act(async () => root.unmount());
 });
 

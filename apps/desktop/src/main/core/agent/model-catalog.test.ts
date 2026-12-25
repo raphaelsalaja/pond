@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { catalogModelsForProvider, createModelCatalog } from "./model-catalog";
 import snapshot from "./model-catalog-snapshot.json";
 
@@ -185,4 +185,116 @@ it("ships a catalog that still parses", async () => {
   const loaded = await load();
   expect(loaded.error).toBeUndefined();
   expect(loaded.models.length).toBeGreaterThan(100);
+});
+
+const has =
+  (id: string): Parameters<ReturnType<typeof createModelCatalog>>[0] =>
+  (models) =>
+    models.some((model) => model.id === id);
+
+describe("for a chat reply", () => {
+  const shipped = [
+    { id: "openai/shipped", name: "Shipped Name", type: "language", tags: [] },
+  ];
+
+  /** Each download stays open until the test answers it. */
+  function catalog() {
+    const downloads: Array<PromiseWithResolvers<Response>> = [];
+    const clock = { time: 0 };
+    const load = createModelCatalog(
+      () => {
+        const download = Promise.withResolvers<Response>();
+        downloads.push(download);
+        return download.promise;
+      },
+      () => clock.time,
+      () => shipped,
+    );
+    const answer = (data: Array<object>) =>
+      downloads.at(-1)?.resolve(Response.json({ data }));
+    const fail = () => downloads.at(-1)?.reject(new Error("timed out"));
+    return { load, downloads, clock, answer, fail };
+  }
+
+  async function withOldCopy() {
+    const held = catalog();
+    const first = held.load();
+    held.answer(entries);
+    await first;
+    held.clock.time = 300_001;
+    return held;
+  }
+
+  it("waits for the first download", async () => {
+    const { load, downloads, answer } = catalog();
+    const reply = load(has("openai/shipped"));
+    expect(downloads).toHaveLength(1);
+    answer(entries);
+    expect((await reply).models).toHaveLength(4);
+  });
+
+  it("uses an old copy at once and refreshes it once for several replies", async () => {
+    const { load, downloads, answer } = await withOldCopy();
+    const replies = await Promise.all([
+      load(has("openai/test")),
+      load(has("openai/test")),
+      load(has("xai/grok-test")),
+    ]);
+    expect(replies.map((reply) => reply.models.length)).toEqual([4, 4, 4]);
+    expect(downloads).toHaveLength(2);
+
+    const settings = load();
+    answer(entries.slice(0, 1));
+    expect((await settings).models).toHaveLength(1);
+    expect((await load(has("openai/test"))).models).toHaveLength(1);
+    expect(downloads).toHaveLength(2);
+  });
+
+  it("waits for a refresh when the old copy lacks the model", async () => {
+    const { load, downloads, answer } = await withOldCopy();
+    const reply = load(has("openai/new"));
+    answer([...entries, { ...entries[0], id: "openai/new" }]);
+    expect((await reply).models.map((model) => model.id)).toContain(
+      "openai/new",
+    );
+    expect(downloads).toHaveLength(2);
+  });
+
+  it("waits a minute after a failed refresh before asking again", async () => {
+    const { load, downloads, clock, fail } = await withOldCopy();
+    await load(has("openai/test"));
+    const settings = load();
+    fail();
+    expect((await settings).error).toContain("last loaded catalog");
+    clock.time += 59_999;
+    expect((await load(has("openai/test"))).models).toHaveLength(4);
+    expect(downloads).toHaveLength(2);
+    clock.time += 1;
+    expect((await load(has("openai/test"))).models).toHaveLength(4);
+    expect(downloads).toHaveLength(3);
+  });
+
+  it("uses the shipped catalog after a failed first download, without asking again", async () => {
+    const { load, downloads, fail } = catalog();
+    const first = load(has("openai/shipped"));
+    fail();
+    expect(await first).toEqual({ models: shipped });
+    expect(await load(has("openai/shipped"))).toEqual({ models: shipped });
+    expect(downloads).toHaveLength(1);
+  });
+
+  it("asks at once after a failure for Settings or a model it doesn't hold", async () => {
+    const { load, downloads, answer, fail } = catalog();
+    const first = load(has("openai/shipped"));
+    fail();
+    await first;
+    const unknown = load(has("openai/new"));
+    expect(downloads).toHaveLength(2);
+    fail();
+    await unknown;
+    const settings = load();
+    expect(downloads).toHaveLength(3);
+    answer(entries);
+    expect((await settings).models).toHaveLength(4);
+  });
 });

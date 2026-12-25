@@ -1,8 +1,15 @@
 import type { AssistantSource } from "@shared/assistant";
-import { Children, createContext, isValidElement, useContext } from "react";
+import {
+  Children,
+  createContext,
+  isValidElement,
+  memo,
+  useContext,
+  useMemo,
+} from "react";
 import type { ReactNode } from "react";
 import { defaultRemarkPlugins, Streamdown } from "streamdown";
-import type { AnimateOptions, Components } from "streamdown";
+import type { AnimateOptions, Components, StreamdownProps } from "streamdown";
 import { CodeBlock } from "../../code-block";
 import { parseSaveMentionHref, SaveMentionChip } from "../../composer/mention";
 import { remarkSaveCitations } from "../remark-save-citations";
@@ -164,9 +171,14 @@ export function safeResponseUrl(url: string): string {
   return "";
 }
 
-export function AssistantResponse({
+const noSources: Array<AssistantSource> = [];
+
+const rehypePlugins: StreamdownProps["rehypePlugins"] = [];
+
+/** Streamdown parses every block again when a plugin list changes identity, so both lists stay stable as text streams in. */
+export const AssistantResponse = memo(function AssistantResponse({
   content,
-  sources = [],
+  sources = noSources,
   streaming = false,
   onOpenSave,
 }: {
@@ -175,8 +187,21 @@ export function AssistantResponse({
   streaming?: boolean;
   onOpenSave: (id: string) => void;
 }) {
+  const context = useMemo(
+    () => ({ sources, onOpenSave }),
+    [sources, onOpenSave],
+  );
+  const count = sources.length;
+  const remarkPlugins = useMemo<StreamdownProps["remarkPlugins"]>(
+    () => [
+      ...Object.values(defaultRemarkPlugins),
+      remarkDropHtml,
+      [remarkSaveCitations, { count }],
+    ],
+    [count],
+  );
   return (
-    <ResponseContext.Provider value={{ sources, onOpenSave }}>
+    <ResponseContext.Provider value={context}>
       <Streamdown
         className={styles.response}
         mode={streaming ? "streaming" : "static"}
@@ -184,12 +209,8 @@ export function AssistantResponse({
         animated={wordReveal}
         controls={false}
         linkSafety={{ enabled: false }}
-        remarkPlugins={[
-          ...Object.values(defaultRemarkPlugins),
-          remarkDropHtml,
-          [remarkSaveCitations, { count: sources.length, source: content }],
-        ]}
-        rehypePlugins={[]}
+        remarkPlugins={remarkPlugins}
+        rehypePlugins={rehypePlugins}
         urlTransform={safeResponseUrl}
         components={responseComponents}
       >
@@ -197,4 +218,4 @@ export function AssistantResponse({
       </Streamdown>
     </ResponseContext.Provider>
   );
-}
+});

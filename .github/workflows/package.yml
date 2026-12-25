@@ -17,6 +17,12 @@ on:
       - "turbo.json"
       - ".nvmrc"
       - ".github/workflows/package.yml"
+      # Tests never ship in the app.
+      - "!**/*.test.ts"
+      - "!**/*.test.tsx"
+      - "!**/*.test.mjs"
+      - "!**/*.test.cjs"
+      - "!**/__screenshots__/**"
   workflow_dispatch:
 
 concurrency:
@@ -26,6 +32,13 @@ concurrency:
 permissions:
   contents: read
   id-token: write
+
+env:
+  # The build draws the Dock icons, so installing skips them.
+  POND_SKIP_DOCK_ICONS: "1"
+  # The macOS job installs both architectures, which `pnpm exec` would
+  # otherwise take for an outdated install and repeat.
+  pnpm_config_verify_deps_before_run: "false"
 
 jobs:
   windows:
@@ -43,8 +56,6 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
-
-      - uses: ./.github/actions/pnpm-store-cache
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -82,8 +93,6 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
-
-      - uses: ./.github/actions/pnpm-store-cache
 
       - name: Install dependencies
         # Pond only runs CPU sessions, so skip the CUDA and TensorRT download.
@@ -133,8 +142,6 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      - uses: ./.github/actions/pnpm-store-cache
-
       - name: Install dependencies
         # Pond only runs CPU sessions, so skip the CUDA and TensorRT download.
         env:
@@ -182,8 +189,6 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      - uses: ./.github/actions/pnpm-store-cache
-
       - name: Install dependencies
         # electron-builder.yml packages both Mac architectures, so install both
         # native dependency variants, as the release workflow does.
@@ -195,28 +200,37 @@ jobs:
         with:
           team: ${{ vars.TURBO_TEAM }}
 
+      - name: Build the app
+        run: pnpm exec turbo run build --filter @pond/desktop --filter @pond/extension
+
       # Posts on X, Threads and Bluesky draw through a WebAssembly build of
       # upstream xeet with packages/render/patches/xeet applied.
       # verify-binaries fails the pack when it is missing.
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Look for a cached post renderer
+        id: renderer
+        run: node scripts/turbo-cached-result.mjs build:pinned
+
+      - if: steps.renderer.outputs.cached != 'true'
+        uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
 
-      - name: Fetch xeet and apply Pond's patches
-        run: node packages/render/scripts/fetch-xeet.mjs
-
-      - name: Build the post renderer
-        run: node packages/render/scripts/build.mjs --required
+      # Turborepo restores each part whose sources and runner image are
+      # unchanged. Releases build all of them again.
+      - name: Build the post renderer, Swift helpers, and extensions
+        run: pnpm exec turbo run build:pinned build:mac-helpers build:safari-extension
 
       # No signing identity is available to pull requests. Disabling discovery
       # keeps electron-builder from picking up a stray keychain certificate,
       # and notarization is skipped because the Apple variables are absent.
       - name: Package unsigned macOS app
+        working-directory: apps/desktop
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
-          pnpm exec turbo run build --filter @pond/desktop --filter @pond/extension
-          pnpm --filter @pond/desktop dist:mac --publish never
+          node ./scripts/prepare-app-icon.mjs
+          node ./scripts/fetch-mac-ffmpeg.mjs
+          pnpm exec electron-builder --mac --arm64 --x64 --publish never
 
       - name: Report package size
         run: node apps/desktop/scripts/size-report.mjs

@@ -26,7 +26,6 @@ const change: WireSyncAction = {
   actorReason: null,
   batchId: null,
   data: null,
-  prevData: null,
   createdAt: 1,
 };
 let asked: Array<LibraryQueryRequest> = [];
