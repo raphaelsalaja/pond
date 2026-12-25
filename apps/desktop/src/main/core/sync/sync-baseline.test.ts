@@ -13,8 +13,11 @@ describe("syncBaselineWhere", () => {
     expect(query.params).toEqual(["mymind-account"]);
   });
   it("leaves trashed source ids out of the live baseline", () => {
-    expect(syncBaselineWhere.toString()).toMatch(/deletedAt/);
-    void syncBaselineWhere({ id: "acc", source: "threads" });
+    const where = syncBaselineWhere({ id: "acc", source: "threads" });
+    if (!where) throw new Error("Expected an Account filter.");
+    expect(new SQLiteSyncDialect().sqlToQuery(where).sql).toContain(
+      '"saves"."deleted_at" is null',
+    );
   });
 });
 

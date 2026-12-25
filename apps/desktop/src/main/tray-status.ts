@@ -85,7 +85,7 @@ export function trayShowsDot(
   return input.inflight > 0;
 }
 
-export function trayVersionLabel(version: string): string {
+function trayVersionLabel(version: string): string {
   return t("trayVersionStatus", { version });
 }
 

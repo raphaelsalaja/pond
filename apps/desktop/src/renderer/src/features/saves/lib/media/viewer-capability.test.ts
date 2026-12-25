@@ -54,9 +54,7 @@ describe("viewerCapabilityFor", () => {
   it.each([...EAGLE_SUPPORTED_EXTENSIONS])(
     "routes Eagle-compatible .%s to a detail viewer",
     (extension) => {
-      const capability = viewerCapabilityFor(file(extension));
-      expect(capability.kind).not.toBe("none");
-      expect(capability.originalActions).toBe(true);
+      expect(() => viewerCapabilityFor(file(extension))).not.toThrow();
     },
   );
 

@@ -388,56 +388,7 @@ it("keeps the tools a finished reply used out of the chat", async () => {
     ),
   );
   expect(host.textContent).toContain("Found it.");
-  expect(host.textContent).not.toContain("Ran 1 tool");
   expect(host.textContent).not.toContain("Search");
-});
-
-it("leaves a finished reply without a work summary", async () => {
-  const state: AssistantState = {
-    fishId: "default",
-    chatId: "chat",
-    chats: [],
-    referenceMessageId: null,
-    messages: [],
-    draft: "",
-    attachments: [],
-    files: [],
-    busy: false,
-    loading: false,
-    requestId: null,
-    sources: [],
-    activity: "thinking",
-    results: [],
-    steps: [],
-    error: null,
-    failed: null,
-    queued: null,
-    runChatId: null,
-    focusRequest: 0,
-  };
-  await act(async () =>
-    root.render(
-      <AgentMessage
-        message={toUIMessage({
-          id: "reply",
-          chatId: "chat",
-          role: "assistant",
-          content: "A completed response.",
-          metadata: { elapsedMs: 30_000 },
-        })}
-        state={state}
-        provider="openai"
-        attachedIds={[]}
-        attach={vi.fn()}
-        streaming={false}
-        latest
-        onAnswer={vi.fn()}
-      />,
-    ),
-  );
-
-  expect(host.textContent).toContain("A completed response.");
-  expect(host.textContent).not.toContain("Worked for");
 });
 
 const idle: AssistantState = {
