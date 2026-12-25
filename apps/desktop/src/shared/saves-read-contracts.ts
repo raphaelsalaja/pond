@@ -26,6 +26,8 @@ export interface SavesReadQueryInputs {
     cursor?: { savedAt: number; id: string } | null;
     /** Leaves out Saves in Trash and those still downloading or failed. */
     completeOnly?: boolean;
+    /** Leaves out each Save's download tasks, for callers that don't read them. */
+    withoutTasks?: boolean;
   };
   "saves.searchFts": {
     q: string;
