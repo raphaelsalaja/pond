@@ -15,6 +15,8 @@ public actor SyncedLibrary {
   public nonisolated let reader: LibraryIndex
   /// How many records are indexed in one transaction while refreshing.
   private static let batchSize = 250
+  /// How many records in a row can't be read before a refresh stops asking for more.
+  private static let missLimit = 3
   /// Reading, indexing and writing share one SQLite connection, so they take turns.
   private var last: Task<Void, Never> = Task {}
 
@@ -85,17 +87,24 @@ public actor SyncedLibrary {
     case extra(folder: String, text: String)
   }
 
+  /// A record that can't be read doesn't hold back the rest. It's reported once, after they're indexed,
+  /// then tried again once in each refresh, after everything new.
   private func pullAndIndex() async throws -> Int {
     let changed = try await source.pull()
     let indexed = try state.meta("indexed") == "1"
     let paths = indexed ? Array(changed) : try await source.paths()
+    let failedBefore = try state.unreadable()
+    let retried = Set(failedBefore)
     var count = 0
     var batch: [IndexChange] = []
+    var done = Set<String>()
     /// Many records to one transaction: a commit per record made a first open take minutes.
     func flush() throws {
-      guard !batch.isEmpty else { return }
+      guard !done.isEmpty else { return }
       let changes = batch
+      let handled = done
       batch = []
+      done = []
       try db.transaction {
         for change in changes {
           switch change {
@@ -104,11 +113,14 @@ public actor SyncedLibrary {
           case .extra(let folder, let text): try index.setExtra(folder: folder, synced: text)
           }
         }
+        try state.clearUnindexed(indexed ? handled : handled.intersection(retried))
       }
     }
-    for path in paths {
+    var misses = 0
+    func read(_ path: String) async throws {
       if let folder = Self.saveFolder(of: path, file: "enrichment.json") {
         batch.append(.extra(folder: folder, text: try await enrichmentText(path)))
+        misses = 0
       } else if let folder = Self.saveFolder(ofRecord: path) {
         switch try await source.resolve(path) {
         case .deleted:
@@ -121,11 +133,39 @@ public actor SyncedLibrary {
           batch.append(.put(folder: folder, record: record))
         }
         count += 1
+        misses = 0
+      }
+      done.insert(path)
+    }
+    /// Returns why `path` can't be read, or throws when nothing can. What was read before it is indexed first.
+    func attempt(_ path: String) async throws -> (any Error)? {
+      do {
+        try await read(path)
+      } catch {
+        try state.markUnreadable(path)
+        misses += 1
+        guard SyncError.stopsReading(error) else { return error }
+        try flush()
+        throw error
       }
       if batch.count >= Self.batchSize { try flush() }
+      return nil
+    }
+    var failure: (any Error)?
+    for path in paths where !retried.contains(path) {
+      guard let error = try await attempt(path) else { continue }
+      failure = failure ?? error
+      if misses == Self.missLimit {
+        try flush()
+        throw error
+      }
     }
     try flush()
     try state.setMeta("indexed", "1")
+    misses = 0
+    for path in failedBefore where misses < Self.missLimit { _ = try await attempt(path) }
+    try flush()
+    if let failure { throw failure }
     return count
   }
 
