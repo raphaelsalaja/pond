@@ -53,6 +53,9 @@ final class LibraryModel {
   private var hasMore = true
   /// The query the grid shows now.
   private var shownQuery: SaveQuery?
+  /// What had changed in the Library when the grid and the sidebar were last read.
+  private var gridRead: LibraryChanges?
+  private var sidebarRead: LibraryChanges?
   var query = "" {
     didSet { if query != oldValue { reload() } }
   }
@@ -209,6 +212,7 @@ final class LibraryModel {
   func reload(sidebar: Bool = false) {
     let query = currentQuery
     let reader = library.reader
+    let changes = library.changes
     /// The same scope again, such as after an edit, keeps every page already read, so the grid
     /// stays where it was scrolled.
     let limit = query == shownQuery ? max(Self.pageSize, saves.count) : Self.pageSize
@@ -220,6 +224,7 @@ final class LibraryModel {
       guard query == currentQuery else { return }
       saves = found
       shownQuery = query
+      gridRead = changes
       hasMore = found.count == limit
       scopeCount = count
       if pulledAt == nil { pulledAt = try? await library.pulledAt() }
@@ -230,6 +235,18 @@ final class LibraryModel {
     }
   }
 
+  /// Reads the grid and sidebar again after a Save's screen closes, unless nothing changed since they were last read.
+  func reloadIfChanged() {
+    let changes = library.changes
+    /// A refresh adds Saves as it goes, and a Library folder can change on disk without one, so both always read again.
+    if saved != nil, !refreshing, !changes.isNewer(than: gridRead, searching: !query.isEmpty),
+      !changes.isNewer(than: sidebarRead)
+    {
+      return
+    }
+    reload(sidebar: true)
+  }
+
   /// Refreshes only the tag list, which a Save screen can do while it's open without rebuilding itself.
   func reloadTags() async {
     tags = (try? await library.tags()) ?? tags
@@ -238,6 +255,7 @@ final class LibraryModel {
   /// Folders, tags, sites and the counts beside them, read off the main thread.
   private func reloadSidebar() async {
     let reader = library.reader
+    let changes = library.changes
     let counts = await Task.detached(priority: .userInitiated) {
       (
         total: try? reader.count(),
@@ -251,6 +269,7 @@ final class LibraryModel {
         sites: try? reader.sites()
       )
     }.value
+    sidebarRead = changes
     total = counts.total ?? total
     favoriteCount = counts.favorites ?? favoriteCount
     unsortedCount = counts.unsorted ?? unsortedCount
@@ -309,7 +328,7 @@ final class LibraryModel {
   }
 
   /// Writes `edits` to the Save and returns it as it is now, or nil with `editFailure` set.
-  /// `refreshLists: false` leaves the grid and sidebar as they are, for a screen that calls `reload()` when it closes:
+  /// `refreshLists: false` leaves the grid and sidebar as they are, for a screen that calls `reloadIfChanged()` when it closes:
   /// changing them while a Save is open rebuilds its screen and ends typing.
   @discardableResult
   func edit(_ save: SaveSummary, _ edits: [SaveEdit], refreshLists: Bool = true) async -> SaveSummary? {

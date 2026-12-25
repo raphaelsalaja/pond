@@ -100,7 +100,7 @@ struct SaveView: View {
       commit(focus)
       Task {
         await queue?.value
-        library.reload(sidebar: true)
+        library.reloadIfChanged()
       }
     }
     .task(id: save.folder) {
