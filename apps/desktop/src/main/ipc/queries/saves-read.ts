@@ -218,6 +218,7 @@ export const savesReadQueries = {
         .nullable()
         .catch(null),
       completeOnly: FlagParam,
+      withoutTasks: FlagParam,
     }),
     async (params) => {
       const startedAt = Date.now();
@@ -237,10 +238,12 @@ export const savesReadQueries = {
         .orderBy(desc(saves.savedAt), desc(saves.id))
         .limit(limit + 1);
       const pageRows = rows.slice(0, limit);
-      const grouped = await loadTasksFor(
-        db,
-        pageRows.map((row) => row.id),
-      );
+      const grouped = params.withoutTasks
+        ? undefined
+        : await loadTasksFor(
+            db,
+            pageRows.map((row) => row.id),
+          );
       const totalRow = cursor
         ? null
         : (await db.select({ value: count() }).from(saves).where(listed))[0];

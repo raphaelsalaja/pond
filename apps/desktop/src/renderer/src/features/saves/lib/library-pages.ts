@@ -13,7 +13,7 @@ export const SavePageSchema = z.object({
 
 /**
  * Every complete Save in the Library outside Trash, newest first, one page at a time from the main process.
- * @remarks Rows never enter the pool, so a caller that drops each page holds one page in memory, not the Library.
+ * @remarks Rows never enter the pool, so a caller that drops each page holds one page in memory, not the Library. They carry no `tasks`.
  */
 export async function* librarySavePages(
   pageSize: number,
@@ -24,6 +24,7 @@ export async function* librarySavePages(
       await window.pond.query("saves.listPage", {
         limit: pageSize,
         completeOnly: true,
+        withoutTasks: true,
         ...(cursor && { cursor }),
       }),
     );
