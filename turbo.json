@@ -46,33 +46,15 @@
       "outputs": []
     },
     "//#lint:repo": {
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "apps/**",
-        "packages/**",
-        "scripts/**",
-        "tools/**"
-      ],
+      "inputs": ["$TURBO_DEFAULT$"],
       "outputs": []
     },
     "//#knip:repo": {
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "apps/**",
-        "packages/**",
-        "scripts/**",
-        "tools/**",
-        "knip.json"
-      ],
+      "inputs": ["$TURBO_DEFAULT$"],
       "outputs": []
     },
     "//#architecture:check:repo": {
-      "inputs": [
-        "apps/desktop/src/**",
-        "packages/**",
-        "scripts/check-architecture.mjs",
-        "scripts/check-architecture.test.mjs"
-      ],
+      "inputs": ["$TURBO_DEFAULT$"],
       "outputs": []
     },
     "//#perf:check:repo": {
