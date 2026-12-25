@@ -1,12 +1,13 @@
 import { saves, tasks } from "@pond/schema/db";
-import type { NewTask, Op, Source } from "@pond/schema/db";
+import type { NewTask, Op, Save, Source } from "@pond/schema/db";
 import type { DownloadRequest } from "@shared/downloader-contracts";
 import { isVideoFile } from "@shared/media-index";
-import { and, eq, inArray, isNull, ne, notInArray } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { ulid } from "ulid";
 import type { Db } from "../../db";
 import { getDb } from "../../db";
+import { nextTurn } from "../../lib/next-turn";
 import { persistSave } from "../persist-save";
 import {
   TaskPayloadSchema,
@@ -31,6 +32,8 @@ const VIDEO_FOLLOW_UPS = [
 
 /** Stays well under SQLite's bound-parameter limit for `inArray`. */
 const ID_BATCH = 500;
+
+const MISSING_VIDEO_PAGE = 500;
 
 interface VideoDownloadRuntime {
   getDb: () => Promise<Db>;
@@ -59,36 +62,61 @@ interface SaveRef {
   source: Source;
 }
 
+/**
+ * The Capture only when it can name a video, wherever a quoted or reply post nests it.
+ * Malformed JSON is kept too, so parsing it still throws.
+ */
+const captureWithVideo = sql<
+  Save["rawJson"]
+>`case when instr(${saves.rawJson}, '"video"') > 0 or not json_valid(${saves.rawJson}) then ${saves.rawJson} end`.mapWith(
+  saves.rawJson,
+);
+
+/** Reads a page at a time, so a large Library's Captures are never loaded in one block. */
+async function* downloadableSaves(db: Db, source: Source | undefined) {
+  let after = "";
+  for (;;) {
+    const page = db
+      .select({
+        id: saves.id,
+        files: saves.files,
+        mediaType: saves.mediaType,
+        rawJson: captureWithVideo,
+        source: saves.source,
+        error: tasks.lastError,
+      })
+      .from(saves)
+      .leftJoin(
+        tasks,
+        and(eq(tasks.saveId, saves.id), eq(tasks.op, "fetch_video_ytdlp")),
+      )
+      .where(
+        and(
+          gt(saves.id, after),
+          isNull(saves.deletedAt),
+          ne(saves.source, "local"),
+          source ? eq(saves.source, source) : undefined,
+        ),
+      )
+      .orderBy(saves.id)
+      .limit(MISSING_VIDEO_PAGE)
+      .all();
+    yield* page;
+    const last = page.at(-1);
+    if (!last || page.length < MISSING_VIDEO_PAGE) return;
+    after = last.id;
+    await nextTurn();
+  }
+}
+
 /** Leaves out videos the current size limit would skip again. */
 export async function findSavesMissingVideo(
   source?: Source,
   runtime: VideoDownloadRuntime = defaultRuntime,
 ): Promise<Array<string>> {
   const db = await runtime.getDb();
-  const rows = db
-    .select({
-      id: saves.id,
-      files: saves.files,
-      mediaType: saves.mediaType,
-      rawJson: saves.rawJson,
-      source: saves.source,
-      error: tasks.lastError,
-    })
-    .from(saves)
-    .leftJoin(
-      tasks,
-      and(eq(tasks.saveId, saves.id), eq(tasks.op, "fetch_video_ytdlp")),
-    )
-    .where(
-      and(
-        isNull(saves.deletedAt),
-        ne(saves.source, "local"),
-        source ? eq(saves.source, source) : undefined,
-      ),
-    )
-    .all();
   const missing: Array<string> = [];
-  for (const row of rows) {
+  for await (const row of downloadableSaves(db, source)) {
     const found = (row.files ?? []).filter(isVideoFile).length;
     if (expectedVideoDownloads(row) <= found) continue;
     const skippedAt = skippedAtSizeLimit(row.error);
