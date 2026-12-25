@@ -16,6 +16,8 @@ Turborepo owns the build, typecheck, test, generation-check, and repository veri
 
 `pnpm check` runs Oxlint, Oxfmt, Knip, architecture checks, non-mutating generated-file checks, type checks, and offline tests in one cacheable graph. `pnpm architecture:check` runs the focused architecture task. `pnpm build` verifies production bundles and performance budgets. `pnpm lint:fix` applies safe fixes explicitly; `pnpm format` formats files. Pre-commit checks never rewrite your working tree.
 
+Local test runs use at most half the cores, and as few as two workers while the machine is busy, so several checkouts can test at once. Pass `--maxWorkers` to override it. CI keeps Vitest's default.
+
 Run `pnpm generate` only when you intend to update tracked generated files. Run `pnpm generate:check` to verify them without writing. CI runs both the non-mutating checks and a generated diff gate.
 
 CI caches Turborepo task results, so lint, typecheck, and test tasks whose inputs haven't changed replay instead of running. Jobs that build and launch the app skip that cache. CI, release, and package workflows share task results through Vercel Remote Cache: configure a Turborepo CLI OIDC policy for the repository and set the `TURBO_TEAM` GitHub Actions variable. Without the variable, and for fork pull requests, CI falls back to the GitHub Actions cache. Task hashes include `RUNNER_OS` and `RUNNER_ARCH`, so one platform never replays another's result. The Cache Cleanup workflow deletes a pull request's caches when it closes, except for fork pull requests, and superseded caches on `main`, which keeps the GitHub Actions cache under its 10 GB limit.

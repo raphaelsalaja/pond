@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
+import { localMaxWorkers } from "../../tools/vitest/max-workers.ts";
 
 const stub = (p: string) =>
   fileURLToPath(new URL(`./test/stubs/${p}`, import.meta.url));
@@ -56,6 +57,7 @@ export default defineConfig({
     },
   },
   test: {
+    maxWorkers: localMaxWorkers(),
     projects: [
       {
         test: {
