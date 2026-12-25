@@ -1,17 +1,16 @@
-import { CANCEL_REASON, OPS, SKIP_REASON, saves, tasks } from "@pond/schema/db";
+import { CANCEL_REASON, OPS, saves, SKIP_REASON } from "@pond/schema/db";
 import type { Source } from "@pond/schema/db";
 import type {
   PipelineTaskAttemptEvent,
   PipelineTaskEvent,
 } from "@pond/schema/events";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { z } from "zod";
 import { getDb } from "../../db";
 import { labelWork } from "../../lib/main-thread-work";
 import { commitEvent, startTaskEvent, toErrorInfo } from "../../lib/wide-event";
 import { registerTrashIngestHandler } from "../executor";
-import { persistSave } from "../persist-save";
 import { downloadActivity } from "./download-activity";
 import { canDispatchTask, isInteractiveTask } from "./priority";
 import {
@@ -47,6 +46,7 @@ import {
 import { runAsSaveWorker } from "./save-writer";
 import { endSourceProbe, withSourceTaskLease } from "./source-admission";
 import { isSourceTask } from "./source-tasks";
+import { stopSaves } from "./stop-saves";
 import {
   claimDueTasks,
   extendOwnedLeasesSync,
@@ -218,57 +218,19 @@ export async function releaseReconcilerForQuit(): Promise<void> {
 }
 
 export async function cancelSaveIngest(saveId: string): Promise<boolean> {
-  const db = await getDb();
-  const save = db
-    .select({ status: saves.status })
-    .from(saves)
-    .where(eq(saves.id, saveId))
-    .get();
-  if (save?.status !== "ingesting") return false;
-
-  const running = db
-    .select({ id: tasks.id })
-    .from(tasks)
-    .where(and(eq(tasks.saveId, saveId), eq(tasks.status, "running")))
-    .all();
-  for (const { id } of running) abortRunningIngest(id);
-
-  db.update(tasks)
-    .set({
-      status: "cancelled",
-      lastError: CANCEL_REASON,
-      cancellationFence: sql`${tasks.cancellationFence} + 1`,
-      leaseOwner: null,
-      leaseToken: null,
-      leaseExpiresAt: null,
-      heartbeatAt: null,
-      completedAt: new Date(),
-      updatedAt: new Date(),
-    })
-    .where(
-      and(
-        eq(tasks.saveId, saveId),
-        inArray(tasks.status, ["pending", "deferred", "running", "blocked"]),
-      ),
-    )
-    .run();
-
-  await persistSave(
-    saveId,
-    { status: "failed" },
-    { actorReason: "user:cancel-ingest" },
-  );
-  log.info("[pond pipeline:reconciler] cancelled save ingest", { saveId });
-  return true;
+  return (await cancelSavesIngest([saveId])) > 0;
 }
 
 export async function cancelSavesIngest(
   saveIds: ReadonlyArray<string>,
 ): Promise<number> {
-  let cancelled = 0;
-  for (const id of new Set(saveIds)) {
-    if (await cancelSaveIngest(id)) cancelled += 1;
-  }
+  const cancelled = await stopSaves(saveIds, {
+    applies: (save) => save.status === "ingesting",
+    status: "failed",
+    taskError: CANCEL_REASON,
+    actorReason: "user:cancel-ingest",
+  });
+  log.info("[pond pipeline:reconciler] cancelled saves", { cancelled });
   return cancelled;
 }
 
@@ -298,50 +260,15 @@ export async function cancelGeneration(generationId: string): Promise<number> {
 }
 
 export async function skipSaves(ids: ReadonlyArray<string>): Promise<number> {
-  const db = await getDb();
-  let skipped = 0;
-  for (const saveId of ids) {
-    const save = db
-      .select({ status: saves.status, deletedAt: saves.deletedAt })
-      .from(saves)
-      .where(eq(saves.id, saveId))
-      .get();
-    if (!save || save.deletedAt) continue;
-    if (save.status === "skipped" || save.status === "complete") continue;
-
-    const running = db
-      .select({ id: tasks.id })
-      .from(tasks)
-      .where(and(eq(tasks.saveId, saveId), eq(tasks.status, "running")))
-      .all();
-    for (const { id } of running) abortRunningIngest(id);
-
-    await persistSave(
-      saveId,
-      { status: "skipped" },
-      { actorReason: "user:skip-ingest" },
-    );
-    db.update(tasks)
-      .set({
-        status: "cancelled",
-        lastError: SKIP_REASON,
-        cancellationFence: sql`${tasks.cancellationFence} + 1`,
-        leaseOwner: null,
-        leaseToken: null,
-        leaseExpiresAt: null,
-        heartbeatAt: null,
-        completedAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(tasks.saveId, saveId),
-          inArray(tasks.status, ["pending", "deferred", "running", "blocked"]),
-        ),
-      )
-      .run();
-    skipped += 1;
-  }
+  const skipped = await stopSaves(ids, {
+    applies: (save) =>
+      !save.deletedAt &&
+      save.status !== "skipped" &&
+      save.status !== "complete",
+    status: "skipped",
+    taskError: SKIP_REASON,
+    actorReason: "user:skip-ingest",
+  });
   log.info("[pond pipeline:reconciler] skipped saves", { skipped });
   return skipped;
 }
