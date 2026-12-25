@@ -39,6 +39,9 @@ export type FieldItem = ItemBase &
         control: "select";
         options: Array<SelectOption>;
         placeholder?: ReactNode;
+        align?: "start" | "center" | "end";
+        popupWidth?: "fit";
+        hideIndicators?: boolean;
       }
     | {
         control: "range";
@@ -87,7 +90,14 @@ export interface SectionConfig {
 
 type FieldControl =
   | { control: "switch" }
-  | { control: "select"; options: Array<SelectOption>; placeholder?: ReactNode }
+  | {
+      control: "select";
+      options: Array<SelectOption>;
+      placeholder?: ReactNode;
+      align?: "start" | "center" | "end";
+      popupWidth?: "fit";
+      hideIndicators?: boolean;
+    }
   | {
       control: "range";
       min: number;

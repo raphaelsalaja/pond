@@ -83,7 +83,7 @@
   &:where([data-size="xs"]) {
     --button-height: var(--button-height-xs);
     --button-padding: var(--button-padding-xs);
-    --button-icon-size: 14px;
+    --button-icon-size: calc(14px * var(--ds-icon-scale, 1));
     --button-icon-offset: var(--ds-space-2xs);
     --button-gap: var(--ds-space-xs);
 
@@ -95,7 +95,7 @@
   &:where([data-size="sm"]) {
     --button-height: var(--button-height-sm);
     --button-padding: var(--button-padding-sm);
-    --button-icon-size: 14px;
+    --button-icon-size: calc(14px * var(--ds-icon-scale, 1));
     --button-icon-offset: var(--ds-space-2xs);
     --button-gap: var(--ds-space-xs);
 
@@ -107,7 +107,7 @@
   &:where([data-size="md"]) {
     --button-height: var(--button-height-md);
     --button-padding: var(--button-padding-md);
-    --button-icon-size: 16px;
+    --button-icon-size: calc(16px * var(--ds-icon-scale, 1));
     --button-icon-offset: var(--ds-space-2xs);
     --button-gap: var(--ds-space-xs);
 

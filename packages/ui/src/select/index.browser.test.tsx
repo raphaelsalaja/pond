@@ -80,3 +80,49 @@ describe("Select keyboard", () => {
       .toHaveFocus();
   });
 });
+
+it("fits compact lists and omits hidden indicators", async () => {
+  const sizes = [11, 12, 13, 14].map((size) => ({
+    value: size,
+    label: `${size} px`,
+    hideIndicator: true,
+  }));
+  document.documentElement.style.setProperty("--ds-text-row-scale", "1.25");
+  await render(
+    <Select.Root items={sizes} defaultValue={13}>
+      <Select.Trigger aria-label="Text Size">
+        <Select.Value />
+      </Select.Trigger>
+      <Select.Portal>
+        <Select.Positioner align="end">
+          <Select.Popup width="fit">
+            <Select.Items items={sizes} />
+          </Select.Popup>
+        </Select.Positioner>
+      </Select.Portal>
+    </Select.Root>,
+  );
+
+  const trigger = page.getByRole("combobox", { name: "Text Size" });
+  await userEvent.click(trigger);
+  await userEvent.keyboard("{ArrowDown}");
+  const option = page.getByRole("option", { name: "13 px" });
+  await expect.element(option).toBeVisible();
+  const element = option.element();
+  const style = getComputedStyle(element);
+  const popup = document.querySelector('[data-width="fit"]');
+  if (!popup) throw new Error("Missing fitted popup");
+
+  expect(element.querySelector("svg")).toBeNull();
+  expect(trigger.element().getBoundingClientRect().height).toBeCloseTo(37.5, 1);
+  expect(Number.parseFloat(style.height)).toBeCloseTo(40, 1);
+  expect(getComputedStyle(element, "::before").backgroundColor).not.toBe(
+    "rgba(0, 0, 0, 0)",
+  );
+  expect(Number.parseFloat(style.paddingRight)).toBeCloseTo(
+    Number.parseFloat(style.paddingLeft),
+    1,
+  );
+  expect(popup.getBoundingClientRect().width).toBeLessThan(100);
+  document.documentElement.style.removeProperty("--ds-text-row-scale");
+});

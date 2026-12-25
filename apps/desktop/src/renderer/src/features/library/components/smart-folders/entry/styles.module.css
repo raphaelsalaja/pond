@@ -41,11 +41,11 @@
   inset-inline-start: calc(
     var(--entry-depth) * var(--folder-indent) + var(--ds-space-sm)
   );
-  top: 6px;
+  top: calc(6px * var(--ds-text-row-scale, 1));
   z-index: 2;
-  width: 16px;
-  min-width: 16px;
-  height: 16px;
+  width: calc(16px * var(--ds-icon-scale, 1));
+  min-width: calc(16px * var(--ds-icon-scale, 1));
+  height: calc(16px * var(--ds-icon-scale, 1));
 }
 
 .item {
@@ -77,9 +77,9 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
-  margin-right: var(--ds-space-md);
+  width: calc(16px * var(--ds-icon-scale, 1));
+  height: calc(16px * var(--ds-icon-scale, 1));
+  margin-right: calc(var(--ds-space-md) * var(--ds-text-row-scale, 1));
   overflow: hidden;
 }
 

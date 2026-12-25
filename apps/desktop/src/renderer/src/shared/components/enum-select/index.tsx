@@ -19,6 +19,8 @@ interface EnumSelectProps<T> {
   disabled?: boolean;
   className?: string;
   align?: "start" | "center" | "end";
+  popupWidth?: "fit";
+  hideIndicators?: boolean;
   side?: "top" | "right" | "bottom" | "left";
   sideOffset?: number;
   "aria-label"?: string;
@@ -45,6 +47,8 @@ export function EnumSelect<T>({
   disabled,
   className,
   align,
+  popupWidth,
+  hideIndicators,
   side,
   sideOffset = 6,
   "aria-label": ariaLabel,
@@ -84,11 +88,12 @@ export function EnumSelect<T>({
       </Select.Trigger>
       <Select.Portal>
         <Select.Positioner sideOffset={sideOffset} align={align} side={side}>
-          <Select.Popup>
+          <Select.Popup width={popupWidth}>
             <Select.Items
               items={options.map((option) => ({
                 value: option.value,
                 label: option.label,
+                hideIndicator: hideIndicators || undefined,
               }))}
             />
           </Select.Popup>

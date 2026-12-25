@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { render } from "vitest-browser-react";
 import { userEvent } from "vitest/browser";
 import { Checkbox } from ".";
+import { cssVars } from "../css-vars";
 
 describe("Checkbox keyboard", () => {
   it("takes its name from a label and toggles with Space", async () => {
@@ -24,6 +25,20 @@ describe("Checkbox keyboard", () => {
 
     await userEvent.keyboard(" ");
     await expect.element(control).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("keeps its mark at the control's size when interface icons scale", async () => {
+    await render(
+      <div style={cssVars({ "--ds-icon-scale": "1.4" })}>
+        <Checkbox.Root aria-label="Sync Folders" defaultChecked>
+          <Checkbox.Indicator />
+        </Checkbox.Root>
+      </div>,
+    );
+
+    const mark = document.querySelector('[data-mark="checked"]');
+    if (!mark) throw new Error("Missing checkbox mark");
+    expect(getComputedStyle(mark).width).toBe("10px");
   });
 
   it("reports a mixed state", async () => {
