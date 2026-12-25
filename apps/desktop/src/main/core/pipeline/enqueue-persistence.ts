@@ -49,7 +49,11 @@ export interface EnqueuePersistence {
     bundle: EnqueueBundle,
     recordArrivals: RecordArrivals,
   ): SyncAction | undefined;
-  /** Returns the actions of the Saves it inserted, leaving out any another caller saved first. */
+  /**
+   * Returns the actions of the Saves it inserted, in the order given, leaving out any another caller saved first.
+   * Commits the last group first: a list walk passes its newest posts first and later stops at posts Pond knows,
+   * so when Pond quits between groups the missing posts must be the newest for the next walk to reach them.
+   */
   insertBundles(
     bundles: Array<EnqueueBundle>,
     groupSize: number,
@@ -222,14 +226,14 @@ export async function openEnqueuePersistence(): Promise<EnqueuePersistence> {
       return insertNewBundles(db, [bundle], recordArrivals)[0];
     },
     async insertBundles(bundles, groupSize, recordArrivals) {
-      const insertedActions: Array<SyncAction> = [];
-      for (const group of chunk(bundles, groupSize)) {
-        insertedActions.push(...insertNewBundles(db, group, recordArrivals));
+      const insertedActions: Array<Array<SyncAction>> = [];
+      for (const group of chunk(bundles, groupSize).toReversed()) {
+        insertedActions.unshift(insertNewBundles(db, group, recordArrivals));
         await new Promise<void>((resolve) => {
           setImmediate(resolve);
         });
       }
-      return insertedActions;
+      return insertedActions.flat();
     },
   };
 }

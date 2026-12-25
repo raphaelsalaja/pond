@@ -354,6 +354,14 @@ const queued = async () =>
 const posts = (count: number, from = 0) =>
   Array.from({ length: count }, (_, n) => `${1_000_000 + from + n}`);
 
+/** Fails the second stored group, as if Pond had quit after the first. The trigger goes with the connection. */
+const quitAfterFirstGroup = async () =>
+  (await getDb()).$raw.exec(
+    `CREATE TEMP TRIGGER quit BEFORE INSERT ON main.saves
+    WHEN EXISTS (SELECT 1 FROM main.sync_actions)
+    BEGIN SELECT RAISE(ABORT, 'Pond quit'); END`,
+  );
+
 /** Saves an earlier fetch finished. */
 async function seedSaves(
   { id, source }: ConnectedAccount,
@@ -1449,6 +1457,13 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
     });
   });
 
+  async function restart(): Promise<void> {
+    closeDb();
+    invalidatePrefs();
+    await track(source);
+    pass(3_600_000);
+  }
+
   describe("a fetch for new posts", () => {
     const POSTS_PER_PAGE = 20;
     /** Every list newest first, as the site shows it. */
@@ -1596,6 +1611,34 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
         expect(listPages()).toHaveLength(17);
       },
     );
+
+    it("saves every new post after Pond quits while it reads the list", async () => {
+      await connect("instagram");
+      saved = posts(310);
+      await seedSaves(account, saved.slice(250));
+      const reading = scheduled();
+      await until(() => listPages().length > 3);
+      cancelAllSyncs();
+      await reading;
+      expect(await savedCount()).toBe(60);
+      await restart();
+      await scheduled();
+      expect(await savedCount()).toBe(310);
+    });
+
+    it("saves the rest after Pond quits while it stores new posts", async () => {
+      await connect("instagram");
+      saved = posts(310);
+      await seedSaves(account, saved.slice(250));
+      await quitAfterFirstGroup();
+      await scheduled();
+      const stored = Number(await savedCount());
+      expect(stored).toBeGreaterThan(60);
+      expect(stored).toBeLessThan(310);
+      await restart();
+      await scheduled();
+      expect(await savedCount()).toBe(310);
+    });
 
     it("saves a new Like beside a large list of bookmarks", async () => {
       await connect("twitter", ["saved", "liked"]);
