@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { wrapSqlite } from "../database/client";
 import { initializePondSchema } from "../db";
 import type { Db } from "../db";
@@ -27,10 +27,10 @@ afterEach(() => {
 });
 
 interface FileFixture {
-  kind: string;
-  path: string;
+  kind?: string;
+  path?: string;
   sha256: string;
-  size?: number;
+  size?: number | null;
 }
 
 interface SaveFixture {
@@ -39,6 +39,9 @@ interface SaveFixture {
   url?: string;
   title?: string | null;
   mediaType?: string;
+  siteName?: string;
+  rawJson?: unknown;
+  status?: string;
   fileSize?: number;
   files?: Array<FileFixture>;
   deleted?: boolean;
@@ -57,7 +60,7 @@ function open(
   );
   for (const entry of folders) folder.run(entry.id, entry.parentId, entry.id);
   const insert = raw.prepare(
-    "insert into saves(id,source,source_id,url,status,title,media_type,file_size,files,deleted_at) values(?,?,?,?,?,?,?,?,?,?)",
+    "insert into saves(id,source,source_id,url,status,title,media_type,site_name,raw_json,file_size,files,deleted_at) values(?,?,?,?,?,?,?,?,?,?,?,?)",
   );
   const member = raw.prepare(
     "insert into save_folders(save_id,folder_id) values(?,?)",
@@ -70,9 +73,11 @@ function open(
       save.source ?? "web",
       save.id,
       save.url ?? `https://example.com/${save.id}`,
-      "complete",
+      save.status ?? "complete",
       save.title === undefined ? save.id : save.title,
       save.mediaType ?? null,
+      save.siteName ?? null,
+      save.rawJson ? JSON.stringify(save.rawJson) : null,
       save.fileSize ?? sized,
       JSON.stringify(entries),
       save.deleted ? Date.now() : null,
@@ -84,7 +89,7 @@ function open(
 
 function file(
   path: string,
-  size: number | undefined,
+  size: number | null | undefined,
   kind = "image",
   sha256 = path,
 ): FileFixture {
@@ -268,6 +273,202 @@ describe.skipIf(!nativeAvailable())("folder storage", () => {
       { id: "work", name: "work", bytes: 140, saves: 2 },
       { id: "home", name: "home", bytes: 10, saves: 1 },
     ]);
+  });
+});
+
+/** Every case that can put a file in the wrong group, or leave one out. */
+function oddLibrary(): Db {
+  return open(
+    [
+      {
+        id: "shoe",
+        url: "https://www.shop.example/shoe",
+        mediaType: "image",
+        rawJson: { capture: { extras: { product: true } } },
+        files: [
+          file("items/shoe.info/Shoe.JPG", 100, "original"),
+          file("items/shoe.info/back.jpg", 50, "original"),
+          file("items/shoe.info/readme", 5, "other"),
+          file("items/shoe.info/thumb.webp", null, "thumbnail"),
+        ],
+        folders: ["orphan", "leaf", "branch", "loop-a", "attic"],
+      },
+      {
+        id: "clip",
+        siteName: " WWW.YouTu.be ",
+        mediaType: "video",
+        files: [
+          file(String.raw`items\clip.info\Shoe.mp4`, 300, "video"),
+          file("items/clip.info/thumb.webp", 20, "thumbnail"),
+        ],
+        folders: ["leaf"],
+      },
+      {
+        id: "scan",
+        source: "local",
+        mediaType: "Image",
+        files: [file("items/scan.info/scan.png", 155, "original")],
+        folders: ["root"],
+      },
+      {
+        id: "untyped",
+        source: "Feed",
+        url: "not a url",
+        files: [
+          { sha256: "", size: 7 },
+          file("items/untyped.info/ÉTÉ.xyz", 155),
+        ],
+      },
+      {
+        id: "unsized",
+        files: [
+          file("a.jpg", undefined),
+          file("b.jpg", null),
+          file("c.jpg", 0),
+          file("d.jpg", -5),
+        ],
+        folders: ["root"],
+      },
+      { id: "fileless", files: [], folders: ["root"] },
+      { id: "skipped", status: "skipped", files: [file("s.gif", 9000)] },
+      {
+        id: "trashed",
+        deleted: true,
+        files: [file("t.gif", 9000), file("u.gif", undefined)],
+        folders: ["root"],
+      },
+    ],
+    [
+      { id: "root", parentId: null },
+      { id: "branch", parentId: "root" },
+      { id: "leaf", parentId: "branch" },
+      { id: "orphan", parentId: "deleted-folder" },
+      { id: "loop-a", parentId: "loop-b" },
+      { id: "loop-b", parentId: "loop-a" },
+      { id: "attic", parentId: null },
+      { id: "bare", parentId: null },
+    ],
+  );
+}
+
+function oddFiles(input: Partial<LargestFilesInput> = {}) {
+  return largestFiles(oddLibrary(), { limit: 50, ...input }).files.map(
+    (row) => `${row.saveId}:${row.fileIndex}`,
+  );
+}
+
+describe.skipIf(!nativeAvailable())("an odd Library", () => {
+  it("splits every recorded byte the way the Library filters do", () => {
+    expect(storageAttribution(oddLibrary())).toEqual({
+      totalBytes: 792,
+      saves: 4,
+      unsizedFiles: 5,
+      types: [
+        { key: "link", bytes: 320, saves: 1 },
+        { key: "product", bytes: 155, saves: 1 },
+        { key: "image", bytes: 155, saves: 1 },
+      ],
+      sources: [
+        { key: "youtube.com", bytes: 320, saves: 1 },
+        { key: "feed", bytes: 162, saves: 1 },
+        { key: "shop.example", bytes: 155, saves: 1 },
+        { key: "local", bytes: 155, saves: 1 },
+      ],
+      extensions: [
+        { key: "mp4", bytes: 300, saves: 1 },
+        { key: "xyz", bytes: 155, saves: 1 },
+        { key: "png", bytes: 155, saves: 1 },
+        { key: "jpg", bytes: 150, saves: 1 },
+        { key: "webp", bytes: 20, saves: 1 },
+      ],
+      folders: [
+        { id: "root", name: "root", bytes: 630, saves: 3 },
+        { id: "attic", name: "attic", bytes: 155, saves: 1 },
+        { id: "orphan", name: "orphan", bytes: 155, saves: 1 },
+      ],
+    });
+  });
+
+  it("ranks equal files by Save and position in both orders", () => {
+    const ranked = ["clip:0", "scan:0", "untyped:1", "shoe:0", "shoe:1"];
+    const small = ["clip:1", "untyped:0", "shoe:2"];
+    expect(oddFiles()).toEqual([...ranked, ...small]);
+    expect(oddFiles({ limit: 2 })).toEqual(ranked.slice(0, 2));
+    expect(oddFiles({ order: "smallest" })).toEqual([
+      "shoe:2",
+      "untyped:0",
+      "clip:1",
+      "shoe:1",
+      "shoe:0",
+      "scan:0",
+      "untyped:1",
+      "clip:0",
+    ]);
+  });
+
+  it("folds only ASCII case, like the SQL search it replaced", () => {
+    expect(oddFiles({ search: "t" })).toContain("untyped:1");
+    expect(oddFiles({ search: "é" })).toEqual([]);
+  });
+
+  it("searches the whole path and combines with the other filters", () => {
+    expect(oddFiles({ search: " SHOE " })).toEqual([
+      "clip:0",
+      "shoe:0",
+      "shoe:1",
+      "shoe:2",
+    ]);
+    expect(oddFiles({ search: "shoe", extension: "jpg" })).toEqual([
+      "shoe:0",
+      "shoe:1",
+    ]);
+    expect(oddFiles({ search: "shoe", kind: "other" })).toEqual(["shoe:2"]);
+    expect(oddFiles({ kind: "file" })).toEqual(["untyped:0"]);
+    expect(oddFiles({ search: "%" })).toEqual([]);
+  });
+
+  it("offers every kind and extension whatever the filters", () => {
+    const { files, kinds, extensions } = largestFiles(oddLibrary(), {
+      limit: 1,
+      search: "nothing",
+    });
+    expect(files).toEqual([]);
+    expect(kinds).toEqual([
+      "file",
+      "image",
+      "original",
+      "other",
+      "thumbnail",
+      "video",
+    ]);
+    expect(extensions).toEqual(["mp4", "xyz", "png", "jpg", "webp"]);
+  });
+
+  it("names a file without its folder on every system", () => {
+    const [first] = largestFiles(oddLibrary(), { limit: 1 }).files;
+    expect(first).toMatchObject({ name: "Shoe.mp4", extension: "mp4" });
+  });
+});
+
+/** How many times the statements `run` prepares read the `saves` table. */
+function libraryReads(db: Db, run: () => void): number {
+  const prepare = vi.spyOn(db.$raw, "prepare");
+  run();
+  const statements = prepare.mock.calls.map(([query]) => query);
+  prepare.mockRestore();
+  return statements.join(";").match(/\bfrom\s+"?saves\b/gi)?.length ?? 0;
+}
+
+describe.skipIf(!nativeAvailable())("one read of the Library", () => {
+  it("adds up every split", () => {
+    const db = oddLibrary();
+    expect(libraryReads(db, () => storageAttribution(db))).toBe(1);
+  });
+
+  it("ranks files and lists the filters", () => {
+    const db = oddLibrary();
+    const read = () => largestFiles(db, { limit: 50, search: "shoe" });
+    expect(libraryReads(db, read)).toBe(1);
   });
 });
 
