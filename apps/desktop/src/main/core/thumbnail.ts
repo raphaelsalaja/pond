@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, renameSync } from "node:fs";
 import { mkdir, stat } from "node:fs/promises";
-import { dirname, extname, join } from "node:path";
+import { dirname, extname, isAbsolute, join, relative, sep } from "node:path";
 import log from "electron-log/main.js";
 import type sharp from "sharp";
 import type { Metadata } from "sharp";
@@ -18,7 +18,7 @@ import {
   thumbnailKindForExtension,
 } from "../lib/thumbnail";
 import type { ThumbnailKind, ThumbnailPriority } from "../lib/thumbnail";
-import { thumbnailCacheRoot } from "../paths";
+import { saveDir, thumbnailCacheRoot } from "../paths";
 import { extractOfficePreview } from "./office-preview";
 import { extractRawPreviewJpeg } from "./raw-preview";
 import {
@@ -56,9 +56,12 @@ export async function getOrCreateThumbnail(
   const version = await resolveVersion(sourcePath, req.version);
   if (!version) return null;
   const dir = join(thumbnailCacheRoot(), thumbnailSaveDirName(saveId));
-  const out = thumbnailOutput(dir, sourcePath, version, width);
+  const out = thumbnailOutput(dir, saveId, sourcePath, version, width);
 
   if (hasCachedThumbnail(out)) return { path: out };
+  const legacy = legacyThumbnailOutput(dir, sourcePath, version, width);
+  const migrated = migrateLegacyThumbnail(legacy, out);
+  if (migrated) return migrated;
 
   const existing = inflight.get(out);
   if (existing) {
@@ -93,8 +96,21 @@ function lookupExactCachedThumbnail(req: {
 }): { path: string } | null {
   if (!req.version) return null;
   const dir = join(thumbnailCacheRoot(), thumbnailSaveDirName(req.saveId));
-  const out = thumbnailOutput(dir, req.sourcePath, req.version, req.width);
-  return hasCachedThumbnail(out) ? { path: out } : null;
+  const out = thumbnailOutput(
+    dir,
+    req.saveId,
+    req.sourcePath,
+    req.version,
+    req.width,
+  );
+  if (hasCachedThumbnail(out)) return { path: out };
+  const legacy = legacyThumbnailOutput(
+    dir,
+    req.sourcePath,
+    req.version,
+    req.width,
+  );
+  return migrateLegacyThumbnail(legacy, out);
 }
 
 /** A versionless URL can outlive its file, so only a versioned thumbnail is immutable. */
@@ -235,6 +251,32 @@ async function resolveVersion(
 
 function thumbnailOutput(
   dir: string,
+  saveId: string,
+  sourcePath: string,
+  version: string,
+  width: number,
+): string {
+  const key = createHash("sha1")
+    .update(
+      `${saveId}|${thumbnailSourceKey(saveId, sourcePath)}|${version}|${width}|webp|${THUMBNAIL_CACHE_VERSION}`,
+    )
+    .digest("hex")
+    .slice(0, 20);
+  return join(dir, `${key}.webp`);
+}
+
+function thumbnailSourceKey(saveId: string, sourcePath: string): string {
+  const saveRelative = relative(saveDir(saveId), sourcePath);
+  const outside =
+    saveRelative === "" ||
+    saveRelative === ".." ||
+    saveRelative.startsWith(`..${sep}`) ||
+    isAbsolute(saveRelative);
+  return outside ? sourcePath : saveRelative;
+}
+
+function legacyThumbnailOutput(
+  dir: string,
   sourcePath: string,
   version: string,
   width: number,
@@ -244,6 +286,19 @@ function thumbnailOutput(
     .digest("hex")
     .slice(0, 20);
   return join(dir, `${key}.webp`);
+}
+
+function migrateLegacyThumbnail(
+  legacy: string,
+  out: string,
+): { path: string } | null {
+  if (!hasCachedThumbnail(legacy)) return null;
+  try {
+    renameSync(legacy, out);
+    return { path: out };
+  } catch {
+    return { path: legacy };
+  }
 }
 
 async function nativeThumbnailPipeline(
