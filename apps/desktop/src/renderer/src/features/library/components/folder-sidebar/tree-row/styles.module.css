@@ -48,11 +48,11 @@
   inset-inline-start: calc(
     var(--folder-depth, 0) * var(--folder-indent) + var(--ds-space-sm)
   );
-  top: 6px;
+  top: calc(6px * var(--ds-text-row-scale, 1));
   z-index: 2;
-  width: 16px;
-  min-width: 16px;
-  height: 16px;
+  width: calc(16px * var(--ds-icon-scale, 1));
+  min-width: calc(16px * var(--ds-icon-scale, 1));
+  height: calc(16px * var(--ds-icon-scale, 1));
   opacity: 0;
   scale: 0.75;
   transition:

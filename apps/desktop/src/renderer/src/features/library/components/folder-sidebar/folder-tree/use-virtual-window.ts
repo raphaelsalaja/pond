@@ -1,3 +1,4 @@
+import { textSizeScale } from "@pond/schema/db";
 import {
   useCallback,
   useEffect,
@@ -6,9 +7,16 @@ import {
   useState,
 } from "react";
 import type { RefObject } from "react";
+import { usePrefs } from "@/shared/state/prefs";
 
-/** One tree row: a 28px `Sidebar.Item`; rows sit flush. */
+/** One tree row at the default Text Size: a 28px `Sidebar.Item`; rows sit flush. */
 export const FOLDER_ROW_SLOT = 28;
+
+/** Rows grow with Text Size, so the list has to be measured in the same scaled rows. */
+export function useFolderRowSlot(): number {
+  const [{ textSize }] = usePrefs("window");
+  return FOLDER_ROW_SLOT * textSizeScale(textSize);
+}
 
 const OVERSCAN = 8;
 const INITIAL_ROWS = 48;
@@ -39,6 +47,7 @@ export function useVirtualWindow<T extends HTMLElement>(
   count: number,
   focusIds: ReadonlyArray<string>,
   indexOf: (id: string) => number | undefined,
+  rowSlot: number,
 ): RowWindow {
   const [range, setRange] = useState<RowWindow>(() => ({
     first: 0,
@@ -68,8 +77,8 @@ export function useVirtualWindow<T extends HTMLElement>(
       scroller.scrollTop;
     const start = scroller.scrollTop - containerTop;
     const end = scroller.scrollTop + scroller.clientHeight - containerTop;
-    let first = Math.floor(start / FOLDER_ROW_SLOT) - OVERSCAN;
-    let last = Math.ceil(end / FOLDER_ROW_SLOT) + OVERSCAN;
+    let first = Math.floor(start / rowSlot) - OVERSCAN;
+    let last = Math.ceil(end / rowSlot) + OVERSCAN;
     for (const id of focusIds) {
       const index = indexOf(id);
       if (index === undefined) continue;
@@ -86,7 +95,7 @@ export function useVirtualWindow<T extends HTMLElement>(
             last,
           },
     );
-  }, [count, focusIds, indexOf, containerRef]);
+  }, [count, focusIds, indexOf, containerRef, rowSlot]);
 
   const applyRef = useRef(apply);
 
