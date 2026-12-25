@@ -1,0 +1,11 @@
+#!/bin/sh
+# Starts the static ffmpeg or ffprobe under the name it was called by.
+#
+# Opening an MPEG-TS file makes a static build load the system's gconv modules,
+# which belong to another glibc and crash it. GCONV_PATH is searched first, and
+# the modules listed there don't exist, so text labels go unconverted instead.
+here=$(dirname "$(readlink -f "$0")")
+binary="$here/static/${0##*/}"
+# Development runs this from the repository, beside no packaged binaries.
+[ -x "$binary" ] || binary="$here/../../node_modules/ffmpeg-static/ffmpeg"
+GCONV_PATH="$here/gconv" exec "$binary" "$@"
