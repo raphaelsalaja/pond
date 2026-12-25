@@ -622,23 +622,26 @@ it("hides completed downloads by default and shows them on request", async () =>
   setSaves([]);
   bridge.use({
     query: {
-      "downloads.history": () => ({
-        rows: [
-          {
-            id: 1,
-            saveId: "done",
-            title: "Saved clip",
-            url: "https://example.com/done",
-            source: "youtube",
-            outcome: "complete",
-            durationMs: 3000,
-            attempts: 1,
-            failedOp: null,
-            error: null,
-            ts: 1000,
-          },
-        ],
-        nextCursor: { ts: 1000, id: 1 },
+      "downloads.history": (params) => ({
+        rows: params?.cursor
+          ? []
+          : [
+              {
+                id: 1,
+                saveId: "done",
+                title: "Saved clip",
+                url: "https://example.com/done",
+                source: "youtube",
+                outcome: "complete",
+                durationMs: 3000,
+                attempts: 1,
+                failedOp: null,
+                error: null,
+                ts: 1000,
+              },
+            ],
+        /** A cursor on every page would keep the list loading for as long as the test runs. */
+        nextCursor: params?.cursor ? null : { ts: 1000, id: 1 },
         total: 2,
       }),
     },
