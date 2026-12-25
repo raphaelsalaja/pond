@@ -20,6 +20,7 @@ import { replaceFile } from "../lib/atomic-file";
 import { createIdleResource } from "../lib/idle-resource";
 import { appDataRoot } from "../paths";
 import { compileTokenizer, openTokenizer } from "./embedding-tokenizer";
+import type { EmbeddingTokenizer } from "./embedding-tokenizer";
 import { withFileLock } from "./file-lock";
 import type { MemoryEmbedder } from "./memory/memory-index";
 import { ensureModelFile, modelFileUrl } from "./model-download";
@@ -252,7 +253,10 @@ async function loadEmbeddingTextModel(): Promise<EmbeddingTextModel> {
         "[embedding-gemma] cached model failed to load, verifying the cache",
         cause instanceof Error ? cause.message : cause,
       );
-      await rm(tokenizerPath, { force: true });
+      await rm(tokenizerPath, { force: true }).catch((cause: unknown) => {
+        /** Another Pond process may have it open on Windows. That must not stop the repair of the other files. */
+        log.warn("[embedding-gemma] could not delete the tokenizer", cause);
+      });
     }
   }
   const held = await withFileLock(
@@ -299,6 +303,19 @@ async function openEmbeddingTextModel(
   root: string,
 ): Promise<EmbeddingTextModel> {
   const tokenizer = openTokenizer(join(root, COMPILED_TOKENIZER_FILE));
+  try {
+    return await openModelWith(tokenizer, root);
+  } catch (cause) {
+    /** The caller deletes the tokenizer's file next, which Windows refuses while it is open. */
+    tokenizer.close();
+    throw cause;
+  }
+}
+
+async function openModelWith(
+  tokenizer: EmbeddingTokenizer,
+  root: string,
+): Promise<EmbeddingTextModel> {
   const { AutoConfig, AutoModel, Tensor, env } =
     await import("@huggingface/transformers");
   env.allowLocalModels = false;

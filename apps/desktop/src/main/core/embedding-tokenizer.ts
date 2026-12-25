@@ -61,6 +61,16 @@ interface Merge {
 
 export function openTokenizer(file: string | Buffer): EmbeddingTokenizer {
   const db = new Database(file, { readonly: true });
+  try {
+    return readTokenizer(db);
+  } catch (cause) {
+    /** Windows can't delete an open file, so a damaged one left open could never be replaced. */
+    db.close();
+    throw cause;
+  }
+}
+
+function readTokenizer(db: Database.Database): EmbeddingTokenizer {
   const tokenRow = db.prepare<[string], { id: number }>(
     "SELECT id FROM token WHERE text = ?",
   );

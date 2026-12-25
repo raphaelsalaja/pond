@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, open, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PreTrainedTokenizer } from "@huggingface/transformers";
+import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { embeddingDimensions } from "../../shared/embeddings";
 import { EMBEDDING_MODEL } from "../../shared/on-device-models";
@@ -306,6 +307,21 @@ describe("model cache files", () => {
 const special = (id: string) => ({ SpecialToken: { id, type_id: 0 } });
 
 describe("embedding tokenizer", () => {
+  it.each(["", "not a database"])(
+    "closes a damaged file (%j), so it can be deleted and made again",
+    async (content) => {
+      const dir = await mkdtemp(join(tmpdir(), "pond-tokenizer-"));
+      dirs.push(dir);
+      const file = join(dir, COMPILED_TOKENIZER_FILE);
+      await writeFile(file, content);
+      const close = vi.spyOn(Database.prototype, "close");
+      expect(() => openTokenizer(file)).toThrow();
+      expect(close).toHaveBeenCalledOnce();
+      close.mockRestore();
+      await rm(file);
+    },
+  );
+
   it("gives the same tokens as the library's tokenizer", () => {
     const added = ["<bos>", "<eos>", "<|image>", "<|image|>", "<image|>"];
     const letters = ["a", "b", "c", "▁", "é", "漢", "👩", "\n"];
