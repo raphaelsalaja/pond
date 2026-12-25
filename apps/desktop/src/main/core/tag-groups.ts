@@ -231,21 +231,22 @@ export async function addTagsToGroup(
     .from(tagGroupMembersTable)
     .where(eq(tagGroupMembersTable.groupId, group.id));
   let order = (last?.order ?? -1) + 1;
+  const tagIds = new Map<string, string>();
+  for (const tag of await db.select().from(tagsTable)) {
+    const lowered = tag.name.toLowerCase();
+    if (!tagIds.has(lowered)) tagIds.set(lowered, tag.id);
+  }
+  const members = await db
+    .select({ tagId: tagGroupMembersTable.tagId })
+    .from(tagGroupMembersTable)
+    .where(eq(tagGroupMembersTable.groupId, group.id));
+  const inGroup = new Set(members.map((member) => member.tagId));
   for (const raw of tagNames) {
-    const tag = await tagByLowerName(db, raw.trim().toLowerCase());
-    if (!tag) continue;
-    const existing = await db
-      .select()
-      .from(tagGroupMembersTable)
-      .where(
-        and(
-          eq(tagGroupMembersTable.tagId, tag.id),
-          eq(tagGroupMembersTable.groupId, group.id),
-        ),
-      );
-    if (existing[0]) continue;
+    const tagId = tagIds.get(raw.trim().toLowerCase());
+    if (!tagId || inGroup.has(tagId)) continue;
+    inGroup.add(tagId);
     const data: NewTagGroupMember = {
-      tagId: tag.id,
+      tagId,
       groupId: group.id,
       sortOrder: order++,
     };

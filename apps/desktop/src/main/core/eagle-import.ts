@@ -28,7 +28,7 @@ import { createManualSave } from "./manual-import";
 import type { ManualSaveInput } from "./manual-import";
 import { createView, listViews } from "./saved-views";
 import { addTagsToGroup, createGroup } from "./tag-groups";
-import { createTag, listTags } from "./tags";
+import { createTags, listTags } from "./tags";
 
 interface EagleFolder {
   id?: string;
@@ -373,18 +373,20 @@ async function importEagle(
     const knownTags = new Set(
       (await listTags()).map((tag) => tag.name.toLowerCase()),
     );
+    const newTags: Array<string> = [];
+    for (const name of libraryMeta.tagsGroups.flatMap((group) => group.tags)) {
+      const lowered = name.toLowerCase();
+      if (knownTags.has(lowered)) continue;
+      knownTags.add(lowered);
+      newTags.push(name);
+    }
+    await createTags(newTags);
     for (const group of libraryMeta.tagsGroups) {
       await createGroup({
         name: group.name,
         color: group.color,
         description: group.description,
       });
-      for (const name of group.tags) {
-        if (!knownTags.has(name.toLowerCase())) {
-          await createTag({ name });
-          knownTags.add(name.toLowerCase());
-        }
-      }
       await addTagsToGroup(group.tags, group.name);
     }
   }

@@ -119,22 +119,36 @@ export async function listTags({
     .offset(offset);
 }
 
-export async function createTag(input: CreateTagInput): Promise<OkResult> {
-  const name = normalizeLabelName(input.name);
-  if (!name) return { ok: false, error: "Enter a tag name." };
+function createTagTransaction(name: string): Transaction {
   const data: NewTag = {
     id: ulid(),
     name,
     usageCount: 0,
   };
-  await executeTransaction({
+  return {
     kind: "create",
     model: "tag",
     id: data.id,
     data,
     meta: { actor: "user", actorReason: "tag-create" },
-  });
+  };
+}
+
+export async function createTag(input: CreateTagInput): Promise<OkResult> {
+  const name = normalizeLabelName(input.name);
+  if (!name) return { ok: false, error: "Enter a tag name." };
+  await executeTransaction(createTagTransaction(name));
   return { ok: true };
+}
+
+/** Creates many tags with one write of `tags.json`, skipping names with nothing left to store. */
+export async function createTags(names: ReadonlyArray<string>): Promise<void> {
+  await executeBatch(
+    names.flatMap((raw) => {
+      const name = normalizeLabelName(raw);
+      return name ? [createTagTransaction(name)] : [];
+    }),
+  );
 }
 
 export async function renameTag(

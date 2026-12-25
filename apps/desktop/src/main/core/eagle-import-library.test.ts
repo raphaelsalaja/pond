@@ -10,6 +10,7 @@ import { closeDb, getDb } from "../db";
 import { invalidatePaths, resolvePaths } from "../paths";
 import { importEagleLibrary } from "./eagle-import";
 import { folderIdsForSave, listFolders } from "./folders";
+import { listGroups } from "./tag-groups";
 
 function nativeSqliteAvailable(): boolean {
   try {
@@ -30,6 +31,10 @@ interface EagleItem {
   tags?: Array<string>;
   folders?: Array<string>;
   isDeleted?: boolean;
+}
+
+async function tagNamesByGroup() {
+  return (await listGroups()).map(({ name, tagNames }) => ({ name, tagNames }));
 }
 
 const PICTURES = 6;
@@ -73,6 +78,10 @@ describe.skipIf(!nativeSqliteAvailable())("importing an Eagle library", () => {
       join(library, "metadata.json"),
       JSON.stringify({
         folders: [{ id: "POSTERS", name: "Posters", children: [] }],
+        tagsGroups: [
+          { id: "MOOD", name: "Mood", tags: ["Calm", "Bright"] },
+          { id: "LIGHT", name: "Light", tags: ["bright", "Dark"] },
+        ],
       }),
     );
   });
@@ -119,11 +128,18 @@ describe.skipIf(!nativeSqliteAvailable())("importing an Eagle library", () => {
       expect(await folderIdsForSave(row.id)).toEqual([posters?.id]);
     }
 
+    const eagleGroups = [
+      { name: "Mood", tagNames: ["Calm", "Bright"] },
+      { name: "Light", tagNames: ["Bright", "Dark"] },
+    ];
+    expect(await tagNamesByGroup()).toEqual(eagleGroups);
+
     expect(await importEagleLibrary(library)).toMatchObject({
       ok: true,
       imported: 0,
       skipped: PICTURES + 1,
     });
     expect(await (await getDb()).select().from(saves)).toHaveLength(PICTURES);
+    expect(await tagNamesByGroup()).toEqual(eagleGroups);
   });
 });
