@@ -27,7 +27,12 @@ import { fileChunks, webByteStream } from "../lib/web-stream";
 import { saveFile } from "../paths";
 import { apiRuntime, requireLibrary } from "./api-runtime";
 import type { ApiRuntime } from "./api-runtime";
-import { apiSavesByIds, requireSaves, selectApiSaves } from "./api-saves";
+import {
+  apiSavesByIds,
+  livePageFilter,
+  requireSaves,
+  selectApiSaves,
+} from "./api-saves";
 import { apiError, handleApiError, invalidRequest } from "./errors";
 
 const IdQuerySchema = z.object({
@@ -127,9 +132,14 @@ export function savesRoutes(runtime: ApiRuntime = apiRuntime): Hono {
     const source = params.source
       ? SOURCES.find((entry) => entry === params.source)
       : undefined;
+    const wholeLibrary = !ids.length && !params.source;
     const data = await selectApiSaves(runtime, {
       where: and(
-        includeDeleted ? undefined : isNull(saves.deletedAt),
+        includeDeleted
+          ? undefined
+          : wholeLibrary
+            ? await livePageFilter(runtime)
+            : isNull(saves.deletedAt),
         ids.length ? inArray(saves.id, ids) : undefined,
         params.source
           ? source

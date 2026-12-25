@@ -1,5 +1,6 @@
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
+import { localMaxWorkers } from "../../tools/vitest/max-workers.ts";
 import { parkPointer } from "./test/commands";
 
 const scrollbarTests = "src/**/scrollbar.browser.test.tsx";
@@ -16,6 +17,7 @@ const chromium = (launchOptions = {}) => ({
 
 export default defineConfig({
   test: {
+    maxWorkers: localMaxWorkers(),
     projects: [
       {
         test: {

@@ -222,13 +222,20 @@ export function budgetMessages(
   return kept.flat();
 }
 
-function nativeFastOptions(
+const cacheControl = { type: "ephemeral" };
+
+function nativeOptions(
   provider: AgentProviderId,
-  enabled: boolean,
-): Record<string, Record<string, string>> | undefined {
-  if (!enabled) return undefined;
+  fast: boolean,
+): Record<string, JsonObject> | undefined {
+  /** Anthropic only caches when asked. This caches up to the last block, so each step rereads the one before it. */
+  if (provider === "anthropic") {
+    return {
+      anthropic: fast ? { cacheControl, speed: "fast" } : { cacheControl },
+    };
+  }
+  if (!fast) return undefined;
   if (provider === "openai") return { openai: { serviceTier: "fast" } };
-  if (provider === "anthropic") return { anthropic: { speed: "fast" } };
   if (provider === "gemini") return { google: { serviceTier: "priority" } };
   return undefined;
 }
@@ -385,13 +392,11 @@ export async function completeWithTools(
         input.files ?? [],
       )
     : toModelMessages(input.messages, input.images ?? [], input.files ?? []);
-  const instructions = (
-    compact
-      ? [APPLE_SYSTEM, input.context]
-      : [SYSTEM, input.context, evidence(sources, true)]
-  )
+  const system = compact ? APPLE_SYSTEM : SYSTEM;
+  const details = [input.context, compact ? "" : evidence(sources, true)]
     .filter(Boolean)
     .join("\n\n");
+  const instructions = [system, details].filter(Boolean).join("\n\n");
   const controls = input.controls ?? {
     fast: false,
     contextTokens: DEFAULT_CONTEXT_TOKENS,
@@ -419,14 +424,25 @@ export async function completeWithTools(
   const messages = budgetMessages(history, inputBudget, fixedTokens, encode);
   const agent = new ToolLoopAgent({
     model: languageModel,
-    instructions,
+    instructions:
+      input.provider === "anthropic" && details
+        ? [
+            /** The tools and this text are the same in every chat, so they get their own cache entry. */
+            {
+              role: "system",
+              content: system,
+              providerOptions: { anthropic: { cacheControl } },
+            },
+            { role: "system", content: details },
+          ]
+        : instructions,
     tools,
     stopWhen: isStepCount(16),
     reasoning:
       controls.reasoning === "provider-default"
         ? undefined
         : controls.reasoning,
-    providerOptions: nativeFastOptions(input.provider, controls.fast),
+    providerOptions: nativeOptions(input.provider, controls.fast),
     prepareStep: ({ messages: stepMessages }) => ({
       messages: budgetMessages(stepMessages, inputBudget, fixedTokens, encode),
     }),

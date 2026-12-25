@@ -67,6 +67,7 @@ registerSaveLibraryBridge({
   setVisualProbe: ({ id, label }) =>
     setVisualProbe({ kind: "saveId", id, label }),
   foldersForSave: (id) => folders.forSave(id),
+  folderCounts: (ids) => folders.countsForSaves(ids),
   foldersSnapshot: () => folders.snapshot(),
   lastUsedFolderId,
   rememberFolderDestinations,
