@@ -284,6 +284,11 @@ export const TEXT_SIZE_PRESETS: ReadonlyArray<number> = Array.from(
   (_, index) => TEXT_SIZE_MIN + index,
 );
 
+/** How far Text Size scales text, icons and rows from their default. Rounded so CSS and row math agree. */
+export function textSizeScale(textSize: number): number {
+  return Number((textSize / TEXT_SIZE_DEFAULT).toFixed(4));
+}
+
 /** Body text size in pixels. Text Size saved as a percentage by the first pass becomes the nearest body size. */
 export function textSizeFromLegacyZoom(textZoom: number): number {
   return Math.min(

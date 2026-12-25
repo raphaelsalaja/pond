@@ -1,7 +1,7 @@
 import type { Folder } from "@pond/schema/db";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
-import { FOLDER_ROW_SLOT, findScroller } from "./use-virtual-window";
+import { findScroller } from "./use-virtual-window";
 import type { RowWindow } from "./use-virtual-window";
 
 const SNAPSHOT_MAX_AGE_MS = 500;
@@ -58,6 +58,8 @@ interface UseFolderRowMotionInput {
   collapsed: ReadonlySet<string>;
   folderRows: ReadonlyArray<Folder>;
   rootRef: RefObject<HTMLDivElement | null>;
+  /** Height of one row at the current Text Size. */
+  rowSlot: number;
   rowWindow: RowWindow;
   rows: ReadonlyArray<VisibleFolderRow>;
 }
@@ -194,30 +196,35 @@ function animateHeight(
  * Hides the part of a row below `edge`, so it never draws over the rows sliding past it.
  * @remarks Chromium composites `clip-path` animations without the display scale for px lengths and clamps `inset()` past 100%, either of which drifts from the rows. A polygon in percentages does neither.
  */
-function clipAtEdge(rowTop: number, edge: number): string {
-  const bottom = `${((edge - rowTop) / FOLDER_ROW_SLOT) * 100}%`;
+function clipAtEdge(rowTop: number, edge: number, rowSlot: number): string {
+  const bottom = `${((edge - rowTop) / rowSlot) * 100}%`;
   return `polygon(0% 0%, 100% 0%, 100% ${bottom}, 0% ${bottom})`;
 }
 
 function animateEnter(
   element: HTMLElement,
-  geometry: { after: number; before: number; edge: BranchEdge },
+  geometry: {
+    after: number;
+    before: number;
+    edge: BranchEdge;
+    rowSlot: number;
+  },
   opacity: number,
   timing: MotionTiming,
   reduce: boolean,
 ): void {
-  const { after, before, edge } = geometry;
+  const { after, before, edge, rowSlot } = geometry;
   if (!reduce) animateMove(element, before - after, timing);
   const animation = element.animate(
     reduce
       ? [{ opacity }, { opacity: 1 }]
       : [
           {
-            clipPath: clipAtEdge(before, edge.before),
+            clipPath: clipAtEdge(before, edge.before, rowSlot),
             opacity,
           },
           {
-            clipPath: clipAtEdge(after, edge.after),
+            clipPath: clipAtEdge(after, edge.after, rowSlot),
             opacity: 1,
           },
         ],
@@ -247,6 +254,7 @@ function animateExit(
   clone: ExitClone,
   parentDelta: number,
   edge: BranchEdge,
+  rowSlot: number,
   timing: MotionTiming,
 ): void {
   const placed = clone.node.getBoundingClientRect().top;
@@ -255,12 +263,12 @@ function animateExit(
     clone,
     [
       {
-        clipPath: clipAtEdge(clone.top, edge.before),
+        clipPath: clipAtEdge(clone.top, edge.before, rowSlot),
         opacity: clone.opacity,
         translate: `0px ${clone.top - placed}px`,
       },
       {
-        clipPath: clipAtEdge(after, edge.after),
+        clipPath: clipAtEdge(after, edge.after, rowSlot),
         opacity: 0,
         translate: `0px ${after - placed}px`,
       },
@@ -330,6 +338,7 @@ export function useFolderRowMotion({
   collapsed,
   folderRows,
   rootRef,
+  rowSlot,
   rowWindow,
   rows,
 }: UseFolderRowMotionInput) {
@@ -349,6 +358,7 @@ export function useFolderRowMotion({
     collapsed,
     folderRows,
     mountedWindow: motionRowWindow,
+    rowSlot,
     rows,
     virtualWindow: rowWindow,
   });
@@ -389,7 +399,7 @@ export function useFolderRowMotion({
         top:
           pushedTops.get(row.folder.id) ??
           element?.getBoundingClientRect().top ??
-          parentTop + (index - parentIndex) * FOLDER_ROW_SLOT,
+          parentTop + (index - parentIndex) * current.rowSlot,
       });
     }
 
@@ -439,7 +449,7 @@ export function useFolderRowMotion({
       const currentWindow = current.mountedWindow;
       /** Growing by every revealed row would mount a whole large branch at once, so the window grows by at most its own size, or a screenful when the list ends inside it; mounted rows pushed past it slide out as inert snapshots. */
       const { first: firstRow, last: lastRow } = current.virtualWindow;
-      const screenful = Math.ceil(window.innerHeight / FOLDER_ROW_SLOT);
+      const screenful = Math.ceil(window.innerHeight / current.rowSlot);
       const reachesEnd = lastRow >= current.rows.length;
       pushRows = Math.min(
         revealedRows,
@@ -482,7 +492,7 @@ export function useFolderRowMotion({
       listHeight,
       parentTop,
       partial,
-      pushDelta: pushRows * FOLDER_ROW_SLOT,
+      pushDelta: pushRows * current.rowSlot,
       pushedClones,
       rows: geometries,
       scrollTop,
@@ -494,6 +504,7 @@ export function useFolderRowMotion({
       collapsed,
       folderRows,
       mountedWindow: motionRowWindow,
+      rowSlot,
       rows,
       virtualWindow: rowWindow,
     };
@@ -515,7 +526,7 @@ export function useFolderRowMotion({
     }
 
     const reduce = reducedMotion();
-    const listHeight = rows.length * FOLDER_ROW_SLOT;
+    const listHeight = rows.length * rowSlot;
     if (!reduce) {
       animateHeight(spacer, pending.listHeight, listHeight, timing);
       /** Layout read since the commit clamps the scroll to the shorter list, and rows measured there would jump back by that much. */
@@ -556,7 +567,13 @@ export function useFolderRowMotion({
       const before = captured?.top ?? after - parentDelta;
       if (revealing) {
         const opacity = pending.partial.get(id) ?? 0;
-        animateEnter(element, { after, before, edge }, opacity, timing, reduce);
+        animateEnter(
+          element,
+          { after, before, edge, rowSlot },
+          opacity,
+          timing,
+          reduce,
+        );
         continue;
       }
       if (!captured) continue;
@@ -573,7 +590,7 @@ export function useFolderRowMotion({
       return;
     }
     for (const clone of pending.exitClones) {
-      animateExit(clone, parentDelta, exitEdge, timing);
+      animateExit(clone, parentDelta, exitEdge, rowSlot, timing);
     }
   });
 
