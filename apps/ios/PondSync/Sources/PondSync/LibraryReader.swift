@@ -59,33 +59,48 @@ public actor LibraryReader {
     try state.meta("name:\(device)") ?? String(device.prefix(6))
   }
 
-  /// Reads what's new from every device and returns the paths whose heads moved.
+  /// Reads what's new from every device and returns the paths whose heads moved, with any an
+  /// earlier refresh didn't get to index.
   @discardableResult
   public func pull() async throws -> Set<String> {
-    let previous = try state.heads("tags.json")
+    var changed = try state.unindexed()
+    /// The catalog the index was made with. It moves only once the Saves a rename touches are recorded.
+    if try state.meta("indexedTags") == nil { try setList("indexedTags", try state.heads("tags.json")) }
+    let previous = try decodeList(try state.meta("indexedTags"))
     let found = try await remote.listFolders(RemoteKeys.devices)
-    let known = try decodeDevices(try state.meta("devices"))
+    let known = try decodeList(try state.meta("devices"))
     let devices = Array(Set(known).union(found)).sorted()
-    try state.setMeta("devices", String(decoding: try JSONEncoder().encode(devices), as: UTF8.self))
-    var changed = Set<String>()
+    try setList("devices", devices)
     for device in devices {
       guard let head: Head = try await readSealed(RemoteKeys.head(device)),
         head.seq > (try state.cursor(device))
       else { continue }
       changed.formUnion(try await readDevice(device, head: head))
     }
-    if changed.contains("tags.json") {
+    let catalog = try state.heads("tags.json")
+    if catalog != previous {
       changed.formUnion(try state.conflictedPaths().filter(Self.isSaveInfo))
     }
-    try await backfill(changed)
-    if changed.contains("tags.json") {
-      let before = try await tagCatalog(previous)?.names ?? [:]
-      let after = try await tagCatalog()?.names ?? [:]
-      let ids = Set(before.keys).union(after.keys).filter { id in
-        guard let old = before[id], let new = after[id] else { return true }
-        return !old.utf8.elementsEqual(new.utf8)
+    do {
+      try await backfill(changed)
+      if catalog != previous {
+        let before = try await tagCatalog(previous)?.names ?? [:]
+        let after = try await tagCatalog()?.names ?? [:]
+        let ids = Set(before.keys).union(after.keys).filter { id in
+          guard let old = before[id], let new = after[id] else { return true }
+          return !old.utf8.elementsEqual(new.utf8)
+        }
+        if !ids.isEmpty { changed.formUnion(try state.pathsWithTagIDs(ids).filter(Self.isSaveInfo)) }
       }
-      if !ids.isEmpty { changed.formUnion(try state.pathsWithTagIDs(ids).filter(Self.isSaveInfo)) }
+      try state.transaction {
+        try state.addUnindexed(changed)
+        if catalog != previous { try setList("indexedTags", catalog) }
+      }
+    } catch let error where !SyncError.stopsReading(error) {
+      /// An old log or a catalog that can't be read holds back only the conflicts that need it.
+      /// They stay unindexed, so the next pull tries again.
+      try state.addUnindexed(changed)
+      changed = try changed.filter { try state.heads($0).count < 2 }
     }
     try state.setMeta("pulledAt", ISO8601DateFormatter().string(from: Date()))
     return changed
@@ -224,6 +239,7 @@ public actor LibraryReader {
       }
       try state.transaction {
         for entry in snapshot.entries { try take(entry, from: device, into: &changed) }
+        try state.addUnindexed(changed)
         try state.setCursor(device, snapshot.seq)
         try state.setMeta("chain:\(device)", snapshot.last)
         try state.setMeta("skipped:\(device)", String(snapshot.seq))
@@ -235,7 +251,10 @@ public actor LibraryReader {
     var found = Set<String>()
     try await readLog(device, from: cursor + 1, to: head.seq, chain: chain, end: head.last) {
       batch, hash in
-      for entry in batch.entries { try take(entry, from: device, into: &found) }
+      var moved = Set<String>()
+      for entry in batch.entries { try take(entry, from: device, into: &moved) }
+      try state.addUnindexed(moved)
+      found.formUnion(moved)
       try state.setCursor(device, batch.seq)
       try state.setMeta("chain:\(device)", hash)
     }
@@ -266,7 +285,11 @@ public actor LibraryReader {
     }
   }
 
-  private func decodeDevices(_ text: String?) throws -> [String] {
+  private func setList(_ key: String, _ list: [String]) throws {
+    try state.setMeta(key, String(decoding: try JSONEncoder().encode(list), as: UTF8.self))
+  }
+
+  private func decodeList(_ text: String?) throws -> [String] {
     guard let text else { return [] }
     return (try? JSONDecoder().decode([String].self, from: Data(text.utf8))) ?? []
   }

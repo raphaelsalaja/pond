@@ -199,5 +199,39 @@ final class SQLiteState: StateStore, @unchecked Sendable {
     try db.run("INSERT OR REPLACE INTO cursors (device, seq) VALUES (?, ?)", [.text(device), .integer(seq)])
   }
 
+  /// One `meta` row per path, so adding or clearing a path never rewrites the others. Its value is
+  /// empty, or when the path last failed to be read, in milliseconds.
+  private static let unindexedKey = "unindexed:"
+
+  func unindexed() throws -> Set<String> {
+    let rows = try db.rows("SELECT key FROM meta WHERE key >= 'unindexed:' AND key < 'unindexed;'")
+    return Set(rows.compactMap { $0.first?.text?.dropFirst(Self.unindexedKey.count) }.map { String($0) })
+  }
+
+  func addUnindexed(_ paths: Set<String>) throws {
+    guard !paths.isEmpty, try meta("indexed") == "1" else { return }
+    try transaction {
+      for path in paths {
+        try db.run("INSERT OR IGNORE INTO meta (key, value) VALUES (?, '')", [.text(Self.unindexedKey + path)])
+      }
+    }
+  }
+
+  func markUnreadable(_ path: String) throws {
+    try setMeta(Self.unindexedKey + path, String(Int(Date().timeIntervalSince1970 * 1000)))
+  }
+
+  func unreadable() throws -> [String] {
+    let rows = try db.rows(
+      "SELECT key FROM meta WHERE key >= 'unindexed:' AND key < 'unindexed;' AND value <> '' ORDER BY CAST(value AS INTEGER), key")
+    return rows.compactMap { $0.first?.text?.dropFirst(Self.unindexedKey.count) }.map { String($0) }
+  }
+
+  func clearUnindexed(_ paths: Set<String>) throws {
+    try transaction {
+      for path in paths { try db.run("DELETE FROM meta WHERE key = ?", [.text(Self.unindexedKey + path)]) }
+    }
+  }
+
   func transaction<T>(_ run: () throws -> T) throws -> T { try db.transaction(run) }
 }
