@@ -330,6 +330,16 @@ async function writeLinuxRuntime(resourcesDirectory, options = {}) {
   await mkdir(binaryDirectory, { recursive: true });
   await writeFile(path.join(binaryDirectory, "ffmpeg"), "binary");
   await writeFile(path.join(binaryDirectory, "ffprobe"), "binary");
+  await mkdir(path.join(binaryDirectory, "static"), { recursive: true });
+  await writeFile(path.join(binaryDirectory, "static", "ffmpeg"), "binary");
+  await writeFile(path.join(binaryDirectory, "static", "ffprobe"), "binary");
+  if (options.gconv !== false) {
+    await mkdir(path.join(binaryDirectory, "gconv"), { recursive: true });
+    await writeFile(
+      path.join(binaryDirectory, "gconv", "gconv-modules"),
+      "text",
+    );
+  }
   if (options.nativeHost !== false) {
     await writeFile(path.join(binaryDirectory, "pond-native-host"), "binary");
   }
@@ -397,6 +407,19 @@ void test("rejects a Linux package without its native-host executable", async ()
     await assert.rejects(
       verify(buildContext(appOutDir, "linux")),
       /missing bundled pond-native-host/,
+    );
+  });
+});
+
+void test("rejects a Linux package whose ffmpeg would crash on MPEG-TS files", async () => {
+  await withTemporaryDirectory(async (appOutDir) => {
+    await writeLinuxRuntime(path.join(appOutDir, "resources"), {
+      gconv: false,
+    });
+
+    await assert.rejects(
+      verify(buildContext(appOutDir, "linux")),
+      /missing bundled gconv-modules/,
     );
   });
 });

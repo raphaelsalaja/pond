@@ -66,6 +66,15 @@ async function verify(
   );
   assertPresent(ffmpegPath, "ffmpeg");
   assertPresent(ffprobePath, "ffprobe");
+  if (platform === "linux") {
+    for (const file of ["static/ffmpeg", "static/ffprobe"]) {
+      assertPresent(nodePath.join(resourcesDir, "bin", file), file);
+    }
+    assertPresent(
+      nodePath.join(resourcesDir, "bin", "gconv", "gconv-modules"),
+      "gconv-modules, without which ffmpeg crashes on MPEG-TS files",
+    );
+  }
   // Another OS can't run it, and Rosetta's first launch of another arch outlasts
   // the timeout, so verifyMacSlices covers cross-arch Mac builds instead.
   const runnable = arch === process.arch || arch === "universal";
