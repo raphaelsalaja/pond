@@ -1,7 +1,13 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { Tensor } from "@huggingface/transformers";
 import { z } from "zod";
+import { PATCH_VALUES } from "../../../shared/embedding-contracts";
+import type {
+  EmbeddingFrame,
+  EmbeddingMedia,
+} from "../../../shared/embedding-contracts";
 import {
   EMBEDDING_TOKEN_MAX_LENGTH,
   normalizedEmbeddingVector,
@@ -11,14 +17,15 @@ import { replaceFile } from "../../lib/atomic-file";
 import { compileTokenizer, openTokenizer } from "../embedding-tokenizer";
 import type { EmbeddingTokenizer } from "../embedding-tokenizer";
 import type { PinnedModelFile } from "../model-download";
+import type { EmbeddingInput } from "./contract";
 
 const EMBEDDING_MODEL_DTYPE = "q4";
 
 export type EmbeddingEncoder = "vision" | "audio";
 
-export interface EmbeddingTextModel {
-  /** The unit vector of a text that already carries its task prompt. */
-  embed(text: string): Promise<Array<number>>;
+export interface EmbeddingModel {
+  /** The unit vector of a text, picture, video or sound. */
+  embed(input: EmbeddingInput): Promise<Array<number>>;
   dispose(): Promise<void>;
 }
 
@@ -87,13 +94,67 @@ export const EMBEDDING_ENCODER_FILES = {
 /** Made from the pinned tokenizer.json. A new layout in `embedding-tokenizer.ts` needs a new name here. */
 export const COMPILED_TOKENIZER_FILE = "tokenizer.sqlite";
 
-const SentenceEmbeddingSchema = z.object({
-  sentence_embedding: z.object({ data: z.instanceof(Float32Array) }),
+const OutputSchema = z.record(
+  z.string(),
+  z.object({
+    data: z.instanceof(Float32Array),
+    dims: z.array(z.number()),
+  }),
+);
+type ModelOutput = z.infer<typeof OutputSchema>[string];
+
+const ProcessorConfigSchema = z.object({
+  feature_extractor: z.record(z.string(), z.json()),
 });
+
+/** The tokens the model was trained to see around and in place of each kind of media. */
+const MEDIA_TOKENS = {
+  image: { start: "<|image>", item: "<|image|>", end: "<image|>" },
+  video: { start: "<|image>", item: "<|video|>", end: "<image|>" },
+  audio: { start: "<|audio>", item: "<|audio|>", end: "<audio|>" },
+} as const;
+
+/** The encoder's scratch space on the GPU grows with every frame in a run. It reads each frame on its own, so this never changes the vectors. */
+const FRAMES_PER_RUN = 2;
+const FEATURE_WIDTH = 512;
+
+export function mediaEncoder({ kind }: EmbeddingMedia): EmbeddingEncoder {
+  return kind === "audio" ? "audio" : "vision";
+}
+
+/** The prompt that holds one placeholder for each piece an encoder made. Every frame is a block of its own. */
+export function mediaPrompt(
+  kind: EmbeddingMedia["kind"],
+  pieces: number,
+  blocks: number,
+): string {
+  const perBlock = pieces / blocks;
+  if (!Number.isInteger(perBlock) || perBlock === 0) {
+    throw new Error(
+      `[embedding-gemma] ${pieces} pieces do not fill ${blocks} ${kind} blocks`,
+    );
+  }
+  const { start, item, end } = MEDIA_TOKENS[kind];
+  return `${start}${item.repeat(perBlock)}${end}`.repeat(blocks);
+}
+
+/** The encoder reads colours from 0 to 1. Multiplying is what the model's own preprocessing does, to the last bit. */
+export function scaledColours(
+  frames: ReadonlyArray<EmbeddingFrame>,
+): Float32Array {
+  const scaled = new Float32Array(
+    frames.reduce((length, { pixels }) => length + pixels.length, 0),
+  );
+  let at = 0;
+  for (const { pixels } of frames) {
+    for (const value of pixels) scaled[at++] = value * (1 / 255);
+  }
+  return scaled;
+}
 
 export async function openEmbeddingTextModel(
   root: string,
-): Promise<EmbeddingTextModel> {
+): Promise<EmbeddingModel> {
   const tokenizerPath = join(root, COMPILED_TOKENIZER_FILE);
   /** Only the first load gets here without the file, and it holds the cache lock. */
   if (!existsSync(tokenizerPath)) {
@@ -113,17 +174,24 @@ export async function openEmbeddingTextModel(
 async function openModelWith(
   tokenizer: EmbeddingTokenizer,
   root: string,
-): Promise<EmbeddingTextModel> {
-  const { AutoConfig, AutoModel, Tensor, env } =
-    await import("@huggingface/transformers");
+): Promise<EmbeddingModel> {
+  const {
+    AutoConfig,
+    Gemma4AudioFeatureExtractor,
+    PreTrainedModel,
+    Tensor,
+    env,
+  } = await import("@huggingface/transformers");
   env.allowLocalModels = false;
   env.useCustomCache = true;
   /** The library's own cache starts reading a file as soon as it finds it, which holds all of the weights in memory although ONNX Runtime only needs their path. */
   env.customCache = {
     async match(request: string): Promise<Response | string | undefined> {
-      const known = EMBEDDING_MODEL_FILES.find(({ file }) =>
-        request.endsWith(`/${file}`),
-      );
+      const known = [
+        ...EMBEDDING_MODEL_FILES,
+        ...EMBEDDING_ENCODER_FILES.vision,
+        ...EMBEDDING_ENCODER_FILES.audio,
+      ].find(({ file }) => request.endsWith(`/${file}`));
       if (!known) return undefined;
       const path = join(root, known.file);
       return known.file.endsWith(".json")
@@ -132,37 +200,164 @@ async function openModelWith(
     },
     put: () => Promise.resolve(),
   };
+  const AudioInputsSchema = z.object({
+    input_features: z.instanceof(Tensor),
+    input_features_mask: z.instanceof(Tensor),
+  });
   const options = { revision: EMBEDDING_MODEL.revision };
   const config = await AutoConfig.from_pretrained(EMBEDDING_MODEL.id, options);
-  Object.assign(config, { audio_config: null, vision_config: null });
-  const model = await AutoModel.from_pretrained(EMBEDDING_MODEL.id, {
-    ...options,
-    config,
-    device: "cpu",
-    dtype: EMBEDDING_MODEL_DTYPE,
-    /** ONNX Runtime's own memory pool doubles whenever it grows. Two long inputs take it past the largest block Chromium lets a process have, which ends the process. */
-    session_options: { enableCpuMemArena: false },
-  });
-  return {
-    async embed(text) {
-      /** Cutting the end token off with the rest matches how every stored vector was made. */
-      const ids = tokenizer.encode(text).slice(0, EMBEDDING_TOKEN_MAX_LENGTH);
-      const dims = [1, ids.length];
-      const output = SentenceEmbeddingSchema.parse(
-        await model({
-          input_ids: new Tensor("int64", BigInt64Array.from(ids, BigInt), dims),
-          attention_mask: new Tensor(
-            "int64",
-            new BigInt64Array(ids.length).fill(1n),
-            dims,
-          ),
-        }),
+  /** A custom model is one ONNX file run as it is, so the encoders aren't opened with the text model. */
+  config.model_type = "custom";
+
+  async function openPart(file: string, device: "cpu" | "webgpu") {
+    const part = await PreTrainedModel.from_pretrained(EMBEDDING_MODEL.id, {
+      ...options,
+      config,
+      device,
+      dtype: EMBEDDING_MODEL_DTYPE,
+      model_file_name: file,
+      /** ONNX Runtime's own memory pool doubles whenever it grows. Two long inputs take it past the largest block Chromium lets a process have, which ends the process. */
+      session_options: { enableCpuMemArena: false },
+    });
+    return {
+      async run(
+        inputs: Record<string, Tensor>,
+        output: string,
+      ): Promise<ModelOutput> {
+        const result = OutputSchema.parse(await part(inputs))[output];
+        if (!result) throw new Error(`[embedding-gemma] ${file} gave nothing`);
+        return result;
+      },
+      dispose: () => part.dispose(),
+    };
+  }
+  type Part = Awaited<ReturnType<typeof openPart>>;
+
+  const text = await openPart("model", "cpu");
+  const encoders = new Map<EmbeddingEncoder, Promise<Part>>();
+
+  /** An encoder takes seconds for each picture on the CPU, so that is only for a Mac whose GPU can't run it. */
+  function encoder(name: EmbeddingEncoder): Promise<Part> {
+    const open = encoders.get(name);
+    if (open) return open;
+    const file = `${name}_encoder`;
+    const opening = openPart(file, "webgpu").catch((cause: unknown) => {
+      process.stderr.write(`${file} can't use the GPU: ${String(cause)}\n`);
+      return openPart(file, "cpu");
+    });
+    encoders.set(name, opening);
+    opening.catch(() => encoders.delete(name));
+    return opening;
+  }
+
+  async function encodeFrames(
+    frames: ReadonlyArray<EmbeddingFrame>,
+  ): Promise<Float32Array> {
+    const vision = await encoder("vision");
+    const patches = (frames[0]?.positions.length ?? 0) / 2;
+    const parts: Array<Float32Array> = [];
+    for (let at = 0; at < frames.length; at += FRAMES_PER_RUN) {
+      const run = frames.slice(at, at + FRAMES_PER_RUN);
+      const positions = new BigInt64Array(run.length * patches * 2);
+      for (const [index, frame] of run.entries()) {
+        positions.set(frame.positions, index * patches * 2);
+      }
+      const { data } = await vision.run(
+        {
+          pixel_values: new Tensor("float32", scaledColours(run), [
+            run.length,
+            patches,
+            PATCH_VALUES,
+          ]),
+          pixel_position_ids: new Tensor("int64", positions, [
+            run.length,
+            patches,
+            2,
+          ]),
+        },
+        "image_features",
       );
-      return normalizedEmbeddingVector(output.sentence_embedding.data);
+      parts.push(data);
+    }
+    const all = new Float32Array(
+      parts.reduce((length, part) => length + part.length, 0),
+    );
+    let at = 0;
+    for (const part of parts) {
+      all.set(part, at);
+      at += part.length;
+    }
+    return all;
+  }
+
+  async function encodeSound(samples: Float32Array): Promise<Float32Array> {
+    const audio = await encoder("audio");
+    const { feature_extractor } = ProcessorConfigSchema.parse(
+      JSON.parse(await readFile(join(root, "processor_config.json"), "utf8")),
+    );
+    const extract = new Gemma4AudioFeatureExtractor(feature_extractor);
+    const inputs = AudioInputsSchema.parse(await extract(samples));
+    return (await audio.run(inputs, "audio_features")).data;
+  }
+
+  async function vectorOf(
+    ids: ReadonlyArray<number>,
+    kind: EmbeddingInput["kind"],
+    features: Float32Array,
+  ): Promise<Array<number>> {
+    const dims = [1, ids.length];
+    /** The model always takes all three kinds, with no rows for the ones an input lacks. */
+    const rows = (of: EmbeddingMedia["kind"]) => {
+      const data = of === kind ? features : new Float32Array(0);
+      return new Tensor("float32", data, [
+        data.length / FEATURE_WIDTH,
+        FEATURE_WIDTH,
+      ]);
+    };
+    const { data } = await text.run(
+      {
+        input_ids: new Tensor("int64", BigInt64Array.from(ids, BigInt), dims),
+        attention_mask: new Tensor(
+          "int64",
+          new BigInt64Array(ids.length).fill(1n),
+          dims,
+        ),
+        image_features: rows("image"),
+        video_features: rows("video"),
+        audio_features: rows("audio"),
+      },
+      "sentence_embedding",
+    );
+    return normalizedEmbeddingVector(data);
+  }
+
+  return {
+    async embed(input) {
+      if (input.kind === "text") {
+        /** Cutting the end token off with the rest matches how every stored vector was made. */
+        const ids = tokenizer
+          .encode(input.text)
+          .slice(0, EMBEDDING_TOKEN_MAX_LENGTH);
+        return vectorOf(ids, "text", new Float32Array(0));
+      }
+      const features =
+        input.kind === "audio"
+          ? await encodeSound(input.samples)
+          : await encodeFrames(input.frames);
+      const prompt = mediaPrompt(
+        input.kind,
+        features.length / FEATURE_WIDTH,
+        input.kind === "audio" ? 1 : input.frames.length,
+      );
+      return vectorOf(tokenizer.encode(prompt), input.kind, features);
     },
     dispose: async () => {
       tokenizer.close();
-      await model.dispose();
+      await text.dispose();
+      for (const opening of encoders.values()) {
+        const part = await opening.catch(() => null);
+        await part?.dispose();
+      }
     },
   };
 }

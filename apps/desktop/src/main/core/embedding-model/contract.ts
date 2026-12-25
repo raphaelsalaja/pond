@@ -1,10 +1,18 @@
 import { z } from "zod";
+import { EmbeddingMediaSchema } from "../../../shared/embedding-contracts";
 
-/** A null text only opens the model, so a damaged file fails before anything waits on a search. */
+/** Text already carries its task prompt. */
+const EmbeddingInputSchema = z.union([
+  z.object({ kind: z.literal("text"), text: z.string() }),
+  EmbeddingMediaSchema,
+]);
+export type EmbeddingInput = z.infer<typeof EmbeddingInputSchema>;
+
+/** A null input only opens the model, so a damaged file fails before anything waits on a search. */
 export const EmbeddingRequestSchema = z.object({
   id: z.number(),
   root: z.string().min(1),
-  text: z.string().nullable(),
+  input: EmbeddingInputSchema.nullable(),
 });
 export type EmbeddingRequest = z.infer<typeof EmbeddingRequestSchema>;
 

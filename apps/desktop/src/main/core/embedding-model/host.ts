@@ -7,7 +7,7 @@ import { EmbeddingResponseSchema } from "./contract";
 import { openModelProcess } from "./host-core";
 import type { EmbeddingProcess } from "./host-core";
 import { openEmbeddingTextModel } from "./model";
-import type { EmbeddingTextModel } from "./model";
+import type { EmbeddingModel } from "./model";
 
 function spawn(processes: typeof utilityProcess): EmbeddingProcess {
   const child = processes.fork(resolveMainOut("embedding-worker.js"), [], {
@@ -35,7 +35,7 @@ function spawn(processes: typeof utilityProcess): EmbeddingProcess {
 }
 
 /** In main where there is no utility process, and on Linux, where `sharp`, which the model's library loads, isn't safe in one. */
-export function openTextModel(root: string): Promise<EmbeddingTextModel> {
+export function openTextModel(root: string): Promise<EmbeddingModel> {
   const { app, utilityProcess } = electronApi;
   return app?.isReady() && utilityProcess && !runsQueueWorkerInProcess()
     ? openModelProcess(() => spawn(utilityProcess), root)

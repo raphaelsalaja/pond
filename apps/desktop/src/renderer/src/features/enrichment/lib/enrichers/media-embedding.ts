@@ -1,4 +1,5 @@
 import type { RawImage } from "@huggingface/transformers";
+import { MAX_EMBEDDING_AUDIO_SAMPLES } from "@shared/embedding-contracts";
 import {
   mediaEmbeddingVersion,
   normalizedEmbeddingVector,
@@ -19,7 +20,6 @@ import {
   vectorAesthetic,
 } from "../clip";
 import { loadImage, representativeImageUrl } from "../image";
-import { MAX_EMBEDDING_AUDIO_SAMPLES } from "../inference-client";
 import type { VideoEmbeddingFrame } from "../inference-client";
 import type { Enricher } from "../types";
 import { decodeMono16k } from "../whisper";

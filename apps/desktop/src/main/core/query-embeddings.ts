@@ -3,7 +3,10 @@ import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { MediaType, Prefs } from "@pond/schema/db";
 import log from "electron-log/main.js";
-import type { EmbeddingFilePiece } from "../../shared/embedding-contracts";
+import type {
+  EmbeddingFilePiece,
+  EmbeddingMedia,
+} from "../../shared/embedding-contracts";
 import {
   embeddingCodeQuery,
   embeddingDocument,
@@ -22,8 +25,9 @@ import {
   COMPILED_TOKENIZER_FILE,
   EMBEDDING_ENCODER_FILES,
   EMBEDDING_MODEL_FILES,
+  mediaEncoder,
 } from "./embedding-model/model";
-import type { EmbeddingTextModel } from "./embedding-model/model";
+import type { EmbeddingEncoder, EmbeddingModel } from "./embedding-model/model";
 import { withFileLock } from "./file-lock";
 import type { MemoryEmbedder } from "./memory/memory-index";
 import {
@@ -192,8 +196,8 @@ export async function embeddingModelCacheComplete(
   );
 }
 
-const embeddingText = createIdleResource<EmbeddingTextModel>({
-  load: loadEmbeddingTextModel,
+const embeddingModel = createIdleResource<EmbeddingModel>({
+  load: loadEmbeddingModel,
   idleMs: EMBEDDING_IDLE_MS,
   schedule: (run, ms) => {
     const timer = setTimeout(run, ms);
@@ -205,7 +209,7 @@ const embeddingText = createIdleResource<EmbeddingTextModel>({
 /** ONNX Runtime has no build for Intel Macs, so there the model would be downloaded and never open. */
 const TEXT_MODEL_RUNS = process.platform !== "darwin" || process.arch !== "x64";
 
-async function loadEmbeddingTextModel(): Promise<EmbeddingTextModel> {
+async function loadEmbeddingModel(): Promise<EmbeddingModel> {
   if (!TEXT_MODEL_RUNS) {
     throw new Error("[embedding-gemma] the model doesn't run on Intel Macs");
   }
@@ -368,8 +372,11 @@ export async function encodeQueryEmbeddings(
   if (!channels.text && !channels.media) return {};
 
   const vector = await raceEmbeddingBudget(
-    embeddingText.use((model) =>
-      model.embed(embeddingQueryText(task, trimmed)),
+    embeddingModel.use((model) =>
+      model.embed({
+        kind: "text",
+        text: embeddingQueryText(task, trimmed),
+      }),
     ),
     QUERY_EMBEDDING_BUDGET_MS,
   );
@@ -472,13 +479,47 @@ export async function memoryEmbedder(): Promise<MemoryEmbedder | null> {
   };
 }
 
-async function embedTexts(
+/**
+ * Whether Saves are read by the model's own process instead of the window's worker. It takes the
+ * GPU to read pictures fast enough, and only the ONNX Runtime for Apple silicon has been tried on it.
+ */
+export const INDEXES_IN_MODEL_PROCESS =
+  process.platform === "darwin" && process.arch === "arm64";
+
+/** The files each encoder needs, checked once in a session because hashing them takes a moment. */
+const encoderFiles = new Map<EmbeddingEncoder, Promise<void>>();
+
+function ensureEncoderFiles(encoder: EmbeddingEncoder): Promise<void> {
+  const known = encoderFiles.get(encoder);
+  if (known) return known;
+  const root = modelRevisionCacheDir(
+    modelCacheDir(appDataRoot()),
+    EMBEDDING_MODEL,
+  );
+  const checking = withEmbeddingFilesLock(() =>
+    ensureEmbeddingFiles(root, EMBEDDING_ENCODER_FILES[encoder]),
+  );
+  encoderFiles.set(encoder, checking);
+  checking.catch(() => encoderFiles.delete(encoder));
+  return checking;
+}
+
+export async function embedMediaForIndex(
+  media: EmbeddingMedia,
+): Promise<Array<number>> {
+  await ensureEncoderFiles(mediaEncoder(media));
+  return embeddingModel.use((model) => model.embed(media));
+}
+
+export async function embedTexts(
   texts: ReadonlyArray<string>,
 ): Promise<Array<Array<number>>> {
   if (texts.length === 0) return [];
-  return embeddingText.use(async (model) => {
+  return embeddingModel.use(async (model) => {
     const vectors: Array<Array<number>> = [];
-    for (const text of texts) vectors.push(await model.embed(text));
+    for (const text of texts) {
+      vectors.push(await model.embed({ kind: "text", text }));
+    }
     return vectors;
   });
 }

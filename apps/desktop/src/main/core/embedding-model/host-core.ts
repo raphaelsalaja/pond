@@ -1,5 +1,5 @@
 import type { EmbeddingRequest, EmbeddingResponse } from "./contract";
-import type { EmbeddingTextModel } from "./model";
+import type { EmbeddingModel } from "./model";
 
 export interface EmbeddingProcess {
   onMessage: (listener: (response: EmbeddingResponse) => void) => void;
@@ -8,21 +8,40 @@ export interface EmbeddingProcess {
   kill: () => void;
 }
 
-/** Opens the model in its own process. If that process ends, the next text starts another one. */
+const CHECK_MS = 10_000;
+/** The longest answer, a batch of video without a GPU, takes about twelve seconds, so a process silent for this many checks is stuck. They are counted, not timed, because a computer that slept made none. */
+const STUCK_CHECKS = 12;
+
+/** Opens the model in its own process. If that process ends or gets stuck, the next input starts another one. */
 export async function openModelProcess(
   spawn: () => EmbeddingProcess,
   root: string,
-): Promise<EmbeddingTextModel> {
+): Promise<EmbeddingModel> {
   const waiting = new Map<number, PromiseWithResolvers<Array<number>>>();
   let child: EmbeddingProcess | null = null;
   let disposed = false;
   let nextId = 1;
+  let checks: ReturnType<typeof setInterval> | null = null;
+
+  /** Starts over on any answer, which proves the process is alive however long its queue is. */
+  function watch(watched: EmbeddingProcess): void {
+    if (checks) clearInterval(checks);
+    checks = null;
+    if (waiting.size === 0) return;
+    let silent = 0;
+    checks = setInterval(() => {
+      silent += 1;
+      if (silent >= STUCK_CHECKS) watched.kill();
+    }, CHECK_MS);
+    checks.unref();
+  }
 
   function start(): EmbeddingProcess {
     const started = spawn();
     started.onMessage((response) => {
       const request = waiting.get(response.id);
       waiting.delete(response.id);
+      watch(started);
       if (response.ok) request?.resolve(response.vector);
       else request?.reject(new Error(response.error));
     });
@@ -34,11 +53,12 @@ export async function openModelProcess(
         );
       }
       waiting.clear();
+      watch(started);
     });
     return started;
   }
 
-  function ask(text: string | null): Promise<Array<number>> {
+  function ask(input: EmbeddingRequest["input"]): Promise<Array<number>> {
     if (disposed) {
       return Promise.reject(new Error("[embedding-gemma] the model is closed"));
     }
@@ -46,7 +66,8 @@ export async function openModelProcess(
     const id = nextId++;
     const request = Promise.withResolvers<Array<number>>();
     waiting.set(id, request);
-    child.postMessage({ id, root, text });
+    if (waiting.size === 1) watch(child);
+    child.postMessage({ id, root, input });
     return request.promise;
   }
 

@@ -5,17 +5,15 @@ import {
   IMAGE_MODEL,
   TRANSCRIPTION_MODEL,
 } from "@shared/on-device-models";
+import { embeddingFrames } from "./embedding-frames";
 import {
-  coreClipAesthetic,
   coreClipImage,
   coreEmbedAudio,
-  coreEmbedText,
   coreEmbedTexts,
   coreEmbedVideoFrames,
   coreFlorence,
   coreSensitiveContent,
   coreTranscribe,
-  coreVectorAesthetic,
   disposeInferenceModels,
 } from "./inference-core";
 import type {
@@ -57,25 +55,24 @@ async function handle(
       const vec = await coreClipImage(toRawImage(req.image));
       return { result: vec, transfer: [vec.buffer] };
     }
-    case "clipAesthetic":
+    case "embeddingFrames": {
+      const frames = await embeddingFrames(
+        req.images.map(toRawImage),
+        req.kind,
+      );
       return {
-        result: await coreClipAesthetic(toRawImage(req.image), req.labels),
-        transfer: [],
+        result: frames,
+        transfer: frames.flatMap(({ pixels, positions }) => [
+          pixels.buffer,
+          positions.buffer,
+        ]),
       };
-    case "vectorAesthetic":
-      return {
-        result: await coreVectorAesthetic(req.vector, req.labels),
-        transfer: [],
-      };
+    }
     case "sensitiveContent":
       return {
         result: await coreSensitiveContent(req.images.map(toRawImage)),
         transfer: [],
       };
-    case "embedText": {
-      const vec = await coreEmbedText(req.text);
-      return { result: vec, transfer: [vec.buffer] };
-    }
     case "embedTexts": {
       const vecs = await coreEmbedTexts(req.texts);
       return { result: vecs, transfer: vecs.map((v) => v.buffer) };

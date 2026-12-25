@@ -28,8 +28,6 @@ import {
 import { z } from "zod";
 import { pickDevice } from "@/features/enrichment/lib/inference-device";
 import { fetchModelFile } from "@/features/enrichment/lib/model-cache";
-import { unitCosine } from "@/shared/lib/vector";
-import { createClassificationLabelCache } from "./classification-label-cache";
 import { createEmbeddingProfileCache } from "./embedding-profile";
 import type {
   EmbeddingProfile,
@@ -228,7 +226,6 @@ async function loadEmbeddingBundle(
 }
 
 const embeddingProfiles = createEmbeddingProfileCache(loadEmbeddingBundle);
-const classificationLabels = createClassificationLabelCache(coreEmbedTexts);
 
 const EmbeddingRowsSchema = z.array(z.array(z.number()));
 
@@ -289,47 +286,11 @@ export async function coreClipImage(image: RawImage): Promise<Float32Array> {
   });
 }
 
-export async function coreClipAesthetic(
-  image: RawImage,
-  labels: Array<string>,
-): Promise<Array<string>> {
-  return coreVectorAesthetic(await coreClipImage(image), labels);
-}
-
-/** The labels closest to a vector the image model already made. */
-export async function coreVectorAesthetic(
-  imageVector: Float32Array,
-  labels: Array<string>,
-  threshold = 0.2,
-  topN = 3,
-): Promise<Array<string>> {
-  const labelVectors = await classificationLabels.embed(labels);
-  return labels
-    .flatMap((label, index) => {
-      const score = unitCosine(
-        imageVector,
-        labelVectors[index] ?? new Float32Array(),
-      );
-      return score >= threshold ? [{ label, score }] : [];
-    })
-    .sort((left, right) => right.score - left.score)
-    .slice(0, topN)
-    .map((result) => result.label);
-}
-
 export async function coreSensitiveContent(
   images: Array<RawImage>,
 ): Promise<Array<number>> {
   const { runSensitiveModel } = await import("./sensitive-model");
   return runSensitiveModel(images);
-}
-
-export async function coreEmbedText(text: string): Promise<Float32Array> {
-  const [vector] = await coreEmbedTexts([text]);
-  if (!vector) {
-    throw new Error("[embedding-gemma] model returned no text embedding");
-  }
-  return vector;
 }
 
 export async function coreEmbedTexts(
@@ -423,7 +384,6 @@ export async function coreTranscribe(audio: Float32Array): Promise<string> {
 
 export async function disposeInferenceModels(): Promise<void> {
   await embeddingProfiles.dispose();
-  classificationLabels.clear();
   for (const bundle of florenceCache.values()) {
     await (await bundle).model.dispose();
   }
