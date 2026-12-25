@@ -42,6 +42,7 @@
   }
 }
 
-:global(html[data-reduce-motion="true"]) .icon {
+:global(html[data-reduce-motion="true"]) .icon,
+:global(html[data-motion-paused]) .icon {
   animation: none;
 }
