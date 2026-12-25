@@ -30,6 +30,7 @@ import {
   WorkerWatchdogError,
 } from "./reconciler-config";
 import type { DueTask, LibrarySwitchInterrupt } from "./reconciler-config";
+import { failedOffline } from "./reconnect";
 import { classifyError } from "./retry-policy";
 import { endSourceProbe, stopSourceForSignIn } from "./source-admission";
 import { isSourceTask } from "./source-tasks";
@@ -225,6 +226,7 @@ export async function handleFailure(
   const decision = classifyError(cause, {
     attempts: task.attempts,
     maxAttempts: task.maxAttempts,
+    offline: failedOffline(task.op, cause),
   });
   if (
     cause instanceof RateLimitedError &&

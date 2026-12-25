@@ -126,6 +126,7 @@ describe.skipIf(!nativeSqliteAvailable())("retrying after an outage", () => {
     await getDb();
     /** The queue loads this, and `sharp` with it, on its first run. */
     await import("../split-save");
+    await import("./reconnect");
     for (const op of OPS) Object.assign(WORKERS, { [op]: download });
     Object.assign(net, { isOnline: () => network.online });
     vi.useFakeTimers({
@@ -231,6 +232,54 @@ describe.skipIf(!nativeSqliteAvailable())("retrying after an outage", () => {
     expect(await taskOf("dead")).toEqual(before);
     expect((await taskOf("cancelled"))?.status).toBe("cancelled");
     await resumeSource("tumblr");
+  });
+
+  it("keeps downloads through an outage longer than their attempts last", async () => {
+    const ops = ["archive_page", "fetch_video_ytdlp", "fetch_avatar"] as const;
+    setConnected(false);
+    for (const op of ops) await queue(op, op);
+    await advance(30 * MINUTE_MS);
+    for (const op of ops) {
+      expect((await taskOf(op))?.status).toBe("deferred");
+    }
+    setConnected(true);
+    await advance(MINUTE_MS);
+    for (const op of ops) expect((await taskOf(op))?.status).toBe("done");
+  });
+
+  it("gives up as usual on work that needs no connection", async () => {
+    setConnected(false);
+    await queue("cover", "render_text_cover");
+    await advance(30 * MINUTE_MS);
+    expect(runsOf("cover")).toBe(maxAttemptsFor("render_text_cover"));
+  });
+
+  it("gives up as usual once the computer has looked offline for a week", async () => {
+    setConnected(false);
+    await advance(POLL_INTERVAL_MS);
+    vi.setSystemTime(Date.now() + 7 * 24 * 60 * MINUTE_MS);
+    await queue("archive", "archive_page");
+    await advance(30 * MINUTE_MS);
+    expect(runsOf("archive")).toBe(maxAttemptsFor("archive_page"));
+  });
+
+  it("notices an outage that ended while Pond was closed", async () => {
+    deadSites.add("dead");
+    await queue("dead", "archive_page");
+    await advance(MINUTE_MS);
+    const before = await taskOf("dead");
+    setConnected(false);
+    await queue("media", "fetch_blobs");
+    await advance(30_000);
+    /** A fresh copy of the queue's memory, as after opening Pond again. Its connection is on. */
+    vi.resetModules();
+    const electron = await import("electron");
+    electron.app.setPath("userData", directory);
+    const reopened = await import("./reconnect");
+    const db = await getDb();
+    expect(reopened.retryAfterOutage(db)).toBe(1);
+    expect(await taskOf("dead")).toEqual(before);
+    expect(reopened.retryAfterOutage(db)).toBe(0);
   });
 
   it("still gives up on a dead site after an outage", async () => {
