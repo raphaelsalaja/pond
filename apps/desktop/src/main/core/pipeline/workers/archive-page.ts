@@ -2,11 +2,16 @@ import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { tasks } from "@pond/schema/db";
 import type { Save } from "@pond/schema/db";
 import { isWebPageSave } from "@shared/web-page-save";
+import { and, eq, sql } from "drizzle-orm";
+import { net } from "electron";
 import type { WebContents } from "electron";
 import log from "electron-log/main.js";
 import { z } from "zod";
+import { getDb } from "../../../db";
+import type { Db } from "../../../db";
 import type { TransferOptions } from "../../../lib/download-transfer";
 import { saveFile } from "../../../paths";
 import { persistSave } from "../../persist-save";
@@ -86,6 +91,8 @@ type ArchivePageSave = Pick<Save, "source" | "url" | "files" | "rawJson">;
 interface ArchivePageRuntime {
   readSave: (saveId: string) => Promise<ArchivePageSave | null>;
   autoArchive: () => Promise<boolean>;
+  isOnline: () => boolean;
+  uncountTry: (saveId: string) => Promise<void>;
   crawlSite: (
     rootUrl: URL,
     scope: ArchiveScope,
@@ -121,10 +128,28 @@ async function persistArchive(
   );
 }
 
+/** Takes back the launch try the archive backfill counted, for a run that never reached the page. The next launch tries again. */
+export function uncountArchiveTry(db: Db, saveId: string): void {
+  db.update(tasks)
+    .set({
+      payload: sql`json_set(${tasks.payload}, '$.archiveRetry.tries', max(0, json_extract(${tasks.payload}, '$.archiveRetry.tries') - 1), '$.archiveRetry.at', 0)`,
+    })
+    .where(
+      and(
+        eq(tasks.saveId, saveId),
+        eq(tasks.op, "archive_page"),
+        sql`json_extract(${tasks.payload}, '$.archiveRetry.tries') is not null`,
+      ),
+    )
+    .run();
+}
+
 function defaultArchiveRuntime(): ArchivePageRuntime {
   return {
     readSave,
     autoArchive: autoArchiveFromPrefs,
+    isOnline: () => net.isOnline(),
+    uncountTry: async (saveId) => uncountArchiveTry(await getDb(), saveId),
     crawlSite,
     persistArchive,
   };
@@ -150,7 +175,11 @@ export async function readArchivedMeta(
 export async function runArchivePage(
   saveId: string,
   payload: { scope?: ArchiveScope },
-  ctx: TransferOptions & { signal: AbortSignal },
+  ctx: TransferOptions & {
+    signal: AbortSignal;
+    attempt?: number;
+    maxAttempts?: number;
+  },
   runtime: ArchivePageRuntime = defaultArchiveRuntime(),
 ): Promise<void> {
   const scope: ArchiveScope = payload.scope === "site" ? "site" : "page";
@@ -197,6 +226,7 @@ export async function runArchivePage(
     log.debug("[pond pipeline:archive-page] automatic archive off, skipping", {
       saveId,
     });
+    await runtime.uncountTry(saveId);
     dropPageCookies(saveId);
     return;
   }
@@ -237,6 +267,11 @@ export async function runArchivePage(
   });
   try {
     await persistCrawl(saveId, rootUrl, scope, result, runtime);
+  } catch (error) {
+    if (ctx.attempt === ctx.maxAttempts && !runtime.isOnline()) {
+      await runtime.uncountTry(saveId);
+    }
+    throw error;
   } finally {
     await result.cleanup().catch((cause: unknown) => {
       log.warn("[pond pipeline:archive-page] temp cleanup failed", cause);
