@@ -1,6 +1,6 @@
 import { Dialog } from "@pond/ui";
 import { useSelector } from "@tanstack/react-store";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { recentFolderIds } from "@/features/library/lib/recent-folders";
 import {
   closeFolderPicker,
@@ -8,6 +8,7 @@ import {
 } from "@/features/library/state/folder-picker";
 import type { FolderPickerState } from "@/features/library/state/folder-picker";
 import {
+  countFolderMemberships,
   folders,
   useFolderMemberships,
   useFolders,
@@ -48,13 +49,17 @@ function FolderPicker({ ids, mode: initialMode }: FolderPickerState) {
   const [staged, setStaged] = useState<ReadonlySet<string>>(() => new Set());
   const [applying, setApplying] = useState(false);
   const [recent] = useState(recentFolderIds);
+  const counts = useMemo(
+    () => countFolderMemberships(ids, memberships),
+    [ids, memberships],
+  );
   const items: Array<FolderMenuItem> = rows.map((folder) => ({
     id: folder.id,
     name: folder.name,
     parentId: folder.parentId,
     icon: folderViews[folder.id]?.icon,
     color: folder.color,
-    count: ids.filter((id) => memberships[id]?.includes(folder.id)).length,
+    count: counts.get(folder.id) ?? 0,
   }));
   const byId = new Map(items.map((item) => [item.id, item]));
   const recentItems = recent.flatMap((id) => {
