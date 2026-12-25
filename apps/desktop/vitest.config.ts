@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
+import { reachesBrowserTests } from "./browser-filter.ts";
 
 const stub = (p: string) =>
   fileURLToPath(new URL(`./test/stubs/${p}`, import.meta.url));
@@ -38,6 +39,40 @@ const rendererTypeScriptTests = [
 
 const browserTests = "src/**/*.browser.test.{ts,tsx}";
 
+/** Starting this project takes several times longer than most test files. */
+const usesBrowser = reachesBrowserTests(
+  process.argv.slice(2),
+  import.meta.dirname,
+  browserTests,
+);
+
+const browserProject = {
+  /**
+   * Pages that load lazily, such as Settings → Sync, import these only after a test starts.
+   * Finding them then makes Vite re-optimize and reload the page under the running test.
+   */
+  optimizeDeps: {
+    include: ["uqr", "@tanstack/react-virtual"],
+  },
+  test: {
+    name: "browser",
+    include: [browserTests],
+    setupFiles: ["./test/browser-setup.ts"],
+    browser: {
+      enabled: true,
+      headless: true,
+      /** Headless Chromium otherwise denies `navigator.clipboard`. */
+      provider: playwright({
+        contextOptions: {
+          permissions: ["clipboard-read", "clipboard-write"],
+        },
+      }),
+      instances: [{ browser: "chromium" }],
+      viewport: { width: 1280, height: 800 },
+    },
+  },
+};
+
 const MAC_USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) jsdom";
 
@@ -60,7 +95,11 @@ export default defineConfig({
       {
         test: {
           name: "node",
-          include: ["src/**/*.test.ts", "start-chunk.test.ts"],
+          include: [
+            "src/**/*.test.ts",
+            "browser-filter.test.ts",
+            "start-chunk.test.ts",
+          ],
           exclude: [...rendererTypeScriptTests, browserTests],
           environment: "node",
         },
@@ -76,32 +115,7 @@ export default defineConfig({
           setupFiles: ["./test/renderer-setup.ts"],
         },
       },
-      {
-        /**
-         * Pages that load lazily, such as Settings → Sync, import these only after a test starts.
-         * Finding them then makes Vite re-optimize and reload the page under the running test.
-         */
-        optimizeDeps: {
-          include: ["uqr", "@tanstack/react-virtual"],
-        },
-        test: {
-          name: "browser",
-          include: [browserTests],
-          setupFiles: ["./test/browser-setup.ts"],
-          browser: {
-            enabled: true,
-            headless: true,
-            /** Headless Chromium otherwise denies `navigator.clipboard`. */
-            provider: playwright({
-              contextOptions: {
-                permissions: ["clipboard-read", "clipboard-write"],
-              },
-            }),
-            instances: [{ browser: "chromium" }],
-            viewport: { width: 1280, height: 800 },
-          },
-        },
-      },
+      ...(usesBrowser ? [browserProject] : []),
     ],
   },
 });
