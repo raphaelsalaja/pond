@@ -4,9 +4,10 @@
  * Bundling the 1024px tints instead costs the renderer ~18 MB and ~50 MB of decoded bitmaps for a 44px grid.
  */
 
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import sharp from "sharp";
+import { prepare, preparedKey } from "./lib/prepared-files.mjs";
 
 const __dirname = import.meta.dirname;
 const tintsRoot = resolve(__dirname, "../../../packages/icons/brand/tints");
@@ -69,11 +70,19 @@ async function main() {
       if (!source) continue;
       const out = join(outDir, `${entry.name}${suffix}.png`);
       if (await isFresh(out, source.mtime)) continue;
-      const png = await sharp(await readFile(source.path))
-        .resize(PREVIEW_SIZE, PREVIEW_SIZE)
-        .png({ compressionLevel: 9 })
-        .toBuffer();
-      await writeFile(out, png);
+      const key = await preparedKey({
+        files: [source.path, import.meta.filename],
+        values: ["preview", sharp.versions.sharp],
+      });
+      await prepare({
+        key,
+        out,
+        make: (path) =>
+          sharp(source.path)
+            .resize(PREVIEW_SIZE, PREVIEW_SIZE)
+            .png({ compressionLevel: 9 })
+            .toFile(path),
+      });
       written += 1;
     }
   }
