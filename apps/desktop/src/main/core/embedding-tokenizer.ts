@@ -1,300 +1,193 @@
-import { z } from "zod";
+import Database from "better-sqlite3";
 
 /**
- * The embedding model's tokenizer as one flat buffer. Its tokenizer.json holds half a million
- * merges as strings, which costs hundreds of megabytes once parsed into objects and maps, so it is
- * compiled once into sorted integer tables that are searched in place.
- *
- * Layout, in 32-bit words: the header, then `leftStart[vocab + 1]`, `right`, `rank` and `product`
- * for each merge (sorted by left, then right), `codePoint` and `codePointId` for each
- * single-character token, `byteId[256]`, and the added tokens as JSON bytes.
+ * The embedding model's tokenizer as a small SQLite file. Its tokenizer.json holds half a million
+ * merges, which costs over a hundred megabytes as JavaScript objects, so SQLite reads the JSON once
+ * and then looks up only the merges a text needs.
  */
-const HEADER_WORDS = 6;
-const WORD_BYTES = Uint32Array.BYTES_PER_ELEMENT;
-const BYTE_TOKENS = 256;
-/** Merge priority is rank, then position, packed into one number; texts are far shorter than this. */
-const RANK_UNIT = 2 ** 32;
-const NO_TOKEN = -1;
-const MERGED_AWAY = -2;
+const SCHEMA = `
+  CREATE TABLE token (text TEXT PRIMARY KEY, id INTEGER NOT NULL) WITHOUT ROWID;
+  CREATE TABLE added (text TEXT PRIMARY KEY) WITHOUT ROWID;
+  CREATE TABLE merge (
+    left_id INTEGER NOT NULL,
+    right_id INTEGER NOT NULL,
+    rank INTEGER NOT NULL,
+    id INTEGER NOT NULL,
+    PRIMARY KEY (left_id, right_id)
+  ) WITHOUT ROWID;
+`;
 
-const TokenizerJsonSchema = z.object({
-  added_tokens: z.array(
-    z.object({
-      content: z.string(),
-      id: z.number().int(),
-      lstrip: z.literal(false),
-      rstrip: z.literal(false),
-      single_word: z.literal(false),
-      normalized: z.literal(false),
-    }),
-  ),
-  model: z.object({
-    type: z.literal("BPE"),
-    byte_fallback: z.literal(true),
-    vocab: z.record(z.string(), z.number().int()),
-    merges: z.array(z.tuple([z.string(), z.string()])),
-  }),
-});
-const AddedTokensSchema = z.array(z.tuple([z.string(), z.number().int()]));
-
-/** Turns the text of the model's tokenizer.json into the compact buffer. */
-export function compileTokenizer(json: string): Uint8Array {
-  const { model, added_tokens: addedTokens } = TokenizerJsonSchema.parse(
-    JSON.parse(json),
-  );
-  const vocab = new Map(Object.entries(model.vocab));
-  const { merges } = model;
-
-  function idOf(token: string): number {
-    const id = vocab.get(token);
-    if (id === undefined) {
-      throw new Error(`[embedding-gemma] tokenizer has no token "${token}"`);
-    }
-    return id;
+/** Turns the model's tokenizer.json into the SQLite file `openTokenizer` reads. */
+export function compileTokenizer(json: Buffer): Buffer {
+  const db = new Database(":memory:");
+  try {
+    db.exec(SCHEMA);
+    db.prepare(
+      `INSERT INTO token
+       SELECT key, value FROM json_each(CAST(? AS TEXT), '$.model.vocab')`,
+    ).run(json);
+    db.prepare(
+      `INSERT INTO added
+       SELECT value ->> 'content' FROM json_each(CAST(? AS TEXT), '$.added_tokens')`,
+    ).run(json);
+    db.prepare(
+      `INSERT INTO merge
+       SELECT l.id, r.id, pair.key, merged.id
+       FROM json_each(CAST(? AS TEXT), '$.model.merges') pair
+       JOIN token l ON l.text = pair.value ->> 0
+       JOIN token r ON r.text = pair.value ->> 1
+       JOIN token merged ON merged.text = l.text || r.text`,
+    ).run(json);
+    return db.serialize();
+  } finally {
+    db.close();
   }
-
-  const lefts = Uint32Array.from(merges, ([left]) => idOf(left));
-  const rights = Uint32Array.from(merges, ([, right]) => idOf(right));
-  const order = Uint32Array.from(merges.keys()).sort(
-    (a, b) =>
-      (lefts[a] ?? 0) - (lefts[b] ?? 0) || (rights[a] ?? 0) - (rights[b] ?? 0),
-  );
-  const singles = vocab
-    .entries()
-    .filter(([token]) => token.length <= 2 && Array.from(token).length === 1)
-    .map(([token, id]) => ({ codePoint: token.codePointAt(0) ?? 0, id }))
-    .toArray()
-    .sort((a, b) => a.codePoint - b.codePoint);
-  const added = new TextEncoder().encode(
-    JSON.stringify(addedTokens.map(({ content, id }) => [content, id])),
-  );
-
-  const leftStart = new Uint32Array(vocab.size + 1);
-  for (const left of lefts)
-    leftStart[left + 1] = (leftStart[left + 1] ?? 0) + 1;
-  for (let id = 0; id < vocab.size; id++) {
-    leftStart[id + 1] = (leftStart[id + 1] ?? 0) + (leftStart[id] ?? 0);
-  }
-
-  const tables = [
-    Uint32Array.of(
-      vocab.size,
-      merges.length,
-      singles.length,
-      idOf("<bos>"),
-      idOf("<eos>"),
-      added.length,
-    ),
-    leftStart,
-    order.map((merge) => rights[merge] ?? 0),
-    order,
-    order.map((merge) => idOf((merges[merge] ?? []).join(""))),
-    Uint32Array.from(singles, ({ codePoint }) => codePoint),
-    Uint32Array.from(singles, ({ id }) => id),
-    Uint32Array.from({ length: BYTE_TOKENS }, (_, byte) =>
-      idOf(`<0x${byte.toString(16).toUpperCase().padStart(2, "0")}>`),
-    ),
-  ];
-  const words = tables.reduce((total, table) => total + table.length, 0);
-  const buffer = new ArrayBuffer(
-    (words + Math.ceil(added.length / WORD_BYTES)) * WORD_BYTES,
-  );
-  const target = new Uint32Array(buffer);
-  let offset = 0;
-  for (const table of tables) {
-    target.set(table, offset);
-    offset += table.length;
-  }
-  const bytes = new Uint8Array(buffer);
-  bytes.set(added, offset * WORD_BYTES);
-  return bytes;
 }
 
-export interface CompactTokenizer {
+export interface EmbeddingTokenizer {
   /** Token ids with the start and end tokens around them, as the model was trained. */
   encode(text: string): Array<number>;
+  close(): void;
 }
 
-/** First index in `[from, to)` whose value is not below `wanted`. */
-function lowerBound(
-  values: Uint32Array,
-  from: number,
-  to: number,
-  wanted: number,
-): number {
-  let low = from;
-  let high = to;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if ((values[middle] ?? 0) < wanted) low = middle + 1;
-    else high = middle;
-  }
-  return low;
+/** A merge waits as one number, its rank then its position, so the lowest number runs first. */
+const RANK_UNIT = 2 ** 32;
+const UNKNOWN = -1;
+
+interface Merge {
+  rank: number;
+  id: number;
 }
 
-/** Merges waiting to run, lowest priority number first. */
-class MergeQueue {
-  private readonly priorities: Array<number> = [];
-  private readonly merges: Array<number> = [];
-
-  push(priority: number, merge: number): void {
-    let index = this.priorities.push(priority) - 1;
-    this.merges.push(merge);
-    while (index > 0) {
-      const parent = (index - 1) >> 1;
-      if (!this.before(index, parent)) return;
-      this.swap(index, parent);
-      index = parent;
-    }
-  }
-
-  pop(): { priority: number; merge: number } | null {
-    const last = this.priorities.length - 1;
-    if (last < 0) return null;
-    this.swap(0, last);
-    const priority = this.priorities.pop() ?? 0;
-    const merge = this.merges.pop() ?? 0;
-    let index = 0;
-    for (;;) {
-      let child = 2 * index + 1;
-      if (child >= last) break;
-      if (child + 1 < last && this.before(child + 1, child)) child += 1;
-      if (!this.before(child, index)) break;
-      this.swap(child, index);
-      index = child;
-    }
-    return { priority, merge };
-  }
-
-  private before(a: number, b: number): boolean {
-    return (this.priorities[a] ?? 0) < (this.priorities[b] ?? 0);
-  }
-
-  private swap(a: number, b: number): void {
-    for (const values of [this.priorities, this.merges]) {
-      const held = values[a] ?? 0;
-      values[a] = values[b] ?? 0;
-      values[b] = held;
-    }
-  }
-}
-
-/** Reads what `compileTokenizer` wrote. The caller checks that the bytes are whole: wrong tokens would give wrong vectors without any error. */
-export function openTokenizer(bytes: Uint8Array): CompactTokenizer {
-  /** A copy, because a file read into memory may not start on a whole word. */
-  const { buffer } = new Uint8Array(bytes);
-  let offset = 0;
-  function take(length: number): Uint32Array {
-    const table = new Uint32Array(buffer, offset, length);
-    offset += length * WORD_BYTES;
-    return table;
-  }
-  const [
-    vocabSize = 0,
-    mergeCount = 0,
-    singleCount = 0,
-    bosId = 0,
-    eosId = 0,
-    addedBytes = 0,
-  ] = take(HEADER_WORDS);
-  const leftStart = take(vocabSize + 1);
-  const right = take(mergeCount);
-  const rank = take(mergeCount);
-  const product = take(mergeCount);
-  const codePoint = take(singleCount);
-  const codePointId = take(singleCount);
-  const byteId = take(BYTE_TOKENS);
-  const added = new Map(
-    AddedTokensSchema.parse(
-      JSON.parse(
-        new TextDecoder().decode(new Uint8Array(buffer, offset, addedBytes)),
-      ),
-    ),
+export function openTokenizer(file: string | Buffer): EmbeddingTokenizer {
+  const db = new Database(file, { readonly: true });
+  const tokenRow = db.prepare<[string], { id: number }>(
+    "SELECT id FROM token WHERE text = ?",
+  );
+  const mergeRow = db.prepare<[number, number], Merge>(
+    "SELECT rank, id FROM merge WHERE left_id = ? AND right_id = ?",
   );
   /** Longest first, so a token that starts with another one wins. */
+  const added = db
+    .prepare<[], { text: string }>(
+      "SELECT text FROM added ORDER BY length(text) DESC",
+    )
+    .all()
+    .map(({ text }) => text);
   const addedPattern = new RegExp(
-    `(${[...added.keys()]
-      .sort((a, b) => b.length - a.length)
-      .map((token) => token.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`))
-      .join("|")})`,
+    `(${added.map((text) => RegExp.escape(text)).join("|")})`,
   );
   const encoder = new TextEncoder();
 
-  function singleId(character: string): number {
-    const wanted = character.codePointAt(0) ?? 0;
-    const index = lowerBound(codePoint, 0, singleCount, wanted);
-    return codePoint[index] === wanted
-      ? (codePointId[index] ?? NO_TOKEN)
-      : NO_TOKEN;
-  }
-
-  function mergeFor(leftId: number, rightId: number): number {
-    if (leftId < 0 || rightId < 0) return NO_TOKEN;
-    const end = leftStart[leftId + 1] ?? 0;
-    const index = lowerBound(right, leftStart[leftId] ?? 0, end, rightId);
-    return index < end && right[index] === rightId ? index : NO_TOKEN;
+  function idOf(token: string): number {
+    const row = tokenRow.get(token);
+    if (!row) throw new Error(`[embedding-gemma] no token "${token}"`);
+    return row.id;
   }
 
   function appendWords(text: string, out: Array<number>): void {
     const characters = Array.from(text);
-    const ids = Int32Array.from(characters, singleId);
-    /** A linked list of the pieces left: a merge keeps the left piece and unlinks the right one. */
-    const next = Int32Array.from(ids.keys(), (index) =>
-      index + 1 < ids.length ? index + 1 : -1,
+    /** One slot for each character: a merge keeps the left slot and empties the right one. */
+    const ids: Array<number | null> = characters.map((character) =>
+      /** SQLite would read half of a broken emoji as the replacement character, which has a token. */
+      character.isWellFormed()
+        ? (tokenRow.get(character)?.id ?? UNKNOWN)
+        : UNKNOWN,
     );
-    const previous = Int32Array.from(ids.keys(), (index) => index - 1);
-    const queue = new MergeQueue();
+    /** The merge each slot can make with its right neighbour now. */
+    const merges: Array<Merge | undefined> = [];
+    const waiting: Array<number> = [];
+
+    function neighbour(position: number, step: 1 | -1): number {
+      let index = position + step;
+      while (ids[index] === null) index += step;
+      return index;
+    }
 
     function enqueue(position: number): void {
-      const following = next[position] ?? -1;
-      if (following < 0) return;
-      const merge = mergeFor(ids[position] ?? -1, ids[following] ?? -1);
-      if (merge < 0) return;
-      queue.push((rank[merge] ?? 0) * RANK_UNIT + position, merge);
+      const merge = mergeRow.get(
+        ids[position] ?? UNKNOWN,
+        ids[neighbour(position, 1)] ?? UNKNOWN,
+      );
+      merges[position] = merge;
+      if (merge) pushLowest(waiting, merge.rank * RANK_UNIT + position);
     }
 
     for (const position of ids.keys()) enqueue(position);
-    for (let item = queue.pop(); item; item = queue.pop()) {
-      const position = item.priority % RANK_UNIT;
-      const following = next[position] ?? -1;
+    for (
+      let next = popLowest(waiting);
+      next !== undefined;
+      next = popLowest(waiting)
+    ) {
+      const position = next % RANK_UNIT;
+      const merge = merges[position];
       /** An earlier merge may have changed either side since this one was queued. */
-      if (
-        following < 0 ||
-        mergeFor(ids[position] ?? -1, ids[following] ?? -1) !== item.merge
-      ) {
-        continue;
-      }
-      ids[position] = product[item.merge] ?? 0;
-      ids[following] = MERGED_AWAY;
-      const after = next[following] ?? -1;
-      next[position] = after;
-      if (after >= 0) previous[after] = position;
-      const before = previous[position] ?? -1;
-      if (before >= 0) enqueue(before);
+      if (merge?.rank !== Math.floor(next / RANK_UNIT)) continue;
+      const right = neighbour(position, 1);
+      ids[position] = merge.id;
+      ids[right] = null;
+      merges[right] = undefined;
+      const left = neighbour(position, -1);
+      if (left >= 0) enqueue(left);
       enqueue(position);
     }
 
     for (const [index, id] of ids.entries()) {
-      if (id >= 0) out.push(id);
-      else if (id === NO_TOKEN) {
+      if (id === UNKNOWN) {
         for (const byte of encoder.encode(characters[index])) {
-          out.push(byteId[byte] ?? 0);
+          const hex = byte.toString(16).toUpperCase().padStart(2, "0");
+          out.push(idOf(`<0x${hex}>`));
         }
-      }
+      } else if (id !== null) out.push(id);
     }
   }
 
+  const start = idOf("<bos>");
+  const end = idOf("<eos>");
   return {
-    encode(text) {
-      const ids = [bosId];
-      for (const part of text.split(addedPattern)) {
-        if (!part) continue;
-        const id = added.get(part);
-        if (id === undefined) appendWords(part.replaceAll(" ", "▁"), ids);
-        else ids.push(id);
+    /** One transaction for each text, or SQLite would lock the file again for every lookup. */
+    encode: db.transaction((text: string) => {
+      const ids = [start];
+      /** Splitting on a captured pattern puts the added tokens at the odd places. */
+      for (const [index, part] of text.split(addedPattern).entries()) {
+        if (index % 2) ids.push(idOf(part));
+        else appendWords(part.replaceAll(" ", "▁"), ids);
       }
-      ids.push(eosId);
+      ids.push(end);
       return ids;
+    }),
+    close: () => {
+      db.close();
     },
   };
+}
+
+/** A binary heap: scanning for the lowest number instead would freeze Pond on a long text. */
+function pushLowest(heap: Array<number>, value: number): void {
+  let index = heap.length;
+  while (index > 0) {
+    const parent = (index - 1) >> 1;
+    const above = heap[parent] ?? 0;
+    if (above <= value) break;
+    heap[index] = above;
+    index = parent;
+  }
+  heap[index] = value;
+}
+
+function popLowest(heap: Array<number>): number | undefined {
+  const lowest = heap[0];
+  const value = heap.pop();
+  if (value === undefined || heap.length === 0) return lowest;
+  let index = 0;
+  for (;;) {
+    let child = 2 * index + 1;
+    if ((heap[child + 1] ?? Infinity) < (heap[child] ?? Infinity)) child += 1;
+    const below = heap[child] ?? Infinity;
+    if (below >= value) break;
+    heap[index] = below;
+    index = child;
+  }
+  heap[index] = value;
+  return lowest;
 }

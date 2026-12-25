@@ -1,7 +1,6 @@
-import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import type { MediaType, Prefs } from "@pond/schema/db";
 import log from "electron-log/main.js";
 import { z } from "zod";
@@ -19,11 +18,8 @@ import { EMBEDDING_MODEL } from "../../shared/on-device-models";
 import type { OnDeviceModel } from "../../shared/on-device-models";
 import { replaceFile } from "../lib/atomic-file";
 import { createIdleResource } from "../lib/idle-resource";
-import { resolveMainOut } from "../lib/resolve-preload";
-import { sha256Hex } from "../lib/sha256";
 import { appDataRoot } from "../paths";
-import { openTokenizer } from "./embedding-tokenizer";
-import type { CompactTokenizer } from "./embedding-tokenizer";
+import { compileTokenizer, openTokenizer } from "./embedding-tokenizer";
 import { withFileLock } from "./file-lock";
 import type { MemoryEmbedder } from "./memory/memory-index";
 import { ensureModelFile, modelFileUrl } from "./model-download";
@@ -201,12 +197,8 @@ export const EMBEDDING_MODEL_FILES: ReadonlyArray<PinnedModelFile> = [
   },
 ];
 
-/** What compiling the pinned tokenizer.json gives, so a damaged source or result is never used. Changing the layout in `embedding-tokenizer.ts` changes both values. */
-export const COMPACT_TOKENIZER: PinnedModelFile = {
-  file: "tokenizer.compact.bin",
-  size: 7_382_740,
-  sha256: "e62bbc2abafa3176ff182049b6ba9fd1230cc394819a8b081a5c9578c3046295",
-};
+/** Made from the pinned tokenizer.json. A new layout in `embedding-tokenizer.ts` needs a new name here. */
+export const COMPILED_TOKENIZER_FILE = "tokenizer.sqlite";
 
 export async function embeddingModelCacheComplete(
   cacheDir: string,
@@ -214,14 +206,16 @@ export async function embeddingModelCacheComplete(
   const root = modelRevisionCacheDir(cacheDir, EMBEDDING_MODEL);
   /** Sizes pin only the warm-path check: a truncated file must not look complete, while hashing 174 MB here would tax every query. */
   const sizes = await Promise.all(
-    [...EMBEDDING_MODEL_FILES, COMPACT_TOKENIZER].map(({ file, size }) =>
+    EMBEDDING_MODEL_FILES.map(({ file, size }) =>
       stat(join(root, file)).then(
         (info) => info.size === size,
         () => false,
       ),
     ),
   );
-  return sizes.every(Boolean);
+  return (
+    sizes.every(Boolean) && existsSync(join(root, COMPILED_TOKENIZER_FILE))
+  );
 }
 
 const embeddingText = createIdleResource<EmbeddingTextModel>({
@@ -242,6 +236,8 @@ async function loadEmbeddingTextModel(): Promise<EmbeddingTextModel> {
     throw new Error("[embedding-gemma] the model doesn't run on Intel Macs");
   }
   const cacheDir = modelCacheDir(appDataRoot());
+  const root = modelRevisionCacheDir(cacheDir, EMBEDDING_MODEL);
+  const tokenizerPath = join(root, COMPILED_TOKENIZER_FILE);
   await mkdir(cacheDir, { recursive: true });
   const [complete, temporary] = await Promise.all([
     embeddingModelCacheComplete(cacheDir),
@@ -249,20 +245,20 @@ async function loadEmbeddingTextModel(): Promise<EmbeddingTextModel> {
   ]);
   if (complete && temporary.length === 0) {
     try {
-      return await openEmbeddingTextModel(cacheDir);
+      return await openEmbeddingTextModel(root);
     } catch (cause) {
       /** A cache that only looks complete fails here; the locked path hashes the files and repairs them. */
       log.warn(
         "[embedding-gemma] cached model failed to load, verifying the cache",
         cause instanceof Error ? cause.message : cause,
       );
+      await rm(tokenizerPath, { force: true });
     }
   }
   const held = await withFileLock(
     modelCacheLockPath(cacheDir, EMBEDDING_MODEL),
     async () => {
       await pruneTemporaryModelFiles(cacheDir, EMBEDDING_MODEL);
-      const root = modelRevisionCacheDir(cacheDir, EMBEDDING_MODEL);
       for (const spec of EMBEDDING_MODEL_FILES) {
         const resumed = await ensureModelFile(
           modelFileUrl(EMBEDDING_MODEL, spec.file),
@@ -276,7 +272,11 @@ async function loadEmbeddingTextModel(): Promise<EmbeddingTextModel> {
           });
         }
       }
-      return openEmbeddingTextModel(cacheDir);
+      if (!existsSync(tokenizerPath)) {
+        const json = await readFile(join(root, "tokenizer.json"));
+        await replaceFile(tokenizerPath, compileTokenizer(json), "tokenizer");
+      }
+      return openEmbeddingTextModel(root);
     },
     {
       waitMs: MODEL_CACHE_LOCK_WAIT_MS,
@@ -291,54 +291,14 @@ async function loadEmbeddingTextModel(): Promise<EmbeddingTextModel> {
   return held.value;
 }
 
-/** Compiling takes about a second, so a compiler that is still running after this is stuck. */
-const COMPILE_TIMEOUT_MS = 45_000;
-
-/**
- * Compiles in a process of its own. Parsing the model's tokenizer.json takes about 300 MB, which
- * neither V8 nor the allocator gives back to the system while the process that did it lives.
- */
-async function compileInChild(jsonPath: string): Promise<Uint8Array> {
-  const { stdout } = await promisify(execFile)(
-    process.execPath,
-    [resolveMainOut("tokenizer-compiler.js"), jsonPath],
-    {
-      encoding: "buffer",
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
-      maxBuffer: 2 * COMPACT_TOKENIZER.size,
-      timeout: COMPILE_TIMEOUT_MS,
-      windowsHide: true,
-    },
-  );
-  return stdout;
-}
-
-async function openCompactTokenizer(root: string): Promise<CompactTokenizer> {
-  const path = join(root, COMPACT_TOKENIZER.file);
-  const saved = await readFile(path).catch(() => null);
-  if (saved && sha256Hex(saved) === COMPACT_TOKENIZER.sha256) {
-    return openTokenizer(saved);
-  }
-  const compiled = await compileInChild(join(root, "tokenizer.json"));
-  if (sha256Hex(compiled) !== COMPACT_TOKENIZER.sha256) {
-    throw new Error("[embedding-gemma] the compiled tokenizer is damaged");
-  }
-  /** The file only spares the next start this work, so a full disk must not fail the search. */
-  await replaceFile(path, compiled, "tokenizer").catch((cause: unknown) => {
-    log.warn("[embedding-gemma] could not save the compiled tokenizer", cause);
-  });
-  return openTokenizer(compiled);
-}
-
 const SentenceEmbeddingSchema = z.object({
   sentence_embedding: z.object({ data: z.instanceof(Float32Array) }),
 });
 
 async function openEmbeddingTextModel(
-  cacheDir: string,
+  root: string,
 ): Promise<EmbeddingTextModel> {
-  const root = modelRevisionCacheDir(cacheDir, EMBEDDING_MODEL);
-  const tokenizer = await openCompactTokenizer(root);
+  const tokenizer = openTokenizer(join(root, COMPILED_TOKENIZER_FILE));
   const { AutoConfig, AutoModel, Tensor, env } =
     await import("@huggingface/transformers");
   env.allowLocalModels = false;
@@ -384,6 +344,7 @@ async function openEmbeddingTextModel(
       return normalizedEmbeddingVector(output.sentence_embedding.data);
     },
     dispose: async () => {
+      tokenizer.close();
       await model.dispose();
     },
   };

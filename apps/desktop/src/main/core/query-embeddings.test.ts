@@ -8,7 +8,7 @@ import { EMBEDDING_MODEL } from "../../shared/on-device-models";
 import { reciprocalRankFusion } from "../lib/rank-fusion";
 import { compileTokenizer, openTokenizer } from "./embedding-tokenizer";
 import {
-  COMPACT_TOKENIZER,
+  COMPILED_TOKENIZER_FILE,
   cosineSimilarity,
   createDistinctSearch,
   distinctSearchVector,
@@ -259,10 +259,7 @@ describe("model cache files", () => {
       await sparseFile(join(revisionDir, spec.file), spec.size);
     }
     await expect(embeddingModelCacheComplete(cacheDir)).resolves.toBe(false);
-    await sparseFile(
-      join(revisionDir, COMPACT_TOKENIZER.file),
-      COMPACT_TOKENIZER.size,
-    );
+    await writeFile(join(revisionDir, COMPILED_TOKENIZER_FILE), "");
     await expect(embeddingModelCacheComplete(cacheDir)).resolves.toBe(true);
 
     /** A truncated weights file must not pass as complete: loading it fails the same way every time. */
@@ -308,7 +305,7 @@ describe("model cache files", () => {
 
 const special = (id: string) => ({ SpecialToken: { id, type_id: 0 } });
 
-describe("compact tokenizer", () => {
+describe("embedding tokenizer", () => {
   it("gives the same tokens as the library's tokenizer", () => {
     const added = ["<bos>", "<eos>", "<|image>", "<|image|>", "<image|>"];
     const letters = ["a", "b", "c", "▁", "é", "漢", "👩", "\n"];
@@ -381,9 +378,22 @@ describe("compact tokenizer", () => {
     const library = new PreTrainedTokenizer(json, {
       tokenizer_class: "GemmaTokenizer",
     });
-    const compact = openTokenizer(compileTokenizer(JSON.stringify(json)));
+    const tokenizer = openTokenizer(
+      compileTokenizer(Buffer.from(JSON.stringify(json))),
+    );
 
-    const pieces = [...letters, ...added, " ", "  ", "z", "ß", "🦆", "\u0301"];
+    const pieces = [
+      ...letters,
+      ...added,
+      " ",
+      "  ",
+      "z",
+      "ß",
+      "🦆",
+      "\u0301",
+      "\ud83e",
+      "\u0000",
+    ];
     let state = 7;
     const next = (limit: number) => {
       state = (Math.imul(state, 1_103_515_245) + 12_345) >>> 0;
@@ -395,7 +405,7 @@ describe("compact tokenizer", () => {
       ),
     );
     for (const text of ["", " ", "abcabc", "a  bcc", ...texts]) {
-      expect(compact.encode(text), JSON.stringify(text)).toEqual(
+      expect(tokenizer.encode(text), JSON.stringify(text)).toEqual(
         library.encode(text),
       );
     }
