@@ -1,4 +1,5 @@
 import { DEFAULT_PREFS } from "@pond/schema/db";
+import type { ModelMessage } from "ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type {
@@ -891,6 +892,49 @@ describe("separate messages", () => {
   });
 });
 
+/** Turns that each call a tool, as the model sees them. */
+const turnsOf = (from: number, to: number) =>
+  Array.from({ length: to - from }, (_, index): Array<ModelMessage> => {
+    const turn = from + index;
+    const call = { toolCallId: `call-${turn}`, toolName: "readSave" };
+    return [
+      { role: "user", content: `Ask ${turn}` },
+      {
+        role: "assistant",
+        content: [{ type: "tool-call", ...call, input: {} }],
+      },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            ...call,
+            output: { type: "text", value: "Found" },
+          },
+        ],
+      },
+      { role: "assistant", content: `Answer ${turn}` },
+    ];
+  });
+
+/** A chat the fish opened, as stored rows and as the model's transcript. */
+function chatOf(turns: number) {
+  const opening = { role: "assistant", content: "Opening" } as const;
+  const rows = [
+    opening,
+    ...Array.from({ length: turns }, (_, turn) => [
+      { role: "user", content: `Ask ${turn}` } as const,
+      { role: "assistant", content: `Answer ${turn}` } as const,
+    ]).flat(),
+  ].map((row, index) => ({
+    ...row,
+    id: `row-${index}`,
+    chatId: "chat",
+    metadata: null,
+  }));
+  return { rows, transcript: [opening, ...turnsOf(0, turns).flat()] };
+}
+
 describe("routines", () => {
   it("sets up a routine from chat and records it on the reply", async () => {
     mock.reply = async (input) => {
@@ -931,5 +975,47 @@ describe("routines", () => {
     });
     const tools = spy.complete.mock.calls.at(-1)?.[0].tools ?? [];
     expect(tools.map((tool) => tool.name)).not.toContain("createRoutine");
+  });
+
+  const routine = { trigger: "schedule", name: "Ping" } as const;
+
+  it("sends a routine run only the latest 30 turns, tool calls with their results", async () => {
+    const { rows, transcript } = chatOf(40);
+    mock.history = rows;
+    await send(
+      { ...request, content: "Now", routine },
+      { ...dependencies, loadModelTranscript: async () => transcript },
+    );
+    const now = { role: "user", content: "Now" };
+    const sent = spy.complete.mock.calls.at(-1)?.[0];
+    expect(sent?.canonicalMessages).toEqual([...turnsOf(11, 40).flat(), now]);
+    expect(sent?.canonicalMessages?.[0]).toEqual({
+      role: "user",
+      content: "Ask 11",
+    });
+    expect(sent?.messages).toEqual([
+      ...rows.slice(1 + 11 * 2).map(({ role, content }) => ({ role, content })),
+      now,
+    ]);
+    expect(mock.memoryOpenings).toEqual(["Ask 0"]);
+  });
+
+  it.each([
+    { name: "an ordinary message in a long chat", turns: 40 },
+    { name: "a routine run in a short chat", turns: 5, routine },
+  ])("sends the whole chat for $name", async ({ turns, routine }) => {
+    const { rows, transcript } = chatOf(turns);
+    mock.history = rows;
+    await send(
+      { ...request, content: "Now", routine },
+      { ...dependencies, loadModelTranscript: async () => transcript },
+    );
+    const now = { role: "user", content: "Now" };
+    const sent = spy.complete.mock.calls.at(-1)?.[0];
+    expect(sent?.canonicalMessages).toEqual([...transcript, now]);
+    expect(sent?.messages).toEqual([
+      ...rows.map(({ role, content }) => ({ role, content })),
+      now,
+    ]);
   });
 });
