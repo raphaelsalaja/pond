@@ -14,7 +14,9 @@ Lint, types, and tests enforce the code standards, so there is no separate style
 
 Turborepo owns the build, typecheck, test, generation-check, and repository verification graphs. A transit task makes source-first package changes invalidate consuming apps without serializing unrelated work. Package-level `turbo.json` files define framework inputs and reusable outputs.
 
-`pnpm check` runs Oxlint, Oxfmt, Knip, architecture checks, non-mutating generated-file checks, type checks, and offline tests in one cacheable graph. `pnpm architecture:check` runs the focused architecture task. `pnpm build` verifies production bundles and performance budgets. `pnpm lint:fix` applies safe fixes explicitly; `pnpm format` formats files. Pre-commit checks never rewrite your working tree.
+`pnpm check` runs Oxlint, Oxfmt, Knip, architecture checks, non-mutating generated-file checks, type checks, and offline tests in one cacheable graph. `pnpm architecture:check` runs the focused architecture task. `pnpm build` verifies production bundles and performance budgets. `pnpm lint:fix` applies safe fixes explicitly; `pnpm format` formats files. The pre-commit hook lints and format-checks only the staged files, or everything when the lint setup itself changes. Pre-commit checks never rewrite your working tree.
+
+Local test runs use at most half the cores, and as few as two workers while the machine is busy, so several checkouts can test at once. Pass `--maxWorkers` to override it. CI keeps Vitest's default.
 
 Run `pnpm generate` only when you intend to update tracked generated files. Run `pnpm generate:check` to verify them without writing. CI runs both the non-mutating checks and a generated diff gate.
 
@@ -41,7 +43,7 @@ pnpm --filter @pond/desktop build
 pnpm --filter @pond/desktop exec electron scripts/capture-proof.cjs --scenario=$PWD/apps/desktop/scripts/proof-scenarios/library.cjs --out=$PWD/.artifacts/proof
 ```
 
-A scenario exports `async function run(ctx)`; `proof-scenarios/library.cjs` shows `ctx.shot`, `ctx.record`, `ctx.key` and `ctx.waitFor`, and `capture-proof.cjs` defines the rest. Options are `--theme=light|dark`, `--size=1440x1000`, `--crop=x,y,width`, `--wallpaper=<path>` and `--radius=22`. Wrap the build and capture in `until mkdir /tmp/pond-capture.lock 2>/dev/null; do sleep 15; done` and `rmdir /tmp/pond-capture.lock` (also on failure) so only one capture runs per machine. Write to `.artifacts/proof/<branch>/` and name shots `NN-state-theme`. Upload the files with `gh image <files>` from [gh-image](https://github.com/drogers0/gh-image) and lay them out as [pull requests](PULL_REQUESTS.md#proof) describes. Don't commit them; `.artifacts/` is ignored.
+A scenario exports `async function run(ctx)`; `proof-scenarios/library.cjs` shows `ctx.shot`, `ctx.record`, `ctx.key` and `ctx.waitFor`, and `capture-proof.cjs` defines the rest. Options are `--theme=light|dark`, `--size=1440x1000`, `--crop=x,y,width`, `--wallpaper=<path>` and `--radius=22`. Captures on one machine take turns by themselves, so run the command without a lock. Write to `.artifacts/proof/<branch>/` and name shots `NN-state-theme`. Upload the files with `gh image <files>` from [gh-image](https://github.com/drogers0/gh-image) and lay them out as [pull requests](PULL_REQUESTS.md#proof) describes. Don't commit them; `.artifacts/` is ignored.
 
 ## Windows development
 
@@ -268,7 +270,7 @@ The app moves into the catalog area by area. So far that's onboarding, Sources a
 
 1. Read the language's glossary (for Chinese, [`zh-CN/glossary.md`](../apps/desktop/src/shared/i18n/zh-CN/glossary.md); for Korean, [`ko/glossary.md`](../apps/desktop/src/shared/i18n/ko/glossary.md)). Use its terms so one English word always reads the same way, and change the glossary first when a term should change.
 2. Edit the language's file for the area, such as `apps/desktop/src/shared/i18n/zh-CN/sources.ts`. Keep each key and each `{placeholder}` as English has them. TypeScript rejects a key English doesn't have.
-3. Run `pnpm --filter @pond/desktop exec vitest run --project node src/shared/i18n`. It lists any message the language is missing and any translation that drops a placeholder, uses half-width punctuation beside Chinese, or leaves out the space between Chinese and Latin text.
+3. Run `pnpm --filter @pond/desktop exec vitest run src/shared/i18n`. It lists any message the language is missing and any translation that drops a placeholder, uses half-width punctuation beside Chinese, or leaves out the space between Chinese and Latin text.
 4. Open a pull request with screenshots of the screens you changed, taken with Pond set to that language. A reviewer who reads the language checks the wording before it merges.
 
 To add a language, add it to `INTERFACE_LANGUAGES` in `packages/schema/src/prefs.ts` and to `LOCALES` and `matchLocale` in `apps/desktop/src/shared/i18n/locales.ts`, copy the `zh-CN` folder as a starting point, register it in `i18n/index.ts`, add it to the Language setting in its own name, and write its glossary.

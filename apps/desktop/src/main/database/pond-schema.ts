@@ -1,5 +1,5 @@
 import { sourceIdentity } from "@pond/schema/domain";
-import { colorNear } from "@pond/schema/filters/color";
+import { colorNear, encodedColorNear } from "@pond/schema/filters/color";
 import { fileExtension } from "@pond/schema/filters/fields";
 import type Database from "better-sqlite3";
 import { z } from "zod";
@@ -20,48 +20,56 @@ import {
 import { manualOrderRank } from "../lib/folder-order";
 import { migratePond } from "./migrations";
 
+const EncodedPalette = z.array(z.string());
+
+function isText(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return Number.isFinite(value);
+}
+
+/**
+ * Functions the Library's SQL calls.
+ * @remarks SQLite runs them for every row it visits, on the main thread. Building one Zod schema per call froze a large Library for most of a second.
+ */
 export function registerPondFunctions(sqlite: Database.Database): void {
   sqlite.function(
     "pond_source_identity",
     { deterministic: true },
-    (siteName, source, url) => {
-      const text = z.string().nullable();
-      return sourceIdentity({
-        siteName: text.safeParse(siteName).data ?? null,
-        source: text.safeParse(source).data ?? null,
-        url: text.safeParse(url).data ?? null,
-      });
-    },
+    (siteName, source, url) =>
+      sourceIdentity({
+        siteName: isText(siteName) ? siteName : null,
+        source: isText(source) ? source : null,
+        url: isText(url) ? url : null,
+      }),
   );
   sqlite.function(
     "pond_color_near",
     { deterministic: true },
     (palette, hex, tolerance) => {
-      const color = z.string().safeParse(hex);
-      const distance = z.number().safeParse(tolerance);
-      const encoded = z.string().safeParse(palette);
-      if (!color.success || !distance.success || !encoded.success) return 0;
+      if (!isText(palette) || !isText(hex) || !isFiniteNumber(tolerance)) {
+        return 0;
+      }
       try {
-        const colors = z.array(z.string()).parse(JSON.parse(encoded.data));
-        return colorNear(color.data, colors, distance.data) ? 1 : 0;
+        const near =
+          encodedColorNear(hex, palette, tolerance) ??
+          colorNear(hex, EncodedPalette.parse(JSON.parse(palette)), tolerance);
+        return near ? 1 : 0;
       } catch {
         return 0;
       }
     },
   );
-  sqlite.function("pond_file_extension", { deterministic: true }, (path) => {
-    const text = z.string().safeParse(path);
-    return text.success ? fileExtension(text.data) : null;
-  });
+  sqlite.function("pond_file_extension", { deterministic: true }, (path) =>
+    isText(path) ? fileExtension(path) : null,
+  );
   sqlite.function("pond_order_key", { deterministic: true }, (id, seed) =>
-    z.string().safeParse(id).success && z.string().safeParse(seed).success
-      ? seededOrderKey(z.string().parse(id), z.string().parse(seed))
-      : 0,
+    isText(id) && isText(seed) ? seededOrderKey(id, seed) : 0,
   );
   sqlite.function("pond_manual_rank", { deterministic: true }, (key, id) =>
-    z.string().safeParse(key).success && z.string().safeParse(id).success
-      ? manualOrderRank(z.string().parse(key), z.string().parse(id))
-      : null,
+    isText(key) && isText(id) ? manualOrderRank(key, id) : null,
   );
 }
 

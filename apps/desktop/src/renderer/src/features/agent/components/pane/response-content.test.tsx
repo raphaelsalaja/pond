@@ -3,7 +3,6 @@ import type { AssistantChange } from "@shared/assistant";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { AssistantState } from "@/features/agent/state/assistant";
 import { toUIMessage } from "@/features/agent/state/pond-messages";
 import { review } from "@/features/agent/state/review";
 import { bridge } from "@/shared/test/pond-bridge";
@@ -393,28 +392,6 @@ it("keeps the tools a finished reply used out of the chat", async () => {
 });
 
 it("leaves a finished reply without a work summary", async () => {
-  const state: AssistantState = {
-    fishId: "default",
-    chatId: "chat",
-    chats: [],
-    referenceMessageId: null,
-    messages: [],
-    draft: "",
-    attachments: [],
-    files: [],
-    busy: false,
-    loading: false,
-    requestId: null,
-    sources: [],
-    activity: "thinking",
-    results: [],
-    steps: [],
-    error: null,
-    failed: null,
-    queued: null,
-    runChatId: null,
-    focusRequest: 0,
-  };
   await act(async () =>
     root.render(
       <AgentMessage
@@ -425,12 +402,12 @@ it("leaves a finished reply without a work summary", async () => {
           content: "A completed response.",
           metadata: { elapsedMs: 30_000 },
         })}
-        state={state}
+        chatId="chat"
+        questionDisabled={false}
+        busy={false}
         provider="openai"
         attachedIds={[]}
         attach={vi.fn()}
-        streaming={false}
-        latest
         onAnswer={vi.fn()}
       />,
     ),
@@ -439,29 +416,6 @@ it("leaves a finished reply without a work summary", async () => {
   expect(host.textContent).toContain("A completed response.");
   expect(host.textContent).not.toContain("Worked for");
 });
-
-const idle: AssistantState = {
-  fishId: "default",
-  chatId: "chat",
-  chats: [],
-  referenceMessageId: null,
-  messages: [],
-  draft: "",
-  attachments: [],
-  files: [],
-  busy: false,
-  loading: false,
-  requestId: null,
-  sources: [],
-  activity: "thinking",
-  results: [],
-  steps: [],
-  error: null,
-  failed: null,
-  queued: null,
-  runChatId: null,
-  focusRequest: 0,
-};
 
 async function renderReply(content: string, messages?: Array<string>) {
   await act(async () =>
@@ -474,12 +428,12 @@ async function renderReply(content: string, messages?: Array<string>) {
           content,
           metadata: messages ? { messages } : null,
         })}
-        state={idle}
+        chatId="chat"
+        questionDisabled={false}
+        busy={false}
         provider="openai"
         attachedIds={[]}
         attach={vi.fn()}
-        streaming={false}
-        latest
         onAnswer={vi.fn()}
       />,
     ),

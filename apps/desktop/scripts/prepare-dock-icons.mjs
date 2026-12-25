@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /** Writes each tint's Dock-ready icons into build/dock-icons and its plain icon into build/app-icons, so Pond ships them at the size it shows them. */
 
-import { mkdir, readdir, stat } from "node:fs/promises";
-import { dirname, join, relative, resolve } from "node:path";
+import { readdir, stat } from "node:fs/promises";
+import { join, relative, resolve } from "node:path";
 import sharp from "sharp";
+import { prepare, preparedKey } from "./lib/prepared-files.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const tintsRoot = resolve(root, "../../packages/icons/brand/tints");
@@ -23,6 +24,8 @@ const CONTENT = 824;
  * down, in black, in points of the 1024 grid.
  */
 const SHADOW = { blur: 17, offsetY: 8, opacity: 0.25 };
+
+const counts = { made: 0, reused: 0 };
 
 /** `default.png`, `dark.png`, and the same pair in each `macos-NN/` folder. */
 async function tintImages(dir) {
@@ -101,22 +104,33 @@ async function withShadow(icon) {
  * The tint's own image as 8-bit sRGB; the source is a 16-bit Display P3 export.
  * @remarks `toColourspace` alone skips the embedded profile on 16-bit input and shifts the colors.
  */
-async function writeAppIcon(tintDir, name) {
-  const source = join(tintDir, "default.png");
-  const out = join(appIconsRoot, name, "default.png");
-  try {
-    await stat(source);
-  } catch {
-    return false;
-  }
-  if (await isFresh(out, source)) return false;
-  await mkdir(dirname(out), { recursive: true });
+async function makeAppIcon(source, out) {
   await sharp(source)
     .resize(APP_ICON_PX, APP_ICON_PX)
     .withIccProfile("srgb")
     .png({ compressionLevel: 9, adaptiveFiltering: true })
     .toFile(out);
-  return true;
+}
+
+async function makeDockIcon(source, out) {
+  const icon = await placed(source);
+  // Windows and Linux show the icon in a window or taskbar, where a drawn shadow does not belong.
+  await sharp(process.platform === "darwin" ? await withShadow(icon) : icon)
+    .resize(OUTPUT_PX, OUTPUT_PX)
+    // Adaptive filtering is lossless and roughly halves these smooth gradients.
+    .png({ compressionLevel: 9, adaptiveFiltering: true })
+    .toFile(out);
+}
+
+/** Copies the image another checkout made from the same source, or makes it. */
+async function write(kind, source, out, make) {
+  if (await isFresh(out, source)) return;
+  const key = await preparedKey({
+    files: [source, import.meta.filename],
+    values: [kind, process.platform, sharp.versions.sharp],
+  });
+  const made = await prepare({ key, out, make: (path) => make(source, path) });
+  counts[made ? "made" : "reused"]++;
 }
 
 async function main() {
@@ -127,27 +141,33 @@ async function main() {
     console.warn("[pond] skip Dock icons: packages/icons/brand/tints missing");
     return;
   }
-  let written = 0;
-  let appIcons = 0;
-  for (const tint of tints) {
-    if (!tint.isDirectory()) continue;
-    if (await writeAppIcon(join(tintsRoot, tint.name), tint.name)) appIcons++;
-    for (const source of await tintImages(join(tintsRoot, tint.name))) {
-      const out = join(outRoot, relative(tintsRoot, source));
-      if (await isFresh(out, source)) continue;
-      await mkdir(dirname(out), { recursive: true });
-      const icon = await placed(source);
-      // Windows and Linux show the icon in a window or taskbar, where a drawn shadow does not belong.
-      await sharp(process.platform === "darwin" ? await withShadow(icon) : icon)
-        .resize(OUTPUT_PX, OUTPUT_PX)
-        // Adaptive filtering is lossless and roughly halves these smooth gradients.
-        .png({ compressionLevel: 9, adaptiveFiltering: true })
-        .toFile(out);
-      written++;
-    }
-  }
+  await Promise.all(
+    tints
+      .filter((tint) => tint.isDirectory())
+      .map(async (tint) => {
+        const images = await tintImages(join(tintsRoot, tint.name));
+        const appIcon = join(tintsRoot, tint.name, "default.png");
+        await Promise.all([
+          ...images.map((source) =>
+            write(
+              "dock",
+              source,
+              join(outRoot, relative(tintsRoot, source)),
+              makeDockIcon,
+            ),
+          ),
+          images.includes(appIcon) &&
+            write(
+              "app",
+              appIcon,
+              join(appIconsRoot, tint.name, "default.png"),
+              makeAppIcon,
+            ),
+        ]);
+      }),
+  );
   console.log(
-    `[pond] Dock icons: ${written} written; app icons: ${appIcons} written`,
+    `[pond] Dock and app icons: ${counts.made} made, ${counts.reused} reused`,
   );
 }
 

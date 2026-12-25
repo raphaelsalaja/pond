@@ -51,7 +51,7 @@ import { FolderRootDrop } from "./root-drop";
 import { useFolderRowMotion } from "./use-folder-row-motion";
 import { useFolderTreeActions } from "./use-folder-tree-actions";
 import { useFolderTreeDrag } from "./use-folder-tree-drag";
-import { FOLDER_ROW_SLOT, useVirtualWindow } from "./use-virtual-window";
+import { useFolderRowSlot, useVirtualWindow } from "./use-virtual-window";
 import styles from "./styles.module.css";
 
 const t = messages("library");
@@ -247,17 +247,20 @@ export function FolderTree({ destination, folderRows }: FolderTreeProps) {
       ),
     [organization.cursor, activeFolderId],
   );
+  const rowSlot = useFolderRowSlot();
   const virtualWindow = useVirtualWindow(
     treeRoot,
     totalRows,
     virtualFocusIds,
     indexOfRow,
+    rowSlot,
   );
   const { captureToggle, exitLayerRef, rowWindow, spacerRef } =
     useFolderRowMotion({
       collapsed: tree.collapsed,
       folderRows,
       rootRef: treeRoot,
+      rowSlot,
       rowWindow: virtualWindow,
       rows: tree.nested,
     });
@@ -346,14 +349,14 @@ export function FolderTree({ destination, folderRows }: FolderTreeProps) {
                   data-eased-height
                   className={styles.spacer}
                   style={{
-                    height: totalRows * FOLDER_ROW_SLOT,
+                    height: totalRows * rowSlot,
                   }}
                 />
                 <div
                   role="none"
                   className={styles.window}
                   style={{
-                    transform: `translateY(${rowWindow.first * FOLDER_ROW_SLOT}px)`,
+                    transform: `translateY(${rowWindow.first * rowSlot}px)`,
                   }}
                 >
                   {tree.nested

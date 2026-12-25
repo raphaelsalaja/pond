@@ -117,7 +117,8 @@ jobs:
 
       - name: Install Chromium for browser tests
         if: steps.setup.outputs.cached != 'true'
-        run: pnpm --filter @pond/desktop exec playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
+        # The runner images already have the libraries, and headless tests never open the full browser.
+        run: pnpm --filter @pond/desktop exec playwright install --only-shell chromium
 
       - name: Desktop tests
         if: steps.setup.outputs.cached != 'true'
@@ -131,8 +132,9 @@ jobs:
           path: apps/desktop/.vitest/attachments
           if-no-files-found: ignore
 
-  # Build and launch the real app on every platform. These jobs skip the
-  # Turborepo cache because a cached build leaves no output to launch.
+  # Build and launch the real app on every platform. A job stops early only when
+  # the same sources already passed every check here on the same runner image.
+  # The checks run one at a time, in the order apps/desktop/turbo.json chains them.
   linux:
     runs-on: ubuntu-latest
 
@@ -140,31 +142,22 @@ jobs:
       - uses: actions/checkout@v6
 
       - uses: ./.github/actions/setup
+        id: setup
+        with:
+          turbo-team: ${{ vars.TURBO_TEAM }}
+          turbo-run: build perf:check:repo test:native smoke:journeys --env-mode=loose
 
-      - name: Native database tests
-        run: pnpm --filter @pond/desktop test:native
+      - name: Build and native database tests
+        if: steps.setup.outputs.cached != 'true'
+        run: pnpm exec turbo run build perf:check:repo test:native --env-mode=loose
 
-      - name: Build
-        run: pnpm build
-
-      - name: Desktop end-to-end smoke
+      - name: App smokes, memory budgets, and journeys
+        if: steps.setup.outputs.cached != 'true'
         run: |
           SANDBOX="$(dirname "$(cd apps/desktop && node -p "require('electron')")")/chrome-sandbox"
           sudo chown root:root "$SANDBOX"
           sudo chmod 4755 "$SANDBOX"
-          xvfb-run -a pnpm --filter @pond/desktop smoke:desktop
-
-      - name: MCP server smoke
-        run: xvfb-run -a pnpm --filter @pond/desktop smoke:mcp
-
-      - name: Exit smoke
-        run: xvfb-run -a pnpm --filter @pond/desktop smoke:exit
-
-      - name: Desktop journeys
-        run: xvfb-run -a pnpm --filter @pond/desktop smoke:journeys
-
-      - name: Desktop memory budgets
-        run: xvfb-run -a pnpm --filter @pond/desktop smoke:memory
+          xvfb-run -a pnpm exec turbo run smoke:journeys --env-mode=loose
 
   windows:
     runs-on: windows-latest
@@ -176,25 +169,19 @@ jobs:
       - uses: actions/checkout@v6
 
       - uses: ./.github/actions/setup
+        id: setup
+        with:
+          turbo-team: ${{ vars.TURBO_TEAM }}
+          turbo-run: build perf:check:repo test:native smoke:memory --env-mode=loose
 
-      - name: Native database tests
-        run: pnpm --filter @pond/desktop test:native
-
-      - name: Build
-        run: pnpm build
+      - name: Build and native database tests
+        if: steps.setup.outputs.cached != 'true'
+        run: pnpm exec turbo run build perf:check:repo test:native --env-mode=loose
 
       # Windows runners provide an interactive desktop session, so no xvfb.
-      - name: Desktop end-to-end smoke
-        run: pnpm --filter @pond/desktop smoke:desktop
-
-      - name: MCP server smoke
-        run: pnpm --filter @pond/desktop smoke:mcp
-
-      - name: Exit smoke
-        run: pnpm --filter @pond/desktop smoke:exit
-
-      - name: Desktop memory budgets
-        run: pnpm --filter @pond/desktop smoke:memory
+      - name: App smokes and memory budgets
+        if: steps.setup.outputs.cached != 'true'
+        run: pnpm exec turbo run smoke:memory --env-mode=loose
 
   macos:
     runs-on: macos-latest
@@ -203,24 +190,18 @@ jobs:
       - uses: actions/checkout@v6
 
       - uses: ./.github/actions/setup
+        id: setup
+        with:
+          turbo-team: ${{ vars.TURBO_TEAM }}
+          turbo-run: build perf:check:repo test:native smoke:memory --env-mode=loose
 
-      - name: Native database tests
-        run: pnpm --filter @pond/desktop test:native
+      - name: Build and native database tests
+        if: steps.setup.outputs.cached != 'true'
+        run: pnpm exec turbo run build perf:check:repo test:native --env-mode=loose
 
-      - name: Build
-        run: pnpm build
-
-      - name: Desktop end-to-end smoke
-        run: pnpm --filter @pond/desktop smoke:desktop
-
-      - name: MCP server smoke
-        run: pnpm --filter @pond/desktop smoke:mcp
-
-      - name: Exit smoke
-        run: pnpm --filter @pond/desktop smoke:exit
-
-      - name: Desktop memory budgets
-        run: pnpm --filter @pond/desktop smoke:memory
+      - name: App smokes and memory budgets
+        if: steps.setup.outputs.cached != 'true'
+        run: pnpm exec turbo run smoke:memory --env-mode=loose
 
   ios:
     # PondSync reads packages/sync/test-vectors, so a format change on either side fails here.
@@ -241,26 +222,24 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      - uses: ./.github/actions/setup
+        id: setup
+        with:
+          turbo-team: ${{ vars.TURBO_TEAM }}
+          turbo-run: build perf:check:repo test:native smoke:exit --env-mode=loose
+
       - name: Install test tools
+        if: steps.setup.outputs.cached != 'true'
         run: sudo apt-get update && sudo apt-get install --yes xvfb
 
-      - uses: ./.github/actions/setup
+      - name: Build and native database tests
+        if: steps.setup.outputs.cached != 'true'
+        run: pnpm exec turbo run build perf:check:repo test:native --env-mode=loose
 
-      - name: Native database tests
-        run: pnpm --filter @pond/desktop test:native
-
-      - name: Build
-        run: pnpm build
-
-      - name: Desktop end-to-end smoke
+      - name: App smokes
+        if: steps.setup.outputs.cached != 'true'
         run: |
           SANDBOX="$(dirname "$(cd apps/desktop && node -p "require('electron')")")/chrome-sandbox"
           sudo chown root:root "$SANDBOX"
           sudo chmod 4755 "$SANDBOX"
-          xvfb-run -a pnpm --filter @pond/desktop smoke:desktop
-
-      - name: MCP server smoke
-        run: xvfb-run -a pnpm --filter @pond/desktop smoke:mcp
-
-      - name: Exit smoke
-        run: xvfb-run -a pnpm --filter @pond/desktop smoke:exit
+          xvfb-run -a pnpm exec turbo run smoke:exit --env-mode=loose

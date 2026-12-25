@@ -1,15 +1,10 @@
-import { TEXT_SIZE_DEFAULT } from "@pond/schema/db";
+import { textSizeScale } from "@pond/schema/db";
 import log from "electron-log/main.js";
 
 type TextSizePrefs = { window: { textSize: number } };
 
-function scale(value: number): string {
-  return String(Number(value.toFixed(4)));
-}
-
 function textSizeCSS(textSize: number): string {
-  const text = textSize / TEXT_SIZE_DEFAULT;
-  const size = scale(text);
+  const size = textSizeScale(textSize);
   return `:root { --ds-text-scale: ${size}; --ds-icon-scale: ${size}; --ds-text-row-scale: ${size}; }`;
 }
 

@@ -1,0 +1,11 @@
+{
+  "name": "@pond/desktop",
+  "version": "2.12.8",
+  "type": "module",
+  "scripts": { "test": "node --test" },
+  "dependencies": {
+    "@pond/icons": "workspace:*",
+    "@pond/schema": "workspace:*",
+    "@pond/ui": "workspace:*"
+  }
+}
