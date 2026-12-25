@@ -67,6 +67,8 @@ ipcRenderer.on(
   (_: IpcRendererEvent, payload: OpenFilesPayload) =>
     openFiles.receive(payload),
 );
+/** Every open view that follows Library changes adds a listener, and Node warns above ten. */
+ipcRenderer.setMaxListeners(50);
 /** A reload in full screen reports the state before React subscribes. */
 const fullScreen = createNavigationMailbox<boolean>();
 ipcRenderer.on(IPC.windowFullScreen, (_: IpcRendererEvent, on: boolean) =>

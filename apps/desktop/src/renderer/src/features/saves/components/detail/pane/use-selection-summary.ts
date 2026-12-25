@@ -7,6 +7,7 @@ import { ensureSaves, READ_SIZE } from "@/features/saves/lib/ensure-saves";
 import { pool } from "@/features/saves/state/pool";
 import type { Save } from "@/features/saves/types";
 import { errorCopy } from "@/shared/lib/error-copy";
+import { onSyncRefetch } from "@/shared/lib/sync-refetch";
 
 const t = messages("saveDetails");
 
@@ -39,7 +40,6 @@ export function useSelectionSummary(
 
   useEffect(() => {
     let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     let stopListening: (() => void) | undefined;
     /** Only the newest read may land, since an older one can miss an edit. */
     let newest = 0;
@@ -72,15 +72,13 @@ export function useSelectionSummary(
         .catch(failed);
     } else {
       const selected = new Set(ids);
-      stopListening = window.pond.onSyncAction((action) => {
-        if (action.modelName !== "save" || !selected.has(action.modelId)) {
-          return;
-        }
-        if (timer || isBackgroundWrite(action, { searching: false })) return;
-        timer = setTimeout(() => {
-          timer = undefined;
-          void reload();
-        }, REFRESH_DELAY_MS);
+      stopListening = onSyncRefetch({
+        models: ["save"],
+        ignore: (action) =>
+          !selected.has(action.modelId) ||
+          isBackgroundWrite(action, { searching: false }),
+        delayMs: REFRESH_DELAY_MS,
+        run: reload,
       });
       refresh.current = reload;
       /** The previews come from the first Saves. */
@@ -89,7 +87,6 @@ export function useSelectionSummary(
     return () => {
       active = false;
       stopListening?.();
-      if (timer) clearTimeout(timer);
       refresh.current = async () => {};
     };
   }, [ids, attempt]);
