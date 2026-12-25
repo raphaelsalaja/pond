@@ -510,7 +510,12 @@ export async function syncListSource(
   });
   const bulk = await enqueue(
     queue.map((entry) => listQueueItem(source, entry)),
-    { trigger: `sync:${source}`, accountId, generationId },
+    {
+      trigger: `sync:${source}`,
+      accountId,
+      generationId,
+      storeOldestFirst: !baseline.full,
+    },
   ).finally(() => releaseQueueGeneration(generationId));
   const succeeded = bulk.created + bulk.existing;
   ev.enqueue = { succeeded, failed: bulk.failed };

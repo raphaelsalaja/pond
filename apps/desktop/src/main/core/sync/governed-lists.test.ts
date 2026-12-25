@@ -39,6 +39,7 @@ import {
   stopSourceForSignIn,
   withSourceTaskLease,
 } from "../pipeline/source-admission";
+import { claimDueTasks } from "../pipeline/task-queue";
 import { invalidatePrefs, setPrefs } from "../prefs";
 import {
   harvestInstagramLikedList,
@@ -1626,19 +1627,63 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
       expect(await savedCount()).toBe(310);
     });
 
-    it("saves the rest after Pond quits while it stores new posts", async () => {
-      await connect("instagram");
-      saved = posts(310);
-      await seedSaves(account, saved.slice(250));
-      await quitAfterFirstGroup();
-      await scheduled();
-      const stored = Number(await savedCount());
-      expect(stored).toBeGreaterThan(60);
-      expect(stored).toBeLessThan(310);
-      await restart();
-      await scheduled();
-      expect(await savedCount()).toBe(310);
-    });
+    it.each<Source>(["instagram", "twitter", "threads"])(
+      "saves the rest after Pond quits while it stores new %s posts",
+      async (next) => {
+        await connect(next);
+        saved = posts(310);
+        await seedSaves(account, saved.slice(250));
+        await quitAfterFirstGroup();
+        await scheduled();
+        const stored = Number(await savedCount());
+        expect(stored).toBeGreaterThan(60);
+        expect(stored).toBeLessThan(310);
+        await restart();
+        await scheduled();
+        expect(await savedCount()).toBe(310);
+      },
+    );
+
+    it.each<Source>(["instagram", "twitter", "threads"])(
+      "downloads the newest posts of a first %s import first",
+      async (next) => {
+        await connect(next);
+        await patchAccountSync(account.id, { lastFullSyncAt: null });
+        saved = posts(300);
+        await drive(syncAccount(account.id));
+        expect(await savedCount()).toBe(300);
+        const claimed = await claimDueTasks({
+          owner: "test",
+          limit: 5,
+          availableInteractive: 0,
+          availableBackground: 5,
+          availableByOp: { harvest_metadata: 5 },
+        });
+        const sourceId = (await getDb()).$raw
+          .prepare("SELECT source_id FROM saves WHERE id = ?")
+          .pluck();
+        expect(claimed.map((task) => sourceId.get(task.saveId))).toEqual(
+          saved.slice(0, 5),
+        );
+      },
+    );
+
+    it.each<Source>(["instagram", "twitter", "threads"])(
+      "saves the rest after Pond quits while it stores a first %s import",
+      async (next) => {
+        await connect(next);
+        await patchAccountSync(account.id, { lastFullSyncAt: null });
+        saved = posts(300);
+        await quitAfterFirstGroup();
+        await drive(syncAccount(account.id));
+        const stored = Number(await savedCount());
+        expect(stored).toBeGreaterThan(0);
+        expect(stored).toBeLessThan(300);
+        await restart();
+        await scheduled();
+        expect(await savedCount()).toBe(300);
+      },
+    );
 
     it("saves a new Like beside a large list of bookmarks", async () => {
       await connect("twitter", ["saved", "liked"]);

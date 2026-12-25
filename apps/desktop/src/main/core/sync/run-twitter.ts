@@ -339,7 +339,12 @@ export async function syncTwitter(
       if (entry.listKinds) item.listKinds = entry.listKinds;
       return item;
     }),
-    { trigger: "sync:twitter", accountId, generationId },
+    {
+      trigger: "sync:twitter",
+      accountId,
+      generationId,
+      storeOldestFirst: !baseline.full,
+    },
   ).finally(() => releaseQueueGeneration(generationId));
   const succeeded = bulk.created + bulk.existing;
   ev.enqueue = { succeeded, failed: bulk.failed };

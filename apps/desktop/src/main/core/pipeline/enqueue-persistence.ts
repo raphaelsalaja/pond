@@ -51,13 +51,13 @@ export interface EnqueuePersistence {
   ): SyncAction | undefined;
   /**
    * Returns the actions of the Saves it inserted, in the order given, leaving out any another caller saved first.
-   * Commits the last group first: a list walk passes its newest posts first and later stops at posts Pond knows,
-   * so when Pond quits between groups the missing posts must be the newest for the next walk to reach them.
+   * Commits the last group first when `lastGroupFirst` is set; see `storeOldestFirst` in the enqueue options.
    */
   insertBundles(
     bundles: Array<EnqueueBundle>,
     groupSize: number,
     recordArrivals: RecordArrivals,
+    lastGroupFirst?: boolean,
   ): Promise<Array<SyncAction>>;
 }
 
@@ -225,14 +225,17 @@ export async function openEnqueuePersistence(): Promise<EnqueuePersistence> {
     insertBundle(bundle, recordArrivals) {
       return insertNewBundles(db, [bundle], recordArrivals)[0];
     },
-    async insertBundles(bundles, groupSize, recordArrivals) {
+    async insertBundles(bundles, groupSize, recordArrivals, lastGroupFirst) {
+      const groups = chunk(bundles, groupSize);
+      if (lastGroupFirst) groups.reverse();
       const insertedActions: Array<Array<SyncAction>> = [];
-      for (const group of chunk(bundles, groupSize).toReversed()) {
-        insertedActions.unshift(insertNewBundles(db, group, recordArrivals));
+      for (const group of groups) {
+        insertedActions.push(insertNewBundles(db, group, recordArrivals));
         await new Promise<void>((resolve) => {
           setImmediate(resolve);
         });
       }
+      if (lastGroupFirst) insertedActions.reverse();
       return insertedActions.flat();
     },
   };

@@ -470,6 +470,7 @@ async function enqueueMany(
     bundles,
     BULK_INSERT_CHUNK,
     recordArrivals,
+    opts.storeOldestFirst,
   );
 
   result.createdIds = insertedActions.map((action) => action.modelId);

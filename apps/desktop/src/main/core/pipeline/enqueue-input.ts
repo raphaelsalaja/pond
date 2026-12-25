@@ -34,6 +34,12 @@ export interface EnqueueOptions {
   followShortLink?: FollowShortLink;
   /** Shared by the links of one import. Without it, every new link checks the disk. */
   diskCheck?: DiskCheck;
+  /**
+   * For a list walk that stops at posts Pond knows. The items come newest first, so storing the oldest group first
+   * leaves the missing posts at the top of the list, where the next walk finds them, when Pond quits partway.
+   * Downloads follow the order of storing, so every other caller leaves this out and gets the newest first.
+   */
+  storeOldestFirst?: boolean;
 }
 
 export interface EnqueueCandidate {
