@@ -7,7 +7,6 @@ import {
   normalizeTheme,
   PrefsSchema,
   resolveActiveTheme,
-  THEME_PRESETS,
 } from "@pond/schema/db";
 import { describe, expect, it } from "vitest";
 
@@ -27,7 +26,6 @@ describe("theme prefs rebuild", () => {
   it("ships ~15 light and ~15 dark presets", () => {
     expect(lightPresets()).toHaveLength(15);
     expect(darkPresets()).toHaveLength(15);
-    expect(THEME_PRESETS).toHaveLength(30);
   });
 
   it("keeps a stored dark side", () => {

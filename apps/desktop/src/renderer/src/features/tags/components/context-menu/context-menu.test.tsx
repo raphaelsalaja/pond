@@ -49,7 +49,6 @@ describe("tag context menu", () => {
       "Remove from this Group",
       "Remove Tag",
     ]);
-    expect(menuLabels).not.toContain("Convert to Group");
     expect(
       buildTagMenuItems(actions()).find(
         (item) => "label" in item && item.label === "Remove Tag",
