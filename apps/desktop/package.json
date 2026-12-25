@@ -27,6 +27,7 @@
     "models:snapshot": "node ./scripts/update-model-catalog.mjs",
     "start": "node ./scripts/with-dev-electron.mjs electron-vite preview",
     "postinstall": "node ./scripts/postinstall.mjs",
+    "prepare": "tsr generate",
     "build:safari-extension": "node ./scripts/build-safari-extension.mjs",
     "build:apple-model": "node ./scripts/build-apple-model.mjs",
     "build:icon-style": "node ./scripts/build-icon-style.mjs",
