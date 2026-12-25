@@ -117,7 +117,8 @@ jobs:
 
       - name: Install Chromium for browser tests
         if: steps.setup.outputs.cached != 'true'
-        run: pnpm --filter @pond/desktop exec playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
+        # The runner images already have the libraries, and headless tests never open the full browser.
+        run: pnpm --filter @pond/desktop exec playwright install --only-shell chromium
 
       - name: Desktop tests
         if: steps.setup.outputs.cached != 'true'

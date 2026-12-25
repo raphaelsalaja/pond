@@ -59,11 +59,15 @@ const AccountRow = z.object({
 });
 type AccountRow = z.infer<typeof AccountRow>;
 
-const DeviceRow = z.object({
-  id: z.string(),
-  account_id: z.string(),
+const DeviceFields = z.object({
+  device_id: z.string(),
   last_seen_at: z.number(),
 });
+/** A device and its account in one row. Every account column is null when the account is gone. */
+const SessionRow = z.union([
+  AccountRow.extend(DeviceFields.shape),
+  DeviceFields.extend({ id: z.null() }),
+]);
 const CodeRow = z.object({
   code_hash: z.string(),
   expires_at: z.number(),
@@ -267,31 +271,31 @@ export function createApp(services: Services) {
     const header = request.headers.get("authorization") ?? "";
     const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
     if (!token) throw new HttpError(401, "signed_out", "Sign in to Pond Sync.");
-    const device = await one(
-      DeviceRow,
+    const row = await one(
+      SessionRow,
       db
         .prepare(
-          "SELECT id, account_id, last_seen_at FROM devices WHERE token_hash = ?",
+          "SELECT a.*, d.id AS device_id, d.last_seen_at FROM devices d LEFT JOIN accounts a ON a.id = d.account_id WHERE d.token_hash = ?",
         )
         .bind(await sha256(token)),
     );
-    if (!device)
+    if (!row)
       throw new HttpError(
         401,
         "signed_out",
         "This device was signed out. Sign in again.",
       );
-    const account = await accountById(device.account_id);
-    if (!account)
+    if (row.id === null)
       throw new HttpError(401, "signed_out", "This account no longer exists.");
+    const { device_id: deviceId, last_seen_at: lastSeenAt, ...account } = row;
     const now = clock.now();
-    if (now - device.last_seen_at > SEEN_EVERY) {
+    if (now - lastSeenAt > SEEN_EVERY) {
       await db
         .prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?")
-        .bind(now, device.id)
+        .bind(now, deviceId)
         .run();
     }
-    return { account, deviceId: device.id };
+    return { account, deviceId };
   }
 
   // Sign-in ----------------------------------------------------------------------------------

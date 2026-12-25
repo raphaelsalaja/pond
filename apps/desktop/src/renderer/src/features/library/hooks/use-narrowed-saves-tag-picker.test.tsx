@@ -27,7 +27,6 @@ const tagged: WireSyncAction = {
   modelId: "leaving",
   action: "U",
   data: null,
-  prevData: null,
   actor: "user",
   actorReason: null,
   createdAt: 0,
