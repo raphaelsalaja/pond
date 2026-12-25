@@ -4,10 +4,12 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { app } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { closeDb, getDb } from "../../db";
 import { invalidatePaths, resolvePaths } from "../../paths";
 import { refreshSave } from "../refresh";
 import {
+  cancelQueueGeneration,
   completeQueueGenerationIfSettled,
   createQueueGeneration,
   listQueueGenerations,
@@ -20,6 +22,8 @@ import {
   pauseReconciler,
   startReconciler,
 } from "./reconciler";
+import { claimDueTasks } from "./task-queue";
+import { markDone } from "./task-settlement";
 
 function nativeSqliteAvailable(): boolean {
   try {
@@ -48,6 +52,27 @@ async function refresh(id: string): Promise<string> {
   );
   if (!created) throw new Error("refresh created no generation");
   return created.id;
+}
+
+function claim(owner: string) {
+  return claimDueTasks({
+    owner,
+    limit: 5,
+    availableInteractive: 5,
+    availableBackground: 5,
+    availableByOp: { harvest_metadata: 5 },
+  });
+}
+
+async function taskStatuses(saveId: string): Promise<Array<string>> {
+  return z
+    .array(z.object({ status: z.string() }))
+    .parse(
+      (await getDb()).$raw
+        .prepare("SELECT status FROM tasks WHERE save_id = ?")
+        .all(saveId),
+    )
+    .map((row) => row.status);
 }
 
 async function statusOf(id: string): Promise<string | undefined> {
@@ -102,6 +127,28 @@ describe.skipIf(!nativeSqliteAvailable())("settled queue generations", () => {
     releaseQueueGeneration(generation);
     await sweepSettledQueueGenerations();
     expect(await statusOf(generation)).toBe("done");
+  });
+
+  it("cancels one refresh, leaves the other queued, and refuses a result that arrives late", async () => {
+    await seedSave("cancelled");
+    await seedSave("kept");
+    const cancelled = await refresh("cancelled");
+    const kept = await refresh("kept");
+    const claimed = await claim("first");
+    const late = claimed.find((task) => task.saveId === "cancelled");
+    if (!late) throw new Error("the refresh was not claimed");
+    expect(await claim("second")).toEqual([]);
+
+    expect(await cancelQueueGeneration(cancelled)).toEqual([late.id]);
+
+    expect(await markDone(late)).toBe(false);
+    expect(new Set(await taskStatuses("cancelled"))).toEqual(
+      new Set(["cancelled"]),
+    );
+    expect(await taskStatuses("kept")).not.toContain("cancelled");
+    expect(await statusOf(cancelled)).toBe("cancelled");
+    expect(await statusOf(kept)).toBe("active");
+    expect(await cancelQueueGeneration(cancelled)).toEqual([]);
   });
 
   it("leaves a paused generation paused", async () => {

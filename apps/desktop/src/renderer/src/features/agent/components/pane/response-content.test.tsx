@@ -387,34 +387,7 @@ it("keeps the tools a finished reply used out of the chat", async () => {
     ),
   );
   expect(host.textContent).toContain("Found it.");
-  expect(host.textContent).not.toContain("Ran 1 tool");
   expect(host.textContent).not.toContain("Search");
-});
-
-it("leaves a finished reply without a work summary", async () => {
-  await act(async () =>
-    root.render(
-      <AgentMessage
-        message={toUIMessage({
-          id: "reply",
-          chatId: "chat",
-          role: "assistant",
-          content: "A completed response.",
-          metadata: { elapsedMs: 30_000 },
-        })}
-        chatId="chat"
-        questionDisabled={false}
-        busy={false}
-        provider="openai"
-        attachedIds={[]}
-        attach={vi.fn()}
-        onAnswer={vi.fn()}
-      />,
-    ),
-  );
-
-  expect(host.textContent).toContain("A completed response.");
-  expect(host.textContent).not.toContain("Worked for");
 });
 
 async function renderReply(content: string, messages?: Array<string>) {

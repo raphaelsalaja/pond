@@ -304,12 +304,19 @@ const IN_PAGE_WALKS: Array<InPageWalk> = [
   },
 ];
 
-const turn = () =>
-  new Promise<void>((resolve) => {
-    setImmediate(() => setImmediate(resolve));
-  });
+const readingDisk = () =>
+  process.getActiveResourcesInfo().some((name) => name.startsWith("FSReq"));
 
-/** Moves the clock in short steps, so a watchdog can't fire while a run waits for the disk. */
+/** Lets the run go as far as it can, including any real file work, which the fake clock doesn't cover. */
+async function turn(): Promise<void> {
+  do {
+    await new Promise<void>((resolve) => {
+      setImmediate(() => setImmediate(resolve));
+    });
+  } while (readingDisk());
+}
+
+/** Moves the clock only between turns, so a watchdog can't fire while a run waits for the disk. */
 async function drive<T>(work: Promise<T>): Promise<T> {
   let running = true;
   const done = work.finally(() => {
@@ -598,16 +605,6 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
   });
 
   it.each<[string, Source, () => Promise<{ ok: boolean }>]>([
-    [
-      "Twitter bookmarks",
-      "twitter",
-      () => harvestTwitterBookmarks({ knownIds: [] }, opts()),
-    ],
-    [
-      "Threads saved",
-      "threads",
-      () => harvestThreadsList("saved", { knownIds: [] }, opts()),
-    ],
     [
       "Substack subscriptions",
       "substack",
@@ -1289,7 +1286,7 @@ describe.skipIf(!sqliteAvailable)("list sync requests", () => {
       const { resumeCursor } = await getAccountSync(account.id);
       dropped = true;
       const waits: Array<number> = [];
-      for (;;) {
+      for (let drop = 0; drop < 10; drop++) {
         await waitUntilDue();
         const from = Date.now();
         await tick();

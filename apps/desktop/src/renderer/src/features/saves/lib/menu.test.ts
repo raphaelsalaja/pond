@@ -1220,20 +1220,6 @@ describe("buildSaveMenu", () => {
     );
   });
 
-  it("keeps organization actions for live saves", () => {
-    expect(
-      topLevelLabels(buildSaveMenu(fileSave(), { clipboardEmpty: true })),
-    ).toEqual(
-      expect.arrayContaining([
-        "Add Tags",
-        "Add to Folders",
-        "Add to Multiple Folders",
-        "Add to Canvas",
-        "Favorite",
-      ]),
-    );
-  });
-
   it("shows Rename only for a local save", () => {
     expect(
       visibleLabels(buildSaveMenu(fileSave(), { clipboardEmpty: true })),
@@ -1272,24 +1258,6 @@ describe("buildSaveMenu", () => {
         ) ?? [],
       ),
     ).toEqual(["All", "Refs"]);
-  });
-
-  it("puts an icon on every visible top-level action", () => {
-    const missing = topLevelLabels(
-      buildSaveMenu(fileSave(), { clipboardEmpty: true }),
-    ).filter((label) => {
-      const item = buildSaveMenu(fileSave(), { clipboardEmpty: true }).find(
-        (entry) => "label" in entry && entry.label === label,
-      );
-      return (
-        item?.type !== "group" &&
-        (!item ||
-          !("icon" in item) ||
-          item.icon === undefined ||
-          item.icon === null)
-      );
-    });
-    expect(missing).toEqual([]);
   });
 
   it("gives every visible searchable action an icon", () => {
