@@ -2,7 +2,6 @@ import { IconHeart } from "@pond/icons";
 import { Button, Tooltip } from "@pond/ui";
 import { messages } from "@shared/i18n";
 import { toggleFavorite } from "@/features/saves/lib/triage";
-import type { Save } from "@/features/saves/types";
 import { ShortcutKeys } from "@/shared/components/shortcut-keys";
 
 const t = messages("saveMenu");
@@ -12,9 +11,15 @@ function keepFocus(event: React.MouseEvent) {
   event.preventDefault();
 }
 
-export function FavoriteButton({ saves }: { saves: ReadonlyArray<Save> }) {
-  const favorited =
-    saves.length > 0 && saves.every((save) => save.favorite === true);
+export function FavoriteButton({
+  ids,
+  favorited,
+  disabled,
+}: {
+  ids: ReadonlyArray<string>;
+  favorited: boolean;
+  disabled: boolean;
+}) {
   return (
     <Tooltip
       label={favorited ? t("unfavoriteLabel") : t("favoriteLabel")}
@@ -27,9 +32,9 @@ export function FavoriteButton({ saves }: { saves: ReadonlyArray<Save> }) {
         variant="ghost"
         aria-label={t("favoriteLabel")}
         aria-pressed={favorited}
-        disabled={saves.length === 0}
+        disabled={disabled}
         onMouseDown={keepFocus}
-        onClick={() => void toggleFavorite(saves.map((save) => save.id))}
+        onClick={() => void toggleFavorite(ids)}
       >
         <IconHeart size={12} fill={favorited ? "currentColor" : "none"} />
       </Button>

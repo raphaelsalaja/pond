@@ -1,8 +1,10 @@
 import { IconCursor, IconScanImage, IconTag } from "@pond/icons";
 import { Button, Empty, EmptyPreview, Pane, Tabs } from "@pond/ui";
+import type { BulkEdit } from "@shared/bulk-contracts";
 import { DERIVED_TEXT_FIELDS, isAgentStamp } from "@shared/derived-text";
 import { mediaEmbeddingVersion } from "@shared/embeddings";
 import { messages } from "@shared/i18n";
+import type { SelectionSummary } from "@shared/selection-summary";
 import log from "electron-log/renderer";
 import { useEffect, useMemo, useState } from "react";
 import { DISABLED_HINTS, TASK_ENABLED } from "@/features/enrichment";
@@ -12,7 +14,7 @@ import {
   useRetainedSaves,
   useSavesById,
 } from "@/features/saves/hooks/use-saves";
-import { ensureSaves, reloadSaves } from "@/features/saves/lib/ensure-saves";
+import { reloadSaves } from "@/features/saves/lib/ensure-saves";
 import { changeSaveFolders } from "@/features/saves/lib/folder-actions";
 import { saveLibraryBridge } from "@/features/saves/lib/library-bridge";
 import type { SaveFolderReference } from "@/features/saves/lib/library-bridge";
@@ -25,7 +27,6 @@ import {
   useInspectorView,
 } from "@/features/saves/state/inspector-view";
 import type { InspectorView } from "@/features/saves/state/inspector-view";
-import { pool } from "@/features/saves/state/pool";
 import {
   useSaveViewerFileIndex,
   useSaveViewerNavigation,
@@ -53,6 +54,7 @@ import { MentionedIn } from "./mentioned-in";
 import { SaveNote } from "./note";
 import { SavePreviews, stackCards } from "./previews";
 import { SaveProperties } from "./properties";
+import { useSelectionSummary } from "./use-selection-summary";
 import styles from "./styles.module.css";
 
 const t = messages("saveDetails");
@@ -127,16 +129,6 @@ export function SaveInspector({
   const targetKey = JSON.stringify(ids);
   useRetainedSaves(ids);
   const [drafts] = useState<InspectorDrafts>(() => new Map());
-  const [attempt, setAttempt] = useState(0);
-  const [loadFailure, setLoadFailure] = useState<{
-    ids: ReadonlyArray<string>;
-    attempt: number;
-    message: string;
-  } | null>(null);
-  const loadError =
-    loadFailure?.ids === ids && loadFailure.attempt === attempt
-      ? loadFailure.message
-      : null;
   const tags = useTags();
   const tagGroups = useTagGroups();
   const [failure, setFailure] = useState<{
@@ -146,7 +138,13 @@ export function SaveInspector({
   const fileIndex = useSaveViewerFileIndex();
   const view = useInspectorView();
   const saves = useSavesById(ids);
-  const complete = saves.length === ids.length;
+  const {
+    summary,
+    error: loadError,
+    retry: retryLoad,
+    preview,
+    refresh,
+  } = useSelectionSummary(ids, saves);
   const single = ids.length === 1 ? saves[0] : undefined;
   const transcriptId =
     single?.transcriptModel && !single.transcript ? single.id : null;
@@ -177,28 +175,6 @@ export function SaveInspector({
         };
 
   useEffect(() => {
-    let active = true;
-    const targets = ids;
-    const fail = (message: string) => {
-      if (active) {
-        setLoadFailure({ ids: targets, attempt, message });
-      }
-    };
-    void ensureSaves(targets)
-      .then(() => {
-        if (targets.some((id) => !pool.get(id))) {
-          fail(t("saveUnavailableMessage"));
-        }
-      })
-      .catch((cause: unknown) => {
-        fail(errorCopy(cause, t("loadSavesFailedMessage")));
-      });
-    return () => {
-      active = false;
-    };
-  }, [ids, attempt]);
-
-  useEffect(() => {
     if (transcriptId) void ensureTranscript(transcriptId);
   }, [transcriptId]);
 
@@ -213,27 +189,24 @@ export function SaveInspector({
       });
     }
   }
-  const notes = saves.every((save) => save.notes === saves[0]?.notes)
-    ? (saves[0]?.notes ?? "")
-    : null;
-  const rating = saves.every((save) => save.rating === saves[0]?.rating)
-    ? (saves[0]?.rating ?? 0)
-    : null;
-  const setRating = (next: number) =>
-    void run(async () => {
-      await bulkMutation([...ids], { kind: "rating", rating: next });
-    });
-  const tagCounts = new Map<string, { name: string; count: number }>();
-  for (const save of saves) {
-    for (const name of new Set(save.tags)) {
-      const key = name.toLowerCase();
-      const previous = tagCounts.get(key);
-      tagCounts.set(key, {
-        name: previous?.name ?? name,
-        count: (previous?.count ?? 0) + 1,
-      });
+  /** Edits a large selection that isn't loaded, where the pool can't show the change by itself. */
+  async function edit(
+    operation: BulkEdit["operation"],
+    change: Partial<SelectionSummary>,
+  ) {
+    preview(change);
+    try {
+      await bulkMutation([...ids], operation);
+    } finally {
+      await refresh();
     }
   }
+  const rating = summary?.rating ?? null;
+  const setRating = (next: number) =>
+    void run(() => edit({ kind: "rating", rating: next }, { rating: next }));
+  const tagCounts = new Map(
+    summary?.tags.map((tag) => [tag.name.toLowerCase(), tag]),
+  );
   const applied = new Set(
     [...tagCounts].flatMap(([key, tag]) =>
       tag.count === ids.length ? [key] : [],
@@ -287,7 +260,8 @@ export function SaveInspector({
       tags: [name],
       mode: remove || applied.has(name.toLowerCase()) ? "remove" : "add",
     });
-    await reloadSaves(targets);
+    if (saves.length === targets.length) await reloadSaves(targets);
+    else await refresh();
   }
 
   async function assignFolder(folder: SaveFolderReference, add: boolean) {
@@ -344,11 +318,9 @@ export function SaveInspector({
       {loadError ? (
         <div role="alert">
           {loadError}
-          <Button onClick={() => setAttempt((value) => value + 1)}>
-            {t("tryAgainLabel")}
-          </Button>
+          <Button onClick={retryLoad}>{t("tryAgainLabel")}</Button>
         </div>
-      ) : !complete ? (
+      ) : !summary ? (
         <p role="status">{t("loadingMessage")}</p>
       ) : null}
       {failure ? (
@@ -441,14 +413,11 @@ export function SaveInspector({
         </DetailSection>
       )}
       <SaveNote
-        value={notes}
+        value={summary?.notes ?? null}
         drafts={drafts}
         cacheKey={`${targetKey}:notes`}
         commit={async (value) => {
-          await bulkMutation([...ids], {
-            kind: "notes",
-            notes: value || null,
-          });
+          await edit({ kind: "notes", notes: value || null }, { notes: value });
         }}
       />
       <DetailSection title={fieldLabel("folder")} action={folderMenu}>
@@ -503,7 +472,12 @@ export function SaveInspector({
       </DetailSection>
       {single ? <MentionedIn saveId={single.id} /> : null}
       {single ? <Excerpts saveId={single.id} /> : null}
-      <SaveProperties saves={saves} rating={rating} onRate={setRating} />
+      <SaveProperties
+        save={single}
+        bytes={summary?.size ?? 0}
+        rating={rating}
+        onRate={setRating}
+      />
       {texts.map((entry) => (
         <EnrichedText key={entry.title} {...entry} />
       ))}
@@ -549,7 +523,7 @@ export function SaveInspector({
       data-scroll-fade="vertical"
     >
       {status}
-      {complete ? (
+      {summary ? (
         <>
           {media}
           {sections}
@@ -559,7 +533,11 @@ export function SaveInspector({
   );
   const actions = (
     <>
-      <FavoriteButton saves={saves} />
+      <FavoriteButton
+        ids={ids}
+        favorited={summary?.favorite ?? false}
+        disabled={!summary}
+      />
       {single ? <KebabMenu save={single} fileIndex={fileIndex} /> : null}
     </>
   );

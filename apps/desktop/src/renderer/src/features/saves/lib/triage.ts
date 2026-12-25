@@ -29,8 +29,19 @@ function restoredTitle(count: number): string {
 }
 
 /** Favorites every target unless all of them already are, matching how mixed toggles resolve elsewhere. */
-function nextFavorite(ids: ReadonlyArray<string>): boolean {
-  return !ids.every((id) => pool.get(id)?.favorite === true);
+/** A large selection reaches past the loaded Saves, so the Library answers for the rest. */
+async function nextFavorite(ids: ReadonlyArray<string>): Promise<boolean> {
+  const unloaded: Array<string> = [];
+  for (const id of ids) {
+    const save = pool.get(id);
+    if (!save) unloaded.push(id);
+    else if (save.favorite !== true) return true;
+  }
+  if (unloaded.length === 0) return false;
+  const rest = await window.pond.query("saves.selectionSummary", {
+    ids: unloaded,
+  });
+  return !rest.favorite;
 }
 
 export async function toggleFavorite(
@@ -39,8 +50,8 @@ export async function toggleFavorite(
   if (!ids.length) {
     return;
   }
-  const favorite = nextFavorite(ids);
   try {
+    const favorite = await nextFavorite(ids);
     const { changed, undoId } = await bulkMutation(ids, {
       kind: "favorite",
       favorite,

@@ -6,6 +6,7 @@ import { FIELD_META } from "@pond/schema/filters/meta";
 import { Menu, Rating } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
 import { messages } from "@shared/i18n";
+import { totalSize } from "@shared/selection-summary";
 import { ColorSwatch } from "@/features/saves/components/detail/color-swatch";
 import { useSaveDetail } from "@/features/saves/hooks/use-save-detail";
 import { groupDetailRows } from "@/features/saves/lib/detail";
@@ -24,7 +25,6 @@ import { DetailSection } from "../detail-section";
 import { copyFact, factFilters, factMenu, ratingMenu } from "./fact-actions";
 import { AuthorAvatar, ControlRow, FactRow, SourceMark } from "./fact-row";
 import { buildRowMenu, primaryRowAction } from "./row-actions";
-import { totalSize } from "./total-size";
 import styles from "./styles.module.css";
 
 const t = messages("saveDetails");
@@ -361,13 +361,11 @@ function SaveGroups({ save, rating, onRate }: RatingProps & { save: Save }) {
 }
 
 function SelectionGroups({
-  saves,
+  bytes,
   rating,
   onRate,
-}: RatingProps & { saves: ReadonlyArray<Save> }) {
-  const size = formatBytes(
-    saves.reduce((total, save) => total + totalSize(save), 0),
-  );
+}: RatingProps & { bytes: number }) {
+  const size = formatBytes(bytes);
   const sizeLabel = fieldLabel("fileSize");
   const sizeMenu = (): Array<MenuItemSpec> => [
     {
@@ -392,14 +390,15 @@ function SelectionGroups({
   );
 }
 
+/** `save` is set when one Save is selected; `bytes` covers the whole selection. */
 export function SaveProperties({
-  saves,
+  save,
+  bytes,
   ...rating
-}: RatingProps & { saves: ReadonlyArray<Save> }) {
-  const single = saves.length === 1 ? saves[0] : undefined;
-  return single ? (
-    <SaveGroups save={single} {...rating} />
+}: RatingProps & { save: Save | undefined; bytes: number }) {
+  return save ? (
+    <SaveGroups save={save} {...rating} />
   ) : (
-    <SelectionGroups saves={saves} {...rating} />
+    <SelectionGroups bytes={bytes} {...rating} />
   );
 }

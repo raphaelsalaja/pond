@@ -8,6 +8,7 @@ import type {
   SavesIdsInput,
   SavesRetrievalInput,
 } from "./saves-contracts-shared";
+import type { SelectionSummary } from "./selection-summary";
 import type { LibrarySidebarCounts } from "./sidebar-counts";
 import type { SplitPostSummary } from "./split-posts";
 import type { WireSave } from "./wire";
@@ -18,6 +19,7 @@ export interface SavesReadQueryInputs {
   "saves.queryIds": LibraryQueryRequest;
   "saves.queryRelated": LibraryQueryRequest;
   "saves.queryCount": { query: Query };
+  "saves.selectionSummary": SavesIdsInput;
   "saves.splitPosts": EmptyInput;
   "saves.get": SavesIdInput;
   "saves.list": { limit?: number };
@@ -73,6 +75,7 @@ export interface SavesReadQueryResults {
   /** Saves close in meaning to the search that its words don't find, closest first. Not `ready` while the model loads. */
   "saves.queryRelated": { ids: Array<string>; ready: boolean };
   "saves.queryCount": { count: number };
+  "saves.selectionSummary": SelectionSummary;
   "saves.splitPosts": Array<SplitPostSummary>;
   "saves.get": WireSave | null;
   "saves.list": Array<WireSave>;
