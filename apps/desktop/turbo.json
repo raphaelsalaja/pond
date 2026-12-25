@@ -6,6 +6,7 @@
       "inputs": [
         "$TURBO_EXTENDS$",
         "$TURBO_ROOT$/changelog/**",
+        "$TURBO_ROOT$/.nvmrc",
         "css-composes-hmr.ts",
         "electron.vite.config.ts",
         "resources/**",
