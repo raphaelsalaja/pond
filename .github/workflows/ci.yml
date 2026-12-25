@@ -31,7 +31,7 @@ jobs:
         run: pnpm generate && git diff --exit-code
 
       - name: Repository script tests
-        run: node --test scripts/run-dev-singleton.test.mjs tools/oxlint/pond/index.test.ts
+        run: node --test scripts/run-dev-singleton.test.mjs scripts/merge-mac-manifests.test.mjs tools/oxlint/pond/index.test.ts
 
       - name: Lint, architecture, and unused code
         run: pnpm exec turbo run lint:repo architecture:check:repo knip:repo generate:check
