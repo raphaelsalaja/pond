@@ -16,7 +16,7 @@ import type { ThreadsListKind } from "../refresh/harvest/threads/list";
 import { partitionForAccount } from "./accounts";
 import { planContinuation, remainNote } from "./continuation";
 import { listHarvestPlan } from "./import-scope";
-import { formatListResume, parseListResume } from "./list-resume";
+import { formatListResume, parseListResume, placeToKeep } from "./list-resume";
 import {
   loadSyncBaseline,
   patchAccountSync,
@@ -70,9 +70,10 @@ export async function syncThreads(
     accountImportScope(source, account.sync),
   );
   const partition = partitionForAccount(accountId);
-  const resume = baseline.full
-    ? parseListResume(account.sync.resumeCursor)
-    : null;
+  const resume =
+    baseline.full || continuing
+      ? parseListResume(account.sync.resumeCursor, baseline.full)
+      : null;
   const harvest = await harvestThreadsLists(
     threadsListKinds(plan),
     { knownIds: baseline.full ? [] : Array.from(knownIds) },
@@ -147,10 +148,9 @@ export async function syncThreads(
     log.warn(`[pond sync:threads] ${gap.kind} harvest failed: ${gap.reason}`);
     return listGapNote(GAP_LABELS[gap.kind], gap.reason);
   });
-  const { entries } = harvest;
+  const { entries, stop } = harvest;
   /** A walk keeps what it read when the sign-in ends partway, so its result doesn't say so. */
   const turnedAway = walkTurnedAway();
-  const unfinished = baseline.full ? harvest.stop : null;
 
   const relisted = await mergeListKindsOntoExisting(
     source,
@@ -168,9 +168,17 @@ export async function syncThreads(
     { sourceId: (e) => e.postId, seed: buildThreadsSavedSeed },
     new Set(fresh.map((e) => e.postId)),
   );
+  const unfinished = placeToKeep(stop, {
+    full: baseline.full,
+    continuing,
+    fresh: fresh.length,
+  });
   /** The place stays put while an older walk is still waiting to go on. */
-  const keepsPlace = !baseline.full && Boolean(account.sync.continuation);
-  const resumeCursor = keepsPlace ? undefined : formatListResume(unfinished);
+  const keepsPlace =
+    !continuing && !baseline.full && Boolean(account.sync.continuation);
+  const resumeCursor = keepsPlace
+    ? undefined
+    : formatListResume(unfinished, baseline.full);
   const planNext = async (created: number) =>
     resumeCursor === undefined
       ? undefined
@@ -192,7 +200,7 @@ export async function syncThreads(
   };
   if (total === 0) {
     const continuation = await planNext(0);
-    if (unfinished) gaps.push(remainNote(continuation));
+    if (unfinished) gaps.push(remainNote(continuation, baseline.full));
     const lastSyncedAt = await persistWatermark(accountId, {
       full: baseline.full && !unfinished,
       newestId: null,
@@ -254,7 +262,7 @@ export async function syncThreads(
   }
 
   const continuation = await planNext(bulk.created);
-  if (unfinished) gaps.push(remainNote(continuation));
+  if (unfinished) gaps.push(remainNote(continuation, baseline.full));
   const lastSyncedAt = await persistWatermark(accountId, {
     full: baseline.full && !unfinished,
     newestId: resume ? null : (fresh[0]?.postId ?? null),

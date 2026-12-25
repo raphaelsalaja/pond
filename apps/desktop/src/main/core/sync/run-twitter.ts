@@ -35,6 +35,7 @@ import { collectionCheckDue, listHarvestPlan } from "./import-scope";
 import {
   formatListResume,
   parseListResume,
+  placeToKeep,
   resumeArgs,
   stoppedAt,
 } from "./list-resume";
@@ -103,9 +104,10 @@ export async function syncTwitter(
       emit({ accountId, source, state: "running", message });
     },
   };
-  const resume = baseline.full
-    ? parseListResume(account.sync.resumeCursor)
-    : null;
+  const resume =
+    baseline.full || continuing
+      ? parseListResume(account.sync.resumeCursor, baseline.full)
+      : null;
   const harvest: BookmarksHarvestResult = plan.collections
     ? await harvestFolders(plan.collections, folderArgs, harvestOpts)
     : plan.primary && resume?.kind !== "liked"
@@ -188,7 +190,6 @@ export async function syncTwitter(
     bookmarksStop ?? (likes && stoppedAt("liked", likes, likesStart));
   /** A walk keeps what it read when the sign-in ends partway, so its result doesn't say so. */
   const turnedAway = walkTurnedAway();
-  const unfinished = baseline.full ? stop : null;
   const gaps: Array<string> = [];
   if (likes && !likes.ok) {
     log.warn(`[pond sync:twitter] likes harvest failed: ${likes.reason}`);
@@ -251,9 +252,17 @@ export async function syncTwitter(
     { sourceId: (e) => e.tweetId, seed: buildTwitterBookmarkSeed },
     new Set(fresh.map((e) => e.tweetId)),
   );
+  const unfinished = placeToKeep(stop, {
+    full: baseline.full,
+    continuing,
+    fresh: fresh.length,
+  });
   /** The place stays put while an older walk is still waiting to go on. */
-  const keepsPlace = !baseline.full && Boolean(account.sync.continuation);
-  const resumeCursor = keepsPlace ? undefined : formatListResume(unfinished);
+  const keepsPlace =
+    !continuing && !baseline.full && Boolean(account.sync.continuation);
+  const resumeCursor = keepsPlace
+    ? undefined
+    : formatListResume(unfinished, baseline.full);
   const planNext = async (created: number) =>
     resumeCursor === undefined
       ? undefined
@@ -292,7 +301,7 @@ export async function syncTwitter(
       uncollected,
     );
     const continuation = await planNext(0);
-    if (unfinished) gaps.push(remainNote(continuation));
+    if (unfinished) gaps.push(remainNote(continuation, baseline.full));
     const lastSyncedAt = await persistWatermark(accountId, {
       full: baseline.full && !unfinished,
       newestId: null,
@@ -361,7 +370,7 @@ export async function syncTwitter(
   );
 
   const continuation = await planNext(bulk.created);
-  if (unfinished) gaps.push(remainNote(continuation));
+  if (unfinished) gaps.push(remainNote(continuation, baseline.full));
   const lastSyncedAt = await persistWatermark(accountId, {
     full: baseline.full && !unfinished,
     newestId: resume ? null : (fresh[0]?.tweetId ?? null),

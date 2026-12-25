@@ -422,8 +422,10 @@ async function restAfter(
   if (signedOut || outcome === "error") {
     /** Without an answer the Source didn't refuse: the connection dropped, or there was no room to ask. */
     const unanswered = answer === null || (answer === undefined && !signedOut);
-    return unanswered && sync.continuation
-      ? await retryContinuation(source, sync.continuation)
+    /** Read again, because choosing what to import clears the plan while a run is still going. */
+    const { continuation } = await getAccountSync(id);
+    return unanswered && continuation
+      ? await retryContinuation(source, continuation)
       : null;
   }
   if (outcome === "aborted") return undefined;
