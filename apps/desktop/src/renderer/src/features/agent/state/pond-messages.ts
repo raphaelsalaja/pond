@@ -84,10 +84,9 @@ export function partData<Name extends keyof PondDataParts>(
   return part.data;
 }
 
-export function fromUIMessage(
+export function messageMetadata(
   message: PondUIMessage,
-  chatId: string,
-): AssistantMessage {
+): AssistantMetadata | null {
   const question = partData(message, "pond-question");
   const review = partData(message, "pond-review");
   const sources = partData(message, "pond-sources");
@@ -101,19 +100,25 @@ export function fromUIMessage(
     results: results ?? message.metadata?.results,
     steps: steps ?? message.metadata?.steps,
   };
+  return metadata.question ||
+    metadata.changes ||
+    metadata.sources ||
+    metadata.results ||
+    metadata.steps ||
+    metadata.attachments
+    ? metadata
+    : (message.metadata ?? null);
+}
+
+export function fromUIMessage(
+  message: PondUIMessage,
+  chatId: string,
+): AssistantMessage {
   return {
     id: message.id,
     chatId,
     role: message.role === "user" ? "user" : "assistant",
     content: messageText(message),
-    metadata:
-      metadata.question ||
-      metadata.changes ||
-      metadata.sources ||
-      metadata.results ||
-      metadata.steps ||
-      metadata.attachments
-        ? metadata
-        : (message.metadata ?? null),
+    metadata: messageMetadata(message),
   };
 }

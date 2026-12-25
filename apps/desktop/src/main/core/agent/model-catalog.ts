@@ -9,6 +9,8 @@ import snapshot from "./model-catalog-snapshot.json";
 
 const CATALOG_URL = "https://ai-gateway.vercel.sh/v1/models";
 const CACHE_MS = 5 * 60_000;
+/** How long chat goes without asking again after a failed download. */
+const RETRY_MS = 60_000;
 const tokenLimit = z.number().int().positive().nullish().catch(undefined);
 const catalogSchema = z.object({
   data: z.array(
@@ -59,9 +61,9 @@ export function createModelCatalog(
   let cached: Array<CatalogEntry> = [];
   let downloaded = false;
   let expires = 0;
+  let retryAt = 0;
   let pending: Promise<CatalogResult> | undefined;
-  return async (): Promise<CatalogResult> => {
-    if (now() < expires) return { models: cached };
+  const refresh = (): Promise<CatalogResult> => {
     if (pending) return pending;
     pending = (async () => {
       try {
@@ -75,6 +77,7 @@ export function createModelCatalog(
         expires = now() + CACHE_MS;
         return { models: cached };
       } catch {
+        retryAt = now() + RETRY_MS;
         if (!downloaded) {
           const shipped = fallback();
           if (shipped.length) return { models: shipped };
@@ -90,6 +93,24 @@ export function createModelCatalog(
       }
     })();
     return pending;
+  };
+  /**
+   * Waits for a fresh catalog. With `isEnough`, a catalog already held that passes is returned at once,
+   * however old, and refreshed in the background unless a download just failed.
+   */
+  return async (
+    isEnough?: (models: Array<CatalogEntry>) => boolean,
+  ): Promise<CatalogResult> => {
+    if (now() < expires) return { models: cached };
+    if (isEnough) {
+      const failedRecently = now() < retryAt;
+      const held = downloaded || !failedRecently ? cached : fallback();
+      if (isEnough(held)) {
+        if (!failedRecently) void refresh();
+        return { models: held };
+      }
+    }
+    return refresh();
   };
 }
 

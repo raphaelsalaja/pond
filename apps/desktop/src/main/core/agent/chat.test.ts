@@ -13,6 +13,7 @@ import { routineTools } from "../fish/routine-tools";
 import { sendMessage as send, stopMessage } from "./chat";
 import type { ChatDependencies } from "./chat";
 import type { ToolSpec } from "./complete";
+import { createModelCatalog } from "./model-catalog";
 import type { LibraryScope } from "./tools";
 
 interface ChatTestState {
@@ -201,8 +202,18 @@ const spy = {
   broadcast: vi.spyOn(dependencies, "broadcast"),
   loadFiles: vi.spyOn(dependencies, "loadLocalAttachments"),
   prepare: vi.spyOn(dependencies, "prepareTools"),
+  loadCatalog: vi.spyOn(dependencies, "loadModelCatalog"),
 };
 const sendMessage = (input: AssistantSend) => send(input, dependencies);
+const visionCatalog = (ids: Array<string>) =>
+  Response.json({
+    data: ids.map((id) => ({
+      id: `openai/${id}`,
+      name: id,
+      type: "language",
+      tags: ["vision"],
+    })),
+  });
 const request: AssistantSend = {
   chatId: "chat",
   requestId: "request",
@@ -424,6 +435,52 @@ describe("Assistant requests", () => {
       reasoning: "provider-default",
     });
   });
+  it("replies from an old catalog, and waits only when it lacks the model", async () => {
+    let time = 0;
+    const downloads: Array<PromiseWithResolvers<Response>> = [];
+    const loadModelCatalog = createModelCatalog(
+      () => {
+        const download = Promise.withResolvers<Response>();
+        downloads.push(download);
+        return download.promise;
+      },
+      () => time,
+    );
+    mock.files = [
+      {
+        id: "image",
+        name: "image.png",
+        mediaType: "image/png",
+        size: 4,
+        data: Buffer.from("test"),
+      },
+    ];
+    const deps = { ...dependencies, loadModelCatalog };
+    const first = loadModelCatalog();
+    downloads[0]?.resolve(visionCatalog(["old-model"]));
+    await first;
+    time = 300_001;
+
+    expect(
+      await send({ ...request, modelId: "old-model" }, deps),
+    ).not.toHaveProperty("error");
+    expect(downloads).toHaveLength(2);
+
+    const reply = send({ ...request, modelId: "new-model" }, deps);
+    downloads[1]?.resolve(visionCatalog(["old-model", "new-model"]));
+    expect(await reply).not.toHaveProperty("error");
+    expect(downloads).toHaveLength(2);
+  });
+  it.each(["ollama", "lmstudio", "openrouter"] as const)(
+    "doesn't load the catalog for %s, which it doesn't cover",
+    async (provider) => {
+      mock.prefs.agent.enabledKeys = { [provider]: true };
+      expect(await sendMessage({ ...request, provider })).toMatchObject({
+        accepted: true,
+      });
+      expect(spy.loadCatalog).not.toHaveBeenCalled();
+    },
+  );
   it("checks provider keys before adding a user message", async () => {
     mock.key = null;
     expect(await sendMessage(request)).toHaveProperty("error");

@@ -102,6 +102,7 @@ describe("trimWebCache", () => {
       thresholdBytes: 300,
     });
 
+    /** A second session on the same folder fights the first for its database locks until the app runs out of memory. */
     expect(calls).toEqual([ACCOUNT_PARTITION, "http", "replay"]);
     expect(result).toEqual({ cleared: 3, freedBytes: 600 + 300 + 300 });
     expect(existsSync(join(userData, `${ACCOUNT_DIR}/Cookies`))).toBe(true);
@@ -133,15 +134,6 @@ describe("trimWebCache", () => {
     expect(await measureWebCache(userData)).toBe(0);
     const again = await trimWebCache({ userData, sessions, thresholdBytes: 0 });
     expect(again).toEqual({ cleared: 0, freedBytes: 0 });
-  });
-
-  it("clears an Account through the session Pond already has open for it", async () => {
-    const { sessions, calls } = fakeSessions();
-
-    await trimWebCache({ userData, sessions, thresholdBytes: 300 });
-
-    /** A second session on the same folder fights the first for its database locks until the app runs out of memory. */
-    expect(calls[0]).toBe(ACCOUNT_PARTITION);
   });
 
   it("keeps clearing the other stores when one session fails", async () => {

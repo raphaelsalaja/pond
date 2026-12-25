@@ -11,6 +11,7 @@ import {
   ASSISTANT_MODELS,
   assistantMessages,
   assistantQuestion,
+  gatewayCreator,
 } from "../../../shared/assistant";
 import type {
   AssistantActivity,
@@ -202,9 +203,17 @@ export async function sendMessage(
     } else if (prefs.agent.enabledKeys[provider] !== true) {
       throw new Error("Add an enabled provider key in Settings.");
     }
-    const catalogPending = deps
-      .loadModelCatalog()
-      .catch(() => ({ models: [], fetchedAt: 0 }));
+    const connection = connectionFor(agentProvider, prefs.agent, model.model);
+    if (input.modelId) connection.modelId = input.modelId;
+    const modelId = connection.modelId;
+    const inCatalog: Parameters<typeof loadModelCatalog>[0] = (models) =>
+      catalogModelsForProvider(agentProvider, models, [
+        { id: modelId, name: displayName(modelId) },
+      ])[0]?.catalogId !== undefined;
+    /** Local models and hosts the catalog doesn't cover have nothing to look up. */
+    const catalogPending = gatewayCreator(agentProvider)
+      ? deps.loadModelCatalog(inCatalog).catch(() => ({ models: [] }))
+      : { models: [] };
     const toolsPending = deps
       .prepareTools()
       .catch((cause: unknown) =>
@@ -367,9 +376,6 @@ export async function sendMessage(
     const hasImages =
       images.length > 0 ||
       files.some((file) => file.mediaType.startsWith("image/"));
-    const connection = connectionFor(agentProvider, prefs.agent, model.model);
-    if (input.modelId) connection.modelId = input.modelId;
-    const modelId = connection.modelId;
     const requestedControls =
       input.controls ??
       runControlsForOptions(

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Runs local tools the way `npx --no` would.
+while [ "${1#-}" != "$1" ]; do shift; done
+exec pnpm exec "$@"
