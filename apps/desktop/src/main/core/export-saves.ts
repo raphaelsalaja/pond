@@ -12,8 +12,9 @@ import {
 import { isGroup } from "@pond/schema/filters/types";
 import type { Query } from "@pond/schema/filters/types";
 import { isLockedNote } from "@shared/locked-note";
-import { inArray } from "drizzle-orm";
+import { asc, inArray, sql } from "drizzle-orm";
 import { getDb } from "../db";
+import type { Db } from "../db";
 import { saveDir } from "../paths";
 import { exportEaglePackage } from "./eagle-package";
 import { exportFiles, safeName, sharedFolderPath } from "./export-files";
@@ -80,26 +81,44 @@ export function selectionViews(
   );
 }
 
-async function exportSelection(
-  ids: ReadonlyArray<string>,
-  options: { includeDerived?: boolean } = {},
-) {
+function uniqueIds(ids: ReadonlyArray<string>): Array<string> {
   const unique = [...new Set(ids.filter(Boolean))];
   if (unique.length === 0) throw new Error("Select Saves to export.");
-  const db = await getDb();
-  const found = await db.select().from(saves).where(inArray(saves.id, unique));
-  if (found.length !== unique.length) {
+  return unique;
+}
+
+/** One JSON value, since SQLite takes at most 32,766 separate ones and a selection can hold more. */
+const idList = (ids: ReadonlyArray<string>) =>
+  sql`(select value from json_each(${JSON.stringify(ids)}))`;
+
+/** A locked Note's file opens only in this Library, so exports, packages and copies leave it out. */
+function exportableSaves<T extends Parameters<typeof isLockedNote>[0]>(
+  found: ReadonlyArray<T>,
+  ids: ReadonlyArray<string>,
+): Array<T> {
+  if (found.length !== ids.length) {
     throw new Error("One of the selected Saves no longer exists.");
   }
-  /** A locked Note's file opens only in this Library, so exports, packages and copies leave it out. */
   const rows = found.filter((save) => !isLockedNote(save));
   if (rows.length === 0) {
     throw new Error("Locked Notes can't be exported. Remove the lock first.");
   }
+  return rows;
+}
+
+/** The folders each selected Save is in, and those folders with every folder above them. */
+async function selectionFolders(db: Db, ids: ReadonlyArray<string>) {
   const memberships = await db
     .select()
     .from(saveFolders)
-    .where(inArray(saveFolders.saveId, unique));
+    .where(inArray(saveFolders.saveId, idList(ids)))
+    .orderBy(asc(saveFolders.saveId), asc(saveFolders.folderId));
+  const bySave = new Map<string, Array<string>>();
+  for (const { saveId, folderId } of memberships) {
+    const folderIds = bySave.get(saveId);
+    if (folderIds) folderIds.push(folderId);
+    else bySave.set(saveId, [folderId]);
+  }
   const allFolders = await db.select().from(folders);
   const included = new Set(
     memberships.map((membership) => membership.folderId),
@@ -114,6 +133,28 @@ async function exportSelection(
       parent = byId.get(parent)?.parentId;
     }
   }
+  return {
+    included,
+    folders: allFolders.filter((folder) => included.has(folder.id)),
+    folderIdsOf: (id: string) => bySave.get(id) ?? [],
+  };
+}
+
+async function exportSelection(
+  ids: ReadonlyArray<string>,
+  options: { includeDerived?: boolean } = {},
+) {
+  const unique = uniqueIds(ids);
+  const db = await getDb();
+  const rows = exportableSaves(
+    await db
+      .select()
+      .from(saves)
+      .where(inArray(saves.id, idList(unique)))
+      .orderBy(asc(saves.id)),
+    unique,
+  );
+  const { included, folders, folderIdsOf } = await selectionFolders(db, unique);
   const selectedTags = new Set(
     rows.flatMap((save) => save.tags ?? []).map((name) => name.toLowerCase()),
   );
@@ -164,13 +205,11 @@ async function exportSelection(
           ),
         }
       : undefined,
-    folders: allFolders.filter((folder) => included.has(folder.id)),
+    folders,
     items: rows.map((save) => ({
       save,
       directory: saveDir(save.id),
-      folderIds: memberships
-        .filter((membership) => membership.saveId === save.id)
-        .map((membership) => membership.folderId),
+      folderIds: folderIdsOf(save.id),
     })),
   };
 }
@@ -206,13 +245,26 @@ export async function exportFilesName(
   options: { fromFolders?: boolean } = {},
   now = new Date(),
 ) {
-  const selection = await exportSelection(ids);
-  return exportName(selection.items, selection.folders, options, now);
+  const unique = uniqueIds(ids);
+  const db = await getDb();
+  const rows = exportableSaves(
+    await db
+      .select({ id: saves.id, title: saves.title, files: saves.files })
+      .from(saves)
+      .where(inArray(saves.id, idList(unique))),
+    unique,
+  );
+  const { folders, folderIdsOf } = await selectionFolders(db, unique);
+  const items = rows.map((save) => ({ save, folderIds: folderIdsOf(save.id) }));
+  return exportName(items, folders, options, now);
 }
 
 /** A single Save names its export unless the export came from a folder; otherwise the shared folder does. */
 export function exportName(
-  items: ReadonlyArray<ExportItem>,
+  items: ReadonlyArray<{
+    save: Pick<ExportItem["save"], "id" | "title">;
+    folderIds: ExportItem["folderIds"];
+  }>,
   folders: ReadonlyArray<ExportFolder>,
   { fromFolders = false }: { fromFolders?: boolean },
   now: Date,

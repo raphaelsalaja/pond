@@ -88,10 +88,25 @@ const destinationQueues = new Map<string, Promise<void>>();
 
 function noop(): void {}
 
+/** Names taken in each folder one export writes to, so only its first file there lists the folder. */
+type TakenNames = Map<string, Set<string>>;
+
+async function takenNames(
+  root: string,
+  known: TakenNames,
+): Promise<Set<string>> {
+  const names =
+    known.get(root) ??
+    new Set((await readdir(root)).map((name) => name.toLowerCase()));
+  known.set(root, names);
+  return names;
+}
+
 async function reserveOutput(
   directory: string,
   filename: string,
   write: (path: string) => Promise<void>,
+  known: TakenNames = new Map(),
 ): Promise<string> {
   const root = await realpath(directory);
   const prior = destinationQueues.get(root) ?? Promise.resolve();
@@ -103,9 +118,7 @@ async function reserveOutput(
   destinationQueues.set(root, tail);
   await prior;
   try {
-    const used = new Set(
-      (await readdir(root)).map((name) => name.toLowerCase()),
-    );
+    const used = await takenNames(root, known);
     const cleaned = safeName(filename);
     const extension = extname(cleaned);
     const stem = basename(cleaned, extension);
@@ -117,6 +130,7 @@ async function reserveOutput(
       const path = join(root, name);
       try {
         await write(path);
+        used.add(name.toLowerCase());
         return path;
       } catch (error) {
         if (!(error instanceof Error) || !isCollision(error)) throw error;
@@ -133,9 +147,13 @@ export async function copyExportFile(
   source: string,
   directory: string,
   filename: string,
+  known?: TakenNames,
 ) {
-  return reserveOutput(directory, filename, (path) =>
-    exportLibraryMedia(source, path),
+  return reserveOutput(
+    directory,
+    filename,
+    (path) => exportLibraryMedia(source, path),
+    known,
   );
 }
 
@@ -184,7 +202,7 @@ function folderPaths(
 }
 
 function itemDestinations(
-  item: ExportItem,
+  item: Pick<ExportItem, "folderIds">,
   paths: ReadonlyMap<string, Array<string>>,
 ): Array<Array<string>> {
   const destinations = [...new Set(item.folderIds)].map((id) => {
@@ -197,7 +215,7 @@ function itemDestinations(
 
 /** The folder path every exported file shares, so an export can start at the exported folder instead of the Library root. */
 export function sharedFolderPath(
-  items: ReadonlyArray<ExportItem>,
+  items: ReadonlyArray<Pick<ExportItem, "folderIds">>,
   folders: ReadonlyArray<ExportFolder>,
 ): Array<string> {
   const paths = folderPaths(folders);
@@ -267,6 +285,7 @@ export async function exportFiles(input: {
       0,
     ),
   );
+  const known: TakenNames = new Map();
   for (const item of input.items) {
     const sourceRoot = await realpath(item.directory);
     const originals = item.save.files.filter(
@@ -308,7 +327,7 @@ export async function exportFiles(input: {
           ));
         const path = reusable
           ? checkpoint.path
-          : await copyExportFile(source, directory, name);
+          : await copyExportFile(source, directory, name, known);
         if (!reusable) {
           await recordTransferCopy({
             key,
