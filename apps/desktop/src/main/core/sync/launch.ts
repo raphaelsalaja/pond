@@ -4,6 +4,7 @@ import log from "electron-log/main.js";
 import { syncAllSources } from ".";
 import { getPrefs } from "../prefs";
 import { isSyncBlockedByStorageGuard } from "../storage-watcher";
+import { lastFullFetch } from "./last-full-fetch";
 
 interface LaunchSyncDeps {
   getPrefs: () => Promise<Prefs>;
@@ -16,7 +17,8 @@ const liveDeps: LaunchSyncDeps = {
   getPrefs,
   isOnline: () => net.isOnline(),
   isBlocked: isSyncBlockedByStorageGuard,
-  syncAll: () => syncAllSources({ trigger: "launch" }),
+  /** This fetches everything the schedule would, so the interval counts from here. */
+  syncAll: () => lastFullFetch.run(() => syncAllSources({ trigger: "launch" })),
 };
 
 export type LaunchSyncResult =

@@ -66,7 +66,19 @@ export function isSyncing(accountId: string): boolean {
   return inFlight.has(accountId);
 }
 
+const stopListeners = new Set<() => void>();
+
+/** Hears about fetches ending early: canceled, over the storage cap, or because the Library or Pond closes. */
+export function subscribeToSyncStops(cb: () => void): void {
+  stopListeners.add(cb);
+}
+
+export function announceSyncStop(): void {
+  for (const cb of stopListeners) cb();
+}
+
 export function cancelAllSyncs(): void {
+  announceSyncStop();
   for (const accountId of Array.from(inFlight.keys())) {
     cancelSync(accountId);
   }
@@ -102,6 +114,7 @@ export function cancelSync(accountId: string, byPerson = false): void {
   const entry = inFlight.get(accountId);
   if (!entry) return;
   if (byPerson) entry.cancelled = true;
+  announceSyncStop();
   entry.controller.abort();
   emit({
     accountId,

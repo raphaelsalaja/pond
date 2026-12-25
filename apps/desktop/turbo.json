@@ -65,7 +65,7 @@
       "inputs": ["$TURBO_EXTENDS$", "$TURBO_ROOT$/changelog/**"]
     },
     "test:native": {
-      "dependsOn": ["transit", "generate:check"],
+      "dependsOn": ["build"],
       "env": ["ImageOS", "ImageVersion"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/changelog/**"],
       "outputs": []

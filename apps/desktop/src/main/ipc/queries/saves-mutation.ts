@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { saves } from "@pond/schema/db";
+import type { Save } from "@pond/schema/db";
 import { EXTERNAL_SOURCE_IDS } from "@pond/schema/sources";
 import type { Transaction } from "@pond/schema/tx";
 import { classifyLibraryFile } from "@shared/file-format";
@@ -54,7 +55,7 @@ import {
 import type { QueryHandlerMap } from "./params";
 
 async function analyzeSaveMetadata(
-  row: typeof saves.$inferSelect,
+  row: Pick<Save, "id" | "files" | "metadataVersion">,
   force: boolean,
 ): Promise<boolean> {
   const file = row.files.find((entry) => {
@@ -292,7 +293,17 @@ export const savesMutationQueries = {
 
   async "saves.backfillColors"() {
     const db = await getDb();
-    const rows = await db.select().from(saves);
+    const rows = await db
+      .select({
+        id: saves.id,
+        files: saves.files,
+        coverIndex: saves.coverIndex,
+        mediaType: saves.mediaType,
+        dominantColors: saves.dominantColors,
+        blurhash: saves.blurhash,
+        phash: saves.phash,
+      })
+      .from(saves);
     const { analyzeSaveColors } = await import("../../core/save-colors");
     let updated = 0;
     for (const row of rows) if (await analyzeSaveColors(row, false)) updated++;
@@ -301,7 +312,13 @@ export const savesMutationQueries = {
 
   async "saves.backfillMetadata"() {
     const db = await getDb();
-    const rows = await db.select().from(saves);
+    const rows = await db
+      .select({
+        id: saves.id,
+        files: saves.files,
+        metadataVersion: saves.metadataVersion,
+      })
+      .from(saves);
     let updated = 0;
     for (const row of rows)
       if (await analyzeSaveMetadata(row, false)) updated++;

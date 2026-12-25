@@ -7,7 +7,7 @@ import type { ReportDownloadActivity } from "@shared/download-activity";
 import type { DownloadRequest } from "@shared/downloader-contracts";
 import { usesPlatformPoster } from "@shared/poster-policy";
 import log from "electron-log/main.js";
-import { TASK_WATCHDOG_MS } from "../pipeline/task-timeouts";
+import { VIDEO_DOWNLOAD_MAX_MS } from "../pipeline/task-timeouts";
 import { getVideoDownloadPrefs } from "../prefs";
 import { partitionForIngest } from "../sync/accounts";
 import { binariesAvailable } from "./binaries";
@@ -29,7 +29,10 @@ import {
 } from "./yt-dlp-output";
 import type { SubtitleFile } from "./yt-dlp-output";
 import { runWithTimeout } from "./yt-dlp-process";
-import { createYtdlpProgressReporter } from "./yt-dlp-progress";
+import {
+  createYtdlpProgressReporter,
+  createYtdlpStallLimit,
+} from "./yt-dlp-progress";
 import { ensureYtDlp } from "./yt-dlp-updater";
 
 interface DownloadVideoArgs {
@@ -75,7 +78,8 @@ const HARD_TIMEOUT_MS = 90_000;
 const MAX_PLAYLIST_TIMEOUT_FACTOR = 4;
 /** Cutting at exact frames re-encodes the section silently, so progress lines stall for longer. */
 const SECTION_TIMEOUT_FACTOR = 4;
-const VIDEO_WATCHDOG_MS = TASK_WATCHDOG_MS.fetch_video_ytdlp;
+/** Merging or converting a long video can take minutes, all of them silent. */
+const STEP_STALL_MS = 10 * 60_000;
 
 interface DownloadVideoRuntime {
   ensureYtDlp: typeof ensureYtDlp;
@@ -164,6 +168,8 @@ export async function downloadVideo(
     } | null = null;
     /** Cookies can't add an extractor, so every attempt saying so settles it. */
     let unsupported = true;
+    /** Every attempt starts from nothing, so they share one limit. */
+    const stopAt = Date.now() + VIDEO_DOWNLOAD_MAX_MS;
     for (const withCookies of cookieAttempts(args.source, cookies.count)) {
       if (attemptDir) await rm(attemptDir, { recursive: true, force: true });
       attemptDir = await mkdtemp(join(tmpdir(), "pond-ytdlp-out-"));
@@ -193,7 +199,8 @@ export async function downloadVideo(
         args.reportActivity
           ? createYtdlpProgressReporter(args.reportActivity)
           : undefined,
-        VIDEO_WATCHDOG_MS,
+        stopAt - Date.now(),
+        createYtdlpStallLimit(timeoutMs, STEP_STALL_MS),
       );
       const completed = await readCompletedFiles(manifest);
       if (code === 0) {
@@ -222,7 +229,7 @@ export async function downloadVideo(
         outcome = { mediaDir, completed, oversized: skippedForSize(stdout) };
         break;
       }
-      if (args.signal?.aborted) break;
+      if (args.signal?.aborted || Date.now() >= stopAt) break;
     }
     if (!outcome) {
       await cleanup();
