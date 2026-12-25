@@ -140,6 +140,8 @@ async function openModelWith(
     config,
     device: "cpu",
     dtype: EMBEDDING_MODEL_DTYPE,
+    /** ONNX Runtime's own memory pool doubles whenever it grows. Two long inputs take it past the largest block Chromium lets a process have, which ends the process. */
+    session_options: { enableCpuMemArena: false },
   });
   return {
     async embed(text) {
