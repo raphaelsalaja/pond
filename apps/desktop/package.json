@@ -40,7 +40,7 @@
     "build:quick-look": "node ./scripts/build-quick-look.mjs",
     "build:default-app": "node ./scripts/build-default-app.mjs",
     "build:mac-helpers": "node ./scripts/run-together.mjs build-apple-model build-icon-style build-haptics build-note-lock build-dock-tile build-native-host build-share-extension build-finder-action build-quick-look build-default-app",
-    "build:mac-parts": "node ./scripts/run-together.mjs build-apple-model build-icon-style build-haptics build-note-lock build-dock-tile build-native-host build-share-extension build-finder-action build-quick-look build-default-app build-safari-extension fetch-mac-ffmpeg",
+    "build:mac-parts": "pnpm build:mac-helpers build-safari-extension fetch-mac-ffmpeg",
     "dist": "node ./scripts/prepare-app-icon.mjs && pnpm build:mac-parts && electron-builder --mac --arm64 --x64",
     "dist:mac": "node ./scripts/prepare-app-icon.mjs && pnpm build:mac-parts && electron-builder --mac --arm64 --x64",
     "dist:mac:arm64": "node ./scripts/prepare-app-icon.mjs && pnpm build:mac-parts && electron-builder --mac --arm64",
