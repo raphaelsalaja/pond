@@ -6,7 +6,7 @@ import type { SavesImportCounts } from "@shared/saves-contracts-shared";
 import { z } from "zod";
 import { addSavesToFolder, importFolderTree } from "./folders";
 import { persistSave } from "./persist-save";
-import { enqueue } from "./pipeline/enqueue";
+import { linkImporter } from "./pipeline/enqueue";
 import type { EnqueueOneResult } from "./pipeline/enqueue";
 
 export interface BookmarkFolder {
@@ -238,16 +238,15 @@ export interface BookmarkImportDependencies {
   addToFolder: (folderId: string, saveIds: Array<string>) => Promise<OkSuccess>;
 }
 
-const defaultDependencies: BookmarkImportDependencies = {
-  enqueueLink: (url, listKinds) =>
-    enqueue(url, { trigger: "user:importBookmarks", listKinds }),
+const defaultDependencies = (): BookmarkImportDependencies => ({
+  enqueueLink: linkImporter("user:importBookmarks"),
   persistImported: async (id, patch) => {
     await persistSave(id, patch, { actorReason: "bookmarks:import" });
   },
   importFolders: (folders, parentId) =>
     importFolderTree(folders, true, parentId),
   addToFolder: addSavesToFolder,
-};
+});
 
 /**
  * Origin, dates and folders apply only to Saves this import creates, so existing Saves keep their own.
@@ -255,7 +254,7 @@ const defaultDependencies: BookmarkImportDependencies = {
  */
 export async function importBookmarkFile(
   file: BookmarkFile,
-  dependencies: BookmarkImportDependencies = defaultDependencies,
+  dependencies: BookmarkImportDependencies = defaultDependencies(),
   origin: ImportOrigin = "bookmarks",
   folderId: string | null = null,
 ): Promise<OkSuccess<SavesImportCounts>> {
