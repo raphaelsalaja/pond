@@ -3,6 +3,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  realpath,
   rm,
   symlink,
   writeFile,
@@ -151,11 +152,38 @@ describe("export files", () => {
     );
   });
 
+  it("trusts the names it already listed, but never overwrites a file made since", async () => {
+    const { source, destination } = await fixture();
+    const first = join(source, "first.jpg");
+    const known = new Map([[await realpath(destination), new Set(["a.jpg"])]]);
+    await writeFile(join(destination, "B.jpg"), "made since");
+    const names = [];
+    for (const name of ["A.jpg", "b.jpg", "b.jpg", "c.jpg"]) {
+      names.push(
+        basename(await copyExportFile(first, destination, name, known)),
+      );
+    }
+    expect(names).toEqual(["A-1.jpg", "b-1.jpg", "b-2.jpg", "c.jpg"]);
+    expect(await readFile(join(destination, "B.jpg"), "utf8")).toBe(
+      "made since",
+    );
+  });
+
   it("serializes concurrent exports into the same directory", async () => {
     const { source, destination } = await fixture();
     const paths = await Promise.all([
-      copyExportFile(join(source, "first.jpg"), destination, "File.JPG"),
-      copyExportFile(join(source, "second.jpg"), destination, "file.jpg"),
+      copyExportFile(
+        join(source, "first.jpg"),
+        destination,
+        "File.JPG",
+        new Map(),
+      ),
+      copyExportFile(
+        join(source, "second.jpg"),
+        destination,
+        "file.jpg",
+        new Map(),
+      ),
     ]);
     expect(new Set(paths.map((path) => path.toLowerCase())).size).toBe(2);
     expect(
