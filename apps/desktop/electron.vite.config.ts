@@ -136,13 +136,9 @@ const MAIN_WORKERS = {
     __dirname,
     "src/main/core/explore/worker.ts",
   ),
-  "embedding-worker": resolve(
-    __dirname,
-    "src/main/core/embedding-model/worker.ts",
-  ),
   "tokenizer-compiler": resolve(
     __dirname,
-    "src/main/core/embedding-model/tokenizer-compiler.ts",
+    "src/main/core/embedding-tokenizer-compiler.ts",
   ),
   "mcp-server": resolve(__dirname, "src/main/mcp-server.ts"),
 };

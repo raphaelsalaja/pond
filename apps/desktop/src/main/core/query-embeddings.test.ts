@@ -1,14 +1,35 @@
+import { mkdir, mkdtemp, open, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PreTrainedTokenizer } from "@huggingface/transformers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { embeddingDimensions } from "../../shared/embeddings";
+import { EMBEDDING_MODEL } from "../../shared/on-device-models";
 import { reciprocalRankFusion } from "../lib/rank-fusion";
+import { compileTokenizer, openTokenizer } from "./embedding-tokenizer";
 import {
+  COMPACT_TOKENIZER,
   cosineSimilarity,
   createDistinctSearch,
   distinctSearchVector,
+  embeddingModelCacheComplete,
   embeddingQueryText,
+  modelCacheDir,
+  modelCacheLockPath,
+  modelRevisionCacheDir,
+  pruneTemporaryModelFiles,
   queryEmbeddingChannels,
   raceEmbeddingBudget,
 } from "./query-embeddings";
+import { EMBEDDING_MODEL_FILES } from "./query-embeddings";
+
+const dirs: Array<string> = [];
+
+afterEach(async () => {
+  await Promise.all(
+    dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })),
+  );
+});
 
 function toward(x: number, y: number): Array<number> {
   return Array.from({ length: embeddingDimensions() }, (_, index) =>
@@ -94,6 +115,21 @@ describe("hybrid retrieval ranking", () => {
     ).toEqual({ text: false, media: false });
   });
 });
+
+describe("modelCacheDir", () => {
+  it("keeps downloaded models in user data", () => {
+    expect(modelCacheDir("/data")).toBe(join("/data", "models"));
+  });
+});
+
+async function sparseFile(path: string, size: number): Promise<void> {
+  const handle = await open(path, "w");
+  try {
+    await handle.truncate(size);
+  } finally {
+    await handle.close();
+  }
+}
 
 describe("raceEmbeddingBudget", () => {
   beforeEach(() => {
@@ -192,5 +228,176 @@ describe("createDistinctSearch", () => {
     await expect(search("kitchen")).rejects.toThrow("load failed");
     fail = false;
     await expect(search("kitchen")).resolves.not.toBeNull();
+  });
+});
+
+describe("model cache files", () => {
+  it("places the revision cache and lock inside the model cache", () => {
+    expect(modelRevisionCacheDir("/data/models", EMBEDDING_MODEL)).toBe(
+      join(
+        "/data/models",
+        "onnx-community",
+        "embeddinggemma-2-ONNX",
+        EMBEDDING_MODEL.revision,
+      ),
+    );
+    expect(modelCacheLockPath("/data/models", EMBEDDING_MODEL)).toBe(
+      join(
+        "/data/models",
+        `onnx-community-embeddinggemma-2-ONNX-${EMBEDDING_MODEL.revision}.lock`,
+      ),
+    );
+  });
+
+  it("requires the pinned sizes and the compiled tokenizer for a complete cache", async () => {
+    const cacheDir = await mkdtemp(join(tmpdir(), "pond-model-cache-"));
+    dirs.push(cacheDir);
+    const revisionDir = modelRevisionCacheDir(cacheDir, EMBEDDING_MODEL);
+    const onnxDir = join(revisionDir, "onnx");
+    await mkdir(onnxDir, { recursive: true });
+    for (const spec of EMBEDDING_MODEL_FILES) {
+      await sparseFile(join(revisionDir, spec.file), spec.size);
+    }
+    await expect(embeddingModelCacheComplete(cacheDir)).resolves.toBe(false);
+    await sparseFile(
+      join(revisionDir, COMPACT_TOKENIZER.file),
+      COMPACT_TOKENIZER.size,
+    );
+    await expect(embeddingModelCacheComplete(cacheDir)).resolves.toBe(true);
+
+    /** A truncated weights file must not pass as complete: loading it fails the same way every time. */
+    await sparseFile(join(revisionDir, "onnx/model_q4.onnx_data"), 87_014_400);
+    await expect(embeddingModelCacheComplete(cacheDir)).resolves.toBe(false);
+
+    await sparseFile(join(revisionDir, "onnx/model_q4.onnx"), 100);
+    await expect(embeddingModelCacheComplete(cacheDir)).resolves.toBe(false);
+  });
+
+  it("removes interrupted download files without touching completed files", async () => {
+    const cacheDir = await mkdtemp(join(tmpdir(), "pond-model-cache-"));
+    dirs.push(cacheDir);
+    const revisionDir = modelRevisionCacheDir(cacheDir, EMBEDDING_MODEL);
+    const onnxDir = join(revisionDir, "onnx");
+    await mkdir(onnxDir, { recursive: true });
+    await writeFile(join(onnxDir, "model_q4.onnx_data"), "complete");
+    await writeFile(join(onnxDir, "model_q4.onnx"), "complete");
+    await writeFile(
+      join(onnxDir, "model_q4.onnx_data.tmp.123.abc"),
+      "interrupted",
+    );
+    await writeFile(join(revisionDir, "tokenizer.json"), "complete");
+    await writeFile(
+      join(revisionDir, "tokenizer.json.tmp.123.abc"),
+      "interrupted",
+    );
+
+    await expect(
+      pruneTemporaryModelFiles(cacheDir, EMBEDDING_MODEL),
+    ).resolves.toBe(2);
+
+    expect((await readdir(onnxDir)).sort()).toEqual([
+      "model_q4.onnx",
+      "model_q4.onnx_data",
+    ]);
+    expect((await readdir(revisionDir)).sort()).toEqual([
+      "onnx",
+      "tokenizer.json",
+    ]);
+  });
+});
+
+const special = (id: string) => ({ SpecialToken: { id, type_id: 0 } });
+
+describe("compact tokenizer", () => {
+  it("gives the same tokens as the library's tokenizer", () => {
+    const added = ["<bos>", "<eos>", "<|image>", "<|image|>", "<image|>"];
+    const letters = ["a", "b", "c", "▁", "é", "漢", "👩", "\n"];
+    /** Overlapping merges, so the order they run in decides the pieces. */
+    const merges = [
+      ["a", "b"],
+      ["b", "c"],
+      ["▁", "a"],
+      ["ab", "c"],
+      ["a", "bc"],
+      ["▁a", "b"],
+      ["c", "c"],
+      ["abc", "abc"],
+      ["▁", "▁"],
+      ["é", "漢"],
+      ["cc", "c"],
+      ["👩", "a"],
+    ];
+    const bytes = Array.from(
+      { length: 256 },
+      (_, byte) => `<0x${byte.toString(16).toUpperCase().padStart(2, "0")}>`,
+    );
+    const tokens = new Set([
+      ...added,
+      ...bytes,
+      ...letters,
+      ...merges.map((pair) => pair.join("")),
+    ]);
+    /** The same shape as the model's tokenizer.json, with a vocabulary small enough to read. */
+    const json = {
+      added_tokens: added.map((content, id) => ({
+        id,
+        content,
+        single_word: false,
+        lstrip: false,
+        rstrip: false,
+        normalized: false,
+        special: true,
+      })),
+      normalizer: { type: "Replace", pattern: { String: " " }, content: "▁" },
+      pre_tokenizer: {
+        type: "Split",
+        pattern: { String: " " },
+        behavior: "MergedWithPrevious",
+        invert: false,
+      },
+      post_processor: {
+        type: "TemplateProcessing",
+        single: [
+          special("<bos>"),
+          { Sequence: { id: "A", type_id: 0 } },
+          special("<eos>"),
+        ],
+        pair: [],
+        special_tokens: {
+          "<bos>": { id: "<bos>", ids: [0], tokens: ["<bos>"] },
+          "<eos>": { id: "<eos>", ids: [1], tokens: ["<eos>"] },
+        },
+      },
+      decoder: { type: "Fuse" },
+      model: {
+        type: "BPE",
+        unk_token: null,
+        fuse_unk: true,
+        byte_fallback: true,
+        vocab: Object.fromEntries([...tokens].map((token, id) => [token, id])),
+        merges,
+      },
+    };
+    const library = new PreTrainedTokenizer(json, {
+      tokenizer_class: "GemmaTokenizer",
+    });
+    const compact = openTokenizer(compileTokenizer(JSON.stringify(json)));
+
+    const pieces = [...letters, ...added, " ", "  ", "z", "ß", "🦆", "\u0301"];
+    let state = 7;
+    const next = (limit: number) => {
+      state = (Math.imul(state, 1_103_515_245) + 12_345) >>> 0;
+      return (state >>> 8) % limit;
+    };
+    const texts = Array.from({ length: 3000 }, () =>
+      Array.from({ length: next(24) }, () => pieces[next(pieces.length)]).join(
+        "",
+      ),
+    );
+    for (const text of ["", " ", "abcabc", "a  bcc", ...texts]) {
+      expect(compact.encode(text), JSON.stringify(text)).toEqual(
+        library.encode(text),
+      );
+    }
   });
 });

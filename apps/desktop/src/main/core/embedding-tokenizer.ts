@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { z } from "zod";
 
 /**
@@ -6,12 +5,10 @@ import { z } from "zod";
  * merges as strings, which costs hundreds of megabytes once parsed into objects and maps, so it is
  * compiled once into sorted integer tables that are searched in place.
  *
- * Layout, in 32-bit words: a SHA-256 of all that follows, the header, then `leftStart[vocab + 1]`,
- * `right`, `rank` and `product` for each merge (sorted by left, then right), `codePoint` and
- * `codePointId` for each single-character token, `byteId[256]`, and the added tokens as JSON bytes.
+ * Layout, in 32-bit words: the header, then `leftStart[vocab + 1]`, `right`, `rank` and `product`
+ * for each merge (sorted by left, then right), `codePoint` and `codePointId` for each
+ * single-character token, `byteId[256]`, and the added tokens as JSON bytes.
  */
-export const COMPACT_TOKENIZER_VERSION = 1;
-const DIGEST_WORDS = 8;
 const HEADER_WORDS = 6;
 const WORD_BYTES = Uint32Array.BYTES_PER_ELEMENT;
 const BYTE_TOKENS = 256;
@@ -39,12 +36,6 @@ const TokenizerJsonSchema = z.object({
   }),
 });
 const AddedTokensSchema = z.array(z.tuple([z.string(), z.number().int()]));
-
-function digestOf(bytes: Uint8Array): Buffer {
-  return createHash("sha256")
-    .update(bytes.subarray(DIGEST_WORDS * WORD_BYTES))
-    .digest();
-}
 
 /** Turns the text of the model's tokenizer.json into the compact buffer. */
 export function compileTokenizer(json: string): Uint8Array {
@@ -104,22 +95,18 @@ export function compileTokenizer(json: string): Uint8Array {
       idOf(`<0x${byte.toString(16).toUpperCase().padStart(2, "0")}>`),
     ),
   ];
-  const words = tables.reduce(
-    (total, table) => total + table.length,
-    DIGEST_WORDS,
-  );
+  const words = tables.reduce((total, table) => total + table.length, 0);
   const buffer = new ArrayBuffer(
     (words + Math.ceil(added.length / WORD_BYTES)) * WORD_BYTES,
   );
   const target = new Uint32Array(buffer);
-  let offset = DIGEST_WORDS;
+  let offset = 0;
   for (const table of tables) {
     target.set(table, offset);
     offset += table.length;
   }
   const bytes = new Uint8Array(buffer);
   bytes.set(added, offset * WORD_BYTES);
-  bytes.set(digestOf(bytes));
   return bytes;
 }
 
@@ -192,14 +179,11 @@ class MergeQueue {
   }
 }
 
-/** Null when the bytes are not whole: wrong tokens would give wrong vectors without any error. */
-export function openTokenizer(bytes: Uint8Array): CompactTokenizer | null {
-  const digest = bytes.subarray(0, DIGEST_WORDS * WORD_BYTES);
-  if (!digestOf(bytes).equals(digest)) return null;
-
+/** Reads what `compileTokenizer` wrote. The caller checks that the bytes are whole: wrong tokens would give wrong vectors without any error. */
+export function openTokenizer(bytes: Uint8Array): CompactTokenizer {
   /** A copy, because a file read into memory may not start on a whole word. */
   const { buffer } = new Uint8Array(bytes);
-  let offset = DIGEST_WORDS * WORD_BYTES;
+  let offset = 0;
   function take(length: number): Uint32Array {
     const table = new Uint32Array(buffer, offset, length);
     offset += length * WORD_BYTES;
