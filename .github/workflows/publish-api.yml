@@ -23,8 +23,6 @@ jobs:
           node-version-file: .nvmrc
           registry-url: https://registry.npmjs.org
 
-      - uses: ./.github/actions/pnpm-store-cache
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 

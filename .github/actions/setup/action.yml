@@ -72,27 +72,8 @@ runs:
         pnpm install --frozen-lockfile --ignore-scripts --filter @pond/repo
         node scripts/turbo-cached-result.mjs $TURBO_RUN
 
-    # setup-node's pnpm cache saves the whole store. With a global virtual
-    # store, the links tree contains Windows junctions that tar cannot
-    # round-trip. Cache only the content-addressed files; install recreates
-    # the links. Keep these steps inline because post steps lose their
-    # context in doubly nested composite actions.
-    - if: steps.turbo-result.outputs.cached != 'true'
-      name: Resolve pnpm store
-      id: pnpm-store
-      shell: bash
-      run: |
-        store_path="$(pnpm store path --silent | tr -d '\r')"
-        echo "files=${store_path//\\//}/files" >> "$GITHUB_OUTPUT"
-
-    - if: steps.turbo-result.outputs.cached != 'true'
-      uses: actions/cache@v6
-      with:
-        path: ${{ steps.pnpm-store.outputs.files }}
-        key: pnpm-cas-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
-        restore-keys: |
-          pnpm-cas-${{ runner.os }}-${{ runner.arch }}-
-
+    # No pnpm store cache: unpacking the 700 MB archive takes longer than
+    # downloading the packages from npm, on every runner this repository uses.
     - if: steps.turbo-result.outputs.cached != 'true'
       name: Install dependencies
       shell: bash
