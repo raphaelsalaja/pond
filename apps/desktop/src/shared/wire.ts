@@ -79,13 +79,13 @@ export type WireSave = Omit<
 
 export type WireSyncPayload = WireRow | ReadonlyArray<WireRow> | null;
 
+/** Windows never read the old row, so it stays in the main process. */
 export type WireSyncAction = Omit<
   SyncAction,
   "createdAt" | "data" | "prevData"
 > & {
   createdAt: number;
   data: WireSyncPayload;
-  prevData: WireSyncPayload;
 };
 
 export type WireSyncState =

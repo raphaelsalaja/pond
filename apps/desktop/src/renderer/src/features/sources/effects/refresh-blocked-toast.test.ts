@@ -43,7 +43,6 @@ function action(overrides: Partial<WireSyncAction> = {}): WireSyncAction {
     modelId: "post",
     action: "U",
     data: { status: "complete" },
-    prevData: null,
     actor: "system",
     actorReason: "pipeline:refresh-blocked",
     createdAt: 0,
