@@ -136,6 +136,10 @@ const MAIN_WORKERS = {
     __dirname,
     "src/main/core/explore/worker.ts",
   ),
+  "embedding-worker": resolve(
+    __dirname,
+    "src/main/core/embedding-model/worker.ts",
+  ),
   "mcp-server": resolve(__dirname, "src/main/mcp-server.ts"),
 };
 

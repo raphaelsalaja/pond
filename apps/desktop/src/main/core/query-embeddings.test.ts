@@ -7,9 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { embeddingDimensions } from "../../shared/embeddings";
 import { EMBEDDING_MODEL } from "../../shared/on-device-models";
 import { reciprocalRankFusion } from "../lib/rank-fusion";
-import { compileTokenizer, openTokenizer } from "./embedding-tokenizer";
 import {
   COMPILED_TOKENIZER_FILE,
+  EMBEDDING_MODEL_FILES,
+} from "./embedding-model/model";
+import { compileTokenizer, openTokenizer } from "./embedding-tokenizer";
+import {
   cosineSimilarity,
   createDistinctSearch,
   distinctSearchVector,
@@ -22,7 +25,6 @@ import {
   queryEmbeddingChannels,
   raceEmbeddingBudget,
 } from "./query-embeddings";
-import { EMBEDDING_MODEL_FILES } from "./query-embeddings";
 
 const dirs: Array<string> = [];
 

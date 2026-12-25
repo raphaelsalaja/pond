@@ -1,11 +1,9 @@
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { MediaType, Prefs } from "@pond/schema/db";
 import log from "electron-log/main.js";
-import { z } from "zod";
 import {
-  EMBEDDING_TOKEN_MAX_LENGTH,
   embeddingCodeQuery,
   embeddingDocument,
   embeddingFactClaim,
@@ -16,15 +14,17 @@ import {
 } from "../../shared/embeddings";
 import { EMBEDDING_MODEL } from "../../shared/on-device-models";
 import type { OnDeviceModel } from "../../shared/on-device-models";
-import { replaceFile } from "../lib/atomic-file";
 import { createIdleResource } from "../lib/idle-resource";
 import { appDataRoot } from "../paths";
-import { compileTokenizer, openTokenizer } from "./embedding-tokenizer";
-import type { EmbeddingTokenizer } from "./embedding-tokenizer";
+import { openTextModel } from "./embedding-model/host";
+import {
+  COMPILED_TOKENIZER_FILE,
+  EMBEDDING_MODEL_FILES,
+} from "./embedding-model/model";
+import type { EmbeddingTextModel } from "./embedding-model/model";
 import { withFileLock } from "./file-lock";
 import type { MemoryEmbedder } from "./memory/memory-index";
 import { ensureModelFile, modelFileUrl } from "./model-download";
-import type { PinnedModelFile } from "./model-download";
 import { getPrefs } from "./prefs";
 
 export interface VersionedVector {
@@ -52,12 +52,6 @@ export function embeddingQueryText(
     case "search":
       return embeddingSearchQuery(query);
   }
-}
-
-interface EmbeddingTextModel {
-  /** The unit vector of a text that already carries its task prompt. */
-  embed(text: string): Promise<Array<number>>;
-  dispose(): Promise<void>;
 }
 
 /** The main process stays resident with the window closed, so the model must not outlive the searches that need it. It opens again in well under a second. */
@@ -133,7 +127,6 @@ export function modelCacheLockPath(
 }
 
 const TEMPORARY_MODEL_FILE = /\.tmp\.[^.]+\.[^.]+$/;
-const EMBEDDING_MODEL_DTYPE = "q4";
 const MODEL_CACHE_LOCK_WAIT_MS = 5 * 60_000;
 const MODEL_CACHE_LOCK_HEARTBEAT_MS = 5000;
 
@@ -173,33 +166,6 @@ export async function pruneTemporaryModelFiles(
   }
   return removed;
 }
-
-/** Every file the text model reads, pinned so an interrupted or corrupt cache is detected and repaired instead of failing every load. */
-export const EMBEDDING_MODEL_FILES: ReadonlyArray<PinnedModelFile> = [
-  {
-    file: "config.json",
-    size: 5031,
-    sha256: "8d011bfe08b5e345bbe0b81e5c6fd02c381920b345b986047bc2a33ce7b90d1d",
-  },
-  {
-    file: "tokenizer.json",
-    size: 32_170_510,
-    sha256: "4d777ef5bdc1aa36227abdfb77c3e49e7b9c892d16e1b6bda41c393504828be4",
-  },
-  {
-    file: `onnx/model_${EMBEDDING_MODEL_DTYPE}.onnx`,
-    size: 490_742,
-    sha256: "f9eeba97acddf139b8ee2ddf04bc30dceafa88de93fadf74d7644e0d61a477a9",
-  },
-  {
-    file: `onnx/model_${EMBEDDING_MODEL_DTYPE}.onnx_data`,
-    size: 174_028_800,
-    sha256: "c3975f2d1ab7a1878ae31a7d7a9b7804a827aff3800b60dfceafce21cac3df49",
-  },
-];
-
-/** Made from the pinned tokenizer.json. A new layout in `embedding-tokenizer.ts` needs a new name here. */
-export const COMPILED_TOKENIZER_FILE = "tokenizer.sqlite";
 
 export async function embeddingModelCacheComplete(
   cacheDir: string,
@@ -246,7 +212,7 @@ async function loadEmbeddingTextModel(): Promise<EmbeddingTextModel> {
   ]);
   if (complete && temporary.length === 0) {
     try {
-      return await openEmbeddingTextModel(root);
+      return await openTextModel(root);
     } catch (cause) {
       /** A cache that only looks complete fails here; the locked path hashes the files and repairs them. */
       log.warn(
@@ -276,11 +242,7 @@ async function loadEmbeddingTextModel(): Promise<EmbeddingTextModel> {
           });
         }
       }
-      if (!existsSync(tokenizerPath)) {
-        const json = await readFile(join(root, "tokenizer.json"));
-        await replaceFile(tokenizerPath, compileTokenizer(json), "tokenizer");
-      }
-      return openEmbeddingTextModel(root);
+      return openTextModel(root);
     },
     {
       waitMs: MODEL_CACHE_LOCK_WAIT_MS,
@@ -293,78 +255,6 @@ async function loadEmbeddingTextModel(): Promise<EmbeddingTextModel> {
     );
   }
   return held.value;
-}
-
-const SentenceEmbeddingSchema = z.object({
-  sentence_embedding: z.object({ data: z.instanceof(Float32Array) }),
-});
-
-async function openEmbeddingTextModel(
-  root: string,
-): Promise<EmbeddingTextModel> {
-  const tokenizer = openTokenizer(join(root, COMPILED_TOKENIZER_FILE));
-  try {
-    return await openModelWith(tokenizer, root);
-  } catch (cause) {
-    /** The caller deletes the tokenizer's file next, which Windows refuses while it is open. */
-    tokenizer.close();
-    throw cause;
-  }
-}
-
-async function openModelWith(
-  tokenizer: EmbeddingTokenizer,
-  root: string,
-): Promise<EmbeddingTextModel> {
-  const { AutoConfig, AutoModel, Tensor, env } =
-    await import("@huggingface/transformers");
-  env.allowLocalModels = false;
-  env.useCustomCache = true;
-  /** The library's own cache starts reading a file as soon as it finds it, which holds all of the weights in memory although ONNX Runtime only needs their path. */
-  env.customCache = {
-    async match(request: string): Promise<Response | string | undefined> {
-      const known = EMBEDDING_MODEL_FILES.find(({ file }) =>
-        request.endsWith(`/${file}`),
-      );
-      if (!known) return undefined;
-      const path = join(root, known.file);
-      return known.file.endsWith(".json")
-        ? new Response(await readFile(path))
-        : path;
-    },
-    put: () => Promise.resolve(),
-  };
-  const options = { revision: EMBEDDING_MODEL.revision };
-  const config = await AutoConfig.from_pretrained(EMBEDDING_MODEL.id, options);
-  Object.assign(config, { audio_config: null, vision_config: null });
-  const model = await AutoModel.from_pretrained(EMBEDDING_MODEL.id, {
-    ...options,
-    config,
-    device: "cpu",
-    dtype: EMBEDDING_MODEL_DTYPE,
-  });
-  return {
-    async embed(text) {
-      /** Cutting the end token off with the rest matches how every stored vector was made. */
-      const ids = tokenizer.encode(text).slice(0, EMBEDDING_TOKEN_MAX_LENGTH);
-      const dims = [1, ids.length];
-      const output = SentenceEmbeddingSchema.parse(
-        await model({
-          input_ids: new Tensor("int64", BigInt64Array.from(ids, BigInt), dims),
-          attention_mask: new Tensor(
-            "int64",
-            new BigInt64Array(ids.length).fill(1n),
-            dims,
-          ),
-        }),
-      );
-      return normalizedEmbeddingVector(output.sentence_embedding.data);
-    },
-    dispose: async () => {
-      tokenizer.close();
-      await model.dispose();
-    },
-  };
 }
 
 export function cosineSimilarity(
