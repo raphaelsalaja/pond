@@ -5,10 +5,11 @@ import {
   isOriginalImageKind,
   VIDEO_KIND,
 } from "@shared/save-file-names";
-import { and, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { ulid } from "ulid";
 import { z } from "zod";
+import { hasCapture, mediaExhausted } from "../../database/exhausted-media";
 import type { Db } from "../../db";
 import { getDb } from "../../db";
 import { maxAttemptsFor } from "../pipeline/specs";
@@ -39,12 +40,10 @@ const defaultRuntime: MediaCoverRepairRuntime = {
   },
 };
 
-const EXHAUSTED = sql<number>`json_extract(${saves.rawJson}, '$.capture.extras.mediaFetchExhausted') is not null`;
-
 const CANDIDATE_FIELDS = {
   source: saves.source,
   files: saves.files,
-  exhausted: EXHAUSTED,
+  exhausted: sql<number>`${mediaExhausted}`,
 };
 
 function candidate(
@@ -92,17 +91,18 @@ export async function startMediaCoverBackfill(
   runtime: MediaCoverRepairRuntime = defaultRuntime,
 ): Promise<{ ok: true; attempted: number; repaired: number }> {
   const db = await runtime.getDb();
+  const fields = { id: saves.id, ...CANDIDATE_FIELDS };
+  const live = and(eq(saves.status, "complete"), isNull(saves.deletedAt));
+  /** Two queries, because an `or` across them would skip the index and read every Capture. */
   const rows = db
-    .select({ id: saves.id, ...CANDIDATE_FIELDS })
+    .select(fields)
     .from(saves)
-    .where(
-      and(
-        eq(saves.status, "complete"),
-        isNull(saves.deletedAt),
-        ne(saves.source, "local"),
-        sql`json_extract(${saves.rawJson}, '$.capture') is not null`,
-        or(eq(saves.source, "github"), EXHAUSTED),
-      ),
+    .where(and(live, ne(saves.source, "local"), mediaExhausted))
+    .union(
+      db
+        .select(fields)
+        .from(saves)
+        .where(and(live, eq(saves.source, "github"), hasCapture)),
     )
     .all();
   const cohort = rows.filter((row) => needsMediaCoverRepair(candidate(row)));

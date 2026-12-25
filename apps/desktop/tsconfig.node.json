@@ -21,6 +21,8 @@
   "include": [
     "electron.vite.config.ts",
     "css-composes-hmr.ts",
+    "browser-filter.ts",
+    "browser-filter.test.ts",
     "start-chunk.ts",
     "start-chunk.test.ts",
     "src/main/**/*.ts",

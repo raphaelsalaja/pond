@@ -336,6 +336,6 @@ export const agentControlOperations: Array<PondOperation> = [
     "Start archiving Library web pages for offline viewing.",
     "review",
     empty,
-    async () => startArchiveBackfill(),
+    async () => startArchiveBackfill("user"),
   ),
 ];
