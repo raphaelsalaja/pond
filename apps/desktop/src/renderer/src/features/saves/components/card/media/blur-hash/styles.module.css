@@ -9,8 +9,11 @@
   border-radius: var(--card-radius, var(--ds-radius-xs));
 }
 
-/* Hidden only once the image above it has finished fading in, which also clears it from behind transparent pixels. */
+/*
+ * Hidden only once the image above it has finished fading in, which also clears it from behind transparent pixels.
+ * Zero opacity would keep two compositor layers for every card, and each redraw sorts through all of them.
+ */
 .hash[data-covered] {
-  opacity: 0;
-  transition: opacity 0s linear var(--ds-duration-snap);
+  visibility: hidden;
+  transition: visibility 0s linear var(--ds-duration-snap);
 }
