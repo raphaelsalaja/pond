@@ -638,7 +638,7 @@ async function dispatchTask(task: DueTask): Promise<void> {
     metrics.tasksCompleted++;
     if (requests) {
       noteSuccess(task.source, leaseToken);
-      /** A web Save can be a page on this computer, which answers offline too. */
+      /** A web Save can be a page on this computer, so its download notes the answer itself, with the address. */
       if (task.source !== "web") noteSiteAnswered(t0);
     }
     await maybeFinalizeSave(task.saveId);

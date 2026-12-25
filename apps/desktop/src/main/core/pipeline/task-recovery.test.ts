@@ -26,6 +26,7 @@ import {
   RateLimitedError,
   TransientError,
 } from "./extractors/errors";
+import { fetchHtml } from "./extractors/sources/web-fetch";
 import {
   createRetryGeneration,
   retryStrandedCompleteSaves,
@@ -851,9 +852,10 @@ const DOWNLOADS = [
 
 /** `drops` counts the times open requests were cut off. */
 const network = { online: true, reachable: true, drops: 0, slowMs: 0 };
+const deadSites = new Set<string>();
 let runs: Array<{ saveId: string; at: number }> = [];
 
-async function download(saveId: string): Promise<void> {
+async function request(saveId: string): Promise<Response> {
   runs.push({ saveId, at: Date.now() });
   const { reachable, drops } = network;
   if (reachable && network.slowMs > 0) {
@@ -861,8 +863,14 @@ async function download(saveId: string): Promise<void> {
       setTimeout(resolve, network.slowMs);
     });
   }
-  if (!reachable || network.drops > drops)
+  if (!reachable || network.drops > drops || deadSites.has(saveId))
     throw new TransientError("site unreachable");
+  return new Response("<title>Saved</title>");
+}
+
+/** Every download asks for its page the way a web Save does, so an answer means the same here as in Pond. */
+async function download(saveId: string): Promise<void> {
+  await fetchHtml(`https://${saveId}.example.com/`, () => request(saveId));
 }
 
 function setConnected(connected: boolean): void {
@@ -934,6 +942,7 @@ describe.skipIf(!nativeSqliteAvailable())("downloads while offline", () => {
     /** The queue loads this, and `sharp` with it, on its first run. */
     await import("../split-save");
     for (const op of OPS) Object.assign(WORKERS, { [op]: download });
+    Object.assign(WORKERS, { render_text_cover: async () => {} });
     Object.assign(net, { isOnline: () => network.online });
     vi.useFakeTimers({
       toFake: [
@@ -953,6 +962,7 @@ describe.skipIf(!nativeSqliteAvailable())("downloads while offline", () => {
   beforeEach(async () => {
     setConnected(true);
     network.slowMs = 0;
+    deadSites.clear();
     /** Lets the poll notice the connection. */
     await advance(POLL_INTERVAL_MS);
     (await getDb()).$raw.exec("DELETE FROM saves; DELETE FROM source_gates");
@@ -1014,7 +1024,7 @@ describe.skipIf(!nativeSqliteAvailable())("downloads while offline", () => {
     const { $raw } = await getDb();
     expect($raw.prepare("SELECT * FROM source_gates").all()).toEqual([]);
     /** Requests that never left this computer would otherwise use up the Source's budget. */
-    expect(runs.length).toBeLessThanOrEqual(2);
+    expect(runs.length).toBeLessThanOrEqual(4);
   });
 
   it("keeps finishing work that needs no connection", async () => {
@@ -1022,7 +1032,6 @@ describe.skipIf(!nativeSqliteAvailable())("downloads while offline", () => {
     await queue("media", "fetch_blobs");
     await advance(POLL_INTERVAL_MS);
     await queue("cover", "render_text_cover");
-    network.reachable = true;
     await advance(POLL_INTERVAL_MS);
     expect((await taskOf("cover"))?.status).toBe("done");
     expect((await taskOf("media"))?.status).toBe("pending");
@@ -1054,8 +1063,8 @@ describe.skipIf(!nativeSqliteAvailable())("downloads while offline", () => {
       await advance(6000);
       setConnected(true);
     }
-    /** At most one try for each time the connection came back, and one for each time it was lost. */
-    expect(runs.length).toBeLessThanOrEqual(40);
+    /** At most one try for each time the connection came back, and three for each time it was lost. */
+    expect(runs.length).toBeLessThanOrEqual(80);
     expect((await taskOf("flaky"))?.attempts).toBe(0);
     await advance(20_000);
     expect(await taskOf("flaky")).toEqual({ status: "done", attempts: 1 });
@@ -1087,6 +1096,32 @@ describe.skipIf(!nativeSqliteAvailable())("downloads while offline", () => {
     await queue("next", "fetch_blobs");
     await advance(POLL_INTERVAL_MS);
     expect((await taskOf("next"))?.status).toBe("done");
+  });
+
+  it("gives up on a dead link beside other web Saves when the system wrongly reports no connection", async () => {
+    network.online = false;
+    network.slowMs = 2000;
+    deadSites.add("dead");
+    await advance(POLL_INTERVAL_MS);
+    await queue("dead", "archive_page");
+    for (let i = 0; i < 12; i += 1) await queue(`works${i}`, "archive_page");
+    await advance(MINUTE_MS);
+    expect(runs.filter((run) => run.saveId !== "dead")).toHaveLength(12);
+    await advance(16 * MINUTE_MS);
+    /** A Save finishes without an archive that gave up. */
+    expect(await taskOf("dead")).toEqual({
+      status: "done",
+      attempts: maxAttemptsFor("archive_page"),
+    });
+  });
+
+  it("does not take an answer from this computer as a connection", async () => {
+    setConnected(false);
+    await advance(POLL_INTERVAL_MS);
+    await queue("offline", "archive_page");
+    await fetchHtml("http://localhost:3000/", async () => new Response("dev"));
+    await advance(20 * MINUTE_MS);
+    expect(await taskOf("offline")).toEqual({ status: "pending", attempts: 0 });
   });
 
   it("still backs off when the clock moves back after an outage", async () => {

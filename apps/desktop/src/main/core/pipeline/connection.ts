@@ -5,11 +5,14 @@ import { isSourceTask } from "./source-tasks";
 
 /** Some VPNs and virtual adapters make a connected computer look offline, so waiting work gets another try this often. */
 const RETEST_MS = 15 * 60_000;
+/** One dead link must not hold the downloads queued behind it, so they get a turn to show that the connection works. */
+const FAILURES_TO_HOLD = 3;
 
 /** When this outage was first noticed, or null while online. */
 let offlineSince: number | null = null;
 let lastOfflineAt = 0;
 let heldUntil = 0;
+let failures = 0;
 /** A site answered during this "outage", so the operating system is wrong about it. */
 let disproved = false;
 
@@ -17,6 +20,7 @@ function isOffline(): boolean {
   if (net.isOnline()) {
     offlineSince = null;
     heldUntil = 0;
+    failures = 0;
     disproved = false;
     return false;
   }
@@ -27,7 +31,7 @@ function isOffline(): boolean {
   return true;
 }
 
-/** True once a download has failed offline, until the connection returns or the next try is due. */
+/** True once a few downloads have failed offline, until the connection returns or the next try is due. */
 export function isWaitingForConnection(): boolean {
   return isOffline() && Date.now() < heldUntil;
 }
@@ -40,7 +44,12 @@ export function lostConnectionSince(startedAt: number): boolean {
       !disproved && startedAt <= lastOfflineAt && lastOfflineAt <= Date.now()
     );
   }
-  heldUntil = Date.now() + RETEST_MS;
+  if (Date.now() < heldUntil) return true;
+  failures += 1;
+  if (failures === FAILURES_TO_HOLD) {
+    failures = 0;
+    heldUntil = Date.now() + RETEST_MS;
+  }
   return true;
 }
 
@@ -49,7 +58,13 @@ export function noteConnectionGap(): void {
   lastOfflineAt = Date.now();
 }
 
-export function noteSiteAnswered(startedAt: number): void {
+/** Names without a dot, which includes `localhost` and IPv6 addresses, and the names and IPv4 ranges kept for private networks. */
+const LOCAL_HOST =
+  /^[^.]+$|\.(?:local|localhost|test|internal|lan|home\.arpa)$|^(?=[\d.]+$)(?:0|10|127|169\.254|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./;
+
+/** Any answer to a request sent since the outage began proves the connection works, even an error page. This computer and its network can answer without one. */
+export function noteSiteAnswered(startedAt: number, url?: string): void {
+  if (url && LOCAL_HOST.test(new URL(url).hostname)) return;
   if (isOffline() && offlineSince !== null && startedAt > offlineSince) {
     disproved = true;
   }
