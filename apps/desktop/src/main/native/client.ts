@@ -1,7 +1,7 @@
 import { createConnection } from "node:net";
 import { nativeResponseSchema } from "@pond/schema/native";
 import type { NativeRequest, NativeResponse } from "@pond/schema/native";
-import { encodeFrame, tryDecodeFrame } from "./frame";
+import { createFrameReader, encodeFrame } from "./frame";
 
 const CLOSED_SOCKET_CODES = new Set(["ENOENT", "ECONNREFUSED"]);
 
@@ -30,7 +30,7 @@ export function requestNative(
 ): Promise<NativeResponse> {
   return new Promise((resolve, reject) => {
     const socket = createConnection(path);
-    const chunks: Array<Buffer> = [];
+    const read = createFrameReader();
     let connected = false;
     socket.setTimeout(timeoutMs, () =>
       socket.destroy(new Error("Pond didn't answer in time.")),
@@ -40,8 +40,7 @@ export function requestNative(
       socket.write(encodeFrame(request));
     });
     socket.on("data", (chunk) => {
-      chunks.push(chunk);
-      const decoded = tryDecodeFrame(Buffer.concat(chunks));
+      const decoded = read(chunk);
       if (decoded.status === "need-more") return;
       socket.end();
       const reply =
