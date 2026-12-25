@@ -4,7 +4,10 @@ import type {
   DownloadRequest,
 } from "@shared/downloader-contracts";
 import { usesPlatformPoster } from "@shared/poster-policy";
-import { YTDLP_PROGRESS_TEMPLATE } from "./yt-dlp-progress";
+import {
+  YTDLP_PROGRESS_TEMPLATE,
+  YTDLP_STEP_TEMPLATE,
+} from "./yt-dlp-progress";
 
 const YTDLP_CONCURRENT_FRAGMENTS = 8;
 export const YTDLP_TRANSFER_FLAGS = [
@@ -139,6 +142,8 @@ export function downloadArgv(input: DownloadArgvInput): Array<string> {
     "0.5",
     "--progress-template",
     `download:${YTDLP_PROGRESS_TEMPLATE}`,
+    "--progress-template",
+    `postprocess:${YTDLP_STEP_TEMPLATE}`,
     "--no-part",
     "--restrict-filenames",
     "--write-info-json",
