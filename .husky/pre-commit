@@ -1,1 +1,16 @@
-pnpm lint
+staged() {
+  git diff --cached --name-only --diff-filter=ACMR -z -- "$@"
+}
+
+# A changed rule, ignore list, or linter version can affect every file.
+if ! git diff --cached --quiet -- \
+  .gitignore .oxfmtrc.json oxlint.config.ts package.json pnpm-lock.yaml \
+  stylelint.config.mjs tools/oxlint; then
+  exec pnpm lint
+fi
+
+staged '*.js' '*.jsx' '*.mjs' '*.cjs' '*.ts' '*.tsx' '*.mts' '*.cts' |
+  xargs -0 -r oxlint --deny-warnings --no-error-on-unmatched-pattern
+staged '*.css' |
+  xargs -0 -r stylelint --ignore-path .gitignore --max-warnings 0 --allow-empty-input
+staged | xargs -0 -r oxfmt --check --no-error-on-unmatched-pattern

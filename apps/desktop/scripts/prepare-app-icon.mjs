@@ -5,10 +5,11 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { copyFile, glob, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import sharp from "sharp";
+import { prepare, preparedKey } from "./lib/prepared-files.mjs";
 
 const __dirname = import.meta.dirname;
 const buildDir = resolve(__dirname, "../build");
@@ -71,7 +72,7 @@ async function main() {
 
   if (process.platform === "darwin") {
     await writeIcns(outPng, outIcns);
-    await writeAssetCatalog(iconComposerSource, outAssetCatalog);
+    await shareAssetCatalog(iconComposerSource, outAssetCatalog);
   }
 }
 
@@ -80,8 +81,36 @@ async function main() {
  * macOS ignores it and keeps icon.icns. electron-builder can compile `.icon`
  * itself, but then derives an icns capped at 256 px for those older systems.
  */
-async function writeAssetCatalog(source, catalogPath) {
+async function shareAssetCatalog(source, catalogPath) {
   await rm(catalogPath, { force: true });
+  try {
+    const files = await Array.fromAsync(
+      glob("**/*.*", { cwd: source }),
+      (file) => join(source, file),
+    );
+    const actool = spawnSync("xcrun", ["--find", "actool"], {
+      encoding: "utf8",
+    });
+    const key = await preparedKey({
+      files: [
+        ...files.toSorted(),
+        import.meta.filename,
+        // Each Xcode compiles its own catalog.
+        join(actool.stdout.trim(), "../../../../version.plist"),
+      ],
+      values: ["catalog"],
+    });
+    const make = (path) => writeAssetCatalog(source, path);
+    await prepare({ key, out: catalogPath, make });
+    console.log("[pond] wrote build/Assets.car");
+  } catch {
+    console.warn(
+      "[pond] actool 27+ unavailable or failed to compile icon.icon; packager will use icns only",
+    );
+  }
+}
+
+async function writeAssetCatalog(source, catalogPath) {
   const parent = await mkdtemp(join(tmpdir(), "pond-app-icon-catalog-"));
   try {
     const result = spawnSync(
@@ -105,14 +134,8 @@ async function writeAssetCatalog(source, catalogPath) {
       ],
       { stdio: ["ignore", "ignore", "inherit"] },
     );
-    if (result.status !== 0) {
-      console.warn(
-        "[pond] actool 27+ unavailable or failed to compile icon.icon; packager will use icns only",
-      );
-      return;
-    }
+    if (result.status !== 0) throw new Error("actool failed");
     await copyFile(join(parent, "Assets.car"), catalogPath);
-    console.log("[pond] wrote build/Assets.car");
   } finally {
     await rm(parent, { recursive: true, force: true });
   }
