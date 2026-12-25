@@ -12,6 +12,12 @@ import { labelWork } from "../../lib/main-thread-work";
 import { commitEvent, startTaskEvent, toErrorInfo } from "../../lib/wide-event";
 import { registerTrashIngestHandler } from "../executor";
 import { persistSave } from "../persist-save";
+import {
+  isMediaDownload,
+  isWaitingForConnection,
+  noteConnectionGap,
+  noteSiteAnswered,
+} from "./connection";
 import { downloadActivity } from "./download-activity";
 import { canDispatchTask, isInteractiveTask } from "./priority";
 import {
@@ -202,6 +208,7 @@ export async function suspendReconciler(): Promise<void> {
 export async function resumeReconcilerAfterSuspend(): Promise<void> {
   if (!suspended) return;
   suspended = false;
+  noteConnectionGap();
   const db = await getDb();
   const at = Date.now();
   extendOwnedLeasesSync(db.$raw, LEASE_OWNER, at, true);
@@ -399,6 +406,11 @@ function schedulePoll(ms: number): void {
   if (pollTimer) clearTimeout(pollTimer);
   pollTimer = setTimeout(() => {
     if (!started) return;
+    /** New and finished work kicks the queue itself, so an outage costs no more than asking whether it has ended. */
+    if (isWaitingForConnection()) {
+      schedulePoll(POLL_INTERVAL_MS);
+      return;
+    }
     void track(labelWork("pipeline:queue", tick)).finally(() =>
       schedulePoll(POLL_INTERVAL_MS),
     );
@@ -467,13 +479,16 @@ async function claimAndDispatch(): Promise<void> {
   }
   const globalRoom = MAX_GLOBAL_INFLIGHT - inflightGlobal;
   if (globalRoom <= 0) return;
+  const waiting = isWaitingForConnection();
   const availableByOp = z
     .record(z.enum(OPS), z.number())
     .parse(
       Object.fromEntries(
         OPS.map((op) => [
           op,
-          Math.max(0, PER_OP_CONCURRENCY[op] - inflightByOp[op]),
+          waiting && isMediaDownload(op)
+            ? 0
+            : Math.max(0, PER_OP_CONCURRENCY[op] - inflightByOp[op]),
         ]),
       ),
     );
@@ -489,7 +504,7 @@ async function claimAndDispatch(): Promise<void> {
       MAX_BACKGROUND_INFLIGHT - (inflightGlobal - inflightInteractive),
     ),
     availableByOp,
-    requestRoom,
+    requestRoom: waiting ? () => 0 : requestRoom,
     busySaveIds: savesWithRunningIngest(),
   });
   if (due.length === 0) return;
@@ -621,7 +636,11 @@ async function dispatchTask(task: DueTask): Promise<void> {
       return;
     }
     metrics.tasksCompleted++;
-    if (requests) noteSuccess(task.source, leaseToken);
+    if (requests) {
+      noteSuccess(task.source, leaseToken);
+      /** A web Save can be a page on this computer, which answers offline too. */
+      if (task.source !== "web") noteSiteAnswered(t0);
+    }
     await maybeFinalizeSave(task.saveId);
     await completeQueueGenerationIfSettled(task.generationId);
     activity.finish("completed");
