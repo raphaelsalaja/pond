@@ -3,6 +3,7 @@ import type { Op, Source, Task } from "@pond/schema/db";
 import type { PipelineTaskEvent } from "@pond/schema/events";
 import { sourceLabel } from "@pond/schema/sources";
 import { and, eq, exists, inArray, isNull, notExists, or } from "drizzle-orm";
+import { net } from "electron";
 import log from "electron-log/main.js";
 import { getDb } from "../../db";
 import { commitSaveIngestEvent, toErrorInfo } from "../../lib/wide-event";
@@ -19,6 +20,7 @@ import {
 } from "./extractors/errors";
 import { retryKeepsSaveComplete } from "./queue-generations";
 import {
+  noteSuccess,
   noteTransientFailure,
   setSourceCooldown,
   snapshotSourceGate,
@@ -32,6 +34,7 @@ import type { DueTask, LibrarySwitchInterrupt } from "./reconciler-config";
 import { classifyError } from "./retry-policy";
 import { stopSourceForSignIn } from "./source-admission";
 import { isSourceTask } from "./source-tasks";
+import { holdWebHostSync } from "./web-host-slots";
 import { FinalizeIncompleteError } from "./workers/finalize";
 
 /** Abort reasons are untyped, so the interrupt is recognised by its name. */
@@ -133,6 +136,7 @@ export function countsTowardSourceBreaker(cause: unknown): boolean {
 export async function handleFailure(
   task: DueTask,
   cause: unknown,
+  isOnline = () => net.isOnline(),
 ): Promise<FailureResult> {
   const guard = leaseGuard(task);
   if (!guard) {
@@ -196,6 +200,10 @@ export async function handleFailure(
 
   if (isSourceTask(task.op)) {
     const source = task.source;
+    const cooldownMs =
+      cause instanceof RateLimitedError && !(cause instanceof SourceBusyError)
+        ? (cause.retryAfterSec ?? 60) * 1000
+        : null;
     if (cause instanceof AuthRequiredError) {
       if (await stopSourceForSignIn(source)) {
         log.warn(
@@ -208,11 +216,18 @@ export async function handleFailure(
         }
       }
     } else if (
-      cause instanceof RateLimitedError &&
-      !(cause instanceof SourceBusyError)
+      source === "web" &&
+      (!countsTowardSourceBreaker(cause) || isOnline())
     ) {
-      const ms = (cause.retryAfterSec ?? 60) * 1000;
-      setSourceCooldown(source, ms);
+      /** One site that is down or limits Pond says nothing about the others. Offline they all fail, so the breaker below still saves their attempts. */
+      if (cooldownMs !== null) {
+        const { $raw } = await getDb();
+        holdWebHostSync($raw, task.saveId, Date.now(), cooldownMs);
+      }
+      /** Ends a pause from an earlier outage if this was its probe. */
+      noteSuccess(source, task.leaseToken);
+    } else if (cooldownMs !== null) {
+      setSourceCooldown(source, cooldownMs);
     } else if (countsTowardSourceBreaker(cause)) {
       noteTransientFailure(source, task.leaseToken);
     }
