@@ -542,6 +542,7 @@ describe.skipIf(!nativeSqliteAvailable())("reading a selected Library", () => {
   });
 
   it("follows the open Library while reading others", async () => {
+    expect(await read()).toMatchObject({ save: { title: "Save A" } });
     writeLibraryPointer(c);
     expect(await read("C")).toMatchObject({ save: { title: "Save C" } });
     expect(
