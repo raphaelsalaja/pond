@@ -1,5 +1,6 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { searchablePageText } from "./page-text";
 
 export type PdfSearch = ReturnType<typeof usePdfSearch>;
 
@@ -38,12 +39,7 @@ export function usePdfSearch(
         pageNumber <= document.numPages;
         pageNumber += 1
       ) {
-        const page = await document.getPage(pageNumber);
-        const content = await page.getTextContent();
-        const text = content.items
-          .map((item) => ("str" in item ? item.str : ""))
-          .join(" ")
-          .toLocaleLowerCase();
+        const text = await searchablePageText(document, pageNumber);
         if (text.includes(query)) matches.push(pageNumber);
         if (searchRunRef.current !== run) return;
       }
