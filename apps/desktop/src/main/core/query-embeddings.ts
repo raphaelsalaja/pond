@@ -143,16 +143,13 @@ async function loadEmbeddingEngine(): Promise<EmbeddingEngine> {
 
 /** Pond's MCP server runs in plain Node, which has no utility process, so it holds the model itself. */
 async function openEmbeddingModel(cacheDir: string): Promise<EmbeddingEngine> {
-  const files = {
-    cacheDir,
-    modelDir: modelRevisionCacheDir(cacheDir, EMBEDDING_MODEL),
-  };
+  const modelDir = modelRevisionCacheDir(cacheDir, EMBEDDING_MODEL);
   if (process.type === "browser") {
     const { openEmbeddingProcess } = await import("./embedding-model/host");
-    return openEmbeddingProcess(files);
+    return openEmbeddingProcess(modelDir);
   }
   const { openEmbeddingEngine } = await import("./embedding-model/engine");
-  return openEmbeddingEngine(files);
+  return openEmbeddingEngine(modelDir);
 }
 
 export function cosineSimilarity(

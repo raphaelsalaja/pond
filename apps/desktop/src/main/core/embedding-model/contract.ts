@@ -4,7 +4,6 @@ import { modelProcessResponse } from "../model-process/contract";
 const EmbeddingRequestSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("open"),
-    cacheDir: z.string(),
     modelDir: z.string(),
   }),
   z.object({ type: z.literal("embed"), text: z.string() }),

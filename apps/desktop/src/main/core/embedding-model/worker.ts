@@ -8,7 +8,7 @@ let engine: EmbeddingEngine | null = null;
 
 async function answer(request: EmbeddingRequest): Promise<EmbeddingVector> {
   if (request.type === "open") {
-    engine = await openEmbeddingEngine(request);
+    engine = await openEmbeddingEngine(request.modelDir);
     return [];
   }
   if (!engine) throw new Error("the embedding model is not open");

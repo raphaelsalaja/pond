@@ -2,10 +2,10 @@ import { hostModel } from "../model-process/connection";
 import { electronModelProcess } from "../model-process/spawn";
 import { EmbeddingWorkerResponseSchema } from "./contract";
 import type { EmbeddingRequest, EmbeddingVector } from "./contract";
-import type { EmbeddingEngine, EmbeddingModelFiles } from "./engine";
+import type { EmbeddingEngine } from "./engine";
 
 export async function openEmbeddingProcess(
-  files: EmbeddingModelFiles,
+  modelDir: string,
 ): Promise<EmbeddingEngine> {
   const model = await hostModel(
     electronModelProcess<EmbeddingRequest, EmbeddingVector>({
@@ -14,7 +14,7 @@ export async function openEmbeddingProcess(
       serviceName: "Pond Embedding Model",
       response: EmbeddingWorkerResponseSchema,
     }),
-    { type: "open", ...files },
+    { type: "open", modelDir },
   );
   return {
     embed: (text) => model.request({ type: "embed", text }),

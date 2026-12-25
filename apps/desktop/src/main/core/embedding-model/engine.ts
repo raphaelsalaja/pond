@@ -6,13 +6,7 @@ import {
 import { EMBEDDING_MODEL } from "../../../shared/on-device-models";
 import { loadTokenizer } from "./compact-tokenizer";
 import { EMBEDDING_MODEL_DTYPE } from "./files";
-
-export interface EmbeddingModelFiles {
-  /** The folder transformers.js reads its downloads from. */
-  cacheDir: string;
-  /** The folder in it that holds the pinned model revision. */
-  modelDir: string;
-}
+import { modelFileCache } from "./model-file-cache";
 
 export interface EmbeddingEngine {
   /** The unit vector of a text that already carries its task prompt. */
@@ -24,16 +18,16 @@ const SentenceEmbeddingSchema = z.object({
   sentence_embedding: z.object({ data: z.instanceof(Float32Array) }),
 });
 
-/** Opens the text half of the embedding model on the CPU, where its weights stay mapped from disk. */
-export async function openEmbeddingEngine({
-  cacheDir,
-  modelDir,
-}: EmbeddingModelFiles): Promise<EmbeddingEngine> {
+/** Opens the text half of the embedding model in `modelDir` on the CPU, where its weights stay mapped from disk. */
+export async function openEmbeddingEngine(
+  modelDir: string,
+): Promise<EmbeddingEngine> {
   const tokenizer = await loadTokenizer(modelDir);
   const { AutoConfig, AutoModel, Tensor, env } =
     await import("@huggingface/transformers");
   env.allowLocalModels = false;
-  env.cacheDir = cacheDir;
+  env.useCustomCache = true;
+  env.customCache = modelFileCache(modelDir);
   const options = { revision: EMBEDDING_MODEL.revision };
   const config = await AutoConfig.from_pretrained(EMBEDDING_MODEL.id, options);
   Object.assign(config, { audio_config: null, vision_config: null });
