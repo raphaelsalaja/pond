@@ -51,12 +51,13 @@ describe("viewerCapabilityFor", () => {
     });
   });
 
-  it.each([...EAGLE_SUPPORTED_EXTENSIONS])(
-    "routes Eagle-compatible .%s to a detail viewer",
-    (extension) => {
-      expect(() => viewerCapabilityFor(file(extension))).not.toThrow();
-    },
-  );
+  it("has a viewer for every Eagle format, so none lands on the fallback", () => {
+    const fallback = [...EAGLE_SUPPORTED_EXTENSIONS].filter(
+      (extension) =>
+        viewerCapabilityFor(file(extension)).surface === "fallback",
+    );
+    expect(fallback).toEqual([]);
+  });
 
   it.each([
     ["psd", "native-preview"],
