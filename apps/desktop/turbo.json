@@ -9,6 +9,8 @@
         "css-composes-hmr.ts",
         "electron.vite.config.ts",
         "resources/**",
+        "!resources/bin/pond-*",
+        "!resources/replay/*.js",
         "scripts/prepare-icon-previews.mjs",
         "scripts/prepare-dock-icons.mjs",
         "start-chunk.ts",
