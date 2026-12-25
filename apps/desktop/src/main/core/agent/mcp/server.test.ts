@@ -26,8 +26,9 @@ import type { JsonObject } from "@pond/schema/json";
 import Database from "better-sqlite3";
 import { app } from "electron";
 import sharp from "sharp";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import type { LibraryAccess } from "../../../../shared/mcp-access";
 import { closeDb, getGlobalDb, initializePondSchema } from "../../../db";
 import { writeBundleJson } from "../../../lib/library-config";
 import { writeLibraryPointer } from "../../../lib/library-pointer";
@@ -363,293 +364,323 @@ function seed(root: string, appData: string, id: string, indexed = true) {
   return path;
 }
 
-it.skipIf(!nativeSqliteAvailable())(
-  "reads each selected Library without changing its files or the open Library",
-  async () => {
+describe.skipIf(!nativeSqliteAvailable())("reading a selected Library", () => {
+  let a = "";
+  let b = "";
+  let c = "";
+  let root = "";
+  let appData = "";
+  let history = "";
+  let indexDir = "";
+  let index = "";
+  let call: Awaited<ReturnType<typeof connect>>["call"];
+  let defaults: LibraryAccess;
+  let off: LibraryAccess;
+  const cards = { ids: ["shared"] };
+  const guest = { id: "B", name: "Pond B" };
+
+  beforeAll(async () => {
     closeDb();
     invalidatePaths();
     invalidatePrefs();
-    const root = app.getPath("home");
-    const appData = app.getPath("userData");
-    try {
-      const a = seed(root, appData, "A");
-      const b = seed(root, appData, "B");
-      const c = seed(root, appData, "C");
-      const d = seed(root, appData, "D", false);
-      const hidden = seed(root, appData, "hidden", false);
-      writeFileSync(
-        join(d, "metadata.json"),
-        JSON.stringify({ id: "D", name: "Pond B" }),
-      );
-      writeFileSync(
-        join(appData, "recent-libraries.json"),
-        JSON.stringify(
-          [a, b, c, d, hidden].map((path, lastOpened) => ({
-            path,
-            lastOpened,
-            hidden: path === hidden,
-          })),
-        ),
-      );
-      writeLibraryPointer(a);
-      const indexDir = join(appData, "indexes");
-      const index = join(indexDir, "B.db");
-      const indexFiles = () =>
-        snapshot(indexDir).filter(({ file }) => file.startsWith("B.db"));
-      const original = indexFiles();
-      const before = snapshot(b);
-      const { call } = await connect();
-      async function tool(name: string, args: JsonObject = {}, error = false) {
-        const reply = z
-          .object({
-            isError: z.boolean().optional(),
-            content: z.array(z.object({ text: z.string() })),
-          })
-          .parse(await call("tools/call", { name, arguments: args }));
-        const text = reply.content[0]?.text ?? "";
-        expect(Boolean(reply.isError), name + " " + text).toBe(error);
-        return z.json().parse(JSON.parse(text));
-      }
-      expect(await tool("list_libraries")).toMatchObject({
-        libraries: [
-          { id: "A", open: true },
-          {
-            id: "B",
-            name: "Pond B",
-            open: false,
-            indexed: true,
-            available: true,
-            lastOpened: 1,
-          },
-          { id: "C", open: false },
-          { id: "D", indexed: false },
-        ],
-      });
-      const read = (library?: string) =>
-        tool(
-          "read_save",
-          library ? { id: "shared", library } : { id: "shared" },
-        );
-      const copies = () =>
-        readdirSync(join(appData, "pond-cache"), {
-          recursive: true,
-          encoding: "utf8",
-        })
-          .filter((file) => file.endsWith("index.db"))
-          .sort();
-      const cards = { ids: ["shared"] };
-      expect(await tool("show_saves", { ...cards, library: "A" })).toEqual(
-        await tool("show_saves", cards),
-      );
-      expect(copies()).toEqual([]);
-      const { defaults } = (await getPrefs()).agent.mcpAccess;
-      const off = { ...defaults, search: false };
-      await setPrefs({ agent: { mcpAccess: { libraries: { B: off } } } });
-      // Even a stat of this index would fail with ELOOP.
-      renameSync(index, index + ".saved");
-      symlinkSync(index, index);
-      expect(
-        await tool("read_save", { id: "shared", library: "B" }, true),
-      ).toMatchObject({ reason: "library_unknown" });
-      expect(copies()).toEqual([]);
-      rmSync(index);
-      renameSync(index + ".saved", index);
-      await setPrefs({ agent: { mcpAccess: { libraries: { B: defaults } } } });
-      const orphan = join(appData, "pond-cache", "mcp-index-2147483647-abcdef");
-      mkdirSync(orphan);
-      const guest = { id: "B", name: "Pond B" };
-      expect(await read("B")).toMatchObject({
-        library: guest,
-        save: { title: "Save B" },
-      });
-      expect(existsSync(orphan)).toBe(false);
-      expect(await tool("library_overview")).toMatchObject({
-        library: { id: "A" },
-        saves: 1,
-      });
-      expect(await read()).toMatchObject({ save: { title: "Save A" } });
-      await setPrefs({
-        agent: {
-          mcpAccess: {
-            libraries: { B: { ...defaults, search: false, remember: true } },
-          },
-        },
-      });
-      expect(await tool("list_libraries")).toMatchObject({
-        libraries: [{ id: "A", access: defaults }, { id: "C" }, { id: "D" }],
-      });
-      const deniedB = () =>
-        tool("read_save", { id: "shared", library: "B" }, true);
-      expect(await deniedB()).toMatchObject({ reason: "library_unknown" });
-      expect(await read()).toMatchObject({ save: { title: "Save A" } });
-      const history = join(appData, "recent-libraries.json");
-      removeRecentLibrary(history, b);
-      expect(await deniedB()).toMatchObject({ reason: "library_unknown" });
-      recordRecentLibrary(history, b);
-      expect(await deniedB()).toMatchObject({ reason: "library_unknown" });
-      await setPrefs({
-        agent: {
-          mcpAccess: { libraries: { A: { ...defaults, search: false } } },
-        },
-      });
-      expect(await tool("list_libraries")).toMatchObject({
-        libraries: [{ id: "C" }, { id: "D" }],
-      });
-      expect(await tool("read_save", { id: "shared" }, true)).toMatchObject({
-        error: expect.stringContaining("Search Saves is off"),
-      });
-      expect(
-        await tool("read_save", { id: "shared", library: "A" }, true),
-      ).toMatchObject({ reason: "library_unknown" });
-      expect(await read("C")).toMatchObject({ save: { title: "Save C" } });
-      await setPrefs({
-        agent: { mcpAccess: { libraries: { C: off, D: off } } },
-      });
-      expect(await tool("list_libraries", {}, true)).toEqual({
-        error: expect.stringContaining("Search Saves is off"),
-      });
-      await setPrefs({
-        agent: {
-          mcpAccess: {
-            libraries: { A: defaults, B: defaults, C: defaults, D: defaults },
-          },
-        },
-      });
-      writeLibraryPointer(c);
-      expect(await read("C")).toMatchObject({ save: { title: "Save C" } });
-      expect(
-        await Promise.all([read("B"), read(), read("A"), read("B")]),
-      ).toMatchObject([
-        { save: { title: "Save B" } },
-        { save: { title: "Save C" } },
-        { save: { title: "Save A" } },
-        { save: { title: "Save B" } },
-      ]);
-      const indexes = snapshot(indexDir);
-      const cached = copies();
-      expect(cached).toHaveLength(2);
-      const selected = (name: string, args: JsonObject = {}) =>
-        tool(name, { ...args, library: "B" });
-      const save = { title: "Save B" };
-      expect(await read("B")).toMatchObject({ save });
-      expect(await selected("library_overview")).toMatchObject({ saves: 2 });
-      expect(
-        await selected("query_library", {
-          include: ["saves"],
-          orderFolderId: "unused",
-        }),
-      ).toMatchObject({
-        ids: ["shared", "copy-B"],
-      });
-      expect(await selected("search_library")).toMatchObject({
-        saves: expect.arrayContaining([expect.objectContaining(save)]),
-      });
-      expect(await selected("grep_library", { query: "Copy" })).toMatchObject({
-        hits: [{ id: "copy-B" }],
-      });
-      expect(await selected("list_folders")).toMatchObject({
-        folders: [{ name: "Folder B" }],
-      });
-      expect(await selected("list_tags")).toMatchObject({
-        tags: [{ name: "Tag B", count: 2 }],
-      });
-      expect(await selected("list_views")).toMatchObject({
-        views: [{ name: "View B" }],
-      });
-      expect(await selected("find_duplicates")).toMatchObject({
-        groups: [{ ids: expect.arrayContaining(["shared", "copy-B"]) }],
-      });
-      expect(await selected("show_saves", cards)).toMatchObject({
-        library: guest,
-        saves: [save],
-      });
-      const view = await call("tools/call", {
-        name: "view_saves",
-        arguments: { ...cards, size: "small", library: "B" },
-      });
-      const [, image] = z
-        .object({
-          content: z.tuple([
-            z.object({ text: z.string().includes("Save B") }),
-            z.object({
-              type: z.literal("image"),
-              mimeType: z.literal("image/webp"),
-              data: z.string().min(1),
-            }),
-          ]),
-        })
-        .parse(view).content;
-      expect(await selected("preview_save", { id: "shared" })).toMatchObject({
-        dataUrl: "data:image/webp;base64," + image.data,
-      });
-      expect(copies()).toEqual(cached);
-      expect(snapshot(indexDir)).toEqual(indexes);
-      expect(snapshot(b)).toEqual(before);
-      expect(indexFiles()).toEqual(original);
-      const writer = new Database(index);
-      try {
-        writer.pragma("journal_mode = WAL");
-        writer.exec("UPDATE saves SET title = 'New title'");
-        const live = indexFiles();
-        expect(await read("B")).toMatchObject({ save: { title: "New title" } });
-        expect(indexFiles()).toEqual(live);
-        const refreshed = copies();
-        expect(refreshed).toHaveLength(2);
-        expect(refreshed).not.toEqual(cached);
-        writer.exec("UPDATE saves SET title = 'WAL edit'");
-        expect(await read("B")).toMatchObject({ save: { title: "WAL edit" } });
-        expect(copies()).not.toEqual(refreshed);
-      } finally {
-        writer.close();
-      }
-      utimesSync(index, 1, 1);
-      const stale = indexFiles();
-      expect(await tool("query_library", { library: "B" }, true)).toMatchObject(
-        {
-          reason: "library_index_stale",
-        },
-      );
-      expect(indexFiles()).toEqual(stale);
-      expect(copies()).toHaveLength(1);
-      await setPrefs({
-        agent: { mcpAccess: { libraries: { B: off, D: off } } },
-      });
-      expect(await tool("list_libraries")).toMatchObject({
-        libraries: [{ id: "A" }, { id: "C" }],
-      });
-      await setPrefs({
-        agent: { mcpAccess: { libraries: { B: defaults, D: defaults } } },
-      });
-      for (const library of ["unknown", "hidden", "Pond B", b]) {
-        expect(await tool("library_overview", { library }, true)).toMatchObject(
-          {
-            reason: "library_unknown",
-          },
-        );
-      }
-      expect(
-        await tool("library_overview", { library: "D" }, true),
-      ).toMatchObject({
-        reason: "library_unindexed",
-        error: expect.stringMatching(/open.*Pond/i),
-      });
-      expect(existsSync(join(indexDir, "D.db"))).toBe(false);
-      writeFileSync(history, "[]");
-      expect(
-        await tool("read_save", { id: "shared", library: "B" }, true),
-      ).toMatchObject({ reason: "library_unknown" });
-      writeFileSync(history, JSON.stringify([{ path: b, lastOpened: 1 }]));
-      renameSync(b, join(root, "offline"));
-      expect(
-        await tool("library_overview", { library: "B" }, true),
-      ).toMatchObject({ reason: "library_unavailable" });
-    } finally {
+    root = app.getPath("home");
+    appData = app.getPath("userData");
+    history = join(appData, "recent-libraries.json");
+    indexDir = join(appData, "indexes");
+    index = join(indexDir, "B.db");
+    a = seed(root, appData, "A");
+    b = seed(root, appData, "B");
+    c = seed(root, appData, "C");
+    const d = seed(root, appData, "D", false);
+    const hidden = seed(root, appData, "hidden", false);
+    writeFileSync(
+      join(d, "metadata.json"),
+      JSON.stringify({ id: "D", name: "Pond B" }),
+    );
+    writeFileSync(
+      history,
+      JSON.stringify(
+        [a, b, c, d, hidden].map((path, lastOpened) => ({
+          path,
+          lastOpened,
+          hidden: path === hidden,
+        })),
+      ),
+    );
+    writeLibraryPointer(a);
+    ({ call } = await connect());
+    ({ defaults } = (await getPrefs()).agent.mcpAccess);
+    off = { ...defaults, search: false };
+    return () => {
       closeDb();
       invalidatePaths();
       invalidatePrefs();
+    };
+  });
+
+  beforeEach(async () => {
+    writeLibraryPointer(a);
+    await setPrefs({
+      agent: {
+        mcpAccess: {
+          libraries: { A: defaults, B: defaults, C: defaults, D: defaults },
+        },
+      },
+    });
+  });
+
+  const indexFiles = (id = "B") =>
+    snapshot(indexDir).filter(({ file }) => file.startsWith(id + ".db"));
+  async function tool(name: string, args: JsonObject = {}, error = false) {
+    const reply = z
+      .object({
+        isError: z.boolean().optional(),
+        content: z.array(z.object({ text: z.string() })),
+      })
+      .parse(await call("tools/call", { name, arguments: args }));
+    const text = reply.content[0]?.text ?? "";
+    expect(Boolean(reply.isError), name + " " + text).toBe(error);
+    return z.json().parse(JSON.parse(text));
+  }
+  const selected = (name: string, args: JsonObject = {}) =>
+    tool(name, { ...args, library: "B" });
+  const read = (library?: string) =>
+    tool("read_save", library ? { id: "shared", library } : { id: "shared" });
+  const copies = () =>
+    readdirSync(join(appData, "pond-cache"), {
+      recursive: true,
+      encoding: "utf8",
+    })
+      .filter((file) => file.endsWith("index.db"))
+      .sort();
+
+  it("lists Libraries and never touches the index of one it can't search", async () => {
+    expect(await tool("list_libraries")).toMatchObject({
+      libraries: [
+        { id: "A", open: true },
+        {
+          id: "B",
+          name: "Pond B",
+          open: false,
+          indexed: true,
+          available: true,
+          lastOpened: 1,
+        },
+        { id: "C", open: false },
+        { id: "D", indexed: false },
+      ],
+    });
+    expect(await tool("show_saves", { ...cards, library: "A" })).toEqual(
+      await tool("show_saves", cards),
+    );
+    expect(copies()).toEqual([]);
+    await setPrefs({ agent: { mcpAccess: { libraries: { B: off } } } });
+    // Even a stat of this index would fail with ELOOP.
+    renameSync(index, index + ".saved");
+    symlinkSync(index, index);
+    expect(
+      await tool("read_save", { id: "shared", library: "B" }, true),
+    ).toMatchObject({ reason: "library_unknown" });
+    expect(copies()).toEqual([]);
+    rmSync(index);
+    renameSync(index + ".saved", index);
+    await setPrefs({ agent: { mcpAccess: { libraries: { B: defaults } } } });
+    const orphan = join(appData, "pond-cache", "mcp-index-2147483647-abcdef");
+    mkdirSync(orphan);
+    expect(await read("B")).toMatchObject({
+      library: guest,
+      save: { title: "Save B" },
+    });
+    expect(existsSync(orphan)).toBe(false);
+    expect(await tool("library_overview")).toMatchObject({
+      library: { id: "A" },
+      saves: 1,
+    });
+    expect(await read()).toMatchObject({ save: { title: "Save A" } });
+  });
+
+  it("applies each Library's own access", async () => {
+    await setPrefs({
+      agent: {
+        mcpAccess: {
+          libraries: { B: { ...defaults, search: false, remember: true } },
+        },
+      },
+    });
+    expect(await tool("list_libraries")).toMatchObject({
+      libraries: [{ id: "A", access: defaults }, { id: "C" }, { id: "D" }],
+    });
+    const deniedB = () =>
+      tool("read_save", { id: "shared", library: "B" }, true);
+    expect(await deniedB()).toMatchObject({ reason: "library_unknown" });
+    expect(await read()).toMatchObject({ save: { title: "Save A" } });
+    removeRecentLibrary(history, b);
+    expect(await deniedB()).toMatchObject({ reason: "library_unknown" });
+    recordRecentLibrary(history, b);
+    expect(await deniedB()).toMatchObject({ reason: "library_unknown" });
+    await setPrefs({
+      agent: {
+        mcpAccess: { libraries: { A: { ...defaults, search: false } } },
+      },
+    });
+    expect(await tool("list_libraries")).toMatchObject({
+      libraries: [{ id: "C" }, { id: "D" }],
+    });
+    expect(await tool("read_save", { id: "shared" }, true)).toMatchObject({
+      error: expect.stringContaining("Search Saves is off"),
+    });
+    expect(
+      await tool("read_save", { id: "shared", library: "A" }, true),
+    ).toMatchObject({ reason: "library_unknown" });
+    expect(await read("C")).toMatchObject({ save: { title: "Save C" } });
+    await setPrefs({
+      agent: { mcpAccess: { libraries: { C: off, D: off } } },
+    });
+    expect(await tool("list_libraries", {}, true)).toEqual({
+      error: expect.stringContaining("Search Saves is off"),
+    });
+  });
+
+  it("follows the open Library while reading others", async () => {
+    expect(await read()).toMatchObject({ save: { title: "Save A" } });
+    writeLibraryPointer(c);
+    expect(await read("C")).toMatchObject({ save: { title: "Save C" } });
+    expect(
+      await Promise.all([read("B"), read(), read("A"), read("B")]),
+    ).toMatchObject([
+      { save: { title: "Save B" } },
+      { save: { title: "Save C" } },
+      { save: { title: "Save A" } },
+      { save: { title: "Save B" } },
+    ]);
+  });
+
+  it("answers every read tool without changing the Library", async () => {
+    const original = indexFiles();
+    const before = snapshot(b);
+    expect(await read("B")).toMatchObject({ library: guest });
+    const indexes = snapshot(indexDir);
+    const cached = copies();
+    const save = { title: "Save B" };
+    expect(await read("B")).toMatchObject({ save });
+    expect(await selected("library_overview")).toMatchObject({ saves: 2 });
+    expect(
+      await selected("query_library", {
+        include: ["saves"],
+        orderFolderId: "unused",
+      }),
+    ).toMatchObject({
+      ids: ["shared", "copy-B"],
+    });
+    expect(await selected("search_library")).toMatchObject({
+      saves: expect.arrayContaining([expect.objectContaining(save)]),
+    });
+    expect(await selected("grep_library", { query: "Copy" })).toMatchObject({
+      hits: [{ id: "copy-B" }],
+    });
+    expect(await selected("list_folders")).toMatchObject({
+      folders: [{ name: "Folder B" }],
+    });
+    expect(await selected("list_tags")).toMatchObject({
+      tags: [{ name: "Tag B", count: 2 }],
+    });
+    expect(await selected("list_views")).toMatchObject({
+      views: [{ name: "View B" }],
+    });
+    expect(await selected("find_duplicates")).toMatchObject({
+      groups: [{ ids: expect.arrayContaining(["shared", "copy-B"]) }],
+    });
+    expect(await selected("show_saves", cards)).toMatchObject({
+      library: guest,
+      saves: [save],
+    });
+    const view = await call("tools/call", {
+      name: "view_saves",
+      arguments: { ...cards, size: "small", library: "B" },
+    });
+    const [, image] = z
+      .object({
+        content: z.tuple([
+          z.object({ text: z.string().includes("Save B") }),
+          z.object({
+            type: z.literal("image"),
+            mimeType: z.literal("image/webp"),
+            data: z.string().min(1),
+          }),
+        ]),
+      })
+      .parse(view).content;
+    expect(await selected("preview_save", { id: "shared" })).toMatchObject({
+      dataUrl: "data:image/webp;base64," + image.data,
+    });
+    expect(copies()).toEqual(cached);
+    expect(snapshot(indexDir)).toEqual(indexes);
+    expect(snapshot(b)).toEqual(before);
+    expect(indexFiles()).toEqual(original);
+  });
+
+  it("refreshes its copy when the index changes and refuses a stale one", async () => {
+    const indexC = join(indexDir, "C.db");
+    expect(await read("C")).toMatchObject({ save: { title: "Save C" } });
+    const cached = copies();
+    const writer = new Database(indexC);
+    try {
+      writer.pragma("journal_mode = WAL");
+      writer.exec("UPDATE saves SET title = 'New title'");
+      const live = indexFiles("C");
+      expect(await read("C")).toMatchObject({ save: { title: "New title" } });
+      expect(indexFiles("C")).toEqual(live);
+      const refreshed = copies();
+      expect(refreshed).toHaveLength(cached.length);
+      expect(refreshed).not.toEqual(cached);
+      writer.exec("UPDATE saves SET title = 'WAL edit'");
+      expect(await read("C")).toMatchObject({ save: { title: "WAL edit" } });
+      expect(copies()).not.toEqual(refreshed);
+    } finally {
+      writer.close();
     }
-  },
-);
+    utimesSync(indexC, 1, 1);
+    const stale = indexFiles("C");
+    expect(await tool("query_library", { library: "C" }, true)).toMatchObject({
+      reason: "library_index_stale",
+    });
+    expect(indexFiles("C")).toEqual(stale);
+    expect(copies()).toHaveLength(cached.length - 1);
+  });
+
+  it("explains why a Library can't be read", async () => {
+    await setPrefs({
+      agent: { mcpAccess: { libraries: { B: off, D: off } } },
+    });
+    expect(await tool("list_libraries")).toMatchObject({
+      libraries: [{ id: "A" }, { id: "C" }],
+    });
+    await setPrefs({
+      agent: { mcpAccess: { libraries: { B: defaults, D: defaults } } },
+    });
+    for (const library of ["unknown", "hidden", "Pond B", b]) {
+      expect(await tool("library_overview", { library }, true)).toMatchObject({
+        reason: "library_unknown",
+      });
+    }
+    expect(
+      await tool("library_overview", { library: "D" }, true),
+    ).toMatchObject({
+      reason: "library_unindexed",
+      error: expect.stringMatching(/open.*Pond/i),
+    });
+    expect(existsSync(join(indexDir, "D.db"))).toBe(false);
+    writeFileSync(history, "[]");
+    expect(
+      await tool("read_save", { id: "shared", library: "B" }, true),
+    ).toMatchObject({ reason: "library_unknown" });
+    writeFileSync(history, JSON.stringify([{ path: b, lastOpened: 1 }]));
+    renameSync(b, join(root, "offline"));
+    expect(
+      await tool("library_overview", { library: "B" }, true),
+    ).toMatchObject({ reason: "library_unavailable" });
+  });
+});
 
 it.skipIf(!nativeSqliteAvailable())(
   "routes one capture by Library and publishes only the request for a closed Library",
@@ -768,6 +799,44 @@ it.skipIf(!nativeSqliteAvailable())(
       await stopNativeServer(server);
       vi.unstubAllEnvs();
       registerPondOperations(original);
+      closeDb();
+      invalidatePaths();
+      invalidatePrefs();
+    }
+  },
+);
+
+it.skipIf(!nativeSqliteAvailable())(
+  "keeps a closed Library readable after its first queued request",
+  async () => {
+    const root = app.getPath("home");
+    const data = app.getPath("userData");
+    const open = seed(root, data, "reading");
+    const closed = seed(root, data, "queued");
+    try {
+      writeLibraryPointer(open);
+      writeFileSync(
+        join(data, "recent-libraries.json"),
+        JSON.stringify([{ path: closed, lastOpened: 1 }]),
+      );
+      invalidatePaths();
+      invalidatePrefs();
+      const { defaults } = (await getPrefs()).agent.mcpAccess;
+      await setPrefs({
+        agent: {
+          mcpAccess: { libraries: { queued: { ...defaults, edit: true } } },
+        },
+      });
+      const { call } = await connect();
+      const tool = async (name: string, args: JsonObject) =>
+        JSON.stringify(await call("tools/call", { name, arguments: args }));
+      const read = () => tool("read_save", { id: "shared", library: "queued" });
+      expect(await read()).toContain("Save queued");
+      expect(
+        await tool("save", { url: "https://example.org/a", library: "queued" }),
+      ).toContain("requestId");
+      expect(await read()).toContain("Save queued");
+    } finally {
       closeDb();
       invalidatePaths();
       invalidatePrefs();
