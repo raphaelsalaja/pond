@@ -57,7 +57,7 @@ export function registerRefreshHandlers(): void {
   safeHandle(IPC.archiveBackfillStart, async () => {
     try {
       const { startArchiveBackfill } = await loadArchiveBackfill();
-      return await startArchiveBackfill();
+      return await startArchiveBackfill("user");
     } catch (error) {
       log.error("[pond ipc] archiveBackfillStart failed", error);
       return { ok: true as const, queued: 0 };

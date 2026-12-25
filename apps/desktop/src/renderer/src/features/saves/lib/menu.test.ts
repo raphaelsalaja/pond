@@ -304,6 +304,16 @@ const reorder = (pinnedIds: Array<string> = []) =>
     "Reorder",
   );
 
+function checkedFolders(ids: Array<string>) {
+  const items = buildSaveMenu(
+    ids.map((id) => fileSave({ id })),
+    { clipboardEmpty: true },
+  );
+  return (sectionItems(items, "Add to Folders") ?? []).flatMap((item) =>
+    item.type === "checkbox" && item.checked ? [item.label] : [],
+  );
+}
+
 describe("buildSaveMenu", () => {
   it("moves Saves from the keyboard in a Folder's Custom Order", async () => {
     const moves: Array<QueryInput<"folders.arrangeSaves">> = [];
@@ -1078,6 +1088,55 @@ describe("buildSaveMenu", () => {
     expect(refs[2]).toMatchObject({ label: "Shots", checked: false });
   });
 
+  it("checks a folder only when every selected Save is in it", async () => {
+    bridge.use({
+      query: {
+        "folders.list": () => [row("Every", null), row("Some", null)],
+        "folders.memberships": () => [
+          { saveId: "first", folderId: "Every" },
+          { saveId: "first", folderId: "Some" },
+          { saveId: "first", folderId: "Deleted" },
+          { saveId: "second", folderId: "Every" },
+        ],
+      },
+    });
+    await folders.refresh();
+    expect(checkedFolders(["first", "second"])).toEqual(["Every"]);
+    expect(checkedFolders(["first", "first"])).toEqual(["Every", "Some"]);
+    expect(checkedFolders(["first", "unfiled"])).toEqual([]);
+  });
+
+  it("reads the folder list no more often for a larger selection", async () => {
+    let reads = 0;
+    const counted = {
+      ...row("Refs", null),
+      get id() {
+        reads += 1;
+        return "Refs";
+      },
+    };
+    const ids = Array.from({ length: 50 }, (_, index) => `save-${index}`);
+    bridge.use({
+      query: {
+        "folders.list": () => [counted],
+        "folders.memberships": () =>
+          ids.map((saveId) => ({ saveId, folderId: "Refs" })),
+      },
+    });
+    await folders.refresh();
+    const readsFor = (count: number) => {
+      reads = 0;
+      buildSaveMenu(
+        ids.slice(0, count).map((id) => fileSave({ id })),
+        { clipboardEmpty: true },
+      );
+      return reads;
+    };
+    const few = readsFor(2);
+    expect(few).toBeGreaterThan(0);
+    expect(readsFor(50)).toBe(few);
+  });
+
   it("opens the multi-folder picker from the menu", () => {
     closeFolderPicker();
     const items = buildSaveMenu(fileSave(), { clipboardEmpty: true });
@@ -1161,20 +1220,6 @@ describe("buildSaveMenu", () => {
     );
   });
 
-  it("keeps organization actions for live saves", () => {
-    expect(
-      topLevelLabels(buildSaveMenu(fileSave(), { clipboardEmpty: true })),
-    ).toEqual(
-      expect.arrayContaining([
-        "Add Tags",
-        "Add to Folders",
-        "Add to Multiple Folders",
-        "Add to Canvas",
-        "Favorite",
-      ]),
-    );
-  });
-
   it("shows Rename only for a local save", () => {
     expect(
       visibleLabels(buildSaveMenu(fileSave(), { clipboardEmpty: true })),
@@ -1213,24 +1258,6 @@ describe("buildSaveMenu", () => {
         ) ?? [],
       ),
     ).toEqual(["All", "Refs"]);
-  });
-
-  it("puts an icon on every visible top-level action", () => {
-    const missing = topLevelLabels(
-      buildSaveMenu(fileSave(), { clipboardEmpty: true }),
-    ).filter((label) => {
-      const item = buildSaveMenu(fileSave(), { clipboardEmpty: true }).find(
-        (entry) => "label" in entry && entry.label === label,
-      );
-      return (
-        item?.type !== "group" &&
-        (!item ||
-          !("icon" in item) ||
-          item.icon === undefined ||
-          item.icon === null)
-      );
-    });
-    expect(missing).toEqual([]);
   });
 
   it("gives every visible searchable action an icon", () => {

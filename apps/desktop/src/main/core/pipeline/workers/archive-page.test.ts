@@ -38,7 +38,13 @@ function setup(
     rawJson: null as Save["rawJson"],
   };
   const crawls: Array<[URL, ArchiveScope]> = [];
-  const calls = { autoArchive: 0, crawls, persists: 0, cleanups: 0 };
+  const calls = {
+    autoArchive: 0,
+    crawls,
+    persists: 0,
+    cleanups: 0,
+    uncounted: 0,
+  };
   const cleanup = async () => {
     calls.cleanups += 1;
   };
@@ -47,6 +53,10 @@ function setup(
     autoArchive: async () => {
       calls.autoArchive += 1;
       return autoArchive;
+    },
+    isOnline: () => true,
+    uncountTry: async () => {
+      calls.uncounted += 1;
     },
     crawlSite: async (rootUrl: URL, scope: ArchiveScope) => {
       calls.crawls.push([rootUrl, scope]);
@@ -242,6 +252,33 @@ describe("archive_page automatic archive", () => {
     expect(calls.persists).toBe(0);
   });
 
+  it.each([
+    { online: false, attempt: 3, uncounted: 1 },
+    { online: false, attempt: 1, uncounted: 0 },
+    { online: true, attempt: 3, uncounted: 0 },
+  ])(
+    "takes back $uncounted launch tries when attempt $attempt of 3 fails with online $online",
+    async ({ online, attempt, uncounted }) => {
+      const { runtime, calls } = setup(true, undefined, {
+        pages: [],
+        warc: null,
+        authWalled: false,
+        cleanup: async () => {},
+      });
+      runtime.isOnline = () => online;
+
+      await expect(
+        runArchivePage(
+          "save-1",
+          {},
+          { ...ctx, attempt, maxAttempts: 3 },
+          runtime,
+        ),
+      ).rejects.toThrow("no pages captured");
+      expect(calls.uncounted).toBe(uncounted);
+    },
+  );
+
   it("keeps metadata only and writes no archive when automatic archiving is off", async () => {
     const { save, runtime, calls } = setup(false);
 
@@ -250,6 +287,7 @@ describe("archive_page automatic archive", () => {
     expect(calls.autoArchive).toBeGreaterThan(0);
     expect(calls.crawls).toEqual([]);
     expect(calls.persists).toBe(0);
+    expect(calls.uncounted).toBe(1);
     expect(hasWarcArchive(save.files)).toBe(false);
     expect(save.files).toEqual([preview]);
     expect(save).toMatchObject({

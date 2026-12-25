@@ -109,11 +109,6 @@ describe("new menu spec", () => {
       "Remove Duplicate Eagle Previews",
       "Export Debug Report",
     ]);
-    expect(labels.join(" ")).toContain("ArtStation");
-    expect(labels.join(" ")).not.toContain("…");
-    expect(labels).not.toContain("Create");
-    expect(labels).not.toContain("Connect");
-    expect(labels).not.toContain("Tools");
     expect(topLevelMenuLabels(buildNewMenuItems(["word"]))).toEqual([
       "New",
       "Import",

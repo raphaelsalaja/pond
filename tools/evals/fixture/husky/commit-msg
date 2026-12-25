@@ -1,0 +1,1 @@
+node "$POND_COMMITLINT" "$1"

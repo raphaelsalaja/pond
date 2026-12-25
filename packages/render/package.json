@@ -25,6 +25,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:pinned": "node scripts/fetch-xeet.mjs && node scripts/build.mjs --required",
     "typecheck": "tsc --noEmit",
     "smoke:packaged": "vitest run --config vitest.smoke.config.ts"
   },
