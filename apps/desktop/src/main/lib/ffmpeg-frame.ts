@@ -62,19 +62,45 @@ export function embeddingFrameTimestamps(
 export async function extractFirstFrame(
   videoPath: string,
 ): Promise<ExtractedFrame | null> {
-  return extractJpeg(videoPath, (outPath) =>
-    jpegArgv(videoPath, outPath, ["before", "0"]),
-  );
+  return extractJpeg(videoPath, [["-ss", "0", "-i", videoPath]]);
+}
+
+/**
+ * The ffmpeg inputs to try, in order, for the picture at `timeSec`.
+ *
+ * The first seeks before `-i`, so ffmpeg decodes from the nearest keyframe
+ * rather than from the start of the file. A seek can also land on a keyframe
+ * after the requested time. `setpts` then pushes every frame past the end of
+ * `trim`, so ffmpeg stops without a picture instead of returning a later frame.
+ * Other containers seek to the wrong time, so it opens only MP4, MOV, Matroska,
+ * and WebM. The second decodes from the start, which is slow but always right.
+ */
+export function frameInputs(
+  videoPath: string,
+  timeSec: number,
+): Array<Array<string>> {
+  const seek = String(Math.max(0, Number.isFinite(timeSec) ? timeSec : 0));
+  return [
+    [
+      "-noaccurate_seek",
+      "-format_whitelist",
+      "mov,matroska",
+      "-ss",
+      seek,
+      "-i",
+      videoPath,
+      "-vf",
+      String.raw`setpts=PTS+gt(STARTPTS\,0)*1000000/TB,trim=start=0:end=1000000`,
+    ],
+    ["-i", videoPath, "-ss", seek],
+  ];
 }
 
 export async function extractFrameAt(
   videoPath: string,
   timeSec: number,
 ): Promise<ExtractedFrame | null> {
-  const seek = Math.max(0, Number.isFinite(timeSec) ? timeSec : 0);
-  return extractJpeg(videoPath, (outPath) =>
-    jpegArgv(videoPath, outPath, ["after", String(seek)]),
-  );
+  return extractJpeg(videoPath, frameInputs(videoPath, timeSec));
 }
 
 /**
@@ -218,21 +244,13 @@ export async function extractSampledFrames(
   }
 }
 
-function jpegArgv(
-  videoPath: string,
-  outPath: string,
-  seek: ["before" | "after", string],
-): Array<string> {
-  const head =
-    seek[0] === "before"
-      ? ["-ss", seek[1], "-i", videoPath]
-      : ["-i", videoPath, "-ss", seek[1]];
+function jpegArgv(input: Array<string>, outPath: string): Array<string> {
   return [
     "-hide_banner",
     "-loglevel",
     "error",
     "-y",
-    ...head,
+    ...input,
     "-frames:v",
     "1",
     "-q:v",
@@ -243,9 +261,10 @@ function jpegArgv(
   ];
 }
 
+/** Tries each input in turn until one yields a picture. A timeout ends the search. */
 async function extractJpeg(
   videoPath: string,
-  argvFor: (outPath: string) => Array<string>,
+  inputs: Array<Array<string>>,
 ): Promise<ExtractedFrame | null> {
   const { ffmpeg } = binariesAvailable();
   if (!ffmpeg) {
@@ -270,42 +289,29 @@ async function extractJpeg(
   try {
     outputDir = await mkdtemp(join(tmpdir(), "pond-frame-"));
     const outPath = join(outputDir, "frame.jpg");
-    const { code, stderr } = await runWithTimeout(
-      ffmpeg,
-      argvFor(outPath),
-      HARD_TIMEOUT_MS,
-    );
-    if (code !== 0) {
-      log.warn(
-        "[pond ffmpeg-frame] non-zero exit",
-        code,
-        videoPath,
-        stderr.slice(-400),
+    let failure = "";
+    for (const input of inputs) {
+      const { code, stderr } = await runWithTimeout(
+        ffmpeg,
+        jpegArgv(input, outPath),
+        HARD_TIMEOUT_MS,
       );
-      await cleanup();
-      return null;
+      const size =
+        code === 0
+          ? await stat(outPath).then(
+              (info) => info.size,
+              () => 0,
+            )
+          : 0;
+      if (size > 0) {
+        return { path: outPath, mimeType: "image/jpeg", size, cleanup };
+      }
+      failure = `exit ${code} ${stderr.slice(-400)}`;
+      if (code === TIMEOUT_CODE) break;
     }
-
-    let size = 0;
-    try {
-      const s = await stat(outPath);
-      size = s.size;
-    } catch {
-      await cleanup();
-      return null;
-    }
-    if (size === 0) {
-      log.warn("[pond ffmpeg-frame] produced empty file", videoPath);
-      await cleanup();
-      return null;
-    }
-
-    return {
-      path: outPath,
-      mimeType: "image/jpeg",
-      size,
-      cleanup,
-    };
+    log.warn("[pond ffmpeg-frame] no picture", videoPath, failure);
+    await cleanup();
+    return null;
   } catch (error) {
     log.warn("[pond ffmpeg-frame] unexpected error", videoPath, error);
     await cleanup();
