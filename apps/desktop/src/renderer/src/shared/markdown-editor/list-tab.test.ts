@@ -129,7 +129,7 @@ describe("list tab indentation", () => {
     const editor = editorWith("plain para");
     cursorIn(editor, "para");
     pressTab(editor);
-    expect(markdownOf(editor)).toContain("plain para");
+    expect(editor.read(() => $getRoot().getTextContent())).toBe("plain para\t");
   });
 
   it("nests deeper when the item has a sibling to nest under", () => {

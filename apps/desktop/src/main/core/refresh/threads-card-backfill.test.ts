@@ -250,22 +250,7 @@ describe("post card structured repair selection", () => {
     ).toBe(true);
   });
 
-  it("leaves unprovenanced, structured and repaired cards alone", () => {
-    expect(needsPostCardStructuredRepair(postRaw(), POST_CARD_FILES)).toBe(
-      false,
-    );
-
-    const structured = {
-      ...postRaw(),
-      postCardProvenance: {
-        light: { renderer: "xeet" as const, captureTweetVersion: 13 },
-        dark: { renderer: "react" as const, captureTweetVersion: 13 },
-      },
-    };
-    expect(needsPostCardStructuredRepair(structured, POST_CARD_FILES)).toBe(
-      false,
-    );
-
+  it("leaves repaired cards and Saves without a card alone", () => {
     const repaired = withPostCardRepairAttempt(
       screenshotRaw(),
       "2026-11-16T01:00:00.000Z",

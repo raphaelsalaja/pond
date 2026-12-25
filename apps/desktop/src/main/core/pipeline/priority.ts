@@ -26,12 +26,28 @@ export function isInteractiveTrigger(trigger: string | undefined): boolean {
   return true;
 }
 
+/** How often launches tried to archive a page at one `ARCHIVE_VERSION`, and when they last did. */
+const ArchiveRetrySchema = z.object({
+  version: z.number(),
+  tries: z.number(),
+  at: z.number(),
+});
+
+export type ArchiveRetry = z.infer<typeof ArchiveRetrySchema>;
+
 const RepairCountsSchema = z
   .object({
     mediaRepair: z.number().optional(),
     artifactRetry: z.number().optional(),
+    archiveRetry: ArchiveRetrySchema.optional().catch(undefined),
   })
   .catch({});
+
+export function archiveRetryOf(
+  payload: Task["payload"],
+): ArchiveRetry | undefined {
+  return RepairCountsSchema.parse(payload).archiveRetry;
+}
 
 /** A new payload that keeps how often the launch repairs already tried this task, so replacing it doesn't start them over. */
 export function keepRepairCounts(

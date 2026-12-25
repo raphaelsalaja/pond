@@ -17,6 +17,20 @@ const store = new Store<FoldersState>({
   loaded: false,
 });
 
+/** How many of the Saves are in each folder, in one pass: counting per folder costs folders × Saves. */
+export function countFolderMemberships(
+  saveIds: ReadonlyArray<string>,
+  memberships: Record<string, Array<string>>,
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const saveId of saveIds) {
+    for (const folderId of memberships[saveId] ?? []) {
+      counts.set(folderId, (counts.get(folderId) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
 export const folders = {
   snapshot(): Array<Folder> {
     return store.state.folders;
@@ -31,6 +45,9 @@ export const folders = {
       const folder = byId.get(id);
       return folder ? [folder] : [];
     });
+  },
+  countsForSaves(saveIds: ReadonlyArray<string>): Map<string, number> {
+    return countFolderMemberships(saveIds, store.state.bySave);
   },
   startEditing(id: string): void {
     store.setState((state) => ({ ...state, editingId: id }));

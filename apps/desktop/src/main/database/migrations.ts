@@ -1,6 +1,7 @@
 import { LEGACY_IMPORT_PREFIXES } from "@pond/schema/import-origin";
 import type Database from "better-sqlite3";
 import { z } from "zod";
+import { MEDIA_EXHAUSTED_SQL } from "./exhausted-media";
 import { ensureTaskFrontier } from "./task-frontier";
 
 const ColumnRowSchema = z.object({ name: z.string() });
@@ -380,6 +381,10 @@ export function migratePond(sqlite: Database.Database): void {
  * Library query matches by equality lets live-Save counts and the default page order read only
  * this narrow index. Account counts get their own, and so do Notes, which are few but told apart
  * by `media_type` and `files`: its condition must match the one `noteSaveWhere` starts with.
+ *
+ * Library Health keeps asking for Saves with media it gave up on, which only the Capture records.
+ * Without statistics the planner breaks a tie by taking the newer index, so
+ * `saves_media_exhausted_idx` has to come after `saves_live_idx`.
  */
 function ensureLiveSaveIndexes(sqlite: Database.Database): void {
   sqlite.exec(`
@@ -390,6 +395,9 @@ function ensureLiveSaveIndexes(sqlite: Database.Database): void {
     CREATE INDEX IF NOT EXISTS saves_note_idx
       ON saves(status, deleted_at, saved_at, id)
       WHERE lower(coalesce(media_type, '')) = 'text';
+    CREATE INDEX IF NOT EXISTS saves_media_exhausted_idx
+      ON saves(status, deleted_at, id)
+      WHERE ${MEDIA_EXHAUSTED_SQL};
   `);
 }
 

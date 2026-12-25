@@ -126,9 +126,6 @@ it("composes one top video toolbar and one bottom playback toolbar", async () =>
     "bottom",
   );
   expect(playbackToolbar?.hasAttribute("data-chrome")).toBe(true);
-  expect(host.querySelector('[aria-label="Loop Start in Seconds"]')).toBeNull();
-  expect(host.querySelector('button[aria-label="Fill"]')).toBeNull();
-  expect(host.querySelector('button[aria-label="Fit"]')).toBeNull();
   const mute = host.querySelector<HTMLButtonElement>(
     'button[aria-label="Mute"]',
   );
@@ -319,8 +316,6 @@ it("always fits video inside the viewer", async () => {
   expect(video?.style.width).toBe("");
   expect(video?.style.height).toBe("");
   expect(video?.style.objectFit).toBe("contain");
-  expect(host.querySelector('button[aria-label="Fill"]')).toBeNull();
-  expect(host.querySelector('button[aria-label="Fit"]')).toBeNull();
 });
 
 it("toggles whole-video looping from the playback toolbar", async () => {

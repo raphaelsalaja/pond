@@ -123,7 +123,7 @@ export async function startLibraryBackgroundWork(): Promise<void> {
     .then(
       step("archive backfill", async () => {
         const module = await import("./core/refresh/archive-backfill");
-        await module.startArchiveBackfill();
+        await module.startArchiveBackfill("launch");
       }),
     )
     .then(() => {

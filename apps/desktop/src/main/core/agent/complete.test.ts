@@ -1,3 +1,4 @@
+import { createAnthropic } from "@ai-sdk/anthropic";
 import type { JsonObject } from "@pond/schema/json";
 import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
@@ -71,6 +72,15 @@ function scriptedModel(...steps: Array<ReturnType<typeof textChunks>>) {
   });
 }
 
+const anthropicBody = z.looseObject({
+  cache_control: z.json().optional(),
+  speed: z.string().optional(),
+  system: z.array(
+    z.object({ text: z.string(), cache_control: z.json().optional() }),
+  ),
+  messages: z.array(z.json()),
+});
+
 const filmRows = filmSources.map((source) => ({
   ...source,
   source: "arena" as const,
@@ -81,7 +91,10 @@ const filmRows = filmSources.map((source) => ({
 
 it.each([
   ["openai", { openai: { serviceTier: "fast" } }],
-  ["anthropic", { anthropic: { speed: "fast" } }],
+  [
+    "anthropic",
+    { anthropic: { cacheControl: { type: "ephemeral" }, speed: "fast" } },
+  ],
   ["gemini", { google: { serviceTier: "priority" } }],
 ] as const)(
   "passes Reasoning and native Fast options to %s",
@@ -102,6 +115,116 @@ it.each([
     });
   },
 );
+
+function anthropicStream(...events: Array<JsonObject>) {
+  return new Response(
+    [
+      {
+        type: "message_start",
+        message: {
+          id: "message",
+          model: "claude",
+          role: "assistant",
+          usage: { input_tokens: 1, output_tokens: 1 },
+        },
+      },
+      ...events,
+      { type: "content_block_stop", index: 0 },
+      { type: "message_stop" },
+    ]
+      .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+      .join(""),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+}
+
+it.each([
+  { fast: false, speed: undefined },
+  { fast: true, speed: "fast" },
+])(
+  "caches the Anthropic prompt so step 2 starts with step 1 when Fast is $fast",
+  async ({ fast, speed }) => {
+    const responses = [
+      anthropicStream(
+        {
+          type: "content_block_start",
+          index: 0,
+          content_block: {
+            type: "tool_use",
+            id: "call",
+            name: "searchLibrary",
+            input: {},
+          },
+        },
+        {
+          type: "message_delta",
+          delta: { stop_reason: "tool_use" },
+          usage: { output_tokens: 1 },
+        },
+      ),
+      anthropicStream(
+        {
+          type: "content_block_start",
+          index: 0,
+          content_block: { type: "text", text: "" },
+        },
+        {
+          type: "content_block_delta",
+          index: 0,
+          delta: { type: "text_delta", text: "Found it." },
+        },
+        {
+          type: "message_delta",
+          delta: { stop_reason: "end_turn" },
+          usage: { output_tokens: 1 },
+        },
+      ),
+    ];
+    const bodies: Array<z.infer<typeof anthropicBody>> = [];
+    const anthropic = createAnthropic({
+      apiKey: "test-key",
+      fetch: async (_url, init) => {
+        bodies.push(anthropicBody.parse(JSON.parse(String(init?.body))));
+        return responses[bodies.length - 1] ?? Response.error();
+      },
+    });
+    await complete({
+      ...request(),
+      provider: "anthropic",
+      languageModel: anthropic("claude-opus-5-5"),
+      controls: { fast, contextTokens: 64_000, reasoning: "provider-default" },
+      tools: [tool("searchLibrary", async () => ({ saves: filmRows }))],
+    });
+    const [first, second] = bodies;
+    if (!first || !second) throw new Error("Expected two steps");
+    const { messages, ...prefix } = first;
+    expect(second).toMatchObject(prefix);
+    expect(second.messages.slice(0, messages.length)).toEqual(messages);
+    expect(second.messages.length).toBeGreaterThan(messages.length);
+    expect(first.cache_control).toEqual({ type: "ephemeral" });
+    expect(first.speed).toBe(speed);
+    expect(first.system.map((block) => block.cache_control)).toEqual([
+      { type: "ephemeral" },
+      undefined,
+    ]);
+    expect(first.system[1]?.text).toBe("Library");
+  },
+);
+
+it.each([
+  "openai",
+  "openrouter",
+  "opencode-go",
+  "azure",
+  "claude-code",
+] as const)("sends no cache option to %s", async (provider) => {
+  const model = textModel("Hi");
+  await complete({ ...request(model), provider });
+  expect(promptDump(model)).not.toContain("cacheControl");
+  expect(
+    model.doStreamCalls[0]?.prompt.filter(({ role }) => role === "system"),
+  ).toHaveLength(1);
+});
 
 it("omits unsupported Fast and provider-default Reasoning options", async () => {
   const model = textModel("Configured");
