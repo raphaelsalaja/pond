@@ -363,3 +363,129 @@ describe("files already imported", () => {
     expect(watch.imported.size).toBe(1);
   });
 });
+
+/** Asks for a scan every second, except while one runs, and returns the seconds that listed the folder. */
+async function listings(
+  { options, advance }: Awaited<ReturnType<typeof fixture>>,
+  { seconds, listingMs }: { seconds: number; listingMs: number },
+): Promise<Array<number>> {
+  const listed: Array<number> = [];
+  let second = 0;
+  const worker = await createAutoImportWorker({
+    ...options,
+    async listFiles(directory) {
+      listed.push(second);
+      advance(listingMs);
+      return [join(directory, "a.png")];
+    },
+  });
+  while (second < seconds) {
+    await worker.scan();
+    const busyMs = listed.at(-1) === second ? listingMs : 0;
+    const next = second + Math.floor(busyMs / 1000) + 1;
+    advance((next - second) * 1000 - busyMs);
+    second = next;
+  }
+  await worker.stop();
+  return listed;
+}
+
+describe("time between scans", () => {
+  it("lists a small folder every second", async () => {
+    const watch = await fixture();
+    expect(await listings(watch, { seconds: 5, listingMs: 40 })).toEqual([
+      0, 1, 2, 3, 4,
+    ]);
+  });
+
+  it("waits twenty times as long as a slow listing took", async () => {
+    const watch = await fixture();
+    /** 200 ms of listing earns 4 seconds of rest, counted from when it finished. */
+    expect(await listings(watch, { seconds: 11, listingMs: 200 })).toEqual([
+      0, 5, 10,
+    ]);
+  });
+
+  it("never waits more than 10 seconds", async () => {
+    const watch = await fixture();
+    /** Each listing ends 2 seconds in, and the next starts 9 seconds after that. */
+    expect(await listings(watch, { seconds: 23, listingMs: 2000 })).toEqual([
+      0, 11, 22,
+    ]);
+  });
+
+  it("lists a slow folder every second until a new file is imported", async () => {
+    const watch = await fixture();
+    watch.options.stableMs = 1500;
+    await writeFile(join(watch.directory, "a.png"), "a");
+    /** Seen at 0, still settling at 1, imported at 2, then 4 seconds of rest. */
+    expect(await listings(watch, { seconds: 8, listingMs: 200 })).toEqual([
+      0, 1, 2, 7,
+    ]);
+    expect(watch.imported.size).toBe(1);
+  });
+
+  it("keeps listing every second when a file changes while it is copied", async () => {
+    const watch = await fixture();
+    const path = join(watch.directory, "a.png");
+    await writeFile(path, "a");
+    const { hashFile } = watch.options;
+    let changed = false;
+    watch.options.hashFile = async (file) => {
+      const hash = (await hashFile?.(file)) ?? "";
+      if (!changed) await writeFile(path, "changed");
+      changed = true;
+      return hash;
+    };
+    expect(await listings(watch, { seconds: 9, listingMs: 200 })).toEqual([
+      0, 1, 2, 3, 8,
+    ]);
+    expect(watch.imported.size).toBe(1);
+  });
+
+  it("rests while a failed import waits to try again", async () => {
+    const watch = await fixture();
+    await writeFile(join(watch.directory, "a.png"), "a");
+    watch.options.ingest = () => Promise.resolve({ ok: false });
+    /** Seen at 0 and failed at 1, so it no longer keeps the folder at one second. */
+    expect(await listings(watch, { seconds: 12, listingMs: 200 })).toEqual([
+      0, 1, 6, 11,
+    ]);
+  });
+
+  it("does not wait longer because a file took long to hash and import", async () => {
+    const watch = await fixture();
+    await writeFile(join(watch.directory, "a.png"), "a");
+    const { hashFile, ingest } = watch.options;
+    watch.options.hashFile = async (path) => {
+      watch.advance(5000);
+      return hashFile?.(path) ?? "";
+    };
+    watch.options.ingest = (input) => {
+      watch.advance(5000);
+      return ingest(input);
+    };
+    expect(await listings(watch, { seconds: 5, listingMs: 10 })).toEqual([
+      0, 1, 2, 3, 4,
+    ]);
+    expect(watch.imported.size).toBe(1);
+  });
+
+  it("scans at once when the system clock was set back", async () => {
+    const watch = await fixture();
+    let listed = 0;
+    const worker = await createAutoImportWorker({
+      ...watch.options,
+      async listFiles() {
+        listed += 1;
+        watch.advance(1000);
+        return [];
+      },
+    });
+    await worker.scan();
+    watch.advance(-3_600_000);
+    await worker.scan();
+    expect(listed).toBe(2);
+    await worker.stop();
+  });
+});

@@ -31,6 +31,11 @@ const SeenFilesSchema = z.record(
 );
 type SeenFiles = z.infer<typeof SeenFilesSchema>;
 
+/** A folder rests this many times as long as listing it took. */
+const PAUSE_PER_SCAN = 20;
+/** The caller asks once a second, so a slow folder rests for 10 seconds at most. */
+const LONGEST_PAUSE_MS = 9000;
+
 interface Observation {
   size: number;
   mtime: number;
@@ -56,6 +61,7 @@ export interface AutoImportWorkerOptions {
   stableMs?: number;
   now?: () => number;
   hashFile?: (path: string) => Promise<string>;
+  listFiles?: (directory: string) => Promise<Array<string>>;
 }
 
 async function digest(path: string): Promise<string> {
@@ -115,9 +121,16 @@ export async function createAutoImportWorker(options: AutoImportWorkerOptions) {
   const observations = new Map<string, Observation>();
   const now = options.now ?? Date.now;
   const hashFile = options.hashFile ?? digest;
+  const listFiles = options.listFiles ?? filesUnder;
   let checkpoints = await readCheckpoints(options.checkpointPath);
   const seen = options.mode === "copy" ? await readSeen(options.seenPath) : {};
   let unsaved: SeenFiles = {};
+  let finishedAt = 0;
+  let pause = 0;
+  /** Time the current scan spent hashing and importing, which must not slow the next one. */
+  let importing = 0;
+  /** Whether a file still has to stay the same for a while before it imports. */
+  let settling = false;
   let stopped = false;
   let active: Promise<void> = Promise.resolve();
 
@@ -159,9 +172,22 @@ export async function createAutoImportWorker(options: AutoImportWorkerOptions) {
   }
 
   async function scan() {
+    const startedAt = now();
+    const rested = startedAt - finishedAt;
+    /** Negative when the system clock was set back. */
+    if (rested >= 0 && rested < pause) return;
+    importing = 0;
+    settling = false;
     try {
       await scanFiles();
     } finally {
+      finishedAt = now();
+      pause = settling
+        ? 0
+        : Math.min(
+            (finishedAt - startedAt - importing) * PAUSE_PER_SCAN,
+            LONGEST_PAUSE_MS,
+          );
       await saveSeen();
     }
   }
@@ -172,7 +198,7 @@ export async function createAutoImportWorker(options: AutoImportWorkerOptions) {
     }
     let paths: Array<string>;
     try {
-      paths = await filesUnder(options.directory);
+      paths = await listFiles(options.directory);
     } catch {
       return;
     }
@@ -197,19 +223,19 @@ export async function createAutoImportWorker(options: AutoImportWorkerOptions) {
           failures: 0,
           completed: false,
         });
+        settling = true;
         continue;
       }
-      if (
-        previous.completed ||
-        now() - previous.since < (options.stableMs ?? 1500) ||
-        now() < previous.retryAt
-      ) {
+      if (previous.completed || now() < previous.retryAt) continue;
+      if (now() - previous.since < (options.stableMs ?? 1500)) {
+        settling = true;
         continue;
       }
       if (isUnchanged(path, details)) {
         previous.completed = true;
         continue;
       }
+      const importStartedAt = now();
       let staging: string | undefined;
       try {
         const hash = await hashFile(path);
@@ -237,6 +263,7 @@ export async function createAutoImportWorker(options: AutoImportWorkerOptions) {
           (await hashFile(snapshot)) !== hash
         ) {
           observations.delete(path);
+          settling = true;
           continue;
         }
         if (stopped) return;
@@ -278,11 +305,13 @@ export async function createAutoImportWorker(options: AutoImportWorkerOptions) {
         await options.report?.({ name: basename(path), ok: false });
       } finally {
         if (staging) await rm(staging, { recursive: true, force: true });
+        importing += now() - importStartedAt;
       }
     }
   }
 
   return {
+    /** Call once a second: after a slow scan, calls do nothing until the folder has rested, unless a file is settling. */
     scan() {
       active = active.catch(() => {}).then(scan);
       return active;
