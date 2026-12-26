@@ -120,8 +120,8 @@ async function rawImage(
   bytes: Uint8Array,
   mimeType: string,
 ): Promise<RawImage> {
-  const { RawImage } = await import("@huggingface/transformers");
-  return RawImage.fromBlob(
+  const { decodePicture } = await import("../picture-pixels");
+  return decodePicture(
     new Blob([Uint8Array.from(bytes).buffer], { type: mimeType }),
   );
 }

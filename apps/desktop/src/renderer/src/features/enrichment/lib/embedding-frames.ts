@@ -3,6 +3,7 @@ import type { RawImage } from "@huggingface/transformers";
 import { FRAME_TOKENS } from "@shared/embedding-contracts";
 import type { EmbeddingFrame } from "@shared/embedding-contracts";
 import { z } from "zod";
+import { resizePicture } from "./picture-pixels";
 
 const PatchesSchema = z.object({
   pixel_values: z.object({ data: z.instanceof(Float32Array) }),
@@ -23,6 +24,9 @@ export async function embeddingFrames(
   });
   const frames: Array<EmbeddingFrame> = [];
   for (const image of images) {
+    /** The processor picks the size and asks the picture itself for it. */
+    image.resize = async (width, height) =>
+      resizePicture(image, Number(width), Number(height));
     const { pixel_values, image_position_ids } = PatchesSchema.parse(
       await processor(image),
     );

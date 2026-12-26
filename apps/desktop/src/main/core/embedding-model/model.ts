@@ -18,6 +18,7 @@ import { compileTokenizer, openTokenizer } from "../embedding-tokenizer";
 import type { EmbeddingTokenizer } from "../embedding-tokenizer";
 import type { PinnedModelFile } from "../model-download";
 import type { EmbeddingInput } from "./contract";
+import { createEncoderSlot } from "./encoder-slot";
 
 const EMBEDDING_MODEL_DTYPE = "q4";
 
@@ -228,32 +229,28 @@ async function openModelWith(
         if (!result) throw new Error(`[embedding-gemma] ${file} gave nothing`);
         return result;
       },
-      dispose: () => part.dispose(),
+      async dispose(): Promise<void> {
+        await part.dispose();
+      },
     };
   }
   type Part = Awaited<ReturnType<typeof openPart>>;
 
   const text = await openPart("model", "cpu");
-  const encoders = new Map<EmbeddingEncoder, Promise<Part>>();
 
   /** An encoder takes seconds for each picture on the CPU, so that is only for a Mac whose GPU can't run it. */
-  function encoder(name: EmbeddingEncoder): Promise<Part> {
-    const open = encoders.get(name);
-    if (open) return open;
+  const encoders = createEncoderSlot((name: EmbeddingEncoder) => {
     const file = `${name}_encoder`;
-    const opening = openPart(file, "webgpu").catch((cause: unknown) => {
+    return openPart(file, "webgpu").catch((cause: unknown) => {
       process.stderr.write(`${file} can't use the GPU: ${String(cause)}\n`);
       return openPart(file, "cpu");
     });
-    encoders.set(name, opening);
-    opening.catch(() => encoders.delete(name));
-    return opening;
-  }
+  });
 
   async function encodeFrames(
+    vision: Part,
     frames: ReadonlyArray<EmbeddingFrame>,
   ): Promise<Float32Array> {
-    const vision = await encoder("vision");
     const patches = (frames[0]?.positions.length ?? 0) / 2;
     const parts: Array<Float32Array> = [];
     for (let at = 0; at < frames.length; at += FRAMES_PER_RUN) {
@@ -290,8 +287,10 @@ async function openModelWith(
     return all;
   }
 
-  async function encodeSound(samples: Float32Array): Promise<Float32Array> {
-    const audio = await encoder("audio");
+  async function encodeSound(
+    audio: Part,
+    samples: Float32Array,
+  ): Promise<Float32Array> {
     const { feature_extractor } = ProcessorConfigSchema.parse(
       JSON.parse(await readFile(join(root, "processor_config.json"), "utf8")),
     );
@@ -340,10 +339,11 @@ async function openModelWith(
           .slice(0, EMBEDDING_TOKEN_MAX_LENGTH);
         return vectorOf(ids, "text", new Float32Array(0));
       }
-      const features =
+      const features = await encoders.use(mediaEncoder(input), (part) =>
         input.kind === "audio"
-          ? await encodeSound(input.samples)
-          : await encodeFrames(input.frames);
+          ? encodeSound(part, input.samples)
+          : encodeFrames(part, input.frames),
+      );
       const prompt = mediaPrompt(
         input.kind,
         features.length / FEATURE_WIDTH,
@@ -354,10 +354,7 @@ async function openModelWith(
     dispose: async () => {
       tokenizer.close();
       await text.dispose();
-      for (const opening of encoders.values()) {
-        const part = await opening.catch(() => null);
-        await part?.dispose();
-      }
+      await encoders.dispose();
     },
   };
 }
