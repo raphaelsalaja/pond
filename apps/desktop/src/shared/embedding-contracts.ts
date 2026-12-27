@@ -1,5 +1,4 @@
 import { z } from "zod";
-import type { EmptyInput } from "./query-contracts-shared";
 
 /** 16 by 16 pixels, three colours each. */
 export const PATCH_VALUES = 768;
@@ -8,6 +7,8 @@ export const PATCHES_PER_TOKEN = 9;
 export const FRAME_TOKENS = { image: 280, video: 140 } as const;
 /** Frames in a batch attend to each other in the text model, so changing this size changes the stored vectors. */
 export const VIDEO_BATCH_FRAMES = 16;
+/** The vision encoder's GPU scratch space grows with every frame in a run. It encodes each frame on its own, so this size never changes the vectors. */
+export const VISION_ENCODER_FRAMES = 2;
 /** 30 seconds at 16 kHz. */
 export const MAX_EMBEDDING_AUDIO_SAMPLES = 480_000;
 
@@ -66,15 +67,12 @@ export const EmbeddingFilePieceSchema = z.object({
 export type EmbeddingFilePiece = z.infer<typeof EmbeddingFilePieceSchema>;
 
 export interface EmbeddingQueryInputs {
-  "embedding.available": EmptyInput;
   "embedding.receiveFile": EmbeddingFilePiece;
   "embedding.embedTexts": z.infer<typeof EmbeddingTextsSchema>;
   "embedding.embedMedia": { media: EmbeddingMedia };
 }
 
 export interface EmbeddingQueryResults {
-  /** False where the window has to run the model itself. */
-  "embedding.available": boolean;
   /** Where the next piece goes, or null once the window can delete its copy. */
   "embedding.receiveFile": { next: number | null };
   "embedding.embedTexts": { vectors: Array<Float32Array> };

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, open, rename, rm, stat } from "node:fs/promises";
+import { appendFile, mkdir, open, rename, rm, stat } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { OnDeviceModel } from "../../shared/on-device-models";
@@ -184,12 +184,7 @@ export async function receiveModelFile(
   let size = held;
   if (offset === size && bytes.byteLength > 0) {
     await mkdir(dirname(path), { recursive: true });
-    const handle = await open(partialModelFilePath(path), "a");
-    try {
-      await writeAll(handle, bytes);
-    } finally {
-      await handle.close();
-    }
+    await appendFile(partialModelFilePath(path), bytes);
     size += bytes.byteLength;
   }
   if (size < expected.size) return size;

@@ -19,9 +19,11 @@ import {
 import { EMBEDDING_MODEL } from "../../shared/on-device-models";
 import type { OnDeviceModel } from "../../shared/on-device-models";
 import { createIdleResource } from "../lib/idle-resource";
+import { createMemoCache } from "../lib/memo-cache";
 import { appDataRoot } from "../paths";
 import { openTextModel } from "./embedding-model/host";
 import {
+  ALL_EMBEDDING_FILES,
   COMPILED_TOKENIZER_FILE,
   EMBEDDING_ENCODER_FILES,
   EMBEDDING_MODEL_FILES,
@@ -236,7 +238,7 @@ async function loadEmbeddingModel(): Promise<EmbeddingModel> {
       });
     }
   }
-  return withEmbeddingFilesLock(async () => {
+  return withEmbeddingFilesLock(async (root) => {
     await pruneTemporaryModelFiles(cacheDir, EMBEDDING_MODEL);
     await ensureEmbeddingFiles(root, EMBEDDING_MODEL_FILES);
     return openTextModel(root);
@@ -262,12 +264,14 @@ async function ensureEmbeddingFiles(
   }
 }
 
-async function withEmbeddingFilesLock<T>(run: () => Promise<T>): Promise<T> {
+async function withEmbeddingFilesLock<T>(
+  run: (root: string) => Promise<T>,
+): Promise<T> {
   const cacheDir = modelCacheDir(appDataRoot());
   await mkdir(cacheDir, { recursive: true });
   const held = await withFileLock(
     modelCacheLockPath(cacheDir, EMBEDDING_MODEL),
-    run,
+    () => run(modelRevisionCacheDir(cacheDir, EMBEDDING_MODEL)),
     {
       waitMs: MODEL_CACHE_LOCK_WAIT_MS,
       heartbeatMs: MODEL_CACHE_LOCK_HEARTBEAT_MS,
@@ -281,12 +285,6 @@ async function withEmbeddingFilesLock<T>(run: () => Promise<T>): Promise<T> {
   return held.value;
 }
 
-const HANDED_OVER_FILES: ReadonlyArray<PinnedModelFile> = [
-  ...EMBEDDING_MODEL_FILES,
-  ...EMBEDDING_ENCODER_FILES.vision,
-  ...EMBEDDING_ENCODER_FILES.audio,
-];
-
 /**
  * Takes a piece of a model file a window downloaded before this process ran the model. Resolves to
  * where the next piece goes, or null once the window can delete its copy: this one is verified, or
@@ -297,13 +295,9 @@ export function receiveEmbeddingFile({
   offset,
   bytes,
 }: EmbeddingFilePiece): Promise<number | null> {
-  const spec = HANDED_OVER_FILES.find((known) => known.file === file);
+  const spec = ALL_EMBEDDING_FILES.find((known) => known.file === file);
   if (!spec) return Promise.resolve(null);
-  const root = modelRevisionCacheDir(
-    modelCacheDir(appDataRoot()),
-    EMBEDDING_MODEL,
-  );
-  return withEmbeddingFilesLock(() =>
+  return withEmbeddingFilesLock((root) =>
     receiveModelFile(join(root, file), spec, offset, bytes),
   );
 }
@@ -479,36 +473,30 @@ export async function memoryEmbedder(): Promise<MemoryEmbedder | null> {
   };
 }
 
-/**
- * Whether Saves are read by the model's own process instead of the window's worker. It takes the
- * GPU to read pictures fast enough, and only the ONNX Runtime for Apple silicon has been tried on it.
- */
-export const INDEXES_IN_MODEL_PROCESS =
-  process.platform === "darwin" && process.arch === "arm64";
-
 /** The files each encoder needs, checked once in a session because hashing them takes a moment. */
-const encoderFiles = new Map<EmbeddingEncoder, Promise<void>>();
+const encoderFiles = {
+  vision: createMemoCache(() => ensureEncoderFiles("vision")),
+  audio: createMemoCache(() => ensureEncoderFiles("audio")),
+};
 
 function ensureEncoderFiles(encoder: EmbeddingEncoder): Promise<void> {
-  const known = encoderFiles.get(encoder);
-  if (known) return known;
-  const root = modelRevisionCacheDir(
-    modelCacheDir(appDataRoot()),
-    EMBEDDING_MODEL,
-  );
-  const checking = withEmbeddingFilesLock(() =>
+  return withEmbeddingFilesLock((root) =>
     ensureEmbeddingFiles(root, EMBEDDING_ENCODER_FILES[encoder]),
   );
-  encoderFiles.set(encoder, checking);
-  checking.catch(() => encoderFiles.delete(encoder));
-  return checking;
 }
 
 export async function embedMediaForIndex(
   media: EmbeddingMedia,
 ): Promise<Array<number>> {
-  await ensureEncoderFiles(mediaEncoder(media));
-  return embeddingModel.use((model) => model.embed(media));
+  const files = encoderFiles[mediaEncoder(media)];
+  await files.get();
+  try {
+    return await embeddingModel.use((model) => model.embed(media));
+  } catch (cause) {
+    /** A file damaged since the last check fails every time, so the next Save checks and repairs them. */
+    files.invalidate();
+    throw cause;
+  }
 }
 
 export async function embedTexts(

@@ -7,7 +7,6 @@ import {
 import {
   embedMediaForIndex,
   embedTexts,
-  INDEXES_IN_MODEL_PROCESS,
   receiveEmbeddingFile,
 } from "../../core/query-embeddings";
 import { query } from "./params";
@@ -15,8 +14,6 @@ import type { QueryHandlerMap } from "./params";
 
 /** What the window that indexes a Library asks of the model's own process. */
 export const embeddingQueries = {
-  "embedding.available": () => INDEXES_IN_MODEL_PROCESS,
-
   "embedding.receiveFile": query(EmbeddingFilePieceSchema, async (piece) => ({
     next: await receiveEmbeddingFile(piece),
   })),

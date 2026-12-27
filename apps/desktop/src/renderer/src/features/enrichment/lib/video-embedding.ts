@@ -1,13 +1,13 @@
 import { cat, RawVideo, RawVideoFrame } from "@huggingface/transformers";
 import type { RawImage, Tensor } from "@huggingface/transformers";
-import { VIDEO_BATCH_FRAMES } from "@shared/embedding-contracts";
+import {
+  VIDEO_BATCH_FRAMES,
+  VISION_ENCODER_FRAMES,
+} from "@shared/embedding-contracts";
 import {
   embeddingDimensions,
   normalizedEmbeddingVector,
 } from "@shared/embeddings";
-
-/** The vision encoder's GPU scratch space grows with every frame in a run. It encodes each frame on its own, so this size never changes the vectors. */
-const VISION_ENCODER_FRAMES = 2;
 
 interface VisionInputs {
   pixel_values: Tensor;

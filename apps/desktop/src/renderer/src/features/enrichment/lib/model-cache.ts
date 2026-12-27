@@ -113,8 +113,10 @@ export async function handOverModelFiles(input: {
   for (const request of await cache.keys()) {
     if (!request.url.startsWith(folder)) continue;
     const file = request.url.slice(folder.length);
+    const send = () => sendModelFile(cache, request, file, input.receive);
     try {
-      await sendModelFile(cache, request, file, input.receive);
+      /** Main drops a damaged start another download left behind, so a second try sends the whole file. */
+      await send().catch(send);
       await cache.delete(request);
     } catch (cause) {
       input.failed(file, cause);

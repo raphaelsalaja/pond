@@ -8,13 +8,16 @@ import { EMBEDDING_MODEL } from "@shared/on-device-models";
 import log from "electron-log/renderer";
 import { inferEmbedTexts } from "@/features/enrichment/lib/inference-client";
 import { handOverModelFiles } from "@/features/enrichment/lib/model-cache";
+import { loadAppInfo } from "@/shared/lib/app-info";
 
 export function embedModelVersion(): string {
   return textEmbeddingVersion();
 }
 
 async function connectModelProcess(): Promise<boolean> {
-  if (!(await window.pond.query("embedding.available"))) return false;
+  const { platform, arch } = await loadAppInfo();
+  /** It takes the GPU to read pictures fast enough, and only the ONNX Runtime for Apple silicon has been tried on it. */
+  if (platform !== "darwin" || arch !== "arm64") return false;
   await handOverModelFiles({
     storage: caches,
     model: EMBEDDING_MODEL,

@@ -114,6 +114,7 @@ describe("handOverModelFiles", () => {
     cached: Record<string, number>,
     sizes: Record<string, number>,
     had: Record<string, number> = {},
+    damaged = new Set<string>(),
   ) {
     const entries = new Map(
       Object.entries(cached).map(([url, size]) => [url, new Uint8Array(size)]),
@@ -142,6 +143,10 @@ describe("handOverModelFiles", () => {
             const at = received.get(file) ?? 0;
             if (offset === at) received.set(file, at + bytes.byteLength);
             const next = received.get(file) ?? 0;
+            if (next === size && damaged.delete(file)) {
+              received.delete(file);
+              throw new Error(`${file} does not match the pinned hash`);
+            }
             return { next: next === size ? null : next };
           },
           failed: (file) => failed.push(file),
@@ -159,6 +164,19 @@ describe("handOverModelFiles", () => {
     await run();
     expect(received.get("a.onnx")).toBe(10);
     expect(left()).toEqual([other]);
+    expect(failed).toEqual([]);
+  });
+
+  it("sends the whole file when main had a damaged start of it", async () => {
+    const { run, received, left, failed } = setup(
+      { [`${folder}a.onnx`]: 10 },
+      { "a.onnx": 10 },
+      { "a.onnx": 4 },
+      new Set(["a.onnx"]),
+    );
+    await run();
+    expect(received.get("a.onnx")).toBe(10);
+    expect(left()).toEqual([]);
     expect(failed).toEqual([]);
   });
 

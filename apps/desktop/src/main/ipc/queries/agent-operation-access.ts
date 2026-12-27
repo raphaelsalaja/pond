@@ -58,7 +58,6 @@ export const queryOperationAccess = {
   "canvases.list": "read",
   "canvases.rename": "review",
   "canvases.update": "hidden",
-  "embedding.available": "hidden",
   "embedding.receiveFile": "hidden",
   "embedding.embedTexts": "hidden",
   "embedding.embedMedia": "hidden",

@@ -3,7 +3,10 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Tensor } from "@huggingface/transformers";
 import { z } from "zod";
-import { PATCH_VALUES } from "../../../shared/embedding-contracts";
+import {
+  PATCH_VALUES,
+  VISION_ENCODER_FRAMES,
+} from "../../../shared/embedding-contracts";
 import type {
   EmbeddingFrame,
   EmbeddingMedia,
@@ -13,12 +16,11 @@ import {
   normalizedEmbeddingVector,
 } from "../../../shared/embeddings";
 import { EMBEDDING_MODEL } from "../../../shared/on-device-models";
-import { replaceFile } from "../../lib/atomic-file";
+import { createSerialQueue, replaceFile } from "../../lib/atomic-file";
 import { compileTokenizer, openTokenizer } from "../embedding-tokenizer";
 import type { EmbeddingTokenizer } from "../embedding-tokenizer";
 import type { PinnedModelFile } from "../model-download";
 import type { EmbeddingInput } from "./contract";
-import { createEncoderSlot } from "./encoder-slot";
 
 const EMBEDDING_MODEL_DTYPE = "q4";
 
@@ -92,17 +94,19 @@ export const EMBEDDING_ENCODER_FILES = {
   ],
 } as const satisfies Record<EmbeddingEncoder, ReadonlyArray<PinnedModelFile>>;
 
+export const ALL_EMBEDDING_FILES: ReadonlyArray<PinnedModelFile> = [
+  ...EMBEDDING_MODEL_FILES,
+  ...EMBEDDING_ENCODER_FILES.vision,
+  ...EMBEDDING_ENCODER_FILES.audio,
+];
+
 /** Made from the pinned tokenizer.json. A new layout in `embedding-tokenizer.ts` needs a new name here. */
 export const COMPILED_TOKENIZER_FILE = "tokenizer.sqlite";
 
 const OutputSchema = z.record(
   z.string(),
-  z.object({
-    data: z.instanceof(Float32Array),
-    dims: z.array(z.number()),
-  }),
+  z.object({ data: z.instanceof(Float32Array) }),
 );
-type ModelOutput = z.infer<typeof OutputSchema>[string];
 
 const ProcessorConfigSchema = z.object({
   feature_extractor: z.record(z.string(), z.json()),
@@ -115,8 +119,6 @@ const MEDIA_TOKENS = {
   audio: { start: "<|audio>", item: "<|audio|>", end: "<audio|>" },
 } as const;
 
-/** The encoder's scratch space on the GPU grows with every frame in a run. It reads each frame on its own, so this never changes the vectors. */
-const FRAMES_PER_RUN = 2;
 const FEATURE_WIDTH = 512;
 
 export function mediaEncoder({ kind }: EmbeddingMedia): EmbeddingEncoder {
@@ -188,11 +190,9 @@ async function openModelWith(
   /** The library's own cache starts reading a file as soon as it finds it, which holds all of the weights in memory although ONNX Runtime only needs their path. */
   env.customCache = {
     async match(request: string): Promise<Response | string | undefined> {
-      const known = [
-        ...EMBEDDING_MODEL_FILES,
-        ...EMBEDDING_ENCODER_FILES.vision,
-        ...EMBEDDING_ENCODER_FILES.audio,
-      ].find(({ file }) => request.endsWith(`/${file}`));
+      const known = ALL_EMBEDDING_FILES.find(({ file }) =>
+        request.endsWith(`/${file}`),
+      );
       if (!known) return undefined;
       const path = join(root, known.file);
       return known.file.endsWith(".json")
@@ -201,10 +201,6 @@ async function openModelWith(
     },
     put: () => Promise.resolve(),
   };
-  const AudioInputsSchema = z.object({
-    input_features: z.instanceof(Tensor),
-    input_features_mask: z.instanceof(Tensor),
-  });
   const options = { revision: EMBEDDING_MODEL.revision };
   const config = await AutoConfig.from_pretrained(EMBEDDING_MODEL.id, options);
   /** A custom model is one ONNX file run as it is, so the encoders aren't opened with the text model. */
@@ -224,28 +220,47 @@ async function openModelWith(
       async run(
         inputs: Record<string, Tensor>,
         output: string,
-      ): Promise<ModelOutput> {
+      ): Promise<Float32Array> {
         const result = OutputSchema.parse(await part(inputs))[output];
         if (!result) throw new Error(`[embedding-gemma] ${file} gave nothing`);
-        return result;
+        return result.data;
       },
-      async dispose(): Promise<void> {
-        await part.dispose();
-      },
+      dispose: () => part.dispose(),
     };
   }
   type Part = Awaited<ReturnType<typeof openPart>>;
 
   const text = await openPart("model", "cpu");
 
+  const inTurn = createSerialQueue();
+  let encoder: { name: EmbeddingEncoder; part: Part } | null = null;
+
   /** An encoder takes seconds for each picture on the CPU, so that is only for a Mac whose GPU can't run it. */
-  const encoders = createEncoderSlot((name: EmbeddingEncoder) => {
+  function openEncoder(name: EmbeddingEncoder): Promise<Part> {
     const file = `${name}_encoder`;
     return openPart(file, "webgpu").catch((cause: unknown) => {
       process.stderr.write(`${file} can't use the GPU: ${String(cause)}\n`);
       return openPart(file, "cpu");
     });
-  });
+  }
+
+  async function closeEncoder(): Promise<void> {
+    const closing = encoder;
+    encoder = null;
+    await closing?.part.dispose();
+  }
+
+  /** Only one encoder is open, because each holds hundreds of megabytes on the GPU. Opening one again takes less time than embedding a picture. */
+  function withEncoder<T>(
+    name: EmbeddingEncoder,
+    work: (part: Part) => Promise<T>,
+  ): Promise<T> {
+    return inTurn("encoder", async () => {
+      if (encoder?.name !== name) await closeEncoder();
+      encoder ??= { name, part: await openEncoder(name) };
+      return work(encoder.part);
+    });
+  }
 
   async function encodeFrames(
     vision: Part,
@@ -253,28 +268,25 @@ async function openModelWith(
   ): Promise<Float32Array> {
     const patches = (frames[0]?.positions.length ?? 0) / 2;
     const parts: Array<Float32Array> = [];
-    for (let at = 0; at < frames.length; at += FRAMES_PER_RUN) {
-      const run = frames.slice(at, at + FRAMES_PER_RUN);
-      const positions = new BigInt64Array(run.length * patches * 2);
-      for (const [index, frame] of run.entries()) {
-        positions.set(frame.positions, index * patches * 2);
-      }
-      const { data } = await vision.run(
+    for (let at = 0; at < frames.length; at += VISION_ENCODER_FRAMES) {
+      const run = frames.slice(at, at + VISION_ENCODER_FRAMES);
+      const positions = run.flatMap((frame) => [...frame.positions]);
+      const features = await vision.run(
         {
           pixel_values: new Tensor("float32", scaledColours(run), [
             run.length,
             patches,
             PATCH_VALUES,
           ]),
-          pixel_position_ids: new Tensor("int64", positions, [
-            run.length,
-            patches,
-            2,
-          ]),
+          pixel_position_ids: new Tensor(
+            "int64",
+            BigInt64Array.from(positions),
+            [run.length, patches, 2],
+          ),
         },
         "image_features",
       );
-      parts.push(data);
+      parts.push(features);
     }
     const all = new Float32Array(
       parts.reduce((length, part) => length + part.length, 0),
@@ -295,8 +307,8 @@ async function openModelWith(
       JSON.parse(await readFile(join(root, "processor_config.json"), "utf8")),
     );
     const extract = new Gemma4AudioFeatureExtractor(feature_extractor);
-    const inputs = AudioInputsSchema.parse(await extract(samples));
-    return (await audio.run(inputs, "audio_features")).data;
+    const inputs = await extract._call(samples);
+    return audio.run(inputs, "audio_features");
   }
 
   async function vectorOf(
@@ -313,7 +325,7 @@ async function openModelWith(
         FEATURE_WIDTH,
       ]);
     };
-    const { data } = await text.run(
+    const vector = await text.run(
       {
         input_ids: new Tensor("int64", BigInt64Array.from(ids, BigInt), dims),
         attention_mask: new Tensor(
@@ -327,7 +339,7 @@ async function openModelWith(
       },
       "sentence_embedding",
     );
-    return normalizedEmbeddingVector(data);
+    return normalizedEmbeddingVector(vector);
   }
 
   return {
@@ -339,7 +351,7 @@ async function openModelWith(
           .slice(0, EMBEDDING_TOKEN_MAX_LENGTH);
         return vectorOf(ids, "text", new Float32Array(0));
       }
-      const features = await encoders.use(mediaEncoder(input), (part) =>
+      const features = await withEncoder(mediaEncoder(input), (part) =>
         input.kind === "audio"
           ? encodeSound(part, input.samples)
           : encodeFrames(part, input.frames),
@@ -354,7 +366,7 @@ async function openModelWith(
     dispose: async () => {
       tokenizer.close();
       await text.dispose();
-      await encoders.dispose();
+      await inTurn("encoder", closeEncoder);
     },
   };
 }

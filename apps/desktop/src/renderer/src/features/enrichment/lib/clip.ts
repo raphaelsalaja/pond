@@ -10,7 +10,6 @@ import {
   inferFrames,
 } from "./inference-client";
 import type { VideoEmbeddingFrame } from "./inference-client";
-import { embedInBatches } from "./video-embedding";
 
 export function mediaModelVersion(): string {
   return mediaEmbeddingVersion();
@@ -60,6 +59,8 @@ export async function mediaVideoEmbedding(
   if (!(await hasModelProcess())) {
     return inferEmbedVideoFrames(frames, duration);
   }
+  /** Loaded late, because it brings transformers.js, which is too big for the window to open with. */
+  const { embedInBatches } = await import("./video-embedding");
   return embedInBatches(frames, async (batch) => {
     const images = batch.map(({ image }) => image);
     return embedMedia({
