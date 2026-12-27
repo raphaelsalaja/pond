@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import type { Tensor } from "@huggingface/transformers";
 import { z } from "zod";
 import {
@@ -21,8 +22,11 @@ import { compileTokenizer, openTokenizer } from "../embedding-tokenizer";
 import type { EmbeddingTokenizer } from "../embedding-tokenizer";
 import type { PinnedModelFile } from "../model-download";
 import type { EmbeddingInput } from "./contract";
+import audioGraphPath from "./graphs/audio_encoder.onnx.gz?asset";
+import visionGraphPath from "./graphs/vision_encoder.onnx.gz?asset";
 
 const EMBEDDING_MODEL_DTYPE = "q4";
+const HALF_PRECISION_DTYPE = "q4f16";
 
 export type EmbeddingEncoder = "vision" | "audio";
 
@@ -98,6 +102,22 @@ export const ALL_EMBEDDING_FILES: ReadonlyArray<PinnedModelFile> = [
   ...EMBEDDING_MODEL_FILES,
   ...EMBEDDING_ENCODER_FILES.vision,
   ...EMBEDDING_ENCODER_FILES.audio,
+];
+
+/**
+ * The encoders above, calculating in half precision, which takes the GPU less time and memory. They
+ * read the same weights, so nobody downloads anything for them. `scripts/half-precision-encoders.py`
+ * makes them, and has to run again when the encoders change.
+ */
+const HALF_PRECISION_GRAPHS = [
+  {
+    file: `onnx/vision_encoder_${HALF_PRECISION_DTYPE}.onnx`,
+    path: visionGraphPath,
+  },
+  {
+    file: `onnx/audio_encoder_${HALF_PRECISION_DTYPE}.onnx`,
+    path: audioGraphPath,
+  },
 ];
 
 /** Made from the pinned tokenizer.json. A new layout in `embedding-tokenizer.ts` needs a new name here. */
@@ -190,6 +210,10 @@ async function openModelWith(
   /** The library's own cache starts reading a file as soon as it finds it, which holds all of the weights in memory although ONNX Runtime only needs their path. */
   env.customCache = {
     async match(request: string): Promise<Response | string | undefined> {
+      const graph = HALF_PRECISION_GRAPHS.find(({ file }) =>
+        request.endsWith(`/${file}`),
+      );
+      if (graph) return new Response(gunzipSync(await readFile(graph.path)));
       const known = ALL_EMBEDDING_FILES.find(({ file }) =>
         request.endsWith(`/${file}`),
       );
@@ -206,15 +230,29 @@ async function openModelWith(
   /** A custom model is one ONNX file run as it is, so the encoders aren't opened with the text model. */
   config.model_type = "custom";
 
-  async function openPart(file: string, device: "cpu" | "webgpu") {
+  async function openPart(
+    file: string,
+    device: "cpu" | "webgpu",
+    dtype: typeof EMBEDDING_MODEL_DTYPE | typeof HALF_PRECISION_DTYPE,
+  ) {
     const part = await PreTrainedModel.from_pretrained(EMBEDDING_MODEL.id, {
       ...options,
       config,
       device,
-      dtype: EMBEDDING_MODEL_DTYPE,
+      dtype,
       model_file_name: file,
+      /** Off for a half precision graph: the library would look for weights of its own. */
+      use_external_data_format: dtype === EMBEDDING_MODEL_DTYPE,
       /** ONNX Runtime's own memory pool doubles whenever it grows. Two long inputs take it past the largest block Chromium lets a process have, which ends the process. */
-      session_options: { enableCpuMemArena: false },
+      session_options: {
+        enableCpuMemArena: false,
+        extra: {
+          session: {
+            /** Where a graph opened from memory finds its weights. */
+            model_external_initializers_file_folder_path: join(root, "onnx"),
+          },
+        },
+      },
     });
     return {
       async run(
@@ -230,7 +268,7 @@ async function openModelWith(
   }
   type Part = Awaited<ReturnType<typeof openPart>>;
 
-  const text = await openPart("model", "cpu");
+  const text = await openPart("model", "cpu", EMBEDDING_MODEL_DTYPE);
 
   const inTurn = createSerialQueue();
   let encoder: { name: EmbeddingEncoder; part: Part } | null = null;
@@ -238,10 +276,12 @@ async function openModelWith(
   /** An encoder takes seconds for each picture on the CPU, so that is only for a Mac whose GPU can't run it. */
   function openEncoder(name: EmbeddingEncoder): Promise<Part> {
     const file = `${name}_encoder`;
-    return openPart(file, "webgpu").catch((cause: unknown) => {
-      process.stderr.write(`${file} can't use the GPU: ${String(cause)}\n`);
-      return openPart(file, "cpu");
-    });
+    return openPart(file, "webgpu", HALF_PRECISION_DTYPE).catch(
+      (cause: unknown) => {
+        process.stderr.write(`${file} can't use the GPU: ${String(cause)}\n`);
+        return openPart(file, "cpu", EMBEDDING_MODEL_DTYPE);
+      },
+    );
   }
 
   async function closeEncoder(): Promise<void> {
