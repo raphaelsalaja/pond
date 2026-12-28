@@ -104,7 +104,6 @@ describe("the Library holder", () => {
     },
   );
 
-  /** Windows has no `ps`, so there a live pid in the same restart is all a holder can be known by. */
   it.skipIf(process.platform === "win32")(
     "keeps a holder whose process is the one that took it",
     async () => {
@@ -121,18 +120,69 @@ describe("the Library holder", () => {
     },
   );
 
-  it.runIf(process.platform === "win32")(
-    "takes a live pid in the same restart for the holder where start times can't be read",
-    async () => {
+  /** Windows has no `ps`. There a holder keeps a named pipe open, and the system removes it when the process ends. */
+  describe.runIf(process.platform === "win32")("on Windows", () => {
+    it("knows a holder by the pipe it keeps open", async () => {
       const hold = await holdLibrary(file, "app");
       if (!hold.held) throw new Error("The Library was free.");
       const other = JSON.parse(readFileSync(file, "utf8"));
-      expect(other.started).toBeNull();
-      writeFileSync(file, JSON.stringify({ ...other, pid: process.ppid }));
+      expect(other.pipe).toMatch(/^pond-holder-/);
+      expect(readHolder(file)).toMatchObject({ host: "app" });
+      const second = await holdLibrary(file, "agent");
+      expect(second).toMatchObject({ held: false, by: { host: "app" } });
+      hold.release();
+      expect(existsSync(file)).toBe(false);
+    });
+
+    it("takes over from a holder whose pid now belongs to a later process", async () => {
+      /** A crashed holder's file: its pid is in use again, here by this process, and its pipe went with it. */
+      writeFileSync(
+        file,
+        JSON.stringify({
+          pid: process.pid,
+          token: "crashed",
+          host: "app",
+          boot: Date.now() - uptime() * 1000,
+          started: null,
+          pipe: "pond-holder-crashed",
+        }),
+      );
+      expect(readHolder(file)).toBeNull();
+      const hold = await holdLibrary(file, "agent");
+      expect(hold).toMatchObject({ held: true, forced: false });
+      if (hold.held) hold.release();
+    });
+
+    it("takes a live pid in the same restart for the holder when an older Pond left no pipe", async () => {
+      writeFileSync(
+        file,
+        JSON.stringify({
+          pid: process.ppid,
+          token: "older",
+          host: "app",
+          boot: Date.now() - uptime() * 1000,
+          started: null,
+        }),
+      );
       expect(readHolder(file)).toMatchObject({ pid: process.ppid });
       rmSync(file);
-    },
-  );
+    });
+
+    it("lets go of its pipe when it gives the Library up", async () => {
+      const first = await holdLibrary(file, "app");
+      if (!first.held) throw new Error("The Library was free.");
+      const { pipe } = JSON.parse(readFileSync(file, "utf8"));
+      /** As another process reads it: the file is there, and only the pipe says whether its holder is. */
+      const left = readFileSync(file, "utf8");
+      first.release();
+      await vi.waitFor(() => {
+        writeFileSync(file, left);
+        expect(readHolder(file)).toBeNull();
+      });
+      expect(pipe).toMatch(/^pond-holder-/);
+      rmSync(file, { force: true });
+    });
+  });
 
   it.skipIf(process.platform === "win32")(
     "knows a holder as the same process whatever time zone each side runs in",
