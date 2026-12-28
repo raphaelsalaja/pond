@@ -16,6 +16,7 @@ function deps(overrides: Partial<ServerBackgroundDeps> = {}) {
     recordLibrary: asyncStep("record"),
     startQueue: step("queue"),
     startLibraryBackgroundWork: asyncStep("library work"),
+    startUpkeep: asyncStep("upkeep"),
     startScheduledFetching: asyncStep("scheduled fetching"),
     ...overrides,
   };
@@ -32,6 +33,7 @@ describe("startServerBackgroundWork", () => {
       "record",
       "queue",
       "library work",
+      "upkeep",
       "scheduled fetching",
     ]);
   });
@@ -41,6 +43,7 @@ describe("startServerBackgroundWork", () => {
     await startServerBackgroundWork({ fetch: false }, all);
     expect(started).not.toContain("scheduled fetching");
     expect(started).toContain("queue");
+    expect(started).toContain("upkeep");
   });
 
   it("keeps going when the Library can't be recorded", async () => {

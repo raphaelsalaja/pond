@@ -14,6 +14,7 @@ import {
   startLibraryBackgroundWork,
   watchLibraryFolder,
 } from "./library-services";
+import { startUpkeep } from "./library-upkeep";
 import { libraryRoot } from "./paths";
 import { startScheduledFetching } from "./scheduled-fetching";
 import { startServerBackgroundWork } from "./server-background-work";
@@ -104,6 +105,7 @@ async function serve(options: ServerOptions): Promise<RunningServer> {
     },
     startQueue: startReconciler,
     startLibraryBackgroundWork,
+    startUpkeep,
     startScheduledFetching,
   }).catch((cause: unknown) =>
     log.error("[pond server] background work failed to start", cause),
