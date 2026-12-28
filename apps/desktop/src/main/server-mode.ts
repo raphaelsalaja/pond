@@ -11,6 +11,7 @@ export class ServerStartError extends Error {
 }
 
 const SERVER_FLAG = "--server";
+const NO_FETCH_FLAG = "--no-fetch";
 export const DEFAULT_SERVER_PORT = 41_620;
 export const SERVER_TOKEN_ENV = "POND_SERVER_TOKEN";
 export const SERVER_TOKEN_FILE = "server-token";
@@ -23,6 +24,8 @@ export interface ServerOptions {
   port: number;
   allowedHosts: Array<string>;
   allowedOrigins: Array<string>;
+  /** Whether this server may fetch Sources and Watches by itself; `--no-fetch` turns it off. */
+  fetch: boolean;
 }
 
 export type ServerArgs =
@@ -116,8 +119,28 @@ export function parseServerArgs(
           ? allowedHosts
           : [host, ...allowedHosts],
       allowedOrigins: flags.get("--allow-origin") ?? [],
+      fetch: !argv.includes(NO_FETCH_FLAG),
     },
   };
+}
+
+/** What decides scheduled fetching on a server, in the order each one wins. */
+interface FetchingChoices {
+  /** False when the server was started with `--no-fetch`. */
+  fetch: boolean;
+  /** This computer's own switch, `system.fetchOnThisDevice`. */
+  fetchOnThisDevice: boolean;
+}
+
+/**
+ * The line the server prints at start, since nobody can open Settings to see it. It names only what
+ * stops every scheduled fetch: with the Library's schedule off, a list left unfinished still continues.
+ */
+export function fetchingLine(choices: FetchingChoices): string {
+  if (!choices.fetch) return `Scheduled fetching: off (${NO_FETCH_FLAG})`;
+  return choices.fetchOnThisDevice
+    ? "Scheduled fetching: on, following the Library's schedule"
+    : "Scheduled fetching: off on this computer";
 }
 
 export type ServerToken =

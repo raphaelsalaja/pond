@@ -1,6 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { linkSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  linkSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer } from "node:net";
 import { uptime } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -21,6 +28,8 @@ const HolderSchema = z.object({
   boot: z.number().optional(),
   /** When the process started, as `ps` prints it. Tells the holder from a later process that was given its pid. */
   started: z.string().nullable().optional(),
+  /** Windows only: the named pipe the holder keeps open. It is gone once the holder's process is, whoever has its pid now. */
+  pipe: z.string().optional(),
 });
 
 export type LibraryHolder = z.infer<typeof HolderSchema>;
@@ -33,7 +42,7 @@ function bootTime(): number {
 }
 
 /**
- * Windows has no `ps`; there the restart check and the pid stand alone.
+ * Windows has no `ps`; there a holder is known by its named pipe.
  * `ps` prints local time, so the zone is pinned: two processes with different `TZ`, or a
  * zone change while Pond is open, must still read the same start for one process.
  */
@@ -49,6 +58,44 @@ export function processStart(pid: number): string | null {
     return text || null;
   } catch {
     return null;
+  }
+}
+
+const PIPES = "\\\\.\\pipe\\";
+
+/**
+ * On Windows a holder keeps a named pipe open for as long as it holds the Library. The
+ * system removes the pipe when the process ends, however it ends, so a holder file that
+ * names a missing pipe was left by a process that is gone. Null where pipes aren't used,
+ * or when one can't be opened: the pid and the restart time then decide.
+ */
+async function openHolderPipe(
+  token: string,
+): Promise<{ name: string; close: () => void } | null> {
+  if (process.platform !== "win32") return null;
+  const name = `pond-holder-${token}`;
+  const server = createServer();
+  /** The pipe must not keep a process alive that is otherwise done. */
+  server.unref();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(PIPES + name, resolve);
+    });
+  } catch (error) {
+    log.warn("[pond holder] opening the holder's pipe failed", error);
+    return null;
+  }
+  return { name, close: () => void server.close() };
+}
+
+/** Lists the pipes instead of connecting to one, so the check never disturbs the holder. */
+function isPipeOpen(name: string): boolean {
+  try {
+    return readdirSync(PIPES).includes(name);
+  } catch (error) {
+    log.warn("[pond holder] listing pipes failed", error);
+    return true;
   }
 }
 
@@ -68,6 +115,9 @@ function startedAsRecorded(
   holder: LibraryHolder,
   startOf: (pid: number) => string | null = processStart,
 ): boolean {
+  if (process.platform === "win32" && holder.pipe) {
+    return isPipeOpen(holder.pipe);
+  }
   if (holder.pid === process.pid || !holder.started) return true;
   const started = startOf(holder.pid);
   return started === null || started === holder.started;
@@ -179,13 +229,43 @@ export async function holdLibrary(
 ): Promise<LibraryHold> {
   const token = randomUUID();
   ownStart ??= processStart(process.pid);
+  /** Opened before the holder file names it, so no reader finds the file and not the pipe. */
+  const pipe = await openHolderPipe(token);
   const text = JSON.stringify({
     pid: process.pid,
     token,
     host,
     boot: bootTime(),
     started: ownStart,
+    pipe: pipe?.name,
   });
+  try {
+    return await holdWith(file, text, token, pipe?.close, {
+      waitMs,
+      force,
+      startOf,
+    });
+  } catch (error) {
+    pipe?.close();
+    throw error;
+  }
+}
+
+async function holdWith(
+  file: string,
+  text: string,
+  token: string,
+  closePipe: (() => void) | undefined,
+  {
+    waitMs,
+    force,
+    startOf,
+  }: {
+    waitMs: number;
+    force: boolean;
+    startOf: (pid: number) => string | null;
+  },
+): Promise<LibraryHold> {
   const deadline = Date.now() + waitMs;
   let forced = false;
   /** The holder file last checked against `ps`, and what that found. */
@@ -197,6 +277,7 @@ export async function holdLibrary(
         forced,
         release: () => {
           if (readText(file) === text) rmSync(file, { force: true });
+          closePipe?.();
         },
         lost: () => readText(file) !== text,
       };
@@ -204,18 +285,23 @@ export async function holdLibrary(
     const current = readText(file);
     if (current === null) continue;
     const holder = parse(current);
-    if (holder && checked?.text !== current) {
+    const alive = holder !== null && mayBeAlive(holder);
+    /** Reading a start runs a program, so it is asked only about a pid that is in use. */
+    if (holder && alive && checked?.text !== current) {
       checked = {
         text: current,
         sameProcess: startedAsRecorded(holder, startOf),
       };
     }
-    if (!holder || !checked?.sameProcess || !mayBeAlive(holder)) {
+    if (!holder || !alive || !checked?.sameProcess) {
       await clear(file, current);
       continue;
     }
     if (Date.now() >= deadline) {
-      if (!force) return { held: false, by: holder };
+      if (!force) {
+        closePipe?.();
+        return { held: false, by: holder };
+      }
       log.warn("[pond holder] taking the Library from a holder", holder);
       forced = true;
       await clear(file, current);

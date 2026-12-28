@@ -43,21 +43,14 @@ import {
 } from "./core/refresh/harvest-window";
 import { disposeRenderCardWindow } from "./core/render-card";
 import { disposePostRenderHost } from "./core/render-post";
-import {
-  startStorageWatcher,
-  stopStorageWatcher,
-} from "./core/storage-watcher";
-import { recoverInterruptedSyncs, subscribeToSyncStatus } from "./core/sync";
-import { startLaunchSync } from "./core/sync/launch";
+import { stopStorageWatcher } from "./core/storage-watcher";
+import { subscribeToSyncStatus } from "./core/sync";
 import { announceSyncStop } from "./core/sync/sync-status";
 import {
   registerCacheMaintenanceCron,
   registerInboxSnoozeCron,
-  registerListContinuationCron,
   registerShareLinkExpiryCron,
-  registerSyncCron,
   registerTrashCron,
-  registerYtDlpUpdateCron,
 } from "./crons";
 import { toggleFileRing } from "./ipc/file-ring-overlay";
 import { loadQueryRegistry } from "./ipc/queries";
@@ -73,10 +66,12 @@ import {
 } from "./library-services";
 import { openAppGroupContainer } from "./native/app-group";
 import { writeNativeHostManifests } from "./native/manifests";
-import { safariSocketPath } from "./native/paths";
+import { queuedSavesPath, safariSocketPath } from "./native/paths";
+import { watchQueuedSaves } from "./native/queued-saves";
 import { startNativeServer, stopNativeServer } from "./native/server";
 import { libraryRoot, resolvePaths } from "./paths";
 import { runtimeControls } from "./runtime";
+import { startScheduledFetching } from "./scheduled-fetching";
 import { queueTrayRefresh } from "./tray";
 import { updateInstallsOnQuit } from "./updater";
 import { getMainWindow, initTray, summonMainWindow } from "./window";
@@ -85,6 +80,7 @@ const SERVER_CLOSE_MS = 3000;
 
 let nativeServer: NetServer | null = null;
 let safariServer: NetServer | null = null;
+let stopQueuedSaves: (() => void) | null = null;
 
 export async function startBackgroundServices(
   rendererReady: Promise<void>,
@@ -118,29 +114,28 @@ export async function startBackgroundServices(
   await restoreInterruptedScreenshotThemes().catch((cause: unknown) =>
     log.warn("[pond] screenshot theme restore failed", cause),
   );
-  await recoverInterruptedSyncs().catch((cause: unknown) =>
-    log.warn("[pond] interrupted-sync recovery failed", cause),
-  );
   await sweepLockedNotes().catch((cause: unknown) =>
     log.warn("[pond] locked Note sweep failed", cause),
   );
   registerTrashCron();
   registerInboxSnoozeCron();
   registerShareLinkExpiryCron();
-  registerYtDlpUpdateCron();
-  registerSyncCron();
-  registerListContinuationCron();
   registerCacheMaintenanceCron();
-  await startStorageWatcher().catch((cause: unknown) =>
-    log.warn("[pond] storage watcher failed to start", cause),
-  );
-  void startLaunchSync().catch((cause: unknown) =>
-    log.warn("[pond] launch sync failed to start", cause),
-  );
+  await startScheduledFetching();
   void captures
     .recover()
     .catch((cause: unknown) =>
       log.warn("[pond] capture recovery failed", cause),
+    );
+  /** Saves the browser extension sent while Pond was closed. */
+  void watchQueuedSaves(queuedSavesPath(), async (draft) => {
+    await captures.accept(draft);
+  })
+    .then((stop) => {
+      stopQueuedSaves = stop;
+    })
+    .catch((cause: unknown) =>
+      log.warn("[pond] queued saves failed to start", cause),
     );
   void startAutoImport().catch((cause: unknown) =>
     log.warn("[pond] auto-import failed to start", cause),
@@ -349,6 +344,8 @@ export async function stopBackgroundServices(
     );
     nativeServer = null;
     safariServer = null;
+    stopQueuedSaves?.();
+    stopQueuedSaves = null;
   } catch (error) {
     log.warn("[pond] native host close failed", error);
   }
