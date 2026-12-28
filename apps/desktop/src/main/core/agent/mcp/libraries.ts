@@ -159,9 +159,10 @@ export async function readLibrary(
   const entry = await selectLibrary(id);
   if ("content" in entry) return entry;
   const { path, info } = entry;
-  const library = libraryHandle(mcpPaths().appData, path, id, info.name);
+  const { appData, indexesDir } = mcpPaths();
+  /** Named here, not through the handle: making a handle creates the Library's cache folders. */
   if (info.open || !info.available || !info.indexed)
-    forgetLibrarySnapshot(library.paths);
+    forgetLibrarySnapshot({ indexDb: join(indexesDir, id + ".db") });
   if (info.open) return run();
   if (!info.available)
     return failure(
@@ -173,7 +174,10 @@ export async function readLibrary(
       "library_unindexed",
       "Ask the person to open this Library in Pond once on this computer.",
     );
-  const read = await readClosed(library, run);
+  const read = await readClosed(
+    libraryHandle(appData, path, id, info.name),
+    run,
+  );
   if (read.ok) return read.value;
   if (read.reason === "busy")
     return failure(
