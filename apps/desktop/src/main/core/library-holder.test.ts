@@ -1,5 +1,11 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir, uptime } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { holderFile, holdLibrary, readHolder } from "./library-holder";
@@ -52,6 +58,59 @@ describe("the Library holder", () => {
     if (hold.held) hold.release();
   });
 
+  it("takes over at once from a holder left by a process before a restart", async () => {
+    /** This test's own pid stands in for the unrelated process that got the old pid after the restart. */
+    writeFileSync(
+      file,
+      JSON.stringify({
+        pid: process.pid,
+        token: "before-restart",
+        host: "app",
+        boot: Date.now() - uptime() * 1000 - 86_400_000,
+      }),
+    );
+    expect(readHolder(file)).toBeNull();
+    /** Not forced: the holder counted as gone, so nothing waited out the 15 seconds. */
+    const hold = await holdLibrary(file, "app", {
+      waitMs: 15_000,
+      force: true,
+    });
+    expect(hold).toMatchObject({ held: true, forced: false });
+    if (hold.held) hold.release();
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "takes over from a holder whose pid now belongs to a later process",
+    async () => {
+      writeFileSync(
+        file,
+        JSON.stringify({
+          pid: process.ppid,
+          token: "crashed",
+          host: "app",
+          boot: Date.now() - uptime() * 1000,
+          started: "Thu Jan  1 00:00:00 1970",
+        }),
+      );
+      expect(readHolder(file)).toBeNull();
+      const hold = await holdLibrary(file, "agent");
+      expect(hold).toMatchObject({ held: true, forced: false });
+      if (hold.held) hold.release();
+    },
+  );
+
+  it("keeps a holder whose process is the one that took it", async () => {
+    const hold = await holdLibrary(file, "app");
+    if (!hold.held) throw new Error("The Library was free.");
+    /** Read as another process would: by pid, restart and start time, not by token. */
+    const other = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(file, JSON.stringify({ ...other, pid: process.ppid }));
+    expect(readHolder(file)).toBeNull();
+    writeFileSync(file, JSON.stringify(other));
+    expect(readHolder(file)).toMatchObject({ host: "app" });
+    rmSync(file);
+  });
+
   it("takes over from a file that names no holder", async () => {
     writeFileSync(file, "not a holder");
     const hold = await holdLibrary(file, "app");
@@ -62,8 +121,11 @@ describe("the Library holder", () => {
   it("lets the app take the Library from an edit that never finishes", async () => {
     const stuck = await holdLibrary(file, "agent");
     if (!stuck.held) throw new Error("The Library was free.");
+    expect(stuck.lost()).toBe(false);
     const app = await holdLibrary(file, "app", { waitMs: 50, force: true });
-    expect(app.held).toBe(true);
+    expect(app).toMatchObject({ held: true, forced: true });
+    /** The edit can tell, before it commits, that the Library is no longer its own. */
+    expect(stuck.lost()).toBe(true);
     expect(readHolder(file)).toMatchObject({ host: "app" });
     /** The edit that lost the Library must not remove the app's hold when it ends. */
     stuck.release();

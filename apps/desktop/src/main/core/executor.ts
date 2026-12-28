@@ -17,6 +17,7 @@ import log from "electron-log/main.js";
 import { ulid } from "ulid";
 import { IPC } from "../../shared/constants";
 import { isLockedNote, withoutNoteText } from "../../shared/locked-note";
+import { guestLibrary } from "../database/guest";
 import { getDb } from "../db";
 import type { Db } from "../db";
 import { toWireSyncAction } from "../ipc/wire";
@@ -47,6 +48,7 @@ import {
   replaceFolderMemberships,
   writeFolderMemberships,
 } from "./folder-transaction";
+import { LibraryTakenError } from "./library-holder";
 import { createMutationQueue } from "./mutation-queue";
 import {
   liftOrphans,
@@ -267,6 +269,10 @@ async function executeSerializedBatch(
     commitIndex: () =>
       raw
         .transaction(() => {
+          /** Checked with the write lock held: the app waited, then took this Library, and now owns its files. */
+          if (guestLibrary.getStore()?.lost?.()) {
+            throw new LibraryTakenError();
+          }
           /** This batch rewrites these files from the index, which would drop another Mac's edit that isn't applied yet. */
           if (editsOrganization) {
             organizationReloads = reloadOrganizationBundle(

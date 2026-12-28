@@ -54,7 +54,7 @@ Reads use the open Library by default. When the person names a Library, call \`l
 ## Change the Library
 
 - \`list_operations\` finds the operations Pond's interface uses, such as renaming, merging or deleting tags, moving Saves to Trash, or filing them into folders. Read an operation's schema with \`operation\` before you run it. Run \`read\` operations with \`run_read_operation\`.
-- \`run_operation\` requires Search Saves and Edit Library for the Library it changes. A \`library_busy\` answer means Pond or another agent is editing that Library: try again. A \`library_index_stale\` answer means the person must open that Library in Pond once. Check the Library in \`library_overview\` first. For 100 or more links or Saves, show the selection count and ask the person before sending \`expectedCount\` and \`effectsDigest\`. Use \`dryRun: true\` to preview a change. Permanent deletion is unavailable.
+- \`run_operation\` requires Search Saves and Edit Library for the Library it changes. A \`library_busy\` or \`library_taken\` answer means another agent or Pond got to that Library first: try again. A \`library_held\` answer means Pond has that Library open and retrying won't help: tell the person what it says. A \`library_index_stale\` answer means the person must open that Library in Pond once. Check the Library in \`library_overview\` first. For 100 or more links or Saves, show the selection count and ask the person before sending \`expectedCount\` and \`effectsDigest\`. Use \`dryRun: true\` to preview a change. Permanent deletion is unavailable.
 
 ## Rules
 

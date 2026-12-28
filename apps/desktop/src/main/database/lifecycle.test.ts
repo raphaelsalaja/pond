@@ -5,7 +5,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, uptime } from "node:os";
 import { join } from "node:path";
 import { saves } from "@pond/schema/db";
 import type { Transaction } from "@pond/schema/tx";
@@ -13,10 +13,16 @@ import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sandboxAppPaths } from "../app-paths";
 import { executeBatch } from "../core/executor";
-import { holderFile, readHolder } from "../core/library-holder";
+import { holderFile, holdLibrary, readHolder } from "../core/library-holder";
 import { invalidatePaths, libraryPaths, resolvePaths } from "../paths";
 import { guestLibrary } from "./guest";
-import { closeDb, getDb, openLibraryIndex, setLibraryHost } from "./lifecycle";
+import {
+  closeDb,
+  getDb,
+  openLibraryIndex,
+  releaseHeldLibrary,
+  setLibraryHost,
+} from "./lifecycle";
 
 function nativeAvailable(): boolean {
   try {
@@ -114,6 +120,48 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     expect(readHolder(file)).toMatchObject({ pid: process.pid, host: "app" });
     closeDb();
     expect(readHolder(file)).toBeNull();
+  });
+
+  it("lets go when the app quits without closing the Library", async () => {
+    setLibraryHost("app");
+    await getDb();
+    const file = holderFile(resolvePaths());
+    expect(readHolder(file)).not.toBeNull();
+    expect(process.listeners("exit")).toContain(releaseHeldLibrary);
+    releaseHeldLibrary();
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("opens at once past a holder left by an app that crashed before a restart", async () => {
+    const paths = resolvePaths();
+    writeFileSync(
+      holderFile(paths),
+      JSON.stringify({
+        pid: process.pid,
+        token: "crashed",
+        host: "app",
+        boot: Date.now() - uptime() * 1000 - 86_400_000,
+      }),
+    );
+    /** A holder taken for alive would be waited on for a minute, past this test's time limit. */
+    setLibraryHost("app", 60_000);
+    await getDb();
+    expect(readHolder(holderFile(paths))).toMatchObject({ host: "app" });
+  });
+
+  it("leaves an agent's unfinished write alone when the app takes the Library from it", async () => {
+    const paths = resolvePaths();
+    const journal = join(paths.libraryRoot, ".transactions", "agent-edit");
+    mkdirSync(journal, { recursive: true });
+    const agent = await holdLibrary(holderFile(paths), "agent");
+    if (!agent.held) throw new Error("The Library was free.");
+
+    setLibraryHost("app", 50);
+    await getDb();
+    expect(readHolder(holderFile(paths))).toMatchObject({ host: "app" });
+    expect(agent.lost()).toBe(true);
+    /** The agent is still running and undoes its own write; replaying its journal here would undo files it then commits over. */
+    expect(existsSync(journal)).toBe(true);
   });
 
   it("holds nothing after an agent's MCP server opens the Library", async () => {

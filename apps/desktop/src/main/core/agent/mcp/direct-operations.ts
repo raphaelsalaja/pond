@@ -1,20 +1,31 @@
 import { join } from "node:path";
 import type { JsonValue } from "@pond/schema/json";
 import log from "electron-log/main.js";
+import { z } from "zod";
 import { guestLibrary } from "../../../database/guest";
 import { openLibraryIndex } from "../../../db";
 import { PondError } from "../../../lib/pond-error";
 import type { OperationPorts } from "../../../native/rpc";
 import { libraryPaths, mcpPaths } from "../../../paths";
 import { mutationsSettled } from "../../executor";
-import { holderFile, holdLibrary } from "../../library-holder";
+import {
+  holderFile,
+  holdLibrary,
+  LibraryTakenError,
+} from "../../library-holder";
+import type { LibraryHolder } from "../../library-holder";
 import { getPrefs } from "../../prefs";
 import { currentLibraryId } from "../../prefs-scope";
 import { MCP_ACCESS_OFF } from "../mcp-access";
 import { listOperations } from "../operation-gateway";
 import { pondOperationCatalog, registerPondOperations } from "../operations";
 import type { PondReply } from "./app-client";
-import { indexState, selectLibrary, STALE_INDEX } from "./libraries";
+import {
+  indexState,
+  readLibrary,
+  selectLibrary,
+  STALE_INDEX,
+} from "./libraries";
 import type { OperationRuntime } from "./operation-tools";
 
 /** An edit takes milliseconds, so a longer wait means another agent's edit is stuck. */
@@ -66,6 +77,69 @@ function refused(reason: string, error: string) {
   return { reason, error };
 }
 
+/**
+ * An agent's edit ends in moments, so waiting helps. Pond's window or server keeps a
+ * Library for as long as it is open, so the caller needs the person, not a retry.
+ */
+function heldElsewhere(by: LibraryHolder) {
+  if (by.host === "agent")
+    return refused(
+      "library_busy",
+      "Another agent is editing this Library. Try again in a moment.",
+    );
+  return refused(
+    "library_held",
+    by.host === "server"
+      ? `A Pond server (process ${by.pid}) has this Library open and keeps it. Waiting won't help. Ask the person to stop that server, or to send the change through it.`
+      : `Pond (process ${by.pid}) has this Library open and keeps it. Waiting won't help. Ask the person to select this Library in Pond, then run this without library.`,
+  );
+}
+
+const Refusal = z.object({ reason: z.string(), error: z.string() });
+
+/** Reads take a private copy of the index, so they need no hold and never wait for an editor. */
+async function readClosedLibrary(
+  id: string,
+  call: (ports: OperationPorts) => Promise<JsonValue>,
+): Promise<PondReply> {
+  let reply: PondReply | undefined;
+  const result = await readLibrary(id, async () => {
+    try {
+      reply = {
+        ok: true,
+        data: await call(await (ports ??= loadOperationPorts())),
+      };
+    } catch (error) {
+      if (!(error instanceof PondError)) throw error;
+      reply = refused(error.code, error.message);
+    }
+    return { content: [] };
+  });
+  if (reply) return reply;
+  const [first] = result.content;
+  return (
+    refusalIn(first?.type === "text" ? first.text : "null") ??
+    refused("operation_failed", "Could not read this Library.")
+  );
+}
+
+function refusalIn(text: string) {
+  try {
+    return Refusal.safeParse(JSON.parse(text)).data ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function isRead(operation: string): Promise<boolean> {
+  await (ports ??= loadOperationPorts());
+  const { libraryOperations } = await import("../../../native/operations");
+  return (
+    libraryOperations().find((entry) => entry.name === operation)?.access ===
+    "read"
+  );
+}
+
 async function closedLibrary(id: string) {
   const entry = await selectLibrary(id);
   if ("content" in entry)
@@ -100,20 +174,19 @@ async function inClosedLibrary(
   const { appData, indexesDir } = mcpPaths();
   const paths = libraryPaths(appData, entry.path, id);
   const hold = await holdLibrary(holderFile(paths), "agent", { waitMs });
-  if (!hold.held)
-    return refused(
-      "library_busy",
-      hold.by.host === "agent"
-        ? "Another agent is editing this Library. Try again in a moment."
-        : "Pond is opening this Library. Try again in a moment.",
-    );
+  if (!hold.held) return heldElsewhere(hold.by);
   try {
     if (indexState(join(indexesDir, `${id}.db`), paths).stale)
       return refused("library_index_stale", STALE_INDEX);
     const { db } = await openLibraryIndex(paths, { recover: true });
     try {
       return await guestLibrary.run(
-        { paths, db, library: { id, name: entry.info.name } },
+        {
+          paths,
+          db,
+          library: { id, name: entry.info.name },
+          lost: hold.lost,
+        },
         async () => {
           try {
             return {
@@ -130,6 +203,11 @@ async function inClosedLibrary(
     }
   } catch (error) {
     if (error instanceof PondError) return refused(error.code, error.message);
+    if (error instanceof LibraryTakenError)
+      return refused(
+        "library_taken",
+        "Pond opened this Library during the change, so nothing was changed. Run it again: Pond has the Library now.",
+      );
     log.error("[pond mcp] an edit in a closed Library failed", error);
     return refused(
       "operation_failed",
@@ -162,6 +240,9 @@ export function directRuntime(
     },
     preview: (request) =>
       inClosedLibrary(id, waitMs, (run) => run.preview(request)),
-    run: (request) => inClosedLibrary(id, waitMs, (run) => run.run(request)),
+    run: async (request) =>
+      (await isRead(request.operation))
+        ? readClosedLibrary(id, (run) => run.run(request))
+        : inClosedLibrary(id, waitMs, (run) => run.run(request)),
   };
 }

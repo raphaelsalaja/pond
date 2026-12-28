@@ -1,5 +1,7 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { linkSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { uptime } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import log from "electron-log/main.js";
@@ -15,9 +17,50 @@ const HolderSchema = z.object({
   pid: z.number().int().positive(),
   token: z.string().min(1),
   host: z.enum(["app", "server", "agent"]),
+  /** When this computer started, in milliseconds. A holder from before a restart is gone, whoever has its pid now. */
+  boot: z.number().optional(),
+  /** When the process started, as `ps` prints it. Tells the holder from a later process that was given its pid. */
+  started: z.string().nullable().optional(),
 });
 
 export type LibraryHolder = z.infer<typeof HolderSchema>;
+
+/** Two readings of the same start drift by clock corrections; two starts are a restart apart. */
+const BOOT_DRIFT_MS = 10_000;
+
+function bootTime(): number {
+  return Date.now() - uptime() * 1000;
+}
+
+/** Windows has no `ps`; there the restart check and the pid stand alone. */
+function processStart(pid: number): string | null {
+  if (process.platform === "win32") return null;
+  try {
+    const text = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
+      encoding: "utf8",
+      env: { ...process.env, LC_ALL: "C" },
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 2000,
+    }).trim();
+    return text || null;
+  } catch {
+    return null;
+  }
+}
+
+let ownStart: string | null | undefined;
+
+function isHolderAlive(holder: LibraryHolder): boolean {
+  if (!isProcessAlive(holder.pid)) return false;
+  if (
+    holder.boot !== undefined &&
+    Math.abs(holder.boot - bootTime()) > BOOT_DRIFT_MS
+  )
+    return false;
+  if (holder.pid === process.pid || !holder.started) return true;
+  const started = processStart(holder.pid);
+  return started === null || started === holder.started;
+}
 
 const RETRY_MS = 25;
 
@@ -52,7 +95,7 @@ function parse(text: string): LibraryHolder | null {
 export function readHolder(file: string): LibraryHolder | null {
   const text = readText(file);
   const holder = text === null ? null : parse(text);
-  return holder && isProcessAlive(holder.pid) ? holder : null;
+  return holder && isHolderAlive(holder) ? holder : null;
 }
 
 /** A hard link either makes the whole file or fails, so no reader ever sees a half-written holder. */
@@ -79,7 +122,14 @@ async function clear(file: string, text: string): Promise<void> {
 }
 
 export type LibraryHold =
-  | { held: true; release: () => void }
+  | {
+      held: true;
+      /** True when a live holder outlasted the wait and lost the Library to this process. */
+      forced: boolean;
+      release: () => void;
+      /** Whether another process has taken the Library since. */
+      lost: () => boolean;
+    }
   | { held: false; by: LibraryHolder };
 
 /**
@@ -93,30 +143,49 @@ export async function holdLibrary(
   { waitMs = 0, force = false }: { waitMs?: number; force?: boolean } = {},
 ): Promise<LibraryHold> {
   const token = randomUUID();
-  const text = JSON.stringify({ pid: process.pid, token, host });
+  ownStart ??= processStart(process.pid);
+  const text = JSON.stringify({
+    pid: process.pid,
+    token,
+    host,
+    boot: bootTime(),
+    started: ownStart,
+  });
   const deadline = Date.now() + waitMs;
+  let forced = false;
   for (;;) {
     if (create(file, text, token)) {
       return {
         held: true,
+        forced,
         release: () => {
           if (readText(file) === text) rmSync(file, { force: true });
         },
+        lost: () => readText(file) !== text,
       };
     }
     const current = readText(file);
     if (current === null) continue;
     const holder = parse(current);
-    if (!holder || !isProcessAlive(holder.pid)) {
+    if (!holder || !isHolderAlive(holder)) {
       await clear(file, current);
       continue;
     }
     if (Date.now() >= deadline) {
       if (!force) return { held: false, by: holder };
       log.warn("[pond holder] taking the Library from a holder", holder);
+      forced = true;
       await clear(file, current);
       continue;
     }
     await sleep(RETRY_MS);
+  }
+}
+
+/** The app took the Library while this process was editing it, so the edit stops before it commits. */
+export class LibraryTakenError extends Error {
+  constructor() {
+    super("Another process took the Library during the change.");
+    this.name = "LibraryTakenError";
   }
 }

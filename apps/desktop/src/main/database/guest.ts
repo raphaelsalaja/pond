@@ -6,4 +6,6 @@ export const guestLibrary = new AsyncLocalStorage<{
   paths: PondPaths;
   db: Db;
   library: { id: string; name: string };
+  /** Set while this process edits the Library: true once another process has taken it, so a write must not commit. */
+  lost?: () => boolean;
 }>();

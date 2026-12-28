@@ -55,6 +55,7 @@ export async function getDb(): Promise<Db> {
 const HOLDER_WAIT_MS = 15_000;
 
 let host: LibraryHost = "agent";
+let holderWaitMs = HOLDER_WAIT_MS;
 let releaseHolder: (() => void) | null = null;
 
 /**
@@ -62,8 +63,26 @@ let releaseHolder: (() => void) | null = null;
  * process on this computer hands its edits to them. An agent's MCP server only
  * visits: it holds a Library for the length of one edit.
  */
-export function setLibraryHost(value: LibraryHost): void {
+export function setLibraryHost(
+  value: LibraryHost,
+  waitMs = HOLDER_WAIT_MS,
+): void {
   host = value;
+  holderWaitMs = waitMs;
+}
+
+let exitListener = false;
+
+/** Lets go of the Library this process keeps. Quitting never reaches `closeDb`, and a holder file left behind would name a process that is gone. */
+export function releaseHeldLibrary(): void {
+  releaseHolder?.();
+  releaseHolder = null;
+}
+
+function releaseOnExit(): void {
+  if (exitListener) return;
+  exitListener = true;
+  process.once("exit", releaseHeldLibrary);
 }
 
 export interface OpenedIndex {
@@ -142,12 +161,13 @@ async function openPondDb(): Promise<Db> {
   const hold = await holdLibrary(
     holderFile(paths),
     host,
-    keeps ? { waitMs: HOLDER_WAIT_MS, force: true } : {},
+    keeps ? { waitMs: holderWaitMs, force: true } : {},
   );
   let opened: OpenedIndex;
   try {
     opened = await openLibraryIndex(paths, {
-      recover: hold.held,
+      /** A holder this open took the Library from is still running, and a journal on disk can be its write. It undoes that write itself once it sees the Library is gone. */
+      recover: hold.held && !hold.forced,
       compact: true,
     });
   } catch (error) {
@@ -155,8 +175,10 @@ async function openPondDb(): Promise<Db> {
     throw error;
   }
   if (hold.held) {
-    if (keeps) releaseHolder = hold.release;
-    else hold.release();
+    if (keeps) {
+      releaseHolder = hold.release;
+      releaseOnExit();
+    } else hold.release();
   }
   cachedPond = opened.db;
   markStartup("index-open");
@@ -246,8 +268,7 @@ export function closeDb(): void {
     }
     cachedPond = null;
   }
-  releaseHolder?.();
-  releaseHolder = null;
+  releaseHeldLibrary();
 }
 
 function ensureLibraryMetadata(): void {

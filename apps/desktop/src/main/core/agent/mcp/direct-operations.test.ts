@@ -1,9 +1,17 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { saves } from "@pond/schema/db";
+import { folders, saveFolders, saves } from "@pond/schema/db";
+import type { JsonObject } from "@pond/schema/json";
 import type { Transaction } from "@pond/schema/tx";
 import Database from "better-sqlite3";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { sandboxAppPaths } from "../../../app-paths";
@@ -12,7 +20,12 @@ import { closeDb, getDb, openLibraryIndex } from "../../../db";
 import { invalidatePaths, libraryPaths, resolvePaths } from "../../../paths";
 import type { PondPaths } from "../../../paths";
 import { executeBatch } from "../../executor";
-import { holderFile, holdLibrary, readHolder } from "../../library-holder";
+import {
+  holderFile,
+  holdLibrary,
+  LibraryTakenError,
+  readHolder,
+} from "../../library-holder";
 import { invalidatePrefs, setPrefs } from "../../prefs";
 import { recordRecentLibrary } from "../../recent-libraries";
 import { directRuntime } from "./direct-operations";
@@ -55,6 +68,18 @@ async function allow(edit: boolean) {
 }
 const Preview = z.object({ token: z.string(), libraryId: z.string() });
 
+async function run(
+  runtime: ReturnType<typeof directRuntime>,
+  operation: string,
+  args: JsonObject,
+) {
+  const request = { operation, arguments: args };
+  const preview = await runtime.preview(request);
+  if ("error" in preview) return preview;
+  const { token } = Preview.parse(preview.data);
+  return runtime.run({ ...request, token, expectedCount: 1 });
+}
+
 describe.skipIf(!nativeAvailable())("editing a closed Library", () => {
   let root = "";
   let closed: PondPaths;
@@ -76,6 +101,16 @@ describe.skipIf(!nativeAvailable())("editing a closed Library", () => {
       db.$raw.close();
     }
   }
+
+  const deletedAt = () =>
+    inClosed(
+      (db) =>
+        db
+          .select({ id: saves.id, deletedAt: saves.deletedAt })
+          .from(saves)
+          .all()
+          .find((row) => row.id === "closed-save")?.deletedAt,
+    );
 
   const tagsOf = (id: string) =>
     inClosed(
@@ -200,21 +235,151 @@ describe.skipIf(!nativeAvailable())("editing a closed Library", () => {
     }
   });
 
-  it("refuses while Pond holds the Library", async () => {
+  it("says Pond keeps the Library, and still reads it, while Pond holds it", async () => {
     writeFileSync(
       holderFile(closed),
       JSON.stringify({ pid: process.pid, token: "the-app", host: "app" }),
     );
     try {
       const runtime = directRuntime(closed.libraryId, { waitMs: 50 });
-      const reply = await runtime.run({
-        operation: "tags.list",
-        arguments: {},
+      const refusal = await run(runtime, "saves.bulkEdit", {
+        ids: ["closed-save"],
+        operation: { kind: "rating", rating: 1 },
       });
-      expect(reply).toMatchObject({ reason: "library_busy" });
+      expect(refusal).toMatchObject({ reason: "library_held" });
+      expect(JSON.stringify(refusal)).toMatch(/Waiting won't help/);
+      expect(
+        await runtime.run({ operation: "tags.list", arguments: {} }),
+      ).toMatchObject({ ok: true });
     } finally {
       rmSync(holderFile(closed), { force: true });
     }
+  });
+
+  it("asks for a retry while another agent is editing", async () => {
+    const other = await holdLibrary(holderFile(closed), "agent");
+    try {
+      const runtime = directRuntime(closed.libraryId, { waitMs: 50 });
+      expect(
+        await run(runtime, "saves.bulkEdit", {
+          ids: ["closed-save"],
+          operation: { kind: "rating", rating: 1 },
+        }),
+      ).toMatchObject({ reason: "library_busy" });
+    } finally {
+      if (other.held) other.release();
+    }
+  });
+
+  it("moves a Save to the Trash there and restores it", async () => {
+    const runtime = directRuntime(closed.libraryId);
+    expect(
+      await run(runtime, "saves.bulkEdit", {
+        ids: ["closed-save"],
+        operation: { kind: "trash" },
+      }),
+    ).toMatchObject({ ok: true });
+    expect(await deletedAt()).toBeInstanceOf(Date);
+    /** The Save's own file carries the deletion, which is what another computer reads. */
+    const info = () =>
+      z
+        .object({ deletedAt: z.unknown().optional() })
+        .parse(
+          JSON.parse(
+            readFileSync(
+              join(closed.savesDir, "closed-save.info", "info.json"),
+              "utf8",
+            ),
+          ),
+        ).deletedAt ?? null;
+    expect(info()).not.toBeNull();
+
+    expect(
+      await run(runtime, "saves.bulkEdit", {
+        ids: ["closed-save"],
+        operation: { kind: "untrash" },
+      }),
+    ).toMatchObject({ ok: true });
+    expect(await deletedAt()).toBeNull();
+    expect(info()).toBeNull();
+  });
+
+  it("files a Save in a new folder there, in the index and in the Library's own files", async () => {
+    const runtime = directRuntime(closed.libraryId);
+    expect(
+      await run(runtime, "folders.createWithSaves", {
+        name: "From Agent",
+        saveIds: ["closed-save"],
+      }),
+    ).toMatchObject({ ok: true });
+    const filed = await inClosed((db) =>
+      db
+        .select({ name: folders.name, saveId: saveFolders.saveId })
+        .from(saveFolders)
+        .innerJoin(folders, eq(folders.id, saveFolders.folderId))
+        .all(),
+    );
+    expect(filed).toEqual([{ name: "From Agent", saveId: "closed-save" }]);
+    /** Other computers learn of the folder from the Library folder, not from this computer's index. */
+    const synced = readdirSync(closed.libraryRoot, { recursive: true })
+      .map(String)
+      .filter((name) => name.endsWith(".json") && !name.includes("items"))
+      .map((name) => readFileSync(join(closed.libraryRoot, name), "utf8"))
+      .join("\n");
+    expect(synced).toContain("From Agent");
+
+    const open = await getDb();
+    expect(open.select().from(folders).all()).toEqual([]);
+  });
+
+  it("changes nothing once Pond has taken the Library mid-edit", async () => {
+    const before = readFileSync(
+      join(closed.savesDir, "closed-save.info", "info.json"),
+      "utf8",
+    );
+    const { db } = await openLibraryIndex(closed, { recover: true });
+    try {
+      await expect(
+        guestLibrary.run(
+          {
+            paths: closed,
+            db,
+            library: { id: closed.libraryId, name: "Closed" },
+            lost: () => true,
+          },
+          () =>
+            executeBatch([
+              {
+                kind: "update",
+                model: "save",
+                id: "closed-save",
+                before: { rating: null },
+                patch: { rating: 5 },
+              },
+            ]),
+        ),
+      ).rejects.toBeInstanceOf(LibraryTakenError);
+    } finally {
+      db.$raw.close();
+    }
+    expect(
+      readFileSync(
+        join(closed.savesDir, "closed-save.info", "info.json"),
+        "utf8",
+      ),
+    ).toBe(before);
+    expect(
+      await inClosed(
+        (db) =>
+          db
+            .select({ id: saves.id, rating: saves.rating })
+            .from(saves)
+            .all()
+            .find((row) => row.id === "closed-save")?.rating,
+      ),
+    ).toBeNull();
+    /** The undone write leaves no journal for a later open to replay. */
+    expect(readdirSync(join(closed.libraryRoot, ".transactions"))).toEqual([]);
   });
 
   it("refuses an edit when Edit Library is off", async () => {
