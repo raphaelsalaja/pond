@@ -15,7 +15,7 @@ import { Toolbar } from "@pond/ui/toolbar";
 import { Tooltip } from "@pond/ui/tooltip";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { LibraryTargets, OverlayResult } from "@/utils/messaging";
-import { useLibraryTargets } from "../use-library-targets";
+import { canSaveTo, useLibraryTargets } from "../use-library-targets";
 import {
   collectCandidates,
   describe,
@@ -152,7 +152,7 @@ export function ImagePicker({
   const picked = shown.filter((image) => selected.has(image.url));
   const allShown = shown.length > 0 && picked.length === shown.length;
   const over = picked.length > MAX_IMAGES;
-  const canSave = picked.length > 0 && !over && library.unreachable === null;
+  const canSave = picked.length > 0 && !over && canSaveTo(library);
 
   const sizes = facetCounts(images, selected, (image) =>
     image.width ? sizeBucket(image.width, image.height) : null,

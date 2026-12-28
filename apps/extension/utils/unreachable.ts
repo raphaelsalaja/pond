@@ -6,6 +6,11 @@ export const UNREACHABLE_COPY = {
     title: "Pond isn't running",
     description: "Open Pond on your computer to save from the browser.",
   },
+  closed: {
+    title: "Pond is closed",
+    description:
+      "Save now and Pond adds it when it next opens. Open Pond to pick folders.",
+  },
   host_missing: {
     title: "Pond isn't set up for this browser",
     description:

@@ -11,7 +11,7 @@ import type {
   LibraryTargets,
   OverlayResult,
 } from "@/utils/messaging";
-import { useLibraryTargets } from "../use-library-targets";
+import { canSaveTo, useLibraryTargets } from "../use-library-targets";
 import styles from "./styles.module.css";
 
 const MAC = navigator.userAgent.includes("Mac");
@@ -103,7 +103,7 @@ export function Details({
   onFinish,
 }: DetailsProps) {
   const library = useLibraryTargets(opened);
-  const canSave = library.unreachable === null;
+  const canSave = canSaveTo(library);
   const [title, setTitle] = useState(draft.title);
   const [notes, setNotes] = useState("");
   const [rating, setRating] = useState(0);

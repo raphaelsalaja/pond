@@ -45,3 +45,14 @@ it("reports why Pond didn't answer and keeps the last Library name", async () =>
   answerNative(() => ({ ok: false, error: "host_missing" }));
   expect((await libraryTargets()).unreachable).toBe("host_missing");
 });
+
+it("reports Pond as closed when its native host keeps saves", async () => {
+  openPond();
+  await libraryTargets();
+  answerNative(() => ({ ok: false, error: "offline", queue: true }));
+  expect(await libraryTargets()).toMatchObject({
+    unreachable: "closed",
+    name: "Archive",
+    folders: [],
+  });
+});

@@ -24,11 +24,15 @@ const HEADINGS = {
   sending: "Saving to Pond",
   saved: "Saved to Pond",
   duplicate: "Already in Pond",
+  queued: "Saved for later",
   failed: "Couldn't save",
   offline: "Pond isn't running",
 } satisfies Record<CaptureStatus, string>;
 
-const OFFLINE_HINT = "Open Pond on your computer, then try again.";
+const HINTS: Partial<Record<CaptureStatus, string>> = {
+  queued: "Pond adds it when it next opens.",
+  offline: "Open Pond on your computer, then try again.",
+};
 
 export type OverlayStore = ReturnType<typeof createOverlayStore>;
 
@@ -67,9 +71,7 @@ export function createOverlayStore() {
   const toast = (input: OverlayToast) => {
     const options = {
       title: HEADINGS[input.status],
-      description:
-        input.message ??
-        (input.status === "offline" ? OFFLINE_HINT : input.title),
+      description: input.message ?? HINTS[input.status] ?? input.title,
       timeout: input.status === "sending" ? 0 : TOAST_TIMEOUT_MS,
       data: { status: input.status, saveId: input.saveId },
     };

@@ -7,11 +7,14 @@ import type { NativeRequest, NativeResponse } from "@pond/schema/native";
 
 export type NativeUnreachable =
   | "offline"
+  /** Pond isn't running, but its native host keeps a save until it opens. Derived by `probe`, never sent. */
+  | "closed"
   | "host_missing"
   | "host_forbidden"
   | "host_failed"
   | "incompatible";
 
+/** The errors a native call can come back with when Pond didn't answer. */
 const UNREACHABLE: ReadonlySet<string> = new Set<NativeUnreachable>([
   "offline",
   "host_missing",
