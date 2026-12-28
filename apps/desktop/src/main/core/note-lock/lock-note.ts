@@ -235,7 +235,7 @@ export function lockNote(id: string): Promise<OkResult> {
       replaceFilesWithKind: replaced,
     });
     /** The vector other computers would reuse was built from the Note's words. */
-    await removeLibraryTextVector(id);
+    await removeLibraryTextVector(row);
     if (!updated || !isLockedNote(updated)) {
       return { ok: false, error: "Couldn't lock this Note." };
     }
@@ -376,7 +376,7 @@ async function sweepLockedNote(id: string): Promise<void> {
     });
     await redrawCover(id, "system:lock-note-sweep");
   }
-  await removeLibraryTextVector(id);
+  await removeLibraryTextVector(row);
   await forgetDerivedText(id);
 }
 

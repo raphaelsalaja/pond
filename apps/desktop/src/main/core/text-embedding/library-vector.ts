@@ -1,8 +1,12 @@
-import { access, rm } from "node:fs/promises";
+import { access, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { saves } from "@pond/schema/db";
+import type { Save } from "@pond/schema/db";
+import { eq } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { z } from "zod";
 import { embeddingDimensions } from "../../../shared/embeddings";
+import type { Db } from "../../db";
 import {
   readBundleJsonAsync,
   writeBundleJsonAsync,
@@ -14,10 +18,13 @@ import { saveDirIn, saveFile } from "../../paths";
 export interface LibraryTextVector {
   /** The model and preprocessing version the vector came from. */
   model: string;
-  /** The fingerprint of the words it was built from. */
+  /** The fingerprint of every word it was built from, document text included. */
   input: string;
   vector: Array<number>;
 }
+
+/** The Save a vector belongs to, with the files that are the Save's own. */
+export type VectorSlot = Pick<Save, "id" | "files">;
 
 const StoredSchema = z.object({
   text: z.object({
@@ -27,6 +34,19 @@ const StoredSchema = z.object({
     vector: z.string().min(1),
   }),
 });
+
+/**
+ * What sync tools call the second copy when two computers wrote the file at once: iCloud's
+ * `embedding 2.json`, Dropbox's and Google Drive's `embedding (…).json`, OneDrive's
+ * `embedding-NAME.json` and Syncthing's `embedding.sync-conflict-….json`.
+ */
+const COPY_NAME =
+  /^embedding(?: \d+| \(.*\)|-[^.]+|\.sync-conflict-[^.]+)\.json$/i;
+
+/** Whether a name in a Save folder is the vector file or a sync tool's conflicted copy of it. */
+export function isVectorFileName(name: string): boolean {
+  return name.toLowerCase() === VECTOR_FILE || COPY_NAME.test(name);
+}
 
 function vectorPath(id: string, root?: string): string {
   return root
@@ -38,6 +58,30 @@ function exists(path: string): Promise<boolean> {
   return access(path).then(
     () => true,
     () => false,
+  );
+}
+
+/** The Save's own files by name, compared in lowercase because macOS and Windows folders ignore case. */
+function ownNames(slot: VectorSlot): Set<string> {
+  return new Set((slot.files ?? []).map((file) => file.path.toLowerCase()));
+}
+
+/**
+ * A Save keeps its originals under their own names, and one saved before this file existed can
+ * be called `embedding.json`. That file is the Save's, so the Library keeps no vector for it.
+ */
+function nameTaken(slot: VectorSlot): boolean {
+  return ownNames(slot).has(VECTOR_FILE);
+}
+
+/** The Save to keep a vector for, or null when the index has no such Save. */
+export function vectorSlot(db: Db, id: string): VectorSlot | null {
+  return (
+    db
+      .select({ id: saves.id, files: saves.files })
+      .from(saves)
+      .where(eq(saves.id, id))
+      .get() ?? null
   );
 }
 
@@ -62,10 +106,11 @@ export function decodeVector(text: string): Array<number> | null {
 
 /** The vector the Library holds for a Save, or null when it holds none it can read. */
 export async function readLibraryTextVector(
-  id: string,
+  slot: VectorSlot,
   root?: string,
 ): Promise<LibraryTextVector | null> {
-  const read = await readBundleJsonAsync(vectorPath(id, root)).catch(
+  if (nameTaken(slot)) return null;
+  const read = await readBundleJsonAsync(vectorPath(slot.id, root)).catch(
     () => null,
   );
   const parsed = StoredSchema.safeParse(read?.data);
@@ -79,20 +124,34 @@ export async function readLibraryTextVector(
   };
 }
 
+/** Removes the copies a sync tool made when two computers wrote the vector at once. */
+async function removeCopies(slot: VectorSlot, root?: string): Promise<void> {
+  const dir = dirname(vectorPath(slot.id, root));
+  const own = ownNames(slot);
+  for (const name of await readdir(dir).catch(() => [])) {
+    if (!COPY_NAME.test(name) || own.has(name.toLowerCase())) continue;
+    await rm(join(dir, name), { force: true }).catch((cause: unknown) => {
+      log.warn("[pond text embedding] vector copy removal failed", name, cause);
+    });
+  }
+}
+
 /**
  * Keeps a Save's vector in the Library. A file that already holds this model and input is left
  * alone, so two computers that built the same vector don't hand each other a changed file.
  */
 export async function writeLibraryTextVector(
-  id: string,
+  slot: VectorSlot,
   stored: LibraryTextVector,
   root?: string,
 ): Promise<void> {
-  const file = vectorPath(id, root);
+  if (nameTaken(slot)) return;
+  const file = vectorPath(slot.id, root);
   try {
     /** A folder without its record was purged, possibly on another computer. Writing here would recreate it. */
     if (!(await exists(join(dirname(file), INFO_FILE)))) return;
-    const held = await readLibraryTextVector(id, root);
+    await removeCopies(slot, root);
+    const held = await readLibraryTextVector(slot, root);
     if (held?.model === stored.model && held.input === stored.input) return;
     await writeBundleJsonAsync(file, {
       text: {
@@ -102,15 +161,24 @@ export async function writeLibraryTextVector(
       },
     });
   } catch (error) {
-    log.warn("[pond text embedding] vector file write failed", id, error);
+    log.warn("[pond text embedding] vector file write failed", slot.id, error);
   }
 }
 
+/** Removes the Library's vector for a Save, with any conflicted copy of it. */
 export async function removeLibraryTextVector(
-  id: string,
+  slot: VectorSlot,
   root?: string,
 ): Promise<void> {
-  await rm(vectorPath(id, root), { force: true }).catch((cause: unknown) => {
-    log.warn("[pond text embedding] vector file removal failed", id, cause);
-  });
+  await removeCopies(slot, root);
+  if (nameTaken(slot)) return;
+  await rm(vectorPath(slot.id, root), { force: true }).catch(
+    (cause: unknown) => {
+      log.warn(
+        "[pond text embedding] vector file removal failed",
+        slot.id,
+        cause,
+      );
+    },
+  );
 }

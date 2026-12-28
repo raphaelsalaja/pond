@@ -540,8 +540,11 @@ describe.skipIf(!nativeSqliteAvailable())("Locked Notes", () => {
 
     /** One that syncs in from a computer that hadn't seen the lock goes at the next start. */
     writeFileSync(vector, "{}");
+    const copy = join(saveDir(id), "embedding 2.json");
+    writeFileSync(copy, "{}");
     await sweepLockedNotes();
     expect(existsSync(vector)).toBe(false);
+    expect(existsSync(copy)).toBe(false);
 
     /** And one built here, from the title a locked Note still shows, stays on this computer. */
     await savesMutationQueries["saves.setEmbedding"]({
@@ -549,6 +552,7 @@ describe.skipIf(!nativeSqliteAvailable())("Locked Notes", () => {
       embedding: [0.25, 0.5],
       embeddingModel: "text-model",
       embeddingInput: readEmbeddingDocument(await getDb(), id).input,
+      content: readEmbeddingDocument(await getDb(), id).content,
     });
     expect((await row(id))?.embeddingModel).toBe("text-model");
     expect(existsSync(vector)).toBe(false);

@@ -73,7 +73,11 @@ export async function startLibraryBackgroundWork(): Promise<void> {
       }
       /** Any edit can change the words a Save's vector was built from. */
       if (action.modelName === "save" && action.action !== "D") {
-        textEmbeddingModule.kickTextEmbeddingWorker(action.modelId);
+        /** A change the scan read from the Library's files was made on another computer. */
+        textEmbeddingModule.kickTextEmbeddingWorker(
+          action.modelId,
+          action.actorReason === "library-scan" ? "synced" : "changed",
+        );
       }
     });
   }
@@ -112,7 +116,7 @@ export async function startLibraryBackgroundWork(): Promise<void> {
       /** A vector another computer built has arrived, so its Save needn't wait for one built here. */
       (saveIds) => {
         for (const id of saveIds) {
-          textEmbeddingModule.kickTextEmbeddingWorker(id);
+          textEmbeddingModule.kickTextEmbeddingWorker(id, "vector");
         }
       },
     );

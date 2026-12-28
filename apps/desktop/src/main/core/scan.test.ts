@@ -662,6 +662,23 @@ describe.skipIf(!nativeAvailable())("portable index reconciliation", () => {
     expect(await readdir(join(f.root, "items"))).toEqual([]);
   });
 
+  it("drops a purged Save whose folder holds only a late vector and a sync tool's copy of it", async () => {
+    const f = await fixture();
+    await f.scan();
+    f.db
+      .insert(deletedSourceIds)
+      .values({ source: "local", sourceId: "image" })
+      .run();
+    await rm(f.directory, { recursive: true });
+    await mkdir(f.directory);
+    await writeFile(join(f.directory, "embedding.json"), "{}");
+    await writeFile(join(f.directory, "embedding 2.json"), "{}");
+
+    await f.scan();
+    expect(f.db.select().from(saves).all()).toEqual([]);
+    expect(await readdir(join(f.root, "items"))).toEqual([]);
+  });
+
   it("keeps a trashed Save whose record is gone but whose originals remain", async () => {
     const f = await fixture();
     await writeFile(

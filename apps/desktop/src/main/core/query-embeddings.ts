@@ -3,6 +3,10 @@ import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { MediaType, Prefs } from "@pond/schema/db";
 import log from "electron-log/main.js";
+import type {
+  EmbeddingFilePiece,
+  EmbeddingMedia,
+} from "../../shared/embedding-contracts";
 import {
   embeddingCodeQuery,
   embeddingDocument,
@@ -14,17 +18,27 @@ import {
 } from "../../shared/embeddings";
 import { EMBEDDING_MODEL } from "../../shared/on-device-models";
 import type { OnDeviceModel } from "../../shared/on-device-models";
+import { mainEmbedsSaveText } from "../../shared/text-embedding-host";
 import { createIdleResource } from "../lib/idle-resource";
+import { createMemoCache } from "../lib/memo-cache";
 import { appDataRoot } from "../paths";
 import { openTextModel } from "./embedding-model/host";
 import {
+  ALL_EMBEDDING_FILES,
   COMPILED_TOKENIZER_FILE,
+  EMBEDDING_ENCODER_FILES,
   EMBEDDING_MODEL_FILES,
+  mediaEncoder,
 } from "./embedding-model/model";
-import type { EmbeddingTextModel } from "./embedding-model/model";
+import type { EmbeddingEncoder, EmbeddingModel } from "./embedding-model/model";
 import { withFileLock } from "./file-lock";
 import type { MemoryEmbedder } from "./memory/memory-index";
-import { ensureModelFile, modelFileUrl } from "./model-download";
+import {
+  ensureModelFile,
+  modelFileUrl,
+  receiveModelFile,
+} from "./model-download";
+import type { PinnedModelFile } from "./model-download";
 import { getPrefs } from "./prefs";
 
 export interface VersionedVector {
@@ -185,8 +199,8 @@ export async function embeddingModelCacheComplete(
   );
 }
 
-const embeddingText = createIdleResource<EmbeddingTextModel>({
-  load: loadEmbeddingTextModel,
+const embeddingModel = createIdleResource<EmbeddingModel>({
+  load: loadEmbeddingModel,
   idleMs: EMBEDDING_IDLE_MS,
   schedule: (run, ms) => {
     const timer = setTimeout(run, ms);
@@ -196,9 +210,9 @@ const embeddingText = createIdleResource<EmbeddingTextModel>({
 });
 
 /** ONNX Runtime has no build for Intel Macs, so there the model would be downloaded and never open. */
-const TEXT_MODEL_RUNS = process.platform !== "darwin" || process.arch !== "x64";
+const TEXT_MODEL_RUNS = mainEmbedsSaveText(process.platform, process.arch);
 
-async function loadEmbeddingTextModel(): Promise<EmbeddingTextModel> {
+async function loadEmbeddingModel(): Promise<EmbeddingModel> {
   if (!TEXT_MODEL_RUNS) {
     throw new Error("[embedding-gemma] the model doesn't run on Intel Macs");
   }
@@ -225,25 +239,40 @@ async function loadEmbeddingTextModel(): Promise<EmbeddingTextModel> {
       });
     }
   }
+  return withEmbeddingFilesLock(async (root) => {
+    await pruneTemporaryModelFiles(cacheDir, EMBEDDING_MODEL);
+    await ensureEmbeddingFiles(root, EMBEDDING_MODEL_FILES);
+    return openTextModel(root);
+  });
+}
+
+async function ensureEmbeddingFiles(
+  root: string,
+  files: ReadonlyArray<PinnedModelFile>,
+): Promise<void> {
+  for (const spec of files) {
+    const resumed = await ensureModelFile(
+      modelFileUrl(EMBEDDING_MODEL, spec.file),
+      join(root, spec.file),
+      spec,
+    );
+    if (resumed !== null && resumed > 0) {
+      log.info("[embedding-gemma] resumed model download", {
+        file: spec.file,
+        resumedFrom: resumed,
+      });
+    }
+  }
+}
+
+async function withEmbeddingFilesLock<T>(
+  run: (root: string) => Promise<T>,
+): Promise<T> {
+  const cacheDir = modelCacheDir(appDataRoot());
+  await mkdir(cacheDir, { recursive: true });
   const held = await withFileLock(
     modelCacheLockPath(cacheDir, EMBEDDING_MODEL),
-    async () => {
-      await pruneTemporaryModelFiles(cacheDir, EMBEDDING_MODEL);
-      for (const spec of EMBEDDING_MODEL_FILES) {
-        const resumed = await ensureModelFile(
-          modelFileUrl(EMBEDDING_MODEL, spec.file),
-          join(root, spec.file),
-          spec,
-        );
-        if (resumed !== null && resumed > 0) {
-          log.info("[embedding-gemma] resumed model download", {
-            file: spec.file,
-            resumedFrom: resumed,
-          });
-        }
-      }
-      return openTextModel(root);
-    },
+    () => run(modelRevisionCacheDir(cacheDir, EMBEDDING_MODEL)),
     {
       waitMs: MODEL_CACHE_LOCK_WAIT_MS,
       heartbeatMs: MODEL_CACHE_LOCK_HEARTBEAT_MS,
@@ -255,6 +284,23 @@ async function loadEmbeddingTextModel(): Promise<EmbeddingTextModel> {
     );
   }
   return held.value;
+}
+
+/**
+ * Takes a piece of a model file a window downloaded before this process ran the model. Resolves to
+ * where the next piece goes, or null once the window can delete its copy: this one is verified, or
+ * no longer needed.
+ */
+export function receiveEmbeddingFile({
+  file,
+  offset,
+  bytes,
+}: EmbeddingFilePiece): Promise<number | null> {
+  const spec = ALL_EMBEDDING_FILES.find((known) => known.file === file);
+  if (!spec) return Promise.resolve(null);
+  return withEmbeddingFilesLock((root) =>
+    receiveModelFile(join(root, file), spec, offset, bytes),
+  );
 }
 
 export function cosineSimilarity(
@@ -321,8 +367,11 @@ export async function encodeQueryEmbeddings(
   if (!channels.text && !channels.media) return {};
 
   const vector = await raceEmbeddingBudget(
-    embeddingText.use((model) =>
-      model.embed(embeddingQueryText(task, trimmed)),
+    embeddingModel.use((model) =>
+      model.embed({
+        kind: "text",
+        text: embeddingQueryText(task, trimmed),
+      }),
     ),
     QUERY_EMBEDDING_BUDGET_MS,
   );
@@ -436,13 +485,41 @@ export async function memoryEmbedder(): Promise<MemoryEmbedder | null> {
   };
 }
 
-async function embedTexts(
+/** The files each encoder needs, checked once in a session because hashing them takes a moment. */
+const encoderFiles = {
+  vision: createMemoCache(() => ensureEncoderFiles("vision")),
+  audio: createMemoCache(() => ensureEncoderFiles("audio")),
+};
+
+function ensureEncoderFiles(encoder: EmbeddingEncoder): Promise<void> {
+  return withEmbeddingFilesLock((root) =>
+    ensureEmbeddingFiles(root, EMBEDDING_ENCODER_FILES[encoder]),
+  );
+}
+
+export async function embedMediaForIndex(
+  media: EmbeddingMedia,
+): Promise<Array<number>> {
+  const files = encoderFiles[mediaEncoder(media)];
+  await files.get();
+  try {
+    return await embeddingModel.use((model) => model.embed(media));
+  } catch (cause) {
+    /** A file damaged since the last check fails every time, so the next Save checks and repairs them. */
+    files.invalidate();
+    throw cause;
+  }
+}
+
+export async function embedTexts(
   texts: ReadonlyArray<string>,
 ): Promise<Array<Array<number>>> {
   if (texts.length === 0) return [];
-  return embeddingText.use(async (model) => {
+  return embeddingModel.use(async (model) => {
     const vectors: Array<Array<number>> = [];
-    for (const text of texts) vectors.push(await model.embed(text));
+    for (const text of texts) {
+      vectors.push(await model.embed({ kind: "text", text }));
+    }
     return vectors;
   });
 }

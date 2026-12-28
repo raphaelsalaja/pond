@@ -37,6 +37,10 @@ import type {
   DownloaderQueryResults,
 } from "./downloader-contracts";
 import type {
+  EmbeddingQueryInputs,
+  EmbeddingQueryResults,
+} from "./embedding-contracts";
+import type {
   ExcerptQueryInputs,
   ExcerptQueryResults,
 } from "./excerpt-contracts";
@@ -190,6 +194,7 @@ export interface QueryInputs
     FolderQueryInputs,
     InspectQueryInputs,
     CanvasQueryInputs,
+    EmbeddingQueryInputs,
     ExcerptQueryInputs,
     ExploreQueryInputs,
     MemoryViewQueryInputs,
@@ -473,6 +478,7 @@ export interface QueryResults
     FolderQueryResults,
     InspectQueryResults,
     CanvasQueryResults,
+    EmbeddingQueryResults,
     ExcerptQueryResults,
     ExploreQueryResults,
     MemoryViewQueryResults,

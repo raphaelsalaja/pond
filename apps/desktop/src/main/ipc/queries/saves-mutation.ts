@@ -196,6 +196,7 @@ export const savesMutationQueries = {
         .catch(null),
       embeddingModel: NullableStringParam,
       embeddingInput: NullableStringParam,
+      content: NullableStringParam,
     }),
     async (params): Promise<QueryResult<"saves.setEmbedding">> => {
       if (!params.id) return SAVE_NOT_FOUND;
@@ -214,9 +215,12 @@ export const savesMutationQueries = {
       const db = await getDb();
       const cleared = clearTextEmbeddings(db.$raw, params.ids);
       /** The Library's copies go too, or the worker would take the same vectors straight back. */
-      const { removeLibraryTextVector } =
+      const { removeLibraryTextVector, vectorSlot } =
         await import("../../core/text-embedding/library-vector");
-      for (const id of cleared) await removeLibraryTextVector(id);
+      for (const id of cleared) {
+        const slot = vectorSlot(db, id);
+        if (slot) await removeLibraryTextVector(slot);
+      }
       const { restartTextEmbeddingPass } =
         await import("../../core/text-embedding/text-embedding-service");
       restartTextEmbeddingPass();

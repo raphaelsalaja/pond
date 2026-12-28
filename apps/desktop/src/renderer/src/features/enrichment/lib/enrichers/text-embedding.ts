@@ -26,6 +26,7 @@ export interface TextEmbeddingDependencies {
     vec: Float32Array,
     model: string,
     input: string,
+    content: string | null,
   ): Promise<string | null>;
 }
 
@@ -53,7 +54,7 @@ export function createTextEmbeddingEnricher(
       );
     },
     async run(save: Save) {
-      const { title, text, input } = await deps.readInput(save.id);
+      const { title, text, input, content } = await deps.readInput(save.id);
       if (input === null || (!title?.trim() && !text)) return null;
       const vec = await deps.embedDocument(title, text);
       const model = embedModelVersion();
@@ -62,6 +63,7 @@ export function createTextEmbeddingEnricher(
         vec,
         model,
         input,
+        content,
       );
       return { optimistic: { embeddingModel: model, embeddingInput } };
     },

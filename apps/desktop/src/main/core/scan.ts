@@ -72,6 +72,7 @@ import {
 import { reloadLibraryPrefs } from "./prefs";
 import { libraryMediaMetadata } from "./storage/library-media-storage";
 import { reloadTagsWithActions } from "./tags-bundle";
+import { isVectorFileName } from "./text-embedding/library-vector";
 
 export interface MissingOriginal {
   id: string;
@@ -702,11 +703,12 @@ async function reconcileSaveRecord(
 }
 
 /** Files left in a folder whose Save was purged elsewhere, such as an enrichment written after the purge. */
-const LEFTOVER_FILES = new Set([
-  "enrichment.json",
-  "embedding.json",
-  ".DS_Store",
-]);
+const LEFTOVER_FILES = new Set(["enrichment.json", ".DS_Store"]);
+
+/** A vector, or a sync tool's conflicted copy of one, can also land after the purge. */
+function isLeftover(name: string): boolean {
+  return LEFTOVER_FILES.has(name) || isVectorFileName(name);
+}
 
 /**
  * A purge on another computer removes the Save's folder, and the index here would keep listing it.
@@ -792,7 +794,7 @@ async function recordGone(root: string, id: string): Promise<boolean> {
       if (MissingSchema.safeParse(error).success) continue;
       return false;
     }
-    if (entries.some((name) => !LEFTOVER_FILES.has(name))) return false;
+    if (entries.some((name) => !isLeftover(name))) return false;
   }
   return true;
 }

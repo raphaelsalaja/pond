@@ -9,6 +9,7 @@ import {
   saveEmbeddingText,
   textEmbeddingVersion,
 } from "../../shared/embeddings";
+import { isLockedNote } from "../../shared/locked-note";
 import type { Db } from "../db";
 import {
   DOCUMENT_EXCERPT_CHARS,
@@ -16,6 +17,7 @@ import {
 } from "./document-text/document-text";
 import {
   removeLibraryTextVector,
+  vectorSlot,
   writeLibraryTextVector,
 } from "./text-embedding/library-vector";
 import { parseJsonVector, syncVec } from "./vec-index";
@@ -63,19 +65,30 @@ export interface EmbeddingDocument {
   text: string;
   /** Null when the Save is gone. */
   input: string | null;
+  /**
+   * The fingerprint of everything the vector is built from. `input` leaves document text out,
+   * so this is what tells one computer that another's vector was built from the same words.
+   */
+  content: string | null;
 }
 
 /** The text a Save's vector is built from, with the fingerprint to record beside the vector. */
 export function readEmbeddingDocument(db: Db, id: string): EmbeddingDocument {
   const save = readEmbeddingInputSave(db, id);
-  if (!save) return { title: null, text: "", input: null };
+  if (!save) return { title: null, text: "", input: null, content: null };
+  const text = saveEmbeddingText({
+    ...save,
+    documentText: documentTextExcerpt(db.$raw, id, DOCUMENT_EXCERPT_CHARS),
+  });
   return {
     title: save.title,
-    text: saveEmbeddingText({
-      ...save,
-      documentText: documentTextExcerpt(db.$raw, id, DOCUMENT_EXCERPT_CHARS),
-    }),
+    text,
     input: embeddingInputFingerprint(save),
+    content: createHash("sha256")
+      .update(
+        `${textEmbeddingVersion()}\n${embeddingDocument(save.title, text)}`,
+      )
+      .digest("hex"),
   };
 }
 
@@ -85,6 +98,8 @@ export interface TextEmbeddingWrite {
   embeddingModel: string | null;
   /** The fingerprint read with the text, so text that changed since is noticed. */
   embeddingInput: string | null;
+  /** The fingerprint of everything the vector was built from, read with the text. Without it the Library keeps no copy. */
+  content?: string | null;
   /** The vector came from the Library's own file, which is left as it is. */
   fromLibrary?: boolean;
 }
@@ -128,7 +143,8 @@ export async function recordTextEmbedding(
     parseJsonVector(write.embedding),
     write.embeddingModel,
   );
-  if (!write.fromLibrary) {
+  const slot = write.fromLibrary ? null : vectorSlot(db, write.id);
+  if (slot) {
     /**
      * A vector whose words changed meanwhile describes nothing the Library holds, so it stays
      * out. So does a locked Note's: nothing made from one leaves this computer.
@@ -137,17 +153,16 @@ export async function recordTextEmbedding(
       write.embedding &&
       write.embeddingModel &&
       embeddingInput &&
-      !(await (
-        await import("./note-lock/locked-notes")
-      ).isLockedNoteId(write.id))
+      write.content &&
+      !isLockedNote(slot)
     ) {
-      await writeLibraryTextVector(write.id, {
+      await writeLibraryTextVector(slot, {
         model: write.embeddingModel,
-        input: embeddingInput,
+        input: write.content,
         vector: write.embedding,
       });
     } else if (write.embedding === null) {
-      await removeLibraryTextVector(write.id);
+      await removeLibraryTextVector(slot);
     }
   }
   return { embeddingInput, written: true };

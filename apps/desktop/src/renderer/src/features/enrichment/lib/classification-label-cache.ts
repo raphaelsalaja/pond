@@ -4,7 +4,6 @@ type EmbedTexts = (texts: Array<string>) => Promise<Array<Float32Array>>;
 
 interface ClassificationLabelCache {
   embed(labels: Array<string>): Promise<Array<Float32Array>>;
-  clear(): void;
 }
 
 export function createClassificationLabelCache(
@@ -24,9 +23,6 @@ export function createClassificationLabelCache(
         if (cache.get(key) === loading) cache.delete(key);
       });
       return loading;
-    },
-    clear() {
-      cache.clear();
     },
   };
 }

@@ -1,3 +1,4 @@
+import type { EmbeddingFrame, FRAME_TOKENS } from "@shared/embedding-contracts";
 import type { FlorenceTask } from "./inference-core";
 
 export interface SerializedImage {
@@ -23,22 +24,15 @@ export type InferenceRequest =
   | { id: number; op: "clipImage"; image: SerializedImage }
   | {
       id: number;
-      op: "clipAesthetic";
-      image: SerializedImage;
-      labels: Array<string>;
-    }
-  | {
-      id: number;
-      op: "vectorAesthetic";
-      vector: Float32Array;
-      labels: Array<string>;
+      op: "embeddingFrames";
+      images: Array<SerializedImage>;
+      kind: keyof typeof FRAME_TOKENS;
     }
   | {
       id: number;
       op: "sensitiveContent";
       images: Array<SerializedImage>;
     }
-  | { id: number; op: "embedText"; text: string }
   | { id: number; op: "embedTexts"; texts: Array<string> }
   | { id: number; op: "embedAudio"; audio: Float32Array }
   | {
@@ -54,7 +48,7 @@ export type InferenceResult =
   | Array<number>
   | Float32Array
   | Array<Float32Array>
-  | Array<string>;
+  | Array<EmbeddingFrame>;
 
 export type InferenceResponse =
   | { id: number; ok: true; result: InferenceResult }

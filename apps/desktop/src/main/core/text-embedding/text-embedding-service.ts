@@ -7,10 +7,13 @@ import { labelWork } from "../../lib/main-thread-work";
 import { getPrefs, subscribePrefs } from "../prefs";
 import { encodeSaveDocuments } from "../query-embeddings";
 import { createTextEmbeddingWorker } from "./text-embedding-worker";
+import type { TextEmbeddingKick } from "./text-embedding-worker";
 
 /** The one worker of the open Library, on the model the search process already runs. */
 const worker = createTextEmbeddingWorker({
   runsHere: mainEmbedsSaveText(process.platform, process.arch),
+  /** The same platforms the Library's watcher covers whole. */
+  watches: process.platform === "darwin" || process.platform === "win32",
   getDb,
   getPrefs,
   subscribePrefs,
@@ -41,8 +44,11 @@ export function stopTextEmbeddingWorker(): void {
   worker.stop();
 }
 
-export function kickTextEmbeddingWorker(saveId: string): void {
-  worker.kick(saveId);
+export function kickTextEmbeddingWorker(
+  saveId: string,
+  why?: TextEmbeddingKick,
+): void {
+  worker.kick(saveId, why);
 }
 
 export function restartTextEmbeddingPass(): void {

@@ -31,6 +31,7 @@ function library(
       title: null,
       text: "",
       input: `input-${id}`,
+      content: `content-${id}`,
       ...documents[id],
     }),
     embed: async () => [1, 0],
@@ -84,12 +85,41 @@ describe("text embedding batch", () => {
     expect(recorded.map(([id]) => id)).toEqual(["a", "c"]);
   });
 
-  it("takes a vector the Library holds before building one", async () => {
-    const built: Array<string | null> = [];
+  it("reports each Save it finished, and goes on past one whose words can't be read", async () => {
+    const done: Array<string> = [];
+    const failed: Array<string> = [];
     const { deps, recorded } = library(
-      { a: { title: "One" }, b: { title: "Two" } },
+      { a: { title: "One" }, b: { title: "Two" }, c: { title: " " } },
+      { onDone: (id) => done.push(id), onError: (id) => failed.push(id) },
+    );
+    const read = deps.read;
+    deps.read = (id) => {
+      if (id === "b") throw new Error("database is locked");
+      return read(id);
+    };
+    await expect(runTextEmbeddingBatch("", deps)).resolves.toEqual({
+      state: "embedded",
+      after: "c",
+      count: 1,
+      waiting: 0,
+    });
+    expect(recorded.map(([id]) => id)).toEqual(["a"]);
+    expect(done).toEqual(["a", "c"]);
+    expect(failed).toEqual(["b"]);
+  });
+
+  it("takes the Library's vector only when it was built from the same words", async () => {
+    const built: Array<string | null> = [];
+    const asked: Array<[string, string | null]> = [];
+    const { deps, recorded } = library(
+      { a: { title: "One" }, b: { title: "Two" }, c: { title: "Three" } },
       {
-        adopt: async (id) => id === "a",
+        held: async (id) =>
+          id === "c" ? null : { model: "m", input: "content-a", vector: [1] },
+        adopt: async (id, held, document) => {
+          asked.push([id, document.content]);
+          return held.input === document.content;
+        },
         embed: async (title) => {
           built.push(title);
           return [1, 0];
@@ -98,25 +128,48 @@ describe("text embedding batch", () => {
     );
     await expect(runTextEmbeddingBatch("", deps)).resolves.toEqual({
       state: "embedded",
-      after: "b",
-      count: 2,
+      after: "c",
+      count: 3,
       waiting: 0,
     });
-    expect(built).toEqual(["Two"]);
-    expect(recorded.map(([id]) => id)).toEqual(["b"]);
+    expect(asked).toEqual([
+      ["a", "content-a"],
+      ["b", "content-b"],
+    ]);
+    expect(built).toEqual(["Two", "Three"]);
+    expect(recorded.map(([id]) => id)).toEqual(["b", "c"]);
   });
 
-  it("leaves Saves for another computer where this one builds no vectors", async () => {
+  it("leaves Saves for another computer where this one builds none, without reading their words", async () => {
+    const read: Array<string> = [];
+    const waited: Array<string> = [];
+    const done: Array<string> = [];
     const { deps, recorded } = library(
-      { a: { title: "One" }, b: { title: "Two" }, c: { title: " " } },
-      { adopt: async (id) => id === "a", embed: undefined },
+      { a: { title: "One" }, b: { title: "Two" }, c: { title: "Three" } },
+      {
+        held: async (id) =>
+          id === "b" ? null : { model: "m", input: "content-a", vector: [1] },
+        adopt: async (_id, held, document) => held.input === document.content,
+        embed: undefined,
+        onWaiting: (id) => waited.push(id),
+        onDone: (id) => done.push(id),
+      },
     );
+    const base = deps.read;
+    deps.read = (id) => {
+      read.push(id);
+      return base(id);
+    };
     await expect(runTextEmbeddingBatch("", deps)).resolves.toEqual({
       state: "embedded",
       after: "c",
       count: 1,
-      waiting: 1,
+      waiting: 2,
     });
+    /** `b` has no file in the Library, so nothing about it is read. */
+    expect(read).toEqual(["a", "c"]);
+    expect(waited).toEqual(["b", "c"]);
+    expect(done).toEqual(["a"]);
     expect(recorded).toEqual([]);
   });
 
