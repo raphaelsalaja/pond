@@ -104,7 +104,7 @@ it("shows one row with Turn On instead of the clients while every access is off"
       },
     });
     expect(card()?.hasAttribute("data-error")).toBe(false);
-    expect(host.textContent).toContain("8 Clients");
+    expect(host.textContent).toContain("9 Clients");
     expect(edit?.hasAttribute("data-disabled")).toBe(false);
     expect(edit?.getAttribute("aria-checked")).toBe("false");
     expect(

@@ -3,6 +3,7 @@ export const MCP_HOST_IDS = [
   "cursor",
   "codex",
   "gemini-cli",
+  "grok-build",
   "opencode",
   "claude-desktop",
   "vscode",
@@ -72,6 +73,14 @@ export const MCP_HOST_CATALOG: ReadonlyArray<McpHostDefinition> = [
     configPath: "~/.gemini/settings.json",
     hint: "Gemini CLI lists Pond after this command succeeds.",
     addLabel: "Add to Gemini CLI",
+  },
+  {
+    id: "grok-build",
+    name: "Grok Build",
+    featured: false,
+    configPath: "~/.grok/config.toml",
+    hint: "Grok Build lists Pond after this command succeeds.",
+    addLabel: "Add to Grok Build",
   },
   {
     id: "opencode",
@@ -166,6 +175,15 @@ export function hostSetupCommands(
         value: `gemini mcp add -s user pond ${launch}`,
       },
       { label: "Verify:", value: "gemini mcp list" },
+    ];
+  }
+  if (id === "grok-build") {
+    return [
+      {
+        label: "Run in any terminal. --scope user applies in every project:",
+        value: `grok mcp add --scope user pond -- ${launch}`,
+      },
+      { label: "Verify:", value: "grok mcp list" },
     ];
   }
   if (id === "opencode") {
