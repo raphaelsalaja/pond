@@ -4,12 +4,19 @@ import {
   embedDocument,
   embedModelVersion,
 } from "@/features/enrichment/lib/embeddings";
+import {
+  loadTextEmbeddingHost,
+  mainEmbedsText,
+} from "@/features/enrichment/lib/text-embedding-host";
 import { setEmbedding } from "@/features/enrichment/state/embedding-store";
 import type { Save } from "@/features/saves/types";
-import { getPrefsSnapshot } from "@/shared/state/prefs";
 import type { Enricher } from "../types";
 
 export interface TextEmbeddingDependencies {
+  /** Asked once before the first scan. */
+  loadHost?(): Promise<boolean>;
+  /** Where the main process builds these vectors, it does so with or without a window, and this one stands down. */
+  mainEmbeds?(): boolean;
   /** The main process holds the transcript and document text, so it builds the text and its fingerprint. */
   readInput(id: string): Promise<SavesReadQueryResults["saves.embeddingInput"]>;
   embedDocument(title: string | null, text: string): Promise<Float32Array>;
@@ -28,7 +35,11 @@ export function createTextEmbeddingEnricher(
   return {
     id: "textEmbedding",
     dependsOn: ["caption", "ocr", "transcript"],
-    enabled: () => getPrefsSnapshot()?.ai?.semanticSearch === true,
+    async hydrate() {
+      await deps.loadHost?.();
+    },
+    enabled: (prefs) =>
+      prefs?.ai?.semanticSearch === true && deps.mainEmbeds?.() !== true,
     eligible(save: Save) {
       if (save.status !== "complete" || save.deletedAt !== null) {
         return false;
@@ -58,6 +69,8 @@ export function createTextEmbeddingEnricher(
 }
 
 export const textEmbeddingEnricher = createTextEmbeddingEnricher({
+  loadHost: loadTextEmbeddingHost,
+  mainEmbeds: mainEmbedsText,
   readInput: (id) => window.pond.query("saves.embeddingInput", { id }),
   embedDocument,
   setEmbedding,
