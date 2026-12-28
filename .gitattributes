@@ -24,5 +24,6 @@
 *.zip binary
 *.tar binary
 *.tar.gz binary
+*.onnx.gz binary
 
 pnpm-lock.yaml -diff linguist-generated=true

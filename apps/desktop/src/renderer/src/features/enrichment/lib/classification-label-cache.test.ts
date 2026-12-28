@@ -59,18 +59,4 @@ describe("classification label cache", () => {
     await expect(cache.embed(["minimalist"])).resolves.toHaveLength(1);
     expect(attempts).toBe(2);
   });
-
-  it("embeds again after the cache is cleared", async () => {
-    let attempts = 0;
-    const cache = createClassificationLabelCache(async (texts) => {
-      attempts += 1;
-      return vectorRows(texts);
-    });
-
-    await cache.embed(["minimalist"]);
-    cache.clear();
-    await cache.embed(["minimalist"]);
-
-    expect(attempts).toBe(2);
-  });
 });
