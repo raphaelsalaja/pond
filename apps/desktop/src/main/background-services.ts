@@ -43,21 +43,14 @@ import {
 } from "./core/refresh/harvest-window";
 import { disposeRenderCardWindow } from "./core/render-card";
 import { disposePostRenderHost } from "./core/render-post";
-import {
-  startStorageWatcher,
-  stopStorageWatcher,
-} from "./core/storage-watcher";
-import { recoverInterruptedSyncs, subscribeToSyncStatus } from "./core/sync";
-import { startLaunchSync } from "./core/sync/launch";
+import { stopStorageWatcher } from "./core/storage-watcher";
+import { subscribeToSyncStatus } from "./core/sync";
 import { announceSyncStop } from "./core/sync/sync-status";
 import {
   registerCacheMaintenanceCron,
   registerInboxSnoozeCron,
-  registerListContinuationCron,
   registerShareLinkExpiryCron,
-  registerSyncCron,
   registerTrashCron,
-  registerYtDlpUpdateCron,
 } from "./crons";
 import { toggleFileRing } from "./ipc/file-ring-overlay";
 import { loadQueryRegistry } from "./ipc/queries";
@@ -77,6 +70,7 @@ import { safariSocketPath } from "./native/paths";
 import { startNativeServer, stopNativeServer } from "./native/server";
 import { libraryRoot, resolvePaths } from "./paths";
 import { runtimeControls } from "./runtime";
+import { startScheduledFetching } from "./scheduled-fetching";
 import { queueTrayRefresh } from "./tray";
 import { updateInstallsOnQuit } from "./updater";
 import { getMainWindow, initTray, summonMainWindow } from "./window";
@@ -118,25 +112,14 @@ export async function startBackgroundServices(
   await restoreInterruptedScreenshotThemes().catch((cause: unknown) =>
     log.warn("[pond] screenshot theme restore failed", cause),
   );
-  await recoverInterruptedSyncs().catch((cause: unknown) =>
-    log.warn("[pond] interrupted-sync recovery failed", cause),
-  );
   await sweepLockedNotes().catch((cause: unknown) =>
     log.warn("[pond] locked Note sweep failed", cause),
   );
   registerTrashCron();
   registerInboxSnoozeCron();
   registerShareLinkExpiryCron();
-  registerYtDlpUpdateCron();
-  registerSyncCron();
-  registerListContinuationCron();
   registerCacheMaintenanceCron();
-  await startStorageWatcher().catch((cause: unknown) =>
-    log.warn("[pond] storage watcher failed to start", cause),
-  );
-  void startLaunchSync().catch((cause: unknown) =>
-    log.warn("[pond] launch sync failed to start", cause),
-  );
+  await startScheduledFetching();
   void captures
     .recover()
     .catch((cause: unknown) =>

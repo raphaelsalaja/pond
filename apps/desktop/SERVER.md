@@ -23,6 +23,7 @@ On first start it prints where it serves and where the token is:
 Pond server is serving /srv/pond/library.pond
 API: http://127.0.0.1:41620/api/v2/
 Token: created in /home/pond/.config/Pond/server-token
+Scheduled fetching: on
 ```
 
 Stop it with Ctrl-C or `SIGTERM`; it flushes the Library the way quitting the app does.
@@ -36,6 +37,7 @@ A Linux machine with no display needs a virtual one, since Pond captures web pag
 | `--port <number>`       | `41620`         | The port to listen on.                                                                                              |
 | `--allow-host <name>`   | none            | A host name or address clients use to reach the server. Repeat it for each. Required with `0.0.0.0` or `::`.        |
 | `--allow-origin <url>`  | none            | A browser origin allowed to call the server, such as `https://pond.example.com`. Repeat it for each.               |
+| `--no-fetch`            | fetches         | Leaves scheduled fetching to another computer. See [Scheduled fetching](#scheduled-fetching).                       |
 
 ## Token
 
@@ -68,6 +70,28 @@ The routes are the [Local API](https://github.com/raphaelsalaja/pond/wiki/Local-
 | `GET /api/v2/library/info`          | The open Library, including its `libraryId`.                        |
 
 Edits (tags, folders, trash, notes) use the same `POST /api/v2/saves/*` routes as the Local API. Requests that pass a `libraryId` are refused with `library_mismatch` if it isn't the served Library's. The server stays on the Library it started with: `/api/v2/library/switch` and `/api/v2/library/recent` aren't served.
+
+## Scheduled fetching
+
+A server left running fetches for its Library the way the app does, with no window:
+
+- It follows the Library's schedule in **Settings > Schedule**, fetches at start when **Fetch on Launch** is on, and goes on with a list it left unfinished.
+- It pauses fetching at the Library's storage cap and keeps its video downloader up to date.
+- The line `Scheduled fetching:` at start says whether it is on and, if not, what turned it off.
+
+What it can fetch depends on the Source:
+
+| Fetch                                                                                    | Needs                                                                                              |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| RSS feeds, Are.na channels, Pinterest feeds, YouTube and TikTok channels, mymind         | Nothing else. These run with no window at all.                                                     |
+| Sources you sign in to, such as X bookmarks or Instagram saved posts, and profile pages | A hidden window, and a sign-in kept in the server's app data. Linux with no display needs `xvfb`. |
+
+A signed-in Source is skipped until this computer has its sign-in. The server can't show a sign-in window, so sign in with Pond on that computer, using the same app data, before you start the server.
+
+When several computers open one Library, choose which of them fetches, so a Source isn't fetched twice:
+
+- On a computer with the app, turn off **Fetch on this Mac** (**Fetch on this computer** elsewhere) in **Settings > Schedule**. A server that shares that app data follows the same switch.
+- On a server with its own data folder, start it with `--no-fetch`.
 
 ## Reaching it from another computer
 

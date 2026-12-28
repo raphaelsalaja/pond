@@ -11,10 +11,16 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { hostName, isAllowedHost } from "./http/remote-guard";
 import {
   DEFAULT_SERVER_PORT,
+  fetchingLine,
   parseServerArgs,
   resolveServerToken,
   SERVER_TOKEN_ENV,
 } from "./server-mode";
+
+function fetches(argv: Array<string>): boolean | null {
+  const parsed = parseServerArgs(argv);
+  return parsed?.ok ? parsed.options.fetch : null;
+}
 
 describe("parseServerArgs", () => {
   it("ignores a launch without --server", () => {
@@ -30,6 +36,7 @@ describe("parseServerArgs", () => {
         port: DEFAULT_SERVER_PORT,
         allowedHosts: [],
         allowedOrigins: [],
+        fetch: true,
       },
     });
   });
@@ -59,8 +66,17 @@ describe("parseServerArgs", () => {
         port: 8080,
         allowedHosts: ["100.64.0.2", "pond.example.com"],
         allowedOrigins: ["https://app.example.com"],
+        fetch: true,
       },
     });
+  });
+
+  it("fetches on a schedule unless started with --no-fetch", () => {
+    expect(fetches(["Pond", "--server"])).toBe(true);
+    expect(fetches(["Pond", "--server", "--no-fetch"])).toBe(false);
+    expect(fetches(["Pond", "--server", "--no-fetch", "--port", "8080"])).toBe(
+      false,
+    );
   });
 
   it("needs --allow-host before listening on every address", () => {
@@ -159,5 +175,29 @@ describe("resolveServerToken", () => {
     expect(await resolveServerToken({}, file)).toEqual({
       error: expect.any(String),
     });
+  });
+});
+
+describe("fetchingLine", () => {
+  const on = { fetch: true, fetchOnThisDevice: true, scheduled: true };
+
+  it("says scheduled fetching is on when nothing turns it off", () => {
+    expect(fetchingLine(on)).toBe("Scheduled fetching: on");
+  });
+
+  it("names what turned scheduled fetching off, the flag first", () => {
+    expect(
+      fetchingLine({
+        fetch: false,
+        fetchOnThisDevice: false,
+        scheduled: false,
+      }),
+    ).toBe("Scheduled fetching: off (--no-fetch)");
+    expect(fetchingLine({ ...on, fetchOnThisDevice: false })).toBe(
+      "Scheduled fetching: off on this computer",
+    );
+    expect(fetchingLine({ ...on, scheduled: false })).toBe(
+      "Scheduled fetching: off in this Library's schedule",
+    );
   });
 });

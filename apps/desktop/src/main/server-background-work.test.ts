@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+import { startServerBackgroundWork } from "./server-background-work";
+import type { ServerBackgroundDeps } from "./server-background-work";
+
+function deps(overrides: Partial<ServerBackgroundDeps> = {}) {
+  const started: Array<string> = [];
+  const step = (name: string) => () => {
+    started.push(name);
+  };
+  const asyncStep = (name: string) => async () => {
+    started.push(name);
+  };
+  const all: ServerBackgroundDeps = {
+    openIndex: asyncStep("index"),
+    watchLibraryFolder: step("folder watch"),
+    recordLibrary: asyncStep("record"),
+    startQueue: step("queue"),
+    startLibraryBackgroundWork: asyncStep("library work"),
+    startScheduledFetching: asyncStep("scheduled fetching"),
+    ...overrides,
+  };
+  return { all, started };
+}
+
+describe("startServerBackgroundWork", () => {
+  it("starts scheduled fetching once the index and the queue are up", async () => {
+    const { all, started } = deps();
+    await startServerBackgroundWork({ fetch: true }, all);
+    expect(started).toEqual([
+      "index",
+      "folder watch",
+      "record",
+      "queue",
+      "library work",
+      "scheduled fetching",
+    ]);
+  });
+
+  it("leaves scheduled fetching off for a server started with --no-fetch", async () => {
+    const { all, started } = deps();
+    await startServerBackgroundWork({ fetch: false }, all);
+    expect(started).not.toContain("scheduled fetching");
+    expect(started).toContain("queue");
+  });
+
+  it("keeps going when the Library can't be recorded", async () => {
+    const { all, started } = deps({
+      recordLibrary: async () => {
+        throw new Error("read-only");
+      },
+    });
+    await startServerBackgroundWork({ fetch: true }, all);
+    expect(started).toContain("scheduled fetching");
+  });
+
+  it("starts nothing when the index can't open", async () => {
+    const { all, started } = deps({
+      openIndex: async () => {
+        throw new Error("locked");
+      },
+    });
+    await expect(
+      startServerBackgroundWork({ fetch: true }, all),
+    ).rejects.toThrow("locked");
+    expect(started).toEqual([]);
+  });
+});
