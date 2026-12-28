@@ -97,6 +97,8 @@ function fakeApi() {
       calls.push(`tags ${id} +${add.join(",")} -${remove.join(",")}`);
       const save = stored.find((entry) => entry.id === id);
       if (!save) return { ok: false, error: "No Save has that id." };
+      if (add.includes("broken")) throw new Error("IPC rejected");
+      if (add.includes("unread")) return { ok: true, save: null };
       if (add.includes("refused")) {
         return { ok: false, error: "The server didn't accept that token." };
       }
@@ -108,6 +110,12 @@ function fakeApi() {
     },
     async edit(input) {
       calls.push(JSON.stringify(input));
+      if (input.kind === "rating" && input.rating === 1) {
+        throw new Error("IPC rejected");
+      }
+      if (input.kind === "rating" && input.rating === 2) {
+        return { ok: true, save: null };
+      }
       const save = [...stored, ...trash].find((entry) => entry.id === input.id);
       if (!save) return { ok: false, error: "No Save has that id." };
       if (input.kind === "rating") save.rating = input.rating || null;
@@ -392,5 +400,70 @@ describe("Remote Library window", () => {
     expect(
       container.querySelector('[aria-label="Save Details"]'),
     ).not.toBeNull();
+  });
+
+  it("frees the tag controls and says so when the request itself fails", async () => {
+    const { api } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await act(async () => button("Harbour lights").click());
+    await settle();
+
+    await type(field("Add Tag"), "broken");
+    await submit(field("Add Tag"));
+    expect(field("Add Tag").disabled).toBe(false);
+    expect(details()?.querySelector('[role="alert"]')?.textContent).toBe(
+      "Pond couldn't send that change. Try again.",
+    );
+
+    await type(field("Add Tag"), "coast");
+    await submit(field("Add Tag"));
+    expect(tagNames()).toEqual(["coast"]);
+  });
+
+  it("shows an applied tag when the server can't be read back, and says the view may be out of date", async () => {
+    const { api } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await act(async () => button("Harbour lights").click());
+    await settle();
+
+    await type(field("Add Tag"), "unread");
+    await submit(field("Add Tag"));
+    expect(tagNames()).toEqual(["unread"]);
+    expect(details()?.querySelector('[role="alert"]')).toBeNull();
+    expect(details()?.querySelector('[role="status"]')?.textContent).toContain(
+      "Saved on the server.",
+    );
+  });
+
+  it("frees the organizing controls when a request fails, and shows an applied edit that can't be read back", async () => {
+    const { api } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await act(async () => button("Harbour lights").click());
+    await settle();
+    const star = (count: number) =>
+      details()?.querySelector<HTMLElement>(
+        `[role="radio"][aria-label="${count} ${count === 1 ? "Star" : "Stars"}"]`,
+      );
+
+    await act(async () => star(1)?.click());
+    await settle();
+    expect(details()?.querySelector('[role="alert"]')?.textContent).toBe(
+      "Pond couldn't send that change. Try again.",
+    );
+    expect(button("Move to Trash").disabled).toBe(false);
+    expect(button("Favorite").disabled).toBe(false);
+
+    await act(async () => star(2)?.click());
+    await settle();
+    expect(details()?.querySelector('[role="alert"]')).toBeNull();
+    expect(
+      details()?.querySelectorAll('[role="radio"][data-filled]'),
+    ).toHaveLength(2);
+    expect(details()?.querySelector('[role="status"]')?.textContent).toContain(
+      "Saved on the server.",
+    );
   });
 });

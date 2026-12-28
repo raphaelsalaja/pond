@@ -66,6 +66,8 @@ function fakeServer() {
     tagEdits,
     edits,
     libraryId: "lib-1",
+    /** Set to make reading a Save back time out, as a slow network would. */
+    rereadFails: false,
   };
   const createClient = (
     options: RemoteLibraryClientOptions,
@@ -120,6 +122,12 @@ function fakeServer() {
       },
       async save(id) {
         await reach();
+        if (server.rereadFails) {
+          throw new RemoteLibraryError(
+            "Pond couldn't reach it.",
+            "unreachable",
+          );
+        }
         return remoteSave(id, ["coast"]);
       },
       async editTags(edit) {
@@ -351,6 +359,39 @@ describe("remote Library session edits", () => {
       error: "The server now serves a different Library.",
     });
     expect(server.edits).toHaveLength(1);
+  });
+});
+
+describe("remote Library session edit outcomes", () => {
+  let keychain: ReturnType<typeof createKeychain>;
+
+  beforeEach(async () => {
+    userData = await mkdtemp(join(tmpdir(), "pond-remote-session-"));
+    keychain = createKeychain(keychainPort());
+  });
+
+  afterEach(async () => {
+    await rm(userData, { recursive: true, force: true });
+  });
+
+  it("reports an applied edit as applied when the Save can't be read back", async () => {
+    const { server, createClient } = fakeServer();
+    const remote = createRemoteSession({
+      store: createServerStore(keychain),
+      createClient,
+    });
+    await remote.connect({ address: "pond.lan", token: TOKEN });
+    server.rereadFails = true;
+
+    expect(
+      await remote.editTags({ id: "save-1", add: ["coast"], remove: [] }),
+    ).toEqual({ ok: true, save: null });
+    expect(await remote.edit({ kind: "trash", id: "save-1" })).toEqual({
+      ok: true,
+      save: null,
+    });
+    expect(server.tagEdits).toHaveLength(1);
+    expect(server.edits).toEqual([{ kind: "trash", id: "save-1" }]);
   });
 });
 

@@ -3,6 +3,8 @@ import type { IpcMainInvokeEvent } from "electron";
 import { messages } from "../../shared/i18n";
 import {
   REMOTE_LIBRARY_IPC,
+  REMOTE_EDIT_LIMITS_ERROR,
+  REMOTE_TAG_LIMITS_ERROR,
   RemoteConnectInputSchema,
   RemoteEditInputSchema,
   RemoteEditTagsInputSchema,
@@ -81,11 +83,15 @@ function registerHandlers(): void {
   });
   safeHandle(REMOTE_LIBRARY_IPC.editTags, (event, raw) => {
     fromWindow(event);
-    return session.editTags(RemoteEditTagsInputSchema.parse(raw));
+    const input = RemoteEditTagsInputSchema.safeParse(raw);
+    if (!input.success) return { ok: false, error: REMOTE_TAG_LIMITS_ERROR };
+    return session.editTags(input.data);
   });
   safeHandle(REMOTE_LIBRARY_IPC.edit, (event, raw) => {
     fromWindow(event);
-    return session.edit(RemoteEditInputSchema.parse(raw));
+    const input = RemoteEditInputSchema.safeParse(raw);
+    if (!input.success) return { ok: false, error: REMOTE_EDIT_LIMITS_ERROR };
+    return session.edit(input.data);
   });
   safeHandle(REMOTE_LIBRARY_IPC.folders, (event) => {
     fromWindow(event);

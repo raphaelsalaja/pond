@@ -4,7 +4,7 @@ import type { OkFailure, OkResult } from "../../shared/query-contracts-shared";
 import type {
   RemoteConnectInput,
   RemoteEdit,
-  RemoteEditTagsInput,
+  RemoteEditTags,
   RemoteFolder,
   RemoteLibraryState,
   RemoteSave,
@@ -48,6 +48,21 @@ export function linkToSave(input: string): string | null {
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;
     return url.hostname ? url.toString() : null;
   } catch {
+    return null;
+  }
+}
+
+/** Reads a Save back after an edit. A failure here must not report the edit as failed, since the server applied it. */
+async function reread(
+  remote: RemoteLibraryClient,
+  id: string,
+): Promise<RemoteSave | null> {
+  try {
+    return await remote.save(id);
+  } catch (error) {
+    if (!(error instanceof RemoteLibraryError)) {
+      log.warn("[pond remote] reading a Save back failed", error);
+    }
     return null;
   }
 }
@@ -156,22 +171,24 @@ export function createRemoteSession({
   }
 
   function editTags(
-    input: Required<RemoteEditTagsInput>,
-  ): Promise<OkResult<{ save: RemoteSave }>> {
+    input: RemoteEditTags,
+  ): Promise<OkResult<{ save: RemoteSave | null }>> {
     const libraryId = server?.libraryId;
     return run(async (remote) => {
       if (!libraryId) throw new RemoteLibraryError(NOT_CONNECTED, "response");
       await remote.editTags({ libraryId, ...input });
-      return { save: await remote.save(input.id) };
+      return { save: await reread(remote, input.id) };
     });
   }
 
-  function edit(input: RemoteEdit): Promise<OkResult<{ save: RemoteSave }>> {
+  function edit(
+    input: RemoteEdit,
+  ): Promise<OkResult<{ save: RemoteSave | null }>> {
     const libraryId = server?.libraryId;
     return run(async (remote) => {
       if (!libraryId) throw new RemoteLibraryError(NOT_CONNECTED, "response");
       await remote.edit(libraryId, input);
-      return { save: await remote.save(input.id) };
+      return { save: await reread(remote, input.id) };
     });
   }
 

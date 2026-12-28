@@ -41,6 +41,11 @@ export const RemoteEditTagsInputSchema = z
   })
   .refine((input) => input.add.length + input.remove.length > 0);
 export type RemoteEditTagsInput = z.input<typeof RemoteEditTagsInputSchema>;
+export type RemoteEditTags = z.infer<typeof RemoteEditTagsInputSchema>;
+
+/** Shown when a tag edit is outside what `RemoteEditTagsInputSchema` accepts. */
+export const REMOTE_TAG_LIMITS_ERROR =
+  "Pond can't send those tags. Use up to 100 tags of up to 200 characters each.";
 
 const RemoteIdSchema = z.string().min(1);
 const RemoteFolderListSchema = z.array(RemoteIdSchema).max(100).default([]);
@@ -73,6 +78,10 @@ export const RemoteEditInputSchema = z.discriminatedUnion("kind", [
 ]);
 export type RemoteEditInput = z.input<typeof RemoteEditInputSchema>;
 export type RemoteEdit = z.infer<typeof RemoteEditInputSchema>;
+
+/** Shown when an edit is outside what `RemoteEditInputSchema` accepts. */
+export const REMOTE_EDIT_LIMITS_ERROR =
+  "Pond can't send that change. A note holds up to 8,192 characters.";
 
 export type RemoteFolder = ApiFolder;
 
@@ -110,10 +119,18 @@ export interface RemoteLibraryApi {
   thumbnail(id: string): Promise<string | null>;
   text(id: string): Promise<OkResult<{ text: ApiSaveText }>>;
   save(url: string): Promise<OkResult<{ id: string; created: boolean }>>;
-  /** Resolves with the Save as the server holds it after the edit. */
-  editTags(input: RemoteEditTagsInput): Promise<OkResult<{ save: RemoteSave }>>;
-  /** Resolves with the Save as the server holds it after the edit, trashed or not. */
-  edit(input: RemoteEditInput): Promise<OkResult<{ save: RemoteSave }>>;
+  /**
+   * Resolves with the Save as the server holds it after the edit.
+   * `save` is null when the server applied the edit but the Save couldn't be read back.
+   */
+  editTags(
+    input: RemoteEditTagsInput,
+  ): Promise<OkResult<{ save: RemoteSave | null }>>;
+  /**
+   * Resolves with the Save as the server holds it after the edit, trashed or not.
+   * `save` is null when the server applied the edit but the Save couldn't be read back.
+   */
+  edit(input: RemoteEditInput): Promise<OkResult<{ save: RemoteSave | null }>>;
   folders(): Promise<OkResult<{ folders: Array<RemoteFolder> }>>;
   openUrl(url: string): Promise<void>;
 }

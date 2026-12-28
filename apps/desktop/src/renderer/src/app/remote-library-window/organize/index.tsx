@@ -8,6 +8,35 @@ import type {
 import { useEffect, useState } from "react";
 import styles from "./styles.module.css";
 
+const UNREAD_EDIT =
+  "Saved on the server. Pond couldn't read it back, so this may be out of date.";
+
+/** The Save as the edit leaves it, for when the server applied it but couldn't be read back. */
+function applied(save: RemoteSave, edit: RemoteEditInput): RemoteSave {
+  switch (edit.kind) {
+    case "rating":
+      return { ...save, rating: edit.rating || null };
+    case "favorite":
+      return { ...save, favorite: edit.favorite };
+    case "note":
+      return { ...save, note: edit.note };
+    case "folders": {
+      const removed = new Set(edit.remove);
+      const kept = save.folderIds.filter((id) => !removed.has(id));
+      return {
+        ...save,
+        folderIds: [
+          ...kept,
+          ...(edit.add ?? []).filter((id) => !kept.includes(id)),
+        ],
+      };
+    }
+    case "trash":
+    case "restore":
+      return save;
+  }
+}
+
 interface OrganizeProps {
   api: RemoteLibraryApi;
   save: RemoteSave;
@@ -20,6 +49,7 @@ export function Organize({ api, save, onChange, onTrash }: OrganizeProps) {
   const [folders, setFolders] = useState<Array<RemoteFolder>>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [note, setNote] = useState(save.note ?? "");
   const { id } = save;
 
@@ -37,14 +67,22 @@ export function Organize({ api, save, onChange, onTrash }: OrganizeProps) {
     if (pending) return;
     setPending(true);
     setError(null);
-    const result = await api.edit(input);
-    setPending(false);
-    if (!result.ok) {
-      setError(result.error);
-      return;
+    setNotice(null);
+    try {
+      const result = await api.edit(input);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      const next = result.save ?? applied(save, input);
+      if (input.kind === "trash") onTrash(next);
+      else onChange(next);
+      if (!result.save) setNotice(UNREAD_EDIT);
+    } catch {
+      setError("Pond couldn't send that change. Try again.");
+    } finally {
+      setPending(false);
     }
-    if (input.kind === "trash") onTrash(result.save);
-    else onChange(result.save);
   };
 
   const saveNote = () => {
@@ -117,6 +155,11 @@ export function Organize({ api, save, onChange, onTrash }: OrganizeProps) {
       {error ? (
         <p className={styles.error} role="alert">
           {error}
+        </p>
+      ) : null}
+      {notice ? (
+        <p className={styles.notice} role="status">
+          {notice}
         </p>
       ) : null}
       <Button
