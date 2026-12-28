@@ -41,6 +41,11 @@ export const RemoteEditTagsInputSchema = z
   })
   .refine((input) => input.add.length + input.remove.length > 0);
 export type RemoteEditTagsInput = z.input<typeof RemoteEditTagsInputSchema>;
+export type RemoteEditTags = z.infer<typeof RemoteEditTagsInputSchema>;
+
+/** Shown when a tag edit is outside what `RemoteEditTagsInputSchema` accepts. */
+export const REMOTE_TAG_LIMITS_ERROR =
+  "Pond can't send those tags. Use up to 100 tags of up to 200 characters each.";
 
 export interface RemoteServer {
   /** The address as Pond reaches it, such as `http://100.64.0.2:41620`. */
@@ -76,8 +81,13 @@ export interface RemoteLibraryApi {
   thumbnail(id: string): Promise<string | null>;
   text(id: string): Promise<OkResult<{ text: ApiSaveText }>>;
   save(url: string): Promise<OkResult<{ id: string; created: boolean }>>;
-  /** Resolves with the Save as the server holds it after the edit. */
-  editTags(input: RemoteEditTagsInput): Promise<OkResult<{ save: RemoteSave }>>;
+  /**
+   * Resolves with the Save as the server holds it after the edit.
+   * `save` is null when the server applied the edit but the Save couldn't be read back.
+   */
+  editTags(
+    input: RemoteEditTagsInput,
+  ): Promise<OkResult<{ save: RemoteSave | null }>>;
   openUrl(url: string): Promise<void>;
 }
 

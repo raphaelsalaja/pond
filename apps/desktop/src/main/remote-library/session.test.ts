@@ -59,7 +59,14 @@ function remoteSave(id: string, tags: Array<string>): RemoteSave {
 function fakeServer() {
   const enqueued: Array<string> = [];
   const tagEdits: Array<object> = [];
-  const server = { online: true, enqueued, tagEdits, libraryId: "lib-1" };
+  const server = {
+    online: true,
+    enqueued,
+    tagEdits,
+    libraryId: "lib-1",
+    /** Set to make reading a Save back time out, as a slow network would. */
+    rereadFails: false,
+  };
   const createClient = (
     options: RemoteLibraryClientOptions,
   ): RemoteLibraryClient => {
@@ -113,6 +120,12 @@ function fakeServer() {
       },
       async save(id) {
         await reach();
+        if (server.rereadFails) {
+          throw new RemoteLibraryError(
+            "Pond couldn't reach it.",
+            "unreachable",
+          );
+        }
         return remoteSave(id, ["coast"]);
       },
       async editTags(edit) {
@@ -270,6 +283,38 @@ describe("remote Library session tag edits", () => {
       ok: false,
       error: "The server now serves a different Library.",
     });
+    expect(server.tagEdits).toHaveLength(1);
+  });
+});
+
+describe("remote Library session tag edit outcomes", () => {
+  let keychain: ReturnType<typeof createKeychain>;
+
+  beforeEach(async () => {
+    userData = await mkdtemp(join(tmpdir(), "pond-remote-session-"));
+    keychain = createKeychain(keychainPort());
+  });
+
+  afterEach(async () => {
+    await rm(userData, { recursive: true, force: true });
+  });
+
+  async function connected() {
+    const { server, createClient } = fakeServer();
+    const remote = createRemoteSession({
+      store: createServerStore(keychain),
+      createClient,
+    });
+    await remote.connect({ address: "pond.lan", token: TOKEN });
+    return { server, remote };
+  }
+
+  it("reports an applied edit as applied when the Save can't be read back", async () => {
+    const { server, remote } = await connected();
+    server.rereadFails = true;
+    expect(
+      await remote.editTags({ id: "save-1", add: ["coast"], remove: [] }),
+    ).toEqual({ ok: true, save: null });
     expect(server.tagEdits).toHaveLength(1);
   });
 });

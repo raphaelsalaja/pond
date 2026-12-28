@@ -103,6 +103,9 @@ function Card({
   );
 }
 
+const UNREAD_EDIT =
+  "Saved on the server. Pond couldn't read it back, so this may be out of date.";
+
 /** Tags typed together, separated by commas. */
 function tagsIn(draft: string): Array<string> {
   return [
@@ -127,6 +130,7 @@ function Tags({
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const edit = async (change: {
     add?: Array<string>;
@@ -135,14 +139,34 @@ function Tags({
     if (pending) return false;
     setPending(true);
     setError(null);
-    const result = await api.editTags({ id: save.id, ...change });
-    setPending(false);
-    if (!result.ok) {
-      setError(result.error);
+    setNotice(null);
+    try {
+      const result = await api.editTags({ id: save.id, ...change });
+      if (!result.ok) {
+        setError(result.error);
+        return false;
+      }
+      if (result.save) {
+        onChange(result.save);
+        return true;
+      }
+      const removed = new Set(change.remove);
+      const kept = save.tags.filter((tag) => !removed.has(tag));
+      onChange({
+        ...save,
+        tags: [
+          ...kept,
+          ...(change.add ?? []).filter((tag) => !kept.includes(tag)),
+        ],
+      });
+      setNotice(UNREAD_EDIT);
+      return true;
+    } catch {
+      setError("Pond couldn't send that change. Try again.");
       return false;
+    } finally {
+      setPending(false);
     }
-    onChange(result.save);
-    return true;
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -187,6 +211,11 @@ function Tags({
       {error ? (
         <p className={styles.error} role="alert">
           {error}
+        </p>
+      ) : null}
+      {notice ? (
+        <p className={styles.text} role="status">
+          {notice}
         </p>
       ) : null}
     </section>

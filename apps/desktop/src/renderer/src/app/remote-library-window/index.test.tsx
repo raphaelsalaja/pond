@@ -96,6 +96,8 @@ function fakeApi() {
       calls.push(`tags ${id} +${add.join(",")} -${remove.join(",")}`);
       const save = stored.find((entry) => entry.id === id);
       if (!save) return { ok: false, error: "No Save has that id." };
+      if (add.includes("broken")) throw new Error("IPC rejected");
+      if (add.includes("unread")) return { ok: true, save: null };
       if (add.includes("refused")) {
         return { ok: false, error: "The server didn't accept that token." };
       }
@@ -268,5 +270,42 @@ describe("Remote Library window", () => {
       container.querySelector('[aria-label="Save Details"] [role="alert"]')
         ?.textContent,
     ).toBe("The server didn't accept that token.");
+  });
+
+  it("frees the tag controls and says so when the request itself fails", async () => {
+    const { api } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await act(async () => button("Harbour lights").click());
+    await settle();
+
+    await type(field("Add Tag"), "broken");
+    await submit(field("Add Tag"));
+    expect(field("Add Tag").disabled).toBe(false);
+    expect(
+      container.querySelector('[aria-label="Save Details"] [role="alert"]')
+        ?.textContent,
+    ).toBe("Pond couldn't send that change. Try again.");
+
+    await type(field("Add Tag"), "coast");
+    await submit(field("Add Tag"));
+    expect(tagNames()).toEqual(["coast"]);
+  });
+
+  it("shows an applied tag when the server can't be read back, and says the view may be out of date", async () => {
+    const { api } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await act(async () => button("Harbour lights").click());
+    await settle();
+
+    await type(field("Add Tag"), "unread");
+    await submit(field("Add Tag"));
+    const details = container.querySelector('[aria-label="Save Details"]');
+    expect(tagNames()).toEqual(["unread"]);
+    expect(details?.querySelector('[role="alert"]')).toBeNull();
+    expect(details?.querySelector('[role="status"]')?.textContent).toContain(
+      "Saved on the server.",
+    );
   });
 });
