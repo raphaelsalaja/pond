@@ -1,0 +1,81 @@
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { holderFile, holdLibrary, readHolder } from "./library-holder";
+
+/** A pid no process has: the largest a 32-bit pid can be. */
+const DEAD_PID = 2 ** 31 - 2;
+
+describe("the Library holder", () => {
+  let dir = "";
+  let file = "";
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "pond-holder-"));
+    file = holderFile({ indexesDir: dir, libraryId: "lib" });
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("names who holds the Library until it lets go", async () => {
+    const hold = await holdLibrary(file, "app");
+    if (!hold.held) throw new Error("The Library was free.");
+    expect(readHolder(file)).toMatchObject({ pid: process.pid, host: "app" });
+    hold.release();
+    expect(readHolder(file)).toBeNull();
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("refuses a second holder while the first is alive", async () => {
+    const first = await holdLibrary(file, "app");
+    const second = await holdLibrary(file, "agent");
+    expect(second).toMatchObject({ held: false, by: { host: "app" } });
+    if (first.held) first.release();
+  });
+
+  it("waits for a holder that finishes in time", async () => {
+    const first = await holdLibrary(file, "agent");
+    if (!first.held) throw new Error("The Library was free.");
+    setTimeout(first.release, 50);
+    const second = await holdLibrary(file, "agent", { waitMs: 5000 });
+    expect(second.held).toBe(true);
+    if (second.held) second.release();
+  });
+
+  it("takes over from a holder whose process has exited", async () => {
+    writeFileSync(
+      file,
+      JSON.stringify({ pid: DEAD_PID, token: "gone", host: "app" }),
+    );
+    expect(readHolder(file)).toBeNull();
+    const hold = await holdLibrary(file, "agent");
+    expect(hold.held).toBe(true);
+    if (hold.held) hold.release();
+  });
+
+  it("takes over from a file that names no holder", async () => {
+    writeFileSync(file, "not a holder");
+    const hold = await holdLibrary(file, "app");
+    expect(hold.held).toBe(true);
+    if (hold.held) hold.release();
+  });
+
+  it("lets the app take the Library from an edit that never finishes", async () => {
+    const stuck = await holdLibrary(file, "agent");
+    if (!stuck.held) throw new Error("The Library was free.");
+    const app = await holdLibrary(file, "app", { waitMs: 50, force: true });
+    expect(app.held).toBe(true);
+    expect(readHolder(file)).toMatchObject({ host: "app" });
+    /** The edit that lost the Library must not remove the app's hold when it ends. */
+    stuck.release();
+    expect(readHolder(file)).toMatchObject({ host: "app" });
+    if (app.held) app.release();
+  });
+
+  it("leaves no stray files behind", async () => {
+    const hold = await holdLibrary(file, "app");
+    await holdLibrary(file, "agent");
+    if (hold.held) hold.release();
+    const { readdirSync } = await import("node:fs");
+    expect(readdirSync(dir)).toEqual([]);
+  });
+});

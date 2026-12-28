@@ -16,7 +16,9 @@ import { registerPondFunctions } from "../../../database/pond-schema";
 import { readLibraryId } from "../../../lib/library-id";
 import { PondError } from "../../../lib/pond-error";
 import { libraryPaths, mcpPaths } from "../../../paths";
+import type { PondPaths } from "../../../paths";
 import { isProcessAlive } from "../../../single-instance";
+import { holderFile, readHolder } from "../../library-holder";
 import { pendingRequests } from "../../library-sync/publish-request";
 import { readAgentPrefs } from "../../prefs";
 import { listRecentLibraries } from "../../recent-libraries";
@@ -64,6 +66,11 @@ async function switcher() {
         open: active,
         available: available && !!current,
         indexed,
+        /** What is editing the Library on this computer right now: Pond's window, `Pond --server`, or an agent. */
+        heldBy: id
+          ? (readHolder(holderFile({ indexesDir, libraryId: id }))?.host ??
+            null)
+          : null,
         lastOpened,
       },
     };
@@ -118,7 +125,7 @@ function discard(index: string, snapshot: Snapshot) {
   if (!snapshot.readers) rmSync(snapshot.dir, { recursive: true, force: true });
 }
 
-async function selectLibrary(id: string) {
+export async function selectLibrary(id: string) {
   const matches = (await switcher()).filter(({ info }) => info.id === id);
   if (matches.length > 1)
     return failure(
@@ -208,24 +215,7 @@ export async function readLibrary(
     );
   const paths = libraryPaths(appData, path, id);
   const wal = index + "-wal";
-  const dbStat = statSync(index, { throwIfNoEntry: false });
-  const walStat = statSync(wal, { throwIfNoEntry: false });
-  const lastWrite = Math.max(
-    dbStat?.mtimeMs ?? 0,
-    walStat?.size ? walStat.mtimeMs : 0,
-  );
-  const version = JSON.stringify([
-    dbStat?.size,
-    dbStat?.mtimeMs,
-    walStat?.size,
-    walStat?.mtimeMs,
-  ]);
-  const stale =
-    !dbStat?.size ||
-    [path, paths.savesDir, paths.trashDir, paths.libraryMetadata].some(
-      (file) =>
-        (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0) > lastWrite,
-    );
+  const { dbStat, walStat, version, stale } = indexState(index, paths);
   if (snapshot && (stale || snapshot.version !== version)) {
     discard(index, snapshot);
     snapshot = undefined;
@@ -243,7 +233,7 @@ export async function readLibrary(
       if (walStat?.size)
         copyFileSync(wal, copy + "-wal", constants.COPYFILE_FICLONE);
       if (
-        statSync(index).ctimeMs !== dbStat.ctimeMs ||
+        statSync(index).ctimeMs !== dbStat?.ctimeMs ||
         statSync(wal, { throwIfNoEntry: false })?.ctimeMs !== walStat?.ctimeMs
       ) {
         rmSync(dir, { recursive: true, force: true });
@@ -284,9 +274,46 @@ export async function readLibrary(
   }
 }
 
-function staleIndex() {
-  return failure(
-    "library_index_stale",
-    "The local index may be out of date. Open this Library in Pond on this computer to pick up changes from another computer.",
+/**
+ * Whether the Library folder changed after the index was last written, as it does when
+ * another computer's edits arrive, and a fingerprint of the index files.
+ */
+export function indexState(
+  index: string,
+  paths: Pick<
+    PondPaths,
+    "libraryRoot" | "savesDir" | "trashDir" | "libraryMetadata"
+  >,
+) {
+  const dbStat = statSync(index, { throwIfNoEntry: false });
+  const walStat = statSync(index + "-wal", { throwIfNoEntry: false });
+  const lastWrite = Math.max(
+    dbStat?.mtimeMs ?? 0,
+    walStat?.size ? walStat.mtimeMs : 0,
   );
+  const version = JSON.stringify([
+    dbStat?.size,
+    dbStat?.mtimeMs,
+    walStat?.size,
+    walStat?.mtimeMs,
+  ]);
+  const stale =
+    !dbStat?.size ||
+    [
+      paths.libraryRoot,
+      paths.savesDir,
+      paths.trashDir,
+      paths.libraryMetadata,
+    ].some(
+      (file) =>
+        (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0) > lastWrite,
+    );
+  return { dbStat, walStat, version, stale };
+}
+
+export const STALE_INDEX =
+  "The local index may be out of date. Open this Library in Pond on this computer to pick up changes from another computer.";
+
+function staleIndex() {
+  return failure("library_index_stale", STALE_INDEX);
 }

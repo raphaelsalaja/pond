@@ -25,7 +25,8 @@ import type { OperationPorts } from "./rpc";
 
 const LARGE_SELECTION = 100;
 
-function libraryOperations() {
+/** The operations an MCP client may run: the ones whose effect on the Library Pond can count and review. */
+export function libraryOperations() {
   return pondOperationCatalog().operations.flatMap(
     (entry): Array<PondOperation> => {
       switch (entry.libraryEffect) {

@@ -3,6 +3,7 @@ import { ApiOperationRequestSchema } from "@pond/schema/api";
 import type { ApiOperationRequest } from "@pond/schema/api";
 import type { NativeOperationRun } from "@pond/schema/native";
 import { z } from "zod";
+import { mcpPaths } from "../../../paths";
 import type { McpAccessGroup } from "../mcp-access";
 import { summarizeOperationResult } from "../operations";
 import {
@@ -11,9 +12,10 @@ import {
   runPondOperation,
 } from "./app-client";
 import type { PondReply } from "./app-client";
+import { directRuntime } from "./direct-operations";
 import { accessError, errorResult, structuredResult } from "./results";
 
-/** The `--mcp` process reaches the Library's operations only through the running app. */
+/** Where a Library's operations run: in the running app for the selected Library, in this process for any other. */
 export interface OperationRuntime {
   denied: (group: McpAccessGroup) => Promise<string | null>;
   list: () => Promise<PondReply>;
@@ -27,6 +29,24 @@ const pondRuntime: OperationRuntime = {
   preview: previewPondOperation,
   run: runPondOperation,
 };
+
+/** The app holds the selected Library, its Undo history and its windows. Any other Library has no window to ask. */
+async function libraryRuntime(library?: string): Promise<OperationRuntime> {
+  if (library === undefined) return pondRuntime;
+  /** Follows a switch in the app first, so the selected Library is the one the app has now. */
+  await accessError("switcher");
+  return library === mcpPaths().libraryId
+    ? pondRuntime
+    : directRuntime(library);
+}
+
+const library = z
+  .string()
+  .min(1)
+  .optional()
+  .describe(
+    "Library id from list_libraries. Omit to use the selected Library. In another Library, Pond organizes Saves without opening it; saving links there goes through the save tool.",
+  );
 
 const CatalogSchema = z.array(
   z.object({
@@ -48,6 +68,7 @@ const PreviewSchema = z.object({
 });
 
 const listInput = z.object({
+  library,
   query: z
     .string()
     .optional()
@@ -63,6 +84,7 @@ const listInput = z.object({
 });
 
 const readInput = z.strictObject({
+  library,
   operation: z
     .string()
     .min(1)
@@ -175,7 +197,7 @@ function matches(entry: CatalogEntry, terms: Array<string>): boolean {
 
 export function registerOperationTools(
   server: McpServer,
-  runtime: OperationRuntime = pondRuntime,
+  runtimeFor: (library?: string) => Promise<OperationRuntime> = libraryRuntime,
 ): void {
   server.registerTool(
     "list_operations",
@@ -190,7 +212,8 @@ export function registerOperationTools(
         openWorldHint: false,
       },
     },
-    async ({ query, operation, offset = 0, limit = 40 }) => {
+    async ({ library, query, operation, offset = 0, limit = 40 }) => {
+      const runtime = await runtimeFor(library);
       const denied = await runtime.denied("search");
       if (denied) return errorResult(denied);
       const read = await readCatalog(runtime);
@@ -235,7 +258,8 @@ export function registerOperationTools(
         openWorldHint: false,
       },
     },
-    async ({ operation, arguments: args = {} }) => {
+    async ({ library, operation, arguments: args = {} }) => {
+      const runtime = await runtimeFor(library);
       const found = await findOperation(runtime, operation);
       if ("result" in found) return found.result;
       const request = ApiOperationRequestSchema.parse({
@@ -267,12 +291,14 @@ export function registerOperationTools(
       },
     },
     async ({
+      library,
       operation,
       arguments: args = {},
       dryRun,
       effectsDigest,
       expectedCount,
     }) => {
+      const runtime = await runtimeFor(library);
       const found = await findOperation(runtime, operation);
       if ("result" in found) return found.result;
       const { entry } = found;
@@ -313,6 +339,12 @@ export function registerOperationTools(
       }
       const { count, largeSelection, token, libraryId, expiresAt } =
         preview.data;
+      if (library !== undefined && libraryId !== library) {
+        return structuredResult({
+          error: "The selected Library changed. Try again.",
+          reason: "library_mismatch",
+        });
+      }
       const mismatch = expectedCount !== undefined && expectedCount !== count;
       if (!dryRun && !largeSelection && !mismatch) {
         return replyResult(

@@ -66,9 +66,17 @@ const ResultSchema = z.object({
   isError: z.boolean().optional(),
 });
 
-async function callTool(pond: FakePond, name: string, args: JsonObject) {
+async function callTool(
+  pond: FakePond,
+  name: string,
+  args: JsonObject,
+  asked: Array<string | undefined> = [],
+) {
   const server = new McpServer({ name: "test", version: "0.0.0" });
-  registerOperationTools(server, pond);
+  registerOperationTools(server, async (library) => {
+    asked.push(library);
+    return pond;
+  });
   const [peer, transport] = InMemoryTransport.createLinkedPair();
   await server.connect(transport);
   const replies = new Map<number, (result: JsonValue) => void>();
@@ -107,18 +115,34 @@ async function callTool(pond: FakePond, name: string, args: JsonObject) {
 }
 
 describe("operation tools", () => {
-  it("rejects a Library selector before dispatching an operation", async () => {
+  it("runs each operation where its Library selector points", async () => {
     const pond = new FakePond();
-    for (const [name, operation] of [
-      ["run_operation", "tags.delete"],
-      ["run_read_operation", "tags.list"],
-    ] as const) {
-      const result = await callTool(pond, name, { operation, library: "B" });
-      expect(result.isError).toBe(true);
-      expect(result.body).toContain("library");
-    }
+    const asked: Array<string | undefined> = [];
+    await callTool(pond, "list_operations", { library: "lib1" }, asked);
+    await callTool(
+      pond,
+      "run_read_operation",
+      { operation: "tags.list", library: "lib1" },
+      asked,
+    );
+    await callTool(
+      pond,
+      "run_operation",
+      { operation: "tags.delete", library: "lib1" },
+      asked,
+    );
+    await callTool(pond, "run_operation", { operation: "tags.delete" }, asked);
+    expect(asked).toEqual(["lib1", "lib1", "lib1", undefined]);
+    expect(pond.runs).toHaveLength(3);
+  });
+  it("changes nothing when the app has moved to another Library than the one named", async () => {
+    const pond = new FakePond();
+    const { body } = await callTool(pond, "run_operation", {
+      operation: "tags.delete",
+      library: "B",
+    });
+    expect(body).toMatchObject({ reason: "library_mismatch" });
     expect(pond.runs).toEqual([]);
-    expect(pond.previews).toEqual([]);
   });
   it("lists operations matching every word", async () => {
     const { body } = await callTool(new FakePond(), "list_operations", {

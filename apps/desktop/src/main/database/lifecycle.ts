@@ -5,6 +5,8 @@ import { recoverBatchJournal } from "../core/batch-journal";
 import { syncDeletedSources } from "../core/deleted-sources-bundle";
 import { dismissalsFile, readDismissals } from "../core/duplicates/dismissals";
 import { backfillFontActivationIndex } from "../core/font-activation";
+import { holderFile, holdLibrary } from "../core/library-holder";
+import type { LibraryHost } from "../core/library-holder";
 import { hydrateOrganizationBundle } from "../core/organization-bundle";
 import { syncSeparateRelations } from "../core/relations/save-relations";
 import { trimSyncActions } from "../core/sync-actions-ring";
@@ -14,6 +16,7 @@ import { readOrCreateLibraryId } from "../lib/library-id";
 import { pinOpenLibrary } from "../lib/library-placement";
 import { labelWork } from "../lib/main-thread-work";
 import { resolvePaths } from "../paths";
+import type { PondPaths } from "../paths";
 import { markStartup } from "../startup-timing";
 import { GLOBAL_CACHE_KIB, openSqlite, wrapSqlite } from "./client";
 import type { Db } from "./client";
@@ -48,36 +51,62 @@ export async function getDb(): Promise<Db> {
   return pondDbInflight;
 }
 
-async function openPondDb(): Promise<Db> {
-  await new Promise<void>((resolve) => {
-    setImmediate(resolve);
-  });
+/** How long the app waits for an agent's edit on the Library it is opening, before taking the Library anyway. */
+const HOLDER_WAIT_MS = 15_000;
 
-  const paths = resolvePaths();
-  log.info("[pond db] opening pond index", paths.indexDb);
+let host: LibraryHost = "agent";
+let releaseHolder: (() => void) | null = null;
 
+/**
+ * The app's window and `Pond --server` keep the Library they open, so every other
+ * process on this computer hands its edits to them. An agent's MCP server only
+ * visits: it holds a Library for the length of one edit.
+ */
+export function setLibraryHost(value: LibraryHost): void {
+  host = value;
+}
+
+export interface OpenedIndex {
+  db: Db;
+  vectorEnabled: boolean;
+}
+
+/**
+ * Opens one Library's index and brings it up to date with the Library folder.
+ * It touches no state of the open Library, so a process can open a second Library beside it.
+ * `recover` finishes or undoes writes that stopped halfway. Only the process that holds the
+ * Library may: for anyone else, a journal on disk can be the holder's write in progress.
+ */
+export async function openLibraryIndex(
+  paths: PondPaths,
+  options: { recover: boolean; compact?: boolean },
+): Promise<OpenedIndex> {
   readOrCreateLibraryId(paths.libraryRoot);
   const sqlite = openSqlite(paths.indexDb);
-  try {
-    const reclaimed = reclaimFreePages(sqlite);
-    if (reclaimed > 0)
-      log.info("[pond db] compacted pond index", { reclaimed });
-  } catch (error) {
-    log.warn("[pond db] compacting pond index failed", error);
+  if (options.compact) {
+    try {
+      const reclaimed = reclaimFreePages(sqlite);
+      if (reclaimed > 0)
+        log.info("[pond db] compacted pond index", { reclaimed });
+    } catch (error) {
+      log.warn("[pond db] compacting pond index failed", error);
+    }
   }
   let vectorEnabled: boolean;
   let opened: Db;
   try {
     vectorEnabled = initializePondSchema(sqlite);
     opened = wrapSqlite(sqlite);
-    await recoverBatchJournal(
-      paths.libraryRoot,
-      (batchId) =>
-        sqlite
-          .prepare("SELECT 1 FROM mutation_commits WHERE batch_id = ?")
-          .get(batchId) !== undefined,
-    );
-    sqlite.exec("DELETE FROM mutation_commits");
+    if (options.recover) {
+      await recoverBatchJournal(
+        paths.libraryRoot,
+        (batchId) =>
+          sqlite
+            .prepare("SELECT 1 FROM mutation_commits WHERE batch_id = ?")
+            .get(batchId) !== undefined,
+      );
+      sqlite.exec("DELETE FROM mutation_commits");
+    }
     hydrateOrganizationBundle(opened, paths.libraryRoot);
     try {
       hydrateTagsBundle(opened, paths.libraryRoot, paths.backupDir);
@@ -98,13 +127,44 @@ async function openPondDb(): Promise<Db> {
     /** Only Duplicates reads these rows, and it refreshes them before each scan. */
     log.warn("[pond db] indexing Keep Separate pairs failed", error);
   }
-  cachedPond = opened;
+  return { db: opened, vectorEnabled };
+}
+
+async function openPondDb(): Promise<Db> {
+  await new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
+
+  const paths = resolvePaths();
+  log.info("[pond db] opening pond index", paths.indexDb);
+
+  const keeps = host !== "agent";
+  const hold = await holdLibrary(
+    holderFile(paths),
+    host,
+    keeps ? { waitMs: HOLDER_WAIT_MS, force: true } : {},
+  );
+  let opened: OpenedIndex;
+  try {
+    opened = await openLibraryIndex(paths, {
+      recover: hold.held,
+      compact: true,
+    });
+  } catch (error) {
+    if (hold.held) hold.release();
+    throw error;
+  }
+  if (hold.held) {
+    if (keeps) releaseHolder = hold.release;
+    else hold.release();
+  }
+  cachedPond = opened.db;
   markStartup("index-open");
 
   ensureLibraryMetadata();
   pinOpenLibrary(paths.libraryRoot, paths.libraryId);
 
-  scheduleDataMigrations(sqlite, vectorEnabled);
+  scheduleDataMigrations(opened.db.$raw, opened.vectorEnabled);
 
   return cachedPond;
 }
@@ -186,6 +246,8 @@ export function closeDb(): void {
     }
     cachedPond = null;
   }
+  releaseHolder?.();
+  releaseHolder = null;
 }
 
 function ensureLibraryMetadata(): void {
