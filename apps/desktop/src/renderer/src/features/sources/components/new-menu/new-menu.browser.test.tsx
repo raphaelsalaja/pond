@@ -10,7 +10,12 @@ import { watchFlow } from "@/features/sources/state/watch-flow";
 import { bridge } from "@/shared/test/pond-bridge";
 import { NewSourceMenu } from ".";
 
-const labels = ["New Source", "New Watch", "New Folder"];
+const labels = [
+  "New Source",
+  "New Watch",
+  "New Folder",
+  "New Folder From Link",
+];
 
 describe("new source menu", () => {
   let host: HTMLDivElement;

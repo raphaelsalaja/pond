@@ -1,8 +1,10 @@
 import type { WatchedFolder } from "@pond/schema/db";
 import { describe, expect, it } from "vitest";
 import {
+  addRemoteFolder,
   addWatchedFolder,
   moveWatchedFolder,
+  nameRemoteFolder,
   removeWatchedFolder,
   updateWatchedFolder,
 } from "./watched-folders";
@@ -174,5 +176,74 @@ describe("removeWatchedFolder", () => {
     );
     expect(edit.folders).toEqual([screenshots]);
     expect(edit.result).toBe(true);
+  });
+});
+
+const albumLink = {
+  target: {
+    kind: "icloud-album" as const,
+    album: "0a1B2c3D4e5F6g7H8i9J0k1L2",
+    legacy: false,
+  },
+  url: "https://photos.icloud.com/shared/album/0a1B2c3D4e5F6g7H8i9J0k1L2",
+};
+
+describe("folders from a link", () => {
+  it("adds an album with its link as the path and its name as read", () => {
+    const edit = addRemoteFolder([inspiration], albumLink, "Screenshots", {
+      makeId: () => "folder-album",
+    });
+
+    expect(edit.result).toEqual({
+      ok: true,
+      id: "folder-album",
+      path: albumLink.url,
+    });
+    expect(edit.folders.at(-1)).toEqual({
+      id: "folder-album",
+      path: albumLink.url,
+      enabled: true,
+      mode: "copy",
+      label: null,
+      remote: { ...albumLink.target, name: "Screenshots" },
+    });
+  });
+
+  it("adds nothing for an album already watched", () => {
+    const { folders } = addRemoteFolder([], albumLink, null);
+    const again = addRemoteFolder(folders, albumLink, "Renamed");
+
+    expect(again.result).toMatchObject({ ok: false, reason: "watched" });
+    expect(again.folders).toBe(folders);
+  });
+
+  it("doesn't count an album's link as a folder on disk", () => {
+    const { folders } = addRemoteFolder([], albumLink, null);
+
+    expect(addWatchedFolder(folders, "/Users/me/Desktop").result.ok).toBe(true);
+  });
+
+  it("keeps an album on its link when asked to change folder", () => {
+    const { folders, result } = addRemoteFolder([], albumLink, null);
+    if (!result.ok) throw new Error("Album was not added");
+
+    const moved = moveWatchedFolder(folders, result.id, "/Users/me/Desktop");
+
+    expect(moved.result).toEqual({ ok: false, reason: "missing" });
+    expect(moved.folders).toBe(folders);
+  });
+
+  it("keeps the name an album was last read with", () => {
+    const { folders, result } = addRemoteFolder([], albumLink, "Old");
+    if (!result.ok) throw new Error("Album was not added");
+
+    const renamed = nameRemoteFolder(folders, result.id, "New");
+    expect(renamed.folders[0]?.remote?.name).toBe("New");
+    expect(nameRemoteFolder(renamed.folders, result.id, "New").result).toBe(
+      false,
+    );
+    expect(nameRemoteFolder(renamed.folders, result.id, null).result).toBe(
+      false,
+    );
   });
 });

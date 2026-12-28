@@ -49,7 +49,12 @@ function aliases(ref: AccountRef): Array<string> {
 }
 
 interface WatchedFolderPrefs {
-  folders?: ReadonlyArray<{ id: string; path: string; label: string | null }>;
+  folders?: ReadonlyArray<{
+    id: string;
+    path: string;
+    label: string | null;
+    remote?: { name: string | null } | undefined;
+  }>;
 }
 
 function folderName(path: string): string {
@@ -116,7 +121,10 @@ export function accountRefsFromSync(
     refs.push({
       id: folder.id,
       source: "local",
-      handle: folderName(folder.path),
+      /** A folder from a link has that link as its path, so its name is the one it was read with. */
+      handle: folder.remote
+        ? (folder.remote.name ?? "")
+        : folderName(folder.path),
       label: folder.label,
       folder: true,
     });

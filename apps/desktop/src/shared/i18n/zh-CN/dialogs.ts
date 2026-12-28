@@ -36,6 +36,8 @@ export const dialogs = {
   importFilesTitle: "导入文件",
   importFoldersTitle: "导入文件夹",
   watchFolderPrompt: "选择要监视的文件夹",
+  googleSignedInMessage: "Pond 已登录 Google。你可以关闭此标签页。",
+  googleSignInStoppedMessage: "Google 登录未完成。请返回 Pond 重试。",
   openWithTitle: "打开方式",
 
   linkedLibraryCaption: "打开链接所属的资源库",

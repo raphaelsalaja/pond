@@ -342,6 +342,28 @@ const system = z.object({
   dockVisibility: z.enum(["automatic", "always"]).catch("automatic"),
 });
 
+/**
+ * Where a folder that isn't on this computer gets its files: an iCloud Shared
+ * Album open to anyone with its link, or a Google Drive folder Pond signs in to read.
+ */
+export const RemoteFolderSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("icloud-album"),
+    album: z.string().min(1),
+    /** An album from before iOS 27, which Apple serves from other servers. */
+    legacy: z.boolean().catch(false),
+    /** The album's name when Pond last read it. */
+    name: z.string().nullable().catch(null),
+  }),
+  z.object({
+    kind: z.literal("google-drive"),
+    folder: z.string().min(1),
+    name: z.string().nullable().catch(null),
+  }),
+]);
+
+export type RemoteFolder = z.infer<typeof RemoteFolderSchema>;
+
 export const WatchedFolderSchema = z.object({
   /** Stays the same for the folder's life, so rules and history can point at it. */
   id: z.string().min(1),
@@ -350,6 +372,8 @@ export const WatchedFolderSchema = z.object({
   mode: z.enum(["copy", "move"]).catch("copy"),
   /** The nickname shown in place of the folder's name. */
   label: z.string().trim().min(1).max(80).nullable().catch(null),
+  /** Set on a folder added from a link. Its `path` is then that link, not a folder on disk. */
+  remote: RemoteFolderSchema.optional().catch(undefined),
 });
 
 export type WatchedFolder = z.infer<typeof WatchedFolderSchema>;

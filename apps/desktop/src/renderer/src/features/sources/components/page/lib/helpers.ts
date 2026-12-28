@@ -5,7 +5,10 @@ import { watchSourceName } from "@shared/watch-source";
 import { cardModel } from "@/features/sources/components/sync-monitor/lib/helpers";
 import type { CardModel } from "@/features/sources/components/sync-monitor/lib/helpers";
 import type { AccountRow } from "@/features/sources/hooks/use-accounts";
-import { watchedFolderTitle } from "@/features/sources/hooks/use-watched-folder";
+import {
+  remoteFolderService,
+  watchedFolderTitle,
+} from "@/features/sources/hooks/use-watched-folder";
 import type { WatchedFolderStatus } from "@/features/sources/hooks/use-watched-folder";
 import type { WatchRow } from "@/features/sources/hooks/use-watches";
 import { continuesLabel } from "@/features/sources/lib/continuation";
@@ -71,7 +74,11 @@ function typeLabel(entry: RemoteSourceEntry): string {
 export function toFolderTableRow(status: WatchedFolderStatus): SourceTableRow {
   const imported = status.history.filter((item) => item.ok);
   const lastMs = imported[0]?.at ?? status.history[0]?.at ?? null;
-  const statusId: SourceStatusId = status.enabled ? "active" : "paused";
+  const statusId: SourceStatusId = !status.enabled
+    ? "paused"
+    : status.problem
+      ? "failed"
+      : "active";
   return {
     id: `folder:${status.id}`,
     kind: "folder",
@@ -84,8 +91,13 @@ export function toFolderTableRow(status: WatchedFolderStatus): SourceTableRow {
     lastSyncedMs: lastMs ?? Number.NEGATIVE_INFINITY,
     statusId,
     statusLabel: sourceStatusLabel(statusId),
-    sourceLabel: t("localLabel"),
-    kindLabel: t("kindFolderLabel"),
+    sourceLabel: status.remote
+      ? remoteFolderService(status.remote.kind)
+      : t("localLabel"),
+    kindLabel:
+      status.remote?.kind === "icloud-album"
+        ? t("kindAlbumLabel")
+        : t("kindFolderLabel"),
     model: cardModel(undefined),
     entry: { kind: "folder", row: status },
   };

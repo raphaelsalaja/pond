@@ -36,6 +36,10 @@ export const dialogs = {
   importFilesTitle: "파일 가져오기",
   importFoldersTitle: "폴더 가져오기",
   watchFolderPrompt: "감시할 폴더를 선택하세요",
+  googleSignedInMessage:
+    "Pond가 Google에 로그인했습니다. 이 탭을 닫아도 됩니다.",
+  googleSignInStoppedMessage:
+    "Google 로그인이 완료되지 않았습니다. Pond로 돌아가 다시 시도하세요.",
   openWithTitle: "다음으로 열기",
 
   linkedLibraryCaption: "연결된 라이브러리 열기",

@@ -5,12 +5,23 @@ import { LEGACY_WATCHED_FOLDER_ID } from "@pond/schema/db";
 import type { WatchedFolder } from "@pond/schema/db";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createAutoImport } from "./auto-import-runtime";
-import { addWatchedFolder, removeWatchedFolder } from "./watched-folders";
+import { RemoteFolderError } from "./remote-folders/types";
+import {
+  addRemoteFolder,
+  addWatchedFolder,
+  removeWatchedFolder,
+} from "./watched-folders";
 
 let root = "";
 let folders: ReadonlyArray<WatchedFolder> = [];
 let imported: Array<string> = [];
 let owners: Array<string> = [];
+let album: { name: string; files: Array<string> } | RemoteFolderError = {
+  name: "Screenshots",
+  files: [],
+};
+
+let stuck = new Set<string>();
 
 const autoImport = createAutoImport({
   libraryRoot: () => join(root, "library"),
@@ -26,7 +37,43 @@ const autoImport = createAutoImport({
   },
   async trash() {},
   async imported() {},
+  /** A file named in `stuck` starts arriving and never ends, as on a connection that hangs. */
+  remoteFetch: async (url) =>
+    new Response(
+      stuck.has(basename(url))
+        ? new ReadableStream({ start() {} })
+        : basename(url),
+    ),
+  remoteClient: () => ({
+    async describe() {
+      return { name: null };
+    },
+    async list() {
+      if (album instanceof RemoteFolderError) throw album;
+      return {
+        name: album.name,
+        items: album.files.map((contents) => ({
+          id: contents,
+          version: "1",
+          name: `${contents}.txt`,
+          download: async () => ({
+            url: `https://files.example/${contents}`,
+            hosts: /^files\.example$/,
+          }),
+        })),
+      };
+    },
+  }),
 });
+
+const albumLink = {
+  target: {
+    kind: "icloud-album" as const,
+    album: "0a1B2c3D4e5F6g7H8i9J0k1L2",
+    legacy: false,
+  },
+  url: "https://photos.icloud.com/shared/album/0a1B2c3D4e5F6g7H8i9J0k1L2",
+};
 
 async function folderWith(name: string, file: string, contents: string) {
   const directory = join(root, name);
@@ -41,6 +88,8 @@ beforeEach(async () => {
   folders = [];
   imported = [];
   owners = [];
+  album = { name: "Screenshots", files: [] };
+  stuck = new Set();
 });
 
 afterEach(async () => {
@@ -240,4 +289,61 @@ it("watches once when started twice at the same moment", async () => {
   expect(vi.getTimerCount()).toBe(1);
   await autoImport.stop();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it("imports an album added from a link beside a folder on disk", async () => {
+  const inspiration = await folderWith("Inspiration", "moodboard.txt", "mood");
+  album = { name: "Phone", files: ["shot-1", "shot-2"] };
+  vi.useFakeTimers({ toFake: ["Date"] });
+
+  await autoImport.edit((current) => addWatchedFolder(current, inspiration));
+  const added = await autoImport.edit((current) =>
+    addRemoteFolder(current, albumLink, null),
+  );
+  if (!added.ok) throw new Error("Album was not added");
+
+  vi.setSystemTime(Date.now() + 5000);
+  await vi.waitFor(
+    async () => {
+      const status = await autoImport.status();
+      expect(
+        status.folders.map((folder) =>
+          folder.history.map((entry) => entry.name).toSorted(),
+        ),
+      ).toEqual([["moodboard.txt"], ["shot-1.txt", "shot-2.txt"]]);
+      expect(status.folders[1]?.remote?.name).toBe("Phone");
+    },
+    { timeout: 8000 },
+  );
+  expect(imported.toSorted()).toEqual(["mood", "shot-1", "shot-2"]);
+  expect(owners).toContain(`shot-1:${added.id}`);
+  const [, remote] = (await autoImport.status()).folders;
+  expect(remote?.checkedAt).toBeTypeOf("number");
+  expect(remote?.problem).toBeUndefined();
+});
+
+it("reports why an album can't be read", async () => {
+  album = new RemoteFolderError("not-public");
+
+  await autoImport.edit((current) => addRemoteFolder(current, albumLink, null));
+
+  await vi.waitFor(async () =>
+    expect((await autoImport.status()).folders[0]?.problem).toBe("not-public"),
+  );
+  expect(imported).toEqual([]);
+});
+
+it("keeps importing from disk, and stops at once, while an album's file hangs", async () => {
+  const inspiration = await folderWith("Inspiration", "moodboard.txt", "mood");
+  album = { name: "Phone", files: ["video"] };
+  stuck.add("video");
+
+  await autoImport.edit((current) => addRemoteFolder(current, albumLink, null));
+  await autoImport.edit((current) => addWatchedFolder(current, inspiration));
+
+  await vi.waitFor(() => expect(imported).toEqual(["mood"]), { timeout: 8000 });
+
+  /** Stopping ends the download rather than waiting for it, or this test would never finish. */
+  await autoImport.stop();
+  expect(imported).toEqual(["mood"]);
 });

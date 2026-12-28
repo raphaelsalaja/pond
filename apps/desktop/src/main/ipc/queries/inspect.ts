@@ -1,15 +1,27 @@
 import { existsSync } from "node:fs";
+import { join } from "node:path";
+import log from "electron-log/main.js";
 import { z } from "zod";
 import { messages } from "../../../shared/i18n";
 import type { QueryResult } from "../../../shared/query-contracts";
-import { autoImportStatus, editWatchedFolders } from "../../core/auto-import";
+import { parseRemoteFolderLink } from "../../../shared/remote-folder-link";
+import {
+  autoImportStatus,
+  editWatchedFolders,
+  startAutoImport,
+} from "../../core/auto-import";
 import { saveCropCopy } from "../../core/crop-copy";
 import { applyImageTransformToFile } from "../../core/image-transform";
 import { getPrefs } from "../../core/prefs";
+import { googleAuth, remoteFolderClient } from "../../core/remote-folders";
+import { createLinkFolders } from "../../core/remote-folders/link-folders";
+import {
+  forgetGivenUp,
+  REMOTE_CHECKPOINT_FILE,
+} from "../../core/remote-folders/worker";
 import {
   addWatchedFolder,
   moveWatchedFolder,
-  removeWatchedFolder,
   updateWatchedFolder,
 } from "../../core/watched-folders";
 import { probeVideoDims } from "../../lib/video-dims";
@@ -19,6 +31,17 @@ import { query } from "./params";
 import type { QueryHandlerMap } from "./params";
 
 const t = messages("dialogs");
+
+const linkFolders = createLinkFolders({
+  auth: googleAuth,
+  client: remoteFolderClient,
+  readFolders: async () => (await getPrefs()).autoImport.folders,
+  edit: editWatchedFolders,
+  forgetGivenUp: (key) =>
+    forgetGivenUp(join(libraryRoot(), REMOTE_CHECKPOINT_FILE), key),
+  restart: startAutoImport,
+  warn: (message, cause) => log.warn(message, cause),
+});
 
 export const inspectQueries = {
   "saves.cropAsCopy": query(
@@ -68,7 +91,22 @@ export const inspectQueries = {
     }),
     applyImageTransformToFile,
   ),
-  "autoImport.status": () => autoImportStatus(),
+  "autoImport.status": async () => ({
+    ...(await autoImportStatus()),
+    googleDrive: googleAuth.available(),
+  }),
+
+  "autoImport.addLink": query(
+    z.object({ link: z.string().max(2000) }),
+    ({ link }) => linkFolders.add(link),
+  ),
+
+  "autoImport.cancelLink": async () => {
+    linkFolders.cancelAdd();
+    return { ok: true };
+  },
+
+  "autoImport.signIn": () => linkFolders.signIn(),
 
   "autoImport.set": query(
     z.object({
@@ -93,14 +131,8 @@ export const inspectQueries = {
     },
   ),
 
-  "autoImport.remove": query(
-    z.object({ id: z.string().min(1) }),
-    async ({ id }): Promise<QueryResult<"autoImport.remove">> => {
-      const found = await editWatchedFolders((folders) =>
-        removeWatchedFolder(folders, id),
-      );
-      return found ? { ok: true } : { ok: false, reason: "missing" };
-    },
+  "autoImport.remove": query(z.object({ id: z.string().min(1) }), ({ id }) =>
+    linkFolders.remove(id),
   ),
 
   "autoImport.pickFolder": query(
@@ -135,6 +167,14 @@ export const inspectQueries = {
       const folder = (await getPrefs()).autoImport.folders.find(
         (item) => item.id === id,
       );
+      if (folder?.remote) {
+        /** Only a link Pond itself wrote is opened. */
+        const link = parseRemoteFolderLink(folder.path);
+        if (!link) return { ok: false, reason: "missing" };
+        const { shell } = await import("electron");
+        await shell.openExternal(link.url);
+        return { ok: true };
+      }
       if (!folder || !existsSync(folder.path)) {
         return { ok: false, reason: "missing" };
       }

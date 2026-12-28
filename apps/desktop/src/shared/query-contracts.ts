@@ -330,6 +330,8 @@ export interface QueryInputs
   "autoImport.remove": { id: string };
   "autoImport.pickFolder": { id?: string };
   "autoImport.reveal": { id: string };
+  /** A link to an iCloud Shared Album or a Google Drive folder. */
+  "autoImport.addLink": { link: string };
   "library.createAt": { path: string; name: string };
   "library.identity.update": {
     name?: string;
@@ -455,6 +457,8 @@ export interface QueryInputs
   "window.applyPrefs": EmptyInput;
   "system.applyPrefs": EmptyInput;
   "autoImport.status": EmptyInput;
+  "autoImport.signIn": EmptyInput;
+  "autoImport.cancelLink": EmptyInput;
   "pipeline.status": EmptyInput;
   "pipeline.inflight": EmptyInput;
   "savedViews.list": EmptyInput;

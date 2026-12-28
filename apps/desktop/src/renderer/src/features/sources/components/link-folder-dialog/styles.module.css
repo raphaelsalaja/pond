@@ -1,0 +1,19 @@
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-xl);
+}
+
+.control {
+  width: 100%;
+}
+
+.error {
+  font-size: var(--ds-text-body);
+  color: var(--ds-danger-foreground);
+}
+
+.hint {
+  font-size: var(--ds-text-body);
+  color: var(--ds-foreground-secondary);
+}

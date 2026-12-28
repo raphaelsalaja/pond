@@ -29,6 +29,7 @@ import type {
   ReasonFailure,
   ReasonResult,
 } from "./query-contracts-shared";
+import type { RemoteFolderProblem } from "./remote-folder-link";
 import type {
   DuplicateStorageResult,
   LargestFilesResult,
@@ -285,8 +286,13 @@ export interface SystemQueryResults {
           id?: string;
           folderId?: string;
         }>;
+        /** When an album or folder from a link was last read, once it has been. */
+        checkedAt?: number;
+        problem?: RemoteFolderProblem;
       }
     >;
+    /** Whether this build of Pond can sign in to Google, which a Drive folder needs. */
+    googleDrive?: boolean;
   };
   "autoImport.set": ReasonResult<"missing">;
   "autoImport.remove": ReasonResult<"missing">;
@@ -295,6 +301,20 @@ export interface SystemQueryResults {
     { id: string; path: string }
   >;
   "autoImport.reveal": ReasonResult<"missing">;
+  "autoImport.addLink": ReasonResult<
+    | "invalid"
+    | "watched"
+    /** This build of Pond has no Google sign-in. */
+    | "unavailable"
+    /** Google sign-in was closed or refused. */
+    | "sign-in"
+    /** The dialog was closed while the link was being added. */
+    | "cancelled"
+    | RemoteFolderProblem,
+    { id: string; path: string }
+  >;
+  "autoImport.cancelLink": OkResult;
+  "autoImport.signIn": ReasonResult<"unavailable" | "sign-in">;
   "library.info": {
     path: string;
     name: string;

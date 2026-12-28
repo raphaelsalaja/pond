@@ -5,14 +5,19 @@ import {
   IconFolderPen,
   IconFolderXmark,
   IconGrid,
+  IconLink2,
   IconMediaPause,
   IconMediaPlay,
+  IconOpenInNewWindow,
   IconTrash,
+  IconUser,
 } from "@pond/icons";
 import { Dialog } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
 import { messages } from "@shared/i18n";
 import { viewAccountItems } from "@/features/library";
+import { remoteFolderProblemMessage } from "@/features/sources/hooks/use-watched-folder";
+import type { WatchedFolderStatus } from "@/features/sources/hooks/use-watched-folder";
 import type { SourceActionSections } from "@/features/sources/lib/source-menu";
 import { pickWatchedFolder } from "@/features/sources/lib/watched-folder";
 import { formatNumber } from "@/shared/lib/format";
@@ -28,8 +33,12 @@ interface FolderMenuTarget {
   imported: number;
   watching: boolean;
   mode: "copy" | "move";
+  /** Set for a folder added from a link, whose `path` is that link. */
+  remote?: NonNullable<WatchedFolderStatus["remote"]>["kind"] | undefined;
+  problem?: WatchedFolderStatus["problem"];
 }
 
+/** Opens the folder in the Finder, or its link in the browser. */
 async function revealFolder(target: FolderMenuTarget): Promise<void> {
   const result = await window.pond.query("autoImport.reveal", {
     id: target.id,
@@ -37,8 +46,28 @@ async function revealFolder(target: FolderMenuTarget): Promise<void> {
   if (result.ok) return;
   notify({
     id: "folder-reveal",
-    title: t("folderRevealFailedMessage", { name: target.name }),
+    title: target.remote
+      ? t("linkOpenFailedMessage", { name: target.name })
+      : t("folderRevealFailedMessage", { name: target.name }),
   });
+}
+
+async function signInAgain(onChanged: () => void): Promise<void> {
+  const result = await window.pond.query("autoImport.signIn", {});
+  if (!result.ok) {
+    notify({
+      id: "folder-sign-in",
+      title:
+        result.reason === "unavailable"
+          ? t("folderLinkUnavailableMessage")
+          : t("folderLinkSignInMessage"),
+    });
+  }
+  onChanged();
+}
+
+function copyLink(target: FolderMenuTarget): void {
+  void copyText(target.path, "source-copy-link", t("linkCopiedMessage"));
 }
 
 async function copyText(
@@ -110,95 +139,171 @@ export function buildFolderRows(
   target: FolderMenuTarget,
   onChanged: () => void,
 ): SourceActionSections {
-  return {
-    kind: t("kindFolderLabel"),
-    profile: [
-      {
-        id: "location",
-        title: t("locationTitle"),
-        value: target.path,
-        actions: [
-          {
-            label: REVEAL_LABEL,
-            onClick: () => void revealFolder(target),
-          },
-          {
-            label: t("changeLabel"),
-            name: t("changeFolderLabel"),
-            onClick: () => void pickWatchedFolder(target.id).then(onChanged),
-          },
-        ],
-      },
-      {
-        id: "delete-after-import",
-        title: t("deleteAfterImportTitle"),
-        description:
-          target.mode === "move"
-            ? t("deleteAfterImportOnDescription")
-            : t("deleteAfterImportOffDescription"),
-        actions: [],
-        toggle: {
-          checked: target.mode === "move",
-          onCheckedChange: (checked) =>
-            setDeleteAfterImport(target, checked, onChanged),
+  const location: SourceActionSections["profile"] = target.remote
+    ? [
+        {
+          id: "link",
+          title: t("linkTitle"),
+          value: target.path,
+          actions: [
+            { label: t("openLabel"), onClick: () => void revealFolder(target) },
+            {
+              label: t("copyLabel"),
+              name: t("copyLinkLabel"),
+              onClick: () => copyLink(target),
+            },
+          ],
         },
-      },
-    ],
+      ]
+    : localRows(target, onChanged);
+  const problem: SourceActionSections["connection"] =
+    target.remote && target.problem
+      ? [
+          {
+            id: "problem",
+            title: t("statusFailedLabel"),
+            description: remoteFolderProblemMessage(
+              target.remote,
+              target.problem,
+            ),
+            actions:
+              target.problem === "signed-out"
+                ? [
+                    {
+                      label: t("signInAgainLabel"),
+                      onClick: () => void signInAgain(onChanged),
+                    },
+                  ]
+                : [],
+          },
+        ]
+      : [];
+  return {
+    kind:
+      target.remote === "icloud-album"
+        ? t("kindAlbumLabel")
+        : t("kindFolderLabel"),
+    profile: location,
     fetch: [],
-    connection: [
-      {
-        id: "watching",
-        title: target.watching
-          ? t("pauseWatchingLabel")
-          : t("resumeWatchingLabel"),
-        description: target.watching
-          ? t("pauseWatchingDescription")
-          : t("resumeWatchingDescription"),
-        actions: [
-          {
-            label: target.watching ? t("pauseLabel") : t("resumeLabel"),
-            name: target.watching
-              ? t("pauseWatchingLabel")
-              : t("resumeWatchingLabel"),
-            onClick: () =>
-              void setWatching(target, !target.watching, onChanged),
-          },
-        ],
-      },
-      {
-        id: "remove",
-        title: t("folderStopWatchingLabel"),
-        description: t("filesStayDescription"),
-        actions: [
-          {
-            label: t("stopLabel"),
-            variant: "destructive",
-            onClick: () => confirmStop(target, onChanged),
-          },
-        ],
-      },
-    ],
+    connection: [...problem, ...connectionRows(target, onChanged)],
   };
+}
+
+function localRows(
+  target: FolderMenuTarget,
+  onChanged: () => void,
+): SourceActionSections["profile"] {
+  return [
+    {
+      id: "location",
+      title: t("locationTitle"),
+      value: target.path,
+      actions: [
+        {
+          label: REVEAL_LABEL,
+          onClick: () => void revealFolder(target),
+        },
+        {
+          label: t("changeLabel"),
+          name: t("changeFolderLabel"),
+          onClick: () => void pickWatchedFolder(target.id).then(onChanged),
+        },
+      ],
+    },
+    {
+      id: "delete-after-import",
+      title: t("deleteAfterImportTitle"),
+      description:
+        target.mode === "move"
+          ? t("deleteAfterImportOnDescription")
+          : t("deleteAfterImportOffDescription"),
+      actions: [],
+      toggle: {
+        checked: target.mode === "move",
+        onCheckedChange: (checked) =>
+          setDeleteAfterImport(target, checked, onChanged),
+      },
+    },
+  ];
+}
+
+function connectionRows(
+  target: FolderMenuTarget,
+  onChanged: () => void,
+): SourceActionSections["connection"] {
+  return [
+    {
+      id: "watching",
+      title: target.watching
+        ? t("pauseWatchingLabel")
+        : t("resumeWatchingLabel"),
+      description: target.watching
+        ? t("pauseWatchingDescription")
+        : t("resumeWatchingDescription"),
+      actions: [
+        {
+          label: target.watching ? t("pauseLabel") : t("resumeLabel"),
+          name: target.watching
+            ? t("pauseWatchingLabel")
+            : t("resumeWatchingLabel"),
+          onClick: () => void setWatching(target, !target.watching, onChanged),
+        },
+      ],
+    },
+    {
+      id: "remove",
+      title: t("folderStopWatchingLabel"),
+      description: t("filesStayDescription"),
+      actions: [
+        {
+          label: t("stopLabel"),
+          variant: "destructive",
+          onClick: () => confirmStop(target, onChanged),
+        },
+      ],
+    },
+  ];
 }
 
 export function buildFolderMenu(
   target: FolderMenuTarget,
   onChanged: () => void,
 ): Array<MenuItemSpec> {
+  const local = !target.remote;
   return [
     {
       type: "group",
       items: [
-        {
-          label: REVEAL_LABEL,
-          icon: <IconFolderOpen />,
-          onClick: () => void revealFolder(target),
-        },
-        {
-          label: t("changeFolderLabel"),
-          icon: <IconFolderPen />,
-          onClick: () => void pickWatchedFolder(target.id).then(onChanged),
-        },
+        local
+          ? {
+              label: REVEAL_LABEL,
+              icon: <IconFolderOpen />,
+              onClick: () => void revealFolder(target),
+            }
+          : {
+              label: t("openLinkLabel"),
+              icon: <IconOpenInNewWindow />,
+              onClick: () => void revealFolder(target),
+            },
+        ...(local
+          ? [
+              {
+                label: t("changeFolderLabel"),
+                icon: <IconFolderPen />,
+                onClick: () =>
+                  void pickWatchedFolder(target.id).then(onChanged),
+              },
+            ]
+          : []),
+        ...(target.problem === "signed-out"
+          ? [
+              {
+                label: t("signInAgainLabel"),
+                icon: <IconUser />,
+                onClick: () => void signInAgain(onChanged),
+              },
+            ]
+          : []),
         {
           label: t("showSavedItemsLabel"),
           icon: <IconGrid />,
@@ -210,16 +315,22 @@ export function buildFolderMenu(
     {
       type: "group",
       items: [
-        {
-          label: t("copyFolderPathLabel"),
-          icon: <IconCopy />,
-          onClick: () =>
-            void copyText(
-              target.path,
-              "source-copy-folder-path",
-              t("folderPathCopiedMessage"),
-            ),
-        },
+        local
+          ? {
+              label: t("copyFolderPathLabel"),
+              icon: <IconCopy />,
+              onClick: () =>
+                void copyText(
+                  target.path,
+                  "source-copy-folder-path",
+                  t("folderPathCopiedMessage"),
+                ),
+            }
+          : {
+              label: t("copyLinkLabel"),
+              icon: <IconLink2 />,
+              onClick: () => copyLink(target),
+            },
         {
           label: t("copyConnectionIdLabel"),
           icon: <IconCopyId />,
@@ -251,19 +362,24 @@ export function buildFolderMenu(
         },
       ],
     },
-    { type: "separator" },
-    {
-      type: "group",
-      items: [
-        {
-          type: "checkbox",
-          label: t("deleteAfterImportTitle"),
-          icon: <IconTrash />,
-          checked: target.mode === "move",
-          onCheckedChange: (checked) =>
-            setDeleteAfterImport(target, checked, onChanged),
-        },
-      ],
-    },
+    /** An album or Drive folder is never changed by Pond, so there is nothing to delete after import. */
+    ...(local
+      ? [
+          { type: "separator" as const },
+          {
+            type: "group" as const,
+            items: [
+              {
+                type: "checkbox" as const,
+                label: t("deleteAfterImportTitle"),
+                icon: <IconTrash />,
+                checked: target.mode === "move",
+                onCheckedChange: (checked: boolean) =>
+                  setDeleteAfterImport(target, checked, onChanged),
+              },
+            ],
+          },
+        ]
+      : []),
   ];
 }
