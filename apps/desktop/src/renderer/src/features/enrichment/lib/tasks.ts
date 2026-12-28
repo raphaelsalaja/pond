@@ -6,6 +6,7 @@ import { clearMediaEmbeddings } from "@/features/enrichment/state/media-embeddin
 import { bulkMutation, ensureSaves, pool } from "@/features/saves/pool";
 import type { Save } from "@/features/saves/types";
 import { formatPlural } from "@/shared/lib/format";
+import { THIS_DEVICE } from "@/shared/lib/platform";
 import { getPrefsSnapshot } from "@/shared/state/prefs";
 import { requestReplacement } from "./agent-text";
 
@@ -39,6 +40,14 @@ export const TASK_ENABLED = {
   sensitiveContent: (prefs: Prefs | null) =>
     prefs?.ai?.enableSensitiveContent === true,
 } as const;
+
+const DEVICE_OFF_HINT = `Turn on Process on ${THIS_DEVICE} in Processing first.`;
+
+/** Clearing what a Save was prepared with only helps on a computer that prepares it again. */
+function deviceOff(): TaskResult | null {
+  if (getPrefsSnapshot()?.system.processOnThisDevice !== false) return null;
+  return { ok: false, message: DEVICE_OFF_HINT };
+}
 
 export type TaskScope = ReadonlyArray<string> | undefined;
 
@@ -133,6 +142,8 @@ async function reprocessStamped(
   if (!enabled) {
     return { ok: false, message: disabledHint };
   }
+  const off = deviceOff();
+  if (off) return off;
   if (ids?.length) {
     await ensureSaves(ids);
   }
@@ -195,6 +206,8 @@ export async function reembed(ids?: TaskScope): Promise<TaskResult> {
   if (!TASK_ENABLED.reembed(getPrefsSnapshot())) {
     return { ok: false, message: DISABLED_HINTS.reembed };
   }
+  const off = deviceOff();
+  if (off) return off;
   if (ids?.length) {
     await ensureSaves(ids);
   }
@@ -214,6 +227,8 @@ export async function rebuildVisualIndex(ids?: TaskScope): Promise<TaskResult> {
   if (!TASK_ENABLED.clip(getPrefsSnapshot())) {
     return { ok: false, message: DISABLED_HINTS.clip };
   }
+  const off = deviceOff();
+  if (off) return off;
   if (ids?.length) {
     await ensureSaves(ids);
   }

@@ -87,6 +87,42 @@ describe("enrichment sweep preferences", () => {
     expect(run).toHaveBeenCalledExactlyOnceWith(target, current.ai);
   });
 
+  it("prepares nothing on a computer that opted out, and rescans when it opts back in", () => {
+    const enricher: Enricher = {
+      id: "test",
+      enabled: () => true,
+      eligible: () => true,
+      run: async () => null,
+    };
+    let current = prefs();
+    const access = createEnrichmentPreferenceAccess(() => current);
+    expect(access.enabled(enricher)).toBe(true);
+
+    const refresh = vi.fn();
+    const listeners = new Set<() => void>();
+    subscribeMediaUnderstandingRefresh({
+      getPrefs: () => current,
+      subscribe(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      refresh,
+    });
+    const device = (processOnThisDevice: boolean): void => {
+      current = {
+        ...current,
+        system: { ...current.system, processOnThisDevice },
+      };
+      for (const listener of listeners) listener();
+    };
+
+    device(false);
+    expect(access.enabled(enricher)).toBe(false);
+    device(true);
+    expect(access.enabled(enricher)).toBe(true);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
   it("rescans when processing features or media routing change", () => {
     let current = prefs();
     const listeners = new Set<() => void>();

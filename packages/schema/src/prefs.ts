@@ -327,6 +327,7 @@ export type InterfaceLanguage = (typeof INTERFACE_LANGUAGES)[number];
 const system = z.object({
   language: z.enum(INTERFACE_LANGUAGES).catch("system"),
   fetchOnThisDevice: z.boolean().catch(true),
+  processOnThisDevice: z.boolean().catch(true),
   proxyMode: z.enum(["system", "direct", "manual"]).catch("system"),
   proxyUrl: z.string().catch(""),
   hardwareAcceleration: z.boolean().catch(true),

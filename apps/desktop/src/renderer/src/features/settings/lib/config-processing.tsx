@@ -1,7 +1,10 @@
 import { Input, Settings } from "@pond/ui";
 import { useId, useState } from "react";
 import { z } from "zod";
-import { ProcessingStatus } from "@/features/settings/components/sections/processing";
+import {
+  DeviceProcessingItem,
+  ProcessingStatus,
+} from "@/features/settings/components/sections/processing";
 import { defineSection } from "@/features/settings/lib/engine-types";
 import type { Binding } from "@/features/settings/lib/engine-types";
 
@@ -65,6 +68,7 @@ export const processingSection = defineSection("ai", {
   ],
   groups: [
     { title: "Processing Status", render: () => <ProcessingStatus /> },
+    { title: "This Computer", render: () => <DeviceProcessingItem /> },
     {
       title: "Search",
       items: [

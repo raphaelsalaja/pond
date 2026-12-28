@@ -1,5 +1,5 @@
 import { IconCircleCheck, IconCircleWarning, IconPowerOff } from "@pond/icons";
-import { Button, Loader, Reveal, Settings, Tooltip } from "@pond/ui";
+import { Button, Loader, Reveal, Settings, Switch, Tooltip } from "@pond/ui";
 import log from "electron-log/renderer";
 import { useEffect, useId, useState } from "react";
 import type { TaskResult } from "@/features/enrichment";
@@ -311,8 +311,10 @@ export async function checkLibrary(
 
 export function ProcessingStatus() {
   const status = useEnrichmentStatus();
-  const [ai, , loaded] = usePrefs("ai");
-  const enabled =
+  const [ai, , aiLoaded] = usePrefs("ai");
+  const [system, , systemLoaded] = usePrefs("system");
+  const loaded = aiLoaded && systemLoaded;
+  const chosen =
     ai.semanticSearch ||
     ai.enableCaption ||
     ai.enableOcr ||
@@ -320,6 +322,7 @@ export function ProcessingStatus() {
     ai.enableClip ||
     ai.enableSensitiveContent ||
     ai.enableAutoTitle;
+  const enabled = chosen && system.processOnThisDevice;
   useEffect(() => {
     if (!loaded || !enabled) return;
     let active = true;
@@ -339,6 +342,7 @@ export function ProcessingStatus() {
     <ProcessingStatusCard
       status={status}
       enabled={enabled}
+      deviceOff={chosen && !system.processOnThisDevice}
       loaded={loaded}
       onCheck={() => checkLibrary()}
       onRepair={() => openLibraryRepair("invalid-content")}
@@ -346,9 +350,40 @@ export function ProcessingStatus() {
   );
 }
 
+export function DeviceProcessingItem() {
+  const [system, patch, loaded] = usePrefs("system");
+  return (
+    <Settings.List>
+      <Settings.Item>
+        <Settings.ItemDetails>
+          <Settings.ItemTitle id="device-processing-title">
+            Process on {THIS_DEVICE}
+          </Settings.ItemTitle>
+          <Settings.ItemDescription id="device-processing-description">
+            Set separately on each computer. When off, search still uses what is
+            already processed.
+          </Settings.ItemDescription>
+        </Settings.ItemDetails>
+        <Settings.ItemControl>
+          <Switch.Root
+            aria-labelledby="device-processing-title"
+            aria-describedby="device-processing-description"
+            checked={system.processOnThisDevice}
+            disabled={!loaded}
+            onCheckedChange={(processOnThisDevice) =>
+              void patch({ processOnThisDevice })
+            }
+          />
+        </Settings.ItemControl>
+      </Settings.Item>
+    </Settings.List>
+  );
+}
+
 export function ProcessingStatusCard({
   status,
   enabled,
+  deviceOff = false,
   loaded = true,
   onCheck,
   onRepair,
@@ -361,6 +396,8 @@ export function ProcessingStatusCard({
     missingOriginals?: ReadonlyArray<MissingOriginal>;
   };
   enabled: boolean;
+  /** The Library has processing on, and this computer leaves it to the others. */
+  deviceOff?: boolean;
   loaded?: boolean;
   onCheck: () => Promise<void>;
   onRepair: () => void;
@@ -419,7 +456,9 @@ export function ProcessingStatusCard({
                 .join(" ")
             : enabled
               ? `New saves are processed on ${THIS_DEVICE}.`
-              : "Turn on a processing option below to get started.";
+              : deviceOff
+                ? `Turn on Process on ${THIS_DEVICE} to process Saves here.`
+                : "Turn on a processing option below to get started.";
   const repair = missing.length > 0 && !busy;
   const canRetry =
     loaded && enabled && !busy && (rows.length > 0 || checkFailed);
