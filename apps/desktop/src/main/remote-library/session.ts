@@ -3,7 +3,9 @@ import log from "electron-log/main.js";
 import type { OkFailure, OkResult } from "../../shared/query-contracts-shared";
 import type {
   RemoteConnectInput,
+  RemoteEditTags,
   RemoteLibraryState,
+  RemoteSave,
   RemoteSavesPage,
   RemoteServer,
 } from "../../shared/remote-library-contracts";
@@ -44,6 +46,21 @@ export function linkToSave(input: string): string | null {
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;
     return url.hostname ? url.toString() : null;
   } catch {
+    return null;
+  }
+}
+
+/** Reads a Save back after an edit. A failure here must not report the edit as failed, since the server applied it. */
+async function reread(
+  remote: RemoteLibraryClient,
+  id: string,
+): Promise<RemoteSave | null> {
+  try {
+    return await remote.save(id);
+  } catch (error) {
+    if (!(error instanceof RemoteLibraryError)) {
+      log.warn("[pond remote] reading a Save back failed", error);
+    }
     return null;
   }
 }
@@ -151,5 +168,26 @@ export function createRemoteSession({
     return run((remote) => remote.enqueue(url));
   }
 
-  return { state, connect, disconnect, list, search, text, thumbnail, save };
+  function editTags(
+    input: RemoteEditTags,
+  ): Promise<OkResult<{ save: RemoteSave | null }>> {
+    const libraryId = server?.libraryId;
+    return run(async (remote) => {
+      if (!libraryId) throw new RemoteLibraryError(NOT_CONNECTED, "response");
+      await remote.editTags({ libraryId, ...input });
+      return { save: await reread(remote, input.id) };
+    });
+  }
+
+  return {
+    state,
+    connect,
+    disconnect,
+    list,
+    search,
+    text,
+    thumbnail,
+    save,
+    editTags,
+  };
 }

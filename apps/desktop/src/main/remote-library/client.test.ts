@@ -191,6 +191,80 @@ describe.skipIf(!nativeSqliteAvailable())("remote Library client", () => {
     });
   });
 
+  it("adds and removes a Save's tags through the server", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+
+    await client.editTags({
+      libraryId,
+      id: "save-1",
+      add: ["coast", "night"],
+      remove: [],
+    });
+    expect((await client.save("save-1")).tags).toEqual(["coast", "night"]);
+
+    await client.editTags({
+      libraryId,
+      id: "save-1",
+      add: [],
+      remove: ["coast"],
+    });
+    expect((await client.save("save-1")).tags).toEqual(["night"]);
+  });
+
+  it("changes no tags without the server token", async () => {
+    const { libraryId } = await createRemoteLibraryClient({
+      address,
+      token: SERVER_TOKEN,
+    }).info();
+    const stranger = createRemoteLibraryClient({ address, token: "wrong" });
+    await expect(
+      stranger.editTags({
+        libraryId,
+        id: "save-2",
+        add: ["intruder"],
+        remove: [],
+      }),
+    ).rejects.toMatchObject({ kind: "token", code: "unauthorized" });
+
+    const unauthenticated = await fetch(`${address}/api/v2/saves/tags`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ids: ["save-2"], add: ["intruder"] }),
+    });
+    expect(unauthenticated.status).toBe(401);
+
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    expect((await client.save("save-2")).tags).toEqual([]);
+  });
+
+  it("refuses an edit meant for a Library the server no longer serves", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    await expect(
+      client.editTags({
+        libraryId: "another-library",
+        id: "save-2",
+        add: ["coast"],
+        remove: [],
+      }),
+    ).rejects.toMatchObject({
+      code: "library_mismatch",
+      message: expect.stringContaining("different Library"),
+    });
+    expect((await client.save("save-2")).tags).toEqual([]);
+  });
+
+  it("refuses tags the server's schema doesn't accept", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    await expect(
+      client.editTags({ libraryId, id: "save-2", add: ["  "], remove: [] }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    await expect(
+      client.editTags({ libraryId, id: "missing", add: ["coast"], remove: [] }),
+    ).rejects.toMatchObject({ code: "save_not_found" });
+  });
+
   /** Last, since it adds a Save the other tests don't expect. */
   it("saves a link to the served Library", async () => {
     const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });

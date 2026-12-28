@@ -1,5 +1,5 @@
 import type { ApiSaveText } from "@pond/schema/api";
-import { Button, Empty, Input } from "@pond/ui";
+import { Button, Chip, Empty, Input } from "@pond/ui";
 import { messages } from "@shared/i18n";
 import type {
   RemoteLibraryApi,
@@ -103,7 +103,134 @@ function Card({
   );
 }
 
-function Details({ api, save }: { api: RemoteLibraryApi; save: RemoteSave }) {
+const UNREAD_EDIT =
+  "Saved on the server. Pond couldn't read it back, so this may be out of date.";
+
+/** Tags typed together, separated by commas. */
+function tagsIn(draft: string): Array<string> {
+  return [
+    ...new Set(
+      draft
+        .split(",")
+        .map((tag) => tag.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+function Tags({
+  api,
+  save,
+  onChange,
+}: {
+  api: RemoteLibraryApi;
+  save: RemoteSave;
+  onChange: (save: RemoteSave) => void;
+}) {
+  const [draft, setDraft] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const edit = async (change: {
+    add?: Array<string>;
+    remove?: Array<string>;
+  }) => {
+    if (pending) return false;
+    setPending(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await api.editTags({ id: save.id, ...change });
+      if (!result.ok) {
+        setError(result.error);
+        return false;
+      }
+      if (result.save) {
+        onChange(result.save);
+        return true;
+      }
+      const removed = new Set(change.remove);
+      const kept = save.tags.filter((tag) => !removed.has(tag));
+      onChange({
+        ...save,
+        tags: [
+          ...kept,
+          ...(change.add ?? []).filter((tag) => !kept.includes(tag)),
+        ],
+      });
+      setNotice(UNREAD_EDIT);
+      return true;
+    } catch {
+      setError("Pond couldn't send that change. Try again.");
+      return false;
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const add = tagsIn(draft);
+    if (add.length > 0 && (await edit({ add }))) setDraft("");
+  };
+
+  return (
+    <section className={styles.tags}>
+      <h3 className={styles.label}>Tags</h3>
+      {save.tags.length > 0 ? (
+        <Chip.Root>
+          {save.tags.map((tag) => (
+            <Chip.Item key={tag} tone="tag">
+              <Chip.Label>{tag}</Chip.Label>
+              <Chip.Clear
+                aria-label={`Remove tag ${tag}`}
+                disabled={pending}
+                onClick={() => void edit({ remove: [tag] })}
+              />
+            </Chip.Item>
+          ))}
+        </Chip.Root>
+      ) : null}
+      <form
+        className={styles.add}
+        onSubmit={(event) => void submit(event)}
+        noValidate
+      >
+        <Input.Root size="sm">
+          <Input.Field
+            aria-label="Add Tag"
+            placeholder="Add a tag"
+            autoCapitalize="none"
+            value={draft}
+            onValueChange={setDraft}
+            disabled={pending}
+          />
+        </Input.Root>
+      </form>
+      {error ? (
+        <p className={styles.error} role="alert">
+          {error}
+        </p>
+      ) : null}
+      {notice ? (
+        <p className={styles.text} role="status">
+          {notice}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+function Details({
+  api,
+  save,
+  onChange,
+}: {
+  api: RemoteLibraryApi;
+  save: RemoteSave;
+  onChange: (save: RemoteSave) => void;
+}) {
   const src = useThumbnail(api, save);
   const [text, setText] = useState<ApiSaveText | null>(null);
   useEffect(() => {
@@ -151,12 +278,7 @@ function Details({ api, save }: { api: RemoteLibraryApi; save: RemoteSave }) {
           <p className={styles.text}>{save.note}</p>
         </section>
       ) : null}
-      {save.tags.length > 0 ? (
-        <section>
-          <h3 className={styles.label}>Tags</h3>
-          <p className={styles.text}>{save.tags.join(", ")}</p>
-        </section>
-      ) : null}
+      <Tags api={api} save={save} onChange={onChange} />
       {body ? (
         <section>
           <h3 className={styles.label}>Text</h3>
@@ -245,6 +367,19 @@ export function RemoteLibrary({
     await load(null, null);
   };
 
+  const replaceSave = useCallback((changed: RemoteSave) => {
+    setListing((current) =>
+      current
+        ? {
+            ...current,
+            saves: current.saves.map((save) =>
+              save.id === changed.id ? changed : save,
+            ),
+          }
+        : current,
+    );
+  }, []);
+
   const saves = listing?.saves ?? [];
   const selected = saves.find((save) => save.id === selectedId) ?? null;
   const host = new URL(server.address).host;
@@ -298,7 +433,7 @@ export function RemoteLibrary({
       </div>
       <p className={styles.notice} role="status">
         {saveStatus ??
-          "Browse, search and save links here. Organizing and editing Saves happens in Pond on the server."}
+          "Browse, search, save links and tag Saves here. Other organizing and editing happens in Pond on the server."}
       </p>
       <div className={styles.body}>
         <div className={styles.list}>
@@ -352,7 +487,12 @@ export function RemoteLibrary({
           ) : null}
         </div>
         {selected ? (
-          <Details key={selected.id} api={api} save={selected} />
+          <Details
+            key={selected.id}
+            api={api}
+            save={selected}
+            onChange={replaceSave}
+          />
         ) : null}
       </div>
     </div>

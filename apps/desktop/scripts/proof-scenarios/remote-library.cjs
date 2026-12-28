@@ -1,4 +1,4 @@
-/** Starts `Pond --server` over the proof Library in its own app data, then connects to it from Library > Connect to Server, browses and saves a link. */
+/** Starts `Pond --server` over the proof Library in its own app data, then connects to it from Library > Connect to Server, browses, tags a Save and saves a link. */
 const { spawn } = require("node:child_process");
 const { mkdtempSync, rmSync } = require("node:fs");
 const { tmpdir } = require("node:os");
@@ -43,6 +43,16 @@ async function serverSaves(port) {
   } catch {
     return 0;
   }
+}
+
+/** Every tag the server holds, read from its API and not from the window. */
+async function serverTags(port) {
+  const response = await fetch(
+    `http://127.0.0.1:${port}/api/v2/saves/get?limit=50`,
+    { headers: { authorization: `Bearer ${TOKEN}` } },
+  );
+  const body = await response.json();
+  return [...new Set(body.data.flatMap((save) => save.tags))];
 }
 
 function connectItem() {
@@ -109,6 +119,35 @@ exports.run = async (ctx) => {
 
   await ctx.eval(
     `(() => {
+      const input = document.querySelector('input[aria-label="Add Tag"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "reference, harbour");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.form.requestSubmit();
+    })()`,
+    on,
+  );
+  await ctx.waitFor('button[aria-label="Remove tag harbour"]', 10_000, on);
+  await ctx.eval(
+    `document.querySelector('button[aria-label="Remove tag harbour"]').click()`,
+    on,
+  );
+  await ctx.waitFor(
+    async () => (await serverTags(port)).join() === "reference",
+    10_000,
+  );
+  await ctx.waitFor(
+    () =>
+      ctx.eval(
+        `!document.querySelector('button[aria-label="Remove tag harbour"]')`,
+        on,
+      ),
+    10_000,
+  );
+  await ctx.wait(400);
+  await ctx.shot("04-tagged", on);
+
+  await ctx.eval(
+    `(() => {
       const input = document.querySelector('input[aria-label="Link to Save"]');
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "example.com");
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -125,5 +164,5 @@ exports.run = async (ctx) => {
     20_000,
   );
   await ctx.wait(600);
-  await ctx.shot("04-saved", on);
+  await ctx.shot("05-saved", on);
 };

@@ -11,6 +11,7 @@ const REMOTE_LIBRARY_IPC = {
   thumbnail: "pond:remote-library-thumbnail",
   text: "pond:remote-library-text",
   save: "pond:remote-library-save",
+  editTags: "pond:remote-library-edit-tags",
   openUrl: "pond:remote-library-open-url",
 } as const;
 
@@ -23,6 +24,7 @@ const api: RemoteLibraryApi = {
   thumbnail: (id) => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.thumbnail, { id }),
   text: (id) => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.text, { id }),
   save: (url) => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.save, { url }),
+  editTags: (input) => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.editTags, input),
   openUrl: (url) => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.openUrl, { url }),
 };
 

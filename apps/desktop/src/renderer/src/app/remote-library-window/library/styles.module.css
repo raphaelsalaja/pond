@@ -201,3 +201,29 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+
+.tags {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-sm);
+  align-self: stretch;
+}
+
+.tags .label {
+  margin: 0;
+}
+
+.add {
+  display: flex;
+}
+
+.add > * {
+  flex: 1;
+}
+
+.error {
+  margin: 0;
+  font-size: var(--ds-text-small);
+  line-height: var(--ds-leading-small);
+  color: var(--ds-danger-foreground);
+}
