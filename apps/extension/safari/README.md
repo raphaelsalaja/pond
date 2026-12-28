@@ -40,6 +40,13 @@ container.
 Development builds of Pond run unsigned, have no group entitlement, and skip the Safari
 socket. Test Safari against a packaged build.
 
+## Saves while Pond is closed
+
+When nothing listens on the socket, the handler keeps a `capture.queue` request as a file
+in `queued-saves` inside the same App Group container, the one place the sandbox lets it
+write, and Pond takes the files when it next opens. `pond-native-host` does the same in
+Pond's own data folder for the other browsers.
+
 ## Bundle IDs
 
 The appex is `so.pond.desktop.Extension`. macOS only accepts an embedded appex whose

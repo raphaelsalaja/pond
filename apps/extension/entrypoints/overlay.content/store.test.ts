@@ -78,3 +78,17 @@ it("does not restore a toast cleared before the UI subscribes", () => {
 
   expect(seen).toEqual([]);
 });
+
+it("says a save made while Pond is closed lands when Pond opens", () => {
+  const store = createOverlayStore();
+  const seen: Array<string> = [];
+  store.show(capture("sending"), appearance);
+  store.show(capture("queued"), appearance);
+  store.toasts[" subscribe"]((event) => {
+    seen.push(
+      `${event.options.title ?? ""}:${event.options.description ?? ""}`,
+    );
+  });
+
+  expect(seen).toEqual(["Saved for later:Pond adds it when it next opens."]);
+});

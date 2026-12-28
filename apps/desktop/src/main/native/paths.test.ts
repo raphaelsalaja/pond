@@ -1,8 +1,11 @@
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   createWindowsUserSidResolver,
   nativeSocketPath,
   parseWindowsUserSid,
+  queuedSavesPath,
+  safariQueuedSavesPath,
   safariSocketPath,
   WINDOWS_SID_LOOKUP_TIMEOUT_MS,
   windowsNativePipePath,
@@ -188,5 +191,55 @@ describe("safariSocketPath", () => {
     expect(
       safariSocketPath("/Users/someone-with-a-long-name").length,
     ).toBeLessThan(104);
+  });
+});
+
+describe("queuedSavesPath", () => {
+  it("sits beside the socket on macOS", () => {
+    expect(queuedSavesPath("darwin", undefined, {}, "/Users/ada")).toBe(
+      "/Users/ada/Library/Application Support/Pond/queued-saves",
+    );
+  });
+
+  it("stays out of the Linux runtime directory, which sign-out empties", () => {
+    expect(
+      queuedSavesPath(
+        "linux",
+        undefined,
+        { XDG_RUNTIME_DIR: "/run/user/1000" },
+        "/home/ada",
+      ),
+    ).toBe("/home/ada/.config/pond/queued-saves");
+    expect(
+      queuedSavesPath(
+        "linux",
+        undefined,
+        { XDG_CONFIG_HOME: "/home/ada/cfg" },
+        "/home/ada",
+      ),
+    ).toBe("/home/ada/cfg/pond/queued-saves");
+  });
+
+  it("uses the roaming app data folder on Windows", () => {
+    expect(
+      queuedSavesPath(
+        "win32",
+        undefined,
+        { APPDATA: String.raw`C:\Users\ada\AppData\Roaming` },
+        String.raw`C:\Users\ada`,
+      ),
+    ).toBe(String.raw`C:\Users\ada\AppData\Roaming\Pond\queued-saves`);
+  });
+
+  it("keeps Safari's queue in the App Group container its handler can reach", () => {
+    expect(safariQueuedSavesPath("/Users/ada")).toBe(
+      "/Users/ada/Library/Group Containers/7VFLYD5292.so.pond/queued-saves",
+    );
+  });
+
+  it("keeps a sandbox off the installed app's queue", () => {
+    expect(queuedSavesPath("darwin", "/tmp/sandbox-a", {}, "/Users/ada")).toBe(
+      join("/tmp/sandbox-a", "queued-saves"),
+    );
   });
 });

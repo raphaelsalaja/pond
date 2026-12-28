@@ -42,3 +42,8 @@ export function useLibraryTargets(opened: LibraryTargets): LibraryTargets {
 
   return library;
 }
+
+/** Pond answered, or it is closed and its native host keeps the save until it opens. */
+export function canSaveTo(library: LibraryTargets): boolean {
+  return library.unreachable === null || library.unreachable === "closed";
+}

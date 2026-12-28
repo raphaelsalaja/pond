@@ -23,6 +23,15 @@ describe("outcomeFromResponse", () => {
     });
   });
 
+  it("reports a save the native host kept while Pond is closed", () => {
+    const queued = outcomeFromResponse("c1", {
+      ok: true,
+      data: { queued: true },
+    });
+    expect(queued).toEqual({ status: "queued", id: "c1" });
+    expect(isSettled(queued)).toBe(true);
+  });
+
   it("turns native error codes into copy", () => {
     const outcome = outcomeFromResponse("c1", {
       ok: false,
