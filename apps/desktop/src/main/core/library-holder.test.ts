@@ -1,3 +1,6 @@
+import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { once } from "node:events";
 import {
   existsSync,
   mkdtempSync,
@@ -7,16 +10,30 @@ import {
 } from "node:fs";
 import { tmpdir, uptime } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   holderFile,
   holdLibrary,
+  isSameStart,
   processStart,
   readHolder,
 } from "./library-holder";
 
 /** A pid no process has: the largest a 32-bit pid can be. */
 const DEAD_PID = 2 ** 31 - 2;
+
+function same(recorded: number, reported: number): boolean {
+  return isSameStart(String(recorded), String(reported), "win32");
+}
 
 describe("the Library holder", () => {
   let dir = "";
@@ -104,7 +121,6 @@ describe("the Library holder", () => {
     },
   );
 
-  /** Windows has no `ps`, so there a live pid in the same restart is all a holder can be known by. */
   it.skipIf(process.platform === "win32")(
     "keeps a holder whose process is the one that took it",
     async () => {
@@ -121,18 +137,67 @@ describe("the Library holder", () => {
     },
   );
 
-  it.runIf(process.platform === "win32")(
-    "takes a live pid in the same restart for the holder where start times can't be read",
-    async () => {
+  describe.runIf(process.platform === "win32")("on Windows", () => {
+    /** Started after this process, as a process given a dead holder's pid is. */
+    let later: ChildProcess | undefined;
+    let laterStart: string | null = null;
+    let reported: string | null = null;
+    /** PowerShell can take seconds to start on a busy runner, so the reads happen once, here. */
+    const SETUP_MS = 30_000;
+    beforeAll(async () => {
+      later = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"]);
+      await once(later, "spawn");
+      reported = processStart(process.pid);
+      laterStart = later.pid ? processStart(later.pid) : null;
+    }, SETUP_MS);
+    afterAll(() => {
+      later?.kill();
+    });
+
+    it("records a start that matches what the system reports for it", async () => {
       const hold = await holdLibrary(file, "app");
       if (!hold.held) throw new Error("The Library was free.");
+      const { started } = JSON.parse(readFileSync(file, "utf8"));
+      expect(reported).toMatch(/^\d+$/);
+      expect(isSameStart(started, reported ?? "")).toBe(true);
+      hold.release();
+    });
+
+    it("takes over from a holder whose pid now belongs to a later process", async () => {
+      const crashed = await holdLibrary(file, "app");
+      if (!crashed.held) throw new Error("The Library was free.");
       const other = JSON.parse(readFileSync(file, "utf8"));
-      expect(other.started).toBeNull();
-      writeFileSync(file, JSON.stringify({ ...other, pid: process.ppid }));
-      expect(readHolder(file)).toMatchObject({ pid: process.ppid });
-      rmSync(file);
-    },
-  );
+      /** The holder started, and crashed, five seconds before the process that has its pid now. */
+      writeFileSync(
+        file,
+        JSON.stringify({
+          ...other,
+          pid: later?.pid,
+          started: String(Number(laterStart) - 5000),
+        }),
+      );
+      const hold = await holdLibrary(file, "agent", {
+        startOf: () => laterStart,
+      });
+      expect(laterStart).toMatch(/^\d+$/);
+      expect(hold).toMatchObject({ held: true, forced: false });
+      if (hold.held) hold.release();
+    });
+  });
+
+  it("tells a Windows holder from a later process with its pid by when each started", () => {
+    const started = 1_700_000_000_000;
+    /** A process counts its own running time from a moment after the system started it. */
+    expect(same(started + 800, started)).toBe(true);
+    expect(same(started, started + 30_000)).toBe(false);
+    expect(same(started, started - 3_600_000)).toBe(false);
+    /** A holder file written by an older Pond, or on another system, decides nothing. */
+    expect(
+      isSameStart("Thu Jan  1 00:00:00 1970", "1700000000000", "win32"),
+    ).toBe(true);
+    expect(isSameStart("a", "a", "darwin")).toBe(true);
+    expect(isSameStart("a", "b", "darwin")).toBe(false);
+  });
 
   it.skipIf(process.platform === "win32")(
     "knows a holder as the same process whatever time zone each side runs in",

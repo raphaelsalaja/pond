@@ -32,13 +32,46 @@ function bootTime(): number {
   return Date.now() - uptime() * 1000;
 }
 
+/** Windows counts time in 100 ns steps from 1601. */
+const FILETIME_STEPS_PER_MS = 10_000n;
+const FILETIME_UNIX_EPOCH_MS = 11_644_473_600_000;
+/** PowerShell can take seconds to start on a busy computer. */
+const POWERSHELL_TIMEOUT_MS = 5000;
+
+/** When a Windows process started, in milliseconds since 1970, as text. */
+function windowsProcessStart(pid: number): string | null {
+  try {
+    const text = execFileSync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `(Get-Process -Id ${pid}).StartTime.ToFileTimeUtc()`,
+      ],
+      {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: POWERSHELL_TIMEOUT_MS,
+        windowsHide: true,
+      },
+    ).trim();
+    if (!/^\d+$/.test(text)) return null;
+    return String(
+      Number(BigInt(text) / FILETIME_STEPS_PER_MS) - FILETIME_UNIX_EPOCH_MS,
+    );
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Windows has no `ps`; there the restart check and the pid stand alone.
+ * When a process started, as the system reports it, or null when it can't be read.
  * `ps` prints local time, so the zone is pinned: two processes with different `TZ`, or a
  * zone change while Pond is open, must still read the same start for one process.
  */
 export function processStart(pid: number): string | null {
-  if (process.platform === "win32") return null;
+  if (process.platform === "win32") return windowsProcessStart(pid);
   try {
     const text = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
       encoding: "utf8",
@@ -50,6 +83,37 @@ export function processStart(pid: number): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * What this process records as its own start. Asking PowerShell would hold up every
+ * launch on Windows, so there it is worked out from how long this process has run.
+ */
+function ownProcessStart(): string | null {
+  if (process.platform !== "win32") return processStart(process.pid);
+  return String(Math.round(Date.now() - process.uptime() * 1000));
+}
+
+/** A process counts its running time from a little after the system started it. */
+const OWN_START_LAG_MS = 60_000;
+/** Two readings of one clock can differ by rounding. */
+const START_ROUNDING_MS = 1000;
+
+/**
+ * Whether the start a holder recorded for itself is the start the system now reports for
+ * its pid. On Windows the two are milliseconds: the recorded one trails the reported one,
+ * and a later process given the same pid started after the recorded one.
+ */
+export function isSameStart(
+  recorded: string,
+  reported: string,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  if (platform !== "win32") return recorded === reported;
+  const lag = Number(recorded) - Number(reported);
+  /** A holder file from another kind of Pond says nothing either way. */
+  if (!Number.isFinite(lag)) return true;
+  return lag >= -START_ROUNDING_MS && lag <= OWN_START_LAG_MS;
 }
 
 let ownStart: string | null | undefined;
@@ -70,7 +134,7 @@ function startedAsRecorded(
 ): boolean {
   if (holder.pid === process.pid || !holder.started) return true;
   const started = startOf(holder.pid);
-  return started === null || started === holder.started;
+  return started === null || isSameStart(holder.started, started);
 }
 
 function isHolderAlive(holder: LibraryHolder): boolean {
@@ -167,7 +231,7 @@ export async function holdLibrary(
   } = {},
 ): Promise<LibraryHold> {
   const token = randomUUID();
-  ownStart ??= processStart(process.pid);
+  ownStart ??= ownProcessStart();
   const text = JSON.stringify({
     pid: process.pid,
     token,
@@ -193,13 +257,15 @@ export async function holdLibrary(
     const current = readText(file);
     if (current === null) continue;
     const holder = parse(current);
-    if (holder && checked?.text !== current) {
+    const alive = holder !== null && mayBeAlive(holder);
+    /** Reading a start runs a program, so it is asked only about a pid that is in use. */
+    if (holder && alive && checked?.text !== current) {
       checked = {
         text: current,
         sameProcess: startedAsRecorded(holder, startOf),
       };
     }
-    if (!holder || !checked?.sameProcess || !mayBeAlive(holder)) {
+    if (!holder || !alive || !checked?.sameProcess) {
       await clear(file, current);
       continue;
     }
