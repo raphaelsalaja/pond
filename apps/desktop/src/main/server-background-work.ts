@@ -1,6 +1,7 @@
 import log from "electron-log/main.js";
 
 export interface ServerBackgroundDeps {
+  applySavedProxy: () => Promise<void>;
   openIndex: () => Promise<void>;
   watchLibraryFolder: () => void;
   recordLibrary: () => Promise<void>;
@@ -15,6 +16,12 @@ export async function startServerBackgroundWork(
   options: { fetch: boolean },
   deps: ServerBackgroundDeps,
 ): Promise<void> {
+  /** The queue and the schedules fetch as soon as they start, and Chromium starts on the system proxy. */
+  await deps
+    .applySavedProxy()
+    .catch((cause: unknown) =>
+      log.warn("[pond server] couldn't apply the saved proxy", cause),
+    );
   await deps.openIndex();
   deps.watchLibraryFolder();
   await deps

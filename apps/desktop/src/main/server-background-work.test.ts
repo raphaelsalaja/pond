@@ -11,6 +11,7 @@ function deps(overrides: Partial<ServerBackgroundDeps> = {}) {
     started.push(name);
   };
   const all: ServerBackgroundDeps = {
+    applySavedProxy: asyncStep("proxy"),
     openIndex: asyncStep("index"),
     watchLibraryFolder: step("folder watch"),
     recordLibrary: asyncStep("record"),
@@ -24,10 +25,11 @@ function deps(overrides: Partial<ServerBackgroundDeps> = {}) {
 }
 
 describe("startServerBackgroundWork", () => {
-  it("starts scheduled fetching once the index and the queue are up", async () => {
+  it("applies the saved proxy first, then starts scheduled fetching once the index and the queue are up", async () => {
     const { all, started } = deps();
     await startServerBackgroundWork({ fetch: true }, all);
     expect(started).toEqual([
+      "proxy",
       "index",
       "folder watch",
       "record",
@@ -65,6 +67,17 @@ describe("startServerBackgroundWork", () => {
     await expect(
       startServerBackgroundWork({ fetch: true }, all),
     ).rejects.toThrow("locked");
-    expect(started).toEqual([]);
+    expect(started).toEqual(["proxy"]);
+  });
+
+  it("still serves the Library when the saved proxy can't be applied", async () => {
+    const { all, started } = deps({
+      applySavedProxy: async () => {
+        throw new Error("bad proxy rules");
+      },
+    });
+    await startServerBackgroundWork({ fetch: true }, all);
+    expect(started).toContain("queue");
+    expect(started).toContain("scheduled fetching");
   });
 });

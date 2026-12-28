@@ -23,7 +23,7 @@ On first start it prints where it serves and where the token is:
 Pond server is serving /srv/pond/library.pond
 API: http://127.0.0.1:41620/api/v2/
 Token: created in /home/pond/.config/Pond/server-token
-Scheduled fetching: on
+Scheduled fetching: on, following the Library's schedule
 ```
 
 Stop it with Ctrl-C or `SIGTERM`; it flushes the Library the way quitting the app does.
@@ -78,6 +78,7 @@ A server left running fetches for its Library the way the app does, with no wind
 - It follows the Library's schedule in **Settings > Schedule**, fetches at start when **Fetch on Launch** is on, and goes on with a list it left unfinished.
 - It pauses fetching at the Library's storage cap and keeps its video downloader up to date.
 - The line `Scheduled fetching:` at start says whether it is on and, if not, what turned it off.
+- It fetches through the proxy saved in **Settings > General** in its app data, as the app does.
 
 What it can fetch depends on the Source:
 
