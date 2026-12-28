@@ -16,7 +16,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sandboxAppPaths } from "../app-paths";
 import { prepareBatchJournal } from "../core/batch-journal";
 import { executeBatch } from "../core/executor";
-import { holderFile, holdLibrary, readHolder } from "../core/library-holder";
+import { withFileLock } from "../core/file-lock";
+import {
+  holderFile,
+  holdLibrary,
+  readHolder,
+  writeLockFile,
+} from "../core/library-holder";
 import { invalidatePaths, libraryPaths, resolvePaths } from "../paths";
 import { guestLibrary } from "./guest";
 import {
@@ -49,6 +55,16 @@ function create(id: string): Transaction {
       url: `pond:local/${id}`,
       status: "complete",
     },
+  };
+}
+
+function rate(rating: number, before: number | null): Transaction {
+  return {
+    kind: "update",
+    model: "save",
+    id: "visited",
+    before: { rating: before },
+    patch: { rating },
   };
 }
 
@@ -195,6 +211,93 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     closeDb();
     await getDb();
     expect(readFileSync(info, "utf8")).toBe(edited);
+  });
+
+  it("waits for the file an agent is writing before it undoes that agent's write", async () => {
+    await getDb();
+    await executeBatch([create("late")]);
+    closeDb();
+    const paths = resolvePaths();
+    const info = join(paths.savesDir, "late.info", "info.json");
+    const original = readFileSync(info, "utf8");
+
+    const agent = await holdLibrary(holderFile(paths), "agent");
+    if (!agent.held) throw new Error("The Library was free.");
+    await prepareBatchJournal(paths.libraryRoot, "agent-batch", [
+      {
+        kind: "update",
+        model: "save",
+        id: "late",
+        before: { rating: null },
+        patch: { rating: 5 },
+      },
+    ]);
+
+    setLibraryHost("app", 50);
+    let opening: Promise<unknown> | undefined;
+    /** The agent is inside one file write when the app takes the Library, and finishes it afterwards. */
+    await withFileLock(writeLockFile(paths), async () => {
+      opening = getDb();
+      await vi.waitFor(() => expect(agent.lost()).toBe(true));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 200);
+      });
+      writeFileSync(
+        info,
+        JSON.stringify({ ...JSON.parse(original), rating: 5 }),
+      );
+    });
+    await opening;
+    expect(readFileSync(info, "utf8")).toBe(original);
+    expect(readdirSync(join(paths.libraryRoot, ".transactions"))).toEqual([]);
+  });
+
+  it("opens the Library anyway when the agent's file write never ends", async () => {
+    await getDb();
+    closeDb();
+    const paths = resolvePaths();
+    const agent = await holdLibrary(holderFile(paths), "agent");
+    if (!agent.held) throw new Error("The Library was free.");
+
+    setLibraryHost("app", 50, 100);
+    let opened = false;
+    await withFileLock(writeLockFile(paths), async () => {
+      await getDb();
+      opened = true;
+    });
+    expect(opened).toBe(true);
+    expect(readHolder(holderFile(paths))).toMatchObject({ host: "app" });
+  });
+
+  it("writes a visited Library's files with its write lock held", async () => {
+    await getDb();
+    await executeBatch([create("visited")]);
+    closeDb();
+    const paths = resolvePaths();
+    const lock = writeLockFile(paths);
+    const { db } = await openLibraryIndex(paths, { recover: true });
+    const held: Array<boolean> = [];
+    const alongside = () => void held.push(existsSync(lock));
+    try {
+      await guestLibrary.run(
+        {
+          paths,
+          db,
+          library: { id: paths.libraryId, name: "Visited" },
+          lost: () => false,
+        },
+        () => executeBatch([rate(4, null)], { alongside }),
+      );
+      /** A read-only visit, and the process that keeps a Library, take no lock. */
+      await guestLibrary.run(
+        { paths, db, library: { id: paths.libraryId, name: "Visited" } },
+        () => executeBatch([rate(5, 4)], { alongside }),
+      );
+    } finally {
+      db.$raw.close();
+    }
+    expect(held).toEqual([true, false]);
+    expect(existsSync(lock)).toBe(false);
   });
 
   it("holds nothing after an agent's MCP server opens the Library", async () => {

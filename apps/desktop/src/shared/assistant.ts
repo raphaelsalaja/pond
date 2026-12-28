@@ -299,6 +299,12 @@ export function offeredProviders(kind: ProviderGroup) {
   return ASSISTANT_MODELS.filter((model) => providerGroup(model.id) === kind);
 }
 
+/** Search words for a provider row: its id and its default model's name, so "Grok" finds xAI. */
+export function providerKeywords(id: AssistantProvider): string {
+  const name = assistantCatalog(id)?.name;
+  return name ? `${id} ${name}` : id;
+}
+
 export function gatewayCreator(id: AssistantProvider): string | undefined {
   const catalog = assistantCatalog(id);
   return catalog && "creator" in catalog ? catalog.creator : undefined;
