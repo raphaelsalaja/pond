@@ -54,6 +54,7 @@ const TOKEN_FIELDS: ReadonlyArray<TokenFieldSpec> = [
   { field: "aspect", keys: ["aspect", "ratio"] },
   { field: "creator", keys: ["by", "creator", "author"] },
   { field: "account", keys: ["account"] },
+  { field: "description", keys: ["description", "descriptions"] },
   { field: "note", keys: ["note", "notes"] },
   { field: "caption", keys: ["caption", "captions"] },
   { field: "transcript", keys: ["transcript", "transcripts"] },

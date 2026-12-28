@@ -18,6 +18,7 @@ export const filters = {
   fieldAspectLabel: "宽高比",
   fieldCreatorLabel: "创作者",
   fieldAccountLabel: "账户",
+  fieldDescriptionLabel: "描述",
   fieldNoteLabel: "笔记",
   fieldCaptionLabel: "说明文字",
   fieldTranscriptLabel: "转录文本",

@@ -13,6 +13,7 @@ import {
 import { caption } from "./caption";
 import { color } from "./color";
 import { creator } from "./creator";
+import { description } from "./description";
 import type { FieldDescriptor } from "./descriptor";
 import { aspect, orientation } from "./dims";
 import { duration } from "./duration";
@@ -75,6 +76,7 @@ export const FIELD_DESCRIPTORS = {
   aspect,
   creator,
   account,
+  description,
   note,
   caption,
   transcript,
