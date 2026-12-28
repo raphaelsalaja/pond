@@ -475,6 +475,7 @@ export const libraryMenus = {
   sidebarSectionFishLabel: "Fish",
   sidebarSectionCanvasesLabel: "Canvases",
   sidebarSectionFoldersLabel: "Folders",
+  sidebarSectionExploreLabel: "Explore",
   sidebarGroupLibraryLabel: "Library",
   sidebarGroupHarvestingLabel: "Harvesting",
   sidebarDestinationAllLabel: "All",

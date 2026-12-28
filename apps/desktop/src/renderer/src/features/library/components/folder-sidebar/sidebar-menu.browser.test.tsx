@@ -37,6 +37,7 @@ describe("sidebarMenuItems", () => {
       "Fish",
       "Canvases",
       "Folders",
+      "Explore",
     ]);
     const fish = sections[1];
     if (fish?.type !== "checkbox") {
