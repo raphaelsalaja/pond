@@ -379,6 +379,7 @@ export const queryOperationAccess = {
   "saves.setAudioAnalysis": "hidden",
   "saves.setCustomThumbnail": "review",
   "saves.setThumbnailFromClipboard": "review",
+  "saves.rebuildTextEmbeddings": "hidden",
   "saves.setEmbedding": "hidden",
   "saves.setGifThumbnail": "review",
   "saves.setImageThumbnail": "review",

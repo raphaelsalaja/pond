@@ -9,6 +9,7 @@ import { formatPlural } from "@/shared/lib/format";
 import { THIS_DEVICE } from "@/shared/lib/platform";
 import { getPrefsSnapshot } from "@/shared/state/prefs";
 import { requestReplacement } from "./agent-text";
+import { loadTextEmbeddingHost } from "./text-embedding-host";
 
 const ITEMS = { one: "item", other: "items" };
 
@@ -212,6 +213,12 @@ export async function reembed(ids?: TaskScope): Promise<TaskResult> {
     await ensureSaves(ids);
   }
   clearEmbeddings(ids && ids.length > 0 ? ids : undefined);
+  /** The main process holds the vectors it builds, so it is the one to forget them. */
+  if (await loadTextEmbeddingHost()) {
+    await window.pond.query("saves.rebuildTextEmbeddings", {
+      ids: ids && ids.length > 0 ? [...ids] : undefined,
+    });
+  }
   return reprocessStamped(
     true,
     DISABLED_HINTS.reembed,

@@ -1,3 +1,4 @@
+import { DEFAULT_PREFS } from "@pond/schema";
 import { afterEach, describe, expect, it } from "vitest";
 import { embedModelVersion } from "@/features/enrichment/lib/embeddings";
 import {
@@ -66,6 +67,31 @@ describe("text embedding enricher", () => {
       { embedded: [], stored: [] },
     ),
   );
+
+  it("stands down on a computer whose main process builds the vectors", async () => {
+    const searching = {
+      ...DEFAULT_PREFS,
+      ai: { ...DEFAULT_PREFS.ai, semanticSearch: true },
+    };
+    expect(enricher.enabled(searching)).toBe(true);
+    expect(enricher.enabled(DEFAULT_PREFS)).toBe(false);
+
+    let asked = false;
+    const standing = createTextEmbeddingEnricher({
+      ...dependencies(
+        { id: "save-1", title: null, text: "", input: null },
+        { embedded: [], stored: [] },
+      ),
+      loadHost: async () => {
+        asked = true;
+        return true;
+      },
+      mainEmbeds: () => asked,
+    });
+    expect(standing.enabled(searching)).toBe(true);
+    await standing.hydrate?.();
+    expect(standing.enabled(searching)).toBe(false);
+  });
 
   it("re-embeds a Save whose text changed under the same model", () => {
     expect(enricher.eligible(save())).toBe(false);

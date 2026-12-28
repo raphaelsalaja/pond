@@ -407,6 +407,17 @@ export function encodeClassificationLabelEmbeddings(
   return embedTexts(texts);
 }
 
+/** Save text as the index stores it, for the worker that prepares Saves without a window. */
+export function encodeSaveDocuments(
+  documents: ReadonlyArray<{ title: string | null; text: string }>,
+): Promise<Array<Array<number>>> {
+  return embedTexts(
+    documents.map((document) =>
+      embeddingDocument(document.title, document.text),
+    ),
+  );
+}
+
 /**
  * Embeds memory files as documents with the on-device text model, when the
  * user turned semantic search on. Memory never leaves the Mac to be embedded.
