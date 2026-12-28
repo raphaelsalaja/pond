@@ -426,6 +426,7 @@ export const libraryMenus = {
   sidebarSectionFishLabel: "Fish",
   sidebarSectionCanvasesLabel: "캔버스",
   sidebarSectionFoldersLabel: "폴더",
+  sidebarSectionExploreLabel: "탐색",
   sidebarGroupLibraryLabel: "라이브러리",
   sidebarGroupHarvestingLabel: "수집",
   sidebarDestinationAllLabel: "전체",

@@ -21,8 +21,8 @@ import { DUPLICATE_RELATIONS } from "../../../shared/duplicate-contracts";
 import type { QueryResult } from "../../../shared/query-contracts";
 import type { OkFailure } from "../../../shared/query-contracts-shared";
 import {
-  embeddingInputFingerprint,
-  readEmbeddingInputSave,
+  clearTextEmbeddings,
+  recordTextEmbedding,
 } from "../../core/embedding-input";
 import { executeBatch, withMutationScope } from "../../core/executor";
 import { extractImageMetadata } from "../../core/image-metadata";
@@ -199,41 +199,24 @@ export const savesMutationQueries = {
     }),
     async (params): Promise<QueryResult<"saves.setEmbedding">> => {
       if (!params.id) return SAVE_NOT_FOUND;
-      const db = await getDb();
-      const current = readEmbeddingInputSave(db, params.id);
-      /** Text that changed while the vector was built leaves no input recorded, so the Save is embedded again. */
-      const embeddingInput =
-        current &&
-        params.embeddingModel !== null &&
-        params.embeddingInput === embeddingInputFingerprint(current)
-          ? params.embeddingInput
-          : null;
-      /** A vector built before a Note was locked came from its words; one built since matches what the row holds now. */
-      if (
-        params.embedding !== null &&
-        embeddingInput === null &&
-        (await (
-          await import("../../core/note-lock/locked-notes")
-        ).isLockedNoteId(params.id))
-      ) {
-        return { ok: true, embeddingInput };
-      }
-      await db
-        .update(saves)
-        .set({
-          embedding: params.embedding,
-          embeddingModel: params.embeddingModel,
-          embeddingInput,
-        })
-        .where(eq(saves.id, params.id));
-      syncVec(
-        db.$raw,
-        "text",
-        params.id,
-        parseJsonVector(params.embedding),
-        params.embeddingModel,
+      const { embeddingInput } = await recordTextEmbedding(
+        await getDb(),
+        params,
       );
       return { ok: true, embeddingInput };
+    },
+  ),
+
+  /** Where the main process builds the vectors, a window asks it to build them again. */
+  "saves.rebuildTextEmbeddings": query(
+    z.object({ ids: z.array(z.string()).optional().catch(undefined) }),
+    async (params): Promise<QueryResult<"saves.rebuildTextEmbeddings">> => {
+      const db = await getDb();
+      const cleared = clearTextEmbeddings(db.$raw, params.ids);
+      const { restartTextEmbeddingPass } =
+        await import("../../core/text-embedding/text-embedding-service");
+      restartTextEmbeddingPass();
+      return { ok: true, cleared };
     },
   ),
 

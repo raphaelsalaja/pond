@@ -52,6 +52,25 @@ async function failingEmbed(): Promise<Array<Float32Array>> {
   throw new Error("embed failed");
 }
 
+describe("suggested tags and a vector the main process builds", () => {
+  it("waits for the words a window is still adding to the Save", () => {
+    /** The sweep holds an enricher back while one it depends on still has work on the Save. */
+    expect(createSuggestedTagsEnricher(dependencies()).dependsOn).toEqual([
+      "textEmbedding",
+      "caption",
+      "ocr",
+      "transcript",
+    ]);
+  });
+
+  it("waits for a vector built from the Save's words as they are now", () => {
+    const enricher = createSuggestedTagsEnricher(dependencies());
+    /** A caption arrived, so the main process cleared the input and is building the vector again. */
+    expect(enricher.eligible(save({ embeddingInput: null }))).toBe(false);
+    expect(enricher.eligible(save({ embeddingInput: "abc" }))).toBe(true);
+  });
+});
+
 describe("suggested tags vocab", () => {
   it("does not rebuild a failed vocab on the next save", async () => {
     const deps = dependencies({ embedSearchQueries: failingEmbed });

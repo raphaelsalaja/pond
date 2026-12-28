@@ -17,21 +17,13 @@ import {
 import type { SQL } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { z } from "zod";
-import { saveEmbeddingText } from "../../../shared/embeddings";
 import { LibraryQueryRequestSchema as LibraryQueryParams } from "../../../shared/library-query";
 import {
   queryActiveLibraryIds,
   queryActiveLibraryPage,
   queryActiveRelatedIds,
 } from "../../core/active-library-query";
-import {
-  DOCUMENT_EXCERPT_CHARS,
-  documentTextExcerpt,
-} from "../../core/document-text/document-text";
-import {
-  embeddingInputFingerprint,
-  readEmbeddingInputSave,
-} from "../../core/embedding-input";
+import { readEmbeddingDocument } from "../../core/embedding-input";
 import { compileKeywordWhere } from "../../core/keyword-query";
 import { librarySortColumn } from "../../core/library-query";
 import { libraryRetrievalInput } from "../../core/library-retrieval";
@@ -500,24 +492,10 @@ export const savesReadQueries = {
   }),
 
   /** The text a Save's vector is built from, read here because the renderer never holds its transcript or document text. */
-  "saves.embeddingInput": query(IdParams, async (params) => {
-    const db = await getDb();
-    const save = readEmbeddingInputSave(db, params.id);
-    if (!save) return { id: params.id, title: null, text: "", input: null };
-    return {
-      id: params.id,
-      title: save.title,
-      text: saveEmbeddingText({
-        ...save,
-        documentText: documentTextExcerpt(
-          db.$raw,
-          params.id,
-          DOCUMENT_EXCERPT_CHARS,
-        ),
-      }),
-      input: embeddingInputFingerprint(save),
-    };
-  }),
+  "saves.embeddingInput": query(IdParams, async (params) => ({
+    id: params.id,
+    ...readEmbeddingDocument(await getDb(), params.id),
+  })),
 
   async "saves.clipEmbeddings"() {
     const db = await getDb();

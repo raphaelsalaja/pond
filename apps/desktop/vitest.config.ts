@@ -83,6 +83,8 @@ const MAC_USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) jsdom";
 
 export default defineConfig({
+  /** electron-vite resolves `?asset` in the app. Here Vite has to know the file isn't code. */
+  assetsInclude: ["**/*.gz"],
   resolve: {
     alias: {
       electron: stub("electron.ts"),

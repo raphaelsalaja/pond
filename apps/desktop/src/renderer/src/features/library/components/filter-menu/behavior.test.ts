@@ -369,4 +369,66 @@ describe("filter dropdown matching", () => {
       db.close();
     }
   });
+
+  it("matches a description whether or not the Save has a note, in memory and SQLite", () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec("create table saves (id text, notes text, description text)");
+      const saves = [
+        {
+          ...base,
+          id: "noted",
+          notes: "Check the spacing",
+          description: "  A landing page for a Design studio  ",
+        },
+        {
+          ...base,
+          id: "plain",
+          notes: null,
+          description: "Design systems thread",
+        },
+        { ...base, id: "note-only", notes: "design idea", description: null },
+        { ...base, id: "blank", notes: null, description: "  " },
+      ];
+      const insert = db.prepare("insert into saves values (?, ?, ?)");
+      for (const save of saves) {
+        insert.run(save.id, save.notes, save.description);
+      }
+      const expected = new Map<Predicate, Array<string>>([
+        [
+          { field: "description", operator: "contains", value: "design" },
+          ["noted", "plain"],
+        ],
+        [
+          { field: "description", operator: "exists", value: true },
+          ["noted", "plain"],
+        ],
+        [
+          { field: "description", operator: "exists", value: false },
+          ["note-only", "blank"],
+        ],
+      ]);
+      for (const [rule, ids] of expected) {
+        const filter = query([rule]);
+        const where = buildWhere(filter);
+        if (!where) throw new Error("Missing SQL predicate");
+        const sql = new SQLiteSyncDialect().sqlToQuery(where);
+        const params = SqlValues.parse(sql.params);
+        const label = `${rule.operator} ${String(rule.value)}`;
+        expect(
+          saves.flatMap((save) => (matches(filter, save) ? [save.id] : [])),
+          label,
+        ).toEqual(ids);
+        expect(
+          db
+            .prepare(`select id from saves where ${sql.sql}`)
+            .all(...params)
+            .map((row) => row.id),
+          label,
+        ).toEqual(ids);
+      }
+    } finally {
+      db.close();
+    }
+  });
 });

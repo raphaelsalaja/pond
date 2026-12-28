@@ -3,7 +3,11 @@ import {
   embedModelVersion,
   embedSearchQueries,
 } from "@/features/enrichment/lib/embeddings";
-import { embeddingFor } from "@/features/enrichment/state/embedding-store";
+import { mainEmbedsText } from "@/features/enrichment/lib/text-embedding-host";
+import {
+  embeddingFor,
+  readEmbedding,
+} from "@/features/enrichment/state/embedding-store";
 import type { Save } from "@/features/saves/types";
 import { unitCosine } from "@/shared/lib/vector";
 import type { Enricher } from "../types";
@@ -117,7 +121,12 @@ export function createSuggestedTagsEnricher(
 
   return {
     id: "suggestedTags",
-    dependsOn: ["textEmbedding"],
+    /**
+     * The main process builds a vector as soon as a Save has a title and builds it again when a
+     * caption, text in the image or a transcript arrives. Tags are suggested once, so they wait
+     * for those words as the window's own embedding does.
+     */
+    dependsOn: ["textEmbedding", "caption", "ocr", "transcript"],
     enabled: (prefs) =>
       prefs?.ai?.enableSuggestedTags === true &&
       prefs?.ai?.semanticSearch === true,
@@ -128,7 +137,10 @@ export function createSuggestedTagsEnricher(
       if (save.suggestedTagsModel === suggestedTagsModelVersion()) {
         return false;
       }
-      return save.embeddingModel === embedModelVersion();
+      /** No recorded input means the words changed and the vector is about to be built again. */
+      return (
+        save.embeddingModel === embedModelVersion() && !!save.embeddingInput
+      );
     },
     async run(save: Save) {
       const entry = await deps.embeddingFor(save.id);
@@ -155,6 +167,7 @@ export const suggestedTagsEnricher = createSuggestedTagsEnricher({
   listTags: async () =>
     TagRowsSchema.parse(await window.pond.query("tags.list", {})),
   embedSearchQueries,
-  embeddingFor,
+  embeddingFor: (id) =>
+    mainEmbedsText() ? readEmbedding(id) : embeddingFor(id),
   now: () => Date.now(),
 });

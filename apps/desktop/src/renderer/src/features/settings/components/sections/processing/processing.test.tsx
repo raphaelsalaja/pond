@@ -1,8 +1,10 @@
+import { PrefsSchema } from "@pond/schema";
 import { MotionConfig } from "motion/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
-import { checkLibrary, ProcessingStatusCard } from "./";
+import { bridge } from "@/shared/test/pond-bridge";
+import { checkLibrary, DeviceProcessingItem, ProcessingStatusCard } from "./";
 import styles from "./styles.module.css";
 
 function styleClass(name: string | undefined): string {
@@ -333,4 +335,59 @@ it("reports a check whose sweep fails to load", async () => {
   await expect(
     checkLibrary(async () => ({ ok: true, message: "Started." })),
   ).resolves.toBeUndefined();
+});
+
+it("says this computer leaves processing to the others", async () => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => {
+      root.render(
+        <ProcessingStatusCard
+          enabled={false}
+          deviceOff
+          status={{ inflight: 0, activeKeys: new Set(), failedKeys: new Set() }}
+          onCheck={async () => {}}
+          onRepair={() => {}}
+        />,
+      );
+    });
+    expect(host.textContent).toContain("Local processing is off");
+    expect(host.textContent).toContain("Turn on Process on this");
+    expect(button(host, "Check Library")?.disabled).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("turns processing off for this computer without touching the Library's choices", async () => {
+  let prefs = PrefsSchema.parse({ ai: { semanticSearch: true } });
+  bridge.use({
+    query: {
+      "settings.getPrefs": () => prefs,
+      "settings.setPrefs": (patch) => {
+        prefs = PrefsSchema.parse({ ...prefs, ...patch });
+        return { ok: true, prefs };
+      },
+    },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<DeviceProcessingItem />));
+    const device = host.querySelector<HTMLButtonElement>(
+      '[aria-labelledby="device-processing-title"]',
+    );
+    if (!device) throw new Error("Missing processing switch");
+    expect(device.getAttribute("aria-checked")).toBe("true");
+    await act(async () => device.click());
+    expect(window.pond.query).toHaveBeenCalledWith("settings.setPrefs", {
+      system: { processOnThisDevice: false },
+    });
+    expect(device.getAttribute("aria-checked")).toBe("false");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
 });

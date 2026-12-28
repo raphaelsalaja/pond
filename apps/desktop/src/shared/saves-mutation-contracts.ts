@@ -96,6 +96,7 @@ export interface SavesMutationQueryInputs {
     embeddingModel: string | null;
     embeddingInput: string | null;
   };
+  "saves.rebuildTextEmbeddings": { ids?: Array<string> };
   "saves.patchDerived": {
     id: string;
     patch: SavesDerivedPatch;
@@ -170,6 +171,7 @@ export interface SavesMutationQueryResults {
   "saves.resumeIngest": OkResult<{ resumed: number }>;
   "saves.setPhash": OkResult;
   "saves.setEmbedding": OkResult<{ embeddingInput: string | null }>;
+  "saves.rebuildTextEmbeddings": OkResult<{ cleared: number }>;
   "saves.patchDerived": OkResult;
   "saves.ensureTextCover": OkResult<{ captured: number }>;
   "saves.mergeDuplicates": OkResult<{ trashed: number }>;

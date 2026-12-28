@@ -1,0 +1,332 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { DEFAULT_PREFS, saves } from "@pond/schema/db";
+import type { Prefs } from "@pond/schema/db";
+import Database from "better-sqlite3";
+import { eq } from "drizzle-orm";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import {
+  embeddingDimensions,
+  textEmbeddingVersion,
+} from "../../../shared/embeddings";
+import type { WireSyncAction } from "../../../shared/wire";
+import { closeDb, getDb } from "../../db";
+import { invalidatePaths, resolvePaths } from "../../paths";
+import { clearTextEmbeddings } from "../embedding-input";
+import { executeBatch } from "../executor";
+import { knnVec } from "../vec-index";
+import { createTextEmbeddingWorker } from "./text-embedding-worker";
+
+interface WorkerState {
+  prefs: Prefs;
+  listeners: Set<(prefs: Prefs) => void>;
+  embedded: Array<string | null>;
+  sent: Array<WireSyncAction>;
+  hot: boolean;
+  /** What the model does with a title, before it answers. */
+  onEmbed: (title: string | null) => void | Promise<void>;
+}
+
+const state: WorkerState = {
+  prefs: DEFAULT_PREFS,
+  listeners: new Set(),
+  embedded: [],
+  sent: [],
+  hot: false,
+  onEmbed: () => {},
+};
+
+const unit = Array.from({ length: embeddingDimensions() }, (_, at) =>
+  at === 0 ? 1 : 0,
+);
+
+/** The real Library and index, with a model that answers at once and prefs held here. */
+const worker = createTextEmbeddingWorker({
+  runsHere: true,
+  getDb,
+  getPrefs: async () => state.prefs,
+  subscribePrefs(listener) {
+    state.listeners.add(listener);
+    return () => state.listeners.delete(listener);
+  },
+  async embed(title) {
+    await state.onEmbed(title);
+    state.embedded.push(title);
+    return unit;
+  },
+  announce: (action) => state.sent.push(action),
+  pace: () => ({
+    hidden: false,
+    focused: true,
+    onBattery: false,
+    thermal: state.hot ? "serious" : "nominal",
+    reliefAt: null,
+  }),
+});
+
+function nativeAvailable(): boolean {
+  try {
+    new Database(":memory:").close();
+    return true;
+  } catch (error) {
+    if (process.versions.electron) throw error;
+    return false;
+  }
+}
+
+function setPrefs(semanticSearch: boolean, processOnThisDevice: boolean): void {
+  state.prefs = {
+    ...DEFAULT_PREFS,
+    ai: { ...DEFAULT_PREFS.ai, semanticSearch },
+    system: { ...DEFAULT_PREFS.system, processOnThisDevice },
+  };
+  for (const listener of state.listeners) listener(state.prefs);
+}
+
+/** Moves the worker's clock on, with real pauses between for the files a Save's edit writes. */
+async function settle(ms: number): Promise<void> {
+  for (let step = 0; step < 20; step += 1) {
+    await vi.advanceTimersByTimeAsync(ms / 20);
+    await sleep(3);
+  }
+}
+
+async function rename(id: string, from: string, to: string): Promise<void> {
+  await executeBatch([
+    {
+      kind: "update",
+      model: "save",
+      id,
+      before: { title: from },
+      patch: { title: to },
+      meta: { actor: "user", actorReason: "test:rename" },
+    },
+  ]);
+}
+
+async function row(id: string) {
+  const db = await getDb();
+  const found = db.select().from(saves).where(eq(saves.id, id)).get();
+  if (!found) throw new Error(`${id} is missing`);
+  return found;
+}
+
+async function indexed(): Promise<Array<string>> {
+  const db = await getDb();
+  return knnVec(db.$raw, "text", unit, 5).map((hit) => hit.id);
+}
+
+describe.skipIf(!nativeAvailable())("text vectors without a window", () => {
+  let root = "";
+  beforeAll(async () => {
+    root = mkdtempSync(join(tmpdir(), "pond-text-embedding-"));
+    invalidatePaths();
+    resolvePaths(join(root, "Vectors.pond"), root);
+    await executeBatch(
+      ["receipt", "untitled"].map((id) => ({
+        kind: "create" as const,
+        model: "save" as const,
+        id,
+        data: {
+          id,
+          source: "local" as const,
+          sourceId: id,
+          url: `pond:local/${id}`,
+          status: "complete" as const,
+          title: id === "receipt" ? "Receipt" : null,
+        },
+      })),
+    );
+  });
+  afterAll(() => {
+    closeDb();
+    invalidatePaths();
+    try {
+      rmSync(root, { recursive: true, force: true });
+    } catch (error) {
+      /** Pond keeps `global.db` open until the process ends, and Windows can't delete an open file. */
+      if (process.platform !== "win32") throw error;
+    }
+  });
+  beforeEach(() => {
+    vi.useFakeTimers();
+    state.embedded.length = 0;
+    state.sent.length = 0;
+    state.hot = false;
+    state.onEmbed = () => {};
+  });
+  afterEach(() => {
+    worker.stop();
+    vi.useRealTimers();
+  });
+
+  it("leaves Saves alone until this computer and the Library both ask for it", async () => {
+    setPrefs(true, false);
+    worker.start();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(state.embedded).toEqual([]);
+
+    setPrefs(false, true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(state.embedded).toEqual([]);
+    expect((await row("receipt")).embeddingModel).toBeNull();
+  });
+
+  it("embeds, indexes and announces every Save with words once switched on", async () => {
+    setPrefs(false, true);
+    worker.start();
+    await vi.advanceTimersByTimeAsync(10_000);
+    setPrefs(true, true);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(state.embedded).toEqual(["Receipt"]);
+    const stored = await row("receipt");
+    expect(stored.embeddingModel).toBe(textEmbeddingVersion());
+    expect(stored.embeddingInput).toMatch(/^[0-9a-f]{64}$/);
+    expect(await indexed()).toEqual(["receipt"]);
+    expect((await row("untitled")).embeddingModel).toBeNull();
+    expect(state.sent).toEqual([
+      expect.objectContaining({
+        modelName: "save",
+        modelId: "receipt",
+        action: "U",
+        data: {
+          embeddingModel: textEmbeddingVersion(),
+          embeddingInput: stored.embeddingInput,
+        },
+      }),
+    ]);
+
+    /** Nothing changed, so another pass embeds nothing. */
+    worker.restart();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(state.embedded).toEqual(["Receipt"]);
+  });
+
+  it("embeds a Save again when its words change", async () => {
+    setPrefs(true, true);
+    worker.start();
+    await vi.advanceTimersByTimeAsync(10_000);
+    const before = (await row("receipt")).embeddingInput;
+
+    await executeBatch([
+      {
+        kind: "update",
+        model: "save",
+        id: "receipt",
+        before: { title: "Receipt" },
+        patch: { title: "Glaze tests" },
+        meta: { actor: "user", actorReason: "test:rename" },
+      },
+    ]);
+    expect((await row("receipt")).embeddingInput).toBeNull();
+    worker.kick("receipt");
+    worker.kick("untitled");
+    /** A Save that just changed is left a moment, in case more of its words are on the way. */
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(state.embedded).toEqual([]);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(state.embedded).toEqual(["Glaze tests"]);
+    const after = (await row("receipt")).embeddingInput;
+    expect(after).toMatch(/^[0-9a-f]{64}$/);
+    expect(after).not.toBe(before);
+  });
+
+  it("keeps the Saves a batch didn't reach, and tries a Save that failed again", async () => {
+    setPrefs(true, true);
+    await executeBatch(
+      ["bowl", "cup", "jug"].map((id) => ({
+        kind: "create" as const,
+        model: "save" as const,
+        id,
+        data: {
+          id,
+          source: "local" as const,
+          sourceId: id,
+          url: `pond:local/${id}`,
+          status: "complete" as const,
+          title: id,
+        },
+      })),
+    );
+    worker.start();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(state.embedded).toEqual(["bowl", "cup", "jug"]);
+    state.embedded.length = 0;
+
+    const db = await getDb();
+    clearTextEmbeddings(db.$raw, ["bowl", "cup", "jug"]);
+    /** The computer gets hot after the first Save, and the model can't read the second the first time. */
+    let refused = false;
+    state.onEmbed = (title) => {
+      if (title === "bowl") state.hot = true;
+      if (title === "cup" && !refused) {
+        refused = true;
+        throw new Error("too long");
+      }
+    };
+    for (const id of ["bowl", "cup", "jug"]) worker.kick(id);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(state.embedded).toEqual(["bowl"]);
+
+    state.hot = false;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(state.embedded).toEqual(["bowl", "jug"]);
+    expect((await row("cup")).embeddingModel).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    expect(state.embedded).toEqual(["bowl", "jug", "cup"]);
+    expect((await row("cup")).embeddingModel).toBe(textEmbeddingVersion());
+  });
+
+  it("embeds a Save again when its words change while its vector is being built", async () => {
+    setPrefs(true, true);
+    worker.start();
+    await settle(10_000);
+    state.embedded.length = 0;
+    await rename("jug", "jug", "Jug");
+    /** A caption lands while the model is still reading the old words, as a window's would. */
+    let changed = false;
+    state.onEmbed = async () => {
+      if (changed) return;
+      changed = true;
+      await rename("jug", "Jug", "Jug with a blue glaze");
+      worker.kick("jug");
+    };
+    worker.kick("jug");
+    await settle(20_000);
+    expect(state.embedded).toEqual(["Jug"]);
+    expect((await row("jug")).embeddingInput).toBeNull();
+
+    /** The pass is long over, so only the queue can bring the Save back. */
+    await settle(20_000);
+    expect(state.embedded).toEqual(["Jug", "Jug with a blue glaze"]);
+    expect((await row("jug")).embeddingInput).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("forgets vectors that are asked to be built again", async () => {
+    setPrefs(true, false);
+    const db = await getDb();
+    expect(clearTextEmbeddings(db.$raw, ["receipt", "untitled"])).toBe(1);
+    expect(await indexed()).not.toContain("receipt");
+    expect(await row("receipt")).toMatchObject({
+      embedding: null,
+      embeddingModel: null,
+      embeddingInput: null,
+    });
+    expect(clearTextEmbeddings(db.$raw)).toBe(3);
+    expect(await indexed()).toEqual([]);
+  });
+});

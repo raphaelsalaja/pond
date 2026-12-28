@@ -284,7 +284,7 @@ function normalizeArch(arch) {
     .parse(arch);
 }
 
-/** Pond only creates CPU sessions: GPU providers load lazily and never run, and the versioned dylib copies the one the binding links. */
+/** Windows and Linux only create CPU sessions, so their GPU providers never load. On macOS the versioned dylib copies the one the binding links, which has the GPU provider in it. */
 const UNUSED_ONNX_FILES = {
   darwin: /^libonnxruntime\.\d+\.\d+\.\d+\.dylib$/,
   linux: /^libonnxruntime_providers_(cuda|tensorrt)\.so$/,

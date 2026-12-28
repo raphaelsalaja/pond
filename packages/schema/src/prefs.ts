@@ -102,6 +102,7 @@ export const SIDEBAR_SECTIONS = [
   "fish",
   "canvases",
   "folders",
+  "explore",
 ] as const;
 
 export type SidebarSection = (typeof SIDEBAR_SECTIONS)[number];
@@ -160,8 +161,15 @@ const sidebar = z.object({
       fish: z.boolean().catch(true),
       canvases: z.boolean().catch(true),
       folders: z.boolean().catch(true),
+      explore: z.boolean().catch(true),
     })
-    .catch({ smartFolders: true, fish: true, canvases: true, folders: true }),
+    .catch({
+      smartFolders: true,
+      fish: true,
+      canvases: true,
+      folders: true,
+      explore: true,
+    }),
   destinations: z
     .object({
       all: z.boolean().catch(true),
@@ -327,6 +335,7 @@ export type InterfaceLanguage = (typeof INTERFACE_LANGUAGES)[number];
 const system = z.object({
   language: z.enum(INTERFACE_LANGUAGES).catch("system"),
   fetchOnThisDevice: z.boolean().catch(true),
+  processOnThisDevice: z.boolean().catch(true),
   proxyMode: z.enum(["system", "direct", "manual"]).catch("system"),
   proxyUrl: z.string().catch(""),
   hardwareAcceleration: z.boolean().catch(true),

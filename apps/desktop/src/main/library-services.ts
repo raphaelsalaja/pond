@@ -10,6 +10,7 @@ let stopDisplacementWatch: (() => void) | null = null;
 let stopMediaWarmer: (() => void) | null = null;
 let stopFingerprintWorker: (() => void) | null = null;
 let stopDocumentTextWorker: (() => void) | null = null;
+let stopTextEmbeddingWorker: (() => void) | null = null;
 let stopLibraryWatch: (() => void) | null = null;
 let fingerprintKickRegistered = false;
 
@@ -45,6 +46,7 @@ export async function startLibraryBackgroundWork(): Promise<void> {
     enrichmentModule,
     fingerprintModule,
     documentTextModule,
+    textEmbeddingModule,
     assetModule,
   ] = await Promise.all([
     import("./core/scan"),
@@ -52,6 +54,7 @@ export async function startLibraryBackgroundWork(): Promise<void> {
     import("./core/enrichment-sidecar"),
     import("./core/duplicates/fingerprint-worker"),
     import("./core/document-text/document-text-worker"),
+    import("./core/text-embedding/text-embedding-service"),
     import("./core/duplicates/asset-index"),
   ]);
   if (!live()) {
@@ -60,12 +63,17 @@ export async function startLibraryBackgroundWork(): Promise<void> {
   stopMediaWarmer = mediaModule.stopMediaWarmer;
   stopFingerprintWorker = fingerprintModule.stopFingerprintWorker;
   stopDocumentTextWorker = documentTextModule.stopDocumentTextWorker;
+  stopTextEmbeddingWorker = textEmbeddingModule.stopTextEmbeddingWorker;
   if (!fingerprintKickRegistered) {
     fingerprintKickRegistered = true;
     registerSyncActionListener((action) => {
       if (assetModule.changesAssets(action)) {
         fingerprintModule.kickFingerprintWorker();
         documentTextModule.kickDocumentTextWorker();
+      }
+      /** Any edit can change the words a Save's vector was built from. */
+      if (action.modelName === "save" && action.action !== "D") {
+        textEmbeddingModule.kickTextEmbeddingWorker(action.modelId);
       }
     });
   }
@@ -114,6 +122,7 @@ export async function startLibraryBackgroundWork(): Promise<void> {
       }
       mediaModule.startMediaWarmer();
       documentTextModule.startDocumentTextWorker();
+      textEmbeddingModule.startTextEmbeddingWorker();
       void fingerprintModule
         .startFingerprintWorker()
         .catch((cause: unknown) =>
@@ -199,6 +208,7 @@ export function stopLibraryBackgroundWork(): void {
   stopMediaWarmer?.();
   stopFingerprintWorker?.();
   stopDocumentTextWorker?.();
+  stopTextEmbeddingWorker?.();
   stopDisplacementWatch?.();
   stopDisplacementWatch = null;
   stopLibraryWatch?.();
