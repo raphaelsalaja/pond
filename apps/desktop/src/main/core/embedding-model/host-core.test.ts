@@ -1,19 +1,26 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   EmbeddingInput,
+  EmbeddingMessage,
   EmbeddingRequest,
-  EmbeddingResponse,
+  EncoderDevice,
 } from "./contract";
-import { openModelProcess } from "./host-core";
+import { encoderDeviceLog, openModelProcess } from "./host-core";
 import type { EmbeddingProcess } from "./host-core";
 
 const ROOT = "/models/test";
+
+const ON_CPU: EncoderDevice = {
+  encoder: "vision",
+  device: "cpu",
+  cause: "no adapter",
+};
 
 function typed(text: string): EmbeddingInput {
   return { kind: "text", text };
 }
 
-/** A model process that answers with the length of each text. The text `fatal` ends the process, and `stuck` is never answered. */
+/** A model process that answers with the length of each text. The text `fatal` ends the process, `stuck` is never answered, and `picture` opens the vision encoder on the CPU first. */
 function processes(opens: (started: number) => boolean = () => true) {
   const requests: Array<EmbeddingRequest> = [];
   let started = 0;
@@ -21,7 +28,7 @@ function processes(opens: (started: number) => boolean = () => true) {
   function spawn(): EmbeddingProcess {
     started += 1;
     const works = opens(started);
-    let answer: ((response: EmbeddingResponse) => void) | null = null;
+    let answer: ((message: EmbeddingMessage) => void) | null = null;
     let exit: ((code: number) => void) | null = null;
     return {
       onMessage: (listener) => {
@@ -36,6 +43,7 @@ function processes(opens: (started: number) => boolean = () => true) {
         const text = input?.kind === "text" ? input.text : "";
         queueMicrotask(() => {
           if (text === "stuck") return;
+          if (text === "picture") answer?.(ON_CPU);
           if (text === "fatal") exit?.(5);
           else if (works) answer?.({ id, ok: true, vector: [text.length] });
           else answer?.({ id, ok: false, error: "damaged file" });
@@ -136,5 +144,47 @@ describe("the search model's process", () => {
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(host.counts().killed).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("passes on where an encoder opened, and still answers the input", async () => {
+    const host = processes();
+    const opened: Array<EncoderDevice> = [];
+    const model = await openModelProcess(host.spawn, ROOT, (device) =>
+      opened.push(device),
+    );
+    await expect(model.embed(typed("picture"))).resolves.toEqual([7]);
+    expect(opened).toEqual([ON_CPU]);
+  });
+});
+
+describe("encoderDeviceLog", () => {
+  it("says where each encoder runs once, however often it opens", () => {
+    const info = vi.fn();
+    const warn = vi.fn();
+    const opened = encoderDeviceLog({ info, warn });
+    for (let times = 0; times < 3; times += 1) {
+      opened({ encoder: "vision", device: "gpu" });
+      opened({ encoder: "audio", device: "cpu", cause: "no adapter" });
+    }
+    expect(info).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+      encoder: "vision",
+      device: "gpu",
+    });
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+      encoder: "audio",
+      device: "cpu",
+      cause: "no adapter",
+    });
+  });
+
+  it("warns when an encoder that ran on the GPU falls back to the CPU", () => {
+    const info = vi.fn();
+    const warn = vi.fn();
+    const opened = encoderDeviceLog({ info, warn });
+    opened({ encoder: "vision", device: "gpu" });
+    opened(ON_CPU);
+    opened({ encoder: "vision", device: "gpu" });
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), ON_CPU);
+    expect(info).toHaveBeenCalledTimes(2);
   });
 });

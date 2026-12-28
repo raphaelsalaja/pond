@@ -12,7 +12,9 @@ let model: Promise<EmbeddingModel> | null = null;
 async function answer(request: EmbeddingRequest): Promise<EmbeddingResponse> {
   const { id, root, input } = request;
   try {
-    model ??= openEmbeddingTextModel(root).catch((cause: unknown) => {
+    model ??= openEmbeddingTextModel(root, (device) =>
+      process.parentPort.postMessage(device),
+    ).catch((cause: unknown) => {
       model = null;
       throw cause;
     });

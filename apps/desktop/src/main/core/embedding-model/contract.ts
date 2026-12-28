@@ -25,3 +25,17 @@ export const EmbeddingResponseSchema = z.discriminatedUnion("ok", [
   z.object({ id: z.number(), ok: z.literal(false), error: z.string() }),
 ]);
 export type EmbeddingResponse = z.infer<typeof EmbeddingResponseSchema>;
+
+/** Where an encoder opened. The CPU takes seconds for each picture, so it comes with the reason the GPU was no use. */
+export const EncoderDeviceSchema = z.object({
+  encoder: z.enum(["vision", "audio"]),
+  device: z.enum(["gpu", "cpu"]),
+  cause: z.string().optional(),
+});
+export type EncoderDevice = z.infer<typeof EncoderDeviceSchema>;
+
+export const EmbeddingMessageSchema = z.union([
+  EmbeddingResponseSchema,
+  EncoderDeviceSchema,
+]);
+export type EmbeddingMessage = z.infer<typeof EmbeddingMessageSchema>;

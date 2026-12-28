@@ -3,11 +3,13 @@ import log from "electron-log/main.js";
 import { electronApi } from "../../electron-api";
 import { resolveMainOut } from "../../lib/resolve-preload";
 import { runsQueueWorkerInProcess } from "../pipeline/worker-mode";
-import { EmbeddingResponseSchema } from "./contract";
-import { openModelProcess } from "./host-core";
+import { EmbeddingMessageSchema } from "./contract";
+import { encoderDeviceLog, openModelProcess } from "./host-core";
 import type { EmbeddingProcess } from "./host-core";
 import { openEmbeddingTextModel } from "./model";
 import type { EmbeddingModel } from "./model";
+
+const encoderOpened = encoderDeviceLog(log);
 
 function spawn(processes: typeof utilityProcess): EmbeddingProcess {
   const child = processes.fork(resolveMainOut("embedding-worker.js"), [], {
@@ -20,7 +22,7 @@ function spawn(processes: typeof utilityProcess): EmbeddingProcess {
   return {
     onMessage: (listener) => {
       child.on("message", (message) => {
-        const response = EmbeddingResponseSchema.safeParse(message);
+        const response = EmbeddingMessageSchema.safeParse(message);
         if (response.success) listener(response.data);
       });
     },
@@ -38,6 +40,6 @@ function spawn(processes: typeof utilityProcess): EmbeddingProcess {
 export function openTextModel(root: string): Promise<EmbeddingModel> {
   const { app, utilityProcess } = electronApi;
   return app?.isReady() && utilityProcess && !runsQueueWorkerInProcess()
-    ? openModelProcess(() => spawn(utilityProcess), root)
-    : openEmbeddingTextModel(root);
+    ? openModelProcess(() => spawn(utilityProcess), root, encoderOpened)
+    : openEmbeddingTextModel(root, encoderOpened);
 }

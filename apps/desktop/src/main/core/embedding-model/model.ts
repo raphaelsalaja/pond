@@ -21,7 +21,7 @@ import { createSerialQueue, replaceFile } from "../../lib/atomic-file";
 import { compileTokenizer, openTokenizer } from "../embedding-tokenizer";
 import type { EmbeddingTokenizer } from "../embedding-tokenizer";
 import type { PinnedModelFile } from "../model-download";
-import type { EmbeddingInput } from "./contract";
+import type { EmbeddingInput, EncoderDevice } from "./contract";
 import audioGraphPath from "./graphs/audio_encoder.onnx.gz?asset";
 import visionGraphPath from "./graphs/vision_encoder.onnx.gz?asset";
 
@@ -177,6 +177,7 @@ export function scaledColours(
 
 export async function openEmbeddingTextModel(
   root: string,
+  opened: (device: EncoderDevice) => void = () => undefined,
 ): Promise<EmbeddingModel> {
   const tokenizerPath = join(root, COMPILED_TOKENIZER_FILE);
   /** Only the first load gets here without the file, and it holds the cache lock. */
@@ -186,7 +187,7 @@ export async function openEmbeddingTextModel(
   }
   const tokenizer = openTokenizer(tokenizerPath);
   try {
-    return await openModelWith(tokenizer, root);
+    return await openModelWith(tokenizer, root, opened);
   } catch (cause) {
     /** The caller deletes the tokenizer's file next, which Windows refuses while it is open. */
     tokenizer.close();
@@ -197,6 +198,7 @@ export async function openEmbeddingTextModel(
 async function openModelWith(
   tokenizer: EmbeddingTokenizer,
   root: string,
+  opened: (device: EncoderDevice) => void,
 ): Promise<EmbeddingModel> {
   const {
     AutoConfig,
@@ -276,9 +278,13 @@ async function openModelWith(
   /** An encoder takes seconds for each picture on the CPU, so that is only for a Mac whose GPU can't run it. */
   function openEncoder(name: EmbeddingEncoder): Promise<Part> {
     const file = `${name}_encoder`;
-    return openPart(file, "webgpu", HALF_PRECISION_DTYPE).catch(
+    return openPart(file, "webgpu", HALF_PRECISION_DTYPE).then(
+      (part) => {
+        opened({ encoder: name, device: "gpu" });
+        return part;
+      },
       (cause: unknown) => {
-        process.stderr.write(`${file} can't use the GPU: ${String(cause)}\n`);
+        opened({ encoder: name, device: "cpu", cause: String(cause) });
         return openPart(file, "cpu", EMBEDDING_MODEL_DTYPE);
       },
     );
