@@ -722,6 +722,12 @@ export function registerSyncActionListener(fn: SyncActionListener): () => void {
 }
 
 export function broadcastSyncAction(action: SyncAction): void {
+  const guest = guestLibrary.getStore();
+  /** Listeners work on the open Library: Rules and the workers would look this Save up there. */
+  if (guest) {
+    guest.onSyncAction?.(action);
+    return;
+  }
   broadcast(IPC.syncAction, toWireSyncAction(action));
   for (const fn of syncActionListeners) {
     try {
