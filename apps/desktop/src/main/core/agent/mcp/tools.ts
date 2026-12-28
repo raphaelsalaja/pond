@@ -235,7 +235,7 @@ function registerSearchTools(server: McpServer): void {
     {
       title: "List Libraries",
       description:
-        "List Libraries with Search Saves on and their pending capture requests. Pass an available, indexed Library’s id as library on each read. Results can lag edits made on another computer until the Library is opened in Pond on this computer.",
+        "List Libraries with Search Saves on, their pending capture requests and what is editing each one now (heldBy). Pass an available, indexed Library’s id as library on each read or operation. Results can lag edits made on another computer until the Library is opened in Pond on this computer.",
       inputSchema: z.object({}),
       annotations: READ,
     },

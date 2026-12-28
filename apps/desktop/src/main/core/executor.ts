@@ -17,6 +17,7 @@ import log from "electron-log/main.js";
 import { ulid } from "ulid";
 import { IPC } from "../../shared/constants";
 import { isLockedNote, withoutNoteText } from "../../shared/locked-note";
+import { guestLibrary } from "../database/guest";
 import { getDb } from "../db";
 import type { Db } from "../db";
 import { toWireSyncAction } from "../ipc/wire";
@@ -47,6 +48,7 @@ import {
   replaceFolderMemberships,
   writeFolderMemberships,
 } from "./folder-transaction";
+import { LibraryTakenError } from "./library-holder";
 import { createMutationQueue } from "./mutation-queue";
 import {
   liftOrphans,
@@ -254,6 +256,8 @@ async function executeSerializedBatch(
       if (libraryRoot() !== root) {
         throw new Error("The active library changed during a write.");
       }
+      /** Pond took this Library and has undone this write's files, so writing more would leave them changed with no journal to undo them. */
+      if (guestLibrary.getStore()?.lost?.()) throw new LibraryTakenError();
       await applyToDisk(transaction);
     },
     afterCleanup: () => {
@@ -267,6 +271,10 @@ async function executeSerializedBatch(
     commitIndex: () =>
       raw
         .transaction(() => {
+          /** Checked with the write lock held: the app waited, then took this Library, and now owns its files. */
+          if (guestLibrary.getStore()?.lost?.()) {
+            throw new LibraryTakenError();
+          }
           /** This batch rewrites these files from the index, which would drop another Mac's edit that isn't applied yet. */
           if (editsOrganization) {
             organizationReloads = reloadOrganizationBundle(
@@ -300,7 +308,11 @@ async function executeSerializedBatch(
   }).catch((cause: unknown) => {
     if (editsOrganization) organizationFile.forget(db, root);
     if (editsTags) forgetTagsText(db, root);
-    if (cause instanceof BatchRecoveryError) {
+    /** After a takeover the journal is Pond's to undo, so its absence here is no reason to refuse later edits. */
+    if (
+      cause instanceof BatchRecoveryError &&
+      !guestLibrary.getStore()?.lost?.()
+    ) {
       blockedLibraries.set(root, cause);
     }
     throw cause;

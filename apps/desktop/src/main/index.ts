@@ -12,7 +12,7 @@ import { registerCombineImagesWindowIpc } from "./core/combine-images-window";
 import { ensureDefaultLibrary } from "./core/ensure-default-library";
 import { startMachinePace } from "./core/machine-pace";
 import { getPrefs, subscribePrefs } from "./core/prefs";
-import { getDb } from "./db";
+import { getDb, setLibraryHost } from "./db";
 import {
   deepLinkArg,
   handleDeepLink,
@@ -146,6 +146,8 @@ if (wantsMcp) {
   app.setPath("sessionData", sessionData.path);
   process.once("exit", sessionData.remove);
 }
+/** An MCP server only visits the Library; the window and the server keep it. */
+if (!wantsMcp) setLibraryHost(serverMode ? "server" : "app");
 if (wantsMcp || serverMode) {
   app.disableHardwareAcceleration();
   app.dock?.hide();
