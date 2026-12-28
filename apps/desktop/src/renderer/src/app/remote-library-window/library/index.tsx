@@ -8,6 +8,7 @@ import type {
 } from "@shared/remote-library-contracts";
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { Organize } from "../organize";
 import styles from "./styles.module.css";
 
 const searchText = messages("search");
@@ -226,10 +227,12 @@ function Details({
   api,
   save,
   onChange,
+  onTrash,
 }: {
   api: RemoteLibraryApi;
   save: RemoteSave;
   onChange: (save: RemoteSave) => void;
+  onTrash: (save: RemoteSave) => void;
 }) {
   const src = useThumbnail(api, save);
   const [text, setText] = useState<ApiSaveText | null>(null);
@@ -272,13 +275,8 @@ function Details({
       {save.description ? (
         <p className={styles.text}>{save.description}</p>
       ) : null}
-      {save.note ? (
-        <section>
-          <h3 className={styles.label}>Note</h3>
-          <p className={styles.text}>{save.note}</p>
-        </section>
-      ) : null}
       <Tags api={api} save={save} onChange={onChange} />
+      <Organize api={api} save={save} onChange={onChange} onTrash={onTrash} />
       {body ? (
         <section>
           <h3 className={styles.label}>Text</h3>
@@ -302,6 +300,8 @@ export function RemoteLibrary({
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  /** The Save just moved to Trash, while the window still offers to bring it back. */
+  const [trashed, setTrashed] = useState<RemoteSave | null>(null);
 
   const apply = useCallback(
     (
@@ -350,6 +350,7 @@ export function RemoteLibrary({
     if (saving || !link.trim()) return;
     setSaving(true);
     setSaveStatus(null);
+    setTrashed(null);
     const result = await api.save(link);
     setSaving(false);
     if (!result.ok) {
@@ -379,6 +380,36 @@ export function RemoteLibrary({
         : current,
     );
   }, []);
+
+  const removeTrashed = useCallback((gone: RemoteSave) => {
+    setSelectedId(null);
+    setSaveStatus(null);
+    setTrashed(gone);
+    setListing((current) =>
+      current
+        ? {
+            ...current,
+            saves: current.saves.filter((save) => save.id !== gone.id),
+          }
+        : current,
+    );
+  }, []);
+
+  const restore = async (gone: RemoteSave) => {
+    setTrashed(null);
+    try {
+      const result = await api.edit({ kind: "restore", id: gone.id });
+      if (!result.ok) {
+        setSaveStatus(result.error);
+        return;
+      }
+    } catch {
+      setSaveStatus("Pond couldn't send that change. Try again.");
+      return;
+    }
+    setSelectedId(gone.id);
+    await load(listing?.query ?? null, null);
+  };
 
   const saves = listing?.saves ?? [];
   const selected = saves.find((save) => save.id === selectedId) ?? null;
@@ -431,10 +462,23 @@ export function RemoteLibrary({
           </Button>
         </form>
       </div>
-      <p className={styles.notice} role="status">
-        {saveStatus ??
-          "Browse, search, save links and tag Saves here. Other organizing and editing happens in Pond on the server."}
-      </p>
+      <div className={styles.notice} role="status">
+        {trashed ? (
+          <>
+            <span>Moved to Trash on the server.</span>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => void restore(trashed)}
+            >
+              Undo
+            </Button>
+          </>
+        ) : (
+          (saveStatus ??
+          "Browse, search, save links and organize Saves here. Folders, tags and Smart Folders are managed in Pond on the server.")
+        )}
+      </div>
       <div className={styles.body}>
         <div className={styles.list}>
           {error ? (
@@ -492,6 +536,7 @@ export function RemoteLibrary({
             api={api}
             save={selected}
             onChange={replaceSave}
+            onTrash={removeTrashed}
           />
         ) : null}
       </div>

@@ -48,6 +48,7 @@ function fakeApi() {
   const stored = [
     remoteSave("save-1", "Harbour lights", "https://example.com/harbour"),
   ];
+  const trash: Array<ApiSave> = [];
   const calls: Array<string> = [];
   let connected = false;
   const api: RemoteLibraryApi = {
@@ -107,6 +108,49 @@ function fakeApi() {
       ];
       return { ok: true, save: { ...save } };
     },
+    async edit(input) {
+      calls.push(JSON.stringify(input));
+      if (input.kind === "rating" && input.rating === 1) {
+        throw new Error("IPC rejected");
+      }
+      if (input.kind === "rating" && input.rating === 2) {
+        return { ok: true, save: null };
+      }
+      const save = [...stored, ...trash].find((entry) => entry.id === input.id);
+      if (!save) return { ok: false, error: "No Save has that id." };
+      if (input.kind === "rating") save.rating = input.rating || null;
+      if (input.kind === "favorite") save.favorite = input.favorite;
+      if (input.kind === "note") save.note = input.note;
+      if (input.kind === "folders") {
+        save.folderIds = [
+          ...save.folderIds.filter((id) => !input.remove?.includes(id)),
+          ...(input.add ?? []),
+        ];
+      }
+      if (input.kind === "trash") {
+        stored.splice(stored.indexOf(save), 1);
+        trash.push(save);
+        save.deletedAt = 1_700_000_100_000;
+      }
+      if (input.kind === "restore") {
+        trash.splice(trash.indexOf(save), 1);
+        stored.push(save);
+        save.deletedAt = null;
+      }
+      return { ok: true, save: { ...save } };
+    },
+    folders: async () => ({
+      ok: true,
+      folders: [
+        {
+          id: "folder-1",
+          name: "Coast",
+          parentId: null,
+          color: null,
+          count: 0,
+        },
+      ],
+    }),
     openUrl: async () => {},
   };
   return { api, calls };
@@ -166,6 +210,10 @@ async function connect() {
   await type(field("Address"), "100.64.0.2");
   await type(field("Token"), "secret");
   await submit(field("Token"));
+}
+
+function details(): HTMLElement | null {
+  return container.querySelector<HTMLElement>('[aria-label="Save Details"]');
 }
 
 function tagNames(): Array<string> {
@@ -272,6 +320,88 @@ describe("Remote Library window", () => {
     ).toBe("The server didn't accept that token.");
   });
 
+  it("rates, favorites, files and annotates a Save on the server", async () => {
+    const { api, calls } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await act(async () => button("Harbour lights").click());
+    await settle();
+
+    await act(async () =>
+      details()
+        ?.querySelector<HTMLElement>('[role="radio"][aria-label="4 Stars"]')
+        ?.click(),
+    );
+    await settle();
+    expect(calls).toContain('{"kind":"rating","id":"save-1","rating":4}');
+    expect(
+      details()?.querySelectorAll('[role="radio"][data-filled]'),
+    ).toHaveLength(4);
+
+    await act(async () => button("Favorite").click());
+    await settle();
+    expect(calls).toContain(
+      '{"kind":"favorite","id":"save-1","favorite":true}',
+    );
+    expect(button("Favorite").getAttribute("aria-pressed")).toBe("true");
+
+    expect(button("Coast").getAttribute("aria-pressed")).toBe("false");
+    await act(async () => button("Coast").click());
+    await settle();
+    expect(calls).toContain(
+      '{"kind":"folders","id":"save-1","add":["folder-1"],"remove":[]}',
+    );
+    expect(button("Coast").getAttribute("aria-pressed")).toBe("true");
+
+    const note = details()?.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Note"]',
+    );
+    if (!note) throw new Error("No Note field");
+    expect(note.value).toBe("Seen on the server");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )?.set?.call(note, "Use for the cover");
+      note.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      note.focus();
+      note.blur();
+    });
+    await settle();
+    expect(calls).toContain(
+      '{"kind":"note","id":"save-1","note":"Use for the cover"}',
+    );
+  });
+
+  it("moves a Save to the server's Trash and brings it back with Undo", async () => {
+    const { api, calls } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await act(async () => button("Harbour lights").click());
+    await settle();
+
+    await act(async () => button("Move to Trash").click());
+    await settle();
+    expect(calls).toContain('{"kind":"trash","id":"save-1"}');
+    expect(container.querySelector('[aria-label="Save Details"]')).toBeNull();
+    expect(container.querySelector("ul")).toBeNull();
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      "Moved to Trash on the server.",
+    );
+
+    await act(async () => button("Undo").click());
+    await settle();
+    expect(calls).toContain('{"kind":"restore","id":"save-1"}');
+    expect(container.querySelector("ul")?.textContent).toContain(
+      "Harbour lights",
+    );
+    expect(
+      container.querySelector('[aria-label="Save Details"]'),
+    ).not.toBeNull();
+  });
+
   it("frees the tag controls and says so when the request itself fails", async () => {
     const { api } = fakeApi();
     window.pondRemoteLibrary = api;
@@ -282,10 +412,9 @@ describe("Remote Library window", () => {
     await type(field("Add Tag"), "broken");
     await submit(field("Add Tag"));
     expect(field("Add Tag").disabled).toBe(false);
-    expect(
-      container.querySelector('[aria-label="Save Details"] [role="alert"]')
-        ?.textContent,
-    ).toBe("Pond couldn't send that change. Try again.");
+    expect(details()?.querySelector('[role="alert"]')?.textContent).toBe(
+      "Pond couldn't send that change. Try again.",
+    );
 
     await type(field("Add Tag"), "coast");
     await submit(field("Add Tag"));
@@ -301,10 +430,39 @@ describe("Remote Library window", () => {
 
     await type(field("Add Tag"), "unread");
     await submit(field("Add Tag"));
-    const details = container.querySelector('[aria-label="Save Details"]');
     expect(tagNames()).toEqual(["unread"]);
-    expect(details?.querySelector('[role="alert"]')).toBeNull();
-    expect(details?.querySelector('[role="status"]')?.textContent).toContain(
+    expect(details()?.querySelector('[role="alert"]')).toBeNull();
+    expect(details()?.querySelector('[role="status"]')?.textContent).toContain(
+      "Saved on the server.",
+    );
+  });
+
+  it("frees the organizing controls when a request fails, and shows an applied edit that can't be read back", async () => {
+    const { api } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await act(async () => button("Harbour lights").click());
+    await settle();
+    const star = (count: number) =>
+      details()?.querySelector<HTMLElement>(
+        `[role="radio"][aria-label="${count} ${count === 1 ? "Star" : "Stars"}"]`,
+      );
+
+    await act(async () => star(1)?.click());
+    await settle();
+    expect(details()?.querySelector('[role="alert"]')?.textContent).toBe(
+      "Pond couldn't send that change. Try again.",
+    );
+    expect(button("Move to Trash").disabled).toBe(false);
+    expect(button("Favorite").disabled).toBe(false);
+
+    await act(async () => star(2)?.click());
+    await settle();
+    expect(details()?.querySelector('[role="alert"]')).toBeNull();
+    expect(
+      details()?.querySelectorAll('[role="radio"][data-filled]'),
+    ).toHaveLength(2);
+    expect(details()?.querySelector('[role="status"]')?.textContent).toContain(
       "Saved on the server.",
     );
   });

@@ -51,6 +51,10 @@
 }
 
 .notice {
+  display: flex;
+  gap: var(--ds-space-md);
+  align-items: center;
+  min-height: 28px;
   padding: var(--ds-space-md) var(--ds-space-2xl);
   margin: 0;
   font-size: var(--ds-text-small);
@@ -226,4 +230,9 @@
   font-size: var(--ds-text-small);
   line-height: var(--ds-leading-small);
   color: var(--ds-danger-foreground);
+}
+
+/* The panel scrolls, so nothing in it gives up height when the controls outgrow the window. */
+.details > * {
+  flex-shrink: 0;
 }

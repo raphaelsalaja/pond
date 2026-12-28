@@ -3,7 +3,9 @@ import log from "electron-log/main.js";
 import type { OkFailure, OkResult } from "../../shared/query-contracts-shared";
 import type {
   RemoteConnectInput,
+  RemoteEdit,
   RemoteEditTags,
+  RemoteFolder,
   RemoteLibraryState,
   RemoteSave,
   RemoteSavesPage,
@@ -179,6 +181,21 @@ export function createRemoteSession({
     });
   }
 
+  function edit(
+    input: RemoteEdit,
+  ): Promise<OkResult<{ save: RemoteSave | null }>> {
+    const libraryId = server?.libraryId;
+    return run(async (remote) => {
+      if (!libraryId) throw new RemoteLibraryError(NOT_CONNECTED, "response");
+      await remote.edit(libraryId, input);
+      return { save: await reread(remote, input.id) };
+    });
+  }
+
+  function folders(): Promise<OkResult<{ folders: Array<RemoteFolder> }>> {
+    return run(async (remote) => ({ folders: await remote.folders() }));
+  }
+
   return {
     state,
     connect,
@@ -189,5 +206,7 @@ export function createRemoteSession({
     thumbnail,
     save,
     editTags,
+    edit,
+    folders,
   };
 }

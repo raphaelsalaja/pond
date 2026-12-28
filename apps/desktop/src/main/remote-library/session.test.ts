@@ -59,10 +59,12 @@ function remoteSave(id: string, tags: Array<string>): RemoteSave {
 function fakeServer() {
   const enqueued: Array<string> = [];
   const tagEdits: Array<object> = [];
+  const edits: Array<object> = [];
   const server = {
     online: true,
     enqueued,
     tagEdits,
+    edits,
     libraryId: "lib-1",
     /** Set to make reading a Save back time out, as a slow network would. */
     rereadFails: false,
@@ -138,6 +140,29 @@ function fakeServer() {
           );
         }
         tagEdits.push(edit);
+      },
+      async edit(libraryId, change) {
+        await reach();
+        if (libraryId !== server.libraryId) {
+          throw new RemoteLibraryError(
+            "The server now serves a different Library.",
+            "response",
+            "library_mismatch",
+          );
+        }
+        edits.push(change);
+      },
+      async folders() {
+        await reach();
+        return [
+          {
+            id: "folder-1",
+            name: "Coast",
+            parentId: null,
+            color: null,
+            count: 2,
+          },
+        ];
       },
     };
   };
@@ -287,7 +312,7 @@ describe("remote Library session tag edits", () => {
   });
 });
 
-describe("remote Library session tag edit outcomes", () => {
+describe("remote Library session edits", () => {
   let keychain: ReturnType<typeof createKeychain>;
 
   beforeEach(async () => {
@@ -299,23 +324,74 @@ describe("remote Library session tag edit outcomes", () => {
     await rm(userData, { recursive: true, force: true });
   });
 
-  async function connected() {
+  it("edits and lists nothing before a server is connected", async () => {
+    const { server, createClient } = fakeServer();
+    const remote = createRemoteSession({
+      store: createServerStore(keychain),
+      createClient,
+    });
+    const refused = { ok: false, error: "Connect to a server first." };
+    expect(await remote.edit({ kind: "trash", id: "save-1" })).toEqual(refused);
+    expect(await remote.folders()).toEqual(refused);
+    expect(server.edits).toEqual([]);
+  });
+
+  it("sends each edit for the Library it connected to", async () => {
     const { server, createClient } = fakeServer();
     const remote = createRemoteSession({
       store: createServerStore(keychain),
       createClient,
     });
     await remote.connect({ address: "pond.lan", token: TOKEN });
-    return { server, remote };
-  }
+
+    expect(
+      await remote.edit({ kind: "rating", id: "save-1", rating: 4 }),
+    ).toMatchObject({ ok: true, save: { id: "save-1" } });
+    expect(await remote.folders()).toMatchObject({
+      ok: true,
+      folders: [{ id: "folder-1", name: "Coast" }],
+    });
+    expect(server.edits).toEqual([{ kind: "rating", id: "save-1", rating: 4 }]);
+
+    server.libraryId = "lib-2";
+    expect(await remote.edit({ kind: "trash", id: "save-1" })).toEqual({
+      ok: false,
+      error: "The server now serves a different Library.",
+    });
+    expect(server.edits).toHaveLength(1);
+  });
+});
+
+describe("remote Library session edit outcomes", () => {
+  let keychain: ReturnType<typeof createKeychain>;
+
+  beforeEach(async () => {
+    userData = await mkdtemp(join(tmpdir(), "pond-remote-session-"));
+    keychain = createKeychain(keychainPort());
+  });
+
+  afterEach(async () => {
+    await rm(userData, { recursive: true, force: true });
+  });
 
   it("reports an applied edit as applied when the Save can't be read back", async () => {
-    const { server, remote } = await connected();
+    const { server, createClient } = fakeServer();
+    const remote = createRemoteSession({
+      store: createServerStore(keychain),
+      createClient,
+    });
+    await remote.connect({ address: "pond.lan", token: TOKEN });
     server.rereadFails = true;
+
     expect(
       await remote.editTags({ id: "save-1", add: ["coast"], remove: [] }),
     ).toEqual({ ok: true, save: null });
+    expect(await remote.edit({ kind: "trash", id: "save-1" })).toEqual({
+      ok: true,
+      save: null,
+    });
     expect(server.tagEdits).toHaveLength(1);
+    expect(server.edits).toEqual([{ kind: "trash", id: "save-1" }]);
   });
 });
 

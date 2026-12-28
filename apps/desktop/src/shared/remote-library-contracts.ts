@@ -1,4 +1,4 @@
-import type { ApiSave, ApiSaveText } from "@pond/schema/api";
+import type { ApiFolder, ApiSave, ApiSaveText } from "@pond/schema/api";
 import { z } from "zod";
 import type { OkResult } from "./query-contracts-shared";
 
@@ -47,6 +47,44 @@ export type RemoteEditTags = z.infer<typeof RemoteEditTagsInputSchema>;
 export const REMOTE_TAG_LIMITS_ERROR =
   "Pond can't send those tags. Use up to 100 tags of up to 200 characters each.";
 
+const RemoteIdSchema = z.string().min(1);
+const RemoteFolderListSchema = z.array(RemoteIdSchema).max(100).default([]);
+
+/** One organizing edit to one Save. Each kind maps to a route the server already validates. */
+export const RemoteEditInputSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("folders"),
+    id: RemoteIdSchema,
+    add: RemoteFolderListSchema,
+    remove: RemoteFolderListSchema,
+  }),
+  z.object({ kind: z.literal("trash"), id: RemoteIdSchema }),
+  z.object({ kind: z.literal("restore"), id: RemoteIdSchema }),
+  z.object({
+    kind: z.literal("rating"),
+    id: RemoteIdSchema,
+    rating: z.number().int().min(0).max(5),
+  }),
+  z.object({
+    kind: z.literal("favorite"),
+    id: RemoteIdSchema,
+    favorite: z.boolean(),
+  }),
+  z.object({
+    kind: z.literal("note"),
+    id: RemoteIdSchema,
+    note: z.string().max(8192).nullable(),
+  }),
+]);
+export type RemoteEditInput = z.input<typeof RemoteEditInputSchema>;
+export type RemoteEdit = z.infer<typeof RemoteEditInputSchema>;
+
+/** Shown when an edit is outside what `RemoteEditInputSchema` accepts. */
+export const REMOTE_EDIT_LIMITS_ERROR =
+  "Pond can't send that change. A note holds up to 8,192 characters.";
+
+export type RemoteFolder = ApiFolder;
+
 export interface RemoteServer {
   /** The address as Pond reaches it, such as `http://100.64.0.2:41620`. */
   address: string;
@@ -88,6 +126,12 @@ export interface RemoteLibraryApi {
   editTags(
     input: RemoteEditTagsInput,
   ): Promise<OkResult<{ save: RemoteSave | null }>>;
+  /**
+   * Resolves with the Save as the server holds it after the edit, trashed or not.
+   * `save` is null when the server applied the edit but the Save couldn't be read back.
+   */
+  edit(input: RemoteEditInput): Promise<OkResult<{ save: RemoteSave | null }>>;
+  folders(): Promise<OkResult<{ folders: Array<RemoteFolder> }>>;
   openUrl(url: string): Promise<void>;
 }
 
@@ -101,5 +145,7 @@ export const REMOTE_LIBRARY_IPC = {
   text: "pond:remote-library-text",
   save: "pond:remote-library-save",
   editTags: "pond:remote-library-edit-tags",
+  edit: "pond:remote-library-edit",
+  folders: "pond:remote-library-folders",
   openUrl: "pond:remote-library-open-url",
 } as const;
