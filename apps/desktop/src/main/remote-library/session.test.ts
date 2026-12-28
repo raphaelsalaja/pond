@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { RemoteSave } from "../../shared/remote-library-contracts";
 import { createKeychain } from "../keychain";
 import type { KeychainPort } from "../keychain";
 import { RemoteLibraryError } from "./client";
@@ -28,10 +29,37 @@ function keychainPort(): KeychainPort {
   };
 }
 
+function remoteSave(id: string, tags: Array<string>): RemoteSave {
+  return {
+    id,
+    libraryId: "lib-1",
+    source: "web",
+    url: "https://example.com/post",
+    title: "Harbour lights",
+    description: null,
+    author: null,
+    siteName: null,
+    tags,
+    folderIds: [],
+    note: null,
+    rating: null,
+    favorite: false,
+    kind: "link",
+    status: "complete",
+    savedAt: 1_700_000_000_000,
+    publishedAt: null,
+    deletedAt: null,
+    media: { files: 0, width: null, height: null, duration: null, bytes: null },
+    thumbnail: false,
+    text: { caption: false, ocr: false, transcript: false },
+  };
+}
+
 /** A server that answers only to `TOKEN`, and only while `online`. */
 function fakeServer() {
   const enqueued: Array<string> = [];
-  const server = { online: true, enqueued };
+  const tagEdits: Array<object> = [];
+  const server = { online: true, enqueued, tagEdits, libraryId: "lib-1" };
   const createClient = (
     options: RemoteLibraryClientOptions,
   ): RemoteLibraryClient => {
@@ -82,6 +110,21 @@ function fakeServer() {
         await reach();
         enqueued.push(url);
         return { id: "save-new", created: true };
+      },
+      async save(id) {
+        await reach();
+        return remoteSave(id, ["coast"]);
+      },
+      async editTags(edit) {
+        await reach();
+        if (edit.libraryId !== server.libraryId) {
+          throw new RemoteLibraryError(
+            "The server now serves a different Library.",
+            "response",
+            "library_mismatch",
+          );
+        }
+        tagEdits.push(edit);
       },
     };
   };
@@ -178,6 +221,56 @@ describe("remote Library session", () => {
     expect(await remote.thumbnail("save-new")).toBe(
       "data:image/webp;base64,AQID",
     );
+  });
+});
+
+describe("remote Library session tag edits", () => {
+  let keychain: ReturnType<typeof createKeychain>;
+
+  beforeEach(async () => {
+    userData = await mkdtemp(join(tmpdir(), "pond-remote-session-"));
+    keychain = createKeychain(keychainPort());
+  });
+
+  afterEach(async () => {
+    await rm(userData, { recursive: true, force: true });
+  });
+
+  it("edits nothing before a server is connected", async () => {
+    const { server, createClient } = fakeServer();
+    const remote = createRemoteSession({
+      store: createServerStore(keychain),
+      createClient,
+    });
+    expect(
+      await remote.editTags({ id: "save-1", add: ["coast"], remove: [] }),
+    ).toEqual({ ok: false, error: "Connect to a server first." });
+    expect(server.tagEdits).toEqual([]);
+  });
+
+  it("sends the edit for the Library it connected to and returns the Save the server holds", async () => {
+    const { server, createClient } = fakeServer();
+    const remote = createRemoteSession({
+      store: createServerStore(keychain),
+      createClient,
+    });
+    await remote.connect({ address: "pond.lan", token: TOKEN });
+
+    expect(
+      await remote.editTags({ id: "save-1", add: ["coast"], remove: ["old"] }),
+    ).toMatchObject({ ok: true, save: { id: "save-1", tags: ["coast"] } });
+    expect(server.tagEdits).toEqual([
+      { libraryId: "lib-1", id: "save-1", add: ["coast"], remove: ["old"] },
+    ]);
+
+    server.libraryId = "lib-2";
+    expect(
+      await remote.editTags({ id: "save-1", add: ["night"], remove: [] }),
+    ).toEqual({
+      ok: false,
+      error: "The server now serves a different Library.",
+    });
+    expect(server.tagEdits).toHaveLength(1);
   });
 });
 

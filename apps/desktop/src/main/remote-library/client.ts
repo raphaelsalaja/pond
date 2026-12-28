@@ -1,5 +1,6 @@
 import {
   ApiAppInfoSchema,
+  ApiEditResultSchema,
   ApiEnqueueResultSchema,
   ApiErrorBodySchema,
   ApiErrorSchema,
@@ -17,6 +18,7 @@ import {
   REMOTE_SERVER_DEFAULT_PORT,
 } from "../../shared/remote-library-contracts";
 import type {
+  RemoteSave,
   RemoteSavesPage,
   RemoteServer,
 } from "../../shared/remote-library-contracts";
@@ -98,6 +100,9 @@ function failureMessage(status: number, code: string | undefined): string {
   if (status === 401 || code === "unauthorized") {
     return "The server didn't accept that token. Copy it again from the server-token file on the server.";
   }
+  if (code === "library_mismatch") {
+    return "The server now serves a different Library. Disconnect, then connect again.";
+  }
   if (code === "rate_limited" || status === 429) {
     return "The server refused too many wrong tokens. Wait a minute, then try again.";
   }
@@ -151,7 +156,10 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
     const code = error.success ? error.data.code : undefined;
     /** Forbidden and mismatch messages tell the person which server flag to add, so they're shown as sent. */
     const message =
-      error.success && response.status !== 401 && code !== "rate_limited"
+      error.success &&
+      response.status !== 401 &&
+      code !== "rate_limited" &&
+      code !== "library_mismatch"
         ? error.data.message
         : failureMessage(response.status, code);
     throw new RemoteLibraryError(
@@ -257,7 +265,37 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
     return { id: data.id, created: data.created };
   }
 
-  return { info, list, search, text, thumbnail, enqueue };
+  /** A Save by id, trashed or not, or `save_not_found`. */
+  async function save(id: string): Promise<RemoteSave> {
+    const { data } = await json(
+      `/saves/info?${new URLSearchParams({ id })}`,
+      ApiSaveSchema,
+    );
+    return data;
+  }
+
+  /**
+   * Adds and removes tags on one Save.
+   * The request names the Library the window connected to, so a server restarted on another Library refuses it.
+   */
+  async function editTags(edit: {
+    libraryId: string;
+    id: string;
+    add: ReadonlyArray<string>;
+    remove: ReadonlyArray<string>;
+  }): Promise<void> {
+    await json("/saves/tags", ApiEditResultSchema, {
+      method: "POST",
+      body: {
+        libraryId: edit.libraryId,
+        ids: [edit.id],
+        add: edit.add,
+        remove: edit.remove,
+      },
+    });
+  }
+
+  return { info, list, search, text, thumbnail, enqueue, save, editTags };
 }
 
 export type RemoteLibraryClient = ReturnType<typeof createRemoteLibraryClient>;

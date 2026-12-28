@@ -92,6 +92,19 @@ function fakeApi() {
       stored.unshift(remoteSave("save-2", "Granite steps", url));
       return { ok: true, id: "save-2", created: true };
     },
+    async editTags({ id, add = [], remove = [] }) {
+      calls.push(`tags ${id} +${add.join(",")} -${remove.join(",")}`);
+      const save = stored.find((entry) => entry.id === id);
+      if (!save) return { ok: false, error: "No Save has that id." };
+      if (add.includes("refused")) {
+        return { ok: false, error: "The server didn't accept that token." };
+      }
+      save.tags = [
+        ...save.tags.filter((tag) => !remove.includes(tag)),
+        ...add.filter((tag) => !save.tags.includes(tag)),
+      ];
+      return { ok: true, save: { ...save } };
+    },
     openUrl: async () => {},
   };
   return { api, calls };
@@ -145,6 +158,23 @@ function button(name: string): HTMLButtonElement {
   return found;
 }
 
+async function connect() {
+  act(() => root.render(<RemoteLibraryWindow />));
+  await settle();
+  await type(field("Address"), "100.64.0.2");
+  await type(field("Token"), "secret");
+  await submit(field("Token"));
+}
+
+function tagNames(): Array<string> {
+  const details = container.querySelector('[aria-label="Save Details"]');
+  return [
+    ...(details?.querySelectorAll('button[aria-label^="Remove tag "]') ?? []),
+  ].map((element) =>
+    (element.getAttribute("aria-label") ?? "").slice("Remove tag ".length),
+  );
+}
+
 describe("Remote Library window", () => {
   beforeEach(() => {
     container = document.createElement("div");
@@ -195,5 +225,48 @@ describe("Remote Library window", () => {
     await act(async () => button("Disconnect").click());
     await settle();
     expect(container.textContent).toContain("Connect to Server");
+  });
+
+  it("adds and removes a Save's tags on the server", async () => {
+    const { api, calls } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await act(async () => button("Harbour lights").click());
+    await settle();
+    expect(tagNames()).toEqual([]);
+
+    await type(field("Add Tag"), " coast, night ,coast");
+    await submit(field("Add Tag"));
+    expect(calls).toContain("tags save-1 +coast,night -");
+    expect(tagNames()).toEqual(["coast", "night"]);
+    expect(field("Add Tag").value).toBe("");
+
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Remove tag coast"]',
+        )
+        ?.click(),
+    );
+    await settle();
+    expect(calls).toContain("tags save-1 + -coast");
+    expect(tagNames()).toEqual(["night"]);
+  });
+
+  it("keeps what was typed and says why when the server refuses a tag", async () => {
+    const { api } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await act(async () => button("Harbour lights").click());
+    await settle();
+
+    await type(field("Add Tag"), "refused");
+    await submit(field("Add Tag"));
+    expect(tagNames()).toEqual([]);
+    expect(field("Add Tag").value).toBe("refused");
+    expect(
+      container.querySelector('[aria-label="Save Details"] [role="alert"]')
+        ?.textContent,
+    ).toBe("The server didn't accept that token.");
   });
 });
