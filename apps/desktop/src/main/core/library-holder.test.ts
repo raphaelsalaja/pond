@@ -99,17 +99,35 @@ describe("the Library holder", () => {
     },
   );
 
-  it("keeps a holder whose process is the one that took it", async () => {
-    const hold = await holdLibrary(file, "app");
-    if (!hold.held) throw new Error("The Library was free.");
-    /** Read as another process would: by pid, restart and start time, not by token. */
-    const other = JSON.parse(readFileSync(file, "utf8"));
-    writeFileSync(file, JSON.stringify({ ...other, pid: process.ppid }));
-    expect(readHolder(file)).toBeNull();
-    writeFileSync(file, JSON.stringify(other));
-    expect(readHolder(file)).toMatchObject({ host: "app" });
-    rmSync(file);
-  });
+  /** Windows has no `ps`, so there a live pid in the same restart is all a holder can be known by. */
+  it.skipIf(process.platform === "win32")(
+    "keeps a holder whose process is the one that took it",
+    async () => {
+      const hold = await holdLibrary(file, "app");
+      if (!hold.held) throw new Error("The Library was free.");
+      /** Read as another process would: by pid, restart and start time, not by token. */
+      const other = JSON.parse(readFileSync(file, "utf8"));
+      /** The first process the computer started, long before this one: start times are whole seconds, and a test's parent can share its second. */
+      writeFileSync(file, JSON.stringify({ ...other, pid: 1 }));
+      expect(readHolder(file)).toBeNull();
+      writeFileSync(file, JSON.stringify(other));
+      expect(readHolder(file)).toMatchObject({ host: "app" });
+      rmSync(file);
+    },
+  );
+
+  it.runIf(process.platform === "win32")(
+    "takes a live pid in the same restart for the holder where start times can't be read",
+    async () => {
+      const hold = await holdLibrary(file, "app");
+      if (!hold.held) throw new Error("The Library was free.");
+      const other = JSON.parse(readFileSync(file, "utf8"));
+      expect(other.started).toBeNull();
+      writeFileSync(file, JSON.stringify({ ...other, pid: process.ppid }));
+      expect(readHolder(file)).toMatchObject({ pid: process.ppid });
+      rmSync(file);
+    },
+  );
 
   it("takes over from a file that names no holder", async () => {
     writeFileSync(file, "not a holder");
