@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import {
@@ -148,6 +148,22 @@ describe("the Library holder", () => {
       later = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"]);
       await once(later, "spawn");
       reported = processStart(process.pid);
+      if (reported === null) {
+        const probe = spawnSync(
+          "powershell.exe",
+          [
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            `(Get-Process -Id ${process.pid}).StartTime.ToFileTimeUtc()`,
+          ],
+          { encoding: "utf8", timeout: 20_000 },
+        );
+        throw new Error(
+          `probe: ${JSON.stringify({ status: probe.status, signal: probe.signal, stdout: probe.stdout, stderr: probe.stderr, error: String(probe.error) })}`,
+        );
+      }
       laterStart = later.pid ? processStart(later.pid) : null;
     }, SETUP_MS);
     afterAll(() => {
