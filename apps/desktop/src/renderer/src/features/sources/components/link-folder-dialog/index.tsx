@@ -3,7 +3,7 @@ import { messages } from "@shared/i18n";
 import type { QueryResult } from "@shared/query-contracts";
 import { parseRemoteFolderLink } from "@shared/remote-folder-link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   remoteFolderProblemMessage,
   remoteFolderService,
@@ -34,6 +34,7 @@ function refusalMessage(
       return t("folderLinkUnavailableMessage");
     case "sign-in":
     case "signed-out":
+    case "cancelled":
       return t("folderLinkSignInMessage");
     default:
       return remoteFolderProblemMessage(kind, reason);
@@ -42,6 +43,10 @@ function refusalMessage(
 
 function addLink(link: string): Promise<AddLinkResult> {
   return window.pond.query("autoImport.addLink", { link });
+}
+
+function cancelLink(): void {
+  void window.pond.query("autoImport.cancelLink", {});
 }
 
 /** Whether this build of Pond can sign in to Google, which a Drive folder needs. */
@@ -59,10 +64,13 @@ function useGoogleDrive(enabled: boolean): boolean {
 export function LinkFolderForm({
   googleDrive,
   add,
+  cancel,
   onAdded,
 }: {
   googleDrive: boolean;
   add: AddLink;
+  /** Stops an add still running, so closing the dialog adds nothing later. */
+  cancel: () => void;
   onAdded: () => void;
 }) {
   const [link, setLink] = useState("");
@@ -71,6 +79,14 @@ export function LinkFolderForm({
   const submitting = useRef(false);
   const field = useRef<HTMLInputElement>(null);
   const kind = parseRemoteFolderLink(link)?.target.kind;
+
+  /** Closing the dialog mid-add, most often to leave Google's sign-in, ends that add. */
+  useEffect(
+    () => () => {
+      if (submitting.current) cancel();
+    },
+    [cancel],
+  );
 
   async function submit() {
     if (submitting.current) return;
@@ -184,6 +200,7 @@ export function LinkFolderDialog() {
             <LinkFolderForm
               googleDrive={googleDrive}
               add={addLink}
+              cancel={cancelLink}
               onAdded={() => {
                 linkFolderFlow.close();
                 watchedFolderFlow.added();

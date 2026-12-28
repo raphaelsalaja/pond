@@ -10,6 +10,10 @@ import type { RemoteFetch, RemoteFolderClient, RemoteItem } from "./types";
 /** A Google Drive folder read through the Drive API as the person who signed in. */
 
 const API = "https://www.googleapis.com/drive/v3";
+const API_HOST = /^www\.googleapis\.com$/;
+/** A file can be handed on to another of Google's download servers. */
+const DOWNLOAD_HOST =
+  /^(?:[a-z0-9-]+\.)+(?:googleapis|googleusercontent)\.com$/;
 const FOLDER_TYPE = "application/vnd.google-apps.folder";
 /** Docs, Sheets, shortcuts and the like have no file to download. */
 const GOOGLE_TYPE = "application/vnd.google-apps.";
@@ -43,12 +47,12 @@ export function googleDriveClient(
     path: string,
     schema: Schema,
   ): Promise<z.output<Schema>> {
-    let response = await remoteRequest(fetcher, `${API}${path}`, {
+    let response = await remoteRequest(fetcher, `${API}${path}`, API_HOST, {
       headers: { Authorization: `Bearer ${await auth.accessToken()}` },
     });
     /** A token Google ended early gets one new try before the sign-in counts as gone. */
     if (response.status === 401) {
-      response = await remoteRequest(fetcher, `${API}${path}`, {
+      response = await remoteRequest(fetcher, `${API}${path}`, API_HOST, {
         headers: {
           Authorization: `Bearer ${await auth.accessToken({ fresh: true })}`,
         },
@@ -104,6 +108,7 @@ export function googleDriveClient(
       name: safeFileName(file.name, file.id),
       download: async () => ({
         url: `${API}/files/${encodeURIComponent(file.id)}?alt=media&supportsAllDrives=true`,
+        hosts: DOWNLOAD_HOST,
         headers: { Authorization: `Bearer ${await auth.accessToken()}` },
       }),
     };

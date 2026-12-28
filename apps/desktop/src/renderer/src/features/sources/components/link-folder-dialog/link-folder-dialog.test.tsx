@@ -19,6 +19,7 @@ let host: HTMLDivElement;
 let reply: Reply;
 let links: Pick<FormProps, "add">;
 let onAdded: FormProps["onAdded"];
+let cancel: FormProps["cancel"];
 
 beforeEach(() => {
   host = document.createElement("div");
@@ -28,6 +29,7 @@ beforeEach(() => {
   links = { add: async () => reply };
   vi.spyOn(links, "add");
   onAdded = vi.fn();
+  cancel = vi.fn();
 });
 
 afterEach(async () => {
@@ -44,6 +46,7 @@ async function render(googleDrive = true) {
             <LinkFolderForm
               googleDrive={googleDrive}
               add={links.add}
+              cancel={cancel}
               onAdded={onAdded}
             />
           </Dialog.Popup>
@@ -146,4 +149,25 @@ it("offers only albums when this build can't sign in to Google", async () => {
 
   expect(alert()).toBe("This version of Pond can't sign in to Google yet.");
   expect(links.add).not.toHaveBeenCalled();
+});
+
+it("ends an add that is still waiting when the dialog closes", async () => {
+  links.add = () => new Promise(() => {});
+  await render();
+  await type(DRIVE);
+  await submit();
+  expect(cancel).not.toHaveBeenCalled();
+
+  await act(async () => root.render(null));
+
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
+it("cancels nothing when the dialog closes with no add running", async () => {
+  await render();
+  await type(ALBUM);
+
+  await act(async () => root.render(null));
+
+  expect(cancel).not.toHaveBeenCalled();
 });

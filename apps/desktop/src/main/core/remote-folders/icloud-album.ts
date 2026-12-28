@@ -141,7 +141,7 @@ async function post<Schema extends z.ZodType>(
   body: string,
   schema: Schema,
 ): Promise<z.output<Schema>> {
-  const response = await remoteRequest(fetcher, url, {
+  const response = await remoteRequest(fetcher, url, ICLOUD_HOST, {
     method: "POST",
     headers: JSON_HEADERS,
     body,
@@ -272,6 +272,7 @@ function albumItem(
     /** Apple leaves the file's name in the address for the reader to fill in. */
     download: async () => ({
       url: best.url.replace("${f}", encodeURIComponent(name)),
+      hosts: DOWNLOAD_HOST,
     }),
   };
 }
@@ -418,6 +419,7 @@ function legacyClient(token: string, fetcher: RemoteFetch): RemoteFolderClient {
       const response = await remoteRequest(
         fetcher,
         `https://${host}/${token}/sharedstreams/${endpoint}`,
+        ICLOUD_HOST,
         {
           method: "POST",
           headers: {
@@ -464,8 +466,8 @@ function legacyClient(token: string, fetcher: RemoteFetch): RemoteFolderClient {
       file.url_path.split("?")[0]?.split("/").pop() ?? "",
     );
     return fileName.includes(".")
-      ? { url, name: safeFileName(fileName, guid) }
-      : { url };
+      ? { url, hosts: DOWNLOAD_HOST, name: safeFileName(fileName, guid) }
+      : { url, hosts: DOWNLOAD_HOST };
   }
 
   async function stream() {

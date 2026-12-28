@@ -308,9 +308,12 @@ export interface SystemQueryResults {
     | "unavailable"
     /** Google sign-in was closed or refused. */
     | "sign-in"
+    /** The dialog was closed while the link was being added. */
+    | "cancelled"
     | RemoteFolderProblem,
     { id: string; path: string }
   >;
+  "autoImport.cancelLink": OkResult;
   "autoImport.signIn": ReasonResult<"unavailable" | "sign-in">;
   "library.info": {
     path: string;

@@ -453,6 +453,7 @@ export interface QueryInputs
   "system.applyPrefs": EmptyInput;
   "autoImport.status": EmptyInput;
   "autoImport.signIn": EmptyInput;
+  "autoImport.cancelLink": EmptyInput;
   "pipeline.status": EmptyInput;
   "pipeline.inflight": EmptyInput;
   "savedViews.list": EmptyInput;

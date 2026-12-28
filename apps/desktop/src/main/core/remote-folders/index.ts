@@ -1,5 +1,6 @@
 import type { RemoteFolder } from "@pond/schema/db";
 import { shell } from "electron";
+import log from "electron-log/main.js";
 import { messages } from "../../../shared/i18n";
 import { deleteSecret, getSecret, setSecret } from "../../keychain";
 import { escapeText } from "../../lib/escape-html";
@@ -23,6 +24,7 @@ export const googleAuth = createGoogleAuth({
   writeTokens: (value) =>
     value ? setSecret(GOOGLE_TOKENS, value) : deleteSecret(GOOGLE_TOKENS),
   openExternal: (url) => shell.openExternal(url),
+  warn: (message, cause) => log.warn(message, cause),
   donePage: (ok) =>
     page(ok ? t("googleSignedInMessage") : t("googleSignInStoppedMessage")),
 });

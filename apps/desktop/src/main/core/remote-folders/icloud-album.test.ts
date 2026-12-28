@@ -324,6 +324,7 @@ it("follows an older album to the server Apple moved it to", async () => {
   ]);
   expect(await listing.items[0]?.download()).toEqual({
     url: "https://cvws.icloud-content.com/S/abc/IMG_0042.JPG?o=1&e=2",
+    hosts: expect.any(RegExp),
     name: "IMG_0042.JPG",
   });
   expect(calls[1]?.url).toBe(

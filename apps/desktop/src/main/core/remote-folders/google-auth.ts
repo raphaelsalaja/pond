@@ -15,6 +15,8 @@ import type { RemoteFetch } from "./types";
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const REVOKE_URL = "https://oauth2.googleapis.com/revoke";
+/** Where tokens are asked for and ended. */
+const TOKEN_HOST = /^oauth2\.googleapis\.com$/;
 const SCOPE = "https://www.googleapis.com/auth/drive.readonly";
 const SIGN_IN_TIMEOUT_MS = 5 * 60_000;
 /** A token this close to expiring is renewed first. */
@@ -58,6 +60,7 @@ export interface GoogleAuthPort {
   openExternal(url: string): Promise<void>;
   /** What the browser tab says once the answer has arrived. */
   donePage(ok: boolean): string;
+  warn?(message: string, cause: unknown): void;
   fetch?: RemoteFetch;
   now?: () => number;
   timeoutMs?: number;
@@ -66,6 +69,13 @@ export interface GoogleAuthPort {
 export type GoogleSignInResult =
   | { ok: true }
   | { ok: false; reason: "unavailable" | "cancelled" | "failed" };
+
+interface SigningIn {
+  result: Promise<GoogleSignInResult>;
+  /** Google's page for this sign-in, once the port for its answer is open. */
+  page: string | null;
+  stop: AbortController;
+}
 
 function base64Url(bytes: Buffer): string {
   return bytes.toString("base64url");
@@ -78,7 +88,7 @@ function form(values: Record<string, string>): string {
 export function createGoogleAuth(port: GoogleAuthPort) {
   const fetcher = port.fetch ?? fetch;
   const now = port.now ?? Date.now;
-  let signingIn: Promise<GoogleSignInResult> | null = null;
+  let signingIn: SigningIn | null = null;
   let renewing: Promise<string> | null = null;
 
   async function stored(): Promise<StoredTokens | null> {
@@ -97,7 +107,7 @@ export function createGoogleAuth(port: GoogleAuthPort) {
   ): Promise<z.infer<typeof TokenAnswer> | null> {
     const fields = new URLSearchParams({ client_id: client.id, ...values });
     if (client.secret) fields.set("client_secret", client.secret);
-    const response = await remoteRequest(fetcher, TOKEN_URL, {
+    const response = await remoteRequest(fetcher, TOKEN_URL, TOKEN_HOST, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: fields.toString(),
@@ -107,16 +117,23 @@ export function createGoogleAuth(port: GoogleAuthPort) {
     return remoteParse(response, TokenAnswer);
   }
 
-  /** Waits for the browser to come back to a port on this computer with the answer. */
+  /** Waits for the browser to come back to a port on this computer with the answer, or for `stop`. */
   function awaitAnswer(
     server: Server,
     state: string,
+    stop: AbortSignal,
   ): Promise<{ code: string } | null> {
     return new Promise((resolve) => {
       const timer = setTimeout(
         () => resolve(null),
         port.timeoutMs ?? SIGN_IN_TIMEOUT_MS,
       );
+      const end = () => {
+        clearTimeout(timer);
+        resolve(null);
+      };
+      if (stop.aborted) end();
+      else stop.addEventListener("abort", end, { once: true });
       server.on("request", (request, response) => {
         const url = new URL(request.url ?? "/", "http://127.0.0.1");
         if (url.searchParams.get("state") !== state) {
@@ -133,7 +150,11 @@ export function createGoogleAuth(port: GoogleAuthPort) {
     });
   }
 
-  async function runSignIn(client: GoogleClient): Promise<GoogleSignInResult> {
+  async function runSignIn(
+    client: GoogleClient,
+    stop: AbortSignal,
+    opened: (page: string) => void,
+  ): Promise<GoogleSignInResult> {
     const server = createServer();
     try {
       await new Promise<void>((resolve, reject) => {
@@ -145,25 +166,25 @@ export function createGoogleAuth(port: GoogleAuthPort) {
       const redirect = `http://127.0.0.1:${address.data.port}`;
       const verifier = base64Url(randomBytes(48));
       const state = base64Url(randomBytes(24));
-      const answer = awaitAnswer(server, state);
-      await port.openExternal(
-        `${AUTH_URL}?${form({
-          client_id: client.id,
-          redirect_uri: redirect,
-          response_type: "code",
-          scope: SCOPE,
-          code_challenge: base64Url(
-            createHash("sha256").update(verifier).digest(),
-          ),
-          code_challenge_method: "S256",
-          state,
-          access_type: "offline",
-          /** Asks every time, so Google always sends a token that lasts. */
-          prompt: "consent",
-        })}`,
-      );
+      const answer = awaitAnswer(server, state, stop);
+      const page = `${AUTH_URL}?${form({
+        client_id: client.id,
+        redirect_uri: redirect,
+        response_type: "code",
+        scope: SCOPE,
+        code_challenge: base64Url(
+          createHash("sha256").update(verifier).digest(),
+        ),
+        code_challenge_method: "S256",
+        state,
+        access_type: "offline",
+        /** Asks every time, so Google always sends a token that lasts. */
+        prompt: "consent",
+      })}`;
+      opened(page);
+      await port.openExternal(page);
       const got = await answer;
-      if (!got) return { ok: false, reason: "cancelled" };
+      if (!got || stop.aborted) return { ok: false, reason: "cancelled" };
       const tokens = await exchange(client, {
         code: got.code,
         code_verifier: verifier,
@@ -220,16 +241,41 @@ export function createGoogleAuth(port: GoogleAuthPort) {
     async signedIn(): Promise<boolean> {
       return (await stored()) !== null;
     },
-    /** One sign-in at a time: a second ask waits for the first. */
+    /**
+     * One sign-in at a time. A second ask joins the first and opens Google's
+     * page again, for the person who closed the tab and is trying once more.
+     */
     signIn(): Promise<GoogleSignInResult> {
       const client = port.client();
       if (!client) {
         return Promise.resolve({ ok: false, reason: "unavailable" });
       }
-      signingIn ??= runSignIn(client).finally(() => {
-        signingIn = null;
-      });
-      return signingIn;
+      if (signingIn) {
+        const { page, result } = signingIn;
+        /** Whether or not the browser opens, the answer is the first sign-in's. */
+        return page
+          ? port.openExternal(page).then(
+              () => result,
+              () => result,
+            )
+          : result;
+      }
+      const stop = new AbortController();
+      const current: SigningIn = {
+        stop,
+        page: null,
+        result: runSignIn(client, stop.signal, (page) => {
+          current.page = page;
+        }).finally(() => {
+          if (signingIn === current) signingIn = null;
+        }),
+      };
+      signingIn = current;
+      return current.result;
+    },
+    /** Ends a sign-in that is waiting for the browser, which then reads as cancelled. */
+    cancelSignIn(): void {
+      signingIn?.stop.abort();
     },
     /** A token good for the next request. Throws `signed-out` when there is no sign-in to renew. */
     async accessToken(options: { fresh?: boolean } = {}): Promise<string> {
@@ -247,16 +293,23 @@ export function createGoogleAuth(port: GoogleAuthPort) {
       });
       return renewing;
     },
-    /** Forgets the sign-in here and asks Google to end it. */
+    /**
+     * Forgets the sign-in here, then asks Google to end it without making the
+     * caller wait for the answer. With no sign-in stored it does nothing.
+     */
     async signOut(): Promise<void> {
       const tokens = await stored();
-      await port.writeTokens(null);
       if (!tokens) return;
-      await remoteRequest(fetcher, REVOKE_URL, {
+      await port.writeTokens(null);
+      void remoteRequest(fetcher, REVOKE_URL, TOKEN_HOST, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: form({ token: tokens.refresh }),
-      }).catch(() => {});
+      }).catch((cause: unknown) =>
+        port.warn?.("[pond google] sign-in not ended at Google", cause),
+      );
     },
   };
 }
+
+export type GoogleAuth = ReturnType<typeof createGoogleAuth>;

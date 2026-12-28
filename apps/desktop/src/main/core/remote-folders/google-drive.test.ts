@@ -89,6 +89,7 @@ it("lists the files in a folder and the folders inside it", async () => {
   ]);
   expect(await listing.items[0]?.download()).toEqual({
     url: "https://www.googleapis.com/drive/v3/files/a?alt=media&supportsAllDrives=true",
+    hosts: expect.any(RegExp),
     headers: { Authorization: "Bearer token" },
   });
 });

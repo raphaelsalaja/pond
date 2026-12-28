@@ -8,6 +8,7 @@ import { labelWork } from "../lib/main-thread-work";
 import { createAutoImportWorker } from "./auto-import-worker";
 import type { AutoImportWorkerOptions } from "./auto-import-worker";
 import type {
+  RemoteFetch,
   RemoteFolderClient,
   RemoteFolderProblem,
 } from "./remote-folders/types";
@@ -64,6 +65,8 @@ export interface AutoImportHost {
   imported(): Promise<void>;
   /** Reads an album or folder added from a link. Without it those folders stay idle. */
   remoteClient?(remote: RemoteFolder): RemoteFolderClient;
+  /** Downloads the files of those albums and folders. Defaults to the network. */
+  remoteFetch?: RemoteFetch;
 }
 
 export interface WatchedFolderStatus extends WatchedFolder {
@@ -159,7 +162,7 @@ export function createAutoImport(host: AutoImportHost) {
     };
     if (folder.remote) {
       if (!host.remoteClient) return null;
-      return createRemoteImportWorker({
+      const remote: Parameters<typeof createRemoteImportWorker>[0] = {
         ...shared,
         key: remoteFolderKey(folder.remote),
         client: host.remoteClient(folder.remote),
@@ -172,7 +175,9 @@ export function createAutoImport(host: AutoImportHost) {
           /** Not awaited: an edit waiting for this scan to stop would wait for itself. */
           if ("name" in result) void saveName(folder.id, result.name);
         },
-      });
+      };
+      if (host.remoteFetch) remote.fetch = host.remoteFetch;
+      return createRemoteImportWorker(remote);
     }
     return createAutoImportWorker({
       ...shared,
@@ -207,7 +212,10 @@ export function createAutoImport(host: AutoImportHost) {
     await Promise.all(previous.map((worker) => worker.stop()));
   }
 
-  /** One tick scans the folders in turn, so they never write the shared checkpoints and log at once. */
+  /**
+   * One tick scans the folders in turn, so they never write the shared checkpoints and log at once.
+   * An album or folder from a link downloads between its turns, so it never holds the others up.
+   */
   async function start(): Promise<void> {
     const stopping = stop();
     /** Taken before waiting, so of two starts at once only the last one watches. */

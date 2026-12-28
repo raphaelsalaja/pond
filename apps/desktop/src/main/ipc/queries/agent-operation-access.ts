@@ -44,6 +44,7 @@ export const queryOperationAccess = {
   "arenaLinks.convert": "hidden",
   "arenaLinks.status": "hidden",
   "autoImport.addLink": "hidden",
+  "autoImport.cancelLink": "hidden",
   "autoImport.pickFolder": "read",
   "autoImport.remove": "review",
   "autoImport.reveal": "hidden",

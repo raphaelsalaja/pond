@@ -11,16 +11,21 @@ function setup(options: {
   token?: (form: URLSearchParams) => Response;
   stored?: string | null;
   client?: boolean;
+  timeoutMs?: number;
 }) {
   let stored = options.stored ?? null;
   let clock = 1_000_000;
   const tokenCalls: Array<URLSearchParams> = [];
   const revoked: Array<string> = [];
   const pages: Array<string> = [];
+  const opened: Array<string> = [];
+  const firstOpened = Promise.withResolvers<void>();
+  const revokedOnce = Promise.withResolvers<void>();
   const fetcher: RemoteFetch = async (url, init) => {
     const form = new URLSearchParams(init?.body ?? "");
     if (url.endsWith("/revoke")) {
       revoked.push(form.get("token") ?? "");
+      revokedOnce.resolve();
       return new Response("{}");
     }
     tokenCalls.push(form);
@@ -42,6 +47,8 @@ function setup(options: {
       stored = value;
     },
     async openExternal(url) {
+      opened.push(url);
+      firstOpened.resolve();
       const auth = new URL(url);
       const query = options.answer
         ? options.answer(auth)
@@ -54,13 +61,16 @@ function setup(options: {
     donePage: (ok) => (ok ? "signed in" : "stopped"),
     fetch: fetcher,
     now: () => clock,
-    timeoutMs: 200,
+    timeoutMs: options.timeoutMs ?? 200,
   };
   return {
     auth: createGoogleAuth(port),
     tokenCalls,
     revoked,
     pages,
+    opened,
+    firstOpened: firstOpened.promise,
+    revokedOnce: revokedOnce.promise,
     stored: () => stored,
     advance(ms: number) {
       clock += ms;
@@ -170,13 +180,73 @@ it("signs out here when Google has ended the sign-in", async () => {
 });
 
 it("forgets the sign-in and tells Google on sign-out", async () => {
-  const { auth, revoked, stored } = setup({});
+  const { auth, revoked, revokedOnce, stored } = setup({});
   await auth.signIn();
   await auth.signOut();
 
   expect(stored()).toBeNull();
+  await revokedOnce;
   expect(revoked).toEqual(["refresh"]);
   await expect(auth.accessToken()).rejects.toMatchObject({
     problem: "signed-out",
   });
+});
+
+it("does nothing on sign-out when nobody signed in", async () => {
+  let writes = 0;
+  const auth = createGoogleAuth({
+    client: () => ({ id: "client-id", secret: null }),
+    readTokens: async () => null,
+    async writeTokens() {
+      writes += 1;
+    },
+    async openExternal() {},
+    donePage: () => "",
+    fetch: async () => {
+      throw new Error("No request is expected.");
+    },
+  });
+
+  await auth.signOut();
+
+  expect(writes).toBe(0);
+});
+
+it("opens Google's page again when sign-in is asked for a second time", async () => {
+  /** The person closes the tab without answering. */
+  const { auth, opened, firstOpened } = setup({
+    answer: () => null,
+    timeoutMs: 60_000,
+  });
+
+  const first = auth.signIn();
+  await firstOpened;
+  const second = auth.signIn();
+
+  expect(opened).toEqual([opened[0], opened[0]]);
+  auth.cancelSignIn();
+  expect(await first).toEqual({ ok: false, reason: "cancelled" });
+  expect(await second).toEqual({ ok: false, reason: "cancelled" });
+});
+
+it("starts a new sign-in after one was cancelled", async () => {
+  let answering = false;
+  const { auth, opened, firstOpened, stored } = setup({
+    answer: (page) =>
+      answering
+        ? { code: "the-code", state: page.searchParams.get("state") ?? "" }
+        : null,
+    timeoutMs: 60_000,
+  });
+
+  const cancelled = auth.signIn();
+  await firstOpened;
+  auth.cancelSignIn();
+  expect(await cancelled).toEqual({ ok: false, reason: "cancelled" });
+  expect(stored()).toBeNull();
+
+  answering = true;
+  expect(await auth.signIn()).toEqual({ ok: true });
+  expect(opened).toHaveLength(2);
+  expect(opened[1]).not.toBe(opened[0]);
 });

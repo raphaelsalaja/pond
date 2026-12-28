@@ -27,20 +27,30 @@ const client: RemoteFolderClient = {
         ...file,
         download: async () => ({
           url: `https://files.example/${file.id}/${file.version}`,
+          hosts: /^files\.example$/,
         }),
       })),
     };
   },
 };
 
+let fetches: Array<string> = [];
+
 const fetcher: RemoteFetch = async (url) => {
   const [id, version] = url.split("/").slice(-2);
+  fetches.push(id ?? "");
   return refused.has(id ?? "")
     ? new Response("", { status: 410 })
     : new Response(`${id}@${version}`);
 };
 
-function worker(key = "icloud-album:one") {
+type Options = Parameters<typeof createRemoteImportWorker>[0];
+
+/** A file that starts arriving and never ends, as on a connection that hangs. */
+const hanging: RemoteFetch = async () =>
+  new Response(new ReadableStream({ start() {} }));
+
+function worker(key = "icloud-album:one", changes: Partial<Options> = {}) {
   return createRemoteImportWorker({
     key,
     client,
@@ -62,11 +72,21 @@ function worker(key = "icloud-album:one") {
     fetch: fetcher,
     now: () => clock,
     checkEveryMs: 300_000,
+    ...changes,
   });
 }
 
-async function scans(target: { scan(): Promise<void> }, count: number) {
-  for (let turn = 0; turn < count; turn += 1) await target.scan();
+type Remote = Awaited<ReturnType<typeof worker>>;
+
+/** Each turn scans once and lets what it started in the background end, as a later tick would find it. */
+async function turn(target: Remote) {
+  await target.scan();
+  await target.idle();
+}
+
+/** Enough turns to read the album and import `count` items: one to start each download, one to import it. */
+async function scans(target: Remote, count: number) {
+  for (let step = 0; step < count * 2; step += 1) await turn(target);
 }
 
 beforeEach(async () => {
@@ -81,6 +101,7 @@ beforeEach(async () => {
   reads = [];
   listProblem = null;
   refused = new Set();
+  fetches = [];
 });
 
 afterEach(async () => {
@@ -90,7 +111,7 @@ afterEach(async () => {
 it("imports what the album holds, one item a turn, then waits to look again", async () => {
   const remote = await worker();
 
-  await remote.scan();
+  await turn(remote);
   expect(imported).toEqual([]);
   await scans(remote, 5);
 
@@ -168,17 +189,91 @@ it("tells a failed download once and tries it again later", async () => {
 it("says why the album can't be read and tries again sooner than usual", async () => {
   listProblem = new RemoteFolderError("not-public");
   const remote = await worker();
-  await remote.scan();
+  await turn(remote);
 
   expect(reads).toEqual([{ problem: "not-public" }]);
 
   listProblem = null;
   clock += 59_000;
-  await remote.scan();
+  await turn(remote);
   expect(reads).toHaveLength(1);
 
   clock += 1000;
   await scans(remote, 3);
   expect(reads).toEqual([{ problem: "not-public" }, { name: "Screenshots" }]);
   expect(imported).toHaveLength(2);
+});
+
+it("imports a file whose name is longer in bytes than a file name may be", async () => {
+  const long = `${"截".repeat(120)}.png`;
+  album = [{ id: "a", version: "1", name: long }];
+
+  await scans(await worker(), 2);
+
+  expect(imported.map((item) => item.contents)).toEqual(["a@1"]);
+  expect(imported[0]?.name.endsWith("截.png")).toBe(true);
+  expect(Buffer.byteLength(imported[0]?.name ?? "")).toBeLessThanOrEqual(255);
+});
+
+it("returns from a scan, and stops, while a download hangs", async () => {
+  const remote = await worker("icloud-album:one", { fetch: hanging });
+
+  for (let step = 0; step < 4; step += 1) await remote.scan();
+  await remote.stop();
+
+  expect(imported).toEqual([]);
+  expect(reports).toEqual([]);
+});
+
+it("ends a download that stops arriving and tries it again later", async () => {
+  album = [{ id: "a", version: "1", name: "one.png" }];
+  const remote = await worker("icloud-album:one", {
+    fetch: (url, init) =>
+      clock > 1_000_000 ? fetcher(url, init) : hanging(url, init),
+    stallMs: 20,
+  });
+  await scans(remote, 2);
+
+  expect(reports).toEqual([{ name: "one.png", ok: false }]);
+
+  clock += 300_000;
+  await scans(remote, 2);
+  expect(imported.map((item) => item.contents)).toEqual(["a@1"]);
+});
+
+it("leaves a file over the size limit alone for good", async () => {
+  const remote = await worker("icloud-album:one", { maxBytes: 2 });
+  await scans(remote, 3);
+
+  expect(imported).toEqual([]);
+  expect(reports).toEqual([
+    { name: "one.png", ok: false },
+    { name: "two.png", ok: false },
+  ]);
+
+  clock += 3_600_000;
+  await scans(await worker("icloud-album:one", { maxBytes: 2 }), 3);
+  expect(fetches).toEqual(["a", "b"]);
+});
+
+it("stops downloading a file the import keeps refusing, until it changes", async () => {
+  album = [{ id: "a", version: "1", name: "empty.png" }];
+  let refusing = true;
+  const remote = await worker("icloud-album:one", {
+    async ingest() {
+      return refusing ? { ok: false } : { ok: true, id: "save-1" };
+    },
+  });
+  for (let round = 0; round < 6; round += 1) {
+    await scans(remote, 2);
+    clock += 3_600_000;
+  }
+
+  expect(fetches).toEqual(["a", "a", "a"]);
+  expect(reports).toEqual([{ name: "empty.png", ok: false }]);
+
+  refusing = false;
+  album = [{ id: "a", version: "2", name: "empty.png" }];
+  await scans(remote, 2);
+  expect(reports.at(-1)).toEqual({ name: "empty.png", ok: true });
 });

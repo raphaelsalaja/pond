@@ -21,6 +21,8 @@ let album: { name: string; files: Array<string> } | RemoteFolderError = {
   files: [],
 };
 
+let stuck = new Set<string>();
+
 const autoImport = createAutoImport({
   libraryRoot: () => join(root, "library"),
   readFolders: async () => folders,
@@ -35,6 +37,13 @@ const autoImport = createAutoImport({
   },
   async trash() {},
   async imported() {},
+  /** A file named in `stuck` starts arriving and never ends, as on a connection that hangs. */
+  remoteFetch: async (url) =>
+    new Response(
+      stuck.has(basename(url))
+        ? new ReadableStream({ start() {} })
+        : basename(url),
+    ),
   remoteClient: () => ({
     async describe() {
       return { name: null };
@@ -47,7 +56,10 @@ const autoImport = createAutoImport({
           id: contents,
           version: "1",
           name: `${contents}.txt`,
-          download: async () => ({ url: `data:text/plain,${contents}` }),
+          download: async () => ({
+            url: `https://files.example/${contents}`,
+            hosts: /^files\.example$/,
+          }),
         })),
       };
     },
@@ -77,6 +89,7 @@ beforeEach(async () => {
   imported = [];
   owners = [];
   album = { name: "Screenshots", files: [] };
+  stuck = new Set();
 });
 
 afterEach(async () => {
@@ -318,4 +331,19 @@ it("reports why an album can't be read", async () => {
     expect((await autoImport.status()).folders[0]?.problem).toBe("not-public"),
   );
   expect(imported).toEqual([]);
+});
+
+it("keeps importing from disk, and stops at once, while an album's file hangs", async () => {
+  const inspiration = await folderWith("Inspiration", "moodboard.txt", "mood");
+  album = { name: "Phone", files: ["video"] };
+  stuck.add("video");
+
+  await autoImport.edit((current) => addRemoteFolder(current, albumLink, null));
+  await autoImport.edit((current) => addWatchedFolder(current, inspiration));
+
+  await vi.waitFor(() => expect(imported).toEqual(["mood"]), { timeout: 8000 });
+
+  /** Stopping ends the download rather than waiting for it, or this test would never finish. */
+  await autoImport.stop();
+  expect(imported).toEqual(["mood"]);
 });
