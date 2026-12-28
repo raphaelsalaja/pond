@@ -17,8 +17,15 @@ import type { TextEmbeddingBatchDeps } from "./text-embedding-batch";
 const PAUSE_POLL_MS = 5000;
 const BATCH_GAP_MS = 250;
 const KICK_DELAY_MS = 2000;
+/**
+ * A Save that just changed is left this long. A window adds a caption, the text in an image and
+ * a transcript one after another, and each would otherwise build the vector again.
+ */
+const SETTLE_MS = 15_000;
 /** A model that can't be downloaded or opened is tried again this often, not once for every Save. */
 const FAILING_RETRY_MS = 5 * 60_000;
+/** A Save that keeps failing is tried again less and less often, never more rarely than this. */
+const MAX_RETRY_MS = 60 * 60_000;
 /** SQLite takes a bounded number of values in one statement. */
 const QUEUED_PAGE = 200;
 
@@ -40,7 +47,7 @@ export interface TextEmbeddingWorkerDeps {
 export interface TextEmbeddingWorker {
   start(): void;
   stop(): void;
-  /** One Save's words may have changed. The worker wakes, embeds it, and goes back to sleep. */
+  /** One Save's words may have changed. The worker embeds it once it has been left alone a moment. */
   kick(saveId: string): void;
   /** Looks at every Save again, for a model, a setting or many Saves that changed at once. */
   restart(): void;
@@ -61,17 +68,31 @@ function ingestRunning(sqlite: Database.Database): boolean {
 
 const IdRowSchema = z.object({ id: z.string() });
 
-/** The queued Saves that still need a vector, taken off the queue. */
-function takeQueued(
+interface QueuedSave {
+  /** When the Save may be looked at. */
+  due: number;
+  /** How often it has failed since it last changed. */
+  failures: number;
+}
+
+/**
+ * The queued Saves whose turn has come and that still need a vector. They stay queued until the
+ * batch reports each one done, so a batch that stops or fails part way loses none of them. A
+ * Save that needs nothing leaves the queue here.
+ */
+function dueQueued(
   sqlite: Database.Database,
-  queued: Set<string>,
+  queued: Map<string, QueuedSave>,
   model: string,
+  now: number,
   limit: number,
 ): Array<string> {
+  const due = [...queued]
+    .flatMap(([id, save]) => (save.due <= now ? [id] : []))
+    .sort();
   const taken: Array<string> = [];
-  while (taken.length < limit && queued.size > 0) {
-    const page = [...queued].slice(0, QUEUED_PAGE);
-    for (const id of page) queued.delete(id);
+  for (let at = 0; at < due.length && taken.length < limit; at += QUEUED_PAGE) {
+    const page = due.slice(at, at + QUEUED_PAGE);
     const rows = sqlite
       .prepare(
         `SELECT id FROM saves
@@ -81,9 +102,15 @@ function takeQueued(
         ORDER BY id`,
       )
       .all(...page, model);
-    for (const { id } of z.array(IdRowSchema).parse(rows)) {
-      if (taken.length < limit) taken.push(id);
-      else queued.add(id);
+    const needing = new Set(
+      z
+        .array(IdRowSchema)
+        .parse(rows)
+        .map((row) => row.id),
+    );
+    for (const id of page) {
+      if (!needing.has(id)) queued.delete(id);
+      else if (taken.length < limit) taken.push(id);
     }
   }
   return taken;
@@ -101,20 +128,53 @@ export function createTextEmbeddingWorker(
   let rerun = false;
   /** Where the pass over the whole Library has reached, or null once it has seen every Save. */
   let cursor: string | null = "";
-  /** Saves that changed since, looked at before the pass goes on. */
-  const queued = new Set<string>();
+  /** Saves that changed since, looked at before the pass goes on, and Saves to try again. */
+  const queued = new Map<string, QueuedSave>();
   let timer: NodeJS.Timeout | null = null;
+  let dueAt = 0;
   let detachPrefs: (() => void) | null = null;
   let wanted: boolean | null = null;
 
+  /** The sooner of two waits wins, so a Save that changes is never held behind a long one. */
   function schedule(delay: number): void {
-    if (!started || timer) return;
+    if (!started) return;
+    const due = Date.now() + delay;
+    if (timer) {
+      if (due >= dueAt) return;
+      clearTimeout(timer);
+    }
+    dueAt = due;
     timer = setTimeout(() => {
       timer = null;
       if (deps.run) deps.run(tick);
       else void tick();
     }, delay);
     timer.unref?.();
+  }
+
+  /** Wakes the worker for the queued Save whose turn comes first. */
+  function scheduleQueued(): void {
+    let first = Number.POSITIVE_INFINITY;
+    for (const save of queued.values()) first = Math.min(first, save.due);
+    if (first === Number.POSITIVE_INFINITY) return;
+    schedule(Math.max(BATCH_GAP_MS, first - Date.now()));
+  }
+
+  function anyDue(): boolean {
+    const now = Date.now();
+    for (const save of queued.values()) if (save.due <= now) return true;
+    return false;
+  }
+
+  /** A Save that failed is tried again by itself, later each time, whether a pass or the queue found it. */
+  function retryLater(id: string): void {
+    const failures = (queued.get(id)?.failures ?? 0) + 1;
+    queued.set(id, {
+      due:
+        Date.now() +
+        Math.min(MAX_RETRY_MS, FAILING_RETRY_MS * 2 ** (failures - 1)),
+      failures,
+    });
   }
 
   function hot(): boolean {
@@ -154,8 +214,11 @@ export function createTextEmbeddingWorker(
       },
       shouldStop: () => !started || hot(),
       closing: () => !started,
-      onError: (id, cause) =>
-        log.warn("[pond text embedding] Save failed", id, cause),
+      onDone: (id) => queued.delete(id),
+      onError(id, cause) {
+        log.warn("[pond text embedding] Save failed", id, cause);
+        retryLater(id);
+      },
     };
   }
 
@@ -168,7 +231,11 @@ export function createTextEmbeddingWorker(
     running = true;
     rerun = false;
     try {
-      if (!deps.runsHere || !wants(await deps.getPrefs())) return;
+      if (!deps.runsHere || !wants(await deps.getPrefs())) {
+        /** Switching it back on looks at every Save again, so nothing has to be remembered. */
+        queued.clear();
+        return;
+      }
       const db = await deps.getDb();
       const sqlite = db.$raw;
       if (hot() || ingestRunning(sqlite)) {
@@ -177,27 +244,29 @@ export function createTextEmbeddingWorker(
       }
       const model = textEmbeddingVersion();
       const startedAt = Date.now();
-      const fromQueue = queued.size > 0;
+      const fromQueue = anyDue();
       const from = cursor;
-      if (!fromQueue && from === null) return;
+      if (!fromQueue && from === null) {
+        scheduleQueued();
+        return;
+      }
       const result = await runTextEmbeddingBatch(from ?? "", {
         ...batchDeps(db, model),
         next: (after, limit) =>
           fromQueue
-            ? takeQueued(sqlite, queued, model, limit)
+            ? dueQueued(sqlite, queued, model, Date.now(), limit)
             : nextTextEmbeddingIds(sqlite, model, after, limit),
       });
       if (!started) return;
       if (result.state === "idle") {
         if (!fromQueue) cursor = null;
-        if (queued.size > 0 || cursor !== null) schedule(BATCH_GAP_MS);
+        if (anyDue() || cursor !== null) schedule(BATCH_GAP_MS);
+        else scheduleQueued();
         return;
       }
       /** A full pass asked for meanwhile starts over, so this batch's place is dropped. */
       if (!fromQueue && cursor === from) cursor = result.after;
       if (result.state === "failing") {
-        /** Saves taken off the queue are found again by a pass. */
-        if (fromQueue) cursor = "";
         schedule(FAILING_RETRY_MS);
         return;
       }
@@ -252,8 +321,8 @@ export function createTextEmbeddingWorker(
     },
     kick(saveId) {
       if (!started) return;
-      queued.add(saveId);
-      schedule(KICK_DELAY_MS);
+      queued.set(saveId, { due: Date.now() + SETTLE_MS, failures: 0 });
+      scheduleQueued();
     },
     restart,
   };

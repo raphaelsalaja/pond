@@ -42,6 +42,8 @@ export interface TextEmbeddingBatchDeps {
   shouldStop?: () => boolean;
   /** Quitting or switching Libraries ends the worker mid-Save. That is not a failure. */
   closing?: () => boolean;
+  /** The Save needs nothing more: it has its vector, or no words to build one from. */
+  onDone?: (id: string) => void;
   onError?: (id: string, cause: unknown) => void;
 }
 
@@ -54,8 +56,8 @@ export type TextEmbeddingBatchResult =
   | { state: "failing"; after: string; count: number };
 
 /**
- * One unit of background work: a bounded run of Saves, one at a time. A Save that fails or has
- * no words is passed over until the next pass, so one bad Save never holds the rest.
+ * One unit of background work: a bounded run of Saves, one at a time. A Save that fails, or
+ * whose words can't be read, is reported and passed over, so one bad Save never holds the rest.
  */
 export async function runTextEmbeddingBatch(
   after: string,
@@ -70,20 +72,21 @@ export async function runTextEmbeddingBatch(
   let beforeFailures = after;
   for (const id of ids) {
     if (deps.shouldStop?.()) return { state: "stopped", after: cursor, count };
-    const { title, text, input } = deps.read(id);
-    if (input !== null && (title?.trim() || text)) {
-      try {
+    try {
+      const { title, text, input } = deps.read(id);
+      if (input !== null && (title?.trim() || text)) {
         await deps.record(id, await deps.embed(title, text), input);
         count += 1;
-        failures = 0;
-      } catch (cause) {
-        if (deps.closing?.()) return { state: "stopped", after: cursor, count };
-        deps.onError?.(id, cause);
-        if (failures === 0) beforeFailures = cursor;
-        failures += 1;
-        if (failures >= MAX_FAILURES_IN_A_ROW) {
-          return { state: "failing", after: beforeFailures, count };
-        }
+      }
+      failures = 0;
+      deps.onDone?.(id);
+    } catch (cause) {
+      if (deps.closing?.()) return { state: "stopped", after: cursor, count };
+      deps.onError?.(id, cause);
+      if (failures === 0) beforeFailures = cursor;
+      failures += 1;
+      if (failures >= MAX_FAILURES_IN_A_ROW) {
+        return { state: "failing", after: beforeFailures, count };
       }
     }
     cursor = id;

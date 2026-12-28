@@ -32,6 +32,9 @@ interface WorkerState {
   listeners: Set<(prefs: Prefs) => void>;
   embedded: Array<string | null>;
   sent: Array<WireSyncAction>;
+  hot: boolean;
+  /** What the model does with a title, before it answers. */
+  onEmbed: (title: string | null) => void;
 }
 
 const state: WorkerState = {
@@ -39,6 +42,8 @@ const state: WorkerState = {
   listeners: new Set(),
   embedded: [],
   sent: [],
+  hot: false,
+  onEmbed: () => {},
 };
 
 const unit = Array.from({ length: embeddingDimensions() }, (_, at) =>
@@ -55,6 +60,7 @@ const worker = createTextEmbeddingWorker({
     return () => state.listeners.delete(listener);
   },
   async embed(title) {
+    state.onEmbed(title);
     state.embedded.push(title);
     return unit;
   },
@@ -63,7 +69,7 @@ const worker = createTextEmbeddingWorker({
     hidden: false,
     focused: true,
     onBattery: false,
-    thermal: "nominal",
+    thermal: state.hot ? "serious" : "nominal",
     reliefAt: null,
   }),
 });
@@ -135,6 +141,8 @@ describe.skipIf(!nativeAvailable())("text vectors without a window", () => {
     vi.useFakeTimers();
     state.embedded.length = 0;
     state.sent.length = 0;
+    state.hot = false;
+    state.onEmbed = () => {};
   });
   afterEach(() => {
     worker.stop();
@@ -203,6 +211,9 @@ describe.skipIf(!nativeAvailable())("text vectors without a window", () => {
     expect((await row("receipt")).embeddingInput).toBeNull();
     worker.kick("receipt");
     worker.kick("untitled");
+    /** A Save that just changed is left a moment, in case more of its words are on the way. */
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(state.embedded).toEqual([]);
     await vi.advanceTimersByTimeAsync(10_000);
 
     expect(state.embedded).toEqual(["Glaze tests"]);
@@ -211,16 +222,64 @@ describe.skipIf(!nativeAvailable())("text vectors without a window", () => {
     expect(after).not.toBe(before);
   });
 
+  it("keeps the Saves a batch didn't reach, and tries a Save that failed again", async () => {
+    setPrefs(true, true);
+    await executeBatch(
+      ["bowl", "cup", "jug"].map((id) => ({
+        kind: "create" as const,
+        model: "save" as const,
+        id,
+        data: {
+          id,
+          source: "local" as const,
+          sourceId: id,
+          url: `pond:local/${id}`,
+          status: "complete" as const,
+          title: id,
+        },
+      })),
+    );
+    worker.start();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(state.embedded).toEqual(["bowl", "cup", "jug"]);
+    state.embedded.length = 0;
+
+    const db = await getDb();
+    clearTextEmbeddings(db.$raw, ["bowl", "cup", "jug"]);
+    /** The computer gets hot after the first Save, and the model can't read the second the first time. */
+    let refused = false;
+    state.onEmbed = (title) => {
+      if (title === "bowl") state.hot = true;
+      if (title === "cup" && !refused) {
+        refused = true;
+        throw new Error("too long");
+      }
+    };
+    for (const id of ["bowl", "cup", "jug"]) worker.kick(id);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(state.embedded).toEqual(["bowl"]);
+
+    state.hot = false;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(state.embedded).toEqual(["bowl", "jug"]);
+    expect((await row("cup")).embeddingModel).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    expect(state.embedded).toEqual(["bowl", "jug", "cup"]);
+    expect((await row("cup")).embeddingModel).toBe(textEmbeddingVersion());
+  });
+
   it("forgets vectors that are asked to be built again", async () => {
     setPrefs(true, false);
     const db = await getDb();
     expect(clearTextEmbeddings(db.$raw, ["receipt", "untitled"])).toBe(1);
-    expect(await indexed()).toEqual([]);
+    expect(await indexed()).not.toContain("receipt");
     expect(await row("receipt")).toMatchObject({
       embedding: null,
       embeddingModel: null,
       embeddingInput: null,
     });
-    expect(clearTextEmbeddings(db.$raw)).toBe(0);
+    expect(clearTextEmbeddings(db.$raw)).toBe(3);
+    expect(await indexed()).toEqual([]);
   });
 });

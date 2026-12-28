@@ -18,6 +18,7 @@ import {
 } from "../../shared/embeddings";
 import { EMBEDDING_MODEL } from "../../shared/on-device-models";
 import type { OnDeviceModel } from "../../shared/on-device-models";
+import { mainEmbedsSaveText } from "../../shared/text-embedding-host";
 import { createIdleResource } from "../lib/idle-resource";
 import { createMemoCache } from "../lib/memo-cache";
 import { appDataRoot } from "../paths";
@@ -209,7 +210,7 @@ const embeddingModel = createIdleResource<EmbeddingModel>({
 });
 
 /** ONNX Runtime has no build for Intel Macs, so there the model would be downloaded and never open. */
-const TEXT_MODEL_RUNS = process.platform !== "darwin" || process.arch !== "x64";
+const TEXT_MODEL_RUNS = mainEmbedsSaveText(process.platform, process.arch);
 
 async function loadEmbeddingModel(): Promise<EmbeddingModel> {
   if (!TEXT_MODEL_RUNS) {

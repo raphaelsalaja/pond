@@ -82,6 +82,28 @@ describe("text embedding batch", () => {
     expect(recorded.map(([id]) => id)).toEqual(["a", "c"]);
   });
 
+  it("reports each Save it finished, and goes on past one whose words can't be read", async () => {
+    const done: Array<string> = [];
+    const failed: Array<string> = [];
+    const { deps, recorded } = library(
+      { a: { title: "One" }, b: { title: "Two" }, c: { title: " " } },
+      { onDone: (id) => done.push(id), onError: (id) => failed.push(id) },
+    );
+    const read = deps.read;
+    deps.read = (id) => {
+      if (id === "b") throw new Error("database is locked");
+      return read(id);
+    };
+    await expect(runTextEmbeddingBatch("", deps)).resolves.toEqual({
+      state: "embedded",
+      after: "c",
+      count: 1,
+    });
+    expect(recorded.map(([id]) => id)).toEqual(["a"]);
+    expect(done).toEqual(["a", "c"]);
+    expect(failed).toEqual(["b"]);
+  });
+
   it("stops at a model that keeps failing and comes back to the same Saves", async () => {
     const failed: Array<string> = [];
     const { deps, recorded } = library(
