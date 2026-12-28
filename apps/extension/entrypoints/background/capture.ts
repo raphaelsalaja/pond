@@ -86,18 +86,23 @@ export async function submitCapture(
   if (tab !== undefined) {
     void announce(tab, { id, status: "sending", title });
   }
-  const response = await nativeCall({
+  const draft: CaptureWebDraft = {
+    id,
+    trigger: request.trigger,
+    originUrl: request.originUrl,
+    metadata: { ...request.metadata, tags, folderIds },
+    items: request.items,
+  };
+  let response = await nativeCall({
     type: "capture.accept",
-    draft: {
-      id,
-      trigger: request.trigger,
-      originUrl: request.originUrl,
-      metadata: { ...request.metadata, tags, folderIds },
-      items: request.items,
-    },
+    draft,
     cookies: request.cookies?.length ? request.cookies : undefined,
     fishId: request.fishId,
   });
+  /** Pond is closed. Its native host keeps the save on disk until Pond opens, so the cookies stay behind. */
+  if (!response.ok && response.error === "offline" && response.queue) {
+    response = await nativeCall({ type: "capture.queue", draft });
+  }
   const outcome = outcomeFromResponse(id, response);
   if (outcome.status !== "failed" && outcome.status !== "offline") {
     void rememberTargets(folderIds, tags);

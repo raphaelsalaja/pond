@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { seedForSite } from "./capture";
+import type { NativeRequest, NativeResponse } from "@pond/schema/native";
+import { beforeEach, describe, expect, it } from "vitest";
+import { fakeBrowser } from "wxt/testing/fake-browser";
+import { seedForSite, submitCapture } from "./capture";
 
 const POST = "https://x.com/i/web/status/7";
 const seed = { source: "twitter", observedAt: 1000, post: { rest_id: "7" } };
@@ -94,5 +96,82 @@ describe("seedForSite", () => {
     expect(seedForSite("https://github.com/vercel/next.js", repo)).toEqual(
       repo,
     );
+  });
+});
+
+/** The native host's end of native messaging, which the fake browser leaves out. */
+function answerNative(reply: (request: NativeRequest) => NativeResponse) {
+  const sent: Array<NativeRequest> = [];
+  Object.assign(fakeBrowser.runtime, {
+    sendNativeMessage: async (_host: string, request: NativeRequest) => {
+      sent.push(request);
+      return reply(request);
+    },
+  });
+  return sent;
+}
+
+describe("submitCapture while Pond is closed", () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+  });
+
+  const request = {
+    items: [{ kind: "url" as const, url: "https://example.com/a" }],
+    title: "Example",
+    metadata: { tags: ["read"], folderIds: ["f1"] },
+    cookies: [
+      {
+        name: "sid",
+        value: "secret",
+        domain: "example.com",
+        path: "/",
+        secure: true,
+        httpOnly: true,
+        sameSite: "lax" as const,
+      },
+    ],
+    fishId: "koi",
+  };
+
+  it("hands the save to a native host that keeps it, without the cookies", async () => {
+    const sent = answerNative((message) =>
+      message.type === "capture.queue"
+        ? { ok: true, data: { queued: true } }
+        : { ok: false, error: "offline", queue: true },
+    );
+
+    const outcome = await submitCapture(request);
+
+    expect(outcome.status).toBe("queued");
+    expect(sent.map((message) => message.type)).toEqual([
+      "capture.accept",
+      "capture.queue",
+    ]);
+    expect(sent[1]).toEqual({
+      type: "capture.queue",
+      draft: {
+        id: outcome.id,
+        trigger: undefined,
+        originUrl: undefined,
+        metadata: { tags: ["read"], folderIds: ["f1"] },
+        items: request.items,
+      },
+    });
+  });
+
+  it("asks you to open Pond when the native host is an older one", async () => {
+    const sent = answerNative(() => ({ ok: false, error: "offline" }));
+
+    const outcome = await submitCapture(request);
+
+    expect(outcome.status).toBe("offline");
+    expect(sent.map((message) => message.type)).toEqual(["capture.accept"]);
+  });
+
+  it("stays offline when the native host couldn't keep the save", async () => {
+    answerNative(() => ({ ok: false, error: "offline", queue: true }));
+
+    expect((await submitCapture(request)).status).toBe("offline");
   });
 });

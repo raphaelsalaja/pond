@@ -267,7 +267,8 @@ function Commands({ result, refresh, returned, onShortcuts }: CommandsProps) {
     );
   }
 
-  if (result.state === "offline") {
+  const closed = result.state === "offline" && result.reason === "closed";
+  if (result.state === "offline" && !closed) {
     const copy = UNREACHABLE_COPY[result.reason];
     return (
       <Shell returned={returned}>
@@ -324,6 +325,12 @@ function Commands({ result, refresh, returned, onShortcuts }: CommandsProps) {
       {tabId === undefined ? (
         <p className={styles.notice} role="status">
           Pond can&apos;t capture this page. Open a regular web page to save it.
+        </p>
+      ) : null}
+      {closed && tabId !== undefined ? (
+        <p className={styles.notice} role="status">
+          {UNREACHABLE_COPY.closed.title}. It adds what you save when it next
+          opens.
         </p>
       ) : null}
       {error ? (

@@ -212,7 +212,7 @@ function pond() {
 
 function renderDetails(
   targets: LibraryTargets,
-  onFinish = vi.fn<() => void>(),
+  onFinish: (result: OverlayResult | null) => void = vi.fn<() => void>(),
 ) {
   return act(async () => {
     root.render(
@@ -259,6 +259,22 @@ it("offers to open Pond and holds the save while Pond is closed", async () => {
 
   await act(async () => button("Open Pond").click());
   expect(app.received).toEqual(["openPond"]);
+});
+
+it("saves while Pond is closed when its native host keeps the save", async () => {
+  pond();
+  const onFinish = vi.fn<(result: OverlayResult | null) => void>();
+  await renderDetails({ ...closed, unreachable: "closed" }, onFinish);
+
+  expect(layer.textContent).toContain("Pond is closed");
+  expect(layer.textContent).toContain("Pond adds it when it next opens");
+  expect(layer.textContent).not.toContain("Pond isn't running");
+  expect(button("Save").disabled).toBe(false);
+
+  await act(async () => button("Save").click());
+  expect(onFinish).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: "details", draft }),
+  );
 });
 
 it("links to the store when Pond doesn't trust this copy", async () => {

@@ -20,6 +20,9 @@ export const OFFLINE: ProbeResult = { state: "offline", reason: "offline" };
 export async function probe(): Promise<ProbeResult> {
   const result = await nativeCall({ type: "library.info" });
   if (!result.ok) {
+    if (result.error === "offline" && result.queue) {
+      return { state: "offline", reason: "closed" };
+    }
     if (isUnreachable(result.error)) {
       return { state: "offline", reason: result.error };
     }
