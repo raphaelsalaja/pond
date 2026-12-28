@@ -104,6 +104,7 @@ export type FieldId =
   | "aspect"
   | "creator"
   | "account"
+  | "description"
   | "note"
   | "caption"
   | "transcript"

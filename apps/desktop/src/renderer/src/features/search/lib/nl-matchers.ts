@@ -334,6 +334,7 @@ export function matchSortLimit(
 }
 
 function optionalFieldForNoun(noun: string): FieldId | null {
+  if (/^descriptions?$/.test(noun)) return "description";
   if (/^notes?$/.test(noun)) return "note";
   if (/^captions?$/.test(noun)) return "caption";
   if (/^(transcripts?|subtitles?)$/.test(noun)) return "transcript";

@@ -36,6 +36,7 @@ export const FIELD_LABEL_KEYS = {
   aspect: "fieldAspectLabel",
   creator: "fieldCreatorLabel",
   account: "fieldAccountLabel",
+  description: "fieldDescriptionLabel",
   note: "fieldNoteLabel",
   caption: "fieldCaptionLabel",
   transcript: "fieldTranscriptLabel",
