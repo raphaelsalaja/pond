@@ -171,6 +171,46 @@ export const sources = {
   folderPathCopiedMessage: "폴더 경로 복사됨",
   folderNameFallback: "폴더",
 
+  /** A folder added from a link: an iCloud Shared Album or a Google Drive folder. */
+  newFolderFromLinkLabel: "링크로 새 폴더",
+  folderLinkDescription:
+    "iCloud 공유 앨범 또는 Google Drive 폴더 링크를 붙여넣으세요. Pond가 안에 있는 항목을 가져온 뒤 몇 분마다 새 파일을 확인합니다.",
+  folderLinkAlbumDescription:
+    "iCloud 공유 앨범 링크를 붙여넣으세요. Pond가 안에 있는 항목을 가져온 뒤 몇 분마다 새 사진을 확인합니다.",
+  folderLinkFieldLabel: "링크",
+  folderLinkAddLabel: "폴더 추가",
+  folderLinkSignInHint: "브라우저에서 Google 로그인을 완료하세요.",
+  folderLinkEmptyMessage: "먼저 링크를 붙여넣으세요.",
+  folderLinkInvalidMessage:
+    "iCloud 공유 앨범 또는 Google Drive 폴더 링크가 아닙니다.",
+  folderLinkWatchedMessage: "Pond가 이미 감시 중인 링크입니다.",
+  folderLinkAlbumClosedMessage:
+    "링크가 있는 모든 사람에게 열려 있지 않은 앨범입니다. 사진 앱에서 변경한 뒤 다시 시도하세요.",
+  folderLinkDriveClosedMessage:
+    "로그인한 Google 계정으로는 이 폴더를 열 수 없습니다.",
+  folderLinkNotFoundMessage:
+    "해당 링크에서 아무것도 찾지 못했습니다. 링크를 다시 복사한 뒤 시도하세요.",
+  folderLinkUnreachableMessage:
+    "{service}에 연결할 수 없습니다. 연결을 확인한 뒤 다시 시도하세요.",
+  folderLinkUnreadableMessage:
+    "{service}의 응답을 Pond가 읽지 못했습니다. Pond를 업데이트한 뒤 다시 시도하세요.",
+  folderLinkSignInMessage:
+    "Google 로그인이 완료되지 않았습니다. 다시 시도하세요.",
+  folderLinkUnavailableMessage:
+    "이 버전의 Pond는 아직 Google에 로그인할 수 없습니다.",
+  folderSignedOutMessage:
+    "Google에서 Pond가 로그아웃되었습니다. 계속 가져오려면 다시 로그인하세요.",
+  icloudLabel: "iCloud",
+  googleDriveLabel: "Google Drive",
+  kindAlbumLabel: "앨범",
+  albumNameFallback: "공유 앨범",
+  linkTitle: "링크",
+  openLinkLabel: "링크 열기",
+  copyLinkLabel: "링크 복사",
+  linkCopiedMessage: "링크 복사됨",
+  linkOpenFailedMessage: "{name} 링크를 열 수 없습니다.",
+  lastCheckedLabel: "마지막 확인",
+
   /** Why a picked folder can't be watched. */
   folderAlreadyWatchedMessage: "Pond가 이미 감시 중인 폴더입니다.",
   folderInsideWatchedMessage: "이미 감시 중인 폴더 안에 포함된 폴더입니다.",

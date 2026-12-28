@@ -46,6 +46,7 @@ describe("source create menu", () => {
       "YouTube",
       "RSS Feed",
       "New Folder",
+      "New Folder From Link",
     ]);
   });
 

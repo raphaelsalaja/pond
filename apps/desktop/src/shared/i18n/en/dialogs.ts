@@ -35,6 +35,9 @@ export const dialogs = {
   importFilesTitle: "Import Files",
   importFoldersTitle: "Import Folders",
   watchFolderPrompt: "Choose a folder to watch",
+  googleSignedInMessage: "Pond is signed in to Google. You can close this tab.",
+  googleSignInStoppedMessage:
+    "Google sign-in didn't finish. Go back to Pond and try again.",
   openWithTitle: "Open With",
 
   linkedLibraryCaption: "Open the linked library",

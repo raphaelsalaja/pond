@@ -153,6 +153,40 @@ export const sources = {
   folderPathCopiedMessage: "已复制文件夹路径",
   folderNameFallback: "文件夹",
 
+  /** A folder added from a link: an iCloud Shared Album or a Google Drive folder. */
+  newFolderFromLinkLabel: "通过链接新建监视文件夹",
+  folderLinkDescription:
+    "粘贴 iCloud 共享相簿或 Google Drive 文件夹的链接。Pond 会导入其中的内容，然后每隔几分钟检查一次新文件。",
+  folderLinkAlbumDescription:
+    "粘贴 iCloud 共享相簿的链接。Pond 会导入其中的内容，然后每隔几分钟检查一次新照片。",
+  folderLinkFieldLabel: "链接",
+  folderLinkAddLabel: "添加文件夹",
+  folderLinkSignInHint: "请在浏览器中完成 Google 登录。",
+  folderLinkEmptyMessage: "请先粘贴链接。",
+  folderLinkInvalidMessage:
+    "这不是 iCloud 共享相簿或 Google Drive 文件夹的链接。",
+  folderLinkWatchedMessage: "Pond 已在监视该链接。",
+  folderLinkAlbumClosedMessage:
+    "此相簿未向任何拥有链接的人开放。请在“照片”中更改后重试。",
+  folderLinkDriveClosedMessage: "你登录的 Google 账户无法打开此文件夹。",
+  folderLinkNotFoundMessage: "该链接下没有找到任何内容。请重新复制链接后重试。",
+  folderLinkUnreachableMessage: "无法连接 {service}。请检查网络连接后重试。",
+  folderLinkUnreadableMessage:
+    "Pond 无法读取 {service} 返回的内容。请更新 Pond 后重试。",
+  folderLinkSignInMessage: "Google 登录未完成。请重试。",
+  folderLinkUnavailableMessage: "此版本的 Pond 暂时无法登录 Google。",
+  folderSignedOutMessage: "Google 已让 Pond 退出登录。请重新登录以继续导入。",
+  icloudLabel: "iCloud",
+  googleDriveLabel: "Google Drive",
+  kindAlbumLabel: "相簿",
+  albumNameFallback: "共享相簿",
+  linkTitle: "链接",
+  openLinkLabel: "打开链接",
+  copyLinkLabel: "复制链接",
+  linkCopiedMessage: "已复制链接",
+  linkOpenFailedMessage: "无法打开 {name} 的链接。",
+  lastCheckedLabel: "上次检查",
+
   folderAlreadyWatchedMessage: "Pond 已在监视该文件夹。",
   folderInsideWatchedMessage: "该文件夹位于 Pond 已监视的文件夹中。",
   folderContainsWatchedMessage: "该文件夹包含 Pond 已监视的文件夹。",

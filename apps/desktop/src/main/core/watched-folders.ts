@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import type { WatchedFolder } from "@pond/schema/db";
+import type { RemoteFolder, WatchedFolder } from "@pond/schema/db";
 import { LEGACY_WATCHED_FOLDER_ID } from "@pond/schema/db";
+import { remoteFolderKey } from "@shared/remote-folder-link";
+import type { RemoteFolderLink } from "@shared/remote-folder-link";
 
 type Folders = ReadonlyArray<WatchedFolder>;
 
@@ -46,7 +48,8 @@ function refusal(
     return { ok: false, reason: "library" };
   }
   for (const folder of folders) {
-    if (folder.id === options.except) continue;
+    /** A folder from a link has no place on disk to overlap. */
+    if (folder.id === options.except || folder.remote) continue;
     const overlap = pathOverlap(path, folder.path);
     if (overlap) {
       return {
@@ -84,6 +87,60 @@ export function addWatchedFolder(
   };
 }
 
+export type AddRemoteFolderResult =
+  | { ok: true; id: string; path: string }
+  | { ok: false; reason: "watched"; id: string };
+
+/** Adds an album or folder from its link. One already watched changes nothing. */
+export function addRemoteFolder(
+  folders: Folders,
+  link: RemoteFolderLink,
+  name: string | null,
+  options: { makeId?: () => string } = {},
+): WatchedFolderEdit<AddRemoteFolderResult> {
+  const key = remoteFolderKey(link.target);
+  const existing = folders.find(
+    (folder) => folder.remote && remoteFolderKey(folder.remote) === key,
+  );
+  if (existing) {
+    return {
+      folders,
+      result: { ok: false, reason: "watched", id: existing.id },
+    };
+  }
+  const folder: WatchedFolder = {
+    id: (options.makeId ?? randomUUID)(),
+    path: link.url,
+    enabled: true,
+    mode: "copy",
+    label: null,
+    remote: { ...link.target, name },
+  };
+  return {
+    folders: [...folders, folder],
+    result: { ok: true, id: folder.id, path: folder.path },
+  };
+}
+
+/** Keeps the name an album or folder was last read with. */
+export function nameRemoteFolder(
+  folders: Folders,
+  id: string,
+  name: string | null,
+): WatchedFolderEdit<boolean> {
+  const folder = folders.find((item) => item.id === id);
+  if (!folder?.remote || !name || folder.remote.name === name) {
+    return { folders, result: false };
+  }
+  const remote: RemoteFolder = { ...folder.remote, name };
+  return {
+    folders: folders.map((item) =>
+      item.id === id ? { ...item, remote } : item,
+    ),
+    result: true,
+  };
+}
+
 export type MoveWatchedFolderResult =
   | { ok: true; id: string; path: string }
   | { ok: false; reason: "missing" }
@@ -96,7 +153,9 @@ export function moveWatchedFolder(
   path: string,
   options: { library?: string } = {},
 ): WatchedFolderEdit<MoveWatchedFolderResult> {
-  if (!folders.some((folder) => folder.id === id)) {
+  const current = folders.find((folder) => folder.id === id);
+  /** A folder from a link stays that link: there is no folder on disk to change. */
+  if (!current || current.remote) {
     return { folders, result: { ok: false, reason: "missing" } };
   }
   const refused = refusal(folders, path, { ...options, except: id });

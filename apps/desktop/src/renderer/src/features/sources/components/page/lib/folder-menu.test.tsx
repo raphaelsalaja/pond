@@ -299,3 +299,52 @@ describe("pickWatchedFolder", () => {
     },
   );
 });
+
+describe("a folder from a link", () => {
+  const album = {
+    id: "folder-album",
+    name: "Screenshots",
+    path: "https://photos.icloud.com/shared/album/0a1B2c3D4e5F6g7H8i9J0k1L2",
+    imported: 12,
+    watching: true,
+    mode: "copy" as const,
+    remote: "icloud-album" as const,
+  };
+
+  it("opens and copies its link, and has no folder on disk to change or empty", () => {
+    expect(menuLabels(buildFolderMenu(album, noop))).toEqual([
+      "Open Link",
+      "Show Saved Items",
+      "Copy Link",
+      "Copy Connection ID",
+      "Pause Watching",
+      "Stop Watching",
+    ]);
+    const rows = buildFolderRows(album, noop);
+    expect(rows.kind).toBe("Album");
+    expect(rows.profile.map((row) => row.title)).toEqual(["Link"]);
+    expect(rows.profile[0]?.value).toBe(album.path);
+  });
+
+  it("says why it stopped and offers to sign in again when Google signed out", () => {
+    const drive = {
+      ...album,
+      path: "https://drive.google.com/drive/folders/1AbC_dEf-GhIjKlMnOpQrStUvWxYz01234",
+      remote: "google-drive" as const,
+      problem: "signed-out" as const,
+    };
+    expect(menuLabels(buildFolderMenu(drive, noop))).toContain("Sign In Again");
+    const [problem] = buildFolderRows(drive, noop).connection;
+    expect(problem).toMatchObject({
+      title: "Failed",
+      description: "Google signed Pond out. Sign in again to keep importing.",
+    });
+    expect(problem?.actions.map((action) => action.label)).toEqual([
+      "Sign In Again",
+    ]);
+    expect(
+      buildFolderRows({ ...album, problem: "not-public" }, noop).connection[0]
+        ?.actions,
+    ).toEqual([]);
+  });
+});

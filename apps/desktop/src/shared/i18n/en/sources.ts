@@ -172,6 +172,45 @@ export const sources = {
   folderPathCopiedMessage: "Folder path copied",
   folderNameFallback: "Folder",
 
+  /** A folder added from a link: an iCloud Shared Album or a Google Drive folder. */
+  newFolderFromLinkLabel: "New Folder From Link",
+  folderLinkDescription:
+    "Paste a link to an iCloud Shared Album or a Google Drive folder. Pond imports what's in it, then checks for new files every few minutes.",
+  folderLinkAlbumDescription:
+    "Paste a link to an iCloud Shared Album. Pond imports what's in it, then checks for new photos every few minutes.",
+  folderLinkFieldLabel: "Link",
+  folderLinkAddLabel: "Add Folder",
+  folderLinkSignInHint: "Finish signing in to Google in your browser.",
+  folderLinkEmptyMessage: "Paste a link first.",
+  folderLinkInvalidMessage:
+    "That isn't an iCloud Shared Album or Google Drive folder link.",
+  folderLinkWatchedMessage: "Pond already watches that link.",
+  folderLinkAlbumClosedMessage:
+    "This album isn't open to anyone with the link. Change that in Photos, then try again.",
+  folderLinkDriveClosedMessage:
+    "The Google account you signed in with can't open this folder.",
+  folderLinkNotFoundMessage:
+    "Nothing was found at that link. Copy it again, then retry.",
+  folderLinkUnreachableMessage:
+    "Couldn't reach {service}. Check your connection, then try again.",
+  folderLinkUnreadableMessage:
+    "Pond couldn't read what {service} sent. Update Pond, then try again.",
+  folderLinkSignInMessage: "Google sign-in didn't finish. Try again.",
+  folderLinkUnavailableMessage:
+    "This version of Pond can't sign in to Google yet.",
+  folderSignedOutMessage:
+    "Google signed Pond out. Sign in again to keep importing.",
+  icloudLabel: "iCloud",
+  googleDriveLabel: "Google Drive",
+  kindAlbumLabel: "Album",
+  albumNameFallback: "Shared Album",
+  linkTitle: "Link",
+  openLinkLabel: "Open Link",
+  copyLinkLabel: "Copy Link",
+  linkCopiedMessage: "Link copied",
+  linkOpenFailedMessage: "Couldn't open the link for {name}.",
+  lastCheckedLabel: "Last Checked",
+
   /** Why a picked folder can't be watched. */
   folderAlreadyWatchedMessage: "Pond already watches that folder.",
   folderInsideWatchedMessage: "That folder is inside one Pond already watches.",

@@ -32,6 +32,7 @@ import { SaveHotkeys } from "@/features/saves/effects/save-hotkeys";
 import { ViewerPreload } from "@/features/saves/effects/viewer-preload";
 import { openSave, useOpenSaveId } from "@/features/saves/lib/save-nav";
 import { SourceFlowHost } from "@/features/sources/components/flow";
+import { LinkFolderDialog } from "@/features/sources/components/link-folder-dialog";
 import { getAppHistory } from "@/shared/lib/app-router";
 import {
   lazyWithPreload,
@@ -182,6 +183,7 @@ export function RootShell() {
       </AppShell.Root>
       <Tray.Library />
       <SourceFlowHost />
+      <LinkFolderDialog />
       <DownloadDialogSlot />
       <RediscoverSlot />
     </>

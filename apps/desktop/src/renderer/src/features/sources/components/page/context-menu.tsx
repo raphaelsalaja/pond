@@ -35,6 +35,8 @@ function buildRowsMenu(
         imported: first.items,
         watching: first.entry.row.enabled,
         mode: first.entry.row.mode,
+        remote: first.entry.row.remote?.kind,
+        problem: first.entry.row.problem,
       },
       () => void client.invalidateQueries({ queryKey: ["watched-folder"] }),
     );

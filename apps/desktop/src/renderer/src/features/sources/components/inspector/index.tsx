@@ -49,6 +49,8 @@ import { useAccounts } from "@/features/sources/hooks/use-accounts";
 import type { AccountRow } from "@/features/sources/hooks/use-accounts";
 import {
   useWatchedFolders,
+  remoteFolderProblemMessage,
+  remoteFolderService,
   watchedFolderName,
   watchedFolderTitle,
 } from "@/features/sources/hooks/use-watched-folder";
@@ -419,6 +421,8 @@ function FolderData({
         imported: status.history.filter((item) => item.ok).length,
         watching: status.enabled,
         mode: status.mode,
+        remote: status.remote?.kind,
+        problem: status.problem,
       }
     : null;
   const menu = target ? () => buildFolderMenu(target, changed) : null;
@@ -426,32 +430,53 @@ function FolderData({
   if (!status || !target) {
     return children({ status: folders.isPending ? "loading" : "missing" });
   }
-  const pathName = watchedFolderName(status.path);
+  const service = status.remote
+    ? remoteFolderService(status.remote.kind)
+    : null;
+  const pathName = service ?? watchedFolderName(status.path);
   const lastMs = status.history.find((item) => item.ok)?.at ?? null;
   return children(
     sourceDetailModel({
       title: target.name,
       handle: pathName,
       description:
-        lastMs === null
-          ? t("nothingImportedYetStatus")
-          : t("lastImportedStatus", { time: relativeTimeFromMs(lastMs) }),
+        status.remote && status.problem && status.enabled
+          ? remoteFolderProblemMessage(status.remote.kind, status.problem)
+          : lastMs === null
+            ? t("nothingImportedYetStatus")
+            : t("lastImportedStatus", { time: relativeTimeFromMs(lastMs) }),
       source: "local",
       nickname: status.label ?? "",
       actions: buildFolderRows(target, changed),
       properties: [
-        { label: t("sourceLabel"), value: t("localLabel") },
-        { label: t("typeLabel"), value: t("kindFolderLabel") },
+        { label: t("sourceLabel"), value: service ?? t("localLabel") },
+        {
+          label: t("typeLabel"),
+          value:
+            status.remote?.kind === "icloud-album"
+              ? t("kindAlbumLabel")
+              : t("kindFolderLabel"),
+        },
         {
           label: t("importedItemsLabel"),
           value: formatNumber(target.imported),
         },
         {
           label: t("statusLabel"),
-          value: status.enabled
-            ? t("statusWatchingLabel")
-            : t("statusPausedLabel"),
+          value: !status.enabled
+            ? t("statusPausedLabel")
+            : status.problem
+              ? t("statusFailedLabel")
+              : t("statusWatchingLabel"),
         },
+        ...(status.checkedAt === undefined
+          ? []
+          : [
+              {
+                label: t("lastCheckedLabel"),
+                value: relativeTimeFromMs(status.checkedAt),
+              },
+            ]),
       ],
       overview: overviewPage(
         id,

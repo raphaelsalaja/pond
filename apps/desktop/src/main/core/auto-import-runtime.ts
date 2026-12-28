@@ -1,12 +1,22 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import type { WatchedFolder } from "@pond/schema/db";
+import type { RemoteFolder, WatchedFolder } from "@pond/schema/db";
+import { remoteFolderKey } from "@shared/remote-folder-link";
 import log from "electron-log/main.js";
 import { z } from "zod";
 import { labelWork } from "../lib/main-thread-work";
 import { createAutoImportWorker } from "./auto-import-worker";
 import type { AutoImportWorkerOptions } from "./auto-import-worker";
-import { entryFolderId, pathOverlap } from "./watched-folders";
+import type {
+  RemoteFolderClient,
+  RemoteFolderProblem,
+} from "./remote-folders/types";
+import { createRemoteImportWorker } from "./remote-folders/worker";
+import {
+  entryFolderId,
+  nameRemoteFolder,
+  pathOverlap,
+} from "./watched-folders";
 import type { WatchedFolderEdit } from "./watched-folders";
 
 const AutoImportLogSchema = z.object({
@@ -27,7 +37,16 @@ type AutoImportLogEntry = AutoImportLog["entries"][number];
 
 const LOG_LIMIT = 200;
 
-type AutoImportWorker = Awaited<ReturnType<typeof createAutoImportWorker>>;
+/** A folder on disk or one from a link: each call to `scan` does a little of its work. */
+interface FolderWorker {
+  scan(): Promise<void>;
+  stop(): Promise<void>;
+}
+
+interface RemoteState {
+  checkedAt: number;
+  problem: RemoteFolderProblem | null;
+}
 
 /** What watching folders needs from the rest of the app. */
 export interface AutoImportHost {
@@ -43,10 +62,16 @@ export interface AutoImportHost {
   trash: AutoImportWorkerOptions["trash"];
   /** Runs after a file is imported, to tell the person. */
   imported(): Promise<void>;
+  /** Reads an album or folder added from a link. Without it those folders stay idle. */
+  remoteClient?(remote: RemoteFolder): RemoteFolderClient;
 }
 
 export interface WatchedFolderStatus extends WatchedFolder {
   history: Array<AutoImportLogEntry>;
+  /** When an album or folder from a link was last read, once it has been. */
+  checkedAt?: number;
+  /** Why the last read of it failed. */
+  problem?: RemoteFolderProblem;
 }
 
 function logPath(root: string): string {
@@ -89,7 +114,9 @@ function covered(
   index: number,
   folders: ReadonlyArray<WatchedFolder>,
 ): boolean {
+  if (folder.remote) return false;
   return folders.some((other, otherIndex) => {
+    if (other.remote) return false;
     const overlap = pathOverlap(folder.path, other.path);
     return overlap === "inside" || (overlap === "same" && otherIndex < index);
   });
@@ -97,7 +124,8 @@ function covered(
 
 /** Watches every enabled folder, each with its own mode, and logs imports per folder. */
 export function createAutoImport(host: AutoImportHost) {
-  let workers: Array<AutoImportWorker> = [];
+  let workers: Array<FolderWorker> = [];
+  const remoteStates = new Map<string, RemoteState>();
   let timer: ReturnType<typeof setInterval> | null = null;
   let generation = 0;
   let edits: Promise<void> = Promise.resolve();
@@ -105,20 +133,15 @@ export function createAutoImport(host: AutoImportHost) {
   function createFolderWorker(
     folder: WatchedFolder,
     root: string,
-  ): Promise<AutoImportWorker> {
-    return createAutoImportWorker({
-      directory: resolve(folder.path),
-      checkpointPath: join(root, "auto-import-checkpoints.json"),
-      seenPath: join(root, "auto-import-seen.json"),
-      mode: folder.mode,
-      async ingest(input) {
+  ): Promise<FolderWorker> | null {
+    const shared = {
+      async ingest(input: { path: string; sourceId: string }) {
         if (resolve(host.libraryRoot()) !== root) {
           throw new Error("The import library changed.");
         }
         return host.ingest({ ...input, folderId: folder.id });
       },
-      trash: host.trash,
-      async report(entry) {
+      async report(entry: { name: string; ok: boolean; id?: string }) {
         await appendLog(root, {
           ...entry,
           at: Date.now(),
@@ -133,7 +156,46 @@ export function createAutoImport(host: AutoImportHost) {
             );
         }
       },
+    };
+    if (folder.remote) {
+      if (!host.remoteClient) return null;
+      return createRemoteImportWorker({
+        ...shared,
+        key: remoteFolderKey(folder.remote),
+        client: host.remoteClient(folder.remote),
+        checkpointPath: join(root, "auto-import-remote.json"),
+        async onRead(result) {
+          remoteStates.set(folder.id, {
+            checkedAt: Date.now(),
+            problem: "problem" in result ? result.problem : null,
+          });
+          /** Not awaited: an edit waiting for this scan to stop would wait for itself. */
+          if ("name" in result) void saveName(folder.id, result.name);
+        },
+      });
+    }
+    return createAutoImportWorker({
+      ...shared,
+      directory: resolve(folder.path),
+      checkpointPath: join(root, "auto-import-checkpoints.json"),
+      seenPath: join(root, "auto-import-seen.json"),
+      mode: folder.mode,
+      trash: host.trash,
     });
+  }
+
+  /** Saves an album's or folder's new name without starting the watching over. */
+  function saveName(id: string, name: string | null): Promise<void> {
+    const run = edits.then(async () => {
+      const next = nameRemoteFolder(await host.readFolders(), id, name);
+      if (next.result) await host.writeFolders(next.folders);
+    });
+    edits = run.then(
+      () => {},
+      (cause: unknown) =>
+        log.warn("[pond auto-import] folder name not saved", cause),
+    );
+    return edits;
   }
 
   async function stop(): Promise<void> {
@@ -155,10 +217,13 @@ export function createAutoImport(host: AutoImportHost) {
     const root = resolve(host.libraryRoot());
     const folders = await host.readFolders();
     if (current !== generation) return;
-    const started: Array<AutoImportWorker> = [];
+    const started: Array<FolderWorker> = [];
+    for (const id of remoteStates.keys()) {
+      if (!folders.some((folder) => folder.id === id)) remoteStates.delete(id);
+    }
     const enabled = folders.filter((folder) => {
       if (!folder.enabled) return false;
-      if (pathOverlap(folder.path, root)) {
+      if (!folder.remote && pathOverlap(folder.path, root)) {
         log.warn("[pond auto-import] watched folder overlaps the library");
         return false;
       }
@@ -169,7 +234,8 @@ export function createAutoImport(host: AutoImportHost) {
         log.warn("[pond auto-import] watched folder is inside another");
         continue;
       }
-      started.push(await createFolderWorker(folder, root));
+      const worker = await createFolderWorker(folder, root);
+      if (worker) started.push(worker);
       if (current !== generation) break;
     }
     if (current !== generation || started.length === 0) {
@@ -204,10 +270,18 @@ export function createAutoImport(host: AutoImportHost) {
     const folders = await host.readFolders();
     const { entries } = await readLogFile(host.libraryRoot());
     return {
-      folders: folders.map((folder) => ({
-        ...folder,
-        history: entries.filter((entry) => entryFolderId(entry) === folder.id),
-      })),
+      folders: folders.map((folder) => {
+        const status: WatchedFolderStatus = {
+          ...folder,
+          history: entries.filter(
+            (entry) => entryFolderId(entry) === folder.id,
+          ),
+        };
+        const state = remoteStates.get(folder.id);
+        if (state) status.checkedAt = state.checkedAt;
+        if (state?.problem) status.problem = state.problem;
+        return status;
+      }),
     };
   }
 

@@ -6,6 +6,7 @@ import { createAutoImport } from "./auto-import-runtime";
 import { emitFeedback } from "./feedback";
 import { createManualSave } from "./manual-import";
 import { getPrefs, setPrefs } from "./prefs";
+import { remoteFolderClient } from "./remote-folders";
 
 const autoImport = createAutoImport({
   libraryRoot,
@@ -25,6 +26,7 @@ const autoImport = createAutoImport({
     }),
   trash: (path) => shell.trashItem(path),
   imported: () => emitFeedback("autoImport"),
+  remoteClient: remoteFolderClient,
 });
 
 export async function startAutoImport(): Promise<void> {
