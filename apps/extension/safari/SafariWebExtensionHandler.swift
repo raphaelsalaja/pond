@@ -36,6 +36,11 @@ private let log = OSLog(subsystem: "so.pond.desktop.Extension", category: "nativ
 /// Mirrors SAFARI_APP_GROUP in packages/schema/src/native.ts and Pond's entitlements.
 private let appGroup = "7VFLYD5292.so.pond"
 
+/// Mirrors `offline_json` and `queued_json` in native-host/pond-native-host.c. `queue` tells
+/// the extension this handler keeps a `capture.queue` save while Pond is closed.
+private let offlineBody = #"{"ok":false,"error":"offline","queue":true}"#
+private let queuedBody = #"{"ok":true,"data":{"queued":true}}"#
+
 final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
     func beginRequest(with context: NSExtensionContext) {
         // Safari hands the request over as a single NSExtensionItem whose attachment is
@@ -54,8 +59,48 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             return
         }
 
-        let reply = forward(request)
-        respond(context, body: reply ?? #"{"ok":false,"error":"offline"}"#)
+        if let reply = forward(request) {
+            respond(context, body: reply)
+            return
+        }
+        // Pond isn't listening: keep a save for when it opens, and say `offline` to
+        // everything else. Pond checks the kept request against its contract when it
+        // takes the file, so only the type is read here.
+        let type = (message as? [String: Any])?["type"] as? String
+        if type == "capture.queue", keep(request) {
+            respond(context, body: queuedBody)
+            return
+        }
+        respond(context, body: offlineBody)
+    }
+
+    /// Mirrors `safariQueuedSavesPath` in `src/main/native/paths.ts` and `queue_request`
+    /// in `pond-native-host.c`. The file is written under a dot name and renamed, so Pond
+    /// never reads half of one, and its name sorts by arrival.
+    private func keep(_ request: Data) -> Bool {
+        guard let folder = FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: appGroup)?
+            .appendingPathComponent("queued-saves", isDirectory: true) else { return false }
+        let milliseconds = UInt64(Date().timeIntervalSince1970 * 1000)
+        let name = String(format: "%013llu-%@", milliseconds, UUID().uuidString)
+        let partial = folder.appendingPathComponent(".\(name).tmp")
+        do {
+            try FileManager.default.createDirectory(
+                at: folder,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
+            try request.write(to: partial, options: .withoutOverwriting)
+            try FileManager.default.moveItem(
+                at: partial,
+                to: folder.appendingPathComponent("\(name).json")
+            )
+            return true
+        } catch {
+            os_log("could not keep a save: %{public}@", log: log, type: .error, "\(error)")
+            try? FileManager.default.removeItem(at: partial)
+            return false
+        }
     }
 
     private func serialize(_ message: Any?) -> String? {
