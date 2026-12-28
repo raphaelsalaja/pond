@@ -107,11 +107,19 @@ function setPrefs(semanticSearch: boolean, processOnThisDevice: boolean): void {
   for (const listener of state.listeners) listener(state.prefs);
 }
 
-/** Moves the worker's clock on, with real pauses between for the files it reads and writes. */
+/**
+ * Moves the worker's clock on, with real pauses between for the files it reads and writes. The
+ * clock then stands still for a moment, so work begun in the last step ends before the test
+ * looks: a Windows runner takes far longer over a small file than a Mac does.
+ */
 async function settle(ms: number): Promise<void> {
   for (let step = 0; step < 20; step += 1) {
     await vi.advanceTimersByTimeAsync(ms / 20);
-    await sleep(3);
+    await sleep(10);
+  }
+  for (let pause = 0; pause < 10; pause += 1) {
+    await vi.advanceTimersByTimeAsync(0);
+    await sleep(10);
   }
 }
 
