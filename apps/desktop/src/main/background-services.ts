@@ -73,7 +73,8 @@ import {
 } from "./library-services";
 import { openAppGroupContainer } from "./native/app-group";
 import { writeNativeHostManifests } from "./native/manifests";
-import { safariSocketPath } from "./native/paths";
+import { queuedSavesPath, safariSocketPath } from "./native/paths";
+import { watchQueuedSaves } from "./native/queued-saves";
 import { startNativeServer, stopNativeServer } from "./native/server";
 import { libraryRoot, resolvePaths } from "./paths";
 import { runtimeControls } from "./runtime";
@@ -85,6 +86,7 @@ const SERVER_CLOSE_MS = 3000;
 
 let nativeServer: NetServer | null = null;
 let safariServer: NetServer | null = null;
+let stopQueuedSaves: (() => void) | null = null;
 
 export async function startBackgroundServices(
   rendererReady: Promise<void>,
@@ -141,6 +143,16 @@ export async function startBackgroundServices(
     .recover()
     .catch((cause: unknown) =>
       log.warn("[pond] capture recovery failed", cause),
+    );
+  /** Saves the browser extension sent while Pond was closed. */
+  void watchQueuedSaves(queuedSavesPath(), async (draft) => {
+    await captures.accept(draft);
+  })
+    .then((stop) => {
+      stopQueuedSaves = stop;
+    })
+    .catch((cause: unknown) =>
+      log.warn("[pond] queued saves failed to start", cause),
     );
   void startAutoImport().catch((cause: unknown) =>
     log.warn("[pond] auto-import failed to start", cause),
@@ -349,6 +361,8 @@ export async function stopBackgroundServices(
     );
     nativeServer = null;
     safariServer = null;
+    stopQueuedSaves?.();
+    stopQueuedSaves = null;
   } catch (error) {
     log.warn("[pond] native host close failed", error);
   }

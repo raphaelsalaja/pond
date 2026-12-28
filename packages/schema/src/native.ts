@@ -53,6 +53,11 @@ export const nativeRequestSchema = z.discriminatedUnion("type", [
     /** Opens this fish with the save attached once the capture lands. */
     fishId: fishIdSchema.optional(),
   }),
+  /**
+   * A save sent while Pond is closed. The native host keeps it on disk and Pond takes it
+   * the next time it opens, so it carries no cookies. A running Pond saves it right away.
+   */
+  z.object({ type: z.literal("capture.queue"), draft: CaptureWebDraftSchema }),
   z.object({ type: z.literal("capture.status"), id: captureIdSchema }),
   z.object({ type: z.literal("library.info") }),
   z.object({ type: z.literal("folders.list") }),
@@ -111,7 +116,12 @@ const nativeSuccessSchema = z.object({
 const nativeErrorSchema = z.object({
   ok: z.literal(false),
   error: z.string(),
+  /** Set beside `offline` by a native host that keeps a `capture.queue` save until Pond opens. */
+  queue: z.boolean().optional(),
 });
+
+/** What the native host answers a `capture.queue` it kept on disk. */
+export const captureQueuedSchema = z.object({ queued: z.literal(true) });
 
 export const nativeResponseSchema = z.union([
   nativeSuccessSchema,

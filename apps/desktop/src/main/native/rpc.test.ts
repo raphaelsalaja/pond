@@ -254,6 +254,34 @@ describe("dispatchNative", () => {
     expect(captureStatus).toHaveBeenCalledWith("draft-1");
   });
 
+  it("saves a queued capture right away when Pond is open, without cookies", async () => {
+    const p = ports({ capture: async () => receipt });
+    const capture = vi.spyOn(p, "capture");
+    const draft = {
+      id: "draft-1",
+      items: [{ kind: "url", url: "https://example.com/a" }],
+    };
+
+    await expect(
+      dispatchNative({ type: "capture.queue", draft }, p),
+    ).resolves.toEqual({ ok: true, data: receipt });
+    expect(capture).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: "draft-1" }),
+    );
+  });
+
+  it("drops cookies a queued capture tries to carry", () => {
+    const parsed = nativeRequestSchema.parse({
+      type: "capture.queue",
+      draft: {
+        id: "draft-1",
+        items: [{ kind: "url", url: "https://example.com/a" }],
+      },
+      cookies: [{ name: "sid", value: "secret", domain: "example.com" }],
+    });
+    expect(parsed).not.toHaveProperty("cookies");
+  });
+
   it("rejects a capture status id outside the draft id format", async () => {
     await expect(
       dispatchNative({ type: "capture.status", id: "../x" }, ports()),

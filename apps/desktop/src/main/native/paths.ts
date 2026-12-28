@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, posix } from "node:path";
+import { join, posix, win32 } from "node:path";
 import { promisify } from "node:util";
 import { SAFARI_APP_GROUP, SHARE_INBOX_DIR } from "@pond/schema/native";
 
@@ -153,4 +153,35 @@ export async function nativeSocketPath(
     return linuxNativeSocketPath(env, home, uid, pathExists);
   }
   return posix.join(home, "Library/Application Support/Pond", "native.sock");
+}
+
+/** Where the native host keeps saves sent while Pond is closed; `pond-native-host.c` repeats it. */
+const QUEUED_SAVES_DIR = "queued-saves";
+
+/**
+ * The folder the native host fills while Pond is closed. Linux keeps it in the config
+ * root, since the runtime directory that holds the socket is emptied at sign-out.
+ */
+export function queuedSavesPath(
+  platform: NodeJS.Platform = process.platform,
+  sandbox: string | undefined = process.env.POND_SANDBOX,
+  env: NodeJS.ProcessEnv = process.env,
+  home: string = homedir(),
+): string {
+  if (sandbox) return join(sandbox, QUEUED_SAVES_DIR);
+  if (platform === "win32") {
+    return win32.join(
+      env.APPDATA ?? win32.join(home, "AppData", "Roaming"),
+      "Pond",
+      QUEUED_SAVES_DIR,
+    );
+  }
+  if (platform === "linux") {
+    const config =
+      env.XDG_CONFIG_HOME && posix.isAbsolute(env.XDG_CONFIG_HOME)
+        ? env.XDG_CONFIG_HOME
+        : posix.join(home, ".config");
+    return posix.join(config, "pond", QUEUED_SAVES_DIR);
+  }
+  return posix.join(home, "Library/Application Support/Pond", QUEUED_SAVES_DIR);
 }
