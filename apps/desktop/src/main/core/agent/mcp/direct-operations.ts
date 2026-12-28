@@ -1,18 +1,10 @@
-import { join } from "node:path";
 import type { JsonValue } from "@pond/schema/json";
 import log from "electron-log/main.js";
 import { z } from "zod";
-import { guestLibrary } from "../../../database/guest";
-import { openLibraryIndex } from "../../../db";
 import { PondError } from "../../../lib/pond-error";
 import type { OperationPorts } from "../../../native/rpc";
-import { libraryPaths, mcpPaths } from "../../../paths";
-import { mutationsSettled } from "../../executor";
-import {
-  holderFile,
-  holdLibrary,
-  LibraryTakenError,
-} from "../../library-holder";
+import { mcpPaths } from "../../../paths";
+import { editLibrary, libraryHandle } from "../../library-handle";
 import type { LibraryHolder } from "../../library-holder";
 import { getPrefs } from "../../prefs";
 import { currentLibraryId } from "../../prefs-scope";
@@ -20,12 +12,7 @@ import { MCP_ACCESS_OFF } from "../mcp-access";
 import { listOperations } from "../operation-gateway";
 import { pondOperationCatalog, registerPondOperations } from "../operations";
 import type { PondReply } from "./app-client";
-import {
-  indexState,
-  readLibrary,
-  selectLibrary,
-  STALE_INDEX,
-} from "./libraries";
+import { readLibrary, selectLibrary, STALE_INDEX } from "./libraries";
 import type { OperationRuntime } from "./operation-tools";
 
 /** An edit takes milliseconds, so a longer wait means another agent's edit is stuck. */
@@ -171,50 +158,33 @@ async function inClosedLibrary(
 ): Promise<PondReply> {
   const entry = await closedLibrary(id);
   if ("error" in entry) return entry;
-  const { appData, indexesDir } = mcpPaths();
-  const paths = libraryPaths(appData, entry.path, id);
-  const hold = await holdLibrary(holderFile(paths), "agent", { waitMs });
-  if (!hold.held) return heldElsewhere(hold.by);
+  const library = libraryHandle(
+    mcpPaths().appData,
+    entry.path,
+    id,
+    entry.info.name,
+  );
   try {
-    if (indexState(join(indexesDir, `${id}.db`), paths).stale)
+    const edit = await editLibrary(
+      library,
+      { host: "agent", waitMs },
+      async () => call(await (ports ??= loadOperationPorts())),
+    );
+    if (edit.ok) return { ok: true, data: edit.value };
+    if (edit.reason === "held") return heldElsewhere(edit.by);
+    if (edit.reason === "stale")
       return refused("library_index_stale", STALE_INDEX);
-    const { db } = await openLibraryIndex(paths, { recover: true });
-    try {
-      return await guestLibrary.run(
-        {
-          paths,
-          db,
-          library: { id, name: entry.info.name },
-          lost: hold.lost,
-        },
-        async () => {
-          try {
-            return {
-              ok: true,
-              data: await call(await (ports ??= loadOperationPorts())),
-            };
-          } finally {
-            await mutationsSettled();
-          }
-        },
-      );
-    } finally {
-      db.$raw.close();
-    }
+    return refused(
+      "library_taken",
+      "Pond opened this Library during the change and put it back as it was. Run it again: Pond has the Library now.",
+    );
   } catch (error) {
-    if (error instanceof LibraryTakenError || hold.lost())
-      return refused(
-        "library_taken",
-        "Pond opened this Library during the change and put it back as it was. Run it again: Pond has the Library now.",
-      );
     if (error instanceof PondError) return refused(error.code, error.message);
     log.error("[pond mcp] an edit in a closed Library failed", error);
     return refused(
       "operation_failed",
       "Could not complete the change. Check Library permissions and try again.",
     );
-  } finally {
-    hold.release();
   }
 }
 
