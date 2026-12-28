@@ -1,6 +1,3 @@
-import { spawn, spawnSync } from "node:child_process";
-import type { ChildProcess } from "node:child_process";
-import { once } from "node:events";
 import {
   existsSync,
   mkdtempSync,
@@ -10,30 +7,16 @@ import {
 } from "node:fs";
 import { tmpdir, uptime } from "node:os";
 import { join } from "node:path";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   holderFile,
   holdLibrary,
-  isSameStart,
   processStart,
   readHolder,
 } from "./library-holder";
 
 /** A pid no process has: the largest a 32-bit pid can be. */
 const DEAD_PID = 2 ** 31 - 2;
-
-function same(recorded: number, reported: number): boolean {
-  return isSameStart(String(recorded), String(reported), "win32");
-}
 
 describe("the Library holder", () => {
   let dir = "";
@@ -137,82 +120,68 @@ describe("the Library holder", () => {
     },
   );
 
+  /** Windows has no `ps`. There a holder keeps a named pipe open, and the system removes it when the process ends. */
   describe.runIf(process.platform === "win32")("on Windows", () => {
-    /** Started after this process, as a process given a dead holder's pid is. */
-    let later: ChildProcess | undefined;
-    let laterStart: string | null = null;
-    let reported: string | null = null;
-    /** PowerShell can take seconds to start on a busy runner, so the reads happen once, here. */
-    const SETUP_MS = 30_000;
-    beforeAll(async () => {
-      later = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"]);
-      await once(later, "spawn");
-      reported = processStart(process.pid);
-      if (reported === null) {
-        const probe = spawnSync(
-          "powershell.exe",
-          [
-            "-NoLogo",
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            `(Get-Process -Id ${process.pid}).StartTime.ToFileTimeUtc()`,
-          ],
-          { encoding: "utf8", timeout: 20_000 },
-        );
-        throw new Error(
-          `probe: ${JSON.stringify({ status: probe.status, signal: probe.signal, stdout: probe.stdout, stderr: probe.stderr, error: String(probe.error) })}`,
-        );
-      }
-      laterStart = later.pid ? processStart(later.pid) : null;
-    }, SETUP_MS);
-    afterAll(() => {
-      later?.kill();
-    });
-
-    it("records a start that matches what the system reports for it", async () => {
+    it("knows a holder by the pipe it keeps open", async () => {
       const hold = await holdLibrary(file, "app");
       if (!hold.held) throw new Error("The Library was free.");
-      const { started } = JSON.parse(readFileSync(file, "utf8"));
-      expect(reported).toMatch(/^\d+$/);
-      expect(isSameStart(started, reported ?? "")).toBe(true);
+      const other = JSON.parse(readFileSync(file, "utf8"));
+      expect(other.pipe).toMatch(/^pond-holder-/);
+      expect(readHolder(file)).toMatchObject({ host: "app" });
+      const second = await holdLibrary(file, "agent");
+      expect(second).toMatchObject({ held: false, by: { host: "app" } });
       hold.release();
+      expect(existsSync(file)).toBe(false);
     });
 
     it("takes over from a holder whose pid now belongs to a later process", async () => {
-      const crashed = await holdLibrary(file, "app");
-      if (!crashed.held) throw new Error("The Library was free.");
-      const other = JSON.parse(readFileSync(file, "utf8"));
-      /** The holder started, and crashed, five seconds before the process that has its pid now. */
+      /** A crashed holder's file: its pid is in use again, here by this process, and its pipe went with it. */
       writeFileSync(
         file,
         JSON.stringify({
-          ...other,
-          pid: later?.pid,
-          started: String(Number(laterStart) - 5000),
+          pid: process.pid,
+          token: "crashed",
+          host: "app",
+          boot: Date.now() - uptime() * 1000,
+          started: null,
+          pipe: "pond-holder-crashed",
         }),
       );
-      const hold = await holdLibrary(file, "agent", {
-        startOf: () => laterStart,
-      });
-      expect(laterStart).toMatch(/^\d+$/);
+      expect(readHolder(file)).toBeNull();
+      const hold = await holdLibrary(file, "agent");
       expect(hold).toMatchObject({ held: true, forced: false });
       if (hold.held) hold.release();
     });
-  });
 
-  it("tells a Windows holder from a later process with its pid by when each started", () => {
-    const started = 1_700_000_000_000;
-    /** A process counts its own running time from a moment after the system started it. */
-    expect(same(started + 800, started)).toBe(true);
-    expect(same(started, started + 30_000)).toBe(false);
-    expect(same(started, started - 3_600_000)).toBe(false);
-    /** A holder file written by an older Pond, or on another system, decides nothing. */
-    expect(
-      isSameStart("Thu Jan  1 00:00:00 1970", "1700000000000", "win32"),
-    ).toBe(true);
-    expect(isSameStart("a", "a", "darwin")).toBe(true);
-    expect(isSameStart("a", "b", "darwin")).toBe(false);
+    it("takes a live pid in the same restart for the holder when an older Pond left no pipe", async () => {
+      writeFileSync(
+        file,
+        JSON.stringify({
+          pid: process.ppid,
+          token: "older",
+          host: "app",
+          boot: Date.now() - uptime() * 1000,
+          started: null,
+        }),
+      );
+      expect(readHolder(file)).toMatchObject({ pid: process.ppid });
+      rmSync(file);
+    });
+
+    it("lets go of its pipe when it gives the Library up", async () => {
+      const first = await holdLibrary(file, "app");
+      if (!first.held) throw new Error("The Library was free.");
+      const { pipe } = JSON.parse(readFileSync(file, "utf8"));
+      /** As another process reads it: the file is there, and only the pipe says whether its holder is. */
+      const left = readFileSync(file, "utf8");
+      first.release();
+      await vi.waitFor(() => {
+        writeFileSync(file, left);
+        expect(readHolder(file)).toBeNull();
+      });
+      expect(pipe).toMatch(/^pond-holder-/);
+      rmSync(file, { force: true });
+    });
   });
 
   it.skipIf(process.platform === "win32")(

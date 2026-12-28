@@ -1,6 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { linkSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  linkSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer } from "node:net";
 import { uptime } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -21,6 +28,8 @@ const HolderSchema = z.object({
   boot: z.number().optional(),
   /** When the process started, as `ps` prints it. Tells the holder from a later process that was given its pid. */
   started: z.string().nullable().optional(),
+  /** Windows only: the named pipe the holder keeps open. It is gone once the holder's process is, whoever has its pid now. */
+  pipe: z.string().optional(),
 });
 
 export type LibraryHolder = z.infer<typeof HolderSchema>;
@@ -32,52 +41,13 @@ function bootTime(): number {
   return Date.now() - uptime() * 1000;
 }
 
-/** Windows counts time in 100 ns steps from 1601. */
-const FILETIME_STEPS_PER_MS = 10_000n;
-const FILETIME_UNIX_EPOCH_MS = 11_644_473_600_000;
-/** PowerShell can take seconds to start on a busy computer. */
-const POWERSHELL_TIMEOUT_MS = 10_000;
-
-/** When a Windows process started, in milliseconds since 1970, as text. */
-function windowsProcessStart(pid: number): string | null {
-  try {
-    const text = execFileSync(
-      "powershell.exe",
-      [
-        "-NoLogo",
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        `(Get-Process -Id ${pid}).StartTime.ToFileTimeUtc()`,
-      ],
-      {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-        timeout: POWERSHELL_TIMEOUT_MS,
-        windowsHide: true,
-      },
-    ).trim();
-    if (!/^\d+$/.test(text)) {
-      log.warn("[pond holder] unreadable process start", { pid, text });
-      return null;
-    }
-    return String(
-      Number(BigInt(text) / FILETIME_STEPS_PER_MS) - FILETIME_UNIX_EPOCH_MS,
-    );
-  } catch (error) {
-    /** The pid and the restart time still decide, as they did before starts were read here. */
-    log.warn("[pond holder] reading a process start failed", { pid }, error);
-    return null;
-  }
-}
-
 /**
- * When a process started, as the system reports it, or null when it can't be read.
+ * Windows has no `ps`; there a holder is known by its named pipe.
  * `ps` prints local time, so the zone is pinned: two processes with different `TZ`, or a
  * zone change while Pond is open, must still read the same start for one process.
  */
 export function processStart(pid: number): string | null {
-  if (process.platform === "win32") return windowsProcessStart(pid);
+  if (process.platform === "win32") return null;
   try {
     const text = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
       encoding: "utf8",
@@ -91,35 +61,42 @@ export function processStart(pid: number): string | null {
   }
 }
 
+const PIPES = "\\\\.\\pipe\\";
+
 /**
- * What this process records as its own start. Asking PowerShell would hold up every
- * launch on Windows, so there it is worked out from how long this process has run.
+ * On Windows a holder keeps a named pipe open for as long as it holds the Library. The
+ * system removes the pipe when the process ends, however it ends, so a holder file that
+ * names a missing pipe was left by a process that is gone. Null where pipes aren't used,
+ * or when one can't be opened: the pid and the restart time then decide.
  */
-function ownProcessStart(): string | null {
-  if (process.platform !== "win32") return processStart(process.pid);
-  return String(Math.round(Date.now() - process.uptime() * 1000));
+async function openHolderPipe(
+  token: string,
+): Promise<{ name: string; close: () => void } | null> {
+  if (process.platform !== "win32") return null;
+  const name = `pond-holder-${token}`;
+  const server = createServer();
+  /** The pipe must not keep a process alive that is otherwise done. */
+  server.unref();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(PIPES + name, resolve);
+    });
+  } catch (error) {
+    log.warn("[pond holder] opening the holder's pipe failed", error);
+    return null;
+  }
+  return { name, close: () => void server.close() };
 }
 
-/** A process counts its running time from a little after the system started it. */
-const OWN_START_LAG_MS = 60_000;
-/** Two readings of one clock can differ by rounding. */
-const START_ROUNDING_MS = 1000;
-
-/**
- * Whether the start a holder recorded for itself is the start the system now reports for
- * its pid. On Windows the two are milliseconds: the recorded one trails the reported one,
- * and a later process given the same pid started after the recorded one.
- */
-export function isSameStart(
-  recorded: string,
-  reported: string,
-  platform: NodeJS.Platform = process.platform,
-): boolean {
-  if (platform !== "win32") return recorded === reported;
-  const lag = Number(recorded) - Number(reported);
-  /** A holder file from another kind of Pond says nothing either way. */
-  if (!Number.isFinite(lag)) return true;
-  return lag >= -START_ROUNDING_MS && lag <= OWN_START_LAG_MS;
+/** Lists the pipes instead of connecting to one, so the check never disturbs the holder. */
+function isPipeOpen(name: string): boolean {
+  try {
+    return readdirSync(PIPES).includes(name);
+  } catch (error) {
+    log.warn("[pond holder] listing pipes failed", error);
+    return true;
+  }
 }
 
 let ownStart: string | null | undefined;
@@ -138,9 +115,12 @@ function startedAsRecorded(
   holder: LibraryHolder,
   startOf: (pid: number) => string | null = processStart,
 ): boolean {
+  if (process.platform === "win32" && holder.pipe) {
+    return isPipeOpen(holder.pipe);
+  }
   if (holder.pid === process.pid || !holder.started) return true;
   const started = startOf(holder.pid);
-  return started === null || isSameStart(holder.started, started);
+  return started === null || started === holder.started;
 }
 
 function isHolderAlive(holder: LibraryHolder): boolean {
@@ -237,14 +217,44 @@ export async function holdLibrary(
   } = {},
 ): Promise<LibraryHold> {
   const token = randomUUID();
-  ownStart ??= ownProcessStart();
+  ownStart ??= processStart(process.pid);
+  /** Opened before the holder file names it, so no reader finds the file and not the pipe. */
+  const pipe = await openHolderPipe(token);
   const text = JSON.stringify({
     pid: process.pid,
     token,
     host,
     boot: bootTime(),
     started: ownStart,
+    pipe: pipe?.name,
   });
+  try {
+    return await holdWith(file, text, token, pipe?.close, {
+      waitMs,
+      force,
+      startOf,
+    });
+  } catch (error) {
+    pipe?.close();
+    throw error;
+  }
+}
+
+async function holdWith(
+  file: string,
+  text: string,
+  token: string,
+  closePipe: (() => void) | undefined,
+  {
+    waitMs,
+    force,
+    startOf,
+  }: {
+    waitMs: number;
+    force: boolean;
+    startOf: (pid: number) => string | null;
+  },
+): Promise<LibraryHold> {
   const deadline = Date.now() + waitMs;
   let forced = false;
   /** The holder file last checked against `ps`, and what that found. */
@@ -256,6 +266,7 @@ export async function holdLibrary(
         forced,
         release: () => {
           if (readText(file) === text) rmSync(file, { force: true });
+          closePipe?.();
         },
         lost: () => readText(file) !== text,
       };
@@ -276,7 +287,10 @@ export async function holdLibrary(
       continue;
     }
     if (Date.now() >= deadline) {
-      if (!force) return { held: false, by: holder };
+      if (!force) {
+        closePipe?.();
+        return { held: false, by: holder };
+      }
       log.warn("[pond holder] taking the Library from a holder", holder);
       forced = true;
       await clear(file, current);
