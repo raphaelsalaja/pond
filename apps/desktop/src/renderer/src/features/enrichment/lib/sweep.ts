@@ -33,6 +33,12 @@ export function createEnrichmentPreferenceAccess(
   getPrefs: () => PrefsSnapshot,
 ) {
   return {
+    /** The Library says what gets prepared, and each computer says whether it does the preparing. */
+    enabled(enricher: Enricher, prefs = getPrefs()): boolean {
+      return (
+        prefs?.system.processOnThisDevice !== false && enricher.enabled(prefs)
+      );
+    },
     eligible(enricher: Enricher, save: Save, prefs = getPrefs()): boolean {
       return enricher.eligible(asReplaceable(save), prefs?.ai);
     },
@@ -43,7 +49,10 @@ export function createEnrichmentPreferenceAccess(
 }
 
 function mediaUnderstandingPreferenceKey(prefs: PrefsSnapshot): string {
-  return JSON.stringify(prefs?.ai ?? null);
+  return JSON.stringify([
+    prefs?.ai ?? null,
+    prefs?.system.processOnThisDevice ?? null,
+  ]);
 }
 
 export function subscribeMediaUnderstandingRefresh(dependencies: {
@@ -211,7 +220,7 @@ function dependenciesSatisfied(
     const dep = ENRICHERS_BY_ID.get(depId);
     if (!dep) continue;
     if (
-      dep.enabled(prefs) &&
+      enrichmentPreferenceAccess.enabled(dep, prefs) &&
       enrichmentPreferenceAccess.eligible(dep, save, prefs)
     ) {
       return false;
@@ -280,7 +289,7 @@ async function runItem(item: BacklogItem): Promise<number | null> {
     missingDuringSweep.has(item.saveId) ||
     failed.has(item.key) ||
     !current ||
-    !enricher.enabled(prefs) ||
+    !enrichmentPreferenceAccess.enabled(enricher, prefs) ||
     !enrichmentPreferenceAccess.eligible(enricher, current, prefs) ||
     !dependenciesSatisfied(enricher, current, prefs)
   ) {
@@ -357,7 +366,7 @@ function queueEligible(
 ): void {
   const saves = candidates.filter((s) => saveNeedsEnrichment(s, missingIds));
   for (const enricher of ENRICHERS) {
-    if (!enricher.enabled(prefs)) continue;
+    if (!enrichmentPreferenceAccess.enabled(enricher, prefs)) continue;
     let eligible = 0;
     for (const save of saves) {
       if (!enrichmentPreferenceAccess.eligible(enricher, save, prefs)) continue;

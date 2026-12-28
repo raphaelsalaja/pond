@@ -122,6 +122,13 @@ describe("splitPrefsPatch", () => {
     expect(mergeAppSlice({}, patch).system.fetchOnThisDevice).toBe(false);
   });
 
+  it("defaults to processing on each computer and keeps the switch out of the Library", () => {
+    expect(mergePrefs({}, {}).system.processOnThisDevice).toBe(true);
+    const patch = { system: { processOnThisDevice: false } };
+    expect(splitPrefsPatch(patch)).toEqual({ app: patch, pond: {} });
+    expect(mergeAppSlice({}, patch).system.processOnThisDevice).toBe(false);
+  });
+
   it("routes appearance (preferences) to the library slice", () => {
     const { app, pond } = splitPrefsPatch({
       preferences: { lightPresetId: "mint" },
