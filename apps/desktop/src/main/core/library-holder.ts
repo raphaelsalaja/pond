@@ -36,7 +36,7 @@ function bootTime(): number {
 const FILETIME_STEPS_PER_MS = 10_000n;
 const FILETIME_UNIX_EPOCH_MS = 11_644_473_600_000;
 /** PowerShell can take seconds to start on a busy computer. */
-const POWERSHELL_TIMEOUT_MS = 5000;
+const POWERSHELL_TIMEOUT_MS = 10_000;
 
 /** When a Windows process started, in milliseconds since 1970, as text. */
 function windowsProcessStart(pid: number): string | null {
@@ -44,6 +44,7 @@ function windowsProcessStart(pid: number): string | null {
     const text = execFileSync(
       "powershell.exe",
       [
+        "-NoLogo",
         "-NoProfile",
         "-NonInteractive",
         "-Command",
@@ -56,11 +57,16 @@ function windowsProcessStart(pid: number): string | null {
         windowsHide: true,
       },
     ).trim();
-    if (!/^\d+$/.test(text)) return null;
+    if (!/^\d+$/.test(text)) {
+      log.warn("[pond holder] unreadable process start", { pid, text });
+      return null;
+    }
     return String(
       Number(BigInt(text) / FILETIME_STEPS_PER_MS) - FILETIME_UNIX_EPOCH_MS,
     );
-  } catch {
+  } catch (error) {
+    /** The pid and the restart time still decide, as they did before starts were read here. */
+    log.warn("[pond holder] reading a process start failed", { pid }, error);
     return null;
   }
 }
