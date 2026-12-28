@@ -166,6 +166,15 @@ export function createTextEmbeddingWorker(
     return false;
   }
 
+  /**
+   * Whether the Save was queued after this batch began. Its words may have changed while its
+   * vector was being built, so that turn is still owed whatever the batch made of the Save.
+   */
+  function kickedSince(id: string, batchStartedAt: number): boolean {
+    const entry = queued.get(id);
+    return entry !== undefined && entry.due > batchStartedAt;
+  }
+
   /** A Save that failed is tried again by itself, later each time, whether a pass or the queue found it. */
   function retryLater(id: string): void {
     const failures = (queued.get(id)?.failures ?? 0) + 1;
@@ -185,6 +194,7 @@ export function createTextEmbeddingWorker(
   function batchDeps(
     db: Db,
     model: string,
+    batchStartedAt: number,
   ): Omit<TextEmbeddingBatchDeps, "next"> {
     return {
       read: (id) => readEmbeddingDocument(db, id),
@@ -214,10 +224,12 @@ export function createTextEmbeddingWorker(
       },
       shouldStop: () => !started || hot(),
       closing: () => !started,
-      onDone: (id) => queued.delete(id),
+      onDone(id) {
+        if (!kickedSince(id, batchStartedAt)) queued.delete(id);
+      },
       onError(id, cause) {
         log.warn("[pond text embedding] Save failed", id, cause);
-        retryLater(id);
+        if (!kickedSince(id, batchStartedAt)) retryLater(id);
       },
     };
   }
@@ -251,7 +263,7 @@ export function createTextEmbeddingWorker(
         return;
       }
       const result = await runTextEmbeddingBatch(from ?? "", {
-        ...batchDeps(db, model),
+        ...batchDeps(db, model, startedAt),
         next: (after, limit) =>
           fromQueue
             ? dueQueued(sqlite, queued, model, Date.now(), limit)

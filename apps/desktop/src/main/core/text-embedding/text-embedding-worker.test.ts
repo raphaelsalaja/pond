@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { DEFAULT_PREFS, saves } from "@pond/schema/db";
 import type { Prefs } from "@pond/schema/db";
 import Database from "better-sqlite3";
@@ -34,7 +35,7 @@ interface WorkerState {
   sent: Array<WireSyncAction>;
   hot: boolean;
   /** What the model does with a title, before it answers. */
-  onEmbed: (title: string | null) => void;
+  onEmbed: (title: string | null) => void | Promise<void>;
 }
 
 const state: WorkerState = {
@@ -60,7 +61,7 @@ const worker = createTextEmbeddingWorker({
     return () => state.listeners.delete(listener);
   },
   async embed(title) {
-    state.onEmbed(title);
+    await state.onEmbed(title);
     state.embedded.push(title);
     return unit;
   },
@@ -91,6 +92,27 @@ function setPrefs(semanticSearch: boolean, processOnThisDevice: boolean): void {
     system: { ...DEFAULT_PREFS.system, processOnThisDevice },
   };
   for (const listener of state.listeners) listener(state.prefs);
+}
+
+/** Moves the worker's clock on, with real pauses between for the files a Save's edit writes. */
+async function settle(ms: number): Promise<void> {
+  for (let step = 0; step < 20; step += 1) {
+    await vi.advanceTimersByTimeAsync(ms / 20);
+    await sleep(3);
+  }
+}
+
+async function rename(id: string, from: string, to: string): Promise<void> {
+  await executeBatch([
+    {
+      kind: "update",
+      model: "save",
+      id,
+      before: { title: from },
+      patch: { title: to },
+      meta: { actor: "user", actorReason: "test:rename" },
+    },
+  ]);
 }
 
 async function row(id: string) {
@@ -267,6 +289,31 @@ describe.skipIf(!nativeAvailable())("text vectors without a window", () => {
     await vi.advanceTimersByTimeAsync(6 * 60_000);
     expect(state.embedded).toEqual(["bowl", "jug", "cup"]);
     expect((await row("cup")).embeddingModel).toBe(textEmbeddingVersion());
+  });
+
+  it("embeds a Save again when its words change while its vector is being built", async () => {
+    setPrefs(true, true);
+    worker.start();
+    await settle(10_000);
+    state.embedded.length = 0;
+    await rename("jug", "jug", "Jug");
+    /** A caption lands while the model is still reading the old words, as a window's would. */
+    let changed = false;
+    state.onEmbed = async () => {
+      if (changed) return;
+      changed = true;
+      await rename("jug", "Jug", "Jug with a blue glaze");
+      worker.kick("jug");
+    };
+    worker.kick("jug");
+    await settle(20_000);
+    expect(state.embedded).toEqual(["Jug"]);
+    expect((await row("jug")).embeddingInput).toBeNull();
+
+    /** The pass is long over, so only the queue can bring the Save back. */
+    await settle(20_000);
+    expect(state.embedded).toEqual(["Jug", "Jug with a blue glaze"]);
+    expect((await row("jug")).embeddingInput).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it("forgets vectors that are asked to be built again", async () => {
