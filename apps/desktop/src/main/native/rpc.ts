@@ -182,6 +182,9 @@ export async function dispatchNative(
           ok: true,
           data: await ports.capture(req.draft, req.cookies, req.fishId),
         };
+      case "capture.queue":
+        if (!ports.capture) return { ok: false, error: "capture_unavailable" };
+        return { ok: true, data: await ports.capture(req.draft) };
       case "capture.status":
         if (!ports.captureStatus) {
           return { ok: false, error: "capture_unavailable" };

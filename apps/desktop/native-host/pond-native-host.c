@@ -9,7 +9,10 @@
 #include <windows.h>
 #include <sddl.h>
 #else
+#include <fcntl.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/un.h>
 #include <unistd.h>
 #endif
@@ -19,7 +22,14 @@
 /** Chrome closes the port when the host sends more than 1 MiB, so cap below it. */
 #define MAX_RESPONSE (1024u * 1024u - 4096u)
 
-static const char *offline_json = "{\"ok\":false,\"error\":\"offline\"}";
+/**
+ * `queue` tells the extension this host keeps a `capture.queue` save while Pond is closed.
+ * An older host answers without it, and the extension asks you to open Pond instead.
+ */
+static const char *offline_json =
+    "{\"ok\":false,\"error\":\"offline\",\"queue\":true}";
+static const char *queued_json = "{\"ok\":true,\"data\":{\"queued\":true}}";
+static const char *queue_type = "capture.queue";
 static const char *too_large_json = "{\"ok\":false,\"error\":\"too_large\"}";
 
 static int read_full(
@@ -177,6 +187,190 @@ static void reply_offline(void) {
   reply_json(offline_json);
 }
 
+static size_t skip_space(const unsigned char *s, size_t n, size_t i) {
+  while (i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r')) i++;
+  return i;
+}
+
+/** `i` is on the opening quote. Returns the index after the closing one, or 0 when the string never ends. */
+static size_t skip_string(const unsigned char *s, size_t n, size_t i) {
+  for (i++; i < n; i++) {
+    if (s[i] == '\\') {
+      i++;
+    } else if (s[i] == '"') {
+      return i + 1;
+    }
+  }
+  return 0;
+}
+
+/** Skips one JSON value. Returns the index after it, or 0 when it never ends. */
+static size_t skip_value(const unsigned char *s, size_t n, size_t i) {
+  if (i >= n) return 0;
+  if (s[i] == '"') return skip_string(s, n, i);
+  if (s[i] == '{' || s[i] == '[') {
+    size_t depth = 0;
+    while (i < n) {
+      if (s[i] == '"') {
+        i = skip_string(s, n, i);
+        if (i == 0) return 0;
+        continue;
+      }
+      if (s[i] == '{' || s[i] == '[') depth++;
+      if (s[i] == '}' || s[i] == ']') {
+        depth--;
+        if (depth == 0) return i + 1;
+      }
+      i++;
+    }
+    return 0;
+  }
+  while (i < n && s[i] != ',' && s[i] != '}') i++;
+  return i;
+}
+
+/**
+ * Whether the request's own `type` is `capture.queue`, the one request this host keeps
+ * while Pond is closed. Only the top level is read, so a draft that holds that text
+ * doesn't count. Pond checks the whole request against its contract when it takes the file.
+ */
+static int is_queue_request(const unsigned char *s, size_t n) {
+  size_t i = skip_space(s, n, 0);
+  if (i >= n || s[i] != '{') return 0;
+  i++;
+  for (;;) {
+    i = skip_space(s, n, i);
+    if (i >= n || s[i] != '"') return 0;
+    size_t key = i + 1;
+    size_t after = skip_string(s, n, i);
+    if (after == 0) return 0;
+    size_t key_len = after - 1 - key;
+    i = skip_space(s, n, after);
+    if (i >= n || s[i] != ':') return 0;
+    i = skip_space(s, n, i + 1);
+    if (key_len == 4 && memcmp(s + key, "type", 4) == 0) {
+      size_t want = strlen(queue_type);
+      return i + want + 2 <= n && s[i] == '"' &&
+             memcmp(s + i + 1, queue_type, want) == 0 && s[i + 1 + want] == '"';
+    }
+    i = skip_value(s, n, i);
+    if (i == 0) return 0;
+    i = skip_space(s, n, i);
+    if (i >= n || s[i] != ',') return 0;
+    i++;
+  }
+}
+
+/**
+ * Mirrors `queuedSavesPath` in src/main/native/paths.ts. `parent` is Pond's own folder,
+ * which Windows makes first when Pond has never run.
+ */
+static int queued_saves_dir(char *parent, char *dir, size_t capacity) {
+  int n;
+#ifdef _WIN32
+  const char *data = getenv("APPDATA");
+  if (!data || !data[0]) return -1;
+  n = snprintf(parent, capacity, "%s\\Pond", data);
+  if (n < 0 || (size_t)n >= capacity) return -1;
+  n = snprintf(dir, capacity, "%s\\queued-saves", parent);
+#elif defined(__APPLE__)
+  const char *home = getenv("HOME");
+  if (!home || !home[0]) return -1;
+  n = snprintf(parent, capacity, "%s/Library/Application Support/Pond", home);
+  if (n < 0 || (size_t)n >= capacity) return -1;
+  n = snprintf(dir, capacity, "%s/queued-saves", parent);
+#else
+  /** Not the runtime directory that holds the socket: it is emptied at sign-out. */
+  const char *config = getenv("XDG_CONFIG_HOME");
+  const char *home = getenv("HOME");
+  if (config && config[0] == '/') {
+    n = snprintf(parent, capacity, "%s/pond", config);
+  } else if (home && home[0]) {
+    n = snprintf(parent, capacity, "%s/.config/pond", home);
+  } else {
+    return -1;
+  }
+  if (n < 0 || (size_t)n >= capacity) return -1;
+  n = snprintf(dir, capacity, "%s/queued-saves", parent);
+#endif
+  return n >= 0 && (size_t)n < capacity ? 0 : -1;
+}
+
+#ifndef _WIN32
+/** Makes `path` and any folder above it that is missing, each for this user only. */
+static void make_folders(char *path) {
+  for (char *p = path + 1; *p; p++) {
+    if (*p != '/') continue;
+    *p = '\0';
+    (void)mkdir(path, 0700);
+    *p = '/';
+  }
+  (void)mkdir(path, 0700);
+}
+#endif
+
+/**
+ * Keeps the request as `<arrival ms>-<pid>.json` for Pond to take when it opens. The file
+ * is written under a dot name and renamed, so Pond never reads half of one.
+ */
+static int queue_request(const unsigned char *req, uint32_t len) {
+  char parent[1024];
+  char dir[1024];
+  char tmp[1200];
+  char path[1200];
+  if (queued_saves_dir(parent, dir, sizeof dir) != 0) return -1;
+#ifdef _WIN32
+  FILETIME now;
+  GetSystemTimeAsFileTime(&now);
+  unsigned long long ticks =
+      ((unsigned long long)now.dwHighDateTime << 32) | now.dwLowDateTime;
+  /** FILETIME counts 100 ns from 1601; Pond only needs the names to sort by arrival. */
+  unsigned long long ms = ticks / 10000ULL - 11644473600000ULL;
+  unsigned long pid = (unsigned long)GetCurrentProcessId();
+  (void)CreateDirectoryA(parent, NULL);
+  (void)CreateDirectoryA(dir, NULL);
+  if (snprintf(tmp, sizeof tmp, "%s\\.%013llu-%lu.tmp", dir, ms, pid) < 0) return -1;
+  if (snprintf(path, sizeof path, "%s\\%013llu-%lu.json", dir, ms, pid) < 0) return -1;
+  HANDLE file = CreateFileA(
+      tmp, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+  if (file == INVALID_HANDLE_VALUE) return -1;
+  int ok = write_full(file, req, len) == 0 && FlushFileBuffers(file);
+  CloseHandle(file);
+  if (!ok || !MoveFileExA(tmp, path, 0)) {
+    (void)DeleteFileA(tmp);
+    return -1;
+  }
+  return 0;
+#else
+  struct timeval now;
+  if (gettimeofday(&now, NULL) != 0) return -1;
+  unsigned long long ms =
+      (unsigned long long)now.tv_sec * 1000ULL + (unsigned long long)now.tv_usec / 1000ULL;
+  long pid = (long)getpid();
+  make_folders(dir);
+  if (snprintf(tmp, sizeof tmp, "%s/.%013llu-%ld.tmp", dir, ms, pid) < 0) return -1;
+  if (snprintf(path, sizeof path, "%s/%013llu-%ld.json", dir, ms, pid) < 0) return -1;
+  int file = open(tmp, O_WRONLY | O_CREAT | O_EXCL, 0600);
+  if (file < 0) return -1;
+  int ok = write_full(file, req, len) == 0 && fsync(file) == 0;
+  if (close(file) != 0) ok = 0;
+  if (!ok || rename(tmp, path) != 0) {
+    (void)unlink(tmp);
+    return -1;
+  }
+  return 0;
+#endif
+}
+
+/** Pond isn't listening: keep a save for later, and say `offline` to everything else. */
+static void reply_closed(const unsigned char *req, uint32_t len) {
+  if (is_queue_request(req, len) && queue_request(req, len) == 0) {
+    reply_json(queued_json);
+    return;
+  }
+  reply_offline();
+}
+
 /** Discards an oversize request so the browser's write does not fail mid-message. */
 static void drain_stdin(uint32_t n) {
   unsigned char scratch[4096];
@@ -230,16 +424,16 @@ int main(void) {
   int fd = socket(AF_UNIX, SOCK_STREAM, 0);
   if (fd < 0) {
 #endif
+    reply_closed(req, req_len);
     free(req);
-    reply_offline();
     return 0;
   }
 
 #ifndef _WIN32
   if (strlen(sock_path) >= sizeof(((struct sockaddr_un *)0)->sun_path)) {
     close(fd);
+    reply_closed(req, req_len);
     free(req);
-    reply_offline();
     return 0;
   }
 
@@ -250,8 +444,8 @@ int main(void) {
 
   if (connect(fd, (struct sockaddr *)&addr, sizeof addr) != 0) {
     close(fd);
+    reply_closed(req, req_len);
     free(req);
-    reply_offline();
     return 0;
   }
 #endif
