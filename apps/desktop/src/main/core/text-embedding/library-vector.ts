@@ -37,15 +37,26 @@ const StoredSchema = z.object({
 
 /**
  * What sync tools call the second copy when two computers wrote the file at once: iCloud's
- * `embedding 2.json`, Dropbox's and Google Drive's `embedding (…).json`, OneDrive's
- * `embedding-NAME.json` and Syncthing's `embedding.sync-conflict-….json`.
+ * `embedding 2.json`, Google Drive's `embedding (1).json`, Dropbox's
+ * `embedding (… conflicted copy …).json` and Syncthing's
+ * `embedding.sync-conflict-20261228-175734-ABCDEFG.json`. OneDrive's `embedding-NAME.json` is
+ * left out: any name a person gives a file fits it.
  */
 const COPY_NAME =
-  /^embedding(?: \d+| \(.*\)|-[^.]+|\.sync-conflict-[^.]+)\.json$/i;
+  /^embedding(?: \d+| \(\d+\)| \((?:[^()]* )?conflicted copy(?: [^()]*)?\)|\.sync-conflict-\d{8}-\d{6}-[a-z0-9]+)\.json$/i;
+
+/**
+ * A file name as two folders can be compared by it: macOS and Windows ignore case, and a
+ * synced folder can spell an accented name composed or decomposed.
+ */
+export function fileNameKey(name: string): string {
+  return name.normalize("NFC").toLowerCase();
+}
 
 /** Whether a name in a Save folder is the vector file or a sync tool's conflicted copy of it. */
 export function isVectorFileName(name: string): boolean {
-  return name.toLowerCase() === VECTOR_FILE || COPY_NAME.test(name);
+  const key = fileNameKey(name);
+  return key === VECTOR_FILE || COPY_NAME.test(key);
 }
 
 function vectorPath(id: string, root?: string): string {
@@ -61,9 +72,9 @@ function exists(path: string): Promise<boolean> {
   );
 }
 
-/** The Save's own files by name, compared in lowercase because macOS and Windows folders ignore case. */
-function ownNames(slot: VectorSlot): Set<string> {
-  return new Set((slot.files ?? []).map((file) => file.path.toLowerCase()));
+/** The Save's own files, by the name they are compared by. */
+export function ownFileNames(slot: Pick<Save, "files">): Set<string> {
+  return new Set((slot.files ?? []).map((file) => fileNameKey(file.path)));
 }
 
 /**
@@ -71,7 +82,7 @@ function ownNames(slot: VectorSlot): Set<string> {
  * be called `embedding.json`. That file is the Save's, so the Library keeps no vector for it.
  */
 function nameTaken(slot: VectorSlot): boolean {
-  return ownNames(slot).has(VECTOR_FILE);
+  return ownFileNames(slot).has(VECTOR_FILE);
 }
 
 /** The Save to keep a vector for, or null when the index has no such Save. */
@@ -127,9 +138,10 @@ export async function readLibraryTextVector(
 /** Removes the copies a sync tool made when two computers wrote the vector at once. */
 async function removeCopies(slot: VectorSlot, root?: string): Promise<void> {
   const dir = dirname(vectorPath(slot.id, root));
-  const own = ownNames(slot);
+  const own = ownFileNames(slot);
   for (const name of await readdir(dir).catch(() => [])) {
-    if (!COPY_NAME.test(name) || own.has(name.toLowerCase())) continue;
+    const key = fileNameKey(name);
+    if (!COPY_NAME.test(key) || own.has(key)) continue;
     await rm(join(dir, name), { force: true }).catch((cause: unknown) => {
       log.warn("[pond text embedding] vector copy removal failed", name, cause);
     });

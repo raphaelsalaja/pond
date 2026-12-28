@@ -108,15 +108,47 @@ describe("a Save's vector in the Library", () => {
       "embedding.json",
       "embedding 2.json",
       "embedding (1).json",
+      "embedding (conflicted copy).json",
       "embedding (Ada's conflicted copy 2026-12-28).json",
-      "embedding-STUDIO.json",
       "embedding.sync-conflict-20261228-175734-ABCDEFG.json",
     ]) {
       expect(isVectorFileName(name), name).toBe(true);
     }
-    for (const name of ["embeddings.json", "embedding.txt", "info.json"]) {
+    /** Names a person could give a file of their own are left alone. */
+    for (const name of [
+      "embeddings.json",
+      "embedding.txt",
+      "info.json",
+      "embedding-café.json",
+      "embedding-STUDIO.json",
+      "embedding (draft).json",
+      "embedding notes.json",
+      "embedding.sync-conflict-notes.json",
+    ]) {
       expect(isVectorFileName(name), name).toBe(false);
     }
+  });
+
+  it("keeps a Save's own file whose name the folder spells in another Unicode form", async () => {
+    /** iCloud Drive can hand a name back decomposed while the index holds it composed. */
+    const composed = "embedding (José's conflicted copy).json".normalize("NFC");
+    const decomposed = composed.normalize("NFD");
+    expect(decomposed).not.toBe(composed);
+    const slot: VectorSlot = {
+      id: "kept",
+      files: [{ kind: "document", path: composed, sha256: "", size: 2 }],
+    };
+    writeFileSync(file("kept", decomposed), "{}");
+    await writeLibraryTextVector(
+      slot,
+      { model: "m@1", input: "jkl", vector },
+      root,
+    );
+    await removeLibraryTextVector(slot, root);
+    expect(
+      readdirSync(saveDirIn(root, "kept")).map((name) => name.normalize("NFC")),
+    ).toContain(composed);
+    rmSync(file("kept", decomposed), { force: true });
   });
 
   it("clears those copies when it writes or removes the vector, but not a Save's own file", async () => {

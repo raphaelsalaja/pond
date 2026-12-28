@@ -679,6 +679,27 @@ describe.skipIf(!nativeAvailable())("portable index reconciliation", () => {
     expect(await readdir(join(f.root, "items"))).toEqual([]);
   });
 
+  it("keeps a trashed Save whose only original is named like a copy of the vector file", async () => {
+    const f = await fixture();
+    const [cover] = f.metadata.files;
+    await rm(join(f.directory, "photo.png"), { force: true });
+    await writeFile(join(f.directory, "embedding (1).json"), "data");
+    await writeFile(
+      f.path,
+      JSON.stringify({
+        ...f.metadata,
+        deletedAt: "2021-01-01T00:00:00Z",
+        files: [{ ...cover, path: "embedding (1).json" }],
+      }),
+    );
+    await f.scan();
+    await rm(f.path);
+
+    await f.scan();
+    expect(f.db.select().from(saves).get()?.id).toBe("image");
+    expect(await readdir(f.directory)).toEqual(["embedding (1).json"]);
+  });
+
   it("keeps a trashed Save whose record is gone but whose originals remain", async () => {
     const f = await fixture();
     await writeFile(

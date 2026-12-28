@@ -44,7 +44,7 @@ interface WorkerState {
   /** Whether a watcher reports vectors arriving in the Library. */
   watches: boolean;
   /** What the model does with a title, before it answers. */
-  onEmbed: (title: string | null) => void;
+  onEmbed: (title: string | null) => void | Promise<void>;
 }
 
 const state: WorkerState = {
@@ -74,7 +74,7 @@ const worker = createTextEmbeddingWorker({
     return () => state.listeners.delete(listener);
   },
   async embed(title) {
-    state.onEmbed(title);
+    await state.onEmbed(title);
     state.embedded.push(title);
     return unit;
   },
@@ -328,6 +328,31 @@ describe.skipIf(!nativeAvailable())("text vectors without a window", () => {
     await settle(6 * 60_000);
     expect(state.embedded).toEqual(["bowl", "jug", "cup"]);
     expect((await row("cup")).embeddingModel).toBe(textEmbeddingVersion());
+  });
+
+  it("embeds a Save again when its words change while its vector is being built", async () => {
+    setPrefs(true, true);
+    worker.start();
+    await settle(10_000);
+    state.embedded.length = 0;
+    await rename("jug", "jug", "Jug");
+    /** A caption lands while the model is still reading the old words, as a window's would. */
+    let changed = false;
+    state.onEmbed = async () => {
+      if (changed) return;
+      changed = true;
+      await rename("jug", "Jug", "Jug with a blue glaze");
+      worker.kick("jug");
+    };
+    worker.kick("jug");
+    await settle(20_000);
+    expect(state.embedded).toEqual(["Jug"]);
+    expect((await row("jug")).embeddingInput).toBeNull();
+
+    /** The pass is long over, so only the queue can bring the Save back. */
+    await settle(20_000);
+    expect(state.embedded).toEqual(["Jug", "Jug with a blue glaze"]);
+    expect((await row("jug")).embeddingInput).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it("takes the Library's vector on a computer that builds none", async () => {

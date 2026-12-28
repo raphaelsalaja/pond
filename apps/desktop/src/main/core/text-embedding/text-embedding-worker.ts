@@ -239,6 +239,15 @@ export function createTextEmbeddingWorker(
     return false;
   }
 
+  /**
+   * Whether the Save was queued after this batch began. Its words may have changed while its
+   * vector was being built, so that turn is still owed whatever the batch made of the Save.
+   */
+  function kickedSince(id: string, batchStartedAt: number): boolean {
+    const entry = queued.get(id);
+    return entry !== undefined && entry.due > batchStartedAt;
+  }
+
   /** A Save that failed is tried again by itself, later each time, whether a pass or the queue found it. */
   function retryLater(id: string): void {
     const failures = (queued.get(id)?.failures ?? 0) + 1;
@@ -259,6 +268,7 @@ export function createTextEmbeddingWorker(
     db: Db,
     model: string,
     embeds: boolean,
+    batchStartedAt: number,
   ): Omit<TextEmbeddingBatchDeps, "next"> {
     const batch: Omit<TextEmbeddingBatchDeps, "next"> = {
       read: (id) => readEmbeddingDocument(db, id),
@@ -293,12 +303,16 @@ export function createTextEmbeddingWorker(
       },
       shouldStop: () => !started || hot(),
       closing: () => !started,
-      onDone: (id) => queued.delete(id),
+      onDone(id) {
+        if (!kickedSince(id, batchStartedAt)) queued.delete(id);
+      },
       /** A vector that arrives puts the Save back on the queue. */
-      onWaiting: (id) => queued.delete(id),
+      onWaiting(id) {
+        if (!kickedSince(id, batchStartedAt)) queued.delete(id);
+      },
       onError(id, cause) {
         log.warn("[pond text embedding] Save failed", id, cause);
-        retryLater(id);
+        if (!kickedSince(id, batchStartedAt)) retryLater(id);
       },
     };
     if (embeds) batch.embed = (title, text) => deps.embed(title, text);
@@ -340,7 +354,7 @@ export function createTextEmbeddingWorker(
         return;
       }
       const result = await runTextEmbeddingBatch(from ?? "", {
-        ...batchDeps(db, model, embeds),
+        ...batchDeps(db, model, embeds, startedAt),
         next: (after, limit) =>
           fromQueue
             ? dueQueued(sqlite, queued, model, Date.now(), limit)
