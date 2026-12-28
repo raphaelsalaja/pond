@@ -54,6 +54,7 @@ describe("text embedding batch", () => {
       state: "embedded",
       after: "d",
       count: 2,
+      waiting: 0,
     });
     expect(recorded).toEqual([
       ["a", "input-a"],
@@ -78,8 +79,45 @@ describe("text embedding batch", () => {
       state: "embedded",
       after: "c",
       count: 2,
+      waiting: 0,
     });
     expect(recorded.map(([id]) => id)).toEqual(["a", "c"]);
+  });
+
+  it("takes a vector the Library holds before building one", async () => {
+    const built: Array<string | null> = [];
+    const { deps, recorded } = library(
+      { a: { title: "One" }, b: { title: "Two" } },
+      {
+        adopt: async (id) => id === "a",
+        embed: async (title) => {
+          built.push(title);
+          return [1, 0];
+        },
+      },
+    );
+    await expect(runTextEmbeddingBatch("", deps)).resolves.toEqual({
+      state: "embedded",
+      after: "b",
+      count: 2,
+      waiting: 0,
+    });
+    expect(built).toEqual(["Two"]);
+    expect(recorded.map(([id]) => id)).toEqual(["b"]);
+  });
+
+  it("leaves Saves for another computer where this one builds no vectors", async () => {
+    const { deps, recorded } = library(
+      { a: { title: "One" }, b: { title: "Two" }, c: { title: " " } },
+      { adopt: async (id) => id === "a", embed: undefined },
+    );
+    await expect(runTextEmbeddingBatch("", deps)).resolves.toEqual({
+      state: "embedded",
+      after: "c",
+      count: 1,
+      waiting: 1,
+    });
+    expect(recorded).toEqual([]);
   });
 
   it("stops at a model that keeps failing and comes back to the same Saves", async () => {

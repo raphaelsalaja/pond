@@ -31,13 +31,14 @@ import { agentOperationsForQueries } from "../../ipc/queries/agent-operations";
 import { bulkQueries } from "../../ipc/queries/bulk";
 import { query } from "../../ipc/queries/params";
 import { savesMutationQueries } from "../../ipc/queries/saves-mutation";
-import { ENRICHMENT_FILE } from "../../lib/library-format";
+import { ENRICHMENT_FILE, VECTOR_FILE } from "../../lib/library-format";
 import {
   invalidatePaths,
   libraryRoot,
   resolvePaths,
   saveDir,
 } from "../../paths";
+import { readEmbeddingDocument } from "../embedding-input";
 import { viewExcerpts } from "../excerpts/excerpt-views";
 import {
   createExcerpt,
@@ -526,6 +527,31 @@ describe.skipIf(!nativeSqliteAvailable())("Locked Notes", () => {
     expect(await row(id)).toMatchObject({ caption: null, captionModel: null });
     expect(plaintextFiles(id)).toEqual([]);
     expect(await loggedText(id)).toBe(false);
+  });
+
+  it("leaves no vector made from the Note's words in the Library for other computers", async () => {
+    await seedNote(id);
+    await writeNote(id, { kind: "body", markdown: `First ${SECRET}` });
+    const vector = join(saveDir(id), VECTOR_FILE);
+    writeFileSync(vector, "{}");
+
+    expect(await lockNote(id)).toEqual({ ok: true });
+    expect(existsSync(vector)).toBe(false);
+
+    /** One that syncs in from a computer that hadn't seen the lock goes at the next start. */
+    writeFileSync(vector, "{}");
+    await sweepLockedNotes();
+    expect(existsSync(vector)).toBe(false);
+
+    /** And one built here, from the title a locked Note still shows, stays on this computer. */
+    await savesMutationQueries["saves.setEmbedding"]({
+      id,
+      embedding: [0.25, 0.5],
+      embeddingModel: "text-model",
+      embeddingInput: readEmbeddingDocument(await getDb(), id).input,
+    });
+    expect((await row(id))?.embeddingModel).toBe("text-model");
+    expect(existsSync(vector)).toBe(false);
   });
 
   it("clears an enrichment sidecar a lock that stopped part way left behind", async () => {

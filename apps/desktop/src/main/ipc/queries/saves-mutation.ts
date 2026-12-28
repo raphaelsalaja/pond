@@ -213,10 +213,14 @@ export const savesMutationQueries = {
     async (params): Promise<QueryResult<"saves.rebuildTextEmbeddings">> => {
       const db = await getDb();
       const cleared = clearTextEmbeddings(db.$raw, params.ids);
+      /** The Library's copies go too, or the worker would take the same vectors straight back. */
+      const { removeLibraryTextVector } =
+        await import("../../core/text-embedding/library-vector");
+      for (const id of cleared) await removeLibraryTextVector(id);
       const { restartTextEmbeddingPass } =
         await import("../../core/text-embedding/text-embedding-service");
       restartTextEmbeddingPass();
-      return { ok: true, cleared };
+      return { ok: true, cleared: cleared.length };
     },
   ),
 

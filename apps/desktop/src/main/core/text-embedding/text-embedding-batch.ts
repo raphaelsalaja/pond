@@ -36,7 +36,10 @@ export function nextTextEmbeddingIds(
 export interface TextEmbeddingBatchDeps {
   next(after: string, limit: number): Array<string>;
   read(id: string): EmbeddingDocument;
-  embed(title: string | null, text: string): Promise<Array<number>>;
+  /** Takes the vector the Library already holds for these words. True when it held one. */
+  adopt?(id: string, input: string): Promise<boolean>;
+  /** Absent on a computer that doesn't build vectors. It only takes the ones the Library holds. */
+  embed?(title: string | null, text: string): Promise<Array<number>>;
   record(id: string, vector: Array<number>, input: string): Promise<void>;
   /** Checked between Saves, so a batch yields as soon as the computer gets busy. */
   shouldStop?: () => boolean;
@@ -48,14 +51,16 @@ export interface TextEmbeddingBatchDeps {
 export type TextEmbeddingBatchResult =
   /** No Save after the cursor needs a vector. */
   | { state: "idle" }
-  | { state: "embedded"; after: string; count: number }
+  /** `waiting` Saves are left for another computer to build. */
+  | { state: "embedded"; after: string; count: number; waiting: number }
   | { state: "stopped"; after: string; count: number }
   /** The model failed several Saves in a row. The cursor stays before the first of them. */
   | { state: "failing"; after: string; count: number };
 
 /**
- * One unit of background work: a bounded run of Saves, one at a time. A Save that fails or has
- * no words is passed over until the next pass, so one bad Save never holds the rest.
+ * One unit of background work: a bounded run of Saves, one at a time. A vector the Library
+ * already holds is taken before one is built. A Save that fails or has no words is passed over
+ * until the next pass, so one bad Save never holds the rest.
  */
 export async function runTextEmbeddingBatch(
   after: string,
@@ -66,6 +71,7 @@ export async function runTextEmbeddingBatch(
   if (ids.length === 0) return { state: "idle" };
   let cursor = after;
   let count = 0;
+  let waiting = 0;
   let failures = 0;
   let beforeFailures = after;
   for (const id of ids) {
@@ -73,8 +79,14 @@ export async function runTextEmbeddingBatch(
     const { title, text, input } = deps.read(id);
     if (input !== null && (title?.trim() || text)) {
       try {
-        await deps.record(id, await deps.embed(title, text), input);
-        count += 1;
+        if (await deps.adopt?.(id, input)) {
+          count += 1;
+        } else if (deps.embed) {
+          await deps.record(id, await deps.embed(title, text), input);
+          count += 1;
+        } else {
+          waiting += 1;
+        }
         failures = 0;
       } catch (cause) {
         if (deps.closing?.()) return { state: "stopped", after: cursor, count };
@@ -88,5 +100,5 @@ export async function runTextEmbeddingBatch(
     }
     cursor = id;
   }
-  return { state: "embedded", after: cursor, count };
+  return { state: "embedded", after: cursor, count, waiting };
 }

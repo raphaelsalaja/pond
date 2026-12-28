@@ -14,6 +14,10 @@ import {
   DOCUMENT_EXCERPT_CHARS,
   documentTextExcerpt,
 } from "./document-text/document-text";
+import {
+  removeLibraryTextVector,
+  writeLibraryTextVector,
+} from "./text-embedding/library-vector";
 import { parseJsonVector, syncVec } from "./vec-index";
 
 /**
@@ -81,11 +85,13 @@ export interface TextEmbeddingWrite {
   embeddingModel: string | null;
   /** The fingerprint read with the text, so text that changed since is noticed. */
   embeddingInput: string | null;
+  /** The vector came from the Library's own file, which is left as it is. */
+  fromLibrary?: boolean;
 }
 
 /**
- * Stores a Save's text vector and indexes it. Resolves to the input recorded with it, and to
- * whether anything was written.
+ * Stores a Save's text vector and indexes it, and keeps it in the Library for other computers.
+ * Resolves to the input recorded with it, and to whether anything was written.
  */
 export async function recordTextEmbedding(
   db: Db,
@@ -122,6 +128,28 @@ export async function recordTextEmbedding(
     parseJsonVector(write.embedding),
     write.embeddingModel,
   );
+  if (!write.fromLibrary) {
+    /**
+     * A vector whose words changed meanwhile describes nothing the Library holds, so it stays
+     * out. So does a locked Note's: nothing made from one leaves this computer.
+     */
+    if (
+      write.embedding &&
+      write.embeddingModel &&
+      embeddingInput &&
+      !(await (
+        await import("./note-lock/locked-notes")
+      ).isLockedNoteId(write.id))
+    ) {
+      await writeLibraryTextVector(write.id, {
+        model: write.embeddingModel,
+        input: embeddingInput,
+        vector: write.embedding,
+      });
+    } else if (write.embedding === null) {
+      await removeLibraryTextVector(write.id);
+    }
+  }
   return { embeddingInput, written: true };
 }
 
@@ -129,11 +157,14 @@ const EmbeddedRowSchema = z.object({ id: z.string() });
 /** SQLite takes a bounded number of values in one statement. */
 const CLEAR_PAGE = 200;
 
-/** Forgets the text vectors of these Saves, or of every Save, so they are built again. */
+/**
+ * Forgets the text vectors of these Saves, or of every Save, so they are built again. Returns the
+ * Saves that had one. Their files in the Library are the caller's to remove.
+ */
 export function clearTextEmbeddings(
   sqlite: Database.Database,
   ids?: ReadonlyArray<string>,
-): number {
+): Array<string> {
   const embedded = (where: string, values: ReadonlyArray<string>) =>
     z
       .array(EmbeddedRowSchema)
@@ -165,7 +196,7 @@ export function clearTextEmbeddings(
       syncVec(sqlite, "text", id, null, null);
     }
   })();
-  return targets.length;
+  return targets;
 }
 
 /** The Save's part of the text the embedder reads, before any document text is added. */

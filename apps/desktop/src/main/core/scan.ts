@@ -134,12 +134,14 @@ const SCAN_REASON = "library-scan";
 export function watchLibraryChanges(
   root: string,
   onRequests: () => void,
+  onVectors: (saveIds: ReadonlyArray<string>) => void = () => {},
 ): () => void {
   return startLibraryWatch({
     root,
     platform: process.platform,
     apply: (changes) => {
       if (changes.requests) onRequests();
+      if (changes.vectors?.size) onVectors([...changes.vectors]);
       return labelWork("library:changes", () =>
         reconcileLibraryChanges(root, changes),
       );
@@ -700,7 +702,11 @@ async function reconcileSaveRecord(
 }
 
 /** Files left in a folder whose Save was purged elsewhere, such as an enrichment written after the purge. */
-const LEFTOVER_FILES = new Set(["enrichment.json", ".DS_Store"]);
+const LEFTOVER_FILES = new Set([
+  "enrichment.json",
+  "embedding.json",
+  ".DS_Store",
+]);
 
 /**
  * A purge on another computer removes the Save's folder, and the index here would keep listing it.

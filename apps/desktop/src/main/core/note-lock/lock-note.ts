@@ -38,6 +38,7 @@ import {
   runRenderTextCover,
 } from "../pipeline/workers/render-text-cover";
 import { readLibraryMedia } from "../storage/library-media-storage";
+import { removeLibraryTextVector } from "../text-embedding/library-vector";
 import { thumbnailSaveDirName } from "../thumbnail-cache";
 import { syncVec } from "../vec-index";
 import {
@@ -233,6 +234,8 @@ export function lockNote(id: string): Promise<OkResult> {
       ],
       replaceFilesWithKind: replaced,
     });
+    /** The vector other computers would reuse was built from the Note's words. */
+    await removeLibraryTextVector(id);
     if (!updated || !isLockedNote(updated)) {
       return { ok: false, error: "Couldn't lock this Note." };
     }
@@ -373,6 +376,7 @@ async function sweepLockedNote(id: string): Promise<void> {
     });
     await redrawCover(id, "system:lock-note-sweep");
   }
+  await removeLibraryTextVector(id);
   await forgetDerivedText(id);
 }
 

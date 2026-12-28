@@ -1,7 +1,7 @@
 import { watch } from "node:fs";
 import type { FSWatcher } from "node:fs";
 import log from "electron-log/main.js";
-import { INFO_FILE } from "../lib/library-format";
+import { INFO_FILE, VECTOR_FILE } from "../lib/library-format";
 import { isSaveFolderName } from "../lib/library-sidecars";
 import { EXCERPTS_DIR } from "./excerpts/format";
 import { REQUESTS_DIR } from "./library-sync/requests";
@@ -21,6 +21,8 @@ export interface LibraryChanges {
   requests?: boolean;
   /** Something under `excerpts/` changed. */
   excerpts?: boolean;
+  /** Saves whose `embedding.json` changed, such as a vector another computer built. */
+  vectors?: Set<string>;
 }
 
 export interface LibraryWatchRuntime {
@@ -40,8 +42,8 @@ const POLL_MS = 2 * 60_000;
 
 /**
  * Maps a path the Library watcher reported, relative to the Library root, to what it
- * changed. A Save counts when its directory or its `info.json` changed; thumbnails and
- * other files Pond writes beside the record are ignored. Any visible path under
+ * changed. A Save counts when its directory or its `info.json` changed, and its vector when
+ * its `embedding.json` did; thumbnails and other files Pond writes beside the record are ignored. Any visible path under
  * `memory/` or `excerpts/` counts, since a file there can be added, edited, moved or
  * removed, and so does any visible path under `requests/`, where a phone asks for a Save.
  */
@@ -55,6 +57,7 @@ export function libraryChangeAt(
   | { kind: "memory" }
   | { kind: "requests" }
   | { kind: "excerpts" }
+  | { kind: "vector"; id: string }
   | null {
   const parts = relative.split(/[\\/]/).filter(Boolean);
   if (parts.length === 1 && parts[0] === "organization.json") {
@@ -80,10 +83,12 @@ export function libraryChangeAt(
   }
   const [items, folder, file, ...rest] = parts;
   if (items !== "items" || !folder || !isSaveFolderName(folder)) return null;
+  const id = folder.slice(0, -".info".length);
+  if (rest.length === 0 && file === VECTOR_FILE) return { kind: "vector", id };
   if (rest.length > 0 || (file !== undefined && file !== INFO_FILE)) {
     return null;
   }
-  return { kind: "save", id: folder.slice(0, -".info".length) };
+  return { kind: "save", id };
 }
 
 export type LibraryChange = NonNullable<ReturnType<typeof libraryChangeAt>>;
@@ -130,7 +135,8 @@ export function createChangeBatcher(input: {
         !pending.settings &&
         !pending.memory &&
         !pending.requests &&
-        !pending.excerpts)
+        !pending.excerpts &&
+        !pending.vectors?.size)
     ) {
       return;
     }
@@ -166,7 +172,10 @@ export function createChangeBatcher(input: {
       else if (change.kind === "memory") pending.memory = true;
       else if (change.kind === "requests") pending.requests = true;
       else if (change.kind === "excerpts") pending.excerpts = true;
-      else pending.saves.add(change.id);
+      else if (change.kind === "vector") {
+        pending.vectors ??= new Set();
+        pending.vectors.add(change.id);
+      } else pending.saves.add(change.id);
       if (running) again = true;
       else schedule();
     },

@@ -104,9 +104,18 @@ export async function startLibraryBackgroundWork(): Promise<void> {
   await import("./core/scan").then((module) => {
     if (!live()) return;
     stopLibraryWatch?.();
-    stopLibraryWatch = module.watchLibraryChanges(libraryRoot(), () => {
-      void phoneRequests();
-    });
+    stopLibraryWatch = module.watchLibraryChanges(
+      libraryRoot(),
+      () => {
+        void phoneRequests();
+      },
+      /** A vector another computer built has arrived, so its Save needn't wait for one built here. */
+      (saveIds) => {
+        for (const id of saveIds) {
+          textEmbeddingModule.kickTextEmbeddingWorker(id);
+        }
+      },
+    );
   });
   void phoneRequests();
 
