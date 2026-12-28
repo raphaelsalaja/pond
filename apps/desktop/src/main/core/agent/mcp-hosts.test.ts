@@ -27,6 +27,21 @@ describe("mcp hosts", () => {
     expect(commands[1]?.value).toBe("claude mcp get pond");
   });
 
+  it("builds Grok Build setup commands from the Pond launch", () => {
+    const commands = hostSetupCommands(
+      "grok-build",
+      "/Applications/Pond.app/Contents/Resources/pond-mcp",
+      [],
+    );
+    expect(commands[0]?.value).toBe(
+      "grok mcp add --scope user pond -- /Applications/Pond.app/Contents/Resources/pond-mcp",
+    );
+    expect(commands[1]?.value).toBe("grok mcp list");
+    expect(
+      MCP_HOST_CATALOG.find((host) => host.id === "grok-build")?.configPath,
+    ).toBe("~/.grok/config.toml");
+  });
+
   it("quotes launch paths that contain spaces", () => {
     expect(
       pondLaunchLine("/Users/Raphael Salaja/Pond.app/Contents/MacOS/Pond", [

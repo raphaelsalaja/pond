@@ -3,6 +3,7 @@ import {
   assistantCatalog,
   offeredProviders,
   providerGroup,
+  providerKeywords,
 } from "@shared/assistant";
 import type {
   AssistantCatalog,
@@ -257,7 +258,7 @@ function AddProviderMenu({
                   items={providers.map((entry) => ({
                     id: entry.id,
                     label: entry.provider,
-                    keywords: entry.id,
+                    keywords: providerKeywords(entry.id),
                     icon: <ProviderLogo provider={entry.id} />,
                     onClick: () => onAdd(entry.id),
                   }))}
