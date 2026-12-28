@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import log from "electron-log/main.js";
 import { z } from "zod";
 import { messages } from "../../../shared/i18n";
@@ -14,6 +15,10 @@ import { applyImageTransformToFile } from "../../core/image-transform";
 import { getPrefs } from "../../core/prefs";
 import { googleAuth, remoteFolderClient } from "../../core/remote-folders";
 import { createLinkFolders } from "../../core/remote-folders/link-folders";
+import {
+  forgetGivenUp,
+  REMOTE_CHECKPOINT_FILE,
+} from "../../core/remote-folders/worker";
 import {
   addWatchedFolder,
   moveWatchedFolder,
@@ -32,6 +37,8 @@ const linkFolders = createLinkFolders({
   client: remoteFolderClient,
   readFolders: async () => (await getPrefs()).autoImport.folders,
   edit: editWatchedFolders,
+  forgetGivenUp: (key) =>
+    forgetGivenUp(join(libraryRoot(), REMOTE_CHECKPOINT_FILE), key),
   restart: startAutoImport,
   warn: (message, cause) => log.warn(message, cause),
 });

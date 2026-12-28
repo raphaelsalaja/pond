@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { RemoteFolderError } from "./types";
 import type { RemoteFetch, RemoteFolderClient, RemoteItem } from "./types";
-import { createRemoteImportWorker } from "./worker";
+import { createRemoteImportWorker, forgetGivenUp } from "./worker";
 
 let root = "";
 let clock = 0;
@@ -276,4 +276,81 @@ it("stops downloading a file the import keeps refusing, until it changes", async
   album = [{ id: "a", version: "2", name: "empty.png" }];
   await scans(remote, 2);
   expect(reports.at(-1)).toEqual({ name: "empty.png", ok: true });
+});
+
+it("counts downloads that didn't arrive apart from files the import refused", async () => {
+  album = [{ id: "a", version: "1", name: "one.png" }];
+  let tries = 0;
+  let refusedOnce = false;
+  const remote = await worker("icloud-album:one", {
+    /** Two tries stall, then the file arrives. */
+    fetch(url, init) {
+      tries += 1;
+      return tries <= 2 ? hanging(url, init) : fetcher(url, init);
+    },
+    stallMs: 20,
+    /** The import refuses it once, then takes it. */
+    async ingest() {
+      if (refusedOnce) return { ok: true, id: "save-1" };
+      refusedOnce = true;
+      return { ok: false };
+    },
+  });
+  for (let round = 0; round < 4; round += 1) {
+    await scans(remote, 2);
+    clock += 3_600_000;
+  }
+
+  expect(tries).toBe(4);
+  expect(reports).toEqual([
+    { name: "one.png", ok: false },
+    { name: "one.png", ok: true },
+  ]);
+});
+
+it("tries the files it gave up on again once they are forgotten", async () => {
+  await scans(await worker("icloud-album:one", { maxBytes: 2 }), 3);
+  await scans(await worker("google-drive:two", { maxBytes: 2 }), 3);
+  expect(imported).toEqual([]);
+
+  await forgetGivenUp(
+    join(root, "auto-import-remote.json"),
+    "icloud-album:one",
+  );
+  clock += 3_600_000;
+  await scans(await worker("icloud-album:one"), 3);
+  await scans(await worker("google-drive:two"), 3);
+
+  expect(imported.map((item) => item.contents)).toEqual(["a@1", "b@1"]);
+  expect(imported.every((item) => item.sourceId.startsWith("auto:"))).toBe(
+    true,
+  );
+});
+
+it("stops while a file's address is still being asked for", async () => {
+  const remote = await worker("icloud-album:one", {
+    client: {
+      describe: client.describe,
+      async list() {
+        return {
+          name: "Screenshots",
+          items: [
+            {
+              id: "a",
+              version: "1",
+              name: "one.png",
+              /** A sign-in renewal that never answers. */
+              download: () => new Promise(() => {}),
+            },
+          ],
+        };
+      },
+    },
+  });
+
+  await turn(remote);
+  await remote.scan();
+  await remote.stop();
+
+  expect(imported).toEqual([]);
 });

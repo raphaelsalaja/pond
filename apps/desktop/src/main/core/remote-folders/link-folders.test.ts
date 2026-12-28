@@ -26,6 +26,7 @@ let signIns = 0;
 let signOuts = 0;
 let signOutFails = false;
 let restarts = 0;
+let forgotten: Array<string> = [];
 let warnings: Array<string> = [];
 let described: RemoteFolderError | string | null = "Screenshots";
 
@@ -72,6 +73,9 @@ function links() {
       folders = next.folders;
       return next.result;
     },
+    async forgetGivenUp(key) {
+      forgotten.push(key);
+    },
     async restart() {
       restarts += 1;
     },
@@ -92,6 +96,7 @@ beforeEach(() => {
   signOuts = 0;
   signOutFails = false;
   restarts = 0;
+  forgotten = [];
   warnings = [];
   described = "Screenshots";
 });
@@ -109,6 +114,8 @@ it("adds an album under the name it has", async () => {
     },
   ]);
   expect(signIns).toBe(0);
+  /** Adding an album again asks for the files Pond gave up on. */
+  expect(forgotten).toEqual(["icloud-album:0a1B2c3D4e5F6g7H8i9J0k1L2"]);
 });
 
 it("refuses a link it can't use, one already watched, and one that can't be read", async () => {
@@ -206,6 +213,7 @@ function portOf(): LinkFoldersPort {
       folders = next.folders;
       return next.result;
     },
+    async forgetGivenUp() {},
     async restart() {},
     warn() {},
   };

@@ -40,6 +40,8 @@ const INGEST_TRIES = 3;
 const ROUND_FAILURES = 3;
 /** Marks, in the checkpoints, a version Pond gave up on rather than imported. */
 const GAVE_UP = "!";
+/** The file in a Library that holds the checkpoints of every album and folder from a link. */
+export const REMOTE_CHECKPOINT_FILE = "auto-import-remote.json";
 
 /** One item after its download: where the file is, or why there is none. */
 interface Fetched {
@@ -94,6 +96,24 @@ async function writeCheckpoints(
 }
 
 /**
+ * Forgets the files Pond gave up on in one album or folder, so adding it again
+ * tries them again. What was imported stays imported.
+ */
+export async function forgetGivenUp(
+  checkpointPath: string,
+  key: string,
+): Promise<void> {
+  const all = await readCheckpoints(checkpointPath);
+  const entries = Object.entries(all[key] ?? {});
+  const kept = entries.filter(([, version]) => !version.startsWith(GAVE_UP));
+  if (kept.length === entries.length) return;
+  await writeCheckpoints(checkpointPath, {
+    ...all,
+    [key]: Object.fromEntries(kept),
+  });
+}
+
+/**
  * Imports what an album or folder holds that this Library hasn't had yet, then
  * looks again every few minutes.
  *
@@ -113,6 +133,8 @@ export async function createRemoteImportWorker(
   let done = (await readCheckpoints(options.checkpointPath))[options.key] ?? {};
   let queue: Array<RemoteItem> = [];
   const failures = new Map<string, { count: number; retryAt: number }>();
+  /** How often the import itself refused each file, apart from downloads that didn't arrive. */
+  const refusals = new Map<string, number>();
   let nextReadAt = 0;
   let readFailures = 0;
   let roundFailures = 0;
@@ -161,13 +183,12 @@ export async function createRemoteImportWorker(
     item: RemoteItem,
     staging: string,
   ): Promise<string | null> {
-    const source = await item.download();
     const stall = new AbortController();
     const timer = setTimeout(() => stall.abort(), stallMs);
     const signal = AbortSignal.any([stopping.signal, stall.signal]);
-    /** A read that is waiting ends with the download, whatever the stream does with the signal. */
+    /** Whatever is waiting ends with the download, whether or not it listens to the signal. */
     const ended = new Promise<"ended">((resolve) => {
-      /** Stopping can come first, while the address was still being asked for. */
+      /** Stopping can come first, before the download has begun. */
       if (signal.aborted) resolve("ended");
       else
         signal.addEventListener("abort", () => resolve("ended"), {
@@ -176,7 +197,9 @@ export async function createRemoteImportWorker(
     });
     let tooLarge = false;
     try {
-      signal.throwIfAborted();
+      /** Asking for the address can renew a sign-in, which stopping doesn't wait for either. */
+      const source = await Promise.race([item.download(), ended]);
+      if (source === "ended") throw new Error("The download ended.");
       const request: RemoteRequestOptions = { signal, timeoutMs: null };
       if (source.headers) request.headers = source.headers;
       const response = await remoteRequest(
@@ -258,6 +281,7 @@ export async function createRemoteImportWorker(
     const count = (failures.get(item.id)?.count ?? 0) + 1;
     if (giveUp) {
       failures.delete(item.id);
+      refusals.delete(item.id);
       await checkpoint(item, `${GAVE_UP}${item.version}`).catch(() => {});
     } else {
       failures.set(item.id, {
@@ -292,12 +316,14 @@ export async function createRemoteImportWorker(
       const result = await options.ingest({ path, sourceId });
       if (!result.ok || !result.id) {
         /** A file the import refuses is the same file next time, so it isn't downloaded forever. */
-        const tries = (failures.get(item.id)?.count ?? 0) + 1;
-        await failed(item, tries >= INGEST_TRIES);
+        const refused = (refusals.get(item.id) ?? 0) + 1;
+        refusals.set(item.id, refused);
+        await failed(item, refused >= INGEST_TRIES);
         return;
       }
       await checkpoint(item, item.version);
       failures.delete(item.id);
+      refusals.delete(item.id);
       roundFailures = 0;
       await options.report?.({ name: item.name, ok: true, id: result.id });
     } catch {

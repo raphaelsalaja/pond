@@ -1,6 +1,9 @@
 import type { RemoteFolder, WatchedFolder } from "@pond/schema/db";
 import type { QueryResult } from "@shared/query-contracts";
-import { parseRemoteFolderLink } from "@shared/remote-folder-link";
+import {
+  parseRemoteFolderLink,
+  remoteFolderKey,
+} from "@shared/remote-folder-link";
 import { addRemoteFolder, removeWatchedFolder } from "../watched-folders";
 import type { WatchedFolderEdit } from "../watched-folders";
 import type { GoogleAuth } from "./google-auth";
@@ -20,11 +23,14 @@ export interface LinkFoldersPort {
       folders: ReadonlyArray<WatchedFolder>,
     ) => WatchedFolderEdit<Result>,
   ): Promise<Result>;
+  /** Forgets the files Pond gave up on in an album or folder, named as its checkpoints name it. */
+  forgetGivenUp(key: string): Promise<void>;
   /** Starts the watching over, so folders are read now rather than at their next turn. */
   restart(): Promise<void>;
   warn(message: string, cause: unknown): void;
 }
 
+/** Watched folders are kept for the whole app, not per Library, so this sees every Drive folder there is. */
 function usesDrive(folders: ReadonlyArray<WatchedFolder>): boolean {
   return folders.some((folder) => folder.remote?.kind === "google-drive");
 }
@@ -63,6 +69,12 @@ export function createLinkFolders(port: LinkFoldersPort) {
         };
       }
       if (started !== cancels) return { ok: false, reason: "cancelled" };
+      /** Adding it again is the way to ask for the files Pond gave up on. */
+      await port
+        .forgetGivenUp(remoteFolderKey(parsed.target))
+        .catch((cause: unknown) =>
+          port.warn("[pond auto-import] skipped files not forgotten", cause),
+        );
       const added = await port.edit((current) =>
         addRemoteFolder(current, parsed, name),
       );

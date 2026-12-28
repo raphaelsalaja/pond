@@ -12,7 +12,10 @@ import type {
   RemoteFolderClient,
   RemoteFolderProblem,
 } from "./remote-folders/types";
-import { createRemoteImportWorker } from "./remote-folders/worker";
+import {
+  createRemoteImportWorker,
+  REMOTE_CHECKPOINT_FILE,
+} from "./remote-folders/worker";
 import {
   entryFolderId,
   nameRemoteFolder,
@@ -166,7 +169,7 @@ export function createAutoImport(host: AutoImportHost) {
         ...shared,
         key: remoteFolderKey(folder.remote),
         client: host.remoteClient(folder.remote),
-        checkpointPath: join(root, "auto-import-remote.json"),
+        checkpointPath: join(root, REMOTE_CHECKPOINT_FILE),
         async onRead(result) {
           remoteStates.set(folder.id, {
             checkedAt: Date.now(),
