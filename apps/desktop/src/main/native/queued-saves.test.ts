@@ -1,9 +1,21 @@
-import { mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  mkdtemp,
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CaptureWebDraft } from "@pond/schema/capture";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { drainQueuedSaves, watchQueuedSaves } from "./queued-saves";
+import {
+  drainQueuedSaves,
+  REJECTED_DIR,
+  REJECTED_LIMIT,
+  watchQueuedSaves,
+} from "./queued-saves";
 
 let folder: string;
 
@@ -39,7 +51,7 @@ describe("drainQueuedSaves", () => {
       taken.push(draft);
     });
 
-    expect(count).toBe(2);
+    expect(count).toEqual({ taken: 2, waiting: 0 });
     expect(taken.map((draft) => draft.id)).toEqual(["first", "second"]);
     expect(taken[0]?.items).toEqual([
       { kind: "url", url: "https://example.com/a" },
@@ -57,18 +69,27 @@ describe("drainQueuedSaves", () => {
       throw new Error("The Library isn't ready.");
     });
 
-    expect(count).toBe(0);
+    expect(count).toEqual({ taken: 0, waiting: 1 });
     expect(await readdir(folder)).toEqual(["0000000000001-1.json"]);
   });
 
-  it("deletes a file that isn't a queued save and takes the rest", async () => {
+  it("sets aside a file that isn't a queued save, where it can be recovered, and takes the rest", async () => {
     await writeFile(join(folder, "0000000000001-1.json"), "{ not json");
     await writeFile(
       join(folder, "0000000000002-1.json"),
       JSON.stringify({ type: "hello" }),
     );
+    const long = JSON.stringify({
+      type: "capture.queue",
+      draft: {
+        id: "long",
+        metadata: { title: "x".repeat(1001) },
+        items: [{ kind: "url", url: "https://example.com/a" }],
+      },
+    });
+    await writeFile(join(folder, "0000000000003-1.json"), long);
     await writeFile(
-      join(folder, "0000000000003-1.json"),
+      join(folder, "0000000000004-1.json"),
       request("good", "https://example.com/a"),
     );
     const taken: Array<string> = [];
@@ -77,9 +98,53 @@ describe("drainQueuedSaves", () => {
       await drainQueuedSaves(folder, async (draft) => {
         taken.push(draft.id);
       }),
-    ).toBe(1);
+    ).toEqual({ taken: 1, waiting: 0 });
     expect(taken).toEqual(["good"]);
-    expect(await readdir(folder)).toEqual([]);
+    expect(await readdir(folder)).toEqual([REJECTED_DIR]);
+    expect((await readdir(join(folder, REJECTED_DIR))).sort()).toEqual([
+      "0000000000001-1.json",
+      "0000000000002-1.json",
+      "0000000000003-1.json",
+    ]);
+    await expect(
+      readFile(join(folder, REJECTED_DIR, "0000000000003-1.json"), "utf8"),
+    ).resolves.toBe(long);
+  });
+
+  it("keeps only the newest rejected saves", async () => {
+    await mkdir(join(folder, REJECTED_DIR));
+    for (let index = 0; index < REJECTED_LIMIT; index++) {
+      await writeFile(
+        join(folder, REJECTED_DIR, `${String(index).padStart(13, "0")}-1.json`),
+        "old",
+      );
+    }
+    await writeFile(join(folder, "9000000000000-1.json"), "{ not json");
+
+    await drainQueuedSaves(folder, async () => {});
+
+    const kept = (await readdir(join(folder, REJECTED_DIR))).sort();
+    expect(kept).toHaveLength(REJECTED_LIMIT);
+    expect(kept[0]).toBe("0000000000001-1.json");
+    expect(kept.at(-1)).toBe("9000000000000-1.json");
+  });
+
+  it("leaves a save it couldn't read this time and takes the rest", async () => {
+    /** Reading a folder fails the way a file held by antivirus does: with an error, not with bad JSON. */
+    await mkdir(join(folder, "0000000000001-1.json"));
+    await writeFile(
+      join(folder, "0000000000002-1.json"),
+      request("good", "https://example.com/a"),
+    );
+    const taken: Array<string> = [];
+
+    expect(
+      await drainQueuedSaves(folder, async (draft) => {
+        taken.push(draft.id);
+      }),
+    ).toEqual({ taken: 1, waiting: 1 });
+    expect(taken).toEqual(["good"]);
+    expect(await readdir(folder)).toEqual(["0000000000001-1.json"]);
   });
 
   it("leaves a file the host is still writing", async () => {
@@ -93,7 +158,7 @@ describe("drainQueuedSaves", () => {
       await drainQueuedSaves(folder, async (draft) => {
         taken.push(draft.id);
       }),
-    ).toBe(0);
+    ).toEqual({ taken: 0, waiting: 0 });
     expect(taken).toEqual([]);
     expect(await readdir(folder)).toEqual([".0000000000001-1.tmp"]);
   });
@@ -101,7 +166,7 @@ describe("drainQueuedSaves", () => {
   it("finds nothing when Pond has never had a queued save", async () => {
     await expect(
       drainQueuedSaves(join(folder, "missing"), async () => {}),
-    ).resolves.toBe(0);
+    ).resolves.toEqual({ taken: 0, waiting: 0 });
   });
 
   it("takes each save once when two runs overlap", async () => {
@@ -145,6 +210,32 @@ describe("watchQueuedSaves", () => {
       await vi.waitFor(() => expect(taken).toEqual(["waited", "late"]), {
         timeout: 5000,
       });
+    } finally {
+      stop();
+    }
+  });
+
+  it("tries a save the capture queue refused again, without waiting for another save", async () => {
+    await writeFile(
+      join(folder, "0000000000001-1.json"),
+      request("refused", "https://example.com/a"),
+    );
+    const tries: Array<string> = [];
+
+    const stop = await watchQueuedSaves(
+      folder,
+      async (draft) => {
+        tries.push(draft.id);
+        if (tries.length < 3) throw new Error("The Library isn't ready.");
+      },
+      { retryMs: 20, retryLimitMs: 40 },
+    );
+    try {
+      expect(tries).toEqual(["refused"]);
+      await vi.waitFor(async () => expect(await readdir(folder)).toEqual([]), {
+        timeout: 5000,
+      });
+      expect(tries).toHaveLength(3);
     } finally {
       stop();
     }

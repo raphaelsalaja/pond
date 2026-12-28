@@ -89,6 +89,17 @@ export function holderFile(
   return join(paths.indexesDir, `${paths.libraryId}.holder`);
 }
 
+/**
+ * Held by a visiting process for the length of each write to the Library's files, and by
+ * the process that takes the Library while it undoes that visitor's unfinished write.
+ * So a file the visitor was writing at the moment of the takeover lands before the undo.
+ */
+export function writeLockFile(
+  paths: Pick<PondPaths, "indexesDir" | "libraryId">,
+): string {
+  return `${holderFile(paths)}.write`;
+}
+
 function readText(file: string): string | null {
   try {
     return readFileSync(file, "utf8");

@@ -157,7 +157,7 @@ it("says what connected apps can do and which clients use Pond", async () => {
     const [card] = host.querySelectorAll('[class*="item-description"]');
     expect(card?.hasAttribute("data-error")).toBe(false);
     expect(card?.textContent).toBe("On · Apps can search, open, and export");
-    expect(host.textContent).toContain("8 Clients");
+    expect(host.textContent).toContain("9 Clients");
     expect(host.textContent).toContain("Settings");
     expect(host.textContent).toContain("Applies to Fonts on this computer.");
 

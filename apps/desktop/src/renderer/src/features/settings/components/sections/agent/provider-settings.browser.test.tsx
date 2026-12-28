@@ -353,6 +353,18 @@ it("filters the Add Provider menu", async () => {
       Object.getOwnPropertyDescriptor(
         HTMLInputElement.prototype,
         "value",
+      )?.set?.call(search, "grok");
+      search.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    });
+    expect(
+      Array.from(document.querySelectorAll("[role='menuitem']")).map(
+        (item) => item.textContent,
+      ),
+    ).toEqual(["xAI"]);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
       )?.set?.call(search, "zzzz");
       search.dispatchEvent(new InputEvent("input", { bubbles: true }));
     });
