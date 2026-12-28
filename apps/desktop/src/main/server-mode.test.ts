@@ -179,25 +179,18 @@ describe("resolveServerToken", () => {
 });
 
 describe("fetchingLine", () => {
-  const on = { fetch: true, fetchOnThisDevice: true, scheduled: true };
-
-  it("says scheduled fetching is on when nothing turns it off", () => {
-    expect(fetchingLine(on)).toBe("Scheduled fetching: on");
+  it("says the server follows the Library's schedule when nothing turns fetching off", () => {
+    expect(fetchingLine({ fetch: true, fetchOnThisDevice: true })).toBe(
+      "Scheduled fetching: on, following the Library's schedule",
+    );
   });
 
-  it("names what turned scheduled fetching off, the flag first", () => {
-    expect(
-      fetchingLine({
-        fetch: false,
-        fetchOnThisDevice: false,
-        scheduled: false,
-      }),
-    ).toBe("Scheduled fetching: off (--no-fetch)");
-    expect(fetchingLine({ ...on, fetchOnThisDevice: false })).toBe(
-      "Scheduled fetching: off on this computer",
+  it("names what turned every scheduled fetch off, the flag first", () => {
+    expect(fetchingLine({ fetch: false, fetchOnThisDevice: false })).toBe(
+      "Scheduled fetching: off (--no-fetch)",
     );
-    expect(fetchingLine({ ...on, scheduled: false })).toBe(
-      "Scheduled fetching: off in this Library's schedule",
+    expect(fetchingLine({ fetch: true, fetchOnThisDevice: false })).toBe(
+      "Scheduled fetching: off on this computer",
     );
   });
 });

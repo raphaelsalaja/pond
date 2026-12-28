@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { app } from "electron";
+import { app, session } from "electron";
 import log from "electron-log/main.js";
 import { syncLibraryRootMetadata } from "./core/library-ops";
 import { startReconciler } from "./core/pipeline/reconciler-client";
@@ -15,8 +15,10 @@ import {
   watchLibraryFolder,
 } from "./library-services";
 import { libraryRoot } from "./paths";
+import { applySavedProxyToSessions } from "./proxy";
 import { startScheduledFetching } from "./scheduled-fetching";
 import { startServerBackgroundWork } from "./server-background-work";
+import type { ServerBackgroundDeps } from "./server-background-work";
 import {
   fetchingLine,
   isLoopbackHost,
@@ -56,6 +58,22 @@ export function openServerLibrary(path: string): boolean {
   return true;
 }
 
+/** What the server starts beside its API, exported so a test can see that nothing is left out. */
+export const serverBackgroundDeps: ServerBackgroundDeps = {
+  applySavedProxy: () =>
+    applySavedProxyToSessions(getPrefs, session.defaultSession),
+  openIndex: async () => {
+    await getDb();
+  },
+  watchLibraryFolder,
+  recordLibrary: async () => {
+    await syncLibraryRootMetadata();
+  },
+  startQueue: startReconciler,
+  startLibraryBackgroundWork,
+  startScheduledFetching,
+};
+
 /** Serves the open Library's API with no window, or exits when it can't. */
 export async function startServerMode(
   options: ServerOptions,
@@ -94,19 +112,9 @@ async function serve(options: ServerOptions): Promise<RunningServer> {
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.once(signal, () => app.quit());
   }
-  void startServerBackgroundWork(options, {
-    openIndex: async () => {
-      await getDb();
-    },
-    watchLibraryFolder,
-    recordLibrary: async () => {
-      await syncLibraryRootMetadata();
-    },
-    startQueue: startReconciler,
-    startLibraryBackgroundWork,
-    startScheduledFetching,
-  }).catch((cause: unknown) =>
-    log.error("[pond server] background work failed to start", cause),
+  void startServerBackgroundWork(options, serverBackgroundDeps).catch(
+    (cause: unknown) =>
+      log.error("[pond server] background work failed to start", cause),
   );
   /** The line about fetching is only a courtesy, so unreadable settings don't stop the server. */
   const prefs = await getPrefs().catch(() => null);
@@ -126,7 +134,6 @@ async function serve(options: ServerOptions): Promise<RunningServer> {
       fetchingLine({
         fetch: options.fetch,
         fetchOnThisDevice: prefs.system.fetchOnThisDevice,
-        scheduled: prefs.sync.cron.enabled || prefs.sync.launch,
       }),
     );
   }

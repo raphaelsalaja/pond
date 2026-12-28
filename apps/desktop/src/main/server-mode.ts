@@ -130,19 +130,17 @@ interface FetchingChoices {
   fetch: boolean;
   /** This computer's own switch, `system.fetchOnThisDevice`. */
   fetchOnThisDevice: boolean;
-  /** Whether the Library's schedule or its launch fetch asks for any fetching. */
-  scheduled: boolean;
 }
 
-/** The line the server prints at start, since nobody can open Settings to see it. */
+/**
+ * The line the server prints at start, since nobody can open Settings to see it. It names only what
+ * stops every scheduled fetch: with the Library's schedule off, a list left unfinished still continues.
+ */
 export function fetchingLine(choices: FetchingChoices): string {
   if (!choices.fetch) return `Scheduled fetching: off (${NO_FETCH_FLAG})`;
-  if (!choices.fetchOnThisDevice) {
-    return "Scheduled fetching: off on this computer";
-  }
-  return choices.scheduled
-    ? "Scheduled fetching: on"
-    : "Scheduled fetching: off in this Library's schedule";
+  return choices.fetchOnThisDevice
+    ? "Scheduled fetching: on, following the Library's schedule"
+    : "Scheduled fetching: off on this computer";
 }
 
 export type ServerToken =

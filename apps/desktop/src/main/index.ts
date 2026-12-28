@@ -57,7 +57,7 @@ import { flushOpenFiles, queueOpenFile } from "./open-files";
 import { resolvePaths } from "./paths";
 import type { PondPaths } from "./paths";
 import { registerProtocol, registerScheme } from "./protocol";
-import { applySavedProxy, proxySessions } from "./proxy";
+import { applySavedProxyToSessions, proxySessions } from "./proxy";
 import { parseServerArgs } from "./server-mode";
 import { configureSessionDefaults } from "./session-config";
 import {
@@ -348,15 +348,11 @@ void app
       getPrefs,
       subscribePrefs,
     });
-    void applySavedProxy({
-      getPrefs,
-      setProxy: (config) => {
-        proxySessions.track(session.defaultSession);
-        return proxySessions.apply(config);
+    void applySavedProxyToSessions(getPrefs, session.defaultSession).catch(
+      (cause: unknown) => {
+        log.warn("[pond] couldn't apply the saved proxy", cause);
       },
-    }).catch((cause: unknown) => {
-      log.warn("[pond] couldn't apply the saved proxy", cause);
-    });
+    );
     registerCombineImagesWindowIpc();
     const menuPrefs = await getPrefs();
     syncInterfaceLocale({
