@@ -2,7 +2,12 @@ import { DEFAULT_PREFS } from "@pond/schema/db";
 import type { Prefs } from "@pond/schema/db";
 import type { ProxyConfig } from "electron";
 import { expect, it } from "vitest";
-import { applySavedProxy, createProxySessions, proxyConfig } from "./proxy";
+import {
+  applySavedProxy,
+  applySavedProxyToSessions,
+  createProxySessions,
+  proxyConfig,
+} from "./proxy";
 
 function withProxy(system: Partial<Prefs["system"]>): Prefs {
   return { ...DEFAULT_PREFS, system: { ...DEFAULT_PREFS.system, ...system } };
@@ -82,4 +87,31 @@ it("leaves a new session on the system proxy until another is chosen", () => {
   const later = fakeSession();
   sessions.track(later);
   expect(later.applied).toEqual([]);
+});
+
+it("gives the saved proxy to the default session and to sessions opened after it", async () => {
+  const applied: Array<[string, ProxyConfig]> = [];
+  const sessionNamed = (name: string) => ({
+    setProxy: async (config: ProxyConfig) => {
+      applied.push([name, config]);
+    },
+  });
+  const sessions = createProxySessions();
+  const manual: ProxyConfig = {
+    mode: "fixed_servers",
+    proxyRules: "http://proxy:8080",
+  };
+
+  await applySavedProxyToSessions(
+    async () =>
+      withProxy({ proxyMode: "manual", proxyUrl: "http://proxy:8080" }),
+    sessionNamed("default"),
+    sessions,
+  );
+  sessions.track(sessionNamed("account"));
+
+  expect(applied).toEqual([
+    ["default", manual],
+    ["account", manual],
+  ]);
 });

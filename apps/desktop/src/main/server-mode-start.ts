@@ -1,8 +1,9 @@
 import { join } from "node:path";
-import { app } from "electron";
+import { app, session } from "electron";
 import log from "electron-log/main.js";
 import { syncLibraryRootMetadata } from "./core/library-ops";
 import { startReconciler } from "./core/pipeline/reconciler-client";
+import { getPrefs } from "./core/prefs";
 import { commitLibraryPointer } from "./core/recent-libraries";
 import { getDb } from "./db";
 import { createRemoteGuard } from "./http/remote-guard";
@@ -14,7 +15,12 @@ import {
   watchLibraryFolder,
 } from "./library-services";
 import { libraryRoot } from "./paths";
+import { applySavedProxyToSessions } from "./proxy";
+import { startScheduledFetching } from "./scheduled-fetching";
+import { startServerBackgroundWork } from "./server-background-work";
+import type { ServerBackgroundDeps } from "./server-background-work";
 import {
+  fetchingLine,
   isLoopbackHost,
   resolveServerToken,
   SERVER_TOKEN_ENV,
@@ -52,16 +58,21 @@ export function openServerLibrary(path: string): boolean {
   return true;
 }
 
-async function startBackgroundWork(): Promise<void> {
-  await getDb();
-  watchLibraryFolder();
-  await syncLibraryRootMetadata().catch((cause: unknown) =>
-    log.warn("[pond server] recording the Library failed", cause),
-  );
-  /** Saves created over the API are fetched by the same pipeline the app runs. */
-  startReconciler();
-  await startLibraryBackgroundWork();
-}
+/** What the server starts beside its API, exported so a test can see that nothing is left out. */
+export const serverBackgroundDeps: ServerBackgroundDeps = {
+  applySavedProxy: () =>
+    applySavedProxyToSessions(getPrefs, session.defaultSession),
+  openIndex: async () => {
+    await getDb();
+  },
+  watchLibraryFolder,
+  recordLibrary: async () => {
+    await syncLibraryRootMetadata();
+  },
+  startQueue: startReconciler,
+  startLibraryBackgroundWork,
+  startScheduledFetching,
+};
 
 /** Serves the open Library's API with no window, or exits when it can't. */
 export async function startServerMode(
@@ -101,9 +112,12 @@ async function serve(options: ServerOptions): Promise<RunningServer> {
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.once(signal, () => app.quit());
   }
-  void startBackgroundWork().catch((cause: unknown) =>
-    log.error("[pond server] background work failed to start", cause),
+  void startServerBackgroundWork(options, serverBackgroundDeps).catch(
+    (cause: unknown) =>
+      log.error("[pond server] background work failed to start", cause),
   );
+  /** The line about fetching is only a courtesy, so unreadable settings don't stop the server. */
+  const prefs = await getPrefs().catch(() => null);
 
   const address = options.host.includes(":")
     ? `[${options.host}]`
@@ -115,6 +129,14 @@ async function serve(options: ServerOptions): Promise<RunningServer> {
       ? `Token: from ${SERVER_TOKEN_ENV}`
       : `Token: ${resolved.source === "created" ? "created in" : "read from"} ${tokenFile}`,
   ];
+  if (prefs) {
+    lines.push(
+      fetchingLine({
+        fetch: options.fetch,
+        fetchOnThisDevice: prefs.system.fetchOnThisDevice,
+      }),
+    );
+  }
   if (!isLoopbackHost(options.host)) {
     lines.push(
       "This server speaks plain HTTP. Reach it over a private network or put an HTTPS proxy in front of it.",

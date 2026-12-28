@@ -64,3 +64,18 @@ export async function applySavedProxy(deps: {
   if (system.proxyMode === "system") return;
   await deps.setProxy(proxyConfig(system));
 }
+
+/** The saved choice for the default session and, through `proxySessions`, for each session opened after it. */
+export function applySavedProxyToSessions(
+  getPrefs: () => Promise<Prefs>,
+  defaultSession: ProxySession,
+  sessions: Pick<typeof proxySessions, "track" | "apply"> = proxySessions,
+): Promise<void> {
+  return applySavedProxy({
+    getPrefs,
+    setProxy: (config) => {
+      sessions.track(defaultSession);
+      return sessions.apply(config);
+    },
+  });
+}

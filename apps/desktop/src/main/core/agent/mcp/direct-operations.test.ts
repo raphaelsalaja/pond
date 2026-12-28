@@ -1,7 +1,9 @@
 import {
+  existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -442,5 +444,21 @@ describe.skipIf(!nativeAvailable())("editing a closed Library", () => {
     expect(await edit("stale")).toMatchObject({
       reason: "library_index_stale",
     });
+  });
+  it("makes no folders for a Library that isn't on this computer", async () => {
+    const away = `${closed.libraryRoot}.away`;
+    renameSync(closed.libraryRoot, away);
+    rmSync(closed.thumbnailCache, { recursive: true });
+    try {
+      expect(
+        await directRuntime(closed.libraryId).run({
+          operation: "tags.list",
+          arguments: {},
+        }),
+      ).toMatchObject({ reason: "library_unavailable" });
+      expect(existsSync(closed.thumbnailCache)).toBe(false);
+    } finally {
+      renameSync(away, closed.libraryRoot);
+    }
   });
 });
