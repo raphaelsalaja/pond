@@ -17,6 +17,7 @@ export const filters = {
   fieldAspectLabel: "Aspect",
   fieldCreatorLabel: "Creator",
   fieldAccountLabel: "Account",
+  fieldDescriptionLabel: "Description",
   fieldNoteLabel: "Note",
   fieldCaptionLabel: "Caption",
   fieldTranscriptLabel: "Transcript",

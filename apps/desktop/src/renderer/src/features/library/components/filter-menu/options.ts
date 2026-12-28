@@ -87,6 +87,7 @@ export const FILTER_SECTIONS = [
       "sensitiveContent",
       "creator",
       "account",
+      "description",
       "note",
       "caption",
       "transcript",
@@ -186,7 +187,7 @@ export const FILTER_MENU: ReadonlyArray<ReadonlyArray<FilterMenuEntry>> = [
     {
       label: t("filterGroupTextLabel"),
       icon: IconNotepad,
-      fields: ["note", "caption", "transcript", "url"],
+      fields: ["description", "note", "caption", "transcript", "url"],
     },
   ],
 ];

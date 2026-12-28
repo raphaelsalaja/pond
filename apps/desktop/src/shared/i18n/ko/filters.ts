@@ -18,6 +18,7 @@ export const filters = {
   fieldAspectLabel: "비율",
   fieldCreatorLabel: "작성자",
   fieldAccountLabel: "계정",
+  fieldDescriptionLabel: "설명",
   fieldNoteLabel: "노트",
   fieldCaptionLabel: "캡션",
   fieldTranscriptLabel: "자막 텍스트",
