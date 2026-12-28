@@ -8,6 +8,7 @@ import type { MachinePace } from "../../../shared/machine-pace";
 import type { WireSyncAction } from "../../../shared/wire";
 import type { Db } from "../../db";
 import { readEmbeddingDocument, recordTextEmbedding } from "../embedding-input";
+import { readLibraryTextVector, vectorSlot } from "./library-vector";
 import {
   nextTextEmbeddingIds,
   runTextEmbeddingBatch,
@@ -22,6 +23,17 @@ const KICK_DELAY_MS = 2000;
  * a transcript one after another, and each would otherwise build the vector again.
  */
 const SETTLE_MS = 15_000;
+/**
+ * A Save another computer changed is left this long. That computer is likely building its
+ * vector, and taking it saves the work and keeps two computers from writing the file at once.
+ */
+const SYNCED_SETTLE_MS = 90_000;
+/**
+ * Where nothing reports a vector arriving, Saves left for another computer are looked at again
+ * after this long, then half as often each time nothing came, down to `MAX_RECHECK_MS`.
+ */
+const FIRST_RECHECK_MS = 10 * 60_000;
+const MAX_RECHECK_MS = 6 * 60 * 60_000;
 /** A model that can't be downloaded or opened is tried again this often, not once for every Save. */
 const FAILING_RETRY_MS = 5 * 60_000;
 /** A Save that keeps failing is tried again less and less often, never more rarely than this. */
@@ -32,6 +44,8 @@ const QUEUED_PAGE = 200;
 export interface TextEmbeddingWorkerDeps {
   /** Whether the model runs in the main process on this computer. */
   runsHere: boolean;
+  /** Whether the Library's watcher reports a vector file arriving. It can't on Linux. */
+  watches: boolean;
   getDb(): Promise<Db>;
   getPrefs(): Promise<Prefs>;
   subscribePrefs(listener: (prefs: Prefs) => void): () => void;
@@ -47,15 +61,37 @@ export interface TextEmbeddingWorkerDeps {
 export interface TextEmbeddingWorker {
   start(): void;
   stop(): void;
-  /** One Save's words may have changed. The worker embeds it once it has been left alone a moment. */
-  kick(saveId: string): void;
+  /**
+   * One Save may need a vector. `changed`: its words changed here, so it is embedded once left
+   * alone a moment. `synced`: another computer changed it, so that computer's vector is given
+   * time to arrive. `vector`: a vector for it arrived in the Library.
+   */
+  kick(saveId: string, why?: TextEmbeddingKick): void;
   /** Looks at every Save again, for a model, a setting or many Saves that changed at once. */
   restart(): void;
 }
 
-/** The Library chooses search by meaning, and each computer chooses whether it prepares Saves. */
+export type TextEmbeddingKick = "changed" | "synced" | "vector";
+
+const KICK_WAIT_MS: Record<TextEmbeddingKick, number> = {
+  changed: SETTLE_MS,
+  synced: SYNCED_SETTLE_MS,
+  vector: KICK_DELAY_MS,
+};
+
+/** The Library chooses search by meaning. Every computer that opens it wants its vectors. */
 function wants(prefs: Prefs): boolean {
-  return prefs.ai.semanticSearch === true && prefs.system.processOnThisDevice;
+  return prefs.ai.semanticSearch === true;
+}
+
+/** Each computer chooses whether it builds vectors. One that doesn't still takes the Library's. */
+function builds(prefs: Prefs): boolean {
+  return prefs.system.processOnThisDevice;
+}
+
+/** Search by meaning turned on, or this computer starting to build, both leave Saves to look at. */
+function choice(prefs: Prefs): string {
+  return `${wants(prefs)}:${builds(prefs)}`;
 }
 
 function ingestRunning(sqlite: Database.Database): boolean {
@@ -118,7 +154,8 @@ function dueQueued(
 
 /**
  * Builds Save text vectors in the main process, so a hidden Pond or a server indexes without a
- * window. It passes over the whole Library once, then only looks at Saves that change.
+ * window. It passes over the whole Library once, then only looks at Saves that change. A vector
+ * another computer left in the Library is taken as it is, also where this computer builds none.
  */
 export function createTextEmbeddingWorker(
   deps: TextEmbeddingWorkerDeps,
@@ -133,7 +170,43 @@ export function createTextEmbeddingWorker(
   let timer: NodeJS.Timeout | null = null;
   let dueAt = 0;
   let detachPrefs: (() => void) | null = null;
-  let wanted: boolean | null = null;
+  let wanted: string | null = null;
+  /** Saves this pass left for another computer to build, and how many vectors it stored. */
+  let waiting = 0;
+  let stored = 0;
+  let recheckMs = FIRST_RECHECK_MS;
+  /** When the Saves left for another computer are looked at again, where no watcher reports them. */
+  let recheckAt: number | null = null;
+
+  function announce(id: string, model: string, input: string | null): void {
+    deps.announce({
+      id: 0,
+      batchId: null,
+      modelName: "save",
+      modelId: id,
+      action: "U",
+      data: { embeddingModel: model, embeddingInput: input },
+      actor: "system",
+      actorReason: "text-embedding",
+      createdAt: Date.now(),
+    });
+  }
+
+  /**
+   * The pass has seen every Save. Where a watcher reports vectors arriving, the Saves left for
+   * another computer wait for that. Elsewhere they are looked at again, less often each time
+   * nothing came, so a Save no computer can embed doesn't keep the whole Library being walked.
+   */
+  function passEnded(): void {
+    recheckMs = stored > 0 ? FIRST_RECHECK_MS : recheckMs;
+    if (waiting > 0 && !deps.watches) {
+      recheckAt = Date.now() + recheckMs;
+      schedule(recheckMs);
+      if (stored === 0) recheckMs = Math.min(MAX_RECHECK_MS, recheckMs * 2);
+    }
+    waiting = 0;
+    stored = 0;
+  }
 
   /** The sooner of two waits wins, so a Save that changes is never held behind a long one. */
   function schedule(delay: number): void {
@@ -152,9 +225,9 @@ export function createTextEmbeddingWorker(
     timer.unref?.();
   }
 
-  /** Wakes the worker for the queued Save whose turn comes first. */
+  /** Wakes the worker for the queued Save whose turn comes first, or for the next look at waiting Saves. */
   function scheduleQueued(): void {
-    let first = Number.POSITIVE_INFINITY;
+    let first = recheckAt ?? Number.POSITIVE_INFINITY;
     for (const save of queued.values()) first = Math.min(first, save.due);
     if (first === Number.POSITIVE_INFINITY) return;
     schedule(Math.max(BATCH_GAP_MS, first - Date.now()));
@@ -194,37 +267,47 @@ export function createTextEmbeddingWorker(
   function batchDeps(
     db: Db,
     model: string,
+    embeds: boolean,
     batchStartedAt: number,
   ): Omit<TextEmbeddingBatchDeps, "next"> {
-    return {
+    const batch: Omit<TextEmbeddingBatchDeps, "next"> = {
       read: (id) => readEmbeddingDocument(db, id),
-      embed: (title, text) => deps.embed(title, text),
-      async record(id, embedding, embeddingInput) {
+      async held(id) {
+        const slot = vectorSlot(db, id);
+        return slot ? readLibraryTextVector(slot) : null;
+      },
+      async adopt(id, held, document) {
+        /** The document text is part of this fingerprint, so a vector built before a PDF was read is not taken back. */
+        if (held.model !== model || held.input !== document.content) {
+          return false;
+        }
+        const result = await recordTextEmbedding(db, {
+          id,
+          embedding: held.vector,
+          embeddingModel: model,
+          embeddingInput: document.input,
+          fromLibrary: true,
+        });
+        if (result.written) announce(id, model, result.embeddingInput);
+        return true;
+      },
+      async record(id, embedding, embeddingInput, content) {
         const result = await recordTextEmbedding(db, {
           id,
           embedding,
           embeddingModel: model,
           embeddingInput,
+          content,
         });
-        if (!result.written) return;
-        deps.announce({
-          id: 0,
-          batchId: null,
-          modelName: "save",
-          modelId: id,
-          action: "U",
-          data: {
-            embeddingModel: model,
-            embeddingInput: result.embeddingInput,
-          },
-          actor: "system",
-          actorReason: "text-embedding",
-          createdAt: Date.now(),
-        });
+        if (result.written) announce(id, model, result.embeddingInput);
       },
       shouldStop: () => !started || hot(),
       closing: () => !started,
       onDone(id) {
+        if (!kickedSince(id, batchStartedAt)) queued.delete(id);
+      },
+      /** A vector that arrives puts the Save back on the queue. */
+      onWaiting(id) {
         if (!kickedSince(id, batchStartedAt)) queued.delete(id);
       },
       onError(id, cause) {
@@ -232,6 +315,8 @@ export function createTextEmbeddingWorker(
         if (!kickedSince(id, batchStartedAt)) retryLater(id);
       },
     };
+    if (embeds) batch.embed = (title, text) => deps.embed(title, text);
+    return batch;
   }
 
   async function tick(): Promise<void> {
@@ -243,11 +328,13 @@ export function createTextEmbeddingWorker(
     running = true;
     rerun = false;
     try {
-      if (!deps.runsHere || !wants(await deps.getPrefs())) {
+      const prefs = await deps.getPrefs();
+      if (!wants(prefs)) {
         /** Switching it back on looks at every Save again, so nothing has to be remembered. */
         queued.clear();
         return;
       }
+      const embeds = deps.runsHere && builds(prefs);
       const db = await deps.getDb();
       const sqlite = db.$raw;
       if (hot() || ingestRunning(sqlite)) {
@@ -257,13 +344,17 @@ export function createTextEmbeddingWorker(
       const model = textEmbeddingVersion();
       const startedAt = Date.now();
       const fromQueue = anyDue();
+      if (cursor === null && recheckAt !== null && Date.now() >= recheckAt) {
+        recheckAt = null;
+        cursor = "";
+      }
       const from = cursor;
       if (!fromQueue && from === null) {
         scheduleQueued();
         return;
       }
       const result = await runTextEmbeddingBatch(from ?? "", {
-        ...batchDeps(db, model, startedAt),
+        ...batchDeps(db, model, embeds, startedAt),
         next: (after, limit) =>
           fromQueue
             ? dueQueued(sqlite, queued, model, Date.now(), limit)
@@ -271,11 +362,16 @@ export function createTextEmbeddingWorker(
       });
       if (!started) return;
       if (result.state === "idle") {
-        if (!fromQueue) cursor = null;
+        if (!fromQueue) {
+          cursor = null;
+          passEnded();
+        }
         if (anyDue() || cursor !== null) schedule(BATCH_GAP_MS);
         else scheduleQueued();
         return;
       }
+      stored += result.count;
+      if (result.state === "embedded") waiting += result.waiting;
       /** A full pass asked for meanwhile starts over, so this batch's place is dropped. */
       if (!fromQueue && cursor === from) cursor = result.after;
       if (result.state === "failing") {
@@ -304,6 +400,10 @@ export function createTextEmbeddingWorker(
   function restart(): void {
     if (!started) return;
     cursor = "";
+    waiting = 0;
+    stored = 0;
+    recheckMs = FIRST_RECHECK_MS;
+    recheckAt = null;
     schedule(KICK_DELAY_MS);
   }
 
@@ -312,14 +412,18 @@ export function createTextEmbeddingWorker(
       if (started) return;
       started = true;
       cursor = "";
+      waiting = 0;
+      stored = 0;
+      recheckMs = FIRST_RECHECK_MS;
+      recheckAt = null;
       wanted = null;
       detachPrefs = deps.subscribePrefs((prefs) => {
-        const next = wants(prefs);
-        if (next && wanted === false) restart();
+        const next = choice(prefs);
+        if (wanted !== null && next !== wanted && wants(prefs)) restart();
         wanted = next;
       });
       void deps.getPrefs().then((prefs) => {
-        wanted ??= wants(prefs);
+        wanted ??= choice(prefs);
       });
       schedule(KICK_DELAY_MS);
     },
@@ -331,9 +435,12 @@ export function createTextEmbeddingWorker(
       detachPrefs?.();
       detachPrefs = null;
     },
-    kick(saveId) {
+    kick(saveId, why = "changed") {
       if (!started) return;
-      queued.set(saveId, { due: Date.now() + SETTLE_MS, failures: 0 });
+      queued.set(saveId, {
+        due: Date.now() + KICK_WAIT_MS[why],
+        failures: 0,
+      });
       scheduleQueued();
     },
     restart,

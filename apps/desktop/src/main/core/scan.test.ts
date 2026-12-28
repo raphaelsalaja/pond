@@ -662,6 +662,44 @@ describe.skipIf(!nativeAvailable())("portable index reconciliation", () => {
     expect(await readdir(join(f.root, "items"))).toEqual([]);
   });
 
+  it("drops a purged Save whose folder holds only a late vector and a sync tool's copy of it", async () => {
+    const f = await fixture();
+    await f.scan();
+    f.db
+      .insert(deletedSourceIds)
+      .values({ source: "local", sourceId: "image" })
+      .run();
+    await rm(f.directory, { recursive: true });
+    await mkdir(f.directory);
+    await writeFile(join(f.directory, "embedding.json"), "{}");
+    await writeFile(join(f.directory, "embedding 2.json"), "{}");
+
+    await f.scan();
+    expect(f.db.select().from(saves).all()).toEqual([]);
+    expect(await readdir(join(f.root, "items"))).toEqual([]);
+  });
+
+  it("keeps a trashed Save whose only original is named like a copy of the vector file", async () => {
+    const f = await fixture();
+    const [cover] = f.metadata.files;
+    await rm(join(f.directory, "photo.png"), { force: true });
+    await writeFile(join(f.directory, "embedding (1).json"), "data");
+    await writeFile(
+      f.path,
+      JSON.stringify({
+        ...f.metadata,
+        deletedAt: "2021-01-01T00:00:00Z",
+        files: [{ ...cover, path: "embedding (1).json" }],
+      }),
+    );
+    await f.scan();
+    await rm(f.path);
+
+    await f.scan();
+    expect(f.db.select().from(saves).get()?.id).toBe("image");
+    expect(await readdir(f.directory)).toEqual(["embedding (1).json"]);
+  });
+
   it("keeps a trashed Save whose record is gone but whose originals remain", async () => {
     const f = await fixture();
     await writeFile(

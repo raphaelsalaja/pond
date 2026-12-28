@@ -27,6 +27,15 @@ describe("libraryChangeAt", () => {
     expect(libraryChangeAt("settings.json")).toEqual({ kind: "settings" });
   });
 
+  it("maps a Save's vector file to its id", () => {
+    expect(libraryChangeAt("items/abc.info/embedding.json")).toEqual({
+      kind: "vector",
+      id: "abc",
+    });
+    expect(libraryChangeAt("items/abc.info/.embedding.json.1.tmp")).toBeNull();
+    expect(libraryChangeAt("items/abc.info/enrichment.json")).toBeNull();
+  });
+
   it("ignores files Pond writes beside a record and other Library files", () => {
     expect(libraryChangeAt("items/abc.info/photo_thumbnail.png")).toBeNull();
     expect(libraryChangeAt("items/._abc.info")).toBeNull();
@@ -93,6 +102,28 @@ describe("createChangeBatcher", () => {
     expect(batches).toEqual([
       { saves: new Set(["a", "b"]), organization: true },
     ]);
+  });
+
+  it("applies a vector that arrives on its own", async () => {
+    vi.useFakeTimers();
+    const batches: Array<LibraryChanges> = [];
+    const batcher = createChangeBatcher({
+      apply: async (changes) => {
+        batches.push(changes);
+      },
+    });
+    batcher.add({ kind: "vector", id: "a" });
+    batcher.add({ kind: "vector", id: "a" });
+    batcher.add({ kind: "vector", id: "b" });
+    await vi.advanceTimersByTimeAsync(800);
+    expect(batches).toEqual([
+      {
+        saves: new Set(),
+        organization: false,
+        vectors: new Set(["a", "b"]),
+      },
+    ]);
+    batcher.stop();
   });
 
   it("applies a change under memory/ on its own", async () => {

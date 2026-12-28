@@ -125,6 +125,7 @@ export interface SavesReadQueryResults {
     title: string | null;
     text: string;
     input: string | null;
+    content: string | null;
   };
   "saves.publicImageUrl": OkResult<{ url: string | null }>;
   "saves.fontStatus": { activated: boolean; path?: string };

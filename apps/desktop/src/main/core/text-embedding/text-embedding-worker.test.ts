@@ -23,9 +23,16 @@ import {
 import type { WireSyncAction } from "../../../shared/wire";
 import { closeDb, getDb } from "../../db";
 import { invalidatePaths, resolvePaths } from "../../paths";
-import { clearTextEmbeddings } from "../embedding-input";
+import { recordDocumentText } from "../document-text/document-text";
+import { clearTextEmbeddings, readEmbeddingDocument } from "../embedding-input";
 import { executeBatch } from "../executor";
+import { persistSave } from "../persist-save";
 import { knnVec } from "../vec-index";
+import {
+  readLibraryTextVector,
+  removeLibraryTextVector,
+  writeLibraryTextVector,
+} from "./library-vector";
 import { createTextEmbeddingWorker } from "./text-embedding-worker";
 
 interface WorkerState {
@@ -34,6 +41,8 @@ interface WorkerState {
   embedded: Array<string | null>;
   sent: Array<WireSyncAction>;
   hot: boolean;
+  /** Whether a watcher reports vectors arriving in the Library. */
+  watches: boolean;
   /** What the model does with a title, before it answers. */
   onEmbed: (title: string | null) => void | Promise<void>;
 }
@@ -44,6 +53,7 @@ const state: WorkerState = {
   embedded: [],
   sent: [],
   hot: false,
+  watches: true,
   onEmbed: () => {},
 };
 
@@ -54,6 +64,9 @@ const unit = Array.from({ length: embeddingDimensions() }, (_, at) =>
 /** The real Library and index, with a model that answers at once and prefs held here. */
 const worker = createTextEmbeddingWorker({
   runsHere: true,
+  get watches() {
+    return state.watches;
+  },
   getDb,
   getPrefs: async () => state.prefs,
   subscribePrefs(listener) {
@@ -94,12 +107,35 @@ function setPrefs(semanticSearch: boolean, processOnThisDevice: boolean): void {
   for (const listener of state.listeners) listener(state.prefs);
 }
 
-/** Moves the worker's clock on, with real pauses between for the files a Save's edit writes. */
+/**
+ * Moves the worker's clock on, with real pauses between for the files it reads and writes. The
+ * clock then stands still for a moment, so work begun in the last step ends before the test
+ * looks: a Windows runner takes far longer over a small file than a Mac does.
+ */
 async function settle(ms: number): Promise<void> {
   for (let step = 0; step < 20; step += 1) {
     await vi.advanceTimersByTimeAsync(ms / 20);
-    await sleep(3);
+    await sleep(10);
   }
+  for (let pause = 0; pause < 10; pause += 1) {
+    await vi.advanceTimersByTimeAsync(0);
+    await sleep(10);
+  }
+}
+
+/** The vector the Library holds for a Save with no files of its own. */
+function held(id: string) {
+  return readLibraryTextVector({ id, files: [] });
+}
+
+/** Another computer builds the vector for the Save's words as they are now, and it syncs in. */
+async function arrives(id: string): Promise<string> {
+  const content = readEmbeddingDocument(await getDb(), id).content ?? "";
+  await writeLibraryTextVector(
+    { id, files: [] },
+    { model: textEmbeddingVersion(), input: content, vector: unit },
+  );
+  return content;
 }
 
 async function rename(id: string, from: string, to: string): Promise<void> {
@@ -164,6 +200,7 @@ describe.skipIf(!nativeAvailable())("text vectors without a window", () => {
     state.embedded.length = 0;
     state.sent.length = 0;
     state.hot = false;
+    state.watches = true;
     state.onEmbed = () => {};
   });
   afterEach(() => {
@@ -171,14 +208,14 @@ describe.skipIf(!nativeAvailable())("text vectors without a window", () => {
     vi.useRealTimers();
   });
 
-  it("leaves Saves alone until this computer and the Library both ask for it", async () => {
+  it("builds nothing until this computer and the Library both ask for it", async () => {
     setPrefs(true, false);
     worker.start();
-    await vi.advanceTimersByTimeAsync(10_000);
+    await settle(10_000);
     expect(state.embedded).toEqual([]);
 
     setPrefs(false, true);
-    await vi.advanceTimersByTimeAsync(10_000);
+    await settle(10_000);
     expect(state.embedded).toEqual([]);
     expect((await row("receipt")).embeddingModel).toBeNull();
   });
@@ -186,15 +223,21 @@ describe.skipIf(!nativeAvailable())("text vectors without a window", () => {
   it("embeds, indexes and announces every Save with words once switched on", async () => {
     setPrefs(false, true);
     worker.start();
-    await vi.advanceTimersByTimeAsync(10_000);
+    await settle(10_000);
     setPrefs(true, true);
-    await vi.advanceTimersByTimeAsync(10_000);
+    await settle(10_000);
 
     expect(state.embedded).toEqual(["Receipt"]);
     const stored = await row("receipt");
     expect(stored.embeddingModel).toBe(textEmbeddingVersion());
     expect(stored.embeddingInput).toMatch(/^[0-9a-f]{64}$/);
     expect(await indexed()).toEqual(["receipt"]);
+    /** The Library keeps the vector with what it was built from, for the next computer. */
+    expect(await held("receipt")).toEqual({
+      model: textEmbeddingVersion(),
+      input: readEmbeddingDocument(await getDb(), "receipt").content,
+      vector: unit,
+    });
     expect((await row("untitled")).embeddingModel).toBeNull();
     expect(state.sent).toEqual([
       expect.objectContaining({
@@ -210,14 +253,14 @@ describe.skipIf(!nativeAvailable())("text vectors without a window", () => {
 
     /** Nothing changed, so another pass embeds nothing. */
     worker.restart();
-    await vi.advanceTimersByTimeAsync(10_000);
+    await settle(10_000);
     expect(state.embedded).toEqual(["Receipt"]);
   });
 
   it("embeds a Save again when its words change", async () => {
     setPrefs(true, true);
     worker.start();
-    await vi.advanceTimersByTimeAsync(10_000);
+    await settle(10_000);
     const before = (await row("receipt")).embeddingInput;
 
     await executeBatch([
@@ -234,9 +277,9 @@ describe.skipIf(!nativeAvailable())("text vectors without a window", () => {
     worker.kick("receipt");
     worker.kick("untitled");
     /** A Save that just changed is left a moment, in case more of its words are on the way. */
-    await vi.advanceTimersByTimeAsync(10_000);
+    await settle(10_000);
     expect(state.embedded).toEqual([]);
-    await vi.advanceTimersByTimeAsync(10_000);
+    await settle(10_000);
 
     expect(state.embedded).toEqual(["Glaze tests"]);
     const after = (await row("receipt")).embeddingInput;
@@ -262,12 +305,16 @@ describe.skipIf(!nativeAvailable())("text vectors without a window", () => {
       })),
     );
     worker.start();
-    await vi.advanceTimersByTimeAsync(10_000);
+    await settle(10_000);
     expect(state.embedded).toEqual(["bowl", "cup", "jug"]);
     state.embedded.length = 0;
 
     const db = await getDb();
     clearTextEmbeddings(db.$raw, ["bowl", "cup", "jug"]);
+    /** With the Library's copies gone too, as after Reprocess, each has to be built. */
+    for (const id of ["bowl", "cup", "jug"]) {
+      await removeLibraryTextVector({ id, files: [] });
+    }
     /** The computer gets hot after the first Save, and the model can't read the second the first time. */
     let refused = false;
     state.onEmbed = (title) => {
@@ -278,15 +325,15 @@ describe.skipIf(!nativeAvailable())("text vectors without a window", () => {
       }
     };
     for (const id of ["bowl", "cup", "jug"]) worker.kick(id);
-    await vi.advanceTimersByTimeAsync(30_000);
+    await settle(30_000);
     expect(state.embedded).toEqual(["bowl"]);
 
     state.hot = false;
-    await vi.advanceTimersByTimeAsync(30_000);
+    await settle(30_000);
     expect(state.embedded).toEqual(["bowl", "jug"]);
     expect((await row("cup")).embeddingModel).toBeNull();
 
-    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    await settle(6 * 60_000);
     expect(state.embedded).toEqual(["bowl", "jug", "cup"]);
     expect((await row("cup")).embeddingModel).toBe(textEmbeddingVersion());
   });
@@ -316,17 +363,133 @@ describe.skipIf(!nativeAvailable())("text vectors without a window", () => {
     expect((await row("jug")).embeddingInput).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  it("takes the Library's vector on a computer that builds none", async () => {
+    setPrefs(true, false);
+    const db = await getDb();
+    /** As on a computer that has the Library's files and an index of its own still to fill. */
+    expect(clearTextEmbeddings(db.$raw, ["receipt"])).toEqual(["receipt"]);
+    worker.start();
+    await settle(10_000);
+    expect((await row("receipt")).embeddingModel).toBe(textEmbeddingVersion());
+    expect(state.embedded).toEqual([]);
+    expect(await indexed()).toContain("receipt");
+    expect(state.sent).toHaveLength(1);
+
+    /** The words changed, so the vector in the Library no longer describes them. */
+    await rename("receipt", "Glaze tests", "Kiln log");
+    worker.kick("receipt");
+    await settle(30_000);
+    expect((await row("receipt")).embeddingInput).toBeNull();
+
+    await arrives("receipt");
+    worker.kick("receipt", "vector");
+    await settle(5000);
+    expect((await row("receipt")).embeddingInput).toMatch(/^[0-9a-f]{64}$/);
+    expect(state.embedded).toEqual([]);
+  });
+
+  it("builds a vector again when a PDF's text is read, and doesn't take the old one back", async () => {
+    setPrefs(true, true);
+    const db = await getDb();
+    const before = await held("receipt");
+    expect(before?.input).toBe(readEmbeddingDocument(db, "receipt").content);
+
+    /** What the document text worker does: store the text, then ask for the vector again. */
+    recordDocumentText(db.$raw, {
+      saveId: "receipt",
+      source: "pdf",
+      status: "ok",
+      body: "Cone 6 firing schedule",
+    });
+    await persistSave(
+      "receipt",
+      { embeddingModel: null },
+      { actorReason: "document-text" },
+    );
+    worker.start();
+    worker.kick("receipt");
+    await settle(30_000);
+
+    expect(state.embedded).toEqual(["Kiln log"]);
+    expect((await row("receipt")).embeddingModel).toBe(textEmbeddingVersion());
+    const after = await held("receipt");
+    expect(after?.input).toBe(readEmbeddingDocument(db, "receipt").content);
+    expect(after?.input).not.toBe(before?.input);
+  });
+
+  it("waits for the watcher to report a vector, and walks nothing meanwhile", async () => {
+    setPrefs(true, false);
+    await rename("receipt", "Kiln log", "Slip recipes");
+    worker.start();
+    await settle(10_000);
+    expect((await row("receipt")).embeddingInput).toBeNull();
+
+    /** The file is there, but only a look at every Save would find it without the watcher. */
+    await arrives("receipt");
+    await settle(7 * 60 * 60_000);
+    expect((await row("receipt")).embeddingInput).toBeNull();
+
+    worker.kick("receipt", "vector");
+    await settle(5000);
+    expect((await row("receipt")).embeddingInput).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("looks again where nothing reports vectors arriving, less often each time nothing came", async () => {
+    setPrefs(true, false);
+    state.watches = false;
+    await rename("receipt", "Slip recipes", "Ash glazes");
+    worker.start();
+    /** The first look, then a second ten minutes on, both finding nothing. */
+    await settle(12 * 60_000);
+    expect((await row("receipt")).embeddingInput).toBeNull();
+
+    /** The third look comes twenty minutes after the second, not ten. */
+    await arrives("receipt");
+    await settle(13 * 60_000);
+    expect((await row("receipt")).embeddingInput).toBeNull();
+    await settle(8 * 60_000);
+    expect((await row("receipt")).embeddingInput).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("gives a Save another computer changed time for that computer's vector", async () => {
+    setPrefs(true, true);
+    await rename("receipt", "Ash glazes", "Test tiles");
+    worker.start();
+    await settle(10_000);
+    state.embedded.length = 0;
+    await rename("receipt", "Test tiles", "Wax resist");
+
+    worker.kick("receipt", "synced");
+    await settle(60_000);
+    expect(state.embedded).toEqual([]);
+
+    /** It arrives within the wait, so nothing is built here and the file isn't written twice. */
+    await arrives("receipt");
+    worker.kick("receipt", "vector");
+    await settle(40_000);
+    expect(state.embedded).toEqual([]);
+    expect((await row("receipt")).embeddingInput).toMatch(/^[0-9a-f]{64}$/);
+
+    /** One that never arrives is built here once the wait is over. */
+    await rename("receipt", "Wax resist", "Sgraffito");
+    worker.kick("receipt", "synced");
+    await settle(100_000);
+    expect(state.embedded).toEqual(["Sgraffito"]);
+  });
+
   it("forgets vectors that are asked to be built again", async () => {
     setPrefs(true, false);
     const db = await getDb();
-    expect(clearTextEmbeddings(db.$raw, ["receipt", "untitled"])).toBe(1);
+    expect(clearTextEmbeddings(db.$raw, ["receipt", "untitled"])).toEqual([
+      "receipt",
+    ]);
     expect(await indexed()).not.toContain("receipt");
     expect(await row("receipt")).toMatchObject({
       embedding: null,
       embeddingModel: null,
       embeddingInput: null,
     });
-    expect(clearTextEmbeddings(db.$raw)).toBe(3);
+    expect(clearTextEmbeddings(db.$raw)).toHaveLength(3);
     expect(await indexed()).toEqual([]);
   });
 });

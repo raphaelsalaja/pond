@@ -72,6 +72,11 @@ import {
 import { reloadLibraryPrefs } from "./prefs";
 import { libraryMediaMetadata } from "./storage/library-media-storage";
 import { reloadTagsWithActions } from "./tags-bundle";
+import {
+  fileNameKey,
+  isVectorFileName,
+  ownFileNames,
+} from "./text-embedding/library-vector";
 
 export interface MissingOriginal {
   id: string;
@@ -134,12 +139,14 @@ const SCAN_REASON = "library-scan";
 export function watchLibraryChanges(
   root: string,
   onRequests: () => void,
+  onVectors: (saveIds: ReadonlyArray<string>) => void = () => {},
 ): () => void {
   return startLibraryWatch({
     root,
     platform: process.platform,
     apply: (changes) => {
       if (changes.requests) onRequests();
+      if (changes.vectors?.size) onVectors([...changes.vectors]);
       return labelWork("library:changes", () =>
         reconcileLibraryChanges(root, changes),
       );
@@ -703,6 +710,15 @@ async function reconcileSaveRecord(
 const LEFTOVER_FILES = new Set(["enrichment.json", ".DS_Store"]);
 
 /**
+ * A vector, or a sync tool's conflicted copy of one, can also land after the purge. A file of
+ * that name that is the Save's own original is no leftover.
+ */
+function isLeftover(name: string, own: ReadonlySet<string>): boolean {
+  if (LEFTOVER_FILES.has(name)) return true;
+  return isVectorFileName(name) && !own.has(fileNameKey(name));
+}
+
+/**
  * A purge on another computer removes the Save's folder, and the index here would keep listing it.
  * A trashed or tombstoned row whose folder is gone is that purge. A live row stays and is marked failed,
  * so it recovers if its folder comes back. Only rows the scan saw on disk qualify, so a queued Save whose folder doesn't exist yet stays.
@@ -714,7 +730,7 @@ async function dropSavesWithoutRecords(
   /** An unreachable Library says nothing about which Saves were purged. */
   if (!existsSync(join(root, "items"))) return 0;
   const rows = db
-    .select({ id: saves.id })
+    .select({ id: saves.id, files: saves.files })
     .from(saves)
     .innerJoin(libraryScan, eq(libraryScan.itemId, saves.id))
     .leftJoin(
@@ -727,11 +743,12 @@ async function dropSavesWithoutRecords(
     .where(or(isNotNull(saves.deletedAt), isNotNull(deletedSourceIds.sourceId)))
     .all();
   let dropped = 0;
-  for (const { id } of rows) {
+  for (const { id, files } of rows) {
     runtime.signal?.throwIfAborted();
-    if (!(await recordGone(root, id))) continue;
+    const own = ownFileNames({ files });
+    if (!(await recordGone(root, id, own))) continue;
     await runtime.mutate(async () => {
-      if (!(await recordGone(root, id))) return;
+      if (!(await recordGone(root, id, own))) return;
       const action = db.transaction((tx) => {
         tx.delete(saves).where(eq(saves.id, id)).run();
         tx.delete(libraryScan).where(eq(libraryScan.itemId, id)).run();
@@ -777,7 +794,11 @@ async function dropStampsWithoutSaves(
 const MissingSchema = z.object({ code: z.enum(["ENOENT", "ENOTDIR"]) });
 
 /** True when neither folder for the Save holds anything but leftovers. */
-async function recordGone(root: string, id: string): Promise<boolean> {
+async function recordGone(
+  root: string,
+  id: string,
+  own: ReadonlySet<string>,
+): Promise<boolean> {
   for (const directory of [saveDirIn(root, id), trashSaveDirIn(root, id)]) {
     let entries: Array<string>;
     try {
@@ -786,7 +807,7 @@ async function recordGone(root: string, id: string): Promise<boolean> {
       if (MissingSchema.safeParse(error).success) continue;
       return false;
     }
-    if (entries.some((name) => !LEFTOVER_FILES.has(name))) return false;
+    if (entries.some((name) => !isLeftover(name, own))) return false;
   }
   return true;
 }

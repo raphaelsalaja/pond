@@ -17,12 +17,15 @@ export const SOURCE_FILE = "source.json";
 export const ENRICHMENT_FILE = "enrichment.json";
 export const USER_TITLE_FILE = "user-title.json";
 export const FONT_ACTIVATION_FILE = "font-activation.json";
+/** A Save's text vector for search by meaning, kept so other computers reuse it. */
+export const VECTOR_FILE = "embedding.json";
 
 /** Names Pond writes into a Save folder itself; compared in lowercase because macOS and Windows folders ignore case. */
 const POND_SAVE_FILES: ReadonlySet<string> = new Set([
   INFO_FILE,
   SOURCE_FILE,
   ENRICHMENT_FILE,
+  VECTOR_FILE,
   USER_TITLE_FILE,
   FONT_ACTIVATION_FILE,
   ARTICLE_FILE,

@@ -56,6 +56,8 @@ export async function setEmbedding(
   vec: Float32Array,
   model: string,
   input: string | null,
+  /** The fingerprint read with the text, so the Library can keep the vector for other computers. */
+  content: string | null = null,
 ): Promise<string | null> {
   store.setState((s) => {
     const byId = new Map(s.byId);
@@ -68,6 +70,7 @@ export async function setEmbedding(
       embedding: Array.from(vec),
       embeddingModel: model,
       embeddingInput: input,
+      content,
     });
     return result.ok ? result.embeddingInput : input;
   } catch (cause) {

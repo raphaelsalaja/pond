@@ -95,6 +95,8 @@ export interface SavesMutationQueryInputs {
     embedding: Array<number> | null;
     embeddingModel: string | null;
     embeddingInput: string | null;
+    /** The fingerprint `saves.embeddingInput` gave with the text, so the Library can keep the vector. */
+    content?: string | null;
   };
   "saves.rebuildTextEmbeddings": { ids?: Array<string> };
   "saves.patchDerived": {

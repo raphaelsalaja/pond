@@ -40,7 +40,12 @@ function save(overrides: Partial<Save> = {}): Save {
 
 interface Recorded {
   embedded: Array<[string | null, string]>;
-  stored: Array<{ id: string; model: string; input: string }>;
+  stored: Array<{
+    id: string;
+    model: string;
+    input: string;
+    content: string | null;
+  }>;
 }
 
 function dependencies(
@@ -53,8 +58,8 @@ function dependencies(
       recorded.embedded.push([title, text]);
       return new Float32Array([1, 0]);
     },
-    setEmbedding: async (id, _vec, model, stored) => {
-      recorded.stored.push({ id, model, input: stored });
+    setEmbedding: async (id, _vec, model, stored, content) => {
+      recorded.stored.push({ id, model, input: stored, content });
       return stored;
     },
   };
@@ -63,7 +68,7 @@ function dependencies(
 describe("text embedding enricher", () => {
   const enricher = createTextEmbeddingEnricher(
     dependencies(
-      { id: "save-1", title: null, text: "", input: null },
+      { id: "save-1", title: null, text: "", input: null, content: null },
       { embedded: [], stored: [] },
     ),
   );
@@ -79,7 +84,7 @@ describe("text embedding enricher", () => {
     let asked = false;
     const standing = createTextEmbeddingEnricher({
       ...dependencies(
-        { id: "save-1", title: null, text: "", input: null },
+        { id: "save-1", title: null, text: "", input: null, content: null },
         { embedded: [], stored: [] },
       ),
       loadHost: async () => {
@@ -111,6 +116,7 @@ describe("text embedding enricher", () => {
           title: "Receipt",
           text: "TOTAL 12.50 — thanks for shopping",
           input: "input-2",
+          content: "content-2",
         },
         recorded,
       ),
@@ -122,7 +128,13 @@ describe("text embedding enricher", () => {
       ["Receipt", "TOTAL 12.50 — thanks for shopping"],
     ]);
     expect(recorded.stored).toEqual([
-      { id: "save-1", model: embedModelVersion(), input: "input-2" },
+      /** The whole-text fingerprint goes back too, so the Library can keep the vector. */
+      {
+        id: "save-1",
+        model: embedModelVersion(),
+        input: "input-2",
+        content: "content-2",
+      },
     ]);
     expect(result).toEqual({
       optimistic: {
@@ -136,7 +148,7 @@ describe("text embedding enricher", () => {
     const recorded: Recorded = { embedded: [], stored: [] };
     const missing = createTextEmbeddingEnricher(
       dependencies(
-        { id: "save-1", title: null, text: "", input: null },
+        { id: "save-1", title: null, text: "", input: null, content: null },
         recorded,
       ),
     );
@@ -179,7 +191,7 @@ function held(): Save {
 describe("a Save the main process sent with a current embedding", () => {
   const enricher = createTextEmbeddingEnricher(
     dependencies(
-      { id: "save-1", title: null, text: "", input: null },
+      { id: "save-1", title: null, text: "", input: null, content: null },
       { embedded: [], stored: [] },
     ),
   );
