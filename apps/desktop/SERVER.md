@@ -94,6 +94,10 @@ When several computers open one Library, choose which of them fetches, so a Sour
 - On a computer with the app, turn off **Fetch on this Mac** (**Fetch on this computer** elsewhere) in **Settings > Schedule**. A server that shares that app data follows the same switch.
 - On a server with its own data folder, start it with `--no-fetch`.
 
+## Upkeep
+
+The server also does the upkeep the app does while it's open: it empties Trash after the days set in **Settings > Trash**, returns snoozed Saves to the Inbox, stops Share Links that have expired, and trims its web and thumbnail caches. `--no-fetch` doesn't turn these off.
+
 ## Reaching it from another computer
 
 The server speaks plain HTTP, so don't expose its port to the internet directly. Either:

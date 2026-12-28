@@ -37,21 +37,12 @@ import { disposeQueueWorkerHost } from "./core/pipeline/worker-host";
 import { getPrefs } from "./core/prefs";
 import { closePreviewWindows } from "./core/preview-windows";
 import { closeQuickCapture } from "./core/quick-capture-overlay";
-import {
-  disposeHiddenWindow,
-  restoreInterruptedScreenshotThemes,
-} from "./core/refresh/harvest-window";
+import { disposeHiddenWindow } from "./core/refresh/harvest-window";
 import { disposeRenderCardWindow } from "./core/render-card";
 import { disposePostRenderHost } from "./core/render-post";
 import { stopStorageWatcher } from "./core/storage-watcher";
 import { subscribeToSyncStatus } from "./core/sync";
 import { announceSyncStop } from "./core/sync/sync-status";
-import {
-  registerCacheMaintenanceCron,
-  registerInboxSnoozeCron,
-  registerShareLinkExpiryCron,
-  registerTrashCron,
-} from "./crons";
 import { toggleFileRing } from "./ipc/file-ring-overlay";
 import { loadQueryRegistry } from "./ipc/queries";
 import { waitForLibraryLocationChanges } from "./ipc/queries/library-locations";
@@ -64,6 +55,7 @@ import {
   stopLibraryBackgroundWork,
   watchLibraryFolder,
 } from "./library-services";
+import { startUpkeep } from "./library-upkeep";
 import { openAppGroupContainer } from "./native/app-group";
 import { writeNativeHostManifests } from "./native/manifests";
 import {
@@ -115,16 +107,10 @@ export async function startBackgroundServices(
     registerNativeHosts(),
   ]);
 
-  await restoreInterruptedScreenshotThemes().catch((cause: unknown) =>
-    log.warn("[pond] screenshot theme restore failed", cause),
-  );
+  await startUpkeep();
   await sweepLockedNotes().catch((cause: unknown) =>
     log.warn("[pond] locked Note sweep failed", cause),
   );
-  registerTrashCron();
-  registerInboxSnoozeCron();
-  registerShareLinkExpiryCron();
-  registerCacheMaintenanceCron();
   await startScheduledFetching();
   void captures
     .recover()

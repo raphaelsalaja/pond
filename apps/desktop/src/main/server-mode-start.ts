@@ -14,6 +14,7 @@ import {
   startLibraryBackgroundWork,
   watchLibraryFolder,
 } from "./library-services";
+import { startUpkeep } from "./library-upkeep";
 import { libraryRoot } from "./paths";
 import { applySavedProxyToSessions } from "./proxy";
 import { startScheduledFetching } from "./scheduled-fetching";
@@ -71,6 +72,7 @@ export const serverBackgroundDeps: ServerBackgroundDeps = {
   },
   startQueue: startReconciler,
   startLibraryBackgroundWork,
+  startUpkeep,
   startScheduledFetching,
 };
 
