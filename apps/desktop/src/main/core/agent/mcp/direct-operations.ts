@@ -202,12 +202,12 @@ async function inClosedLibrary(
       db.$raw.close();
     }
   } catch (error) {
-    if (error instanceof PondError) return refused(error.code, error.message);
-    if (error instanceof LibraryTakenError)
+    if (error instanceof LibraryTakenError || hold.lost())
       return refused(
         "library_taken",
-        "Pond opened this Library during the change, so nothing was changed. Run it again: Pond has the Library now.",
+        "Pond opened this Library during the change and put it back as it was. Run it again: Pond has the Library now.",
       );
+    if (error instanceof PondError) return refused(error.code, error.message);
     log.error("[pond mcp] an edit in a closed Library failed", error);
     return refused(
       "operation_failed",

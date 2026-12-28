@@ -32,13 +32,17 @@ function bootTime(): number {
   return Date.now() - uptime() * 1000;
 }
 
-/** Windows has no `ps`; there the restart check and the pid stand alone. */
-function processStart(pid: number): string | null {
+/**
+ * Windows has no `ps`; there the restart check and the pid stand alone.
+ * `ps` prints local time, so the zone is pinned: two processes with different `TZ`, or a
+ * zone change while Pond is open, must still read the same start for one process.
+ */
+export function processStart(pid: number): string | null {
   if (process.platform === "win32") return null;
   try {
     const text = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
       encoding: "utf8",
-      env: { ...process.env, LC_ALL: "C" },
+      env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
       stdio: ["ignore", "pipe", "ignore"],
       timeout: 2000,
     }).trim();
@@ -50,16 +54,27 @@ function processStart(pid: number): string | null {
 
 let ownStart: string | null | undefined;
 
-function isHolderAlive(holder: LibraryHolder): boolean {
+/** Cheap enough to ask on every retry: is the process there, and has the computer restarted since. */
+function mayBeAlive(holder: LibraryHolder): boolean {
   if (!isProcessAlive(holder.pid)) return false;
-  if (
-    holder.boot !== undefined &&
-    Math.abs(holder.boot - bootTime()) > BOOT_DRIFT_MS
-  )
-    return false;
+  return (
+    holder.boot === undefined ||
+    Math.abs(holder.boot - bootTime()) <= BOOT_DRIFT_MS
+  );
+}
+
+/** Starts `ps`, so a wait asks once per holder file it sees, not once per retry. */
+function startedAsRecorded(
+  holder: LibraryHolder,
+  startOf: (pid: number) => string | null = processStart,
+): boolean {
   if (holder.pid === process.pid || !holder.started) return true;
-  const started = processStart(holder.pid);
+  const started = startOf(holder.pid);
   return started === null || started === holder.started;
+}
+
+function isHolderAlive(holder: LibraryHolder): boolean {
+  return mayBeAlive(holder) && startedAsRecorded(holder);
 }
 
 const RETRY_MS = 25;
@@ -140,7 +155,16 @@ export type LibraryHold =
 export async function holdLibrary(
   file: string,
   host: LibraryHost,
-  { waitMs = 0, force = false }: { waitMs?: number; force?: boolean } = {},
+  {
+    waitMs = 0,
+    force = false,
+    startOf = processStart,
+  }: {
+    waitMs?: number;
+    force?: boolean;
+    /** Reads when a process started; tests pass one that counts its calls. */
+    startOf?: (pid: number) => string | null;
+  } = {},
 ): Promise<LibraryHold> {
   const token = randomUUID();
   ownStart ??= processStart(process.pid);
@@ -153,6 +177,8 @@ export async function holdLibrary(
   });
   const deadline = Date.now() + waitMs;
   let forced = false;
+  /** The holder file last checked against `ps`, and what that found. */
+  let checked: { text: string; sameProcess: boolean } | undefined;
   for (;;) {
     if (create(file, text, token)) {
       return {
@@ -167,7 +193,13 @@ export async function holdLibrary(
     const current = readText(file);
     if (current === null) continue;
     const holder = parse(current);
-    if (!holder || !isHolderAlive(holder)) {
+    if (holder && checked?.text !== current) {
+      checked = {
+        text: current,
+        sameProcess: startedAsRecorded(holder, startOf),
+      };
+    }
+    if (!holder || !checked?.sameProcess || !mayBeAlive(holder)) {
       await clear(file, current);
       continue;
     }

@@ -2,6 +2,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -12,6 +14,7 @@ import type { Transaction } from "@pond/schema/tx";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sandboxAppPaths } from "../app-paths";
+import { prepareBatchJournal } from "../core/batch-journal";
 import { executeBatch } from "../core/executor";
 import { holderFile, holdLibrary, readHolder } from "../core/library-holder";
 import { invalidatePaths, libraryPaths, resolvePaths } from "../paths";
@@ -149,19 +152,49 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     expect(readHolder(holderFile(paths))).toMatchObject({ host: "app" });
   });
 
-  it("leaves an agent's unfinished write alone when the app takes the Library from it", async () => {
+  it("undoes an agent's unfinished write when the app takes the Library, so no later open replays it", async () => {
+    await getDb();
+    await executeBatch([create("edited")]);
+    closeDb();
     const paths = resolvePaths();
-    const journal = join(paths.libraryRoot, ".transactions", "agent-edit");
-    mkdirSync(journal, { recursive: true });
+    const info = join(paths.savesDir, "edited.info", "info.json");
+    const original = readFileSync(info, "utf8");
+
+    /** An agent that stopped after writing the Save's file and before committing. */
     const agent = await holdLibrary(holderFile(paths), "agent");
     if (!agent.held) throw new Error("The Library was free.");
+    await prepareBatchJournal(paths.libraryRoot, "agent-batch", [
+      {
+        kind: "update",
+        model: "save",
+        id: "edited",
+        before: { rating: null },
+        patch: { rating: 5 },
+      },
+    ]);
+    writeFileSync(info, JSON.stringify({ ...JSON.parse(original), rating: 5 }));
 
     setLibraryHost("app", 50);
     await getDb();
-    expect(readHolder(holderFile(paths))).toMatchObject({ host: "app" });
     expect(agent.lost()).toBe(true);
-    /** The agent is still running and undoes its own write; replaying its journal here would undo files it then commits over. */
-    expect(existsSync(journal)).toBe(true);
+    expect(readFileSync(info, "utf8")).toBe(original);
+    expect(readdirSync(join(paths.libraryRoot, ".transactions"))).toEqual([]);
+
+    /** The person edits the same Save in Pond; the agent never comes back. */
+    await executeBatch([
+      {
+        kind: "update",
+        model: "save",
+        id: "edited",
+        before: { rating: null },
+        patch: { rating: 3 },
+      },
+    ]);
+    const edited = readFileSync(info, "utf8");
+    expect(edited).not.toBe(original);
+    closeDb();
+    await getDb();
+    expect(readFileSync(info, "utf8")).toBe(edited);
   });
 
   it("holds nothing after an agent's MCP server opens the Library", async () => {

@@ -382,6 +382,46 @@ describe.skipIf(!nativeAvailable())("editing a closed Library", () => {
     expect(readdirSync(join(closed.libraryRoot, ".transactions"))).toEqual([]);
   });
 
+  it("keeps taking edits after Pond undid one for it", async () => {
+    const { db } = await openLibraryIndex(closed, { recover: true });
+    let taken = false;
+    try {
+      await expect(
+        guestLibrary.run(
+          {
+            paths: closed,
+            db,
+            library: { id: closed.libraryId, name: "Closed" },
+            /** Pond takes the Library and undoes the write, journal and all, before the first file is written. */
+            lost: () => {
+              if (!taken) {
+                taken = true;
+                rmSync(join(closed.libraryRoot, ".transactions"), {
+                  recursive: true,
+                });
+              }
+              return true;
+            },
+          },
+          () =>
+            executeBatch([
+              {
+                kind: "update",
+                model: "save",
+                id: "closed-save",
+                before: { rating: null },
+                patch: { rating: 4 },
+              },
+            ]),
+        ),
+      ).rejects.toThrow();
+    } finally {
+      db.$raw.close();
+    }
+    expect(taken).toBe(true);
+    expect(await edit("after-takeover")).toMatchObject({ ok: true });
+  });
+
   it("refuses an edit when Edit Library is off", async () => {
     await allow(false);
     try {

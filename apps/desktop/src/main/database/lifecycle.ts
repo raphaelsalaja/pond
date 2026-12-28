@@ -95,10 +95,11 @@ export interface OpenedIndex {
  * It touches no state of the open Library, so a process can open a second Library beside it.
  * `recover` finishes or undoes writes that stopped halfway. Only the process that holds the
  * Library may: for anyone else, a journal on disk can be the holder's write in progress.
+ * Pass `"taken"` when this process just took the Library from a holder that is still running.
  */
 export async function openLibraryIndex(
   paths: PondPaths,
-  options: { recover: boolean; compact?: boolean },
+  options: { recover: boolean | "taken"; compact?: boolean },
 ): Promise<OpenedIndex> {
   readOrCreateLibraryId(paths.libraryRoot);
   const sqlite = openSqlite(paths.indexDb);
@@ -116,7 +117,9 @@ export async function openLibraryIndex(
   try {
     vectorEnabled = initializePondSchema(sqlite);
     opened = wrapSqlite(sqlite);
-    if (options.recover) {
+    if (options.recover === "taken") {
+      await recoverTakenLibrary(paths, sqlite);
+    } else if (options.recover) {
       await recoverBatchJournal(
         paths.libraryRoot,
         (batchId) =>
@@ -149,6 +152,39 @@ export async function openLibraryIndex(
   return { db: opened, vectorEnabled };
 }
 
+/**
+ * Undoes the unfinished write of a holder this process just took the Library from.
+ * That holder checks its hold with the index's write lock before it commits, so with the
+ * lock held here its write has either committed or never will. Undoing it now, not on some
+ * later launch, keeps its old journal from being replayed over edits made in between.
+ * The holder may be undoing the same write itself, so a failure here is left for the next open.
+ */
+async function recoverTakenLibrary(
+  paths: PondPaths,
+  sqlite: Database.Database,
+): Promise<void> {
+  try {
+    sqlite.exec("BEGIN IMMEDIATE");
+  } catch (error) {
+    log.warn("[pond db] the taken Library's index is locked", error);
+    return;
+  }
+  try {
+    await recoverBatchJournal(
+      paths.libraryRoot,
+      (batchId) =>
+        sqlite
+          .prepare("SELECT 1 FROM mutation_commits WHERE batch_id = ?")
+          .get(batchId) !== undefined,
+    );
+    sqlite.exec("DELETE FROM mutation_commits");
+  } catch (error) {
+    log.warn("[pond db] undoing the taken Library's write failed", error);
+  } finally {
+    sqlite.exec("COMMIT");
+  }
+}
+
 async function openPondDb(): Promise<Db> {
   await new Promise<void>((resolve) => {
     setImmediate(resolve);
@@ -166,8 +202,7 @@ async function openPondDb(): Promise<Db> {
   let opened: OpenedIndex;
   try {
     opened = await openLibraryIndex(paths, {
-      /** A holder this open took the Library from is still running, and a journal on disk can be its write. It undoes that write itself once it sees the Library is gone. */
-      recover: hold.held && !hold.forced,
+      recover: hold.held && (hold.forced ? "taken" : true),
       compact: true,
     });
   } catch (error) {

@@ -256,6 +256,8 @@ async function executeSerializedBatch(
       if (libraryRoot() !== root) {
         throw new Error("The active library changed during a write.");
       }
+      /** Pond took this Library and has undone this write's files, so writing more would leave them changed with no journal to undo them. */
+      if (guestLibrary.getStore()?.lost?.()) throw new LibraryTakenError();
       await applyToDisk(transaction);
     },
     afterCleanup: () => {
@@ -306,7 +308,11 @@ async function executeSerializedBatch(
   }).catch((cause: unknown) => {
     if (editsOrganization) organizationFile.forget(db, root);
     if (editsTags) forgetTagsText(db, root);
-    if (cause instanceof BatchRecoveryError) {
+    /** After a takeover the journal is Pond's to undo, so its absence here is no reason to refuse later edits. */
+    if (
+      cause instanceof BatchRecoveryError &&
+      !guestLibrary.getStore()?.lost?.()
+    ) {
       blockedLibraries.set(root, cause);
     }
     throw cause;

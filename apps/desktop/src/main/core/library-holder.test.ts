@@ -7,8 +7,13 @@ import {
 } from "node:fs";
 import { tmpdir, uptime } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { holderFile, holdLibrary, readHolder } from "./library-holder";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  holderFile,
+  holdLibrary,
+  processStart,
+  readHolder,
+} from "./library-holder";
 
 /** A pid no process has: the largest a 32-bit pid can be. */
 const DEAD_PID = 2 ** 31 - 2;
@@ -125,6 +130,61 @@ describe("the Library holder", () => {
       expect(other.started).toBeNull();
       writeFileSync(file, JSON.stringify({ ...other, pid: process.ppid }));
       expect(readHolder(file)).toMatchObject({ pid: process.ppid });
+      rmSync(file);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "knows a holder as the same process whatever time zone each side runs in",
+    async () => {
+      /** An agent started from a shell with its own TZ, and Pond with the system's. */
+      vi.stubEnv("TZ", "Pacific/Auckland");
+      const recorded = processStart(1);
+      expect(recorded).not.toBeNull();
+      writeFileSync(
+        file,
+        JSON.stringify({
+          pid: 1,
+          token: "pond",
+          host: "app",
+          boot: Date.now() - uptime() * 1000,
+          started: recorded,
+        }),
+      );
+      vi.stubEnv("TZ", "America/Los_Angeles");
+      expect(processStart(1)).toBe(recorded);
+      expect(readHolder(file)).toMatchObject({ pid: 1, host: "app" });
+      expect(await holdLibrary(file, "agent")).toMatchObject({ held: false });
+      vi.unstubAllEnvs();
+      rmSync(file);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "asks for a holder's start time once while it waits, not on every retry",
+    async () => {
+      writeFileSync(
+        file,
+        JSON.stringify({
+          pid: 1,
+          token: "pond",
+          host: "app",
+          boot: Date.now() - uptime() * 1000,
+          started: processStart(1),
+        }),
+      );
+      let asked = 0;
+      /** Some twelve retries. */
+      expect(
+        await holdLibrary(file, "agent", {
+          waitMs: 300,
+          startOf: (pid) => {
+            asked += 1;
+            return processStart(pid);
+          },
+        }),
+      ).toMatchObject({ held: false });
+      expect(asked).toBe(1);
       rmSync(file);
     },
   );
