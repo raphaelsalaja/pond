@@ -10,8 +10,12 @@ export function representativeImageUrl(save: Save): string | null {
 
 /** img crossOrigin is rejected for the pond:// scheme, so fetch the bytes and hand the Blob to transformers.js. */
 export async function loadImage(url: string): Promise<RawImage> {
+  const { RawImage } = await import("@huggingface/transformers");
+  return RawImage.fromBlob(await fetchPicture(url));
+}
+
+export async function fetchPicture(url: string): Promise<Blob> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`fetch failed (${res.status}) for ${url}`);
-  const { RawImage } = await import("@huggingface/transformers");
-  return RawImage.fromBlob(await res.blob());
+  return res.blob();
 }

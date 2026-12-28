@@ -3,6 +3,7 @@ import { DEFAULT_PREFS } from "@pond/schema";
 import { mediaEmbeddingVersion } from "@shared/embeddings";
 import { describe, expect, it, vi } from "vitest";
 import type { Save } from "@/features/saves/types";
+import { resizePicture } from "../picture-pixels";
 import {
   createMediaEmbeddingEnricher,
   MEDIA_EMBEDDING_AUDIO_OPTIONS,
@@ -246,5 +247,19 @@ describe("media embedding enricher", () => {
     expect(persist).not.toHaveBeenCalled();
     expect(target.clipEmbedding).toEqual(Array.from(oldVector));
     expect(target.clipModel).toBe(oldModel);
+  });
+});
+
+describe("resizePicture", () => {
+  it("blends the four nearest pixels of each colour", () => {
+    const image = new RawImage(
+      Uint8Array.from([0, 100, 200, 0, 100, 60, 0, 200]),
+      2,
+      2,
+      2,
+    );
+    const resized = resizePicture(image, 4, 1);
+    expect(resized.size).toEqual([4, 1]);
+    expect([...resized.data]).toEqual([50, 80, 63, 85, 88, 95, 100, 100]);
   });
 });

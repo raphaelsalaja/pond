@@ -15,6 +15,7 @@ export const SIDEBAR_SECTION_LABELS = {
   fish: t("sidebarSectionFishLabel"),
   canvases: t("sidebarSectionCanvasesLabel"),
   folders: t("sidebarSectionFoldersLabel"),
+  explore: t("sidebarSectionExploreLabel"),
 } as const satisfies Record<SidebarSection, string>;
 
 export function setSidebarSectionVisible(

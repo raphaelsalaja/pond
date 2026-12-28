@@ -9,6 +9,7 @@ import {
   modelFileIntact,
   modelFileUrl,
   partialModelFilePath,
+  receiveModelFile,
 } from "./model-download";
 import type { PinnedModelFile } from "./model-download";
 
@@ -252,5 +253,73 @@ describe("ensureModelFile", () => {
     ).rejects.toThrow();
     await expect(stat(partialModelFilePath(path))).rejects.toThrow();
     await expect(stat(path)).rejects.toThrow();
+  });
+});
+
+describe("receiveModelFile", () => {
+  const bytes = payload(1000);
+  const spec = pinned(bytes);
+
+  it("puts the pieces together and only then gives the file its name", async () => {
+    const path = join(await tempDir(), "onnx", "model.bin");
+    await expect(
+      receiveModelFile(path, spec, 0, new Uint8Array()),
+    ).resolves.toBe(0);
+    await expect(
+      receiveModelFile(path, spec, 0, bytes.subarray(0, 600)),
+    ).resolves.toBe(600);
+    await expect(stat(path)).rejects.toThrow("ENOENT");
+    await expect(
+      receiveModelFile(path, spec, 600, bytes.subarray(600)),
+    ).resolves.toBeNull();
+    await expect(readFile(path)).resolves.toEqual(Buffer.from(bytes));
+    await expect(stat(partialModelFilePath(path))).rejects.toThrow("ENOENT");
+  });
+
+  it("ignores a piece another window already sent, and says where to go on", async () => {
+    const path = join(await tempDir(), "model.bin");
+    await receiveModelFile(path, spec, 0, bytes.subarray(0, 600));
+    await expect(
+      receiveModelFile(path, spec, 0, bytes.subarray(0, 600)),
+    ).resolves.toBe(600);
+    await expect(
+      receiveModelFile(path, spec, 900, bytes.subarray(900)),
+    ).resolves.toBe(600);
+    await expect(readFile(partialModelFilePath(path))).resolves.toEqual(
+      Buffer.from(bytes.subarray(0, 600)),
+    );
+  });
+
+  it("keeps nothing of a damaged copy, so the download starts clean", async () => {
+    const path = join(await tempDir(), "model.bin");
+    const damaged = Uint8Array.from(bytes, (value) => value ^ 1);
+    await expect(receiveModelFile(path, spec, 0, damaged)).rejects.toThrow(
+      "does not match the pinned hash",
+    );
+    await expect(stat(path)).rejects.toThrow("ENOENT");
+    await expect(stat(partialModelFilePath(path))).rejects.toThrow("ENOENT");
+  });
+
+  it("lets a download finish what a copy that was cut short began", async () => {
+    const path = join(await tempDir(), "model.bin");
+    await receiveModelFile(path, spec, 0, bytes.subarray(0, 600));
+    const fetcher: MediaFetcher = async (_url, init) => {
+      expect(new Headers(init?.headers).get("range")).toBe("bytes=600-");
+      return response(206, bytes.subarray(600), {
+        "content-range": "bytes 600-999/1000",
+      });
+    };
+    await expect(
+      ensureModelFile("https://models.test/model", path, spec, fetcher),
+    ).resolves.toBe(600);
+    await expect(readFile(path)).resolves.toEqual(Buffer.from(bytes));
+  });
+
+  it("needs nothing when the file is already there", async () => {
+    const path = join(await tempDir(), "model.bin");
+    await writeFile(path, bytes);
+    await expect(
+      receiveModelFile(path, spec, 0, new Uint8Array()),
+    ).resolves.toBeNull();
   });
 });

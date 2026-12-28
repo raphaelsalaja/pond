@@ -408,6 +408,7 @@ export const libraryMenus = {
   sidebarSectionFishLabel: "Fish",
   sidebarSectionCanvasesLabel: "画布",
   sidebarSectionFoldersLabel: "文件夹",
+  sidebarSectionExploreLabel: "探索",
   sidebarGroupLibraryLabel: "资源库",
   sidebarGroupHarvestingLabel: "采集",
   sidebarDestinationAllLabel: "全部",

@@ -16,6 +16,7 @@ describe("folder sidebar sections", () => {
         fish: true,
         canvases: false,
         folders: false,
+        explore: true,
       },
     });
     await harness.mount();

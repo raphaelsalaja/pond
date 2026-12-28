@@ -1,4 +1,5 @@
 import type { RawImage } from "@huggingface/transformers";
+import { MAX_EMBEDDING_AUDIO_SAMPLES } from "@shared/embedding-contracts";
 import {
   mediaEmbeddingVersion,
   normalizedEmbeddingVector,
@@ -18,8 +19,7 @@ import {
   mediaVideoEmbedding,
   vectorAesthetic,
 } from "../clip";
-import { loadImage, representativeImageUrl } from "../image";
-import { MAX_EMBEDDING_AUDIO_SAMPLES } from "../inference-client";
+import { fetchPicture, representativeImageUrl } from "../image";
 import type { VideoEmbeddingFrame } from "../inference-client";
 import type { Enricher } from "../types";
 import { decodeMono16k } from "../whisper";
@@ -116,14 +116,8 @@ function normalizedMean(left: Float32Array, right: Float32Array): Float32Array {
   return normalize(mean);
 }
 
-async function rawImage(
-  bytes: Uint8Array,
-  mimeType: string,
-): Promise<RawImage> {
-  const { RawImage } = await import("@huggingface/transformers");
-  return RawImage.fromBlob(
-    new Blob([Uint8Array.from(bytes).buffer], { type: mimeType }),
-  );
+async function decodePicture(blob: Blob): Promise<RawImage> {
+  return (await import("../picture-pixels")).decodePicture(blob);
 }
 
 function isSampledDuration(value: unknown): value is number {
@@ -150,7 +144,11 @@ async function sampleVideo(
   const decoded: Array<VideoEmbeddingFrame> = [];
   for (const frame of result.frames) {
     decoded.push({
-      image: await rawImage(frame.bytes, frame.mimeType),
+      image: await decodePicture(
+        new Blob([Uint8Array.from(frame.bytes).buffer], {
+          type: frame.mimeType,
+        }),
+      ),
       timestamp: frame.timestamp,
     });
   }
@@ -161,7 +159,7 @@ async function sampleVideo(
 }
 
 const defaultDependencies: MediaEmbeddingDependencies = {
-  loadImage,
+  loadImage: async (url) => decodePicture(await fetchPicture(url)),
   decodeAudio: decodeMono16k,
   sampleVideo,
   embedImage: mediaImageEmbedding,

@@ -1,4 +1,6 @@
 import type { RawImage } from "@huggingface/transformers";
+import { MAX_EMBEDDING_AUDIO_SAMPLES } from "@shared/embedding-contracts";
+import type { EmbeddingFrame, FRAME_TOKENS } from "@shared/embedding-contracts";
 import log from "electron-log/renderer";
 import { z } from "zod";
 import type { FlorenceTask } from "./inference-core";
@@ -32,10 +34,6 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
   : never;
 type RequestBody = DistributiveOmit<InferenceRequest, "id">;
 
-const EMBEDDING_AUDIO_SAMPLE_RATE = 16_000;
-const MAX_EMBEDDING_AUDIO_SECONDS = 30;
-export const MAX_EMBEDDING_AUDIO_SAMPLES =
-  EMBEDDING_AUDIO_SAMPLE_RATE * MAX_EMBEDDING_AUDIO_SECONDS;
 export const MAX_EMBEDDING_VIDEO_FRAMES = 32;
 export const MAX_EMBEDDING_VIDEO_DURATION_SECONDS = 32;
 
@@ -213,10 +211,15 @@ function ensureWorker(): Worker | null {
 }
 
 const TextSchema = z.string();
-const LabelsSchema = z.array(TextSchema);
 const ScoresSchema = z.array(z.number());
 const VectorSchema = z.instanceof(Float32Array);
 const VectorsSchema = z.array(VectorSchema);
+const FramesSchema = z.array(
+  z.object({
+    pixels: z.instanceof(Uint8Array),
+    positions: z.instanceof(BigInt64Array),
+  }),
+);
 
 function callWorker<T extends InferenceResult>(
   result: z.ZodType<T>,
@@ -299,33 +302,22 @@ export function inferClipImage(image: RawImage): Promise<Float32Array> {
   );
 }
 
-export function inferClipAesthetic(
-  image: RawImage,
-  labels: Array<string>,
-): Promise<Array<string>> {
+/** Pictures or a video's frames, cut into what the embedding model's own process reads. */
+export function inferFrames(
+  images: Array<RawImage>,
+  kind: keyof typeof FRAME_TOKENS,
+): Promise<Array<EmbeddingFrame>> {
   return viaWorker(
     () => {
-      const img = serializeImage(image);
+      const serialized = images.map(serializeImage);
       return callWorker(
-        LabelsSchema,
-        { op: "clipAesthetic", image: img, labels },
-        [img.data],
+        FramesSchema,
+        { op: "embeddingFrames", images: serialized, kind },
+        serialized.map((image) => image.data),
       );
     },
     async () =>
-      (await import("./inference-core")).coreClipAesthetic(image, labels),
-  );
-}
-
-export function inferVectorAesthetic(
-  vector: Float32Array,
-  labels: Array<string>,
-): Promise<Array<string>> {
-  return viaWorker(
-    () =>
-      callWorker(LabelsSchema, { op: "vectorAesthetic", vector, labels }, []),
-    async () =>
-      (await import("./inference-core")).coreVectorAesthetic(vector, labels),
+      (await import("./embedding-frames")).embeddingFrames(images, kind),
   );
 }
 
@@ -342,13 +334,6 @@ export function inferSensitiveContent(
       );
     },
     async () => (await import("./inference-core")).coreSensitiveContent(images),
-  );
-}
-
-export function inferEmbedText(text: string): Promise<Float32Array> {
-  return viaWorker(
-    () => callWorker(VectorSchema, { op: "embedText", text }, []),
-    async () => (await import("./inference-core")).coreEmbedText(text),
   );
 }
 

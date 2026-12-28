@@ -1,11 +1,11 @@
 import { RawImage } from "@huggingface/transformers";
+import { MAX_EMBEDDING_AUDIO_SAMPLES } from "@shared/embedding-contracts";
 import { describe, expect, it } from "vitest";
 import {
   createAudioEmbeddingRequest,
   createVideoEmbeddingRequest,
   inferEmbedAudio,
   inferEmbedVideoFrames,
-  MAX_EMBEDDING_AUDIO_SAMPLES,
   MAX_EMBEDDING_VIDEO_DURATION_SECONDS,
   MAX_EMBEDDING_VIDEO_FRAMES,
 } from "./inference-client";
