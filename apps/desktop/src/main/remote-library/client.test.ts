@@ -1,10 +1,11 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { saves } from "@pond/schema/db";
+import { folders, saves } from "@pond/schema/db";
 import Database from "better-sqlite3";
 import { app } from "electron";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { RemoteEdit } from "../../shared/remote-library-contracts";
 import { closeDb, getDb, getGlobalDb } from "../db";
 import type { EnqueueDependencies } from "../http/enqueue";
 import { createRemoteGuard } from "../http/remote-guard";
@@ -262,6 +263,104 @@ describe.skipIf(!nativeSqliteAvailable())("remote Library client", () => {
     ).rejects.toMatchObject({ code: "invalid_request" });
     await expect(
       client.editTags({ libraryId, id: "missing", add: ["coast"], remove: [] }),
+    ).rejects.toMatchObject({ code: "save_not_found" });
+  });
+
+  it("rates, favorites, annotates, files and trashes a Save through the server", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    (await getDb())
+      .insert(folders)
+      .values({ id: "folder-1", name: "Coast" })
+      .run();
+    expect(await client.folders()).toEqual([
+      { id: "folder-1", name: "Coast", parentId: null, color: null, count: 0 },
+    ]);
+
+    await client.edit(libraryId, { kind: "rating", id: "save-2", rating: 4 });
+    await client.edit(libraryId, {
+      kind: "favorite",
+      id: "save-2",
+      favorite: true,
+    });
+    await client.edit(libraryId, {
+      kind: "note",
+      id: "save-2",
+      note: "Use for the cover",
+    });
+    await client.edit(libraryId, {
+      kind: "folders",
+      id: "save-2",
+      add: ["folder-1"],
+      remove: [],
+    });
+    expect(await client.save("save-2")).toMatchObject({
+      rating: 4,
+      favorite: true,
+      note: "Use for the cover",
+      folderIds: ["folder-1"],
+      deletedAt: null,
+    });
+
+    await client.edit(libraryId, {
+      kind: "folders",
+      id: "save-2",
+      add: [],
+      remove: ["folder-1"],
+    });
+    await client.edit(libraryId, { kind: "trash", id: "save-2" });
+    const trashed = await client.save("save-2");
+    expect(trashed.folderIds).toEqual([]);
+    expect(trashed.deletedAt).toEqual(expect.any(Number));
+    expect((await client.list(0)).saves.map((save) => save.id)).toEqual([
+      "save-1",
+    ]);
+
+    await client.edit(libraryId, { kind: "restore", id: "save-2" });
+    expect((await client.save("save-2")).deletedAt).toBeNull();
+  });
+
+  it("refuses every edit without the server token or for another Library", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const before = await client.save("save-1");
+    const stranger = createRemoteLibraryClient({ address, token: "wrong" });
+    const edits: ReadonlyArray<RemoteEdit> = [
+      { kind: "folders", id: "save-1", add: ["folder-1"], remove: [] },
+      { kind: "trash", id: "save-1" },
+      { kind: "restore", id: "save-1" },
+      { kind: "rating", id: "save-1", rating: 5 },
+      { kind: "favorite", id: "save-1", favorite: true },
+      { kind: "note", id: "save-1", note: "intruder" },
+    ];
+    for (const edit of edits) {
+      await expect(stranger.edit(libraryId, edit)).rejects.toMatchObject({
+        kind: "token",
+      });
+      await expect(client.edit("another-library", edit)).rejects.toMatchObject({
+        code: "library_mismatch",
+      });
+    }
+    await expect(stranger.folders()).rejects.toMatchObject({ kind: "token" });
+    expect(await client.save("save-1")).toEqual(before);
+  });
+
+  it("refuses edits the server's schemas and Library don't accept", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    await expect(
+      client.edit(libraryId, { kind: "rating", id: "save-1", rating: 9 }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    await expect(
+      client.edit(libraryId, {
+        kind: "folders",
+        id: "save-1",
+        add: ["no-such-folder"],
+        remove: [],
+      }),
+    ).rejects.toMatchObject({ code: "folder_not_found" });
+    await expect(
+      client.edit(libraryId, { kind: "trash", id: "missing" }),
     ).rejects.toMatchObject({ code: "save_not_found" });
   });
 

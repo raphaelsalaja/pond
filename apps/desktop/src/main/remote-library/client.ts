@@ -4,6 +4,7 @@ import {
   ApiEnqueueResultSchema,
   ApiErrorBodySchema,
   ApiErrorSchema,
+  ApiFolderSchema,
   ApiJsonSchema,
   ApiLibraryInfoSchema,
   ApiSaveSchema,
@@ -18,6 +19,8 @@ import {
   REMOTE_SERVER_DEFAULT_PORT,
 } from "../../shared/remote-library-contracts";
 import type {
+  RemoteEdit,
+  RemoteFolder,
   RemoteSave,
   RemoteSavesPage,
   RemoteServer,
@@ -94,6 +97,35 @@ export interface RemoteThumbnail {
 }
 
 const SaveListSchema = z.array(ApiSaveSchema);
+const FolderListSchema = z.array(ApiFolderSchema);
+
+/** The route and body for an edit; the server checks the body against its own schema. */
+function editRequest(libraryId: string, edit: RemoteEdit) {
+  const one = { libraryId, ids: [edit.id] };
+  switch (edit.kind) {
+    case "folders":
+      return {
+        path: "/saves/folders",
+        body: { ...one, add: edit.add, remove: edit.remove },
+      };
+    case "trash":
+      return { path: "/saves/trash", body: one };
+    case "restore":
+      return { path: "/saves/restore", body: one };
+    case "rating":
+      return { path: "/saves/rating", body: { ...one, rating: edit.rating } };
+    case "favorite":
+      return {
+        path: "/saves/favorite",
+        body: { ...one, favorite: edit.favorite },
+      };
+    case "note":
+      return {
+        path: "/saves/note",
+        body: { libraryId, id: edit.id, note: edit.note },
+      };
+  }
+}
 const SaveListMetaSchema = z.object({ hasMore: z.boolean() });
 
 function failureMessage(status: number, code: string | undefined): string {
@@ -295,7 +327,29 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
     });
   }
 
-  return { info, list, search, text, thumbnail, enqueue, save, editTags };
+  /** Files, trashes, restores, rates, favorites or annotates one Save in the Library the window connected to. */
+  async function edit(libraryId: string, change: RemoteEdit): Promise<void> {
+    const { path, body } = editRequest(libraryId, change);
+    await json(path, ApiEditResultSchema, { method: "POST", body });
+  }
+
+  async function folders(): Promise<Array<RemoteFolder>> {
+    const { data } = await json("/library/folders", FolderListSchema);
+    return data;
+  }
+
+  return {
+    info,
+    list,
+    search,
+    text,
+    thumbnail,
+    enqueue,
+    save,
+    editTags,
+    edit,
+    folders,
+  };
 }
 
 export type RemoteLibraryClient = ReturnType<typeof createRemoteLibraryClient>;

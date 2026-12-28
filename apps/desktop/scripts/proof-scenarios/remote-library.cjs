@@ -1,4 +1,4 @@
-/** Starts `Pond --server` over the proof Library in its own app data, then connects to it from Library > Connect to Server, browses, tags a Save and saves a link. */
+/** Starts `Pond --server` over the proof Library in its own app data, then connects to it from Library > Connect to Server, browses, organizes a Save and saves a link. */
 const { spawn } = require("node:child_process");
 const { mkdtempSync, rmSync } = require("node:fs");
 const { tmpdir } = require("node:os");
@@ -45,14 +45,18 @@ async function serverSaves(port) {
   }
 }
 
-/** Every tag the server holds, read from its API and not from the window. */
-async function serverTags(port) {
+/** The server's live Saves, read from its API and not from the window. */
+async function serverSavesList(port) {
   const response = await fetch(
     `http://127.0.0.1:${port}/api/v2/saves/get?limit=50`,
     { headers: { authorization: `Bearer ${TOKEN}` } },
   );
-  const body = await response.json();
-  return [...new Set(body.data.flatMap((save) => save.tags))];
+  return (await response.json()).data;
+}
+
+async function serverTags(port) {
+  const saves = await serverSavesList(port);
+  return [...new Set(saves.flatMap((save) => save.tags))];
 }
 
 function connectItem() {
@@ -146,6 +150,70 @@ exports.run = async (ctx) => {
   await ctx.wait(400);
   await ctx.shot("04-tagged", on);
 
+  const press = (selector) =>
+    ctx.eval(
+      `document.querySelector(${JSON.stringify(`[aria-label="Save Details"] ${selector}`)}).click()`,
+      on,
+    );
+  const tagged = async () =>
+    (await serverSavesList(port)).find((save) =>
+      save.tags.includes("reference"),
+    );
+  await press('[role="radio"][aria-label="4 Stars"]');
+  await ctx.waitFor(async () => (await tagged()).rating === 4, 10_000);
+  await press('button[aria-pressed="false"]:not([data-tone])');
+  await ctx.waitFor(async () => (await tagged()).favorite, 10_000);
+  const filed = (await tagged()).folderIds.length;
+  await press('button[data-tone="suggested"]');
+  await ctx.waitFor(
+    async () => (await tagged()).folderIds.length === filed + 1,
+    10_000,
+  );
+  await ctx.eval(
+    `(() => {
+      const note = document.querySelector('textarea[aria-label="Note"]');
+      note.focus();
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(note, "Use for the cover");
+      note.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`,
+    on,
+  );
+  await ctx.wait(200);
+  /** An offscreen window holds no focus, so the field is told it lost it. */
+  await ctx.eval(
+    `document.querySelector('textarea[aria-label="Note"]').dispatchEvent(new FocusEvent("focusout", { bubbles: true }))`,
+    on,
+  );
+  await ctx.waitFor(
+    async () => (await tagged()).note === "Use for the cover",
+    10_000,
+  );
+  await ctx.wait(400);
+  await ctx.shot("05-organized", on);
+
+  const { id } = await tagged();
+  await ctx.eval(
+    `[...document.querySelectorAll('[aria-label="Save Details"] button')].find((b) => b.textContent === "Move to Trash").click()`,
+    on,
+  );
+  await ctx.waitFor(
+    async () => !(await serverSavesList(port)).some((save) => save.id === id),
+    10_000,
+  );
+  await ctx.waitFor('[role="status"] button', 10_000, on);
+  await ctx.wait(400);
+  await ctx.shot("06-trashed", on);
+
+  await ctx.eval(
+    `document.querySelector('[role="status"] button').click()`,
+    on,
+  );
+  await ctx.waitFor(
+    async () => (await serverSavesList(port)).some((save) => save.id === id),
+    10_000,
+  );
+  await ctx.waitFor('[aria-label="Save Details"]', 10_000, on);
+
   await ctx.eval(
     `(() => {
       const input = document.querySelector('input[aria-label="Link to Save"]');
@@ -164,5 +232,5 @@ exports.run = async (ctx) => {
     20_000,
   );
   await ctx.wait(600);
-  await ctx.shot("05-saved", on);
+  await ctx.shot("07-saved", on);
 };

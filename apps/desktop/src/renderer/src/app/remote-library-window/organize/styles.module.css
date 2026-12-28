@@ -1,0 +1,38 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-lg);
+  align-self: stretch;
+}
+
+.row {
+  display: flex;
+  gap: var(--ds-space-lg);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-sm);
+}
+
+.label {
+  margin: 0;
+  font-size: var(--ds-text-mini);
+  font-weight: var(--ds-weight-medium);
+  line-height: var(--ds-leading-mini);
+  color: var(--ds-foreground-tertiary);
+}
+
+.error {
+  margin: 0;
+  font-size: var(--ds-text-small);
+  line-height: var(--ds-leading-small);
+  color: var(--ds-danger-foreground);
+}
+
+.trash {
+  align-self: flex-start;
+}

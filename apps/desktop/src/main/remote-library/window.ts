@@ -4,6 +4,7 @@ import { messages } from "../../shared/i18n";
 import {
   REMOTE_LIBRARY_IPC,
   RemoteConnectInputSchema,
+  RemoteEditInputSchema,
   RemoteEditTagsInputSchema,
   RemoteEnqueueInputSchema,
   RemotePageInputSchema,
@@ -81,6 +82,14 @@ function registerHandlers(): void {
   safeHandle(REMOTE_LIBRARY_IPC.editTags, (event, raw) => {
     fromWindow(event);
     return session.editTags(RemoteEditTagsInputSchema.parse(raw));
+  });
+  safeHandle(REMOTE_LIBRARY_IPC.edit, (event, raw) => {
+    fromWindow(event);
+    return session.edit(RemoteEditInputSchema.parse(raw));
+  });
+  safeHandle(REMOTE_LIBRARY_IPC.folders, (event) => {
+    fromWindow(event);
+    return session.folders();
   });
   safeHandle(REMOTE_LIBRARY_IPC.openUrl, async (event, raw) => {
     fromWindow(event);
