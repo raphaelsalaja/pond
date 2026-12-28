@@ -44,11 +44,12 @@ import {
 } from "./embedding-input";
 import { patchTouchesEnrichment } from "./enrichment-fields";
 import { writeEnrichmentSidecar } from "./enrichment-sidecar";
+import { withFileLock } from "./file-lock";
 import {
   replaceFolderMemberships,
   writeFolderMemberships,
 } from "./folder-transaction";
-import { LibraryTakenError } from "./library-holder";
+import { LibraryTakenError, writeLockFile } from "./library-holder";
 import { createMutationQueue } from "./mutation-queue";
 import {
   liftOrphans,
@@ -222,6 +223,25 @@ function withoutLockedText(db: Db, tx: Transaction): Array<Transaction> {
   return Object.keys(patch).length > 0 ? [{ ...tx, patch }] : [];
 }
 
+/** A long bulk edit keeps the write lock fresh, so the process taking the Library doesn't read it as abandoned. */
+const WRITE_LOCK_HEARTBEAT_MS = 5000;
+
+/**
+ * A process that only visits a Library writes its files with the Library's write lock held.
+ * The process that takes the Library waits for that lock before it undoes the visitor's
+ * write, so no file lands after the undo. The process that keeps a Library needs no lock.
+ */
+async function whileWriting<T>(write: () => Promise<T>): Promise<T> {
+  const guest = guestLibrary.getStore();
+  if (!guest?.lost) return write();
+  const result = await withFileLock(writeLockFile(guest.paths), write, {
+    heartbeatMs: WRITE_LOCK_HEARTBEAT_MS,
+  });
+  /** Only the process that took the Library holds this lock for long. */
+  if (!result.locked) throw new LibraryTakenError();
+  return result.value;
+}
+
 async function executeSerializedBatch(
   txs: Array<Transaction>,
   opts: ExecuteOptions = {},
@@ -248,64 +268,66 @@ async function executeSerializedBatch(
   let organizationReloads: Array<SyncAction> = [];
   let tagReloads: Array<SyncAction> = [];
 
-  const actions = await runRecoverableBatch({
-    root,
-    batchId,
-    transactions: withBatch,
-    async applyDisk(transaction) {
-      if (libraryRoot() !== root) {
-        throw new Error("The active library changed during a write.");
-      }
-      /** Pond took this Library and has undone this write's files, so writing more would leave them changed with no journal to undo them. */
-      if (guestLibrary.getStore()?.lost?.()) throw new LibraryTakenError();
-      await applyToDisk(transaction);
-    },
-    afterCleanup: () => {
-      raw
-        .prepare("DELETE FROM mutation_commits WHERE batch_id = ?")
-        .run(batchId);
-    },
-    onCleanupError: (error) =>
-      log.warn("[pond executor] journal cleanup deferred", error),
-    /** Takes the write lock first, so `tags.json` can't fall behind a commit from another Pond process. */
-    commitIndex: () =>
-      raw
-        .transaction(() => {
-          /** Checked with the write lock held: the app waited, then took this Library, and now owns its files. */
-          if (guestLibrary.getStore()?.lost?.()) {
-            throw new LibraryTakenError();
-          }
-          /** This batch rewrites these files from the index, which would drop another Mac's edit that isn't applied yet. */
-          if (editsOrganization) {
-            organizationReloads = reloadOrganizationBundle(
-              db,
-              root,
-              "library-scan",
-            );
-          }
-          if (editsTags) {
-            tagReloads = reloadTagsWithActions(db, root, "library-scan");
-          }
-          const statements = prepareSaveStatements(db);
-          const applied = withBatch.map((tx) => {
-            const checked = withStaleEmbeddingCleared(statements, tx);
-            applyToIndex(db, statements, checked);
-            return checked;
-          });
-          const out = recordSyncActions(db, batchId, applied);
-          opts.alongside?.(raw);
-          if (editsOrganization) {
-            if (organizationReloads.length > 0) liftOrphans(db);
-            writeOrganizationBundle(db, root);
-          }
-          if (editsTags) writeTagsBundle(db, root);
-          raw
-            .prepare("INSERT INTO mutation_commits (batch_id) VALUES (?)")
-            .run(batchId);
-          return out;
-        })
-        .immediate(),
-  }).catch((cause: unknown) => {
+  const actions = await whileWriting(() =>
+    runRecoverableBatch({
+      root,
+      batchId,
+      transactions: withBatch,
+      async applyDisk(transaction) {
+        if (libraryRoot() !== root) {
+          throw new Error("The active library changed during a write.");
+        }
+        /** Pond took this Library and has undone this write's files, so writing more would leave them changed with no journal to undo them. */
+        if (guestLibrary.getStore()?.lost?.()) throw new LibraryTakenError();
+        await applyToDisk(transaction);
+      },
+      afterCleanup: () => {
+        raw
+          .prepare("DELETE FROM mutation_commits WHERE batch_id = ?")
+          .run(batchId);
+      },
+      onCleanupError: (error) =>
+        log.warn("[pond executor] journal cleanup deferred", error),
+      /** Takes the write lock first, so `tags.json` can't fall behind a commit from another Pond process. */
+      commitIndex: () =>
+        raw
+          .transaction(() => {
+            /** Checked with the write lock held: the app waited, then took this Library, and now owns its files. */
+            if (guestLibrary.getStore()?.lost?.()) {
+              throw new LibraryTakenError();
+            }
+            /** This batch rewrites these files from the index, which would drop another Mac's edit that isn't applied yet. */
+            if (editsOrganization) {
+              organizationReloads = reloadOrganizationBundle(
+                db,
+                root,
+                "library-scan",
+              );
+            }
+            if (editsTags) {
+              tagReloads = reloadTagsWithActions(db, root, "library-scan");
+            }
+            const statements = prepareSaveStatements(db);
+            const applied = withBatch.map((tx) => {
+              const checked = withStaleEmbeddingCleared(statements, tx);
+              applyToIndex(db, statements, checked);
+              return checked;
+            });
+            const out = recordSyncActions(db, batchId, applied);
+            opts.alongside?.(raw);
+            if (editsOrganization) {
+              if (organizationReloads.length > 0) liftOrphans(db);
+              writeOrganizationBundle(db, root);
+            }
+            if (editsTags) writeTagsBundle(db, root);
+            raw
+              .prepare("INSERT INTO mutation_commits (batch_id) VALUES (?)")
+              .run(batchId);
+            return out;
+          })
+          .immediate(),
+    }),
+  ).catch((cause: unknown) => {
     if (editsOrganization) organizationFile.forget(db, root);
     if (editsTags) forgetTagsText(db, root);
     /** After a takeover the journal is Pond's to undo, so its absence here is no reason to refuse later edits. */

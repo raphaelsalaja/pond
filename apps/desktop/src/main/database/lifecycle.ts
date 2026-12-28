@@ -4,8 +4,9 @@ import log from "electron-log/main.js";
 import { recoverBatchJournal } from "../core/batch-journal";
 import { syncDeletedSources } from "../core/deleted-sources-bundle";
 import { dismissalsFile, readDismissals } from "../core/duplicates/dismissals";
+import { withFileLock } from "../core/file-lock";
 import { backfillFontActivationIndex } from "../core/font-activation";
-import { holderFile, holdLibrary } from "../core/library-holder";
+import { holderFile, holdLibrary, writeLockFile } from "../core/library-holder";
 import type { LibraryHost } from "../core/library-holder";
 import { hydrateOrganizationBundle } from "../core/organization-bundle";
 import { syncSeparateRelations } from "../core/relations/save-relations";
@@ -56,6 +57,9 @@ const HOLDER_WAIT_MS = 15_000;
 
 let host: LibraryHost = "agent";
 let holderWaitMs = HOLDER_WAIT_MS;
+/** How long the app waits for the holder it took the Library from to finish the file it is writing. The app must open even if that write hangs. */
+const TAKEN_WRITE_WAIT_MS = 10_000;
+let takenWriteWaitMs = TAKEN_WRITE_WAIT_MS;
 let releaseHolder: (() => void) | null = null;
 
 /**
@@ -66,9 +70,11 @@ let releaseHolder: (() => void) | null = null;
 export function setLibraryHost(
   value: LibraryHost,
   waitMs = HOLDER_WAIT_MS,
+  writeWaitMs = TAKEN_WRITE_WAIT_MS,
 ): void {
   host = value;
   holderWaitMs = waitMs;
+  takenWriteWaitMs = writeWaitMs;
 }
 
 let exitListener = false;
@@ -160,6 +166,21 @@ export async function openLibraryIndex(
  * The holder may be undoing the same write itself, so a failure here is left for the next open.
  */
 async function recoverTakenLibrary(
+  paths: PondPaths,
+  sqlite: Database.Database,
+): Promise<void> {
+  /** The holder writes its files with this lock held, so a file it is writing now lands before the undo, not after. */
+  const undone = await withFileLock(
+    writeLockFile(paths),
+    () => undoTakenWrite(paths, sqlite),
+    { waitMs: takenWriteWaitMs },
+  );
+  if (undone.locked) return;
+  log.warn("[pond db] the taken Library's holder is still writing");
+  await undoTakenWrite(paths, sqlite);
+}
+
+async function undoTakenWrite(
   paths: PondPaths,
   sqlite: Database.Database,
 ): Promise<void> {
