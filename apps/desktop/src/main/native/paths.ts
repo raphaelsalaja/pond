@@ -10,6 +10,9 @@ const WINDOWS_SID = /^S-\d+(?:-\d+)+$/;
 export const WINDOWS_SID_LOOKUP_TIMEOUT_MS = 3000;
 const execFileAsync = promisify(execFile);
 
+/** Where a native host keeps saves sent while Pond is closed; `pond-native-host.c` repeats it. */
+const QUEUED_SAVES_DIR = "queued-saves";
+
 export type WindowsSidLoader = () => Promise<string>;
 
 export function parseWindowsUserSid(output: string): string {
@@ -88,6 +91,16 @@ export function safariSocketPath(home: string = homedir()): string {
   );
 }
 
+/** Where the Safari handler keeps saves sent while Pond is closed; keep in lockstep with `SafariWebExtensionHandler.swift`. */
+export function safariQueuedSavesPath(home: string = homedir()): string {
+  return posix.join(
+    home,
+    "Library/Group Containers",
+    SAFARI_APP_GROUP,
+    QUEUED_SAVES_DIR,
+  );
+}
+
 /** Share extension drop folder; keep in lockstep with `PondSocket.swift`. */
 export function shareInboxPath(home: string = homedir()): string {
   return posix.join(
@@ -154,9 +167,6 @@ export async function nativeSocketPath(
   }
   return posix.join(home, "Library/Application Support/Pond", "native.sock");
 }
-
-/** Where the native host keeps saves sent while Pond is closed; `pond-native-host.c` repeats it. */
-const QUEUED_SAVES_DIR = "queued-saves";
 
 /**
  * The folder the native host fills while Pond is closed. Linux keeps it in the config

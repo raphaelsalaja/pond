@@ -73,7 +73,11 @@ import {
 } from "./library-services";
 import { openAppGroupContainer } from "./native/app-group";
 import { writeNativeHostManifests } from "./native/manifests";
-import { queuedSavesPath, safariSocketPath } from "./native/paths";
+import {
+  queuedSavesPath,
+  safariQueuedSavesPath,
+  safariSocketPath,
+} from "./native/paths";
 import { watchQueuedSaves } from "./native/queued-saves";
 import { startNativeServer, stopNativeServer } from "./native/server";
 import { libraryRoot, resolvePaths } from "./paths";
@@ -86,7 +90,7 @@ const SERVER_CLOSE_MS = 3000;
 
 let nativeServer: NetServer | null = null;
 let safariServer: NetServer | null = null;
-let stopQueuedSaves: (() => void) | null = null;
+const stopQueuedSaves: Array<() => void> = [];
 
 export async function startBackgroundServices(
   rendererReady: Promise<void>,
@@ -145,15 +149,9 @@ export async function startBackgroundServices(
       log.warn("[pond] capture recovery failed", cause),
     );
   /** Saves the browser extension sent while Pond was closed. */
-  void watchQueuedSaves(queuedSavesPath(), async (draft) => {
-    await captures.accept(draft);
-  })
-    .then((stop) => {
-      stopQueuedSaves = stop;
-    })
-    .catch((cause: unknown) =>
-      log.warn("[pond] queued saves failed to start", cause),
-    );
+  takeQueuedSaves(queuedSavesPath());
+  /** Safari's handler can only write inside the App Group container, which `startNativeServers` has asked for by now. */
+  if (safariServer) takeQueuedSaves(safariQueuedSavesPath());
   void startAutoImport().catch((cause: unknown) =>
     log.warn("[pond] auto-import failed to start", cause),
   );
@@ -170,6 +168,18 @@ export async function startBackgroundServices(
     );
 
   subscribeToSyncStatus((status) => broadcast(IPC.syncStatus, status));
+}
+
+function takeQueuedSaves(folder: string): void {
+  void watchQueuedSaves(folder, async (draft) => {
+    await captures.accept(draft);
+  })
+    .then((stop) => {
+      stopQueuedSaves.push(stop);
+    })
+    .catch((cause: unknown) =>
+      log.warn("[pond] queued saves failed to start", folder, cause),
+    );
 }
 
 async function startHttpServer(): Promise<void> {
@@ -361,8 +371,7 @@ export async function stopBackgroundServices(
     );
     nativeServer = null;
     safariServer = null;
-    stopQueuedSaves?.();
-    stopQueuedSaves = null;
+    for (const stop of stopQueuedSaves.splice(0)) stop();
   } catch (error) {
     log.warn("[pond] native host close failed", error);
   }

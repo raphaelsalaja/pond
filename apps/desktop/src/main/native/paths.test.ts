@@ -5,6 +5,7 @@ import {
   nativeSocketPath,
   parseWindowsUserSid,
   queuedSavesPath,
+  safariQueuedSavesPath,
   safariSocketPath,
   WINDOWS_SID_LOOKUP_TIMEOUT_MS,
   windowsNativePipePath,
@@ -228,6 +229,12 @@ describe("queuedSavesPath", () => {
         String.raw`C:\Users\ada`,
       ),
     ).toBe(String.raw`C:\Users\ada\AppData\Roaming\Pond\queued-saves`);
+  });
+
+  it("keeps Safari's queue in the App Group container its handler can reach", () => {
+    expect(safariQueuedSavesPath("/Users/ada")).toBe(
+      "/Users/ada/Library/Group Containers/7VFLYD5292.so.pond/queued-saves",
+    );
   });
 
   it("keeps a sandbox off the installed app's queue", () => {
