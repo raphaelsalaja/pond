@@ -6,9 +6,16 @@ import {
   gatewayCreator,
   offeredProviders,
   providerGroup,
+  providerKeywords,
 } from "./assistant";
 
 describe("Assistant model policy", () => {
+  it("finds a provider by its model family as well as its company", () => {
+    expect(providerKeywords("xai")).toContain("Grok");
+    expect(providerKeywords("anthropic")).toContain("Claude");
+    expect(providerKeywords("gemini")).toContain("gemini");
+  });
+
   it("uses unique provider records with explicit capabilities", () => {
     expect(new Set(ASSISTANT_MODELS.map((model) => model.id)).size).toBe(
       ASSISTANT_MODELS.length,
