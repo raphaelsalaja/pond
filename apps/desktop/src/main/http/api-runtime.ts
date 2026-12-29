@@ -7,6 +7,7 @@ import {
   libraryHandle,
   readLibrary,
 } from "../core/library-handle";
+import type { LibraryHandle } from "../core/library-handle";
 import { readAgentPrefs } from "../core/prefs";
 import { libraryHost } from "../database/lifecycle";
 import { getDb } from "../db";
@@ -15,6 +16,7 @@ import { bulkQueries } from "../ipc/queries/bulk";
 import { foldersQueries } from "../ipc/queries/folders";
 import { PondError } from "../lib/pond-error";
 import { resolvePaths } from "../paths";
+import type { PondPaths } from "../paths";
 
 export type FolderAssignment = {
   saveIds: Array<string>;
@@ -48,30 +50,54 @@ function mismatch(): PondError {
 }
 
 /**
- * Reads or edits a Library the window doesn't have open, for a request that names it.
- * The switches under Settings > Connected Apps decide which Libraries can be reached this
- * way, as they do for connected apps. A server serves the one Library it was started on.
+ * Which Libraries a request may reach while they aren't open. The only place that decides
+ * it: today the per-Library switches under Settings, Model Context Protocol, as for
+ * connected apps. Giving the Local API switches or a default of its own changes this alone.
  */
-export async function visitLibrary<T>(
+async function closedLibraryAccess(
+  id: string,
+): Promise<Record<LibraryUse, boolean>> {
+  const access = libraryAccess(await readAgentPrefs(), id);
+  return { read: access.search, edit: access.edit };
+}
+
+/**
+ * Finds a Library the window doesn't have open and checks that a request may use it.
+ * A server serves the one Library it was started on.
+ */
+async function visitableLibrary(
   id: string,
   use: LibraryUse,
-  run: () => Promise<T>,
-  waitMs = HOLDER_WAIT_MS,
-): Promise<T> {
-  if (libraryHost() !== "app") throw mismatch();
-  const paths = resolvePaths();
+  paths: PondPaths,
+): Promise<LibraryHandle> {
+  if (libraryHost() !== "app") {
+    throw new PondError(
+      "library_mismatch",
+      "This Pond serves one Library, and the request names another.",
+    );
+  }
   const matches = (await knownLibraries(paths)).filter(
     (library) => library.id === id,
   );
   const [library] = matches;
-  if (!library || matches.length > 1) throw mismatch();
-  const access = libraryAccess(await readAgentPrefs(), id);
-  if (!(use === "edit" ? access.edit : access.search)) {
+  if (!library) {
+    throw new PondError(
+      "library_not_found",
+      "No Library in Pond has this id. List them with `pond libraries list`, or GET /library/recent, and pass one's id.",
+    );
+  }
+  if (matches.length > 1) {
+    throw new PondError(
+      "library_not_found",
+      "More than one Library in Pond has this id, so it names no single one. Select the Library you mean in Pond and leave the id out.",
+    );
+  }
+  if (!(await closedLibraryAccess(id))[use]) {
     throw new PondError(
       "forbidden",
       use === "edit"
-        ? "Edit Library is off for this Library. Turn it on in Settings > Connected Apps."
-        : "Search Library is off for this Library. Turn it on in Settings > Connected Apps.",
+        ? "Edit Library is off for this Library. Turn it on in Pond Settings, Model Context Protocol."
+        : "Search Library is off for this Library. Turn it on in Pond Settings, Model Context Protocol.",
     );
   }
   if (!library.available || !isLibraryIndexed(paths, id)) {
@@ -82,17 +108,52 @@ export async function visitLibrary<T>(
         : "This Library isn't on this computer.",
     );
   }
-  const handle = libraryHandle(paths.appData, library.path, id, library.name);
-  const result =
-    use === "edit"
-      ? /** The app only visits: it lets go after the edit, as an agent does. */
-        await editLibrary(handle, { host: "agent", waitMs }, run)
-      : await readLibrary(handle, run);
+  return libraryHandle(paths.appData, library.path, id, library.name);
+}
+
+/** Reads or edits a Library the window doesn't have open, for a request that names it. */
+export async function visitLibrary<T>(
+  id: string,
+  use: LibraryUse,
+  run: () => Promise<T>,
+  waitMs = HOLDER_WAIT_MS,
+): Promise<T> {
+  /** Read here: inside the visit, the paths are the visited Library's. */
+  const paths = resolvePaths();
+  const handle = await visitableLibrary(id, use, paths);
+  /**
+   * The app only visits: it lets go after the edit, as an agent does. The wait for the hold
+   * can be seconds, so what allowed the edit is checked again once the Library is held.
+   */
+  const edit = (wait: number) =>
+    editLibrary(handle, { host: "agent", waitMs: wait }, async () => {
+      const current = await visitableLibrary(id, use, paths);
+      if (current.paths.libraryRoot !== handle.paths.libraryRoot) {
+        throw new PondError(
+          "library_unavailable",
+          "This Library moved. Run the request again.",
+        );
+      }
+      return run();
+    });
+  let result = use === "edit" ? await edit(0) : await readLibrary(handle, run);
+  /** An agent's edit ends in moments, so waiting helps. A server keeps its Library. */
+  if (!result.ok && result.reason === "held" && result.by.host === "agent") {
+    result = await edit(waitMs);
+  }
   if (result.ok) return result.value;
   if (result.reason === "stale" || result.reason === "unavailable") {
     throw new PondError(
       "library_unavailable",
       "This Library changed on another computer. Open it in Pond on this computer, then run the request again.",
+    );
+  }
+  if (result.reason === "held" && result.by.host !== "agent") {
+    throw new PondError(
+      "library_held",
+      result.by.host === "server"
+        ? `A Pond server (process ${result.by.pid}) has this Library open and keeps it, so running this again won't help. Stop that server, or send the change through it.`
+        : `Pond (process ${result.by.pid}) has this Library open and keeps it, so running this again won't help. Select this Library in Pond and leave the id out.`,
     );
   }
   throw new PondError(
@@ -121,7 +182,7 @@ export const apiRuntime: ApiRuntime = {
  * else by visiting it. Rejects a Library this runtime can't visit.
  */
 export function inLibrary<T>(
-  runtime: ApiRuntime,
+  runtime: Pick<ApiRuntime, "libraryId" | "visit">,
   requested: string | undefined,
   use: LibraryUse,
   run: () => Promise<T>,
