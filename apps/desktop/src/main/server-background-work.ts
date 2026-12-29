@@ -3,6 +3,7 @@ import log from "electron-log/main.js";
 export interface ServerBackgroundDeps {
   applySavedProxy: () => Promise<void>;
   openIndex: () => Promise<void>;
+  reportStatus: (mayFetch: boolean) => Promise<void>;
   watchLibraryFolder: () => void;
   recordLibrary: () => Promise<void>;
   startQueue: () => void;
@@ -24,6 +25,12 @@ export async function startServerBackgroundWork(
       log.warn("[pond server] couldn't apply the saved proxy", cause),
     );
   await deps.openIndex();
+  /** Read before the queue starts, so the line counts what was waiting when the server came up. */
+  await deps
+    .reportStatus(options.fetch)
+    .catch((cause: unknown) =>
+      log.warn("[pond server] couldn't read the Library's status", cause),
+    );
   deps.watchLibraryFolder();
   await deps
     .recordLibrary()

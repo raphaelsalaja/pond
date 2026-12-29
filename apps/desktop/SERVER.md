@@ -24,7 +24,10 @@ Pond server is serving /srv/pond/library.pond
 API: http://127.0.0.1:41620/api/v2/
 Token: created in /home/pond/.config/Pond/server-token
 Scheduled fetching: on, following the Library's schedule
+Library: Open in Pond server · This Mac fetches · 2 Saves waiting
 ```
+
+The `Library:` line is the Library's status when the server came up: who has it open on this computer, whether this computer fetches for it, and how many Saves are waiting. A waiting Save is a link or file another device left in the Library's `requests` folder, or a Save this computer began and hasn't finished fetching. The server makes and finishes them once it is up.
 
 Stop it with Ctrl-C or `SIGTERM`; it flushes the Library the way quitting the app does.
 
