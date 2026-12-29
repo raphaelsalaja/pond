@@ -18,6 +18,12 @@ import { isLibraryBackup } from "../../core/library-backup";
 import { updateLibraryIdentity } from "../../core/library-identity";
 import { relocateLibrary } from "../../core/library-ops";
 import {
+  listLibraryStatus,
+  readClosedLibraryStatus,
+  readOpenLibraryStatus,
+} from "../../core/open-library-status";
+import { getPrefs } from "../../core/prefs";
+import {
   listRecentLibraries,
   removeRecentLibrary,
   setRecentLibraryIcon,
@@ -25,7 +31,7 @@ import {
 import { LibraryMetadataError, readLibraryId } from "../../lib/library-id";
 import { readLibraryPointer } from "../../lib/library-pointer";
 import { isSamePath } from "../../lib/path-identity";
-import { libraryRoot as libraryRootDir } from "../../paths";
+import { libraryRoot as libraryRootDir, resolvePaths } from "../../paths";
 import { recentLibrariesFile } from "./library-location-paths";
 import {
   announceLibraryOpening,
@@ -107,6 +113,19 @@ async function pickLibraryImage() {
 export const libraryLocationOpenQueries = {
   async "library.recent"() {
     return listRecentLibraries(recentLibrariesFile(), libraryRootDir());
+  },
+
+  async "library.status"(): Promise<QueryResult<"library.status">> {
+    const { indexesDir } = resolvePaths();
+    return listLibraryStatus(
+      await listRecentLibraries(recentLibrariesFile(), libraryRootDir()),
+      {
+        fetches: async () => (await getPrefs()).system.fetchOnThisDevice,
+        open: () => readOpenLibraryStatus(),
+        closed: (root, fetches) =>
+          readClosedLibraryStatus(root, indexesDir, fetches),
+      },
+    );
   },
 
   async "library.identity.pickIcon"(): Promise<

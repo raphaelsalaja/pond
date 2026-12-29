@@ -10,6 +10,7 @@ import { LibrarySettings } from ".";
 
 let libraryInfo: QueryResult<"library.info">;
 let renamed: PromiseWithResolvers<QueryInput<"library.rename">>;
+let libraryStatus: QueryResult<"library.status">;
 
 describe("library settings", () => {
   let host: HTMLDivElement;
@@ -24,10 +25,19 @@ describe("library settings", () => {
       accent: "#008FFF",
     };
     renamed = Promise.withResolvers();
+    libraryStatus = [
+      {
+        path: "/Users/rafa/My Pond.pond",
+        name: "My Pond",
+        active: true,
+        line: "Open in Pond · This Mac fetches · 2 Saves waiting",
+      },
+    ];
     bridge.use({
       query: {
         "library.info": () => libraryInfo,
         "library.recent": () => [],
+        "library.status": () => libraryStatus,
         "library.rename": (input) => {
           libraryInfo = { ...libraryInfo, name: input.name };
           renamed.resolve(input);
@@ -66,6 +76,14 @@ describe("library settings", () => {
     expect(host.querySelector('[aria-label="Choose Logo"]')).toBeNull();
   });
 
+  it("shows the open Library's status without repeating its name", async () => {
+    await vi.waitFor(() => {
+      expect(statusLines()).toEqual([
+        "Open in Pond · This Mac fetches · 2 Saves waiting",
+      ]);
+    });
+  });
+
   it("renames the library from the Customize dialog", async () => {
     await act(async () => customizeButton().click());
     const dialog = await vi.waitFor(() => {
@@ -97,4 +115,10 @@ function customizeButton(): HTMLButtonElement {
   );
   if (!button) throw new Error("Missing Customize button");
   return button;
+}
+
+function statusLines(): Array<string> {
+  return [...document.querySelectorAll("#setting-library-status p")].map(
+    (line) => line.textContent ?? "",
+  );
 }

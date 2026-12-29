@@ -19,3 +19,8 @@
   font-size: var(--ds-text-small);
   color: var(--ds-danger-foreground);
 }
+
+.status-name {
+  margin-right: var(--ds-space-sm);
+  color: var(--ds-foreground-primary);
+}

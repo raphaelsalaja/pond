@@ -7,7 +7,7 @@ import { dismissalsFile, readDismissals } from "../core/duplicates/dismissals";
 import { withFileLock } from "../core/file-lock";
 import { backfillFontActivationIndex } from "../core/font-activation";
 import { holderFile, holdLibrary, writeLockFile } from "../core/library-holder";
-import type { LibraryHost } from "../core/library-holder";
+import type { LibraryHold, LibraryHost } from "../core/library-holder";
 import { hydrateOrganizationBundle } from "../core/organization-bundle";
 import { syncSeparateRelations } from "../core/relations/save-relations";
 import { trimSyncActions } from "../core/sync-actions-ring";
@@ -60,7 +60,14 @@ let holderWaitMs = HOLDER_WAIT_MS;
 /** How long the app waits for the holder it took the Library from to finish the file it is writing. The app must open even if that write hangs. */
 const TAKEN_WRITE_WAIT_MS = 10_000;
 let takenWriteWaitMs = TAKEN_WRITE_WAIT_MS;
-let releaseHolder: (() => void) | null = null;
+/** How often a host that keeps a Library checks that the Library is still its own. */
+const RETAKE_MS = 2000;
+
+type Held = Extract<LibraryHold, { held: true }>;
+/** The Library this process keeps, and its hold on it. */
+let kept: { paths: PondPaths; hold: Held } | null = null;
+let retakeTimer: NodeJS.Timeout | undefined;
+let retaking = false;
 
 /**
  * The app's window and `Pond --server` keep the Library they open, so every other
@@ -86,8 +93,78 @@ let exitListener = false;
 
 /** Lets go of the Library this process keeps. Quitting never reaches `closeDb`, and a holder file left behind would name a process that is gone. */
 export function releaseHeldLibrary(): void {
-  releaseHolder?.();
-  releaseHolder = null;
+  if (retakeTimer) clearInterval(retakeTimer);
+  retakeTimer = undefined;
+  kept?.hold.release();
+  kept = null;
+}
+
+async function retakeQuietly(): Promise<void> {
+  try {
+    await retakeLostLibrary();
+  } catch (error) {
+    log.warn("[pond db] taking the Library back failed", error);
+  }
+}
+
+type WriteScope = (run: () => Promise<void>) => Promise<void>;
+/** Runs work when no write of this process is under way. Until something writes, that is any time. */
+let writeScope: WriteScope = (run) => run();
+
+/** The executor gives its write queue, which this file can't import: the executor opens the Library through it. */
+export function setWriteScope(scope: WriteScope): void {
+  writeScope = scope;
+}
+
+/** Keeps `hold` until the Library closes, and watches for the day another host takes it. */
+function keepLibrary(paths: PondPaths, hold: Held): void {
+  kept = { paths, hold };
+  releaseOnExit();
+  retakeTimer ??= setInterval(() => void retakeQuietly(), RETAKE_MS);
+  retakeTimer.unref();
+}
+
+/**
+ * Another host that keeps Libraries can take this one while it is open here: the app
+ * opening the Library a server has, or the other way round. When that host closes it, this
+ * process still has it open, so it becomes the holder again. Otherwise the holder file
+ * would say nobody has the Library, and an agent would edit it under this process.
+ * Answers `elsewhere` while the other host still holds it.
+ */
+export async function retakeLostLibrary(): Promise<
+  "held" | "elsewhere" | "retaken"
+> {
+  const mine = kept;
+  const db = cachedPond;
+  if (retaking || !mine || !db || !mine.hold.lost()) return "held";
+  retaking = true;
+  try {
+    const hold = await holdLibrary(holderFile(mine.paths), host);
+    if (!hold.held) return "elsewhere";
+    if (kept !== mine || cachedPond !== db) {
+      /** The Library closed here while this waited. */
+      hold.release();
+      return "held";
+    }
+    /** The lost hold names nothing now; this closes what it kept open. */
+    mine.hold.release();
+    kept = { paths: mine.paths, hold };
+    log.info("[pond db] took the Library back", mine.paths.libraryId);
+    await writeScope(async () => {
+      if (!db.$raw.open) return;
+      await recoverBatchJournal(
+        mine.paths.libraryRoot,
+        (batchId) =>
+          db.$raw
+            .prepare("SELECT 1 FROM mutation_commits WHERE batch_id = ?")
+            .get(batchId) !== undefined,
+      );
+      db.$raw.exec("DELETE FROM mutation_commits");
+    });
+    return "retaken";
+  } finally {
+    retaking = false;
+  }
 }
 
 function releaseOnExit(): void {
@@ -236,10 +313,8 @@ async function openPondDb(): Promise<Db> {
     throw error;
   }
   if (hold.held) {
-    if (keeps) {
-      releaseHolder = hold.release;
-      releaseOnExit();
-    } else hold.release();
+    if (keeps) keepLibrary(paths, hold);
+    else hold.release();
   }
   cachedPond = opened.db;
   markStartup("index-open");

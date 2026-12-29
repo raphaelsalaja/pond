@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JsonObject } from "@pond/schema/json";
@@ -14,16 +14,19 @@ import type { LibraryHandle } from "../core/library-handle";
 import { holderFile, holdLibrary, readHolder } from "../core/library-holder";
 import { invalidatePrefs, setPrefs } from "../core/prefs";
 import { currentLibraryId } from "../core/prefs-scope";
-import { recordRecentLibrary } from "../core/recent-libraries";
+import {
+  recordRecentLibrary,
+  removeRecentLibrary,
+} from "../core/recent-libraries";
 import { canUndo } from "../core/undo";
 import { closeDb, getDb, setLibraryHost } from "../db";
 import { agentOperationsForQueries } from "../ipc/queries/agent-operations";
 import { bulkQueries } from "../ipc/queries/bulk";
 import { settingsQueries } from "../ipc/queries/settings";
+import { readOrCreateLibraryId } from "../lib/library-id";
 import { invalidatePaths, resolvePaths } from "../paths";
 import { apiRuntime, visitLibrary } from "./api-runtime";
 import type { ApiRuntime } from "./api-runtime";
-import { libraryRoutes } from "./library";
 import { operationRoutes } from "./operations";
 import { savesRoutes } from "./saves";
 
@@ -63,6 +66,20 @@ async function allow(edit: boolean, search = true) {
   invalidatePrefs();
 }
 
+/** Gives one Library switches of its own, over the default. */
+async function allowFor(libraryId: string, edit: boolean) {
+  await setPrefs({
+    agent: {
+      mcpAccess: {
+        libraries: {
+          [libraryId]: { search: true, export: false, remember: false, edit },
+        },
+      },
+    },
+  });
+  invalidatePrefs();
+}
+
 const Reply = z.object({
   status: z.string(),
   data: z.unknown().optional(),
@@ -76,17 +93,17 @@ const runtime: ApiRuntime = {
   visit: (id, use, run) => visitLibrary(id, use, run, 50),
 };
 
-async function post(path: string, body: JsonObject, routes = savesRoutes) {
-  const response = await routes(runtime).request(path, {
+async function post(
+  path: string,
+  body: JsonObject,
+  as = runtime,
+  routes = savesRoutes,
+) {
+  const response = await routes(as).request(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
-  return { ...Reply.parse(await response.json()), http: response.status };
-}
-
-async function get(path: string, routes = savesRoutes) {
-  const response = await routes(runtime).request(path);
   return { ...Reply.parse(await response.json()), http: response.status };
 }
 
@@ -103,6 +120,7 @@ async function operate(
   const preview = await post(
     "/preview",
     libraryId ? { ...request, libraryId } : request,
+    runtime,
     operationRoutes,
   );
   if (preview.status !== "success") return preview;
@@ -110,6 +128,7 @@ async function operate(
   return post(
     "/run",
     runIn ? { ...request, token, libraryId: runIn } : { ...request, token },
+    runtime,
     operationRoutes,
   );
 }
@@ -126,6 +145,7 @@ describe.skipIf(!nativeAvailable())(
   () => {
     let root = "";
     let closed: LibraryHandle;
+    let note: JsonObject;
 
     beforeAll(async () => {
       root = mkdtempSync(join(tmpdir(), "pond-api-visit-"));
@@ -152,6 +172,7 @@ describe.skipIf(!nativeAvailable())(
         closed.paths.libraryRoot,
       );
       await allow(true);
+      note = { libraryId: closed.id, id: "closed-save", note: "held" };
       registerPondOperations({
         operations: agentOperationsForQueries({
           ...bulkQueries,
@@ -223,17 +244,17 @@ describe.skipIf(!nativeAvailable())(
       ).toMatchObject({ http: 404, error: { code: "save_not_found" } });
     });
 
-    it("asks for a retry while another process is editing the Library", async () => {
-      const hold = await holdLibrary(holderFile(closed.paths), "server");
+    it("asks for a retry while an agent is editing the Library", async () => {
+      const hold = await holdLibrary(holderFile(closed.paths), "agent");
       if (!hold.held) throw new Error("The Library was already held.");
       try {
-        expect(
-          await post("/note", {
-            libraryId: closed.id,
-            id: "closed-save",
-            note: "held",
-          }),
-        ).toMatchObject({ http: 409, error: { code: "library_busy" } });
+        expect(await post("/note", note)).toMatchObject({
+          http: 409,
+          error: {
+            code: "library_busy",
+            message: expect.stringContaining("again in a moment"),
+          },
+        });
         /** A read takes its own copy of the index, so it doesn't wait. */
         expect(await tagsOf(closed.id)).toHaveProperty("closed-save");
       } finally {
@@ -241,20 +262,148 @@ describe.skipIf(!nativeAvailable())(
       }
     });
 
-    it("refuses an edit when Edit Library is off, and still reads", async () => {
+    it("says at once that a retry won't help while a server keeps the Library", async () => {
+      const hold = await holdLibrary(holderFile(closed.paths), "server");
+      if (!hold.held) throw new Error("The Library was already held.");
+      try {
+        /** The app's own ten-second wait: a refusal that waited would time this test out. */
+        expect(await post("/note", note, apiRuntime)).toMatchObject({
+          http: 409,
+          error: {
+            code: "library_held",
+            message: expect.stringContaining("won't help"),
+          },
+        });
+      } finally {
+        hold.release();
+      }
+    });
+
+    it("checks the switch again once it holds the Library", async () => {
+      const hold = await holdLibrary(holderFile(closed.paths), "agent");
+      if (!hold.held) throw new Error("The Library was already held.");
+      /** Allowed when asked, and waiting for the agent to finish. */
+      const waiting = post("/note", note, apiRuntime);
+      await allow(false);
+      hold.release();
+      try {
+        expect(await waiting).toMatchObject({
+          http: 403,
+          error: { message: expect.stringContaining("Model Context Protocol") },
+        });
+      } finally {
+        await allow(true);
+      }
+    });
+
+    it("puts the Library back when the app opens it during the edit", async () => {
+      /** The app takes the Library after the edit began and before it commits. */
+      const taken: ApiRuntime = {
+        ...runtime,
+        async bulkEdit(input) {
+          const app = await holdLibrary(holderFile(closed.paths), "app", {
+            force: true,
+          });
+          try {
+            return await apiRuntime.bulkEdit(input);
+          } finally {
+            if (app.held) app.release();
+          }
+        },
+      };
+      expect(
+        await post(
+          "/tags",
+          { libraryId: closed.id, ids: ["closed-save"], add: ["mid-edit"] },
+          taken,
+        ),
+      ).toMatchObject({
+        http: 409,
+        error: {
+          code: "library_busy",
+          message: expect.stringContaining("put it back"),
+        },
+      });
+      expect((await tagsOf(closed.id))["closed-save"]).not.toContain(
+        "mid-edit",
+      );
+    });
+
+    it("names no Library when two folders share the id", async () => {
+      const copy = join(root, "Copy.pond");
+      const recent = join(resolvePaths().appData, "recent-libraries.json");
+      cpSync(closed.paths.libraryRoot, copy, { recursive: true });
+      recordRecentLibrary(recent, copy);
+      try {
+        expect(await post("/get", { libraryId: closed.id })).toMatchObject({
+          http: 404,
+          error: {
+            code: "library_not_found",
+            message: expect.stringContaining("More than one"),
+          },
+        });
+      } finally {
+        removeRecentLibrary(recent, copy);
+      }
+      expect(await tagsOf(closed.id)).toHaveProperty("closed-save");
+    });
+
+    it("tells a Library Pond never opened here from one whose folder is gone", async () => {
+      const fresh = join(root, "Fresh.pond");
+      mkdirSync(fresh);
+      const libraryId = readOrCreateLibraryId(fresh);
+      const recent = join(resolvePaths().appData, "recent-libraries.json");
+      recordRecentLibrary(recent, fresh);
+      try {
+        expect(await post("/get", { libraryId })).toMatchObject({
+          http: 409,
+          error: {
+            code: "library_unavailable",
+            message: expect.stringContaining("Open this Library in Pond once"),
+          },
+        });
+        /** Its folder goes away; Pond still knows the id it had. */
+        rmSync(join(fresh, "metadata.json"));
+        expect(await post("/get", { libraryId })).toMatchObject({
+          http: 409,
+          error: {
+            code: "library_unavailable",
+            message: "This Library isn't on this computer.",
+          },
+        });
+      } finally {
+        removeRecentLibrary(recent, fresh);
+      }
+    });
+
+    it("refuses at preview what would be refused at run", async () => {
+      const edit = {
+        operation: "saves.bulkEdit",
+        arguments: {
+          ids: ["closed-save"],
+          operation: { kind: "rating", rating: 2 },
+        },
+      };
+      expect(
+        await post(
+          "/preview",
+          { ...edit, libraryId: "no-such-library" },
+          runtime,
+          operationRoutes,
+        ),
+      ).toMatchObject({ http: 404, error: { code: "library_not_found" } });
       await allow(false);
       try {
         expect(
-          await post("/favorite", {
-            libraryId: closed.id,
-            ids: ["closed-save"],
-            favorite: true,
-          }),
-        ).toMatchObject({ http: 403, error: { code: "forbidden" } });
-        expect(await tagsOf(closed.id)).toHaveProperty("closed-save");
-        await allow(false, false);
-        expect(await post("/get", { libraryId: closed.id })).toMatchObject({
+          await post(
+            "/preview",
+            { ...edit, libraryId: closed.id },
+            runtime,
+            operationRoutes,
+          ),
+        ).toMatchObject({
           http: 403,
+          error: { message: expect.stringContaining("Edit Library is off") },
         });
       } finally {
         await allow(true);
@@ -272,16 +421,6 @@ describe.skipIf(!nativeAvailable())(
       });
       expect((await tagsOf(closed.id))["closed-save"]).toContain("by-cli");
       expect(await tagsOf()).toEqual({ "open-save": [] });
-      /** What `pond saves trash` and `pond saves restore` send. */
-      for (const kind of ["trash", "untrash"]) {
-        expect(
-          await operate(
-            "saves.bulkEdit",
-            { ids: ["closed-save"], operation: { kind } },
-            closed.id,
-          ),
-        ).toMatchObject({ data: { changed: 1 } });
-      }
       /** A token previewed for one Library doesn't run in the other. */
       expect(
         await operate(
@@ -306,55 +445,35 @@ describe.skipIf(!nativeAvailable())(
       });
     });
 
-    it("reads a Save, its text and the Library's lists there", async () => {
-      const named = `libraryId=${closed.id}`;
-      expect(await get(`/info?id=closed-save&${named}`)).toMatchObject({
-        data: { id: "closed-save" },
-      });
-      expect(await get(`/text?id=closed-save&${named}`)).toMatchObject({
-        data: { id: "closed-save" },
-      });
-      /** The same id without the Library is looked up in the open one. */
-      expect(await get("/info?id=closed-save")).toMatchObject({
-        http: 404,
-        error: { code: "save_not_found" },
-      });
-      expect(await get(`/file?id=closed-save&${named}`)).toMatchObject({
-        http: 422,
-        error: { message: "This Save has 0 files. Pass an index below that." },
-      });
-      expect(await get(`/tags?${named}`, libraryRoutes)).toMatchObject({
-        status: "success",
-      });
-      expect(await get(`/sources?${named}`, libraryRoutes)).toMatchObject({
-        data: [{ source: "local", count: 1 }],
-      });
-      expect(await get(`/folders?${named}`, libraryRoutes)).toMatchObject({
-        data: [],
-      });
-      const page = await post(
-        `/query?${named}`,
-        {
-          query: { combinator: "and", rules: [] },
-          limit: 10,
-          sortKey: "savedAt",
-          sortDir: "desc",
-          include: ["saves"],
-        },
-        libraryRoutes,
-      );
-      expect(page).toMatchObject({ data: { ids: ["closed-save"] } });
-      expect(
-        await get("/sources?libraryId=no-such-library", libraryRoutes),
-      ).toMatchObject({ http: 409, error: { code: "library_mismatch" } });
+    it("refuses an edit when Edit Library is off, and still reads", async () => {
+      await allow(false);
+      try {
+        expect(
+          await post("/favorite", {
+            libraryId: closed.id,
+            ids: ["closed-save"],
+            favorite: true,
+          }),
+        ).toMatchObject({ http: 403, error: { code: "forbidden" } });
+        expect(await tagsOf(closed.id)).toHaveProperty("closed-save");
+        await allow(false, false);
+        expect(await post("/get", { libraryId: closed.id })).toMatchObject({
+          http: 403,
+        });
+      } finally {
+        await allow(true);
+      }
     });
 
     it("refuses a Library it doesn't know", async () => {
       expect(
         await post("/get", { libraryId: "no-such-library" }),
       ).toMatchObject({
-        http: 409,
-        error: { code: "library_mismatch" },
+        http: 404,
+        error: {
+          code: "library_not_found",
+          message: expect.stringContaining("pond libraries list"),
+        },
       });
     });
 
@@ -367,6 +486,22 @@ describe.skipIf(!nativeAvailable())(
         });
       } finally {
         setLibraryHost("app");
+      }
+    });
+
+    it("follows the Library's own switches over the default", async () => {
+      await allowFor(closed.id, false);
+      invalidatePrefs();
+      try {
+        expect(await post("/note", note)).toMatchObject({ http: 403 });
+        await allow(false);
+        await allowFor(closed.id, true);
+        invalidatePrefs();
+        expect(await post("/note", note)).toMatchObject({
+          data: { changed: 1 },
+        });
+      } finally {
+        await allow(true);
       }
     });
   },

@@ -38,7 +38,7 @@ pond schema --json --compact
 
 `--library` reads and organizes a Library that isn't open in Pond's window. It
 works for Saves, Folders and tags, on Libraries with Search Library or Edit
-Library on under Settings > Connected Apps.
+Library on under Pond Settings, Model Context Protocol.
 
 Run `pond help` or `pond <command> --help` for the full command surface.
 Structured output includes a schema version. Stdout contains data, while

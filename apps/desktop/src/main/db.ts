@@ -5,5 +5,6 @@ export {
   getGlobalDb,
   openLibraryIndex,
   setLibraryHost,
+  setWriteScope,
 } from "./database/lifecycle";
 export { initializePondSchema } from "./database/pond-schema";

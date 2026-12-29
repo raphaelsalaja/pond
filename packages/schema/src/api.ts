@@ -30,6 +30,8 @@ export const API_ERROR_CODES = [
   "stale_preview",
   "library_unavailable",
   "library_busy",
+  "library_not_found",
+  "library_held",
   "internal",
 ] as const;
 export const ApiErrorCodeSchema = z.enum(API_ERROR_CODES);
