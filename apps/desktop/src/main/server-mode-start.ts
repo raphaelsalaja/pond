@@ -2,6 +2,8 @@ import { join } from "node:path";
 import { app, session } from "electron";
 import log from "electron-log/main.js";
 import { syncLibraryRootMetadata } from "./core/library-ops";
+import { libraryStatusLine } from "./core/library-status";
+import { readOpenLibraryStatus, THIS_DEVICE } from "./core/open-library-status";
 import { startReconciler } from "./core/pipeline/reconciler-client";
 import { getPrefs } from "./core/prefs";
 import { commitLibraryPointer } from "./core/recent-libraries";
@@ -88,6 +90,12 @@ export const serverBackgroundDeps: ServerBackgroundDeps = {
     applySavedProxyToSessions(getPrefs, session.defaultSession),
   openIndex: async () => {
     await getDb();
+  },
+  reportStatus: async (mayFetch) => {
+    const status = await readOpenLibraryStatus(mayFetch);
+    process.stdout.write(
+      `Library: ${libraryStatusLine(status, THIS_DEVICE)}\n`,
+    );
   },
   watchLibraryFolder,
   recordLibrary: async () => {
