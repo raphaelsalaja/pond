@@ -113,11 +113,6 @@ function params(values: Record<string, string | number | undefined>): string {
   return search.toString();
 }
 
-/** The query string that names a Library other than the open one. */
-function inLibrary(libraryId: string | undefined): string {
-  return libraryId ? `?${params({ libraryId })}` : "";
-}
-
 export type ApiFailure =
   | "authentication"
   | "connection"
@@ -318,8 +313,31 @@ export class PondApi {
     return this.request("/app/info", ApiAppInfoSchema);
   }
 
-  libraryInfo() {
-    return this.request("/library/info", ApiLibraryInfoSchema);
+  /**
+   * The Library's counts and queue. With `libraryId`, a Library that isn't open; a Pond
+   * from before 2.4 ignores the id and answers for the open Library, which is refused here.
+   */
+  async libraryInfo(libraryId?: string) {
+    const info = await this.request(
+      `/library/info${libraryId ? `?${params({ libraryId })}` : ""}`,
+      ApiLibraryInfoSchema,
+    );
+    if (libraryId && info.libraryId !== libraryId) {
+      throw new PondApiError(
+        "This Pond can't read a Library that isn't open: it answered for the open Library. Update Pond, or leave the Library out.",
+        "conflict",
+        409,
+        "library_mismatch",
+      );
+    }
+    return info;
+  }
+
+  /** The query string naming a Library on a list route, once Pond is known to honor it there. */
+  private async inLibrary(libraryId: string | undefined): Promise<string> {
+    if (!libraryId) return "";
+    await this.libraryInfo(libraryId);
+    return `?${params({ libraryId })}`;
   }
 
   libraries() {
@@ -330,11 +348,12 @@ export class PondApi {
     return this.post("/library/switch", ApiSwitchResultSchema, { path });
   }
 
+  /** A Pond from before 2.4 refuses a `libraryId` that isn't the open Library's. */
   query(input: ApiLibraryQueryInput, libraryId?: string) {
     return this.post(
-      `/library/query${inLibrary(libraryId)}`,
+      "/library/query",
       ApiQueryPageSchema,
-      input,
+      libraryId ? { ...input, libraryId } : input,
     );
   }
 
@@ -342,27 +361,30 @@ export class PondApi {
     return this.post("/library/search", ApiSearchResultSchema, input);
   }
 
-  tags(libraryId?: string) {
+  async tags(libraryId?: string) {
     return this.request(
-      `/library/tags${inLibrary(libraryId)}`,
+      `/library/tags${await this.inLibrary(libraryId)}`,
       ApiTagSchema.array(),
     );
   }
 
-  folders(libraryId?: string) {
+  async folders(libraryId?: string) {
     return this.request(
-      `/library/folders${inLibrary(libraryId)}`,
+      `/library/folders${await this.inLibrary(libraryId)}`,
       ApiFolderSchema.array(),
     );
   }
 
-  views() {
-    return this.request("/library/views", ApiViewSchema.array());
+  async views(libraryId?: string) {
+    return this.request(
+      `/library/views${await this.inLibrary(libraryId)}`,
+      ApiViewSchema.array(),
+    );
   }
 
-  sources(libraryId?: string) {
+  async sources(libraryId?: string) {
     return this.request(
-      `/library/sources${inLibrary(libraryId)}`,
+      `/library/sources${await this.inLibrary(libraryId)}`,
       ApiSourceSchema.array(),
     );
   }

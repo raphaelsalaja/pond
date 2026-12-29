@@ -25,7 +25,7 @@ import { readLibraryMedia } from "../core/storage/library-media-storage";
 import { PondError } from "../lib/pond-error";
 import { fileChunks, webByteStream } from "../lib/web-stream";
 import { saveFile } from "../paths";
-import { apiRuntime, inLibrary, requireLibrary } from "./api-runtime";
+import { apiRuntime, inLibrary, openLibraryOnly } from "./api-runtime";
 import type { ApiRuntime } from "./api-runtime";
 import {
   apiSavesByIds,
@@ -259,7 +259,7 @@ export function savesRoutes(runtime: ApiRuntime = apiRuntime): Hono {
   routes.get("/related", async (c) => {
     /** Related Saves come from the vectors of the open Library. */
     const { id, libraryId } = idQuery(c);
-    requireLibrary(runtime, libraryId);
+    openLibraryOnly(runtime, libraryId);
     await requireSaves(runtime, [id]);
     const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 12), 1), 50);
     const { relatedSaves } = await import("../core/semantic-recommendations");

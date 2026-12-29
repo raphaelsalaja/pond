@@ -65,6 +65,32 @@ function response(body: JsonValue, status = 200): Response {
   });
 }
 
+function libraryInfo(libraryId: string) {
+  return {
+    libraryId,
+    path: "/tmp/Archive.pond",
+    name: "Archive",
+    counts: { active: 0, trashed: 0, ingesting: 0, failed: 0 },
+    queue: { pending: 0, running: 0 },
+  };
+}
+
+/** A Pond that answers `/library/info` for `answersFor`, whatever it was asked. */
+function pondAnswering(answersFor: string) {
+  const calls: Array<string> = [];
+  const client = new PondApi({
+    fetch: async (url) => {
+      const path = String(url).replace("http://127.0.0.1:41610/api/v2", "");
+      calls.push(path);
+      return response({
+        status: "success",
+        data: path.startsWith("/library/info") ? libraryInfo(answersFor) : [],
+      });
+    },
+  });
+  return { calls, client };
+}
+
 describe("PondApi", () => {
   it("rejects non-loopback endpoints by default", () => {
     expect(
@@ -335,6 +361,54 @@ describe("PondApi", () => {
       { name: "design", count: 2, starred: true },
     ]);
     expect(calls[0]?.url).toBe("http://127.0.0.1:41610/api/v2/library/tags");
+  });
+
+  describe("naming a Library that isn't open", () => {
+    it("asks the list routes for that Library once Pond is seen to honor it", async () => {
+      const { calls, client } = pondAnswering("closed");
+      await expect(client.tags("closed")).resolves.toEqual([]);
+      await expect(client.folders("closed")).resolves.toEqual([]);
+      expect(calls).toEqual([
+        "/library/info?libraryId=closed",
+        "/library/tags?libraryId=closed",
+        "/library/info?libraryId=closed",
+        "/library/folders?libraryId=closed",
+      ]);
+    });
+
+    it("refuses the list of a Pond that would answer for the open Library", async () => {
+      const { calls, client } = pondAnswering("open");
+      for (const list of [
+        () => client.tags("closed"),
+        () => client.folders("closed"),
+        () => client.sources("closed"),
+        () => client.views("closed"),
+        () => client.libraryInfo("closed"),
+      ]) {
+        await expect(list()).rejects.toMatchObject({
+          code: "library_mismatch",
+          message: expect.stringContaining("Update Pond"),
+        });
+      }
+      expect(calls.every((path) => path.startsWith("/library/info"))).toBe(
+        true,
+      );
+    });
+
+    it("names the Library in the body of a query, where an older Pond refuses it", async () => {
+      const { calls, client } = recorder({
+        ids: [],
+        total: 0,
+        nextCursor: null,
+        libraryId: "closed",
+        revision: 1,
+      });
+      await client.query({ query: { combinator: "and", rules: [] } }, "closed");
+      expect(calls[0]?.url).toBe("http://127.0.0.1:41610/api/v2/library/query");
+      expect(PinnedBody.parse(sentBody(calls[0]?.init ?? {}))).toEqual({
+        libraryId: "closed",
+      });
+    });
   });
 
   it("returns file bytes with their type", async () => {

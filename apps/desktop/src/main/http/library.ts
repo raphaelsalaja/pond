@@ -15,6 +15,7 @@ import {
   conversionPresets,
   saveConversionPreset,
 } from "../core/conversion-jobs";
+import { PondError } from "../lib/pond-error";
 import { libraryInfo } from "../ops";
 import {
   libraryFolders,
@@ -23,18 +24,37 @@ import {
   libraryViews,
   searchSaves,
 } from "./api-library";
-import { apiRuntime, inLibrary } from "./api-runtime";
+import { apiRuntime, inLibrary, openLibraryOnly } from "./api-runtime";
 import type { ApiRuntime } from "./api-runtime";
 import { apiSavesByIds } from "./api-saves";
 import { handleApiError, invalidRequest } from "./errors";
 
-/** The Library a request names with `?libraryId=`. Left out, the open one. */
-function named(c: Context): string | undefined {
-  return c.req.query("libraryId") || undefined;
+/** The routes here that can answer for a Library that isn't open. */
+const VISITED = /\/(query|info|tags|folders|views|sources)$/;
+
+/**
+ * The Library a request names: `libraryId` in the query string, or in a POST's JSON body.
+ * Left out, the open one. Naming two different Libraries is refused.
+ */
+function named(c: Context, inBody?: string): string | undefined {
+  const inQuery = c.req.query("libraryId") || undefined;
+  if (inQuery && inBody && inQuery !== inBody) {
+    throw new PondError(
+      "invalid_request",
+      "The request names one Library in its address and another in its body.",
+    );
+  }
+  return inQuery ?? inBody;
 }
 
 export function libraryRoutes(runtime: ApiRuntime = apiRuntime) {
   const routes = new Hono();
+  /** Conversion and search work on the open Library: a request that names another is refused, not answered for the open one. */
+  routes.use("*", async (c, next) => {
+    if (!VISITED.test(c.req.path))
+      openLibraryOnly(runtime, c.req.query("libraryId") || undefined);
+    await next();
+  });
   routes.get("/conversion/capabilities", async (c) =>
     c.json({ status: "success", data: await conversionCapabilities() }),
   );
@@ -88,7 +108,8 @@ export function libraryRoutes(runtime: ApiRuntime = apiRuntime) {
   routes.post("/query", async (c) => {
     const parsed = LibraryQueryRequestSchema.safeParse(await c.req.json());
     if (!parsed.success) return invalidRequest(c, parsed.error);
-    const data = await inLibrary(runtime, named(c), "read", async () => {
+    const libraryId = named(c, parsed.data.libraryId);
+    const data = await inLibrary(runtime, libraryId, "read", async () => {
       const page = await queryActiveLibraryPage(parsed.data);
       return parsed.data.include?.includes("saves")
         ? {
@@ -102,7 +123,10 @@ export function libraryRoutes(runtime: ApiRuntime = apiRuntime) {
     return c.json({ status: "success", data });
   });
   routes.get("/info", async (c) =>
-    c.json({ status: "success", data: await libraryInfo() }),
+    c.json({
+      status: "success",
+      data: await inLibrary(runtime, named(c), "read", () => libraryInfo()),
+    }),
   );
   routes.get("/tags", async (c) =>
     c.json({
@@ -121,7 +145,10 @@ export function libraryRoutes(runtime: ApiRuntime = apiRuntime) {
     }),
   );
   routes.get("/views", async (c) =>
-    c.json({ status: "success", data: await libraryViews() }),
+    c.json({
+      status: "success",
+      data: await inLibrary(runtime, named(c), "read", () => libraryViews()),
+    }),
   );
   routes.get("/sources", async (c) =>
     c.json({
@@ -134,6 +161,8 @@ export function libraryRoutes(runtime: ApiRuntime = apiRuntime) {
   routes.post("/search", async (c) => {
     const parsed = ApiSearchRequestSchema.safeParse(await c.req.json());
     if (!parsed.success) return invalidRequest(c, parsed.error);
+    /** Search reads the open Library's vectors. */
+    openLibraryOnly(runtime, named(c, parsed.data.libraryId));
     return c.json({
       status: "success",
       data: await searchSaves(runtime, parsed.data),
