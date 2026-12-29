@@ -1,5 +1,4 @@
 import { Dialog } from "@pond/ui";
-import { REMOTE_FOLDER_NAME_MAX } from "@shared/remote-library-contracts";
 import type {
   RemoteLibraryApi,
   RemoteScope,
@@ -38,7 +37,7 @@ export function SmartFolders({
         const result = await api.organize({
           kind: "view.rename",
           id: view.id,
-          name: name.slice(0, REMOTE_FOLDER_NAME_MAX),
+          name,
         });
         if (!result.ok) throw new Error(result.error);
         await onChanged();

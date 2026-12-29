@@ -1,5 +1,4 @@
 import { Dialog } from "@pond/ui";
-import { REMOTE_FOLDER_NAME_MAX } from "@shared/remote-library-contracts";
 import type {
   RemoteLibraryApi,
   RemoteOrganizeInput,
@@ -124,7 +123,7 @@ export function TagManager({
           confirmLabel: "Create",
           change: (value) => ({
             kind: "view.create",
-            name: value.slice(0, REMOTE_FOLDER_NAME_MAX),
+            name: value,
             from: { kind: "tag", name },
           }),
         }),

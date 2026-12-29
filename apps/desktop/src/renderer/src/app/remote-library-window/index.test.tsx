@@ -70,6 +70,9 @@ function fakeApi() {
   ];
   const held = { until: Promise.resolve() };
   const heldList = { until: Promise.resolve() };
+  /** Holds the next read of the folders only; later reads answer at once. */
+  const heldFolders = { until: Promise.resolve() };
+  const reads = { list: 0, folders: 0 };
   let connected = false;
   const api: RemoteLibraryApi = {
     state: async () =>
@@ -88,6 +91,7 @@ function fakeApi() {
       connected = false;
     },
     async list() {
+      reads.list += 1;
       /** The server answers with what it held when asked, however late the answer arrives. */
       const saves = stored.map((save) => ({ ...save, tags: [...save.tags] }));
       await heldList.until;
@@ -201,10 +205,15 @@ function fakeApi() {
       folderList.push(folder);
       return { ok: true, folder: { ...folder } };
     },
-    folders: async () => ({
-      ok: true,
-      folders: folderList.map((folder) => ({ ...folder })),
-    }),
+    async folders() {
+      reads.folders += 1;
+      /** The server answers with what it held when asked, however late the answer arrives. */
+      const folders = folderList.map((folder) => ({ ...folder }));
+      const wait = heldFolders.until;
+      heldFolders.until = Promise.resolve();
+      await wait;
+      return { ok: true, folders };
+    },
     tags: async () => ({
       ok: true,
       tags: tagList.map((tag) => ({ ...tag })),
@@ -292,8 +301,30 @@ function fakeApi() {
         if (folder) folder.name = input.name;
       }
       if (input.kind === "folder.delete") {
-        const gone = folderList.findIndex((entry) => entry.id === input.id);
-        folderList.splice(gone, 1);
+        if (!folderList.some((entry) => entry.id === input.id)) {
+          return { ok: false, error: "Folder not found." };
+        }
+        /** The server removes the subfolders with it. */
+        const gone = new Set([input.id]);
+        for (let found = true; found;) {
+          found = false;
+          for (const entry of folderList) {
+            if (
+              entry.parentId &&
+              gone.has(entry.parentId) &&
+              !gone.has(entry.id)
+            ) {
+              gone.add(entry.id);
+              found = true;
+            }
+          }
+        }
+        for (const id of gone) {
+          folderList.splice(
+            folderList.findIndex((entry) => entry.id === id),
+            1,
+          );
+        }
       }
       return { ok: true };
     },
@@ -310,7 +341,12 @@ function fakeApi() {
     heldList.until = gate.promise;
     return gate.resolve;
   };
-  return { api, calls, hold, holdList, stored };
+  const holdFolders = () => {
+    const gate = Promise.withResolvers<void>();
+    heldFolders.until = gate.promise;
+    return gate.resolve;
+  };
+  return { api, calls, hold, holdList, holdFolders, reads, stored };
 }
 
 let container: HTMLDivElement;
@@ -872,10 +908,82 @@ describe("Remote Library window", () => {
     await choose("Actions for Rock Pools", "Remove Folder");
     await act(async () => dialogButton("Remove").click());
     await settle();
-    expect(calls).toContain(
-      '{"kind":"folder.delete","id":"folder-2","trashSaves":false}',
-    );
+    expect(calls).toContain('{"kind":"folder.delete","id":"folder-2"}');
     expect(folderRows()).toEqual(["Coast0"]);
+  });
+
+  it("removes a folder with its subfolders, offers no Trash, and rereads the Saves", async () => {
+    const { api, calls, reads } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await choose("Actions for Coast", "New Subfolder");
+    await answer("Tide Pools", "Create");
+    expect(folderRows()).toEqual(["Coast0", "Tide Pools0"]);
+
+    await choose("Actions for Coast", "Remove Folder");
+    const dialog = document.body.querySelector('[role="alertdialog"]');
+    expect(dialog?.textContent).toContain("Its subfolders are removed too.");
+    expect(dialog?.textContent).toContain("Saves stay in the Library");
+    /** This window can't bring Saves back from Trash, so it doesn't offer to send them there. */
+    expect(dialog?.textContent).not.toContain("Trash");
+    expect(
+      dialog?.querySelector('[role="checkbox"], input[type="checkbox"]'),
+    ).toBeNull();
+
+    const before = reads.list;
+    await act(async () => dialogButton("Remove").click());
+    await settle();
+    expect(calls).toContain('{"kind":"folder.delete","id":"folder-1"}');
+    expect(folderRows()).toEqual([]);
+    expect(reads.list).toBeGreaterThan(before);
+  });
+
+  it("refuses a folder name over 200 characters and keeps it whole", async () => {
+    const { api, calls } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    const long = "a".repeat(201);
+    await act(async () => button("New Folder").click());
+    await settle();
+    await answer(long, "Create");
+    expect(document.body.textContent).toContain(
+      "A name holds up to 200 characters.",
+    );
+    expect(
+      document.body.querySelector<HTMLInputElement>('[role="dialog"] input')
+        ?.value,
+    ).toBe(long);
+    await act(async () => dialogButton("Cancel").click());
+    await settle();
+
+    await choose("Actions for Coast", "Rename");
+    await answer(long, "Rename");
+    expect(document.body.textContent).toContain(
+      "A name holds up to 200 characters.",
+    );
+    expect(calls.some((call) => call.includes('"kind":"folder.'))).toBe(false);
+    expect(folderRows()).toEqual(["Coast0"]);
+  });
+
+  it("drops a folder read that was asked for before a change made here", async () => {
+    const { api, holdFolders } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+
+    /** A refresh asks for the folders and the answer is slow. */
+    const release = holdFolders();
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await choose("Actions for Coast", "Remove Folder");
+    await act(async () => dialogButton("Remove").click());
+    await settle();
+    expect(folderRows()).toEqual([]);
+
+    /** The slow answer still holds the folder; it must not bring it back. */
+    await act(async () => release());
+    await settle();
+    expect(folderRows()).toEqual([]);
   });
 
   it("keeps the dialog open with the reason when the server refuses a folder", async () => {

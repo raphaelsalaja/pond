@@ -153,7 +153,8 @@ function organizeRequest(change: RemoteOrganize): OperationRequest {
     case "folder.delete":
       return {
         operation: "folders.delete",
-        arguments: { id: change.id, trashContainedSaves: change.trashSaves },
+        /** The window has no way to bring a folder's Saves back from Trash, so it never sends them there. */
+        arguments: { id: change.id, trashContainedSaves: false },
       };
     case "tag.rename":
       return {

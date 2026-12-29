@@ -350,14 +350,22 @@ export function RemoteLibrary({
   const [trashed, setTrashed] = useState<RemoteSave | null>(null);
 
   const [folders, setFolders] = useState<Array<RemoteFolder>>([]);
+  /** Counts folder reads and changes, so an answer asked for before a newer one, or before a change here, is dropped. */
+  const folderReads = useRef(0);
   const loadFolders = useCallback(async () => {
+    folderReads.current += 1;
+    const mine = folderReads.current;
     const result = await api.folders();
-    if (result.ok) setFolders(result.folders);
+    if (result.ok && mine === folderReads.current) setFolders(result.folders);
   }, [api]);
   useEffect(() => {
     let active = true;
+    folderReads.current += 1;
+    const mine = folderReads.current;
     void api.folders().then((result) => {
-      if (active && result.ok) setFolders(result.folders);
+      if (active && result.ok && mine === folderReads.current) {
+        setFolders(result.folders);
+      }
     });
     return () => {
       active = false;
@@ -365,16 +373,22 @@ export function RemoteLibrary({
   }, [api]);
   const [tags, setTags] = useState<Array<RemoteTag>>([]);
   const [groups, setGroups] = useState<Array<RemoteTagGroup>>([]);
+  /** Counts tag reads, so an answer asked for before a newer one is dropped. */
+  const tagReads = useRef(0);
   const loadTags = useCallback(async () => {
+    tagReads.current += 1;
+    const mine = tagReads.current;
     const result = await api.tags();
-    if (!result.ok) return;
+    if (!result.ok || mine !== tagReads.current) return;
     setTags(result.tags);
     setGroups(result.groups);
   }, [api]);
   useEffect(() => {
     let active = true;
+    tagReads.current += 1;
+    const mine = tagReads.current;
     void api.tags().then((result) => {
-      if (!active || !result.ok) return;
+      if (!active || !result.ok || mine !== tagReads.current) return;
       setTags(result.tags);
       setGroups(result.groups);
     });
@@ -383,14 +397,22 @@ export function RemoteLibrary({
     };
   }, [api]);
   const [views, setViews] = useState<Array<RemoteView>>([]);
+  /** Counts Smart Folder reads, so an answer asked for before a newer one is dropped. */
+  const viewReads = useRef(0);
   const loadViews = useCallback(async () => {
+    viewReads.current += 1;
+    const mine = viewReads.current;
     const result = await api.views();
-    if (result.ok) setViews(result.views);
+    if (result.ok && mine === viewReads.current) setViews(result.views);
   }, [api]);
   useEffect(() => {
     let active = true;
+    viewReads.current += 1;
+    const mine = viewReads.current;
     void api.views().then((result) => {
-      if (active && result.ok) setViews(result.views);
+      if (active && result.ok && mine === viewReads.current) {
+        setViews(result.views);
+      }
     });
     return () => {
       active = false;
@@ -404,7 +426,11 @@ export function RemoteLibrary({
     [api],
   );
   const addFolder = useCallback((folder: RemoteFolder) => {
-    setFolders((all) => [...all, folder]);
+    folderReads.current += 1;
+    setFolders((all) => [
+      ...all.filter((entry) => entry.id !== folder.id),
+      folder,
+    ]);
   }, []);
 
   /** Counts changes this window made to the list, so an older refresh never replaces a newer edit. */
@@ -420,12 +446,7 @@ export function RemoteLibrary({
     let busy = false;
     const refresh = async () => {
       const current = shown.current;
-      if (
-        busy ||
-        !current ||
-        document.visibilityState !== "visible" ||
-        current.saves.length > REMOTE_LIBRARY_MAX_PAGE
-      ) {
+      if (busy || !current || current.saves.length > REMOTE_LIBRARY_MAX_PAGE) {
         return;
       }
       busy = true;
@@ -448,6 +469,8 @@ export function RemoteLibrary({
       });
     };
     const run = () => {
+      /** A hidden window asks the server for nothing. */
+      if (document.visibilityState !== "visible") return;
       void refresh();
       void loadFolders();
       void loadTags();

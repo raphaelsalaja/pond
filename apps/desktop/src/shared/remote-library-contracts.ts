@@ -131,12 +131,8 @@ export const RemoteOrganizeInputSchema = z.discriminatedUnion("kind", [
     parentId: EntryId.nullable(),
   }),
   z.object({ kind: z.literal("folder.rename"), id: EntryId, name: FolderName }),
-  z.object({
-    kind: z.literal("folder.delete"),
-    id: EntryId,
-    /** Also moves the Saves in the folder and its subfolders to Trash. */
-    trashSaves: z.boolean(),
-  }),
+  /** Removes the folder and its subfolders. Their Saves stay in the Library, out of Trash. */
+  z.object({ kind: z.literal("folder.delete"), id: EntryId }),
   z.object({ kind: z.literal("tag.rename"), from: TagName, to: TagName }),
   z.object({
     kind: z.literal("tag.merge"),
@@ -167,10 +163,10 @@ export const RemoteOrganizeInputSchema = z.discriminatedUnion("kind", [
 export type RemoteOrganizeInput = z.input<typeof RemoteOrganizeInputSchema>;
 export type RemoteOrganize = z.infer<typeof RemoteOrganizeInputSchema>;
 
-/** Shown when a change is outside what `RemoteOrganizeInputSchema` accepts. */
 /** The most Saves a folder, tag or Smart Folder shows: one page of the server's query. */
 export const REMOTE_BROWSE_LIMIT = 500;
 export const REMOTE_SCOPE_ERROR = "Pond can't open that. Choose it again.";
+/** Shown when a change is outside what `RemoteOrganizeInputSchema` accepts. */
 export const REMOTE_ORGANIZE_LIMITS_ERROR =
   "Pond can't send that change. A name holds up to 200 characters.";
 
