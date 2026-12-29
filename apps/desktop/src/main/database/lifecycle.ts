@@ -77,6 +77,11 @@ export function setLibraryHost(
   takenWriteWaitMs = writeWaitMs;
 }
 
+/** What this process is to the Libraries it opens: the app, a server, or an agent's visitor. */
+export function libraryHost(): LibraryHost {
+  return host;
+}
+
 let exitListener = false;
 
 /** Lets go of the Library this process keeps. Quitting never reaches `closeDb`, and a holder file left behind would name a process that is gone. */

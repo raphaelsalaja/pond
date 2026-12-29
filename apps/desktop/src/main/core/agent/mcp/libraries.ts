@@ -1,10 +1,9 @@
-import { statSync } from "node:fs";
 import { join } from "node:path";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { libraryAccess } from "../../../../shared/mcp-access";
-import { readLibraryId } from "../../../lib/library-id";
 import { PondError } from "../../../lib/pond-error";
 import { mcpPaths } from "../../../paths";
+import { isLibraryIndexed, knownLibraries } from "../../known-libraries";
 import {
   forgetLibrarySnapshot,
   libraryHandle,
@@ -13,56 +12,32 @@ import {
 import { holderFile, readHolder } from "../../library-holder";
 import { pendingRequests } from "../../library-sync/publish-request";
 import { readAgentPrefs } from "../../prefs";
-import { listRecentLibraries } from "../../recent-libraries";
 import { MCP_ACCESS_OFF } from "../mcp-access";
 
-const knownIds = new Map<string, string>();
-
 async function switcher() {
-  const { appData, libraryRoot, indexesDir } = mcpPaths();
-  const entries = await listRecentLibraries(
-    join(appData, "recent-libraries.json"),
-    libraryRoot,
-  );
+  const paths = mcpPaths();
   const agent = await readAgentPrefs().catch(() => null);
   if (!agent) return [];
-  return entries.flatMap(({ path, name, active, lastOpened, available }) => {
-    let current: string | null = null;
-    try {
-      current = readLibraryId(path);
-    } catch {
-      available = false;
-    }
-    if (
-      current === "." ||
-      current === ".." ||
-      (current && /[/\\\0]/.test(current))
-    )
-      current = null;
-    if (current) knownIds.set(path, current);
-    const id = current ?? knownIds.get(path) ?? null;
+  return (await knownLibraries(paths)).flatMap((library) => {
+    const { id, path } = library;
     const access = libraryAccess(agent, id);
     if (!access.search) return [];
-    const indexed =
-      !!id &&
-      !!statSync(join(indexesDir, id + ".db"), {
-        throwIfNoEntry: false,
-      })?.isFile();
     return {
       path,
       info: {
         id,
         access,
-        name,
-        open: active,
-        available: available && !!current,
-        indexed,
+        name: library.name,
+        open: library.open,
+        available: library.available,
+        indexed: isLibraryIndexed(paths, id),
         /** What is editing the Library on this computer right now: Pond's window, `Pond --server`, or an agent. */
         heldBy: id
-          ? (readHolder(holderFile({ indexesDir, libraryId: id }))?.host ??
-            null)
+          ? (readHolder(
+              holderFile({ indexesDir: paths.indexesDir, libraryId: id }),
+            )?.host ?? null)
           : null,
-        lastOpened,
+        lastOpened: library.lastOpened,
       },
     };
   });

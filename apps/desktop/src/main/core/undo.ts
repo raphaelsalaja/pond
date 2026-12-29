@@ -3,6 +3,7 @@ import { inverse } from "@pond/schema/tx";
 import type { Transaction } from "@pond/schema/tx";
 import type { UndoLatestResult, UndoStepOutcome } from "@shared/wire";
 import log from "electron-log/main.js";
+import { guestLibrary } from "../database/guest";
 import { executeBatch, mutationsSettled } from "./executor";
 
 const MAX_HISTORY = 200;
@@ -180,13 +181,19 @@ const history = createUndoHistory(
   randomUUID,
   mutationsSettled,
 );
+/**
+ * Undo belongs to the window, which shows the open Library. A change made in a Library
+ * this process only visits is not recorded, or Undo would replay it in the open one.
+ */
 export function recordForUndo(transaction: Transaction): string | null {
+  if (guestLibrary.getStore()) return null;
   return history.record([transaction]);
 }
 export function recordBatchForUndo(
   transactions: Array<Transaction>,
   effects?: UndoEffects,
 ): string | null {
+  if (guestLibrary.getStore()) return null;
   return history.record(transactions, effects);
 }
 export const undoLatest = history.undoLatest;
