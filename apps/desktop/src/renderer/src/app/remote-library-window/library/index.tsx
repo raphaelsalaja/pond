@@ -6,12 +6,14 @@ import {
   REMOTE_LIBRARY_PAGE_SIZE,
 } from "@shared/remote-library-contracts";
 import type {
+  RemoteFolder,
   RemoteLibraryApi,
   RemoteSave,
   RemoteServer,
 } from "@shared/remote-library-contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { Folders } from "../folders";
 import { Organize } from "../organize";
 import styles from "./styles.module.css";
 
@@ -233,6 +235,8 @@ function Tags({
 function Details({
   api,
   save,
+  folders,
+  onFolderCreated,
   onChange,
   onTrash,
 }: {
@@ -240,6 +244,8 @@ function Details({
   save: RemoteSave;
   onChange: (save: RemoteSave) => void;
   onTrash: (save: RemoteSave) => void;
+  folders: ReadonlyArray<RemoteFolder>;
+  onFolderCreated: (folder: RemoteFolder) => void;
 }) {
   const src = useThumbnail(api, save);
   const [text, setText] = useState<ApiSaveText | null>(null);
@@ -283,7 +289,14 @@ function Details({
         <p className={styles.text}>{save.description}</p>
       ) : null}
       <Tags api={api} save={save} onChange={onChange} />
-      <Organize api={api} save={save} onChange={onChange} onTrash={onTrash} />
+      <Organize
+        api={api}
+        save={save}
+        folders={folders}
+        onFolderCreated={onFolderCreated}
+        onChange={onChange}
+        onTrash={onTrash}
+      />
       {body ? (
         <section>
           <h3 className={styles.label}>Text</h3>
@@ -310,6 +323,36 @@ export function RemoteLibrary({
   /** The Save just moved to Trash, while the window still offers to bring it back. */
   const [trashed, setTrashed] = useState<RemoteSave | null>(null);
 
+  const [folders, setFolders] = useState<Array<RemoteFolder>>([]);
+  /** Counts folder reads and changes, so an answer asked for before a newer one, or before a change here, is dropped. */
+  const folderReads = useRef(0);
+  const loadFolders = useCallback(async () => {
+    folderReads.current += 1;
+    const mine = folderReads.current;
+    const result = await api.folders();
+    if (result.ok && mine === folderReads.current) setFolders(result.folders);
+  }, [api]);
+  useEffect(() => {
+    let active = true;
+    folderReads.current += 1;
+    const mine = folderReads.current;
+    void api.folders().then((result) => {
+      if (active && result.ok && mine === folderReads.current) {
+        setFolders(result.folders);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [api]);
+  const addFolder = useCallback((folder: RemoteFolder) => {
+    folderReads.current += 1;
+    setFolders((all) => [
+      ...all.filter((entry) => entry.id !== folder.id),
+      folder,
+    ]);
+  }, []);
+
   /** Counts changes this window made to the list, so an older refresh never replaces a newer edit. */
   const changes = useRef(0);
   const shown = useRef<Listing | null>(null);
@@ -323,12 +366,7 @@ export function RemoteLibrary({
     let busy = false;
     const refresh = async () => {
       const current = shown.current;
-      if (
-        busy ||
-        !current ||
-        document.visibilityState !== "visible" ||
-        current.saves.length > REMOTE_LIBRARY_MAX_PAGE
-      ) {
+      if (busy || !current || current.saves.length > REMOTE_LIBRARY_MAX_PAGE) {
         return;
       }
       busy = true;
@@ -350,7 +388,12 @@ export function RemoteLibrary({
         query: current.query,
       });
     };
-    const run = () => void refresh();
+    const run = () => {
+      /** A hidden window asks the server for nothing. */
+      if (document.visibilityState !== "visible") return;
+      void refresh();
+      void loadFolders();
+    };
     const timer = window.setInterval(run, REFRESH_MS);
     window.addEventListener("focus", run);
     document.addEventListener("visibilitychange", run);
@@ -360,7 +403,7 @@ export function RemoteLibrary({
       window.removeEventListener("focus", run);
       document.removeEventListener("visibilitychange", run);
     };
-  }, [api]);
+  }, [api, loadFolders]);
 
   const apply = useCallback(
     (
@@ -387,6 +430,25 @@ export function RemoteLibrary({
       ? await api.search(query)
       : await api.list(append?.saves.length ?? 0);
     apply(result, query, append);
+  };
+
+  /** A folder changed on the server: its name, its place, or which Saves are in it or in Trash. */
+  const reloadAfterChange = async () => {
+    const shownNow = shown.current;
+    await Promise.all([
+      loadFolders(),
+      shownNow?.query
+        ? load(shownNow.query, null)
+        : api
+            .list(
+              0,
+              Math.min(
+                Math.max(shownNow?.saves.length ?? 0, REMOTE_LIBRARY_PAGE_SIZE),
+                REMOTE_LIBRARY_MAX_PAGE,
+              ),
+            )
+            .then((result) => apply(result, null, null)),
+    ]);
   };
 
   useEffect(() => {
@@ -538,10 +600,11 @@ export function RemoteLibrary({
           </>
         ) : (
           (saveStatus ??
-          "Browse, search, save links and organize Saves here. Rename or delete folders, and manage tags and Smart Folders, in Pond on the server.")
+          "Browse, search, save links and organize Saves and folders here. Tags and Smart Folders are managed in Pond on the server.")
         )}
       </div>
       <div className={styles.body}>
+        <Folders api={api} folders={folders} onChanged={reloadAfterChange} />
         <div className={styles.list}>
           {error ? (
             <Empty.Root>
@@ -597,6 +660,8 @@ export function RemoteLibrary({
             key={selected.id}
             api={api}
             save={selected}
+            folders={folders}
+            onFolderCreated={addFolder}
             onChange={replaceSave}
             onTrash={removeTrashed}
           />

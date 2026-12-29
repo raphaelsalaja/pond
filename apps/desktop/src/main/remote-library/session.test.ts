@@ -152,6 +152,17 @@ function fakeServer() {
         }
         edits.push(change);
       },
+      async organize(libraryId, change) {
+        await reach();
+        if (libraryId !== server.libraryId) {
+          throw new RemoteLibraryError(
+            "The server now serves a different Library.",
+            "response",
+            "library_mismatch",
+          );
+        }
+        edits.push(change);
+      },
       async createFolder(libraryId, name) {
         await reach();
         if (libraryId !== server.libraryId) {
@@ -324,6 +335,15 @@ describe("remote Library session tag edits", () => {
     });
 
     server.libraryId = "lib-2";
+    expect(
+      await remote.organize({
+        kind: "folder.delete",
+        id: "folder-1",
+      }),
+    ).toEqual({
+      ok: false,
+      error: "The server now serves a different Library.",
+    });
     expect(await remote.createFolder("Slip")).toEqual({
       ok: false,
       error: "The server now serves a different Library.",
@@ -360,6 +380,9 @@ describe("remote Library session edits", () => {
     expect(await remote.edit({ kind: "trash", id: "save-1" })).toEqual(refused);
     expect(await remote.folders()).toEqual(refused);
     expect(await remote.createFolder("Quay")).toEqual(refused);
+    expect(
+      await remote.organize({ kind: "folder.rename", id: "f", name: "Quay" }),
+    ).toEqual(refused);
     expect(server.edits).toEqual([]);
   });
 

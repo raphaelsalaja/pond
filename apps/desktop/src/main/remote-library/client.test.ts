@@ -475,6 +475,164 @@ describe.skipIf(!nativeSqliteAvailable())("server operations", () => {
     expect((await client.save("save-1")).folderIds).toEqual([folder.id]);
   });
 
+  it("nests, renames and removes folders, keeping their Saves", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const named = async (name: string) => {
+      const found = (await client.folders()).find(
+        (folder) => folder.name === name,
+      );
+      if (!found) throw new Error(`No folder named ${name}`);
+      return found;
+    };
+    const parent = await client.createFolder(libraryId, "Harbour");
+    await client.organize(libraryId, {
+      kind: "folder.create",
+      name: "Boats",
+      parentId: parent.id,
+    });
+    const child = await named("Boats");
+    expect(child.parentId).toBe(parent.id);
+
+    await client.organize(libraryId, {
+      kind: "folder.rename",
+      id: child.id,
+      name: "Sailing Boats",
+    });
+    expect((await named("Sailing Boats")).id).toBe(child.id);
+
+    await client.edit(libraryId, {
+      kind: "folders",
+      id: "save-1",
+      add: [child.id],
+      remove: [],
+    });
+    await client.organize(libraryId, {
+      kind: "folder.delete",
+      id: parent.id,
+    });
+    const names = (await client.folders()).map((folder) => folder.name);
+    expect(names).not.toContain("Harbour");
+    expect(names).not.toContain("Sailing Boats");
+    const kept = await client.save("save-1");
+    expect(kept.deletedAt).toBeNull();
+    expect(kept.folderIds).not.toContain(child.id);
+    expect((await client.list(0)).saves.map((save) => save.id)).toContain(
+      "save-1",
+    );
+  });
+
+  it("removes a parent with its subfolders and sends no Save to Trash", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const parent = await client.createFolder(libraryId, "Drafts");
+    for (const name of ["Inked", "Pencil"]) {
+      await client.organize(libraryId, {
+        kind: "folder.create",
+        name,
+        parentId: parent.id,
+      });
+    }
+    const children = (await client.folders()).filter(
+      (folder) => folder.parentId === parent.id,
+    );
+    expect(children.map((folder) => folder.name).sort()).toEqual([
+      "Inked",
+      "Pencil",
+    ]);
+    const [inked] = children;
+    if (!inked) throw new Error("The subfolders weren't made");
+    await client.edit(libraryId, {
+      kind: "folders",
+      id: "save-1",
+      add: [parent.id, inked.id],
+      remove: [],
+    });
+
+    await client.organize(libraryId, { kind: "folder.delete", id: parent.id });
+    const names = (await client.folders()).map((folder) => folder.name);
+    for (const name of ["Drafts", "Inked", "Pencil"]) {
+      expect(names).not.toContain(name);
+    }
+    const kept = await client.save("save-1");
+    expect(kept.deletedAt).toBeNull();
+    expect(kept.folderIds).not.toContain(parent.id);
+    expect(kept.folderIds).not.toContain(inked.id);
+  });
+
+  it("deletes no Save for good whatever folders.delete is sent", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const folder = await client.createFolder(libraryId, "Scrap");
+    await client.edit(libraryId, {
+      kind: "folders",
+      id: "save-1",
+      add: [folder.id],
+      remove: [],
+    });
+    /** Sent straight to the server, as another client could, with every argument that might ask for more. */
+    const request = {
+      operation: "folders.delete",
+      arguments: {
+        id: folder.id,
+        trashContainedSaves: true,
+        permanent: true,
+        purge: true,
+        deleteFiles: true,
+      },
+    };
+    const preview = await call("/preview", request);
+    const { data } = z
+      .object({ data: z.object({ token: z.string() }) })
+      .parse(await preview.json());
+    const run = await fetch(`${address}/api/v2/operations/run`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${SERVER_TOKEN}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ ...request, token: data.token }),
+    });
+    expect(run.status).toBe(200);
+
+    /** The most it does is Trash, and the Save comes back from there. */
+    const trashed = await client.save("save-1");
+    expect(trashed.deletedAt).toEqual(expect.any(Number));
+    await client.edit(libraryId, { kind: "restore", id: "save-1" });
+    expect((await client.save("save-1")).deletedAt).toBeNull();
+    expect((await client.list(0)).saves.map((save) => save.id)).toContain(
+      "save-1",
+    );
+  });
+
+  it("changes no folder for a wrong token or another Library", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const folder = await client.createFolder(libraryId, "Keep");
+    const stranger = createRemoteLibraryClient({ address, token: "wrong" });
+    for (const change of [
+      { kind: "folder.rename", id: folder.id, name: "Taken" },
+      { kind: "folder.delete", id: folder.id },
+    ] as const) {
+      await expect(stranger.organize(libraryId, change)).rejects.toMatchObject({
+        kind: "token",
+      });
+      await expect(
+        client.organize("another-library", change),
+      ).rejects.toMatchObject({ code: "library_mismatch" });
+    }
+    expect((await client.folders()).map((entry) => entry.name)).toContain(
+      "Keep",
+    );
+    await expect(
+      client.organize(libraryId, {
+        kind: "folder.rename",
+        id: "no-such-folder",
+        name: "Ghost",
+      }),
+    ).rejects.toThrow("Folder not found.");
+  });
+
   it("makes no folder for a wrong token or another Library", async () => {
     const before = await folderCount();
     const stranger = createRemoteLibraryClient({ address, token: "wrong" });
@@ -511,7 +669,7 @@ describe.skipIf(!nativeSqliteAvailable())("server operations", () => {
       "settings.setPrefs",
       "library.switchTo",
       "conversion.compressVideos",
-      "folders.delete",
+      "folders.createBatch",
     ]) {
       for (const path of ["/preview", "/run"]) {
         const response = await call(path, { operation, arguments: {} });
@@ -542,7 +700,7 @@ describe.skipIf(!nativeSqliteAvailable())("server operations", () => {
     registerPondOperations({ operations: [], libraryId: () => "" });
     const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
     await expect(client.createFolder("any", "Slip")).rejects.toThrow(
-      "This server can't create folders. Update Pond on the server.",
+      "This server can't make that change. Update Pond on the server.",
     );
     registerServerOperations();
   });

@@ -44,11 +44,20 @@ interface OrganizeProps {
   save: RemoteSave;
   onChange: (save: RemoteSave) => void;
   onTrash: (save: RemoteSave) => void;
+  /** Every folder in the server's Library. */
+  folders: ReadonlyArray<RemoteFolder>;
+  onFolderCreated: (folder: RemoteFolder) => void;
 }
 
 /** Rates, favorites, files, annotates and trashes one Save on the server. */
-export function Organize({ api, save, onChange, onTrash }: OrganizeProps) {
-  const [folders, setFolders] = useState<Array<RemoteFolder>>([]);
+export function Organize({
+  api,
+  save,
+  folders,
+  onFolderCreated,
+  onChange,
+  onTrash,
+}: OrganizeProps) {
   /** Edits sent or waiting to be sent. */
   const [waiting, setWaiting] = useState(0);
   const pending = waiting > 0;
@@ -74,16 +83,6 @@ export function Organize({ api, save, onChange, onTrash }: OrganizeProps) {
     shownNote.current = next;
     setNote((typed) => (typed === previous ? next : typed));
   }, [save.note]);
-
-  useEffect(() => {
-    let active = true;
-    void api.folders().then((result) => {
-      if (active && result.ok) setFolders(result.folders);
-    });
-    return () => {
-      active = false;
-    };
-  }, [api]);
 
   /** One edit goes to the server at a time. A later one waits its turn, so none is dropped. */
   const send = async (input: RemoteEditInput) => {
@@ -129,7 +128,7 @@ export function Organize({ api, save, onChange, onTrash }: OrganizeProps) {
         setError(result.error);
         return;
       }
-      setFolders((all) => [...all, result.folder]);
+      onFolderCreated(result.folder);
       setFolderDraft("");
       await send({ kind: "folders", id, add: [result.folder.id], remove: [] });
     } catch {

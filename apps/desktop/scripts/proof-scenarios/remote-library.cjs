@@ -116,7 +116,7 @@ exports.run = async (ctx) => {
   await ctx.waitFor(
     () =>
       ctx.eval(
-        `[...document.querySelectorAll("ul img")].filter((img) => img.complete && img.naturalWidth > 0).length >= ${ctx.seed.saves.length}`,
+        `[...document.querySelectorAll('ul[aria-label="Saves"] img')].filter((img) => img.complete && img.naturalWidth > 0).length >= ${ctx.seed.saves.length}`,
         on,
       ),
     30_000,
@@ -124,7 +124,10 @@ exports.run = async (ctx) => {
   await ctx.wait(400);
   await ctx.shot("02-library", on);
 
-  await ctx.eval(`document.querySelector("ul button").click()`, on);
+  await ctx.eval(
+    `document.querySelector('ul[aria-label="Saves"] button').click()`,
+    on,
+  );
   await ctx.waitFor('[aria-label="Save Details"] img', 10_000, on);
   await ctx.wait(400);
   await ctx.shot("03-details", on);
@@ -177,6 +180,59 @@ exports.run = async (ctx) => {
     async () => (await tagged()).folderIds.length === filed + 1,
     10_000,
   );
+  /** Folders are managed from the sidebar: a subfolder, a rename, then a removal that asks first. */
+  const pick = async (trigger, item) => {
+    await ctx.eval(
+      `document.querySelector('button[aria-label="${trigger}"]').click()`,
+      on,
+    );
+    await ctx.waitFor('[role="menuitem"]', 10_000, on);
+    await ctx.eval(
+      `[...document.querySelectorAll('[role="menuitem"]')].find((entry) => entry.textContent.trim() === "${item}").click()`,
+      on,
+    );
+  };
+  const reply = async (value, confirm) => {
+    await ctx.waitFor('[role="dialog"] input', 10_000, on);
+    await ctx.eval(
+      `(() => {
+        const input = document.querySelector('[role="dialog"] input');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, ${JSON.stringify(value)});
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      })()`,
+      on,
+    );
+    await ctx.wait(200);
+    await ctx.eval(
+      `[...document.querySelectorAll('[role="dialog"] button')].find((entry) => entry.textContent.trim() === "${confirm}").click()`,
+      on,
+    );
+  };
+  const folderNamed = async (name) =>
+    (await serverFolders(port)).find((folder) => folder.name === name);
+  await pick("Actions for Moodboard", "New Subfolder");
+  await reply("Drafts", "Create");
+  await ctx.waitFor(async () => Boolean(await folderNamed("Drafts")), 10_000);
+  await pick("Actions for Drafts", "Rename");
+  await reply("Sketches", "Rename");
+  await ctx.waitFor(
+    async () =>
+      (await folderNamed("Sketches"))?.parentId ===
+      (await folderNamed("Moodboard"))?.id,
+    10_000,
+  );
+  await ctx.wait(400);
+  await ctx.shot("05-folders", on);
+  await pick("Actions for Sketches", "Remove Folder");
+  await ctx.waitFor('[role="alertdialog"]', 10_000, on);
+  await ctx.wait(400);
+  await ctx.shot("06-remove-folder", on);
+  await ctx.eval(
+    `[...document.querySelectorAll('[role="alertdialog"] button')].find((entry) => entry.textContent.trim() === "Remove").click()`,
+    on,
+  );
+  await ctx.waitFor(async () => !(await folderNamed("Sketches")), 10_000);
+
   /** A folder that doesn't exist yet: the server makes it, then the Save is filed in it. */
   await ctx.eval(
     `(() => {
@@ -213,7 +269,7 @@ exports.run = async (ctx) => {
     10_000,
   );
   await ctx.wait(400);
-  await ctx.shot("05-organized", on);
+  await ctx.shot("07-organized", on);
 
   const { id } = await tagged();
   await ctx.eval(
@@ -226,7 +282,7 @@ exports.run = async (ctx) => {
   );
   await ctx.waitFor('[role="status"] button', 10_000, on);
   await ctx.wait(400);
-  await ctx.shot("06-trashed", on);
+  await ctx.shot("08-trashed", on);
 
   await ctx.eval(
     `document.querySelector('[role="status"] button').click()`,
@@ -254,7 +310,7 @@ exports.run = async (ctx) => {
     on,
   );
   await ctx.wait(400);
-  await ctx.shot("07-changed-elsewhere", on);
+  await ctx.shot("09-changed-elsewhere", on);
 
   await ctx.eval(
     `(() => {
@@ -274,5 +330,5 @@ exports.run = async (ctx) => {
     20_000,
   );
   await ctx.wait(600);
-  await ctx.shot("08-saved", on);
+  await ctx.shot("10-saved", on);
 };
