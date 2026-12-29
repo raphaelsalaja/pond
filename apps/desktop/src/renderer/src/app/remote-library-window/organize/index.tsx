@@ -5,7 +5,9 @@ import type {
   RemoteLibraryApi,
   RemoteSave,
 } from "@shared/remote-library-contracts";
+import { REMOTE_FOLDER_NAME_MAX } from "@shared/remote-library-contracts";
 import { useEffect, useRef, useState } from "react";
+import type { FormEvent } from "react";
 import styles from "./styles.module.css";
 
 const UNREAD_EDIT =
@@ -57,6 +59,7 @@ export function Organize({ api, save, onChange, onTrash }: OrganizeProps) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [note, setNote] = useState(save.note ?? "");
+  const [folderDraft, setFolderDraft] = useState("");
   const { id } = save;
 
   useEffect(() => {
@@ -107,11 +110,50 @@ export function Organize({ api, save, onChange, onTrash }: OrganizeProps) {
     }
   };
 
-  const edit = (input: RemoteEditInput) => {
+  const enqueue = (task: () => Promise<void>) => {
     setWaiting((count) => count + 1);
     queue.current = queue.current
-      .then(() => send(input))
+      .then(task)
       .finally(() => setWaiting((count) => count - 1));
+  };
+
+  const edit = (input: RemoteEditInput) => enqueue(() => send(input));
+
+  /** Creates the folder on the server, then files this Save in it. */
+  const createFolder = async (name: string) => {
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await api.createFolder(name);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setFolders((all) => [...all, result.folder]);
+      setFolderDraft("");
+      await send({ kind: "folders", id, add: [result.folder.id], remove: [] });
+    } catch {
+      setError("Pond couldn't send that change. Try again.");
+    }
+  };
+
+  const submitFolder = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const name = folderDraft.trim();
+    if (!name) return;
+    const match = name.toLowerCase();
+    const existing = folders.find(
+      (folder) =>
+        folder.parentId === null && folder.name.toLowerCase() === match,
+    );
+    if (!existing) {
+      enqueue(() => createFolder(name));
+      return;
+    }
+    setFolderDraft("");
+    if (!latest.current.folderIds.includes(existing.id)) {
+      edit({ kind: "folders", id, add: [existing.id], remove: [] });
+    }
   };
 
   const saveNote = () => {
@@ -141,10 +183,10 @@ export function Organize({ api, save, onChange, onTrash }: OrganizeProps) {
           Favorite
         </Toggle>
       </div>
-      {folders.length > 0 ? (
-        <section className={styles.section}>
-          <h3 className={styles.label}>Folders</h3>
-          <Chip.Root>
+      <section className={styles.section}>
+        <h3 className={styles.label}>Folders</h3>
+        {folders.length > 0 ? (
+          <Chip.Root className={styles.chips}>
             {folders.map((folder) => {
               const filed = save.folderIds.includes(folder.id);
               return (
@@ -167,8 +209,20 @@ export function Organize({ api, save, onChange, onTrash }: OrganizeProps) {
               );
             })}
           </Chip.Root>
-        </section>
-      ) : null}
+        ) : null}
+        <form className={styles.add} onSubmit={submitFolder} noValidate>
+          <Input.Root size="sm">
+            <Input.Field
+              aria-label="New Folder"
+              placeholder="Add to a new folder"
+              maxLength={REMOTE_FOLDER_NAME_MAX}
+              value={folderDraft}
+              onValueChange={setFolderDraft}
+              disabled={pending}
+            />
+          </Input.Root>
+        </form>
+      </section>
       <section className={styles.section}>
         <h3 className={styles.label}>Note</h3>
         <Input.Root size="sm">

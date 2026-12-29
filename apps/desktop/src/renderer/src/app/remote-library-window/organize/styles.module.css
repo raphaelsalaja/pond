@@ -18,6 +18,19 @@
   gap: var(--ds-space-sm);
 }
 
+/* A long row of chips wraps onto the next line. */
+.chips {
+  flex-wrap: wrap;
+}
+
+.add {
+  display: flex;
+}
+
+.add > * {
+  flex: 1;
+}
+
 .label {
   margin: 0;
   font-size: var(--ds-text-mini);

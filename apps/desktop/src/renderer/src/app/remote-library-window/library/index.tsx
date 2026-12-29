@@ -187,7 +187,7 @@ function Tags({
     <section className={styles.tags}>
       <h3 className={styles.label}>Tags</h3>
       {save.tags.length > 0 ? (
-        <Chip.Root>
+        <Chip.Root className={styles.chips}>
           {save.tags.map((tag) => (
             <Chip.Item key={tag} tone="tag">
               <Chip.Label>{tag}</Chip.Label>
@@ -538,7 +538,7 @@ export function RemoteLibrary({
           </>
         ) : (
           (saveStatus ??
-          "Browse, search, save links and organize Saves here. Folders, tags and Smart Folders are managed in Pond on the server.")
+          "Browse, search, save links and organize Saves here. Rename or delete folders, and manage tags and Smart Folders, in Pond on the server.")
         )}
       </div>
       <div className={styles.body}>

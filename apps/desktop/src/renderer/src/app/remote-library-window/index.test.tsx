@@ -147,6 +147,22 @@ function fakeApi() {
       }
       return { ok: true, save: { ...save } };
     },
+    async createFolder(name) {
+      calls.push(`createFolder:${name}`);
+      if (name === "Refused") {
+        return { ok: false, error: "This server can't create folders." };
+      }
+      return {
+        ok: true,
+        folder: {
+          id: "folder-new",
+          name,
+          parentId: null,
+          color: null,
+          count: 0,
+        },
+      };
+    },
     folders: async () => ({
       ok: true,
       folders: [
@@ -594,5 +610,50 @@ describe("Remote Library window", () => {
     await act(async () => release());
     await settle();
     expect(tagNames()).toEqual(["coast"]);
+  });
+
+  it("files a Save in a new folder made on the server", async () => {
+    const { api, calls } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await act(async () => button("Harbour lights").click());
+    await settle();
+
+    await type(field("New Folder"), " Quay ");
+    await submit(field("New Folder"));
+    await settle();
+    expect(calls).toContain("createFolder:Quay");
+    expect(calls).toContain(
+      '{"kind":"folders","id":"save-1","add":["folder-new"],"remove":[]}',
+    );
+    expect(button("Quay").getAttribute("aria-pressed")).toBe("true");
+    expect(field("New Folder").value).toBe("");
+
+    /** A name that already exists files the Save there without making a second folder. */
+    await type(field("New Folder"), "coast");
+    await submit(field("New Folder"));
+    await settle();
+    expect(calls).not.toContain("createFolder:coast");
+    expect(button("Coast").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("keeps the name when the server won't make the folder", async () => {
+    const { api, calls } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await act(async () => button("Harbour lights").click());
+    await settle();
+
+    await type(field("New Folder"), "Refused");
+    await submit(field("New Folder"));
+    await settle();
+    expect(details()?.querySelector('[role="alert"]')?.textContent).toBe(
+      "This server can't create folders.",
+    );
+    expect(field("New Folder").value).toBe("Refused");
+    expect(field("New Folder").disabled).toBe(false);
+    expect(calls.filter((call) => call.includes('"kind":"folders"'))).toEqual(
+      [],
+    );
   });
 });
