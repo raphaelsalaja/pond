@@ -129,7 +129,11 @@ describe("registerCommands", () => {
 
     expect(commandAt(program, "saves list").options).toMatchObject([
       { flags: "--limit <number>", defaultValue: "50" },
+      { flags: "--library <id>" },
     ]);
+    expect(
+      commandAt(program, "saves search").options.map((option) => option.flags),
+    ).toEqual(["--library <id>"]);
     expect(
       commandAt(program, "download").options.map((option) => option.flags),
     ).toEqual([

@@ -23,6 +23,7 @@ import { settingsQueries } from "../ipc/queries/settings";
 import { invalidatePaths, resolvePaths } from "../paths";
 import { apiRuntime, visitLibrary } from "./api-runtime";
 import type { ApiRuntime } from "./api-runtime";
+import { libraryRoutes } from "./library";
 import { operationRoutes } from "./operations";
 import { savesRoutes } from "./saves";
 
@@ -81,6 +82,11 @@ async function post(path: string, body: JsonObject, routes = savesRoutes) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+  return { ...Reply.parse(await response.json()), http: response.status };
+}
+
+async function get(path: string, routes = savesRoutes) {
+  const response = await routes(runtime).request(path);
   return { ...Reply.parse(await response.json()), http: response.status };
 }
 
@@ -298,6 +304,49 @@ describe.skipIf(!nativeAvailable())(
       expect(await operate("settings.getPrefs", {})).toMatchObject({
         status: "success",
       });
+    });
+
+    it("reads a Save, its text and the Library's lists there", async () => {
+      const named = `libraryId=${closed.id}`;
+      expect(await get(`/info?id=closed-save&${named}`)).toMatchObject({
+        data: { id: "closed-save" },
+      });
+      expect(await get(`/text?id=closed-save&${named}`)).toMatchObject({
+        data: { id: "closed-save" },
+      });
+      /** The same id without the Library is looked up in the open one. */
+      expect(await get("/info?id=closed-save")).toMatchObject({
+        http: 404,
+        error: { code: "save_not_found" },
+      });
+      expect(await get(`/file?id=closed-save&${named}`)).toMatchObject({
+        http: 422,
+        error: { message: "This Save has 0 files. Pass an index below that." },
+      });
+      expect(await get(`/tags?${named}`, libraryRoutes)).toMatchObject({
+        status: "success",
+      });
+      expect(await get(`/sources?${named}`, libraryRoutes)).toMatchObject({
+        data: [{ source: "local", count: 1 }],
+      });
+      expect(await get(`/folders?${named}`, libraryRoutes)).toMatchObject({
+        data: [],
+      });
+      const page = await post(
+        `/query?${named}`,
+        {
+          query: { combinator: "and", rules: [] },
+          limit: 10,
+          sortKey: "savedAt",
+          sortDir: "desc",
+          include: ["saves"],
+        },
+        libraryRoutes,
+      );
+      expect(page).toMatchObject({ data: { ids: ["closed-save"] } });
+      expect(
+        await get("/sources?libraryId=no-such-library", libraryRoutes),
+      ).toMatchObject({ http: 409, error: { code: "library_mismatch" } });
     });
 
     it("refuses a Library it doesn't know", async () => {

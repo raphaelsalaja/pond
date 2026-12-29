@@ -113,6 +113,11 @@ function params(values: Record<string, string | number | undefined>): string {
   return search.toString();
 }
 
+/** The query string that names a Library other than the open one. */
+function inLibrary(libraryId: string | undefined): string {
+  return libraryId ? `?${params({ libraryId })}` : "";
+}
+
 export type ApiFailure =
   | "authentication"
   | "connection"
@@ -325,40 +330,59 @@ export class PondApi {
     return this.post("/library/switch", ApiSwitchResultSchema, { path });
   }
 
-  query(input: ApiLibraryQueryInput) {
-    return this.post("/library/query", ApiQueryPageSchema, input);
+  query(input: ApiLibraryQueryInput, libraryId?: string) {
+    return this.post(
+      `/library/query${inLibrary(libraryId)}`,
+      ApiQueryPageSchema,
+      input,
+    );
   }
 
   search(input: ApiSearchRequest) {
     return this.post("/library/search", ApiSearchResultSchema, input);
   }
 
-  tags() {
-    return this.request("/library/tags", ApiTagSchema.array());
+  tags(libraryId?: string) {
+    return this.request(
+      `/library/tags${inLibrary(libraryId)}`,
+      ApiTagSchema.array(),
+    );
   }
 
-  folders() {
-    return this.request("/library/folders", ApiFolderSchema.array());
+  folders(libraryId?: string) {
+    return this.request(
+      `/library/folders${inLibrary(libraryId)}`,
+      ApiFolderSchema.array(),
+    );
   }
 
   views() {
     return this.request("/library/views", ApiViewSchema.array());
   }
 
-  sources() {
-    return this.request("/library/sources", ApiSourceSchema.array());
+  sources(libraryId?: string) {
+    return this.request(
+      `/library/sources${inLibrary(libraryId)}`,
+      ApiSourceSchema.array(),
+    );
   }
 
   saves(input: ApiSavesGetParams) {
     return this.post("/saves/get", ApiSaveSchema.array(), input);
   }
 
-  save(id: string) {
-    return this.request(`/saves/info?${params({ id })}`, ApiSaveSchema);
+  save(id: string, libraryId?: string) {
+    return this.request(
+      `/saves/info?${params({ id, libraryId })}`,
+      ApiSaveSchema,
+    );
   }
 
-  text(id: string) {
-    return this.request(`/saves/text?${params({ id })}`, ApiSaveTextSchema);
+  text(id: string, libraryId?: string) {
+    return this.request(
+      `/saves/text?${params({ id, libraryId })}`,
+      ApiSaveTextSchema,
+    );
   }
 
   related(id: string, limit?: number) {
@@ -379,10 +403,11 @@ export class PondApi {
   async thumbnail(
     id: string,
     size: ApiThumbnailSize = "original",
+    libraryId?: string,
   ): Promise<ApiBinary | null> {
     try {
       const thumbnail = await this.binary(
-        `/saves/thumb?${params({ id, size })}`,
+        `/saves/thumb?${params({ id, size, libraryId })}`,
       );
       if (!thumbnail.type.startsWith("image/")) {
         throw new PondApiError(
@@ -406,8 +431,8 @@ export class PondApi {
     }
   }
 
-  file(id: string, index = 0) {
-    return this.binary(`/saves/file?${params({ id, index })}`);
+  file(id: string, index = 0, libraryId?: string) {
+    return this.binary(`/saves/file?${params({ id, index, libraryId })}`);
   }
 
   enqueue(input: EnqueueRequest) {

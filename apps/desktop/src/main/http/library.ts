@@ -1,5 +1,6 @@
 import { ApiSearchRequestSchema } from "@pond/schema/api";
 import { Hono } from "hono";
+import type { Context } from "hono";
 import {
   ConversionApiRequestSchema,
   ConversionPresetSchema,
@@ -22,10 +23,15 @@ import {
   libraryViews,
   searchSaves,
 } from "./api-library";
-import { apiRuntime } from "./api-runtime";
+import { apiRuntime, inLibrary } from "./api-runtime";
 import type { ApiRuntime } from "./api-runtime";
 import { apiSavesByIds } from "./api-saves";
 import { handleApiError, invalidRequest } from "./errors";
+
+/** The Library a request names with `?libraryId=`. Left out, the open one. */
+function named(c: Context): string | undefined {
+  return c.req.query("libraryId") || undefined;
+}
 
 export function libraryRoutes(runtime: ApiRuntime = apiRuntime) {
   const routes = new Hono();
@@ -82,31 +88,48 @@ export function libraryRoutes(runtime: ApiRuntime = apiRuntime) {
   routes.post("/query", async (c) => {
     const parsed = LibraryQueryRequestSchema.safeParse(await c.req.json());
     if (!parsed.success) return invalidRequest(c, parsed.error);
-    const page = await queryActiveLibraryPage(parsed.data);
-    const data = parsed.data.include?.includes("saves")
-      ? {
-          ...page,
-          saves: await apiSavesByIds(runtime, page.ids, {
-            includeDeleted: true,
-          }),
-        }
-      : page;
+    const data = await inLibrary(runtime, named(c), "read", async () => {
+      const page = await queryActiveLibraryPage(parsed.data);
+      return parsed.data.include?.includes("saves")
+        ? {
+            ...page,
+            saves: await apiSavesByIds(runtime, page.ids, {
+              includeDeleted: true,
+            }),
+          }
+        : page;
+    });
     return c.json({ status: "success", data });
   });
   routes.get("/info", async (c) =>
     c.json({ status: "success", data: await libraryInfo() }),
   );
   routes.get("/tags", async (c) =>
-    c.json({ status: "success", data: await libraryTags(runtime) }),
+    c.json({
+      status: "success",
+      data: await inLibrary(runtime, named(c), "read", () =>
+        libraryTags(runtime),
+      ),
+    }),
   );
   routes.get("/folders", async (c) =>
-    c.json({ status: "success", data: await libraryFolders(runtime) }),
+    c.json({
+      status: "success",
+      data: await inLibrary(runtime, named(c), "read", () =>
+        libraryFolders(runtime),
+      ),
+    }),
   );
   routes.get("/views", async (c) =>
     c.json({ status: "success", data: await libraryViews() }),
   );
   routes.get("/sources", async (c) =>
-    c.json({ status: "success", data: await librarySources(runtime) }),
+    c.json({
+      status: "success",
+      data: await inLibrary(runtime, named(c), "read", () =>
+        librarySources(runtime),
+      ),
+    }),
   );
   routes.post("/search", async (c) => {
     const parsed = ApiSearchRequestSchema.safeParse(await c.req.json());
