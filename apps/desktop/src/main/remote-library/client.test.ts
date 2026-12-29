@@ -522,6 +522,79 @@ describe.skipIf(!nativeSqliteAvailable())("server operations", () => {
     );
   });
 
+  it("renames, merges, groups and removes tags", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const names = async () =>
+      (await client.tags()).map((tag) => tag.name).sort();
+    await client.editTags({
+      libraryId,
+      id: "save-1",
+      add: ["seaside", "shoreline", "dock"],
+      remove: [],
+    });
+    expect(await names()).toEqual(["dock", "seaside", "shoreline"]);
+
+    await client.organize(libraryId, {
+      kind: "tag.rename",
+      from: "seaside",
+      to: "coast",
+    });
+    await client.organize(libraryId, {
+      kind: "tag.merge",
+      from: ["shoreline"],
+      to: "coast",
+    });
+    expect(await names()).toEqual(["coast", "dock"]);
+    expect((await client.save("save-1")).tags.sort()).toEqual([
+      "coast",
+      "dock",
+    ]);
+
+    await client.organize(libraryId, { kind: "group.create", name: "Places" });
+    await client.organize(libraryId, {
+      kind: "group.add",
+      tag: "coast",
+      group: "Places",
+    });
+    expect(await client.tagGroups(libraryId)).toEqual([
+      { name: "Places", tagNames: ["coast"] },
+    ]);
+    await client.organize(libraryId, {
+      kind: "group.rename",
+      from: "Places",
+      to: "Coasts",
+    });
+    await client.organize(libraryId, {
+      kind: "group.remove",
+      tag: "coast",
+      group: "Coasts",
+    });
+    expect(await client.tagGroups(libraryId)).toEqual([
+      { name: "Coasts", tagNames: [] },
+    ]);
+    await client.organize(libraryId, { kind: "group.delete", name: "Coasts" });
+    expect(await client.tagGroups(libraryId)).toEqual([]);
+    expect(await names()).toEqual(["coast", "dock"]);
+
+    /** Removing a tag takes it off the Save and keeps the Save. */
+    await client.organize(libraryId, { kind: "tag.delete", name: "dock" });
+    expect(await names()).toEqual(["coast"]);
+    expect((await client.save("save-1")).tags).toEqual(["coast"]);
+
+    const stranger = createRemoteLibraryClient({ address, token: "wrong" });
+    await expect(
+      stranger.organize(libraryId, { kind: "tag.delete", name: "coast" }),
+    ).rejects.toMatchObject({ kind: "token" });
+    await expect(
+      client.organize("another-library", { kind: "tag.delete", name: "coast" }),
+    ).rejects.toMatchObject({ code: "library_mismatch" });
+    await expect(client.tagGroups("another-library")).rejects.toMatchObject({
+      code: "library_mismatch",
+    });
+    expect(await names()).toEqual(["coast"]);
+  });
+
   it("moves a removed folder's Saves to Trash only when asked, and they come back", async () => {
     const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
     const { libraryId } = await client.info();

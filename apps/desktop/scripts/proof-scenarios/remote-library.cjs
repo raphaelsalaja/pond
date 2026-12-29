@@ -233,6 +233,59 @@ exports.run = async (ctx) => {
   );
   await ctx.waitFor(async () => !(await folderNamed("Sketches")), 10_000);
 
+  /** Tags are managed under the folders: a group, a rename, then a removal that asks first. */
+  const sidebar = (section) =>
+    ctx.eval(
+      `[...document.querySelectorAll('nav[aria-label="${section}"] li')].map((row) => row.textContent).join("|")`,
+      on,
+    );
+  await ctx.eval(
+    `(() => {
+      const input = document.querySelector('input[aria-label="Add Tag"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "quay");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.form.requestSubmit();
+    })()`,
+    on,
+  );
+  await ctx.waitFor('button[aria-label="Actions for tag quay"]', 10_000, on);
+  await pick("Actions for tag quay", "Rename");
+  await reply("docks", "Rename");
+  await ctx.waitFor(
+    async () => (await serverTags(port)).includes("docks"),
+    10_000,
+  );
+  await ctx.eval(
+    `[...document.querySelectorAll('nav[aria-label="Tag Groups"] button')].find((entry) => entry.textContent.trim() === "New Group").click()`,
+    on,
+  );
+  await reply("Sources", "Create");
+  await ctx.waitFor(
+    'button[aria-label="Actions for group Sources"]',
+    10_000,
+    on,
+  );
+  await pick("Actions for tag reference", "Add to Group");
+  await reply("Sources", "Add");
+  await ctx.waitFor(
+    async () => (await sidebar("Tag Groups")) === "Sources1|reference1",
+    10_000,
+  );
+  await ctx.wait(400);
+  await ctx.shot("07-tags", on);
+  await pick("Actions for tag docks", "Remove Tag");
+  await ctx.waitFor('[role="alertdialog"]', 10_000, on);
+  await ctx.wait(400);
+  await ctx.shot("08-remove-tag", on);
+  await ctx.eval(
+    `[...document.querySelectorAll('[role="alertdialog"] button')].find((entry) => entry.textContent.trim() === "Remove").click()`,
+    on,
+  );
+  await ctx.waitFor(
+    async () => (await serverTags(port)).join() === "reference",
+    10_000,
+  );
+
   /** A folder that doesn't exist yet: the server makes it, then the Save is filed in it. */
   await ctx.eval(
     `(() => {
@@ -269,7 +322,7 @@ exports.run = async (ctx) => {
     10_000,
   );
   await ctx.wait(400);
-  await ctx.shot("07-organized", on);
+  await ctx.shot("09-organized", on);
 
   const { id } = await tagged();
   await ctx.eval(
@@ -282,7 +335,7 @@ exports.run = async (ctx) => {
   );
   await ctx.waitFor('[role="status"] button', 10_000, on);
   await ctx.wait(400);
-  await ctx.shot("08-trashed", on);
+  await ctx.shot("10-trashed", on);
 
   await ctx.eval(
     `document.querySelector('[role="status"] button').click()`,
@@ -310,7 +363,7 @@ exports.run = async (ctx) => {
     on,
   );
   await ctx.wait(400);
-  await ctx.shot("09-changed-elsewhere", on);
+  await ctx.shot("11-changed-elsewhere", on);
 
   await ctx.eval(
     `(() => {
@@ -330,5 +383,5 @@ exports.run = async (ctx) => {
     20_000,
   );
   await ctx.wait(600);
-  await ctx.shot("10-saved", on);
+  await ctx.shot("12-saved", on);
 };

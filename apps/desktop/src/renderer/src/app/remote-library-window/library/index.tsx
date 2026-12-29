@@ -8,6 +8,8 @@ import {
 import type {
   RemoteFolder,
   RemoteLibraryApi,
+  RemoteTag,
+  RemoteTagGroup,
   RemoteSave,
   RemoteServer,
 } from "@shared/remote-library-contracts";
@@ -15,6 +17,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Folders } from "../folders";
 import { Organize } from "../organize";
+import { TagManager } from "../tags";
 import styles from "./styles.module.css";
 
 const searchText = messages("search");
@@ -337,6 +340,25 @@ export function RemoteLibrary({
       active = false;
     };
   }, [api]);
+  const [tags, setTags] = useState<Array<RemoteTag>>([]);
+  const [groups, setGroups] = useState<Array<RemoteTagGroup>>([]);
+  const loadTags = useCallback(async () => {
+    const result = await api.tags();
+    if (!result.ok) return;
+    setTags(result.tags);
+    setGroups(result.groups);
+  }, [api]);
+  useEffect(() => {
+    let active = true;
+    void api.tags().then((result) => {
+      if (!active || !result.ok) return;
+      setTags(result.tags);
+      setGroups(result.groups);
+    });
+    return () => {
+      active = false;
+    };
+  }, [api]);
   const addFolder = useCallback((folder: RemoteFolder) => {
     setFolders((all) => [...all, folder]);
   }, []);
@@ -384,6 +406,7 @@ export function RemoteLibrary({
     const run = () => {
       void refresh();
       void loadFolders();
+      void loadTags();
     };
     const timer = window.setInterval(run, REFRESH_MS);
     window.addEventListener("focus", run);
@@ -394,7 +417,7 @@ export function RemoteLibrary({
       window.removeEventListener("focus", run);
       document.removeEventListener("visibilitychange", run);
     };
-  }, [api, loadFolders]);
+  }, [api, loadFolders, loadTags]);
 
   const apply = useCallback(
     (
@@ -428,6 +451,7 @@ export function RemoteLibrary({
     const shownNow = shown.current;
     await Promise.all([
       loadFolders(),
+      loadTags(),
       shownNow?.query
         ? load(shownNow.query, null)
         : api
@@ -481,19 +505,25 @@ export function RemoteLibrary({
     await load(null, null);
   };
 
-  const replaceSave = useCallback((changed: RemoteSave) => {
-    changes.current += 1;
-    setListing((current) =>
-      current
-        ? {
-            ...current,
-            saves: current.saves.map((save) =>
-              save.id === changed.id ? changed : save,
-            ),
-          }
-        : current,
-    );
-  }, []);
+  const replaceSave = useCallback(
+    (changed: RemoteSave) => {
+      changes.current += 1;
+      setListing((current) =>
+        current
+          ? {
+              ...current,
+              saves: current.saves.map((save) =>
+                save.id === changed.id ? changed : save,
+              ),
+            }
+          : current,
+      );
+      /** The edit may have made a tag or changed how many Saves a folder or tag holds. */
+      void loadFolders();
+      void loadTags();
+    },
+    [loadFolders, loadTags],
+  );
 
   const removeTrashed = useCallback((gone: RemoteSave) => {
     setSelectedId(null);
@@ -591,11 +621,19 @@ export function RemoteLibrary({
           </>
         ) : (
           (saveStatus ??
-          "Browse, search, save links and organize Saves and folders here. Tags and Smart Folders are managed in Pond on the server.")
+          "Browse, search, save links and organize Saves, folders and tags here. Smart Folders are managed in Pond on the server.")
         )}
       </div>
       <div className={styles.body}>
-        <Folders api={api} folders={folders} onChanged={reloadAfterChange} />
+        <div className={styles.sidebar}>
+          <Folders api={api} folders={folders} onChanged={reloadAfterChange} />
+          <TagManager
+            api={api}
+            tags={tags}
+            groups={groups}
+            onChanged={reloadAfterChange}
+          />
+        </div>
         <div className={styles.list}>
           {error ? (
             <Empty.Root>

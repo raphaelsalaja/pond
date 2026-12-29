@@ -108,6 +108,10 @@ function registerHandlers(): void {
     if (!input.success) return { ok: false, error: REMOTE_FOLDER_NAME_ERROR };
     return session.createFolder(input.data.name);
   });
+  safeHandle(REMOTE_LIBRARY_IPC.tags, (event) => {
+    fromWindow(event);
+    return session.tags();
+  });
   safeHandle(REMOTE_LIBRARY_IPC.organize, (event, raw) => {
     fromWindow(event);
     const input = RemoteOrganizeInputSchema.safeParse(raw);

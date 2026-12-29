@@ -1,6 +1,8 @@
 import type { ApiSave } from "@pond/schema/api";
 import type {
   RemoteFolder,
+  RemoteTag,
+  RemoteTagGroup,
   RemoteLibraryApi,
   RemoteServer,
 } from "@shared/remote-library-contracts";
@@ -51,6 +53,11 @@ function fakeApi() {
   ];
   const trash: Array<ApiSave> = [];
   const calls: Array<string> = [];
+  const tagList: Array<RemoteTag> = [
+    { name: "coastal", count: 3, starred: false },
+    { name: "seaside", count: 1, starred: false },
+  ];
+  const groupList: Array<RemoteTagGroup> = [];
   const folderList: Array<RemoteFolder> = [
     { id: "folder-1", name: "Coast", parentId: null, color: null, count: 0 },
   ];
@@ -156,23 +163,73 @@ function fakeApi() {
       if (name === "Refused") {
         return { ok: false, error: "This server can't create folders." };
       }
-      return {
-        ok: true,
-        folder: {
-          id: "folder-new",
-          name,
-          parentId: null,
-          color: null,
-          count: 0,
-        },
+      const folder: RemoteFolder = {
+        id: "folder-new",
+        name,
+        parentId: null,
+        color: null,
+        count: 0,
       };
+      folderList.push(folder);
+      return { ok: true, folder: { ...folder } };
     },
     folders: async () => ({
       ok: true,
       folders: folderList.map((folder) => ({ ...folder })),
     }),
+    tags: async () => ({
+      ok: true,
+      tags: tagList.map((tag) => ({ ...tag })),
+      groups: groupList.map((group) => ({
+        name: group.name,
+        tagNames: [...group.tagNames],
+      })),
+    }),
     async organize(input) {
       calls.push(JSON.stringify(input));
+      if (input.kind === "tag.rename") {
+        const tag = tagList.find((entry) => entry.name === input.from);
+        if (tag) tag.name = input.to;
+      }
+      if (input.kind === "tag.merge") {
+        if (!tagList.some((entry) => entry.name === input.to)) {
+          return { ok: false, error: "No tag has that name." };
+        }
+        for (const name of input.from) {
+          tagList.splice(
+            tagList.findIndex((entry) => entry.name === name),
+            1,
+          );
+        }
+      }
+      if (input.kind === "tag.delete") {
+        tagList.splice(
+          tagList.findIndex((entry) => entry.name === input.name),
+          1,
+        );
+      }
+      if (input.kind === "group.create") {
+        groupList.push({ name: input.name, tagNames: [] });
+      }
+      if (input.kind === "group.add") {
+        const group = groupList.find((entry) => entry.name === input.group);
+        if (!group) return { ok: false, error: "Tag group not found." };
+        group.tagNames.push(input.tag);
+      }
+      if (input.kind === "group.remove") {
+        const group = groupList.find((entry) => entry.name === input.group);
+        group?.tagNames.splice(group.tagNames.indexOf(input.tag), 1);
+      }
+      if (input.kind === "group.rename") {
+        const group = groupList.find((entry) => entry.name === input.from);
+        if (group) group.name = input.to;
+      }
+      if (input.kind === "group.delete") {
+        groupList.splice(
+          groupList.findIndex((entry) => entry.name === input.name),
+          1,
+        );
+      }
       if (input.kind === "folder.create") {
         if (input.name === "Refused") {
           return { ok: false, error: "The server refused that name." };
@@ -300,6 +357,13 @@ async function answer(value: string, confirm: string) {
 /** The Folders sidebar's rows, each as its name followed by its count. */
 function folderRows() {
   return [...container.querySelectorAll('nav[aria-label="Folders"] li')].map(
+    (row) => row.textContent,
+  );
+}
+
+/** A sidebar section's rows, each as its name followed by its count. */
+function sidebarRows(section: string) {
+  return [...container.querySelectorAll(`nav[aria-label="${section}"] li`)].map(
     (row) => row.textContent,
   );
 }
@@ -771,5 +835,88 @@ describe("Remote Library window", () => {
     expect(
       container.querySelectorAll('nav[aria-label="Folders"] li'),
     ).toHaveLength(1);
+  });
+
+  it("renames, merges and removes tags on the server", async () => {
+    const { api, calls } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    expect(sidebarRows("Tags")).toEqual(["coastal3", "seaside1"]);
+
+    await choose("Actions for tag seaside", "Rename");
+    await answer("shore", "Rename");
+    expect(calls).toContain(
+      '{"kind":"tag.rename","from":"seaside","to":"shore"}',
+    );
+    expect(sidebarRows("Tags")).toEqual(["coastal3", "shore1"]);
+
+    /** A refused merge keeps its dialog open with the server's reason. */
+    await choose("Actions for tag shore", "Merge Into");
+    await answer("no-such-tag", "Merge");
+    expect(document.body.textContent).toContain("No tag has that name.");
+    await act(async () => dialogButton("Cancel").click());
+    await settle();
+
+    await choose("Actions for tag shore", "Merge Into");
+    await answer("coastal", "Merge");
+    expect(calls).toContain(
+      '{"kind":"tag.merge","from":["shore"],"to":"coastal"}',
+    );
+    expect(sidebarRows("Tags")).toEqual(["coastal3"]);
+
+    /** Removing asks first, the way the Library window does, and sends nothing on Cancel. */
+    await choose("Actions for tag coastal", "Remove Tag");
+    expect(document.body.textContent).toContain(
+      '"coastal" will be removed from every save.',
+    );
+    await act(async () => dialogButton("Cancel").click());
+    await settle();
+    expect(calls.some((call) => call.includes("tag.delete"))).toBe(false);
+
+    await choose("Actions for tag coastal", "Remove Tag");
+    await act(async () => dialogButton("Remove").click());
+    await settle();
+    expect(calls).toContain('{"kind":"tag.delete","name":"coastal"}');
+    expect(sidebarRows("Tags")).toEqual([]);
+  });
+
+  it("makes tag groups and moves tags in and out of them", async () => {
+    const { api, calls } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+
+    /** A group that doesn't exist is refused, and the reason shows in the dialog. */
+    await choose("Actions for tag coastal", "Add to Group");
+    await answer("Places", "Add");
+    expect(document.body.textContent).toContain("Tag group not found.");
+    await act(async () => dialogButton("Cancel").click());
+    await settle();
+
+    await act(async () => button("New Group").click());
+    await settle();
+    await answer("Places", "Create");
+    expect(sidebarRows("Tag Groups")).toEqual(["Places0"]);
+
+    await choose("Actions for tag coastal", "Add to Group");
+    await answer("Places", "Add");
+    expect(calls).toContain(
+      '{"kind":"group.add","tag":"coastal","group":"Places"}',
+    );
+    expect(sidebarRows("Tag Groups")).toEqual(["Places1", "coastal3"]);
+
+    await choose("Actions for coastal in Places", "Remove from Group");
+    expect(calls).toContain(
+      '{"kind":"group.remove","tag":"coastal","group":"Places"}',
+    );
+    expect(sidebarRows("Tag Groups")).toEqual(["Places0"]);
+
+    await choose("Actions for group Places", "Rename");
+    await answer("Coasts", "Rename");
+    expect(sidebarRows("Tag Groups")).toEqual(["Coasts0"]);
+
+    await choose("Actions for group Coasts", "Remove Group");
+    expect(calls).toContain('{"kind":"group.delete","name":"Coasts"}');
+    expect(sidebarRows("Tag Groups")).toEqual([]);
+    expect(sidebarRows("Tags")).toEqual(["coastal3", "seaside1"]);
   });
 });

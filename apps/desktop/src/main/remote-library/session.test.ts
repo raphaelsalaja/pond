@@ -152,6 +152,21 @@ function fakeServer() {
         }
         edits.push(change);
       },
+      async tags() {
+        await reach();
+        return [{ name: "coast", count: 2, starred: false }];
+      },
+      async tagGroups(libraryId) {
+        await reach();
+        if (libraryId !== server.libraryId) {
+          throw new RemoteLibraryError(
+            "The server now serves a different Library.",
+            "response",
+            "library_mismatch",
+          );
+        }
+        return [{ name: "Places", tagNames: ["coast"] }];
+      },
       async organize(libraryId, change) {
         await reach();
         if (libraryId !== server.libraryId) {
@@ -334,6 +349,12 @@ describe("remote Library session tag edits", () => {
       folder: { id: "folder-new", name: "Quay" },
     });
 
+    expect(await remote.tags()).toEqual({
+      ok: true,
+      tags: [{ name: "coast", count: 2, starred: false }],
+      groups: [{ name: "Places", tagNames: ["coast"] }],
+    });
+
     server.libraryId = "lib-2";
     expect(
       await remote.organize({
@@ -381,6 +402,7 @@ describe("remote Library session edits", () => {
     expect(await remote.edit({ kind: "trash", id: "save-1" })).toEqual(refused);
     expect(await remote.folders()).toEqual(refused);
     expect(await remote.createFolder("Quay")).toEqual(refused);
+    expect(await remote.tags()).toEqual(refused);
     expect(
       await remote.organize({ kind: "folder.rename", id: "f", name: "Quay" }),
     ).toEqual(refused);

@@ -5,6 +5,8 @@ import type {
   RemoteConnectInput,
   RemoteEdit,
   RemoteOrganize,
+  RemoteTag,
+  RemoteTagGroup,
   RemoteEditTags,
   RemoteFolder,
   RemoteLibraryState,
@@ -210,6 +212,20 @@ export function createRemoteSession({
     });
   }
 
+  function tags(): Promise<
+    OkResult<{ tags: Array<RemoteTag>; groups: Array<RemoteTagGroup> }>
+  > {
+    const libraryId = server?.libraryId;
+    return run(async (remote) => {
+      if (!libraryId) throw new RemoteLibraryError(NOT_CONNECTED, "response");
+      const [all, groups] = await Promise.all([
+        remote.tags(),
+        remote.tagGroups(libraryId),
+      ]);
+      return { tags: all, groups };
+    });
+  }
+
   function organize(input: RemoteOrganize): Promise<OkResult> {
     const libraryId = server?.libraryId;
     return run(async (remote) => {
@@ -233,5 +249,6 @@ export function createRemoteSession({
     folders,
     createFolder,
     organize,
+    tags,
   };
 }

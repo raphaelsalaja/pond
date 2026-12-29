@@ -9,6 +9,7 @@ import {
   ApiLibraryInfoSchema,
   ApiSaveSchema,
   ApiSaveTextSchema,
+  ApiTagSchema,
   ApiSearchResultSchema,
   apiSuccessSchema,
 } from "@pond/schema/api";
@@ -22,6 +23,8 @@ import {
 import type {
   RemoteEdit,
   RemoteOrganize,
+  RemoteTag,
+  RemoteTagGroup,
   RemoteFolder,
   RemoteSave,
   RemoteSavesPage,
@@ -100,6 +103,10 @@ export interface RemoteThumbnail {
 
 const SaveListSchema = z.array(ApiSaveSchema);
 const FolderListSchema = z.array(ApiFolderSchema);
+const TagListSchema = z.array(ApiTagSchema);
+const TagGroupListSchema = z.array(
+  z.object({ name: z.string(), tagNames: z.array(z.string()) }),
+);
 
 /** What the server's preview of an operation answers with. */
 const OperationPreviewSchema = z.object({
@@ -116,7 +123,7 @@ interface OperationRequest {
   arguments: Record<string, JsonValue>;
 }
 
-/** The server operation and arguments for a change to the Library's folders. */
+/** The server operation and arguments for a change to the Library's folders, tags or tag groups. */
 function organizeRequest(change: RemoteOrganize): OperationRequest {
   switch (change.kind) {
     case "folder.create":
@@ -137,6 +144,43 @@ function organizeRequest(change: RemoteOrganize): OperationRequest {
       return {
         operation: "folders.delete",
         arguments: { id: change.id, trashContainedSaves: change.trashSaves },
+      };
+    case "tag.rename":
+      return {
+        operation: "tags.rename",
+        arguments: { from: change.from, to: change.to },
+      };
+    case "tag.merge":
+      return {
+        operation: "tags.merge",
+        arguments: { from: change.from, to: change.to },
+      };
+    case "tag.delete":
+      return { operation: "tags.delete", arguments: { name: change.name } };
+    case "group.create":
+      return {
+        operation: "tagGroups.create",
+        arguments: { name: change.name, color: null },
+      };
+    case "group.rename":
+      return {
+        operation: "tagGroups.rename",
+        arguments: { from: change.from, to: change.to },
+      };
+    case "group.delete":
+      return {
+        operation: "tagGroups.delete",
+        arguments: { name: change.name },
+      };
+    case "group.add":
+      return {
+        operation: "tagGroups.addTags",
+        arguments: { tags: [change.tag], group: change.group },
+      };
+    case "group.remove":
+      return {
+        operation: "tagGroups.removeTag",
+        arguments: { tag: change.tag, group: change.group },
       };
   }
 }
@@ -429,7 +473,31 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
     return data;
   }
 
-  /** Creates, renames or removes a folder in the Library the window connected to. */
+  async function tags(): Promise<Array<RemoteTag>> {
+    const { data } = await json("/library/tags", TagListSchema);
+    return data;
+  }
+
+  /** A server from before it offered tag groups has none to show. */
+  async function tagGroups(libraryId: string): Promise<Array<RemoteTagGroup>> {
+    try {
+      return await operate(
+        libraryId,
+        { operation: "tagGroups.list", arguments: {} },
+        TagGroupListSchema,
+      );
+    } catch (error) {
+      if (
+        error instanceof RemoteLibraryError &&
+        error.code === "operation_not_found"
+      ) {
+        return [];
+      }
+      throw error;
+    }
+  }
+
+  /** Changes a folder, tag or tag group in the Library the window connected to. */
   async function organize(
     libraryId: string,
     change: RemoteOrganize,
@@ -460,6 +528,8 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
   return {
     createFolder,
     organize,
+    tags,
+    tagGroups,
     info,
     list,
     search,

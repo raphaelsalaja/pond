@@ -1,4 +1,4 @@
-import type { ApiFolder, ApiSave, ApiSaveText } from "@pond/schema/api";
+import type { ApiFolder, ApiSave, ApiSaveText, ApiTag } from "@pond/schema/api";
 import { z } from "zod";
 import type { OkResult } from "./query-contracts-shared";
 
@@ -89,6 +89,13 @@ export const REMOTE_EDIT_LIMITS_ERROR =
   "Pond can't send that change. A note holds up to 8,192 characters.";
 
 export type RemoteFolder = ApiFolder;
+export type RemoteTag = ApiTag;
+
+/** A tag group and the tags in it. */
+export interface RemoteTagGroup {
+  name: string;
+  tagNames: Array<string>;
+}
 
 /** The longest folder name the window sends. */
 export const REMOTE_FOLDER_NAME_MAX = 200;
@@ -99,8 +106,9 @@ export const RemoteCreateFolderInputSchema = z.object({
 
 const FolderName = z.string().trim().min(1).max(REMOTE_FOLDER_NAME_MAX);
 const EntryId = z.string().min(1).max(200);
+const TagName = z.string().trim().min(1).max(200);
 
-/** A change to the Library's folders, as the Remote Library window sends it. */
+/** A change to the Library's folders, tags or tag groups, as the Remote Library window sends it. */
 export const RemoteOrganizeInputSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("folder.create"),
@@ -115,6 +123,20 @@ export const RemoteOrganizeInputSchema = z.discriminatedUnion("kind", [
     /** Also moves the Saves in the folder and its subfolders to Trash. */
     trashSaves: z.boolean(),
   }),
+  z.object({ kind: z.literal("tag.rename"), from: TagName, to: TagName }),
+  z.object({
+    kind: z.literal("tag.merge"),
+    from: z.array(TagName).min(1).max(100),
+    to: TagName,
+  }),
+  /** Takes the tag off every Save. */
+  z.object({ kind: z.literal("tag.delete"), name: TagName }),
+  z.object({ kind: z.literal("group.create"), name: TagName }),
+  z.object({ kind: z.literal("group.rename"), from: TagName, to: TagName }),
+  /** Removes the group and keeps its tags. */
+  z.object({ kind: z.literal("group.delete"), name: TagName }),
+  z.object({ kind: z.literal("group.add"), tag: TagName, group: TagName }),
+  z.object({ kind: z.literal("group.remove"), tag: TagName, group: TagName }),
 ]);
 export type RemoteOrganizeInput = z.input<typeof RemoteOrganizeInputSchema>;
 export type RemoteOrganize = z.infer<typeof RemoteOrganizeInputSchema>;
@@ -177,7 +199,11 @@ export interface RemoteLibraryApi {
   folders(): Promise<OkResult<{ folders: Array<RemoteFolder> }>>;
   /** Creates a folder at the top level of the server's Library. */
   createFolder(name: string): Promise<OkResult<{ folder: RemoteFolder }>>;
-  /** Creates, renames or removes a folder in the server's Library. */
+  /** Every tag in the server's Library, and its tag groups. */
+  tags(): Promise<
+    OkResult<{ tags: Array<RemoteTag>; groups: Array<RemoteTagGroup> }>
+  >;
+  /** Changes a folder, tag or tag group in the server's Library. */
   organize(input: RemoteOrganizeInput): Promise<OkResult>;
   openUrl(url: string): Promise<void>;
 }
@@ -196,5 +222,6 @@ export const REMOTE_LIBRARY_IPC = {
   folders: "pond:remote-library-folders",
   createFolder: "pond:remote-library-create-folder",
   organize: "pond:remote-library-organize",
+  tags: "pond:remote-library-tags",
   openUrl: "pond:remote-library-open-url",
 } as const;
