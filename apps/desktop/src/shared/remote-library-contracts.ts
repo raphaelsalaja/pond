@@ -97,6 +97,32 @@ export const RemoteCreateFolderInputSchema = z.object({
   name: z.string().trim().min(1).max(REMOTE_FOLDER_NAME_MAX),
 });
 
+const FolderName = z.string().trim().min(1).max(REMOTE_FOLDER_NAME_MAX);
+const EntryId = z.string().min(1).max(200);
+
+/** A change to the Library's folders, as the Remote Library window sends it. */
+export const RemoteOrganizeInputSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("folder.create"),
+    name: FolderName,
+    /** The folder to nest it in, or null for the top level. */
+    parentId: EntryId.nullable(),
+  }),
+  z.object({ kind: z.literal("folder.rename"), id: EntryId, name: FolderName }),
+  z.object({
+    kind: z.literal("folder.delete"),
+    id: EntryId,
+    /** Also moves the Saves in the folder and its subfolders to Trash. */
+    trashSaves: z.boolean(),
+  }),
+]);
+export type RemoteOrganizeInput = z.input<typeof RemoteOrganizeInputSchema>;
+export type RemoteOrganize = z.infer<typeof RemoteOrganizeInputSchema>;
+
+/** Shown when a change is outside what `RemoteOrganizeInputSchema` accepts. */
+export const REMOTE_ORGANIZE_LIMITS_ERROR =
+  "Pond can't send that change. A name holds up to 200 characters.";
+
 /** Shown when a folder name is outside what `RemoteCreateFolderInputSchema` accepts. */
 export const REMOTE_FOLDER_NAME_ERROR =
   "Pond can't send that name. A folder name holds up to 200 characters.";
@@ -151,6 +177,8 @@ export interface RemoteLibraryApi {
   folders(): Promise<OkResult<{ folders: Array<RemoteFolder> }>>;
   /** Creates a folder at the top level of the server's Library. */
   createFolder(name: string): Promise<OkResult<{ folder: RemoteFolder }>>;
+  /** Creates, renames or removes a folder in the server's Library. */
+  organize(input: RemoteOrganizeInput): Promise<OkResult>;
   openUrl(url: string): Promise<void>;
 }
 
@@ -167,5 +195,6 @@ export const REMOTE_LIBRARY_IPC = {
   edit: "pond:remote-library-edit",
   folders: "pond:remote-library-folders",
   createFolder: "pond:remote-library-create-folder",
+  organize: "pond:remote-library-organize",
   openUrl: "pond:remote-library-open-url",
 } as const;

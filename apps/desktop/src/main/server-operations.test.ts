@@ -45,7 +45,9 @@ describe("server operations", () => {
 
   it("leaves out everything the list doesn't name", () => {
     const picked = serverOperations(
-      ["folders.create", "folders.delete", "settings.setPrefs"].map(operation),
+      ["folders.create", "folders.createBatch", "settings.setPrefs"].map(
+        operation,
+      ),
     );
     expect(picked.map((entry) => entry.name)).toEqual(["folders.create"]);
   });

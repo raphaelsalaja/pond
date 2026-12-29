@@ -1,5 +1,6 @@
 import type { ApiSave } from "@pond/schema/api";
 import type {
+  RemoteFolder,
   RemoteLibraryApi,
   RemoteServer,
 } from "@shared/remote-library-contracts";
@@ -50,6 +51,9 @@ function fakeApi() {
   ];
   const trash: Array<ApiSave> = [];
   const calls: Array<string> = [];
+  const folderList: Array<RemoteFolder> = [
+    { id: "folder-1", name: "Coast", parentId: null, color: null, count: 0 },
+  ];
   const held = { until: Promise.resolve() };
   const heldList = { until: Promise.resolve() };
   let connected = false;
@@ -165,16 +169,32 @@ function fakeApi() {
     },
     folders: async () => ({
       ok: true,
-      folders: [
-        {
-          id: "folder-1",
-          name: "Coast",
-          parentId: null,
+      folders: folderList.map((folder) => ({ ...folder })),
+    }),
+    async organize(input) {
+      calls.push(JSON.stringify(input));
+      if (input.kind === "folder.create") {
+        if (input.name === "Refused") {
+          return { ok: false, error: "The server refused that name." };
+        }
+        folderList.push({
+          id: `folder-${folderList.length + 1}`,
+          name: input.name,
+          parentId: input.parentId,
           color: null,
           count: 0,
-        },
-      ],
-    }),
+        });
+      }
+      if (input.kind === "folder.rename") {
+        const folder = folderList.find((entry) => entry.id === input.id);
+        if (folder) folder.name = input.name;
+      }
+      if (input.kind === "folder.delete") {
+        const gone = folderList.findIndex((entry) => entry.id === input.id);
+        folderList.splice(gone, 1);
+      }
+      return { ok: true };
+    },
     openUrl: async () => {},
   };
   /** Holds every edit on the server until `release` is called, as a slow network would. */
@@ -237,6 +257,51 @@ function button(name: string): HTMLButtonElement {
   );
   if (!found) throw new Error(`No button ${name}`);
   return found;
+}
+
+function dialogButton(name: string): HTMLButtonElement {
+  const found = [
+    ...document.body.querySelectorAll<HTMLButtonElement>(
+      '[role="dialog"] button, [role="alertdialog"] button',
+    ),
+  ].find((element) => element.textContent?.trim() === name);
+  if (!found) throw new Error(`No dialog button ${name}`);
+  return found;
+}
+
+/** Opens a row's menu and picks an item from it. */
+async function choose(trigger: string, item: string) {
+  const opener = document.body.querySelector<HTMLButtonElement>(
+    `button[aria-label="${trigger}"]`,
+  );
+  if (!opener) throw new Error(`No button ${trigger}`);
+  await act(async () => opener.click());
+  await settle();
+  const entry = [
+    ...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+  ].find((element) => element.textContent?.trim() === item);
+  if (!entry) throw new Error(`No menu item ${item}`);
+  await act(async () => entry.click());
+  await settle();
+}
+
+/** Types into the open prompt and confirms it. */
+async function answer(value: string, confirm: string) {
+  const input = document.body.querySelector<HTMLInputElement>(
+    '[role="dialog"] input',
+  );
+  if (!input) throw new Error("No prompt is open");
+  await type(input, value);
+  await act(async () => dialogButton(confirm).click());
+  await settle();
+  await settle();
+}
+
+/** The Folders sidebar's rows, each as its name followed by its count. */
+function folderRows() {
+  return [...container.querySelectorAll('nav[aria-label="Folders"] li')].map(
+    (row) => row.textContent,
+  );
 }
 
 async function connect() {
@@ -421,7 +486,7 @@ describe("Remote Library window", () => {
     await settle();
     expect(calls).toContain('{"kind":"trash","id":"save-1"}');
     expect(container.querySelector('[aria-label="Save Details"]')).toBeNull();
-    expect(container.querySelector("ul")).toBeNull();
+    expect(container.querySelector('ul[aria-label="Saves"]')).toBeNull();
     expect(container.querySelector('[role="status"]')?.textContent).toContain(
       "Moved to Trash on the server.",
     );
@@ -429,9 +494,9 @@ describe("Remote Library window", () => {
     await act(async () => button("Undo").click());
     await settle();
     expect(calls).toContain('{"kind":"restore","id":"save-1"}');
-    expect(container.querySelector("ul")?.textContent).toContain(
-      "Harbour lights",
-    );
+    expect(
+      container.querySelector('ul[aria-label="Saves"]')?.textContent,
+    ).toContain("Harbour lights");
     expect(
       container.querySelector('[aria-label="Save Details"]'),
     ).not.toBeNull();
@@ -569,9 +634,9 @@ describe("Remote Library window", () => {
     });
     await settle();
 
-    expect(container.querySelector("ul")?.textContent).toContain(
-      "Harbour at dusk",
-    );
+    expect(
+      container.querySelector('ul[aria-label="Saves"]')?.textContent,
+    ).toContain("Harbour at dusk");
     expect(tagNames()).toEqual(["coast"]);
     expect(
       details()?.querySelector<HTMLTextAreaElement>(
@@ -655,5 +720,56 @@ describe("Remote Library window", () => {
     expect(calls.filter((call) => call.includes('"kind":"folders"'))).toEqual(
       [],
     );
+  });
+
+  it("nests, renames and removes folders on the server", async () => {
+    const { api, calls } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    expect(folderRows()).toEqual(["Coast0"]);
+
+    await choose("Actions for Coast", "New Subfolder");
+    await answer("Tide Pools", "Create");
+    expect(calls).toContain(
+      '{"kind":"folder.create","name":"Tide Pools","parentId":"folder-1"}',
+    );
+    expect(folderRows()).toEqual(["Coast0", "Tide Pools0"]);
+
+    await choose("Actions for Tide Pools", "Rename");
+    await answer("Rock Pools", "Rename");
+    expect(calls).toContain(
+      '{"kind":"folder.rename","id":"folder-2","name":"Rock Pools"}',
+    );
+    expect(folderRows()).toEqual(["Coast0", "Rock Pools0"]);
+
+    /** Removing asks first, the way the Library window does, and sends nothing on Cancel. */
+    await choose("Actions for Rock Pools", "Remove Folder");
+    expect(document.body.textContent).toContain('Remove "Rock Pools"');
+    await act(async () => dialogButton("Cancel").click());
+    await settle();
+    expect(calls.some((call) => call.includes("folder.delete"))).toBe(false);
+
+    await choose("Actions for Rock Pools", "Remove Folder");
+    await act(async () => dialogButton("Remove").click());
+    await settle();
+    expect(calls).toContain(
+      '{"kind":"folder.delete","id":"folder-2","trashSaves":false}',
+    );
+    expect(folderRows()).toEqual(["Coast0"]);
+  });
+
+  it("keeps the dialog open with the reason when the server refuses a folder", async () => {
+    const { api } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await act(async () => button("New Folder").click());
+    await settle();
+    await answer("Refused", "Create");
+    expect(document.body.textContent).toContain(
+      "The server refused that name.",
+    );
+    expect(
+      container.querySelectorAll('nav[aria-label="Folders"] li'),
+    ).toHaveLength(1);
   });
 });

@@ -5,7 +5,9 @@ import {
   REMOTE_LIBRARY_IPC,
   REMOTE_EDIT_LIMITS_ERROR,
   REMOTE_FOLDER_NAME_ERROR,
+  REMOTE_ORGANIZE_LIMITS_ERROR,
   RemoteCreateFolderInputSchema,
+  RemoteOrganizeInputSchema,
   REMOTE_TAG_LIMITS_ERROR,
   RemoteConnectInputSchema,
   RemoteEditInputSchema,
@@ -105,6 +107,14 @@ function registerHandlers(): void {
     const input = RemoteCreateFolderInputSchema.safeParse(raw);
     if (!input.success) return { ok: false, error: REMOTE_FOLDER_NAME_ERROR };
     return session.createFolder(input.data.name);
+  });
+  safeHandle(REMOTE_LIBRARY_IPC.organize, (event, raw) => {
+    fromWindow(event);
+    const input = RemoteOrganizeInputSchema.safeParse(raw);
+    if (!input.success) {
+      return { ok: false, error: REMOTE_ORGANIZE_LIMITS_ERROR };
+    }
+    return session.organize(input.data);
   });
   safeHandle(REMOTE_LIBRARY_IPC.openUrl, async (event, raw) => {
     fromWindow(event);

@@ -12,6 +12,8 @@ import { foldersQueries } from "./ipc/queries/folders";
  */
 export const SERVER_OPERATIONS = [
   "folders.create",
+  "folders.rename",
+  "folders.delete",
 ] as const satisfies ReadonlyArray<QueryName>;
 
 /** The parts of a Library a client may organize through a server. */

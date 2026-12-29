@@ -21,6 +21,7 @@ import {
 } from "../../shared/remote-library-contracts";
 import type {
   RemoteEdit,
+  RemoteOrganize,
   RemoteFolder,
   RemoteSave,
   RemoteSavesPage,
@@ -108,6 +109,58 @@ const OperationPreviewSchema = z.object({
 
 /** The folder `folders.create` returns, which has no count yet. */
 const CreatedFolderSchema = ApiFolderSchema.omit({ count: true });
+
+/** One of the server's organizing operations and what to run it with. */
+interface OperationRequest {
+  operation: string;
+  arguments: Record<string, JsonValue>;
+}
+
+/** The server operation and arguments for a change to the Library's folders. */
+function organizeRequest(change: RemoteOrganize): OperationRequest {
+  switch (change.kind) {
+    case "folder.create":
+      return {
+        operation: "folders.create",
+        arguments: {
+          name: change.name,
+          parentId: change.parentId,
+          color: null,
+        },
+      };
+    case "folder.rename":
+      return {
+        operation: "folders.rename",
+        arguments: { id: change.id, name: change.name },
+      };
+    case "folder.delete":
+      return {
+        operation: "folders.delete",
+        arguments: { id: change.id, trashContainedSaves: change.trashSaves },
+      };
+  }
+}
+
+/** A server from before it offered an operation says so in words the person can act on. */
+async function withUpdateHint<Result>(
+  request: () => Promise<Result>,
+): Promise<Result> {
+  try {
+    return await request();
+  } catch (error) {
+    if (
+      error instanceof RemoteLibraryError &&
+      error.code === "operation_not_found"
+    ) {
+      throw new RemoteLibraryError(
+        "This server can't make that change. Update Pond on the server.",
+        "response",
+        error.code,
+      );
+    }
+    throw error;
+  }
+}
 
 /** The route and body for an edit; the server checks the body against its own schema. */
 function editRequest(libraryId: string, edit: RemoteEdit) {
@@ -355,7 +408,7 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
    */
   async function operate<Schema extends z.ZodType>(
     libraryId: string,
-    request: { operation: string; arguments: Record<string, JsonValue> },
+    request: OperationRequest,
     schema: Schema,
   ) {
     const preview = await json("/operations/preview", OperationPreviewSchema, {
@@ -376,38 +429,37 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
     return data;
   }
 
+  /** Creates, renames or removes a folder in the Library the window connected to. */
+  async function organize(
+    libraryId: string,
+    change: RemoteOrganize,
+  ): Promise<void> {
+    await withUpdateHint(() =>
+      operate(libraryId, organizeRequest(change), ApiJsonSchema),
+    );
+  }
+
   /** Creates a folder at the top level of the Library the window connected to. */
   async function createFolder(
     libraryId: string,
     name: string,
   ): Promise<RemoteFolder> {
-    try {
-      const created = await operate(
+    const created = await withUpdateHint(() =>
+      operate(
         libraryId,
         {
           operation: "folders.create",
           arguments: { name, parentId: null, color: null },
         },
         CreatedFolderSchema,
-      );
-      return { ...created, count: 0 };
-    } catch (error) {
-      if (
-        error instanceof RemoteLibraryError &&
-        error.code === "operation_not_found"
-      ) {
-        throw new RemoteLibraryError(
-          "This server can't create folders. Update Pond on the server.",
-          "response",
-          error.code,
-        );
-      }
-      throw error;
-    }
+      ),
+    );
+    return { ...created, count: 0 };
   }
 
   return {
     createFolder,
+    organize,
     info,
     list,
     search,
