@@ -9,7 +9,7 @@ import { sandboxAppPaths } from "../app-paths";
 import { closeDb, getDb } from "../db";
 import type { Db } from "../db";
 import { invalidatePaths, resolvePaths } from "../paths";
-import { executeBatch } from "./executor";
+import { executeBatch, registerSyncActionListener } from "./executor";
 import { editLibrary, libraryHandle, readLibrary } from "./library-handle";
 import type { LibraryHandle } from "./library-handle";
 import { holderFile, holdLibrary, readHolder } from "./library-holder";
@@ -106,6 +106,46 @@ describe.skipIf(!nativeAvailable())("a Library handle", () => {
     });
   });
 
+  it("tells the editor of each change it makes, and not the open Library's listeners", async () => {
+    const heard: Array<string> = [];
+    const stop = registerSyncActionListener((action) => {
+      heard.push(action.modelId);
+    });
+    const seen: Array<string> = [];
+    try {
+      const edit = await editLibrary(
+        closed,
+        {
+          onSyncAction: (action) => {
+            seen.push(`${action.action} ${action.modelId}`);
+          },
+        },
+        () => executeBatch([create("heard-save")]),
+      );
+      expect(edit).toMatchObject({ ok: true });
+    } finally {
+      stop();
+    }
+    expect(seen).toEqual(["I heard-save"]);
+    expect(heard).toEqual([]);
+  });
+
+  it("keeps an edit whose listener throws", async () => {
+    const edit = await editLibrary(
+      closed,
+      {
+        onSyncAction: () => {
+          throw new Error("listener");
+        },
+      },
+      () => executeBatch([create("kept-save")]),
+    );
+    expect(edit).toMatchObject({ ok: true });
+    expect(await readLibrary(closed, (db) => ids(db))).toMatchObject({
+      value: expect.arrayContaining(["kept-save"]),
+    });
+  });
+
   it("reports who holds the Library when another process is editing it", async () => {
     const hold = await holdLibrary(holderFile(closed.paths), "app");
     if (!hold.held) throw new Error("The Library was already held.");
@@ -136,7 +176,7 @@ describe.skipIf(!nativeAvailable())("a Library handle", () => {
     expect(edit).toEqual({ ok: false, reason: "taken" });
     expect(await readLibrary(closed, (db) => ids(db))).toEqual({
       ok: true,
-      value: ["closed-save", "second-save"],
+      value: ["closed-save", "heard-save", "kept-save", "second-save"],
     });
   });
 

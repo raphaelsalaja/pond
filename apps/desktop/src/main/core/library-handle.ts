@@ -7,6 +7,7 @@ import {
   statSync,
 } from "node:fs";
 import { join } from "node:path";
+import type { SyncAction } from "@pond/schema/db";
 import Database from "better-sqlite3";
 import { wrapSqlite } from "../database/client";
 import type { Db } from "../database/client";
@@ -94,7 +95,16 @@ export type LibraryEdit<T> =
  */
 export async function editLibrary<T>(
   library: LibraryHandle,
-  { host = "agent", waitMs = 0 }: { host?: LibraryHost; waitMs?: number },
+  {
+    host = "agent",
+    waitMs = 0,
+    onSyncAction,
+  }: {
+    host?: LibraryHost;
+    waitMs?: number;
+    /** Told of each change the edit makes, once it is committed. The open Library's window and listeners never are. */
+    onSyncAction?: (action: SyncAction) => void;
+  },
   run: (db: Db) => Promise<T>,
 ): Promise<LibraryEdit<T>> {
   const { paths } = library;
@@ -111,6 +121,7 @@ export async function editLibrary<T>(
           db,
           library: { id: library.id, name: library.name },
           lost: hold.lost,
+          onSyncAction,
         },
         async () => {
           try {
