@@ -63,7 +63,8 @@ function registerHandlers(): void {
   });
   safeHandle(REMOTE_LIBRARY_IPC.list, (event, raw) => {
     fromWindow(event);
-    return session.list(RemotePageInputSchema.parse(raw).offset);
+    const page = RemotePageInputSchema.parse(raw);
+    return session.list(page.offset, page.limit);
   });
   safeHandle(REMOTE_LIBRARY_IPC.search, (event, raw) => {
     fromWindow(event);

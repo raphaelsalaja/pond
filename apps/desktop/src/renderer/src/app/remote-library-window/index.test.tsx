@@ -51,6 +51,7 @@ function fakeApi() {
   const trash: Array<ApiSave> = [];
   const calls: Array<string> = [];
   const held = { until: Promise.resolve() };
+  const heldList = { until: Promise.resolve() };
   let connected = false;
   const api: RemoteLibraryApi = {
     state: async () =>
@@ -68,7 +69,12 @@ function fakeApi() {
     async disconnect() {
       connected = false;
     },
-    list: async () => ({ ok: true, saves: [...stored], hasMore: false }),
+    async list() {
+      /** The server answers with what it held when asked, however late the answer arrives. */
+      const saves = stored.map((save) => ({ ...save, tags: [...save.tags] }));
+      await heldList.until;
+      return { ok: true, saves, hasMore: false };
+    },
     search: async (query) => ({
       ok: true,
       saves: stored.filter((save) =>
@@ -161,7 +167,12 @@ function fakeApi() {
     held.until = gate.promise;
     return gate.resolve;
   };
-  return { api, calls, hold };
+  const holdList = () => {
+    const gate = Promise.withResolvers<void>();
+    heldList.until = gate.promise;
+    return gate.resolve;
+  };
+  return { api, calls, hold, holdList, stored };
 }
 
 let container: HTMLDivElement;
@@ -522,5 +533,66 @@ describe("Remote Library window", () => {
       details()?.querySelectorAll('[role="radio"][data-filled]'),
     ).toHaveLength(5);
     expect(button("Move to Trash").disabled).toBe(false);
+  });
+
+  it("shows changes made elsewhere when the window comes forward", async () => {
+    const { api, stored } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await act(async () => button("Harbour lights").click());
+    await settle();
+    expect(tagNames()).toEqual([]);
+
+    const [save] = stored;
+    if (!save) throw new Error("No Save on the server");
+    save.title = "Harbour at dusk";
+    save.tags = ["coast"];
+    save.note = "Changed on the server";
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await settle();
+
+    expect(container.querySelector("ul")?.textContent).toContain(
+      "Harbour at dusk",
+    );
+    expect(tagNames()).toEqual(["coast"]);
+    expect(
+      details()?.querySelector<HTMLTextAreaElement>(
+        'textarea[aria-label="Note"]',
+      )?.value,
+    ).toBe("Changed on the server");
+
+    stored.length = 0;
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await settle();
+    expect(details()).toBeNull();
+    expect(container.textContent).toContain("No Saves Yet");
+  });
+
+  it("keeps an edit made here over an older answer from the server", async () => {
+    const { api, holdList, stored } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await act(async () => button("Harbour lights").click());
+    await settle();
+
+    /** Something else changed on the server, so its answer differs from what is on screen. */
+    const [save] = stored;
+    if (!save) throw new Error("No Save on the server");
+    save.rating = 2;
+    const release = holdList();
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await type(field("Add Tag"), "coast");
+    await submit(field("Add Tag"));
+    expect(tagNames()).toEqual(["coast"]);
+
+    await act(async () => release());
+    await settle();
+    expect(tagNames()).toEqual(["coast"]);
   });
 });

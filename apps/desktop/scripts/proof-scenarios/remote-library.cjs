@@ -214,6 +214,24 @@ exports.run = async (ctx) => {
   );
   await ctx.waitFor('[aria-label="Save Details"]', 10_000, on);
 
+  /** Another client tags the same Save; the window shows it the next time it comes forward. */
+  await fetch(`http://127.0.0.1:${port}/api/v2/saves/tags`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${TOKEN}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ ids: [id], add: ["from-elsewhere"] }),
+  });
+  await ctx.eval(`window.dispatchEvent(new Event("focus"))`, on);
+  await ctx.waitFor(
+    'button[aria-label="Remove tag from-elsewhere"]',
+    10_000,
+    on,
+  );
+  await ctx.wait(400);
+  await ctx.shot("07-changed-elsewhere", on);
+
   await ctx.eval(
     `(() => {
       const input = document.querySelector('input[aria-label="Link to Save"]');
@@ -232,5 +250,5 @@ exports.run = async (ctx) => {
     20_000,
   );
   await ctx.wait(600);
-  await ctx.shot("07-saved", on);
+  await ctx.shot("08-saved", on);
 };

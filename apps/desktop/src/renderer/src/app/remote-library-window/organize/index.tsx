@@ -63,6 +63,15 @@ export function Organize({ api, save, onChange, onTrash }: OrganizeProps) {
     latest.current = save;
   }, [save]);
 
+  /** A note changed elsewhere replaces the field's text, unless something unsent is typed in it. */
+  const shownNote = useRef(save.note ?? "");
+  useEffect(() => {
+    const next = save.note ?? "";
+    const previous = shownNote.current;
+    shownNote.current = next;
+    setNote((typed) => (typed === previous ? next : typed));
+  }, [save.note]);
+
   useEffect(() => {
     let active = true;
     void api.folders().then((result) => {

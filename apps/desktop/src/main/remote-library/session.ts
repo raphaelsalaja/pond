@@ -131,8 +131,11 @@ export function createRemoteSession({
     await store.forget();
   }
 
-  function list(offset: number): Promise<OkResult<RemoteSavesPage>> {
-    return run((remote) => remote.list(offset));
+  function list(
+    offset: number,
+    limit?: number,
+  ): Promise<OkResult<RemoteSavesPage>> {
+    return run((remote) => remote.list(offset, limit));
   }
 
   function search(query: string): Promise<OkResult<RemoteSavesPage>> {
