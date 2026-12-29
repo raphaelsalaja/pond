@@ -3,7 +3,7 @@ import { inverse } from "@pond/schema/tx";
 import type { Transaction } from "@pond/schema/tx";
 import type { UndoLatestResult, UndoStepOutcome } from "@shared/wire";
 import log from "electron-log/main.js";
-import { guestLibrary } from "../database/guest";
+import { resolvePaths } from "../paths";
 import { executeBatch, mutationsSettled } from "./executor";
 
 const MAX_HISTORY = 200;
@@ -174,35 +174,52 @@ export function createUndoHistory(
     canRedo: (): boolean => redoStack.length > 0,
   };
 }
-const history = createUndoHistory(
-  async (transactions) => {
-    await executeBatch(transactions);
-  },
-  randomUUID,
-  mutationsSettled,
-);
+type UndoHistory = ReturnType<typeof createUndoHistory>;
+
 /**
- * Undo belongs to the window, which shows the open Library. A change made in a Library
- * this process only visits is not recorded, or Undo would replay it in the open one.
+ * Each Library has its own history. The window's Undo is the open Library's, so a change
+ * made in a Library this process only visits never replays in the open one.
  */
+const histories = new Map<string, UndoHistory>();
+
+function history(): UndoHistory {
+  const id = resolvePaths().libraryId;
+  let found = histories.get(id);
+  if (!found) {
+    found = createUndoHistory(
+      async (transactions) => {
+        await executeBatch(transactions);
+      },
+      randomUUID,
+      mutationsSettled,
+    );
+    histories.set(id, found);
+  }
+  return found;
+}
+
 export function recordForUndo(transaction: Transaction): string | null {
-  if (guestLibrary.getStore()) return null;
-  return history.record([transaction]);
+  return history().record([transaction]);
 }
 export function recordBatchForUndo(
   transactions: Array<Transaction>,
   effects?: UndoEffects,
 ): string | null {
-  if (guestLibrary.getStore()) return null;
-  return history.record(transactions, effects);
+  return history().record(transactions, effects);
 }
-export const undoLatest = history.undoLatest;
-export const redoLatest = history.redoLatest;
-export const undo = history.undo;
-export const redo = history.redo;
-export const undoStep = history.undoStep;
-export const redoStep = history.redoStep;
-export const canUndo = history.canUndo;
-export const canRedo = history.canRedo;
+export const undoLatest: UndoHistory["undoLatest"] = () =>
+  history().undoLatest();
+export const redoLatest: UndoHistory["redoLatest"] = () =>
+  history().redoLatest();
+export const undo: UndoHistory["undo"] = () => history().undo();
+export const redo: UndoHistory["redo"] = () => history().redo();
+export const undoStep: UndoHistory["undoStep"] = (id) => history().undoStep(id);
+export const redoStep: UndoHistory["redoStep"] = (id) => history().redoStep(id);
+export const canUndo: UndoHistory["canUndo"] = () => history().canUndo();
+export const canRedo: UndoHistory["canRedo"] = () => history().canRedo();
 
-export const clearUndoHistory = history.clear;
+/** Forgets every Library's steps: the Library changed under them. */
+export function clearUndoHistory(): void {
+  for (const each of histories.values()) each.clear();
+  histories.clear();
+}
