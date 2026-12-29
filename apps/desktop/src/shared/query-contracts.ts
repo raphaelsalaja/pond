@@ -349,6 +349,7 @@ export interface QueryInputs
     accent?: string | null;
   };
   "library.recent": Record<string, never>;
+  "library.status": Record<string, never>;
   "library.recent.pickIcon": PathInput;
   "library.recent.removeIcon": PathInput;
   "library.recent.reveal": PathInput;
@@ -527,6 +528,13 @@ export interface QueryResults
     lastOpened: number;
     icon: string | null;
     accent: string | null;
+  }>;
+  /** One line per Library on this computer: who has it open, whether this computer fetches for it, and what is waiting. */
+  "library.status": Array<{
+    path: string;
+    name: string;
+    active: boolean;
+    line: string;
   }>;
   "library.identity.update": OkResult<{
     name?: string;
