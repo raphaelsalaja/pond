@@ -217,6 +217,11 @@
   margin: 0;
 }
 
+/* A long row of chips wraps onto the next line. */
+.chips {
+  flex-wrap: wrap;
+}
+
 .add {
   display: flex;
 }

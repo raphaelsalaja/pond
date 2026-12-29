@@ -186,7 +186,7 @@ export function Organize({ api, save, onChange, onTrash }: OrganizeProps) {
       <section className={styles.section}>
         <h3 className={styles.label}>Folders</h3>
         {folders.length > 0 ? (
-          <Chip.Root>
+          <Chip.Root className={styles.chips}>
             {folders.map((folder) => {
               const filed = save.folderIds.includes(folder.id);
               return (

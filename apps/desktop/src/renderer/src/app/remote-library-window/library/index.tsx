@@ -187,7 +187,7 @@ function Tags({
     <section className={styles.tags}>
       <h3 className={styles.label}>Tags</h3>
       {save.tags.length > 0 ? (
-        <Chip.Root>
+        <Chip.Root className={styles.chips}>
           {save.tags.map((tag) => (
             <Chip.Item key={tag} tone="tag">
               <Chip.Label>{tag}</Chip.Label>
