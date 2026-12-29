@@ -38,6 +38,8 @@ export interface ApiRuntime {
    * `assignFolders` then answer for that Library. Left out where only the open Library is served.
    */
   visit?<T>(id: string, use: LibraryUse, run: () => Promise<T>): Promise<T>;
+  /** Refuses, as `visit` would, a Library that can't be visited for this use. */
+  checkVisit?(id: string, use: LibraryUse): Promise<void>;
   /** Whether an operation can run in a visited Library. The rest need the Library's own host. */
   visitable?(operation: string): boolean;
 }
@@ -53,23 +55,34 @@ function mismatch(): PondError {
 }
 
 /**
- * Reads or edits a Library the window doesn't have open, for a request that names it.
+ * Finds a Library the window doesn't have open and checks that a request may use it.
  * The switches under Settings > Connected Apps decide which Libraries can be reached this
  * way, as they do for connected apps. A server serves the one Library it was started on.
  */
-export async function visitLibrary<T>(
-  id: string,
-  use: LibraryUse,
-  run: () => Promise<T>,
-  waitMs = HOLDER_WAIT_MS,
-): Promise<T> {
-  if (libraryHost() !== "app") throw mismatch();
+async function visitableLibrary(id: string, use: LibraryUse) {
+  if (libraryHost() !== "app") {
+    throw new PondError(
+      "library_mismatch",
+      "This Pond serves one Library, and the request names another.",
+    );
+  }
   const paths = resolvePaths();
   const matches = (await knownLibraries(paths)).filter(
     (library) => library.id === id,
   );
   const [library] = matches;
-  if (!library || matches.length > 1) throw mismatch();
+  if (!library) {
+    throw new PondError(
+      "library_not_found",
+      "No Library in Pond has this id. List them with `pond libraries list`, or GET /library/recent, and pass one's id.",
+    );
+  }
+  if (matches.length > 1) {
+    throw new PondError(
+      "library_not_found",
+      "More than one Library in Pond has this id, so it names no single one. Select the Library you mean in Pond and leave the id out.",
+    );
+  }
   const access = libraryAccess(await readAgentPrefs(), id);
   if (!(use === "edit" ? access.edit : access.search)) {
     throw new PondError(
@@ -87,17 +100,43 @@ export async function visitLibrary<T>(
         : "This Library isn't on this computer.",
     );
   }
-  const handle = libraryHandle(paths.appData, library.path, id, library.name);
-  const result =
-    use === "edit"
-      ? /** The app only visits: it lets go after the edit, as an agent does. */
-        await editLibrary(handle, { host: "agent", waitMs }, run)
-      : await readLibrary(handle, run);
+  return libraryHandle(paths.appData, library.path, id, library.name);
+}
+
+/** What a preview checks, so a request that can't run is refused before anyone confirms it. */
+async function checkVisit(id: string, use: LibraryUse): Promise<void> {
+  await visitableLibrary(id, use);
+}
+
+/** Reads or edits a Library the window doesn't have open, for a request that names it. */
+export async function visitLibrary<T>(
+  id: string,
+  use: LibraryUse,
+  run: () => Promise<T>,
+  waitMs = HOLDER_WAIT_MS,
+): Promise<T> {
+  const handle = await visitableLibrary(id, use);
+  /** The app only visits: it lets go after the edit, as an agent does. */
+  const edit = (wait: number) =>
+    editLibrary(handle, { host: "agent", waitMs: wait }, run);
+  let result = use === "edit" ? await edit(0) : await readLibrary(handle, run);
+  /** An agent's edit ends in moments, so waiting helps. A server keeps its Library. */
+  if (!result.ok && result.reason === "held" && result.by.host === "agent") {
+    result = await edit(waitMs);
+  }
   if (result.ok) return result.value;
   if (result.reason === "stale" || result.reason === "unavailable") {
     throw new PondError(
       "library_unavailable",
       "This Library changed on another computer. Open it in Pond on this computer, then run the request again.",
+    );
+  }
+  if (result.reason === "held" && result.by.host !== "agent") {
+    throw new PondError(
+      "library_held",
+      result.by.host === "server"
+        ? `A Pond server (process ${result.by.pid}) has this Library open and keeps it, so running this again won't help. Stop that server, or send the change through it.`
+        : `Pond (process ${result.by.pid}) has this Library open and keeps it, so running this again won't help. Select this Library in Pond and leave the id out.`,
     );
   }
   throw new PondError(
@@ -134,6 +173,7 @@ export const apiRuntime: ApiRuntime = {
     await foldersQueries["folders.assign"](input);
   },
   visit: (id, use, run) => visitLibrary(id, use, run),
+  checkVisit,
   visitable: (operation) => VISITABLE.has(operation),
 };
 

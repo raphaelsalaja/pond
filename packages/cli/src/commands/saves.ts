@@ -110,7 +110,7 @@ export function registerSaveCommands(program: Command): void {
     "saves.bulkEdit",
     "Move Saves to Trash",
     "ids",
-    { operation: { kind: "trash" } },
+    { operation: "trash" },
   );
   operationCommand(
     program,
@@ -119,7 +119,7 @@ export function registerSaveCommands(program: Command): void {
     "saves.bulkEdit",
     "Restore Saves",
     "ids",
-    { operation: { kind: "untrash" } },
+    { operation: "restore" },
   );
   operationCommand(
     program,
@@ -128,7 +128,7 @@ export function registerSaveCommands(program: Command): void {
     "saves.bulkEdit",
     "Permanently delete Saves",
     "ids",
-    { operation: { kind: "purge" } },
+    { operation: "purge" },
   );
 
   action(

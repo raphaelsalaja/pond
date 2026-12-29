@@ -12,7 +12,7 @@ import {
 } from "../core/agent/operation-gateway";
 import { PondError } from "../lib/pond-error";
 import { apiRuntime, inLibrary } from "./api-runtime";
-import type { ApiRuntime } from "./api-runtime";
+import type { ApiRuntime, LibraryUse } from "./api-runtime";
 import { handleApiError } from "./errors";
 
 /** The Library a request runs in, when it isn't the open one. */
@@ -30,7 +30,14 @@ function visited(
   return libraryId;
 }
 
-type OperationRuntime = Pick<ApiRuntime, "libraryId" | "visit" | "visitable">;
+type OperationRuntime = Pick<
+  ApiRuntime,
+  "libraryId" | "visit" | "visitable" | "checkVisit"
+>;
+
+function use(operation: string): LibraryUse {
+  return operationAccess(operation) === "read" ? "read" : "edit";
+}
 
 export function operationRoutes(runtime: OperationRuntime = apiRuntime): Hono {
   const routes = new Hono();
@@ -39,9 +46,14 @@ export function operationRoutes(runtime: OperationRuntime = apiRuntime): Hono {
 
   routes.post("/preview", async (c) => {
     const request = ApiOperationRequestSchema.parse(await c.req.json());
+    const libraryId = visited(runtime, request);
+    /** Before the token: a preview that passes is what the person confirms. */
+    if (libraryId) {
+      await runtime.checkVisit?.(libraryId, use(request.operation));
+    }
     return c.json({
       status: "success",
-      data: previewOperation(request, "api", visited(runtime, request)),
+      data: previewOperation(request, "api", libraryId),
     });
   });
 
@@ -52,7 +64,7 @@ export function operationRoutes(runtime: OperationRuntime = apiRuntime): Hono {
       data: await inLibrary(
         runtime,
         visited(runtime, request),
-        operationAccess(request.operation) === "read" ? "read" : "edit",
+        use(request.operation),
         () => runOperation(request),
       ),
     });

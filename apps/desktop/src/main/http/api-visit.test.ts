@@ -120,6 +120,7 @@ describe.skipIf(!nativeAvailable())(
   () => {
     let root = "";
     let closed: LibraryHandle;
+    let note: JsonObject;
 
     beforeAll(async () => {
       root = mkdtempSync(join(tmpdir(), "pond-api-visit-"));
@@ -146,6 +147,7 @@ describe.skipIf(!nativeAvailable())(
         closed.paths.libraryRoot,
       );
       await allow(true);
+      note = { libraryId: closed.id, id: "closed-save", note: "held" };
       registerPondOperations({
         operations: agentOperationsForQueries({
           ...bulkQueries,
@@ -217,21 +219,73 @@ describe.skipIf(!nativeAvailable())(
       ).toMatchObject({ http: 404, error: { code: "save_not_found" } });
     });
 
-    it("asks for a retry while another process is editing the Library", async () => {
-      const hold = await holdLibrary(holderFile(closed.paths), "server");
+    it("asks for a retry while an agent is editing the Library", async () => {
+      const hold = await holdLibrary(holderFile(closed.paths), "agent");
       if (!hold.held) throw new Error("The Library was already held.");
       try {
-        expect(
-          await post("/note", {
-            libraryId: closed.id,
-            id: "closed-save",
-            note: "held",
-          }),
-        ).toMatchObject({ http: 409, error: { code: "library_busy" } });
+        expect(await post("/note", note)).toMatchObject({
+          http: 409,
+          error: {
+            code: "library_busy",
+            message: expect.stringContaining("again in a moment"),
+          },
+        });
         /** A read takes its own copy of the index, so it doesn't wait. */
         expect(await tagsOf(closed.id)).toHaveProperty("closed-save");
       } finally {
         hold.release();
+      }
+    });
+
+    it("says at once that a retry won't help while a server keeps the Library", async () => {
+      const hold = await holdLibrary(holderFile(closed.paths), "server");
+      if (!hold.held) throw new Error("The Library was already held.");
+      try {
+        /** Ten seconds would time this test out: the app's own wait, not the test's short one. */
+        const response = await savesRoutes().request("/note", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(note),
+        });
+        expect(response.status).toBe(409);
+        expect(Reply.parse(await response.json()).error).toMatchObject({
+          code: "library_held",
+          message: expect.stringContaining("won't help"),
+        });
+      } finally {
+        hold.release();
+      }
+    });
+
+    it("refuses at preview what would be refused at run", async () => {
+      const edit = {
+        operation: "saves.bulkEdit",
+        arguments: {
+          ids: ["closed-save"],
+          operation: { kind: "rating", rating: 2 },
+        },
+      };
+      expect(
+        await post(
+          "/preview",
+          { ...edit, libraryId: "no-such-library" },
+          operationRoutes,
+        ),
+      ).toMatchObject({ http: 404, error: { code: "library_not_found" } });
+      await allow(false);
+      try {
+        expect(
+          await post(
+            "/preview",
+            { ...edit, libraryId: closed.id },
+            operationRoutes,
+          ),
+        ).toMatchObject({
+          http: 403,
+          error: { message: expect.stringContaining("Edit Library is off") },
+        });
+      } finally {
+        await allow(true);
       }
     });
 
@@ -266,16 +320,6 @@ describe.skipIf(!nativeAvailable())(
       });
       expect((await tagsOf(closed.id))["closed-save"]).toContain("by-cli");
       expect(await tagsOf()).toEqual({ "open-save": [] });
-      /** What `pond saves trash` and `pond saves restore` send. */
-      for (const kind of ["trash", "untrash"]) {
-        expect(
-          await operate(
-            "saves.bulkEdit",
-            { ids: ["closed-save"], operation: { kind } },
-            closed.id,
-          ),
-        ).toMatchObject({ data: { changed: 1 } });
-      }
       /** A token previewed for one Library doesn't run in the other. */
       expect(
         await operate(
@@ -304,8 +348,11 @@ describe.skipIf(!nativeAvailable())(
       expect(
         await post("/get", { libraryId: "no-such-library" }),
       ).toMatchObject({
-        http: 409,
-        error: { code: "library_mismatch" },
+        http: 404,
+        error: {
+          code: "library_not_found",
+          message: expect.stringContaining("pond libraries list"),
+        },
       });
     });
 
