@@ -116,7 +116,7 @@ exports.run = async (ctx) => {
   await ctx.waitFor(
     () =>
       ctx.eval(
-        `[...document.querySelectorAll("ul img")].filter((img) => img.complete && img.naturalWidth > 0).length >= ${ctx.seed.saves.length}`,
+        `[...document.querySelectorAll('ul[aria-label="Saves"] img')].filter((img) => img.complete && img.naturalWidth > 0).length >= ${ctx.seed.saves.length}`,
         on,
       ),
     30_000,
@@ -124,7 +124,10 @@ exports.run = async (ctx) => {
   await ctx.wait(400);
   await ctx.shot("02-library", on);
 
-  await ctx.eval(`document.querySelector("ul button").click()`, on);
+  await ctx.eval(
+    `document.querySelector('ul[aria-label="Saves"] button').click()`,
+    on,
+  );
   await ctx.waitFor('[aria-label="Save Details"] img', 10_000, on);
   await ctx.wait(400);
   await ctx.shot("03-details", on);
