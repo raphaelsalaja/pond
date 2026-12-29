@@ -30,6 +30,7 @@ import {
   getDb,
   openLibraryIndex,
   releaseHeldLibrary,
+  retakeLostLibrary,
   setLibraryHost,
 } from "./lifecycle";
 
@@ -298,6 +299,62 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     }
     expect(held).toEqual([true, false]);
     expect(existsSync(lock)).toBe(false);
+  });
+
+  it("takes the Library back when the host that took it closes it", async () => {
+    setLibraryHost("server");
+    await getDb();
+    const paths = resolvePaths();
+    const file = holderFile(paths);
+    expect(await retakeLostLibrary()).toBe("held");
+
+    /** The app opens the Library this server has. */
+    const app = await holdLibrary(file, "app", { force: true });
+    if (!app.held) throw new Error("The app could not take the Library.");
+    expect(await retakeLostLibrary()).toBe("elsewhere");
+    expect(readHolder(file)).toMatchObject({ host: "app" });
+
+    /** What the app's unfinished write looks like on disk when it quits. */
+    const journal = join(paths.libraryRoot, ".transactions", "in-flight");
+    mkdirSync(journal, { recursive: true });
+    app.release();
+    expect(readHolder(file)).toBeNull();
+
+    expect(await retakeLostLibrary()).toBe("retaken");
+    expect(readHolder(file)).toMatchObject({
+      pid: process.pid,
+      host: "server",
+    });
+    expect(existsSync(journal)).toBe(false);
+    expect(await retakeLostLibrary()).toBe("held");
+
+    closeDb();
+    expect(readHolder(file)).toBeNull();
+  });
+
+  it("takes the Library back by itself, without a write to prompt it", async () => {
+    setLibraryHost("server");
+    await getDb();
+    const file = holderFile(resolvePaths());
+    const app = await holdLibrary(file, "app", { force: true });
+    if (!app.held) throw new Error("The app could not take the Library.");
+    app.release();
+    await vi.waitFor(
+      () => expect(readHolder(file)).toMatchObject({ host: "server" }),
+      { timeout: 4000, interval: 100 },
+    );
+  });
+
+  it("leaves the Library with the host that took it once it closes here", async () => {
+    setLibraryHost("server");
+    await getDb();
+    const file = holderFile(resolvePaths());
+    const app = await holdLibrary(file, "app", { force: true });
+    if (!app.held) throw new Error("The app could not take the Library.");
+    closeDb();
+    expect(readHolder(file)).toMatchObject({ host: "app" });
+    expect(await retakeLostLibrary()).toBe("held");
+    app.release();
   });
 
   it("holds nothing after an agent's MCP server opens the Library", async () => {
