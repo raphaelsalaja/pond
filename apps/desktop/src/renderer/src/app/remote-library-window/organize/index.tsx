@@ -5,7 +5,7 @@ import type {
   RemoteLibraryApi,
   RemoteSave,
 } from "@shared/remote-library-contracts";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import styles from "./styles.module.css";
 
 const UNREAD_EDIT =
@@ -47,11 +47,21 @@ interface OrganizeProps {
 /** Rates, favorites, files, annotates and trashes one Save on the server. */
 export function Organize({ api, save, onChange, onTrash }: OrganizeProps) {
   const [folders, setFolders] = useState<Array<RemoteFolder>>([]);
-  const [pending, setPending] = useState(false);
+  /** Edits sent or waiting to be sent. */
+  const [waiting, setWaiting] = useState(0);
+  const pending = waiting > 0;
+  const queue = useRef(Promise.resolve());
+  /** The Save as the last finished edit left it, which a waiting edit builds on. */
+  const latest = useRef(save);
+  const trashed = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [note, setNote] = useState(save.note ?? "");
   const { id } = save;
+
+  useEffect(() => {
+    latest.current = save;
+  }, [save]);
 
   useEffect(() => {
     let active = true;
@@ -63,9 +73,9 @@ export function Organize({ api, save, onChange, onTrash }: OrganizeProps) {
     };
   }, [api]);
 
-  const edit = async (input: RemoteEditInput) => {
-    if (pending) return;
-    setPending(true);
+  /** One edit goes to the server at a time. A later one waits its turn, so none is dropped. */
+  const send = async (input: RemoteEditInput) => {
+    if (trashed.current) return;
     setError(null);
     setNotice(null);
     try {
@@ -74,21 +84,32 @@ export function Organize({ api, save, onChange, onTrash }: OrganizeProps) {
         setError(result.error);
         return;
       }
-      const next = result.save ?? applied(save, input);
-      if (input.kind === "trash") onTrash(next);
-      else onChange(next);
+      const next = result.save ?? applied(latest.current, input);
+      latest.current = next;
+      if (input.kind === "trash") {
+        trashed.current = true;
+        onTrash(next);
+      } else {
+        onChange(next);
+      }
       if (!result.save) setNotice(UNREAD_EDIT);
     } catch {
       setError("Pond couldn't send that change. Try again.");
-    } finally {
-      setPending(false);
     }
+  };
+
+  const edit = (input: RemoteEditInput) => {
+    setWaiting((count) => count + 1);
+    queue.current = queue.current
+      .then(() => send(input))
+      .finally(() => setWaiting((count) => count - 1));
   };
 
   const saveNote = () => {
     const next = note.trim() ? note : null;
-    if (next !== (save.note || null))
-      void edit({ kind: "note", id, note: next });
+    if (next !== (latest.current.note || null)) {
+      edit({ kind: "note", id, note: next });
+    }
   };
 
   return (
@@ -97,7 +118,7 @@ export function Organize({ api, save, onChange, onTrash }: OrganizeProps) {
         <Rating
           size="sm"
           value={save.rating ?? 0}
-          onValueChange={(rating) => void edit({ kind: "rating", id, rating })}
+          onValueChange={(rating) => edit({ kind: "rating", id, rating })}
         />
         <Toggle
           size="sm"
@@ -105,7 +126,7 @@ export function Organize({ api, save, onChange, onTrash }: OrganizeProps) {
           pressed={save.favorite}
           disabled={pending}
           onPressedChange={(favorite) =>
-            void edit({ kind: "favorite", id, favorite })
+            edit({ kind: "favorite", id, favorite })
           }
         >
           Favorite
@@ -124,7 +145,7 @@ export function Organize({ api, save, onChange, onTrash }: OrganizeProps) {
                   aria-pressed={filed}
                   disabled={pending}
                   onClick={() =>
-                    void edit({
+                    edit({
                       kind: "folders",
                       id,
                       add: filed ? [] : [folder.id],
@@ -167,7 +188,7 @@ export function Organize({ api, save, onChange, onTrash }: OrganizeProps) {
         variant="secondary"
         className={styles.trash}
         disabled={pending}
-        onClick={() => void edit({ kind: "trash", id })}
+        onClick={() => edit({ kind: "trash", id })}
       >
         Move to Trash
       </Button>
