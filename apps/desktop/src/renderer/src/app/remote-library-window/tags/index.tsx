@@ -1,5 +1,7 @@
 import { IconDots } from "@pond/icons";
+import { normalizeLabelName, tagKey } from "@pond/schema/label-name";
 import { Button, Dialog, Menu } from "@pond/ui";
+import { REMOTE_TAG_NAME_ERROR } from "@shared/remote-library-contracts";
 import type {
   RemoteLibraryApi,
   RemoteOrganizeInput,
@@ -21,11 +23,22 @@ interface TagManagerProps {
   onChanged: () => void | Promise<void>;
 }
 
+interface Choice {
+  label: string;
+  run: () => void;
+}
+
 interface Action {
   label: string;
   destructive?: boolean;
-  run: () => void;
+  run?: () => void;
+  /** Rows of a submenu, when the action needs one of a fixed set picked. */
+  choices?: Array<Choice>;
 }
+
+/** Said when the server answers that it changed nothing: the name was the same once stored, or the tag is gone. */
+const NOTHING_CHANGED =
+  "Nothing changed on the server. The tag may have that name already, or it was renamed or removed elsewhere.";
 
 function RowMenu({ name, actions }: { name: string; actions: Array<Action> }) {
   return (
@@ -41,15 +54,34 @@ function RowMenu({ name, actions }: { name: string; actions: Array<Action> }) {
       <Menu.Portal>
         <Menu.Positioner>
           <Menu.Popup>
-            {actions.map((action) => (
-              <Menu.Item
-                key={action.label}
-                variant={action.destructive ? "destructive" : undefined}
-                onClick={action.run}
-              >
-                <Menu.ItemLabel>{action.label}</Menu.ItemLabel>
-              </Menu.Item>
-            ))}
+            {actions.map((action) =>
+              action.choices ? (
+                <Menu.SubmenuRoot key={action.label}>
+                  <Menu.SubmenuTrigger>
+                    <Menu.ItemLabel>{action.label}</Menu.ItemLabel>
+                  </Menu.SubmenuTrigger>
+                  <Menu.Portal>
+                    <Menu.Positioner side="inline-end" align="start">
+                      <Menu.Popup>
+                        {action.choices.map((choice) => (
+                          <Menu.Item key={choice.label} onClick={choice.run}>
+                            <Menu.ItemLabel>{choice.label}</Menu.ItemLabel>
+                          </Menu.Item>
+                        ))}
+                      </Menu.Popup>
+                    </Menu.Positioner>
+                  </Menu.Portal>
+                </Menu.SubmenuRoot>
+              ) : (
+                <Menu.Item
+                  key={action.label}
+                  variant={action.destructive ? "destructive" : undefined}
+                  onClick={action.run}
+                >
+                  <Menu.ItemLabel>{action.label}</Menu.ItemLabel>
+                </Menu.Item>
+              ),
+            )}
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>
@@ -80,12 +112,54 @@ function Row({
 /** Lists the server's tags and tag groups, and renames, merges, groups and removes them there. */
 export function TagManager({ api, tags, groups, onChanged }: TagManagerProps) {
   const [error, setError] = useState<string | null>(null);
+  /** What the server did when it differs from what was typed, such as a name it stored with characters removed. */
+  const [note, setNote] = useState<string | null>(null);
 
   /** A refusal is thrown, so the dialog stays open and shows the reason. */
   const send = async (input: RemoteOrganizeInput) => {
+    setNote(null);
     const result = await api.organize(input);
     if (!result.ok) throw new Error(result.error);
     await onChanged();
+    /** The lists were read again first, so a tag that is gone no longer shows behind the message. */
+    if (input.kind.startsWith("tag.") && result.affected === 0) {
+      throw new Error(NOTHING_CHANGED);
+    }
+  };
+
+  /**
+   * Merging rewrites every Save with the tag and removes the tag, and this window can't undo it,
+   * so it asks first and says how many Saves change.
+   */
+  const confirmMerge = (from: RemoteTag, to: string) =>
+    Dialog.confirm({
+      title: `Merge "${from.name}" Into "${to}"`,
+      description: `${from.count} ${
+        from.count === 1 ? "Save changes" : "Saves change"
+      } from "${from.name}" to "${to}", and "${from.name}" is removed. This can't be undone from this window.`,
+      confirmLabel: "Merge",
+      confirmVariant: "destructive",
+      onConfirm: () => send({ kind: "tag.merge", from: [from.name], to }),
+    });
+
+  /** Renames a tag. A name another tag has would merge the two, so that is asked as a merge. */
+  const rename = async (tag: RemoteTag, typed: string) => {
+    const stored = normalizeLabelName(typed);
+    if (!stored) throw new Error(REMOTE_TAG_NAME_ERROR);
+    const other = tags.find(
+      (entry) =>
+        entry.name !== tag.name && tagKey(entry.name) === tagKey(stored),
+    );
+    if (other) {
+      confirmMerge(tag, other.name);
+      return;
+    }
+    await send({ kind: "tag.rename", from: tag.name, to: stored });
+    if (stored !== typed.trim()) {
+      setNote(
+        `Renamed to "${stored}". Tag names keep letters, numbers, spaces and / : . -`,
+      );
+    }
   };
 
   /** A change with no dialog to hold its refusal shows it under the groups instead. */
@@ -117,51 +191,62 @@ export function TagManager({ api, tags, groups, onChanged }: TagManagerProps) {
       onConfirm: (value) => send(options.change(value)),
     });
 
-  const tagActions = (name: string): Array<Action> => [
-    {
-      label: "Rename",
-      run: () =>
-        ask({
-          title: "Rename Tag",
-          placeholder: "Tag name",
-          initialValue: name,
-          confirmLabel: "Rename",
-          change: (to) => ({ kind: "tag.rename", from: name, to }),
-        }),
-    },
-    {
-      label: "Merge Into",
-      run: () =>
-        ask({
-          title: `Merge "${name}" Into`,
-          placeholder: "Tag name",
-          confirmLabel: "Merge",
-          change: (to) => ({ kind: "tag.merge", from: [name], to }),
-        }),
-    },
-    {
-      label: "Add to Group",
-      run: () =>
-        ask({
-          title: `Add "${name}" to Group`,
-          placeholder: "Group name",
-          confirmLabel: "Add",
-          change: (group) => ({ kind: "group.add", tag: name, group }),
-        }),
-    },
-    {
-      label: "Remove Tag",
-      destructive: true,
-      /** The same question the Library window asks before it removes a tag. */
-      run: () =>
-        Dialog.confirm({
-          title: "Remove Tag",
-          description: `"${name}" will be removed from every save.`,
-          confirmLabel: "Remove",
-          onConfirm: () => send({ kind: "tag.delete", name }),
-        }),
-    },
-  ];
+  const tagActions = (tag: RemoteTag): Array<Action> => {
+    const { name } = tag;
+    /** Only tags that exist are offered: the server would rename this tag to any other name sent. */
+    const others = tags
+      .filter((entry) => entry.name !== name)
+      .map((entry) => entry.name)
+      .sort((a, b) => a.localeCompare(b));
+    return [
+      {
+        label: "Rename",
+        run: () =>
+          Dialog.prompt({
+            title: "Rename Tag",
+            placeholder: "Tag name",
+            initialValue: name,
+            confirmLabel: "Rename",
+            confirmVariant: "primary",
+            emptyError: "Enter a name.",
+            onConfirm: (typed) => rename(tag, typed),
+          }),
+      },
+      ...(others.length > 0
+        ? [
+            {
+              label: "Merge Into",
+              choices: others.map((to) => ({
+                label: to,
+                run: () => confirmMerge(tag, to),
+              })),
+            },
+          ]
+        : []),
+      {
+        label: "Add to Group",
+        run: () =>
+          ask({
+            title: `Add "${name}" to Group`,
+            placeholder: "Group name",
+            confirmLabel: "Add",
+            change: (group) => ({ kind: "group.add", tag: name, group }),
+          }),
+      },
+      {
+        label: "Remove Tag",
+        destructive: true,
+        /** The same question the Library window asks before it removes a tag. */
+        run: () =>
+          Dialog.confirm({
+            title: "Remove Tag",
+            description: `"${name}" will be removed from every save.`,
+            confirmLabel: "Remove",
+            onConfirm: () => send({ kind: "tag.delete", name }),
+          }),
+      },
+    ];
+  };
 
   const groupActions = (name: string): Array<Action> => [
     {
@@ -199,14 +284,16 @@ export function TagManager({ api, tags, groups, onChanged }: TagManagerProps) {
           <ul className={styles.list}>
             {shown.map((tag) => (
               <Row key={tag.name} name={tag.name} count={tag.count}>
-                <RowMenu
-                  name={`tag ${tag.name}`}
-                  actions={tagActions(tag.name)}
-                />
+                <RowMenu name={`tag ${tag.name}`} actions={tagActions(tag)} />
               </Row>
             ))}
           </ul>
         )}
+        {note ? (
+          <p className={styles.empty} role="status">
+            {note}
+          </p>
+        ) : null}
         {tags.length > shown.length ? (
           <p className={styles.empty}>
             Showing the {shown.length} most used of {tags.length} tags.

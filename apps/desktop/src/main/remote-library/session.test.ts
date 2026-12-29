@@ -66,6 +66,8 @@ function fakeServer() {
     tagEdits,
     edits,
     libraryId: "lib-1",
+    /** How many times the tag groups were read, which takes two requests each. */
+    groupReads: 0,
     /** Set to make reading a Save back time out, as a slow network would. */
     rereadFails: false,
   };
@@ -165,6 +167,7 @@ function fakeServer() {
             "library_mismatch",
           );
         }
+        server.groupReads += 1;
         return [{ name: "Places", tagNames: ["coast"] }];
       },
       async organize(libraryId, change) {
@@ -177,6 +180,7 @@ function fakeServer() {
           );
         }
         edits.push(change);
+        return { affected: change.kind.startsWith("tag.") ? 2 : null };
       },
       async createFolder(libraryId, name) {
         await reach();
@@ -464,6 +468,44 @@ describe("remote Library session edit outcomes", () => {
     });
     expect(server.tagEdits).toHaveLength(1);
     expect(server.edits).toEqual([{ kind: "trash", id: "save-1" }]);
+  });
+});
+
+describe("remote Library session tag groups", () => {
+  let keychain: ReturnType<typeof createKeychain>;
+
+  beforeEach(async () => {
+    userData = await mkdtemp(join(tmpdir(), "pond-remote-session-"));
+    keychain = createKeychain(keychainPort());
+  });
+
+  afterEach(async () => {
+    await rm(userData, { recursive: true, force: true });
+  });
+
+  it("reads the groups once across refreshes, and again after a change made here", async () => {
+    const { server, createClient } = fakeServer();
+    const remote = createRemoteSession({
+      store: createServerStore(keychain),
+      createClient,
+    });
+    await remote.connect({ address: "pond.lan", token: TOKEN });
+
+    const first = await remote.tags();
+    expect(await remote.tags()).toEqual(first);
+    expect(await remote.tags()).toEqual(first);
+    expect(server.groupReads).toBe(1);
+
+    expect(
+      await remote.organize({ kind: "tag.rename", from: "coast", to: "shore" }),
+    ).toEqual({ ok: true, affected: 2 });
+    await remote.tags();
+    expect(server.groupReads).toBe(2);
+
+    /** Another server is read afresh. */
+    await remote.connect({ address: "other.lan", token: TOKEN });
+    await remote.tags();
+    expect(server.groupReads).toBe(3);
   });
 });
 
