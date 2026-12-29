@@ -18,6 +18,7 @@ function deps(overrides: Partial<ServerBackgroundDeps> = {}) {
     startQueue: step("queue"),
     startLibraryBackgroundWork: asyncStep("library work"),
     startUpkeep: asyncStep("upkeep"),
+    takeQueuedSaves: asyncStep("queued saves"),
     startScheduledFetching: asyncStep("scheduled fetching"),
     ...overrides,
   };
@@ -36,6 +37,7 @@ describe("startServerBackgroundWork", () => {
       "queue",
       "library work",
       "upkeep",
+      "queued saves",
       "scheduled fetching",
     ]);
   });
@@ -46,6 +48,24 @@ describe("startServerBackgroundWork", () => {
     expect(started).not.toContain("scheduled fetching");
     expect(started).toContain("queue");
     expect(started).toContain("upkeep");
+  });
+
+  it("takes the browser extension's queued saves once the queue that fetches them is up, even with --no-fetch", async () => {
+    const { all, started } = deps();
+    await startServerBackgroundWork({ fetch: false }, all);
+    expect(started.indexOf("queued saves")).toBeGreaterThan(
+      started.indexOf("queue"),
+    );
+  });
+
+  it("keeps going when the queued saves can't be taken", async () => {
+    const { all, started } = deps({
+      takeQueuedSaves: async () => {
+        throw new Error("no folder");
+      },
+    });
+    await startServerBackgroundWork({ fetch: true }, all);
+    expect(started).toContain("scheduled fetching");
   });
 
   it("keeps going when the Library can't be recorded", async () => {

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { startUpkeep } from "./library-upkeep";
 import { startScheduledFetching } from "./scheduled-fetching";
-import { serverBackgroundDeps } from "./server-mode-start";
+import { serverBackgroundDeps, takeQueuedSaves } from "./server-mode-start";
 
 it("starts the app's own scheduled fetching for a server", () => {
   expect(serverBackgroundDeps.startScheduledFetching).toBe(
@@ -11,4 +11,8 @@ it("starts the app's own scheduled fetching for a server", () => {
 
 it("starts the app's own Library upkeep for a server", () => {
   expect(serverBackgroundDeps.startUpkeep).toBe(startUpkeep);
+});
+
+it("takes the browser extension's queued saves for a server", () => {
+  expect(serverBackgroundDeps.takeQueuedSaves).toBe(takeQueuedSaves);
 });
