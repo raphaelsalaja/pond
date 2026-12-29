@@ -60,6 +60,28 @@ export function openServerLibrary(path: string): boolean {
   return true;
 }
 
+/**
+ * Takes the saves the browser extension left while no Pond was listening, and goes on
+ * with a capture the last run left unfinished, as the app does at launch. The folder is
+ * watched for as long as the server runs.
+ */
+export async function takeQueuedSaves(): Promise<void> {
+  const [{ captures }, { watchQueuedSaves }, { queuedSavesPath }] =
+    await Promise.all([
+      import("./core/captures"),
+      import("./native/queued-saves"),
+      import("./native/paths"),
+    ]);
+  await captures
+    .recover()
+    .catch((cause: unknown) =>
+      log.warn("[pond server] capture recovery failed", cause),
+    );
+  await watchQueuedSaves(queuedSavesPath(), async (draft) => {
+    await captures.accept(draft);
+  });
+}
+
 /** What the server starts beside its API, exported so a test can see that nothing is left out. */
 export const serverBackgroundDeps: ServerBackgroundDeps = {
   applySavedProxy: () =>
@@ -74,6 +96,7 @@ export const serverBackgroundDeps: ServerBackgroundDeps = {
   startQueue: startReconciler,
   startLibraryBackgroundWork,
   startUpkeep,
+  takeQueuedSaves,
   startScheduledFetching,
 };
 
