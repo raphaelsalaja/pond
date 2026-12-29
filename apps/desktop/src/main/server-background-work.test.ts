@@ -13,6 +13,9 @@ function deps(overrides: Partial<ServerBackgroundDeps> = {}) {
   const all: ServerBackgroundDeps = {
     applySavedProxy: asyncStep("proxy"),
     openIndex: asyncStep("index"),
+    reportStatus: async (mayFetch) => {
+      started.push(mayFetch ? "status" : "status, not fetching");
+    },
     watchLibraryFolder: step("folder watch"),
     recordLibrary: asyncStep("record"),
     startQueue: step("queue"),
@@ -32,6 +35,7 @@ describe("startServerBackgroundWork", () => {
     expect(started).toEqual([
       "proxy",
       "index",
+      "status",
       "folder watch",
       "record",
       "queue",
@@ -46,6 +50,7 @@ describe("startServerBackgroundWork", () => {
     const { all, started } = deps();
     await startServerBackgroundWork({ fetch: false }, all);
     expect(started).not.toContain("scheduled fetching");
+    expect(started).toContain("status, not fetching");
     expect(started).toContain("queue");
     expect(started).toContain("upkeep");
   });
@@ -99,5 +104,15 @@ describe("startServerBackgroundWork", () => {
     await startServerBackgroundWork({ fetch: true }, all);
     expect(started).toContain("queue");
     expect(started).toContain("scheduled fetching");
+  });
+
+  it("still serves the Library when its status can't be read", async () => {
+    const { all, started } = deps({
+      reportStatus: async () => {
+        throw new Error("holder unreadable");
+      },
+    });
+    await startServerBackgroundWork({ fetch: true }, all);
+    expect(started).toContain("queue");
   });
 });
