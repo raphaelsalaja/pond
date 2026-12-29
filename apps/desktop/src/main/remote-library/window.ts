@@ -4,6 +4,8 @@ import { messages } from "../../shared/i18n";
 import {
   REMOTE_LIBRARY_IPC,
   REMOTE_EDIT_LIMITS_ERROR,
+  REMOTE_FOLDER_NAME_ERROR,
+  RemoteCreateFolderInputSchema,
   REMOTE_TAG_LIMITS_ERROR,
   RemoteConnectInputSchema,
   RemoteEditInputSchema,
@@ -97,6 +99,12 @@ function registerHandlers(): void {
   safeHandle(REMOTE_LIBRARY_IPC.folders, (event) => {
     fromWindow(event);
     return session.folders();
+  });
+  safeHandle(REMOTE_LIBRARY_IPC.createFolder, (event, raw) => {
+    fromWindow(event);
+    const input = RemoteCreateFolderInputSchema.safeParse(raw);
+    if (!input.success) return { ok: false, error: REMOTE_FOLDER_NAME_ERROR };
+    return session.createFolder(input.data.name);
   });
   safeHandle(REMOTE_LIBRARY_IPC.openUrl, async (event, raw) => {
     fromWindow(event);

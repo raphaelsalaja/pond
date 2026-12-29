@@ -90,6 +90,17 @@ export const REMOTE_EDIT_LIMITS_ERROR =
 
 export type RemoteFolder = ApiFolder;
 
+/** The longest folder name the window sends. */
+export const REMOTE_FOLDER_NAME_MAX = 200;
+
+export const RemoteCreateFolderInputSchema = z.object({
+  name: z.string().trim().min(1).max(REMOTE_FOLDER_NAME_MAX),
+});
+
+/** Shown when a folder name is outside what `RemoteCreateFolderInputSchema` accepts. */
+export const REMOTE_FOLDER_NAME_ERROR =
+  "Pond can't send that name. A folder name holds up to 200 characters.";
+
 export interface RemoteServer {
   /** The address as Pond reaches it, such as `http://100.64.0.2:41620`. */
   address: string;
@@ -138,6 +149,8 @@ export interface RemoteLibraryApi {
    */
   edit(input: RemoteEditInput): Promise<OkResult<{ save: RemoteSave | null }>>;
   folders(): Promise<OkResult<{ folders: Array<RemoteFolder> }>>;
+  /** Creates a folder at the top level of the server's Library. */
+  createFolder(name: string): Promise<OkResult<{ folder: RemoteFolder }>>;
   openUrl(url: string): Promise<void>;
 }
 
@@ -153,5 +166,6 @@ export const REMOTE_LIBRARY_IPC = {
   editTags: "pond:remote-library-edit-tags",
   edit: "pond:remote-library-edit",
   folders: "pond:remote-library-folders",
+  createFolder: "pond:remote-library-create-folder",
   openUrl: "pond:remote-library-open-url",
 } as const;

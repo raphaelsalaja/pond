@@ -2,16 +2,23 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { folders, saves } from "@pond/schema/db";
+import type { JsonValue } from "@pond/schema/json";
 import Database from "better-sqlite3";
 import { app } from "electron";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 import type { RemoteEdit } from "../../shared/remote-library-contracts";
+import { registerPondOperations } from "../core/agent/operations";
 import { closeDb, getDb, getGlobalDb } from "../db";
 import type { EnqueueDependencies } from "../http/enqueue";
 import { createRemoteGuard } from "../http/remote-guard";
 import { buildApiApp, listenApi } from "../http/server";
 import type { RunningServer } from "../http/server";
 import { invalidatePaths, resolvePaths } from "../paths";
+import {
+  registerServerOperations,
+  SERVER_OPERATIONS,
+} from "../server-operations";
 import {
   createRemoteLibraryClient,
   normalizeServerAddress,
@@ -122,6 +129,7 @@ describe.skipIf(!nativeSqliteAvailable())("remote Library client", () => {
     resolvePaths(join(directory, "Studio.pond"));
     await seed("save-1", "Harbour lights", 1000);
     await seed("save-2", "Granite steps", 2000);
+    registerServerOperations();
     server = await listenApi(serverApp(), "127.0.0.1", 0);
     address = normalizeServerAddress(`127.0.0.1:${server.port}`);
   });
@@ -387,6 +395,156 @@ describe.skipIf(!nativeSqliteAvailable())("remote Library client", () => {
       url: "https://example.com/new",
       status: "ingesting",
     });
+  });
+});
+
+async function folderCount() {
+  return (await getDb()).select().from(folders).all().length;
+}
+
+describe.skipIf(!nativeSqliteAvailable())("server operations", () => {
+  let directory = "";
+  let server: RunningServer;
+  let address = "";
+
+  beforeAll(async () => {
+    directory = mkdtempSync(join(tmpdir(), "pond-remote-operations-"));
+    app.setPath("userData", directory);
+    invalidatePaths();
+    resolvePaths(join(directory, "Studio.pond"));
+    await seed("save-1", "Harbour lights", 1000);
+    registerServerOperations();
+    server = await listenApi(serverApp(), "127.0.0.1", 0);
+    address = normalizeServerAddress(`127.0.0.1:${server.port}`);
+  });
+
+  afterAll(async () => {
+    await server.close();
+    closeDb();
+    (await getGlobalDb()).$raw.close();
+    invalidatePaths();
+    rmSync(directory, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 100,
+    });
+  });
+
+  function call(
+    path: string,
+    body?: { operation: string; arguments: Record<string, JsonValue> },
+    token: string | null = SERVER_TOKEN,
+  ) {
+    return fetch(`${address}/api/v2/operations${path}`, {
+      method: body ? "POST" : "GET",
+      headers: {
+        ...(token && { authorization: `Bearer ${token}` }),
+        ...(body && { "content-type": "application/json" }),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  }
+
+  const Envelope = z.object({
+    data: z.array(z.object({ name: z.string() })).optional(),
+    error: z.object({ code: z.string() }).optional(),
+  });
+
+  async function answer(response: Response) {
+    return {
+      status: response.status,
+      ...Envelope.parse(await response.json()),
+    };
+  }
+
+  it("creates a folder and files a Save in it", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const folder = await client.createFolder(libraryId, "Quay");
+    expect(folder).toMatchObject({ name: "Quay", parentId: null, count: 0 });
+    expect((await client.folders()).map((entry) => entry.name)).toEqual([
+      "Quay",
+    ]);
+    await client.edit(libraryId, {
+      kind: "folders",
+      id: "save-1",
+      add: [folder.id],
+      remove: [],
+    });
+    expect((await client.save("save-1")).folderIds).toEqual([folder.id]);
+  });
+
+  it("makes no folder for a wrong token or another Library", async () => {
+    const before = await folderCount();
+    const stranger = createRemoteLibraryClient({ address, token: "wrong" });
+    await expect(stranger.createFolder("any", "Slip")).rejects.toMatchObject({
+      kind: "token",
+    });
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    await expect(
+      client.createFolder("another-library", "Slip"),
+    ).rejects.toMatchObject({ code: "library_mismatch" });
+    expect(await folderCount()).toBe(before);
+  });
+
+  it("answers no operation without the server token", async () => {
+    expect((await answer(await call("", undefined, null))).status).toBe(401);
+    for (const path of ["/preview", "/run"]) {
+      const response = await call(
+        path,
+        { operation: "folders.create", arguments: { name: "Slip" } },
+        null,
+      );
+      expect((await answer(response)).error?.code).toBe("unauthorized");
+    }
+  });
+
+  it("offers only the operations the server names", async () => {
+    const listed = await answer(await call(""));
+    expect(listed.data?.map((entry) => entry.name)).toEqual([
+      ...SERVER_OPERATIONS,
+    ]);
+    for (const operation of [
+      "saves.emptyTrash",
+      "saves.bulkEdit",
+      "settings.setPrefs",
+      "library.switchTo",
+      "conversion.compressVideos",
+      "folders.delete",
+    ]) {
+      for (const path of ["/preview", "/run"]) {
+        const response = await call(path, { operation, arguments: {} });
+        expect((await answer(response)).error?.code).toBe(
+          "operation_not_found",
+        );
+      }
+    }
+  });
+
+  it("runs nothing that wasn't previewed, and makes no folder without a name", async () => {
+    const before = await folderCount();
+    const unpreviewed = await call("/run", {
+      operation: "folders.create",
+      arguments: { name: "Slip", parentId: null, color: null },
+    });
+    expect((await answer(unpreviewed)).error?.code).toBe("stale_preview");
+
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    await expect(client.createFolder(libraryId, "  ")).rejects.toBeInstanceOf(
+      RemoteLibraryError,
+    );
+    expect(await folderCount()).toBe(before);
+  });
+
+  it("says so when the server is too old to create folders", async () => {
+    registerPondOperations({ operations: [], libraryId: () => "" });
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    await expect(client.createFolder("any", "Slip")).rejects.toThrow(
+      "This server can't create folders. Update Pond on the server.",
+    );
+    registerServerOperations();
   });
 });
 

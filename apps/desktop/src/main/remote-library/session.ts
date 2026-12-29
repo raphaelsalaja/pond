@@ -199,6 +199,16 @@ export function createRemoteSession({
     return run(async (remote) => ({ folders: await remote.folders() }));
   }
 
+  function createFolder(
+    name: string,
+  ): Promise<OkResult<{ folder: RemoteFolder }>> {
+    const libraryId = server?.libraryId;
+    return run(async (remote) => {
+      if (!libraryId) throw new RemoteLibraryError(NOT_CONNECTED, "response");
+      return { folder: await remote.createFolder(libraryId, name) };
+    });
+  }
+
   return {
     state,
     connect,
@@ -211,5 +221,6 @@ export function createRemoteSession({
     editTags,
     edit,
     folders,
+    createFolder,
   };
 }

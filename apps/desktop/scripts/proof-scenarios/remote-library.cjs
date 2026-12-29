@@ -54,6 +54,14 @@ async function serverSavesList(port) {
   return (await response.json()).data;
 }
 
+async function serverFolders(port) {
+  const response = await fetch(
+    `http://127.0.0.1:${port}/api/v2/library/folders`,
+    { headers: { authorization: `Bearer ${TOKEN}` } },
+  );
+  return (await response.json()).data;
+}
+
 async function serverTags(port) {
   const saves = await serverSavesList(port);
   return [...new Set(saves.flatMap((save) => save.tags))];
@@ -169,6 +177,22 @@ exports.run = async (ctx) => {
     async () => (await tagged()).folderIds.length === filed + 1,
     10_000,
   );
+  /** A folder that doesn't exist yet: the server makes it, then the Save is filed in it. */
+  await ctx.eval(
+    `(() => {
+      const input = document.querySelector('input[aria-label="New Folder"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "Cover Ideas");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.form.requestSubmit();
+    })()`,
+    on,
+  );
+  await ctx.waitFor(async () => {
+    const made = (await serverFolders(port)).find(
+      (folder) => folder.name === "Cover Ideas",
+    );
+    return Boolean(made) && (await tagged()).folderIds.includes(made.id);
+  }, 10_000);
   await ctx.eval(
     `(() => {
       const note = document.querySelector('textarea[aria-label="Note"]');

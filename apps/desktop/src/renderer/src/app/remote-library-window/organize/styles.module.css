@@ -18,6 +18,14 @@
   gap: var(--ds-space-sm);
 }
 
+.add {
+  display: flex;
+}
+
+.add > * {
+  flex: 1;
+}
+
 .label {
   margin: 0;
   font-size: var(--ds-text-mini);

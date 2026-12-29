@@ -13,6 +13,7 @@ import {
   apiSuccessSchema,
 } from "@pond/schema/api";
 import type { ApiSaveText, ApiThumbnailSize } from "@pond/schema/api";
+import type { JsonValue } from "@pond/schema/json";
 import { z } from "zod";
 import {
   REMOTE_LIBRARY_PAGE_SIZE,
@@ -98,6 +99,15 @@ export interface RemoteThumbnail {
 
 const SaveListSchema = z.array(ApiSaveSchema);
 const FolderListSchema = z.array(ApiFolderSchema);
+
+/** What the server's preview of an operation answers with. */
+const OperationPreviewSchema = z.object({
+  token: z.string(),
+  libraryId: z.string(),
+});
+
+/** The folder `folders.create` returns, which has no count yet. */
+const CreatedFolderSchema = ApiFolderSchema.omit({ count: true });
 
 /** The route and body for an edit; the server checks the body against its own schema. */
 function editRequest(libraryId: string, edit: RemoteEdit) {
@@ -339,7 +349,65 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
     return data;
   }
 
+  /**
+   * Runs one of the server's organizing operations. The server previews it first, which checks
+   * the arguments and names its Library; a server now on another Library is refused before anything runs.
+   */
+  async function operate<Schema extends z.ZodType>(
+    libraryId: string,
+    request: { operation: string; arguments: Record<string, JsonValue> },
+    schema: Schema,
+  ) {
+    const preview = await json("/operations/preview", OperationPreviewSchema, {
+      method: "POST",
+      body: request,
+    });
+    if (preview.data.libraryId !== libraryId) {
+      throw new RemoteLibraryError(
+        failureMessage(409, "library_mismatch"),
+        "response",
+        "library_mismatch",
+      );
+    }
+    const { data } = await json("/operations/run", schema, {
+      method: "POST",
+      body: { ...request, token: preview.data.token },
+    });
+    return data;
+  }
+
+  /** Creates a folder at the top level of the Library the window connected to. */
+  async function createFolder(
+    libraryId: string,
+    name: string,
+  ): Promise<RemoteFolder> {
+    try {
+      const created = await operate(
+        libraryId,
+        {
+          operation: "folders.create",
+          arguments: { name, parentId: null, color: null },
+        },
+        CreatedFolderSchema,
+      );
+      return { ...created, count: 0 };
+    } catch (error) {
+      if (
+        error instanceof RemoteLibraryError &&
+        error.code === "operation_not_found"
+      ) {
+        throw new RemoteLibraryError(
+          "This server can't create folders. Update Pond on the server.",
+          "response",
+          error.code,
+        );
+      }
+      throw error;
+    }
+  }
+
   return {
+    createFolder,
     info,
     list,
     search,

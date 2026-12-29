@@ -29,6 +29,7 @@ import {
   ServerStartError,
 } from "./server-mode";
 import type { ServerOptions } from "./server-mode";
+import { registerServerOperations } from "./server-operations";
 
 /** Prints why the server can't start and exits, since nobody sees a window or log. */
 function exitWithError(error: Error): void {
@@ -94,6 +95,7 @@ async function serve(options: ServerOptions): Promise<RunningServer> {
   if ("error" in resolved) throw new ServerStartError(resolved.error);
   const { token } = resolved;
 
+  registerServerOperations();
   const hono = buildApiApp({
     version: app.getVersion(),
     guard: createRemoteGuard(options),
