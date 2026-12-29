@@ -9,6 +9,8 @@ import { foldersQueries } from "./ipc/queries/folders";
 /**
  * Every operation a Pond server answers at `/api/v2/operations`, named one by one. A server
  * never registers the app's whole list: that holds settings, other Libraries and permanent deletes.
+ * None of these deletes a Save or a file for good. `folders.delete` does remove the folder, its
+ * subfolders and their rules for good; its Saves stay, or go to Trash when `trashContainedSaves` is true.
  */
 export const SERVER_OPERATIONS = [
   "folders.create",

@@ -6,7 +6,10 @@ import type {
   RemoteLibraryApi,
   RemoteOrganizeInput,
 } from "@shared/remote-library-contracts";
-import { REMOTE_FOLDER_NAME_MAX } from "@shared/remote-library-contracts";
+import {
+  REMOTE_FOLDER_NAME_MAX,
+  REMOTE_ORGANIZE_LIMITS_ERROR,
+} from "@shared/remote-library-contracts";
 import type { CSSProperties } from "react";
 import styles from "./styles.module.css";
 
@@ -60,6 +63,10 @@ function folderRows(folders: ReadonlyArray<RemoteFolder>): Array<Row> {
 export function Folders({ api, folders, onChanged }: FoldersProps) {
   /** A refusal is thrown, so the dialog stays open and shows the reason. */
   const send = async (input: RemoteOrganizeInput) => {
+    /** Said here too, so a long name is refused in the dialog and never cut short. */
+    if ("name" in input && input.name.trim().length > REMOTE_FOLDER_NAME_MAX) {
+      throw new Error(REMOTE_ORGANIZE_LIMITS_ERROR);
+    }
     const result = await api.organize(input);
     if (!result.ok) throw new Error(result.error);
     await onChanged();
@@ -77,7 +84,7 @@ export function Folders({ api, folders, onChanged }: FoldersProps) {
       onConfirm: (name) =>
         send({
           kind: "folder.create",
-          name: name.slice(0, REMOTE_FOLDER_NAME_MAX),
+          name,
           parentId: parent?.id ?? null,
         }),
     });
@@ -94,20 +101,22 @@ export function Folders({ api, folders, onChanged }: FoldersProps) {
         send({
           kind: "folder.rename",
           id: folder.id,
-          name: name.slice(0, REMOTE_FOLDER_NAME_MAX),
+          name,
         }),
     });
 
-  /** The same question the Library window asks before it removes a folder. */
+  /**
+   * Asks first, as the Library window does. It leaves out that window's option to move the Saves
+   * to Trash: this window couldn't bring them back, and a server empties Trash on a schedule.
+   */
   const remove = (folder: RemoteFolder) =>
     Dialog.confirm({
       title: menus("folderRemoveTitle", { name: folder.name }),
-      description: menus("folderRemoveDescription"),
+      description:
+        "Its subfolders are removed too. Saves stay in the Library and move to Uncategorized.",
       confirmLabel: menus("folderRemoveConfirmLabel"),
       confirmVariant: "destructive",
-      checkbox: { label: menus("folderRemoveTrashOption") },
-      onConfirm: ({ checked }) =>
-        send({ kind: "folder.delete", id: folder.id, trashSaves: checked }),
+      onConfirm: () => send({ kind: "folder.delete", id: folder.id }),
     });
 
   return (

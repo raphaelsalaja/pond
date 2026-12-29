@@ -339,7 +339,6 @@ describe("remote Library session tag edits", () => {
       await remote.organize({
         kind: "folder.delete",
         id: "folder-1",
-        trashSaves: false,
       }),
     ).toEqual({
       ok: false,
