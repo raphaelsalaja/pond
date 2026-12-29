@@ -46,6 +46,12 @@ function remoteSave(id: string, title: string, url: string): ApiSave {
   };
 }
 
+interface FakeView {
+  id: string;
+  name: string;
+  from: { kind: "folder"; id: string } | { kind: "tag"; name: string };
+}
+
 /** Stands in for the preload bridge, with a server holding one Save. */
 function fakeApi() {
   const stored = [
@@ -58,6 +64,7 @@ function fakeApi() {
     { name: "seaside", count: 1, starred: false },
   ];
   const groupList: Array<RemoteTagGroup> = [];
+  const viewList: Array<FakeView> = [];
   const folderList: Array<RemoteFolder> = [
     { id: "folder-1", name: "Coast", parentId: null, color: null, count: 0 },
   ];
@@ -92,6 +99,27 @@ function fakeApi() {
         save.title?.toLowerCase().includes(query.toLowerCase()),
       ),
       hasMore: false,
+    }),
+    async browse(scope) {
+      calls.push(`browse ${JSON.stringify(scope)}`);
+      const from =
+        scope.kind === "view"
+          ? viewList.find((view) => view.id === scope.id)?.from
+          : scope;
+      if (!from) return { ok: false, error: "That Smart Folder is gone." };
+      return {
+        ok: true,
+        saves: stored.filter((save) =>
+          from.kind === "folder"
+            ? save.folderIds.includes(from.id)
+            : save.tags.includes(from.name),
+        ),
+        hasMore: false,
+      };
+    },
+    views: async () => ({
+      ok: true,
+      views: viewList.map((view) => ({ id: view.id, name: view.name })),
     }),
     thumbnail: async () => null,
     text: async (id) => ({
@@ -187,6 +215,23 @@ function fakeApi() {
     }),
     async organize(input) {
       calls.push(JSON.stringify(input));
+      if (input.kind === "view.create") {
+        viewList.push({
+          id: `view-${viewList.length + 1}`,
+          name: input.name,
+          from: input.from,
+        });
+      }
+      if (input.kind === "view.rename") {
+        const view = viewList.find((entry) => entry.id === input.id);
+        if (view) view.name = input.name;
+      }
+      if (input.kind === "view.delete") {
+        viewList.splice(
+          viewList.findIndex((entry) => entry.id === input.id),
+          1,
+        );
+      }
       if (input.kind === "tag.rename") {
         const tag = tagList.find((entry) => entry.name === input.from);
         if (tag) tag.name = input.to;
@@ -313,6 +358,17 @@ function button(name: string): HTMLButtonElement {
     element.textContent?.includes(name),
   );
   if (!found) throw new Error(`No button ${name}`);
+  return found;
+}
+
+/** A folder's chip in Save Details, as distinct from its row in the sidebar. */
+function chip(name: string): HTMLButtonElement {
+  const found = [
+    ...container.querySelectorAll<HTMLButtonElement>(
+      '[aria-label="Save Details"] button',
+    ),
+  ].find((element) => element.textContent?.includes(name));
+  if (!found) throw new Error(`No chip ${name}`);
   return found;
 }
 
@@ -509,13 +565,13 @@ describe("Remote Library window", () => {
     );
     expect(button("Favorite").getAttribute("aria-pressed")).toBe("true");
 
-    expect(button("Coast").getAttribute("aria-pressed")).toBe("false");
-    await act(async () => button("Coast").click());
+    expect(chip("Coast").getAttribute("aria-pressed")).toBe("false");
+    await act(async () => chip("Coast").click());
     await settle();
     expect(calls).toContain(
       '{"kind":"folders","id":"save-1","add":["folder-1"],"remove":[]}',
     );
-    expect(button("Coast").getAttribute("aria-pressed")).toBe("true");
+    expect(chip("Coast").getAttribute("aria-pressed")).toBe("true");
 
     const note = details()?.querySelector<HTMLTextAreaElement>(
       'textarea[aria-label="Note"]',
@@ -755,7 +811,7 @@ describe("Remote Library window", () => {
     expect(calls).toContain(
       '{"kind":"folders","id":"save-1","add":["folder-new"],"remove":[]}',
     );
-    expect(button("Quay").getAttribute("aria-pressed")).toBe("true");
+    expect(chip("Quay").getAttribute("aria-pressed")).toBe("true");
     expect(field("New Folder").value).toBe("");
 
     /** A name that already exists files the Save there without making a second folder. */
@@ -763,7 +819,7 @@ describe("Remote Library window", () => {
     await submit(field("New Folder"));
     await settle();
     expect(calls).not.toContain("createFolder:coast");
-    expect(button("Coast").getAttribute("aria-pressed")).toBe("true");
+    expect(chip("Coast").getAttribute("aria-pressed")).toBe("true");
   });
 
   it("keeps the name when the server won't make the folder", async () => {
@@ -918,5 +974,75 @@ describe("Remote Library window", () => {
     expect(calls).toContain('{"kind":"group.delete","name":"Coasts"}');
     expect(sidebarRows("Tag Groups")).toEqual([]);
     expect(sidebarRows("Tags")).toEqual(["coastal3", "seaside1"]);
+  });
+
+  it("shows the Saves in a folder, a tag or a Smart Folder, and manages Smart Folders", async () => {
+    const { api, calls } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    const titles = () =>
+      [...container.querySelectorAll('ul[aria-label="Saves"] li')].map(
+        (card) => card.textContent,
+      );
+    const open = async (section: string, name: string) => {
+      const row = [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          `nav[aria-label="${section}"] button[aria-pressed]`,
+        ),
+      ].find((element) => element.textContent === name);
+      if (!row) throw new Error(`No ${name} in ${section}`);
+      await act(async () => row.click());
+      await settle();
+      return row;
+    };
+    expect(titles().join()).toContain("Harbour lights");
+
+    /** The Save is in no folder, so the folder shows none and says so. */
+    const coast = await open("Folders", "Coast");
+    expect(calls).toContain('browse {"kind":"folder","id":"folder-1"}');
+    expect(coast.getAttribute("aria-pressed")).toBe("true");
+    expect(titles()).toEqual([]);
+    expect(container.textContent).toContain("No Saves Here");
+
+    await act(async () => button("All Saves").click());
+    await settle();
+    expect(titles().join()).toContain("Harbour lights");
+
+    await choose("Actions for Coast", "New Smart Folder");
+    await answer("Picks", "Create");
+    expect(calls).toContain(
+      '{"kind":"view.create","name":"Picks","from":{"kind":"folder","id":"folder-1"}}',
+    );
+    expect(sidebarRows("Smart Folders")).toEqual(["Picks"]);
+
+    await open("Smart Folders", "Picks");
+    expect(calls).toContain('browse {"kind":"view","id":"view-1"}');
+    expect(titles()).toEqual([]);
+
+    await choose("Actions for Smart Folder Picks", "Rename");
+    await answer("Best", "Rename");
+    expect(sidebarRows("Smart Folders")).toEqual(["Best"]);
+    expect(titles()).toEqual([]);
+
+    /** Removing asks first and sends nothing on Cancel. */
+    await choose("Actions for Smart Folder Best", "Remove Smart Folder");
+    expect(document.body.textContent).toContain(
+      "Its Saves stay in the Library.",
+    );
+    await act(async () => dialogButton("Cancel").click());
+    await settle();
+    expect(calls.some((call) => call.includes("view.delete"))).toBe(false);
+
+    /** The list can't stay on a Smart Folder that is gone, so it shows every Save again. */
+    await choose("Actions for Smart Folder Best", "Remove Smart Folder");
+    await act(async () => dialogButton("Remove").click());
+    await settle();
+    expect(calls).toContain('{"kind":"view.delete","id":"view-1"}');
+    expect(sidebarRows("Smart Folders")).toEqual([]);
+    expect(titles().join()).toContain("Harbour lights");
+
+    await open("Tags", "coastal");
+    expect(calls).toContain('browse {"kind":"tag","name":"coastal"}');
+    expect(titles()).toEqual([]);
   });
 });

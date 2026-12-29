@@ -1,14 +1,21 @@
-import { IconDots } from "@pond/icons";
-import { Button, Dialog, Menu } from "@pond/ui";
+import { Dialog } from "@pond/ui";
+import { REMOTE_FOLDER_NAME_MAX } from "@shared/remote-library-contracts";
 import type {
   RemoteLibraryApi,
   RemoteOrganizeInput,
+  RemoteScope,
   RemoteTag,
   RemoteTagGroup,
 } from "@shared/remote-library-contracts";
 import { useState } from "react";
-import type { ReactNode } from "react";
-import styles from "./styles.module.css";
+import {
+  sameScope,
+  SidebarError,
+  SidebarNote,
+  SidebarRow,
+  SidebarSection,
+} from "../sidebar";
+import type { SidebarAction } from "../sidebar";
 
 /** The most tags the sidebar lists, most used first. */
 const SHOWN_TAGS = 200;
@@ -17,75 +24,29 @@ interface TagManagerProps {
   api: RemoteLibraryApi;
   tags: ReadonlyArray<RemoteTag>;
   groups: ReadonlyArray<RemoteTagGroup>;
-  /** Called after the server applied a change, to read the tags and Saves again. */
-  onChanged: () => void | Promise<void>;
-}
-
-interface Action {
-  label: string;
-  destructive?: boolean;
-  run: () => void;
-}
-
-function RowMenu({ name, actions }: { name: string; actions: Array<Action> }) {
-  return (
-    <Menu.Root>
-      <Menu.Trigger
-        icon
-        size="sm"
-        variant="ghost"
-        aria-label={`Actions for ${name}`}
-      >
-        <IconDots />
-      </Menu.Trigger>
-      <Menu.Portal>
-        <Menu.Positioner>
-          <Menu.Popup>
-            {actions.map((action) => (
-              <Menu.Item
-                key={action.label}
-                variant={action.destructive ? "destructive" : undefined}
-                onClick={action.run}
-              >
-                <Menu.ItemLabel>{action.label}</Menu.ItemLabel>
-              </Menu.Item>
-            ))}
-          </Menu.Popup>
-        </Menu.Positioner>
-      </Menu.Portal>
-    </Menu.Root>
-  );
-}
-
-function Row({
-  name,
-  count,
-  nested,
-  children,
-}: {
-  name: string;
-  count: number;
-  nested?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <li className={styles.row} data-nested={nested || undefined}>
-      <span className={styles.name}>{name}</span>
-      <span className={styles.count}>{count}</span>
-      {children}
-    </li>
-  );
+  /** What the list of Saves is narrowed to. */
+  selected: RemoteScope | null;
+  onSelect: (scope: RemoteScope) => void;
+  /** Called after the server applied a change, to read the sidebar and Saves again. `gone` is what no longer exists. */
+  onChanged: (gone?: RemoteScope) => void | Promise<void>;
 }
 
 /** Lists the server's tags and tag groups, and renames, merges, groups and removes them there. */
-export function TagManager({ api, tags, groups, onChanged }: TagManagerProps) {
+export function TagManager({
+  api,
+  tags,
+  groups,
+  selected,
+  onSelect,
+  onChanged,
+}: TagManagerProps) {
   const [error, setError] = useState<string | null>(null);
 
   /** A refusal is thrown, so the dialog stays open and shows the reason. */
-  const send = async (input: RemoteOrganizeInput) => {
+  const send = async (input: RemoteOrganizeInput, gone?: RemoteScope) => {
     const result = await api.organize(input);
     if (!result.ok) throw new Error(result.error);
-    await onChanged();
+    await onChanged(gone);
   };
 
   /** A change with no dialog to hold its refusal shows it under the groups instead. */
@@ -106,6 +67,8 @@ export function TagManager({ api, tags, groups, onChanged }: TagManagerProps) {
     confirmLabel: string;
     initialValue?: string;
     change: (value: string) => RemoteOrganizeInput;
+    /** What the change removes or renames away. */
+    gone?: RemoteScope;
   }) =>
     Dialog.prompt({
       title: options.title,
@@ -114,10 +77,10 @@ export function TagManager({ api, tags, groups, onChanged }: TagManagerProps) {
       confirmLabel: options.confirmLabel,
       confirmVariant: "primary",
       emptyError: "Enter a name.",
-      onConfirm: (value) => send(options.change(value)),
+      onConfirm: (value) => send(options.change(value), options.gone),
     });
 
-  const tagActions = (name: string): Array<Action> => [
+  const tagActions = (name: string): Array<SidebarAction> => [
     {
       label: "Rename",
       run: () =>
@@ -127,6 +90,7 @@ export function TagManager({ api, tags, groups, onChanged }: TagManagerProps) {
           initialValue: name,
           confirmLabel: "Rename",
           change: (to) => ({ kind: "tag.rename", from: name, to }),
+          gone: { kind: "tag", name },
         }),
     },
     {
@@ -137,6 +101,7 @@ export function TagManager({ api, tags, groups, onChanged }: TagManagerProps) {
           placeholder: "Tag name",
           confirmLabel: "Merge",
           change: (to) => ({ kind: "tag.merge", from: [name], to }),
+          gone: { kind: "tag", name },
         }),
     },
     {
@@ -150,20 +115,37 @@ export function TagManager({ api, tags, groups, onChanged }: TagManagerProps) {
         }),
     },
     {
+      label: "New Smart Folder",
+      run: () =>
+        ask({
+          title: "New Smart Folder",
+          placeholder: "Smart Folder name",
+          initialValue: name,
+          confirmLabel: "Create",
+          change: (value) => ({
+            kind: "view.create",
+            name: value.slice(0, REMOTE_FOLDER_NAME_MAX),
+            from: { kind: "tag", name },
+          }),
+        }),
+    },
+    {
       label: "Remove Tag",
       destructive: true,
+      separated: true,
       /** The same question the Library window asks before it removes a tag. */
       run: () =>
         Dialog.confirm({
           title: "Remove Tag",
           description: `"${name}" will be removed from every save.`,
           confirmLabel: "Remove",
-          onConfirm: () => send({ kind: "tag.delete", name }),
+          onConfirm: () =>
+            send({ kind: "tag.delete", name }, { kind: "tag", name }),
         }),
     },
   ];
 
-  const groupActions = (name: string): Array<Action> => [
+  const groupActions = (name: string): Array<SidebarAction> => [
     {
       label: "Rename",
       run: () =>
@@ -187,97 +169,78 @@ export function TagManager({ api, tags, groups, onChanged }: TagManagerProps) {
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
     .slice(0, SHOWN_TAGS);
 
+  const open = (name: string) => {
+    const scope: RemoteScope = { kind: "tag", name };
+    return {
+      open: sameScope(selected, scope),
+      onOpen: () => onSelect(scope),
+    };
+  };
+
   return (
     <>
-      <nav className={styles.root} aria-label="Tags">
-        <div className={styles.head}>
-          <h2 className={styles.title}>Tags</h2>
-        </div>
-        {tags.length === 0 ? (
-          <p className={styles.empty}>No tags yet.</p>
-        ) : (
-          <ul className={styles.list}>
-            {shown.map((tag) => (
-              <Row key={tag.name} name={tag.name} count={tag.count}>
-                <RowMenu
-                  name={`tag ${tag.name}`}
-                  actions={tagActions(tag.name)}
-                />
-              </Row>
-            ))}
-          </ul>
-        )}
+      <SidebarSection
+        label="Tags"
+        empty="No tags yet."
+        rows={shown.map((tag) => (
+          <SidebarRow
+            key={tag.name}
+            name={tag.name}
+            count={tag.count}
+            subject={`tag ${tag.name}`}
+            actions={tagActions(tag.name)}
+            {...open(tag.name)}
+          />
+        ))}
+      >
         {tags.length > shown.length ? (
-          <p className={styles.empty}>
+          <SidebarNote>
             Showing the {shown.length} most used of {tags.length} tags.
-          </p>
+          </SidebarNote>
         ) : null}
-      </nav>
-      <nav className={styles.root} aria-label="Tag Groups">
-        <div className={styles.head}>
-          <h2 className={styles.title}>Tag Groups</h2>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() =>
-              ask({
-                title: "New Group",
-                placeholder: "Group name",
-                confirmLabel: "Create",
-                change: (name) => ({ kind: "group.create", name }),
-              })
-            }
-          >
-            New Group
-          </Button>
-        </div>
-        {groups.length === 0 ? (
-          <p className={styles.empty}>No tag groups yet.</p>
-        ) : (
-          <ul className={styles.list}>
-            {groups.flatMap((group) => [
-              <Row
-                key={group.name}
-                name={group.name}
-                count={group.tagNames.length}
-              >
-                <RowMenu
-                  name={`group ${group.name}`}
-                  actions={groupActions(group.name)}
-                />
-              </Row>,
-              ...group.tagNames.map((tag) => (
-                <Row
-                  key={`${group.name}/${tag}`}
-                  name={tag}
-                  count={tags.find((entry) => entry.name === tag)?.count ?? 0}
-                  nested
-                >
-                  <RowMenu
-                    name={`${tag} in ${group.name}`}
-                    actions={[
-                      {
-                        label: "Remove from Group",
-                        run: () =>
-                          sendNow({
-                            kind: "group.remove",
-                            tag,
-                            group: group.name,
-                          }),
-                      },
-                    ]}
-                  />
-                </Row>
-              )),
-            ])}
-          </ul>
-        )}
-        {error ? (
-          <p className={styles.error} role="alert">
-            {error}
-          </p>
-        ) : null}
-      </nav>
+      </SidebarSection>
+      <SidebarSection
+        label="Tag Groups"
+        action={{
+          label: "New Group",
+          run: () =>
+            ask({
+              title: "New Group",
+              placeholder: "Group name",
+              confirmLabel: "Create",
+              change: (name) => ({ kind: "group.create", name }),
+            }),
+        }}
+        empty="No tag groups yet."
+        rows={groups.flatMap((group) => [
+          <SidebarRow
+            key={group.name}
+            name={group.name}
+            count={group.tagNames.length}
+            subject={`group ${group.name}`}
+            actions={groupActions(group.name)}
+          />,
+          ...group.tagNames.map((tag) => (
+            <SidebarRow
+              key={`${group.name}/${tag}`}
+              name={tag}
+              count={tags.find((entry) => entry.name === tag)?.count ?? 0}
+              depth={1}
+              subject={`${tag} in ${group.name}`}
+              actions={[
+                {
+                  label: "Remove from Group",
+                  run: () =>
+                    sendNow({ kind: "group.remove", tag, group: group.name }),
+                },
+              ]}
+              {...open(tag)}
+            />
+          )),
+        ])}
+      >
+        {error ? <SidebarError>{error}</SidebarError> : null}
+      </SidebarSection>
     </>
   );
 }

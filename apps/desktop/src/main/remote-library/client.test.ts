@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { folders, saves } from "@pond/schema/db";
 import type { JsonValue } from "@pond/schema/json";
 import Database from "better-sqlite3";
+import { eq } from "drizzle-orm";
 import { app } from "electron";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -50,6 +51,18 @@ async function seed(id: string, title: string, savedAt: number) {
       mediaType: "link",
       savedAt: new Date(savedAt),
     })
+    .run();
+}
+
+/**
+ * Folders, tags and Smart Folders list only Saves that finished saving, and a finished Save
+ * needs its metadata file to be edited. A seeded Save has none, so it is marked finished only to be listed.
+ */
+async function listable(id: string, finished: boolean) {
+  (await getDb())
+    .update(saves)
+    .set({ status: finished ? "complete" : "ingesting" })
+    .where(eq(saves.id, id))
     .run();
 }
 
@@ -595,6 +608,91 @@ describe.skipIf(!nativeSqliteAvailable())("server operations", () => {
     expect(await names()).toEqual(["coast"]);
   });
 
+  it("lists the Saves in a folder, with a tag and in a Smart Folder", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const ids = async (scope: Parameters<typeof client.browse>[1]) =>
+      (await client.browse(libraryId, scope)).saves.map((save) => save.id);
+    const folder = await client.createFolder(libraryId, "Slipway");
+    await client.edit(libraryId, {
+      kind: "folders",
+      id: "save-1",
+      add: [folder.id],
+      remove: [],
+    });
+    await client.editTags({
+      libraryId,
+      id: "save-1",
+      add: ["granite"],
+      remove: [],
+    });
+    await listable("save-1", true);
+    expect(await ids({ kind: "folder", id: folder.id })).toEqual(["save-1"]);
+    expect(await ids({ kind: "tag", name: "granite" })).toEqual(["save-1"]);
+
+    await client.organize(libraryId, {
+      kind: "view.create",
+      name: "Stone",
+      from: { kind: "tag", name: "granite" },
+    });
+    await client.organize(libraryId, {
+      kind: "view.create",
+      name: "On the Slipway",
+      from: { kind: "folder", id: folder.id },
+    });
+    const named = async (name: string) =>
+      (await client.views()).find((view) => view.name === name);
+    const stone = await named("Stone");
+    const slipway = await named("On the Slipway");
+    if (!stone || !slipway) throw new Error("The Smart Folders weren't made");
+    expect(stone.kind).toBe("smart_folder");
+    expect(await ids({ kind: "view", id: stone.id })).toEqual(["save-1"]);
+    expect(await ids({ kind: "view", id: slipway.id })).toEqual(["save-1"]);
+
+    /** A Smart Folder follows its filter: untag the Save and it leaves. */
+    await listable("save-1", false);
+    await client.editTags({
+      libraryId,
+      id: "save-1",
+      add: [],
+      remove: ["granite"],
+    });
+    await listable("save-1", true);
+    expect(await ids({ kind: "view", id: stone.id })).toEqual([]);
+
+    await client.organize(libraryId, {
+      kind: "view.rename",
+      id: stone.id,
+      name: "Rock",
+    });
+    expect((await named("Rock"))?.id).toBe(stone.id);
+
+    const stranger = createRemoteLibraryClient({ address, token: "wrong" });
+    await expect(
+      stranger.browse(libraryId, { kind: "view", id: stone.id }),
+    ).rejects.toMatchObject({ kind: "token" });
+    await expect(
+      stranger.organize(libraryId, { kind: "view.delete", id: stone.id }),
+    ).rejects.toMatchObject({ kind: "token" });
+    await expect(
+      client.browse("another-library", { kind: "folder", id: folder.id }),
+    ).rejects.toMatchObject({ kind: "response" });
+    await expect(
+      client.organize("another-library", { kind: "view.delete", id: stone.id }),
+    ).rejects.toMatchObject({ code: "library_mismatch" });
+    expect(await named("Rock")).toBeDefined();
+
+    /** Removing a Smart Folder keeps the Saves it showed. */
+    await client.organize(libraryId, { kind: "view.delete", id: stone.id });
+    await client.organize(libraryId, { kind: "view.delete", id: slipway.id });
+    expect(await client.views()).toEqual([]);
+    await expect(
+      client.browse(libraryId, { kind: "view", id: stone.id }),
+    ).rejects.toThrow("That Smart Folder is no longer on the server.");
+    expect((await client.save("save-1")).folderIds).toContain(folder.id);
+    await listable("save-1", false);
+  });
+
   it("moves a removed folder's Saves to Trash only when asked, and they come back", async () => {
     const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
     const { libraryId } = await client.info();
@@ -684,6 +782,9 @@ describe.skipIf(!nativeSqliteAvailable())("server operations", () => {
       "library.switchTo",
       "conversion.compressVideos",
       "folders.createBatch",
+      "savedViews.update",
+      "savedViews.renameBatch",
+      "tags.update",
     ]) {
       for (const path of ["/preview", "/run"]) {
         const response = await call(path, { operation, arguments: {} });

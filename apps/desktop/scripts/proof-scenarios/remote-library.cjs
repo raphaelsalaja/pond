@@ -54,6 +54,14 @@ async function serverSavesList(port) {
   return (await response.json()).data;
 }
 
+async function serverViews(port) {
+  const response = await fetch(
+    `http://127.0.0.1:${port}/api/v2/library/views`,
+    { headers: { authorization: `Bearer ${TOKEN}` } },
+  );
+  return (await response.json()).data;
+}
+
 async function serverFolders(port) {
   const response = await fetch(
     `http://127.0.0.1:${port}/api/v2/library/folders`,
@@ -384,4 +392,32 @@ exports.run = async (ctx) => {
   );
   await ctx.wait(600);
   await ctx.shot("12-saved", on);
+
+  /** A Smart Folder made from a folder, then opened: the list shows what the server says is in it. */
+  await pick("Actions for Moodboard", "New Smart Folder");
+  await reply("Mood", "Create");
+  await ctx.waitFor(
+    async () => (await serverViews(port)).some((view) => view.name === "Mood"),
+    10_000,
+  );
+  await ctx.waitFor(
+    'nav[aria-label="Smart Folders"] button[aria-pressed]',
+    10_000,
+    on,
+  );
+  await ctx.eval(
+    `document.querySelector('nav[aria-label="Smart Folders"] button[aria-pressed]').click()`,
+    on,
+  );
+  const inMoodboard = (await folderNamed("Moodboard")).count;
+  await ctx.waitFor(
+    () =>
+      ctx.eval(
+        `document.querySelector('nav[aria-label="Smart Folders"] button[aria-pressed="true"]') !== null && document.querySelectorAll('ul[aria-label="Saves"] li').length === ${inMoodboard}`,
+        on,
+      ),
+    10_000,
+  );
+  await ctx.wait(600);
+  await ctx.shot("13-smart-folder", on);
 };

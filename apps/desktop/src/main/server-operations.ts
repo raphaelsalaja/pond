@@ -5,6 +5,7 @@ import type { PondOperation } from "./core/agent/operations";
 import { queryOperationAccess } from "./ipc/queries/agent-operation-access";
 import { agentOperationsForQueries } from "./ipc/queries/agent-operations";
 import { foldersQueries } from "./ipc/queries/folders";
+import { savedViewsQueries } from "./ipc/queries/saved-views";
 import { tagGroupsQueries } from "./ipc/queries/tag-groups";
 import { tagsQueries } from "./ipc/queries/tags";
 
@@ -25,6 +26,9 @@ export const SERVER_OPERATIONS = [
   "tagGroups.delete",
   "tagGroups.addTags",
   "tagGroups.removeTag",
+  "savedViews.create",
+  "savedViews.rename",
+  "savedViews.delete",
 ] as const satisfies ReadonlyArray<QueryName>;
 
 /** The parts of a Library a client may organize through a server. */
@@ -69,6 +73,7 @@ export function registerServerOperations(): void {
         ...foldersQueries,
         ...tagsQueries,
         ...tagGroupsQueries,
+        ...savedViewsQueries,
       }),
     ),
     libraryId: activeLibraryId,
