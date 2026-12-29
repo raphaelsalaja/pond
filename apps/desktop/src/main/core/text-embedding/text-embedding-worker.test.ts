@@ -1,7 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import { DEFAULT_PREFS, saves } from "@pond/schema/db";
 import type { Prefs } from "@pond/schema/db";
 import Database from "better-sqlite3";
@@ -57,6 +56,9 @@ const state: WorkerState = {
   onEmbed: () => {},
 };
 
+/** The ticks the worker has begun and not finished. Each reads and writes the Library's real files. */
+const working = new Set<Promise<void>>();
+
 const unit = Array.from({ length: embeddingDimensions() }, (_, at) =>
   at === 0 ? 1 : 0,
 );
@@ -86,6 +88,10 @@ const worker = createTextEmbeddingWorker({
     thermal: state.hot ? "serious" : "nominal",
     reliefAt: null,
   }),
+  run(tick) {
+    const work = tick().finally(() => working.delete(work));
+    working.add(work);
+  },
 });
 
 function nativeAvailable(): boolean {
@@ -107,19 +113,19 @@ function setPrefs(semanticSearch: boolean, processOnThisDevice: boolean): void {
   for (const listener of state.listeners) listener(state.prefs);
 }
 
+/** Waits for the worker to end what it has begun, however long its files take on this computer. */
+async function idle(): Promise<void> {
+  while (working.size > 0) await Promise.all(working);
+}
+
 /**
- * Moves the worker's clock on, with real pauses between for the files it reads and writes. The
- * clock then stands still for a moment, so work begun in the last step ends before the test
- * looks: a Windows runner takes far longer over a small file than a Mac does.
+ * Moves the worker's clock on a step at a time. The clock stands still while the worker reads
+ * and writes its files, so how fast the disk is never decides what the test sees.
  */
 async function settle(ms: number): Promise<void> {
   for (let step = 0; step < 20; step += 1) {
     await vi.advanceTimersByTimeAsync(ms / 20);
-    await sleep(10);
-  }
-  for (let pause = 0; pause < 10; pause += 1) {
-    await vi.advanceTimersByTimeAsync(0);
-    await sleep(10);
+    await idle();
   }
 }
 
@@ -203,8 +209,10 @@ describe.skipIf(!nativeAvailable())("text vectors without a window", () => {
     state.watches = true;
     state.onEmbed = () => {};
   });
-  afterEach(() => {
+  afterEach(async () => {
     worker.stop();
+    /** A tick still reading a file would otherwise end inside the next test. */
+    await idle();
     vi.useRealTimers();
   });
 

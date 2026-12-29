@@ -18,7 +18,7 @@ function operation(name: string): PondOperation {
 }
 
 describe("server operations", () => {
-  it("offers only operations that organize a Library and can be undone", () => {
+  it("offers only operations that organize a Library and delete no Save or file for good", () => {
     expect(SERVER_OPERATIONS.length).toBeGreaterThan(0);
     for (const name of SERVER_OPERATIONS) {
       expect(serverOperationRefusal(name)).toBeNull();

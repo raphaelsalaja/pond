@@ -117,12 +117,8 @@ export const RemoteOrganizeInputSchema = z.discriminatedUnion("kind", [
     parentId: EntryId.nullable(),
   }),
   z.object({ kind: z.literal("folder.rename"), id: EntryId, name: FolderName }),
-  z.object({
-    kind: z.literal("folder.delete"),
-    id: EntryId,
-    /** Also moves the Saves in the folder and its subfolders to Trash. */
-    trashSaves: z.boolean(),
-  }),
+  /** Removes the folder and its subfolders. Their Saves stay in the Library, out of Trash. */
+  z.object({ kind: z.literal("folder.delete"), id: EntryId }),
   z.object({ kind: z.literal("tag.rename"), from: TagName, to: TagName }),
   z.object({
     kind: z.literal("tag.merge"),
