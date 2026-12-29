@@ -71,6 +71,8 @@ The routes are the [Local API](https://github.com/raphaelsalaja/pond/wiki/Local-
 
 Edits (tags, folders, trash, notes) use the same `POST /api/v2/saves/*` routes as the Local API. Requests that pass a `libraryId` are refused with `library_mismatch` if it isn't the served Library's. The server stays on the Library it started with: `/api/v2/library/switch` and `/api/v2/library/recent` aren't served.
 
+`/api/v2/operations` answers a short, fixed list on a server: today `folders.create`, which makes a folder. Preview it with `POST /api/v2/operations/preview`, then run it with the token the preview returns. Settings, other Libraries and permanent deletes are never on the list.
+
 ## Scheduled fetching
 
 A server left running fetches for its Library the way the app does, with no window:
@@ -115,17 +117,17 @@ The server answers only to loopback names and the hosts you name, so a web page 
 
 ## Connect from the desktop app
 
-Pond on another computer can browse the server's Library and save links to it:
+Pond on another computer can browse the server's Library, save links to it and organize its Saves:
 
 1. Choose **Library > Connect to Server**.
 2. Enter the server's address and its token. A bare address such as `100.64.0.2` uses `http://` and port `41620`; `https://pond.example.com` goes through your proxy on its own port.
 3. Choose **Connect**.
 
-The Remote Library window lists the server's Saves, newest first, searches them, shows each Save's preview, note and text, and saves any link you paste. The server fetches the link itself.
+The Remote Library window lists the server's Saves, newest first, searches them, shows each Save's preview, note and text, and saves any link you paste. The server fetches the link itself. Select a Save to tag it, rate it, mark it as a favorite, file it in folders or a new folder, write its note, or move it to Trash. Changes made elsewhere show up when the window comes forward, and every 15 seconds while it is visible.
 
 Pond keeps the address and token in its encrypted secrets file, not in a Library's settings, and reconnects the next time you open the window. **Disconnect** forgets them. Your own Library stays open in its window as before.
 
-Organizing, editing, Notes and files stay on the server: use Pond there, or the API above, to change them. The window needs the server to be reachable; it keeps no copy for offline use.
+Renaming and deleting folders, managing tags and Smart Folders, editing Notes and files stay on the server: use Pond there, or the API above, to change them. The window needs the server to be reachable; it keeps no copy for offline use.
 
 ## Beside the desktop app
 
