@@ -98,6 +98,10 @@ When several computers open one Library, choose which of them fetches, so a Sour
 
 The server also does the upkeep the app does while it's open: it empties Trash after the days set in **Settings > Trash**, returns snoozed Saves to the Inbox, stops Share Links that have expired, and trims its web and thumbnail caches. `--no-fetch` doesn't turn these off.
 
+## Saves from the browser extension
+
+A server doesn't answer the browser extension, so the extension on the same computer treats Pond as closed and leaves each save for it. The server takes those saves when it starts and as they arrive, and fetches them like any other Save. Saves made in Safari wait for the app. A server with its own data folder (`POND_SANDBOX`) leaves them for the app too.
+
 ## Reaching it from another computer
 
 The server speaks plain HTTP, so don't expose its port to the internet directly. Either:
