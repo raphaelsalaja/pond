@@ -46,6 +46,7 @@
   padding-left: calc(var(--depth) * var(--ds-space-lg));
   font-size: var(--ds-text-small);
   line-height: var(--ds-leading-small);
+  color: var(--ds-foreground-primary);
 }
 
 .name {
