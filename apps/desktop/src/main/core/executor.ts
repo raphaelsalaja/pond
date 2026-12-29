@@ -18,7 +18,7 @@ import { ulid } from "ulid";
 import { IPC } from "../../shared/constants";
 import { isLockedNote, withoutNoteText } from "../../shared/locked-note";
 import { guestLibrary } from "../database/guest";
-import { getDb } from "../db";
+import { getDb, setWriteScope } from "../db";
 import type { Db } from "../db";
 import { toWireSyncAction } from "../ipc/wire";
 import { broadcast } from "../lib/broadcast";
@@ -179,6 +179,8 @@ export function withMutationScope<T>(operation: () => Promise<T>): Promise<T> {
   });
 }
 /** Resolves once the mutations already queued have finished, including what each records after its commit. */
+setWriteScope((run) => withMutationScope(run));
+
 export function mutationsSettled(): Promise<void> {
   return mutationQueue.idle();
 }
