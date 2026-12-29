@@ -154,6 +154,35 @@ function fakeApi() {
       ];
       return { ok: true, save: { ...save } };
     },
+    async editMany(input) {
+      calls.push(`many ${JSON.stringify(input)}`);
+      if (input.kind === "rating" && input.rating === 1) {
+        return { ok: false, error: "The server refused that rating." };
+      }
+      const pool = input.kind === "restore" ? trash : stored;
+      const changed = pool.filter((save) => input.ids.includes(save.id));
+      for (const save of changed) {
+        if (input.kind === "tags") {
+          save.tags = [...new Set([...save.tags, ...(input.add ?? [])])];
+        }
+        if (input.kind === "rating") save.rating = input.rating || null;
+        if (input.kind === "favorite") save.favorite = input.favorite;
+        if (input.kind === "folders") {
+          save.folderIds = [
+            ...new Set([...save.folderIds, ...(input.add ?? [])]),
+          ];
+        }
+        if (input.kind === "trash") {
+          stored.splice(stored.indexOf(save), 1);
+          trash.push(save);
+        }
+        if (input.kind === "restore") {
+          trash.splice(trash.indexOf(save), 1);
+          stored.push(save);
+        }
+      }
+      return { ok: true, changed: changed.length };
+    },
     async edit(input) {
       calls.push(JSON.stringify(input));
       await held.until;
@@ -1044,5 +1073,110 @@ describe("Remote Library window", () => {
     await open("Tags", "coastal");
     expect(calls).toContain('browse {"kind":"tag","name":"coastal"}');
     expect(titles()).toEqual([]);
+  });
+
+  it("edits several selected Saves at once and brings them back from Trash together", async () => {
+    const { api, calls, stored } = fakeApi();
+    stored.push(
+      remoteSave("save-2", "Granite steps", "https://example.com/steps"),
+      remoteSave("save-3", "Salt marsh", "https://example.com/marsh"),
+    );
+    window.pondRemoteLibrary = api;
+    await connect();
+    const card = (title: string) => {
+      const found = [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          'ul[aria-label="Saves"] button',
+        ),
+      ].find((element) => element.textContent?.includes(title));
+      if (!found) throw new Error(`No card ${title}`);
+      return found;
+    };
+    const click = async (title: string, modifier: MouseEventInit) => {
+      await act(async () => {
+        card(title).dispatchEvent(
+          new MouseEvent("click", { bubbles: true, ...modifier }),
+        );
+      });
+      await settle();
+    };
+    const panel = () =>
+      container.querySelector<HTMLElement>('[aria-label="Selected Saves"]');
+    const inPanel = (name: string) => {
+      const found = [
+        ...(panel()?.querySelectorAll<HTMLButtonElement>("button") ?? []),
+      ].find((element) => element.textContent?.trim() === name);
+      if (!found) throw new Error(`No ${name} in the selection`);
+      return found;
+    };
+
+    /** One Save shows its details; Shift extends to a range and Command takes one back out. */
+    await click("Harbour lights", {});
+    expect(panel()).toBeNull();
+    await click("Salt marsh", { shiftKey: true });
+    expect(panel()?.textContent).toContain("3 Saves Selected");
+    expect(container.querySelector('[aria-label="Save Details"]')).toBeNull();
+    await click("Granite steps", { metaKey: true });
+    expect(panel()?.textContent).toContain("2 Saves Selected");
+
+    const input = panel()?.querySelector<HTMLInputElement>(
+      'input[aria-label="Add Tag to Selected"]',
+    );
+    if (!input) throw new Error("No tag field in the selection");
+    await type(input, "tidal, shore");
+    await act(async () => input.form?.requestSubmit());
+    await settle();
+    expect(calls).toContain(
+      'many {"kind":"tags","ids":["save-1","save-3"],"add":["tidal","shore"],"remove":[]}',
+    );
+    expect(stored.map((save) => save.tags.join())).toEqual([
+      "tidal,shore",
+      "",
+      "tidal,shore",
+    ]);
+    expect(panel()?.textContent).toContain("Changed 2 Saves.");
+    expect(input.value).toBe("");
+
+    await act(async () => inPanel("Favorite").click());
+    await settle();
+    await act(async () => inPanel("Coast").click());
+    await settle();
+    expect(stored.map((save) => save.favorite)).toEqual([true, false, true]);
+    expect(stored.map((save) => save.folderIds.join())).toEqual([
+      "folder-1",
+      "",
+      "folder-1",
+    ]);
+
+    /** A refusal says why and leaves the selection as it was. */
+    const star = panel()?.querySelector<HTMLElement>(
+      '[role="radio"][aria-label="1 Star"]',
+    );
+    if (!star) throw new Error("No rating in the selection");
+    await act(async () => star.click());
+    await settle();
+    expect(panel()?.textContent).toContain("The server refused that rating.");
+    expect(panel()?.textContent).toContain("2 Saves Selected");
+
+    await act(async () => inPanel("Move to Trash").click());
+    await settle();
+    expect(calls).toContain('many {"kind":"trash","ids":["save-1","save-3"]}');
+    expect(panel()).toBeNull();
+    expect(container.textContent).toContain(
+      "Moved 2 Saves to Trash on the server.",
+    );
+    expect(stored.map((save) => save.id)).toEqual(["save-2"]);
+
+    await act(async () => button("Undo").click());
+    await settle();
+    expect(calls).toContain(
+      'many {"kind":"restore","ids":["save-1","save-3"]}',
+    );
+    expect(stored.map((save) => save.id).sort()).toEqual([
+      "save-1",
+      "save-2",
+      "save-3",
+    ]);
+    expect(panel()?.textContent).toContain("2 Saves Selected");
   });
 });

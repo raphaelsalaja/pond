@@ -4,6 +4,7 @@ import type { OkFailure, OkResult } from "../../shared/query-contracts-shared";
 import type {
   RemoteConnectInput,
   RemoteEdit,
+  RemoteBulkEdit,
   RemoteOrganize,
   RemoteScope,
   RemoteView,
@@ -200,6 +201,16 @@ export function createRemoteSession({
     });
   }
 
+  function editMany(
+    input: RemoteBulkEdit,
+  ): Promise<OkResult<{ changed: number }>> {
+    const libraryId = server?.libraryId;
+    return run(async (remote) => {
+      if (!libraryId) throw new RemoteLibraryError(NOT_CONNECTED, "response");
+      return { changed: await remote.editMany(libraryId, input) };
+    });
+  }
+
   function folders(): Promise<OkResult<{ folders: Array<RemoteFolder> }>> {
     return run(async (remote) => ({ folders: await remote.folders() }));
   }
@@ -268,6 +279,7 @@ export function createRemoteSession({
     folders,
     createFolder,
     organize,
+    editMany,
     tags,
     browse,
     views,

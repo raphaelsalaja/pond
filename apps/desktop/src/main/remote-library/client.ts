@@ -29,6 +29,7 @@ import {
   REMOTE_SERVER_DEFAULT_PORT,
 } from "../../shared/remote-library-contracts";
 import type {
+  RemoteBulkEdit,
   RemoteEdit,
   RemoteOrganize,
   RemoteScope,
@@ -270,6 +271,34 @@ function editRequest(libraryId: string, edit: RemoteEdit) {
       };
   }
 }
+/** The route and body for an edit to several Saves; the server checks the body against its own schema. */
+function bulkRequest(libraryId: string, edit: RemoteBulkEdit) {
+  const many = { libraryId, ids: edit.ids };
+  switch (edit.kind) {
+    case "tags":
+      return {
+        path: "/saves/tags",
+        body: { ...many, add: edit.add, remove: edit.remove },
+      };
+    case "folders":
+      return {
+        path: "/saves/folders",
+        body: { ...many, add: edit.add, remove: edit.remove },
+      };
+    case "trash":
+      return { path: "/saves/trash", body: many };
+    case "restore":
+      return { path: "/saves/restore", body: many };
+    case "rating":
+      return { path: "/saves/rating", body: { ...many, rating: edit.rating } };
+    case "favorite":
+      return {
+        path: "/saves/favorite",
+        body: { ...many, favorite: edit.favorite },
+      };
+  }
+}
+
 const SaveListMetaSchema = z.object({ hasMore: z.boolean() });
 
 function failureMessage(status: number, code: string | undefined): string {
@@ -478,6 +507,19 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
     await json(path, ApiEditResultSchema, { method: "POST", body });
   }
 
+  /** Makes one edit to several Saves in the Library the window connected to, and says how many changed. */
+  async function editMany(
+    libraryId: string,
+    change: RemoteBulkEdit,
+  ): Promise<number> {
+    const { path, body } = bulkRequest(libraryId, change);
+    const { data } = await json(path, ApiEditResultSchema, {
+      method: "POST",
+      body,
+    });
+    return data.changed;
+  }
+
   async function folders(): Promise<Array<RemoteFolder>> {
     const { data } = await json("/library/folders", FolderListSchema);
     return data;
@@ -637,6 +679,7 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
   return {
     createFolder,
     organize,
+    editMany,
     tags,
     tagGroups,
     browse,
