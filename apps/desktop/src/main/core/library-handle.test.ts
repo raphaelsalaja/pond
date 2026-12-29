@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, utimesSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { saves } from "@pond/schema/db";
@@ -10,7 +10,12 @@ import { closeDb, getDb } from "../db";
 import type { Db } from "../db";
 import { invalidatePaths, resolvePaths } from "../paths";
 import { executeBatch, registerSyncActionListener } from "./executor";
-import { editLibrary, libraryHandle, readLibrary } from "./library-handle";
+import {
+  editLibrary,
+  forgetIdleSnapshots,
+  libraryHandle,
+  readLibrary,
+} from "./library-handle";
 import type { LibraryHandle } from "./library-handle";
 import { holderFile, holdLibrary, readHolder } from "./library-holder";
 
@@ -187,6 +192,25 @@ describe.skipIf(!nativeAvailable())("a Library handle", () => {
       }),
     ).rejects.toThrow("no");
     expect(readHolder(holderFile(closed.paths))).toBeNull();
+  });
+
+  it("drops a read copy nobody has used for ten minutes, and copies again on the next read", async () => {
+    const copies = () =>
+      readdirSync(closed.paths.cache)
+        .filter((name) => name.startsWith(`mcp-index-${process.pid}-`))
+        .flatMap((name) => readdirSync(join(closed.paths.cache, name)));
+    expect(await readLibrary(closed, (db) => ids(db))).toMatchObject({
+      ok: true,
+    });
+    expect(copies()).toHaveLength(1);
+    forgetIdleSnapshots(Date.now() + 9 * 60_000);
+    expect(copies()).toHaveLength(1);
+    forgetIdleSnapshots(Date.now() + 10 * 60_000);
+    expect(copies()).toHaveLength(0);
+    expect(await readLibrary(closed, (db) => ids(db))).toMatchObject({
+      ok: true,
+    });
+    expect(copies()).toHaveLength(1);
   });
 
   it("refuses to edit or read when the Library folder changed after the index", async () => {

@@ -148,7 +148,13 @@ interface Snapshot {
   dir: string;
   version: string;
   readers: number;
+  /** When a read last used it. */
+  usedAt: number;
 }
+
+/** A copy nobody has read for this long is dropped; the next read copies the index again. */
+const SNAPSHOT_IDLE_MS = 10 * 60_000;
+let idleSweep: NodeJS.Timeout | undefined;
 
 const snapshots = new Map<string, Snapshot>();
 const roots = new Map<string, string>();
@@ -171,6 +177,21 @@ function snapshotRoot(cache: string) {
 function discard(index: string, snapshot: Snapshot) {
   if (snapshots.get(index) === snapshot) snapshots.delete(index);
   if (!snapshot.readers) rmSync(snapshot.dir, { recursive: true, force: true });
+}
+
+/**
+ * Drops the copies no read has used for a while, so a process that stays open for days,
+ * as the app does, doesn't keep one for every Library it was ever asked about.
+ */
+export function forgetIdleSnapshots(now = Date.now()): void {
+  for (const [index, snapshot] of snapshots) {
+    if (!snapshot.readers && now - snapshot.usedAt >= SNAPSHOT_IDLE_MS)
+      discard(index, snapshot);
+  }
+  if (!snapshots.size && idleSweep) {
+    clearInterval(idleSweep);
+    idleSweep = undefined;
+  }
 }
 
 /** Drops the private copy of this Library's index, once its readers finish. The next read copies it again. */
@@ -227,8 +248,9 @@ export async function readLibrary<T>(
       rmSync(dir, { recursive: true, force: true });
       return { ok: false, reason: "unavailable" };
     }
-    snapshot = { dir, version, readers: 0 };
+    snapshot = { dir, version, readers: 0, usedAt: Date.now() };
     snapshots.set(index, snapshot);
+    idleSweep ??= setInterval(forgetIdleSnapshots, SNAPSHOT_IDLE_MS).unref();
   }
   snapshot.readers++;
   let sqlite: Database.Database | undefined;
@@ -251,6 +273,7 @@ export async function readLibrary<T>(
   } finally {
     sqlite?.close();
     snapshot.readers--;
+    snapshot.usedAt = Date.now();
     if (snapshots.get(index) !== snapshot) discard(index, snapshot);
   }
 }

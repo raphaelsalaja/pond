@@ -27,6 +27,13 @@ export function LibrarySettings() {
     queryFn: () => window.pond.query("library.recent", {}),
   });
 
+  const { data: status = [] } = useQuery({
+    queryKey: ["library-status"],
+    queryFn: () => window.pond.query("library.status", {}),
+    /** A holder, a request or a finished Save changes the line without telling this window. */
+    refetchInterval: 5000,
+  });
+
   const openRecent = useMutation({
     mutationFn: async (path: string) => {
       const result = await window.pond.query("library.switchTo", { path });
@@ -39,6 +46,21 @@ export function LibrarySettings() {
   return (
     <Settings.List>
       <LibraryIdentitySettings info={info} />
+      {status.length > 0 ? (
+        <Settings.Item id="setting-library-status">
+          <Settings.ItemDetails>
+            <Settings.ItemTitle>Status</Settings.ItemTitle>
+            {status.map((library) => (
+              <Settings.ItemDescription key={library.path}>
+                {status.length > 1 ? (
+                  <span className={styles["status-name"]}>{library.name}</span>
+                ) : null}
+                {library.line}
+              </Settings.ItemDescription>
+            ))}
+          </Settings.ItemDetails>
+        </Settings.Item>
+      ) : null}
       {recent.length > 1 ? (
         <Settings.Item id="setting-library-recent">
           <Settings.ItemDetails>

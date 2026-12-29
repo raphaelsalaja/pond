@@ -7,6 +7,7 @@ import {
   libraryHandle,
   readLibrary,
 } from "../core/library-handle";
+import type { LibraryHandle } from "../core/library-handle";
 import { readAgentPrefs } from "../core/prefs";
 import { libraryHost } from "../database/lifecycle";
 import { getDb } from "../db";
@@ -18,6 +19,7 @@ import { tagGroupsQueries } from "../ipc/queries/tag-groups";
 import { tagsQueries } from "../ipc/queries/tags";
 import { PondError } from "../lib/pond-error";
 import { resolvePaths } from "../paths";
+import type { PondPaths } from "../paths";
 
 export type FolderAssignment = {
   saveIds: Array<string>;
@@ -55,18 +57,32 @@ function mismatch(): PondError {
 }
 
 /**
- * Finds a Library the window doesn't have open and checks that a request may use it.
- * The switches under Settings > Connected Apps decide which Libraries can be reached this
- * way, as they do for connected apps. A server serves the one Library it was started on.
+ * Which Libraries a request may reach while they aren't open. The only place that decides
+ * it: today the per-Library switches under Settings, Model Context Protocol, as for
+ * connected apps. Giving the Local API switches or a default of its own changes this alone.
  */
-async function visitableLibrary(id: string, use: LibraryUse) {
+async function closedLibraryAccess(
+  id: string,
+): Promise<Record<LibraryUse, boolean>> {
+  const access = libraryAccess(await readAgentPrefs(), id);
+  return { read: access.search, edit: access.edit };
+}
+
+/**
+ * Finds a Library the window doesn't have open and checks that a request may use it.
+ * A server serves the one Library it was started on.
+ */
+async function visitableLibrary(
+  id: string,
+  use: LibraryUse,
+  paths: PondPaths,
+): Promise<LibraryHandle> {
   if (libraryHost() !== "app") {
     throw new PondError(
       "library_mismatch",
       "This Pond serves one Library, and the request names another.",
     );
   }
-  const paths = resolvePaths();
   const matches = (await knownLibraries(paths)).filter(
     (library) => library.id === id,
   );
@@ -83,13 +99,12 @@ async function visitableLibrary(id: string, use: LibraryUse) {
       "More than one Library in Pond has this id, so it names no single one. Select the Library you mean in Pond and leave the id out.",
     );
   }
-  const access = libraryAccess(await readAgentPrefs(), id);
-  if (!(use === "edit" ? access.edit : access.search)) {
+  if (!(await closedLibraryAccess(id))[use]) {
     throw new PondError(
       "forbidden",
       use === "edit"
-        ? "Edit Library is off for this Library. Turn it on in Settings > Connected Apps."
-        : "Search Library is off for this Library. Turn it on in Settings > Connected Apps.",
+        ? "Edit Library is off for this Library. Turn it on in Pond Settings, Model Context Protocol."
+        : "Search Library is off for this Library. Turn it on in Pond Settings, Model Context Protocol.",
     );
   }
   if (!library.available || !isLibraryIndexed(paths, id)) {
@@ -105,7 +120,7 @@ async function visitableLibrary(id: string, use: LibraryUse) {
 
 /** What a preview checks, so a request that can't run is refused before anyone confirms it. */
 async function checkVisit(id: string, use: LibraryUse): Promise<void> {
-  await visitableLibrary(id, use);
+  await visitableLibrary(id, use, resolvePaths());
 }
 
 /** Reads or edits a Library the window doesn't have open, for a request that names it. */
@@ -115,10 +130,24 @@ export async function visitLibrary<T>(
   run: () => Promise<T>,
   waitMs = HOLDER_WAIT_MS,
 ): Promise<T> {
-  const handle = await visitableLibrary(id, use);
-  /** The app only visits: it lets go after the edit, as an agent does. */
+  /** Read here: inside the visit, the paths are the visited Library's. */
+  const paths = resolvePaths();
+  const handle = await visitableLibrary(id, use, paths);
+  /**
+   * The app only visits: it lets go after the edit, as an agent does. The wait for the hold
+   * can be seconds, so what allowed the edit is checked again once the Library is held.
+   */
   const edit = (wait: number) =>
-    editLibrary(handle, { host: "agent", waitMs: wait }, run);
+    editLibrary(handle, { host: "agent", waitMs: wait }, async () => {
+      const current = await visitableLibrary(id, use, paths);
+      if (current.paths.libraryRoot !== handle.paths.libraryRoot) {
+        throw new PondError(
+          "library_unavailable",
+          "This Library moved. Run the request again.",
+        );
+      }
+      return run();
+    });
   let result = use === "edit" ? await edit(0) : await readLibrary(handle, run);
   /** An agent's edit ends in moments, so waiting helps. A server keeps its Library. */
   if (!result.ok && result.reason === "held" && result.by.host === "agent") {
