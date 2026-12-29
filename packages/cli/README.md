@@ -30,9 +30,15 @@ pond saves search typography --md
 pond saves get <id> --json
 pond download https://example.com
 printf '%s\n' https://example.com https://example.org | pond download --stdin
+pond libraries list --json
+pond saves update <id> --library <library-id> --args '{"operation":{"kind":"tags","tags":["read-later"],"mode":"add"}}' --yes
 pond folders list --table
 pond schema --json --compact
 ```
+
+`--library` reads and organizes a Library that isn't open in Pond's window. It
+works for Saves, Folders and tags, on Libraries with Search Library or Edit
+Library on under Settings > Connected Apps.
 
 Run `pond help` or `pond <command> --help` for the full command surface.
 Structured output includes a schema version. Stdout contains data, while

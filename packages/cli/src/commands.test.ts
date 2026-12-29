@@ -142,7 +142,10 @@ describe("registerCommands", () => {
     ]);
     expect(
       commandAt(program, "saves trash").options.map((option) => option.flags),
-    ).toEqual(["--args <json>", "--dry-run", "--yes"]);
+    ).toEqual(["--args <json>", "--dry-run", "--yes", "--library <id>"]);
+    expect(
+      commandAt(program, "saves get").options.map((option) => option.flags),
+    ).toEqual(["--library <id>"]);
     expect(
       commandAt(program, "operations run").options.map(
         (option) => option.flags,

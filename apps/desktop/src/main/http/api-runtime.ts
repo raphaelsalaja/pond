@@ -13,6 +13,9 @@ import { getDb } from "../db";
 import type { Db } from "../db";
 import { bulkQueries } from "../ipc/queries/bulk";
 import { foldersQueries } from "../ipc/queries/folders";
+import { savedViewsQueries } from "../ipc/queries/saved-views";
+import { tagGroupsQueries } from "../ipc/queries/tag-groups";
+import { tagsQueries } from "../ipc/queries/tags";
 import { PondError } from "../lib/pond-error";
 import { resolvePaths } from "../paths";
 
@@ -35,6 +38,8 @@ export interface ApiRuntime {
    * `assignFolders` then answer for that Library. Left out where only the open Library is served.
    */
   visit?<T>(id: string, use: LibraryUse, run: () => Promise<T>): Promise<T>;
+  /** Whether an operation can run in a visited Library. The rest need the Library's own host. */
+  visitable?(operation: string): boolean;
 }
 
 /** An edit takes milliseconds, so a longer wait means another process's edit is stuck. */
@@ -103,6 +108,21 @@ export async function visitLibrary<T>(
   );
 }
 
+/**
+ * The operations that read and organize: Saves, Folders, saved views, tags and tag groups.
+ * The same set a connected app runs in a Library that isn't open. Everything else fetches,
+ * syncs, or works on files and settings that belong to the Library's own host.
+ */
+const VISITABLE: ReadonlySet<string> = new Set(
+  Object.keys({
+    ...bulkQueries,
+    ...foldersQueries,
+    ...savedViewsQueries,
+    ...tagGroupsQueries,
+    ...tagsQueries,
+  }),
+);
+
 export const apiRuntime: ApiRuntime = {
   getDb,
   libraryId: activeLibraryId,
@@ -114,6 +134,7 @@ export const apiRuntime: ApiRuntime = {
     await foldersQueries["folders.assign"](input);
   },
   visit: (id, use, run) => visitLibrary(id, use, run),
+  visitable: (operation) => VISITABLE.has(operation),
 };
 
 /**
@@ -121,7 +142,7 @@ export const apiRuntime: ApiRuntime = {
  * else by visiting it. Rejects a Library this runtime can't visit.
  */
 export function inLibrary<T>(
-  runtime: ApiRuntime,
+  runtime: Pick<ApiRuntime, "libraryId" | "visit">,
   requested: string | undefined,
   use: LibraryUse,
   run: () => Promise<T>,

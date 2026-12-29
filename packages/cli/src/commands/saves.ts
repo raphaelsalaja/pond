@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   action,
   commandContext,
+  LIBRARY_OPTION,
   operationCommand,
   StringArraySchema,
   StringSchema,
@@ -63,10 +64,23 @@ export function registerSaveCommands(program: Command): void {
       return page.saves ?? [];
     },
   );
-  action(program, saves.command("get").argument("<ids...>"), async (ids) => {
-    const { api } = await commandContext(program);
-    return api.saves({ ids: StringArraySchema.parse(ids) });
-  });
+  action(
+    program,
+    saves
+      .command("get")
+      .argument("<ids...>")
+      .option(...LIBRARY_OPTION),
+    async (ids, options) => {
+      const { api } = await commandContext(program);
+      const flags = z
+        .object({ library: StringSchema.optional() })
+        .parse(options);
+      return api.saves({
+        ids: StringArraySchema.parse(ids),
+        libraryId: flags.library,
+      });
+    },
+  );
   operationCommand(
     program,
     saves,
@@ -96,7 +110,7 @@ export function registerSaveCommands(program: Command): void {
     "saves.bulkEdit",
     "Move Saves to Trash",
     "ids",
-    { operation: "trash" },
+    { operation: { kind: "trash" } },
   );
   operationCommand(
     program,
@@ -105,7 +119,7 @@ export function registerSaveCommands(program: Command): void {
     "saves.bulkEdit",
     "Restore Saves",
     "ids",
-    { operation: "restore" },
+    { operation: { kind: "untrash" } },
   );
   operationCommand(
     program,
@@ -114,7 +128,7 @@ export function registerSaveCommands(program: Command): void {
     "saves.bulkEdit",
     "Permanently delete Saves",
     "ids",
-    { operation: "purge" },
+    { operation: { kind: "purge" } },
   );
 
   action(

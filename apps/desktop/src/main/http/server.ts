@@ -125,7 +125,7 @@ export function buildApiApp(options: ApiAppOptions): Hono {
   if (options.libraryLocations) {
     api.route("/api/v2/library", libraryLocationRoutes());
   }
-  api.route("/api/v2/operations", operationRoutes());
+  api.route("/api/v2/operations", operationRoutes(options.runtime));
   api.post("/api/v2/session/import", sessionImportHandler);
   api.get("/api/v2/session/pending", sessionPendingHandler);
 

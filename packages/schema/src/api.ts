@@ -10,7 +10,7 @@ import {
 export { ApiOperationRequestSchema, ApiOperationRunSchema };
 
 /** Bumped on every change to the HTTP contract: minor for additions, major for breaks. */
-export const API_VERSION = "2.3.0";
+export const API_VERSION = "2.4.0";
 
 export const API_ERROR_CODES = [
   "invalid_json",
@@ -351,6 +351,8 @@ export const ApiEditResultSchema = z.object({
 });
 
 export const ApiLibrarySchema = z.object({
+  /** Absent before 2.4. Null for a folder Pond has never opened. Pass it as `libraryId`. */
+  id: z.string().nullable().optional(),
   path: z.string(),
   name: z.string(),
   active: z.boolean(),
