@@ -193,6 +193,7 @@ export const queryOperationAccess = {
   "library.recent.remove": "hidden",
   "library.rename": "hidden",
   "library.rescan": "review",
+  "library.status": "read",
   "library.restoreBackup": "review",
   "library.switchTo": "hidden",
   "library.switchCancel": "hidden",
