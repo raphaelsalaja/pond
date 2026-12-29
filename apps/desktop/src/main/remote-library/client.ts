@@ -234,18 +234,19 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
     };
   }
 
-  async function list(offset: number): Promise<RemoteSavesPage> {
+  async function list(
+    offset: number,
+    limit: number = REMOTE_LIBRARY_PAGE_SIZE,
+  ): Promise<RemoteSavesPage> {
     const search = new URLSearchParams({
-      limit: String(REMOTE_LIBRARY_PAGE_SIZE),
+      limit: String(limit),
       offset: String(offset),
     });
     const { data, meta } = await json(`/saves/get?${search}`, SaveListSchema);
     const more = SaveListMetaSchema.safeParse(meta);
     return {
       saves: data,
-      hasMore: more.success
-        ? more.data.hasMore
-        : data.length === REMOTE_LIBRARY_PAGE_SIZE,
+      hasMore: more.success ? more.data.hasMore : data.length === limit,
     };
   }
 

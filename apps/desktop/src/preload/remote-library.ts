@@ -21,7 +21,8 @@ const api: RemoteLibraryApi = {
   state: () => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.state),
   connect: (input) => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.connect, input),
   disconnect: () => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.disconnect),
-  list: (offset) => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.list, { offset }),
+  list: (offset, limit) =>
+    ipcRenderer.invoke(REMOTE_LIBRARY_IPC.list, { offset, limit }),
   search: (query) => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.search, { query }),
   thumbnail: (id) => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.thumbnail, { id }),
   text: (id) => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.text, { id }),

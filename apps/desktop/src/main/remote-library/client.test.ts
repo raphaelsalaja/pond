@@ -171,6 +171,16 @@ describe.skipIf(!nativeSqliteAvailable())("remote Library client", () => {
     expect(await client.thumbnail("save-1", "small")).toBeNull();
   });
 
+  it("returns a page as long as it is asked for", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const page = await client.list(0, 1);
+    expect(page.saves.map((save) => save.id)).toEqual(["save-2"]);
+    expect(page.hasMore).toBe(true);
+    expect((await client.list(1, 1)).saves.map((save) => save.id)).toEqual([
+      "save-1",
+    ]);
+  });
+
   it("says plainly when the token is wrong", async () => {
     const client = createRemoteLibraryClient({ address, token: "wrong" });
     const failure = await client.info().catch((cause: unknown) => cause);

@@ -1,17 +1,24 @@
 import type { ApiSaveText } from "@pond/schema/api";
 import { Button, Chip, Empty, Input } from "@pond/ui";
 import { messages } from "@shared/i18n";
+import {
+  REMOTE_LIBRARY_MAX_PAGE,
+  REMOTE_LIBRARY_PAGE_SIZE,
+} from "@shared/remote-library-contracts";
 import type {
   RemoteLibraryApi,
   RemoteSave,
   RemoteServer,
 } from "@shared/remote-library-contracts";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Organize } from "../organize";
 import styles from "./styles.module.css";
 
 const searchText = messages("search");
+
+/** How often the window rereads the list while it is on screen. */
+const REFRESH_MS = 15_000;
 
 interface RemoteLibraryProps {
   api: RemoteLibraryApi;
@@ -303,6 +310,58 @@ export function RemoteLibrary({
   /** The Save just moved to Trash, while the window still offers to bring it back. */
   const [trashed, setTrashed] = useState<RemoteSave | null>(null);
 
+  /** Counts changes this window made to the list, so an older refresh never replaces a newer edit. */
+  const changes = useRef(0);
+  const shown = useRef<Listing | null>(null);
+  useEffect(() => {
+    shown.current = listing;
+  }, [listing]);
+
+  /** Rereads what is on screen when the window comes forward and every few seconds, to show edits made elsewhere. */
+  useEffect(() => {
+    let active = true;
+    let busy = false;
+    const refresh = async () => {
+      const current = shown.current;
+      if (
+        busy ||
+        !current ||
+        document.visibilityState !== "visible" ||
+        current.saves.length > REMOTE_LIBRARY_MAX_PAGE
+      ) {
+        return;
+      }
+      busy = true;
+      const before = changes.current;
+      const result = current.query
+        ? await api.search(current.query)
+        : await api.list(
+            0,
+            Math.max(current.saves.length, REMOTE_LIBRARY_PAGE_SIZE),
+          );
+      busy = false;
+      if (!active || !result.ok || before !== changes.current) return;
+      if (JSON.stringify(result.saves) === JSON.stringify(current.saves)) {
+        return;
+      }
+      setListing({
+        saves: result.saves,
+        hasMore: result.hasMore,
+        query: current.query,
+      });
+    };
+    const run = () => void refresh();
+    const timer = window.setInterval(run, REFRESH_MS);
+    window.addEventListener("focus", run);
+    document.addEventListener("visibilitychange", run);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", run);
+      document.removeEventListener("visibilitychange", run);
+    };
+  }, [api]);
+
   const apply = useCallback(
     (
       result: Awaited<ReturnType<RemoteLibraryApi["list"]>>,
@@ -312,6 +371,7 @@ export function RemoteLibrary({
       setLoading(false);
       setError(result.ok ? null : result.error);
       if (!result.ok) return;
+      changes.current += 1;
       setListing({
         saves: append ? [...append.saves, ...result.saves] : result.saves,
         hasMore: result.hasMore,
@@ -369,6 +429,7 @@ export function RemoteLibrary({
   };
 
   const replaceSave = useCallback((changed: RemoteSave) => {
+    changes.current += 1;
     setListing((current) =>
       current
         ? {
@@ -385,6 +446,7 @@ export function RemoteLibrary({
     setSelectedId(null);
     setSaveStatus(null);
     setTrashed(gone);
+    changes.current += 1;
     setListing((current) =>
       current
         ? {

@@ -14,8 +14,13 @@ export const RemoteConnectInputSchema = z.object({
 });
 export type RemoteConnectInput = z.infer<typeof RemoteConnectInputSchema>;
 
+/** The most Saves the server returns in one page. */
+export const REMOTE_LIBRARY_MAX_PAGE = 1000;
+
 export const RemotePageInputSchema = z.object({
   offset: z.number().int().min(0),
+  /** Saves to return, `REMOTE_LIBRARY_PAGE_SIZE` when absent. */
+  limit: z.number().int().min(1).max(REMOTE_LIBRARY_MAX_PAGE).optional(),
 });
 
 export const RemoteSearchInputSchema = z.object({
@@ -113,7 +118,8 @@ export interface RemoteLibraryApi {
     input: RemoteConnectInput,
   ): Promise<OkResult<{ server: RemoteServer }>>;
   disconnect(): Promise<void>;
-  list(offset: number): Promise<OkResult<RemoteSavesPage>>;
+  /** A page of the newest Saves, `REMOTE_LIBRARY_PAGE_SIZE` long unless `limit` says otherwise. */
+  list(offset: number, limit?: number): Promise<OkResult<RemoteSavesPage>>;
   search(query: string): Promise<OkResult<RemoteSavesPage>>;
   /** A `data:` URL, so the server token never reaches the page. */
   thumbnail(id: string): Promise<string | null>;
