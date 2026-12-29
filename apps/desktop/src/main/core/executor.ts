@@ -747,7 +747,12 @@ export function broadcastSyncAction(action: SyncAction): void {
   const guest = guestLibrary.getStore();
   /** Listeners work on the open Library: Rules and the workers would look this Save up there. */
   if (guest) {
-    guest.onSyncAction?.(action);
+    /** The change is committed by now, so a listener that throws must not fail the edit. */
+    try {
+      guest.onSyncAction?.(action);
+    } catch (error) {
+      log.warn("[pond executor] a visited Library's listener threw", error);
+    }
     return;
   }
   broadcast(IPC.syncAction, toWireSyncAction(action));
