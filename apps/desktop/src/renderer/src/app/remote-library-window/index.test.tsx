@@ -50,6 +50,7 @@ function fakeApi() {
   ];
   const trash: Array<ApiSave> = [];
   const calls: Array<string> = [];
+  const held = { until: Promise.resolve() };
   let connected = false;
   const api: RemoteLibraryApi = {
     state: async () =>
@@ -110,6 +111,7 @@ function fakeApi() {
     },
     async edit(input) {
       calls.push(JSON.stringify(input));
+      await held.until;
       if (input.kind === "rating" && input.rating === 1) {
         throw new Error("IPC rejected");
       }
@@ -153,7 +155,13 @@ function fakeApi() {
     }),
     openUrl: async () => {},
   };
-  return { api, calls };
+  /** Holds every edit on the server until `release` is called, as a slow network would. */
+  const hold = () => {
+    const gate = Promise.withResolvers<void>();
+    held.until = gate.promise;
+    return gate.resolve;
+  };
+  return { api, calls, hold };
 }
 
 let container: HTMLDivElement;
@@ -465,5 +473,54 @@ describe("Remote Library window", () => {
     expect(details()?.querySelector('[role="status"]')?.textContent).toContain(
       "Saved on the server.",
     );
+  });
+
+  it("sends a note and a rating made while another edit is still on its way", async () => {
+    const { api, calls, hold } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await act(async () => button("Harbour lights").click());
+    await settle();
+    const star = (count: number) =>
+      details()?.querySelector<HTMLElement>(
+        `[role="radio"][aria-label="${count} Stars"]`,
+      );
+    const note = details()?.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Note"]',
+    );
+    if (!note) throw new Error("No Note field");
+
+    const release = hold();
+    await act(async () => star(3)?.click());
+    await settle();
+    await act(async () => star(5)?.click());
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )?.set?.call(note, "Use for the cover");
+      note.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      note.focus();
+      note.blur();
+    });
+    await settle();
+    expect(calls.filter((call) => call.includes('"kind"'))).toEqual([
+      '{"kind":"rating","id":"save-1","rating":3}',
+    ]);
+
+    await act(async () => release());
+    await settle();
+    await settle();
+    expect(calls.filter((call) => call.includes('"kind"'))).toEqual([
+      '{"kind":"rating","id":"save-1","rating":3}',
+      '{"kind":"rating","id":"save-1","rating":5}',
+      '{"kind":"note","id":"save-1","note":"Use for the cover"}',
+    ]);
+    expect(
+      details()?.querySelectorAll('[role="radio"][data-filled]'),
+    ).toHaveLength(5);
+    expect(button("Move to Trash").disabled).toBe(false);
   });
 });
