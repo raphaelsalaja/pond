@@ -14,6 +14,7 @@ import { sha256Hex } from "../lib/sha256";
 import { loadSharp } from "../lib/sharp";
 import { resolvePaths, saveDirIn } from "../paths";
 import { executeBatch } from "./executor";
+import { libraryStillOpen } from "./open-library";
 import { renderThumbnail } from "./save-thumbnail-file";
 import { readLibraryMedia } from "./storage/library-media-storage";
 import { recordBatchForUndo } from "./undo";
@@ -62,7 +63,7 @@ const runtime: CompressionRuntime = {
       ids.map((id) =>
         limit(async (): Promise<CompressionCandidate | null> => {
           signal.throwIfAborted();
-          if (resolvePaths().libraryRoot !== root) {
+          if (!libraryStillOpen() || resolvePaths().libraryRoot !== root) {
             throw new Error(
               "The active library changed. Start the compression again.",
             );

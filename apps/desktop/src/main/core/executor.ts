@@ -51,6 +51,7 @@ import {
 } from "./folder-transaction";
 import { LibraryTakenError, writeLockFile } from "./library-holder";
 import { createMutationQueue } from "./mutation-queue";
+import { libraryStillOpen } from "./open-library";
 import {
   liftOrphans,
   organizationFile,
@@ -276,7 +277,7 @@ async function executeSerializedBatch(
       batchId,
       transactions: withBatch,
       async applyDisk(transaction) {
-        if (libraryRoot() !== root) {
+        if (!libraryStillOpen() || libraryRoot() !== root) {
           throw new Error("The active library changed during a write.");
         }
         /** Pond took this Library and has undone this write's files, so writing more would leave them changed with no journal to undo them. */

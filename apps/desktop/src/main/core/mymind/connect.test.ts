@@ -116,6 +116,21 @@ describe("mymind connection", () => {
     expect(f.spy.createAccount).not.toHaveBeenCalled();
   });
 
+  it("refuses to connect once its Library has closed", async () => {
+    const f = fixture();
+    let open = true;
+    f.world.validate = async () => {
+      open = false;
+    };
+    await expect(
+      connectMymind(credential, { ...f.dependencies, stillOpen: () => open }),
+    ).resolves.toEqual({
+      ok: false,
+      error: "The Library changed. Connect mymind again.",
+    });
+    expect(f.spy.createAccount).not.toHaveBeenCalled();
+  });
+
   it("refuses to change Libraries during connection", async () => {
     const f = fixture();
     f.world.validate = async () => {

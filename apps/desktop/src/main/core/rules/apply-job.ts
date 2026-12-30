@@ -3,6 +3,7 @@ import log from "electron-log/main.js";
 import type { Rule, RuleApplyState } from "../../../shared/rule-contracts";
 import { getDb } from "../../db";
 import { libraryRoot } from "../../paths";
+import { libraryStillOpen } from "../open-library";
 import { applyRules, recordRunForUndo } from "./engine";
 import { allMatchingIds } from "./inspect";
 import { recordRuns } from "./ledger";
@@ -19,6 +20,11 @@ export function applyState(): RuleApplyState {
 
 export function cancelApplyJob(): void {
   controller?.abort();
+}
+
+/** Whether `library` is still the one to work on: it is open, and no other has taken its place. */
+function stillIn(library: string): boolean {
+  return libraryStillOpen() && libraryRoot() === library;
 }
 
 function pause(): Promise<void> {
@@ -59,7 +65,7 @@ async function run(rule: Rule, signal: AbortSignal): Promise<void> {
     total = ids.length;
     state = { status: "running", ruleId: rule.id, done, total, changed };
     for (let offset = 0; offset < ids.length; offset += CHUNK) {
-      if (signal.aborted || libraryRoot() !== library) break;
+      if (signal.aborted || !stillIn(library)) break;
       const chunk = ids.slice(offset, offset + CHUNK);
       const result = await applyRules(new Map([[rule, chunk]]), ruleReason);
       written.push(...result.transactions);
@@ -76,7 +82,7 @@ async function run(rule: Rule, signal: AbortSignal): Promise<void> {
     error =
       cause instanceof Error ? cause.message : "The Rule couldn't be applied.";
   }
-  const undoId = libraryRoot() === library ? recordRunForUndo(written) : null;
+  const undoId = stillIn(library) ? recordRunForUndo(written) : null;
   state = {
     status: "finished",
     ruleId: rule.id,
