@@ -165,7 +165,12 @@ export function libraryRoutes(runtime: ApiRuntime = apiRuntime) {
     openLibraryOnly(runtime, named(c, parsed.data.libraryId));
     return c.json({
       status: "success",
-      data: await searchSaves(runtime, parsed.data),
+      data: await inLibrary(
+        runtime,
+        named(c, parsed.data.libraryId),
+        "read",
+        () => searchSaves(runtime, parsed.data),
+      ),
     });
   });
   routes.onError(handleApiError);

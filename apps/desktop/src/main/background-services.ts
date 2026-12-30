@@ -26,6 +26,7 @@ import { syncLibraryRootMetadata } from "./core/library-ops";
 import { stopLibraryTransfers } from "./core/library-transfers";
 import { startNoteLockSession } from "./core/note-lock/auto-lock";
 import { sweepLockedNotes } from "./core/note-lock/lock-note";
+import { inShownLibrary } from "./core/open-library";
 import { flushGovernor } from "./core/pipeline/rate-governor";
 import {
   releaseReconcilerForQuit,
@@ -140,9 +141,12 @@ export async function startBackgroundServices(
 }
 
 function takeQueuedSaves(folder: string): void {
-  void watchQueuedSaves(folder, async (draft) => {
-    await captures.accept(draft);
-  })
+  void watchQueuedSaves(folder, (draft) =>
+    /** A queued Save is for the Library the window shows, and stays in it while it is captured. */
+    inShownLibrary(async () => {
+      await captures.accept(draft);
+    }),
+  )
     .then((stop) => {
       stopQueuedSaves.push(stop);
     })

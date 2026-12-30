@@ -97,7 +97,7 @@ describe.skipIf(!nativeAvailable())(
       }
     });
 
-    it("answers a native socket request in no Library, after the socket was opened from one", async () => {
+    it("answers a native socket request in the Library shown now, after the socket was opened from another", async () => {
       const path =
         process.platform === "win32"
           ? String.raw`\\.\pipe\pond-boundaries-${process.pid}`
@@ -116,7 +116,7 @@ describe.skipIf(!nativeAvailable())(
         await switchLibrary();
         await requestNative(path, { type: "hello" }, 5000);
 
-        expect(seen).toEqual([null]);
+        expect(seen).toEqual([next]);
       } finally {
         await stopNativeServer(server);
       }
