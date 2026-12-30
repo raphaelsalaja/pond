@@ -65,6 +65,7 @@ import {
 import { startLibraryWatch } from "./library-watch";
 import type { LibraryChanges } from "./library-watch";
 import { reconcileLibraryMemory } from "./memory/library-memory";
+import { libraryStillOpen } from "./open-library";
 import {
   reloadOrganizationBundle,
   takeFoldersReloaded,
@@ -110,7 +111,7 @@ export async function reconcileLibrary(): Promise<{
           duplicates: notifyDuplicateCopies,
         });
       },
-      () => libraryRoot() === root,
+      () => libraryStillOpen() && libraryRoot() === root,
     ),
   );
 }
@@ -163,7 +164,7 @@ async function reconcileLibraryChanges(
   root: string,
   changes: LibraryChanges,
 ): Promise<void> {
-  if (libraryRoot() !== root) return;
+  if (!libraryStillOpen() || libraryRoot() !== root) return;
   if (changes.settings) await reloadLibraryPrefs();
   await runLibraryTransfer(async () => {
     const db = await getDb();
@@ -181,7 +182,7 @@ async function reconcileLibraryChanges(
 
 /** Walks every record without the originals check a full scan makes, for platforms that can't watch the Library. */
 async function reconcileChangedRecords(root: string): Promise<void> {
-  if (libraryRoot() !== root) return;
+  if (!libraryStillOpen() || libraryRoot() !== root) return;
   await runInterruptibleTransfer(
     async (signal) => {
       const runtime: LibraryScanRuntime = {
@@ -199,7 +200,7 @@ async function reconcileChangedRecords(root: string): Promise<void> {
       }
       await reconcileMemoryQuietly(runtime.db, root);
     },
-    () => libraryRoot() === root,
+    () => libraryStillOpen() && libraryRoot() === root,
   );
 }
 

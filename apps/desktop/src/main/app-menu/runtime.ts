@@ -6,7 +6,7 @@ import type { MenuActionEvent, MenuActionId } from "../../shared/constants";
 import { resolveShortcuts } from "../../shared/shortcuts";
 import type { ShortcutId, ShortcutPreferences } from "../../shared/shortcuts";
 import { routeCombineImagesZoom } from "../core/combine-images-window";
-import { inShownLibrary } from "../core/open-library";
+import { inShownLibrary, libraryStillOpen } from "../core/open-library";
 import { reconcileLibrary } from "../core/scan";
 import { menuAccelerator } from "../lib/menu-accelerator";
 import { libraryRoot } from "../paths";
@@ -95,8 +95,11 @@ export function createAppMenuContext(deps: AppMenuRuntimeDeps): AppMenuContext {
       deps.focusedOrMain()?.webContents.send(IPC.menuOpenSave, id);
     },
     rescanLibrary: () => {
-      void inShownLibrary(reconcileLibrary).catch((cause: unknown) =>
-        log.warn("[pond menu] rescan failed", cause),
+      void inShownLibrary(() =>
+        reconcileLibrary().catch((cause: unknown) => {
+          /** Opening another Library stops this scan on purpose. */
+          if (libraryStillOpen()) log.warn("[pond menu] rescan failed", cause);
+        }),
       );
     },
     reloadLibrary: () => {
