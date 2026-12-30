@@ -3,6 +3,7 @@ import {
   REMOTE_BULK_MAX,
   REMOTE_FOLDER_NAME_MAX,
   RemoteBulkEditInputSchema,
+  RemoteEditInputSchema,
   RemoteOrganizeInputSchema,
   RemoteScopeSchema,
 } from "./remote-library-contracts";
@@ -147,6 +148,30 @@ describe("an edit to several Saves the Remote Library window sends", () => {
     for (const input of refused) {
       expect(RemoteBulkEditInputSchema.safeParse(input).success).toBe(false);
     }
+  });
+});
+
+describe("a Save's new name from the Remote Library window", () => {
+  it("is 1 to 200 characters once trimmed", () => {
+    const rename = { kind: "title", id: "save-1" };
+    const parsed = RemoteEditInputSchema.safeParse({
+      ...rename,
+      title: "  Quay  ",
+    });
+    expect(parsed.success && parsed.data).toEqual({ ...rename, title: "Quay" });
+    for (const title of ["", "   ", "a".repeat(201), null, 7]) {
+      expect(
+        RemoteEditInputSchema.safeParse({ ...rename, title }).success,
+      ).toBe(false);
+    }
+    expect(
+      RemoteEditInputSchema.safeParse({ ...rename, title: "a".repeat(200) })
+        .success,
+    ).toBe(true);
+    expect(
+      RemoteEditInputSchema.safeParse({ kind: "title", id: "", title: "Quay" })
+        .success,
+    ).toBe(false);
   });
 });
 

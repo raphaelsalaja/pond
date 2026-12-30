@@ -20,6 +20,7 @@ import type {
   RemoteEdit,
 } from "../../shared/remote-library-contracts";
 import { registerPondOperations } from "../core/agent/operations";
+import { hasUserTitle } from "../core/user-metadata";
 import { closeDb, getDb, getGlobalDb } from "../db";
 import type { EnqueueDependencies } from "../http/enqueue";
 import { createRemoteGuard } from "../http/remote-guard";
@@ -305,6 +306,66 @@ describe.skipIf(!nativeSqliteAvailable())("remote Library client", () => {
     await expect(
       client.editTags({ libraryId, id: "missing", add: ["coast"], remove: [] }),
     ).rejects.toMatchObject({ code: "save_not_found" });
+  });
+
+  it("renames a Save through the server, which keeps the name over later fetches", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const before = await client.save("save-2");
+    expect(hasUserTitle("save-2")).toBe(false);
+
+    await client.edit(libraryId, {
+      kind: "title",
+      id: "save-2",
+      title: "Quay at dusk",
+    });
+    expect((await client.save("save-2"))?.title).toBe("Quay at dusk");
+    expect(hasUserTitle("save-2")).toBe(true);
+
+    /** The server checks the name itself: a client that skips the window's schema is still refused. */
+    for (const title of ["   ", "a".repeat(201)]) {
+      await expect(
+        client.edit(libraryId, { kind: "title", id: "save-2", title }),
+      ).rejects.toMatchObject({ code: "invalid_request" });
+    }
+    await expect(
+      client.edit(libraryId, { kind: "title", id: "missing", title: "Quay" }),
+    ).rejects.toMatchObject({ code: "save_not_found" });
+    await expect(
+      client.edit("another-library", {
+        kind: "title",
+        id: "save-2",
+        title: "Elsewhere",
+      }),
+    ).rejects.toMatchObject({ code: "library_mismatch" });
+    const stranger = createRemoteLibraryClient({ address, token: "wrong" });
+    await expect(
+      stranger.edit(libraryId, {
+        kind: "title",
+        id: "save-2",
+        title: "Theirs",
+      }),
+    ).rejects.toMatchObject({ kind: "token" });
+    expect((await client.save("save-2"))?.title).toBe("Quay at dusk");
+
+    await client.edit(libraryId, {
+      kind: "title",
+      id: "save-2",
+      title: before?.title ?? "Untitled",
+    });
+  });
+
+  it("says to update the server when it has no route to rename a Save", async () => {
+    const old = createRemoteLibraryClient({
+      address,
+      token: SERVER_TOKEN,
+      fetch: async () => new Response("Not Found", { status: 404 }),
+    });
+    await expect(
+      old.edit("library", { kind: "title", id: "save-2", title: "Quay" }),
+    ).rejects.toThrow(
+      "This server can't rename a Save. Update Pond on the server.",
+    );
   });
 
   it("rates, favorites, annotates, files and trashes a Save through the server", async () => {

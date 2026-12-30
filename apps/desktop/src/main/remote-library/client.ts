@@ -287,6 +287,11 @@ function editRequest(libraryId: string, edit: RemoteEdit) {
         path: "/saves/note",
         body: { libraryId, id: edit.id, note: edit.note },
       };
+    case "title":
+      return {
+        path: "/saves/title",
+        body: { libraryId, id: edit.id, title: edit.title },
+      };
   }
 }
 /** How the Library query narrows to a folder, a tag or one of the Library's fixed lists. */
@@ -537,10 +542,26 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
     });
   }
 
-  /** Files, trashes, restores, rates, favorites or annotates one Save in the Library the window connected to. */
+  /** Files, trashes, restores, rates, favorites, annotates or renames one Save in the Library the window connected to. */
   async function edit(libraryId: string, change: RemoteEdit): Promise<void> {
     const { path, body } = editRequest(libraryId, change);
-    await json(path, ApiEditResultSchema, { method: "POST", body });
+    try {
+      await json(path, ApiEditResultSchema, { method: "POST", body });
+    } catch (error) {
+      /** A server from before it could rename a Save has no such route, and answers with no Pond error. */
+      if (
+        change.kind === "title" &&
+        error instanceof RemoteLibraryError &&
+        error.kind === "response" &&
+        error.code === undefined
+      ) {
+        throw new RemoteLibraryError(
+          "This server can't rename a Save. Update Pond on the server.",
+          "response",
+        );
+      }
+      throw error;
+    }
   }
 
   /**

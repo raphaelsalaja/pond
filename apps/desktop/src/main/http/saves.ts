@@ -10,6 +10,7 @@ import {
   ApiRatingRequestSchema,
   ApiSaveIdsRequestSchema,
   ApiSavesGetParamsSchema,
+  ApiTitleRequestSchema,
 } from "@pond/schema/api";
 import type { ApiSaveState, ApiSaveText } from "@pond/schema/api";
 import { folders, SOURCES, saves, tasks } from "@pond/schema/db";
@@ -395,6 +396,18 @@ export function savesRoutes(runtime: ApiRuntime = apiRuntime): Hono {
     const data = await bulkEdit({
       ids: [parsed.data.id],
       operation: { kind: "notes", notes: parsed.data.note },
+    });
+    return c.json({ status: "success", data });
+  });
+
+  routes.post("/title", async (c) => {
+    const parsed = ApiTitleRequestSchema.safeParse(await c.req.json());
+    if (!parsed.success) return invalidRequest(c, parsed.error);
+    requireLibrary(runtime, parsed.data.libraryId);
+    await requireSaves(runtime, [parsed.data.id]);
+    const data = await runtime.renameSave({
+      id: parsed.data.id,
+      title: parsed.data.title,
     });
     return c.json({ status: "success", data });
   });

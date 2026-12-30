@@ -1,11 +1,12 @@
 import type { ApiSaveText } from "@pond/schema/api";
-import { Button, Chip, Empty, Input } from "@pond/ui";
+import { Button, Chip, Dialog, Empty, Input } from "@pond/ui";
 import { messages } from "@shared/i18n";
 import {
   REMOTE_LIBRARY_MAX_PAGE,
   REMOTE_BROWSE_LIMIT,
   REMOTE_BULK_MAX,
   REMOTE_LIBRARY_PAGE_SIZE,
+  REMOTE_SAVE_TITLE_MAX,
 } from "@shared/remote-library-contracts";
 import type {
   RemoteFolder,
@@ -379,6 +380,29 @@ function Details({
       active = false;
     };
   }, [api, save.id]);
+  /** Asks for a name and sends it. A refusal is thrown, so the dialog stays open and shows the reason. */
+  const rename = () =>
+    Dialog.prompt({
+      title: "Rename Save",
+      placeholder: "Name",
+      initialValue: save.title?.trim() ?? "",
+      confirmLabel: "Rename",
+      confirmVariant: "primary",
+      emptyError: "Enter a name.",
+      onConfirm: async (typed) => {
+        const title = typed.trim();
+        /** Said here too, so a long name is refused in the dialog and never cut short. */
+        if (title.length > REMOTE_SAVE_TITLE_MAX) {
+          throw new Error(
+            `A name holds up to ${REMOTE_SAVE_TITLE_MAX} characters.`,
+          );
+        }
+        if (title === save.title) return;
+        const result = await api.edit({ kind: "title", id: save.id, title });
+        if (!result.ok) throw new Error(result.error);
+        onChange(result.save ?? { ...save, title });
+      },
+    });
   const host = hostOf(save.url);
   const body = [text?.caption, text?.ocr, text?.transcript]
     .filter(Boolean)
@@ -387,7 +411,14 @@ function Details({
   return (
     <aside className={styles.details} aria-label="Save Details">
       {src ? <img src={src} alt="" className={styles["detail-image"]} /> : null}
-      <h2 className={styles["detail-title"]}>{saveTitle(save)}</h2>
+      <div className={styles["detail-head"]}>
+        <h2 className={styles["detail-title"]}>{saveTitle(save)}</h2>
+        {save.deletedAt === null ? (
+          <Button size="sm" variant="ghost" onClick={rename}>
+            Rename
+          </Button>
+        ) : null}
+      </div>
       <p className={styles.meta}>
         {[
           origin(save),

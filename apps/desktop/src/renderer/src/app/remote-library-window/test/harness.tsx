@@ -277,6 +277,13 @@ export function fakeApi() {
       if (input.kind === "rating") save.rating = input.rating || null;
       if (input.kind === "favorite") save.favorite = input.favorite;
       if (input.kind === "note") save.note = input.note;
+      if (input.kind === "title") {
+        if (input.title === "Refused") {
+          return { ok: false, error: "The server refused that name." };
+        }
+        /** The server stores the name trimmed. */
+        save.title = input.title.trim();
+      }
       if (input.kind === "folders") {
         save.folderIds = [
           ...save.folderIds.filter((id) => !input.remove?.includes(id)),
