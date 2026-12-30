@@ -66,6 +66,8 @@ export function fakeApi() {
   ];
   const groupList: Array<RemoteTagGroup> = [];
   const viewList: Array<FakeView> = [];
+  /** Kinds of change the server refuses once, the next time each is sent. */
+  const refusing = new Set<string>();
   const folderList: Array<RemoteFolder> = [
     { id: "folder-1", name: "Coast", parentId: null, color: null, count: 0 },
   ];
@@ -238,14 +240,16 @@ export function fakeApi() {
       const known = new Set([...stored, ...trash].map((save) => save.id));
       for (const save of changed) {
         if (input.kind === "tags") {
-          save.tags = [...new Set([...save.tags, ...(input.add ?? [])])];
+          save.tags = [...new Set([...save.tags, ...(input.add ?? [])])].filter(
+            (tag) => !input.remove?.includes(tag),
+          );
         }
         if (input.kind === "rating") save.rating = input.rating || null;
         if (input.kind === "favorite") save.favorite = input.favorite;
         if (input.kind === "folders") {
           save.folderIds = [
             ...new Set([...save.folderIds, ...(input.add ?? [])]),
-          ];
+          ].filter((id) => !input.remove?.includes(id));
         }
         if (input.kind === "trash") {
           stored.splice(stored.indexOf(save), 1);
@@ -339,6 +343,9 @@ export function fakeApi() {
     },
     async organize(input) {
       calls.push(JSON.stringify(input));
+      if (refusing.delete(input.kind)) {
+        return { ok: false, error: "The server didn't answer." };
+      }
       if (input.kind === "view.create") {
         viewList.push({
           id: `view-${viewList.length + 1}`,
@@ -394,6 +401,57 @@ export function fakeApi() {
       if (input.kind === "tag.delete") {
         return { ok: true, affected: retag(input.name, null) };
       }
+      if (input.kind === "tag.create") {
+        /** The main process refuses a name a tag already has; the server stores the name stripped. */
+        const name = normalizeLabelName(input.name);
+        if (!name) return { ok: false, error: "Enter a tag name." };
+        if (
+          tagList.some(
+            (entry) => entry.name.toLowerCase() === name.toLowerCase(),
+          )
+        ) {
+          return { ok: false, error: "A tag with that name already exists." };
+        }
+        tagList.push({ name, count: 0, starred: false });
+        return { ok: true, affected: null };
+      }
+      if (input.kind === "tag.toGroup") {
+        /** The main process refuses both of these before the server is asked. */
+        if (!tagList.some((entry) => entry.name === input.name)) {
+          return {
+            ok: false,
+            error: "No tag has that name. Choose one from the list.",
+          };
+        }
+        if (
+          groupList.some(
+            (entry) => entry.name.toLowerCase() === input.name.toLowerCase(),
+          )
+        ) {
+          return {
+            ok: false,
+            error: "A tag group with that name already exists.",
+          };
+        }
+        groupList.push({ name: input.name, tagNames: [] });
+        retag(input.name, null);
+        return { ok: true, affected: null };
+      }
+      if (input.kind === "group.merge") {
+        const from = groupList.find((entry) => entry.name === input.from);
+        const to = groupList.find((entry) => entry.name === input.to);
+        if (!from || !to) return { ok: false, error: "Tag group not found." };
+        if (from === to) {
+          return {
+            ok: false,
+            error: "Choose a different tag group to merge into.",
+          };
+        }
+        const added = from.tagNames.filter((tag) => !to.tagNames.includes(tag));
+        to.tagNames.push(...added);
+        groupList.splice(groupList.indexOf(from), 1);
+        return { ok: true, affected: added.length };
+      }
       if (input.kind === "group.create") {
         if (
           groupList.some(
@@ -439,6 +497,38 @@ export function fakeApi() {
           color: null,
           count: 0,
         });
+      }
+      if (input.kind === "folder.move") {
+        /** The server's checks, in its order and its words. */
+        const moved = folderList.find((entry) => entry.id === input.id);
+        if (!moved) return { ok: false, error: "Folder no longer exists." };
+        const above = new Set([input.id]);
+        for (let parent = input.parentId; parent;) {
+          if (above.has(parent)) {
+            return { ok: false, error: "A folder cannot contain itself." };
+          }
+          above.add(parent);
+          const at = parent;
+          const row = folderList.find((entry) => entry.id === at);
+          if (!row) {
+            return { ok: false, error: "Destination folder no longer exists." };
+          }
+          parent = row.parentId;
+        }
+        const rest = folderList.filter((entry) => entry.id !== input.id);
+        const before = input.beforeId
+          ? rest.findIndex(
+              (entry) =>
+                entry.id === input.beforeId &&
+                entry.parentId === input.parentId,
+            )
+          : rest.length;
+        if (before < 0) {
+          return { ok: false, error: "The destination changed. Try again." };
+        }
+        moved.parentId = input.parentId;
+        rest.splice(before, 0, moved);
+        folderList.splice(0, folderList.length, ...rest);
       }
       if (input.kind === "folder.rename") {
         const folder = folderList.find((entry) => entry.id === input.id);
@@ -506,6 +596,7 @@ export function fakeApi() {
   return {
     api,
     calls,
+    refusing,
     hold,
     holdList,
     holdFolders,

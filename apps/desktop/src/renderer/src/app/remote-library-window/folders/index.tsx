@@ -10,7 +10,14 @@ import {
   REMOTE_FOLDER_NAME_MAX,
   REMOTE_ORGANIZE_LIMITS_ERROR,
 } from "@shared/remote-library-contracts";
-import { sameScope, SidebarRow, SidebarSection } from "../sidebar";
+import { useState } from "react";
+import {
+  sameScope,
+  SidebarError,
+  SidebarRow,
+  SidebarSection,
+} from "../sidebar";
+import type { SidebarAction } from "../sidebar";
 
 const menus = messages("libraryMenus");
 const library = messages("library");
@@ -53,7 +60,38 @@ function folderRows(folders: ReadonlyArray<RemoteFolder>): Array<Row> {
   return rows;
 }
 
-/** Lists the server's folders as a tree, and creates, renames and removes them there. */
+/** A folder's name with the folders it is in, so two folders of one name read apart. */
+function pathOf(folders: ReadonlyArray<RemoteFolder>, folder: RemoteFolder) {
+  const names = [folder.name];
+  const seen = new Set([folder.id]);
+  let parent = folders.find((entry) => entry.id === folder.parentId);
+  while (parent && !seen.has(parent.id)) {
+    names.unshift(parent.name);
+    seen.add(parent.id);
+    const above = parent.parentId;
+    parent = folders.find((entry) => entry.id === above);
+  }
+  return names.join(" / ");
+}
+
+/** Whether `id` is `ancestor` or somewhere inside it. */
+function isWithin(
+  folders: ReadonlyArray<RemoteFolder>,
+  id: string,
+  ancestor: string,
+) {
+  const seen = new Set<string>();
+  let current: string | null = id;
+  while (current && !seen.has(current)) {
+    if (current === ancestor) return true;
+    seen.add(current);
+    const at: string = current;
+    current = folders.find((entry) => entry.id === at)?.parentId ?? null;
+  }
+  return false;
+}
+
+/** Lists the server's folders as a tree, and creates, renames, moves and removes them there. */
 export function Folders({
   api,
   folders,
@@ -70,6 +108,70 @@ export function Folders({
     const result = await api.organize(input);
     if (!result.ok) throw new Error(result.error);
     await onChanged(gone);
+  };
+
+  /** A move has no dialog to hold its refusal, so the reason shows under the folders. */
+  const [error, setError] = useState<string | null>(null);
+  const move = (
+    folder: RemoteFolder,
+    parentId: string | null,
+    beforeId?: string,
+  ) => {
+    setError(null);
+    void send({ kind: "folder.move", id: folder.id, parentId, beforeId }).catch(
+      (cause: unknown) =>
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : "Pond couldn't send that change. Try again.",
+        ),
+    );
+  };
+
+  /**
+   * Where a folder can go and how it can be reordered. Moving is undone by moving it back,
+   * so it doesn't ask first. A folder can't go into itself or its own subfolders.
+   */
+  const moves = (folder: RemoteFolder): Array<SidebarAction> => {
+    const ids = new Set(folders.map((entry) => entry.id));
+    const parentOf = (entry: RemoteFolder) =>
+      entry.parentId && ids.has(entry.parentId) ? entry.parentId : null;
+    const parentId = parentOf(folder);
+    const siblings = folders.filter((entry) => parentOf(entry) === parentId);
+    const at = siblings.findIndex((entry) => entry.id === folder.id);
+    const places = [
+      ...(parentId === null
+        ? []
+        : [{ label: "Top Level", run: () => move(folder, null) }]),
+      ...folders.flatMap((entry) =>
+        entry.id === parentId || isWithin(folders, entry.id, folder.id)
+          ? []
+          : [
+              {
+                label: pathOf(folders, entry),
+                run: () => move(folder, entry.id),
+              },
+            ],
+      ),
+    ];
+    const above = siblings[at - 1];
+    const below = siblings[at + 1];
+    return [
+      ...(places.length > 0
+        ? [{ label: menus("folderMoveToLabel"), choices: places }]
+        : []),
+      ...(above
+        ? [{ label: "Move Up", run: () => move(folder, parentId, above.id) }]
+        : []),
+      ...(below
+        ? [
+            {
+              label: "Move Down",
+              run: () => move(folder, parentId, siblings[at + 2]?.id),
+            },
+          ]
+        : []),
+    ];
   };
 
   /** A Smart Folder that keeps showing whatever is in this folder. */
@@ -163,6 +265,7 @@ export function Folders({
                 run: () => create(folder),
               },
               { label: "New Smart Folder", run: () => smart(folder) },
+              ...moves(folder),
               {
                 label: menus("folderRemoveLabel"),
                 destructive: true,
@@ -173,6 +276,8 @@ export function Folders({
           />
         );
       })}
-    />
+    >
+      {error ? <SidebarError>{error}</SidebarError> : null}
+    </SidebarSection>
   );
 }

@@ -1,4 +1,5 @@
-import { Button, Chip, Input, Rating } from "@pond/ui";
+import type { ApiSave } from "@pond/schema/api";
+import { Button, Chip, Dialog, Input, Rating } from "@pond/ui";
 import type {
   RemoteBulkEditInput,
   RemoteFolder,
@@ -12,6 +13,10 @@ interface SelectionProps {
   api: RemoteLibraryApi;
   /** The selected Saves, two or more. */
   ids: ReadonlyArray<string>;
+  /** The selected Saves as listed, for the tags and folders they have now. */
+  saves: ReadonlyArray<ApiSave>;
+  /** Selects every listed Save; left out when all of them are selected. */
+  onSelectAll?: () => void;
   /** Every folder in the server's Library. */
   folders: ReadonlyArray<RemoteFolder>;
   /** Splits what was typed into tags. */
@@ -25,10 +30,19 @@ interface SelectionProps {
   onClear: () => void;
 }
 
+/** How many times each value appears, in first-seen order. */
+function counted(values: ReadonlyArray<string>) {
+  const counts = new Map<string, number>();
+  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
+  return counts;
+}
+
 /** Tags, rates, favorites, files and trashes every selected Save on the server in one edit. */
 export function Selection({
   api,
   ids,
+  saves,
+  onSelectAll,
   folders,
   tagsIn,
   onChanged,
@@ -44,7 +58,7 @@ export function Selection({
     null,
   );
 
-  const edit = async (input: RemoteBulkEditInput) => {
+  const edit = async (input: RemoteBulkEditInput, done?: string) => {
     if (pending) return false;
     setPending(true);
     try {
@@ -62,9 +76,10 @@ export function Selection({
       }
       if (input.kind === "rating") setRated({ key, rating: input.rating });
       await onChanged(
-        result.changed === 1
-          ? "Changed 1 Save."
-          : `Changed ${result.changed} Saves.`,
+        done ??
+          (result.changed === 1
+            ? "Changed 1 Save."
+            : `Changed ${result.changed} Saves.`),
       );
       return true;
     } catch {
@@ -83,16 +98,82 @@ export function Selection({
     if (await edit({ kind: "tags", ids: all, add, remove: [] })) setDraft("");
   };
 
+  /** The tags and folders on the selected Saves, with how many of them have each. */
+  const tags = counted(saves.flatMap((save) => save.tags));
+  const filed = counted(saves.flatMap((save) => save.folderIds));
+  const inFolders = folders.filter((folder) => filed.has(folder.id));
+
+  /**
+   * Taking a tag or a folder off several Saves can't be undone from this window,
+   * so it asks first and says how many Saves change.
+   */
+  const confirmRemove = (
+    name: string,
+    count: number,
+    input: RemoteBulkEditInput,
+    from: "tag" | "folder",
+  ) => {
+    const many = count === 1 ? "1 Save" : `${count} Saves`;
+    Dialog.confirm({
+      title:
+        from === "tag"
+          ? `Remove "${name}" From ${many}`
+          : `Remove ${many} From "${name}"`,
+      description:
+        from === "tag"
+          ? `The tag stays in the Library. This can't be undone from this window.`
+          : `The Saves stay in the Library. This can't be undone from this window.`,
+      confirmLabel: "Remove",
+      confirmVariant: "destructive",
+      onConfirm: async () => {
+        await edit(
+          input,
+          from === "tag"
+            ? `Removed "${name}" from ${many}.`
+            : `Removed ${many} from "${name}".`,
+        );
+      },
+    });
+  };
+
   return (
     <aside className={styles.root} aria-label="Selected Saves">
       <div className={styles.head}>
         <h2 className={styles.title}>{ids.length} Saves Selected</h2>
-        <Button size="sm" variant="ghost" onClick={onClear}>
-          Clear
-        </Button>
+        <div className={styles.row}>
+          {onSelectAll ? (
+            <Button size="sm" variant="ghost" onClick={onSelectAll}>
+              Select All
+            </Button>
+          ) : null}
+          <Button size="sm" variant="ghost" onClick={onClear}>
+            Clear
+          </Button>
+        </div>
       </div>
       <section className={styles.section}>
         <h3 className={styles.label}>Tags</h3>
+        {tags.size > 0 ? (
+          <Chip.Root className={styles.chips}>
+            {[...tags].map(([tag, count]) => (
+              <Chip.Item key={tag} tone="tag">
+                <Chip.Label>{tag}</Chip.Label>
+                <Chip.Clear
+                  aria-label={`Remove tag ${tag} from selected`}
+                  disabled={pending}
+                  onClick={() =>
+                    confirmRemove(
+                      tag,
+                      count,
+                      { kind: "tags", ids: all, add: [], remove: [tag] },
+                      "tag",
+                    )
+                  }
+                />
+              </Chip.Item>
+            ))}
+          </Chip.Root>
+        ) : null}
         <form
           className={styles.add}
           onSubmit={(event) => void submitTags(event)}
@@ -148,6 +229,35 @@ export function Selection({
           Unfavorite
         </Button>
       </div>
+      {inFolders.length > 0 ? (
+        <section className={styles.section}>
+          <h3 className={styles.label}>Folders</h3>
+          <Chip.Root className={styles.chips}>
+            {inFolders.map((folder) => (
+              <Chip.Item key={folder.id}>
+                <Chip.Label>{folder.name}</Chip.Label>
+                <Chip.Clear
+                  aria-label={`Remove selected from folder ${folder.name}`}
+                  disabled={pending}
+                  onClick={() =>
+                    confirmRemove(
+                      folder.name,
+                      filed.get(folder.id) ?? 0,
+                      {
+                        kind: "folders",
+                        ids: all,
+                        add: [],
+                        remove: [folder.id],
+                      },
+                      "folder",
+                    )
+                  }
+                />
+              </Chip.Item>
+            ))}
+          </Chip.Root>
+        </section>
+      ) : null}
       {folders.length > 0 ? (
         <section className={styles.section}>
           <h3 className={styles.label}>Add to Folder</h3>

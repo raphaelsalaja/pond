@@ -45,6 +45,7 @@ describe("Remote Library window tags", () => {
         "Rename",
         "Merge Into",
         "Add to Group",
+        "Convert to Group",
         "New Smart Folder",
         "Remove Tag",
       ]),
@@ -245,20 +246,12 @@ describe("Remote Library window tags", () => {
     window.pondRemoteLibrary = api;
     await connect();
 
-    /** A group that doesn't exist is refused, and the reason shows in the dialog. */
-    await choose("Actions for tag coastal", "Add to Group");
-    await answer("Places", "Add");
-    expect(document.body.textContent).toContain("Tag group not found.");
-    await act(async () => dialogButton("Cancel").click());
-    await settle();
-
     await act(async () => button("New Group").click());
     await settle();
     await answer("Places", "Create");
     expect(sidebarRows("Tag Groups")).toEqual(["Places0"]);
 
-    await choose("Actions for tag coastal", "Add to Group");
-    await answer("Places", "Add");
+    await chooseIn("Actions for tag coastal", "Add to Group", "Places");
     expect(calls).toContain(
       '{"kind":"group.add","tag":"coastal","group":"Places"}',
     );
