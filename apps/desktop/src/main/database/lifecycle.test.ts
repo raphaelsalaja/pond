@@ -26,6 +26,7 @@ import {
 import { inOpenLibrary, inShownLibrary } from "../core/open-library";
 import { inWindowLibrary } from "../ipc/helpers";
 import { serializeLocationChange } from "../ipc/queries/location-change-queue";
+import { startLibraryBackgroundWork } from "../library-services";
 import { invalidatePaths, libraryPaths, resolvePaths } from "../paths";
 import { guestLibrary, outsideLibrary } from "./guest";
 import {
@@ -224,6 +225,25 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
       id: "a-save",
       root: join(root, "Open.pond"),
     });
+  });
+
+  it("starts a Library's background work inside that Library, where it stays after a switch", async () => {
+    const first = await getDb();
+    const later = Promise.withResolvers<void>();
+    const reached = Promise.withResolvers<Awaited<ReturnType<typeof getDb>>>();
+
+    await startLibraryBackgroundWork(async () => {
+      void later.promise.then(async () => reached.resolve(await getDb()));
+    });
+    closeDb();
+    invalidatePaths();
+    resolvePaths(join(root, "Next.pond"), appData);
+    const next = await getDb();
+    later.resolve();
+
+    expect(await reached.promise).toBe(first);
+    expect(first.$raw.open).toBe(false);
+    expect(next.$raw.open).toBe(true);
   });
 
   it("changes Library outside the Library that asked, so what follows works on the new one", async () => {
