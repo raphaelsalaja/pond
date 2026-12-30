@@ -11,7 +11,7 @@ import type { ExternalSource } from "@pond/schema/sources";
 import { eq } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { NO_LIBRARY_ACCESS } from "../../shared/mcp-access";
-import { guestLibrary } from "../database/guest";
+import { visitedLibrary } from "../database/guest";
 import { getGlobalDb } from "../db";
 import { createMemoCache } from "../lib/memo-cache";
 import {
@@ -88,7 +88,7 @@ async function fetchSettings(): Promise<SettingsCache> {
     video: row?.videoDownload,
     image: row?.imageDownload,
   });
-  if (guestLibrary.getStore()) {
+  if (visitedLibrary()) {
     return {
       libraryId,
       prefs: mergePrefs(stored.app, readBundlePondPrefs() ?? {}),
@@ -195,7 +195,7 @@ async function resolvePondSlice(
 
 async function loadSettings(): Promise<SettingsCache> {
   try {
-    if (guestLibrary.getStore()) return await fetchSettings();
+    if (visitedLibrary()) return await fetchSettings();
     const cached = settingsCache.peek();
     const libraryId = currentLibraryId();
     if (cached && cached.libraryId === libraryId) return cached;

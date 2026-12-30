@@ -3,7 +3,11 @@ import type { SyncAction } from "@pond/schema/db";
 import type { PondPaths } from "../paths";
 import type { Db } from "./client";
 
-export const guestLibrary = new AsyncLocalStorage<{
+/**
+ * The Library the running code works on. A request or a visit enters it, and everything
+ * it awaits or schedules from there keeps it, whichever Library opens meanwhile.
+ */
+interface LibraryContext {
   paths: PondPaths;
   db: Db;
   library: { id: string; name: string };
@@ -11,4 +15,14 @@ export const guestLibrary = new AsyncLocalStorage<{
   lost?: () => boolean;
   /** Told of each change made to this Library. The open Library's window and listeners never are. */
   onSyncAction?: (action: SyncAction) => void;
-}>();
+  /** Set for a Library this process has open, whose window, listeners and caches are live. */
+  open?: true;
+}
+
+export const guestLibrary = new AsyncLocalStorage<LibraryContext>();
+
+/** The Library the running code is visiting: one this process hasn't got open. */
+export function visitedLibrary(): LibraryContext | undefined {
+  const library = guestLibrary.getStore();
+  return library?.open ? undefined : library;
+}
