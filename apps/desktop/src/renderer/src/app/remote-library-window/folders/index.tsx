@@ -1,17 +1,16 @@
-import { IconDots } from "@pond/icons";
-import { Button, Dialog, Menu } from "@pond/ui";
+import { Dialog } from "@pond/ui";
 import { messages } from "@shared/i18n";
 import type {
   RemoteFolder,
   RemoteLibraryApi,
   RemoteOrganizeInput,
+  RemoteScope,
 } from "@shared/remote-library-contracts";
 import {
   REMOTE_FOLDER_NAME_MAX,
   REMOTE_ORGANIZE_LIMITS_ERROR,
 } from "@shared/remote-library-contracts";
-import type { CSSProperties } from "react";
-import styles from "./styles.module.css";
+import { sameScope, SidebarRow, SidebarSection } from "../sidebar";
 
 const menus = messages("libraryMenus");
 const library = messages("library");
@@ -19,16 +18,11 @@ const library = messages("library");
 interface FoldersProps {
   api: RemoteLibraryApi;
   folders: ReadonlyArray<RemoteFolder>;
-  /** Called after the server applied a change, to read the folders and Saves again. */
-  onChanged: () => void | Promise<void>;
-}
-
-interface RowStyle extends CSSProperties {
-  "--depth": number;
-}
-
-function indent(depth: number): RowStyle {
-  return { "--depth": depth };
+  /** What the list of Saves is narrowed to. */
+  selected: RemoteScope | null;
+  onSelect: (scope: RemoteScope) => void;
+  /** Called after the server applied a change, to read the sidebar and Saves again. `gone` is what no longer exists. */
+  onChanged: (gone?: RemoteScope) => void | Promise<void>;
 }
 
 interface Row {
@@ -60,17 +54,40 @@ function folderRows(folders: ReadonlyArray<RemoteFolder>): Array<Row> {
 }
 
 /** Lists the server's folders as a tree, and creates, renames and removes them there. */
-export function Folders({ api, folders, onChanged }: FoldersProps) {
+export function Folders({
+  api,
+  folders,
+  selected,
+  onSelect,
+  onChanged,
+}: FoldersProps) {
   /** A refusal is thrown, so the dialog stays open and shows the reason. */
-  const send = async (input: RemoteOrganizeInput) => {
+  const send = async (input: RemoteOrganizeInput, gone?: RemoteScope) => {
     /** Said here too, so a long name is refused in the dialog and never cut short. */
     if ("name" in input && input.name.trim().length > REMOTE_FOLDER_NAME_MAX) {
       throw new Error(REMOTE_ORGANIZE_LIMITS_ERROR);
     }
     const result = await api.organize(input);
     if (!result.ok) throw new Error(result.error);
-    await onChanged();
+    await onChanged(gone);
   };
+
+  /** A Smart Folder that keeps showing whatever is in this folder. */
+  const smart = (folder: RemoteFolder) =>
+    Dialog.prompt({
+      title: "New Smart Folder",
+      placeholder: "Smart Folder name",
+      initialValue: folder.name,
+      confirmLabel: "Create",
+      confirmVariant: "primary",
+      emptyError: "Enter a name.",
+      onConfirm: (name) =>
+        send({
+          kind: "view.create",
+          name,
+          from: { kind: "folder", id: folder.id },
+        }),
+    });
 
   const create = (parent: RemoteFolder | null) =>
     Dialog.prompt({
@@ -116,64 +133,46 @@ export function Folders({ api, folders, onChanged }: FoldersProps) {
         "Its subfolders are removed too. Saves stay in the Library and move to Uncategorized.",
       confirmLabel: menus("folderRemoveConfirmLabel"),
       confirmVariant: "destructive",
-      onConfirm: () => send({ kind: "folder.delete", id: folder.id }),
+      onConfirm: () =>
+        send(
+          { kind: "folder.delete", id: folder.id },
+          { kind: "folder", id: folder.id },
+        ),
     });
 
   return (
-    <nav className={styles.root} aria-label="Folders">
-      <div className={styles.head}>
-        <h2 className={styles.title}>Folders</h2>
-        <Button size="sm" variant="ghost" onClick={() => create(null)}>
-          {menus("newFolderLabel")}
-        </Button>
-      </div>
-      {folders.length === 0 ? (
-        <p className={styles.empty}>No folders yet.</p>
-      ) : (
-        <ul className={styles.list}>
-          {folderRows(folders).map(({ folder, depth }) => (
-            <li key={folder.id} className={styles.row} style={indent(depth)}>
-              <span className={styles.name}>{folder.name}</span>
-              <span className={styles.count}>{folder.count}</span>
-              <Menu.Root>
-                <Menu.Trigger
-                  icon
-                  size="sm"
-                  variant="ghost"
-                  aria-label={`Actions for ${folder.name}`}
-                >
-                  <IconDots />
-                </Menu.Trigger>
-                <Menu.Portal>
-                  <Menu.Positioner>
-                    <Menu.Popup>
-                      <Menu.Item onClick={() => rename(folder)}>
-                        <Menu.ItemLabel>
-                          {menus("folderRenameLabel")}
-                        </Menu.ItemLabel>
-                      </Menu.Item>
-                      <Menu.Item onClick={() => create(folder)}>
-                        <Menu.ItemLabel>
-                          {menus("folderNewSubfolderLabel")}
-                        </Menu.ItemLabel>
-                      </Menu.Item>
-                      <Menu.Separator />
-                      <Menu.Item
-                        variant="destructive"
-                        onClick={() => remove(folder)}
-                      >
-                        <Menu.ItemLabel>
-                          {menus("folderRemoveLabel")}
-                        </Menu.ItemLabel>
-                      </Menu.Item>
-                    </Menu.Popup>
-                  </Menu.Positioner>
-                </Menu.Portal>
-              </Menu.Root>
-            </li>
-          ))}
-        </ul>
-      )}
-    </nav>
+    <SidebarSection
+      label="Folders"
+      action={{ label: menus("newFolderLabel"), run: () => create(null) }}
+      empty="No folders yet."
+      rows={folderRows(folders).map(({ folder, depth }) => {
+        const scope: RemoteScope = { kind: "folder", id: folder.id };
+        return (
+          <SidebarRow
+            key={folder.id}
+            name={folder.name}
+            count={folder.count}
+            depth={depth}
+            subject={folder.name}
+            open={sameScope(selected, scope)}
+            onOpen={() => onSelect(scope)}
+            actions={[
+              { label: menus("folderRenameLabel"), run: () => rename(folder) },
+              {
+                label: menus("folderNewSubfolderLabel"),
+                run: () => create(folder),
+              },
+              { label: "New Smart Folder", run: () => smart(folder) },
+              {
+                label: menus("folderRemoveLabel"),
+                destructive: true,
+                separated: true,
+                run: () => remove(folder),
+              },
+            ]}
+          />
+        );
+      })}
+    />
   );
 }

@@ -91,6 +91,12 @@ export const REMOTE_EDIT_LIMITS_ERROR =
 export type RemoteFolder = ApiFolder;
 export type RemoteTag = ApiTag;
 
+/** A Smart Folder: a saved filter the server keeps. */
+export interface RemoteView {
+  id: string;
+  name: string;
+}
+
 /** A tag group and the tags in it. */
 export interface RemoteTagGroup {
   name: string;
@@ -108,7 +114,15 @@ const FolderName = z.string().trim().min(1).max(REMOTE_FOLDER_NAME_MAX);
 const EntryId = z.string().min(1).max(200);
 const TagName = z.string().trim().min(1).max(200);
 
-/** A change to the Library's folders, tags or tag groups, as the Remote Library window sends it. */
+/** What the list of Saves is narrowed to: a folder, a tag or a Smart Folder. */
+export const RemoteScopeSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("folder"), id: EntryId }),
+  z.object({ kind: z.literal("tag"), name: TagName }),
+  z.object({ kind: z.literal("view"), id: EntryId }),
+]);
+export type RemoteScope = z.infer<typeof RemoteScopeSchema>;
+
+/** A change to the Library's folders, tags, tag groups or Smart Folders, as the Remote Library window sends it. */
 export const RemoteOrganizeInputSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("folder.create"),
@@ -133,10 +147,28 @@ export const RemoteOrganizeInputSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("group.delete"), name: TagName }),
   z.object({ kind: z.literal("group.add"), tag: TagName, group: TagName }),
   z.object({ kind: z.literal("group.remove"), tag: TagName, group: TagName }),
+  /** A Smart Folder that holds every Save in a folder or with a tag. */
+  z.object({
+    kind: z.literal("view.create"),
+    name: FolderName,
+    from: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("folder"), id: EntryId }),
+      z.object({ kind: z.literal("tag"), name: TagName }),
+    ]),
+  }),
+  z.object({ kind: z.literal("view.rename"), id: EntryId, name: FolderName }),
+  /** Removes the Smart Folder and keeps its Saves. */
+  z.object({ kind: z.literal("view.delete"), id: EntryId }),
 ]);
 export type RemoteOrganizeInput = z.input<typeof RemoteOrganizeInputSchema>;
 export type RemoteOrganize = z.infer<typeof RemoteOrganizeInputSchema>;
 
+/** The most Saves a folder, tag or Smart Folder shows: one page of the server's query. */
+export const REMOTE_BROWSE_LIMIT = 500;
+/** Shown for a Smart Folder the server holds but can't run, such as one made with a filter it doesn't know. */
+export const REMOTE_VIEW_UNOPENABLE_ERROR =
+  "Pond can't open this Smart Folder from here. Open it in Pond on the server.";
+export const REMOTE_SCOPE_ERROR = "Pond can't open that. Choose it again.";
 /** Shown when a tag name has nothing the server keeps: it strips everything but letters, numbers, spaces and / : . - */
 export const REMOTE_TAG_NAME_ERROR =
   "Enter a tag name with letters or numbers.";
@@ -183,6 +215,10 @@ export interface RemoteLibraryApi {
   /** A page of the newest Saves, `REMOTE_LIBRARY_PAGE_SIZE` long unless `limit` says otherwise. */
   list(offset: number, limit?: number): Promise<OkResult<RemoteSavesPage>>;
   search(query: string): Promise<OkResult<RemoteSavesPage>>;
+  /** The Saves in a folder, with a tag or in a Smart Folder, up to `REMOTE_BROWSE_LIMIT`. */
+  browse(scope: RemoteScope): Promise<OkResult<RemoteSavesPage>>;
+  /** The server's Smart Folders. */
+  views(): Promise<OkResult<{ views: Array<RemoteView> }>>;
   /** A `data:` URL, so the server token never reaches the page. */
   thumbnail(id: string): Promise<string | null>;
   text(id: string): Promise<OkResult<{ text: ApiSaveText }>>;
@@ -229,5 +265,7 @@ export const REMOTE_LIBRARY_IPC = {
   createFolder: "pond:remote-library-create-folder",
   organize: "pond:remote-library-organize",
   tags: "pond:remote-library-tags",
+  browse: "pond:remote-library-browse",
+  views: "pond:remote-library-views",
   openUrl: "pond:remote-library-open-url",
 } as const;

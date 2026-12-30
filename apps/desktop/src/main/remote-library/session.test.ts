@@ -154,6 +154,31 @@ function fakeServer() {
         }
         edits.push(change);
       },
+      async views() {
+        await reach();
+        return [
+          {
+            id: "view-1",
+            name: "Picks",
+            kind: "smart_folder",
+            parentId: null,
+            query: { combinator: "and" as const, rules: [] },
+            sortKey: "savedAt",
+            sortDir: "desc" as const,
+          },
+        ];
+      },
+      async browse(libraryId) {
+        await reach();
+        if (libraryId !== server.libraryId) {
+          throw new RemoteLibraryError(
+            "The server now serves a different Library.",
+            "response",
+            "library_mismatch",
+          );
+        }
+        return { saves: [], hasMore: false };
+      },
       async tags() {
         await reach();
         return [{ name: "coast", count: 2, starred: false }];
@@ -359,7 +384,20 @@ describe("remote Library session tag edits", () => {
       groups: [{ name: "Places", tagNames: ["coast"] }],
     });
 
+    expect(await remote.views()).toEqual({
+      ok: true,
+      views: [{ id: "view-1", name: "Picks" }],
+    });
+    expect(await remote.browse({ kind: "view", id: "view-1" })).toEqual({
+      ok: true,
+      saves: [],
+      hasMore: false,
+    });
+
     server.libraryId = "lib-2";
+    expect(await remote.browse({ kind: "view", id: "view-1" })).toMatchObject({
+      ok: false,
+    });
     expect(
       await remote.organize({
         kind: "folder.delete",
@@ -406,6 +444,10 @@ describe("remote Library session edits", () => {
     expect(await remote.folders()).toEqual(refused);
     expect(await remote.createFolder("Quay")).toEqual(refused);
     expect(await remote.tags()).toEqual(refused);
+    expect(await remote.views()).toEqual(refused);
+    expect(await remote.browse({ kind: "tag", name: "coast" })).toEqual(
+      refused,
+    );
     expect(
       await remote.organize({ kind: "folder.rename", id: "f", name: "Quay" }),
     ).toEqual(refused);

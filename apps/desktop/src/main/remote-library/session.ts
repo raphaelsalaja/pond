@@ -6,6 +6,8 @@ import type {
   RemoteConnectInput,
   RemoteEdit,
   RemoteOrganize,
+  RemoteScope,
+  RemoteView,
   RemoteTag,
   RemoteTagGroup,
   RemoteEditTags,
@@ -222,6 +224,23 @@ export function createRemoteSession({
     });
   }
 
+  function browse(scope: RemoteScope): Promise<OkResult<RemoteSavesPage>> {
+    const libraryId = server?.libraryId;
+    return run((remote) => {
+      if (!libraryId) throw new RemoteLibraryError(NOT_CONNECTED, "response");
+      return remote.browse(libraryId, scope);
+    });
+  }
+
+  function views(): Promise<OkResult<{ views: Array<RemoteView> }>> {
+    return run(async (remote) => ({
+      views: (await remote.views()).map((view) => ({
+        id: view.id,
+        name: view.name,
+      })),
+    }));
+  }
+
   function tags(): Promise<
     OkResult<{ tags: Array<RemoteTag>; groups: Array<RemoteTagGroup> }>
   > {
@@ -267,5 +286,7 @@ export function createRemoteSession({
     createFolder,
     organize,
     tags,
+    browse,
+    views,
   };
 }

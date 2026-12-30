@@ -8,23 +8,33 @@ import {
   ApiJsonSchema,
   ApiLibraryInfoSchema,
   ApiSaveSchema,
+  ApiQueryPageSchema,
   ApiSaveTextSchema,
   ApiTagSchema,
+  ApiViewSchema,
   ApiSearchResultSchema,
   apiSuccessSchema,
 } from "@pond/schema/api";
-import type { ApiSaveText, ApiThumbnailSize } from "@pond/schema/api";
+import type {
+  ApiLibraryQueryRequest,
+  ApiSaveText,
+  ApiThumbnailSize,
+  ApiView,
+} from "@pond/schema/api";
 import type { JsonValue } from "@pond/schema/json";
 import { labelKey, tagKey } from "@pond/schema/label-name";
 import { z } from "zod";
 import {
+  REMOTE_BROWSE_LIMIT,
   REMOTE_LIBRARY_PAGE_SIZE,
   REMOTE_SERVER_DEFAULT_PORT,
   REMOTE_TAG_NAME_ERROR,
+  REMOTE_VIEW_UNOPENABLE_ERROR,
 } from "../../shared/remote-library-contracts";
 import type {
   RemoteEdit,
   RemoteOrganize,
+  RemoteScope,
   RemoteTag,
   RemoteTagGroup,
   RemoteFolder,
@@ -104,8 +114,14 @@ export interface RemoteThumbnail {
 }
 
 const SaveListSchema = z.array(ApiSaveSchema);
+/** What a narrowed Save list says it was narrowed to. */
+const NarrowedListSchema = z.object({
+  folderId: z.string().optional(),
+  tag: z.string().optional(),
+});
 const FolderListSchema = z.array(ApiFolderSchema);
 const TagListSchema = z.array(ApiTagSchema);
+const ViewListSchema = z.array(ApiViewSchema);
 const TagGroupListSchema = z.array(
   z.object({ name: z.string(), tagNames: z.array(z.string()) }),
 );
@@ -188,6 +204,33 @@ function organizeRequest(change: RemoteOrganize): OperationRequest {
         operation: "tagGroups.removeTag",
         arguments: { tag: change.tag, group: change.group },
       };
+    case "view.create":
+      return {
+        operation: "savedViews.create",
+        arguments: {
+          name: change.name,
+          kind: "smart_folder",
+          query: {
+            combinator: "and",
+            rules: [
+              change.from.kind === "folder"
+                ? { field: "folder", operator: "some", value: [change.from.id] }
+                : {
+                    field: "tags",
+                    operator: "some",
+                    value: [change.from.name],
+                  },
+            ],
+          },
+        },
+      };
+    case "view.rename":
+      return {
+        operation: "savedViews.rename",
+        arguments: { id: change.id, name: change.name },
+      };
+    case "view.delete":
+      return { operation: "savedViews.delete", arguments: { id: change.id } };
   }
 }
 
@@ -484,6 +527,135 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
     return data;
   }
 
+  /** Smart Folders and the groups that hold them. */
+  async function allViews(): Promise<Array<ApiView>> {
+    const { data } = await json("/library/views", ViewListSchema);
+    return data;
+  }
+
+  async function views(): Promise<Array<ApiView>> {
+    return (await allViews()).filter((view) => view.kind !== "group");
+  }
+
+  /** A Smart Folder inside a group also answers to the group's filter, as in the Library window. */
+  async function viewRequest(
+    id: string,
+  ): Promise<Partial<ApiLibraryQueryRequest>> {
+    const all = await allViews();
+    const view = all.find((entry) => entry.id === id);
+    if (!view) {
+      throw new RemoteLibraryError(
+        "That Smart Folder is no longer on the server.",
+        "response",
+      );
+    }
+    const queries: Array<ApiView["query"]> = [];
+    const seen = new Set<string>();
+    for (
+      let entry: ApiView | undefined = view;
+      entry && !seen.has(entry.id);
+      entry = all.find((other) => other.id === entry?.parentId)
+    ) {
+      seen.add(entry.id);
+      queries.push(entry.query);
+    }
+    return {
+      query: { combinator: "and", rules: queries },
+      sortKey: view.sortKey,
+      sortDir: view.sortDir,
+    };
+  }
+
+  /**
+   * Runs a Library query. A Smart Folder the server stores but can't run, such as one with a filter
+   * this version doesn't know, is said to be that, not shown as a server error.
+   */
+  async function queried(
+    scope: RemoteScope,
+    body: Partial<ApiLibraryQueryRequest>,
+  ) {
+    try {
+      return await json("/library/query", ApiQueryPageSchema, {
+        method: "POST",
+        body,
+      });
+    } catch (error) {
+      if (
+        scope.kind === "view" &&
+        error instanceof RemoteLibraryError &&
+        error.kind === "response" &&
+        error.code !== "library_mismatch"
+      ) {
+        throw new RemoteLibraryError(
+          REMOTE_VIEW_UNOPENABLE_ERROR,
+          "response",
+          error.code,
+        );
+      }
+      throw error;
+    }
+  }
+
+  /** The Saves in a folder, with a tag or in a Smart Folder, refused if the server now serves another Library. */
+  async function browse(
+    libraryId: string,
+    scope: RemoteScope,
+  ): Promise<RemoteSavesPage> {
+    if (scope.kind !== "view") {
+      /** The list route counts what the sidebar counts: Saves of any status, still fetching or failed included. */
+      const { data: listed, meta } = await json("/saves/get", SaveListSchema, {
+        method: "POST",
+        body: {
+          libraryId,
+          limit: REMOTE_BROWSE_LIMIT,
+          ...(scope.kind === "folder"
+            ? { folderId: scope.id }
+            : { tag: scope.name }),
+        },
+      });
+      /**
+       * A server that narrowed the list names the folder or tag in its answer. Looking at the
+       * Saves instead could be fooled: an older server's first page may happen to sit in the folder.
+       */
+      const narrowedTo = NarrowedListSchema.safeParse(meta);
+      const took =
+        narrowedTo.success &&
+        (scope.kind === "folder"
+          ? narrowedTo.data.folderId === scope.id
+          : narrowedTo.data.tag === scope.name);
+      if (took) {
+        return {
+          saves: listed,
+          hasMore: listed.length === REMOTE_BROWSE_LIMIT,
+        };
+      }
+      /** A server from before the list took a folder or a tag answers with every Save, so it is asked the older way. */
+    }
+    const narrowed: Partial<ApiLibraryQueryRequest> =
+      scope.kind === "view"
+        ? await viewRequest(scope.id)
+        : {
+            scope:
+              scope.kind === "folder"
+                ? { folderIds: [scope.id] }
+                : { tag: scope.name },
+          };
+    const { data } = await queried(scope, {
+      ...narrowed,
+      libraryId,
+      include: ["saves"],
+      limit: REMOTE_BROWSE_LIMIT,
+    });
+    if (data.libraryId !== libraryId) {
+      throw new RemoteLibraryError(
+        "The server now serves a different Library.",
+        "response",
+        "library_mismatch",
+      );
+    }
+    return { saves: data.saves ?? [], hasMore: data.nextCursor !== null };
+  }
+
   async function tags(): Promise<Array<RemoteTag>> {
     const { data } = await json("/library/tags", TagListSchema);
     return data;
@@ -584,6 +756,8 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
     organize,
     tags,
     tagGroups,
+    browse,
+    views,
     info,
     list,
     search,
