@@ -10,6 +10,7 @@ export interface ServerBackgroundDeps {
   startLibraryBackgroundWork: () => Promise<void>;
   startUpkeep: () => Promise<void>;
   takeQueuedSaves: () => Promise<void>;
+  listenForLocalEdits: () => Promise<void>;
   startScheduledFetching: () => Promise<void>;
 }
 
@@ -50,6 +51,16 @@ export async function startServerBackgroundWork(
     .takeQueuedSaves()
     .catch((cause: unknown) =>
       log.warn("[pond server] couldn't take queued saves", cause),
+    );
+  /**
+   * Agents and the browser extension on this computer reach the app over its per-user socket.
+   * The server answers there too, or an agent's edit is refused and a save waits in a folder.
+   * Without the socket both still happen as before, so a failure here doesn't stop the server.
+   */
+  await deps
+    .listenForLocalEdits()
+    .catch((cause: unknown) =>
+      log.warn("[pond server] couldn't listen for local edits", cause),
     );
   /** A server left running is the computer that fetches for a shared Library, unless it was told not to. */
   if (options.fetch) await deps.startScheduledFetching();

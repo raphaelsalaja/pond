@@ -22,6 +22,7 @@ import { applySavedProxyToSessions } from "./proxy";
 import { startScheduledFetching } from "./scheduled-fetching";
 import { startServerBackgroundWork } from "./server-background-work";
 import type { ServerBackgroundDeps } from "./server-background-work";
+import { listenForLocalEdits } from "./server-local-socket";
 import {
   fetchingLine,
   isLoopbackHost,
@@ -105,6 +106,7 @@ export const serverBackgroundDeps: ServerBackgroundDeps = {
   startLibraryBackgroundWork,
   startUpkeep,
   takeQueuedSaves,
+  listenForLocalEdits,
   startScheduledFetching,
 };
 

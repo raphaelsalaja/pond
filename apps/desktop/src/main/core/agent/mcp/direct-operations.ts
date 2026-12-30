@@ -1,4 +1,6 @@
+import type { ApiOperationRequest } from "@pond/schema/api";
 import type { JsonValue } from "@pond/schema/json";
+import type { NativeOperationRun } from "@pond/schema/native";
 import log from "electron-log/main.js";
 import { z } from "zod";
 import { PondError } from "../../../lib/pond-error";
@@ -11,6 +13,7 @@ import { currentLibraryId } from "../../prefs-scope";
 import { MCP_ACCESS_OFF } from "../mcp-access";
 import { listOperations } from "../operation-gateway";
 import { pondOperationCatalog, registerPondOperations } from "../operations";
+import { previewOnServer, runOnServer } from "./app-client";
 import type { PondReply } from "./app-client";
 import { readLibrary, selectLibrary, STALE_INDEX } from "./libraries";
 import type { OperationRuntime } from "./operation-tools";
@@ -77,7 +80,7 @@ function heldElsewhere(by: LibraryHolder) {
   return refused(
     "library_held",
     by.host === "server"
-      ? `A Pond server (process ${by.pid}) has this Library open and keeps it. Waiting won't help. Ask the person to stop that server, or to send the change through it.`
+      ? `A Pond server (process ${by.pid}) has this Library open and can't be reached from here. Waiting won't help. Ask the person to stop that server, or to restart it.`
       : `Pond (process ${by.pid}) has this Library open and keeps it. Waiting won't help. Ask the person to select this Library in Pond, then run this without library.`,
   );
 }
@@ -155,6 +158,8 @@ async function inClosedLibrary(
   id: string,
   waitMs: number,
   call: (ports: OperationPorts) => Promise<JsonValue>,
+  /** Sends the same request to the Pond server that keeps the Library. Null when it can't be reached. */
+  forward: () => Promise<PondReply | null>,
 ): Promise<PondReply> {
   const entry = await closedLibrary(id);
   if ("error" in entry) return entry;
@@ -171,7 +176,11 @@ async function inClosedLibrary(
       async () => call(await (ports ??= loadOperationPorts())),
     );
     if (edit.ok) return { ok: true, data: edit.value };
-    if (edit.reason === "held") return heldElsewhere(edit.by);
+    if (edit.reason === "held") {
+      /** A server keeps its Library, so the edit goes to it. Its answer is the edit's answer. */
+      const passed = edit.by.host === "server" ? await forward() : null;
+      return passed ?? heldElsewhere(edit.by);
+    }
     if (edit.reason === "stale")
       return refused("library_index_stale", STALE_INDEX);
     return refused(
@@ -188,10 +197,22 @@ async function inClosedLibrary(
   }
 }
 
+/** How an edit reaches the Pond server that keeps a Library. Each answers null when no server listens. */
+export interface ServerLink {
+  preview: (
+    libraryId: string,
+    request: ApiOperationRequest,
+  ) => Promise<PondReply | null>;
+  run: (request: NativeOperationRun) => Promise<PondReply | null>;
+}
+
 /** Runs operations in a Library other than the selected one, in this process, with no window. */
 export function directRuntime(
   id: string,
-  { waitMs = HOLDER_WAIT_MS }: { waitMs?: number } = {},
+  {
+    waitMs = HOLDER_WAIT_MS,
+    server = { preview: previewOnServer, run: runOnServer },
+  }: { waitMs?: number; server?: ServerLink } = {},
 ): OperationRuntime {
   return {
     async denied(group) {
@@ -209,10 +230,20 @@ export function directRuntime(
       return { ok: true, data: listOperations(libraryOperations()) };
     },
     preview: (request) =>
-      inClosedLibrary(id, waitMs, (run) => run.preview(request)),
+      inClosedLibrary(
+        id,
+        waitMs,
+        (run) => run.preview(request),
+        () => server.preview(id, request),
+      ),
     run: async (request) =>
       (await isRead(request.operation))
         ? readClosedLibrary(id, (run) => run.run(request))
-        : inClosedLibrary(id, waitMs, (run) => run.run(request)),
+        : inClosedLibrary(
+            id,
+            waitMs,
+            (run) => run.run(request),
+            () => server.run(request),
+          ),
   };
 }

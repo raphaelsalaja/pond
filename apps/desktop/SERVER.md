@@ -25,6 +25,7 @@ API: http://127.0.0.1:41620/api/v2/
 Token: created in /home/pond/.config/Pond/server-token
 Scheduled fetching: on, following the Library's schedule
 Library: Open in Pond server · This Mac fetches · 2 Saves waiting
+Local edits: listening on /Users/you/Library/Application Support/Pond/native.sock
 ```
 
 The `Library:` line is the Library's status when the server came up: who has it open on this computer, whether this computer fetches for it, and how many Saves are waiting. A waiting Save is a link or file another device left in the Library's `requests` folder, or a Save this computer began and hasn't finished fetching. The server makes and finishes them once it is up.
@@ -105,9 +106,20 @@ When several computers open one Library, choose which of them fetches, so a Sour
 
 The server also does the upkeep the app does while it's open: it empties Trash after the days set in **Settings > Trash**, returns snoozed Saves to the Inbox, stops Share Links that have expired, and trims its web and thumbnail caches. `--no-fetch` doesn't turn these off.
 
-## Saves from the browser extension
+## Agents and the browser extension on the same computer
 
-A server doesn't answer the browser extension, so the extension on the same computer treats Pond as closed and leaves each save for it. The server takes those saves when it starts and as they arrive, and fetches them like any other Save. Saves made in Safari wait for the app. A server with its own data folder (`POND_SANDBOX`) leaves them for the app too.
+The app listens on a socket only its own user can open, and agents and the browser extension reach it there without a token. A server listens on the same socket, and says so in the `Local edits:` line. It opens no extra port, and the server token is not involved.
+
+**Agents.** A `Pond --mcp` server sends its edits for the Library to the server, which makes them. The server answers:
+
+- the operations it serves at `/api/v2/operations`;
+- the Save edits it makes at `/api/v2/saves/…`: adding or removing tags, a rating, a favorite, a note, Trash and restore, and filing Saves in a Folder.
+
+Each one still needs Edit Library to be on for that Library on this computer. Anything else is refused with `library_held` and a message that names the server; stop the server to run it. Saving a link or a file goes through the Library's `requests` folder, which the server empties as requests arrive.
+
+**The browser extension.** A save from the extension goes straight to the server and is fetched like any other Save. A save made while no Pond was running waits in a folder, and the server takes those when it starts and as they arrive. Signing in to a Source from the extension still needs the app. Saves made in Safari wait for the app.
+
+A server with its own data folder (`POND_SANDBOX`) listens on a socket in that folder, so agents and the extension that use the app's data folder don't reach it, and the extension's saves wait for the app.
 
 ## Reaching it from another computer
 

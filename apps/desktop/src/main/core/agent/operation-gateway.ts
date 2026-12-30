@@ -23,10 +23,8 @@ export interface OperationPreview {
 const previews = new Map<string, Preview>();
 const PREVIEW_TTL_MS = 5 * 60_000;
 
-function selectOperation(name: string) {
-  const selected = pondOperationCatalog().operations.find(
-    (entry) => entry.name === name,
-  );
+function selectOperation(name: string, catalog = pondOperationCatalog()) {
+  const selected = catalog.operations.find((entry) => entry.name === name);
   if (!selected) {
     throw new PondError(
       "operation_not_found",
@@ -85,9 +83,12 @@ function checkArguments(
 export function previewOperation(
   request: ApiOperationRequest,
   scope = "api",
-  libraryId = pondOperationCatalog().libraryId(),
+  libraryId?: string,
+  /** The operations this caller may run, when they aren't the ones registered for the process. */
+  catalog = pondOperationCatalog(),
 ): OperationPreview {
-  const selected = selectOperation(request.operation);
+  libraryId ??= catalog.libraryId();
+  const selected = selectOperation(request.operation, catalog);
   checkArguments(selected.inputSchema, request.arguments);
   const token = randomUUID();
   const expiresAt = Date.now() + PREVIEW_TTL_MS;
@@ -129,15 +130,16 @@ export async function runOperation(
   request: ApiOperationRun,
   scope = "api",
   checkAccess?: () => Promise<void>,
+  catalog = pondOperationCatalog(),
 ): Promise<JsonValue> {
-  const selected = selectOperation(request.operation);
+  const selected = selectOperation(request.operation, catalog);
   checkArguments(selected.inputSchema, request.arguments);
   /** Inside a visit this is the visited Library, which is what the preview was bound to. */
-  const libraryId = pondOperationCatalog().libraryId();
+  const libraryId = catalog.libraryId();
   if (selected.access === "review") consumePreview(request, scope, libraryId);
   return applyPondOperation(
     { operation: selected.name, arguments: request.arguments, libraryId },
-    pondOperationCatalog(),
+    catalog,
     checkAccess,
   );
 }

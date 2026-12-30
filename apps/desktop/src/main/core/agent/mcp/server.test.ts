@@ -785,6 +785,24 @@ it.skipIf(!nativeSqliteAvailable())(
       expect(existsSync(join(active, "requests"))).toBe(false);
       await stopNativeServer(server);
       server = null;
+
+      /** A Pond server answers on the same socket and saves through the requests folder it empties. */
+      server = await startNativeServer({
+        dispatch: async () => ({
+          ok: true,
+          data: {
+            ok: false,
+            reason: "library_held",
+            error: "A Pond server (process 7) has this Library open.",
+          },
+        }),
+      });
+      expect(
+        await tool("save", { url: "https://example.org/through-a-server" }),
+      ).toMatchObject({ status: "queued", libraryId: "active" });
+      expect(readdirSync(join(active, "requests"))).toHaveLength(1);
+      await stopNativeServer(server);
+      server = null;
       writeLibraryPointer(closed);
 
       expect(await tool("save", { filePath })).toMatchObject({
