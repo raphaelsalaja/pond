@@ -204,10 +204,11 @@ export async function startLibraryBackgroundWork(): Promise<void> {
   void import("./core/rules/service")
     .then((module) => (live() ? module.startRules() : undefined))
     .catch((cause: unknown) => log.warn("[pond] rules failed to start", cause));
-  void labelWork(
-    "enrichment sidecar backfill",
-    enrichmentModule.backfillEnrichmentSidecars,
-  ).catch((cause: unknown) =>
+  void labelWork("enrichment sidecar backfill", async () => {
+    /** The Library is read once, here: the backfill stays with it. */
+    const { currentLibrary } = await import("./core/open-library");
+    await enrichmentModule.backfillEnrichmentSidecars(await currentLibrary());
+  }).catch((cause: unknown) =>
     log.warn("[pond] enrichment sidecar backfill failed", cause),
   );
 }
