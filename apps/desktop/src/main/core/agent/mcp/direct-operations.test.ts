@@ -529,9 +529,15 @@ describe.skipIf(!nativeAvailable())("editing a closed Library", () => {
     const later = new Date(Date.now() + 60_000);
     const { utimesSync } = await import("node:fs");
     utimesSync(closed.savesDir, later, later);
-    expect(await edit("stale")).toMatchObject({
+    const refusal = await edit("stale");
+    expect(refusal).toMatchObject({
       reason: "library_index_stale",
+      error: expect.stringContaining(
+        "changed since Pond last opened it on this computer",
+      ),
     });
+    /** Pond can't tell another computer from another process on this one. */
+    expect(JSON.stringify(refusal)).not.toContain("another computer");
   });
   it("makes no folders for a Library that isn't on this computer", async () => {
     const away = `${closed.libraryRoot}.away`;

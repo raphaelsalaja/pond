@@ -168,4 +168,4 @@ export async function readLibrary(
 }
 
 export const STALE_INDEX =
-  "The local index may be out of date. Open this Library in Pond on this computer to pick up changes from another computer.";
+  "This Library changed since Pond last opened it on this computer, so the local index may be out of date. Ask the person to open it in Pond on this computer.";

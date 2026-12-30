@@ -167,10 +167,18 @@ export async function visitLibrary<T>(
     result = await edit(waitMs);
   }
   if (result.ok) return result.value;
-  if (result.reason === "stale" || result.reason === "unavailable") {
+  /** The index couldn't be copied for a read, which says nothing about who changed the Library. */
+  if (result.reason === "unavailable") {
     throw new PondError(
       "library_unavailable",
-      "This Library changed on another computer. Open it in Pond on this computer, then run the request again.",
+      "Pond couldn't copy this Library's index. Check disk space, then run the request again.",
+    );
+  }
+  /** The Library's files are newer than this computer's index. Pond can't tell what changed them. */
+  if (result.reason === "stale") {
+    throw new PondError(
+      "library_unavailable",
+      "This Library changed since Pond last opened it on this computer. Open it in Pond on this computer, then run the request again.",
     );
   }
   if (result.reason === "held" && result.by.host !== "agent") {
