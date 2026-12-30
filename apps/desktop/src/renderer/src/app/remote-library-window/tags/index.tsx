@@ -103,6 +103,51 @@ export function TagManager({
     }
   };
 
+  /** Makes a tag no Save has yet. The server stores the name stripped, so that is said when it differs. */
+  const create = async (typed: string) => {
+    const stored = normalizeLabelName(typed);
+    if (!stored) throw new Error(REMOTE_TAG_NAME_ERROR);
+    await send({ kind: "tag.create", name: stored });
+    if (stored !== typed.trim()) {
+      setNote(
+        `Created "${stored}". Tag names keep letters, numbers, spaces and / : . -`,
+      );
+    }
+  };
+
+  /**
+   * Turning a tag into a group takes it off every Save, and this window can't put it back,
+   * so it asks first and says how many Saves lose it.
+   */
+  const confirmToGroup = (tag: RemoteTag) =>
+    Dialog.confirm({
+      title: `Convert "${tag.name}" to a Group`,
+      description: `A tag group named "${tag.name}" is made, and the tag is removed from ${
+        tag.count === 1 ? "1 Save" : `${tag.count} Saves`
+      }. This can't be undone from this window.`,
+      confirmLabel: "Convert",
+      confirmVariant: "destructive",
+      onConfirm: () =>
+        send(
+          { kind: "tag.toGroup", name: tag.name },
+          { kind: "tag", name: tag.name },
+        ),
+    });
+
+  /** Merging groups removes one of them, and this window can't split them again, so it asks first. */
+  const confirmGroupMerge = (from: RemoteTagGroup, to: string) =>
+    Dialog.confirm({
+      title: `Merge "${from.name}" Into "${to}"`,
+      description: `${
+        from.tagNames.length === 1
+          ? "1 tag moves"
+          : `${from.tagNames.length} tags move`
+      } to "${to}", and the group "${from.name}" is removed. The tags stay on their Saves. This can't be undone from this window.`,
+      confirmLabel: "Merge",
+      confirmVariant: "destructive",
+      onConfirm: () => send({ kind: "group.merge", from: from.name, to }),
+    });
+
   /** A change with no dialog to hold its refusal shows it under the groups instead. */
   const sendNow = (input: RemoteOrganizeInput) => {
     setError(null);
@@ -168,14 +213,41 @@ export function TagManager({
         : []),
       {
         label: "Add to Group",
-        run: () =>
-          ask({
-            title: `Add "${name}" to Group`,
-            placeholder: "Group name",
-            confirmLabel: "Add",
-            change: (group) => ({ kind: "group.add", tag: name, group }),
-          }),
+        /** The groups that don't hold the tag yet, then a way to make one. */
+        choices: [
+          ...groups.flatMap((group) =>
+            group.tagNames.includes(name)
+              ? []
+              : [
+                  {
+                    label: group.name,
+                    run: () =>
+                      sendNow({
+                        kind: "group.add",
+                        tag: name,
+                        group: group.name,
+                      }),
+                  },
+                ],
+          ),
+          {
+            label: "New Group",
+            run: () =>
+              Dialog.prompt({
+                title: `Add "${name}" to a New Group`,
+                placeholder: "Group name",
+                confirmLabel: "Create",
+                confirmVariant: "primary",
+                emptyError: "Enter a name.",
+                onConfirm: async (group) => {
+                  await send({ kind: "group.create", name: group });
+                  await send({ kind: "group.add", tag: name, group });
+                },
+              }),
+          },
+        ],
       },
+      { label: "Convert to Group", run: () => confirmToGroup(tag) },
       {
         label: "New Smart Folder",
         run: () =>
@@ -208,25 +280,40 @@ export function TagManager({
     ];
   };
 
-  const groupActions = (name: string): Array<SidebarAction> => [
-    {
-      label: "Rename",
-      run: () =>
-        ask({
-          title: "Rename Group",
-          placeholder: "Group name",
-          initialValue: name,
-          confirmLabel: "Rename",
-          change: (to) => ({ kind: "group.rename", from: name, to }),
-        }),
-    },
-    {
-      label: "Remove Group",
-      destructive: true,
-      /** A group goes without a question, as in the Library window: its tags stay. */
-      run: () => sendNow({ kind: "group.delete", name }),
-    },
-  ];
+  const groupActions = (group: RemoteTagGroup): Array<SidebarAction> => {
+    const { name } = group;
+    const others = groups.filter((entry) => entry.name !== name);
+    return [
+      {
+        label: "Rename",
+        run: () =>
+          ask({
+            title: "Rename Group",
+            placeholder: "Group name",
+            initialValue: name,
+            confirmLabel: "Rename",
+            change: (to) => ({ kind: "group.rename", from: name, to }),
+          }),
+      },
+      ...(others.length > 0
+        ? [
+            {
+              label: "Merge Into",
+              choices: others.map((to) => ({
+                label: to.name,
+                run: () => confirmGroupMerge(group, to.name),
+              })),
+            },
+          ]
+        : []),
+      {
+        label: "Remove Group",
+        destructive: true,
+        /** A group goes without a question, as in the Library window: its tags stay. */
+        run: () => sendNow({ kind: "group.delete", name }),
+      },
+    ];
+  };
 
   const shown = [...tags]
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
@@ -244,6 +331,18 @@ export function TagManager({
     <>
       <SidebarSection
         label="Tags"
+        action={{
+          label: "New Tag",
+          run: () =>
+            Dialog.prompt({
+              title: "New Tag",
+              placeholder: "Tag name",
+              confirmLabel: "Create",
+              confirmVariant: "primary",
+              emptyError: "Enter a name.",
+              onConfirm: create,
+            }),
+        }}
         empty="No tags yet."
         rows={shown.map((tag) => (
           <SidebarRow
@@ -282,7 +381,7 @@ export function TagManager({
             name={group.name}
             count={group.tagNames.length}
             subject={`group ${group.name}`}
-            actions={groupActions(group.name)}
+            actions={groupActions(group)}
           />,
           ...group.tagNames.map((tag) => (
             <SidebarRow

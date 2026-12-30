@@ -181,6 +181,18 @@ function organizeRequest(change: RemoteOrganize): OperationRequest {
       };
     case "tag.delete":
       return { operation: "tags.delete", arguments: { name: change.name } };
+    case "tag.create":
+      return { operation: "tags.create", arguments: { name: change.name } };
+    case "tag.toGroup":
+      return {
+        operation: "tags.convertToGroup",
+        arguments: { name: change.name },
+      };
+    case "group.merge":
+      return {
+        operation: "tagGroups.merge",
+        arguments: { from: change.from, to: change.to },
+      };
     case "group.create":
       return {
         operation: "tagGroups.create",
@@ -768,17 +780,33 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
   /**
    * Refuses a change the server would quietly turn into another one. The server merges on a rename
    * to a name in use, renames on a merge into a tag that doesn't exist, and answers a second
-   * group of the same name as if it made one.
+   * group or tag of the same name as if it made one.
    */
   async function refuseSurprise(
     libraryId: string,
     change: RemoteOrganize,
   ): Promise<void> {
-    if (change.kind === "group.create") {
-      const wanted = change.name.toLowerCase();
+    if (change.kind === "group.create" || change.kind === "tag.toGroup") {
+      /** The server would also turn a name no tag has into an empty group. */
+      if (change.kind === "tag.toGroup") {
+        const wanted = tagKey(change.name);
+        if (!(await tags()).some((tag) => tagKey(tag.name) === wanted)) {
+          throw refuse("No tag has that name. Choose one from the list.");
+        }
+      }
+      const wanted = change.name.trim().toLowerCase();
       const groups = await tagGroups(libraryId);
       if (groups.some((group) => group.name.trim().toLowerCase() === wanted)) {
         throw refuse("A tag group with that name already exists.");
+      }
+      return;
+    }
+    if (change.kind === "tag.create") {
+      /** The server answers a tag it already has as if it made one. */
+      const wanted = labelKey(change.name);
+      if (!wanted) throw refuse(REMOTE_TAG_NAME_ERROR);
+      if ((await tags()).some((tag) => tagKey(tag.name) === wanted)) {
+        throw refuse("A tag with that name already exists.");
       }
       return;
     }
