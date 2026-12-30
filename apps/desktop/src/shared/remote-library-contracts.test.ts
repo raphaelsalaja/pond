@@ -168,6 +168,31 @@ describe("an edit to several Saves the Remote Library window sends", () => {
   });
 });
 
+describe("a folder move from the Remote Library window", () => {
+  it("takes a folder, where it goes and what it goes before, and nothing unnamed", () => {
+    const move = { kind: "folder.move", id: "folder-1" };
+    const accepted = [
+      { ...move, parentId: null },
+      { ...move, parentId: "folder-2" },
+      { ...move, parentId: null, beforeId: "folder-3" },
+    ];
+    for (const input of accepted) {
+      expect(RemoteOrganizeInputSchema.safeParse(input).success).toBe(true);
+    }
+    const refused = [
+      move,
+      { ...move, id: "", parentId: null },
+      { ...move, parentId: "" },
+      { ...move, parentId: null, beforeId: "" },
+      { ...move, parentId: 7 },
+      { ...move, parentId: null, beforeId: null },
+    ];
+    for (const input of refused) {
+      expect(RemoteOrganizeInputSchema.safeParse(input).success).toBe(false);
+    }
+  });
+});
+
 describe("what the Remote Library window asks to list", () => {
   it("takes the Library's fixed lists and nothing else by that kind", () => {
     for (const place of ["inbox", "uncategorized", "untagged", "trash"]) {

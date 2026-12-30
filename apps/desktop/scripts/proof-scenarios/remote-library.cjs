@@ -545,7 +545,6 @@ exports.run = async (ctx) => {
   await ctx.wait(600);
   await ctx.shot("14-selection", on);
 
-  /** The three go to Trash, show up in the Trash list, and one comes back from there. */
   const pressNamed = (name) =>
     ctx.eval(
       `[...document.querySelectorAll("button")].find((element) => element.textContent.trim() === ${JSON.stringify(name)}).click()`,
@@ -553,6 +552,45 @@ exports.run = async (ctx) => {
     );
   const says = (text) => () =>
     ctx.eval(`document.body.textContent.includes(${JSON.stringify(text)})`, on);
+
+  /** The tag comes off the three again, after the window asks. */
+  await ctx.eval(
+    `document.querySelector('button[aria-label="Remove tag set from selected"]').click()`,
+    on,
+  );
+  await ctx.waitFor(says("This can't be undone from this window."), 10_000);
+  await ctx.wait(600);
+  await ctx.shot("15-remove-from-selection", on);
+  await ctx.eval(
+    `[...document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button')].find((element) => element.textContent.trim() === "Remove").click()`,
+    on,
+  );
+  await ctx.waitFor(says('Removed "set" from 3 Saves.'), 10_000);
+  await ctx.waitFor(
+    async () =>
+      (await serverSavesList(port)).every((save) => !save.tags.includes("set")),
+    10_000,
+  );
+
+  /** Command-A selects every listed Save. */
+  await ctx.eval(
+    `window.dispatchEvent(new KeyboardEvent("keydown", { key: "a", metaKey: true, bubbles: true }))`,
+    on,
+  );
+  await ctx.waitFor(
+    () =>
+      ctx.eval(
+        `document.querySelector('[aria-label="Selected Saves"] h2')?.textContent === document.querySelectorAll('ul[aria-label="Saves"] li').length + " Saves Selected"`,
+        on,
+      ),
+    10_000,
+  );
+  await ctx.wait(600);
+  await ctx.shot("16-select-all", on);
+  await clickCard(0, false);
+  await clickCard(2, true);
+  await ctx.waitFor(says("3 Saves Selected"), 10_000);
+  /** The three go to Trash, show up in the Trash list, and one comes back from there. */
   const live = (await serverSavesList(port)).length;
   await pressNamed("Move to Trash");
   await ctx.waitFor(says("Moved 3 Saves to Trash on the server."), 10_000);
@@ -568,11 +606,47 @@ exports.run = async (ctx) => {
   await clickCard(0, false);
   await ctx.waitFor(says("In Trash on the server."), 10_000);
   await ctx.wait(600);
-  await ctx.shot("15-trash", on);
+  await ctx.shot("17-trash", on);
   await pressNamed("Restore from Trash");
   await ctx.waitFor(says("1 Save is back in the Library."), 10_000);
   await ctx.waitFor(
     async () => (await serverSavesList(port)).length === live - 2,
     10_000,
   );
+
+  /** A folder goes into another folder, then moves up among its new siblings. */
+  const named = async (name) =>
+    (await serverFolders(port)).find((folder) => folder.name === name);
+  const moodboard = await named("Moodboard");
+  await pick("Actions for Cover Ideas", "Move To");
+  await ctx.waitFor(
+    () =>
+      ctx.eval(
+        `[...document.querySelectorAll('[role="menuitem"]')].some((entry) => entry.textContent.trim() === "Moodboard")`,
+        on,
+      ),
+    10_000,
+  );
+  await ctx.wait(400);
+  await ctx.shot("16-move-folder-to", on);
+  await ctx.eval(
+    `[...document.querySelectorAll('[role="menuitem"]')].find((entry) => entry.textContent.trim() === "Moodboard").click()`,
+    on,
+  );
+  await ctx.waitFor(
+    async () => (await named("Cover Ideas")).parentId === moodboard.id,
+    10_000,
+  );
+  const order = async () =>
+    (await serverFolders(port))
+      .filter((folder) => folder.parentId === null)
+      .map((folder) => folder.name);
+  const before = await order();
+  await pick("Actions for Archive", "Move Up");
+  await ctx.waitFor(async () => {
+    const now = await order();
+    return now.indexOf("Archive") === before.indexOf("Archive") - 1;
+  }, 10_000);
+  await ctx.wait(600);
+  await ctx.shot("17-folder-moved", on);
 };

@@ -16,6 +16,7 @@ import { tagsQueries } from "./ipc/queries/tags";
  * subfolders and their rules for good; its Saves stay, or go to Trash when `trashContainedSaves` is true.
  */
 export const SERVER_OPERATIONS = [
+  "folders.move",
   "folders.create",
   "folders.rename",
   "folders.delete",

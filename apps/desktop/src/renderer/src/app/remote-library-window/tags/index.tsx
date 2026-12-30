@@ -238,18 +238,25 @@ export function TagManager({
           ),
           {
             label: "New Group",
-            run: () =>
-              Dialog.prompt({
+            run: () => {
+              /** The group this dialog made when adding the tag was then refused, so a retry adds to it and doesn't make it again. */
+              let made: string | null = null;
+              return Dialog.prompt({
                 title: `Add "${name}" to a New Group`,
                 placeholder: "Group name",
                 confirmLabel: "Create",
                 confirmVariant: "primary",
                 emptyError: "Enter a name.",
                 onConfirm: async (group) => {
-                  await send({ kind: "group.create", name: group });
+                  const wanted = group.trim().toLowerCase();
+                  if (made !== wanted) {
+                    await send({ kind: "group.create", name: group });
+                    made = wanted;
+                  }
                   await send({ kind: "group.add", tag: name, group });
                 },
-              }),
+              });
+            },
           },
         ],
       },

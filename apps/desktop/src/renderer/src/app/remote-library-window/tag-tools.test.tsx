@@ -127,6 +127,28 @@ describe("Remote Library window tag tools", () => {
     await act(async () => dialogButton("Cancel").click());
   });
 
+  it("adds the tag on a retry when the group was made but adding the tag was refused", async () => {
+    const { calls, refusing } = await withGroups();
+    refusing.add("group.add");
+    await chooseIn("Actions for tag seaside", "Add to Group", "New Group");
+    await answer("Shore", "Create");
+    /** The group exists by now; the dialog stays open and says the tag wasn't added. */
+    expect(document.body.textContent).toContain("The server didn't answer.");
+    expect(sidebarRows("Tag Groups")).toContain("Shore0");
+
+    await act(async () => dialogButton("Create").click());
+    await settle();
+    expect(document.body.textContent).not.toContain(
+      "A tag group with that name already exists.",
+    );
+    expect(calls).toEqual([
+      '{"kind":"group.create","name":"Shore"}',
+      '{"kind":"group.add","tag":"seaside","group":"Shore"}',
+      '{"kind":"group.add","tag":"seaside","group":"Shore"}',
+    ]);
+    expect(sidebarRows("Tag Groups")).toContain("Shore1");
+  });
+
   it("says why under the groups when a group was removed elsewhere before a tag is added to it", async () => {
     const { api } = await withGroups();
     await api.organize({ kind: "group.delete", name: "Weather" });
