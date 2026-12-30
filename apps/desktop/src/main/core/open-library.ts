@@ -1,6 +1,5 @@
-import { getDb } from "../db";
+import { openLibrary } from "../db";
 import type { Db } from "../db";
-import { resolvePaths } from "../paths";
 import type { PondPaths } from "../paths";
 
 /** A Library this process has open: which one, where its files are, and its index. */
@@ -16,8 +15,6 @@ export interface OpenLibrary {
  * so a run that outlives a Library switch stays in the Library it started in.
  */
 export async function currentLibrary(): Promise<OpenLibrary> {
-  const db = await getDb();
-  /** Read with no await after the index, so both answer for the same Library. */
-  const paths = resolvePaths();
+  const { paths, db } = await openLibrary();
   return { id: paths.libraryId, paths, db };
 }
