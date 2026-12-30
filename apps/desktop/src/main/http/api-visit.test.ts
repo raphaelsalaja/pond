@@ -7,21 +7,27 @@ import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { sandboxAppPaths } from "../app-paths";
+import { registerPondOperations } from "../core/agent/operations";
 import { executeBatch } from "../core/executor";
 import { libraryHandle, readLibrary } from "../core/library-handle";
 import type { LibraryHandle } from "../core/library-handle";
 import { holderFile, holdLibrary, readHolder } from "../core/library-holder";
 import { invalidatePrefs, setPrefs } from "../core/prefs";
+import { currentLibraryId } from "../core/prefs-scope";
 import {
   recordRecentLibrary,
   removeRecentLibrary,
 } from "../core/recent-libraries";
 import { canUndo } from "../core/undo";
 import { closeDb, getDb, setLibraryHost } from "../db";
+import { agentOperationsForQueries } from "../ipc/queries/agent-operations";
+import { bulkQueries } from "../ipc/queries/bulk";
+import { settingsQueries } from "../ipc/queries/settings";
 import { readOrCreateLibraryId } from "../lib/library-id";
 import { invalidatePaths, resolvePaths } from "../paths";
 import { apiRuntime, visitLibrary } from "./api-runtime";
 import type { ApiRuntime } from "./api-runtime";
+import { operationRoutes } from "./operations";
 import { savesRoutes } from "./saves";
 
 function nativeAvailable(): boolean {
@@ -87,13 +93,44 @@ const runtime: ApiRuntime = {
   visit: (id, use, run) => visitLibrary(id, use, run, 50),
 };
 
-async function post(path: string, body: JsonObject, as = runtime) {
-  const response = await savesRoutes(as).request(path, {
+async function post(
+  path: string,
+  body: JsonObject,
+  as = runtime,
+  routes = savesRoutes,
+) {
+  const response = await routes(as).request(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
   return { ...Reply.parse(await response.json()), http: response.status };
+}
+
+const Preview = z.object({ token: z.string(), libraryId: z.string() });
+
+/** Previews an operation, then runs it with the token, as the CLI does. */
+async function operate(
+  operation: string,
+  args: JsonObject,
+  libraryId?: string,
+  runIn = libraryId,
+) {
+  const request = { operation, arguments: args };
+  const preview = await post(
+    "/preview",
+    libraryId ? { ...request, libraryId } : request,
+    runtime,
+    operationRoutes,
+  );
+  if (preview.status !== "success") return preview;
+  const { token } = Preview.parse(preview.data);
+  return post(
+    "/run",
+    runIn ? { ...request, token, libraryId: runIn } : { ...request, token },
+    runtime,
+    operationRoutes,
+  );
 }
 
 async function tagsOf(libraryId?: string) {
@@ -136,8 +173,16 @@ describe.skipIf(!nativeAvailable())(
       );
       await allow(true);
       note = { libraryId: closed.id, id: "closed-save", note: "held" };
+      registerPondOperations({
+        operations: agentOperationsForQueries({
+          ...bulkQueries,
+          ...settingsQueries,
+        }),
+        libraryId: currentLibraryId,
+      });
     });
     afterAll(() => {
+      registerPondOperations({ operations: [], libraryId: () => "" });
       closeDb();
       setLibraryHost("agent");
       invalidatePaths();
@@ -329,6 +374,75 @@ describe.skipIf(!nativeAvailable())(
       } finally {
         removeRecentLibrary(recent, fresh);
       }
+    });
+
+    it("refuses at preview what would be refused at run", async () => {
+      const edit = {
+        operation: "saves.bulkEdit",
+        arguments: {
+          ids: ["closed-save"],
+          operation: { kind: "rating", rating: 2 },
+        },
+      };
+      expect(
+        await post(
+          "/preview",
+          { ...edit, libraryId: "no-such-library" },
+          runtime,
+          operationRoutes,
+        ),
+      ).toMatchObject({ http: 404, error: { code: "library_not_found" } });
+      await allow(false);
+      try {
+        expect(
+          await post(
+            "/preview",
+            { ...edit, libraryId: closed.id },
+            runtime,
+            operationRoutes,
+          ),
+        ).toMatchObject({
+          http: 403,
+          error: { message: expect.stringContaining("Edit Library is off") },
+        });
+      } finally {
+        await allow(true);
+      }
+    });
+
+    it("runs an operation there with a preview bound to that Library", async () => {
+      const edit = {
+        ids: ["closed-save"],
+        operation: { kind: "tags", tags: ["by-cli"], mode: "add" },
+      };
+      expect(await operate("saves.bulkEdit", edit, closed.id)).toMatchObject({
+        status: "success",
+        data: { changed: 1 },
+      });
+      expect((await tagsOf(closed.id))["closed-save"]).toContain("by-cli");
+      expect(await tagsOf()).toEqual({ "open-save": [] });
+      /** A token previewed for one Library doesn't run in the other. */
+      expect(
+        await operate(
+          "saves.bulkEdit",
+          edit,
+          closed.id,
+          resolvePaths().libraryId,
+        ),
+      ).toMatchObject({ http: 409, error: { code: "stale_preview" } });
+      expect(
+        await operate("saves.bulkEdit", edit, undefined, closed.id),
+      ).toMatchObject({ http: 409, error: { code: "stale_preview" } });
+    });
+
+    it("keeps an operation that isn't about Saves, Folders or tags to the open Library", async () => {
+      expect(await operate("settings.getPrefs", {}, closed.id)).toMatchObject({
+        http: 409,
+        error: { code: "library_mismatch" },
+      });
+      expect(await operate("settings.getPrefs", {})).toMatchObject({
+        status: "success",
+      });
     });
 
     it("refuses an edit when Edit Library is off, and still reads", async () => {

@@ -1,16 +1,31 @@
 import { ApiSwitchLibraryRequestSchema } from "@pond/schema/api";
 import { Hono } from "hono";
 import type { QueryResult } from "../../shared/query-contracts";
+import { knownLibraries } from "../core/known-libraries";
 import { libraryLocationQueries } from "../ipc/queries/library-locations";
+import { resolvePaths } from "../paths";
 import { apiError, handleApiError } from "./errors";
 
 interface LibraryLocationRouteDeps {
-  recent: () => Promise<QueryResult<"library.recent">>;
+  recent: () => Promise<
+    Array<QueryResult<"library.recent">[number] & { id?: string | null }>
+  >;
   switchTo: (path: string) => Promise<QueryResult<"library.switchTo">>;
 }
 
 const defaultDeps: LibraryLocationRouteDeps = {
-  recent: () => libraryLocationQueries["library.recent"](),
+  /** Each Library with the id a request names it by. */
+  async recent() {
+    const [recent, known] = await Promise.all([
+      libraryLocationQueries["library.recent"](),
+      knownLibraries(resolvePaths()),
+    ]);
+    const ids = new Map(known.map((library) => [library.path, library.id]));
+    return recent.map((library) => ({
+      id: ids.get(library.path) ?? null,
+      ...library,
+    }));
+  },
   switchTo: (path) => libraryLocationQueries["library.switchTo"]({ path }),
 };
 

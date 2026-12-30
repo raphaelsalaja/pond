@@ -468,18 +468,25 @@ export class PondApi {
     return this.request("/operations", ApiOperationSchema.array());
   }
 
-  previewOperation(operation: string, args: JsonObject) {
+  previewOperation(operation: string, args: JsonObject, libraryId?: string) {
     return this.post("/operations/preview", ApiOperationPreviewSchema, {
       operation,
       arguments: args,
+      libraryId,
     });
   }
 
-  runOperation(operation: string, args: JsonObject, token?: string) {
+  runOperation(
+    operation: string,
+    args: JsonObject,
+    token?: string,
+    libraryId?: string,
+  ) {
     return this.post("/operations/run", ApiJsonSchema, {
       operation,
       arguments: args,
       token,
+      libraryId,
     });
   }
 

@@ -18,6 +18,9 @@ import { getDb } from "../db";
 import type { Db } from "../db";
 import { bulkQueries } from "../ipc/queries/bulk";
 import { foldersQueries } from "../ipc/queries/folders";
+import { savedViewsQueries } from "../ipc/queries/saved-views";
+import { tagGroupsQueries } from "../ipc/queries/tag-groups";
+import { tagsQueries } from "../ipc/queries/tags";
 import { PondError } from "../lib/pond-error";
 import { resolvePaths } from "../paths";
 import type { PondPaths } from "../paths";
@@ -46,6 +49,10 @@ export interface ApiRuntime {
    * `assignFolders` then answer for that Library. Left out where only the open Library is served.
    */
   visit?<T>(id: string, use: LibraryUse, run: () => Promise<T>): Promise<T>;
+  /** Refuses, as `visit` would, a Library that can't be visited for this use. */
+  checkVisit?(id: string, use: LibraryUse): Promise<void>;
+  /** Whether an operation can run in a visited Library. The rest need the Library's own host. */
+  visitable?(operation: string): boolean;
 }
 
 /** An edit takes milliseconds, so a longer wait means another process's edit is stuck. */
@@ -120,6 +127,11 @@ async function visitableLibrary(
   return libraryHandle(paths.appData, library.path, id, library.name);
 }
 
+/** What a preview checks, so a request that can't run is refused before anyone confirms it. */
+async function checkVisit(id: string, use: LibraryUse): Promise<void> {
+  await visitableLibrary(id, use, resolvePaths());
+}
+
 /** Reads or edits a Library the window doesn't have open, for a request that names it. */
 export async function visitLibrary<T>(
   id: string,
@@ -173,6 +185,21 @@ export async function visitLibrary<T>(
   );
 }
 
+/**
+ * The operations that read and organize: Saves, Folders, saved views, tags and tag groups.
+ * The same set a connected app runs in a Library that isn't open. Everything else fetches,
+ * syncs, or works on files and settings that belong to the Library's own host.
+ */
+const VISITABLE: ReadonlySet<string> = new Set(
+  Object.keys({
+    ...bulkQueries,
+    ...foldersQueries,
+    ...savedViewsQueries,
+    ...tagGroupsQueries,
+    ...tagsQueries,
+  }),
+);
+
 export const apiRuntime: ApiRuntime = {
   getDb,
   libraryId: activeLibraryId,
@@ -184,6 +211,8 @@ export const apiRuntime: ApiRuntime = {
     await foldersQueries["folders.assign"](input);
   },
   visit: (id, use, run) => visitLibrary(id, use, run),
+  checkVisit,
+  visitable: (operation) => VISITABLE.has(operation),
   async renameSave({ id, title }) {
     const db = await getDb();
     const row = db

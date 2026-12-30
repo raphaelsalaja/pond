@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   action,
   commandContext,
+  LIBRARY_OPTION,
   operationCommand,
   StringArraySchema,
   StringSchema,
@@ -63,10 +64,23 @@ export function registerSaveCommands(program: Command): void {
       return page.saves ?? [];
     },
   );
-  action(program, saves.command("get").argument("<ids...>"), async (ids) => {
-    const { api } = await commandContext(program);
-    return api.saves({ ids: StringArraySchema.parse(ids) });
-  });
+  action(
+    program,
+    saves
+      .command("get")
+      .argument("<ids...>")
+      .option(...LIBRARY_OPTION),
+    async (ids, options) => {
+      const { api } = await commandContext(program);
+      const flags = z
+        .object({ library: StringSchema.optional() })
+        .parse(options);
+      return api.saves({
+        ids: StringArraySchema.parse(ids),
+        libraryId: flags.library,
+      });
+    },
+  );
   operationCommand(
     program,
     saves,
