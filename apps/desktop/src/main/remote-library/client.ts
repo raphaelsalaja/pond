@@ -9,19 +9,24 @@ import {
   ApiLibraryInfoSchema,
   ApiSaveSchema,
   ApiSaveTextSchema,
+  ApiTagSchema,
   ApiSearchResultSchema,
   apiSuccessSchema,
 } from "@pond/schema/api";
 import type { ApiSaveText, ApiThumbnailSize } from "@pond/schema/api";
 import type { JsonValue } from "@pond/schema/json";
+import { labelKey, tagKey } from "@pond/schema/label-name";
 import { z } from "zod";
 import {
   REMOTE_LIBRARY_PAGE_SIZE,
   REMOTE_SERVER_DEFAULT_PORT,
+  REMOTE_TAG_NAME_ERROR,
 } from "../../shared/remote-library-contracts";
 import type {
   RemoteEdit,
   RemoteOrganize,
+  RemoteTag,
+  RemoteTagGroup,
   RemoteFolder,
   RemoteSave,
   RemoteSavesPage,
@@ -100,6 +105,13 @@ export interface RemoteThumbnail {
 
 const SaveListSchema = z.array(ApiSaveSchema);
 const FolderListSchema = z.array(ApiFolderSchema);
+const TagListSchema = z.array(ApiTagSchema);
+const TagGroupListSchema = z.array(
+  z.object({ name: z.string(), tagNames: z.array(z.string()) }),
+);
+
+/** What the server's tag operations answer with: how many Saves and tags they changed. */
+const AffectedSchema = z.object({ affected: z.number() });
 
 /** What the server's preview of an operation answers with. */
 const OperationPreviewSchema = z.object({
@@ -116,7 +128,7 @@ interface OperationRequest {
   arguments: Record<string, JsonValue>;
 }
 
-/** The server operation and arguments for a change to the Library's folders. */
+/** The server operation and arguments for a change to the Library's folders, tags or tag groups. */
 function organizeRequest(change: RemoteOrganize): OperationRequest {
   switch (change.kind) {
     case "folder.create":
@@ -139,7 +151,49 @@ function organizeRequest(change: RemoteOrganize): OperationRequest {
         /** The window has no way to bring a folder's Saves back from Trash, so it never sends them there. */
         arguments: { id: change.id, trashContainedSaves: false },
       };
+    case "tag.rename":
+      return {
+        operation: "tags.rename",
+        arguments: { from: change.from, to: change.to },
+      };
+    case "tag.merge":
+      return {
+        operation: "tags.merge",
+        arguments: { from: change.from, to: change.to },
+      };
+    case "tag.delete":
+      return { operation: "tags.delete", arguments: { name: change.name } };
+    case "group.create":
+      return {
+        operation: "tagGroups.create",
+        arguments: { name: change.name, color: null },
+      };
+    case "group.rename":
+      return {
+        operation: "tagGroups.rename",
+        arguments: { from: change.from, to: change.to },
+      };
+    case "group.delete":
+      return {
+        operation: "tagGroups.delete",
+        arguments: { name: change.name },
+      };
+    case "group.add":
+      return {
+        operation: "tagGroups.addTags",
+        arguments: { tags: [change.tag], group: change.group },
+      };
+    case "group.remove":
+      return {
+        operation: "tagGroups.removeTag",
+        arguments: { tag: change.tag, group: change.group },
+      };
   }
+}
+
+/** A change the client won't send, with the reason for the dialog. */
+function refuse(message: string) {
+  return new RemoteLibraryError(message, "response");
 }
 
 /** A server from before it offered an operation says so in words the person can act on. */
@@ -430,14 +484,81 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
     return data;
   }
 
-  /** Creates, renames or removes a folder in the Library the window connected to. */
-  async function organize(
+  async function tags(): Promise<Array<RemoteTag>> {
+    const { data } = await json("/library/tags", TagListSchema);
+    return data;
+  }
+
+  /** A server from before it offered tag groups has none to show. */
+  async function tagGroups(libraryId: string): Promise<Array<RemoteTagGroup>> {
+    try {
+      return await operate(
+        libraryId,
+        { operation: "tagGroups.list", arguments: {} },
+        TagGroupListSchema,
+      );
+    } catch (error) {
+      if (
+        error instanceof RemoteLibraryError &&
+        error.code === "operation_not_found"
+      ) {
+        return [];
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Refuses a change the server would quietly turn into another one. The server merges on a rename
+   * to a name in use, renames on a merge into a tag that doesn't exist, and answers a second
+   * group of the same name as if it made one.
+   */
+  async function refuseSurprise(
     libraryId: string,
     change: RemoteOrganize,
   ): Promise<void> {
-    await withUpdateHint(() =>
+    if (change.kind === "group.create") {
+      const wanted = change.name.toLowerCase();
+      const groups = await tagGroups(libraryId);
+      if (groups.some((group) => group.name.trim().toLowerCase() === wanted)) {
+        throw refuse("A tag group with that name already exists.");
+      }
+      return;
+    }
+    if (change.kind !== "tag.rename" && change.kind !== "tag.merge") return;
+    const target = labelKey(change.to);
+    if (!target) throw refuse(REMOTE_TAG_NAME_ERROR);
+    const sources = new Set(
+      (change.kind === "tag.merge" ? change.from : [change.from]).map(tagKey),
+    );
+    const taken = (await tags()).some((tag) => tagKey(tag.name) === target);
+    if (change.kind === "tag.merge") {
+      if (sources.has(target)) {
+        throw refuse("Choose a different tag to merge into.");
+      }
+      if (!taken)
+        throw refuse("No tag has that name. Choose one from the list.");
+      return;
+    }
+    if (taken && !sources.has(target)) {
+      throw refuse("A tag with that name already exists. Merge them instead.");
+    }
+  }
+
+  /**
+   * Changes a folder, tag or tag group in the Library the window connected to.
+   * `affected` is how many records the server says it changed, when it says.
+   */
+  async function organize(
+    libraryId: string,
+    change: RemoteOrganize,
+  ): Promise<{ affected: number | null }> {
+    await refuseSurprise(libraryId, change);
+    const answer = await withUpdateHint(() =>
       operate(libraryId, organizeRequest(change), ApiJsonSchema),
     );
+    const counted = AffectedSchema.safeParse(answer);
+    return { affected: counted.success ? counted.data.affected : null };
   }
 
   /** Creates a folder at the top level of the Library the window connected to. */
@@ -461,6 +582,8 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
   return {
     createFolder,
     organize,
+    tags,
+    tagGroups,
     info,
     list,
     search,

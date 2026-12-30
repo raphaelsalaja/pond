@@ -69,6 +69,16 @@
   border-top: var(--ds-border-width) solid var(--ds-border-subtle);
 }
 
+.sidebar {
+  display: flex;
+  flex: 0 0 220px;
+  flex-direction: column;
+  gap: var(--ds-space-xl);
+  padding: var(--ds-space-xl) var(--ds-space-lg);
+  overflow-y: auto;
+  border-right: var(--ds-border-width) solid var(--ds-border-subtle);
+}
+
 .list {
   flex: 1;
   min-width: 0;

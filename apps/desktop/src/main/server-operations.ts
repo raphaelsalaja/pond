@@ -5,6 +5,8 @@ import type { PondOperation } from "./core/agent/operations";
 import { queryOperationAccess } from "./ipc/queries/agent-operation-access";
 import { agentOperationsForQueries } from "./ipc/queries/agent-operations";
 import { foldersQueries } from "./ipc/queries/folders";
+import { tagGroupsQueries } from "./ipc/queries/tag-groups";
+import { tagsQueries } from "./ipc/queries/tags";
 
 /**
  * Every operation a Pond server answers at `/api/v2/operations`, named one by one. A server
@@ -16,6 +18,15 @@ export const SERVER_OPERATIONS = [
   "folders.create",
   "folders.rename",
   "folders.delete",
+  "tags.rename",
+  "tags.merge",
+  "tags.delete",
+  "tagGroups.list",
+  "tagGroups.create",
+  "tagGroups.rename",
+  "tagGroups.delete",
+  "tagGroups.addTags",
+  "tagGroups.removeTag",
 ] as const satisfies ReadonlyArray<QueryName>;
 
 /** The parts of a Library a client may organize through a server. */
@@ -55,7 +66,13 @@ export function serverOperations(
 /** Gives the server's `/api/v2/operations` its short list. Nothing else registers operations in server mode. */
 export function registerServerOperations(): void {
   registerPondOperations({
-    operations: serverOperations(agentOperationsForQueries(foldersQueries)),
+    operations: serverOperations(
+      agentOperationsForQueries({
+        ...foldersQueries,
+        ...tagsQueries,
+        ...tagGroupsQueries,
+      }),
+    ),
     libraryId: activeLibraryId,
   });
 }

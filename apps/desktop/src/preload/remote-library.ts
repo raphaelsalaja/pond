@@ -16,6 +16,7 @@ const REMOTE_LIBRARY_IPC = {
   folders: "pond:remote-library-folders",
   createFolder: "pond:remote-library-create-folder",
   organize: "pond:remote-library-organize",
+  tags: "pond:remote-library-tags",
   openUrl: "pond:remote-library-open-url",
 } as const;
 
@@ -35,6 +36,7 @@ const api: RemoteLibraryApi = {
   createFolder: (name) =>
     ipcRenderer.invoke(REMOTE_LIBRARY_IPC.createFolder, { name }),
   organize: (input) => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.organize, input),
+  tags: () => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.tags),
   openUrl: (url) => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.openUrl, { url }),
 };
 

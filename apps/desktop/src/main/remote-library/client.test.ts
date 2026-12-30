@@ -522,6 +522,177 @@ describe.skipIf(!nativeSqliteAvailable())("server operations", () => {
     );
   });
 
+  it("renames, merges, groups and removes tags", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const names = async () =>
+      (await client.tags()).map((tag) => tag.name).sort();
+    await client.editTags({
+      libraryId,
+      id: "save-1",
+      add: ["seaside", "shoreline", "dock"],
+      remove: [],
+    });
+    expect(await names()).toEqual(["dock", "seaside", "shoreline"]);
+
+    await client.organize(libraryId, {
+      kind: "tag.rename",
+      from: "seaside",
+      to: "coast",
+    });
+    await client.organize(libraryId, {
+      kind: "tag.merge",
+      from: ["shoreline"],
+      to: "coast",
+    });
+    expect(await names()).toEqual(["coast", "dock"]);
+    expect((await client.save("save-1")).tags.sort()).toEqual([
+      "coast",
+      "dock",
+    ]);
+
+    await client.organize(libraryId, { kind: "group.create", name: "Places" });
+    await client.organize(libraryId, {
+      kind: "group.add",
+      tag: "coast",
+      group: "Places",
+    });
+    expect(await client.tagGroups(libraryId)).toEqual([
+      { name: "Places", tagNames: ["coast"] },
+    ]);
+    await client.organize(libraryId, {
+      kind: "group.rename",
+      from: "Places",
+      to: "Coasts",
+    });
+    await client.organize(libraryId, {
+      kind: "group.remove",
+      tag: "coast",
+      group: "Coasts",
+    });
+    expect(await client.tagGroups(libraryId)).toEqual([
+      { name: "Coasts", tagNames: [] },
+    ]);
+    await client.organize(libraryId, { kind: "group.delete", name: "Coasts" });
+    expect(await client.tagGroups(libraryId)).toEqual([]);
+    expect(await names()).toEqual(["coast", "dock"]);
+
+    /** Removing a tag takes it off the Save and keeps the Save. */
+    await client.organize(libraryId, { kind: "tag.delete", name: "dock" });
+    expect(await names()).toEqual(["coast"]);
+    expect((await client.save("save-1")).tags).toEqual(["coast"]);
+
+    const stranger = createRemoteLibraryClient({ address, token: "wrong" });
+    await expect(
+      stranger.organize(libraryId, { kind: "tag.delete", name: "coast" }),
+    ).rejects.toMatchObject({ kind: "token" });
+    await expect(
+      client.organize("another-library", { kind: "tag.delete", name: "coast" }),
+    ).rejects.toMatchObject({ code: "library_mismatch" });
+    await expect(client.tagGroups("another-library")).rejects.toMatchObject({
+      code: "library_mismatch",
+    });
+    expect(await names()).toEqual(["coast"]);
+  });
+
+  it("never merges on a rename, and merges only into another tag that exists", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    /** Tags on a Save; an earlier test's tag stays listed with no Saves. */
+    const names = async () =>
+      (await client.tags())
+        .filter((tag) => tag.count > 0)
+        .map((tag) => tag.name)
+        .sort();
+    const before = (await client.save("save-1")).tags;
+    await client.editTags({
+      libraryId,
+      id: "save-1",
+      add: ["alpha", "beta"],
+      remove: before,
+    });
+    expect(await names()).toEqual(["alpha", "beta"]);
+
+    /** The server would merge these two; the window asks for a merge by name instead. */
+    await expect(
+      client.organize(libraryId, {
+        kind: "tag.rename",
+        from: "alpha",
+        to: "Beta",
+      }),
+    ).rejects.toThrow("A tag with that name already exists.");
+    /** The server would rename "alpha" to the typo on every Save. */
+    await expect(
+      client.organize(libraryId, {
+        kind: "tag.merge",
+        from: ["alpha"],
+        to: "betta",
+      }),
+    ).rejects.toThrow("No tag has that name.");
+    await expect(
+      client.organize(libraryId, {
+        kind: "tag.merge",
+        from: ["alpha"],
+        to: "Alpha",
+      }),
+    ).rejects.toThrow("Choose a different tag to merge into.");
+    await expect(
+      client.organize(libraryId, {
+        kind: "tag.rename",
+        from: "alpha",
+        to: "!",
+      }),
+    ).rejects.toThrow("Enter a tag name with letters or numbers.");
+    expect(await names()).toEqual(["alpha", "beta"]);
+    expect((await client.save("save-1")).tags.sort()).toEqual([
+      "alpha",
+      "beta",
+    ]);
+
+    /** The same name once stored, and a tag that isn't there, change nothing and say so. */
+    expect(
+      await client.organize(libraryId, {
+        kind: "tag.rename",
+        from: "alpha",
+        to: "alpha!",
+      }),
+    ).toEqual({ affected: 0 });
+    expect(
+      await client.organize(libraryId, { kind: "tag.delete", name: "gone" }),
+    ).toEqual({ affected: 0 });
+
+    /** The server strips what a tag name can't hold. */
+    const renamed = await client.organize(libraryId, {
+      kind: "tag.rename",
+      from: "alpha",
+      to: "R&D",
+    });
+    expect(renamed.affected).toBeGreaterThan(0);
+    expect(await names()).toEqual(["RD", "beta"]);
+
+    const merged = await client.organize(libraryId, {
+      kind: "tag.merge",
+      from: ["RD"],
+      to: "beta",
+    });
+    expect(merged.affected).toBeGreaterThan(0);
+    expect(await names()).toEqual(["beta"]);
+    expect((await client.save("save-1")).tags).toEqual(["beta"]);
+  });
+
+  it("refuses a second tag group of the same name", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    await client.organize(libraryId, { kind: "group.create", name: "Docks" });
+    await expect(
+      client.organize(libraryId, { kind: "group.create", name: "docks" }),
+    ).rejects.toThrow("A tag group with that name already exists.");
+    expect(
+      (await client.tagGroups(libraryId)).map((group) => group.name),
+    ).toEqual(["Docks"]);
+    await client.organize(libraryId, { kind: "group.delete", name: "Docks" });
+  });
+
   it("removes a parent with its subfolders and sends no Save to Trash", async () => {
     const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
     const { libraryId } = await client.info();

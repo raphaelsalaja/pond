@@ -1,11 +1,7 @@
 .root {
   display: flex;
-  flex: 0 0 220px;
   flex-direction: column;
   gap: var(--ds-space-sm);
-  padding: var(--ds-space-xl) var(--ds-space-lg);
-  overflow-y: auto;
-  border-right: var(--ds-border-width) solid var(--ds-border-subtle);
 }
 
 .head {
@@ -13,6 +9,7 @@
   gap: var(--ds-space-sm);
   align-items: center;
   justify-content: space-between;
+  min-height: 28px;
 }
 
 .title {
