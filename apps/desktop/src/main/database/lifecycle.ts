@@ -21,7 +21,7 @@ import type { PondPaths } from "../paths";
 import { markStartup } from "../startup-timing";
 import { GLOBAL_CACHE_KIB, openSqlite, wrapSqlite } from "./client";
 import type { Db } from "./client";
-import { guestLibrary } from "./guest";
+import { awaitsLibrary, guestLibrary } from "./guest";
 import { migrateGlobal } from "./migrations";
 import { initializePondSchema } from "./pond-schema";
 import { reclaimFreePages } from "./vacuum";
@@ -59,7 +59,7 @@ export async function getGlobalDb(): Promise<Db> {
 export async function getDb(): Promise<Db> {
   const guest = guestLibrary.getStore();
   if (guest) return guest.db;
-  if (host === "app") reportUnplacedRead();
+  if (host === "app" && !awaitsLibrary()) reportUnplacedRead();
   return shownDb();
 }
 
@@ -79,6 +79,7 @@ const unplacedReads = new Map<string, number>();
 /** Finding the caller costs a stack, so the app stops looking after this many reads. */
 const UNPLACED_READ_LOOKUPS = 1000;
 let unplacedReadLookups = 0;
+const UNPLACED_READ_FRAMES = 4;
 
 /**
  * The app runs its work inside a Library: a window's call, a request, a scheduled job and
@@ -94,8 +95,10 @@ function reportUnplacedRead(): void {
   if (unplacedReadLookups >= UNPLACED_READ_LOOKUPS) return;
   unplacedReadLookups += 1;
   const site = callerOutsideTheIndex(new Error("read with no Library").stack);
-  const seen = unplacedReads.get(site.at(0) ?? "");
-  unplacedReads.set(site.at(0) ?? "", (seen ?? 0) + 1);
+  /** Two callers can share their first frame, so the whole trail names one. */
+  const key = site.join(" < ");
+  const seen = unplacedReads.get(key);
+  unplacedReads.set(key, (seen ?? 0) + 1);
   if (seen !== undefined) return;
   log.error("[pond library] read with no Library of its own", site);
 }
@@ -105,7 +108,7 @@ function reportUnplacedRead(): void {
  * line of Pond's own code: never a Library, a path in one, or anything a Save holds.
  */
 function callerOutsideTheIndex(stack: string | undefined): Array<string> {
-  return (stack ?? "")
+  const frames = (stack ?? "")
     .split("\n")
     .slice(1)
     .map((frame) => frame.trim().replace(/^at /, ""))
@@ -117,8 +120,10 @@ function callerOutsideTheIndex(stack: string | undefined): Array<string> {
         !frame.startsWith("getDb ") &&
         !frame.includes("node:internal"),
     )
-    .slice(0, 4)
     .map(withoutFolders);
+  /** A built app's files have generated names, so a trail runs on until it reaches a function with a name. */
+  const named = frames.findIndex((frame) => frame.includes(" ("));
+  return frames.slice(0, Math.max(UNPLACED_READ_FRAMES, named + 1));
 }
 
 /** A frame with its file's name and line only, so the log never carries a folder on this computer. */

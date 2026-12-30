@@ -5,7 +5,6 @@ import Database from "better-sqlite3";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sandboxAppPaths } from "../app-paths";
-import { libraryJob } from "../crons";
 import { guestLibrary, outsideLibrary } from "../database/guest";
 import { closeDb, getDb, setLibraryHost } from "../db";
 import { apiRuntime, inLibrary } from "../http/api-runtime";
@@ -19,7 +18,7 @@ import {
   resumeLibraryTransfers,
   stopLibraryTransfers,
 } from "./library-transfers";
-import { inOpenLibrary } from "./open-library";
+import { inOpenLibrary, libraryJob } from "./open-library";
 import { reconcileLibrary } from "./scan";
 
 function nativeAvailable(): boolean {

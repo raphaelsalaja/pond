@@ -7,7 +7,7 @@ import { isSyncScheduleDue } from "../shared/sync-schedule";
 import { returnDueSnoozes } from "./core/inbox";
 import { emptyTrashOlderThan } from "./core/library-ops";
 import { notificationLog } from "./core/notifications";
-import { inShownLibrary } from "./core/open-library";
+import { libraryJob } from "./core/open-library";
 import { getPrefs } from "./core/prefs";
 import { maybeUpdateYtDlp, recoverYtDlp } from "./core/refresh/yt-dlp-updater";
 import { stopExpiredShareLinksNow } from "./core/share-links";
@@ -25,18 +25,6 @@ import {
 import { getDb } from "./db";
 import { schedule } from "./lib/scheduler";
 import { appDataRoot, libraryId, thumbnailCacheRoot } from "./paths";
-
-/**
- * Makes a scheduled job that works on the Library run in the one the window shows when
- * the job starts. A run still going when another Library opens stays in the first, and
- * stops at its closed index. With no Library open, the job runs as it always has.
- */
-export function libraryJob<T>(job: () => Promise<T> | T): () => Promise<void> {
-  return () =>
-    inShownLibrary(async () => {
-      await job();
-    });
-}
 
 export function registerTrashCron() {
   schedule({
