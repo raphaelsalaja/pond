@@ -30,7 +30,9 @@ import {
 } from "../../library-holder";
 import { invalidatePrefs, setPrefs } from "../../prefs";
 import { recordRecentLibrary } from "../../recent-libraries";
+import type { PondReply } from "./app-client";
 import { directRuntime } from "./direct-operations";
+import type { ServerLink } from "./direct-operations";
 import { listLibraries } from "./libraries";
 
 function nativeAvailable(): boolean {
@@ -69,6 +71,10 @@ async function allow(edit: boolean) {
   invalidatePrefs();
 }
 const Preview = z.object({ token: z.string(), libraryId: z.string() });
+
+async function never(): Promise<never> {
+  throw new Error("An edit was passed on to the app.");
+}
 
 async function run(
   runtime: ReturnType<typeof directRuntime>,
@@ -243,7 +249,11 @@ describe.skipIf(!nativeAvailable())("editing a closed Library", () => {
       JSON.stringify({ pid: process.pid, token: "the-app", host: "app" }),
     );
     try {
-      const runtime = directRuntime(closed.libraryId, { waitMs: 50 });
+      /** Only a server is sent an edit: the app is asked through its own socket for the Library it has selected. */
+      const runtime = directRuntime(closed.libraryId, {
+        waitMs: 50,
+        server: { preview: never, run: never },
+      });
       const refusal = await run(runtime, "saves.bulkEdit", {
         ids: ["closed-save"],
         operation: { kind: "rating", rating: 1 },
@@ -256,6 +266,84 @@ describe.skipIf(!nativeAvailable())("editing a closed Library", () => {
     } finally {
       rmSync(holderFile(closed), { force: true });
     }
+  });
+
+  const rate = {
+    operation: "saves.bulkEdit",
+    arguments: {
+      ids: ["closed-save"],
+      operation: { kind: "rating", rating: 1 },
+    },
+  };
+  const held = async (
+    server: ServerLink,
+    call: (runtime: ReturnType<typeof directRuntime>) => Promise<PondReply>,
+  ) => {
+    writeFileSync(
+      holderFile(closed),
+      JSON.stringify({ pid: process.pid, token: "a-server", host: "server" }),
+    );
+    try {
+      return await call(
+        directRuntime(closed.libraryId, { waitMs: 50, server }),
+      );
+    } finally {
+      rmSync(holderFile(closed), { force: true });
+    }
+  };
+
+  describe("while a Pond server keeps the Library", () => {
+    it("passes the edit to that server and returns its answer", async () => {
+      const sent: Array<unknown> = [];
+      const server: ServerLink = {
+        preview: async (libraryId, request) => {
+          sent.push({ libraryId, request });
+          return { ok: true, data: { token: "from-server", libraryId } };
+        },
+        run: async (request) => {
+          sent.push(request);
+          return { ok: true, data: { changed: 1 } };
+        },
+      };
+      expect(await held(server, (runtime) => runtime.preview(rate))).toEqual({
+        ok: true,
+        data: { token: "from-server", libraryId: closed.libraryId },
+      });
+      const run = { ...rate, token: "from-server", expectedCount: 1 };
+      expect(await held(server, (runtime) => runtime.run(run))).toEqual({
+        ok: true,
+        data: { changed: 1 },
+      });
+      expect(sent).toEqual([
+        { libraryId: closed.libraryId, request: rate },
+        run,
+      ]);
+    });
+
+    it("returns the server's refusal for an operation it doesn't offer", async () => {
+      const refusal = {
+        reason: "library_held",
+        error:
+          "A Pond server (process 7) has this Library open and doesn't offer the snooze edit.",
+      };
+      const server: ServerLink = {
+        preview: async () => refusal,
+        run: async () => refusal,
+      };
+      expect(await held(server, (runtime) => runtime.preview(rate))).toEqual(
+        refusal,
+      );
+    });
+
+    it("says the Library is held when no server answers", async () => {
+      const server: ServerLink = {
+        preview: async () => null,
+        run: async () => null,
+      };
+      const reply = await held(server, (runtime) => runtime.preview(rate));
+      expect(reply).toMatchObject({ reason: "library_held" });
+      expect(JSON.stringify(reply)).toMatch(/can't be reached from here/);
+    });
   });
 
   it("asks for a retry while another agent is editing", async () => {

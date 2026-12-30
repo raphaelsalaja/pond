@@ -209,6 +209,9 @@ function registerSearchTools(server: McpServer): void {
         async (libraryId) => {
           const result = await saveInPond(libraryId, capture);
           if (!result) return null;
+          /** A Pond server saves through the Library's requests folder, which it empties as they arrive. */
+          if ("error" in result && result.reason === "library_held")
+            return null;
           if ("error" in result) return jsonResult(result);
           const { id } = z.object({ id: z.string() }).parse(result.data);
           return structuredResult({

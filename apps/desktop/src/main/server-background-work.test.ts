@@ -22,6 +22,7 @@ function deps(overrides: Partial<ServerBackgroundDeps> = {}) {
     startLibraryBackgroundWork: asyncStep("library work"),
     startUpkeep: asyncStep("upkeep"),
     takeQueuedSaves: asyncStep("queued saves"),
+    listenForLocalEdits: asyncStep("local edits"),
     startScheduledFetching: asyncStep("scheduled fetching"),
     ...overrides,
   };
@@ -42,6 +43,7 @@ describe("startServerBackgroundWork", () => {
       "library work",
       "upkeep",
       "queued saves",
+      "local edits",
       "scheduled fetching",
     ]);
   });
@@ -114,5 +116,19 @@ describe("startServerBackgroundWork", () => {
     });
     await startServerBackgroundWork({ fetch: true }, all);
     expect(started).toContain("queue");
+  });
+
+  it("listens for local edits even with --no-fetch, and serves without them when the socket can't open", async () => {
+    const quiet = deps();
+    await startServerBackgroundWork({ fetch: false }, quiet.all);
+    expect(quiet.started).toContain("local edits");
+
+    const { all, started } = deps({
+      listenForLocalEdits: async () => {
+        throw new Error("EADDRINUSE");
+      },
+    });
+    await startServerBackgroundWork({ fetch: true }, all);
+    expect(started).toContain("scheduled fetching");
   });
 });
