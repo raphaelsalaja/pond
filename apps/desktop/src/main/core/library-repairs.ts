@@ -25,6 +25,7 @@ import type {
   LibraryIntegrityRuntime,
   RepairSave,
 } from "./library-integrity";
+import { libraryStillOpen } from "./open-library";
 import { currentLibraryId } from "./prefs-scope";
 import { throwIfAborted } from "./repair-abort";
 import { renderThumbnail } from "./save-thumbnail-file";
@@ -319,7 +320,7 @@ async function repairMetadataWithJournal(row: RepairSave): Promise<void> {
       batchId,
       transactions: [transaction],
       async applyDisk() {
-        if (libraryRoot() !== root) {
+        if (!libraryStillOpen() || libraryRoot() !== root) {
           throw new Error("The active Library changed during repair.");
         }
         const current = db

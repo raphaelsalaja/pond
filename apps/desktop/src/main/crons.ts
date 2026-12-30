@@ -7,7 +7,7 @@ import { isSyncScheduleDue } from "../shared/sync-schedule";
 import { returnDueSnoozes } from "./core/inbox";
 import { emptyTrashOlderThan } from "./core/library-ops";
 import { notificationLog } from "./core/notifications";
-import { libraryJob } from "./core/open-library";
+import { libraryJob, libraryStillOpen } from "./core/open-library";
 import { getPrefs } from "./core/prefs";
 import { maybeUpdateYtDlp, recoverYtDlp } from "./core/refresh/yt-dlp-updater";
 import { stopExpiredShareLinksNow } from "./core/share-links";
@@ -71,7 +71,7 @@ async function sweepThumbnailsNow(): Promise<void> {
   const db = await getDb();
   const rows = await db.select({ id: saves.id }).from(saves);
   /** Save ids from one Library would mark every thumbnail of another as orphaned. */
-  if (libraryId() !== open) return;
+  if (!libraryStillOpen() || libraryId() !== open) return;
   const swept = await sweepThumbnailCache({
     root,
     libraryId: open,

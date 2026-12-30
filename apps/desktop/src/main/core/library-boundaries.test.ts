@@ -20,6 +20,11 @@ import {
   stopLibraryTransfers,
 } from "./library-transfers";
 import { createMutationQueue } from "./mutation-queue";
+import {
+  createLockPassword,
+  currentLibraryKey,
+  lockNotesNow,
+} from "./note-lock/session";
 import { inOpenLibrary, libraryJob } from "./open-library";
 import { reconcileLibrary } from "./scan";
 
@@ -186,6 +191,23 @@ describe.skipIf(!nativeAvailable())(
       resumeLibraryTransfers();
 
       await ended;
+    });
+
+    it("gives no Lock Key to a caller whose Library closed, and leaves the open Library's key alone", async () => {
+      const late = await inOpenLibrary(async () => {
+        await outsideLibrary(async () => {
+          await switchLibrary();
+          await createLockPassword("correct horse battery staple");
+        });
+        return currentLibraryKey();
+      });
+
+      try {
+        expect(late).toBeNull();
+        expect(currentLibraryKey()).not.toBeNull();
+      } finally {
+        lockNotesNow();
+      }
     });
 
     it("runs each queued edit in the Library of whoever queued it", async () => {

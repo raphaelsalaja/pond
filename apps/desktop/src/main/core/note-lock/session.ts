@@ -2,6 +2,7 @@ import log from "electron-log/main.js";
 import type { NoteLockStatus } from "../../../shared/locked-note";
 import { MIN_LOCK_PASSWORD_LENGTH } from "../../../shared/locked-note";
 import { libraryRoot } from "../../paths";
+import { libraryStillOpen } from "../open-library";
 import { NoteLockedError, refuseAgentCall } from "./agent-scope";
 import {
   createLibraryLock,
@@ -54,6 +55,8 @@ function end(): boolean {
 /** The open Library Lock Key, or null. A key opened for another Library is closed, never used. */
 export function currentLibraryKey(): LibraryKey | null {
   if (!session) return null;
+  /** A caller whose own Library has closed gets no key, and leaves the open Library's key alone. */
+  if (!libraryStillOpen()) return null;
   if (session.root !== libraryRoot() || session.key.closed) {
     end();
     emit();

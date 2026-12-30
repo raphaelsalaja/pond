@@ -1,6 +1,7 @@
 import type { ConnectedAccount } from "@pond/schema/db";
 import type { SyncRunEvent } from "@pond/schema/events";
 import { libraryRoot } from "../../paths";
+import { libraryStillOpen } from "../open-library";
 import { setSourceCooldown } from "../pipeline/rate-governor";
 import { noteExistingSave } from "../rules/intake";
 import { patchAccountSync } from "../sync/accounts";
@@ -121,7 +122,7 @@ export async function syncMymind(
       persist,
       importObject: async (object) => {
         signal.throwIfAborted();
-        if (libraryRoot() !== root) {
+        if (!libraryStillOpen() || libraryRoot() !== root) {
           throw new Error("The Library changed. The mymind import stopped.");
         }
         const result = await importMymindObject({
@@ -133,7 +134,7 @@ export async function syncMymind(
           signal,
           beforeWrite: () => {
             signal.throwIfAborted();
-            if (libraryRoot() !== root) {
+            if (!libraryStillOpen() || libraryRoot() !== root) {
               throw new Error(
                 "The Library changed. The mymind import stopped.",
               );

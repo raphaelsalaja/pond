@@ -5,6 +5,7 @@ import { writeTagsBundle } from "./tags-bundle";
 export async function flushPortableMetadata(): Promise<void> {
   const { getDb } = await import("../db");
   const { libraryRoot, saveFile } = await import("../paths");
+  const { libraryStillOpen } = await import("./open-library");
   const { saves, tagGroups, tags } = await import("@pond/schema/db");
   const { and, asc, gt, isNull } = await import("drizzle-orm");
   const { readFile } = await import("node:fs/promises");
@@ -23,7 +24,7 @@ export async function flushPortableMetadata(): Promise<void> {
   }
   let cursor = "";
   while (true) {
-    if (libraryRoot() !== root) {
+    if (!libraryStillOpen() || libraryRoot() !== root) {
       throw new Error("The library changed while preparing its metadata.");
     }
     const rows = await db
