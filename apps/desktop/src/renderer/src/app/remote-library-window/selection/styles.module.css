@@ -25,9 +25,9 @@
 
 .row {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--ds-space-sm);
   align-items: center;
-  justify-content: space-between;
 }
 
 .section {
