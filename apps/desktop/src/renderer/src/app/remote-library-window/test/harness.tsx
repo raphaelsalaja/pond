@@ -238,14 +238,16 @@ export function fakeApi() {
       const known = new Set([...stored, ...trash].map((save) => save.id));
       for (const save of changed) {
         if (input.kind === "tags") {
-          save.tags = [...new Set([...save.tags, ...(input.add ?? [])])];
+          save.tags = [...new Set([...save.tags, ...(input.add ?? [])])].filter(
+            (tag) => !input.remove?.includes(tag),
+          );
         }
         if (input.kind === "rating") save.rating = input.rating || null;
         if (input.kind === "favorite") save.favorite = input.favorite;
         if (input.kind === "folders") {
           save.folderIds = [
             ...new Set([...save.folderIds, ...(input.add ?? [])]),
-          ];
+          ].filter((id) => !input.remove?.includes(id));
         }
         if (input.kind === "trash") {
           stored.splice(stored.indexOf(save), 1);

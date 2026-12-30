@@ -452,12 +452,37 @@ describe.skipIf(!nativeSqliteAvailable())("remote Library client", () => {
       }),
     ).toEqual({ changed: 0, ids: [], missing: 1 });
 
+    /** Removing takes the tag, and then the folder, off every Save named and leaves their other tags. */
+    const kept = (await both()).map((save) =>
+      save.tags.filter((tag) => tag !== "pair"),
+    );
     await client.editMany(libraryId, {
       kind: "tags",
       ids,
       add: [],
       remove: ["pair"],
     });
+    expect((await both()).map((save) => save.tags)).toEqual(kept);
+    const shelf = await client.createFolder(libraryId, "Shelf");
+    await client.editMany(libraryId, {
+      kind: "folders",
+      ids,
+      add: [shelf.id],
+      remove: [],
+    });
+    for (const save of await both()) {
+      expect(save.folderIds).toContain(shelf.id);
+    }
+    await client.editMany(libraryId, {
+      kind: "folders",
+      ids,
+      add: [],
+      remove: [shelf.id],
+    });
+    for (const save of await both()) {
+      expect(save.folderIds).not.toContain(shelf.id);
+    }
+    await client.organize(libraryId, { kind: "folder.delete", id: shelf.id });
     await client.editMany(libraryId, { kind: "rating", ids, rating: 0 });
     await client.editMany(libraryId, {
       kind: "favorite",
