@@ -283,6 +283,9 @@ async function inPageBookmarks(
       const u = new URL(url);
       if (u.hostname === "pbs.twimg.com") {
         u.searchParams.set("name", "orig");
+        if (u.searchParams.get("format") === "webp") {
+          u.searchParams.set("format", "jpg");
+        }
         return u.toString();
       }
     } catch {

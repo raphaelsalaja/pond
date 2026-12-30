@@ -15,11 +15,15 @@ export function inPageTwitterNormalize() {
     return parts[0]?.u;
   }
 
+  /** X serves an original only in the format it was uploaded in, never as WebP, so a WebP link asks for the JPEG. */
   function upgradeTwimgUrl(url: string): string {
     try {
       const u = new URL(url);
       if (u.hostname === "pbs.twimg.com") {
         u.searchParams.set("name", "orig");
+        if (u.searchParams.get("format") === "webp") {
+          u.searchParams.set("format", "jpg");
+        }
         return u.toString();
       }
     } catch {
