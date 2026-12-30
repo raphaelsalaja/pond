@@ -5,13 +5,32 @@ import type { PondOperation } from "./core/agent/operations";
 import { queryOperationAccess } from "./ipc/queries/agent-operation-access";
 import { agentOperationsForQueries } from "./ipc/queries/agent-operations";
 import { foldersQueries } from "./ipc/queries/folders";
+import { savedViewsQueries } from "./ipc/queries/saved-views";
+import { tagGroupsQueries } from "./ipc/queries/tag-groups";
+import { tagsQueries } from "./ipc/queries/tags";
 
 /**
  * Every operation a Pond server answers at `/api/v2/operations`, named one by one. A server
  * never registers the app's whole list: that holds settings, other Libraries and permanent deletes.
+ * None of these deletes a Save or a file for good. `folders.delete` does remove the folder, its
+ * subfolders and their rules for good; its Saves stay, or go to Trash when `trashContainedSaves` is true.
  */
 export const SERVER_OPERATIONS = [
   "folders.create",
+  "folders.rename",
+  "folders.delete",
+  "tags.rename",
+  "tags.merge",
+  "tags.delete",
+  "tagGroups.list",
+  "tagGroups.create",
+  "tagGroups.rename",
+  "tagGroups.delete",
+  "tagGroups.addTags",
+  "tagGroups.removeTag",
+  "savedViews.create",
+  "savedViews.rename",
+  "savedViews.delete",
 ] as const satisfies ReadonlyArray<QueryName>;
 
 /** The parts of a Library a client may organize through a server. */
@@ -51,7 +70,14 @@ export function serverOperations(
 /** Gives the server's `/api/v2/operations` its short list. Nothing else registers operations in server mode. */
 export function registerServerOperations(): void {
   registerPondOperations({
-    operations: serverOperations(agentOperationsForQueries(foldersQueries)),
+    operations: serverOperations(
+      agentOperationsForQueries({
+        ...foldersQueries,
+        ...tagsQueries,
+        ...tagGroupsQueries,
+        ...savedViewsQueries,
+      }),
+    ),
     libraryId: activeLibraryId,
   });
 }

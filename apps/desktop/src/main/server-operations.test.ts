@@ -18,7 +18,7 @@ function operation(name: string): PondOperation {
 }
 
 describe("server operations", () => {
-  it("offers only operations that organize a Library and can be undone", () => {
+  it("offers only operations that organize a Library and delete no Save or file for good", () => {
     expect(SERVER_OPERATIONS.length).toBeGreaterThan(0);
     for (const name of SERVER_OPERATIONS) {
       expect(serverOperationRefusal(name)).toBeNull();
@@ -45,7 +45,9 @@ describe("server operations", () => {
 
   it("leaves out everything the list doesn't name", () => {
     const picked = serverOperations(
-      ["folders.create", "folders.delete", "settings.setPrefs"].map(operation),
+      ["folders.create", "folders.createBatch", "settings.setPrefs"].map(
+        operation,
+      ),
     );
     expect(picked.map((entry) => entry.name)).toEqual(["folders.create"]);
   });

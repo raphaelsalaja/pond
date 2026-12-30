@@ -69,6 +69,16 @@
   border-top: var(--ds-border-width) solid var(--ds-border-subtle);
 }
 
+.sidebar {
+  display: flex;
+  flex: 0 0 220px;
+  flex-direction: column;
+  gap: var(--ds-space-xl);
+  padding: var(--ds-space-xl) var(--ds-space-lg);
+  overflow-y: auto;
+  border-right: var(--ds-border-width) solid var(--ds-border-subtle);
+}
+
 .list {
   flex: 1;
   min-width: 0;
@@ -240,4 +250,36 @@
 /* The panel scrolls, so nothing in it gives up height when the controls outgrow the window. */
 .details > * {
   flex-shrink: 0;
+}
+
+.all {
+  display: block;
+  padding: 0;
+  font: inherit;
+  font-size: var(--ds-text-small);
+  line-height: var(--ds-leading-small);
+  color: var(--ds-foreground-primary);
+  text-align: start;
+  cursor: default;
+  background: none;
+  border: 0;
+  border-radius: var(--ds-radius-sm);
+}
+
+.all:focus-visible {
+  outline: 2px solid var(--ds-foreground-primary);
+  outline-offset: 2px;
+}
+
+.all[aria-pressed="true"] {
+  font-weight: var(--ds-weight-semibold);
+}
+
+.limit {
+  padding: var(--ds-space-2xl) 0;
+  margin: 0;
+  font-size: var(--ds-text-small);
+  line-height: var(--ds-leading-small);
+  color: var(--ds-foreground-secondary);
+  text-align: center;
 }
