@@ -249,6 +249,8 @@ export function createRemoteSession({
       views: (await remote.views()).map((view) => ({
         id: view.id,
         name: view.name,
+        query: view.query,
+        grouped: view.parentId !== null,
       })),
     }));
   }

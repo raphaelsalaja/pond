@@ -1224,6 +1224,9 @@ export function RemoteLibrary({
           <SmartFolders
             api={api}
             views={views}
+            folders={folders}
+            tags={tags}
+            groups={groups}
             selected={scope}
             onSelect={open}
             onChanged={reloadAfterChange}

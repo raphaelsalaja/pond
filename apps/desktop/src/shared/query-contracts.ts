@@ -269,6 +269,7 @@ export interface QueryInputs
     id: string;
     patch: Partial<Omit<SavedViewInput, "kind">> & { sortOrder?: number };
   };
+  "savedViews.setRules": { id: string; query: Query };
   "savedViews.delete": IdInput;
   "savedViews.reorder": IdsInput;
   "folders.create": {
@@ -608,6 +609,7 @@ export interface QueryResults
   "savedViews.rename": OkResult;
   "savedViews.renameBatch": OkResult<{ renamed: number }>;
   "savedViews.update": OkResult;
+  "savedViews.setRules": OkResult;
   "savedViews.delete": OkResult;
   "savedViews.reorder": OkResult;
   "folders.list": Array<Folder>;

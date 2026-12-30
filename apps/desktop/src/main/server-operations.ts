@@ -34,6 +34,7 @@ export const SERVER_OPERATIONS = [
   "tagGroups.removeTag",
   "savedViews.create",
   "savedViews.rename",
+  "savedViews.setRules",
   "savedViews.delete",
 ] as const satisfies ReadonlyArray<QueryName>;
 
