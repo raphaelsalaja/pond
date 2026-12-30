@@ -7,6 +7,7 @@ import { basename, dirname } from "node:path";
 import type { JsonValue } from "@pond/schema/json";
 import type { NativeMessage, NativeResponse } from "@pond/schema/native";
 import log from "electron-log/main.js";
+import { outsideLibrary } from "../database/guest";
 import { labelWork } from "../lib/main-thread-work";
 import { createFrameReader, encodeReplyFrame } from "./frame";
 import { nativeSocketPath } from "./paths";
@@ -142,7 +143,8 @@ export async function startNativeServer(
   const server = createServer((socket) => {
     sockets.add(socket);
     socket.once("close", () => sockets.delete(socket));
-    handleConn(socket, dispatch);
+    /** A connection starts in no Library, wherever the socket was opened from. */
+    outsideLibrary(() => handleConn(socket, dispatch));
   });
   openSockets.set(server, sockets);
   await new Promise<void>((resolve, reject) => {
