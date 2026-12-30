@@ -408,7 +408,14 @@ describe("remote Library session tag edits", () => {
 
     expect(await remote.views()).toEqual({
       ok: true,
-      views: [{ id: "view-1", name: "Picks" }],
+      views: [
+        {
+          id: "view-1",
+          name: "Picks",
+          query: { combinator: "and", rules: [] },
+          grouped: false,
+        },
+      ],
     });
     expect(await remote.browse({ kind: "view", id: "view-1" })).toEqual({
       ok: true,

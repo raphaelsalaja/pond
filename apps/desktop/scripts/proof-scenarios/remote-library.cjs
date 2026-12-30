@@ -304,7 +304,7 @@ exports.run = async (ctx) => {
   await pick("Actions for tag to sort", "Convert to Group");
   await ctx.waitFor('[role="alertdialog"]', 10_000, on);
   await ctx.wait(400);
-  await ctx.shot("07-convert-to-group", on);
+  await ctx.shot("08-convert-to-group", on);
   await ctx.eval(
     `[...document.querySelectorAll('[role="alertdialog"] button')].find((entry) => entry.textContent.trim() === "Convert").click()`,
     on,
@@ -328,7 +328,7 @@ exports.run = async (ctx) => {
   await pickOpen("Sources");
   await ctx.waitFor('[role="alertdialog"]', 10_000, on);
   await ctx.wait(400);
-  await ctx.shot("07-merge-groups", on);
+  await ctx.shot("09-merge-groups", on);
   await ctx.eval(
     `[...document.querySelectorAll('[role="alertdialog"] button')].find((entry) => entry.textContent.trim() === "Merge").click()`,
     on,
@@ -347,7 +347,7 @@ exports.run = async (ctx) => {
     10_000,
   );
   await ctx.wait(400);
-  await ctx.shot("07-tags", on);
+  await ctx.shot("10-tags", on);
   /** Merging offers the other tags only, then asks, saying it can't be undone here. */
   await pick("Actions for tag docks", "Merge Into");
   await ctx.waitFor(
@@ -364,7 +364,7 @@ exports.run = async (ctx) => {
   );
   await ctx.waitFor('[role="alertdialog"]', 10_000, on);
   await ctx.wait(400);
-  await ctx.shot("07-merge-tag", on);
+  await ctx.shot("11-merge-tag", on);
   await ctx.eval(
     `[...document.querySelectorAll('[role="alertdialog"] button')].find((entry) => entry.textContent.trim() === "Cancel").click()`,
     on,
@@ -376,7 +376,7 @@ exports.run = async (ctx) => {
   await pick("Actions for tag docks", "Remove Tag");
   await ctx.waitFor('[role="alertdialog"]', 10_000, on);
   await ctx.wait(400);
-  await ctx.shot("08-remove-tag", on);
+  await ctx.shot("12-remove-tag", on);
   await ctx.eval(
     `[...document.querySelectorAll('[role="alertdialog"] button')].find((entry) => entry.textContent.trim() === "Remove").click()`,
     on,
@@ -422,7 +422,7 @@ exports.run = async (ctx) => {
     10_000,
   );
   await ctx.wait(400);
-  await ctx.shot("09-organized", on);
+  await ctx.shot("13-organized", on);
 
   /** Rename the Save: the dialog starts from its name, and the server stores the new one. */
   const renameSave = () =>
@@ -433,7 +433,7 @@ exports.run = async (ctx) => {
   await renameSave();
   await ctx.waitFor('[role="dialog"] input', 10_000, on);
   await ctx.wait(400);
-  await ctx.shot("09-rename-save", on);
+  await ctx.shot("14-rename-save", on);
   await reply("Cover reference", "Rename");
   await ctx.waitFor(
     async () => (await tagged()).title === "Cover reference",
@@ -448,7 +448,7 @@ exports.run = async (ctx) => {
     10_000,
   );
   await ctx.wait(400);
-  await ctx.shot("09-save-renamed", on);
+  await ctx.shot("15-save-renamed", on);
 
   const { id } = await tagged();
   await ctx.eval(
@@ -461,7 +461,7 @@ exports.run = async (ctx) => {
   );
   await ctx.waitFor('[role="status"] button', 10_000, on);
   await ctx.wait(400);
-  await ctx.shot("10-trashed", on);
+  await ctx.shot("16-trashed", on);
 
   await ctx.eval(
     `document.querySelector('[role="status"] button').click()`,
@@ -489,7 +489,7 @@ exports.run = async (ctx) => {
     on,
   );
   await ctx.wait(400);
-  await ctx.shot("11-changed-elsewhere", on);
+  await ctx.shot("17-changed-elsewhere", on);
 
   await ctx.eval(
     `(() => {
@@ -509,7 +509,7 @@ exports.run = async (ctx) => {
     20_000,
   );
   await ctx.wait(600);
-  await ctx.shot("12-saved", on);
+  await ctx.shot("18-saved", on);
 
   /** A Smart Folder made from a folder, then opened: the list shows what the server says is in it. */
   await pick("Actions for Moodboard", "New Smart Folder");
@@ -537,7 +537,97 @@ exports.run = async (ctx) => {
     10_000,
   );
   await ctx.wait(600);
-  await ctx.shot("13-smart-folder", on);
+  await ctx.shot("19-smart-folder", on);
+
+  /** A Smart Folder made from rules, with the rule editor the Library window uses. */
+  const OPEN_DIALOG = '[role="dialog"]:not([data-closed])';
+  const fillRule = (selector, value) =>
+    ctx.eval(
+      `(() => {
+        const input = document.querySelector(${JSON.stringify(`${OPEN_DIALOG} ${selector}`)});
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, ${JSON.stringify(value)});
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      })()`,
+      on,
+    );
+  const confirmRules = (label) =>
+    ctx.eval(
+      `[...document.querySelectorAll(${JSON.stringify(`${OPEN_DIALOG} button`)})].find((entry) => entry.textContent.trim() === "${label}").click()`,
+      on,
+    );
+  const rulesOf = async (name) =>
+    JSON.stringify(
+      (await serverViews(port)).find((view) => view.name === name)?.query ??
+        null,
+    );
+  const showsSaves = (count) =>
+    ctx.waitFor(
+      () =>
+        ctx.eval(
+          `document.querySelectorAll('ul[aria-label="Saves"] li').length === ${count} && !document.querySelector(${JSON.stringify(OPEN_DIALOG)})`,
+          on,
+        ),
+      10_000,
+    );
+  await ctx.eval(
+    `[...document.querySelectorAll('nav[aria-label="Smart Folders"] button')].find((entry) => entry.textContent.trim() === "New Smart Folder").click()`,
+    on,
+  );
+  await ctx.waitFor(
+    `${OPEN_DIALOG} input[aria-label="Name Value"]`,
+    10_000,
+    on,
+  );
+  await fillRule("input:not([aria-label])", "Green");
+  await fillRule('input[aria-label="Name Value"]', "moss");
+  await ctx.wait(500);
+  await ctx.shot("20-new-smart-folder", on);
+  await confirmRules("Create");
+  await ctx.waitFor(
+    async () => (await rulesOf("Green")).includes('"moss"'),
+    10_000,
+  );
+  await ctx.waitFor(
+    () =>
+      ctx.eval(
+        `[...document.querySelectorAll('nav[aria-label="Smart Folders"] button[aria-pressed]')].some((entry) => entry.textContent.trim() === "Green")`,
+        on,
+      ),
+    10_000,
+  );
+  await ctx.eval(
+    `[...document.querySelectorAll('nav[aria-label="Smart Folders"] button[aria-pressed]')].find((entry) => entry.textContent.trim() === "Green").click()`,
+    on,
+  );
+  await showsSaves(1);
+
+  /** Edit its rules: the list follows what the server now says matches. */
+  await pick("Actions for Smart Folder Green", "Edit Rules");
+  await ctx.waitFor(
+    `${OPEN_DIALOG} input[aria-label="Name Value"]`,
+    10_000,
+    on,
+  );
+  await fillRule('input[aria-label="Name Value"]', "o");
+  await ctx.wait(500);
+  await ctx.shot("21-edit-rules", on);
+  await confirmRules("Save");
+  await ctx.waitFor(
+    async () => (await rulesOf("Green")).includes('"value":"o"'),
+    10_000,
+  );
+  const withO = (await serverSavesList(port)).filter((save) =>
+    (save.title ?? "").toLowerCase().includes("o"),
+  ).length;
+  await showsSaves(withO);
+  await ctx.wait(600);
+  await ctx.shot("22-rules-edited", on);
+  /** Back to the folder's Smart Folder, where the next steps select Saves. */
+  await ctx.eval(
+    `[...document.querySelectorAll('nav[aria-label="Smart Folders"] button[aria-pressed]')].find((entry) => entry.textContent.trim() === "Mood").click()`,
+    on,
+  );
+  await showsSaves(inMoodboard);
 
   /** Several Saves selected with Shift, then tagged in one edit. */
   const clickCard = (index, shiftKey) =>
@@ -569,7 +659,7 @@ exports.run = async (ctx) => {
     10_000,
   );
   await ctx.wait(600);
-  await ctx.shot("14-selection", on);
+  await ctx.shot("23-selection", on);
 
   const pressNamed = (name) =>
     ctx.eval(
@@ -586,7 +676,7 @@ exports.run = async (ctx) => {
   );
   await ctx.waitFor(says("This can't be undone from this window."), 10_000);
   await ctx.wait(600);
-  await ctx.shot("15-remove-from-selection", on);
+  await ctx.shot("24-remove-from-selection", on);
   await ctx.eval(
     `[...document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button')].find((element) => element.textContent.trim() === "Remove").click()`,
     on,
@@ -612,7 +702,7 @@ exports.run = async (ctx) => {
     10_000,
   );
   await ctx.wait(600);
-  await ctx.shot("16-select-all", on);
+  await ctx.shot("25-select-all", on);
   await clickCard(0, false);
   await clickCard(2, true);
   await ctx.waitFor(says("3 Saves Selected"), 10_000);
@@ -632,7 +722,7 @@ exports.run = async (ctx) => {
   await clickCard(0, false);
   await ctx.waitFor(says("In Trash on the server."), 10_000);
   await ctx.wait(600);
-  await ctx.shot("17-trash", on);
+  await ctx.shot("26-trash", on);
   await pressNamed("Restore from Trash");
   await ctx.waitFor(says("1 Save is back in the Library."), 10_000);
   await ctx.waitFor(
@@ -654,7 +744,7 @@ exports.run = async (ctx) => {
     10_000,
   );
   await ctx.wait(400);
-  await ctx.shot("16-move-folder-to", on);
+  await ctx.shot("27-move-folder-to", on);
   await ctx.eval(
     `[...document.querySelectorAll('[role="menuitem"]')].find((entry) => entry.textContent.trim() === "Moodboard").click()`,
     on,
@@ -674,5 +764,5 @@ exports.run = async (ctx) => {
     return now.indexOf("Archive") === before.indexOf("Archive") - 1;
   }, 10_000);
   await ctx.wait(600);
-  await ctx.shot("17-folder-moved", on);
+  await ctx.shot("28-folder-moved", on);
 };
