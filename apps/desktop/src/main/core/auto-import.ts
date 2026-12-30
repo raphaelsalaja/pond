@@ -1,15 +1,19 @@
 import { shell } from "electron";
 import log from "electron-log/main.js";
+import { libraryScope } from "../database/guest";
 import { libraryRoot } from "../paths";
 import { claimLoggedImports } from "./auto-import-owners";
 import { createAutoImport } from "./auto-import-runtime";
 import { emitFeedback } from "./feedback";
 import { createManualSave } from "./manual-import";
+import { inShownLibrary, libraryStillOpen } from "./open-library";
 import { getPrefs, setPrefs } from "./prefs";
 import { remoteFolderClient } from "./remote-folders";
 
 const autoImport = createAutoImport({
   libraryRoot,
+  scope: libraryScope,
+  stillOpen: libraryStillOpen,
   async readFolders() {
     return (await getPrefs()).autoImport.folders;
   },
@@ -29,13 +33,16 @@ const autoImport = createAutoImport({
   remoteClient: remoteFolderClient,
 });
 
-export async function startAutoImport(): Promise<void> {
-  await autoImport.start();
-  try {
-    await claimLoggedImports((await autoImport.status()).folders);
-  } catch (error) {
-    log.warn("[pond auto-import] owning earlier imports failed", error);
-  }
+/** Asked for at launch and after a Library opens, from outside it: the watching is for the Library shown then. */
+export function startAutoImport(): Promise<void> {
+  return inShownLibrary(async () => {
+    await autoImport.start();
+    try {
+      await claimLoggedImports((await autoImport.status()).folders);
+    } catch (error) {
+      log.warn("[pond auto-import] owning earlier imports failed", error);
+    }
+  });
 }
 
 export const stopAutoImport = autoImport.stop;
