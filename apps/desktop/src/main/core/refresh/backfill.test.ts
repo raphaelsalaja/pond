@@ -62,6 +62,33 @@ describe.skipIf(!nativeSqliteAvailable())("the refresh backfill", () => {
     expect(new Set(refreshed).size).toBe(GLOBAL_POOL_CAP + 3);
   });
 
+  it("lets other work run between batches of a long backfill", async () => {
+    const total = GLOBAL_POOL_CAP * 40;
+    const library = libraryWith(total);
+    let refreshed = 0;
+    const last = Promise.withResolvers<void>();
+
+    await startRefreshBackfill(
+      {},
+      {
+        getDb: async () => library.db,
+        /** Answers without waiting on anything, as queueing a Save again does. */
+        refreshSave: async () => {
+          refreshed += 1;
+          if (refreshed === total) last.resolve();
+          return { ok: true, method: "metadata" };
+        },
+      },
+    );
+    /** Anything else the app has to do, such as answering a window. */
+    await nextTurn();
+    const refreshedWhenOtherWorkRan = refreshed;
+    await last.promise;
+
+    expect(refreshedWhenOtherWorkRan).toBeLessThanOrEqual(GLOBAL_POOL_CAP * 2);
+    expect(refreshed).toBe(total);
+  });
+
   it("stops once its Library has closed, and refreshes no more Saves", async () => {
     const library = libraryWith(GLOBAL_POOL_CAP + 3);
     const refreshed: Array<string> = [];

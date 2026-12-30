@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 import type { Source } from "@pond/schema/db";
 import { saves } from "@pond/schema/db";
 import { and, asc, eq, isNull, or } from "drizzle-orm";
@@ -126,6 +127,11 @@ async function runWorker(
   let current = 0;
 
   for (let i = 0; i < ids.length; i += GLOBAL_POOL_CAP) {
+    /**
+     * Queueing a Save again waits on nothing, so without this the whole Library is one stretch
+     * of work and the app answers nothing until the last Save: 4.5 s at 3,000 Saves.
+     */
+    if (i > 0) await nextTurn();
     if (stopped()) break;
     const batch = ids.slice(i, i + GLOBAL_POOL_CAP);
     const outcomes = await Promise.all(
