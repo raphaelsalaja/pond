@@ -1,6 +1,7 @@
 /** Background work bound to the open Library. Launch starts it once; a Library switch stops it and starts it again. */
 import log from "electron-log/main.js";
 import { registerSyncActionListener } from "./core/executor";
+import { currentLibrary, inOpenLibrary } from "./core/open-library";
 import { UNBOUND_LIBRARY_ID } from "./lib/library-id";
 import { labelWork } from "./lib/main-thread-work";
 import { libraryId, libraryRoot } from "./paths";
@@ -37,7 +38,18 @@ export function watchLibraryFolder(): void {
   }
 }
 
-export async function startLibraryBackgroundWork(): Promise<void> {
+/**
+ * Starts the open Library's background work inside that Library. Everything it starts, and
+ * all that work awaits or schedules, keeps this Library: a step that outlives a switch
+ * finds its own index closed and stops, and never reaches the Library that opens next.
+ */
+export function startLibraryBackgroundWork(
+  work: () => Promise<void> = startInLibrary,
+): Promise<void> {
+  return inOpenLibrary(work);
+}
+
+async function startInLibrary(): Promise<void> {
   const current = generation;
   const live = () => current === generation;
   const [
@@ -206,7 +218,6 @@ export async function startLibraryBackgroundWork(): Promise<void> {
     .catch((cause: unknown) => log.warn("[pond] rules failed to start", cause));
   void labelWork("enrichment sidecar backfill", async () => {
     /** The Library is read once, here: the backfill stays with it. */
-    const { currentLibrary } = await import("./core/open-library");
     await enrichmentModule.backfillEnrichmentSidecars(await currentLibrary());
   }).catch((cause: unknown) =>
     log.warn("[pond] enrichment sidecar backfill failed", cause),
