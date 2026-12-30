@@ -83,6 +83,27 @@ async function interruptedLibrary() {
 }
 
 describe("durable capture queue", () => {
+  it("leaves a job for later when its Library closed before the job ran", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pond-capture-test-"));
+    roots.push(root);
+    const processed: Array<string> = [];
+    const queue = createCaptureQueue({
+      root: () => root,
+      stillOpen: () => false,
+      process: async (_item, _meta, id) => {
+        processed.push(id);
+        return { id };
+      },
+      transfer: async (operation) => operation(),
+    });
+
+    await queue.accept(draft());
+    await queue.idle();
+
+    expect(processed).toEqual([]);
+    expect((await queue.status("capture-1")).state).toBe("accepted");
+  });
+
   it("persists acceptance and resumes only the unfinished item after failure", async () => {
     const calls: Array<string> = [];
     let fail = true;

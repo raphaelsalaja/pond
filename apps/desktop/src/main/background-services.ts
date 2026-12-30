@@ -26,7 +26,7 @@ import { syncLibraryRootMetadata } from "./core/library-ops";
 import { stopLibraryTransfers } from "./core/library-transfers";
 import { startNoteLockSession } from "./core/note-lock/auto-lock";
 import { sweepLockedNotes } from "./core/note-lock/lock-note";
-import { inOpenLibrary } from "./core/open-library";
+import { inOpenLibrary, inShownLibrary } from "./core/open-library";
 import { flushGovernor } from "./core/pipeline/rate-governor";
 import {
   releaseReconcilerForQuit,
@@ -113,11 +113,10 @@ export async function startBackgroundServices(
     log.warn("[pond] locked Note sweep failed", cause),
   );
   await startScheduledFetching();
-  void captures
-    .recover()
-    .catch((cause: unknown) =>
-      log.warn("[pond] capture recovery failed", cause),
-    );
+  /** A capture left unfinished belongs to the Library it was accepted in, and resumes there. */
+  void inOpenLibrary(() => captures.recover()).catch((cause: unknown) =>
+    log.warn("[pond] capture recovery failed", cause),
+  );
   /** Saves the browser extension sent while Pond was closed. */
   takeQueuedSaves(queuedSavesPath());
   /** Safari's handler can only write inside the App Group container, which `startNativeServers` has asked for by now. */
@@ -141,9 +140,12 @@ export async function startBackgroundServices(
 }
 
 function takeQueuedSaves(folder: string): void {
-  void watchQueuedSaves(folder, async (draft) => {
-    await captures.accept(draft);
-  })
+  void watchQueuedSaves(folder, (draft) =>
+    /** A queued Save is for the Library the window shows, and stays in it while it is captured. */
+    inShownLibrary(async () => {
+      await captures.accept(draft);
+    }),
+  )
     .then((stop) => {
       stopQueuedSaves.push(stop);
     })

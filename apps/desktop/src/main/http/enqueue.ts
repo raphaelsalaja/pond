@@ -3,7 +3,9 @@ import { enqueueRequestSchema } from "@pond/schema/ingest";
 import { eq } from "drizzle-orm";
 import log from "electron-log/main.js";
 import type { Context } from "hono";
+import type { z } from "zod";
 import { addSavesToFolder } from "../core/folders";
+import { inShownLibrary } from "../core/open-library";
 import { UnsupportedError } from "../core/pipeline/extractors/errors";
 import { setSaveTags } from "../core/tags";
 import { getDb } from "../db";
@@ -43,48 +45,57 @@ export function createEnqueueHandler(
       return invalidRequest(c, parsed.error);
     }
 
-    try {
-      const cookies = parsed.data.cookies;
-      const options: EnqueueOptions = {};
-      if (parsed.data.trigger) options.trigger = parsed.data.trigger;
-      if (cookies && cookies.length > 0) options.cookies = cookies;
-      const result = await deps.enqueue(parsed.data.url, options);
-      if (parsed.data.tags?.length) {
-        const [row] = await (
-          await deps.getDb()
-        )
-          .select({ tags: saves.tags })
-          .from(saves)
-          .where(eq(saves.id, result.id))
-          .limit(1);
-        await deps.setSaveTags(result.id, [
-          ...(row?.tags ?? []),
-          ...parsed.data.tags,
-        ]);
-      }
-      if (parsed.data.folderId) {
-        await deps.addSavesToFolder(parsed.data.folderId, [result.id]);
-      }
+    /** This route saves into the Library this process shows. */
+    return inShownLibrary(() => saveInto(c, parsed.data, deps));
+  };
+}
+
+async function saveInto(
+  c: Context,
+  request: z.infer<typeof enqueueRequestSchema>,
+  deps: EnqueueDependencies,
+): Promise<Response> {
+  try {
+    const cookies = request.cookies;
+    const options: EnqueueOptions = {};
+    if (request.trigger) options.trigger = request.trigger;
+    if (cookies && cookies.length > 0) options.cookies = cookies;
+    const result = await deps.enqueue(request.url, options);
+    if (request.tags?.length) {
       const [row] = await (
         await deps.getDb()
       )
-        .select({ status: saves.status })
+        .select({ tags: saves.tags })
         .from(saves)
         .where(eq(saves.id, result.id))
         .limit(1);
-      return c.json({
-        status: "success",
-        data: { ...result, status: row?.status ?? "ingesting" },
-      });
-    } catch (error) {
-      if (error instanceof UnsupportedError) {
-        return apiError(
-          c,
-          "unsupported_url",
-          "Pond can't save from this link yet.",
-        );
-      }
-      throw error;
+      await deps.setSaveTags(result.id, [
+        ...(row?.tags ?? []),
+        ...request.tags,
+      ]);
     }
-  };
+    if (request.folderId) {
+      await deps.addSavesToFolder(request.folderId, [result.id]);
+    }
+    const [row] = await (
+      await deps.getDb()
+    )
+      .select({ status: saves.status })
+      .from(saves)
+      .where(eq(saves.id, result.id))
+      .limit(1);
+    return c.json({
+      status: "success",
+      data: { ...result, status: row?.status ?? "ingesting" },
+    });
+  } catch (error) {
+    if (error instanceof UnsupportedError) {
+      return apiError(
+        c,
+        "unsupported_url",
+        "Pond can't save from this link yet.",
+      );
+    }
+    throw error;
+  }
 }

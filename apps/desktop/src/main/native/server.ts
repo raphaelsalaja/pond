@@ -7,6 +7,7 @@ import { basename, dirname } from "node:path";
 import type { JsonValue } from "@pond/schema/json";
 import type { NativeMessage, NativeResponse } from "@pond/schema/native";
 import log from "electron-log/main.js";
+import { inShownLibrary } from "../core/open-library";
 import { outsideLibrary } from "../database/guest";
 import { labelWork } from "../lib/main-thread-work";
 import { createFrameReader, encodeReplyFrame } from "./frame";
@@ -55,7 +56,10 @@ function handleConn(socket: Socket, dispatch: NativeDispatch): void {
       return;
     }
     settled = true;
-    void labelWork("native-host", () => dispatch(decoded.value)).then(
+    /** A frame is a request for the Library this process shows, so it runs in that Library and stays in it. */
+    void labelWork("native-host", () =>
+      inShownLibrary(() => dispatch(decoded.value)),
+    ).then(
       (res) => writeFrame(socket, res),
       (cause: unknown) => {
         log.error("[pond native] handler threw", cause);
