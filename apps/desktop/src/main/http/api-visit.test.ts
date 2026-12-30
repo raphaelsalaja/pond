@@ -21,6 +21,7 @@ import { executeBatch } from "../core/executor";
 import { libraryHandle, readLibrary } from "../core/library-handle";
 import type { LibraryHandle } from "../core/library-handle";
 import { holderFile, holdLibrary, readHolder } from "../core/library-holder";
+import { inOpenLibrary } from "../core/open-library";
 import { invalidatePrefs, setPrefs } from "../core/prefs";
 import { currentLibraryId } from "../core/prefs-scope";
 import {
@@ -28,7 +29,7 @@ import {
   removeRecentLibrary,
 } from "../core/recent-libraries";
 import { canUndo } from "../core/undo";
-import { closeDb, getDb, setLibraryHost } from "../db";
+import { closeDb, openLibrary, setLibraryHost } from "../db";
 import { agentOperationsForQueries } from "../ipc/queries/agent-operations";
 import { bulkQueries } from "../ipc/queries/bulk";
 import { settingsQueries } from "../ipc/queries/settings";
@@ -222,7 +223,7 @@ describe.skipIf(!nativeAvailable())(
       invalidatePaths();
       resolvePaths(join(root, "Open.pond"), appData);
       setLibraryHost("app");
-      await executeBatch([create("open-save")]);
+      await inOpenLibrary(() => executeBatch([create("open-save")]));
       recordRecentLibrary(
         join(appData, "recent-libraries.json"),
         closed.paths.libraryRoot,
@@ -264,7 +265,7 @@ describe.skipIf(!nativeAvailable())(
       expect(readHolder(holderFile(closed.paths))).toBeNull();
       /** The open Library is still the one this process answers for. */
       expect(resolvePaths().libraryId).not.toBe(closed.id);
-      await getDb();
+      await openLibrary();
     });
 
     it("moves a Save to the Trash there and rates it", async () => {

@@ -38,6 +38,7 @@ import {
   retakeLostLibrary,
   setLibraryHost,
   shownLibrary,
+  UnplacedLibraryReadError,
   unplacedLibraryReads,
 } from "./lifecycle";
 
@@ -364,7 +365,7 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
 
   it("holds the Library while the app has it open and lets go on close", async () => {
     setLibraryHost("app");
-    await getDb();
+    await openLibrary();
     const file = holderFile(resolvePaths());
     expect(readHolder(file)).toMatchObject({ pid: process.pid, host: "app" });
     closeDb();
@@ -373,7 +374,7 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
 
   it("closes the index before it lets go of the Library", async () => {
     setLibraryHost("app");
-    const { $raw: sqlite } = await getDb();
+    const { $raw: sqlite } = (await openLibrary()).db;
     const file = holderFile(resolvePaths());
     const close = sqlite.close.bind(sqlite);
     let heldAtClose: boolean | undefined;
@@ -391,7 +392,7 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
 
   it("lets go when the app quits without closing the Library", async () => {
     setLibraryHost("app");
-    await getDb();
+    await openLibrary();
     const file = holderFile(resolvePaths());
     expect(readHolder(file)).not.toBeNull();
     expect(process.listeners("exit")).toContain(releaseHeldLibrary);
@@ -412,12 +413,12 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     );
     /** A holder taken for alive would be waited on for a minute, past this test's time limit. */
     setLibraryHost("app", 60_000);
-    await getDb();
+    await openLibrary();
     expect(readHolder(holderFile(paths))).toMatchObject({ host: "app" });
   });
 
   it("undoes an agent's unfinished write when the app takes the Library, so no later open replays it", async () => {
-    await getDb();
+    await openLibrary();
     await executeBatch([create("edited")]);
     closeDb();
     const paths = resolvePaths();
@@ -439,30 +440,32 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     writeFileSync(info, JSON.stringify({ ...JSON.parse(original), rating: 5 }));
 
     setLibraryHost("app", 50);
-    await getDb();
+    await openLibrary();
     expect(agent.lost()).toBe(true);
     expect(readFileSync(info, "utf8")).toBe(original);
     expect(readdirSync(join(paths.libraryRoot, ".transactions"))).toEqual([]);
 
     /** The person edits the same Save in Pond; the agent never comes back. */
-    await executeBatch([
-      {
-        kind: "update",
-        model: "save",
-        id: "edited",
-        before: { rating: null },
-        patch: { rating: 3 },
-      },
-    ]);
+    await inOpenLibrary(() =>
+      executeBatch([
+        {
+          kind: "update",
+          model: "save",
+          id: "edited",
+          before: { rating: null },
+          patch: { rating: 3 },
+        },
+      ]),
+    );
     const edited = readFileSync(info, "utf8");
     expect(edited).not.toBe(original);
     closeDb();
-    await getDb();
+    await openLibrary();
     expect(readFileSync(info, "utf8")).toBe(edited);
   });
 
   it("waits for the file an agent is writing before it undoes that agent's write", async () => {
-    await getDb();
+    await openLibrary();
     await executeBatch([create("late")]);
     closeDb();
     const paths = resolvePaths();
@@ -485,7 +488,7 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     let opening: Promise<unknown> | undefined;
     /** The agent is inside one file write when the app takes the Library, and finishes it afterwards. */
     await withFileLock(writeLockFile(paths), async () => {
-      opening = getDb();
+      opening = openLibrary();
       await vi.waitFor(() => expect(agent.lost()).toBe(true));
       await new Promise((resolve) => {
         setTimeout(resolve, 200);
@@ -501,7 +504,7 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
   });
 
   it("opens the Library anyway when the agent's file write never ends", async () => {
-    await getDb();
+    await openLibrary();
     closeDb();
     const paths = resolvePaths();
     const agent = await holdLibrary(holderFile(paths), "agent");
@@ -510,7 +513,7 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     setLibraryHost("app", 50, 100);
     let opened = false;
     await withFileLock(writeLockFile(paths), async () => {
-      await getDb();
+      await openLibrary();
       opened = true;
     });
     expect(opened).toBe(true);
@@ -518,7 +521,7 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
   });
 
   it("writes a visited Library's files with its write lock held", async () => {
-    await getDb();
+    await openLibrary();
     await executeBatch([create("visited")]);
     closeDb();
     const paths = resolvePaths();
@@ -604,11 +607,15 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     app.release();
   });
 
-  it("reports a read the app makes with no Library of its own, and still answers it", async () => {
+  it("refuses a read the app makes with no Library of its own, and records where it came from", async () => {
     setLibraryHost("app");
-    const { db } = await openLibrary();
-    expect(await missedByTheApp()).toBe(db);
-    expect(await missedByTheApp()).toBe(db);
+    await openLibrary();
+    await expect(missedByTheApp()).rejects.toBeInstanceOf(
+      UnplacedLibraryReadError,
+    );
+    await expect(missedByTheApp()).rejects.toBeInstanceOf(
+      UnplacedLibraryReadError,
+    );
 
     expect(reported("missedByTheApp")).toBe(2);
     const [read] = unplacedLibraryReads().filter((entry) =>
@@ -624,8 +631,8 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     setLibraryHost("app");
     await openLibrary();
 
-    await firstThroughShared();
-    await secondThroughShared();
+    await expect(firstThroughShared()).rejects.toThrow();
+    await expect(secondThroughShared()).rejects.toThrow();
 
     const trails = unplacedLibraryReads()
       .map((read) => read.site)
@@ -648,15 +655,17 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     expect(reported("askedBeforeItOpened")).toBe(0);
   });
 
-  it("reports a read that left the call it came from, also before a Library is open", async () => {
+  it("refuses a read that left the call it came from, also before a Library is open", async () => {
     setLibraryHost("app");
 
-    await inShownLibrary(() => outsideLibrary(leftItsCall));
+    await expect(
+      inShownLibrary(() => outsideLibrary(leftItsCall)),
+    ).rejects.toBeInstanceOf(UnplacedLibraryReadError);
 
     expect(reported("leftItsCall")).toBe(1);
   });
 
-  it("reports nothing for a read the app makes inside a Library, or for opening the one it shows", async () => {
+  it("answers a read the app makes inside a Library, and opening the one it shows", async () => {
     setLibraryHost("app");
     const before = unplacedLibraryReads().length;
     const { db } = await openLibrary();
@@ -668,7 +677,7 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
   });
 
   it.each(["agent", "server"] as const)(
-    "reports nothing for a read with no Library in a process that only ever opens one: %s",
+    "answers a read with no Library from the one open, in a process that only ever opens one: %s",
     async (host) => {
       setLibraryHost(host);
       expect((await onlyOneLibrary()).$raw.open).toBe(true);
