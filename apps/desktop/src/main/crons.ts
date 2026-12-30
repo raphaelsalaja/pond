@@ -7,6 +7,7 @@ import { isSyncScheduleDue } from "../shared/sync-schedule";
 import { returnDueSnoozes } from "./core/inbox";
 import { emptyTrashOlderThan } from "./core/library-ops";
 import { notificationLog } from "./core/notifications";
+import { inShownLibrary } from "./core/open-library";
 import { getPrefs } from "./core/prefs";
 import { maybeUpdateYtDlp, recoverYtDlp } from "./core/refresh/yt-dlp-updater";
 import { stopExpiredShareLinksNow } from "./core/share-links";
@@ -25,12 +26,24 @@ import { getDb } from "./db";
 import { schedule } from "./lib/scheduler";
 import { appDataRoot, libraryId, thumbnailCacheRoot } from "./paths";
 
+/**
+ * Makes a scheduled job that works on the Library run in the one the window shows when
+ * the job starts. A run still going when another Library opens stays in the first, and
+ * stops at its closed index. With no Library open, the job runs as it always has.
+ */
+export function libraryJob<T>(job: () => Promise<T> | T): () => Promise<void> {
+  return () =>
+    inShownLibrary(async () => {
+      await job();
+    });
+}
+
 export function registerTrashCron() {
   schedule({
     name: "trash",
     every: 60 * 60 * 1000,
     initialDelay: 30_000,
-    fn: async () => {
+    fn: libraryJob(async () => {
       const prefs = await getPrefs();
       const days = prefs.trash.autoEmptyDays;
       if (days === null) return;
@@ -40,7 +53,7 @@ export function registerTrashCron() {
           `[pond trash-cron] purged ${purged} items older than ${days}d`,
         );
       }
-    },
+    }),
   });
 }
 
@@ -50,7 +63,7 @@ export function registerShareLinkExpiryCron() {
     name: "share-link-expiry",
     every: 10 * 60 * 1000,
     initialDelay: 60_000,
-    fn: stopExpiredShareLinksNow,
+    fn: libraryJob(stopExpiredShareLinksNow),
   });
 }
 
@@ -88,7 +101,7 @@ export function registerCacheMaintenanceCron() {
       await trimWebCacheNow().catch((cause: unknown) =>
         log.warn("[pond web-cache] trim failed", cause),
       );
-      await sweepThumbnailsNow().catch((cause: unknown) =>
+      await libraryJob(sweepThumbnailsNow)().catch((cause: unknown) =>
         log.warn("[pond thumbnails] sweep failed", cause),
       );
     },
@@ -100,7 +113,7 @@ export function registerInboxSnoozeCron() {
     name: "inbox-snooze",
     every: 60_000,
     initialDelay: 15_000,
-    fn: async () => {
+    fn: libraryJob(async () => {
       const returned = await returnDueSnoozes();
       if (returned > 0) {
         log.info(`[pond inbox] ${returned} snoozed saves back in review`);
@@ -109,7 +122,7 @@ export function registerInboxSnoozeCron() {
       if (notifications > 0) {
         log.info(`[pond inbox] ${notifications} snoozed notifications back`);
       }
-    },
+    }),
   });
 }
 
@@ -127,7 +140,11 @@ export function registerYtDlpUpdateCron() {
 
 /** Compares each unfinished walk's own time with the clock, so one that came due while the computer slept starts once it wakes. */
 export function registerListContinuationCron() {
-  schedule({ name: "list-continuation", every: 60_000, fn: continueListWalks });
+  schedule({
+    name: "list-continuation",
+    every: 60_000,
+    fn: libraryJob(continueListWalks),
+  });
 }
 
 const SYNC_CRON_JITTER_MS = 10 * 60_000;
@@ -224,6 +241,6 @@ export function registerSyncCron() {
     name: "sync-all",
     every: 60_000,
     initialDelay: 60_000,
-    fn: createSyncCronTick(),
+    fn: libraryJob(createSyncCronTick()),
   });
 }
