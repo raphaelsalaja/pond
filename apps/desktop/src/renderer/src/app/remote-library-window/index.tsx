@@ -1,4 +1,4 @@
-import { Button, Empty, Field, Input } from "@pond/ui";
+import { Button, Dialog, Empty, Field, Input } from "@pond/ui";
 import type {
   RemoteLibraryApi,
   RemoteLibraryState,
@@ -188,6 +188,7 @@ export function RemoteLibraryWindow() {
           />
         ) : null}
       </main>
+      <Dialog.Host />
     </MotionConfig>
   );
 }
