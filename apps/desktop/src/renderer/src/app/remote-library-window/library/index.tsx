@@ -92,6 +92,11 @@ function backFromTrashNote(asked: number, missing: number) {
   );
 }
 
+/** A menu or dialog that is open, not one already closing; keys meant for it aren't the list's. */
+const OPEN_LAYER = ["menu", "dialog", "alertdialog"]
+  .map((role) => `[role="${role}"]:not([data-closed])`)
+  .join(", ");
+
 /** Said when a click would select more Saves than one edit can change. */
 const SELECTION_FULL = `You can select up to ${REMOTE_BULK_MAX} Saves at once.`;
 
@@ -967,13 +972,44 @@ export function RemoteLibrary({
     setSaveStatus(null);
   }, []);
 
+  /** Selects every listed Save, up to as many as one edit can change. */
+  const hasMore = Boolean(listing?.hasMore);
+  const listed = listing?.saves;
+  const selectAll = useCallback(() => {
+    const ids = (listed ?? []).map((save) => save.id);
+    if (ids.length === 0) return;
+    setSelection(ids.slice(0, REMOTE_BULK_MAX));
+    setAnchor(null);
+    setSaveStatus(
+      ids.length > REMOTE_BULK_MAX
+        ? SELECTION_FULL
+        : hasMore
+          ? `Selected the ${ids.length} Saves listed. The server has more.`
+          : null,
+    );
+  }, [hasMore, listed]);
+
+  /** Command or Control with A selects every listed Save, unless a field is being typed in or a menu or dialog is open. */
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "a" || event.defaultPrevented) return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      if (document.querySelector(OPEN_LAYER)) return;
+      if (document.activeElement?.matches("input, textarea")) return;
+      event.preventDefault();
+      selectAll();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectAll]);
+
   /** Escape clears the selection, unless a menu or dialog is open or a field is being typed in. */
   const hasSelection = chosen.length > 0;
   useEffect(() => {
     if (!hasSelection) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (document.querySelector('[role="menu"], [role="dialog"]')) return;
+      if (document.querySelector(OPEN_LAYER)) return;
       if (document.activeElement?.matches("input, textarea")) return;
       clearSelection();
     };
@@ -1258,6 +1294,12 @@ export function RemoteLibrary({
           <Selection
             api={bulk}
             ids={chosen}
+            saves={saves.filter((save) => chosen.includes(save.id))}
+            onSelectAll={
+              chosen.length < Math.min(saves.length, REMOTE_BULK_MAX)
+                ? selectAll
+                : undefined
+            }
             folders={folders}
             tagsIn={tagsIn}
             onChanged={changedMany}
