@@ -179,4 +179,24 @@ describe("Remote Library window fixed lists", () => {
     expect(titles().join()).toContain("Harbour lights");
     expect(titles().join()).not.toContain("Old chart");
   });
+
+  it("stops offering Undo for Saves already restored from Trash", async () => {
+    const { api, calls } = threeSaves();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await click("Harbour lights");
+    await act(async () => button("Move to Trash").click());
+    await settle();
+    expect(page().textContent).toContain("Moved to Trash on the server.");
+
+    await open("Library", "Trash");
+    await click("Harbour lights");
+    await act(async () => button("Restore from Trash").click());
+    await settle();
+    expect(page().textContent).toContain("1 Save is back in the Library.");
+    expect(buttonNames()).not.toContain("Undo");
+    expect(
+      calls.filter((call) => call.startsWith('many {"kind":"restore"')),
+    ).toHaveLength(1);
+  });
 });

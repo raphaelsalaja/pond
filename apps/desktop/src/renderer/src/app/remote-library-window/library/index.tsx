@@ -1026,6 +1026,11 @@ export function RemoteLibrary({
         return;
       }
       clearSelection();
+      /** Undo no longer offers Saves that are already back. */
+      setTrashed((current) => {
+        const left = current?.filter((id) => !ids.includes(id)) ?? [];
+        return left.length > 0 ? left : null;
+      });
       setSaveStatus(backFromTrashNote(ids.length, result.missing));
       await reloadAfterChange();
     } catch {
