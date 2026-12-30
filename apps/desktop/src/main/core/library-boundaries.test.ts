@@ -1,0 +1,159 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import Database from "better-sqlite3";
+import { Hono } from "hono";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { sandboxAppPaths } from "../app-paths";
+import { guestLibrary, outsideLibrary } from "../database/guest";
+import { closeDb, getDb, setLibraryHost } from "../db";
+import { apiRuntime, inLibrary } from "../http/api-runtime";
+import { listenApi } from "../http/server";
+import { inWindowLibrary } from "../ipc/helpers";
+import { requestNative } from "../native/client";
+import { startNativeServer, stopNativeServer } from "../native/server";
+import { invalidatePaths, resolvePaths } from "../paths";
+import { createTrayController } from "../tray-controller";
+import { inOpenLibrary } from "./open-library";
+
+function nativeAvailable(): boolean {
+  try {
+    new Database(":memory:").close();
+    return true;
+  } catch (error) {
+    if (process.versions.electron) throw error;
+    return false;
+  }
+}
+
+/** The Library the running code has entered, or null when it is in none. */
+function entered(): string | null {
+  return guestLibrary.getStore()?.paths.libraryRoot ?? null;
+}
+
+describe.skipIf(!nativeAvailable())(
+  "work that outlives the Library it started in",
+  () => {
+    let root = "";
+    let appData = "";
+    let first = "";
+    let next = "";
+
+    beforeEach(async () => {
+      root = mkdtempSync(join(tmpdir(), "pond-boundaries-"));
+      vi.stubEnv("POND_SANDBOX", root);
+      appData = sandboxAppPaths(root).userData;
+      first = join(root, "Open.pond");
+      next = join(root, "Next.pond");
+      invalidatePaths();
+      resolvePaths(first, appData);
+      await getDb();
+    });
+
+    afterEach(() => {
+      closeDb();
+      setLibraryHost("agent");
+      invalidatePaths();
+      vi.unstubAllEnvs();
+      try {
+        rmSync(root, { recursive: true, force: true });
+      } catch (error) {
+        /** Pond keeps `global.db` open until the process ends, and Windows can't delete an open file. */
+        if (process.platform !== "win32") throw error;
+      }
+    });
+
+    /** What a Library switch does to the index and the paths. */
+    async function switchLibrary(): Promise<void> {
+      closeDb();
+      invalidatePaths();
+      resolvePaths(next, appData);
+      await getDb();
+    }
+
+    it("answers a Local API request from the Library open now, after a restart asked for from another", async () => {
+      const hono = new Hono().get("/where", async (context) =>
+        context.json({
+          inherited: entered(),
+          library: await inLibrary(apiRuntime, undefined, "read", async () =>
+            entered(),
+          ),
+        }),
+      );
+      const server = await inOpenLibrary(() => listenApi(hono, "127.0.0.1", 0));
+      try {
+        await switchLibrary();
+        const reply = await fetch(`http://127.0.0.1:${server.port}/where`);
+
+        expect(await reply.json()).toEqual({ inherited: null, library: next });
+      } finally {
+        await server.close();
+      }
+    });
+
+    it("answers a native socket request in no Library, after the socket was opened from one", async () => {
+      const path =
+        process.platform === "win32"
+          ? String.raw`\\.\pipe\pond-boundaries-${process.pid}`
+          : join(root, "native.sock");
+      const seen: Array<string | null> = [];
+      const server = await inOpenLibrary(() =>
+        startNativeServer({
+          path,
+          dispatch: async () => {
+            seen.push(entered());
+            return { ok: true, data: {} };
+          },
+        }),
+      );
+      try {
+        await switchLibrary();
+        await requestNative(path, { type: "hello" }, 5000);
+
+        expect(seen).toEqual([null]);
+      } finally {
+        await stopNativeServer(server);
+      }
+    });
+
+    it("refreshes the menu bar icon in no Library, after an edit in one asked for it", async () => {
+      const builds: Array<string | null> = [];
+      const refreshed = Promise.withResolvers<void>();
+      const controller = createTrayController<null, null>({
+        create: () => ({
+          async build() {
+            builds.push(entered());
+            if (builds.length === 2) refreshed.resolve();
+            return null;
+          },
+          apply: () => false,
+          destroy() {},
+        }),
+        warn() {},
+        refreshDelayMs: 0,
+        busyPollMs: 1000,
+      });
+
+      await inOpenLibrary(async () => {
+        await controller.show(null);
+        controller.queueRefresh();
+      });
+      await switchLibrary();
+      await refreshed.promise;
+
+      expect(builds).toEqual([null, null]);
+    });
+
+    it("runs a window's call in the Library shown now, when its listener was made in another", async () => {
+      const where = inWindowLibrary(async () => entered());
+
+      const reached = await inOpenLibrary(async () => {
+        /** The switch itself runs outside the Library that asked for it. */
+        await outsideLibrary(switchLibrary);
+        return where();
+      });
+
+      expect(reached).toBe(next);
+    });
+  },
+);
