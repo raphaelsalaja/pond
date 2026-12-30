@@ -1026,11 +1026,11 @@ export function RemoteLibrary({
         return;
       }
       clearSelection();
-      /** Undo no longer offers Saves that are already back. */
-      setTrashed((current) => {
-        const left = current?.filter((id) => !ids.includes(id)) ?? [];
-        return left.length > 0 ? left : null;
-      });
+      /**
+       * Undo goes with it: beside "is back in the Library" it would read as undoing the restore,
+       * and whatever else that Undo held is still listed here to restore.
+       */
+      setTrashed(null);
       setSaveStatus(backFromTrashNote(ids.length, result.missing));
       await reloadAfterChange();
     } catch {
